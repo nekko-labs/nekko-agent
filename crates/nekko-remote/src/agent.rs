@@ -1317,5 +1317,4 @@ mod tests {
         assert_eq!(out.len(), 2);
         assert!(core.on_event(RUNNER_ALERT, &json!({})).iter().all(|f| !f.contains("notify")), "no id, no push");
     }
-
 }
