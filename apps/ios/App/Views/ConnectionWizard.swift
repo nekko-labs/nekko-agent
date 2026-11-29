@@ -220,7 +220,10 @@ private struct ConnectionIllustration: View {
                 }
                 ctx.stroke(link, with: .color(palette.running), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [2, 4]))
                 func icon(_ name: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat, color: Color) {
-                    ctx.draw(Image(systemName: name).font(.system(size: size, weight: .light)).foregroundStyle(color), at: CGPoint(x: x, y: y))
+                    let text = Text(Image(systemName: name)).font(.system(size: size, weight: .light))
+                    var symbol = ctx.resolve(text)
+                    symbol.shading = .color(color)
+                    ctx.draw(symbol, at: CGPoint(x: x, y: y))
                 }
                 icon("iphone", 43, 55, 45, color: palette.ink)
                 icon("lock.icloud", 149, 52, 48, color: palette.running)
