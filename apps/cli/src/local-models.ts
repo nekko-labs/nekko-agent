@@ -42,7 +42,7 @@ export function runtimeProvider(providers: ProviderConfig[], providerId?: string
  * none, the catalog's own recommended pick order, then the first one listed.
  */
 export function pickQuant(model: CatalogModel, requested?: string): CatalogQuant {
-  if (!model.quants.length) throw new Error(`${model.id} publishes no downloadable GGUF/MLX files.`);
+  if (!model.quants.length) throw new Error(`${model.id} publishes no downloadable GGUF, MLX or safetensors files.`);
   if (requested) {
     const hit = model.quants.find((q) => q.label.toLowerCase() === requested.toLowerCase());
     if (!hit) {

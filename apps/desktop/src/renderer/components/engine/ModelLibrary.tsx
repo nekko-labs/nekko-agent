@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { LIST_PAGE, pageGroups, showMoreLabel } from '../../listPaging.js';
-import type { EngineMemory, LocalModel, ModelModality, ResidentModel } from '@nekko-agent/shared';
+import type { EngineBackend, EngineMemory, LocalModel, ModelModality, ResidentModel } from '@nekko-agent/shared';
 import { MODEL_FOLDER_PROVIDERS, cannotLoadReason, modelModality } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
 import { notifyModelsChanged } from '../../modelCatalog.js';
@@ -70,12 +70,15 @@ export function ModelLibrary({
   sortBy,
   memory,
   companionsByBase,
+  airllmBackend,
 }: {
   providerId: string;
   models: LibraryModel[];
   companionsByBase?: ReadonlyMap<string, InstalledPair[]>;
   /** The GPU's size, so a model the busy GPU cannot hold now is not called too big. */
   memory?: EngineMemory;
+  /** The AirLLM build's backend, for the Load settings of a safetensors model. */
+  airllmBackend?: EngineBackend;
   /** The engine's resident list, for where each loaded model actually sits. */
   resident?: ResidentModel[];
   /** False until the engine binary exists: the list is real, running it is not. */
@@ -472,6 +475,7 @@ export function ModelLibrary({
                 loadedParams={live?.params}
                 attached
                 memory={memory}
+                airllmBackend={airllmBackend}
                 onFetchCompanions={() => void fetchCompanions(m)}
                 onDone={onChanged}
                 onClose={() => {
@@ -562,6 +566,8 @@ function locationOf(m: LocalModel): string {
       : 'Another folder';
 }
 
+const FORMAT_LABELS = { gguf: 'GGUF', mlx: 'MLX', safetensors: 'Safetensors' } as const;
+
 function ModelFactChips({ model }: { model: LocalModel }) {
   const modality = model.modality ?? modelModality(model);
   const chip = 'rounded-md bg-(--q-wash) px-1.5 py-0.5 font-medium text-ink-soft';
@@ -570,8 +576,8 @@ function ModelFactChips({ model }: { model: LocalModel }) {
     audio: ['Audio'], draft: ['Speculative decoding'], unknown: ['Unknown'],
   };
   return <span className="my-1.5 block space-y-1 text-2xs text-ink-faint" data-model-chips>
-    <span className="flex flex-wrap items-center gap-1.5"><span>Format:</span><span className={chip}>{model.format === 'mlx' ? 'MLX' : 'GGUF'}</span></span>
+    <span className="flex flex-wrap items-center gap-1.5"><span>Format:</span><span className={chip}>{FORMAT_LABELS[model.format ?? 'gguf']}</span></span>
     <span className="flex flex-wrap items-center gap-1.5"><span>Supports:</span>{support[modality].map(label =>
-      <span key={label} className={chip} title={label === 'Vision' && model.format !== 'mlx' && !model.hasProjector ? 'Requires a projector file' : undefined}>{label}</span>)}</span>
+      <span key={label} className={chip} title={label === 'Vision' && (model.format ?? 'gguf') === 'gguf' && !model.hasProjector ? 'Requires a projector file' : undefined}>{label}</span>)}</span>
   </span>;
 }

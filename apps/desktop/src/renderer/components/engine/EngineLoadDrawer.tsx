@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
-import type { EngineMemory, GpuFit, LoadParams, LocalModel, PlacementPlan, Recommendation, SplitPreset } from '@nekko-agent/shared';
+import type { AirllmCompression, EngineBackend, EngineMemory, GpuFit, LoadParams, LocalModel, PlacementPlan, Recommendation, SplitPreset } from '@nekko-agent/shared';
 import { ENGINE_KV_CACHE_DTYPE } from '@nekko-agent/shared';
 import { Toggle } from '../primitives/index.js';
 import { formatBytes, formatTokens } from '../runtimes/verdict.js';
@@ -7,6 +7,7 @@ import { useStore } from '../../store.js';
 import { Shown } from '../ModeViews.js';
 import { LoadMemoryMeter, useLoadPlacement } from './LoadMemoryMeter.js';
 import { ModelAllocationBar } from './ModelAllocationBar.js';
+import { EnginePicker } from './EnginePicker.js';
 import { dflash2DraftName, draftModelCandidates, isStockDflash2Target } from './draftModels.js';
 import {
   KEEP_LABELS,
@@ -59,6 +60,7 @@ export function EngineLoadDrawer({
   initialSurface = 'simple',
   attached = false,
   memory,
+  airllmBackend,
 }: {
   providerId: string;
   model: LocalModel & { loaded: boolean; gpuFit?: GpuFit };
@@ -76,6 +78,8 @@ export function EngineLoadDrawer({
   /** The installed card already supplies the name and outer surface. */
   attached?: boolean;
   memory?: EngineMemory;
+  /** The AirLLM build's backend: compression needs NVIDIA (`cuda`), so a Mac (`metal`) gets no Compression row. */
+  airllmBackend?: EngineBackend;
 }) {
   const pushToast = useStore((s) => s.pushToast);
   const saved = useMemo(() => fromPreset(model.preset), [model.preset]);
@@ -90,6 +94,8 @@ export function EngineLoadDrawer({
   const layers = model.layers;
   const moe = isMoe(model);
   const mlx = model.format === 'mlx';
+  // AirLLM streams layers from disk: none of llama.cpp's placement or memory controls apply.
+  const air = model.format === 'safetensors';
   const contextId = useId();
   const recommendedContext = rec?.request.contextTokens;
   const stops = useMemo(() => contextStops(model.maxContext, recommendedContext), [model.maxContext, recommendedContext]);
@@ -123,7 +129,7 @@ export function EngineLoadDrawer({
   // The recommendation, once per open. With no saved settings it is applied
   // straight away, so a model opened for the first time shows a setup that fits.
   useEffect(() => {
-    if (mlx) return; // The placement planner doesn't model the MLX runtime.
+    if (mlx || air) return; // The placement planner doesn't model the MLX or AirLLM runtimes.
     let live = true;
     window.nekko
       .runtimeRecommend(providerId, model.id, { goal: 'speed' })
@@ -137,7 +143,7 @@ export function EngineLoadDrawer({
       live = false;
     };
     // Re-solving on every params change would chase the user's own edits.
-  }, [providerId, model.id, mlx]);
+  }, [providerId, model.id, mlx, air]);
 
   const runOn = runOnOf(params, layers);
   const unified = hardware?.unified ?? false;
@@ -223,7 +229,30 @@ export function EngineLoadDrawer({
         {plan && plan.verdict !== 'unknown' && <VerdictChip plan={plan} />}
       </div>
 
-      {attached ? <ModelAllocationBar model={model} plan={plan} params={params} pending={pending} previous={previous} memory={memory} />
+      <EnginePicker format={model.format}>
+        {air && <p className="mt-1 text-xs text-ink-faint" data-airllm-note>
+          Reads the whole model from disk for every token, so replies take seconds to minutes per token. The first load
+          splits the model into layers once; it needs about the model’s size in free disk.
+        </p>}
+      </EnginePicker>
+
+      {air && airllmBackend === 'cuda' && (
+        <Section
+          title="Compression"
+          hint="Smaller layers read from disk faster and need less free disk, at some cost in quality. Each choice is split once."
+          control={
+            <SegTabs<AirllmCompression>
+              label="Compression"
+              options={[{ id: 'none', label: 'None' }, { id: '8bit', label: '8-bit' }, { id: '4bit', label: '4-bit' }]}
+              value={params.airllmCompression ?? 'none'}
+              onChange={(c) => patch({ airllmCompression: c === 'none' ? undefined : c })}
+              data="compression"
+            />
+          }
+        />
+      )}
+
+      {air ? null : attached ? <ModelAllocationBar model={model} plan={plan} params={params} pending={pending} previous={previous} memory={memory} />
         : <LoadMemoryMeter model={model} plan={plan} params={params} pending={pending} previous={previous} />}
 
       <div className="mt-3" data-context-control>
@@ -263,7 +292,7 @@ export function EngineLoadDrawer({
         </p>
       </div>
 
-      {(!attached || rec) && <div className="mt-3">
+      {!air && (!attached || rec) && <div className="mt-3">
         <button
           className="btn btn-outline text-xs"
           title={rec ? undefined : 'A fitting recommendation is unavailable'}
@@ -290,7 +319,7 @@ export function EngineLoadDrawer({
         )}
       </div>}
 
-      {mlx ? (!attached &&
+      {air ? null : mlx ? (!attached &&
         <Section title="Run on" hint="MLX models live on the GPU; a Mac shares one memory pool between it and the CPU." />
       ) : unified ? (!attached &&
         <Section
@@ -323,7 +352,7 @@ export function EngineLoadDrawer({
         />
       )}
 
-      {runOn === 'hybrid' && !unified && !mlx && (
+      {runOn === 'hybrid' && !unified && !mlx && !air && (
         <div className="mt-3 rounded-lg border p-3" style={{ borderColor: 'var(--line)' }} data-split>
           <p className="text-xs font-medium">How to split it</p>
           <p className="text-xs text-ink-faint">
@@ -374,7 +403,7 @@ export function EngineLoadDrawer({
         </div>
       )}
 
-      <div className="mt-4 rounded-lg border" style={{ borderColor: 'var(--line)' }}>
+      {!air && <div className="mt-4 rounded-lg border" style={{ borderColor: 'var(--line)' }}>
         <Fold label="More controls" open={more} onToggle={() => setMore((v) => !v)} id="more" />
         {more && (
           <div className="space-y-4 border-t px-3 pb-3 pt-3" style={{ borderColor: 'var(--line)' }}>
@@ -432,7 +461,7 @@ export function EngineLoadDrawer({
             </div></Shown>
           </div>
         )}
-      </div>
+      </div>}
 
       {(onToggleAutoload || (model.modality === 'vision' && !model.hasProjector && onFetchCompanions)) && (
         <div className="mt-3 space-y-2 rounded-lg border px-3 py-2" style={{ borderColor: 'var(--line)' }}>
