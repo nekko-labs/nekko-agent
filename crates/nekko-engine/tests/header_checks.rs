@@ -146,7 +146,7 @@ fn prism_folder(name: &str) -> (PathBuf, LibraryConfig) {
     );
     let models = dir.join("models").to_string_lossy().into_owned();
     let folders = vec![json!({ "id": "lm", "path": lm.to_string_lossy(), "provider": "lmstudio", "enabled": true })];
-    (dir, LibraryConfig { models_dir: models, folders, mlx_runnable: false, now: 1.0 })
+    (dir, LibraryConfig { models_dir: models, folders, mlx_runnable: false, airllm: None, now: 1.0 })
 }
 
 fn row_ending(rows: &[Value], end: &str) -> Value {

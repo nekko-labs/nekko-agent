@@ -25,6 +25,7 @@ use std::time::Duration;
 
 /// A cold start of a large model off a slow disk is genuinely slow.
 const LOAD_BUDGET_SECS: u64 = 600;
+const AIRLLM_LOAD_BUDGET_SECS: u64 = 4 * 3600;
 const SWEEP_INTERVAL: Duration = Duration::from_secs(30);
 const SYNC_INTERVAL: Duration = Duration::from_secs(3);
 /// How long the GPU reading gets to catch up before a load is measured.
@@ -82,6 +83,15 @@ pub trait Env: Send + Sync {
     /// The flags a `llama-server` binary accepts.
     fn flags(&self, bin: String) -> BoxFuture<Arc<HashSet<String>>>;
     fn work_dir(&self) -> Option<String>;
+    /// AirLLM's server script and the folder every model's split layers live in.
+    fn airllm_paths(&self) -> Option<(String, String)> {
+        None
+    }
+    /// Free bytes on the disk that holds `dir`.
+    fn disk_free(&self, dir: &str) -> Option<f64> {
+        let _ = dir;
+        None
+    }
     fn companions_dir(&self, model_id: &str) -> Option<String>;
     fn image_companions_dir(&self) -> Option<String>;
     /// Copy the Visual C++ runtime beside a binary when Windows lacks it.
@@ -354,6 +364,10 @@ fn placement_for(
     let total = model.get("layers").filter(|l| !l.is_null()).cloned();
     if model.get("format").and_then(Value::as_str) == Some("mlx") {
         return (total.clone(), total, Some("gpu"));
+    }
+    // AirLLM holds one layer at a time; the rest stays on disk.
+    if model.get("format").and_then(Value::as_str) == Some("safetensors") {
+        return (total, None, Some(if gpu_capable { "gpu" } else { "cpu" }));
     }
     if model.get("modality").and_then(Value::as_str) == Some("image") {
         let d = params.get("diffusion");
@@ -782,7 +796,9 @@ impl ModelServer {
             return reply(false, format!("{id} is not in the library."));
         };
         let image = model.get("modality").and_then(Value::as_str) == Some("image");
-        let mlx = model.get("format").and_then(Value::as_str) == Some("mlx");
+        let airllm = model.get("format").and_then(Value::as_str) == Some("safetensors");
+        // Neither MLX nor AirLLM reads a GGUF: none of llama.cpp's rules apply.
+        let mlx = airllm || model.get("format").and_then(Value::as_str) == Some("mlx");
         let reject = |message: String| {
             self.set_error(id, &message);
             reply(false, message)
@@ -845,6 +861,8 @@ impl ModelServer {
                 "diffusion"
             } else if dflash2.is_some() {
                 "mlx-dflash2"
+            } else if airllm {
+                "airllm"
             } else if mlx {
                 "mlx"
             } else {
@@ -857,6 +875,9 @@ impl ModelServer {
             } else if dflash2.is_some() {
                 "MLX DFlash2 requires an Apple Silicon Mac with mlx_vlm.server (mlx-vlm 0.8.1) on the daemon's PATH."
                     .to_string()
+            } else if airllm {
+                unsupported_load_reason(&model)
+                    .unwrap_or_else(|| "Install AirLLM from Model Server to run this model.".into())
             } else if mlx {
                 if nekko_js::truthy(model.get("mlxRunnable")) {
                     "Install MLX from Model Server to run this model.".to_string()
@@ -1005,7 +1026,39 @@ impl ModelServer {
                     }),
                 )
             };
-        let args = if image {
+        // AirLLM's first load of a model splits it into one file per layer:
+        // about the model's size again, less when compressed.
+        let mut airllm_paths = None;
+        if airllm {
+            let Some((script, root)) = self.env.airllm_paths() else {
+                return reject("Install AirLLM from Model Server to run this model.".into());
+            };
+            let layers = path::join(&[&root, &crate::airllm::layer_key(id)]);
+            let compression = crate::launch::airllm_compression(&params);
+            let ready = std::path::Path::new(&path::join(&[&layers, &format!("{compression}.ready")])).is_file();
+            let size = model.get("sizeBytes").and_then(Value::as_f64).unwrap_or(0.0);
+            let need = crate::airllm::split_bytes(size, compression) * 1.05;
+            if !ready
+                && let Some(free) = self.env.disk_free(&root)
+                && free < need
+            {
+                return reject(format!(
+                    "Preparing {} for AirLLM splits it into layers once, which needs about {} free on the disk with the engine folder; {} is free.",
+                    text(model.get("name")),
+                    gib(need),
+                    gib(free)
+                ));
+            }
+            if !ready {
+                self.say(format!(
+                    "{id}: the first AirLLM load splits the model into layers; this can take a long time."
+                ));
+            }
+            airllm_paths = Some((script, layers));
+        }
+        let args = if let Some((script, layers)) = &airllm_paths {
+            Ok(crate::launch::airllm_args(&model, DAEMON_PORT, &params, script, layers))
+        } else if image {
             let mut m = model.clone();
             let mut preset = m.get("preset").and_then(Value::as_object).cloned().unwrap_or_default();
             nekko_js::spread_into(&mut preset, &params);
@@ -1089,12 +1142,17 @@ impl ModelServer {
             spec.insert("env".into(), json!({ "HF_HUB_OFFLINE": "1" }));
         } else if !image {
             if mlx {
-                // mlx_lm maps this name to its launch-time --model directory.
+                // mlx_lm maps this name to its launch-time --model directory;
+                // the AirLLM script answers to the same name.
                 spec.insert("upstreamModel".into(), json!("default_model"));
+            }
+            if airllm {
+                spec.insert("env".into(), json!({ "HF_HUB_OFFLINE": "1", "PYTHONUNBUFFERED": "1" }));
             }
             spec.insert("healthExpect".into(), json!("\"ok\""));
         }
-        spec.insert("budgetSecs".into(), json!(LOAD_BUDGET_SECS));
+        // Splitting a large model into layers the first time takes far longer than any other load.
+        spec.insert("budgetSecs".into(), json!(if airllm { AIRLLM_LOAD_BUDGET_SECS } else { LOAD_BUDGET_SECS }));
         let spawned_at = self.env.now();
         // The load races its watch: progress and graphics memory every tick,
         // and overload protection, which drops the spawn (killing the half

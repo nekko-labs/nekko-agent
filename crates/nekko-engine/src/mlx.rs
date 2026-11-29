@@ -4,8 +4,8 @@
 //! it by `tests/golden/install.json`.
 
 use crate::BoxFuture;
-use crate::download::{After, Downloads, Request, Signal, Verify};
-use crate::install::{InstallIo, sha256_file};
+use crate::download::{After, Downloads, Signal};
+use crate::install::InstallIo;
 use nekko_tools::path::native as path;
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
@@ -13,7 +13,7 @@ use std::time::Duration;
 
 /// Pinned so an install is reproducible (`MLX_LM_VERSION`, `UV_VERSION`).
 pub const MLX_LM_VERSION: &str = "0.31.3";
-pub const UV_VERSION: &str = "0.12.21";
+pub use crate::uv::UV_VERSION;
 const UV_ASSET: &str = "uv-aarch64-apple-darwin.tar.gz";
 const APPROX_INSTALL_BYTES: u64 = 420 * 1024 * 1024;
 const SERVER: &str = "mlx_lm.server";
@@ -159,41 +159,15 @@ impl MlxRuntime {
         if is_file(&self.managed_bin()) {
             return json!({ "ok": true, "message": "MLX is already installed." });
         }
-        let url = format!("https://api.github.com/repos/astral-sh/uv/releases/tags/{UV_VERSION}");
-        // GitHub's API answers 403 to a request without a User-Agent.
-        let headers =
-            vec![("Accept".into(), "application/vnd.github+json".into()), ("User-Agent".into(), "nekko-agent".into())];
-        let release = match self.io.get(url, headers, None).await {
-            Ok((status, body)) if (200..300).contains(&status) => serde_json::from_slice::<Value>(&body).ok(),
-            _ => None,
-        };
-        let asset = release
-            .as_ref()
-            .and_then(|r| r.get("assets"))
-            .and_then(Value::as_array)
-            .and_then(|a| a.iter().find(|x| x.get("name").and_then(Value::as_str) == Some(UV_ASSET)))
-            .cloned();
-        let Some(asset) = asset else {
-            return json!({
-                "ok": false,
-                "message": format!("Could not read uv {UV_VERSION}'s release. Check the connection and try again."),
-            });
+        let asset = match crate::uv::release_asset(self.io.as_ref(), UV_ASSET).await {
+            Ok(asset) => asset,
+            Err(message) => return json!({ "ok": false, "message": message }),
         };
         let uv_dir = path::join(&[&self.dir, "uv"]);
         if let Err(e) = nekko_tools::nodefs::mkdir_p(&uv_dir) {
             return json!({ "ok": false, "message": e });
         }
         *self.last_error.lock().unwrap() = None;
-        // Checked when the release publishes a digest; the job still passes through `verifying`.
-        let digest = asset.get("digest").filter(|d| nekko_js::truthy(Some(d))).map(nekko_js::display);
-        let verify: Verify = Arc::new(move |p: String| {
-            let digest = digest.clone();
-            Box::pin(async move {
-                let want = strip_sha256(&digest?).to_lowercase();
-                let got = tokio::task::spawn_blocking(move || sha256_file(&p)).await.ok().flatten();
-                (got.as_deref() != Some(want.as_str())).then(|| "uv download checksum did not match.".to_string())
-            })
-        });
         let me = self.clone();
         let after: After = Arc::new(move |file: String, signal: Signal| {
             let me = me.clone();
@@ -208,17 +182,17 @@ impl MlxRuntime {
                 }
             })
         });
-        let job = self.downloads.start(Request {
-            id: "engine:mlx:mlx-lm".into(),
-            kind: "engine".into(),
-            label: format!("MLX (mlx-lm {MLX_LM_VERSION})"),
-            target: "mlx-lm".into(),
-            url: asset.get("browser_download_url").map(nekko_js::display).unwrap_or_default(),
-            dest: path::join(&[&uv_dir, UV_ASSET]),
-            verify: Some(verify),
-            after: Some(after),
-            ..Request::default()
-        });
+        let job = crate::uv::start(
+            &self.downloads,
+            &asset,
+            &uv_dir,
+            crate::uv::Job {
+                id: "engine:mlx:mlx-lm".into(),
+                label: format!("MLX (mlx-lm {MLX_LM_VERSION})"),
+                target: "mlx-lm".into(),
+            },
+            after,
+        );
         json!({ "ok": true, "message": "Installing MLX.", "jobId": job["id"] })
     }
 
@@ -229,14 +203,7 @@ impl MlxRuntime {
         }
         let uv_dir = path::join(&[&self.dir, "uv"]);
         let s = |x: &str| x.to_string();
-        self.io
-            .exec(
-                s("tar"),
-                vec![s("-xzf"), s(file), s("-C"), uv_dir.clone(), s("--strip-components"), s("1")],
-                Vec::new(),
-            )
-            .await?;
-        let uv = path::join(&[&uv_dir, "uv"]);
+        let uv = crate::uv::unpack(self.io.as_ref(), file, &uv_dir, &self.platform).await?;
         // Everything uv writes stays under the engine folder.
         let env: Vec<(String, String)> = [
             ("UV_TOOL_DIR", path::join(&[&self.dir, "tools"])),
@@ -277,13 +244,5 @@ impl MlxRuntime {
         }
         let _ = std::fs::remove_dir_all(&self.dir);
         json!({ "ok": true, "message": "Removed MLX. Models are kept." })
-    }
-}
-
-/// `digest.replace(/^sha256:/i, '')`.
-fn strip_sha256(d: &str) -> &str {
-    match d.get(..7) {
-        Some(p) if p.eq_ignore_ascii_case("sha256:") => &d[7..],
-        _ => d,
     }
 }

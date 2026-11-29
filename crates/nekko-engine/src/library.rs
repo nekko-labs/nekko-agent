@@ -211,6 +211,9 @@ pub struct LibraryConfig {
     pub folders: Vec<Value>,
     /// Whether MLX rows can run here (an Apple Silicon Mac).
     pub mlx_runnable: bool,
+    /// The platform (`darwin`, `linux`, `win32`) when AirLLM runs here; Hugging
+    /// Face safetensors folders are listed only then.
+    pub airllm: Option<String>,
     /// `Date.now()`, for new rows.
     pub now: f64,
 }
@@ -739,6 +742,12 @@ fn read_json(p: &str) -> Option<Value> {
     serde_json::from_str(&String::from_utf8_lossy(&bytes)).ok().map(nekko_js::js_order)
 }
 
+/// A model that is a folder of safetensors (MLX, or a Hugging Face checkpoint
+/// for AirLLM) rather than a GGUF file: none of the llama.cpp rules apply.
+pub fn folder_model(model: &Value) -> bool {
+    matches!(model.get("format").and_then(Value::as_str), Some("mlx" | "safetensors"))
+}
+
 /* ------------------------------------------------------------------- MLX */
 
 /// What an MLX model folder is (`MlxModelInfo`).
@@ -749,6 +758,9 @@ pub struct MlxInfo {
     pub kv_bytes_per_token: Option<u64>,
     pub vision: bool,
     pub dflash2: bool,
+    /// A plain Hugging Face transformers checkpoint (not MLX), for AirLLM.
+    pub transformers: bool,
+    pub layers: Option<Value>,
     companion: Option<Value>,
     dependent_weights: bool,
     pub size: f64,
@@ -814,6 +826,8 @@ pub fn read_mlx_model(dir: &str) -> Option<MlxInfo> {
             kv_bytes_per_token: None,
             vision: false,
             dflash2: false,
+            transformers: false,
+            layers: None,
             companion: lora.then(|| lora_companion(base_repo)),
             dependent_weights: !lora,
             size: weights.iter().map(|w| size_of(&path::join(&[dir, w]))).sum(),
@@ -836,7 +850,11 @@ pub fn read_mlx_model(dir: &str) -> Option<MlxInfo> {
     let near: Vec<&str> = dir.split(['\\', '/']).filter(|s| !s.is_empty()).collect();
     let near = near[near.len().saturating_sub(2)..].join("/");
     let dflash2 = is_dflash2_config(&config);
-    if !dflash2 && !mlx_quant && !test(regex!("mlx"), &near) {
+    let mlx = dflash2 || mlx_quant || test(regex!("mlx"), &near);
+    let causal_lm = field(&config, "architectures")
+        .and_then(|a| a.as_array().cloned())
+        .is_some_and(|a| a.iter().any(|x| x.as_str().is_some_and(|x| x.ends_with("ForCausalLM"))));
+    if !mlx && !causal_lm {
         return None;
     }
     let size = weights.iter().map(|w| size_of(&path::join(&[dir, w]))).sum();
@@ -859,6 +877,10 @@ pub fn read_mlx_model(dir: &str) -> Option<MlxInfo> {
         kv_bytes_per_token: mlx_kv_bytes_per_token(&config),
         vision: nekko_js::truthy(field(&config, "vision_config").as_ref()),
         dflash2,
+        transformers: !mlx,
+        layers: field(&config, "num_hidden_layers")
+            .filter(Value::is_number)
+            .or_else(|| field(&text, "num_hidden_layers").filter(Value::is_number)),
         companion: None,
         dependent_weights: false,
         size,
@@ -1116,6 +1138,9 @@ pub fn list(cfg: &LibraryConfig) -> Result<Vec<Value>, String> {
             continue;
         }
         for (dir, info) in scan_mlx_folder(root) {
+            if info.transformers && cfg.airllm.is_none() {
+                continue;
+            }
             if !seen_paths.insert(lower(&dir)) {
                 continue;
             }
@@ -1127,7 +1152,7 @@ pub fn list(cfg: &LibraryConfig) -> Result<Vec<Value>, String> {
                     m.insert("id".into(), json!(id_for(root, &dir)));
                     m.insert("name".into(), json!(path::basename(&dir)));
                     m.insert("file".into(), json!(dir));
-                    m.insert("format".into(), json!("mlx"));
+                    m.insert("format".into(), json!(if info.transformers { "safetensors" } else { "mlx" }));
                     m.insert("folderId".into(), root.id.clone());
                     put(&mut m, "folderProvider", root.provider.clone());
                     put(&mut m, "architecture", info.architecture.clone().map(Value::String));
@@ -1159,7 +1184,15 @@ pub fn list(cfg: &LibraryConfig) -> Result<Vec<Value>, String> {
             };
             row.insert("modality".into(), json!(modality));
             row.insert("hasProjector".into(), json!(info.vision && !info.dflash2));
-            row.insert("mlxRunnable".into(), json!(cfg.mlx_runnable));
+            if info.transformers {
+                let platform = cfg.airllm.as_deref().unwrap_or_default();
+                let runs = crate::airllm::runs_architecture(platform, info.architecture.as_deref());
+                row.insert("airllmRunnable".into(), json!(runs.is_ok()));
+                put(&mut row, "airllmNote", runs.err().map(Value::String));
+                put(&mut row, "layers", info.layers.clone());
+            } else {
+                row.insert("mlxRunnable".into(), json!(cfg.mlx_runnable));
+            }
             // Live metadata: existing index rows get this without a rescan/migration.
             put(&mut row, "mlxKvBytesPerToken", info.kv_bytes_per_token.map(|bytes| json!(bytes)));
             out.push(row);
@@ -1169,7 +1202,7 @@ pub fn list(cfg: &LibraryConfig) -> Result<Vec<Value>, String> {
     // Live modality facts: what kind of model this is, and whether a vision
     // model's projector is actually there.
     for row in &mut out {
-        if row.get("format").and_then(Value::as_str) == Some("mlx") {
+        if matches!(row.get("format").and_then(Value::as_str), Some("mlx" | "safetensors")) {
             continue;
         }
         let id = row.get("id").map(nekko_js::display).unwrap_or_default();
@@ -1300,7 +1333,7 @@ fn checked_entry(root: &Path, entry: &Path) -> Result<PathBuf, String> {
 
 /// A stale or missing confirmation may not unload or delete an external model.
 pub fn can_delete(model: &Value, confirmed_path: Option<&str>) -> bool {
-    (model.get("managed") != Some(&Value::Bool(false)) && model["format"] != "mlx")
+    (model.get("managed") != Some(&Value::Bool(false)) && !folder_model(model))
         || confirmed_path.is_some_and(|p| model["path"].as_str() == Some(p))
 }
 
@@ -1312,7 +1345,7 @@ pub fn remove(cfg: &LibraryConfig, id: &str, confirmed_path: Option<&str>) -> Re
     let name = model.get("name").map(nekko_js::display).unwrap_or_default();
     let model_path = model.get("path").and_then(Value::as_str).unwrap_or_default();
     let external = model.get("managed") == Some(&Value::Bool(false));
-    let mlx = model.get("format").and_then(Value::as_str) == Some("mlx");
+    let mlx = folder_model(&model);
     if !can_delete(&model, confirmed_path) {
         return Ok(reply(false, format!("Confirm the current location of {name} before deleting it.")));
     }
@@ -1537,7 +1570,7 @@ pub fn model_facts_for(m: &Value) -> ModelFacts {
 /// `full`, `partial`, `cpu`, `wont` or `unknown`.
 pub fn gpu_fit_for(model: &Value, hw: &Hardware, overhead_floor: Option<f64>) -> &'static str {
     let Some(m) = model.as_object() else { return "unknown" };
-    if m.get("format").and_then(Value::as_str) == Some("mlx") {
+    if folder_model(model) {
         return "unknown";
     }
     let modality = match m.get("modality").and_then(Value::as_str) {
@@ -1607,8 +1640,7 @@ pub fn with_load_state(
             let id = row.get("id").map(nekko_js::display).unwrap_or_default();
             // The llama.cpp rules do not apply to an image or MLX model: the
             // server's load gate skips them too, so the row must not claim them.
-            let llama = row.get("modality").and_then(Value::as_str) != Some("image")
-                && row.get("format").and_then(Value::as_str) != Some("mlx");
+            let llama = row.get("modality").and_then(Value::as_str) != Some("image") && !folder_model(&row);
             let check = llama.then(|| load_check(&row, engine)).flatten();
             let meets_min = llama.then(|| engine_meets_min_build(&row, engine)).flatten();
             let blocked = check.as_ref().is_some_and(LoadCheck::blocked);
