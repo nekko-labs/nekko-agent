@@ -5,9 +5,12 @@ import NekkoKit
 import NekkoProtocol
 import SwiftUI
 
-/// First run: what the app is, and how to connect (Tailscale first).
+/// First run: what the app is, and the two ways to reach a computer (decision 0128):
+/// sign in to Nekko Cloud and every computer on the account shows up with no pairing,
+/// or use Tailscale and pair this iPhone with a computer.
 struct WelcomeView: View {
     @Environment(AppModel.self) private var app
+    @Environment(CloudSync.self) private var cloud
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -19,13 +22,24 @@ struct WelcomeView: View {
                 Text("Your agent, in your pocket").font(.largeTitle.weight(.bold)).foregroundStyle(palette.ink)
                 Text("Drive Nekko Agent on your computer from this iPhone: follow chats as they stream, approve tools, answer questions and start new work. Everything is end-to-end encrypted between this phone and your computer.")
                     .foregroundStyle(palette.inkSoft)
-                TailscaleGuide()
-                // Synced chats are readable with no computer paired or online.
-                if app.prefs.onboarded {
+                card {
+                    Text("Connect with Nekko Cloud").font(.headline).foregroundStyle(palette.ink)
+                    Text("Sign in with the account you use on your computer. Every computer on it shows up here, from anywhere, with nothing to pair or install.")
+                        .font(.subheadline).foregroundStyle(palette.inkSoft).fixedSize(horizontal: false, vertical: true)
                     NavigationLink(value: Route.cloud) {
-                        Label("Read your synced chats with Nekko Cloud", systemImage: "lock.icloud")
+                        Label(cloud.phase == .signedOut ? String(localized: "Sign in to Nekko Cloud") : String(localized: "Open Nekko Cloud"),
+                              systemImage: "lock.icloud")
+                            .frame(maxWidth: .infinity).padding(.vertical, 6).foregroundStyle(palette.onAccent)
                     }
+                    .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("welcome.cloud")
+                }
+                card {
+                    TailscaleGuide()
+                    NavigationLink(value: Route.pair) {
+                        Label("Pair with your computer", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity).padding(.vertical, 6)
+                    }
+                    .buttonStyle(.bordered)
                 }
                 // No computer needed: chats can run on this iPhone, on a cloud provider (decision 0050).
                 // It is in beta and off for a new install: with no computer there is no Settings to
@@ -38,17 +52,6 @@ struct WelcomeView: View {
                 .accessibilityIdentifier("welcome.phoneModels")
             }
             .padding(20)
-        }
-        // Pinned so the one action stays on screen at the largest text sizes.
-        .safeAreaInset(edge: .bottom) {
-            NavigationLink(value: Route.pair) {
-                Label("Pair with your computer", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity).padding(.vertical, 6)
-                    .foregroundStyle(palette.onAccent)
-            }
-            .buttonStyle(.borderedProminent)
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
-            .background(.bar)
         }
         .navigationDestination(for: Route.self) { r in
             switch r {
@@ -69,10 +72,17 @@ struct WelcomeView: View {
         }
         .background { AppBackdrop() }
     }
+
+    private func card<C: View>(@ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 12, content: content)
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(palette.surface, in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(palette.line))
+    }
 }
 
-/// How to reach the computer: Tailscale (private, recommended). Nekko Cloud is
-/// shown as coming soon, as on the computer, until its relay is running.
+/// Pairing over Tailscale, for a phone without Nekko Cloud (or an owner who turned account devices off).
 struct TailscaleGuide: View {
     @Environment(\.palette) private var palette
     @State private var tailnet = Tailnet.isConnected
@@ -80,11 +90,11 @@ struct TailscaleGuide: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Connect over Tailscale (recommended)").font(.headline).foregroundStyle(palette.ink)
+            Text("Or pair over Tailscale").font(.headline).foregroundStyle(palette.ink)
             step(1, "Install Tailscale on your computer and this iPhone, and sign in to the same tailnet.")
             step(2, "In Nekko Agent on the computer: Settings → Remote access → Relay on this computer → Start relay, then Use this relay.")
             step(3, "Turn Remote access on and choose Pair a phone to show the pairing code.")
-            step(4, "Scan the code here. Traffic stays inside your tailnet (WireGuard) and is end-to-end encrypted on top.")
+            step(4, "Scan the code here. Traffic stays inside your tailnet (WireGuard) and is end-to-end encrypted on top. If you host your own wss:// relay, its pairing code works here too.")
             HStack(spacing: 8) {
                 Circle().fill(tailnet ? palette.success : palette.inkFaint).frame(width: 8, height: 8)
                 Text(tailnet ? "Tailscale is connected on this iPhone." : "Tailscale isn’t connected on this iPhone right now.")
@@ -94,19 +104,7 @@ struct TailscaleGuide: View {
                 Link("Get Tailscale for iPhone", destination: URL(string: "https://apps.apple.com/app/tailscale/id1470499037")!).font(.footnote)
                     .frame(minHeight: 44, alignment: .leading).contentShape(Rectangle())
             }
-            Divider().padding(.vertical, 4)
-            HStack(spacing: 8) {
-                Text("Nekko Cloud").font(.subheadline.weight(.semibold)).foregroundStyle(palette.inkFaint)
-                Text("Coming soon").font(.caption.weight(.medium)).foregroundStyle(palette.inkSoft)
-                    .padding(.horizontal, 8).padding(.vertical, 2)
-                    .background(palette.surface2, in: Capsule())
-            }
-            Text("Will connect your phone from anywhere with nothing to install. Not running yet, so use Tailscale for now. If you host your own wss:// relay, its pairing code works here too.")
-                .font(.footnote).foregroundStyle(palette.inkSoft)
         }
-        .padding(16)
-        .background(palette.surface, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(palette.line))
         .onAppear { tailnet = Tailnet.isConnected }
         // Back from the Tailscale app: show the new state.
         .onChange(of: phase) { _, p in if p == .active { tailnet = Tailnet.isConnected } }
@@ -176,7 +174,7 @@ struct PairView: View {
                 Section { Text(error).foregroundStyle(palette.danger).font(.footnote) }
             }
             NearbySection()
-            Section { TailscaleGuide().listRowInsets(EdgeInsets()) }
+            Section { TailscaleGuide().padding(.vertical, 4) }
         }
         .navigationTitle("Pair")
         .keyboardDoneButton()

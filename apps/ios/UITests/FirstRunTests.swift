@@ -2,27 +2,24 @@ import XCTest
 
 @MainActor
 final class FirstRunTests: XCTestCase {
-    /// A fresh install shows the welcome screen with pairing and the Tailscale guide,
-    /// and makes no connection before a computer is paired.
+    /// A fresh install shows the welcome screen with its two ways in (Nekko Cloud, or
+    /// pairing over Tailscale), and makes no connection before a computer is paired.
     func testWelcomeLeadsToPairing() {
         let app = XCUIApplication()
         app.launchArguments = ["-appLock", "NO", "-onboarded", "YES", "-uiTestReset", "YES"]
         app.launch()
         let pair = app.buttons["Pair with your computer"]
         XCTAssertTrue(pair.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["Connect over Tailscale (recommended)"].exists)
+        XCTAssertTrue(app.staticTexts["Connect with Nekko Cloud"].exists)
+        XCTAssertTrue(app.buttons["welcome.cloud"].exists)
+        XCTAssertTrue(app.staticTexts["Or pair over Tailscale"].exists)
         attach(app, "Welcome")
-        // At first launch the end of the guide sits under the pinned, translucent
-        // Pair bar, so the audit measures it against the bar. The same guide is
-        // audited fully visible on the pairing screen below.
-        let window = app.windows.firstMatch.frame
-        let barTop = pair.frame.minY - 12
-        let bar = CGRect(x: window.minX, y: barTop, width: window.width, height: window.maxY - barTop)
         // Known false positive: the audit reports the intro paragraph as low contrast on the
         // coloured ground (AppBackdrop's gradient) even in full ink, measured at 14.5:1 in the
         // capture; its soft ink measures 5:1 there. PaletteTests checks that ink on the wash.
         let intro = "Drive Nekko Agent on your computer from this iPhone: follow chats as they stream, approve tools, answer questions and start new work. Everything is end-to-end encrypted between this phone and your computer."
-        auditAccessibility(app, "welcome", ignoring: [intro], covered: bar)
+        auditAccessibility(app, "welcome", ignoring: [intro])
+        for _ in 0..<4 where !pair.isHittable { app.swipeUp() }
         pair.tap()
         let field = app.input("nekko-agent-pair:?relay=…")
         XCTAssertTrue(field.waitForExistence(timeout: 5))
@@ -70,8 +67,13 @@ final class FirstRunTests: XCTestCase {
         app.launch()
         let pair = app.buttons["Pair with your computer"]
         XCTAssertTrue(pair.waitForExistence(timeout: 10))
-        XCTAssertTrue(pair.isHittable)
         attach(app, "Welcome (accessibility XL text)")
+        // Both ways in scroll into reach whole (not clipped) at this size.
+        let cloud = app.buttons["welcome.cloud"]
+        for _ in 0..<4 where !cloud.isHittable { app.swipeUp() }
+        XCTAssertTrue(cloud.isHittable)
+        for _ in 0..<6 where !pair.isHittable { app.swipeUp() }
+        XCTAssertTrue(pair.isHittable)
         pair.tap()
         let field = app.input("nekko-agent-pair:?relay=…")
         if !field.waitForExistence(timeout: 5) { app.swipeUp() }
@@ -128,8 +130,8 @@ final class FirstRunTests: XCTestCase {
     }
 
     /// After a Tailscale pairing: the setup guide with its live checks (no tailnet
-    /// on the simulator, so both read as still to do), and the first-run guide's
-    /// Nekko Cloud row as coming soon, in each appearance.
+    /// on the simulator, so both read as still to do), and the welcome screen's
+    /// Nekko Cloud way in (no longer "coming soon"), in each appearance.
     func testTailscaleSetupGuideInLightAndDark() {
         for theme in uiTestThemes {
             let app = XCUIApplication()
@@ -149,10 +151,9 @@ final class FirstRunTests: XCTestCase {
             app.launch()
             let pair = app.buttons["Pair with your computer"]
             XCTAssertTrue(pair.waitForExistence(timeout: 10))
-            let soon = app.staticTexts["Coming soon"]
-            for _ in 0..<4 where !soon.isHittable { app.swipeUp() }
-            XCTAssertTrue(soon.exists, "Nekko Cloud is labelled coming soon")
-            attach(app, "\(theme)-welcome-cloud-coming-soon")
+            XCTAssertTrue(app.buttons["welcome.cloud"].exists, "Nekko Cloud is a way in")
+            XCTAssertFalse(app.staticTexts["Coming soon"].exists)
+            attach(app, "\(theme)-welcome-cloud")
             app.terminate()
         }
     }
