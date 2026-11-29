@@ -204,10 +204,18 @@ it("unregistered redirect_uri renders an error page and never redirects", async 
     expect(res.headers.location).toBeUndefined();
     expect(res.headers["content-type"]).toMatch(/^text\/html/);
   }
-  // A good client and URI but no PKCE goes back to the app with the error.
-  const noPkce = await app.inject({ method: "GET", url: `/oauth/authorize?${form({ response_type: "code", client_id: clientId, redirect_uri: CB, state: "s" })}`, headers: { host: HOST } });
-  expect(noPkce.statusCode).toBe(302);
-  expect(new URL(String(noPkce.headers.location)).searchParams.get("error")).toBe("invalid_request");
+  // A good client and URI with a bad response_type or no PKCE renders the error too: no redirect without the user.
+  const bad = [
+    { response_type: "code", client_id: clientId, redirect_uri: CB, state: "s" },
+    { response_type: "token", client_id: clientId, redirect_uri: CB, state: "s", code_challenge: challenge, code_challenge_method: "S256" },
+    { response_type: "code", client_id: clientId, redirect_uri: CB, state: "s", code_challenge: challenge, code_challenge_method: "plain" },
+  ];
+  for (const q of bad) {
+    const res = await app.inject({ method: "GET", url: `/oauth/authorize?${form(q)}`, headers: { host: HOST } });
+    expect(res.statusCode).toBe(400);
+    expect(res.headers.location).toBeUndefined();
+    expect(res.headers["content-type"]).toMatch(/^text\/html/);
+  }
 });
 
 it("wrong code_verifier is invalid_grant", async () => {

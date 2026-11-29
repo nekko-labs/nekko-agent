@@ -218,7 +218,7 @@ export async function registerHypergateOAuth(
     });
   });
 
-  // 1. Check the request, then ask for the email. A bad client or redirect URI never redirects.
+  // 1. Check the request, then ask for the email. No error here redirects.
   app.get("/oauth/authorize", { constraints, config: PER_IP }, async (req, reply) => {
     const q = req.query as Record<string, unknown>;
     const c = await client(q.client_id);
@@ -227,9 +227,9 @@ export async function registerHypergateOAuth(
       return render(reply, 400, "This app can't connect", "<p>The app sent a sign-in request Hypergate doesn't recognise. Remove the connector in the app and add it again.</p>");
     }
     const state = typeof q.state === "string" ? q.state : undefined;
-    if (q.response_type !== "code") return back(reply, redirectUri, { error: "unsupported_response_type", state });
-    if (q.code_challenge_method !== "S256" || typeof q.code_challenge !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(q.code_challenge)) {
-      return back(reply, redirectUri, { error: "invalid_request", state });
+    // Rendered, never redirected: an authorize link must not bounce a person to another site without them doing anything.
+    if (q.response_type !== "code" || q.code_challenge_method !== "S256" || typeof q.code_challenge !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(q.code_challenge)) {
+      return render(reply, 400, "This app can't connect", "<p>The app sent a sign-in request Hypergate can't use. Remove the connector in the app and add it again.</p>");
     }
     return render(reply, 200, "Connect to Hypergate", emailForm(sign({ k: "req", client_id: c.client_id, redirect_uri: redirectUri, code_challenge: q.code_challenge, state })), c.app_key);
   });

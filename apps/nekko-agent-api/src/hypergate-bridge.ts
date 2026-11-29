@@ -24,6 +24,7 @@ export interface HypergateBridgeOptions {
 /** Bridge options from the environment, or undefined (bridge off) without an OAuth secret. Fastify matches the full Host header, port included, so the host follows the base URL. */
 export function bridgeFromEnv(env: Record<string, string | undefined>): HypergateBridgeOptions | undefined {
   if (!env.HYPERGATE_OAUTH_SECRET) return undefined;
+  if (Buffer.byteLength(env.HYPERGATE_OAUTH_SECRET) < 32) throw new Error("HYPERGATE_OAUTH_SECRET must be at least 32 bytes (openssl rand -base64 32).");
   const baseUrl = env.HYPERGATE_MCP_BASE_URL || "https://mcp.hypergate.app";
   return { host: env.HYPERGATE_MCP_HOST || new URL(baseUrl).host, baseUrl, oauthSecret: env.HYPERGATE_OAUTH_SECRET };
 }
@@ -32,8 +33,15 @@ export function bridgeFromEnv(env: Record<string, string | undefined>): Hypergat
 const AUTH_MS = 5_000;
 /** Liveness, as in the relay: a half-open socket (a sleeping Mac, a dropped network) never closes by itself. */
 const PING_MS = 25_000;
+const PING_FRAME = JSON.stringify({ t: "ping" });
 const DEADLINE_MS = 55_000;
 const MAX_FRAME_BYTES = 5 * 1024 * 1024;
+/** Each socket that has not signed in yet can buffer a whole frame, and the memory gate doesn't see sockets. */
+const MAX_UNAUTHED = 8;
+/** /mcp: per IP before auth (random bearers share it), then per token. */
+const MCP_PER_IP = 1200;
+const MCP_PER_TOKEN = 300;
+const MINUTE = 60_000;
 const MCP_BODY_BYTES = 4 * 1024 * 1024;
 const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26"];
 const OFFLINE = "Your Mac's Hypergate is offline. Open Hypergate on your Mac and try again.";
@@ -67,17 +75,22 @@ export async function registerHypergateBridge(app: FastifyInstance, db: Db, feat
     app.get(`/${name}`, { constraints }, async (_req, reply) => reply.type(type).header("cache-control", "public, max-age=604800").send(bytes));
   }
 
+  /** Fixed one-minute windows per token hash; only tokens that authenticated get an entry, and the sweep drops old ones. */
+  const tokenHits = new Map<string, { until: number; n: number }>();
+  const overTokenLimit = (key: string) => {
+    const now = Date.now();
+    let w = tokenHits.get(key);
+    if (!w || w.until <= now) tokenHits.set(key, (w = { until: now + MINUTE, n: 0 }));
+    return ++w.n > MCP_PER_TOKEN;
+  };
+
   // Its own scope: /mcp reads JSON as text, to forward it byte for byte.
   await app.register(async (mcp) => {
     mcp.addContentTypeParser("application/json", { parseAs: "string" }, (_req, body, done) => done(null, body));
     await mcp.register(rateLimit, { global: false });
     mcp.route({ method: ["GET", "DELETE"], url: "/mcp", constraints, handler: async (_req, reply) => reply.code(405).header("allow", "POST").send({ error: "method-not-allowed" }) });
-    // Keyed by the bearer: Claude's and OpenAI's egress IPs are shared by everyone.
-    const keyGenerator = (req: FastifyRequest) => {
-      const token = bearerOf(req);
-      return token ? createHash("sha256").update(token).digest("hex") : req.ip;
-    };
-    mcp.post("/mcp", { constraints, bodyLimit: MCP_BODY_BYTES, config: { rateLimit: { max: 300, timeWindow: 60_000, keyGenerator } } }, async (req, reply) => {
+    // A high ceiling per IP: Claude's and OpenAI's egress IPs are shared by everyone, so the real limit is per token, after auth.
+    mcp.post("/mcp", { constraints, bodyLimit: MCP_BODY_BYTES, config: { rateLimit: { max: MCP_PER_IP, timeWindow: MINUTE } } }, async (req, reply) => {
       const token = bearerOf(req);
       let caller = token.startsWith("hga_")
         ? await accessCaller(db, token)
@@ -90,6 +103,7 @@ export async function registerHypergateBridge(app: FastifyInstance, db: Db, feat
       if (!caller) {
         return reply.code(401).header("www-authenticate", `Bearer resource_metadata="${opts.baseUrl}/.well-known/oauth-protected-resource"`).send({ error: "unauthorized" });
       }
+      if (overTokenLimit(createHash("sha256").update(token).digest("hex"))) return reply.code(429).send({ error: "rate-limited" });
       if (!(await hypergateAllowed(db, features, caller.userId))) return reply.code(403).send({ error: "coming-soon" });
       if (caller.grantId) {
         await db.query("update hypergate_oauth_grants set last_used_at = now() where id = $1 and (last_used_at is null or last_used_at < now() - interval '1 minute')", [caller.grantId]);
@@ -144,42 +158,58 @@ export async function registerHypergateBridge(app: FastifyInstance, db: Db, feat
         b.pinged = now;
         try {
           socket.ping();
+          // The Mac's browser-style WebSocket never sees protocol pings; this text frame lets it notice a dead socket.
+          socket.send(PING_FRAME);
         } catch { /* closing */ }
       }
     }
+    for (const [key, w] of tokenHits) if (w.until <= now) tokenHits.delete(key);
   }, PING_MS / 5);
   sweep.unref();
   app.addHook("onClose", async () => clearInterval(sweep));
 
-  app.get("/v1/hypergate/bridge", { websocket: true, constraints }, (socket, req) => {
-    const timer = setTimeout(() => socket.close(4401, "auth required"), AUTH_MS);
-    socket.once("close", () => clearTimeout(timer));
-    socket.once("message", async (data: Buffer) => {
-      clearTimeout(timer);
-      try {
-        let f: { t?: unknown; token?: unknown; machine?: unknown } | null = null;
+  let unauthed = 0;
+  // Its own scope for the per-IP upgrade limit.
+  await app.register(async (bridge) => {
+    await bridge.register(rateLimit, { global: false });
+    bridge.get("/v1/hypergate/bridge", { websocket: true, constraints, config: { rateLimit: { max: 30, timeWindow: MINUTE } } }, (socket, req) => {
+      if (unauthed >= MAX_UNAUTHED) return socket.close(1013, "busy");
+      unauthed++;
+      let counted = true;
+      const settled = () => {
+        if (counted) { counted = false; unauthed--; }
+      };
+      const timer = setTimeout(() => socket.close(4401, "auth required"), AUTH_MS);
+      socket.once("close", () => { clearTimeout(timer); settled(); });
+      socket.once("message", async (data: Buffer) => {
+        clearTimeout(timer);
         try {
-          f = JSON.parse(data.toString());
-        } catch { /* not JSON: refused below */ }
-        if (f?.t !== "auth" || typeof f.token !== "string") return socket.close(4401, "auth required");
-        const caller = await authenticateToken(db, f.token, "hypergate-bridge", req.server.accountGate);
-        if (!caller) return socket.close(4401, "unauthorized");
-        if (!(await hypergateAllowed(db, features, caller.userId))) return socket.close(4403, "coming-soon");
-        // The Mac hung up while it was checked.
-        if (socket.readyState !== socket.OPEN) return;
-        const machine = typeof f.machine === "string" ? f.machine.slice(0, 100) : "";
-        hub.attach(caller.userId, socket, machine);
-        const b = { seen: Date.now(), pinged: Date.now() };
-        beating.set(socket, b);
-        const alive = () => { b.seen = Date.now(); };
-        socket.on("pong", alive);
-        socket.on("message", alive);
-        socket.on("close", () => beating.delete(socket));
-        socket.send(JSON.stringify({ t: "hello", email: caller.email }));
-      } catch (e) {
-        req.log.error({ err: e }, "bridge auth failed");
-        socket.close(1011, "unavailable");
-      }
+          let f: { t?: unknown; token?: unknown; machine?: unknown } | null = null;
+          try {
+            f = JSON.parse(data.toString());
+          } catch { /* not JSON: refused below */ }
+          if (f?.t !== "auth" || typeof f.token !== "string") return socket.close(4401, "auth required");
+          const caller = await authenticateToken(db, f.token, "hypergate-bridge", req.server.accountGate);
+          if (!caller) return socket.close(4401, "unauthorized");
+          if (!(await hypergateAllowed(db, features, caller.userId))) return socket.close(4403, "coming-soon");
+          // The Mac hung up while it was checked.
+          if (socket.readyState !== socket.OPEN) return;
+          const machine = typeof f.machine === "string" ? f.machine.slice(0, 100) : "";
+          hub.attach(caller.userId, socket, machine);
+          const b = { seen: Date.now(), pinged: Date.now() };
+          beating.set(socket, b);
+          const alive = () => { b.seen = Date.now(); };
+          socket.on("pong", alive);
+          socket.on("message", alive);
+          socket.on("close", () => beating.delete(socket));
+          socket.send(JSON.stringify({ t: "hello", email: caller.email }));
+        } catch (e) {
+          req.log.error({ err: e }, "bridge auth failed");
+          socket.close(1011, "unavailable");
+        } finally {
+          settled();
+        }
+      });
     });
   });
   return hub;

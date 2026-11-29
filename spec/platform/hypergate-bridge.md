@@ -20,7 +20,7 @@ No request or reply body is stored or logged. Logs hold metadata only: app, stat
 - Authorization codes, access tokens (1 hour) and refresh tokens (60 days, rotated), only as SHA-256 hashes.
 - The Mac's bridge token, an ordinary `nk_` token with purpose `hypergate-bridge`.
 
-An app is keyed by the origin of its redirect URI, so Claude or ChatGPT registering again lands on the same grant. Revoking a grant, from the Mac or the account, invalidates its tokens at once.
+An app is keyed by the origin of its redirect URI, so Claude or ChatGPT registering again lands on the same grant. Revoking a grant invalidates its tokens at once. In v1 that happens from the Mac: deleting the app's agent in Hypergate sends a `revoke` frame. There is no revoke on the account page yet.
 
 ## The gate on `/mcp`
 

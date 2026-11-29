@@ -202,6 +202,49 @@ describe("bridge on the mcp host", () => {
     await expect(hub.call(id, { key: "k", name: "n" }, null, "{}")).rejects.toBeInstanceOf(CallTimeoutError);
   });
 
+  it("sends a ping text frame every 25 s to an attached socket", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "Date"] });
+    try {
+      await start();
+      const id = await user("sam@nekkolabs.com");
+      const { s } = await mac(id);
+      const next = frame(s);
+      vi.advanceTimersByTime(25_000);
+      expect(await next).toEqual({ t: "ping" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("refuses a 9th socket that has not signed in with 1013", async () => {
+    await start();
+    for (let i = 0; i < 8; i++) await opened(connect());
+    const ninth = connect();
+    expect(await closeCode(ninth)).toBe(1013);
+    // A slot frees once a socket has signed in (or gone).
+    const id = await user("sam@nekkolabs.com");
+    const signedIn = sockets[0];
+    const hello = frame(signedIn);
+    signedIn.send(JSON.stringify({ t: "auth", token: await issueToken(db, id, null, "hypergate-bridge"), machine: "m" }));
+    await hello;
+    await opened(connect());
+  });
+
+  it("rate-limits socket upgrades per IP", async () => {
+    await start();
+    for (let i = 0; i < 30; i++) {
+      const s = connect();
+      await opened(s);
+      const closed = closeCode(s);
+      s.close();
+      await closed;
+    }
+    const refused = connect();
+    refused.on("error", () => { /* refused upgrade: terminated in afterEach while still connecting */ });
+    const status = await new Promise<number>((r) => refused.once("unexpected-response", (_req, res) => r(res.statusCode ?? 0)));
+    expect(status).toBe(429);
+  });
+
   it("revoke frame calls onRevoke and revoked tells the Mac", async () => {
     await start();
     const id = await user("sam@nekkolabs.com");
@@ -365,6 +408,12 @@ describe("bridge on the mcp host", () => {
       expect((await post(await mcpToken("b@nekkolabs.com"), JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { x: "a".repeat(3 * 1024 * 1024) } }))).statusCode).toBe(200);
     });
 
+    it("random bearers share the per-IP ceiling", async () => {
+      await start();
+      for (let i = 0; i < 1200; i++) await post(`hga_${randomBytes(8).toString("hex")}`, rpc("ping", i));
+      expect((await post(await mcpToken(), rpc("ping", 1))).statusCode).toBe(429);
+    });
+
     it("rate limit is per bearer, not per IP", async () => {
       await start();
       const token = await mcpToken();
@@ -376,10 +425,15 @@ describe("bridge on the mcp host", () => {
 });
 
 describe("bridgeFromEnv", () => {
+  const s = "s".repeat(32);
   it("is off without a secret and follows the base URL's host, port included", () => {
     expect(bridgeFromEnv({})).toBeUndefined();
-    expect(bridgeFromEnv({ HYPERGATE_OAUTH_SECRET: "s" })?.host).toBe("mcp.hypergate.app");
-    expect(bridgeFromEnv({ HYPERGATE_OAUTH_SECRET: "s", HYPERGATE_MCP_BASE_URL: "http://127.0.0.1:4330" })?.host).toBe("127.0.0.1:4330");
-    expect(bridgeFromEnv({ HYPERGATE_OAUTH_SECRET: "s", HYPERGATE_MCP_HOST: "x.test" })?.host).toBe("x.test");
+    expect(bridgeFromEnv({ HYPERGATE_OAUTH_SECRET: s })?.host).toBe("mcp.hypergate.app");
+    expect(bridgeFromEnv({ HYPERGATE_OAUTH_SECRET: s, HYPERGATE_MCP_BASE_URL: "http://127.0.0.1:4330" })?.host).toBe("127.0.0.1:4330");
+    expect(bridgeFromEnv({ HYPERGATE_OAUTH_SECRET: s, HYPERGATE_MCP_HOST: "x.test" })?.host).toBe("x.test");
+  });
+
+  it("refuses a secret shorter than 32 bytes", () => {
+    expect(() => bridgeFromEnv({ HYPERGATE_OAUTH_SECRET: "s".repeat(31) })).toThrow(/HYPERGATE_OAUTH_SECRET must be at least 32 bytes/);
   });
 });
