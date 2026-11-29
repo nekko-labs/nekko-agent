@@ -3144,7 +3144,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                 {/* The reply being written: repaints once a frame on its own. */}
                 {imageMode
                   ? <ImageLiveTurn sessionId={sessionId} streaming={streaming} />
-                  : <LiveTurn sessionId={sessionId} held={held} prs={prs} priorPrUrls={priorPrUrls} onImageClick={setLightbox} pendingCallId={approval?.call.id} backgroundTasks={claudeBackground} />}
+                  : <LiveTurn sessionId={sessionId} held={held} prs={prs} priorPrUrls={priorPrUrls} onImageClick={setLightbox} pendingCallId={approval?.call.id} backgroundTasks={claudeBackground} worker={claudeCodeChat ? 'Claude Code' : undefined} />}
                 <LiveReplyStatus
                   sessionId={sessionId}
                   backgroundTasks={claudeBackground}

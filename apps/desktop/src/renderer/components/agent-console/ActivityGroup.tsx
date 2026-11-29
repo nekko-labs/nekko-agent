@@ -16,6 +16,9 @@ import { HoverTip } from '../HoverTip.js';
 import { MemoryCard } from './MemoryCard.js';
 import { ReasoningBlock } from './ReasoningBlock.js';
 import { useShown } from '../../simpleMode.js';
+import { NEKKO_WORKER, workingLine, type Worker } from './workingVerbs.js';
+
+const DEFAULT_WHO: Worker = { worker: NEKKO_WORKER, verb: 'working' };
 
 /** Running dots ahead of a live row's text, in a fixed box so nothing shifts. */
 export const LeadDots = () => <span className="dots dots-lead" aria-hidden="true" />;
@@ -32,7 +35,7 @@ export const LeadDots = () => <span className="dots dots-lead" aria-hidden="true
  * collapses to the old one-liner, so a 40-step turn doesn't take over the
  * transcript.
  */
-type ActivityGroupProps = { items: Activity[]; streaming?: boolean; turnRunning?: boolean; toolActivity?: LiveActivity; pendingCallId?: string };
+type ActivityGroupProps = { items: Activity[]; streaming?: boolean; turnRunning?: boolean; toolActivity?: LiveActivity; pendingCallId?: string; who?: Worker };
 
 /** Thoughts stay visible in conversation order, outside collapsible tool groups. */
 export const ActivityGroup = memo(function ActivityGroup({ items, ...props }: ActivityGroupProps) {
@@ -62,7 +65,7 @@ export const ActivityGroup = memo(function ActivityGroup({ items, ...props }: Ac
   return <>{parts}</>;
 });
 
-const ToolActivityGroup = memo(function ToolActivityGroup({ items, streaming = false, toolActivity, pendingCallId, turnRunning = streaming, stateKey = 'group-open' }: { stateKey?: string; items: Activity[]; streaming?: boolean; turnRunning?: boolean; toolActivity?: LiveActivity; pendingCallId?: string }) {
+const ToolActivityGroup = memo(function ToolActivityGroup({ items, streaming = false, toolActivity, pendingCallId, turnRunning = streaming, stateKey = 'group-open', who = DEFAULT_WHO }: { stateKey?: string; items: Activity[]; streaming?: boolean; turnRunning?: boolean; toolActivity?: LiveActivity; pendingCallId?: string; who?: Worker }) {
   // Open while the turn runs (watching it work is the point), folded away
   // afterwards so a finished transcript reads as answers. Remembered per row,
   // so scrolling a transcript row out of the window and back keeps it as left.
@@ -97,7 +100,9 @@ const ToolActivityGroup = memo(function ToolActivityGroup({ items, streaming = f
     && (tail?.kind === 'reasoning' || tail?.kind === 'tool');
   // Only the existing public reasoning event text, never provider carry/metadata.
   const publicReasoning = modelActive && tail?.kind === 'reasoning' ? tail.text : '';
-  const modelLabel = publicReasoning ? 'Thinking' : 'Waiting for model';
+  // Who has the floor and a verb for it, not a bare "Waiting for model".
+  const working = workingLine(who);
+  const modelLabel = publicReasoning ? 'Thinking' : working;
   const summary = paused
     ? 'Paused until this computer is free'
     : streaming
@@ -130,7 +135,7 @@ const ToolActivityGroup = memo(function ToolActivityGroup({ items, streaming = f
         {agents.length === 1 && <SubagentOpenButton call={agents[0].call} />}
       </div>
       {modelActive && <div className="ml-6 border-l border-line py-1 pl-2 text-ink-soft" data-model-activity>
-        <div className="flex items-center gap-2"><LeadDots /><span>{publicReasoning ? 'Thinking' : toolCount ? 'Tools finished. Waiting for the model…' : 'Waiting for the model…'}</span></div>
+        <div className="flex items-center gap-2"><LeadDots /><span>{publicReasoning ? 'Thinking' : toolCount ? `Tools finished. ${working}…` : `${working}…`}</span></div>
         {publicReasoning && <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap font-sans text-xs leading-relaxed" data-public-reasoning>{publicReasoning}</pre>}
       </div>}
       {tools.filter((it) => it.call.name === 'remember').map((it) => <MemoryCard key={it.call.id} call={it.call} result={it.result} />)}
