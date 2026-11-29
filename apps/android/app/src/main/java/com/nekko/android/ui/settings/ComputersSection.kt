@@ -152,7 +152,7 @@ internal fun PlusRow(label: String, modifier: Modifier = Modifier, onClick: () -
 
 /** A quiet row with an icon that opens a page, lined up with the avatar rows. */
 @Composable
-private fun QuietLinkRow(title: String, icon: ImageVector, detail: String?, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun QuietLinkRow(title: String, icon: ImageVector, detail: String?, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val p = Nekko.palette
     Row(
         modifier

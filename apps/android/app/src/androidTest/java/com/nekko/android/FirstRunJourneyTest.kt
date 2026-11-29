@@ -84,8 +84,43 @@ class FirstRunJourneyTest {
         assertFalse("Continue with alerts off turns Notify me off", prefs.get(Notices.NEEDS_YOU) || prefs.get(Notices.FINISHED))
     }
 
+    /** Step 2 offers both ways in (decision 0128); Connect with Nekko Cloud opens the sign-in. */
+    @Test fun welcomeOffersNekkoCloud() {
+        toWelcome(shots = false)
+        compose.onAllNodes(hasText("Connect with Nekko Cloud")).onFirst().assertExists()
+        compose.onAllNodes(hasText("Or pair over Tailscale")).onFirst().assertExists()
+        compose.onAllNodes(hasText("Pair a computer")).onFirst().assertExists()
+        shot("2-welcome-cloud")
+        compose.onNodeWithTag("welcome.cloud").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Continue with Google")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("cloud.email").assertExists()
+        settle()
+        shot("2b-cloud-sign-in")
+    }
+
     /** Steps 1 to 3, leaving step 3 on screen. */
     private fun journey(shots: Boolean): PhonePrefs {
+        val prefs = toWelcome(shots)
+        compose.onAllNodes(hasText("Pair a computer")).onFirst().performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Pairing link")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasText("Pairing link")).onFirst().performTextInput(link)
+        settle()
+        compose.onAllNodes(hasText("Pair")).onFirst().performClick()
+        // The celebration covers everything until it goes; Let's go closes it early.
+        val celebrating = { compose.onAllNodesWithTag("pairSuccess.done").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { celebrating() || compose.onAllNodes(hasText("Step 3 of 3")).fetchSemanticsNodes().isNotEmpty() }
+        if (shots && celebrating()) shot("3-paired")
+        if (celebrating()) compose.onNodeWithTag("pairSuccess.done").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("pairSuccess").fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodes(hasText("Step 3 of 3")).fetchSemanticsNodes().isNotEmpty() }
+        settle()
+        if (shots) shot("4-notifications")
+        assertFalse(prefs.get(FirstRun.DONE))
+        return prefs
+    }
+
+    /** Step 1, Continue, and the welcome (step 2) on screen. */
+    private fun toWelcome(shots: Boolean): PhonePrefs {
         val prefs = PhonePrefs(object : PrefStore {
             val map = HashMap<String, String>()
             override fun getString(name: String) = map[name]
@@ -112,21 +147,6 @@ class FirstRunJourneyTest {
         compose.waitUntil(5_000) { compose.onAllNodes(hasText("Step 2 of 3")).fetchSemanticsNodes().isNotEmpty() }
         settle()
         if (shots) shot("2-pair")
-        compose.onAllNodes(hasText("Pair a computer")).onFirst().performClick()
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Pairing link")).fetchSemanticsNodes().isNotEmpty() }
-        compose.onAllNodes(hasText("Pairing link")).onFirst().performTextInput(link)
-        settle()
-        compose.onAllNodes(hasText("Pair")).onFirst().performClick()
-        // The celebration covers everything until it goes; Let's go closes it early.
-        val celebrating = { compose.onAllNodesWithTag("pairSuccess.done").fetchSemanticsNodes().isNotEmpty() }
-        compose.waitUntil(10_000) { celebrating() || compose.onAllNodes(hasText("Step 3 of 3")).fetchSemanticsNodes().isNotEmpty() }
-        if (shots && celebrating()) shot("3-paired")
-        if (celebrating()) compose.onNodeWithTag("pairSuccess.done").performClick()
-        compose.waitUntil(5_000) { compose.onAllNodesWithTag("pairSuccess").fetchSemanticsNodes().isEmpty() }
-        compose.waitUntil(10_000) { compose.onAllNodes(hasText("Step 3 of 3")).fetchSemanticsNodes().isNotEmpty() }
-        settle()
-        if (shots) shot("4-notifications")
-        assertFalse(prefs.get(FirstRun.DONE))
         return prefs
     }
 
