@@ -411,6 +411,34 @@ fn add_kv_layout(stored: &mut Map<String, Value>, p: &str) -> bool {
     changed
 }
 
+/// An index row may have been recorded during an incomplete download or by an
+/// older reader. Retry once per file version, without rereading unchanged bad
+/// headers on every poll. Successful recovery retains the existing row ID.
+fn recover_unreadable(root: &Root, p: &str, name: Option<&str>, row: &mut Map<String, Value>, now: f64) -> bool {
+    if row.get("readable") != Some(&Value::Bool(false)) {
+        return false;
+    }
+    type FileVersion = (u64, Option<SystemTime>);
+    static FAILED: LazyLock<Mutex<HashMap<String, FileVersion>>> = LazyLock::new(Default::default);
+    let Ok(meta) = std::fs::metadata(p) else { return false };
+    let version = (meta.len(), meta.modified().ok());
+    if FAILED.lock().is_ok_and(|failed| failed.get(p) == Some(&version)) {
+        return false;
+    }
+    let Some(meta) = gguf::read_metadata(p) else {
+        if let Ok(mut failed) = FAILED.lock() {
+            failed.insert(p.to_string(), version);
+        }
+        return false;
+    };
+    if let Ok(mut failed) = FAILED.lock() {
+        failed.remove(p);
+    }
+    let fresh = describe_with(root, p, name, Some(&meta), now);
+    row.extend(fresh.into_iter().filter(|(key, _)| !matches!(key.as_str(), "id" | "addedAt")));
+    true
+}
+
 /// Which header checks a stored row has been through. Bump it when a check is
 /// added (an unknown tensor type and a minimum engine build are the first):
 /// rows below it are read once more, and then carry the answer in the index.
@@ -1107,7 +1135,11 @@ pub fn list(cfg: &LibraryConfig) -> Result<Vec<Value>, String> {
             }
             seen_paths.insert(lower(&p));
             let mut stored = match by_file.get(&p) {
-                Some(s) if s.get("folderId") == Some(&root.id) => s.clone(),
+                Some(s) if s.get("folderId") == Some(&root.id) => {
+                    let mut cached = s.clone();
+                    dirty |= recover_unreadable(root, &p, name.as_deref(), &mut cached, cfg.now);
+                    cached
+                }
                 _ => {
                     dirty = true;
                     describe(root, &p, name.as_deref(), cfg.now)
