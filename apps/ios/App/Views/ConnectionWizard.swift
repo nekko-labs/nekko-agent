@@ -22,7 +22,7 @@ struct WelcomeView: View {
                         ConnectionIllustration()
                             .frame(maxWidth: 380)
                             .frame(maxWidth: .infinity)
-                            .padding(.bottom, 20)
+                            .padding(.bottom, 26)
                     }
                     panel {
                         Group {
@@ -199,41 +199,72 @@ struct WelcomeView: View {
     }
 }
 
-/// A static, theme-aware topology: one phone, a locked cloud, and three computers.
+/// A phone sends data through a golden Nekko Cloud to three computers.
 private struct ConnectionIllustration: View {
     @Environment(\.palette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+
+    private var flows: Bool { !reduceMotion && scenePhase == .active }
 
     var body: some View {
-        VStack(spacing: 0) {
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !flows)) { timeline in
+            let phase = flows ? timeline.date.timeIntervalSinceReferenceDate
+                .truncatingRemainder(dividingBy: 1.5) * 6 : 0
             Canvas { context, size in
                 let scale = min(size.width / 300, size.height / 110)
                 var ctx = context
                 ctx.translateBy(x: (size.width - 300 * scale) / 2, y: (size.height - 110 * scale) / 2)
                 ctx.scaleBy(x: scale, y: scale)
-                let link = Path { p in
-                    p.move(to: CGPoint(x: 59, y: 55)); p.addLine(to: CGPoint(x: 120, y: 55))
-                    p.move(to: CGPoint(x: 179, y: 55)); p.addLine(to: CGPoint(x: 204, y: 55))
-                    p.move(to: CGPoint(x: 204, y: 22)); p.addLine(to: CGPoint(x: 204, y: 88))
+                let links = Path { p in
+                    p.move(to: CGPoint(x: 59, y: 55))
+                    p.addLine(to: CGPoint(x: 106, y: 55))
                     for y in [22.0, 55, 88] {
-                        p.move(to: CGPoint(x: 204, y: y)); p.addLine(to: CGPoint(x: 237, y: y))
+                        p.move(to: CGPoint(x: 194, y: 55))
+                        p.addLine(to: CGPoint(x: 204, y: 55))
+                        if y != 55 { p.addLine(to: CGPoint(x: 204, y: y)) }
+                        p.addLine(to: CGPoint(x: 237, y: y))
                     }
                 }
-                ctx.stroke(link, with: .color(palette.running), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [2, 4]))
-                func icon(_ name: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat, color: Color) {
-                    let text = Text(Image(systemName: name)).font(.system(size: size, weight: .light))
+                ctx.stroke(links, with: .color(palette.inkSoft.opacity(0.48)),
+                           style: StrokeStyle(lineWidth: 1, lineCap: .round, dash: [1, 2]))
+                if flows {
+                    ctx.stroke(links, with: .color(palette.ink.opacity(0.45)),
+                               style: StrokeStyle(lineWidth: 1.4, lineCap: .round, dash: [2, 7], dashPhase: -phase))
+                }
+                let cloud = Path { p in
+                    p.move(to: CGPoint(x: 124, y: 78))
+                    p.addCurve(to: CGPoint(x: 121, y: 40), control1: CGPoint(x: 97, y: 78), control2: CGPoint(x: 96, y: 43))
+                    p.addCurve(to: CGPoint(x: 146, y: 20), control1: CGPoint(x: 124, y: 27), control2: CGPoint(x: 134, y: 20))
+                    p.addCurve(to: CGPoint(x: 173, y: 39), control1: CGPoint(x: 159, y: 20), control2: CGPoint(x: 169, y: 28))
+                    p.addCurve(to: CGPoint(x: 176, y: 78), control1: CGPoint(x: 205, y: 39), control2: CGPoint(x: 205, y: 78))
+                    p.closeSubpath()
+                }
+                let gold = Color(red: 0.97, green: 0.77, blue: 0.34)
+                let goldInk = Color(red: 0.33, green: 0.19, blue: 0.08)
+                ctx.fill(cloud, with: .linearGradient(
+                    Gradient(colors: [Color(red: 1, green: 0.89, blue: 0.56), gold]),
+                    startPoint: CGPoint(x: 150, y: 20), endPoint: CGPoint(x: 150, y: 78)))
+                ctx.stroke(cloud, with: .color(Color(red: 0.66, green: 0.39, blue: 0.10)),
+                           style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
+
+                func draw(_ text: Text, x: CGFloat, y: CGFloat, color: Color) {
                     var symbol = ctx.resolve(text)
                     symbol.shading = .color(color)
                     ctx.draw(symbol, at: CGPoint(x: x, y: y))
                 }
+                func icon(_ name: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat, color: Color) {
+                    draw(Text(Image(systemName: name)).font(.system(size: size, weight: .light)), x: x, y: y, color: color)
+                }
                 icon("iphone", 43, 55, 45, color: palette.ink)
-                icon("lock.icloud", 149, 52, 48, color: palette.running)
+                icon("lock.fill", 150, 43, 17, color: goldInk)
+                draw(Text(verbatim: "Nekko").font(.system(size: 14, weight: .bold)), x: 150, y: 62, color: goldInk)
                 icon("desktopcomputer", 256, 22, 28, color: palette.ink)
                 icon("laptopcomputer", 256, 55, 28, color: palette.ink)
                 icon("server.rack", 256, 88, 25, color: palette.ink)
             }
-            .frame(height: 110)
-            Text("Nekko Cloud").font(.caption.weight(.medium)).foregroundStyle(palette.inkSoft)
         }
+        .frame(height: 110)
         .accessibilityHidden(true)
     }
 }
