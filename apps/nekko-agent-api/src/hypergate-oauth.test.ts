@@ -149,6 +149,9 @@ it("register rejects mixed-origin redirect_uris", async () => {
   expect(body.redirect_uris).toEqual([CB]);
   expect(body.token_endpoint_auth_method).toBe("none");
   expect(body.client_secret).toBeUndefined();
+  // Zero-width and bidi format characters are dropped.
+  expect((await register([CB], "Cl\u200baude\u202e\u2066")).json().client_name).toBe("Claude");
+  expect((await db.query<{ client_name: string }>("select client_name from hypergate_oauth_clients where client_name like 'Cl%'")).rows).toEqual([{ client_name: "Claude" }]);
   const confidential = (await register([CB], "", { token_endpoint_auth_method: "client_secret_post" })).json();
   expect(confidential.client_name).toBe("claude.ai");
   expect(confidential.client_secret).toMatch(/^.{40,}$/);
@@ -173,6 +176,8 @@ it("full flow: register → authorize → email → code → consent → token �
   expect(first.headers["content-security-policy"]).toBe("default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self' https://claude.ai; frame-ancestors 'none'");
   const { code, verifier, to, consent } = await authorize(clientId);
   expect(consent.body).toContain("Claude &lt;b&gt; wants to use Hypergate on Ada&#39;s Mac");
+  // The name is the app's own claim; the redirect host is what decides where the code goes.
+  expect(consent.body).toContain("You'll be sent back to <strong>claude.ai</strong>");
   expect(`${to.origin}${to.pathname}`).toBe(CB);
   expect(to.searchParams.get("state")).toBe("st/ate=1&x");
   expect(code).toMatch(/^[A-Za-z0-9_-]{43}$/);

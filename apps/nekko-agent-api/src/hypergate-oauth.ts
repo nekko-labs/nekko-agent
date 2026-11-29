@@ -92,7 +92,8 @@ const fieldsOf = (body: unknown): Record<string, string> => {
   if (!body || typeof body !== "object") return {};
   return Object.fromEntries(Object.entries(body).filter((e): e is [string, string] => typeof e[1] === "string"));
 };
-const cleanName = (v: unknown) => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, " ").trim().replace(/\s+/g, " ").slice(0, 60).trim() : "");
+// Format characters (zero-width, bidi overrides) go: the name is shown on the consent page.
+const cleanName = (v: unknown) => (typeof v === "string" ? v.replace(/\p{Cf}/gu, "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().replace(/\s+/g, " ").slice(0, 60).trim() : "");
 
 const STYLE = `:root{--ink:#000;--muted:#52525e;--bg:#fbf6f8;--accent:#5a2352}
 @media (prefers-color-scheme:dark){:root{--ink:#fff;--muted:#a3a1b0;--bg:#0c0c11;--accent:#c99bb3}}
@@ -286,7 +287,8 @@ export async function registerHypergateOAuth(
     const online = hub.online(userId);
     const status = online ? `${escape(online.machine || "Your Mac")} is online.` : "Your Mac is offline right now; you can still connect.";
     return render(reply, 200, `${c.client_name} wants to use Hypergate on ${online?.machine || "your Mac"}`,
-      `<p>${status}</p><p>Signed in as ${escape(identity.email)}.</p><form method="post" action="/oauth/authorize/consent">${hiddenInput("consent", sign({ ...r, k: "consent", userId }))}<button type="submit" name="decision" value="allow">Allow</button><button type="submit" name="decision" value="deny" class="quiet">Deny</button></form>`,
+      // The name is whatever the app registered; the host is the one fact that says where the code goes.
+      `<p>You'll be sent back to <strong>${escape(new URL(c.app_key).host)}</strong>.</p><p>${status}</p><p>Signed in as ${escape(identity.email)}.</p><form method="post" action="/oauth/authorize/consent">${hiddenInput("consent", sign({ ...r, k: "consent", userId }))}<button type="submit" name="decision" value="allow">Allow</button><button type="submit" name="decision" value="deny" class="quiet">Deny</button></form>`,
       origin);
   });
 
