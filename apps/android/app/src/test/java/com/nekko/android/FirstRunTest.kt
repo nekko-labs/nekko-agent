@@ -20,7 +20,7 @@ class FirstRunTest {
         FirstRun.finish(p, allowNotifications = true)
         assertTrue(p.get(FirstRun.DONE))
         assertFalse(p.get(FirstRun.NOTIFY_STEP))
-        assertTrue("Notify me stays on", p.get(Notices.NEEDS_YOU) && p.get(Notices.FINISHED) && p.get(Notices.FAILED))
+        assertTrue("Notify me stays on", p.get(Notices.NEEDS_YOU) && p.get(Notices.FINISHED) && p.get(Notices.FAILED) && p.get(Notices.RUNNERS))
     }
 
     @Test
@@ -29,7 +29,7 @@ class FirstRunTest {
         FirstRun.paired(p)
         FirstRun.finish(p, allowNotifications = false)
         assertTrue(p.get(FirstRun.DONE))
-        assertFalse(p.get(Notices.NEEDS_YOU) || p.get(Notices.FINISHED) || p.get(Notices.FAILED))
+        assertFalse(p.get(Notices.NEEDS_YOU) || p.get(Notices.FINISHED) || p.get(Notices.FAILED) || p.get(Notices.RUNNERS))
     }
 
     @Test

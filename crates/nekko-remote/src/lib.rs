@@ -35,7 +35,7 @@ pub mod socket;
 pub mod step_up;
 pub mod step_up_register;
 
-pub use agent::{AgentCore, Out, PUSH_TEST_CHANNEL, RELAYED_EVENTS};
+pub use agent::{AgentCore, Out, PUSH_TEST_CHANNEL, RELAYED_EVENTS, RUNNER_ALERT};
 pub use phone::{Activity, DeviceAccess, Devices, PhoneDevice};
 pub use phone_terminal::PhoneTerminals;
 pub use service::{CHANNELS, Clock, Link, LinkHandle, RemoteService, Verifier, system_clock};

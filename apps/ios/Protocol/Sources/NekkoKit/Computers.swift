@@ -219,6 +219,8 @@ public final class ComputersStore {
     public internal(set) var attention: [String: AttentionState] = [:]
     /// All computer events for system notifications, separate from active-chat subscribers.
     public var onComputerEvent: ((String, AgentEvent) -> Void)?
+    /// A fleet runner alert from a computer: its id, title and body (`Events.runnerAlert`).
+    public var onRunnerAlert: ((_ computerId: String, _ id: String, _ title: String, _ body: String) -> Void)?
     /// Each listed chat's pull requests (`pr:sessionList`) for its row: only chats whose transcript names one.
     public private(set) var rowPrs: [String: [PullRequest]] = [:]
     /// When each chat's row PRs were asked for, and the links it named then.
@@ -1009,6 +1011,10 @@ public final class ComputersStore {
         case .event(let channel, let payload):
             if channel == Events.appearanceUpdated {
                 appearance = Appearance.from(payload)
+                return
+            }
+            if channel == Events.runnerAlert {
+                if let id = payload.str("id") { onRunnerAlert?(computerId, id, payload.str("title") ?? "", payload.str("body") ?? "") }
                 return
             }
             if channel == TerminalChannels.event {

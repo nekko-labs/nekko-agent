@@ -59,6 +59,8 @@ final class AppModel {
     var pendingLink: PairingLink?
     /// A chat to open (notification tap, Live Activity tap, `nekko-agent://chat/<id>`).
     var openChat: String?
+    /// A computer's page to open (a CI runner alert's tap).
+    var openComputer: String?
     /// `nekko-agent://chat/<id>?listen=1` (the card's mic on iOS 17): that chat's composer starts listening once.
     var listenIn: String?
     /// `nekko-agent://chat/<id>?alwaysAllow=<call id>` (the notification's or the
@@ -236,6 +238,11 @@ final class AppModel {
         IntentRouter.approve = { [weak self] sid, callId, allow in await self?.answerApproval(sid, callId, allow) }
         IntentRouter.stop = { [weak self] sid in await self?.stopChat(sid) }
         store.onComputerEvent = { [weak self] id, e in self?.onEvent(e, computerId: id) }
+        // Out of sight only, like a finished reply: the computer page shows the runners.
+        store.onRunnerAlert = { [weak self] computerId, id, title, body in
+            guard let self, !self.foreground, self.prefs.wants(.runner) else { return }
+            self.notifier.postRunner(id: id, title: title, body: body, computerId: computerId, hideContent: self.prefs.appLock)
+        }
         notifier.onFocusComputer = { [weak self] id in
             guard let self, id != self.store.activeId, self.store.computers.contains(where: { $0.id == id }) else { return }
             self.store.connect(id)
@@ -244,6 +251,12 @@ final class AppModel {
             guard let self, let chat = self.store.chats(on: nil).first(where: { E2E.activityTag($0.id) == tag }) else { return }
             self.store.focus(chat: chat.id)
             self.openChat = chat.id
+        }
+        notifier.onOpenComputer = { [weak self] id in
+            guard let self else { return }
+            let known = id.flatMap { id in self.store.computers.first { $0.id == id } }
+            if let known, known.id != self.store.activeId { self.store.connect(known.id) }
+            self.openComputer = known?.id ?? self.store.activeId
         }
         notifier.onRemote = { [weak self] info in self?.receivedRemoteNotification(info) }
         notifier.wants = { [weak self] kind in kind == .test || self?.prefs.wants(kind) == true }
@@ -778,6 +791,7 @@ final class AppModel {
         case .needsYou: prefs.notifyNeedsYou = on
         case .finished: prefs.notifyFinished = on
         case .failed: prefs.notifyFailed = on
+        case .runner: prefs.notifyRunners = on
         case .test: return
         }
         Task { await refreshNotificationPermission() }

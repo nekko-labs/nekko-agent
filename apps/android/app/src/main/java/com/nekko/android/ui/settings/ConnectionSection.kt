@@ -72,7 +72,8 @@ fun ConnectionSection(deps: SettingsDeps) {
     val needsYou by deps.phonePrefs.flow(Notices.NEEDS_YOU).collectAsStateWithLifecycle()
     val finished by deps.phonePrefs.flow(Notices.FINISHED).collectAsStateWithLifecycle()
     val failed by deps.phonePrefs.flow(Notices.FAILED).collectAsStateWithLifecycle()
-    val notify = needsYou || finished || failed
+    val runners by deps.phonePrefs.flow(Notices.RUNNERS).collectAsStateWithLifecycle()
+    val notify = needsYou || finished || failed || runners
     var testNote by remember { mutableStateOf<String?>(null) }
     val keepList by deps.phonePrefs.flow(ChatListFiles.ENABLED).collectAsStateWithLifecycle()
     val keepChats by deps.phonePrefs.flow(OfflineFileStore.KEEP_TRANSCRIPTS).collectAsStateWithLifecycle()
@@ -143,10 +144,12 @@ fun ConnectionSection(deps: SettingsDeps) {
                 Triple(Notices.NEEDS_YOU, R.string.settings_notify_needs_you, R.string.settings_notify_needs_you_detail),
                 Triple(Notices.FINISHED, R.string.settings_notify_finished, R.string.settings_notify_finished_detail),
                 Triple(Notices.FAILED, R.string.settings_notify_failed, R.string.settings_notify_failed_detail),
+                Triple(Notices.RUNNERS, R.string.settings_notify_runners, R.string.settings_notify_runners_detail),
             )) {
                 val on = when (key) {
                     Notices.NEEDS_YOU -> needsYou
                     Notices.FINISHED -> finished
+                    Notices.RUNNERS -> runners
                     else -> failed
                 }
                 SwitchRow(

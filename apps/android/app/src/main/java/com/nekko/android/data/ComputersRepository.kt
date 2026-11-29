@@ -3,6 +3,7 @@ package com.nekko.android.data
 import com.nekko.protocol.ConnectionLog
 import com.nekko.protocol.NetworkPath
 import com.nekko.protocol.RouteChoice
+import com.nekko.protocol.RunnerAlert
 import com.nekko.protocol.Tailnet
 import com.nekko.protocol.RelayHint
 import com.nekko.protocol.DenyReason
@@ -305,6 +306,10 @@ class ComputersRepository(
     private val _events = MutableSharedFlow<AgentEvent>(extraBufferCapacity = 512)
     /** Every `agent:event` from the active computer. Chat screens filter by session. */
     val events: SharedFlow<AgentEvent> = _events.asSharedFlow()
+
+    private val _runnerAlerts = MutableSharedFlow<Pair<String, RunnerAlert>>(extraBufferCapacity = 16)
+    /** Fleet CI runner alerts (decision 0064) from any connected computer, with its id. */
+    val runnerAlerts: SharedFlow<Pair<String, RunnerAlert>> = _runnerAlerts.asSharedFlow()
 
     /**
      * What is open over each chat (Git, the Terminals), by chat id. Kept here,
@@ -612,6 +617,10 @@ class ComputersRepository(
             launch {
                 c.events.collect { (channel, payload) ->
                     if (client !== c) return@collect
+                    if (channel == RunnerAlert.EVENT) {
+                        RunnerAlert.from(payload)?.let { _runnerAlerts.emit(id to it) }
+                        return@collect
+                    }
                     if (channel == TerminalChannels.EVENT) {
                         TerminalEvent.from(payload)?.let { _terminalEvents.emit(it) }
                         return@collect
@@ -771,7 +780,12 @@ class ComputersRepository(
             launch { c.welcome.collect { if (hadCode) dropPairCode(id) } }
             launch {
                 c.events.collect { (channel, payload) ->
-                    if (links[id] !== link || channel != Events.AGENT_EVENT) return@collect
+                    if (links[id] !== link) return@collect
+                    if (channel == RunnerAlert.EVENT) {
+                        RunnerAlert.from(payload)?.let { _runnerAlerts.emit(id to it) }
+                        return@collect
+                    }
+                    if (channel != Events.AGENT_EVENT) return@collect
                     val e = AgentEvent.from(payload) ?: return@collect
                     updatePeer(id) { p -> p.copy(activity = ActivityTracker.next(p.activity, e), attention = p.attention.next(e)) }
                     // The list stays fresh when a turn ends there, as the active computer's does.

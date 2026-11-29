@@ -17,6 +17,9 @@ sealed interface DeepLink {
     /** Text shared from another app (the text itself waits in ShareInbox): open New chat. */
     data object Share : DeepLink
 
+    /** `nekko-agent://computer/<id>`: that paired computer's page (a CI runner alert's tap). */
+    data class Computer(val id: String) : DeepLink
+
     /** `nekko-agent://new`: open New chat (the launcher's "New chat" shortcut). */
     data object NewChat : DeepLink
 
@@ -34,6 +37,7 @@ sealed interface DeepLink {
                 s == "nekko-agent-pair" -> Pair(raw)
                 s == "nekko-agent" && raw.contains("relay=") -> Pair(raw)
                 s == "nekko-agent" && host == "chat" && path.isNotEmpty() -> Chat(path.first(), alwaysAllow?.takeIf { it.isNotEmpty() })
+                s == "nekko-agent" && host == "computer" && path.isNotEmpty() -> Computer(path.first())
                 s == "nekko-agent" && host == "new" -> NewChat
                 s == "nekko-agent" && host == "openrouter-key" -> OpenRouterKey(raw)
                 s == "nekko-agent" && host == "chatgpt-signed-in" -> ChatGptSignedIn

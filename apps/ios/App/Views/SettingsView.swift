@@ -315,6 +315,8 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settings.notify.finished")
                 Toggle("Failed replies", isOn: Binding(get: { prefs.notifyFailed }, set: { app.setNotify(.failed, $0) }))
                     .accessibilityIdentifier("settings.notify.failed")
+                Toggle("CI runners", isOn: Binding(get: { prefs.notifyRunners }, set: { app.setNotify(.runner, $0) }))
+                    .accessibilityIdentifier("settings.notify.runners")
                 Button {
                     testing = true
                     Task {

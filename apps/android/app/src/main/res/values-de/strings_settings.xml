@@ -52,6 +52,8 @@
     <string name="settings_notify_finished_detail">Eine Antwort auf deinem Computer ist fertig</string>
     <string name="settings_notify_failed">Fehlgeschlagene Antworten</string>
     <string name="settings_notify_failed_detail">Eine Antwort endete mit einem Fehler</string>
+    <string name="settings_notify_runners">CI-Runner</string>
+    <string name="settings_notify_runners_detail">Ein Mac deiner Organisation ging mitten in einem Job offline oder ein Runner braucht Aufmerksamkeit</string>
     <string name="settings_test_shown">Von der App angezeigt. Bis Nekko Agent Push an Android senden kann, kommen Mitteilungen, während die App geöffnet ist oder im Hintergrund läuft.</string>
     <string name="settings_test_off">Mitteilungen für Nekko sind auf diesem Telefon aus. Erlaube sie unten.</string>
     <string name="settings_send_test">Testmitteilung senden</string>
