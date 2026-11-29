@@ -56,7 +56,7 @@ export function wantsAlternative(model: Pick<LocalModel, 'sourceRepo' | 'loadChe
  */
 export function runnableAlternative(model: Row, repo: CatalogModelDetail | null | undefined, have: readonly string[] = []): RunnableAlternative | null {
   if (!wantsAlternative(model) || !repo || repo.id.toLowerCase() !== model.sourceRepo!.toLowerCase()) return null;
-  const files = repo.quants.filter((q) => q.format !== 'mlx');
+  const files = repo.quants.filter((q) => !q.format);
   const mine = fileName(model.path);
   if (!files.some((q) => fileName(q.file) === mine)) return null;
   const onDisk = new Set(have);

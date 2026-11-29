@@ -658,7 +658,14 @@ impl Table {
                         ctx.server.model.unload(&id).await;
                     }
                 }
-                ctx.library.clone().route(channel, &args).await
+                let id = args.first().map(nekko_js::display).unwrap_or_default();
+                let checkpoint = channel == "engine:deleteModel"
+                    && matches!(ctx.library.find(&id).await, Ok(Some(m)) if m["format"] == "safetensors");
+                let out = ctx.library.clone().route(channel, &args).await;
+                if checkpoint && matches!(&out, Ok(v) if v["ok"] == true) {
+                    ctx.installs.forget_airllm_layers(&id);
+                }
+                out
             }),
         );
         t.add(

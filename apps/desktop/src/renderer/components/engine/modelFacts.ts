@@ -39,7 +39,7 @@ export function localTypeLabel(model: LocalModel): string {
 /** What is wrong with a model on disk, worst first, or null when nothing is. */
 export type ModelProblem = { text: string; tone: 'danger' | 'warning'; detail: string };
 
-export function modelProblem(m: Pick<LocalModel, 'lastLoadError' | 'modality' | 'hasProjector' | 'readable' | 'format' | 'mlxRunnable' | 'name' | 'loadCheck'> & { loaded?: boolean }): ModelProblem | null {
+export function modelProblem(m: Pick<LocalModel, 'lastLoadError' | 'modality' | 'hasProjector' | 'readable' | 'format' | 'mlxRunnable' | 'airllmRunnable' | 'airllmNote' | 'name' | 'loadCheck'> & { loaded?: boolean }): ModelProblem | null {
   if (m.lastLoadError && !m.loaded) return { text: 'Last load failed', tone: 'danger', detail: m.lastLoadError };
   const unsupported = m.modality === 'image' ? undefined : cannotLoadReason(m as LocalModel);
   // An engine too old for the file is fixed by a newer engine, so it says that rather than "Can't run here".

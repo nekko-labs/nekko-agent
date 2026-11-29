@@ -330,6 +330,34 @@ pub fn mlx_args(model: &Value, port: &str, params: &Value, draft: Option<&str>) 
     args
 }
 
+/// The AirLLM server script's arguments for one load: `script` runs in
+/// AirLLM's Python, `layers` is this model's split-layer folder.
+pub fn airllm_args(model: &Value, port: &str, params: &Value, script: &str, layers: &str) -> Vec<String> {
+    let compression = airllm_compression(params);
+    let context = params
+        .get("contextTokens")
+        .and_then(Value::as_f64)
+        .or_else(|| model.get("maxContext").and_then(Value::as_f64).map(|m| m.min(AIRLLM_DEFAULT_CONTEXT)))
+        .unwrap_or(AIRLLM_DEFAULT_CONTEXT);
+    [script, "--model", &text(model.get("path")), "--host", "127.0.0.1", "--port", port, "--layers", layers]
+        .into_iter()
+        .map(str::to_string)
+        .chain(["--compression".into(), compression.into(), "--context".into(), format!("{}", context as u64)])
+        .collect()
+}
+
+/// AirLLM's prompt window when none is set: every token re-reads the model, so long prompts cost little extra.
+const AIRLLM_DEFAULT_CONTEXT: f64 = 8192.0;
+
+/// `airllmCompression`: `none`, `8bit` or `4bit`.
+pub fn airllm_compression(params: &Value) -> &'static str {
+    match params.get("airllmCompression").and_then(Value::as_str) {
+        Some("4bit") => "4bit",
+        Some("8bit") => "8bit",
+        _ => "none",
+    }
+}
+
 /// `mlx_vlm.server` (mlx-vlm 0.8.1): DFlash2 uses the DFlash round loop,
 /// and the draft config supplies the block size (not MLX-LM's token count).
 pub(crate) fn mlx_dflash2_args(target: &str, port: &str, draft: &str) -> Vec<String> {
@@ -527,6 +555,13 @@ pub fn unsupported_load_reason(model: &Value) -> Option<String> {
         return Some(format!(
             "{name} contains dependent adapter weights. It requires a compatible base model and cannot run on its own."
         ));
+    }
+    if str_of(model, "format") == Some("safetensors") {
+        return (!truthy(model, "airllmRunnable")).then(|| {
+            model.get("airllmNote").filter(|n| n.is_string()).map(nekko_js::display).unwrap_or_else(|| {
+                format!("{name} needs AirLLM, which runs on an NVIDIA GPU (Windows or Linux) or an Apple Silicon Mac.")
+            })
+        });
     }
     if str_of(model, "format") == Some("mlx") && str_of(model, "modality") != Some("draft") {
         return (!truthy(model, "mlxRunnable"))

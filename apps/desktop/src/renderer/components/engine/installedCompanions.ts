@@ -22,7 +22,7 @@ const repoId = /^(?!.*(?:\.\.|--))[a-z\d](?:[a-z\d_.-]*[a-z\d])?\/[a-z\d](?:[a-z
 export function unpairedCompanionReason(model: LocalModel & CompanionMetadata): string | undefined {
   switch (companionKind(model)) {
     case 'lora':
-      if (model.format === 'mlx') return 'LoRA pairing currently requires GGUF weights.';
+      if (model.format === 'mlx' || model.format === 'safetensors') return 'LoRA pairing currently requires GGUF weights.';
       if (model.readable === false || model.unknownWeightType != null || /-\d{5}-of-\d{5}\.gguf$/i.test(model.path)) return 'This LoRA file is not supported by the local runtime.';
       if (!model.companion?.baseRepo || !repoId.test(model.companion.baseRepo)) return 'The exact base checkpoint is unknown.';
       return `Install the compatible GGUF base: ${model.companion.baseRepo}.`;

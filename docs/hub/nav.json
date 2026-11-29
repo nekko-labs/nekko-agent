@@ -124,6 +124,12 @@
           "description": "Run models with the built-in engine or a server you already have (Ollama, LM Studio, vLLM)."
         },
         {
+          "slug": "engines",
+          "title": "Engines",
+          "source": "docs/engines.md",
+          "description": "Compare the engines Nekko Agent manages for local models: llama.cpp, MLX-LM and AirLLM, what each runs, where, and the tradeoffs."
+        },
+        {
           "slug": "fusion-routing",
           "title": "Fusion routing and model tiers",
           "source": "docs/fusion-routing.md",

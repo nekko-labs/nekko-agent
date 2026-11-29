@@ -10,7 +10,7 @@ export function modelMemoryPreview(model: LibraryModel, memory?: EngineMemory) {
   const singlePool = pool && (pool.kind !== 'vram' || (model.gpuFit === 'full' && model.preset?.mlock !== true));
   // Same rough allowance as download fit: not measured, and not reliable for
   // MLX, diffusion, or a model whose weights span separate pools.
-  const estimated = !!singlePool && (model.gpuFit === 'full' || model.gpuFit === 'cpu') && model.format !== 'mlx' && model.modality !== 'image';
+  const estimated = !!singlePool && (model.gpuFit === 'full' || model.gpuFit === 'cpu') && (model.format ?? 'gguf') === 'gguf' && model.modality !== 'image';
   const bytes = estimated ? Math.round(weights * 1.2) : weights;
   const scale = pool?.budgetBytes ?? null;
   const capacity = scale && pool ? `${formatBytes(scale)} ${pool.kind === 'vram' ? 'VRAM' : pool.kind === 'ram' ? 'RAM' : 'shared memory'}${estimated ? '' : ' capacity'}` : null;

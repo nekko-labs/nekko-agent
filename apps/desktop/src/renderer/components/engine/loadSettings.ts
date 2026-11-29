@@ -138,6 +138,7 @@ export function differsFromSaved(params: LoadParams, saved: LoadParams): boolean
 /** The settings a reload restarts the model for: `same_params` in `crates/nekko-engine/src/server.rs`. */
 const RELOAD_KEYS = [
   'contextTokens',
+  'airllmCompression',
   'gpuLayers',
   'kvCacheDtype',
   'parallelSlots',
