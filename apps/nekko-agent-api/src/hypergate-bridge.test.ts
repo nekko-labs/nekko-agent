@@ -1,4 +1,5 @@
 import { PGlite } from "@electric-sql/pglite";
+import { createHash, randomBytes } from "node:crypto";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -210,5 +211,165 @@ describe("bridge on the mcp host", () => {
     const next = frame(s);
     hub.revoked(id, "https://chatgpt.com");
     expect(await next).toEqual({ t: "revoked", app: { key: "https://chatgpt.com" } });
+  });
+  describe("POST /mcp", () => {
+    const OFFLINE = "Your Mac's Hypergate is offline. Open Hypergate on your Mac and try again.";
+    const rpc = (method: string, id?: number, params?: unknown) => JSON.stringify({ jsonrpc: "2.0", ...(id === undefined ? {} : { id }), method, ...(params ? { params } : {}) });
+    const post = (token: string | null, body: string, headers: Record<string, string> = {}) =>
+      bridge.inject({ method: "POST", url: "/mcp", headers: { host: HOST, "content-type": "application/json", ...(token ? bearer(token) : {}), ...headers }, payload: body });
+    const mcpToken = async (email = "sam@nekkolabs.com") => issueToken(db, await user(email), null, "hypergate-mcp");
+    /** An OAuth grant for Claude with one live access token, inserted directly. */
+    const grant = async (userId: string) => {
+      await db.query("insert into hypergate_oauth_clients (client_id, client_name, redirect_uris, app_key) values ('c1', 'Claude', '{https://claude.ai/cb}', 'https://claude.ai')");
+      const { rows } = await db.query<{ id: string }>("insert into hypergate_oauth_grants (user_id, app_key, app_name) values ($1, 'https://claude.ai', 'Claude') returning id", [userId]);
+      const token = `hga_${randomBytes(32).toString("base64url")}`;
+      await db.query("insert into hypergate_oauth_tokens (token_hash, kind, grant_id, client_id, expires_at) values ($1, 'access', $2, 'c1', now() + interval '1 hour')",
+        [createHash("sha256").update(token).digest(), rows[0].id]);
+      return { token, grantId: rows[0].id };
+    };
+    /** A Mac that answers every call with `reply` and records the call frames. */
+    const answering = async (userId: string, reply = (_f: Record<string, any>) => ({ status: 200, body: `{"jsonrpc":"2.0","id":1,"result":{"tools":[]}}` })) => {
+      const { s } = await mac(userId);
+      const calls: Record<string, any>[] = [];
+      s.on("message", (d) => {
+        const f = JSON.parse(String(d));
+        if (f.t !== "call") return;
+        calls.push(f);
+        s.send(JSON.stringify({ t: "result", id: f.id, ...reply(f) }));
+      });
+      return calls;
+    };
+
+    it("no token is 401 with resource_metadata", async () => {
+      await start();
+      const res = await post(null, rpc("tools/list", 1));
+      expect(res.statusCode).toBe(401);
+      expect(res.headers["www-authenticate"]).toBe(`Bearer resource_metadata="https://${HOST}/.well-known/oauth-protected-resource"`);
+      expect(res.json()).toEqual({ error: "unauthorized" });
+      expect((await post("hga_nope", rpc("tools/list", 1))).statusCode).toBe(401);
+    });
+
+    it("ordinary nk_ token is 401", async () => {
+      await start();
+      const res = await post(await issueToken(db, await user("sam@nekkolabs.com")), rpc("tools/list", 1));
+      expect(res.statusCode).toBe(401);
+      expect(res.json()).toEqual({ error: "unauthorized" });
+    });
+
+    it("non-staff is 403 coming-soon", async () => {
+      await start();
+      const res = await post(await mcpToken("a@unit.test"), rpc("tools/list", 1));
+      expect(res.statusCode).toBe(403);
+      expect(res.json()).toEqual({ error: "coming-soon" });
+    });
+
+    it("hypergate-mcp nk_ token is accepted as nekko-agent-ios", async () => {
+      await start();
+      const id = await user("sam@nekkolabs.com");
+      const calls = await answering(id);
+      const res = await post(await issueToken(db, id, null, "hypergate-mcp"), rpc("tools/list", 1));
+      expect(res.statusCode).toBe(200);
+      expect(calls[0].app).toEqual({ key: "nekko-agent-ios", name: "Nekko Agent (iPhone)" });
+    });
+
+    it("hga_ access token is accepted as its grant's app, until the grant is revoked", async () => {
+      await start();
+      const id = await user("sam@nekkolabs.com");
+      const calls = await answering(id);
+      const { token, grantId } = await grant(id);
+      expect((await post(token, rpc("tools/list", 1))).statusCode).toBe(200);
+      expect(calls[0].app).toEqual({ key: "https://claude.ai", name: "Claude" });
+      const used = (await db.query<{ last_used_at: Date | null }>("select last_used_at from hypergate_oauth_grants where id = $1", [grantId])).rows[0].last_used_at;
+      expect(used).not.toBeNull();
+      await db.query("update hypergate_oauth_grants set revoked_at = now()");
+      expect((await post(token, rpc("tools/list", 1))).statusCode).toBe(401);
+    });
+
+    it("initialize answered while offline with negotiated version", async () => {
+      await start();
+      const token = await mcpToken();
+      const res = await post(token, rpc("initialize", 7, { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "c", version: "1" } }));
+      expect(res.statusCode).toBe(200);
+      expect(res.headers["content-type"]).toMatch(/^application\/json/);
+      expect(res.json()).toEqual({
+        jsonrpc: "2.0", id: 7,
+        result: {
+          protocolVersion: "2025-06-18",
+          capabilities: { tools: { listChanged: false } },
+          serverInfo: { name: "hypergate-gateway", title: "Hypergate", version: "bridge", websiteUrl: "https://hypergate.app", icons: [{ src: `https://${HOST}/icon-512.png`, mimeType: "image/png", sizes: ["512x512"] }] },
+          instructions: "Tools from the Hypergate gateway on your Mac, reached through Nekko Cloud.",
+        },
+      });
+      const other = await post(token, rpc("initialize", 8, { protocolVersion: "1999-01-01" }));
+      expect(other.json().result.protocolVersion).toBe("2025-11-25");
+      expect((await post(token, rpc("ping", 9))).json()).toEqual({ jsonrpc: "2.0", id: 9, result: {} });
+    });
+
+    it("tools/list while offline returns the offline JSON-RPC error", async () => {
+      await start();
+      const res = await post(await mcpToken(), rpc("tools/list", 3));
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual({ jsonrpc: "2.0", id: 3, error: { code: -32001, message: OFFLINE } });
+    });
+
+    it("tools/list forwards to the socket and returns its body", async () => {
+      await start();
+      const id = await user("sam@nekkolabs.com");
+      const calls = await answering(id, () => ({ status: 200, body: '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"x"}]}}' }));
+      // Spacing kept: the body goes to the Mac byte for byte.
+      const body = '{ "jsonrpc": "2.0",  "id": 1, "method": "tools/list" }';
+      const res = await post(await issueToken(db, id, null, "hypergate-mcp"), body, { "mcp-protocol-version": "2025-06-18" });
+      expect(res.statusCode).toBe(200);
+      expect(res.headers["content-type"]).toMatch(/^application\/json/);
+      expect(res.body).toBe('{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"x"}]}}');
+      expect(calls).toHaveLength(1);
+      expect(calls[0].protocol).toBe("2025-06-18");
+      expect(calls[0].body).toBe(body);
+      // No header: protocol null. A batch goes as is.
+      const batch = `[${rpc("tools/list", 1)},${rpc("tools/list", 2)}]`;
+      await post(await issueToken(db, id, null, "hypergate-mcp"), batch);
+      expect(calls[1].protocol).toBeNull();
+      expect(calls[1].body).toBe(batch);
+    });
+
+    it("a slow Mac answers the timeout JSON-RPC error", async () => {
+      await start(50);
+      const id = await user("sam@nekkolabs.com");
+      await mac(id);
+      const res = await post(await issueToken(db, id, null, "hypergate-mcp"), rpc("tools/call", 4));
+      expect(res.json()).toEqual({ jsonrpc: "2.0", id: 4, error: { code: -32002, message: "Your Mac didn't answer in time." } });
+    });
+
+    it("notification is 202", async () => {
+      await start();
+      const id = await user("sam@nekkolabs.com");
+      const calls = await answering(id);
+      const res = await post(await issueToken(db, id, null, "hypergate-mcp"), rpc("notifications/initialized"));
+      expect(res.statusCode).toBe(202);
+      expect(res.body).toBe("");
+      expect(calls).toHaveLength(0);
+    });
+
+    it("GET is 405", async () => {
+      await start();
+      expect((await bridge.inject({ method: "GET", url: "/mcp", headers: { host: HOST } })).statusCode).toBe(405);
+      expect((await bridge.inject({ method: "DELETE", url: "/mcp", headers: { host: HOST } })).statusCode).toBe(405);
+    });
+
+    it("5 MB body is 413", async () => {
+      await start();
+      const res = await post(await mcpToken(), JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { x: "a".repeat(5 * 1024 * 1024) } }));
+      expect(res.statusCode).toBe(413);
+      // 3 MB fits.
+      expect((await post(await mcpToken("b@nekkolabs.com"), JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { x: "a".repeat(3 * 1024 * 1024) } }))).statusCode).toBe(200);
+    });
+
+    it("rate limit is per bearer, not per IP", async () => {
+      await start();
+      const token = await mcpToken();
+      for (let i = 0; i < 300; i++) await post(token, rpc("ping", i));
+      expect((await post(token, rpc("ping", 1))).statusCode).toBe(429);
+      expect((await post(await mcpToken("b@nekkolabs.com"), rpc("ping", 1))).statusCode).toBe(200);
+    });
   });
 });

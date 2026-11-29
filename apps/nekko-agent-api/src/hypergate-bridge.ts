@@ -1,10 +1,13 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import rateLimit from "@fastify/rate-limit";
 import websocket, { type WebSocket } from "@fastify/websocket";
-import type { FastifyInstance } from "fastify";
-import { authenticateToken } from "./auth.js";
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import { authenticate, authenticateToken } from "./auth.js";
 import type { Db } from "./db.js";
 import type { Features } from "./features.js";
-import { BridgeHub } from "./hypergate-bridge-hub.js";
+import { BridgeHub, CallTimeoutError, OfflineError } from "./hypergate-bridge-hub.js";
+import { accessCaller } from "./hypergate-oauth.js";
 import { hypergateAllowed } from "./hypergate.js";
 
 export interface HypergateBridgeOptions {
@@ -23,6 +26,15 @@ const AUTH_MS = 5_000;
 const PING_MS = 25_000;
 const DEADLINE_MS = 55_000;
 const MAX_FRAME_BYTES = 5 * 1024 * 1024;
+const MCP_BODY_BYTES = 4 * 1024 * 1024;
+const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26"];
+const OFFLINE = "Your Mac's Hypergate is offline. Open Hypergate on your Mac and try again.";
+const IOS_APP = { key: "nekko-agent-ios", name: "Nekko Agent (iPhone)" };
+
+const bearerOf = (req: FastifyRequest) => {
+  const header = req.headers.authorization;
+  return header?.startsWith("Bearer ") ? header.slice(7).trim() : "";
+};
 
 // public/ sits beside src/ (tests) and dist/ (the image) alike.
 const ICONS = new URL("../public/hypergate/", import.meta.url);
@@ -43,6 +55,67 @@ export async function registerHypergateBridge(app: FastifyInstance, db: Db, feat
     const bytes = readFileSync(new URL(name, ICONS));
     app.get(`/${name}`, { constraints }, async (_req, reply) => reply.type(type).header("cache-control", "public, max-age=604800").send(bytes));
   }
+
+  // Its own scope: /mcp reads JSON as text, to forward it byte for byte.
+  await app.register(async (mcp) => {
+    mcp.addContentTypeParser("application/json", { parseAs: "string" }, (_req, body, done) => done(null, body));
+    await mcp.register(rateLimit, { global: false });
+    mcp.route({ method: ["GET", "DELETE"], url: "/mcp", constraints, handler: async (_req, reply) => reply.code(405).header("allow", "POST").send({ error: "method-not-allowed" }) });
+    // Keyed by the bearer: Claude's and OpenAI's egress IPs are shared by everyone.
+    const keyGenerator = (req: FastifyRequest) => {
+      const token = bearerOf(req);
+      return token ? createHash("sha256").update(token).digest("hex") : req.ip;
+    };
+    mcp.post("/mcp", { constraints, bodyLimit: MCP_BODY_BYTES, config: { rateLimit: { max: 300, timeWindow: 60_000, keyGenerator } } }, async (req, reply) => {
+      const token = bearerOf(req);
+      const caller = token.startsWith("hga_")
+        ? await accessCaller(db, token)
+        : await authenticate(db, req, "hypergate-mcp").then((c) => c && { userId: c.userId, grantId: null, app: IOS_APP });
+      if (!caller) {
+        return reply.code(401).header("www-authenticate", `Bearer resource_metadata="${opts.baseUrl}/.well-known/oauth-protected-resource"`).send({ error: "unauthorized" });
+      }
+      if (!(await hypergateAllowed(db, features, caller.userId))) return reply.code(403).send({ error: "coming-soon" });
+      if (caller.grantId) {
+        await db.query("update hypergate_oauth_grants set last_used_at = now() where id = $1 and (last_used_at is null or last_used_at < now() - interval '1 minute')", [caller.grantId]);
+      }
+
+      const raw = typeof req.body === "string" ? req.body : "";
+      // Parsed only to see the method and id; anything else is forwarded as sent.
+      let parsed: unknown = null;
+      try {
+        parsed = JSON.parse(raw);
+      } catch { /* the Mac answers the parse error */ }
+      const msg = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as { id?: unknown; method?: unknown; params?: { protocolVersion?: unknown } } : null;
+      const id = msg?.id ?? null;
+      const answer = (status: number, body: string) => {
+        req.log.info({ status, app: caller.app.key, bytesIn: Buffer.byteLength(raw), bytesOut: Buffer.byteLength(body) }, "mcp");
+        return reply.code(status).type("application/json").send(body);
+      };
+      const result = (r: unknown) => answer(200, JSON.stringify({ jsonrpc: "2.0", id, result: r }));
+      const error = (code: number, message: string) => answer(200, JSON.stringify({ jsonrpc: "2.0", id, error: { code, message } }));
+
+      if (msg && !("id" in msg)) return answer(202, "");
+      if (msg?.method === "ping") return result({});
+      if (msg?.method === "initialize") {
+        const asked = msg.params?.protocolVersion;
+        return result({
+          protocolVersion: typeof asked === "string" && PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0],
+          capabilities: { tools: { listChanged: false } },
+          serverInfo: { name: "hypergate-gateway", title: "Hypergate", version: "bridge", websiteUrl: "https://hypergate.app", icons: [{ src: `${opts.baseUrl}/icon-512.png`, mimeType: "image/png", sizes: ["512x512"] }] },
+          instructions: "Tools from the Hypergate gateway on your Mac, reached through Nekko Cloud.",
+        });
+      }
+      const protocol = req.headers["mcp-protocol-version"];
+      try {
+        const r = await hub.call(caller.userId, caller.app, typeof protocol === "string" ? protocol : null, raw);
+        return answer(r.status, r.body);
+      } catch (e) {
+        if (e instanceof OfflineError) return error(-32001, OFFLINE);
+        if (e instanceof CallTimeoutError) return error(-32002, "Your Mac didn't answer in time.");
+        throw e;
+      }
+    });
+  });
 
   const beating = new Map<WebSocket, { seen: number; pinged: number }>();
   const sweep = setInterval(() => {
