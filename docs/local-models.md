@@ -65,6 +65,8 @@ away.
 
 ## The Nekko engine
 
+Nekko Agent manages three engines for text models: llama.cpp (below), MLX-LM on Apple Silicon, and AirLLM for models bigger than your graphics card. [Engines](engines.md) compares them.
+
 The engine is llama.cpp, managed by Nekko Agent. You press one button, a build comes down
 from llama.cpp's own releases (about 30 MB for Vulkan or CPU, several hundred MB for
 CUDA), and the app can serve models. Nothing

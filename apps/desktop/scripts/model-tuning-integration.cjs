@@ -1,15 +1,18 @@
 // Run with Node. Only this worktree's ignored .shots directory is written.
 // NEKKO_TEST_REVISION=<rev> builds the same fixture against that revision's renderer for "before" evidence.
+// NEKKO_FIXTURE=<name> runs <name>-fixture.tsx and <name>-sandbox.cjs instead (default model-tuning).
 // Cross-platform: the base revision is unpacked with `git archive | tar`, no PowerShell.
 const fs = require('node:fs');
 const path = require('node:path');
 const cp = require('node:child_process');
 const repo = path.resolve(__dirname, '../../..');
 const modules = process.env.NEKKO_TEST_MODULES || path.join(repo, 'node_modules');
-const out = path.join(repo, '.shots/model-tuning');
+const fixture = process.env.NEKKO_FIXTURE || 'model-tuning';
+if (!/^[a-z-]+$/.test(fixture)) throw Error('NEKKO_FIXTURE is a script name prefix');
+const out = path.join(repo, '.shots', fixture);
 async function main() {
   fs.mkdirSync(out, { recursive: true });
-  let entry = path.join(__dirname, 'model-tuning-fixture.tsx');
+  let entry = path.join(__dirname, `${fixture}-fixture.tsx`);
   let shared = path.join(repo, 'packages/shared/src/index.ts');
   if (process.env.NEKKO_TEST_REVISION) {
     const source = path.join(out, 'base-source'); fs.rmSync(source, { recursive: true, force: true }); fs.mkdirSync(source, { recursive: true });
@@ -17,7 +20,7 @@ async function main() {
     cp.execFileSync('git', ['archive', '--format=tar', `--output=${tar}`, process.env.NEKKO_TEST_REVISION, 'apps/desktop/src', 'packages/shared/src', 'docs/hub/whats-new.json'], { cwd: repo, windowsHide: true });
     cp.execFileSync('tar', ['-xf', tar, '-C', source], { windowsHide: true });
     entry = path.join(out, 'base-fixture.tsx');
-    fs.writeFileSync(entry, fs.readFileSync(path.join(__dirname, 'model-tuning-fixture.tsx'), 'utf8')
+    fs.writeFileSync(entry, fs.readFileSync(path.join(__dirname, `${fixture}-fixture.tsx`), 'utf8')
       .replaceAll('../src/renderer', path.join(source, 'apps/desktop/src/renderer').replaceAll('\\', '/'))
       .replace("'./model-tuning-fixture.json'", JSON.stringify(path.join(__dirname, 'model-tuning-fixture.json').replaceAll('\\', '/'))));
     shared = path.join(source, 'packages/shared/src/index.ts');
@@ -27,7 +30,7 @@ async function main() {
   fs.writeFileSync(path.join(out, 'styled.css'), css.css);
   fs.writeFileSync(path.join(out, 'index.html'), '<!doctype html><html data-theme="dark"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'self\' data: blob:; script-src \'self\'; style-src \'self\' \'unsafe-inline\'; connect-src \'none\'"><link rel="stylesheet" href="styled.css"></head><body><div id="root"></div><script src="fixture.js"></script></body></html>');
   const env = { ...process.env, NEKKO_INTEGRATION_OUT: out }; delete env.ELECTRON_RUN_AS_NODE;
-  const result = cp.spawnSync(require(path.join(modules, 'electron')), [path.join(__dirname, 'model-tuning-sandbox.cjs')], { cwd: repo, env, windowsHide: true, stdio: 'inherit', timeout: 180000 });
+  const result = cp.spawnSync(require(path.join(modules, 'electron')), [path.join(__dirname, `${fixture}-sandbox.cjs`)], { cwd: repo, env, windowsHide: true, stdio: 'inherit', timeout: 180000 });
   if (result.error) throw result.error;
   const evidence = path.join(out, process.env.NEKKO_TEST_REVISION ? 'before' : 'after');
   for (const name of fs.readdirSync(evidence)) if (name.startsWith('profile-')) fs.rmSync(path.join(evidence, name), { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });

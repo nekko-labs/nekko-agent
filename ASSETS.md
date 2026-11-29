@@ -46,7 +46,11 @@ Thank you to everyone who built and maintains these.
 | whisper.cpp and Whisper Tiny.en | Nekko Voice. Downloaded on first use, with its own notice beside it. | v1.9.2 | MIT | - | [ggml-org/whisper.cpp](https://github.com/ggml-org/whisper.cpp) |
 | Ubuntu 24.04 cloud image | The Linux CI runner VM. Downloaded from Canonical onto your Mac when you set up Linux slots; not bundled. | 24.04 (noble, current release) | Ubuntu licensing (GPL-2.0 and other free licenses) | - | [cloud-images.ubuntu.com](https://cloud-images.ubuntu.com/noble/current/) |
 | Docker Engine | Containers inside Linux CI runner VMs, installed from Ubuntu's archive at setup; not bundled. | Ubuntu's docker.io | Apache-2.0 | - | [moby/moby](https://github.com/moby/moby) |
-| uv | Sets up the MLX runtime on Apple silicon. Downloaded when needed. | 0.12.21 | MIT OR Apache-2.0 | - | [astral-sh/uv](https://github.com/astral-sh/uv) |
+| uv | Sets up the MLX runtime on Apple silicon and the AirLLM runtime. Downloaded when needed. | 0.12.21 | MIT OR Apache-2.0 | - | [astral-sh/uv](https://github.com/astral-sh/uv) |
+| AirLLM | Runs models bigger than the graphics card, one layer at a time. Downloaded only if you add it. | 4.0.1 | Apache-2.0 | - | [lyogavin/airllm](https://github.com/lyogavin/airllm) |
+| PyTorch | What AirLLM runs on, installed with it (the build for this machine's NVIDIA driver, or the CPU one). | resolved at install | BSD-3-Clause | - | [pytorch.org](https://pytorch.org) |
+| Transformers and Accelerate | What AirLLM loads models with, installed with it. | resolved at install | Apache-2.0 | - | [huggingface/transformers](https://github.com/huggingface/transformers) |
+| bitsandbytes | AirLLM's 4-bit and 8-bit compression on NVIDIA cards, installed with it. | resolved at install | MIT | - | [bitsandbytes-foundation/bitsandbytes](https://github.com/bitsandbytes-foundation/bitsandbytes) |
 | Laya decision models | Quick on-device decisions, converted to ONNX by Nekko Labs | decision-models-v1 | Apache-2.0 | scripts/decision-models/LICENSE | [convaiinnovations](https://huggingface.co/convaiinnovations) |
 
 ## GitHub contributor profile avatars

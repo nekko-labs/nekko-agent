@@ -64,7 +64,11 @@ pub async fn shareable_models(library: &Arc<Library>) -> Vec<nekko_cloud::LocalM
         .filter_map(|m| {
             let id = m.get("id").map(nekko_js::display).filter(|i| !i.is_empty())?;
             let label = m.get("name").map(nekko_js::display).filter(|n| !n.is_empty()).unwrap_or_else(|| id.clone());
-            let runtime = if m.get("format").and_then(Value::as_str) == Some("mlx") { "mlx" } else { "llamacpp" };
+            let runtime = match m.get("format").and_then(Value::as_str) {
+                Some("mlx") => "mlx",
+                Some("safetensors") => "airllm",
+                _ => "llamacpp",
+            };
             Some(nekko_cloud::LocalModel {
                 id,
                 label,
@@ -119,6 +123,7 @@ impl Library {
             models_dir,
             folders: engine.get("modelFolders").and_then(Value::as_array).cloned().unwrap_or_default(),
             mlx_runnable: cfg!(all(target_os = "macos", target_arch = "aarch64")),
+            airllm: crate::installs::airllm_platform().map(str::to_string),
             now: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0.0, |d| d.as_millis() as f64),

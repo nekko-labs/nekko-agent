@@ -17,7 +17,7 @@ import { groupDownloads, isActive } from './downloadGroups.js';
 import { EngineServerSettings } from './EngineServerSettings.js';
 import { ModelFolders } from './ModelFolders.js';
 import { DiffusionInstallCard } from './DiffusionInstallCard.js';
-import { MlxInstallCard } from './MlxInstallCard.js';
+import { AirllmInstallCard, MlxInstallCard } from './MlxInstallCard.js';
 import { DecisionModels } from './DecisionModels.js';
 import { ServerPowerSwitch } from '../server/ServerPowerSwitch.js';
 import { ServiceLoadState } from '../ServiceLoadState.js';
@@ -249,7 +249,7 @@ export function EngineSection({
                 </div>
               </section>
             </Shown>
-            {/* Which image and MLX runtimes are installed matters to few
+            {/* Which image, MLX and AirLLM runtimes are installed matters to few
                 people. The first card's divider would sit right under the
                 label, so it goes. */}
             <section>
@@ -257,6 +257,7 @@ export function EngineSection({
               <div className="[&>div:first-child]:mt-(--q-heading) [&>div:first-child]:border-t-0 [&>div:first-child]:pt-0">
                 <ErrorBoundary label="Image runtime"><DiffusionInstallCard install={status.diffusionInstall} onChanged={refresh} /></ErrorBoundary>
                 <ErrorBoundary label="MLX runtime"><MlxInstallCard install={status.mlxInstall} onChanged={refresh} /></ErrorBoundary>
+                <ErrorBoundary label="AirLLM runtime"><AirllmInstallCard install={status.airllmInstall} onChanged={refresh} /></ErrorBoundary>
               </div>
             </section>
             {/* The engine's own output: when a start fails this is where you look. */}
@@ -345,7 +346,7 @@ export function EngineSection({
           the question a load click is really asking. */}
       {installed && serverOpen && (
         <ErrorBoundary label="Running models">
-          <ResidentModels providerId={PROVIDER_ID} resident={status.resident} loading={status.loading} models={models} settings={status.settings} memory={status.memory} onChanged={refresh} />
+          <ResidentModels providerId={PROVIDER_ID} airllmBackend={status.airllmInstall?.available[0]?.backend} resident={status.resident} loading={status.loading} models={models} settings={status.settings} memory={status.memory} onChanged={refresh} />
         </ErrorBoundary>
       )}
       <div data-models-section="library" className="min-w-0 border-t border-line pt-8">
@@ -383,6 +384,7 @@ export function EngineSection({
               onOpenModel={onOpenModel}
               onFind={() => setTab('find')}
               mlx={Boolean(status.mlxInstall?.available.length)}
+              airllmBackend={status.airllmInstall?.available[0]?.backend}
             />
           )}
           {shown === 'downloads' && <DownloadsPanel jobs={modelJobs} onChanged={refresh} />}

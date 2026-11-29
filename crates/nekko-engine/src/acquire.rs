@@ -63,9 +63,10 @@ pub fn model_download_plan(
     let name = text(model.get("name"));
     let label = text(quant.get("label"));
     let file = text(quant.get("file"));
-    let mlx = quant.get("format").and_then(Value::as_str) == Some("mlx");
-    let kind = if mlx {
-        "mlx"
+    let folder = quant.get("format").and_then(Value::as_str).filter(|f| matches!(*f, "mlx" | "safetensors"));
+    let mlx = folder.is_some();
+    let kind = if let Some(folder) = folder {
+        folder
     } else {
         let tags: Vec<String> = model
             .get("tags")

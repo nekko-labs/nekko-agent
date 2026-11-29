@@ -257,6 +257,7 @@ impl Env for Fake {
             "diffusion" => "sd-server.exe",
             "mlx" => "mlx_lm.server",
             "mlx-dflash2" => "mlx_vlm.server",
+            "airllm" => "python",
             _ => "llama-server.exe",
         };
         let on = self.case.get("bins").and_then(|b| b.get(runtime)) == Some(&Value::Bool(true));
@@ -295,6 +296,13 @@ impl Env for Fake {
     }
     fn work_dir(&self) -> Option<String> {
         Some(join(&[&self.root, "engine", "templates"]))
+    }
+    fn airllm_paths(&self) -> Option<(String, String)> {
+        let dir = join(&[&self.root, "engine", "airllm"]);
+        (self.case["bins"]["airllm"] == true).then(|| (join(&[&dir, "server.py"]), join(&[&dir, "layers"])))
+    }
+    fn disk_free(&self, _: &str) -> Option<f64> {
+        self.case.get("diskFree").and_then(Value::as_f64)
     }
     fn companions_dir(&self, id: &str) -> Option<String> {
         let key: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' }).collect();
@@ -1018,8 +1026,13 @@ async fn lora_selection_loads_the_base_and_never_silently_falls_back() {
         r#"{"fine_tune_type":"lora","base_model_name_or_path":"Owner/Base"}"#,
     )
     .unwrap();
-    let cfg =
-        nekko_engine::library::LibraryConfig { models_dir: dir.clone(), folders: vec![], mlx_runnable: true, now: 1.0 };
+    let cfg = nekko_engine::library::LibraryConfig {
+        models_dir: dir.clone(),
+        folders: vec![],
+        mlx_runnable: true,
+        airllm: None,
+        now: 1.0,
+    };
     let models = json!(nekko_engine::library::list(&cfg).unwrap());
     assert_eq!(
         models.as_array().unwrap().iter().find(|m| m["id"] == "a space").unwrap()["companion"],
@@ -1080,4 +1093,67 @@ async fn lora_selection_loads_the_base_and_never_silently_falls_back() {
     assert_eq!(server.load("base", json!({"adapterModelId":null})).await["ok"], true);
     assert_eq!(spawned(&fake), 3);
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+fn airllm_rig(name: &str, disk_free: f64) -> (Arc<Fake>, Arc<ModelServer>) {
+    let (mut fake, server) = engine_rig(
+        name,
+        json!({ "source": "managed" }),
+        json!([
+            { "id": "llama70", "name": "Llama 70B", "path": "<root>/meta-llama_Llama-3.1-70B", "format": "safetensors",
+              "airllmRunnable": true, "modality": "chat", "sizeBytes": 140.0e9, "maxContext": 131072, "layers": 80 },
+            { "id": "qwen", "name": "Qwen", "path": "<root>/qwen", "format": "safetensors", "airllmRunnable": false,
+              "airllmNote": "AirLLM on a Mac runs Llama and Mistral-style models only.", "modality": "chat" },
+        ]),
+    );
+    drop(server);
+    Arc::get_mut(&mut fake).unwrap().case["bins"] = json!({ "airllm": true });
+    Arc::get_mut(&mut fake).unwrap().case["diskFree"] = json!(disk_free);
+    let server = ModelServer::new(fake.clone(), fake.clone(), false);
+    (fake, server)
+}
+
+#[tokio::test]
+async fn airllm_loads_run_the_script_with_a_layer_folder_of_their_own() {
+    let (fake, server) = airllm_rig("airllm-load", 500.0e9);
+    let result = server.load("llama70", json!({ "airllmCompression": "4bit" })).await;
+    assert_eq!(result["ok"], true, "{result}");
+    let calls = fake.calls.lock().unwrap();
+    let spec = calls.iter().find_map(|c| c.get("spawn")).unwrap();
+    assert_eq!(spec["bin"], "<root>/engine/python");
+    assert_eq!(
+        spec["args"],
+        json!([
+            "<root>/engine/airllm/server.py",
+            "--model",
+            "<root>/meta-llama_Llama-3.1-70B",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "{port}",
+            "--layers",
+            "<root>/engine/airllm/layers/llama70",
+            "--compression",
+            "4bit",
+            "--context",
+            "8192"
+        ])
+    );
+    assert_eq!(spec["upstreamModel"], "default_model");
+    assert_eq!(spec["healthExpect"], "\"ok\"");
+    assert_eq!(spec["env"]["HF_HUB_OFFLINE"], "1");
+    assert!(spec["budgetSecs"].as_u64().unwrap() > 600, "a first split outlasts the usual load budget");
+}
+
+#[tokio::test]
+async fn airllm_refuses_a_split_the_disk_cannot_hold_and_a_model_it_cannot_run() {
+    let (fake, server) = airllm_rig("airllm-refusals", 40.0e9);
+    let full = server.load("llama70", json!({})).await;
+    assert_eq!(full["ok"], false);
+    assert!(full["message"].as_str().unwrap().contains("needs about"), "{full}");
+    // 4-bit layers need about a third of the disk.
+    assert_eq!(server.load("llama70", json!({ "airllmCompression": "4bit" })).await["ok"], false);
+    let wrong = server.load("qwen", json!({})).await;
+    assert_eq!(wrong["message"], "AirLLM on a Mac runs Llama and Mistral-style models only.");
+    assert_eq!(spawned(&fake), 0);
 }
