@@ -238,7 +238,7 @@ private struct ConnectionIllustration: View {
     }
 }
 
-/// Discrete poses with smooth gaze changes; no animation clock when hidden or reduced.
+/// Discrete idle poses; no animation clock when hidden or reduced.
 private struct WizardMascot: View {
     var happy: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -257,17 +257,17 @@ private struct WizardMascot: View {
                 do {
                     while !Task.isCancelled {
                         try await Task.sleep(for: .seconds(2))
-                        withAnimation(.easeOut(duration: 0.2)) { eyeOffset = -2 }
+                        eyeOffset = -2
                         try await Task.sleep(for: .milliseconds(900))
-                        withAnimation(.easeOut(duration: 0.2)) { eyeOffset = 0 }
+                        eyeOffset = 0
                         try await Task.sleep(for: .milliseconds(1300))
                         blink = true
                         try await Task.sleep(for: .milliseconds(140))
                         blink = false
                         try await Task.sleep(for: .milliseconds(1200))
-                        withAnimation(.easeOut(duration: 0.2)) { eyeOffset = 2 }
+                        eyeOffset = 2
                         try await Task.sleep(for: .seconds(1))
-                        withAnimation(.easeOut(duration: 0.2)) { eyeOffset = 0 }
+                        eyeOffset = 0
                         try await Task.sleep(for: .seconds(3))
                     }
                 } catch { /* A selection, leaving the screen or Reduce Motion cancels the sequence. */ }

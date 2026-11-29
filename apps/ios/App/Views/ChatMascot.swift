@@ -120,15 +120,11 @@ struct GreetingCat: View {
 }
 
 /// Shared over-the-edge head and paws. `eyeOffset` moves the gaze without moving the paws.
-struct GreetingCatFace: View, Animatable {
+struct GreetingCatFace: View {
     @Environment(\.palette) private var palette
     var happy = false
     var blink = false
     var eyeOffset: CGFloat = 0
-    var animatableData: CGFloat {
-        get { eyeOffset }
-        set { eyeOffset = newValue }
-    }
 
     var body: some View {
         Canvas { context, size in
