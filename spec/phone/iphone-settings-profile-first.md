@@ -14,6 +14,7 @@ Philip (2026-11-17, from app 0.10.1005): reorganise Settings like Apple's own Se
 ## What the user sees
 
 - **Profile**: an avatar (your initial, or the cat when signed out), your email and one line (plan and sync state, such as "Pro · Up to date"; signed out, an invitation to sign in). A tap opens Nekko Cloud: sign-in, sync, synced chats, devices.
+- **Chat-list menu account row** ([#3681](https://github.com/nekko-labs/nekko-agent/issues/3681)): Search and Settings are independent controls in a compact group at the top. The bottom row names the one active Nekko Cloud account, or invites sign-in, and expands to Profile, Customization, Usage and limits, and Connectors. The middle keeps computer and app destinations. Account and computer exit actions do not return to this general menu.
 - **Computers** (second): each paired computer is an avatar row (its icon, a dot for whether it can be reached, its name, "Online · Internet relay") that opens its page. **Add a computer** (plus) starts pairing. **Open at launch** shows when there is more than one computer. **Manage computers** opens the list with Nekko Cloud's computers, rename and forget.
 - **Models on This iPhone**: each provider is an avatar row that opens its page; **Add a provider** (plus) opens the provider buttons ([#2931](iphone-provider-buttons-and-anthropic-choice.md)).
 - Then Connectors and Connection, and the rest of Settings in its old order.
@@ -21,7 +22,11 @@ Philip (2026-11-17, from app 0.10.1005): reorganise Settings like Apple's own Se
 
 ## Status
 
-Unverified on a device: the build, Dynamic Type, VoiceOver, light and dark. Not moved yet: the inner pages (Computers list, Cloud, Customize) keep their older grouped style. The Computers list keeps its older rows. Screenshots need `node scripts/ios-evidence-local.mjs` on a Mac. Android: [#2940](https://github.com/nekko-labs/nekko-agent/issues/2940).
+The Settings profile-first screen remains unverified for Dynamic Type, VoiceOver and both appearances. Not moved yet: the inner pages (Computers list, Cloud, Customize) keep their older grouped style. The Computers list keeps its older rows.
+
+The chat-list menu layout is implemented for the empty/signed-out and one-account states in #3681, with isolated iOS 27.0 simulator evidence. It reads the existing single `CloudSync.Account`; it does not change credentials, account state or engine state. **True multi-account switching is planned, not implemented.** It is blocked on [#3690](https://github.com/nekko-labs/nekko-agent/issues/3690): engine profiles must first isolate provider credentials, chats, computers, sync keys, connectors, settings and active engine state. Showing a second selectable account before that would misrepresent switching and risk cross-account data exposure.
+
+Android parity for the menu is [#3691](https://github.com/nekko-labs/nekko-agent/issues/3691), itself dependent on Android Nekko Cloud sign-in [#2835](https://github.com/nekko-labs/nekko-agent/issues/2835). The broader Settings parity remains [#2940](https://github.com/nekko-labs/nekko-agent/issues/2940).
 
 ## Android (#2940)
 

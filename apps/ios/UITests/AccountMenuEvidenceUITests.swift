@@ -8,8 +8,8 @@ final class AccountMenuEvidenceUITests: XCTestCase {
         let app = launch()
         openMenu(app)
         if app.buttons["chats.menu.account"].exists {
-            XCTAssertTrue(app.buttons["chats.menu.search"].exists)
-            XCTAssertTrue(app.buttons["chats.menu.settings"].exists)
+            XCTAssertTrue(app.buttons["Search"].exists)
+            XCTAssertTrue(app.buttons["Settings"].exists)
             XCTAssertFalse(app.buttons["chats.menu.safety"].exists)
             XCTAssertFalse(app.buttons["Sign out or disconnect"].exists)
         }
@@ -24,10 +24,11 @@ final class AccountMenuEvidenceUITests: XCTestCase {
         XCTAssertTrue(account.waitForExistence(timeout: 5))
         XCTAssertTrue(account.label.contains("alex@example.com"))
         account.tap()
-        XCTAssertTrue(app.buttons["chats.menu.account.profile"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["chats.menu.account.customize"].exists)
-        XCTAssertTrue(app.buttons["chats.menu.account.usage"].exists)
-        XCTAssertTrue(app.buttons["chats.menu.account.connectors"].exists)
+        // Native context-menu children expose their visible labels, not SwiftUI accessibility identifiers.
+        XCTAssertTrue(app.buttons["Profile"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Customization"].exists)
+        XCTAssertTrue(app.buttons["Usage and limits"].exists)
+        XCTAssertTrue(app.buttons["Connectors"].exists)
         XCTAssertFalse(app.buttons["Sign out or disconnect"].exists)
         attach(app, "iphone-account-menu-signed-in-expanded")
     }
