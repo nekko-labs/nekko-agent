@@ -8,7 +8,8 @@ import NekkoProtocol
 extension ComputersStore {
     /// This computer with the routes its `reach` record adds, for dialing and for the route checks. The pairing is
     /// untouched, and the per-computer *Connect through* choice filters the merged routes as it does the saved ones.
-    func withReach(_ computer: Computer) -> Computer {
+    /// Screens read it too, so *Connect through* offers a route the account added instead of asking for a new pairing.
+    public func withReach(_ computer: Computer) -> Computer {
         guard !computer.fromAccount, let room = secret(computer.id)?.room,
               let record = reachRecords.first(where: { $0.room == room }) else { return computer }
         let known = Set(computer.allRoutes)
@@ -16,6 +17,9 @@ extension ComputersStore {
         merged.alts += record.routes.filter { !known.contains($0) }
         return merged
     }
+
+    /// This iPhone is signed in to Nekko Cloud and joined, so a computer's `reach` record can add routes to its pairing.
+    public var readsAccountReach: Bool { accountLink?() != nil }
 
     /// The routes this phone would dial for a computer now: its pairing's, plus the account record's.
     public func dialRoutes(_ id: String) -> [String] {

@@ -203,12 +203,17 @@ final class AccountComputersTests: XCTestCase {
         XCTAssertEqual(secure.get(ComputersStore.indexKey), saved)
         XCTAssertEqual(s.computers.map(\.id), [id], "no second computer for the same room")
         XCTAssertEqual(Set(s.dialRoutes(id)), ["ws://studio.tail1.ts.net:4400", "wss://relay.nekko.example"])
+        // Connect through reads the merged computer: the relay is offered, not a new pairing.
+        let shown = try XCTUnwrap(s.computers.first { $0.id == id })
+        XCTAssertFalse(shown.hasCloudRoute, "the saved pairing has no relay")
+        XCTAssertTrue(s.withReach(shown).hasCloudRoute)
         XCTAssertEqual(connections.last?.config.deviceId, s.deviceId(), "a pairing keeps its own device id")
         XCTAssertNil(connections.last?.config.accountHello, "a pairing keeps the ordinary HELLO")
         // Gone, or a tombstone: the merged routes go.
         await s.applyReach([])
         XCTAssertEqual(s.dialRoutes(id), ["ws://studio.tail1.ts.net:4400"])
         XCTAssertEqual(connections.last?.config.routes, ["ws://studio.tail1.ts.net:4400"])
+        XCTAssertFalse(s.withReach(try XCTUnwrap(s.computers.first { $0.id == id })).hasCloudRoute)
     }
 
     func testTheConnectThroughChoiceStillFiltersMergedRoutes() async throws {
