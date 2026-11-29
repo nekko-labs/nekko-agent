@@ -406,6 +406,27 @@ iPhone (debug builds) with the `-cloudAPI http://…` launch argument, and the
 engine's end-to-end test with
 `NEKKO_CLOUD_ITEST_URL=http://127.0.0.1:4330 cargo test -p nekko-cloud --test live`.
 
+## Hypergate bridge
+
+Serves Hypergate's remote connector on `mcp.hypergate.app` (the Macs' bridge
+sockets, OAuth, `/mcp`, the favicon). See
+[spec/platform/hypergate-bridge.md](../../spec/platform/hypergate-bridge.md).
+Off until `HYPERGATE_OAUTH_SECRET` is set; with it unset nothing answers on that host.
+
+| Variable | Meaning |
+| --- | --- |
+| `HYPERGATE_OAUTH_SECRET` | Signs the sign-in state of the OAuth pages. At least 32 bytes. Philip generates it; agents never handle the value. |
+| `HYPERGATE_MCP_BASE_URL` | Public origin, default `https://mcp.hypergate.app`. An invalid URL fails at boot. |
+| `HYPERGATE_MCP_HOST` | Host header the routes answer on, port included. Default: the host of the base URL. |
+
+Deploy steps (Philip runs them):
+
+1. `fly secrets set HYPERGATE_OAUTH_SECRET=$(openssl rand -base64 32)`
+2. `fly certs add mcp.hypergate.app -a nekko-agent-api`
+3. Philip adds the DNS record that `fly certs show` asks for, at the `hypergate.app` DNS host.
+4. `fly deploy`
+5. Check `https://www.google.com/s2/favicons?domain=mcp.hypergate.app&sz=64` over the following days (Claude's connector icon is Google's indexed favicon for the host).
+
 ## Database: Neon recommended
 
 Any recent Postgres works, but production runs on [Neon](https://neon.tech) and it
