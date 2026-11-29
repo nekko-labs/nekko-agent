@@ -46,6 +46,9 @@
       ]
     }
   ],
+  "rewrites": [
+    {"source": "/auth/openrouter/:port", "destination": "/auth/openrouter"}
+  ],
   "redirects": [
     {
       "source": "/(brand|press|press-kit|media-kit)",

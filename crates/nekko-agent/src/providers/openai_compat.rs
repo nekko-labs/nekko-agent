@@ -45,6 +45,11 @@ pub struct OpenAiCompatProvider {
     params: Arc<ParamMemory>,
 }
 
+/// Sent on every OpenRouter request so usage lands on Nekko Agent's app page
+/// and in OpenRouter's rankings. `X-Title` is the older name of `X-OpenRouter-Title`.
+pub const OPENROUTER_ATTRIBUTION: [(&str, &str); 3] =
+    [("HTTP-Referer", "https://nekkoagent.com"), ("X-Title", "Nekko Agent"), ("X-OpenRouter-Title", "Nekko Agent")];
+
 impl OpenAiCompatProvider {
     pub fn new(config: ProviderConfig, io: Io) -> Self {
         Self { config, io, params: ParamMemory::global() }
@@ -77,8 +82,7 @@ impl OpenAiCompatProvider {
             h.push(("Authorization".into(), format!("Bearer {key}")));
         }
         if self.config.kind == ProviderKind::Openrouter {
-            h.push(("HTTP-Referer".into(), "https://github.com/nekko-labs/nekko-agent".into()));
-            h.push(("X-Title".into(), "Nekko Agent".into()));
+            h.extend(OPENROUTER_ATTRIBUTION.iter().map(|(k, v)| (k.to_string(), v.to_string())));
         }
         h
     }

@@ -53,6 +53,16 @@ pub const CHATGPT_LOOPBACK_PORT: u16 = 1455;
 
 pub const OPENROUTER_AUTHORIZE_URL: &str = "https://openrouter.ai/auth";
 pub const OPENROUTER_KEY_URL: &str = "https://openrouter.ai/api/v1/auth/keys";
+/// OpenRouter only gives an app its own name and page when the callback is a
+/// public URL, so the browser lands on this page (apps/website/auth/openrouter.html),
+/// which passes the code on to the loopback listener on the port after it.
+pub const OPENROUTER_CALLBACK_RELAY: &str = "https://nekkoagent.com/auth/openrouter";
+
+/// The public `callback_url` for a loopback redirect `http://localhost:<port>/callback`.
+pub fn openrouter_callback_url(loopback: &str) -> Result<String, String> {
+    let port = url::Url::parse(loopback).ok().and_then(|u| u.port()).ok_or("Sign-in listener has no port.")?;
+    Ok(format!("{OPENROUTER_CALLBACK_RELAY}/{port}"))
+}
 
 /// Milliseconds a pending sign-in stays valid.
 pub const SESSION_TTL_MS: f64 = 10.0 * 60.0 * 1000.0;
