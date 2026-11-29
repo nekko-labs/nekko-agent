@@ -3,11 +3,12 @@ import { readFileSync } from "node:fs";
 import rateLimit from "@fastify/rate-limit";
 import websocket, { type WebSocket } from "@fastify/websocket";
 import type { FastifyInstance, FastifyRequest } from "fastify";
-import { authenticate, authenticateToken } from "./auth.js";
+import type { SignInConfig } from "./account.js";
+import { accountAllowed, authenticate, authenticateToken } from "./auth.js";
 import type { Db } from "./db.js";
 import type { Features } from "./features.js";
 import { BridgeHub, CallTimeoutError, OfflineError } from "./hypergate-bridge-hub.js";
-import { accessCaller } from "./hypergate-oauth.js";
+import { accessCaller, registerHypergateOAuth, revokeApp } from "./hypergate-oauth.js";
 import { hypergateAllowed } from "./hypergate.js";
 
 export interface HypergateBridgeOptions {
@@ -45,10 +46,13 @@ const HOME = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta n
 <body><main><h1>Hypergate</h1><p>Your Mac's connectors, for Claude and ChatGPT. <a href="https://hypergate.app">hypergate.app</a></p></main></body></html>`;
 
 /** The mcp.hypergate.app host: its page and icons, and the socket each Mac's Hypergate keeps open. */
-export async function registerHypergateBridge(app: FastifyInstance, db: Db, features: Features, opts: HypergateBridgeOptions): Promise<BridgeHub> {
+export async function registerHypergateBridge(app: FastifyInstance, db: Db, features: Features, opts: HypergateBridgeOptions, signIn?: SignInConfig): Promise<BridgeHub> {
   const hub = opts.hub ?? new BridgeHub();
+  // The Mac asked: no need to tell it back.
+  hub.onRevoke = (userId, appKey) => revokeApp(db, userId, appKey);
   const constraints = { host: opts.host };
   await app.register(websocket, { options: { maxPayload: MAX_FRAME_BYTES } });
+  await app.register(async (oauth) => registerHypergateOAuth(oauth, db, features, opts, hub, signIn));
 
   app.get("/", { constraints }, async (_req, reply) => reply.type("text/html; charset=utf-8").header("cache-control", "no-store").send(HOME));
   for (const [name, type] of Object.entries(ICON_TYPES)) {
@@ -68,9 +72,14 @@ export async function registerHypergateBridge(app: FastifyInstance, db: Db, feat
     };
     mcp.post("/mcp", { constraints, bodyLimit: MCP_BODY_BYTES, config: { rateLimit: { max: 300, timeWindow: 60_000, keyGenerator } } }, async (req, reply) => {
       const token = bearerOf(req);
-      const caller = token.startsWith("hga_")
+      let caller = token.startsWith("hga_")
         ? await accessCaller(db, token)
         : await authenticate(db, req, "hypergate-mcp").then((c) => c && { userId: c.userId, grantId: null, app: IOS_APP });
+      // The deployment's account gate: authenticate checks it for nk_ tokens, this for an OAuth grant's account.
+      if (caller?.grantId && req.server.accountGate) {
+        const { rows } = await db.query<{ email: string; email_verified: boolean }>("select email, email_verified from users where id = $1", [caller.userId]);
+        if (!accountAllowed(req.server.accountGate, rows[0]?.email, rows[0]?.email_verified)) caller = null;
+      }
       if (!caller) {
         return reply.code(401).header("www-authenticate", `Bearer resource_metadata="${opts.baseUrl}/.well-known/oauth-protected-resource"`).send({ error: "unauthorized" });
       }

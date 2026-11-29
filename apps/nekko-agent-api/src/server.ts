@@ -293,7 +293,7 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
   registerFeedback(app, opts.db, opts.feedbackRateLimit ?? { max: 10, windowMs: 60 * 60 * 1000 }, opts.feedbackScreenshotLimit);
   if (opts.machines) registerMachines(app, opts.db, opts.machines);
   const bridge = opts.hypergateBridge;
-  if (bridge) app.register(async (scope) => { await registerHypergateBridge(scope, opts.db, features, bridge); });
+  if (bridge) app.register(async (scope) => { await registerHypergateBridge(scope, opts.db, features, bridge, opts.signIn); });
 
   return app;
 }
