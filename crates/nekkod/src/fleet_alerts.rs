@@ -9,8 +9,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-/// The desktop's notification watcher listens for this.
-pub const EVENT: &str = "runners:fleetAlert";
+/// The desktop's notification watcher listens for this; the relay agent turns it into a phone push.
+pub const EVENT: &str = nekko_remote::RUNNER_ALERT;
 const EVERY: Duration = Duration::from_secs(60);
 
 #[derive(Debug, PartialEq)]

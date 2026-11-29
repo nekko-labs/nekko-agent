@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { generateKeyPairSync, verify as cryptoVerify, createVerify } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { activityPayload, alertPayload, badgePayload, capBytes, cardForLevel, cardPayload, cardPriority, createPushSender, dismissPayload, makeApnsJwt, makeFcmAssertion } from './push.js';
+import { activityPayload, alertPayload, apnsCollapseId, badgePayload, capBytes, cardForLevel, cardPayload, cardPriority, createPushSender, dismissPayload, makeApnsJwt, makeFcmAssertion } from './push.js';
 
 describe('alert and dismissal payloads', () => {
   it('carry the kind and the opaque chat tag, never content', () => {
@@ -13,6 +13,13 @@ describe('alert and dismissal payloads', () => {
     // An older agent's notify: the same body it always had.
     expect(alertPayload({ title: 't', body: 'b' })).toEqual({ aps: { alert: { title: 't', body: 'b' }, sound: 'default' } });
     expect(dismissPayload('b'.repeat(32))).toEqual({ aps: { 'content-available': 1 }, dismiss: 'b'.repeat(32) });
+  });
+
+  it('collapses a runner alert by its tag, and nothing else', () => {
+    const tag = 'f'.repeat(32);
+    expect(apnsCollapseId({ title: 'CI runner alert', body: 'b', kind: 'runner', tag })).toBe(tag);
+    expect(apnsCollapseId({ title: 't', body: 'b', kind: 'finished', tag })).toBeUndefined();
+    expect(apnsCollapseId({ title: 't', body: 'b', kind: 'runner' })).toBeUndefined();
   });
 });
 

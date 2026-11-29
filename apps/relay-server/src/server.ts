@@ -34,7 +34,7 @@ import { checkTicket, MAX_TICKET_SECONDS, type Ticket } from './ticket.js';
  *     carries chat text.
  *   - { type:'client-open'|'client-close', cid } keep the agent's view current.
  *   - push: clients register tokens per device, optionally with the `kinds`
- *     they want ('needs-you' | 'finished' | 'failed'), and the relay answers
+ *     they want ('needs-you' | 'finished' | 'failed' | 'runner'), and the relay answers
  *     { type:'push-registered', delivers } (whether it holds the credentials).
  *     The agent's content-free { type:'notify', kind, tag? } fans out to the
  *     phones that asked for that kind when that device is not connected; kind
@@ -202,8 +202,8 @@ const ACTIVITY_TOKEN = /^[0-9a-fA-F]{20,512}$/;
 const ACTIVITY_TTL_MS = 12 * 60 * 60 * 1000;
 const PHASES = new Set(['approval', 'question', 'running', 'done', 'failed']);
 const APP_ID = /^[A-Za-z0-9.-]{3,155}$/;
-/** What a phone can ask to be pushed about; a `notify` without a kind is a finished run (older agents). */
-const PUSH_KINDS = new Set(['needs-you', 'finished', 'failed']);
+/** What a phone can ask to be pushed about; a `notify` without a kind is a finished run (older agents). `runner`: a fleet CI runner alert (decision 0064). */
+const PUSH_KINDS = new Set(['needs-you', 'finished', 'failed', 'runner']);
 const TAG = /^[0-9a-f]{32}$/;
 
 interface Bucket {
@@ -548,15 +548,18 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
             case 'notify': {
               const kind = ctrl.kind === 'test' || PUSH_KINDS.has(ctrl.kind) ? String(ctrl.kind) : 'finished';
               const tag = typeof ctrl.tag === 'string' && TAG.test(ctrl.tag) ? ctrl.tag : undefined;
-              if (kind !== 'test') {
+              // A runner alert's tag names the alert, not a chat: no attention to change.
+              if (kind !== 'test' && kind !== 'runner') {
                 if (tag) setAttention(r, tag, kind === 'needs-you');
                 else r.attentionKnown = false;
               }
               // Never forward agent-supplied text into an ordinary notification.
               const body = kind === 'needs-you' ? 'Your computer needs your attention.'
                 : kind === 'failed' ? 'A task stopped with an error.'
+                : kind === 'runner' ? 'A Mac in your organization needs a look.'
                 : kind === 'test' ? 'Test notification: your computer can reach this phone.' : 'Your task finished.';
-              const payload = { title: 'Nekko Agent', body, kind, ...(tag ? { tag } : {}) };
+              const title = kind === 'runner' ? 'CI runner alert' : 'Nekko Agent';
+              const payload = { title, body, kind, ...(tag ? { tag } : {}) };
               if (kind === 'test') {
                 // The phone asked for it, so it goes to that phone even while it is connected.
                 const t = typeof ctrl.deviceId === 'string' ? r.pushTokens.get(ctrl.deviceId) : undefined;
