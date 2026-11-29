@@ -21,6 +21,13 @@ export interface HypergateBridgeOptions {
   hub?: BridgeHub;
 }
 
+/** Bridge options from the environment, or undefined (bridge off) without an OAuth secret. Fastify matches the full Host header, port included, so the host follows the base URL. */
+export function bridgeFromEnv(env: Record<string, string | undefined>): HypergateBridgeOptions | undefined {
+  if (!env.HYPERGATE_OAUTH_SECRET) return undefined;
+  const baseUrl = env.HYPERGATE_MCP_BASE_URL || "https://mcp.hypergate.app";
+  return { host: env.HYPERGATE_MCP_HOST || new URL(baseUrl).host, baseUrl, oauthSecret: env.HYPERGATE_OAUTH_SECRET };
+}
+
 /** The Mac has this long to send its auth frame. */
 const AUTH_MS = 5_000;
 /** Liveness, as in the relay: a half-open socket (a sleeping Mac, a dropped network) never closes by itself. */

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 import { issueToken } from "./auth.js";
 import type { Db } from "./db.js";
+import { bridgeFromEnv } from "./hypergate-bridge.js";
 import { BridgeHub, CallTimeoutError, OfflineError } from "./hypergate-bridge-hub.js";
 import { migrate } from "./migrate.js";
 import { buildServer } from "./server.js";
@@ -371,5 +372,14 @@ describe("bridge on the mcp host", () => {
       expect((await post(token, rpc("ping", 1))).statusCode).toBe(429);
       expect((await post(await mcpToken("b@nekkolabs.com"), rpc("ping", 1))).statusCode).toBe(200);
     });
+  });
+});
+
+describe("bridgeFromEnv", () => {
+  it("is off without a secret and follows the base URL's host, port included", () => {
+    expect(bridgeFromEnv({})).toBeUndefined();
+    expect(bridgeFromEnv({ HYPERGATE_OAUTH_SECRET: "s" })?.host).toBe("mcp.hypergate.app");
+    expect(bridgeFromEnv({ HYPERGATE_OAUTH_SECRET: "s", HYPERGATE_MCP_BASE_URL: "http://127.0.0.1:4330" })?.host).toBe("127.0.0.1:4330");
+    expect(bridgeFromEnv({ HYPERGATE_OAUTH_SECRET: "s", HYPERGATE_MCP_HOST: "x.test" })?.host).toBe("x.test");
   });
 });
