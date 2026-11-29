@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { emptyLiveActivity } from '@nekko-agent/shared';
 import type { LiveRun } from '../../liveRuns.js';
-import { TurnActivityStatus, turnActivityLabel } from './TurnActivityStatus.js';
+import { TurnActivityStatus, quietFor, turnActivityLabel } from './TurnActivityStatus.js';
 
 const call = { id: 't', name: 'bash', input: {} };
 const run = (overrides: Partial<LiveRun> = {}): LiveRun => ({
@@ -34,6 +34,16 @@ describe('whole-turn visibility', () => {
     expect(turnActivityLabel(run(), undefined, 2)).toBe('Tools finished · Nekko is working');
     expect(turnActivityLabel(run({ blocks: [...run().blocks, { kind: 'text', text: 'Only the checks are still going.' }] }), undefined, 2)).toBe('Waiting on 2 background tasks');
     expect(turnActivityLabel(run({ reasoningStartedAt: 2200, blocks: [], tools: [] }), undefined, 2)).toBe('Thinking');
+  });
+  it('names a quiet Claude Code start, and says how long a wait has been silent', () => {
+    const quiet = run({ blocks: [], tools: [] });
+    expect(turnActivityLabel({ ...quiet, phase: 'launching' })).toBe('Starting Claude Code');
+    expect(turnActivityLabel({ ...quiet, phase: 'hooks' })).toBe('Running session hooks');
+    expect(turnActivityLabel({ ...quiet, phase: 'thinking' })).toBe('Thinking');
+    expect(turnActivityLabel({ ...quiet, phase: 'requesting' })).toBe('Nekko is working');
+    expect(quietFor('Waiting on 2 background tasks', 1000, 1000 + 59_000)).toBe('');
+    expect(quietFor('Waiting on 2 background tasks', 1000, 1000 + 245_000)).toBe('Last activity 4m 5s ago');
+    expect(quietFor('Running 1 tool', 1000, 1000 + 245_000)).toBe('');
   });
   it('names who is working and with what verb', () => {
     const cc = { worker: 'Claude Code', verb: 'ruminating' };

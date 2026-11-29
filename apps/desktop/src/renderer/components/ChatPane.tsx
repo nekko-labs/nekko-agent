@@ -611,8 +611,9 @@ const LiveReplyStatus = memo(function LiveReplyStatus({
   const liveRate = status.streaming ? liveTokenRate(run) : null;
   // Agrees with the turn status line: "Starting" or "Writing reply" for half an hour reads as hung or busy
   // when Claude Code is only waiting on its own background work.
-  const waiting = !!run && turnActivityLabel(run, undefined, backgroundTasks).startsWith('Waiting on');
-  const label = !status.streaming ? '' : waiting ? 'Waiting on background tasks' : shortLiveStatus(run?.activity) || 'Working';
+  const line = run ? turnActivityLabel(run, undefined, backgroundTasks) : '';
+  const label = !status.streaming ? '' : line.startsWith('Waiting on') ? 'Waiting on background tasks'
+    : /^(Starting Claude Code|Running session hooks)$/.test(line) ? line : shortLiveStatus(run?.activity) || 'Working';
   return <ReplyStatus {...status} tps={liveRate?.rate ?? status.tps} estimatedRate={!!liveRate} status={label} iconState={status.streaming ? replyIconState(run?.activity) : 'idle'} elapsed={status.streaming ? elapsed : 0} nextWakeAt={nextWakeAt} now={now} />;
 });
 
@@ -3157,7 +3158,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   persisted={!streaming && !![...(session?.messages ?? [])].reverse().find((m) => m.role === 'assistant')?.turnStats}
                   blocked={errorNotice ? 'Needs attention' : approval ? 'Waiting for approval' : question ? 'Waiting for your answer' : secretAsk ? `Waiting for ${secretAsk.name}` : null}
                 />
-                {!streaming && <ChatBackgroundWork tasks={claudeBackground} subAgents={subagentChildren} />}
+                <ChatBackgroundWork tasks={claudeBackground} subAgents={subagentChildren} sessionId={sessionId} live={streaming} />
                 <ConnectivityNotices notices={mergeConnectivityNotices(session?.connectivityNotices, liveConnectivity)} />
                 {remoteBlock && <div role="status" data-computer-block={syncedHome ? 'synced' : ''} className="mx-auto mb-1 flex w-full max-w-3xl items-center gap-3 rounded-lg border px-3 py-1.5 text-xs text-ink-soft" style={{ borderColor: 'var(--line)', background: 'var(--surface-2)' }}>
                   <span className="min-w-0 flex-1">{remoteBlock}</span>
