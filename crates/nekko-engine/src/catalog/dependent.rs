@@ -197,10 +197,9 @@ impl Catalog {
                     && f["adapter"] != true
                     && f["unknownWeightType"].is_null()
                     && (f["sourceRepo"] == repo || (id == repo && f["sourceRepo"].is_null()))
+                    && let Some(base) = self.base_artifact(&id, q).await
                 {
-                    if let Some(base) = self.base_artifact(&id, q).await {
-                        return Some(base);
-                    }
+                    return Some(base);
                 }
             }
         }
