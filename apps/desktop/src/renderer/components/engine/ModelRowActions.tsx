@@ -8,13 +8,13 @@ import { companionKind } from './installedCompanions.js';
 import { nextFavoriteModels } from '../agent-console/modelPickerInteractions.js';
 
 function deletionPrompt(model: LocalModel) {
-  const mlx = model.format === 'mlx';
-  if (model.managed !== false && !mlx) return `Delete ${model.name} from this computer? You’ll need to download or import it again to use it.`;
+  const folder = model.format === 'mlx' || model.format === 'safetensors';
+  if (model.managed !== false && !folder) return `Delete ${model.name} from this computer? You’ll need to download or import it again to use it.`;
   const provider = model.folderProvider && MODEL_FOLDER_PROVIDERS[model.folderProvider]?.label;
   const source = model.managed !== false ? '' : provider ? `This model came from ${provider}. ` : 'This model may have been downloaded by another app. ';
   const effect = model.folderProvider === 'ollama'
     ? 'This removes the model from Ollama but keeps shared downloads.'
-    : mlx ? 'This deletes the model’s weights or cache links, not the folder or shared cache.'
+    : folder ? 'This deletes the model’s weights or cache links, not the folder or shared cache.'
       : 'This deletes the model file (including any numbered shards) or cache link.';
   const warning = model.managed === false && model.folderProvider !== 'ollama' ? ' Other apps may no longer be able to use it.' : '';
   return `Delete ${model.name}? ${source}${effect}${warning} Double-check this is the model you want to delete.\n\n${model.path}`;
@@ -51,7 +51,7 @@ export function useModelRowActions(providerId: string, onChanged: () => void | P
     favorite: (m: LocalModel) => run(() => save({ favoriteModels: nextFavoriteModels(useStore.getState().settings?.favoriteModels, key(m)) })),
     setDefault: (m: LocalModel) => run(() => save({ defaultProviderId: providerId, defaultModelId: m.id })),
     remove: (m: LocalModel) => run(async () => {
-      const required = m.managed === false || m.format === 'mlx';
+      const required = m.managed === false || m.format === 'mlx' || m.format === 'safetensors';
       if (!await confirmDeletion(deletionPrompt(m), { required })) return;
       const result = await window.nekko.engineDeleteModel(m.id, required ? m.path : undefined);
       useStore.getState().pushToast(result.ok ? 'success' : 'error', result.message);

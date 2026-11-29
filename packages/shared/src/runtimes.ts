@@ -224,6 +224,8 @@ export interface LoadParams {
   lazyTables?: boolean;
   /** Threads for reading prompts (`--threads-batch`). */
   threadsBatch?: number;
+  /** AirLLM only: compress the prepared layers (NVIDIA only; ignored on a Mac). Absent means `none`. */
+  airllmCompression?: import('./engine.js').AirllmCompression;
 }
 
 export interface StartOptions {
