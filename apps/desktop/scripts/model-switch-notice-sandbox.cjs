@@ -21,7 +21,7 @@ app.whenReady().then(async () => {
   };
   const effort = async value => {
     await openPicker();
-    await run(`(() => { const el = document.querySelector('[data-effort-section] input'); if (!el) throw Error('Missing effort slider'); el.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el, ${JSON.stringify(String(value))}); el.dispatchEvent(new Event('input',{bubbles:true})); })()`);
+    await run(`(() => { const el = document.querySelector('[data-effort-section] input'); if (!el) throw Error('Missing effort slider'); el.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el, String(${Number(value)})); el.dispatchEvent(new Event('input',{bubbles:true})); })()`);
     await sleep(300);
   };
   const pick = async (id = 'second') => {
@@ -96,18 +96,19 @@ app.whenReady().then(async () => {
       await check('selection alone sends no model request', '!layoutFixture.lastSend');
       await dismiss(); await sleep(100);
       await run(`noticeFixture.noEstimate=false; noticeFixture.chat();`); await sleep(350);
-      const draft = 'Unsent follow-up in the fresh chat';
-      await run(`(() => { const el = document.querySelector('[aria-multiline=true]'); el.textContent = ${JSON.stringify(draft)}; el.dispatchEvent(new Event('input', {bubbles:true})); })()`);
+      // The draft lives in the page so no Node value is spliced into evaluated code (CodeQL).
+      await run("window.draft = 'Unsent follow-up in the fresh chat'");
+      await run(`(() => { const el = document.querySelector('[aria-multiline=true]'); el.textContent = window.draft; el.dispatchEvent(new Event('input', {bubbles:true})); })()`);
       await pick();
       const move = () => run("[...document.querySelectorAll('[role=dialog] button')].find(e=>e.textContent==='Move to new chat').click()");
       await run('noticeFixture.failCreate=true'); await move();
       await wait("!!document.querySelector('[role=alert]')");
-      await check('failed create leaves source draft and no new chat', `layoutFixture.records.length===1 && document.querySelector('[aria-multiline=true]').value===${JSON.stringify(draft)}`);
+      await check('failed create leaves source draft and no new chat', `layoutFixture.records.length===1 && document.querySelector('[aria-multiline=true]').value===window.draft`);
       await run('noticeFixture.failCreate=false; noticeFixture.failConfigure=true'); await move();
       await wait("!!document.querySelector('[role=alert]')");
-      await check('failed setup removes empty chat and preserves draft', `layoutFixture.records.length===1 && document.querySelector('[aria-multiline=true]').value===${JSON.stringify(draft)}`);
+      await check('failed setup removes empty chat and preserves draft', `layoutFixture.records.length===1 && document.querySelector('[aria-multiline=true]').value===window.draft`);
       await run("noticeFixture.failConfigure=false; document.querySelector('[role=dialog] [role=switch]').click()"); await move();
-      await wait(`document.querySelector('[aria-multiline=true]')?.value===${JSON.stringify(draft)} && layoutFixture.store.getState().activeSessionId.startsWith('new-')`);
+      await wait(`document.querySelector('[aria-multiline=true]')?.value===window.draft && layoutFixture.store.getState().activeSessionId.startsWith('new-')`);
       await check('new chat has selected model and no source history', "layoutFixture.records[1].modelId==='second' && !layoutFixture.records[1].messages.length && layoutFixture.records[0].messages.length===2");
       await check('move saves opt-out without sending', '!layoutFixture.lastSend && noticeFixture.saved().developer.showContextChangeNotice===false');
       await run("layoutFixture.store.setState({activeSessionId:'a'})");
