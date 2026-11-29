@@ -6,6 +6,7 @@ export type Plan = "free" | "pro" | "team";
 
 export interface Caller {
   userId: string;
+  email: string;
   plan: Plan;
   tokenId: string;
   /** The sync device this token belongs to, once it has registered one. */
@@ -90,6 +91,11 @@ export async function issueToken(db: Db, userId: string, label: string | null = 
 export async function authenticate(db: Db, req: FastifyRequest, purpose: string | null | "*" = null): Promise<Caller | null> {
   const header = req.headers.authorization;
   const token = header?.startsWith("Bearer ") ? header.slice(7).trim() : "";
+  return authenticateToken(db, token, purpose, req.server.accountGate);
+}
+
+/** `authenticate` for a token that did not come in a header (the bridge socket's first frame). */
+export async function authenticateToken(db: Db, token: string, purpose: string | null | "*", accountGate: AccountGate | undefined): Promise<Caller | null> {
   if (!TOKEN.test(token)) return null;
   const digest = hash(token);
   const { rows } = await db.query<{ id: string; user_id: string; plan: Plan; device_id: string | null; purpose: string | null; email: string; email_verified: boolean; stale: boolean }>(
@@ -104,7 +110,7 @@ export async function authenticate(db: Db, req: FastifyRequest, purpose: string 
   const row = rows[0];
   if (!row) return null;
   // The account gate: the email comes from the same lookup, so no extra query. An account whose email was never proven is outside it.
-  if (!accountAllowed(req.server.accountGate, row.email, row.email_verified)) return null;
+  if (!accountAllowed(accountGate, row.email, row.email_verified)) return null;
   if (row.stale) {
     // Re-checked in the update, so two requests in the same hour boundary write once.
     await db.query(
@@ -113,5 +119,5 @@ export async function authenticate(db: Db, req: FastifyRequest, purpose: string 
       [row.id],
     );
   }
-  return { userId: row.user_id, plan: row.plan, tokenId: row.id, deviceId: row.device_id, purpose: row.purpose };
+  return { userId: row.user_id, email: row.email, plan: row.plan, tokenId: row.id, deviceId: row.device_id, purpose: row.purpose };
 }

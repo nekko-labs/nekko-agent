@@ -14,6 +14,7 @@ import { isSuppressed } from "./retention.js";
 import { parseSignup, recordSignup } from "./signups.js";
 import type { DeleteAuthUser } from "./supabase.js";
 import { registerHypergate } from "./hypergate.js";
+import { registerHypergateBridge, type HypergateBridgeOptions } from "./hypergate-bridge.js";
 import { registerFleet } from "./fleet.js";
 import { registerPrivacyCases } from "./privacy-cases.js";
 import { registerOrgs } from "./orgs.js";
@@ -84,6 +85,8 @@ export interface ServerOptions {
   presence?: Presence;
   /** Online computers according to the relay (NEKKO_RELAY_PRESENCE_URL); without it the memory lease alone decides. */
   relayPresence?: RelayPresence | null;
+  /** Hypergate's host (mcp.hypergate.app) and the Macs' bridge sockets; without it nothing answers on that host. */
+  hypergateBridge?: HypergateBridgeOptions;
   /** Request logging, redacted (see LOG_SERIALIZERS); an object adds pino options such as a stream (tests). */
   logger?: boolean | { stream: { write(line: string): void } };
 }
@@ -289,6 +292,8 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
   registerDonations(app, opts.db, opts.donationRateLimit ?? { max: 20, windowMs: 60 * 60 * 1000 });
   registerFeedback(app, opts.db, opts.feedbackRateLimit ?? { max: 10, windowMs: 60 * 60 * 1000 }, opts.feedbackScreenshotLimit);
   if (opts.machines) registerMachines(app, opts.db, opts.machines);
+  const bridge = opts.hypergateBridge;
+  if (bridge) app.register(async (scope) => { await registerHypergateBridge(scope, opts.db, features, bridge); });
 
   return app;
 }

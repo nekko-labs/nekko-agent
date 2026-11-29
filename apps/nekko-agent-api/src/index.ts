@@ -144,7 +144,15 @@ if (memory.warning) {
 }
 const relayPresence = RelayPresence.fromEnv();
 if (relayPresence) console.log("fleet presence from the relay: on");
-const app = buildServer({ db, memoryGate, relayPresence, relay, accountsAllowedDomains, accountsAllowedEmails, stripe, staffEmails, privacyReviewers: parseList(process.env.NEKKO_PRIVACY_REVIEWER_SUBJECTS), fleetEnabled: process.env.NEKKO_FLEET_ENABLED === "1", orgsEnabled: process.env.NEKKO_ORGS_ENABLED === "1", orgsAllowedEmails, allowedOrigins, logger: true, signIn, machines, mailer, publicUrl: process.env.PUBLIC_URL || undefined, deleteAuthUser, alert });
+// Hypergate on mcp.hypergate.app (the Macs' bridge sockets, later OAuth and /mcp); off until its OAuth secret is set.
+const hypergateHost = process.env.HYPERGATE_MCP_HOST || "mcp.hypergate.app";
+const hypergateOauthSecret = process.env.HYPERGATE_OAUTH_SECRET;
+const hypergateBridge = hypergateOauthSecret
+  ? { host: hypergateHost, baseUrl: process.env.HYPERGATE_MCP_BASE_URL || `https://${hypergateHost}`, oauthSecret: hypergateOauthSecret }
+  : undefined;
+if (hypergateBridge) console.log(`hypergate bridge: on (${hypergateHost})`);
+else console.warn("HYPERGATE_OAUTH_SECRET not set: the Hypergate bridge is off (nothing answers on its host).");
+const app = buildServer({ db, memoryGate, hypergateBridge, relayPresence, relay, accountsAllowedDomains, accountsAllowedEmails, stripe, staffEmails, privacyReviewers: parseList(process.env.NEKKO_PRIVACY_REVIEWER_SUBJECTS), fleetEnabled: process.env.NEKKO_FLEET_ENABLED === "1", orgsEnabled: process.env.NEKKO_ORGS_ENABLED === "1", orgsAllowedEmails, allowedOrigins, logger: true, signIn, machines, mailer, publicUrl: process.env.PUBLIC_URL || undefined, deleteAuthUser, alert });
 await app.listen({ host: "0.0.0.0", port: Number(process.env.PORT ?? 4320) });
 void (async () => {
   for (const job of startupJobs) await job();
