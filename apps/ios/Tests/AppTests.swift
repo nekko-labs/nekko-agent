@@ -487,10 +487,12 @@ final class NotificationPrefsTests: XCTestCase {
     func testEachKindHasItsSwitchAndTheRelayGetsOnlyThoseOn() {
         let d = defaults()
         let p = Prefs(defaults: d)
-        XCTAssertEqual(p.pushKinds, [.needsYou, .finished, .failed])
+        XCTAssertEqual(p.pushKinds, [.needsYou, .finished, .failed, .runner])
         p.notifyFinished = false
+        p.notifyRunners = false
         XCTAssertEqual(p.pushKinds, [.needsYou, .failed])
         XCTAssertFalse(p.wants(.finished))
+        XCTAssertFalse(p.wants(.runner))
         XCTAssertTrue(p.wants(.test), "a test always shows")
         XCTAssertEqual(Prefs(defaults: d).pushKinds, [.needsYou, .failed], "saved")
         XCTAssertFalse(p.dictationHold, "tap to start and stop stays the default (IO-28)")

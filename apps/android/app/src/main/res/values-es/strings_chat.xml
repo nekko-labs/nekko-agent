@@ -191,6 +191,8 @@
     <string name="chat_change_failed">No se pudo cambiar.</string>
     <string name="chat_unload_failed">No se pudo descargar.</string>
     <string name="chat_notice_deny">Denegar</string>
+    <string name="chat_notice_runner_title">Aviso de runner de CI</string>
+    <string name="chat_notice_runner_text">Un Mac de tu organización necesita que lo revises.</string>
     <string name="chat_notice_test_title">Prueba de Nekko Agent</string>
     <string name="chat_notice_test_text">Las notificaciones de %1$s se verán así.</string>
     <string name="chat_notice_staying_connected">Manteniendo la conexión</string>

@@ -172,6 +172,7 @@ fun NekkoNavHost(
         when (val l = link) {
             is DeepLink.Pair -> nav.navigate(Routes.pair(l.raw)) { launchSingleTop = true }
             is DeepLink.Chat -> nav.navigate(Routes.chat(l.id)) { launchSingleTop = true }
+            is DeepLink.Computer -> nav.navigate(Routes.computer(l.id)) { launchSingleTop = true }
             // Over whatever is open; Back from New chat returns there.
             DeepLink.Share, DeepLink.NewChat -> nav.navigate(Routes.NEW) { launchSingleTop = true }
             DeepLink.Talk -> nav.navigate(Routes.VOICE) { launchSingleTop = true }

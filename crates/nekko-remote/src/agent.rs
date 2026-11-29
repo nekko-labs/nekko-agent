@@ -1310,7 +1310,8 @@ mod tests {
         // Every Mac in the organization sees the same id, so the tag replaces.
         assert_eq!(runner_tag("offline:o1/d2"), runner_tag("offline:o1/d2"));
         assert_ne!(runner_tag("offline:o1/d2"), runner_tag("error:o1/d2/office"));
-        assert_eq!(runner_tag("x").len(), 32);
+        // The phones compute the same (E2E.runnerTag on the iPhone, RunnerAlerts on Android).
+        assert_eq!(runner_tag("offline:o1/d2"), "2427d817a2aa3293201e92116978c72b");
         let (cid, sealed) = open_frame(&key, &Out::Send(out[1].clone()));
         assert_eq!((cid.as_str(), &sealed["channel"], &sealed["payload"]), ("c1", &json!(RUNNER_ALERT), &alert));
         assert_eq!(out.len(), 2);

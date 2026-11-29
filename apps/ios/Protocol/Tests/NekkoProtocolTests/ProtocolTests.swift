@@ -55,6 +55,8 @@ final class E2ETests: XCTestCase {
     func testActivityTagMatchesTheComputers() {
         XCTAssertEqual(E2E.activityTag("s1"), "7536af24f84b356f893a72f0def58cce")
         XCTAssertEqual(E2E.activityTag("s2"), "c999df987ff9835d74f4acf7bae0b592")
+        // A fleet runner alert's tag, as `runner_tag` in crates/nekko-remote computes it.
+        XCTAssertEqual(E2E.runnerTag("offline:o1/d2"), "2427d817a2aa3293201e92116978c72b")
     }
 
     func testHex() {

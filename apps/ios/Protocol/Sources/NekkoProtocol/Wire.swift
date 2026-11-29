@@ -174,6 +174,8 @@ public enum Events {
     public static let agentEvent = "agent:event"
     /// The desktop's theme changed; payload is an `Appearance`.
     public static let appearanceUpdated = "appearance:updated"
+    /// A fleet CI runner went offline mid-job or into Error; payload `{ id, title, body }`.
+    public static let runnerAlert = "runners:fleetAlert"
 }
 
 /// `chat:send` errors unless the session names a concrete, enabled model.
