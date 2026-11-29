@@ -28,6 +28,20 @@ pub const CHANNELS: &[&str] = &[
 ];
 
 const DEFAULT_BASE: &str = "https://openrouter.ai/api/v1";
+
+/// A client that tells OpenRouter the requests are Nekko Agent's, as chat does.
+fn client() -> reqwest::Client {
+    let headers = nekko_agent::providers::openai_compat::OPENROUTER_ATTRIBUTION
+        .iter()
+        .filter_map(|(k, v)| {
+            Some((
+                reqwest::header::HeaderName::from_bytes(k.as_bytes()).ok()?,
+                reqwest::header::HeaderValue::from_static(v),
+            ))
+        })
+        .collect();
+    reqwest::Client::builder().default_headers(headers).build().unwrap_or_default()
+}
 const LIST_TTL: Duration = Duration::from_secs(60 * 60);
 const LIST_TIMEOUT: Duration = Duration::from_secs(20);
 const IMAGE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
@@ -114,7 +128,7 @@ async fn models(ctx: &Ctx) -> Vec<Value> {
 
 async fn list_provider(ctx: &Ctx, provider: &str) -> Result<Vec<Value>, String> {
     let (base, key) = access(ctx, provider).await?;
-    let client = reqwest::Client::new();
+    let client = client();
     let get = |url: String| {
         let (client, key) = (client.clone(), key.clone());
         async move {
@@ -230,7 +244,7 @@ async fn image(ctx: &Ctx, req: &Value) -> Result<Value, String> {
     if !refs.is_empty() {
         body["input_references"] = Value::Array(refs);
     }
-    let res = reqwest::Client::new()
+    let res = client()
         .post(format!("{base}/images"))
         .bearer_auth(key)
         .json(&body)
@@ -273,12 +287,7 @@ async fn video_models(ctx: &Ctx) -> Vec<Value> {
             continue;
         }
         let Ok((base, key)) = access(ctx, &provider).await else { continue };
-        let read = reqwest::Client::new()
-            .get(format!("{base}/videos/models"))
-            .bearer_auth(key)
-            .timeout(LIST_TIMEOUT)
-            .send()
-            .await;
+        let read = client().get(format!("{base}/videos/models")).bearer_auth(key).timeout(LIST_TIMEOUT).send().await;
         let Ok(res) = read else { continue };
         let Ok(listed) = res.json::<Value>().await else { continue };
         let list: Vec<Value> = listed
@@ -391,7 +400,7 @@ async fn video_start(ctx: &Ctx, req: &Value) -> Result<Value, String> {
     if let Some(f) = req.get("firstFrame").and_then(Value::as_str) {
         body["frame_images"] = json!([{ "type": "image_url", "image_url": { "url": f }, "frame_type": "first_frame" }]);
     }
-    let res = reqwest::Client::new()
+    let res = client()
         .post(format!("{base}/videos"))
         .bearer_auth(key)
         .json(&body)
@@ -415,7 +424,7 @@ async fn video_poll(ctx: &Ctx, req: &Value) -> Result<Value, String> {
     let (provider, job) =
         parse_cloud_id(req.get("jobId").and_then(Value::as_str).unwrap_or_default()).ok_or("Not a clip job.")?;
     let (base, key) = access(ctx, provider).await?;
-    let res = reqwest::Client::new()
+    let res = client()
         .get(format!("{base}/videos/{job}"))
         .bearer_auth(key)
         .timeout(LIST_TIMEOUT)
@@ -436,7 +445,7 @@ async fn video_fetch(ctx: &Ctx, req: &Value) -> Result<Value, String> {
     let (provider, job) =
         parse_cloud_id(req.get("jobId").and_then(Value::as_str).unwrap_or_default()).ok_or("Not a clip job.")?;
     let (base, key) = access(ctx, provider).await?;
-    let res = reqwest::Client::new()
+    let res = client()
         .get(format!("{base}/videos/{job}/content?index=0"))
         .bearer_auth(key)
         .timeout(IMAGE_TIMEOUT)
@@ -470,6 +479,12 @@ pub fn aspect_ratio(width: u64, height: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_attribution_header_is_sent() {
+        let names = nekko_agent::providers::openai_compat::OPENROUTER_ATTRIBUTION;
+        assert!(names.iter().all(|(k, _)| reqwest::header::HeaderName::from_bytes(k.as_bytes()).is_ok()));
+    }
 
     #[test]
     fn cloud_ids_round_trip_and_reject_anything_else() {
