@@ -52,7 +52,7 @@ app.whenReady().then(async () => {
         assert.match(await run(`${editor}.innerText`), /^Fix the layout shift[\s\S]*Verify the result/);
         assert.ok(await run(`!${dialog} && document.activeElement === ${editor} && !layoutFixture.lastSend`));
         assert.ok((await measure()).height > empty.height, 'Multiline draft grows');
-        await run(`(() => { const e = ${editor}; e.setSelectionRange(0, e.value.length); const data = new DataTransfer(); data.setData('text/plain', ${JSON.stringify('Many lines\n'.repeat(75))}); e.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data })); })()`);
+        await run(`(() => { const e = ${editor}; e.setSelectionRange(0, e.value.length); const data = new DataTransfer(); data.setData('text/plain', 'Many lines\\n'.repeat(75)); e.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data })); })()`);
         await sleep(200);
         const long = await measure();
         assert.ok(long.scroll > long.height && long.height < 380, `Long draft caps and scrolls: ${JSON.stringify(long)}`);
