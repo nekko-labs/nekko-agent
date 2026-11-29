@@ -757,25 +757,26 @@ impl ModelServer {
         }
         let caching = self.env.prompt_caching();
         let existing = get(&self.state.lock().unwrap().children, id).cloned();
-        if let Some(existing) = &existing {
-            if same_params(&existing.params, &params) && existing.prompt_caching == Some(caching) {
-                let now = self.env.now();
-                let mut s = self.state.lock().unwrap();
-                let entry = get_mut(&mut s.children, id).expect("there");
-                entry.last_used_at = now;
-                // The TTL is residency policy: it applies without a reload.
-                let mut p = entry.params.as_object().cloned().unwrap_or_default();
-                match params.get("ttlSeconds") {
-                    Some(t) => {
-                        p.insert("ttlSeconds".into(), t.clone());
-                    }
-                    None => {
-                        p.shift_remove("ttlSeconds");
-                    }
+        if let Some(existing) = &existing
+            && same_params(&existing.params, &params)
+            && existing.prompt_caching == Some(caching)
+        {
+            let now = self.env.now();
+            let mut s = self.state.lock().unwrap();
+            let entry = get_mut(&mut s.children, id).expect("there");
+            entry.last_used_at = now;
+            // The TTL is residency policy: it applies without a reload.
+            let mut p = entry.params.as_object().cloned().unwrap_or_default();
+            match params.get("ttlSeconds") {
+                Some(t) => {
+                    p.insert("ttlSeconds".into(), t.clone());
                 }
-                entry.params = Value::Object(p);
-                return reply(true, format!("{id} is already loaded."));
+                None => {
+                    p.shift_remove("ttlSeconds");
+                }
             }
+            entry.params = Value::Object(p);
+            return reply(true, format!("{id} is already loaded."));
         }
 
         let Some(model) = self.env.find_model(id.to_string()).await else {
