@@ -121,6 +121,7 @@ object Routes {
     const val SIMPLE_MODE = "settings/simple"
     const val CUSTOMIZE = "settings/customize"
     const val PERMISSIONS = "settings/permissions"
+    const val CLOUD = "settings/cloud"
 
     fun chat(id: String) = "chat/${Uri.encode(id)}"
     /** This phone's chats, opened on [chat] when one is given (a row of the chat list, #2108). */
@@ -177,6 +178,7 @@ fun NekkoNavHost(
             DeepLink.Share, DeepLink.NewChat -> nav.navigate(Routes.NEW) { launchSingleTop = true }
             DeepLink.Talk -> nav.navigate(Routes.VOICE) { launchSingleTop = true }
             is DeepLink.OpenRouterKey, DeepLink.ChatGptSignedIn -> nav.navigate(Routes.phone()) { launchSingleTop = true }
+            is DeepLink.CloudCallback -> nav.navigate(Routes.CLOUD) { launchSingleTop = true }
             DeepLink.Dashboard -> nav.navigate(Routes.CHATS) { popUpTo(Routes.CHATS) { inclusive = true }; launchSingleTop = true }
             null -> return@LaunchedEffect
         }
@@ -326,23 +328,29 @@ fun NekkoNavHost(
             }
             composable(Routes.SETTINGS) {
                 val phone = phoneChats()
+                val cloud = (LocalContext.current.applicationContext as? com.nekko.android.NekkoApp)?.cloud
                 val deps = remember(nav, phone) {
-                    SettingsDeps(repo, themePrefs, phonePrefs, haptics, open = { route -> nav.navigate(route) { launchSingleTop = true } }, phone = phone)
+                    SettingsDeps(repo, themePrefs, phonePrefs, haptics, open = { route -> nav.navigate(route) { launchSingleTop = true } }, phone = phone, cloud = cloud)
                 }
                 SettingsScreen(deps = deps, onBack = { nav.popBackStack() })
             }
             composable(Routes.CUSTOMIZE) {
                 // Customize (#2426): Settings is opened by going back to it when it is underneath.
                 val phone = phoneChats()
+                val cloud = (LocalContext.current.applicationContext as? com.nekko.android.NekkoApp)?.cloud
                 val deps = remember(nav, phone) {
                     SettingsDeps(repo, themePrefs, phonePrefs, haptics, open = { route ->
                         nav.navigate(route) {
                             if (route == Routes.SETTINGS) popUpTo(Routes.SETTINGS)
                             launchSingleTop = true
                         }
-                    }, phone = phone)
+                    }, phone = phone, cloud = cloud)
                 }
                 com.nekko.android.ui.screens.CustomizeScreen(deps, phoneChats(), onBack = { nav.popBackStack() })
+            }
+            composable(Routes.CLOUD) {
+                val app = LocalContext.current.applicationContext as com.nekko.android.NekkoApp
+                com.nekko.android.ui.screens.CloudScreen(app, onBack = { nav.popBackStack() })
             }
             composable(Routes.PERMISSIONS) {
                 com.nekko.android.permissions.PermissionsScreen(phonePrefs, onBack = { nav.popBackStack() })
@@ -480,6 +488,7 @@ private fun Panes(
                 phone = phoneChats(),
                 onOpenPhone = { nav.navigate(Routes.phone(it)) },
                 onCustomize = { nav.navigate(Routes.CUSTOMIZE) { launchSingleTop = true } },
+                onCloud = { nav.navigate(Routes.CLOUD) { launchSingleTop = true } },
             )
             PaneContent.Monitors -> {
                 val vm = viewModel(viewModelStoreOwner = panes.stores.owner(c.key), key = c.key) { MonitorsViewModel(repo) }
@@ -638,6 +647,7 @@ private fun PhoneComputerHome(
         phone = phoneChats(),
         onOpenPhone = { nav.navigate(Routes.phone(it)) },
         onCustomize = { nav.navigate(Routes.CUSTOMIZE) { launchSingleTop = true } },
+                onCloud = { nav.navigate(Routes.CLOUD) { launchSingleTop = true } },
     )
 
 }

@@ -30,7 +30,12 @@ import com.nekko.android.widget.StatusWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import com.nekko.android.data.asCloudSecrets
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 /** App-scoped singletons (manual DI). */
@@ -43,6 +48,34 @@ class NekkoApp : Application() {
         private set
     lateinit var computers: ComputersRepository
         private set
+    /** Nekko Cloud on this phone (#2835): sign-in, sync, and the account's computers (decision 0128). */
+    lateinit var cloud: com.nekko.protocol.CloudSync
+        private set
+    /** Every Nekko Cloud call runs here, on the main thread: [com.nekko.protocol.CloudSync] takes one caller at a time. */
+    val cloudScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    /** The browser sign-in on its way back to `nekko-agent://cloud-callback`. */
+    // shortcut: memory only, so a sign-in whose app process ended in the browser starts again; persist it if that bites.
+    var cloudOAuth: com.nekko.protocol.CloudSync.OAuthStart? = null
+    /** What went wrong finishing a browser sign-in, for Settings → Nekko Cloud to show. */
+    val cloudSignInError = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+
+    /** The browser came back to `nekko-agent://cloud-callback`: trade its code for this phone's sign-in. */
+    fun finishCloudSignIn(callback: String) {
+        val start = cloudOAuth ?: return
+        cloudOAuth = null
+        cloudScope.launch {
+            cloudSignInError.value = try {
+                cloud.finishOAuth(callback, start.verifier)
+                null
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                (e as? com.nekko.protocol.CloudError)?.message ?: "Sign-in didn't finish. Try again."
+            }
+        }
+    }
+    private lateinit var cloudLoop: com.nekko.protocol.AccountSyncLoop
+    private var cloudLoaded = false
     lateinit var themePrefs: ThemePrefs
         private set
     lateinit var phonePrefs: PhonePrefs
@@ -93,6 +126,16 @@ class NekkoApp : Application() {
         com.nekko.android.connection.Notices.migrate(phonePrefs)
         newChatDefaults = NewChatDefaults(phonePrefs)
         paneLayouts = PaneLayouts(phonePrefs)
+        cloud = com.nekko.protocol.CloudSync(
+            api = com.nekko.android.data.NEKKO_CLOUD_API,
+            http = com.nekko.android.data.DirectCloudHTTP(),
+            secrets = AndroidSecureStore(this).asCloudSecrets(),
+            files = com.nekko.android.data.CloudFileStore(this),
+            deviceLabel = deviceName(),
+            key = com.nekko.android.data.CloudDeviceKey(AndroidSecureStore(this))::get,
+        )
+        // Launch (after unlock), each foreground, and every 3 minutes while open.
+        cloudLoop = com.nekko.protocol.AccountSyncLoop(cloudScope, cloud)
         computers = ComputersRepository(
             store = AndroidSecureStore(this),
             remotes = RelayRemoteFactory(),
@@ -109,6 +152,10 @@ class NekkoApp : Application() {
                 newChatDefaults.forget(id)
                 paneLayouts.forget(id)
             },
+            // The account's computers connect with no pairing (decision 0128).
+            accountReach = cloud.view.map { it.reach }.stateIn(appScope, SharingStarted.Eagerly, emptyList()),
+            accountIdentity = { withContext(Dispatchers.Main) { cloud.accountIdentity() } },
+            refreshAccount = { withContext(Dispatchers.Main) { cloud.syncQuietly() } },
         )
         chatLists = ChatListFiles(this, saveQueue)
         if (phonePrefs.get(ChatListFiles.ENABLED)) computers.chatListCache = chatLists
@@ -123,6 +170,11 @@ class NekkoApp : Application() {
             // The phone's default computer (Settings → New chats), else the one used last.
             phoneChats.load()
             com.nekko.android.phone.PhoneCloudBeta.afterLoad(phonePrefs, phoneChats)
+            withContext(Dispatchers.Main) {
+                cloud.load()
+                cloudLoaded = true
+                cloudLoop.start()
+            }
             computers.load(preferredId = newChatDefaults.computerId())
         }
         haptics = AndroidHaptics(this, EventHaptics(phonePrefs), computers)
@@ -148,6 +200,8 @@ class NekkoApp : Application() {
                 connection.onForeground(true)
                 // App came to the foreground: reconnect now rather than after the backoff.
                 computers.nudge()
+                // Read the account's computers now, then every few minutes while open.
+                if (cloudLoaded) cloudLoop.start()
             }
 
             // Fires ~700 ms after the last activity stops, so rotations do not lock.
@@ -160,6 +214,7 @@ class NekkoApp : Application() {
                 alwaysAllow.clear()
                 appLock.onBackground()
                 connection.onForeground(false)
+                cloudLoop.stop()
             }
         })
     }
