@@ -347,7 +347,8 @@ public final class ComputersStore {
     /// Syncs Nekko Cloud once, so a computer that was behind the account record can be tried again (the app sets it).
     @ObservationIgnored public var accountCatchUp: (@MainActor () async -> Void)?
     /// The `reach` records last applied, and the derived key of each one's room, which is slow to make.
-    @ObservationIgnored var reachRecords: [CloudSync.ReachRecord] = []
+    /// Observed, so *Connect through* updates when a record adds or takes away a route.
+    var reachRecords: [CloudSync.ReachRecord] = []
     @ObservationIgnored var reachKeys: [String: String] = [:]
     /// The synthetic pairing material of the account's computers, kept in memory only.
     @ObservationIgnored var accountSecrets: [String: ComputerSecret] = [:]
