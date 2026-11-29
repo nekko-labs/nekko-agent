@@ -613,7 +613,7 @@ const LiveReplyStatus = memo(function LiveReplyStatus({
   // when Claude Code is only waiting on its own background work.
   const line = run ? turnActivityLabel(run, undefined, backgroundTasks) : '';
   const label = !status.streaming ? '' : line.startsWith('Waiting on') ? 'Waiting on background tasks'
-    : /^(Starting Claude Code|Running session hooks)$/.test(line) ? line : shortLiveStatus(run?.activity) || 'Working';
+    : /^(Starting Claude Code|Running session hooks|Finishing up)$/.test(line) ? line : shortLiveStatus(run?.activity) || 'Working';
   return <ReplyStatus {...status} tps={liveRate?.rate ?? status.tps} estimatedRate={!!liveRate} status={label} iconState={status.streaming ? replyIconState(run?.activity) : 'idle'} elapsed={status.streaming ? elapsed : 0} nextWakeAt={nextWakeAt} now={now} />;
 });
 

@@ -39,6 +39,7 @@ describe('whole-turn visibility', () => {
     const quiet = run({ blocks: [], tools: [] });
     expect(turnActivityLabel({ ...quiet, phase: 'launching' })).toBe('Starting Claude Code');
     expect(turnActivityLabel({ ...quiet, phase: 'hooks' })).toBe('Running session hooks');
+    expect(turnActivityLabel({ ...quiet, phase: 'finishing' })).toBe('Finishing up');
     expect(turnActivityLabel({ ...quiet, phase: 'thinking' })).toBe('Thinking');
     expect(turnActivityLabel({ ...quiet, phase: 'requesting' })).toBe('Nekko is working');
     expect(quietFor('Waiting on 2 background tasks', 1000, 1000 + 59_000)).toBe('');

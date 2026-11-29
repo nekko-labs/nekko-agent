@@ -21,6 +21,8 @@ export function turnActivityLabel(run: LiveRun, pendingCallId?: string, backgrou
   if (backgroundTasks > 0 && run.blocks[run.blocks.length - 1]?.kind !== 'activity') return `Waiting on ${backgroundTasks} background ${backgroundTasks === 1 ? 'task' : 'tasks'}`;
   if (run.phase === 'launching') return 'Starting Claude Code';
   if (run.phase === 'hooks') return 'Running session hooks';
+  // The answer is written; Claude Code reports the turn done a second or more later.
+  if (run.phase === 'finishing') return 'Finishing up';
   return run.tools.length ? `Tools finished · ${workingLine(who)}` : workingLine(who);
 }
 

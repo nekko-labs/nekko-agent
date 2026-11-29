@@ -40,10 +40,22 @@ app.whenReady().then(async () => {
     const starting = await run(`document.querySelector('[data-turn-activity]')?.textContent || ''`);
     fs.writeFileSync(path.join(out, 'starting.png'), (await win.capturePage(undefined, { stayHidden: true, stayAwake: false })).toPNG());
     if (process.env.NEKKO_EXPECT_BACKGROUND_WAIT === '1') check('names the quiet start', starting.includes('Running session hooks'));
+    // The answer is written, the turn not yet reported done.
+    await run(`(() => {
+      const f = layoutFixture, sessionId = window.__waitSession;
+      f.emitAgent({ type: 'text', sessionId, delta: 'The fix is merged. ' });
+      f.emitAgent({ type: 'claude_code_phase', sessionId, phase: 'finishing' });
+    })()`);
+    await sleep(700);
+    await run(`document.getAnimations().forEach(a => { try { a.finish(); } catch {} })`);
+    await sleep(400);
+    const finishing = await run(`document.querySelector('[data-turn-activity]')?.parentElement?.parentElement?.textContent || ''`);
+    fs.writeFileSync(path.join(out, 'finishing.png'), (await win.capturePage(undefined, { stayHidden: true, stayAwake: false })).toPNG());
+    if (process.env.NEKKO_EXPECT_BACKGROUND_WAIT === '1') check('names the wait after the answer', finishing.includes('Finishing up') && !finishing.includes('Writing reply'));
     await run(`(() => {
       const f = layoutFixture, sessionId = window.__waitSession;
       f.emitAgent({ type: 'claude_code_background', sessionId, tasks: 2, names: ['Run the iOS 27 simulator suite', 'Run the iOS 26 simulator suite'] });
-      f.emitAgent({ type: 'text', sessionId, delta: 'The fix is merged. Only the simulator runs are still going.' });
+      f.emitAgent({ type: 'text', sessionId, delta: 'Only the simulator runs are still going.' });
       f.emitAgent({ type: 'usage', sessionId, inputTokens: 1200, outputTokens: 18, outputMs: 900 });
     })()`);
     await sleep(700);
