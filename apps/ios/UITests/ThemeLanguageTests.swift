@@ -116,9 +116,17 @@ final class ThemeLanguageTests: XCTestCase {
     }
 
     private func pair(_ app: XCUIApplication, pairButton: String, pair: String, notNow: String) {
-        let start = app.buttons[pairButton]
-        XCTAssertTrue(start.waitForExistence(timeout: 10))
-        start.tap()
+        let wizard = app.buttons["welcome.tailscale"]
+        if wizard.waitForExistence(timeout: 2) {
+            wizard.tap()
+            let start = app.buttons["welcome.pair"]
+            XCTAssertTrue(start.waitForExistence(timeout: 5))
+            start.tap()
+        } else {
+            let start = app.buttons[pairButton]
+            XCTAssertTrue(start.waitForExistence(timeout: 10))
+            start.tap()
+        }
         let field = app.input("nekko-agent-pair:?relay=…")
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
