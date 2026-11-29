@@ -73,7 +73,7 @@ export interface LiveRun {
    */
   stepMark: { blocks: LiveBlock[]; text: string; reasoning: string };
   /** What Claude Code last said it is doing while quiet, until output arrives. */
-  phase?: 'launching' | 'hooks' | 'requesting' | 'thinking';
+  phase?: 'launching' | 'hooks' | 'requesting' | 'thinking' | 'finishing';
   /** The retry the loop is waiting out, until the next event arrives. */
   retrying?: { attempt: number; maxAttempts: number; delayMs: number; reason: string; at: number };
 }
@@ -340,6 +340,8 @@ export function applyEvent(event: AgentEvent, now = Date.now()): void {
     next.generation = { chars: (generation?.chars ?? 0) + event.delta.length, startedAt: generation?.startedAt ?? now, lastAt: now };
   }
   if (event.type === 'claude_code_phase') next.phase = event.phase;
+  // The answer is whole: it is no longer being written.
+  if (event.type === 'claude_code_phase' && event.phase === 'finishing') next.generation = undefined;
   else if (['text', 'reasoning', 'tool_call', 'tool_result'].includes(event.type)) next.phase = undefined;
   const last = prev.blocks[prev.blocks.length - 1];
   if (event.type === 'text') {

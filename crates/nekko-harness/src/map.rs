@@ -17,6 +17,7 @@
 //! | `system/api_retry` | `retry` |
 //! | `system/status` `compacting`, then `status: null` with `compact_result` | `claude_code_compacting` (`running`, then `done` or `failed`) |
 //! | `system/hook_started`, `system/status` `requesting`, `system/thinking_tokens` | `claude_code_phase` (`hooks`, `requesting`, `thinking`), once per change |
+//! | `message_delta` with `stop_reason` `end_turn` | `claude_code_phase` `finishing`: the answer is written, `result` comes after Claude Code's own post-turn summary |
 //! | `system/permission_denied` | the call's `tool_result` marked `denied` |
 //! | `assistant` with `is_api_error_message` | `error` |
 //! | `command_lifecycle` (a message Nekko wrote, queued / started / completed), its `isReplay` echo | [`Mapped::Command`] |
@@ -643,6 +644,10 @@ impl Mapper {
                 }
                 out.push(self.event(kind, json!({ "delta": text })));
             }
+            // The answer is whole, yet `result` waits a second or more on Claude Code's own summary of the turn.
+            Some("message_delta") if e.pointer("/delta/stop_reason").and_then(Value::as_str) == Some("end_turn") => {
+                self.phase("finishing", out)
+            }
             _ => {}
         }
     }
@@ -1088,6 +1093,9 @@ mod tests {
         assert_eq!(phases(json!({ "type": "system", "subtype": "status", "status": "requesting" })), ["requesting"]);
         assert_eq!(phases(thinking.clone()), ["thinking"]);
         assert!(phases(thinking).is_empty());
+        let stop = |reason: &str| json!({ "type": "stream_event", "event": { "type": "message_delta", "delta": { "stop_reason": reason } } });
+        assert!(phases(stop("tool_use")).is_empty(), "a tool call is not the end of the answer");
+        assert_eq!(phases(stop("end_turn")), ["finishing"]);
     }
 
     #[test]

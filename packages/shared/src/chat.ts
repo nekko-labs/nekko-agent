@@ -650,7 +650,7 @@ export type AgentEvent =
    * starting up, running its session hooks, calling the model, thinking. Sent
    * once per change, so the chat can name a quiet wait.
    */
-  | { type: 'claude_code_phase'; sessionId: string; phase: 'launching' | 'hooks' | 'requesting' | 'thinking' }
+  | { type: 'claude_code_phase'; sessionId: string; phase: 'launching' | 'hooks' | 'requesting' | 'thinking' | 'finishing' }
   /**
    * Claude Code is compacting a Claude Agent chat's context (on its own near
    * the window, or for a typed `/compact`): `running` while it summarizes,
