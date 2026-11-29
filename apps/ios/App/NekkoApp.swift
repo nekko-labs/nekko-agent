@@ -99,7 +99,8 @@ enum NativeFixtureRoute {
         let flags = ["-uiTestPermissionsSettings", "-uiTestNotificationStep", "-uiTestComputerSettingsEvidence", "-uiTestChatRefresh", "-uiTestNewChat", "-uiTestMarkdownLab", "-uiTestChatStatus",
                      "-uiTestPreviews", "-uiTestPurposeGroups", "-uiTestReplyVoices", "-uiTestModelTabs",
                      "-uiTestTurnDetails", "-uiTestAttentionNotifications", "-uiTestSystemAttentionNotifications",
-                     "-uiTestSecurityEvidence", "-uiTestRunSettings", "-uiTestStarAsk", "-uiTestQuietReconnectEvidence"]
+                     "-uiTestSecurityEvidence", "-uiTestRunSettings", "-uiTestStarAsk", "-uiTestQuietReconnectEvidence",
+                     "-uiTestUsageHardware", "-uiTestUsageHardwareBaseline"]
         return flags.contains { ProcessInfo.processInfo.arguments.contains($0) }
         #else
         return false
@@ -125,6 +126,8 @@ private struct NativeAppContent: View {
     @ViewBuilder private var root: some View {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-uiTestPermissionsSettings") { NavigationStack { SettingsView() } } else
+        if ProcessInfo.processInfo.arguments.contains("-uiTestUsageHardwareBaseline") { BaselineHardwarePillFixture() } else
+        if ProcessInfo.processInfo.arguments.contains("-uiTestUsageHardware") { FloatingUsageHardwareFixture() } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestComputerSettingsEvidence") { ComputerSettingsEvidenceFixture() } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestVoiceConversation") { VoiceConversationFixture() } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestPhoneComposer") { PhoneComposerFixture() } else

@@ -13,6 +13,8 @@ Philip asked (2026-11-05, issue #1773): the iPhone's **Usage and limits** read o
 
 ## What the user sees
 
+The [floating usage and hardware panel](iphone-floating-usage-and-hardware-panel.md) on iPhone Chats summarizes these same totals and links here; it does not keep a separate ledger or accounting path.
+
 *Computers and settings → Usage and limits*:
 
 - **All places** (when there is more than one place): tokens, tokens on a subscription, API tokens, and estimated API spend across the computers. When a place is offline, a line says its last numbers are counted.
