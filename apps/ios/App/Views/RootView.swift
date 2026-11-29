@@ -127,6 +127,11 @@ struct RootView: View {
                 app.openPair = false
                 open(.pair)
             }
+            .onChange(of: app.openComputer) { _, id in
+                guard let id else { return }
+                app.openComputer = nil
+                open(.computer(id))
+            }
             .onChange(of: app.openChat) { _, id in
                 guard let id else { return }
                 // A `?listen=1` for another chat is stale once this one opens.

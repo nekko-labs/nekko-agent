@@ -4,6 +4,7 @@ import com.nekko.protocol.LiveLevel
 import com.nekko.protocol.LiveChatState
 import com.nekko.protocol.LiveCardState
 import com.nekko.protocol.E2E
+import com.nekko.protocol.RunnerAlert
 
 import android.Manifest
 import android.app.Notification
@@ -225,6 +226,32 @@ class Notices(private val context: Context) {
     }
 
     /**
+     * A fleet runner alert. Every Mac in the organization sends the same one, so the
+     * alert's tag is the notification's and a second copy replaces the first. A tap
+     * opens [computerId]'s page, where the CI runners are.
+     */
+    fun postRunner(computerId: String, alert: RunnerAlert, hideContent: Boolean) {
+        if (!allowed()) return
+        val title = alert.title.takeUnless { hideContent || it.isEmpty() } ?: context.getString(R.string.chat_notice_runner_title)
+        val text = alert.body.takeUnless { hideContent || it.isEmpty() } ?: context.getString(R.string.chat_notice_runner_text)
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("nekko-agent://computer/${Uri.encode(computerId)}"), context, MainActivity::class.java)
+        val notification = NotificationCompat.Builder(context, CHANNEL_REPLIES)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setAutoCancel(true)
+            .setContentIntent(PendingIntent.getActivity(context, "runner:$computerId".hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .build()
+        try {
+            manager.notify("runner:${alert.tag}", ID_REPLY, notification)
+        } catch (_: SecurityException) {
+            // Permission revoked between the check and the post.
+        }
+    }
+
+    /**
      * *Send a test notification*: one shown by the app now, on the non-badging replies
      * channel (a test is not an awaiting chat). Android has no push from the relay yet (AN-6), so this is what
      * a notification from a chat looks like while the app runs in the background.
@@ -429,13 +456,15 @@ class Notices(private val context: Context) {
         val NEEDS_YOU = PhonePrefs.boolean("notify.needs_you", default = true)
         val FINISHED = PhonePrefs.boolean("notify.finished", default = true)
         val FAILED = PhonePrefs.boolean("notify.failed", default = true)
+        /** A Mac in the organization went offline mid-job or a CI runner went into Error (decision 0064). */
+        val RUNNERS = PhonePrefs.boolean("notify.runners", default = true)
         private val MIGRATED = PhonePrefs.boolean("notify.kinds_migrated", default = false)
 
         /** Each kind starts as the old single switch was, once. */
         fun migrate(prefs: PhonePrefs) {
             if (prefs.get(MIGRATED)) return
             val was = prefs.get(ENABLED)
-            listOf(NEEDS_YOU, FINISHED, FAILED).forEach { prefs.set(it, was) }
+            listOf(NEEDS_YOU, FINISHED, FAILED, RUNNERS).forEach { prefs.set(it, was) }
             prefs.set(MIGRATED, true)
         }
 
@@ -455,7 +484,7 @@ class Notices(private val context: Context) {
         /** All kinds on or off at once (the first run's answer). */
         fun setAll(prefs: PhonePrefs, on: Boolean) {
             migrate(prefs)
-            listOf(NEEDS_YOU, FINISHED, FAILED).forEach { prefs.set(it, on) }
+            listOf(NEEDS_YOU, FINISHED, FAILED, RUNNERS).forEach { prefs.set(it, on) }
             prefs.set(ENABLED, on)
         }
 

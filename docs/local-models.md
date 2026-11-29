@@ -65,6 +65,8 @@ away.
 
 ## The Nekko engine
 
+Nekko Agent manages three engines for text models: llama.cpp (below), MLX-LM on Apple Silicon, and AirLLM for models bigger than your graphics card. [Engines](engines.md) compares them.
+
 The engine is llama.cpp, managed by Nekko Agent. You press one button, a build comes down
 from llama.cpp's own releases (about 30 MB for Vulkan or CPU, several hundred MB for
 CUDA), and the app can serve models. Nothing
@@ -163,6 +165,8 @@ saved settings, or the recommended ones when it has none, and starts the engine 
 stopped.
 
 **Installed model cards.** **Format** and **Supports** show how each model is packaged and what it can do. The collapsed card previews estimated load memory or shows a striped comparison with the on-disk weights. Open the model name to see a single memory breakdown, followed by the context slider. Known context allocations resize as you change the setting; a dashed section means part or all of the estimate is unknown. **Load** still uses saved settings, and **Load when the engine starts** is in the expanded card.
+
+**Unreadable GGUF files.** If a file previously appeared unreadable but now has a valid header, the library can recover its model details on the next scan without redownloading the weights or resetting its saved settings.
 
 **Deleting models from another folder.** Check the source and path in the required confirmation: deleting a model may make it unavailable in the app that downloaded it. The action leaves shared companions alone. For a Hugging Face-style MLX cache, it removes weight links, not the files they point to. For Ollama, it removes only the selected tag manifest; use Ollama to manage the retained blobs if you need to reclaim disk space.
 

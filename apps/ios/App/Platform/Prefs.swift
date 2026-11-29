@@ -45,6 +45,8 @@ final class Prefs {
     var notifyNeedsYou: Bool { didSet { d.set(notifyNeedsYou, forKey: "notifyNeedsYou") } }
     var notifyFinished: Bool { didSet { d.set(notifyFinished, forKey: "notifyFinished") } }
     var notifyFailed: Bool { didSet { d.set(notifyFailed, forKey: "notifyFailed") } }
+    /// A Mac in your organization went offline mid-job or a CI runner went into Error (decision 0064).
+    var notifyRunners: Bool { didSet { d.set(notifyRunners, forKey: "notifyRunners") } }
     /// What the Live Activity card shows on the Lock Screen and in the Dynamic Island (None starts none).
     var liveActivityLevel: LiveLevel { didSet { d.set(liveActivityLevel.rawValue, forKey: "liveActivityLevel") } }
     /// The computer to connect to at launch; nil = the one used last.
@@ -127,6 +129,7 @@ final class Prefs {
         notifyNeedsYou = flag("notifyNeedsYou", notify)
         notifyFinished = flag("notifyFinished", notify)
         notifyFailed = flag("notifyFailed", notify)
+        notifyRunners = flag("notifyRunners", notify)
         // Before levels there was one switch, and app lock kept chat text off the Lock Screen.
         // The first level is stored, so turning app lock off later doesn't change it.
         if let level = defaults.string(forKey: "liveActivityLevel").flatMap(LiveLevel.init(rawValue:)) {
@@ -220,6 +223,7 @@ final class Prefs {
         case .needsYou: return notifyNeedsYou
         case .finished: return notifyFinished
         case .failed: return notifyFailed
+        case .runner: return notifyRunners
         case .test: return true
         }
     }

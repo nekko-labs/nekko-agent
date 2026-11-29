@@ -52,7 +52,9 @@ pub fn new(settings: &crate::settings::Settings, hf: Option<String>, data_dir: &
     let headers = data_dir.join("catalog").join("gguf-headers");
     Arc::new(
         Catalog::new(Arc::new(Rebased(HttpFetch(reqwest::Client::new()), hf)), Box::new(token), Box::new(mlx))
-            .with_header_cache(headers),
+            .with_header_cache(headers)
+            // Hugging Face checkpoints are offered only where AirLLM runs.
+            .with_airllm(crate::installs::airllm_platform().is_some()),
     )
 }
 

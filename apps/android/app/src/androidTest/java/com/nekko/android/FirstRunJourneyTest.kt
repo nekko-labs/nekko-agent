@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -91,7 +92,7 @@ class FirstRunJourneyTest {
         compose.onAllNodes(hasText("Or pair over Tailscale")).onFirst().assertExists()
         compose.onAllNodes(hasText("Pair a computer")).onFirst().assertExists()
         shot("2-welcome-cloud")
-        compose.onNodeWithTag("welcome.cloud").performClick()
+        compose.onNodeWithTag("welcome.cloud").performScrollTo().performClick()
         compose.waitUntil(5_000) { compose.onAllNodes(hasText("Continue with Google")).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("cloud.email").assertExists()
         settle()
@@ -101,7 +102,7 @@ class FirstRunJourneyTest {
     /** Steps 1 to 3, leaving step 3 on screen. */
     private fun journey(shots: Boolean): PhonePrefs {
         val prefs = toWelcome(shots)
-        compose.onAllNodes(hasText("Pair a computer")).onFirst().performClick()
+        compose.onAllNodes(hasText("Pair a computer")).onFirst().performScrollTo().performClick()
         compose.waitUntil(5_000) { compose.onAllNodes(hasText("Pairing link")).fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodes(hasText("Pairing link")).onFirst().performTextInput(link)
         settle()

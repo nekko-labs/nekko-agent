@@ -52,6 +52,8 @@
     <string name="settings_notify_finished_detail">コンピュータでの返信が完了しました</string>
     <string name="settings_notify_failed">失敗した返信</string>
     <string name="settings_notify_failed_detail">返信がエラーで終了しました</string>
+    <string name="settings_notify_runners">CIランナー</string>
+    <string name="settings_notify_runners_detail">組織内のMacがジョブの途中でオフラインになったか、ランナーに対応が必要です</string>
     <string name="settings_test_shown">アプリが表示しました。Nekko Agent が Android にプッシュ送信できるようになるまでは、アプリが開いているかバックグラウンドで動作している間に通知が届きます。</string>
     <string name="settings_test_off">この端末では Nekko の通知がオフです。下で許可してください。</string>
     <string name="settings_send_test">テスト通知を送信</string>

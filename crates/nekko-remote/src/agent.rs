@@ -75,7 +75,13 @@ pub const RELAYED_EVENTS: &[&str] = &[
     "limits:updated",
     // The desktop's public look (theme, preset, accents) for a phone that mirrors it.
     "appearance:updated",
+    // A fleet runner went offline mid-job or into Error (decision 0064): a connected
+    // phone posts it itself, and the relay pushes the rest (`runner_notify`).
+    RUNNER_ALERT,
 ];
+
+/// The fleet alert nekkod publishes (`fleet_alerts::EVENT`).
+pub const RUNNER_ALERT: &str = "runners:fleetAlert";
 
 /// What to do after a relay frame. Short-lived (one per frame, consumed at
 /// once), so the larger `Dispatch` is not worth a box.
@@ -505,6 +511,11 @@ impl AgentCore {
             return self.terminal_event(payload, now);
         }
         let mut out = Vec::new();
+        if channel == RUNNER_ALERT
+            && let Some(id) = payload.get("id").and_then(Value::as_str)
+        {
+            out.push(frame(runner_notify(id)));
+        }
         if channel == "agent:event" {
             out.extend(self.relay_frames(payload).into_iter().map(frame));
             let now = (self.clock)();
@@ -847,11 +858,26 @@ pub fn notify_frame(kind: &str, session_id: Option<&str>, device_id: Option<&str
         ),
         "failed" => ("Nekko stopped", "A task stopped with an error."),
         "test" => ("Nekko Agent", "Test notification: your computer can reach this phone."),
+        "runner" => ("CI runner alert", "A Mac in your organization needs a look."),
         _ => ("Nekko finished", "Your task is ready."),
     };
     o.insert("title".into(), json!(title));
     o.insert("body".into(), json!(body));
     Value::Object(o)
+}
+
+/// The content-free push for a fleet runner alert. Every Mac in the organization sees
+/// the same alert id, so the tag is the same too and a phone paired with several shows it once.
+pub fn runner_notify(alert_id: &str) -> Value {
+    let mut f = notify_frame("runner", None, None, None);
+    f["tag"] = json!(runner_tag(alert_id));
+    f
+}
+
+/// The relay-visible tag of a runner alert: the first 32 hex digits of sha256("nekko-runner:" + id).
+pub fn runner_tag(alert_id: &str) -> String {
+    let d = Sha256::digest(format!("nekko-runner:{alert_id}").as_bytes());
+    d.iter().take(16).map(|b| format!("{b:02x}")).collect()
 }
 
 /// `{ type:'res', id, result: result ?? null }` or `{ type:'res', id, error }`;
@@ -1266,5 +1292,29 @@ mod tests {
             assert!(core.conns.contains_key(&format!("x{}", MAX_UNWELCOMED + 9)));
             assert_eq!(core.connected_devices(), vec!["phone-1"], "a welcomed phone is never evicted");
         }
+    }
+
+    #[test]
+    fn a_fleet_runner_alert_becomes_one_content_free_push_and_a_sealed_event() {
+        let (mut core, _) = core();
+        let key = hello_on(&mut core, "c1", "phone-1");
+        let alert = json!({ "id": "offline:o1/d2", "title": "A Mac went offline mid-job", "body": "Office mini went offline." });
+        let out = core.on_event(RUNNER_ALERT, &alert);
+        let push: Value = serde_json::from_str(&out[0]).unwrap();
+        assert_eq!(
+            push,
+            json!({ "type": "notify", "kind": "runner", "tag": runner_tag("offline:o1/d2"),
+                    "title": "CI runner alert", "body": "A Mac in your organization needs a look." })
+        );
+        assert!(!out[0].contains("Office mini"), "the relay never sees the Mac's name");
+        // Every Mac in the organization sees the same id, so the tag replaces.
+        assert_eq!(runner_tag("offline:o1/d2"), runner_tag("offline:o1/d2"));
+        assert_ne!(runner_tag("offline:o1/d2"), runner_tag("error:o1/d2/office"));
+        // The phones compute the same (E2E.runnerTag on the iPhone, RunnerAlerts on Android).
+        assert_eq!(runner_tag("offline:o1/d2"), "2427d817a2aa3293201e92116978c72b");
+        let (cid, sealed) = open_frame(&key, &Out::Send(out[1].clone()));
+        assert_eq!((cid.as_str(), &sealed["channel"], &sealed["payload"]), ("c1", &json!(RUNNER_ALERT), &alert));
+        assert_eq!(out.len(), 2);
+        assert!(core.on_event(RUNNER_ALERT, &json!({})).iter().all(|f| !f.contains("notify")), "no id, no push");
     }
 }

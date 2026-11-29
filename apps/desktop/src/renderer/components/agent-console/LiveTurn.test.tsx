@@ -2,7 +2,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const live = vi.hoisted(() => ({ run: undefined as unknown }));
-vi.mock('../../liveRuns.js', () => ({ useLiveRun: () => live.run }));
+vi.mock('../../liveRuns.js', () => ({ useLiveRun: () => live.run, lastHeardAt: () => undefined }));
 vi.mock('../../paneVisibility.js', () => ({ usePaneVisible: () => true }));
 vi.mock('../Markdown.js', () => ({ Markdown: ({ text }: { text: string }) => <p>{text}</p> }));
 vi.mock('./ActivityGroup.js', async (importOriginal) => ({ ...await importOriginal<object>(), ActivityGroup: () => <div>Steps</div> }));

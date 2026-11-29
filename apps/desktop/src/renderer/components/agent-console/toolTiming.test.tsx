@@ -53,7 +53,7 @@ describe('tool timing and model continuation', () => {
     expect(html).toContain('Took 1.3s');
     expect(html).not.toContain('data-running="true"');
     expect(html).toContain('data-model-activity');
-    expect(html).toContain('Tools finished. Waiting for the model');
+    expect(html).toContain('Tools finished. Nekko is working');
     expect(html).not.toContain('data-public-reasoning');
     expect(render([tool('done', 1250)], { streaming: false })).not.toContain('data-model-activity');
   });

@@ -27,6 +27,19 @@ export function useClaudeBackgroundTasks(sessionId: string): number {
   return tasks;
 }
 
+/** What Claude Code calls its background commands, as the latest `claude_code_background` listed them. */
+export function useClaudeBackgroundNames(sessionId: string): string[] {
+  const [names, setNames] = useState<string[]>([]);
+  useEffect(() => {
+    setNames([]);
+    // shortcut: names come only with a change, so a chat opened mid-run shows the count until the next one.
+    return window.nekko.onAgentEvent((e) => {
+      if (e.type === 'claude_code_background' && e.sessionId === sessionId) setNames(e.names ?? []);
+    });
+  }, [sessionId]);
+  return names;
+}
+
 export function claudeBackgroundLabel(tasks: number): string {
   return `Claude Code is still running ${tasks} background ${tasks === 1 ? 'task' : 'tasks'}`;
 }
@@ -58,13 +71,17 @@ export function useWorkingSubagents(children: readonly SessionSummary[]): Workin
  * Under a finished turn while work it started goes on: each working sub-agent
  * (open it to watch), and Claude Code's other background tasks as a count.
  */
-export function BackgroundWork({ tasks, agents }: { tasks: number; agents: readonly WorkingSubagent[] }) {
-  if (tasks <= 0 && agents.length === 0) return null;
+export function BackgroundWork({ tasks, agents, names = [], live = false }: { tasks: number; agents: readonly WorkingSubagent[]; names?: readonly string[]; live?: boolean }) {
+  // During a turn the status line carries the count; this adds only what it cannot: which work.
+  if (live ? names.length + agents.length === 0 : tasks <= 0 && agents.length === 0) return null;
   return <div data-claude-background role="status" className="text-xs">
     <p className="flex items-center gap-2 px-3 font-medium text-ink-soft">
       {agents.length === 0 && <StatusIcon status="working" />}
-      <span>{backgroundWorkHeading(tasks, agents.length)}</span>
+      <span>{live ? 'Running in the background' : backgroundWorkHeading(tasks, agents.length)}</span>
     </p>
+    {names.length > 0 && <ul className="mt-1" data-background-names>
+      {names.map((name, i) => <li key={i} className="truncate px-3 py-0.5 text-ink-faint" title={name}>{name}</li>)}
+    </ul>}
     {agents.length > 0 && <ul className="mt-1">
       {agents.map((agent) => <li key={agent.id}>
         <button type="button" className="quiet-row" data-background-agent={agent.id}
@@ -84,6 +101,6 @@ export function ClaudeBackgroundTasks({ tasks }: { tasks: number }) {
 }
 
 /** {@link BackgroundWork} for a chat, with its working sub-agents read live. */
-export function ChatBackgroundWork({ tasks, subAgents }: { tasks: number; subAgents: readonly SessionSummary[] }) {
-  return <BackgroundWork tasks={tasks} agents={useWorkingSubagents(subAgents)} />;
+export function ChatBackgroundWork({ tasks, subAgents, sessionId, live }: { tasks: number; subAgents: readonly SessionSummary[]; sessionId: string; live?: boolean }) {
+  return <BackgroundWork tasks={tasks} agents={useWorkingSubagents(subAgents)} names={useClaudeBackgroundNames(sessionId)} live={live} />;
 }

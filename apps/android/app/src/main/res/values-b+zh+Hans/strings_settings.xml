@@ -52,6 +52,8 @@
     <string name="settings_notify_finished_detail">电脑上的回复已就绪</string>
     <string name="settings_notify_failed">失败的回复</string>
     <string name="settings_notify_failed_detail">回复因错误结束</string>
+    <string name="settings_notify_runners">CI 运行器</string>
+    <string name="settings_notify_runners_detail">你组织中的一台 Mac 在作业中途离线，或某个运行器需要处理</string>
     <string name="settings_test_shown">由 App 显示。在 Nekko Agent 支持向 Android 推送之前，只有 App 打开或在后台运行时才会收到通知。</string>
     <string name="settings_test_off">此手机已关闭 Nekko 的通知。请在下方允许。</string>
     <string name="settings_send_test">发送测试通知</string>

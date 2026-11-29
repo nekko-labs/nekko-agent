@@ -119,7 +119,7 @@ impl ModelDownloads {
             let id = model.get("id").map(nekko_js::display).unwrap_or_default();
             self.download_image_companions(&id).await?;
         }
-        if model.get("format").and_then(Value::as_str) == Some("mlx") || nekko_js::truthy(model.get("preset")) {
+        if nekko_engine::library::folder_model(&model) || nekko_js::truthy(model.get("preset")) {
             return Ok(());
         }
         let hw = self.library.hardware().await;
@@ -162,7 +162,11 @@ impl ModelDownloads {
         let file = selected["file"].as_str().unwrap_or_default();
         // No library scan for an ordinary build. A detail download has already read its
         // header, but other entry points may not have, so check the selected file here.
-        let facts = if selected["format"] == "mlx" { None } else { self.catalog.file_facts(model_id, file).await };
+        let facts = if matches!(selected["format"].as_str(), Some("mlx" | "safetensors")) {
+            None
+        } else {
+            self.catalog.file_facts(model_id, file).await
+        };
         let dependent = model["dependent"] == true
             || selected["dependent"] == true
             || !choice.is_null()

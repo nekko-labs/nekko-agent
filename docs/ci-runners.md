@@ -42,6 +42,14 @@ Your desktop also tells you when another Mac in your organizations goes offline 
 running (GitHub reports that job as failed) or when one of its runners stops with an error.
 Turn these off with the other desktop notifications in Settings.
 
+Your phone hears about the same two things through the computer it is paired with. On the
+iPhone, Nekko Cloud's relay pushes "CI runner alert: A Mac in your organization needs a look.",
+without the Mac's name, because the relay cannot read what your computers say. While the app
+is still connected in the background, the iPhone and Android phones show the full words
+instead. Several of your Macs may send the same alert; the phone shows it once. Tap it to open
+the computer's page, where its **CI runners** are. Turn it off with **CI runners** under
+**Settings > Notify me about** (iPhone) or **Settings > Connection > Notify me about** (Android).
+
 ## What it does
 
 Nekko Agent registers this Mac as a GitHub Actions **self-hosted runner** for one repo or one

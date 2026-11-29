@@ -15,7 +15,7 @@ function mlxFolderName(path: string, snapshotOwner: RegExp): string {
 
 /** Recognition from library metadata, not a hash or a substitute for runtime validation. */
 export function isStockDflash2Target(model: LocalModel): boolean {
-  if (model.readable === false) return false;
+  if (model.readable === false || model.format === 'safetensors') return false;
   if (model.format === 'mlx') {
     return model.mlxRunnable === true && model.architecture === 'qwen3_5' && model.modality === 'vision' &&
       MLX_TARGET.test(mlxFolderName(model.path, /^models--mlx-community--/));
@@ -25,7 +25,7 @@ export function isStockDflash2Target(model: LocalModel): boolean {
 
 /** The GGUF header says `dflash`; MLX can say `qwen3` and is classified from its config. */
 export function dflash2DraftName(model: LocalModel): string | undefined {
-  if (model.readable === false) return undefined;
+  if (model.readable === false || model.format === 'safetensors') return undefined;
   if (model.format === 'mlx') {
     if (model.modality !== 'draft' || model.mlxRunnable !== true) return undefined;
     const folder = mlxFolderName(model.path, /^models--(?:incoai|z-lab)--/);

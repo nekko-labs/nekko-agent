@@ -34,8 +34,11 @@ export function ResidentModels({
   settings,
   memory,
   onChanged,
+  airllmBackend,
 }: {
   providerId: string;
+  /** The AirLLM build's backend, for the Load settings of a safetensors model. */
+  airllmBackend?: import('@nekko-agent/shared').EngineBackend;
   /** The model memory budget, for the meter; none on a machine the engine cannot measure. */
   memory?: EngineMemory;
   resident: ResidentModel[];
@@ -245,6 +248,7 @@ export function ResidentModels({
                   onDone={() => { onChanged(); }}
                   onClose={() => setOpen(null)}
                   initialSurface={jumped === r.id ? 'advanced' : 'simple'}
+                  airllmBackend={airllmBackend}
                 />
               )}
               </div>

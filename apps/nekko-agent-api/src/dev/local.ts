@@ -42,6 +42,7 @@ const app = buildServer({
   privacyReviewers: parseList(process.env.NEKKO_PRIVACY_REVIEWER_SUBJECTS),
   allowedOrigins: [],
   logger: false,
+  hypergateBridge: { host: new URL(base).host, baseUrl: base, oauthSecret: "dev" },
   // Tests sign several devices in from one address.
   syncRateLimit: { max: 100_000, windowMs: 60_000 },
   authRateLimit: { max: 10_000, windowMs: 60_000 },

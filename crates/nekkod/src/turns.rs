@@ -2041,18 +2041,24 @@ impl Turns {
                 }
                 persist(store, session, incognito).await;
             }
+            // A cold start says nothing for seconds (hooks, the user's MCP servers): name the wait.
+            hub.publish(
+                "agent:event",
+                json!({ "type": "claude_code_phase", "sessionId": session_id, "phase": "launching" }),
+                false,
+            );
             match nekko_harness::Session::spawn(spec) {
                 Ok(mut child) => {
                     // How many background tasks it runs, for the chat to show between turns.
                     let harness = Arc::downgrade(&self.harness);
                     let hub = lock(&self.wakes).get(&session_id).map(|(_, hub)| hub.clone());
                     let id = session_id.clone();
-                    child.on_background_change(move |n, watchers| {
+                    child.on_background_change(move |n, watchers, names| {
                         if let Some(h) = harness.upgrade() {
                             h.note_background(&id, n, watchers);
                         }
                         if let Some(hub) = &hub {
-                            let event = json!({ "type": "claude_code_background", "sessionId": id, "tasks": n });
+                            let event = json!({ "type": "claude_code_background", "sessionId": id, "tasks": n, "names": names });
                             hub.publish("agent:event", event, false);
                         }
                     });

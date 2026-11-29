@@ -4869,6 +4869,11 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
 .library-types { scrollbar-width: none; }
 
 /* Library: a group folds by animating its row track, and its chevron turns. */
+/* Load settings' engine picker: the list rises in at its anchor, the comparison fades open. Reduced motion keeps the fade. */
+.engine-picker-pop { animation: engine-pop-in var(--dur-med) var(--ease-out); }
+.engine-compare { animation: task-actions-in var(--dur-med) var(--ease-out); }
+@keyframes engine-pop-in { from { opacity: 0; transform: translateY(4px) scale(0.98); } }
+@media (prefers-reduced-motion: reduce) { .engine-picker-pop { animation-name: task-actions-in; } }
 .library-fold { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 220ms cubic-bezier(0.23, 1, 0.32, 1), opacity 160ms ease-out; }
 .library-fold[data-open] { grid-template-rows: 1fr; opacity: 1; }
 .library-fold > div { min-height: 0; overflow: hidden; }

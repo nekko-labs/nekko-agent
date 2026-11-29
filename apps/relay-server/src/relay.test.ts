@@ -414,6 +414,41 @@ describe('relay v2 routing', () => {
     ]);
   });
 
+  it('pushes a runner alert content-free to the phones that want it, without touching attention', async () => {
+    const sent: Array<{ token: string; title: string; body: string; kind?: string; tag?: string }> = [];
+    const pushSender: PushSender = {
+      enabled: true,
+      delivers: () => true,
+      send: async (token, _platform, p) => void sent.push({ token, title: p.title, body: p.body, kind: p.kind, tag: p.tag }),
+    };
+    const { url, rooms } = await startRelay({ pushSender });
+    const agent = await connect(url, { room: 'r9', role: 'agent', key: 'k' });
+    const a = await connect(url, { room: 'r9', role: 'client', key: 'k' });
+    await a.next();
+    await agent.next();
+    const b = await connect(url, { room: 'r9', role: 'client', key: 'k' });
+    await b.next();
+    await agent.next();
+    const devA = '00000000-0000-4000-8000-0000000000a1';
+    const devB = '00000000-0000-4000-8000-0000000000b1';
+    a.send({ type: 'register-push', token: 'a'.repeat(64), platform: 'ios', deviceId: devA, kinds: ['needs-you', 'runner'] });
+    await a.next();
+    // B switched CI runners off.
+    b.send({ type: 'register-push', token: 'b'.repeat(64), platform: 'ios', deviceId: devB, kinds: ['needs-you', 'finished'] });
+    await b.next();
+    expect(rooms.get('r9')!.pushTokens.get(devA)!.kinds).toEqual(['needs-you', 'runner']);
+    a.ws.close();
+    b.ws.close();
+    await agent.next();
+    await agent.next();
+    const tag = '1'.repeat(32);
+    agent.send({ type: 'notify', kind: 'runner', tag, title: 'Office mini went offline', body: 'secret detail' });
+    await new Promise((r) => setTimeout(r, 50));
+    // The agent's words never reach the push.
+    expect(sent).toEqual([{ token: 'a'.repeat(64), title: 'CI runner alert', body: 'A Mac in your organization needs a look.', kind: 'runner', tag }]);
+    expect(rooms.get('r9')!.attention.has(tag)).toBe(false);
+  });
+
   it('accepts FCM-shaped push tokens (with a colon) from Android phones', async () => {
     const { url, rooms } = await startRelay({ pushSender: { enabled: true, send: async () => {} } });
     const agent = await connect(url, { room: 'r6', role: 'agent', key: 'k' });

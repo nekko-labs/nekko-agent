@@ -23,7 +23,7 @@ final class PhoneProtocolTests: XCTestCase {
     }
 
     func testPushKindsOfEvents() {
-        XCTAssertEqual(PushKind.choosable.map(\.rawValue), ["needs-you", "finished", "failed"])
+        XCTAssertEqual(PushKind.choosable.map(\.rawValue), ["needs-you", "finished", "failed", "runner"])
         XCTAssertEqual(PushKind.of(.question(sessionId: "s", request: AskRequest.from(["callId": "q", "questions": []])!)), .needsYou)
         XCTAssertEqual(PushKind.of(.done(sessionId: "s", messageId: nil)), .finished)
         XCTAssertEqual(PushKind.of(.error(sessionId: "s", message: "rate limited")), .failed)

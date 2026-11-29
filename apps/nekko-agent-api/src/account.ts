@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { accountAllowed, authenticate, issueToken, type Plan, SYNC_PLANS } from "./auth.js";
+import { accountAllowed, authenticate, issueToken, type Plan, SYNC_PLANS, TOKEN_PURPOSES, type TokenPurpose } from "./auth.js";
 import type { Stripe } from "./billing.js";
 import type { Db } from "./db.js";
 import { featuresFor, type Features } from "./features.js";
@@ -209,6 +209,8 @@ export function registerAccount(
     const body = (req.body ?? {}) as Record<string, unknown>;
     const accessToken = typeof body.accessToken === "string" ? body.accessToken : "";
     if (!accessToken || accessToken.length > 8192) return reply.code(400).send({ error: "accessToken is required" });
+    const purpose = body.purpose ?? null;
+    if (purpose !== null && !TOKEN_PURPOSES.includes(purpose as TokenPurpose)) return reply.code(400).send({ error: "bad purpose" });
     let identity: SupabaseIdentity;
     try {
       identity = await signIn.verify(accessToken);
@@ -222,7 +224,7 @@ export function registerAccount(
     }
     try {
       const user = await userForIdentity(db, identity);
-      const token = await issueToken(db, user.id, clean(body.label, 60) || null);
+      const token = await issueToken(db, user.id, clean(body.label, 60) || null, purpose as TokenPurpose | null);
       return reply.code(201).send({ token, account: account(user) });
     } catch (e) {
       if (e instanceof AccountConflict) return reply.code(409).send({ error: "account-conflict", message: e.message });
@@ -243,7 +245,7 @@ export function registerAccount(
   // stay, so signing in again on the same device keeps its keys; revoking the
   // device (DELETE /v1/sync/devices/:id) is the stronger step.
   app.delete("/v1/auth/session", async (req, reply) => {
-    const caller = await authenticate(db, req);
+    const caller = await authenticate(db, req, "*");
     if (!caller) return reply.code(401).send({ error: "unauthenticated" });
     await db.query("update api_tokens set revoked_at = now() where id = $1", [caller.tokenId]);
     return reply.code(204).send();

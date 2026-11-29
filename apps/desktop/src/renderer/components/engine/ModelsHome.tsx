@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { CatalogModel, EngineMemory, EngineSettings, ImageRecommendedOption, Recommendations, ResidentModel } from '@nekko-agent/shared';
+import type { CatalogModel, EngineBackend, EngineMemory, EngineSettings, ImageRecommendedOption, ModelFormat, Recommendations, ResidentModel } from '@nekko-agent/shared';
 import { ModelLibrary } from './ModelLibrary.js';
 import { ModelDetail } from './ModelDetail.js';
 import { RecommendedModels, imageFitText } from './RecommendedModels.js';
@@ -119,6 +119,7 @@ export function ModelsHome({
   onChanged,
   onFind,
   mlx = false,
+  airllmBackend,
 }: {
   providerId: string;
   /** Which half of the page this is: what is on disk, or finding something new. */
@@ -135,6 +136,8 @@ export function ModelsHome({
   onFind?: () => void;
   /** An Apple Silicon Mac, where the catalog also offers MLX checkpoints. */
   mlx?: boolean;
+  /** The AirLLM build for this machine, when AirLLM runs here: the catalog then offers original safetensors weights. */
+  airllmBackend?: EngineBackend;
 }) {
   const [query, setQuery] = useState('');
   const [catalog, setCatalog] = useState<CatalogModel[]>([]);
@@ -142,7 +145,7 @@ export function ModelsHome({
   const [error, setError] = useState('');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [repoId, setRepoId] = useState<string | null>(null);
-  const [format, setFormat] = useState<'gguf' | 'mlx'>('gguf');
+  const [format, setFormat] = useState<ModelFormat>('gguf');
   const [kind, setKind] = useState<'all' | FamilyKind>('all');
   const [recs, setRecs] = useState<Recommendations | null>(null);
   const [showMore, setShowMore] = useState(false);
@@ -283,7 +286,7 @@ export function ModelsHome({
         <input className="quiet-field w-full text-xs" aria-label={mode === 'find' ? 'Search models' : 'Filter my models'} placeholder={mode === 'find' ? 'Search models and Hugging Face' : 'Filter my models'} value={query} onChange={e => setQuery(e.target.value)} spellCheck={false} />
         <div className="mt-(--q-inline)"><KindFilter kind={kind} onChange={k => { setKind(k); setSelectedKey(null); }} /></div>
         {note && <p role="status" className="mt-(--q-inline) text-xs text-ink-soft" data-kind-note>{note}</p>}
-        {mlx && mode === 'find' && <select className="quiet-field mt-(--q-inline) text-xs" aria-label="Catalog format" value={format} onChange={e => setFormat(e.target.value as 'gguf' | 'mlx')}><option value="gguf">GGUF</option><option value="mlx">MLX</option></select>}
+        {(mlx || airllmBackend) && mode === 'find' && <select className="quiet-field mt-(--q-inline) text-xs" aria-label="Catalog format" value={format} onChange={e => setFormat(e.target.value as ModelFormat)}><option value="gguf">GGUF</option>{mlx && <option value="mlx">MLX</option>}{airllmBackend && <option value="safetensors">Safetensors (AirLLM)</option>}</select>}
         <div className="mt-(--q-inline) flex items-center justify-between gap-3">
           <p className="text-xs text-ink-faint">{mode === 'find' ? `${searching ? 'Searching…' : `${visible.length} models`} · Checkmarks mean downloaded` : `${visible.length} model${visible.length === 1 ? '' : 's'} on this machine`}</p>
           {mode === 'installed' && <ModelSortSelect value={sortBy} onChange={setSortBy} />}
@@ -318,7 +321,7 @@ export function ModelsHome({
           </p>
           {selected.local.length > 0 && <>
             <h5 className="mt-(--q-group) quiet-group-label">Variants on this machine</h5>
-            <div className="mt-(--q-heading)"><ModelLibrary key={selected.key} providerId={providerId} models={selected.local} companionsByBase={mode === 'installed' ? byBase : undefined} actions={actions} resident={resident} memory={memory} canLoad={canLoad} onChanged={onChanged} autoloadIds={new Set(settings.autoload ?? [])} sortBy={mode === 'installed' ? sortBy : undefined} /></div>
+            <div className="mt-(--q-heading)"><ModelLibrary key={selected.key} providerId={providerId} models={selected.local} companionsByBase={mode === 'installed' ? byBase : undefined} actions={actions} resident={resident} memory={memory} airllmBackend={airllmBackend} canLoad={canLoad} onChanged={onChanged} autoloadIds={new Set(settings.autoload ?? [])} sortBy={mode === 'installed' ? sortBy : undefined} /></div>
             {firstVariant && <ModelGpuFacts key={firstVariant.id} providerId={providerId} model={firstVariant} resident={residentById.get(firstVariant.id)} others={residentNames(resident, models, firstVariant.id)} />}
           </>}
           {selected.local.length > 0 && repositories.length > 0 && <Rule />}
