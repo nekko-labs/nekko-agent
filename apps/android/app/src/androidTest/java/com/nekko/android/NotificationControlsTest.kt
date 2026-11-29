@@ -108,8 +108,10 @@ class NotificationControlsTest {
         // The app lock keeps the Mac's name off the notification.
         val locked = runners.first { it.tag != "runner:${alert.tag}" }.notification.extras.getCharSequence("android.text").toString()
         assertEquals(app.getString(R.string.chat_notice_runner_text), locked)
+        // Rows posted a moment ago are still animating in after the usual 1.5 s.
+        Thread.sleep(2_000)
         InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("cmd statusbar expand-notifications").close()
-        Thread.sleep(1_500)
+        Thread.sleep(4_000)
         shot("3-runner-in-shade")
         InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("cmd statusbar collapse").close()
         manager.cancelAll()
