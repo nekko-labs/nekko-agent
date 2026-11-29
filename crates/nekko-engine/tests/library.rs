@@ -215,6 +215,47 @@ fn discovers_a_renamed_gguf_dflash_head_from_its_header() {
 }
 
 #[test]
+fn recovers_a_cached_unreadable_gguf_without_losing_its_preset() {
+    let dir = scratch("recover-gguf");
+    let file = dir.join("head.gguf");
+    std::fs::write(&file, b"incomplete GGUF").unwrap();
+    let mut cfg = LibraryConfig {
+        models_dir: dir.to_string_lossy().into_owned(),
+        folders: vec![],
+        mlx_runnable: false,
+        airllm: None,
+        now: 1.0,
+    };
+    let before = library::list(&cfg).unwrap().pop().unwrap();
+    assert_eq!(before["readable"], false);
+    let id = before["id"].as_str().unwrap();
+    let preset = json!({"contextTokens": 2048});
+    library::save_preset(&cfg, id, &preset).unwrap();
+    assert_eq!(library::find(&cfg, id).unwrap().unwrap()["readable"], false);
+    assert_eq!(library::find(&cfg, id).unwrap().unwrap()["readable"], false);
+
+    std::fs::write(
+        &file,
+        build(&json!({"pairs": [
+            ["general.name", {"type": "string", "value": "Inkling 2 Mini DFlash2"}],
+            ["general.architecture", {"type": "string", "value": "dflash"}],
+            ["general.file_type", {"type": "u32", "value": 7}]
+        ]})),
+    )
+    .unwrap();
+    cfg.now = 2.0;
+    let recovered = library::find(&cfg, id).unwrap().unwrap();
+    assert_eq!(recovered["readable"], true);
+    assert_eq!(recovered["name"], "Inkling 2 Mini DFlash2");
+    assert_eq!(recovered["modality"], "draft");
+    assert_eq!(recovered["quantization"], "Q8_0");
+    assert_eq!(recovered["addedAt"], 1);
+    assert_eq!(recovered["preset"], preset);
+    assert_eq!(library::find(&cfg, id).unwrap().unwrap(), recovered);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn finds_the_other_apps_folders_as_the_host_does() {
     let g = golden();
     for case in g["candidates"].as_array().unwrap() {
