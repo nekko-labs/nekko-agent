@@ -15,6 +15,7 @@ pub mod design;
 pub mod files;
 pub mod git;
 pub mod gitops;
+pub mod icon;
 pub mod index;
 pub mod integrations;
 pub mod memory;

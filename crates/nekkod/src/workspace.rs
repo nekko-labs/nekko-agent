@@ -31,6 +31,8 @@ pub const CHANNELS: &[&str] = &[
     // The chat's index snippets at admission (chat.ts asks for them here).
     "workspace:snippets",
     "workspace:gitStatus",
+    // A saved folder's own icon, for the project avatar on agent rows.
+    "workspace:icon",
     "pr:sessionList",
     "pr:sessionListMany",
     "pr:diff",
@@ -397,6 +399,10 @@ async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, 
             let id = text(&args, 0);
             let folder = git_folder(ctx, &id).await;
             Ok(ws.git.status(&id, folder.as_deref(), nekko_js::truthy(arg(&args, 1))).await)
+        }
+        "workspace:icon" => {
+            let Some(root) = folder_path(&folders(ctx).await, &text(&args, 0)) else { return Ok(Value::Null) };
+            blocking(move || nekko_workspace::icon::project_icon(std::path::Path::new(&root))).await
         }
         "pr:sessionList" => {
             let id = text(&args, 0);
