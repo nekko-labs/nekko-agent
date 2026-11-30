@@ -45,7 +45,7 @@ final class ChatRefreshTests: XCTestCase {
 
     private func checkPull(long: Bool) {
         let app = XCUIApplication()
-        app.launchArguments = ["-uiTestChatRefresh", "-splash", "NO", "-appLock", "NO", "-onboarded", "YES"]
+        app.launchArguments = ["-uiTestChatRefresh", "-refreshCountReloads", "-splash", "NO", "-appLock", "NO", "-onboarded", "YES"]
         if long { app.launchArguments.append("-refreshLongChat") }
         app.launch()
         let latest = app.staticTexts["You are at the latest message."]
@@ -64,10 +64,11 @@ final class ChatRefreshTests: XCTestCase {
             // A fling to the end does not count: pull again from the settled end.
             if mascot.value as? String == "Refreshing" { XCTAssertTrue(waitValue(mascot, "Idle", timeout: 8)) }
         }
+        let before = reloads(app)
         let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))
         let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
         from.press(forDuration: 0.1, thenDragTo: to)
-        XCTAssertTrue(waitValue(mascot, "Refreshing", timeout: 2), "upward bottom overscroll starts reload")
+        XCTAssertTrue(reloaded(app, after: before), "upward bottom overscroll starts reload")
         let loading = XCTAttachment(screenshot: app.screenshot())
         loading.name = long ? "long-chat-loading" : "short-chat-loading"
         loading.lifetime = .keepAlways
@@ -78,16 +79,31 @@ final class ChatRefreshTests: XCTestCase {
 
     func testShortPullDoesNotRefreshAndReducedMotionStillReloads() {
         let app = XCUIApplication()
-        app.launchArguments = ["-uiTestChatRefresh", "-uiTestReduceMotion", "-splash", "NO", "-appLock", "NO", "-onboarded", "YES"]
+        app.launchArguments = ["-uiTestChatRefresh", "-uiTestReduceMotion", "-refreshCountReloads", "-splash", "NO", "-appLock", "NO", "-onboarded", "YES"]
         app.launch()
         XCTAssertTrue(app.staticTexts["You are at the latest message."].waitForExistence(timeout: 15))
         let mascot = app.buttons["chats.mascot"]
         let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
         from.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.58)))
         XCTAssertEqual(mascot.value as? String, "Idle", "an insufficient bottom pull cancels")
+        XCTAssertEqual(reloads(app), 0, "an insufficient bottom pull does not reload")
         from.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)))
-        XCTAssertTrue(waitValue(mascot, "Refreshing", timeout: 2))
+        XCTAssertTrue(reloaded(app, after: 0), "a long pull reloads with reduced motion")
         XCTAssertTrue(waitValue(mascot, "Idle", timeout: 10))
+    }
+
+    /// The fixture's count of reloads the chat asked for (#2966).
+    private func reloads(_ app: XCUIApplication) -> Int {
+        Int(app.descendants(matching: .any)["refresh.reloads"].firstMatch.value as? String ?? "") ?? -1
+    }
+
+    /// A reload started by the pull. The count stays after the reload ends, so a reload
+    /// that came and went while the drag was still being synthesized (seconds on CI) counts.
+    private func reloaded(_ app: XCUIApplication, after before: Int) -> Bool {
+        let counter = app.descendants(matching: .any)["refresh.reloads"].firstMatch
+        let more = NSPredicate(format: "value != %@", String(before))
+        return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: more, object: counter)], timeout: 4) == .completed
+            && reloads(app) == before + 1
     }
 
     private func waitValue(_ element: XCUIElement, _ value: String, timeout: TimeInterval) -> Bool {
