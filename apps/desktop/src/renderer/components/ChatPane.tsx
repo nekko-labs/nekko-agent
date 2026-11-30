@@ -7,6 +7,7 @@ import { FollowUpChoices, followUpOptions } from './FollowUpChoices.js';
 import { ActiveWatchChips } from './ActiveWatchChips.js';
 import { computerBlock, useComputerOf } from './ComputerChip.js';
 import { syncedBlock } from '../syncedComputers.js';
+import { importedBlock, transcriptReadOnly } from '../importedChats.js';
 import { ConnectivityNotices, mergeConnectivityNotices, rememberedConnectivityNotices } from './ConnectivityNotices.js';
 import { ChatBackgroundWork, useClaudeBackgroundTasks } from './ClaudeBackgroundTasks.js';
 import { CleanStartGreeting } from './CleanStartGreeting.js';
@@ -684,8 +685,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // A Claude Code sub-agent's chat is a copy to watch: Claude Code holds the real one.
   // Another computer's chat synced here through Nekko Cloud is a read-only copy (#3143): it carries on there, or here as a fork.
   const syncedHome = !computer && session?.home?.deviceId ? session.home : null;
+  // A chat imported from another provider is read-only history (#2259): it carries on only as a new chat.
+  const importedFrom = !computer && session?.imported ? session.imported : null;
   const remoteBlock = session?.claudeCodeSubagent ? 'This subagent runs inside its parent chat. Send your message there.'
-    : computerBlock(computer) ?? (syncedHome ? syncedBlock(syncedHome) : null);
+    : computerBlock(computer) ?? (syncedHome ? syncedBlock(syncedHome) : importedFrom ? importedBlock(importedFrom) : null);
   const [continuing, setContinuing] = useState(false);
   /** Fork the copy into a chat of this computer, with the whole transcript, and open it where this one was. */
   const continueHere = async () => {
@@ -2825,6 +2828,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       composerRef.current?.focus();
     },
   }), [readOnly, sandboxChat, sessionId, artifactBasePath, session?.workspaceId]);
+  // An imported chat is history (#2259): its messages offer no edit, reset, split or delete.
+  const rowsReadOnly = transcriptReadOnly(readOnly, session);
   const renderRow = useCallback(
     (row: TranscriptRow) => (
       <TranscriptRowView
@@ -2832,7 +2837,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         basePath={artifactBasePath}
         knownPaths={knownPaths}
         streaming={streaming}
-        readOnly={readOnly}
+        readOnly={rowsReadOnly}
         prByUrl={prByUrl}
         sessionId={sessionId}
         onEditResend={onEditResend}
@@ -2846,7 +2851,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         onEditImage={imageMode ? editPicture : undefined}
       />
     ),
-    [artifactBasePath, knownPaths, streaming, readOnly, prByUrl, sessionId, onEditResend, onCopyToComposer, onSplit, cuts, onDelete, onRestart, openImageMenu, imageMode, editPicture],
+    [artifactBasePath, knownPaths, streaming, rowsReadOnly, prByUrl, sessionId, onEditResend, onCopyToComposer, onSplit, cuts, onDelete, onRestart, openImageMenu, imageMode, editPicture],
   );
   // Width of the text column, for the height estimates of rows not yet measured.
   const columnWidth = Math.max(0, (paneWidth || 800) - 60);
@@ -3200,10 +3205,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                 />
                 <ChatBackgroundWork tasks={claudeBackground} subAgents={subagentChildren} sessionId={sessionId} live={streaming} />
                 <ConnectivityNotices notices={mergeConnectivityNotices(session?.connectivityNotices, liveConnectivity)} />
-                {remoteBlock && <div role="status" data-computer-block={syncedHome ? 'synced' : ''} className="mx-auto mb-1 flex w-full max-w-3xl items-center gap-3 rounded-lg border px-3 py-1.5 text-xs text-ink-soft" style={{ borderColor: 'var(--line)', background: 'var(--surface-2)' }}>
+                {remoteBlock && <div role="status" data-computer-block={syncedHome ? 'synced' : importedFrom ? 'imported' : ''} className="mx-auto mb-1 flex w-full max-w-3xl items-center gap-3 rounded-lg border px-3 py-1.5 text-xs text-ink-soft" style={{ borderColor: 'var(--line)', background: 'var(--surface-2)' }}>
                   <span className="min-w-0 flex-1">{remoteBlock}</span>
-                  {syncedHome && <button type="button" data-continue-here disabled={continuing} className="shrink-0 font-medium text-accent hover:underline disabled:opacity-50"
-                    title="Copy this chat to this computer and carry it on here" onClick={() => { void continueHere(); }}>Continue here</button>}
+                  {(syncedHome || importedFrom) && <button type="button" data-continue-here disabled={continuing} className="shrink-0 font-medium text-accent hover:underline disabled:opacity-50"
+                    title={importedFrom ? 'Copy this chat into a new one you can reply in' : 'Copy this chat to this computer and carry it on here'} onClick={() => { void continueHere(); }}>{importedFrom ? 'Continue in a new chat' : 'Continue here'}</button>}
                 </div>}
                 {question && <div className="conversation-question" data-agent-question>
                   <QuestionCard key={question.callId} request={question} onAnswer={answerQuestion} onSkip={() => answerQuestion([])} tone="attention" actions={questionActions} />

@@ -5,7 +5,7 @@ area: models
 
 # Import provider history and personalization
 
-**Status: partly built, in a draft stack on [#2259](https://github.com/nekko-labs/nekko-agent/issues/2259).** Importing a Grok, ChatGPT or Claude export file works in the daemon, with no screen yet: chats arrive as read-only history kept off sync, Claude's saved memory as notes the person picks, with a receipt and undo. Account-connected import is not built. [Decision 0069](../../docs/decisions/0069-prefer-account-connected-provider-imports.md) records the account-first ordering. [Capability research](../../reports/provider-data-import-capabilities.md) distinguishes documented routes from unverified access.
+**Status: partly built, in a draft stack on [#2259](https://github.com/nekko-labs/nekko-agent/issues/2259).** Importing a Grok, ChatGPT or Claude export file works from **Settings › System › Import chats**: chats arrive as read-only history kept off sync, Claude's saved memory as notes the person reads and picks, with a receipt and undo. Account-connected import is not built. [Decision 0069](../../docs/decisions/0069-prefer-account-connected-provider-imports.md) records the account-first ordering. [Capability research](../../reports/provider-data-import-capabilities.md) distinguishes documented routes from unverified access.
 
 ## Intent
 
@@ -26,6 +26,7 @@ This is a user-initiated migration, not continuous synchronization or permission
 - **Claude** (`claude-export-2026-11`): chats from the `conversations` zip of the export. The export marks no current branch, so the newest is kept. `light_metadata` (sign-in history) is never opened; projects and design chats are not read.
 - **Saved memory (Claude):** from the `memories` zip. A preview shows each entry with its text, unticked; only picked entries are written, as global memory notes tagged with the provider and batch, never `always`. Undo removes them unless changed since.
 - **ChatGPT** (`chatgpt-export-2026-11`): chats from every `conversations-NNN.json`, keeping the branch the export marks current. Reasoning and tool calls are left out; the words of a spoken message are kept. `user.json` (email, birth date) is never opened, so ChatGPT chats carry no account. The 2026-11 export holds no saved memory or custom instructions.
+- **Settings › System › Import chats:** pick a file, preview it, tick chats (every new one starts ticked) and memory entries (none starts ticked; **Read it** shows the text), import, read the receipt. Earlier imports are listed with undo. An imported chat shows "Imported from <provider>. Read-only history" where the composer was, with **Continue in a new chat**.
 
 ## Where the build differs from this spec
 
@@ -34,6 +35,8 @@ This is a user-initiated migration, not continuous synchronization or permission
 - **Undo after edits** (safety: "conflict review"). A chat changed since the import stays and is counted as kept; there is no review. Pending a decision in [#2259](https://github.com/nekko-labs/nekko-agent/issues/2259).
 - **Memory review** (categories: "Review/edit before activation"). Entries are read and picked, not edited; a picked entry is active memory once imported. Pending a decision in [#2259](https://github.com/nekko-labs/nekko-agent/issues/2259).
 - **Origin of a ChatGPT export** (capability contract: "ask the person to label it"). ChatGPT chats carry no account and are not labelled; their source ids are unique on their own. Pending a decision in [#2259](https://github.com/nekko-labs/nekko-agent/issues/2259).
+- **Entry point** (journey steps 1-3). Import is offered in Settings › System only, not after adding a provider. Pending a decision in [#2259](https://github.com/nekko-labs/nekko-agent/issues/2259).
+- **Where imported chats are listed.** In the normal chat list, marked read-only. Pending a decision in [#2259](https://github.com/nekko-labs/nekko-agent/issues/2259).
 
 ## Planned journey
 
@@ -123,4 +126,4 @@ These findings are a bounded documentation review, not a claim that future or pa
 
 ## Unfinished work / release blockers
 
-Built so far: Grok, ChatGPT and Claude export import in the daemon. Open in #2259: the import screen, account-connected import (no provider has a supported read contract yet), the differences above, and iOS and Android. Grok's and ChatGPT's exports hold no saved memory. Planned, not built: a prompt the person runs in that provider ("list everything you remember about me"), whose answer they paste in, then read and pick entries from, as with a Claude export's memory. An imported chat can be read from a connected phone or device like any chat on this computer. This document does not close #2259.
+Built so far: Grok, ChatGPT and Claude export import, from Settings. Open in #2259: account-connected import (no provider has a supported read contract yet), the differences above, profile and settings categories, and iOS and Android. Grok's and ChatGPT's exports hold no saved memory. Planned, not built: a prompt the person runs in that provider ("list everything you remember about me"), whose answer they paste in, then read and pick entries from, as with a Claude export's memory. A copy made with **Continue in a new chat** gives its history to the model for every provider kind except Claude Agent: Claude Code receives only the newest message, so a Claude Agent copy starts without the imported history. An imported chat can be read from a connected phone or device like any chat on this computer. This document does not close #2259.

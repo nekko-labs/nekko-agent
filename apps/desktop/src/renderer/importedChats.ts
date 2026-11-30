@@ -1,0 +1,108 @@
+import type { ImportBatch, ImportedSource, ImportPreview, ImportReceipt, ImportUndoResult } from '@nekko-agent/shared';
+
+const PROVIDER_NAMES: Record<string, string> = { grok: 'Grok', chatgpt: 'ChatGPT', claude: 'Claude' };
+
+/** A provider's name as people know it, or what the export called it. */
+export function providerName(provider: string): string {
+  const trimmed = provider.trim();
+
+  return PROVIDER_NAMES[trimmed.toLowerCase()] ?? trimmed;
+}
+
+/** What an imported chat says where its composer would be. Plain text: React escapes it. */
+/** Whether a chat's messages offer no edit, reset, split or delete: an imported chat is history. */
+export function transcriptReadOnly(readOnly: boolean, session: { imported?: ImportedSource } | null | undefined): boolean {
+  return readOnly || !!session?.imported;
+}
+
+export function importedBlock(source: ImportedSource): string {
+  const name = providerName(source.provider);
+
+  return name ? `Imported from ${name}. Read-only history` : 'Imported. Read-only history';
+}
+
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** The receipt in words: what came in, then each thing left out. Nothing is said about a zero. */
+export function importReceiptLines(r: ImportReceipt): string[] {
+  const from = providerName(r.provider);
+  const unread = r.unreadable + r.failed;
+  const memoryOnly = !r.imported && !r.duplicates && (r.memoriesImported || r.memoryDuplicates || r.memoryFailed) > 0;
+
+  let first = `${count(r.imported, 'chat', 'chats')} imported from ${from}.`;
+  if (!r.imported) first = r.duplicates ? `No new chats: all ${r.duplicates} were already here.` : 'No chats found in this export.';
+  if (memoryOnly) first = r.memoriesImported ? `${count(r.memoriesImported, 'memory note', 'memory notes')} imported from ${from}.` : '';
+
+  return [
+    first,
+    r.imported && r.duplicates ? `${r.duplicates} ${r.duplicates === 1 ? 'was' : 'were'} already here and ${r.duplicates === 1 ? 'was' : 'were'} left as ${r.duplicates === 1 ? 'it is' : 'they are'}.` : '',
+    r.offBranchMessages ? `${count(r.offBranchMessages, 'message', 'messages')} on other branches of a chat ${r.offBranchMessages === 1 ? 'was' : 'were'} left out.` : '',
+    r.otherSenderMessages ? `${count(r.otherSenderMessages, 'system message was', 'system messages were')} left out.` : '',
+    r.missingAttachments ? `${count(r.missingAttachments, 'attachment was', 'attachments were')} not brought over.` : '',
+    r.noTextMessages ? `${count(r.noTextMessages, 'message', 'messages')} with no text (tool steps) ${r.noTextMessages === 1 ? 'was' : 'were'} left out.` : '',
+    r.empty ? `${count(r.empty, 'empty chat was', 'empty chats were')} skipped.` : '',
+    unread ? `${count(unread, 'chat', 'chats')} could not be read.` : '',
+    r.rejectedEntries ? `${count(r.rejectedEntries, 'file in the archive was', 'files in the archive were')} refused.` : '',
+    !memoryOnly && r.memoriesImported ? `${count(r.memoriesImported, 'memory note', 'memory notes')} imported.` : '',
+    r.memoryDuplicates ? `${count(r.memoryDuplicates, 'memory note was', 'memory notes were')} already here and ${r.memoryDuplicates === 1 ? 'was left as it is' : 'were left as they are'}.` : '',
+    r.memoryFailed ? `${count(r.memoryFailed, 'memory note', 'memory notes')} could not be saved.` : '',
+  ].filter(Boolean);
+}
+
+/** The chats a preview starts with ticked: every one that is not already here. Memory entries
+ *  start unticked: one becomes memory only after the person has read and picked it. */
+export function defaultImportPick(preview: ImportPreview): Set<string> {
+  return new Set(preview.chats.filter((c) => !c.alreadyImported).map((c) => c.externalId));
+}
+
+/** What the file holds, in words, before anything is written. */
+export function importPreviewLines(p: ImportPreview): string[] {
+  const from = providerName(p.provider);
+  const anyChats = p.chats.length || p.empty || p.unreadable || p.repeated;
+  const anyMemory = p.memories.length || p.memorySkipped;
+  if (!anyChats && !anyMemory) return ['No chats found in this export.'];
+  const already = p.chats.filter((c) => c.alreadyImported).length;
+  const memoryAlready = p.memories.filter((m) => m.alreadyImported).length;
+
+  return [
+    anyChats ? `${count(p.chats.length, 'chat', 'chats')} in this ${from} export.` : '',
+    already ? `${already} ${already === 1 ? 'is' : 'are'} already here.` : '',
+    p.repeated ? `${count(p.repeated, 'chat is', 'chats are')} listed twice in the file and shown once.` : '',
+    p.empty ? `${count(p.empty, 'empty chat', 'empty chats')} will be skipped.` : '',
+    p.unreadable ? `${count(p.unreadable, 'chat', 'chats')} could not be read.` : '',
+    p.rejectedEntries ? `${count(p.rejectedEntries, 'file in the archive was', 'files in the archive were')} refused.` : '',
+    anyMemory ? `${count(p.memories.length, 'saved memory entry', 'saved memory entries')} in this ${from} export.` : '',
+    memoryAlready ? `${memoryAlready} ${memoryAlready === 1 ? 'is' : 'are'} already here.` : '',
+    p.memorySkipped ? `${count(p.memorySkipped, 'empty or oversized entry', 'empty or oversized entries')} will be skipped.` : '',
+    p.memories.length ? 'Read an entry before you pick it: a picked entry becomes part of what Nekko remembers about you.' : '',
+  ].filter(Boolean);
+}
+
+export function importButtonLabel(chats: number, memories: number): string {
+  const parts = [chats ? count(chats, 'chat', 'chats') : '', memories ? count(memories, 'memory note', 'memory notes') : ''].filter(Boolean);
+
+  return parts.length ? `Import ${parts.join(' and ')}` : 'Pick something to import';
+}
+
+/** What an undo did, in one line. */
+export function importUndoneLine(u: ImportUndoResult): string {
+  const things = (chats: number, notes: number) =>
+    [chats ? count(chats, 'chat', 'chats') : '', notes ? count(notes, 'memory note', 'memory notes') : ''].filter(Boolean).join(' and ');
+  const removed = things(u.removed, u.memoriesRemoved);
+  const kept = things(u.kept, u.memoriesKept);
+  const keptMany = u.kept + u.memoriesKept > 1;
+  if (!removed && !kept) return 'Nothing left to undo.';
+
+  return [
+    'Import undone.',
+    removed ? `${removed} removed.` : '',
+    kept ? `${kept} ${keptMany ? 'were' : 'was'} kept because you changed ${keptMany ? 'them' : 'it'}.` : '',
+  ].filter(Boolean).join(' ');
+}
+
+/** One earlier import, as a line in the list: where from, what it brought, when. */
+export function importBatchLine(b: ImportBatch): string {
+  const what = [b.chats ? count(b.chats, 'chat', 'chats') : '', b.memories ? count(b.memories, 'memory note', 'memory notes') : ''].filter(Boolean).join(' and ');
+
+  return [providerName(b.provider) || 'Import', what, b.importedAt ? new Date(b.importedAt).toLocaleDateString() : ''].filter(Boolean).join(' · ');
+}
