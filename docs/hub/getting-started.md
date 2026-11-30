@@ -253,6 +253,12 @@ By default the panel follows each working agent around its loop: **Draft** (noth
 
 The group heading stays at the top of the list while you scroll its agents, then yields to the next group.
 
+### Project avatars and profile marks
+
+Each agent row starts with a tiny avatar for its project. When the project's repository has an icon (`icon.svg` or `icon.png` at its root, `.github/icon.png`, `public/favicon.svg`, `app/icon.png` and similar places), the avatar is that icon. When it has none, the avatar is a simple pattern in one of the zone colours with the project's first letter, and the same project always gets the same one. Nekko works out the project from the chat's folder, its supporting folders, the repository its sandbox clones, the checkout its worktree came from, or its parent chat. Hover the avatar (or click it) to see which project was detected and why. The avatar comes from the repository, not from a setting: to change it, change the project's icon. **Create a prompt to add one** (or **to change it**) opens a new chat in that project with a ready-made request in the message box, for you to read and send. When the panel is grouped by project, the avatar moves to the group's heading instead of every row.
+
+With **Settings → Experimental → Profiles** on, the second line of every chat row starts with the chat's profile mark (its cat or picture in its colour), then the computer it runs on, then the model.
+
 ### Chat groups and tags
 
 Give chats a group of your own, such as "Frontend fixes", and tags such as #bug or #review, to keep related chats together. A group has a colour and, if you like, a name; a chat has at most one group and as many tags as you like.
@@ -416,6 +422,10 @@ After a reply, **Suggested follow-ups** can offer relevant next messages such as
 When delegation is available, use the small sliding toggle to choose **This chat** (the default) or **Subagent** before choosing a response. If you type your own message instead, send it with the normal composer controls; there is no duplicate routing-button row. Ask for a subagent in your message when that is what you want. Suggestions are optional and may not appear after every reply.
 
 Starred models stay listed under their provider as well as in the model picker shortcuts. Either entry selects the same model. To reorder a monitor card, press its header and move the pointer; clicking without movement does not lift it or show a landing preview.
+
+### Link cards in chat
+
+Ordinary web links in desktop chat and the Local Web UI appear as compact cards within the message. The card shows where the link goes without contacting the website. Click the label to open the link, or select the globe to load a live preview in chat. If the site blocks embedding, choose **Open in browser pane**. GitHub pull requests and issues still use status chips.
 
 ### Text formatting toolbar
 

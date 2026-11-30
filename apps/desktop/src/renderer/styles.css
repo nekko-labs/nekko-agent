@@ -939,7 +939,7 @@ select:not([multiple]):not([size]) {
   top: max(0px, calc(5% - 42px)); bottom: calc(5% + 42px);
   transition: width var(--rail-close-ms) var(--rail-ease) var(--rail-close-delay);
 }
-.rail-feedback { pointer-events: auto; flex-shrink: 0; }
+.rail-feedback, .rail-profile { pointer-events: auto; flex-shrink: 0; }
 /* Sets Send feedback apart from the destinations above it: more air than the
    row gap on both sides, and a hairline that widens with the rail. */
 .rail-divider {
@@ -2790,6 +2790,31 @@ select:not([multiple]):not([size]) {
    they scroll on their own. Chat replies (.msg-ai) are not capped: with only
    their prose stopped at 68ch, a wide pane showed text ending halfway across
    under a table or code block that ran the whole width. */
+.md-link-card {
+  @apply inline-flex max-w-full items-center rounded-md bg-surface-2 ps-2 pe-1 align-middle text-xs;
+  max-inline-size: min(100%, 18rem);
+}
+.md-link-card a {
+  @apply inline-flex min-w-0 items-baseline gap-1 py-0.5 font-medium text-accent hover:underline;
+}
+.md-link-card-host {
+  @apply min-w-0 max-w-28 truncate text-2xs font-normal text-ink-soft;
+}
+.md-link-card button {
+  @apply inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-ink-soft hover:text-ink aria-expanded:text-accent;
+}
+.md-link-card :is(a, button):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+@media (max-width: 520px) {
+  .md-link-card-host { display: none; }
+}
+@media (pointer: coarse) {
+  .md-link-card a { @apply min-h-11 items-center; }
+  .md-link-card button { @apply size-11; }
+}
+
 .md-doc :is(p, ul, ol, blockquote, h1, h2, h3, h4, h5, h6) {
   max-width: 68ch;
 }
@@ -3503,6 +3528,10 @@ select:not([multiple]):not([size]) {
   }
 }
 .artifact-card:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+/* The cards under a reply sit in columns up to 320 px wide, left aligned, so
+   one file never stretches across the transcript; a narrow chat gets one column. */
+.chat-artifact-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 320px)); align-items: start; }
+.chat-artifact-grid > * { margin-block: 0; max-width: 100%; }
 .artifact-card-chip {
   background: color-mix(in srgb, var(--accent) 14%, var(--surface));
   color: color-mix(in srgb, var(--accent) 55%, var(--ink));
@@ -5011,12 +5040,14 @@ html[data-library-transition="list"]::view-transition-new(library-list) { animat
 .runner-mode.on .mi { background: var(--accent-soft); color: var(--accent); }
 .runner-mode .rocket-streak { display: none; }
 
-.runner-stage { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 8px; align-items: center; font-size: 13px; color: var(--ink); }
+.runner-stage { display: grid; grid-template-columns: 16px auto minmax(0, 1fr); gap: 8px; align-items: center; font-size: 13px; color: var(--ink); }
+/* The stage keeps one line; a long note (step, amount, time left) wraps beside it. */
+.runner-stage > span { white-space: nowrap; }
 .runner-stage .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--surface-2); border: 1px solid var(--line); justify-self: center; }
 .runner-stage.now .dot { background: var(--accent); border-color: var(--accent); }
 .runner-stage.bad .dot { background: var(--danger); border-color: var(--danger); }
 .runner-stage.todo { color: var(--ink-faint); }
-.runner-stage small { color: var(--ink-faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+.runner-stage small { color: var(--ink-faint); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
 .runner-bar { height: 5px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
 .runner-bar b { display: block; height: 100%; background: var(--accent); }
 .runner-note { border-radius: 9px; padding: 7px 10px; font-size: 12.5px; color: var(--ink); }
@@ -5368,4 +5399,25 @@ html[data-library-transition="list"]::view-transition-new(library-list) { animat
 .model-context-range > input:disabled { cursor: default; }
 @media (pointer: coarse) {
   .model-context-range { height: 44px; }
+}
+
+/* Profiles (spec/platform/profiles.md): a choice in the icon grid. The cat
+   takes the profile's colour inline; the selected one is ringed in it. */
+.profile-icon-choice {
+  display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px;
+  background: var(--surface-2);
+  outline: 2px solid transparent; outline-offset: 1px;
+  transition: outline-color var(--dur-fast) ease-out, transform var(--dur-fast) ease-out;
+}
+.profile-icon-choice:hover { transform: scale(1.06); }
+.profile-icon-choice:active { transform: scale(0.97); }
+.profile-icon-choice[data-on] { outline-color: currentColor; }
+.profile-icon-choice:focus-visible { outline-color: var(--ring); }
+.profile-icon-upload { color: var(--ink-soft); border: 1.5px dashed var(--line); background: transparent; }
+.profile-switcher { animation: profile-switcher-in var(--dur-med) ease-out; }
+@keyframes profile-switcher-in { from { transform: translateY(6px); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .profile-switcher { animation: none; }
+  .profile-icon-choice { transition: none; }
+  .profile-icon-choice:hover, .profile-icon-choice:active { transform: none; }
 }
