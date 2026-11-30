@@ -5,7 +5,7 @@ area: phone
 
 # iPhone: floating usage and hardware panel (2026-11-29)
 
-**Status:** `[implemented in source for #3682; native app and test bundles compile; 2 focused native tests, 30 underlying NekkoKit usage/hardware tests, and 5 isolated UI journeys pass on iPhone 18 Pro / iOS 27.0, including accessibility audits, accessibility-XL, offline state and collapse motion. Screenshots and a recording are captured but pixel/motion inspection is still pending. Not released.]`
+**Status:** `[implemented in source for #3682; native app and test bundles compile; 2 focused native tests, 30 underlying NekkoKit usage/hardware tests, and 5 isolated UI journeys pass on iPhone 18 Pro / iOS 27.0, including accessibility audits, accessibility-XL, offline state and collapse motion. Expanded, collapsed-left, offline and large-text screenshots were inspected by eye on 2026-11-30; the first large-text capture truncated, so at accessibility sizes the panel now wraps, scrolls its readings and pins the two actions. Collapse motion playback is not yet inspected. Not released.]`
 
 ## User intent
 
@@ -57,7 +57,8 @@ Design source: [`nekko-designs/iphone-floating-usage-monitor-design.html`](../..
 - [x] General menus are unchanged; existing Usage and Monitors routes are the drill-downs.
 - [x] Pure state/persistence tests and an isolated expanded/collapsed/offline/large-text UI journey are present.
 - [x] Focused native unit and UI tests pass on an isolated simulator.
-- [ ] Expanded, collapsed-left, offline and large-text screenshots are captured but still need pixel inspection; collapse motion is recorded but still needs playback inspection with Reduce Motion considered.
+- [x] Expanded, collapsed-left, offline and large-text screenshots inspected (2026-11-30); large text wraps and scrolls with the actions pinned.
+- [ ] Collapse motion is recorded and tested but its playback has not been inspected, with Reduce Motion considered.
 - [ ] Tested with a live computer and provider usage, or clearly left as a device/live-data verification gap.
 
 ## Android parity

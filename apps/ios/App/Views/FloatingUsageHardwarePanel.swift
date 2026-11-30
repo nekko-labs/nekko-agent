@@ -93,6 +93,8 @@ struct FloatingUsageHardwarePanel: View {
     var openHardware: () -> Void
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var largeText: Bool { typeSize.isAccessibilitySize }
 
     var body: some View {
         if collapsed { collapsedTab } else { panel }
@@ -117,12 +119,48 @@ struct FloatingUsageHardwarePanel: View {
         .accessibilityIdentifier("usageHardware.collapsed")
     }
 
-    private var panel: some View {
+    @ViewBuilder private var panel: some View {
+        if largeText {
+            // At accessibility sizes nothing truncates: the content wraps and scrolls inside a capped panel.
+            // The two actions stay pinned under the scrolling readings so they are always reachable.
+            panelShell(VStack(alignment: .leading, spacing: 12) {
+                ScrollView { infoContent }.scrollBounceBehavior(.basedOnSize).frame(maxHeight: 340)
+                Divider().overlay(palette.line)
+                VStack(spacing: 8) { detailButtons }
+            }.padding(16))
+        } else {
+            panelShell(panelContent.padding(16))
+        }
+    }
+
+    private func panelShell<Content: View>(_ content: Content) -> some View {
+        content
+            .background(surface(RoundedRectangle(cornerRadius: 24, style: .continuous)))
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("usageHardware.panel")
+    }
+
+    private var panelContent: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            infoContent
+            Divider().overlay(palette.line)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { detailButtons }
+                VStack(spacing: 8) { detailButtons }
+            }
+        }
+    }
+
+    private var infoContent: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Usage and hardware").font(.headline).foregroundStyle(palette.ink)
-                    Text(status).font(.caption).foregroundStyle(statusColor).lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(status).font(.caption).foregroundStyle(statusColor).lineLimit(largeText ? nil : 2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityElement(children: .combine)
                 Spacer(minLength: 8)
@@ -141,25 +179,19 @@ struct FloatingUsageHardwarePanel: View {
                 HStack(alignment: .top, spacing: 16) { usageMetric; hardwareMetrics }
                 VStack(alignment: .leading, spacing: 12) { usageMetric; hardwareMetrics }
             }
-            Divider().overlay(palette.line)
-            HStack(spacing: 8) {
-                Button("Usage details", action: openUsage)
-                    .buttonStyle(.bordered).frame(maxWidth: .infinity, minHeight: 44)
-                    .accessibilityIdentifier("usageHardware.usage")
-                Button("Hardware details", action: openHardware)
-                    .buttonStyle(.borderedProminent).tint(palette.accent)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .disabled(!snapshot.hardwareAvailable)
-                    .accessibilityHint(snapshot.hardwareAvailable ? "Opens Monitors" : "Live hardware readings are unavailable")
-                    .accessibilityIdentifier("usageHardware.hardware")
-            }
         }
-        .padding(16)
-        .background(surface(RoundedRectangle(cornerRadius: 24, style: .continuous)))
-        .padding(.horizontal, 12)
-        .padding(.bottom, 8)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("usageHardware.panel")
+    }
+
+    @ViewBuilder private var detailButtons: some View {
+        Button(action: openUsage) { Text("Usage details").lineLimit(1) }
+            .buttonStyle(.bordered).frame(maxWidth: .infinity, minHeight: 44)
+            .accessibilityIdentifier("usageHardware.usage")
+        Button(action: openHardware) { Text("Hardware details").lineLimit(1) }
+            .buttonStyle(.borderedProminent).tint(palette.accent)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .disabled(!snapshot.hardwareAvailable)
+            .accessibilityHint(snapshot.hardwareAvailable ? "Opens Monitors" : "Live hardware readings are unavailable")
+            .accessibilityIdentifier("usageHardware.hardware")
     }
 
     private var usageMetric: some View {
@@ -169,10 +201,12 @@ struct FloatingUsageHardwarePanel: View {
             Text(snapshot.usageValue).font(.title3.weight(.semibold).monospacedDigit()).foregroundStyle(palette.ink)
             if snapshot.usageLoaded {
                 Text("\(UsageView.tokens(snapshot.subscriptionTokens)) subscription · \(UsageView.tokens(snapshot.apiTokens)) API")
-                    .font(.caption).foregroundStyle(palette.inkSoft).lineLimit(2)
+                    .font(.caption).foregroundStyle(palette.inkSoft).lineLimit(largeText ? nil : 2)
+                    .fixedSize(horizontal: false, vertical: true)
                 if snapshot.apiCost > 0 {
                     Text("\(UsageView.money(snapshot.apiCost)) estimated API spend")
                         .font(.caption).foregroundStyle(palette.inkFaint)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
@@ -183,7 +217,8 @@ struct FloatingUsageHardwarePanel: View {
     }
 
     private var hardwareMetrics: some View {
-        HStack(spacing: 12) {
+        let layout = largeText ? AnyLayout(WrappingMetrics()) : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
             CompactHardwareMetric(label: "CPU", fraction: snapshot.cpu)
             CompactHardwareMetric(label: "Memory", fraction: snapshot.memory, detail: snapshot.memoryDetail)
             CompactHardwareMetric(label: "GPU", fraction: snapshot.gpu)
@@ -197,7 +232,7 @@ struct FloatingUsageHardwarePanel: View {
             .accessibilityLabel("Loaded models")
             .accessibilityValue("\(snapshot.loadedModels)")
         }
-        .frame(maxWidth: .infinity, alignment: .trailing)
+        .frame(maxWidth: .infinity, alignment: largeText ? .leading : .trailing)
     }
 
     private var status: String {
@@ -232,11 +267,39 @@ struct FloatingUsageHardwarePanel: View {
     }
 }
 
+/// Flows the gauges onto as many rows as the width needs, so large text never squeezes them.
+private struct WrappingMetrics: Layout {
+    var spacing: CGFloat = 12
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        arrange(width: proposal.width ?? .infinity, subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (i, f) in arrange(width: bounds.width, subviews).frames.enumerated() {
+            subviews[i].place(at: CGPoint(x: bounds.minX + f.minX, y: bounds.minY + f.minY), proposal: .unspecified)
+        }
+    }
+
+    private func arrange(width: CGFloat, _ subviews: Subviews) -> (size: CGSize, frames: [CGRect]) {
+        var x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0, maxX: CGFloat = 0
+        var frames: [CGRect] = []
+        for v in subviews {
+            let s = v.sizeThatFits(.unspecified)
+            if x > 0, x + s.width > width { x = 0; y += row + spacing; row = 0 }
+            frames.append(CGRect(origin: CGPoint(x: x, y: y), size: s))
+            x += s.width + spacing; row = max(row, s.height); maxX = max(maxX, x - spacing)
+        }
+        return (CGSize(width: maxX, height: y + row), frames)
+    }
+}
+
 private struct CompactHardwareMetric: View {
     let label: LocalizedStringKey
     let fraction: Double?
     var detail: String?
     @Environment(\.palette) private var palette
+    @ScaledMetric(relativeTo: .caption2) private var gauge: CGFloat = 38
 
     var body: some View {
         VStack(spacing: 3) {
@@ -247,7 +310,7 @@ private struct CompactHardwareMetric: View {
                     .rotationEffect(.degrees(-90))
                 Text(value).font(.caption2.monospacedDigit()).foregroundStyle(palette.ink)
             }
-            .frame(width: 38, height: 38)
+            .frame(width: gauge, height: gauge)
             Text(label).font(.caption2).foregroundStyle(palette.inkSoft).lineLimit(1)
         }
         .accessibilityElement(children: .ignore)
