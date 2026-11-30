@@ -2790,6 +2790,31 @@ select:not([multiple]):not([size]) {
    they scroll on their own. Chat replies (.msg-ai) are not capped: with only
    their prose stopped at 68ch, a wide pane showed text ending halfway across
    under a table or code block that ran the whole width. */
+.md-link-card {
+  @apply inline-flex max-w-full items-center rounded-md bg-surface-2 ps-2 pe-1 align-middle text-xs;
+  max-inline-size: min(100%, 18rem);
+}
+.md-link-card a {
+  @apply inline-flex min-w-0 items-baseline gap-1 py-0.5 font-medium text-accent hover:underline;
+}
+.md-link-card-host {
+  @apply min-w-0 max-w-28 truncate text-2xs font-normal text-ink-soft;
+}
+.md-link-card button {
+  @apply inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-ink-soft hover:text-ink aria-expanded:text-accent;
+}
+.md-link-card :is(a, button):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+@media (max-width: 520px) {
+  .md-link-card-host { display: none; }
+}
+@media (pointer: coarse) {
+  .md-link-card a { @apply min-h-11 items-center; }
+  .md-link-card button { @apply size-11; }
+}
+
 .md-doc :is(p, ul, ol, blockquote, h1, h2, h3, h4, h5, h6) {
   max-width: 68ch;
 }
