@@ -15,6 +15,7 @@ import {
   githubActionsSettingsUrl,
   imageFraction,
   imageLine,
+  timeLeft,
   imageStageRows,
   missingToolsLine,
   settingsPatch,
@@ -366,6 +367,26 @@ describe('image progress', () => {
     expect(imageStageRows(image({ bytes: [12_400_000_000, 25_600_000_000] }))[1].note).toBe('12.4 of 25.6 GB');
     expect(imageStageRows(image({ stage: 'install', fraction: 0.5 }))[2].note).toBe('50%');
     expect(imageStageRows(image({ stage: 'xcode', detail: 'Downloading the iOS simulator' }))[3].note).toBe('Downloading the iOS simulator');
+  });
+
+  it('names the step beside its numbers and the time left', () => {
+    const copy = image({ stage: 'xcode', detail: 'Copying Xcode', bytes: [3_100_000_000, 10_200_000_000], etaSecs: 725 });
+    expect(imageStageRows(copy)[3].note).toBe('Copying Xcode · 3.1 of 10.2 GB · 12 min left');
+    expect(imageLine(copy)).toBe('Add Xcode and tools: Copying Xcode · 3.1 of 10.2 GB · 12 min left');
+    expect(imageStageRows(image({ stage: 'install', detail: 'Installing macOS', fraction: 0.43, etaSecs: 540 }))[2].note).toBe('Installing macOS · 43% · 9 min left');
+    // No time left before the rate settles, and none without numbers to go with it.
+    expect(imageStageRows(image({ stage: 'xcode', detail: 'Copying Xcode', bytes: [1_000_000_000, 10_000_000_000], etaSecs: null }))[3].note).toBe('Copying Xcode · 1.0 of 10.0 GB');
+    expect(imageStageRows(image({ stage: 'xcode', detail: 'Running Xcode\'s first launch', etaSecs: 60 }))[3].note).toBe("Running Xcode's first launch");
+    // A wait shows no stale time left.
+    expect(imageStageRows(image({ state: 'waiting', bytes: [1, 2], etaSecs: 60 }))[1].note).toBe('Waiting');
+  });
+
+  it('says the time left in minutes, then hours', () => {
+    expect(timeLeft(10)).toBe('1 min left');
+    expect(timeLeft(89)).toBe('1 min left');
+    expect(timeLeft(3540)).toBe('59 min left');
+    expect(timeLeft(3600)).toBe('1 h 0 min left');
+    expect(timeLeft(3900)).toBe('1 h 5 min left');
   });
 
   it('a wait counts the stage before it as done and drops the old numbers', () => {

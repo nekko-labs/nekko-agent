@@ -13,6 +13,8 @@ final class CloudTests: XCTestCase {
             let link = app.buttons["welcome.cloud"]
             XCTAssertTrue(link.waitForExistence(timeout: 10))
             link.tap()
+            let continueToCloud = app.buttons["welcome.cloud.continue"]
+            if continueToCloud.waitForExistence(timeout: 2) { continueToCloud.tap() }
             XCTAssertTrue(app.staticTexts["Sign in to Nekko Cloud"].waitForExistence(timeout: 5))
             XCTAssertTrue(app.buttons["Continue with Apple"].exists)
             attach(app, "Cloud sign-in (\(theme))")

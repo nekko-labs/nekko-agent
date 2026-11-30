@@ -6,6 +6,8 @@ import SwiftUI
 /// A real computer list and detail page backed exclusively by an in-memory relay.
 @MainActor
 struct ComputerSettingsEvidenceFixture: View {
+    @State private var path: [Route] = []
+    @State private var feedback = false
     @State private var store = ComputersStore(
         store: ComputerEvidenceSecrets(),
         makeConnection: { ComputerEvidenceConnection(config: $0) },
@@ -18,13 +20,26 @@ struct ComputerSettingsEvidenceFixture: View {
         NavigationStack {
             ZStack {
                 Color.clear
-                if ready { ComputersView() }
+                if ready {
+                    if ProcessInfo.processInfo.arguments.contains("-uiTestGeneralMenuEvidence") {
+                        List { Text("A chat on Studio Mac") }
+                            .navigationTitle("Chats")
+                            .toolbar {
+                                ToolbarItem(placement: .topBarLeading) {
+                                    ComputerMenu(path: $path, feedback: $feedback)
+                                }
+                            }
+                    } else {
+                        ComputersView()
+                    }
+                }
             }
             .navigationDestination(for: Route.self) { route in
                 if case .computer(let id) = route { ComputerDetailView(computerId: id) }
             }
         }
         .environment(store)
+        .safetyExitDialogs()
         .task {
             guard !ready else { return }
             store.load()

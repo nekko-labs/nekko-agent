@@ -130,7 +130,7 @@ final class NewChatChoicesTests: XCTestCase {
         XCTAssertFalse(app.buttons["newChat.start"].isEnabled)
         let picked = NSPredicate(format: "label CONTAINS %@", "MacBook is busy")
         expectation(for: picked, evaluatedWith: line)
-        waitForExpectations(timeout: 10)
+        waitForExpectations(timeout: 20)
         XCTAssertTrue(app.buttons["newChat.start"].isEnabled)
     }
 

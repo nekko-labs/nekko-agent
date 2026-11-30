@@ -1,7 +1,8 @@
 // Hidden renderer-only evidence for chat artifact cards: a reply linking an
 // HTML prototype, a localhost preview server and an image, in dark and light
 // (or, with NEKKO_CHAT_ARTIFACTS_REPLY=named, one naming them in code spans;
-// with =refs, one citing code files and PRs).
+// with =refs, one citing code files and PRs; with =talk, one that names
+// files it never made, beside a page and an image that exist).
 // Launch through layout-evidence-integration.cjs with
 // NEKKO_LAYOUT_SANDBOX=chat-artifacts-evidence-sandbox.cjs. Never shows or
 // focuses a window, never reads host files (readFile is stubbed in the page).
@@ -51,8 +52,16 @@ const refs = [
   '',
   'The tiny cat-shaped flake in your screenshot was replaced by eight snowflake designs in **PR #2640**, which means your build is older than that. The fix goes in `apps/ios/App/Views/LockCover.swift`.',
 ].join('\n');
+// NEKKO_CHAT_ARTIFACTS_REPLY=talk: a reply that names files it is only
+// talking about (where the app looks for a project icon), none of which exist,
+// beside a page it links and an image it names that do.
+const talk = [
+  'The avatar uses the icon in the repo: the app looks for `C:/demo/app/icon.svg` or `C:/demo/app/icon.png` first, then `C:/demo/app/public/favicon.svg` and `C:/demo/app/app/icon.png`.',
+  '',
+  'The [pricing page prototype](C:/demo/prototypes/pricing/index.html) is ready, with `C:/demo/prototypes/pricing/hero.svg` for the header.',
+].join('\n');
 const variant = process.env.NEKKO_CHAT_ARTIFACTS_REPLY;
-const replyText = variant === 'named' ? named : variant === 'refs' ? refs : reply;
+const replyText = variant === 'named' ? named : variant === 'refs' ? refs : variant === 'talk' ? talk : reply;
 
 app.whenReady().then(async () => {
   session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:|devtools:|about:)/.test(d.url) }));
@@ -81,6 +90,8 @@ app.whenReady().then(async () => {
       // The desktop preload's isolated-preview bridge, stubbed so the Interactive action shows.
       window.nekkoPreview = { open: async () => {} };
       f.bridge.readFile = async p => files[p] != null ? { content: files[p], binary: false, truncated: false } : Promise.reject(new Error('missing'));
+      // A folder lists the files above in it, and nothing else (the engine lists a missing folder as empty).
+      f.bridge.listDir = async d => Object.keys(files).filter(p => p.slice(0, p.lastIndexOf('/')) === d.replace(/[/]+$/, '')).map(p => ({ name: p.split('/').pop(), path: p, dir: false }));
       // The chat's folder pushes to GitHub, and the PRs it names have a state.
       f.bridge.getGitStatus = async id => ({ workspaceId: id, repo: true, branch: 'main', dirtyCount: 0, ahead: 0, behind: 0, updatedAt: Date.now(), github: { owner: 'nekko-labs', repo: 'nekko-agent' } });
       f.bridge.getPrInfo = async url => { const n = Number(url.split('/').pop()); return { url, owner: 'nekko-labs', repo: 'nekko-agent', number: n, title: n === 2480 ? 'Winter snow' : 'Eight snowflake designs', state: n === 2480 ? 'merged' : 'open', isDraft: false, additions: 1, deletions: 1, changedFiles: 1 }; };

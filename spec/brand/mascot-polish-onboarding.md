@@ -34,6 +34,8 @@ Acceptance: no application-level wave, no working beams, first-send removal, liv
 
 Each agent window's own pixel Nekko peeks over the **left end of its composer**, the way the new-chat greeting cat does: face behind the composer's top edge, in the same theme-token art. By default only his face shows; his **paws come up over the edge while the composer has focus**, and on their own now and then (every 25-70 seconds, for 2.5 seconds), with a short hop that reduced motion turns off. The new-chat greeting cat keeps his paws up. Philip asked for this in place of the earlier spot in the transcript's top-right (#1406). Left, so the agent plan sheet keeps its place beside him: while he is shown, the sheet starts clear of his ears and keeps its right inset. His eyes follow the composer's text caret as you type or move the selection (bounded inside the face), and rest on the composer's centre when it has no caret. The **Mascot** toggle in Settings > Fun still hides every chat's cat, the Spooky preset still gives him the wizard hat, and wall windows, the lone composer surface and new chats (which have the greeting cat) still show none.
 
+Click or keyboard-activate Nekko above an existing chat’s composer to see his happy face briefly, even while the agent is working. The reaction is local to that chat and changes neither the draft nor the agent’s status. While Nekko is ducked for an approval he cannot be activated. Implemented in the desktop and shared Local Web UI renderer.
+
 Acceptance: the cat's chin meets the composer edge; paws hidden while the composer is unfocused and shown while it has focus; he never overlaps the plan sheet; his pupils move right as the caret walks right and back on Home.
 
 ### He ducks while an approval waits
