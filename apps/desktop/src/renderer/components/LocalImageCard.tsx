@@ -17,7 +17,9 @@ export function LocalImageCard({ src, title, basePath, sessionId: origin }: { sr
     let active = true;
     void window.nekko.readFile(target).then(file => {
       const data = localImageData(target, file);
-      if (active) setPreview({ target, data: data ?? '', error: data ? '' : 'Preview unavailable' });
+      // A read of a missing path comes back empty: say so rather than blaming the preview.
+      const missing = !file.binary && !file.truncated && !file.imageDataUrl && !file.content;
+      if (active) setPreview({ target, data: data ?? '', error: data ? '' : missing ? 'File not found' : 'Preview unavailable' });
     }).catch(() => { if (active) setPreview({ target, data: '', error: 'Could not read image' }); });
     return () => { active = false; };
   }, [target, sandbox]);

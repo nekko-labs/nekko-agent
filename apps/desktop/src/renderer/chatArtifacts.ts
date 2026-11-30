@@ -19,6 +19,12 @@ export interface ChatArtifact {
   inlineImage?: boolean;
   /** Set for a localhost preview server link, which is not a file. */
   live?: LivePreview;
+  /**
+   * The reply only named the path (a code span or a bare path), never linked it.
+   * Talking about `icon.svg` is not making it, so such a card shows only once
+   * the file is found where the path points (ChatArtifacts).
+   */
+  named?: true;
 }
 
 /**
@@ -98,7 +104,7 @@ export function chatArtifacts(
     const key = live.url.toLowerCase();
     if (!out.has(key)) out.set(key, { path: live.url, title: label || 'Live preview', filename: `${live.host}${live.route}`, live });
   };
-  const addFile = (raw: string, label: string, imageMarkdown: boolean) => {
+  const addFile = (raw: string, label: string, imageMarkdown: boolean, named = false) => {
     const fromUrl = fileUrlPath(raw);
     const href = fromUrl ?? raw;
     const image = LOCAL_IMAGE_EXT.test(href);
@@ -126,8 +132,12 @@ export function chatArtifacts(
     const inline = imageMarkdown && !fromUrl;
     const key = path.toLowerCase();
     const previous = out.get(key);
-    if (!previous) out.set(key, { path, title: title || filename, filename, ...(inline ? { inlineImage: true } : {}) });
-    else if (inline) previous.inlineImage = true;
+    if (!previous) out.set(key, { path, title: title || filename, filename, ...(inline ? { inlineImage: true } : {}), ...(named ? { named: true as const } : {}) });
+    else {
+      if (inline) previous.inlineImage = true;
+      // Linked anywhere in the reply: a card whether or not it is there.
+      if (!named) delete previous.named;
+    }
   };
   // Every way a reply can point at a file, taken in the order the reply reads.
   const found: { at: number; add: () => void }[] = [];
@@ -139,11 +149,11 @@ export function chatArtifacts(
   }
   for (const match of source.matchAll(/`([^`\n]+)`/g)) {
     const named = namedOutputPath(match[1]);
-    if (named) found.push({ at: match.index, add: () => addFile(named, '', false) });
+    if (named) found.push({ at: match.index, add: () => addFile(named, '', false, true) });
   }
   const plain = prose.replace(/!?\[[^\]\n]*\]\([^)\n]+\)/g, blank);
   for (const match of plain.replace(/\b[a-z][a-z\d+.-]*:\/\/[^\s<>"']*/gi, blank).matchAll(BARE_OUTPUT)) {
-    if (/[\\/]/.test(match[1])) found.push({ at: match.index, add: () => addFile(match[1], '', false) });
+    if (/[\\/]/.test(match[1])) found.push({ at: match.index, add: () => addFile(match[1], '', false, true) });
   }
   for (const { add } of found.sort((a, b) => a.at - b.at)) add();
   // A bare URL the reply prints (`Server running at http://localhost:5173`).

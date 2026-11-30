@@ -16,15 +16,15 @@
  *      known rule (RULES below) are resolved mechanically and the merge is pushed
  *      with the repo's App token, so CI runs and auto-merge lands it once green;
  *   2. when every job that failed also fails in other PRs' CI runs (a
- *      suspected shared baseline failure), asks nobody: Codex
+ *      suspected shared baseline failure), asks nobody: an agent
  *      cannot fix main from a PR branch. It says so once, waits, and retries the
  *      PR against newer main, or re-runs it once the signal clears when main is
  *      already included (at most RETRY_BUDGET re-runs per head);
- *   3. otherwise asks Codex: a `@codex` comment posted with CODEX_TOKEN (a token
- *      of a maintainer whose ChatGPT account has Codex connected to GitHub) starts
- *      a Codex cloud task on the PR, which pushes its fix to the branch. Once per
- *      head commit and kind, at most CODEX_BUDGET times per PR;
- *   4. when Codex is not set up, did not push within CODEX_WAIT_MS, or the budget
+ *   3. otherwise hands the PR to Nekko Agent: a comment with the brief, posted
+ *      as the App, and the `needs-agent` label. A machine running Nekko picks it
+ *      up (scripts/nekko-fix-pr.mjs, decision 0130) and pushes its fix to the
+ *      branch. Once per head commit and kind, at most AGENT_BUDGET times per PR;
+ *   4. when Nekko did not push within AGENT_WAIT_MS, or the budget
  *      is spent, labels the PR `needs-human` and says why. A new push clears it.
  *
  *   node scripts/queue-repair.mjs              # every eligible PR
@@ -32,8 +32,7 @@
  *   node scripts/queue-repair.mjs --dry-run    # decide and merge locally, push and comment nothing
  *
  * Env: GITHUB_REPOSITORY, GH_TOKEN (comments, labels, reads), PUSH_TOKEN (App
- * token, pushes), APP_SLUG (the App's slug, for the commit author), CODEX_TOKEN
- * (optional). The merge runs in a throwaway worktree, never in this checkout,
+ * token, pushes), APP_SLUG (the App's slug, for the commit author). The merge runs in a throwaway worktree, never in this checkout,
  * so the script that runs is always main's.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -43,9 +42,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { writeIndex } from './spec-index.mjs';
 
-export const CODEX_WAIT_MS = 60 * 60 * 1000;
-export const CODEX_BUDGET = 3;
+export const AGENT_WAIT_MS = 60 * 60 * 1000;
+export const AGENT_BUDGET = 3;
 export const NEEDS_HUMAN = 'needs-human';
+export const NEEDS_AGENT = 'needs-agent';
 /** Retries of one head after a baseline failure on main has cleared. */
 export const RETRY_BUDGET = 2;
 /** How far back other PRs' CI runs count as shared-failure evidence. */
@@ -108,7 +108,9 @@ export function readMarkers(comments) {
   const out = [];
   for (const c of comments) {
     for (const m of (c.body ?? '').matchAll(/<!-- (queue-repair|queue-sweeper):([\w-]+):([0-9a-f]{7,40}) -->/g)) {
-      out.push({ kind: m[1] === 'queue-sweeper' ? `sweeper-${m[2]}` : m[2], sha: m[3], at: Date.parse(c.createdAt) });
+      // `codex-*` markers predate decision 0130; they count against the same budget.
+      const kind = m[1] === 'queue-sweeper' ? `sweeper-${m[2]}` : m[2].replace(/^codex-/, 'agent-');
+      out.push({ kind, sha: m[3], at: Date.parse(c.createdAt) });
     }
   }
   return out;
@@ -119,7 +121,7 @@ export const marker = (kind, sha) => `<!-- queue-repair:${kind}:${sha} -->`;
 /**
  * What to do with one PR. Pure: everything it needs is in `pr`.
  *   pr: { draft, crossRepo, labels[], mergeable, head, gate, gateAttempt, markers[] }
- * Returns { action: 'skip' | 'merge' | 'codex' | 'needs-human', kind?, why }.
+ * Returns { action: 'skip' | 'merge' | 'agent' | 'needs-human', kind?, why }.
  */
 export function decide(pr, now = Date.now()) {
   if (pr.draft) return { action: 'skip', why: 'draft' };
@@ -129,10 +131,10 @@ export function decide(pr, now = Date.now()) {
   const here = pr.markers.filter((m) => m.sha === pr.head);
   if (here.some((m) => m.kind === NEEDS_HUMAN)) return { action: 'skip', why: 'waiting for a person at this head' };
 
-  const asked = here.find((m) => m.kind.startsWith('codex-'));
+  const asked = here.find((m) => m.kind.startsWith('agent-'));
   if (asked) {
-    if (now - asked.at < CODEX_WAIT_MS) return { action: 'skip', why: 'waiting for Codex' };
-    return { action: 'needs-human', why: `Codex was asked (${asked.kind.slice(6)}) over an hour ago and pushed nothing` };
+    if (now - asked.at < AGENT_WAIT_MS) return { action: 'skip', why: 'waiting for Nekko' };
+    return { action: 'needs-human', why: `Nekko was asked (${asked.kind.slice(6)}) over an hour ago and pushed nothing` };
   }
 
   const waiting = here.find((m) => m.kind === 'baseline-ci');
@@ -144,19 +146,19 @@ export function decide(pr, now = Date.now()) {
   // when that is clean, decide again as MERGEABLE (main() does).
   if (pr.mergeable === 'CONFLICTING' || pr.mergeable === 'UNKNOWN') return { action: 'merge', why: `mergeable is ${pr.mergeable}` };
 
-  if (RED.has(pr.gate) && pr.gateAttempt >= 2) return codexOrHuman(pr, 'ci', `gate is ${pr.gate} after the sweeper's re-run`);
+  if (RED.has(pr.gate) && pr.gateAttempt >= 2) return agentOrHuman(pr, 'ci', `gate is ${pr.gate} after the sweeper's re-run`);
   return { action: 'skip', why: `gate is ${pr.gate || 'pending'}` };
 }
 
-/** Codex, unless the PR already used up its budget. Also used after an unresolvable merge. */
-export function codexOrHuman(pr, kind, why) {
-  const spent = new Set(pr.markers.filter((m) => m.kind.startsWith('codex-')).map((m) => `${m.kind}:${m.sha}`)).size;
-  if (spent >= CODEX_BUDGET) return { action: 'needs-human', why: `${why}, and Codex has already been asked ${spent} times on this PR` };
-  return { action: 'codex', kind, why };
+/** Nekko, unless the PR already used up its budget. Also used after an unresolvable merge. */
+export function agentOrHuman(pr, kind, why) {
+  const spent = new Set(pr.markers.filter((m) => m.kind.startsWith('agent-')).map((m) => `${m.kind}:${m.sha}`)).size;
+  if (spent >= AGENT_BUDGET) return { action: 'needs-human', why: `${why}, and Nekko has already been asked ${spent} times on this PR` };
+  return { action: 'agent', kind, why };
 }
 
-/** The `@codex` request for one kind of failure. */
-export function codexPrompt(kind, { branch, head, files = [], jobs = [] }) {
+/** The request handed to Nekko for one kind of failure. */
+export function agentPrompt(kind, { branch, head, files = [], jobs = [] }) {
   const rules = [
     'Never weaken a test, a budget or a check to get past it.',
     'Write commit messages as the author would: no AI attribution, no Co-Authored-By trailer, no generated-by footer.',
@@ -165,7 +167,7 @@ export function codexPrompt(kind, { branch, head, files = [], jobs = [] }) {
   const jobList = jobs.map((j) => `- [${j.name}](${j.url})`).join('\n');
   if (kind === 'conflict') {
     return [
-      `@codex Merge \`main\` into this branch and resolve the merge conflicts in:`,
+      `Nekko: merge \`main\` into this branch and resolve the merge conflicts in:`,
       files.map((f) => `- \`${f}\``).join('\n'),
       '',
       'Keep the intent of both sides: main has already landed, so keep its changes, and re-apply this PR on top of them. If a conflict needs a product decision, stop and say which one instead of guessing. Then run the checks that cover the files you touched.',
@@ -173,7 +175,7 @@ export function codexPrompt(kind, { branch, head, files = [], jobs = [] }) {
     ].join('\n');
   }
   return [
-    `@codex \`gate\` is red at ${head.slice(0, 8)} after a re-run; these jobs failed:`,
+    `Nekko: \`gate\` is red at ${head.slice(0, 8)} after a re-run; these jobs failed:`,
     jobList || '- (no failed job found; read the latest run)',
     '',
     'Find the cause in the logs and fix it on this branch. If `main` fails the same way, do not work around it here: reply saying so.',
@@ -298,7 +300,7 @@ export function mergeMain({ repo, head, mainRef = 'origin/main', workdir, branch
       if (rule === 'take-main-and-reindex' && fs.existsSync(path.join(cwd, file)) && fs.readFileSync(path.join(cwd, file), 'utf8').includes('<!-- index:start -->')) {
         // Before the index stopped being committed: rebuild it from both sides' spec files.
         // main's index code, run here: nothing from the PR branch runs on this runner,
-        // which holds the App token and a maintainer's Codex token.
+        // which holds the App token.
         writeIndex(cwd);
         git(['add', '--', file], { cwd });
       }
@@ -437,8 +439,8 @@ function recoverBaseline(pr, kind, stillFailing, { dryRun, retries = 0 }) {
     console.log(`#${pr.number}: already contains main; retrying unchanged snapshot.`);
     comment(pr, `Queue repair: the recent shared failure signal cleared and this branch already contains main; retrying its failed jobs. ${marker('retried', pr.head)}`, { dryRun });
   } else if (action === 'exhausted') {
-    const next = codexOrHuman(pr, kind, `checks failed after ${retries} retries on a branch containing main`);
-    if (next.action === 'codex') askCodex(pr, kind, { jobs: jobsFor(pr), why: next.why }, { dryRun });
+    const next = agentOrHuman(pr, kind, `checks failed after ${retries} retries on a branch containing main`);
+    if (next.action === 'agent') askAgent(pr, kind, { jobs: jobsFor(pr), why: next.why }, { dryRun });
     else needsHuman(pr, next.why, { dryRun });
   } else {
     console.log(`#${pr.number}: shared failures persist and main is already included; waiting.`);
@@ -459,11 +461,14 @@ function needsHuman(pr, why, { dryRun }) {
   comment(pr, `${who}Queue repair could not get this PR to merge: ${why}. Push a fix (or merge \`main\` in) and it is picked up again; the \`${NEEDS_HUMAN}\` label comes off on the next push. ${marker(NEEDS_HUMAN, pr.head)}`, { dryRun });
 }
 
-function askCodex(pr, kind, info, { dryRun }) {
-  if (!env.CODEX_TOKEN) return needsHuman(pr, `${info.why}, and Codex is not set up here (no CODEX_TRIGGER_TOKEN secret)`, { dryRun });
-  console.log(`#${pr.number}: asking Codex (${kind}): ${info.why}`);
-  const body = `${codexPrompt(kind, { branch: pr.branch, head: pr.head, ...info })}\n\n${marker(`codex-${kind}`, pr.head)}`;
-  comment(pr, body, { token: env.CODEX_TOKEN, dryRun });
+/** Hands the PR to Nekko Agent: the brief as a comment from the App, and the `needs-agent` label. */
+function askAgent(pr, kind, info, { dryRun }) {
+  console.log(`#${pr.number}: handing to Nekko (${kind}): ${info.why}`);
+  const body = `${agentPrompt(kind, { branch: pr.branch, head: pr.head, ...info })}\n\n${marker(`agent-${kind}`, pr.head)}`;
+  comment(pr, body, { token: env.PUSH_TOKEN || env.GH_TOKEN, dryRun });
+  if (dryRun) return;
+  gh(['label', 'create', NEEDS_AGENT, '--color', '5319E7', '--description', 'Queue repair handed this to Nekko Agent to fix'], { allowFail: true });
+  gh(['pr', 'edit', String(pr.number), '--add-label', NEEDS_AGENT], { allowFail: true });
 }
 
 /** Merges main in when it conflicts. Returns false when there was nothing to merge. */
@@ -483,8 +488,8 @@ function repairConflicts(pr, { dryRun, repo }) {
     // A clean merge of a PR GitHub has not marked conflicting is not worth a CI run.
     if (r.status === 'up-to-date' || (r.status === 'clean' && pr.mergeable !== 'CONFLICTING')) return false;
     if (r.status === 'unresolved') {
-      const next = codexOrHuman(pr, 'conflict', `conflicts with main in ${r.unresolved.join(', ')}`);
-      if (next.action === 'codex') askCodex(pr, 'conflict', { files: r.unresolved, why: next.why }, { dryRun });
+      const next = agentOrHuman(pr, 'conflict', `conflicts with main in ${r.unresolved.join(', ')}`);
+      if (next.action === 'agent') askAgent(pr, 'conflict', { files: r.unresolved, why: next.why }, { dryRun });
       else needsHuman(pr, next.why, { dryRun });
       return true;
     }
@@ -557,11 +562,11 @@ export function main(argv = process.argv.slice(2)) {
         if (d.action === 'baseline') {
           recoverBaseline(pr, kind, onMain, { dryRun, retries: d.retries });
         } else if (onMain) {
-          // Not this PR's to fix, and not Codex's: no budget spent.
+          // Not this PR's to fix, and not the agent's: no budget spent.
           console.log(`#${pr.number}: ${names} also failing in other PRs' CI runs; waiting for main.`);
           comment(pr, `Queue repair: ${d.why}, but ${names} also failed in the CI runs of at least ${BASELINE_MIN_PRS} other PRs in the last ${BASELINE_WINDOW_MS / 3600000} hours, so this may be a shared baseline failure (job names alone are not proof). On the next pass, newer main is merged in for fresh checks; if main is already included, repair waits for the shared signal to clear. ${marker(`baseline-${kind}`, pr.head)}`, { dryRun });
         } else {
-          askCodex(pr, kind, { jobs, why: d.why }, { dryRun });
+          askAgent(pr, kind, { jobs, why: d.why }, { dryRun });
         }
       }
     } catch (e) {

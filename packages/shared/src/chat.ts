@@ -371,6 +371,12 @@ export interface Session {
   specLinked?: boolean;
   /** Spec-driven methodology id for this chat (see SPEC_METHODOLOGIES). */
   specMethodology?: string;
+  /**
+   * The profile this chat belongs to (spec/platform/profiles.md). Set when it is
+   * made: the active profile, or a sub-agent's or fork's parent's. Unset means
+   * the first profile.
+   */
+  profileId?: string;
   /** When set, the chat picks the best model per turn (model auto-mode). */
   autoModel?: boolean;
   /**

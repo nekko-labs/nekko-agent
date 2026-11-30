@@ -635,6 +635,7 @@ function makeWebClient(): NekkoApi {
     searchWorkspace: (id, query) => call(IpcChannels.workspaceSearch, id, query),
     listFiles: (id) => call(IpcChannels.workspaceFiles, id),
     getGitStatus: (id, force) => call(IpcChannels.workspaceGitStatus, id, force),
+    getWorkspaceIcon: (id) => call(IpcChannels.workspaceIcon, id),
     listChatWorktrees: () => call(IpcChannels.chatWorktreesList),
     removeChatWorktree: (root) => call(IpcChannels.chatWorktreesRemove, root),
     getStorageUsage: (refresh) => call(IpcChannels.storageUsage, { refresh: !!refresh }),

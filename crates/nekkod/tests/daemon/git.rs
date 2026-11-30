@@ -105,3 +105,22 @@ async fn stages_writes_a_message_commits_and_reads_history_in_a_saved_folder() {
     drop(d);
     std::fs::remove_dir_all(data).ok();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reads_a_saved_folders_own_icon() {
+    let data = std::env::temp_dir().join(format!("nekkod-icon-{}", std::process::id()));
+    let repo = data.join("repo");
+    std::fs::create_dir_all(repo.join(".github")).unwrap();
+    let d = start_with(&data);
+    let (_, added) = post(d.port, "workspace:addByPath", json!([repo.to_string_lossy()]), Some(TOKEN)).await;
+    let id = added[0]["id"].as_str().unwrap().to_string();
+    let (code, none) = post(d.port, "workspace:icon", json!([id]), Some(TOKEN)).await;
+    assert_eq!((code, none), (200, json!(null)));
+    std::fs::write(repo.join(".github/icon.svg"), "<svg xmlns='http://www.w3.org/2000/svg'/>").unwrap();
+    let (_, icon) = post(d.port, "workspace:icon", json!([id]), Some(TOKEN)).await;
+    assert_eq!(icon["file"], json!(".github/icon.svg"));
+    assert!(icon["dataUrl"].as_str().unwrap().starts_with("data:image/svg+xml;base64,"), "{icon}");
+    let (_, unknown) = post(d.port, "workspace:icon", json!(["no-such-workspace"]), Some(TOKEN)).await;
+    assert_eq!(unknown, json!(null));
+    let _ = std::fs::remove_dir_all(&data);
+}
