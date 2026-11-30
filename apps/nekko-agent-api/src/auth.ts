@@ -6,10 +6,13 @@ export type Plan = "free" | "pro" | "team";
 
 export interface Caller {
   userId: string;
+  email: string;
   plan: Plan;
   tokenId: string;
   /** The sync device this token belongs to, once it has registered one. */
   deviceId: string | null;
+  /** Null for an ordinary device token; set for a Hypergate bridge or MCP token. */
+  purpose: string | null;
 }
 
 /** Plans that may write synced data. Reading and deleting it never depends on the plan. */
@@ -61,12 +64,16 @@ export const TOKEN_IDLE_DAYS = 180;
 /**
  * Issues a bearer token for a user (one per signed-in device). Only its
  * SHA-256 is stored, so a database leak doesn't hand out sessions.
+ * A purposed token only works where `authenticate` is asked for that purpose.
  */
-export async function issueToken(db: Db, userId: string, label: string | null = null): Promise<string> {
+export type TokenPurpose = "hypergate-bridge" | "hypergate-mcp";
+export const TOKEN_PURPOSES: readonly TokenPurpose[] = ["hypergate-bridge", "hypergate-mcp"];
+
+export async function issueToken(db: Db, userId: string, label: string | null = null, purpose: TokenPurpose | null = null): Promise<string> {
   const token = `nk_${randomBytes(32).toString("base64url")}`;
   await db.query(
-    `insert into api_tokens (user_id, token_hash, label, expires_at) values ($1, $2, $3, now() + make_interval(days => ${TOKEN_IDLE_DAYS}))`,
-    [userId, hash(token), label],
+    `insert into api_tokens (user_id, token_hash, label, purpose, expires_at) values ($1, $2, $3, $4, now() + make_interval(days => ${TOKEN_IDLE_DAYS}))`,
+    [userId, hash(token), label, purpose],
   );
   return token;
 }
@@ -81,23 +88,29 @@ export async function issueToken(db: Db, userId: string, label: string | null = 
  * account's own records), and the expiry moves by under an hour from what it
  * was, against a 180-day idle limit.
  */
-export async function authenticate(db: Db, req: FastifyRequest): Promise<Caller | null> {
+export async function authenticate(db: Db, req: FastifyRequest, purpose: string | null | "*" = null): Promise<Caller | null> {
   const header = req.headers.authorization;
   const token = header?.startsWith("Bearer ") ? header.slice(7).trim() : "";
+  return authenticateToken(db, token, purpose, req.server.accountGate);
+}
+
+/** `authenticate` for a token that did not come in a header (the bridge socket's first frame). */
+export async function authenticateToken(db: Db, token: string, purpose: string | null | "*", accountGate: AccountGate | undefined): Promise<Caller | null> {
   if (!TOKEN.test(token)) return null;
   const digest = hash(token);
-  const { rows } = await db.query<{ id: string; user_id: string; plan: Plan; device_id: string | null; email: string; email_verified: boolean; stale: boolean }>(
-    `select t.id, t.user_id, u.plan, t.device_id, u.email, u.email_verified,
+  const { rows } = await db.query<{ id: string; user_id: string; plan: Plan; device_id: string | null; purpose: string | null; email: string; email_verified: boolean; stale: boolean }>(
+    `select t.id, t.user_id, u.plan, t.device_id, t.purpose, u.email, u.email_verified,
             (t.last_used_at is null or t.last_used_at < date_trunc('hour', now())) as stale
        from api_tokens t join users u on u.id = t.user_id
       where t.token_hash = $1 and t.revoked_at is null
+        and ($2::text = '*' or t.purpose is not distinct from $2::text)
         and (t.expires_at is null or t.expires_at > now())`,
-    [digest],
+    [digest, purpose],
   );
   const row = rows[0];
   if (!row) return null;
   // The account gate: the email comes from the same lookup, so no extra query. An account whose email was never proven is outside it.
-  if (!accountAllowed(req.server.accountGate, row.email, row.email_verified)) return null;
+  if (!accountAllowed(accountGate, row.email, row.email_verified)) return null;
   if (row.stale) {
     // Re-checked in the update, so two requests in the same hour boundary write once.
     await db.query(
@@ -106,5 +119,5 @@ export async function authenticate(db: Db, req: FastifyRequest): Promise<Caller 
       [row.id],
     );
   }
-  return { userId: row.user_id, plan: row.plan, tokenId: row.id, deviceId: row.device_id };
+  return { userId: row.user_id, email: row.email, plan: row.plan, tokenId: row.id, deviceId: row.device_id, purpose: row.purpose };
 }

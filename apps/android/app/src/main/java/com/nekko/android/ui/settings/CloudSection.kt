@@ -1,0 +1,31 @@
+package com.nekko.android.ui.settings
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nekko.android.R
+import com.nekko.android.ui.Routes
+import com.nekko.android.ui.components.SectionHeader
+
+/** Settings → Nekko Cloud, the first group (#2835): who is signed in, or the way to sign in. */
+@Composable
+fun CloudSection(deps: SettingsDeps) {
+    val cloud = deps.cloud ?: return
+    val v by cloud.view.collectAsStateWithLifecycle()
+    SectionHeader(stringResource(R.string.cloud_title))
+    Column(Modifier.padding(horizontal = 16.dp)) {
+        QuietLinkRow(
+            stringResource(R.string.cloud_title), Icons.Outlined.Cloud,
+            v.account?.email?.takeIf { v.signedIn } ?: stringResource(R.string.cloud_settings_signed_out),
+            Modifier.testTag("settings.cloud"),
+        ) { deps.open(Routes.CLOUD) }
+    }
+}

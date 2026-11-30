@@ -51,7 +51,7 @@ export function resendMailer(apiKey: string, fetchImpl: typeof fetch = fetch): M
 
 export const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 
-const escape = (s: string) =>
+export const escape = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 /**

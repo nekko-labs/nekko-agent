@@ -130,6 +130,8 @@ public final class CloudSync {
         /// An iPhone that was already syncing before it could read them pulls once from the start if the
         /// account has compressed records, so the ones an older build skipped are read.
         var zCatchup: Bool?
+        /// False/nil if this build still needs to backfill discarded or previously skipped reach records.
+        var reachBackfilled: Bool?
         /// The account's `cloud-machines` switch, as last read, so the machines screens show from launch.
         var machines: Bool?
     }
@@ -335,6 +337,7 @@ public final class CloudSync {
         state.account = nil
         account = nil
         clearReach()
+        state.reachBackfilled = false
         devices = []
         boundDevice = nil
         save()
@@ -512,8 +515,18 @@ public final class CloudSync {
                 state.zCatchup = state.cursor > 0
                 save()
             }
+            // Older builds advanced the shared cursor without reach support, or cleared reach on sign-out.
+            // Keep revision watermarks: a backfill must not accept rolled-back records.
+            let backfillReach = state.reachBackfilled != true
+            if backfillReach { state.cursor = 0 }
             for _ in 0..<3 {
-                if try await pull(token: t) { break }
+                if try await pull(token: t, backfillReach: backfillReach) {
+                    if backfillReach {
+                        state.reachBackfilled = true
+                        save()
+                    }
+                    break
+                }
                 try await refresh()
                 guard try await adopt(token: t, target: remoteKeyId ?? 0) else { return }
             }
@@ -609,7 +622,7 @@ public final class CloudSync {
 
     /// Pull and apply everything new. False when it stopped at a record under a
     /// newer key epoch than this iPhone holds (it stays unread until then).
-    private func pull(token t: String) async throws -> Bool {
+    private func pull(token t: String, backfillReach: Bool = false) async throws -> Bool {
         guard let accountId = account?.id else { return true }
         var byId = Dictionary(uniqueKeysWithValues: chats.map { ($0.id, $0) })
         defer {
@@ -622,7 +635,7 @@ public final class CloudSync {
             let objects = page["objects"]?.array ?? []
             for o in objects {
                 if let kid = o.long("keyId"), kid > Int64(state.keyId ?? 0) { return false }
-                try apply(o, accountId: accountId, into: &byId)
+                try apply(o, accountId: accountId, into: &byId, backfillReach: backfillReach)
                 if let seq = o.long("seq") { state.cursor = max(state.cursor, seq) }
             }
             state.cursor = max(state.cursor, page.long("next") ?? state.cursor)
@@ -633,10 +646,13 @@ public final class CloudSync {
     /// Open one pulled object. Only records under the epoch this iPhone holds
     /// count; anything that doesn't open, or isn't newer than a revision seen
     /// (a rollback), is ignored.
-    func apply(_ o: JSONValue, accountId: String, into byId: inout [String: Chat]) throws {
+    func apply(_ o: JSONValue, accountId: String, into byId: inout [String: Chat], backfillReach: Bool = false) throws {
         guard let collection = o.str("collection"), let oid = o.str("objectId"), let rev = o.long("revision"), rev >= 1,
               let kid = o.long("keyId").flatMap({ UInt32(exactly: $0) }), kid == state.keyId, o.str("blob") != nil else { return }
-        if let seen = state.revisions[oid], seen >= rev { return }
+        if let seen = state.revisions[oid] {
+            if seen > rev { return }
+            if seen == rev, !(backfillReach && collection == "reach" && reachByObject[oid] == nil) { return }
+        }
         guard let kr = keyring(kid) else { return }
         switch collection {
         case "account":

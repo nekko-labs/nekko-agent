@@ -6,8 +6,10 @@ import XCTest
 final class AuditTrailTests: XCTestCase {
     private func launch() -> XCUIApplication {
         let app = XCUIApplication()
+        // No endless motion behind the More menu and the audit sheet (#3063): on CI, XCTest waited
+        // 60 s for the app to idle after each of those taps, and the trail's 10 s wait then ran out.
         app.launchArguments = ["-uiTestTurnDetails", "-splash", "NO", "-appLock", "NO", "-onboarded", "YES",
-                               "-theme", "light", "-expertMode", "NO", "-simpleChoices", "{}"]
+                               "-theme", "light", "-expertMode", "NO", "-simpleChoices", "{}", "-uiTestReduceMotion"]
         app.launch()
         return app
     }
