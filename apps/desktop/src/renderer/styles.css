@@ -939,7 +939,7 @@ select:not([multiple]):not([size]) {
   top: max(0px, calc(5% - 42px)); bottom: calc(5% + 42px);
   transition: width var(--rail-close-ms) var(--rail-ease) var(--rail-close-delay);
 }
-.rail-feedback { pointer-events: auto; flex-shrink: 0; }
+.rail-feedback, .rail-profile { pointer-events: auto; flex-shrink: 0; }
 /* Sets Send feedback apart from the destinations above it: more air than the
    row gap on both sides, and a hairline that widens with the rail. */
 .rail-divider {
@@ -5395,4 +5395,25 @@ html[data-library-transition="list"]::view-transition-new(library-list) { animat
 .model-context-range > input:disabled { cursor: default; }
 @media (pointer: coarse) {
   .model-context-range { height: 44px; }
+}
+
+/* Profiles (spec/platform/profiles.md): a choice in the icon grid. The cat
+   takes the profile's colour inline; the selected one is ringed in it. */
+.profile-icon-choice {
+  display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px;
+  background: var(--surface-2);
+  outline: 2px solid transparent; outline-offset: 1px;
+  transition: outline-color var(--dur-fast) ease-out, transform var(--dur-fast) ease-out;
+}
+.profile-icon-choice:hover { transform: scale(1.06); }
+.profile-icon-choice:active { transform: scale(0.97); }
+.profile-icon-choice[data-on] { outline-color: currentColor; }
+.profile-icon-choice:focus-visible { outline-color: var(--ring); }
+.profile-icon-upload { color: var(--ink-soft); border: 1.5px dashed var(--line); background: transparent; }
+.profile-switcher { animation: profile-switcher-in var(--dur-med) ease-out; }
+@keyframes profile-switcher-in { from { transform: translateY(6px); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .profile-switcher { animation: none; }
+  .profile-icon-choice { transition: none; }
+  .profile-icon-choice:hover, .profile-icon-choice:active { transform: none; }
 }

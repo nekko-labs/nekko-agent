@@ -5,11 +5,11 @@ area: platform
 
 # Profiles
 
-**Status: planned. Designed 2026-11-10, nothing implemented.** No profile entity, switcher, storage layout or API exists in the code yet. The design canvas (private to Philip) holds the screens and diagrams; this file is the written source. Why this shape: [decision 0078](../../docs/decisions/0078-profiles-are-a-scope-below-the-data-folder.md).
+**Status: slice 1 implemented behind Experimental (2026-11-30); slices 2 to 4 planned.** Designed 2026-11-10 and revised 2026-11-29: the screens are in [`nekko-designs/profiles-design.html`](../../nekko-designs/profiles-design.html). Why this shape: [decision 0078](../../docs/decisions/0078-profiles-are-a-scope-below-the-data-folder.md), revised by [decision 0131](../../docs/decisions/0131-profiles-own-their-cloud-sign-in-and-share-the-wall.md) (each profile's own Nekko Cloud sign-in and computers, the mixed wall, the switcher's place, icons). **Until slice 3 lands, a profile organizes chats but does not isolate them**, and the feature stays under Settings > Experimental.
 
 ## Intent
 
-One person, one Nekko account, several separate lives: Personal, Work, a client. A profile keeps its own chats, settings, permissions, connectors, model accounts, repositories and folders. Switching profile changes everything the app shows and everything an agent can reach.
+One person, several separate lives: Personal, Work, a client. A profile keeps its own chats, settings, permissions, connectors, model accounts, repositories, folders, **Nekko Cloud sign-in and connected computers** (Philip, 2026-11-29: "even the nekko cloud, computers connected, etc should be separate"). Each agent runs in one profile, and agents from different profiles can work side by side.
 
 The requirement that drives the design (Philip, 2026-11-10): **a model running in one profile must not have access to another profile's content.** Not through a tool, a search, a saved note, a connector, a sub-agent, a scheduled run or a prompt the app assembles.
 
@@ -24,11 +24,14 @@ This is not the existing "data profile" (the `~/.nekko/nekko-agent` folder, [leg
 
 ## What the user sees
 
-- **Switcher.** The profile's mark (a coloured square with its initial) sits at the bottom of the left rail, under Send feedback; its name shows beside it when the rail expands (Philip, 2026-11-10: at the bottom of the navbar, not the top). It opens a menu upward with two jobs. Quick switch: the profiles as dense rows, each with its agent status in words ("1 needs you · 2 working"). Then Profile details, which opens Settings > Profiles on the current profile, and New profile. `Ctrl/Cmd+1..9` switches. The whole window crossfades (200ms); nothing from the old profile stays on screen.
-- **Agents keep working.** Switching away does not stop a profile's agents, scheduled runs or workflows. Their approvals wait in that profile; the switcher row and the OS notification say which profile needs you. A notification names the profile and the chat title only when that profile's own notification setting allows it.
+- **Switcher.** The profile's mark (its icon in its colour, on a soft tint of that colour) sits in the left rail **right above Send feedback** (Philip, 2026-11-29); its name shows beside it when the rail expands. Clicking it opens the switcher window upward. At the top: the active profile, large, with its Nekko Cloud account and computers, and Edit. Then one row per profile with its agent status in words ("1 needs you · 2 working") and its shortcut, then New profile and Manage profiles. With the window open, `1`..`9` switches to that row (`Ctrl+1..9` already selects a wall window and `Ctrl/Cmd+Shift+1..2` the wall layout, so no global chord). Edit and New profile open the editor in the same window.
+- **The active profile.** The rail's profile is the active one: new chats are made in it, and Settings shows its settings. Switching it does not hide other profiles' agents.
+- **Icon and colour.** The editor offers 18 simple cat faces, each tinted with the profile's colour, and **+** to upload a picture (PNG, JPEG, WebP or GIF; cropped to a centred square and resized to 160 px). The colour picker is the one chat groups use: the preset swatches, saved custom colours and a wheel.
+- **The wall mixes profiles.** Agents from every profile can share the wall (Philip, 2026-11-29). Each window's title starts with its profile's icon, and a thin top edge carries the profile's colour. The wall toolbar has a profile view: **All profiles** (the default, mixed), **Grouped** (the windows sectioned by profile) or one profile (only its windows). The view filters what you see; it does not change the active profile.
+- **Agents keep working.** A profile's agents, scheduled runs and workflows keep running whatever is active. Their approvals wait in their own window; the switcher row and the OS notification say which profile needs you. A notification names the profile and the chat title only when that profile's own notification setting allows it.
 - **A chat belongs to one profile for life.** New chats, sub-agents, scheduled agents and workflow runs take the profile they were made in.
-- **New profile.** Name and colour. It starts empty. Optional one-time copies from the current profile: look and shortcuts, permission rules, skills and prompts. Chats, saved notes, folders, connectors and sign-ins are never copied.
-- **Settings > Profiles.** The list, then the selected profile: name, colour, what is only in it (counts), what every profile shares, Export this profile, Delete profile. Deleting asks once, says what goes, and cannot be undone, so it is a confirmation and not an Undo toast.
+- **New profile.** Name, icon and colour. It starts empty. Optional one-time copies from the current profile: look and shortcuts, permission rules, skills and prompts. Chats, saved notes, folders, connectors and sign-ins are never copied.
+- **Settings > Profiles.** The list, then the selected profile: name, icon, colour, its Nekko Cloud account and computers, what is only in it (counts), what every profile shares, Export this profile, Delete profile. Deleting asks once, says what goes, and cannot be undone, so it is a confirmation and not an Undo toast.
 - **Crossing over is the user's act only.** A chat's menu has Move to profile (with Undo). Moving drops the chat's folder attachments and connector choices; the user re-adds them in the new profile. No agent tool can move, copy, list or name another profile.
 - **A folder in two profiles.** Adding a folder that another profile already has asks: "Share this folder with Personal? It is in Work. Adding it here lets models in both profiles read and change it." The default button keeps it in one profile.
 - **When a model reaches across.** The tool row reads "Could not read `<path>`. That folder is in your Work profile." with Continue in Work. The model is told only that the path is outside what it may read: never the other profile's name, nor that one exists.
@@ -50,14 +53,16 @@ This is not the existing "data profile" (the `~/.nekko/nekko-agent` folder, [leg
 | Claude Code and Codex | Profile | Their own config directory per profile ([decision 0014](../../docs/decisions/0014-claude-agent-accounts-through-claude-config-dir.md)) |
 | Audit trail | Profile | `profiles/<id>/audit/` |
 | Downloaded models, the engine, Model Server, calibration | Shared | Hold no user content |
-| Nekko account, device keys, paired phones, linked computers, runners | Shared | One account owns every profile; a paired device carries the list of profiles it may open |
+| Nekko Cloud sign-in, linked computers, runners, sync | Profile | Each profile signs in to its own Nekko account, or none ([decision 0131](../../docs/decisions/0131-profiles-own-their-cloud-sign-in-and-share-the-wall.md)); its computers and runners come from that account |
+| This computer's device keys, paired phones | Shared | A paired phone carries the list of profiles it may open |
 | Network switch, updates, the daemon log | Shared | The machine log records events, never chat or file content |
 
 ## Technical design
 
 ### Data model
 
-- `Profile { id, name, color, createdAt }`. `id` is `p_` plus 12 random hex characters, never reused, never shown.
+- `Profile { id, name, color, icon, createdAt }`. `color` is a chat-group colour (a preset index or `#rrggbb`); `icon` is `{ kind: 'cat', id }` or `{ kind: 'image', dataUrl }`.
+- Until slice 3, the registry is `profiles` and `activeProfileId` in `settings.json`, and a chat with no `profileId` belongs to the first profile. A new chat takes `activeProfileId`; a sub-agent and a fork take their parent's. `id` is `p_` plus 12 random hex characters, never reused, never shown.
 - `<data>/profiles.json` is the machine-level registry: the profiles, and the last profile each window used. It is the only place a profile's name is stored outside its own folder.
 - A chat record gains `profileId`. It is written once. Loading a chat whose `profileId` does not match the folder it sits in fails closed.
 
@@ -104,7 +109,9 @@ The account record lists profiles. Each profile's chats are sealed under a per-p
 
 ## Acceptance criteria
 
-- [ ] With two profiles, no chat, note, setting, folder, connector, token, task or search result from one appears in the other's UI.
+- [ ] With two profiles, no note, setting, folder, connector, token, task or search result from one appears in the other's screens. Chats from other profiles appear only on the wall and in the agent panel, each marked with its profile, and the profile view can hide them.
+- [ ] The profile mark sits right above Send feedback; the switcher window switches in one click, or a digit with the window open, and its editor sets the name, a cat icon or uploaded picture, and the colour.
+- [ ] Each profile signs in to its own Nekko Cloud account, and its computers are only that account's.
 - [ ] The canary suite passes on Windows, macOS and Linux and runs in `gate`.
 - [ ] A file tool call into another profile's folder or data is refused in every sandbox mode and never raises an approval.
 - [ ] A refusal shown to the model carries no other profile's name, id or existence.
@@ -125,10 +132,10 @@ Marketing copy must not claim more than the layers that have shipped. "Models in
 
 ## Delivery
 
-Each phase is a stack of two to four PRs with its own issue.
+Four slices ([decision 0131](../../docs/decisions/0131-profiles-own-their-cloud-sign-in-and-share-the-wall.md)), each with its own issue under #2498, behind Settings > Experimental until slice 3:
 
-1. **Scope and storage.** Registry, `ProfileScope`, per-profile stores, migration, settings split, vault namespaces, file-tool deny set, the shell guardrail, per-profile MCP and connector processes, the canary suite. No UI: a hidden second profile for the tests.
-2. **Desktop and Local Web UI.** Switcher, New profile, Settings > Profiles, Move to profile, the shared-folder question, the boundary row, per-profile browser partition, encryption at rest. This is the first release that can be announced.
-3. **OS sandbox for agent commands**, per platform.
-4. **Sync and phones.** Per-profile keys, per-device profile choice, iOS and Android switchers.
+1. **Profiles, switcher and tagging.** `[implemented 2026-11-30 behind Experimental; engine tagging unit-tested, the rail, switcher, editor and Settings > Profiles checked in the hidden full-app fixture; not yet run against a live engine]` Deleting a profile moves its chats to the first remaining one rather than deleting them, until isolation gives a profile its own folder. The profile list, icon (cats and uploads) and colour, the rail switcher and its window, the editor, Settings > Profiles, `profileId` on chats (new chats take the active profile; sub-agents and forks inherit), Move to profile.
+2. **Mixed wall.** The profile mark on wall windows and agent cards; the All / Grouped / one-profile view.
+3. **Isolation.** 0078's phases 1 to 3: scope and storage, migration to `profiles/<id>/`, per-profile settings and permissions, the deny set, the shell guardrail, per-profile processes and the browser partition, encryption at rest, the canary suite, the OS sandbox. The first slice that can be announced.
+4. **Nekko Cloud and computers per profile, sync and phones.** A sign-in per profile, computers and runners from that account, per-profile sync keys, and the switchers on iOS and Android.
 5. **Profile lock** (passcode or biometric), if wanted.
