@@ -54,12 +54,15 @@ export interface AutoArchiveCandidate {
   parentSessionId?: string;
   taskId?: string;
   trainingRunId?: string;
+  /** Set on a chat brought in from another provider (`Session.imported`). */
+  imported?: unknown;
 }
 
 /**
  * Agents idle longer than `days` that nobody is relying on: not pinned, not a
  * sub-agent (it goes with its parent), not driven by a task or training run,
- * not running and not waiting for an answer.
+ * not running and not waiting for an answer. Imported chats are history and
+ * old by nature, so they are never archived for the user.
  */
 export function agentsToAutoArchive(
   sessions: AutoArchiveCandidate[],
@@ -70,7 +73,7 @@ export function agentsToAutoArchive(
   if (!days) return [];
   const cutoff = now - days * DAY_MS;
   return sessions
-    .filter((s) => !isArchived(s) && !s.pinned && !s.parentSessionId && !s.taskId && !s.trainingRunId)
+    .filter((s) => !isArchived(s) && !s.pinned && !s.parentSessionId && !s.taskId && !s.trainingRunId && !s.imported)
     .filter((s) => typeof s.updatedAt === 'number' && s.updatedAt > 0 && s.updatedAt < cutoff && !busy(s.id))
     .map((s) => s.id);
 }

@@ -413,6 +413,31 @@ fn resolve_local<T: chrono::TimeZone>(zone: &T, local: chrono::NaiveDateTime) ->
 #[path = "../tests/timezone/cutoff.rs"]
 mod timezone_cutoff;
 
+/// What a caller hears when it tries to send to, queue on or cut an imported chat.
+pub const IMPORTED_READ_ONLY: &str = "This chat was imported and is read-only. Continue it in a new chat to reply.";
+
+/// The id an imported chat is filed under: its source's time, then a hash of provider + account +
+/// source chat id, so the same source chat always lands in the same file.
+fn imported_id(provider: &str, account: &str, external_id: &str, created_at: u64) -> String {
+    // Length-prefixed, so ("ab", "c") and ("a", "bc") never share an id.
+    let mut hash = <sha2::Sha256 as sha2::Digest>::new();
+    for part in [provider, account, external_id] {
+        sha2::Digest::update(&mut hash, (part.len() as u64).to_be_bytes());
+        sha2::Digest::update(&mut hash, part.as_bytes());
+    }
+    let digest = sha2::Digest::finalize(hash);
+
+    format!("s_{}_{}", base36(created_at), base64url(&digest[..12]))
+}
+
+/// What undoing an import did.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ImportUndo {
+    pub removed: usize,
+    /// Chats of the batch left in place because they were changed after the import.
+    pub kept: usize,
+}
+
 impl SessionStore {
     fn path(&self, id: &str) -> std::path::PathBuf {
         self.dir.join(format!("{id}.json"))
@@ -729,6 +754,106 @@ impl SessionStore {
             }
             written
         })
+    }
+
+    /// Write a chat brought in from another provider's export, and say which chat it became.
+    ///
+    /// `source` is the chat's `imported` record (provider, account, externalId, format, batchId,
+    /// importedAt); `chat` carries the title, messages and the source's own createdAt/updatedAt.
+    /// The id is derived from provider + account + externalId, so the same source chat lands in
+    /// the same file: a second import writes nothing and returns `None`. Imported chats are
+    /// written off sync; turning it on is the user's choice, never the import's.
+    pub fn put_imported(&self, source: &Value, chat: &Value) -> Result<Option<String>, String> {
+        let text = |k: &str| source.get(k).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty());
+        let provider = text("provider").ok_or("an import without a provider")?;
+        let external = text("externalId").ok_or("an import without a source chat id")?;
+        let account = text("account").unwrap_or_default();
+        let created = chat.get("createdAt").and_then(Value::as_u64).ok_or("an imported chat without a time")?;
+
+        let id = imported_id(provider, account, external, created);
+
+        let mut s = Map::new();
+        s.insert("id".into(), json!(id));
+        s.insert(
+            "title".into(),
+            chat.get("title").filter(|t| t.is_string()).cloned().unwrap_or_else(|| json!("Imported chat")),
+        );
+        s.insert(
+            "messages".into(),
+            chat.get("messages").filter(|m| m.is_array()).cloned().unwrap_or_else(|| json!([])),
+        );
+        s.insert("createdAt".into(), json!(created));
+        // Never later than the import itself: undo tells an untouched chat by this time, and a
+        // source that dates a chat in the future must not make it look changed here.
+        let imported_at = source.get("importedAt").and_then(Value::as_u64).unwrap_or(u64::MAX);
+        let updated = chat.get("updatedAt").and_then(Value::as_u64).unwrap_or(created).min(imported_at);
+        s.insert("updatedAt".into(), json!(updated));
+        s.insert("syncOff".into(), json!(true));
+        s.insert("imported".into(), source.clone());
+
+        self.with_chat(&id, || {
+            if self.path(&id).exists() {
+                return Ok(None);
+            }
+            std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
+            let text = chat_text(&self.dir, &s, None)?;
+            let written = write_atomic(&self.path(&id), &text).map_err(|e| format!("could not save the chat: {e}"));
+            self.touched(&id);
+            written?;
+            self.note_meta_fields(&s);
+            Ok(Some(id.clone()))
+        })
+    }
+
+    /// Whether a chat was imported from another provider's export: read-only history.
+    pub fn is_imported(&self, id: &str) -> bool {
+        self.meta(id).is_some_and(|m| m.get("imported").is_some_and(Value::is_object))
+    }
+
+    /// Refuse a change that would turn imported history into something else: a cut transcript, or
+    /// a prompt waiting to be sent with it.
+    fn keep_imported_as_it_is(&self, id: &str) -> Result<(), String> {
+        if self.is_imported(id) { Err(IMPORTED_READ_ONLY.into()) } else { Ok(()) }
+    }
+
+    /// Whether this source chat was imported before and is still here.
+    pub fn has_imported(&self, provider: &str, account: &str, external_id: &str, created_at: u64) -> bool {
+        self.path(&imported_id(provider, account, external_id, created_at)).exists()
+    }
+
+    /// Undo one import: remove the chats that batch wrote, except any changed since. Chats
+    /// continued from an imported one are chats made here and are never touched.
+    pub fn remove_imported_batch(
+        &self,
+        batch_id: &str,
+        before_delete: impl Fn(&str) -> Result<(), String>,
+    ) -> Result<ImportUndo, String> {
+        let mut undo = ImportUndo { removed: 0, kept: 0 };
+        if batch_id.is_empty() {
+            return Ok(undo);
+        }
+
+        for chat in self.summaries() {
+            let Some(source) =
+                chat.get("imported").filter(|s| s.get("batchId").and_then(Value::as_str) == Some(batch_id))
+            else {
+                continue;
+            };
+            let Some(id) = chat.get("id").and_then(Value::as_str) else { continue };
+            // Every write stamps `updatedAt` with the time it was made, and an import writes the
+            // source's own (earlier) time: a later stamp means the chat was changed here since.
+            let imported_at = source.get("importedAt").and_then(Value::as_f64).unwrap_or(0.0);
+            if chat.get("updatedAt").and_then(Value::as_f64).unwrap_or(f64::NAN) > imported_at {
+                undo.kept += 1;
+                continue;
+            }
+
+            before_delete(id)?;
+            self.delete(id)?;
+            undo.removed += 1;
+        }
+
+        Ok(undo)
     }
 
     /// `deleteSession`.
@@ -1279,6 +1404,7 @@ impl SessionStore {
 
     /// `truncateSession`: drop a message and everything after it.
     pub fn truncate(&self, id: &str, message_id: &Value) -> Result<Option<Value>, String> {
+        self.keep_imported_as_it_is(id)?;
         let message_id = message_id.clone();
         self.patch(id, |s| {
             if let Some(Value::Array(messages)) = s.get_mut("messages")
@@ -1292,6 +1418,7 @@ impl SessionStore {
 
     /// `queuePrompt`: a blank prompt changes nothing and is not saved.
     pub fn queue(&self, id: &str, input: &Value) -> Result<Option<Value>, String> {
+        self.keep_imported_as_it_is(id)?;
         // A resend of a prompt this chat already took (a phone's outbox) changes nothing.
         let client_id = client_message_id_of(input.get("clientMessageId")).map(str::to_string);
         let item = match input {
@@ -1447,6 +1574,183 @@ impl SessionStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn import_fixture() -> (Value, Value) {
+        let source = json!({
+            "provider": "grok", "account": "acct-1", "externalId": "conv-1",
+            "format": "grok-export-2026-11", "batchId": "b1", "importedAt": 1_795_000_000_000u64
+        });
+        let chat = json!({
+            "title": "Bread hydration",
+            "createdAt": 1_790_000_000_000u64,
+            "updatedAt": 1_790_000_060_000u64,
+            "messages": [
+                {"id": "m1", "role": "user", "content": "What hydration?", "createdAt": 1_790_000_000_000u64},
+                {"id": "m2", "role": "assistant", "content": "About 70 percent.", "createdAt": 1_790_000_060_000u64}
+            ]
+        });
+        (source, chat)
+    }
+
+    #[test]
+    fn an_imported_chat_keeps_its_source_and_times_and_stays_off_sync() {
+        let dir = std::env::temp_dir().join(format!("nekko-import-put-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sessions")).unwrap();
+        let store = SessionStore::new(&dir);
+        let (source, chat) = import_fixture();
+
+        let id = store.put_imported(&source, &chat).unwrap().expect("a new chat");
+
+        assert!(valid_id(&id));
+        let saved = store.get(&id).unwrap();
+        assert_eq!(saved["imported"], source);
+        assert_eq!(saved["title"], "Bread hydration");
+        assert_eq!(saved["createdAt"], 1_790_000_000_000u64);
+        assert_eq!(saved["updatedAt"], 1_790_000_060_000u64, "the source's time, not now");
+        assert_eq!(saved["syncOff"], true);
+        assert_eq!(saved["messages"], chat["messages"]);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn importing_the_same_source_chat_twice_writes_it_once() {
+        let dir = std::env::temp_dir().join(format!("nekko-import-twice-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sessions")).unwrap();
+        let store = SessionStore::new(&dir);
+        let (source, chat) = import_fixture();
+        let first = store.put_imported(&source, &chat).unwrap();
+        let mut later = source.clone();
+        later["batchId"] = json!("b2");
+
+        assert_eq!(store.put_imported(&later, &chat).unwrap(), None);
+
+        assert_eq!(store.summaries().len(), 1);
+        assert_eq!(store.get(&first.unwrap()).unwrap()["imported"]["batchId"], "b1", "the first import is untouched");
+        let mut other_account = source.clone();
+        other_account["account"] = json!("acct-2");
+        assert!(store.put_imported(&other_account, &chat).unwrap().is_some(), "another account's chat is its own chat");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_source_chat_is_known_once_it_has_been_imported() {
+        let dir = std::env::temp_dir().join(format!("nekko-import-known-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sessions")).unwrap();
+        let store = SessionStore::new(&dir);
+        let (source, chat) = import_fixture();
+        let created = chat["createdAt"].as_u64().unwrap();
+
+        assert!(!store.has_imported("grok", "acct-1", "conv-1", created));
+
+        store.put_imported(&source, &chat).unwrap();
+
+        assert!(store.has_imported("grok", "acct-1", "conv-1", created));
+        assert!(!store.has_imported("grok", "acct-2", "conv-1", created), "another account's chat");
+        assert!(!store.has_imported("grok", "acct-1", "conv-2", created));
+        assert!(!store.has_imported("chatgpt", "acct-1", "conv-1", created));
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn an_import_without_a_source_id_is_refused() {
+        let dir = std::env::temp_dir().join(format!("nekko-import-bad-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sessions")).unwrap();
+        let store = SessionStore::new(&dir);
+        let (mut source, chat) = import_fixture();
+        source["externalId"] = json!("");
+
+        assert!(store.put_imported(&source, &chat).is_err());
+
+        assert!(store.summaries().is_empty());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn undoing_an_import_removes_that_batch_and_keeps_what_was_touched_since() {
+        let dir = std::env::temp_dir().join(format!("nekko-import-undo-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sessions")).unwrap();
+        let store = SessionStore::new(&dir);
+        let (source, chat) = import_fixture();
+        let with = |external: &str, batch: &str| {
+            let mut s = source.clone();
+            s["externalId"] = json!(external);
+            s["batchId"] = json!(batch);
+            s
+        };
+        let untouched = store.put_imported(&with("c1", "b1"), &chat).unwrap().unwrap();
+        let renamed = store.put_imported(&with("c2", "b1"), &chat).unwrap().unwrap();
+        let other_batch = store.put_imported(&with("c3", "b2"), &chat).unwrap().unwrap();
+        let own = store.create(None).unwrap()["id"].as_str().unwrap().to_string();
+        let fork = store.fork(&untouched, &Value::Null).unwrap().unwrap()["id"].as_str().unwrap().to_string();
+        store.set_options(&renamed, &json!({ "title": "My name for it" })).unwrap();
+
+        let undone = store.remove_imported_batch("b1", |_| Ok(())).unwrap();
+
+        assert_eq!(undone, ImportUndo { removed: 1, kept: 1 });
+        assert!(store.get(&untouched).is_none());
+        assert_eq!(store.get(&renamed).unwrap()["title"], "My name for it", "a chat changed since the import stays");
+        for id in [&other_batch, &own, &fork] {
+            assert!(store.get(id).is_some(), "{id}");
+        }
+        assert_eq!(store.remove_imported_batch("", |_| Ok(())).unwrap(), ImportUndo { removed: 0, kept: 0 });
+        assert_eq!(store.summaries().len(), 4);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_chat_dated_in_the_future_by_its_export_can_still_be_undone() {
+        let dir = std::env::temp_dir().join(format!("nekko-import-future-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sessions")).unwrap();
+        let store = SessionStore::new(&dir);
+        let (source, mut chat) = import_fixture();
+        chat["updatedAt"] = json!(4_102_444_800_000u64); // 2100-01-01
+        let id = store.put_imported(&source, &chat).unwrap().unwrap();
+
+        assert_eq!(store.get(&id).unwrap()["updatedAt"], source["importedAt"], "never later than the import itself");
+
+        assert_eq!(store.remove_imported_batch("b1", |_| Ok(())).unwrap(), ImportUndo { removed: 1, kept: 0 });
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn nothing_a_client_may_set_takes_the_imported_mark_off_a_chat() {
+        let dir = std::env::temp_dir().join(format!("nekko-import-mark-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sessions")).unwrap();
+        let store = SessionStore::new(&dir);
+        let (source, chat) = import_fixture();
+        let id = store.put_imported(&source, &chat).unwrap().unwrap();
+
+        for patch in
+            [json!({ "imported": null }), json!({ "imported": false, "title": "Renamed" }), json!({ "imported": {} })]
+        {
+            store.set_options(&id, &patch).unwrap();
+        }
+
+        let saved = store.get(&id).unwrap();
+        assert_eq!(saved["imported"], source, "the mark is not an option");
+        assert_eq!(saved["title"], "Renamed", "renaming is still the person's to do");
+        assert!(store.is_imported(&id));
+        assert!(store.queue(&id, &json!("later")).is_err());
+        assert!(store.truncate(&id, &json!("m2")).is_err());
+        assert_eq!(store.get(&id).unwrap()["messages"], chat["messages"]);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn continuing_an_imported_chat_makes_an_ordinary_chat_that_still_stays_off_sync() {
+        let dir = std::env::temp_dir().join(format!("nekko-import-fork-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sessions")).unwrap();
+        let store = SessionStore::new(&dir);
+        let (source, chat) = import_fixture();
+        let id = store.put_imported(&source, &chat).unwrap().unwrap();
+
+        let fork = store.fork(&id, &Value::Null).unwrap().expect("a fork");
+
+        assert!(fork.get("imported").is_none(), "the copy is a chat made here");
+        assert_eq!(fork["syncOff"], true);
+        assert_eq!(fork["messages"].as_array().unwrap().len(), 2);
+        std::fs::remove_dir_all(dir).ok();
+    }
 
     #[test]
     fn the_next_step_takes_the_queues_plain_head_and_nothing_past_a_photo() {

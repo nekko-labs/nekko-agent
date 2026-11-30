@@ -5,7 +5,7 @@ area: models
 
 # Import provider history and personalization
 
-**Status: planned; no import UI, adapter, or apply path implemented by this specification.** Tracked in [#2259](https://github.com/nekko-labs/nekko-agent/issues/2259). [Decision 0069](../../docs/decisions/0069-prefer-account-connected-provider-imports.md) records the account-first ordering. [Capability research](../../reports/provider-data-import-capabilities.md) distinguishes documented routes from unverified access.
+**Status: partly built, in a draft stack on [#2259](https://github.com/nekko-labs/nekko-agent/issues/2259).** Importing a Grok export file works in the daemon, with no screen yet: chats arrive as read-only history kept off sync, with a receipt and undo. Account-connected import is not built. [Decision 0069](../../docs/decisions/0069-prefer-account-connected-provider-imports.md) records the account-first ordering. [Capability research](../../reports/provider-data-import-capabilities.md) distinguishes documented routes from unverified access.
 
 ## Intent
 
@@ -14,6 +14,21 @@ People adding Claude, ChatGPT, Grok, or another provider should be able to bring
 **Account-connected import is the primary experience. Importing an export file is the secondary option, not a replacement for the account-connected requirement.** Start with those three providers, with an extensible adapter model for others. A provider is also an account; work and personal accounts remain separate, even when their email addresses match. See [accounts and switching](accounts-and-switching.md).
 
 This is a user-initiated migration, not continuous synchronization or permission to modify the source account. Import does not change subscription billing, model access, tool permissions, or provider credentials.
+
+## What is built
+
+- **Read-only chats.** An imported chat records its source in `imported` (provider, account when the export names one, source chat id, format, batch, time) and is written with `syncOff`, which the person can turn off. Nothing can be sent, queued or cut in it, and auto-archive skips it ([decision 0130](../../docs/decisions/0130-imported-chats-are-read-only-history-kept-off-sync.md)).
+- **Read locally, within limits.** `nekko-import` opens the zip within fixed limits (entries, expanded size, size of one entry) and refuses traversal, absolute paths, symlinks and encrypted entries. Chats are streamed, so a large export is never held whole. No model call, no network, nothing in the file executed.
+- **Grok** (`grok-export-2026-11`): chats from `prod-grok-backend.json`, keeping the branch the export marks. The account file, with sign-in sessions, is never opened.
+- **What is left out is counted, not guessed at:** messages from other senders, messages with no text (tool steps), messages on other branches, attachments not brought over, empty and unreadable chats, repeats. The receipt names each.
+- **Daemon channels:** `sessions:previewImport` (titles, times and counts, no message text; writes nothing), `sessions:import` (every chat, or the ones in `only`), `sessions:undoImport`, `sessions:importBatches` (read from the chats on disk, so it survives a restart). Not open to phones or other devices.
+- **Once, and undoable.** A chat's id comes from its provider, account, source id and creation time, so importing a file again writes nothing new. Undo removes a batch's chats and keeps any changed since. A file that fails part-way leaves nothing of that import.
+
+## Where the build differs from this spec
+
+- **Branches** (categories: "available branch structure"). One branch is kept: the one the export marks current, else the newest. Messages on other branches are counted, not kept. Pending a decision in [#2259](https://github.com/nekko-labs/nekko-agent/issues/2259).
+- **Staging** (journey step 4; safety: "transactional or a durable recovery journal"). There is no staged copy. A preview reads the file and writes nothing; an import reads it again and writes each picked chat as it goes. A failed read takes back what that import wrote; a crash part-way leaves a partial batch, which is listed and can be undone. Pending a decision in [#2259](https://github.com/nekko-labs/nekko-agent/issues/2259).
+- **Undo after edits** (safety: "conflict review"). A chat changed since the import stays and is counted as kept; there is no review. Pending a decision in [#2259](https://github.com/nekko-labs/nekko-agent/issues/2259).
 
 ## Planned journey
 
@@ -66,7 +81,7 @@ An adapter reports capabilities **per provider, account/workspace, authorization
 | --- | --- | --- |
 | ChatGPT | Current Nekko scopes and official sign-in docs establish identity/inference, not a consumer history/settings/memory read contract. A supported direct adapter remains blocked on that contract and authorization. | Official ZIP export contains chat history and other account data. Category-specific settings/memory coverage and current schema need fixtures; managed workspace availability differs. |
 | Claude | Existing subscription access is through unmodified Claude Code; no Claude.ai data access is established. API managed-agent memory/user-profile endpoints must not be mistaken for consumer memories. | Official export explicitly includes chats, projects, memory, and account data, but excludes original uploaded files. Compatible settings/profile fields still need schema verification. |
-| Grok | No documented consumer-history/settings/memory read adapter established in the reviewed sources. An API key is not assumed to grant access to the consumer account. | Official consumer FAQ documents data download in Settings/Data Controls. Payload coverage/schema need verification. Grok on X and standalone Grok must not be conflated. |
+| Grok | No documented consumer-history/settings/memory read adapter established in the reviewed sources. An API key is not assumed to grant access to the consumer account. | Official consumer FAQ documents data download in Settings/Data Controls. Payload coverage/schema need verification. Grok on X and standalone Grok must not be conflated. **Read 2026-11:** one zip; chats in `prod-grok-backend.json` with the kept branch marked; uploads beside them; a separate account file with sign-in sessions. |
 
 These findings are a bounded documentation review, not a claim that future or partner integrations are impossible. Recheck official contracts before implementing a provider. Never claim that all four requested categories are available because one is.
 
@@ -89,7 +104,7 @@ These findings are a bounded documentation review, not a claim that future or pa
 4. **UI and adapters:** account-first entry points in provider onboarding and Settings; secondary export picker; category-specific capability and failure states. Desktop and Local Web UI first integration surfaces; iOS and Android parity work remains planned together, not implicitly shipped.
 5. **Verification:** focused parser/store/payload tests, then isolated account and UI tests with sanitized data and inspected matching evidence. Real provider sign-in requires a test account and separate permission; do not use a person's live account as a fixture.
 
-## Acceptance checks (all implementation checks pending)
+## Acceptance checks (export-file checks have tests; the rest pending)
 
 - Account-connected is the first method offered where verified; export files remain available independently, including for a person without a currently connected model account.
 - A signed-in inference-only provider cannot silently invoke undocumented history endpoints or claim memory/profile access.
@@ -103,4 +118,4 @@ These findings are a bounded documentation review, not a claim that future or pa
 
 ## Unfinished work / release blockers
 
-The feature is **not implemented**. Direct import needs a supported consumer-data read contract and authorized test access; export compatibility needs verified representative fixtures. Adapters, local staging/apply/undo, UI, tests, live retrieval, and visual evidence remain open in #2259. This document is a planning checkpoint, not a release claim, and does not close that issue.
+Built so far: Grok export import in the daemon. Open in #2259: Claude and ChatGPT exports, the import screen, account-connected import (no provider has a supported read contract yet), the differences above, and iOS and Android. An imported chat can be read from a connected phone or device like any chat on this computer. This document does not close #2259.
