@@ -1119,7 +1119,7 @@ async fn saved_memory_from_a_claude_export_is_only_written_for_the_entries_picke
     drop(d);
     let folder = data.join("import-staging").join(&batch);
     std::fs::create_dir_all(folder.join("chats")).unwrap();
-    let at = u64::from_str_radix(batch.strip_prefix("b_").unwrap(), 16).unwrap();
+    let at = u64::from_str_radix(batch.strip_prefix("b_").unwrap().split('_').next().unwrap(), 16).unwrap();
     let state = json!({ "state": "applying", "provider": "claude", "importedAt": at, "request": { "path": path } });
     std::fs::write(folder.join("state.json"), state.to_string()).unwrap();
 
@@ -1300,6 +1300,17 @@ async fn an_import_cut_short_by_a_stop_is_rolled_back_at_start_and_can_be_retrie
     let batch = receipt["batchId"].as_str().unwrap().to_string();
     let staging = data.join("import-staging");
     assert!(!staging.join(&batch).exists(), "nothing left staged after an import");
+    drop(d);
+
+    // A finished import whose folder could not be removed left it behind with no state: the next
+    // start removes the folder and keeps the chats.
+    std::fs::create_dir_all(staging.join(&batch).join("chats")).unwrap();
+    let d = start_with(&data);
+    let (_, list) = post(d.port, "sessions:summaries", json!([]), Some(TOKEN)).await;
+    let (_, batches) = post(d.port, "sessions:importBatches", json!([]), Some(TOKEN)).await;
+    assert_eq!(list.as_array().unwrap().len(), 2, "a finished import is never rolled back: {list}");
+    assert!(batches.as_array().unwrap().iter().all(|b| b.get("interrupted").is_none()), "{batches}");
+    assert!(!staging.join(&batch).exists());
     drop(d);
 
     // As if the daemon stopped while moving that batch in: its chats are here, its folder says so.
