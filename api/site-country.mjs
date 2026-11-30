@@ -1,3 +1,5 @@
+import language from '../apps/website/website-language.js';
+
 // Vercel sets this country header. We return only a supported language hint,
 // never the IP address, country, coordinates, or a cacheable response.
 const countries = {
@@ -9,7 +11,9 @@ const countries = {
 };
 
 export function languageForCountry(country) {
-  return typeof country === 'string' && Object.hasOwn(countries, country) ? countries[country] : null;
+  if (typeof country !== 'string' || !Object.hasOwn(countries, country)) return null;
+  // Only a shipped language is a hint; anything else falls back to English.
+  return language.supported(countries[country]) ? countries[country] : null;
 }
 
 export default function handler(req, res) {

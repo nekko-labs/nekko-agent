@@ -2,12 +2,18 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 import { parse, parseFragment, serialize } from 'parse5';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 export const site = join(root, 'apps/website');
 export const catalogDir = join(root, 'docs/hub/translations');
-export const locales = ['ja', 'es', 'ko', 'zh-Hans', 'zh-Hant', 'ru', 'fr', 'it', 'de'];
+// The shipped list lives in the browser picker file so the site and the build
+// cannot disagree. `locales` is what ships (English is the source, not a catalog);
+// `authoringLocales` is every language a catalog can be made for.
+const language = createRequire(import.meta.url)('../../apps/website/website-language.js');
+export const locales = language.shipped.filter((tag) => tag !== 'en');
+export const authoringLocales = Object.keys(language.languages).filter((tag) => tag !== 'en');
 export const sourcePages = ['index', 'download', 'pricing', 'beta', 'privacy', 'status'];
 const origin = 'https://nekkoagent.com';
 const copyAttributes = new Set(['alt', 'title', 'aria-label', 'aria-description', 'aria-roledescription', 'placeholder', 'data-alt']);

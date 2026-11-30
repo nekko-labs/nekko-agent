@@ -4,37 +4,42 @@ import language from '../apps/website/website-language.js';
 import handler, { languageForCountry } from '../api/site-country.mjs';
 import { build } from './build-docs.mjs';
 import { build as design } from './build-design-system.mjs';
-import { extract, localize, locales, pageSources, protect, textKey, unprotect } from './site-languages/catalog.mjs';
+import { authoringLocales, extract, localize, locales, pageSources, protect, textKey, unprotect } from './site-languages/catalog.mjs';
 
-const { automatic, browserPreference, format, routeFor } = language;
+const { automatic, browserPreference, format, routeFor, shipped } = language;
 
-test('first supported browser language wins, including English and both Chinese scripts', () => {
-  assert.equal(browserPreference(['pt-BR', 'fr-CA', 'ja']), 'fr');
+test('the shipped list is English and Japanese, and the build reads the same list', () => {
+  assert.deepEqual(shipped, ['en', 'ja']);
+  assert.deepEqual(locales, ['ja']);
+  assert.ok(authoringLocales.includes('es') && !locales.includes('es'));
+});
+
+test('first shipped browser language wins; unshipped languages fall through to English', () => {
+  assert.equal(browserPreference(['pt-BR', 'fr-CA', 'ja']), 'ja');
+  assert.equal(browserPreference(['es-AR']), null);
+  assert.equal(browserPreference(['zh-TW', 'zh-CN']), null);
   assert.equal(browserPreference(['en-GB', 'ja']), 'en');
-  assert.equal(browserPreference(['bad_language', 'ko-KR']), 'ko');
-  assert.equal(browserPreference(['zh-HK']), 'zh-Hant');
-  assert.equal(browserPreference(['zh-TW']), 'zh-Hant');
-  assert.equal(browserPreference(['zh-Hans-TW']), 'zh-Hans');
-  assert.equal(browserPreference(['zh-Hant-CN']), 'zh-Hant');
-  assert.equal(browserPreference(['zh']), 'zh-Hans');
+  assert.equal(browserPreference(['bad_language', 'ja-JP']), 'ja');
   assert.equal(browserPreference(['sv-SE']), null);
 });
 
-test('country is consulted only without a supported browser language; missing hints are English', async () => {
+test('country is consulted only without a shipped browser language; missing hints are English', async () => {
   let calls = 0;
   const country = async () => { calls++; return 'ja'; };
-  assert.equal(await automatic(['es-AR'], country), 'es');
+  assert.equal(await automatic(['ja-JP'], country), 'ja');
   assert.equal(await automatic(['en-US'], country), 'en');
   assert.equal(calls, 0);
   assert.equal(await automatic(['fi-FI'], country), 'ja');
-  assert.equal(calls, 1);
+  assert.equal(await automatic(['es-AR'], country), 'ja');
+  assert.equal(calls, 2);
+  assert.equal(await automatic([], async () => 'es'), 'en');
   assert.equal(await automatic([], async () => '__proto__'), 'en');
   assert.equal(await automatic([], async () => { throw new Error('no location'); }), 'en');
 });
 
 test('route switching preserves path, query, section and existing locale removal', () => {
-  assert.equal(routeFor('/l/zh-Hans/docs/cli?q=a+b#setup', 'en'), '/docs/cli?q=a+b#setup');
-  assert.equal(routeFor('/privacy#website-analytics', 'de'), '/l/de/privacy#website-analytics');
+  assert.equal(routeFor('/l/ja/docs/cli?q=a+b#setup', 'en'), '/docs/cli?q=a+b#setup');
+  assert.equal(routeFor('/privacy#website-analytics', 'ja'), '/l/ja/privacy#website-analytics');
   assert.equal(routeFor('/#download', 'ja'), '/l/ja#download');
   assert.equal(routeFor('/l/ja', 'en'), '/');
 });
@@ -48,10 +53,11 @@ test('the country endpoint emits only a locale and must not be cached', () => {
   };
   handler({ method: 'GET', headers: { 'x-vercel-ip-country': 'TW' } }, res);
   assert.equal(res.code, 200);
-  assert.deepEqual(res.body, { locale: 'zh-Hant' });
+  assert.deepEqual(res.body, { locale: null });
   assert.match(headers['Cache-Control'], /no-store/);
   assert.equal(languageForCountry('XX'), null);
-  assert.equal(languageForCountry('MX'), 'es');
+  assert.equal(languageForCountry('MX'), null);
+  assert.equal(languageForCountry('JP'), 'ja');
   assert.equal(languageForCountry('__proto__'), null);
   handler({ method: 'POST', headers: {} }, res);
   assert.equal(res.code, 405);

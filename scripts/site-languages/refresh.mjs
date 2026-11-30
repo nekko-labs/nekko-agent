@@ -9,12 +9,12 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { build } from '../build-docs.mjs';
 import { build as design } from '../build-design-system.mjs';
-import { catalogDir, extract, loadCatalog, locales, pageSources, protect, unprotect } from './catalog.mjs';
+import { catalogDir, extract, loadCatalog, locales, authoringLocales, pageSources, protect, unprotect } from './catalog.mjs';
 import { runtimeMessages } from './runtime-messages.mjs';
 
 const entries = extract(pageSources(new Map([...build(), ...design()])), runtimeMessages());
 const tags = process.argv.length > 2 ? process.argv.slice(2) : locales;
-if (!tags.every((tag) => locales.includes(tag))) throw new Error('Unknown site locale');
+if (!tags.every((tag) => authoringLocales.includes(tag))) throw new Error('Unknown site locale');
 const work = mkdtempSync(join(tmpdir(), 'nekko-translations-'));
 const binary = join(work, 'translate');
 const batchSize = 48;

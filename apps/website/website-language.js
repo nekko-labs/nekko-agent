@@ -13,9 +13,15 @@
     it: ['Italiano', 'Lingua', 'Automatica', 'Apri il menu', 'Chiudi il menu'],
     de: ['Deutsch', 'Sprache', 'Automatisch', 'Menü öffnen', 'Menü schließen'],
   };
+  // The one list of languages the site ships. The picker, browser and country
+  // detection, the build and the coverage check all read it (the build and
+  // checks import this file). Enabling a language is adding its tag here once
+  // its catalog in docs/hub/translations passes the coverage check; a language
+  // not listed falls back to English everywhere.
+  const shipped = ['en', 'ja'];
   const key = 'nekko-website-language';
-  const supported = (value) => typeof value === 'string' && Object.hasOwn(languages, value);
-  const manualChoices = new Set(['auto', ...Object.keys(languages)]);
+  const supported = (value) => typeof value === 'string' && shipped.includes(value);
+  const manualChoices = new Set(['auto', ...shipped]);
   const localizedPath = /^\/l\/([^/]+)(?=\/|$)/;
   const plainPath = (path) => path.replace(localizedPath, '') || '/';
   const routeFor = (path, locale) => {
@@ -29,8 +35,9 @@
       try {
         const loc = new Intl.Locale(tag);
         if (loc.language === 'zh') {
-          if (loc.script === 'Hant' || (!loc.script && ['TW', 'HK', 'MO'].includes(loc.region))) return 'zh-Hant';
-          return 'zh-Hans';
+          const chinese = loc.script === 'Hant' || (!loc.script && ['TW', 'HK', 'MO'].includes(loc.region)) ? 'zh-Hant' : 'zh-Hans';
+          if (supported(chinese)) return chinese;
+          continue;
         }
         if (supported(loc.language)) return loc.language;
       } catch { /* Ignore malformed language tags. */ }
@@ -54,7 +61,7 @@
   }
 
   if (typeof module !== 'undefined') {
-    module.exports = { automatic, browserPreference, format, routeFor, supported };
+    module.exports = { automatic, browserPreference, format, languages, routeFor, shipped, supported };
     return;
   }
 
@@ -113,7 +120,8 @@
       const select = doc.createElement('select');
       select.dataset.websiteLanguage = '';
       select.append(new Option(auto, 'auto'));
-      for (const [tag, [autonym]] of Object.entries(languages)) {
+      for (const tag of shipped) {
+        const [autonym] = languages[tag];
         const option = new Option(autonym, tag);
         option.lang = tag;
         select.append(option);

@@ -23,7 +23,7 @@ import { basename, dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Marked } from 'marked';
 import { writeContributors } from './build-contributors.mjs';
-import { writeDesignSystem } from './build-design-system.mjs';
+import { build as buildDesignSystem, writeDesignSystem } from './build-design-system.mjs';
 import { ZIP_NAME, writeBrandZip } from './make-brand-kit.mjs';
 import { decorateEnglish, localize, pageSources } from './site-languages/catalog.mjs';
 import { runtimeMessages } from './site-languages/runtime-messages.mjs';
