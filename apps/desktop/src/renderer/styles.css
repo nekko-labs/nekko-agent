@@ -3528,6 +3528,10 @@ select:not([multiple]):not([size]) {
   }
 }
 .artifact-card:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+/* The cards under a reply sit in columns up to 320 px wide, left aligned, so
+   one file never stretches across the transcript; a narrow chat gets one column. */
+.chat-artifact-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 320px)); align-items: start; }
+.chat-artifact-grid > * { margin-block: 0; max-width: 100%; }
 .artifact-card-chip {
   background: color-mix(in srgb, var(--accent) 14%, var(--surface));
   color: color-mix(in srgb, var(--accent) 55%, var(--ink));
