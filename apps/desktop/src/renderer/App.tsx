@@ -37,6 +37,8 @@ import { RelayPairing } from './components/RelayPairing.js';
 import { MergedWorktreeNotice } from './components/StorageAudit.js';
 import { LowDiskNotice } from './components/LowDiskNotice.js';
 import { openSettingsPage } from './settingsPage.js';
+import { ProfileSwitcher } from './components/profiles/ProfileSwitcher.js';
+import { profilesEnabled } from './profiles.js';
 import { DeepLinkListener } from './components/DeepLink.js';
 import { CustomizeExperience } from './components/CustomizeExperience.js';
 import { CommandCenterView } from './views/CommandCenterView.js';
@@ -150,6 +152,7 @@ export function App() {
   // Waits for settings and the chat list so the user's choice is the one used.
   const sweepReady = useStore((s) => s.settingsLoaded && !!s.settings && s.sessions.length > 0);
   const autoArchiveSetting = useStore((s) => s.settings?.autoCompleteAfterDays);
+  const profilesOn = useStore((s) => profilesEnabled(s.settings));
   useEffect(() => {
     if (!sweepReady) return;
     const sweep = () => void useStore.getState().autoArchiveIdle().catch(() => { /* retried next sweep */ });
@@ -335,6 +338,7 @@ export function App() {
             {/* Not a destination: it opens the Send feedback sheet over the current view,
                 so a divider sets it apart below the last destination. */}
             <div className="rail-divider" aria-hidden="true" />
+            {profilesOn && <ErrorBoundary label="Profiles"><ProfileSwitcher label={(name) => `Profile: ${name}. Switch or edit profiles`} /></ErrorBoundary>}
             <button className="nav-item rail-feedback" aria-label={t('nav.feedback')} title={t('nav.feedback')} onClick={() => openFeedback('rail')} data-testid="rail-feedback">
               <span className="grid h-10 w-10 shrink-0 place-items-center text-ink-faint"><FeedbackIcon className="h-[18px] w-[18px]" /></span>
               <span className="rail-label text-sm font-medium">{t('nav.feedback')}</span>

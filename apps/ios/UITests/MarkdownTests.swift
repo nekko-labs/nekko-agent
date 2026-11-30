@@ -105,7 +105,9 @@ final class MarkdownTests: XCTestCase {
             "public.html": Data("<p>Ship <b>today</b></p><ul><li>one<ul><li>two</li></ul></li></ul>".utf8),
             "public.utf8-plain-text": "Ship today\none\ntwo",
         ]]
-        let app = launchLab(theme: "light")
+        // The chip lasts 4 s for people. Here it stays 30 s: on a loaded runner reading the
+        // box back took 6 s, and the chip was gone before the test looked for it (#3735).
+        let app = launchLab(theme: "light", extra: ["-pasteOfferSeconds", "30"])
         let box = app.input("chat.message")
         XCTAssertTrue(box.waitForExistence(timeout: 15))
         box.tap()

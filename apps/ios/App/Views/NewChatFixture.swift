@@ -142,7 +142,9 @@ private final class AutomaticMachineConnection: RemoteConnection, @unchecked Sen
         let provider = config.room == "aaaa" ? "mac-ollama" : "studio-ollama"
         switch channel {
         case "activity:state":
-            if ProcessInfo.processInfo.arguments.contains("-uiTestSlowAuto") { try await Task.sleep(for: .seconds(3)) }
+            // Long enough for a loaded runner to launch and read "Finding a free computer"
+            // first: 3 s was not, once (#3060).
+            if ProcessInfo.processInfo.arguments.contains("-uiTestSlowAuto") { try await Task.sleep(for: .seconds(10)) }
             return ["userActive": .bool(busy), "chatActive": false, "headless": false, "strain": []]
         case Channels.providersList:
             return [["id": .string(provider), "kind": "ollama", "label": "Ollama", "enabled": true]]

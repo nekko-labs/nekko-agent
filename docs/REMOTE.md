@@ -4,6 +4,12 @@ Drive the Nekko Agent running on your computer from your phone: start and manage
 training runs and goals, approve risky commands, and get a push when a long run finishes. Inference
 and tools always execute on **your** machine, under its guardrails; the phone is a thin client.
 
+## Choose how your iPhone connects
+
+- **Nekko Cloud** is the recommended option for secure access from anywhere. Sign in with the same account you use on the computer. Eligible computers with Remote access and account devices enabled appear without a pairing code.
+- **Tailscale** uses your private tailnet. Sign in on both devices, turn on Remote access through Tailscale on the computer, then choose **Pair a device**. Scan the QR code or paste the link on your iPhone.
+- **Direct Connect** works without internet once a LAN relay is running. Keep both devices on the same trusted local network. On the computer, use **Settings → Remote access → Use your own relay** and enter the relay's private address. Choose **Pair a device**, then scan or paste the link. Use a link whose addresses are all local. This doesn’t use the desktop’s Tailscale relay or Nekko Cloud.
+
 ## Permissions on iPhone and iPad
 
 After pairing your first computer, the permissions checklist explains what Nekko uses and why. Tap an item to allow it, or **Continue** and decide later. Existing users can open **Settings → Device access → Permissions** without repeating onboarding.
