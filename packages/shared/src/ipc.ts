@@ -261,6 +261,7 @@ export const IpcChannels = {
   workspaceFiles: 'workspace:files',
   workspaceGitStatus: 'workspace:gitStatus',
   workspaceIcon: 'workspace:icon',
+  workspaceChatProject: 'workspace:chatProject',
   sandboxConfigure: 'sandbox:configure',
   sandboxStatus: 'sandbox:status',
   sandboxCleanup: 'sandbox:cleanup',
@@ -1201,6 +1202,7 @@ export interface NekkoApi {
   getGitStatus(id: string, force?: boolean): Promise<import('./workspace.js').GitStatus>;
   /** A saved folder's own icon, read from the repo (`ICON_FILES` in crates/nekko-workspace/src/icon.rs), or null. */
   getWorkspaceIcon(id: string): Promise<import('./workspace.js').WorkspaceIcon | null>;
+  getChatProject(id: string): Promise<import('./workspace.js').ChatProject | null>;
   /** Every chat's isolated worktree across the configured projects, including deleted chats'. */
   listChatWorktrees(): Promise<import('./workspace.js').ChatWorktreeInfo[]>;
   /**

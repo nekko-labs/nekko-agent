@@ -1660,6 +1660,10 @@ The rail colour and gutters below are historical and superseded by the compact-b
 
 Implemented: the top Agents toolbar has only the three direct creation actions (New agent, New image session, New terminal), with no ellipsis or Add window overflow button in any layout or viewport. The empty-wall picker remains available, anchored beside New terminal. Existing sessions, saved layouts and permissions are unchanged. Acceptance: all three direct actions remain accessible and no overflow trigger is rendered in desktop or web chrome. Verified with 29 focused tests and inspected matching hidden Electron toolbar captures at 1440px and 390px in light and dark; synthetic clicks preserve all three direct actions. Native OS chrome is unchanged and not covered by renderer captures.
 
+### Repository badges on agent rows
+
+A local chat that runs commands in a Git checkout under a shared parent folder (such as `code`) shows that checkout’s name and icon on its agent row. With no matching checkout, the existing project or folder badge stays. The chat still belongs to the saved folder for grouping and dragging. See [project avatars](spec/agents/project-avatars-on-agent-rows.md).
+
 ### Repository-row creation controls
 
 Implemented (drag-start fix 2026-10-15, see *Model picker, tool categories, Artifacts tab and wall polish*): the Agents panel repository-row plus creates a multimodal agent chat and the terminal icon creates a shell using the clicked repository, without changing the globally selected repository or saved default folders. A new window becomes visible in Focus without changing layout mode; an incompatible wall filter resets to All so the result is not hidden. Composer agent selection is independent of a terminal being the Focus hero. On narrow screens the agent-list overlay closes after successful creation, but stays open on failure. Both row controls remain disabled for that repository while creation is pending; failures show a repository-specific error toast and allow retry. Existing session configuration cleanup remains in place.

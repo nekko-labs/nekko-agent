@@ -23,7 +23,8 @@ import { cutTitle } from '../views/cutTitle.js';
 import { normalizeChatTags, visibleChatTags } from '../views/chatTags.js';
 import './chatTags.css';
 import { ProjectAvatar } from './ProjectAvatar.js';
-import { projectOfChat, projectOfTerminal } from '../projectOfChat.js';
+import { useChatProject } from '../useChatProject.js';
+import { projectOfChat, projectOfTerminal, type ProjectMatch } from '../projectOfChat.js';
 import { ProfileMark } from './profiles/ProfileMark.js';
 import { profileOfChat, profilesEnabled, profilesOf } from '../profiles.js';
 
@@ -273,10 +274,18 @@ function WorkspaceCardImpl({
 
   // The project this row belongs to, worked out from everything the chat records (projectOfChat.ts).
   const parentChat = useStore((s) => (session?.parentSessionId ? s.sessions.find((c) => c.id === session.parentSessionId) : undefined));
-  const projectMatch = useMemo(
-    () => (!showProjectAvatar ? null : session ? projectOfChat(session, projects, parentChat ? [parentChat] : []) : projectOfTerminal(terminal, projects)),
-    [showProjectAvatar, session, terminal, projects, parentChat],
-  );
+  const checkout = useChatProject(session && !computer && !home && !session.sandbox && !session.sandboxRepos?.length && session.workspaceId ? session : undefined);
+  const projectMatch = useMemo<ProjectMatch | null>(() => {
+    // A workspace group still owns the chat for dragging and filtering, but
+    // a nested checkout isn't redundant with its parent folder's heading.
+    if (checkout) return {
+      project: { id: checkout.workspaceId ?? `checkout:${checkout.name}`, name: checkout.name },
+      how: 'This chat ran commands in this repository',
+      checkoutIcon: checkout.icon,
+      canStart: checkout.workspaceId !== null,
+    };
+    return !showProjectAvatar ? null : session ? projectOfChat(session, projects, parentChat ? [parentChat] : []) : projectOfTerminal(terminal, projects);
+  }, [checkout, showProjectAvatar, session, terminal, projects, parentChat]);
   // The chat's profile, before the computer, once profiles are on.
   const appSettings = useStore((s) => s.settings);
   const chatProfile = useMemo(

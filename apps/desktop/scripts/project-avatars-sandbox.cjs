@@ -9,6 +9,8 @@ const { app, BrowserWindow, session, screen } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const out = process.env.NEKKO_INTEGRATION_OUT;
+const nested = process.env.NEKKO_NESTED_PROJECT_EVIDENCE;
+const nestedIcon = nested ? fs.readFileSync(path.join(__dirname, '../../../.github/icon.svg')).toString('base64') : '';
 if (!out) throw Error('Launch through layout-evidence-integration.cjs');
 app.setPath('userData', path.join(out, 'profile'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -32,7 +34,9 @@ app.whenReady().then(async () => {
       // An icon "in the repo" of one project, drawn here so nothing is fetched.
       const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#2f6f5e"/><path d="M8 22 L16 8 L24 22 Z" fill="#f4e7c5"/></svg>';
       f.bridge.getWorkspaceIcon = async (id) => id === 'w_getsu' ? { dataUrl: 'data:image/svg+xml;base64,' + btoa(svg), file: 'public/favicon.svg' } : null;
+      f.bridge.getChatProject = async (id) => id === 'repo' ? { name: 'nekko-agent', workspaceId: null, icon: { dataUrl: 'data:image/svg+xml;base64,${nestedIcon}', file: '.github/icon.svg' } } : null;
       const workspaces = [
+        { id: 'w_code', name: 'code', path: '/code', addedAt: 4 },
         { id: 'w_getsu', name: 'getsu', path: '/code/getsu', addedAt: 1, repo: { provider: 'github', fullName: 'nekko-labs/getsu' } },
         { id: 'w_kallarity', name: 'kallarity', path: '/code/kallarity', addedAt: 2 },
         { id: 'w_findadoc', name: 'findadoc-web', path: '/code/findadoc-web', addedAt: 3 },
@@ -50,6 +54,7 @@ app.whenReady().then(async () => {
         chat('b', 'Diagnose failed build', 'w_kallarity', 'p_work'),
         chat('c', 'Audit sandbox policy', undefined, 'p_client', { sandboxRepos: [{ provider: 'github', fullName: 'nekko-labs/getsu', cloneUrl: '', webUrl: '' }] }),
         chat('d', 'Fix the doctor search filters', 'w_findadoc', 'p_work'),
+        ...(${!!nested} ? [chat('repo', 'Fix chat repo detection', 'w_code', 'p_work'), chat('folder', 'Organize code folders', 'w_code', 'p_personal')].map((r, i) => ({ ...r, updatedAt: t + i })) : []),
       );
       f.records.forEach(f.putCachedSession);
       const sum = (r) => ({ ...r, messages: undefined, messageCount: 2, exchangeCount: 2, transcriptTokens: 0, stalled: false, recentTurns: [], prUrls: [], imageCount: 0, lastReplyAt: r.updatedAt });
@@ -67,6 +72,20 @@ app.whenReady().then(async () => {
       await shot(`agent-rows-${theme}`, rect);
     }
     await run("document.documentElement.dataset.theme = 'dark'");
+    if (nested) {
+      const row = (title) => `[...document.querySelectorAll('.agent-chip-chat')].find(c => c.title === '${title}')`;
+      const repo = row('Fix chat repo detection');
+      await check('the chat with no repo evidence keeps its folder badge', `!!${row('Organize code folders')}?.querySelector('[aria-label="Project: code"]')`);
+      await check('the working chat badge matches the expected revision', nested === 'before'
+        ? `!!${repo}?.querySelector('[aria-label="Project: code"]')`
+        : `!!${repo}?.querySelector('[aria-label="Project: nekko-agent"] img[data-project-icon=".github/icon.svg"]')`);
+      await run(`${repo}.querySelector('[data-project-avatar]').click()`);
+      await sleep(500);
+      await check('the tip names the project', `document.querySelector('[data-project-tip]').textContent.includes('${nested === 'before' ? 'code' : 'nekko-agent'}')`);
+      if (nested !== 'before') await check('the unsaved repo does not offer to start a chat in the parent folder', "!document.querySelector('[data-project-icon-prompt]')");
+      await shot(`${nested}-repo-tooltip`, { x: 0, y: 0, width: 720, height: 420 });
+      throw 'done';
+    }
     const has = await run("!!document.querySelector('[data-project-avatar]')");
     if (!has) { report.checks.push('this revision has no project avatars (before)'); throw 'done'; }
     await check('the getsu row shows the repo icon', "!!document.querySelector('[data-project-avatar=w_getsu] [data-project-icon=\"public/favicon.svg\"]')");
