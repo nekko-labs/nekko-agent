@@ -73,7 +73,7 @@ export function ImportPreviewList({
             <span className="min-w-0 flex-1 truncate">{a.email ?? a.accountId}</span>
           </label>
         ))}
-        <input className="input mt-(--q-tight) w-full py-1 text-xs" data-import-account-name aria-label="Name the account" placeholder={connected.length ? 'Or name another account' : 'Name the account, e.g. Work'} maxLength={100} disabled={busy} value={pickedConnected ? '' : account} onChange={(e) => onAccount(e.target.value)} />
+        <input className="quiet-field mt-(--q-tight) w-full text-xs" data-import-account-name aria-label="Name the account" placeholder={connected.length ? 'Or name another account' : 'Name the account, e.g. Work'} maxLength={100} disabled={busy} value={pickedConnected ? '' : account} onChange={(e) => onAccount(e.target.value)} />
       </fieldset>}
 
       <div className="mt-(--q-inline) flex gap-2">
