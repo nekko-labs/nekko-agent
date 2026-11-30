@@ -69,6 +69,25 @@ export function locateCardFile(path: string, listDir: ListDir, now = Date.now())
   return to;
 }
 
+/** Named-only card files checked so far: listed or not, rechecked after a minute (a chat may make the file later). */
+const presence = new Map<string, { at: number; listed: Promise<boolean | null> }>();
+
+/**
+ * Whether a file the reply only named (`icon.svg` in a code span) is where the path points: true, false,
+ * or null when the path has no folder to list. Listings only, at most once a minute per file.
+ */
+export function cardFileListed(path: string, listDir: ListDir, now = Date.now()): Promise<boolean | null> {
+  const key = path.toLowerCase();
+  const hit = presence.get(key);
+  if (hit && now - hit.at < RECHECK_MS) return hit.listed;
+  const listed = fileListed(path, listDir);
+  presence.set(key, { at: now, listed });
+  return listed;
+}
+
+/** Named-only card files known to be there (lower-cased paths). Until then the card waits, and a missing file never gets one. */
+const present = new Set<string>();
+
 /** Moves found so far (old path, lower-cased, to new), and the cards waiting to hear of one. */
 const followed = new Map<string, string>();
 const listeners = new Set<() => void>();
@@ -86,24 +105,39 @@ function useFollowMoved(artifacts: ChatArtifact[], sandbox: boolean): ChatArtifa
   React.useEffect(() => {
     const listDir = typeof window === 'undefined' ? undefined : window.nekko?.listDir;
     if (!key || sandbox || !listDir) return;
+    const changed = () => { followedVersion++; for (const listener of listeners) listener(); };
     for (const path of key.split('\n')) {
       void locateCardFile(path, (dir) => listDir(dir)).then((to) => {
         if (!to || followed.get(path.toLowerCase()) === to) return;
         followed.set(path.toLowerCase(), to);
-        followedVersion++;
-        for (const listener of listeners) listener();
+        changed();
       });
     }
+    for (const a of artifacts) {
+      if (!a.named || a.live) continue;
+      void cardFileListed(a.path, (dir) => listDir(dir)).then((listed) => {
+        const k = a.path.toLowerCase();
+        if (listed === true && !present.has(k)) { present.add(k); changed(); }
+        else if (listed !== true && present.delete(k)) changed();
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` is the artifacts' identity
   }, [key, sandbox]);
-  if (!key || sandbox) return artifacts;
-  return artifacts.map((a) => { const to = followed.get(a.path.toLowerCase()); return to ? { ...a, path: to } : a; });
+  if (!key || sandbox) return artifacts.filter((a) => !a.named);
+  return artifacts.flatMap((a) => {
+    const to = followed.get(a.path.toLowerCase());
+    if (to) return [{ ...a, path: to }];
+    // A path the reply only talked about gets a card once the file is found there.
+    return a.named && !present.has(a.path.toLowerCase()) ? [] : [a];
+  });
 }
 
 export function ChatArtifacts({ artifacts: named, sessionId }: { artifacts: ChatArtifact[]; sessionId: string }) {
   const sandbox = React.useContext(MarkdownSandbox);
   const artifacts = useFollowMoved(named, sandbox);
   if (!artifacts.length) return null;
-  return <div className="my-2 grid gap-2" aria-label="Response artifacts">
+  // Columns of cards at most 320 px wide, not one card across the whole transcript.
+  return <div className="chat-artifact-grid my-2 grid gap-2" aria-label="Response artifacts">
     {artifacts.map(artifact => artifact.live
       ? <LivePreviewCard key={artifact.path} artifact={artifact} />
       : LOCAL_IMAGE_EXT.test(artifact.path)

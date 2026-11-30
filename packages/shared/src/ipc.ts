@@ -260,6 +260,8 @@ export const IpcChannels = {
   workspaceSearch: 'workspace:search',
   workspaceFiles: 'workspace:files',
   workspaceGitStatus: 'workspace:gitStatus',
+  workspaceIcon: 'workspace:icon',
+  workspaceChatProject: 'workspace:chatProject',
   sandboxConfigure: 'sandbox:configure',
   sandboxStatus: 'sandbox:status',
   sandboxCleanup: 'sandbox:cleanup',
@@ -1122,7 +1124,7 @@ export interface NekkoApi {
   specPath(sessionId: string): Promise<string | null>;
   setSessionOptions(
     id: string,
-    patch: Partial<Pick<Session, 'title' | 'pinned' | 'tags' | 'chatGroup' | 'order' | 'mode' | 'disabledTools' | 'effort' | 'disabledMcpServers' | 'disabledConnectors' | 'memory' | 'guidance' | 'toolApproach' | 'orchestrate' | 'offline' | 'cloudOnly' | 'incognito' | 'syncOff' | 'executionMode' | 'gitIsolation' | 'autoModel' | 'autoQuality' | 'autoProviderSwitch' | 'workMode' | 'thinking' | 'providerId' | 'modelId' | 'chatType' | 'imageParams' | 'archivedAt' | 'privacy' | 'turnFailure' | 'allowedMcpTools' | 'knownRecipients'>>,
+    patch: Partial<Pick<Session, 'title' | 'pinned' | 'tags' | 'chatGroup' | 'order' | 'mode' | 'disabledTools' | 'effort' | 'disabledMcpServers' | 'disabledConnectors' | 'memory' | 'guidance' | 'toolApproach' | 'orchestrate' | 'offline' | 'cloudOnly' | 'incognito' | 'syncOff' | 'executionMode' | 'gitIsolation' | 'autoModel' | 'autoQuality' | 'autoProviderSwitch' | 'workMode' | 'thinking' | 'providerId' | 'modelId' | 'chatType' | 'imageParams' | 'archivedAt' | 'privacy' | 'turnFailure' | 'allowedMcpTools' | 'knownRecipients' | 'profileId'>>,
     /** `chatOnly` leaves the new-chat defaults alone, for a change the app made rather than the user. */
     opts?: { chatOnly?: boolean },
   ): Promise<Session | null>;
@@ -1198,6 +1200,9 @@ export interface NekkoApi {
    * sidebar card is cheap; pass `force` to bypass that cache.
    */
   getGitStatus(id: string, force?: boolean): Promise<import('./workspace.js').GitStatus>;
+  /** A saved folder's own icon, read from the repo (`ICON_FILES` in crates/nekko-workspace/src/icon.rs), or null. */
+  getWorkspaceIcon(id: string): Promise<import('./workspace.js').WorkspaceIcon | null>;
+  getChatProject(id: string): Promise<import('./workspace.js').ChatProject | null>;
   /** Every chat's isolated worktree across the configured projects, including deleted chats'. */
   listChatWorktrees(): Promise<import('./workspace.js').ChatWorktreeInfo[]>;
   /**

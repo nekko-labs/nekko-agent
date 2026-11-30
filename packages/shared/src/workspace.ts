@@ -138,6 +138,14 @@ export interface ChatWorktreeInfo {
  * repository is a real answer (`repo: false`), not an error, because plenty of
  * workspaces are just folders.
  */
+/** A project's own icon, found in its repo. */
+export interface WorkspaceIcon {
+  /** The picture as a data URL (PNG, JPEG, GIF, WebP or SVG). */
+  dataUrl: string;
+  /** Where it was found, relative to the project folder, e.g. `public/favicon.svg`. */
+  file: string;
+}
+
 export interface GitStatus {
   workspaceId: string;
   /** False when the folder is not inside a git repository at all. */
@@ -204,4 +212,11 @@ export interface SearchHit {
   relPath: string;
   line: number;
   text: string;
+}
+
+/** A nested checkout detected from a chat's recorded local work. */
+export interface ChatProject {
+  name: string;
+  workspaceId: string | null;
+  icon: WorkspaceIcon | null;
 }

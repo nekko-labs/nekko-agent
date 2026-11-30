@@ -364,6 +364,12 @@ jobs:
           NEKKO_RELEASE_KEY_ROTATION: ${{ vars.NEKKO_RELEASE_KEY_ROTATION }}
         run: |
           set -euo pipefail
+          # A recovery run (release_tag) builds the tag's source, and tags
+          # cut before #2958 have no model list to sign.
+          if [ ! -f scripts/sign-model-feed.mjs ]; then
+            echo "$RELEASE_TAG predates the signed model list; nothing to sign."
+            exit 0
+          fi
           out=$(node scripts/sign-model-feed.mjs apps/desktop/release)
           if [ -n "$out" ]; then
             gh release upload "$RELEASE_TAG" "$out" --clobber
@@ -578,6 +584,19 @@ jobs:
           registry-url: https://registry.npmjs.org
       - name: Install trusted-publishing-compatible npm
         run: npm install --global npm@11.5.1
+      # A publish into a scope whose organization does not exist fails with a
+      # bare 404 that reads like a token problem (v0.8.1 to v0.10.1017, #2277).
+      # The registry answers this public endpoint with 404 only when the scope
+      # itself is missing, so name that cause before building anything.
+      - name: Check the @nekko-agent scope exists on npm
+        run: |
+          set -euo pipefail
+          status=$(curl -sS -o /dev/null -w '%{http_code}' https://registry.npmjs.org/-/org/nekko-agent/package || true)
+          if [ "$status" = 404 ]; then
+            echo "::error title=npm scope missing::The @nekko-agent organization does not exist on npmjs.com, so no @nekko-agent/nekkod-* package can be published. Create it and give NPM_TOKEN write access to it: docs/signing.md, 'The @nekko-agent scope'."
+            exit 1
+          fi
+          echo "npm scope check: HTTP $status"
       - uses: actions/download-artifact@v7
         with:
           pattern: nekkod-*

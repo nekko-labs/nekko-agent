@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>iPhone connect: one way in, two quiet alternatives</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --paper:#fbfbfd; --surface:#ffffff; --surface-2:#f2f2f7; --line:#e8e8ef;
+    --ink:#17171d; --ink-soft:#52525e; --ink-faint:#6c6c77;
+    --accent:#5a2352; --accent-soft:color-mix(in srgb,#5a2352 13%,transparent);
+    --info:#1f6680; --info-soft:color-mix(in srgb,#1f6680 10%,transparent);
+    --success:#3aa870; --success-text:#226f49; --warning-text:#8a5a0c; --neutral:#8a8f98;
+    --wash:color-mix(in srgb,#17171d 5%,transparent);
+    --canvas:#e9e8ee;
+  }
+  .dusk {
+    --paper:#0b0c14; --surface:#14151f; --surface-2:#1d1f2c; --line:#252735;
+    --ink:#eaeaf4; --ink-soft:#a9abbd; --ink-faint:#8b8da0;
+    --accent:#190019; --accent-edge:#854f6c; --accent-soft:color-mix(in srgb,#c48bb8 16%,transparent);
+    --info:#6bb8d4; --success:#4cc286; --success-text:#6fd3a0;
+    --wash:color-mix(in srgb,#eaeaf4 6%,transparent);
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:32px; background:var(--canvas); font:14px/1.45 Geist, -apple-system, system-ui, sans-serif; color:#17171d; }
+  h1 { font-size:16px; margin:0 0 4px; } .lede { color:#52525e; margin:0 0 24px; font-size:13px; max-width:880px; }
+  h2 { font-size:13px; font-weight:600; margin:40px 0 12px; color:#52525e; }
+
+  /* flow strip */
+  .flow { display:flex; flex-wrap:wrap; gap:8px; align-items:center; font-size:12px; color:#52525e; margin-bottom:8px; }
+  .flow .n { background:#fff; border-radius:8px; padding:6px 10px; color:#17171d; }
+  .flow .n.p { background:#5a2352; color:#fff; }
+  .flow .a { color:#8a8f98; }
+  .flow .br { width:100%; height:0; }
+
+  .canvas { display:flex; flex-wrap:wrap; gap:28px; align-items:flex-start; }
+  .cell { width:330px; }
+  .label { font-size:11px; color:#6c6c77; margin:0 0 8px; } .label b { color:#17171d; font-weight:600; }
+  .why { font-size:12px; color:#52525e; margin-top:10px; line-height:1.5; }
+
+  /* phone */
+  .phone { width:330px; height:714px; border-radius:44px; background:var(--paper); color:var(--ink); position:relative; overflow:hidden;
+           box-shadow:0 0 0 8px #1b1b20, 0 12px 30px rgba(0,0,0,.18); display:flex; flex-direction:column; }
+  .status { height:44px; display:flex; justify-content:space-between; align-items:center; padding:0 26px; font-size:13px; font-weight:600; flex:none; }
+  .status i { width:72px; }
+  .nav { height:40px; display:flex; align-items:center; padding:0 12px; gap:4px; color:var(--accent); font-size:15px; flex:none; }
+  .nav .t { flex:1; text-align:center; color:var(--ink); font-weight:600; margin-right:56px; }
+  .body { flex:1; padding:12px 20px 0; display:flex; flex-direction:column; }
+  .foot { padding:0 20px 28px; display:flex; flex-direction:column; gap:8px; flex:none; }
+
+  .hero { display:flex; flex-direction:column; align-items:flex-start; gap:4px; margin:28px 0 28px; }
+  .hero .mascot { margin-bottom:16px; }
+  .title { font-size:28px; font-weight:700; letter-spacing:-.01em; line-height:1.15; }
+  .sub { font-size:15px; color:var(--ink-soft); }
+  .h { font-size:20px; font-weight:600; }
+
+  .btn { height:50px; border-radius:12px; display:flex; align-items:center; justify-content:center; gap:8px; font-size:16px; font-weight:600; }
+  .btn.primary { background:var(--accent); color:#fff; }
+  .dusk .btn.primary { box-shadow:inset 0 0 0 1px var(--accent-edge); }
+  .btn.ghost { background:var(--wash); color:var(--ink); font-weight:500; }
+  .btn.text { height:44px; color:var(--accent); font-weight:500; font-size:15px; }
+  .dusk .btn.text { color:#c48bb8; }
+  .hint { font-size:12px; color:var(--ink-faint); text-align:center; }
+
+  .group { margin-top:20px; } .glabel { font-size:13px; font-weight:500; color:var(--ink-soft); margin-bottom:4px; }
+  .row { display:flex; align-items:center; gap:12px; min-height:56px; padding:8px 0; }
+  .row .ic { width:24px; color:var(--ink-soft); flex:none; display:flex; justify-content:center; }
+  .row .tx { flex:1; min-width:0; } .row .nm { font-size:16px; font-weight:500; } .row .dt { font-size:13px; color:var(--ink-faint); }
+  .row .chev { color:var(--ink-faint); } .row .meta { font-size:13px; color:var(--ink-soft); display:flex; align-items:center; gap:6px; white-space:nowrap; }
+  .row.sel { background:var(--wash); margin:0 -12px; padding:8px 12px; border-radius:12px; }
+  .dot { width:7px; height:7px; border-radius:50%; background:var(--success); display:inline-block; } .dot.off { background:var(--neutral); }
+  .rule { height:1px; background:var(--line); margin:4px 0; }
+
+  .notice { background:var(--info-soft); color:var(--info); border-radius:12px; padding:10px 12px; font-size:13px; display:flex; gap:8px; }
+  .scan { height:250px; border-radius:20px; background:#101016; position:relative; margin:8px 0 12px; overflow:hidden; }
+  .scan::before { content:""; position:absolute; inset:0; background:radial-gradient(circle at 40% 40%, #2a2a36, #101016 70%); }
+  .scan .rt { position:absolute; left:50%; top:50%; width:160px; height:160px; transform:translate(-50%,-50%); }
+  .step { display:flex; gap:12px; font-size:14px; color:var(--ink-soft); margin:8px 0; }
+  .step span { font-family:"Geist Mono", monospace; color:var(--ink-faint); font-size:13px; width:14px; flex:none; }
+  .spinner { width:14px; height:14px; border-radius:50%; border:2px solid var(--line); border-top-color:var(--ink-soft); display:inline-block; }
+  .code { font-family:"Geist Mono", monospace; font-size:26px; letter-spacing:.2em; text-align:center; color:var(--ink); margin:12px 0 4px; }
+
+  /* sheet */
+  .scrim { position:absolute; inset:0; background:rgba(10,10,16,.32); }
+  .sheet { position:absolute; left:0; right:0; bottom:0; background:var(--surface); border-radius:28px 28px 0 0; padding:10px 20px 28px; }
+  .grab { width:36px; height:5px; border-radius:3px; background:var(--line); margin:0 auto 16px; }
+  .dim { opacity:.5; }
+
+  .notes { background:#fff; border-radius:12px; padding:20px 24px; max-width:1100px; font-size:13px; color:#52525e; line-height:1.6; }
+  .notes h3 { font-size:13px; color:#17171d; margin:16px 0 4px; } .notes h3:first-child { margin-top:0; }
+  .notes ul { margin:4px 0; padding-left:18px; }
+  table { border-collapse:collapse; font-size:12px; } td,th { text-align:left; padding:4px 16px 4px 0; vertical-align:top; } th { color:#6c6c77; font-weight:500; }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <!-- Nekko pixel mascot: ours, drawn on a 12x11 grid -->
+    <symbol id="nekko" viewBox="0 0 12 11" shape-rendering="crispEdges">
+      <path fill="currentColor" d="M1 0h1v1h1v1h6V1h1V0h1v8h-1v1h-1v1H8V9H4v1H3V9H2V8H1z"/>
+      <path fill="var(--paper)" d="M2 3h8v5H2z"/>
+      <path fill="currentColor" d="M4 4h1v2H4zM7 4h1v2H7z"/>
+    </symbol>
+    <symbol id="cloud" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M7 18h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.5 9.5 4.25 4.25 0 0 0 7 18z"/></symbol>
+    <symbol id="mesh" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="6" cy="7" r="2.2"/><circle cx="18" cy="7" r="2.2"/><circle cx="12" cy="17" r="2.2"/><path d="M8.2 7h7.6M7.2 9l3.6 6M16.8 9l-3.6 6" stroke-linecap="round"/></g></symbol>
+    <symbol id="wifi" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.5 9.5a12 12 0 0 1 17 0M6.5 12.7a7.5 7.5 0 0 1 11 0M9.5 15.8a3.2 3.2 0 0 1 5 0"/></g><circle cx="12" cy="18.6" r="1.2" fill="currentColor"/></symbol>
+    <symbol id="phone" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.5 18h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="laptop" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="5" y="5" width="14" height="10" rx="1.5"/><path d="M3 18.5h18" stroke-linecap="round"/></g></symbol>
+    <symbol id="desktop" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3.5" y="4" width="17" height="12" rx="1.5"/><path d="M9 20h6M12 16v4" stroke-linecap="round"/></g></symbol>
+    <symbol id="chev" viewBox="0 0 24 24"><path d="M9.5 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="back" viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="lock" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6"><rect x="5.5" y="10.5" width="13" height="9" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></g></symbol>
+    <symbol id="apple" viewBox="0 0 24 24"><path fill="currentColor" d="M16.4 12.6c0-2.3 1.9-3.4 2-3.5-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.1-2.8.9-3.5.9s-1.8-.9-3-.8C6.9 7.4 5.4 8.3 4.6 9.7c-1.7 2.9-.4 7.2 1.2 9.6.8 1.2 1.7 2.4 3 2.4 1.2 0 1.6-.8 3.1-.8s1.8.8 3.1.8 2.1-1.2 2.8-2.3c.9-1.3 1.3-2.6 1.3-2.7-.1 0-2.7-1-2.7-4.1zM14.1 5.8c.6-.8 1.1-1.9 1-3-1 0-2.1.6-2.8 1.4-.6.7-1.1 1.8-1 2.9 1 .1 2.1-.5 2.8-1.3z"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="M5.5 12.5l4 4 9-9.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="info" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5" stroke-linecap="round"/></g><circle cx="12" cy="8" r="1.1" fill="currentColor"/></symbol>
+  </defs>
+</svg>
+
+<h1>iPhone connect: one way in, two quiet alternatives</h1>
+<p class="lede">Replaces the first-run "Connect your iPhone" screen. Nekko Cloud becomes the single primary action, Tailscale and same Wi-Fi become plain rows under it, and the on-device beta drops to a faint text link. No diagram, no card on a tinted page, no pill that wraps three lines. Light Nekko unless marked Dusk.</p>
+
+<h2>User workflow</h2>
+<div class="flow">
+  <span class="n">1 Welcome</span><span class="a">→</span><span class="n p">Continue with Nekko Cloud</span><span class="a">→</span><span class="n">2 Sign in (Apple / email sheet)</span><span class="a">→</span><span class="n">3 Your computers</span><span class="a">→</span><span class="n">Chats</span>
+  <span class="br"></span>
+  <span class="n">1 Welcome</span><span class="a">→</span><span class="n">Tailscale</span><span class="a">→</span><span class="n">4 Tailnet check</span><span class="a">→</span><span class="n">5 Scan the code</span><span class="a">→</span><span class="n">7 Confirm</span><span class="a">→</span><span class="n">Chats</span>
+  <span class="br"></span>
+  <span class="n">1 Welcome</span><span class="a">→</span><span class="n">Same Wi-Fi</span><span class="a">→</span><span class="n">6 Nearby computers</span><span class="a">→</span><span class="n">7 Confirm (code match)</span><span class="a">→</span><span class="n">Chats</span>
+</div>
+<p class="lede" style="margin-top:8px">Every path ends in the same place: the chat list with the computer online. Every path has a back. A failure says what to do in one line and keeps you on the step.</p>
+
+<h2>Screens</h2>
+<div class="canvas">
+
+  <!-- 1 Welcome -->
+  <div class="cell">
+    <p class="label"><b>1. Welcome</b> · first run</p>
+    <div class="phone">
+      <div class="status"><span>9:41</span><i></i></div>
+      <div class="body">
+        <div class="hero">
+          <svg class="mascot" width="48" height="44" style="color:var(--ink)"><use href="#nekko"/></svg>
+          <div class="title">Your agent,<br>in your pocket</div>
+          <div class="sub">Follow chats, approve tools and start work on your computers.</div>
+        </div>
+        <div class="btn primary"><svg width="20" height="20"><use href="#cloud"/></svg>Continue with Nekko Cloud</div>
+        <div class="hint" style="margin-top:8px">Works anywhere. End-to-end encrypted.</div>
+
+        <div class="group" style="margin-top:36px">
+          <div class="glabel">Or connect without an account</div>
+          <div class="row"><span class="ic"><svg width="22" height="22"><use href="#mesh"/></svg></span><div class="tx"><div class="nm">Tailscale</div><div class="dt">Over your private tailnet</div></div><svg class="chev" width="16" height="16"><use href="#chev"/></svg></div>
+          <div class="row"><span class="ic"><svg width="22" height="22"><use href="#wifi"/></svg></span><div class="tx"><div class="nm">Same Wi-Fi</div><div class="dt">Nearby, no internet needed</div></div><svg class="chev" width="16" height="16"><use href="#chev"/></svg></div>
+        </div>
+        <div style="flex:1"></div>
+      </div>
+      <div class="foot"><div class="btn text">Try a model on this iPhone · Beta</div></div>
+    </div>
+    <p class="why">One primary. The recommendation is the button, so the word "Recommended" goes. Alternatives are rows (space, not boxes). "Direct Connect" is renamed to what the user knows: Same Wi-Fi. The beta link is plum text, not a 20pt headline.</p>
+  </div>
+
+  <!-- 2 Sign in -->
+  <div class="cell">
+    <p class="label"><b>2. Sign in</b> · Nekko Cloud</p>
+    <div class="phone">
+      <div class="status"><span>9:41</span><i></i></div>
+      <div class="nav"><svg width="20" height="20"><use href="#back"/></svg>Back<span class="t"></span></div>
+      <div class="body">
+        <div class="hero" style="margin-top:12px">
+          <svg width="28" height="28" style="color:var(--ink-soft)"><use href="#cloud"/></svg>
+          <div class="h" style="margin-top:8px">Sign in to Nekko Cloud</div>
+          <div class="sub">Use the account you signed in with on your computer.</div>
+        </div>
+        <div class="btn primary" style="background:var(--ink)"><svg width="18" height="18"><use href="#apple"/></svg>Continue with Apple</div>
+        <div class="btn ghost" style="margin-top:8px">Continue with email</div>
+        <div style="flex:1"></div>
+      </div>
+      <div class="foot"><div class="hint">No account on your computer yet? Open Nekko Agent there, then Settings › Nekko Cloud.</div></div>
+    </div>
+    <p class="why">Same sign-in choices as the desktop walkthrough (cloud-welcome-walkthrough v3), so the account matches. Apple's button keeps Apple's style; email is the neutral wash.</p>
+  </div>
+
+  <!-- 3 Computers -->
+  <div class="cell">
+    <p class="label"><b>3. Your computers</b> · signed in</p>
+    <div class="phone">
+      <div class="status"><span>9:41</span><i></i></div>
+      <div class="body">
+        <div class="hero" style="margin:20px 0 8px">
+          <div class="h">Your computers</div>
+          <div class="sub" style="font-size:14px">Signed in as Philip</div>
+        </div>
+        <div class="group">
+          <div class="row sel"><span class="ic"><svg width="22" height="22"><use href="#laptop"/></svg></span><div class="tx"><div class="nm">Philip MacBook Pro</div><div class="dt">Llama 3.1 8B</div></div><span class="meta"><span class="dot"></span>Online</span></div>
+          <div class="row"><span class="ic"><svg width="22" height="22"><use href="#desktop"/></svg></span><div class="tx"><div class="nm">gomi</div><div class="dt">Qwen 3 Coder 30B, 2 more</div></div><span class="meta"><span class="dot"></span>Online</span></div>
+          <div class="row"><span class="ic"><svg width="22" height="22"><use href="#desktop"/></svg></span><div class="tx"><div class="nm" style="color:var(--ink-faint)">studio-mini</div><div class="dt">Last seen yesterday</div></div><span class="meta"><span class="dot off"></span>Offline</span></div>
+        </div>
+        <div style="flex:1"></div>
+      </div>
+      <div class="foot"><div class="btn primary">Open chats</div></div>
+    </div>
+    <p class="why">No pairing step on this path. Computers on the account just appear, a dot and a word each. The online one you used last is preselected; Open chats lands there.</p>
+  </div>
+
+  <!-- 3b Empty -->
+  <div class="cell">
+    <p class="label"><b>3b. No computers yet</b> · empty</p>
+    <div class="phone">
+      <div class="status"><span>9:41</span><i></i></div>
+      <div class="body">
+        <div class="hero" style="margin:20px 0 8px">
+          <div class="h">Your computers</div>
+          <div class="sub" style="font-size:14px">Signed in as Philip</div>
+        </div>
+        <div style="flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; text-align:center; padding-bottom:60px">
+          <svg width="40" height="37" style="color:var(--ink-faint)"><use href="#nekko"/></svg>
+          <div class="nm" style="font-size:16px; font-weight:500">No computers on this account</div>
+          <div class="dt" style="font-size:14px; color:var(--ink-faint); max-width:240px">Install Nekko Agent on a Mac or PC and sign in with the same account.</div>
+          <div class="hint" style="margin-top:8px; display:flex; gap:6px; align-items:center"><span class="spinner"></span>Watching for one</div>
+        </div>
+      </div>
+      <div class="foot"><div class="btn ghost">Send me the download link</div></div>
+    </div>
+    <p class="why">Keeps listening, so the computer slides in the moment it signs in. The link goes to the user's own email or share sheet.</p>
+  </div>
+
+  <!-- 4 Tailscale check -->
+  <div class="cell">
+    <p class="label"><b>4. Tailscale</b> · not connected</p>
+    <div class="phone">
+      <div class="status"><span>9:41</span><i></i></div>
+      <div class="nav"><svg width="20" height="20"><use href="#back"/></svg>Back<span class="t"></span></div>
+      <div class="body">
+        <div class="hero" style="margin-top:12px">
+          <svg width="28" height="28" style="color:var(--ink-soft)"><use href="#mesh"/></svg>
+          <div class="h" style="margin-top:8px">Pair over Tailscale</div>
+          <div class="sub">Your computer and this iPhone need the same tailnet.</div>
+        </div>
+        <div class="row" style="min-height:44px"><span class="ic"><svg width="20" height="20"><use href="#phone"/></svg></span><div class="tx"><div class="nm" style="font-size:15px">This iPhone</div></div><span class="meta"><span class="dot off"></span>Not on a tailnet</span></div>
+        <div class="step"><span>1</span>Open Tailscale and sign in.</div>
+        <div class="step"><span>2</span>Come back here. This updates on its own.</div>
+        <div style="flex:1"></div>
+      </div>
+      <div class="foot"><div class="btn primary">Open Tailscale</div><div class="btn text" style="height:36px">Get Tailscale</div></div>
+    </div>
+    <p class="why">Only the step that is missing is shown. Once the row flips to "Connected", this screen hands straight off to the scanner (5).</p>
+  </div>
+
+  <!-- 5 Scan -->
+  <div class="cell">
+    <p class="label"><b>5. Scan the code</b> · Tailscale connected</p>
+    <div class="phone">
+      <div class="status"><span>9:41</span><i></i></div>
+      <div class="nav"><svg width="20" height="20"><use href="#back"/></svg>Back<span class="t"></span></div>
+      <div class="body">
+        <div class="h" style="margin-top:8px">Scan the code</div>
+        <div class="sub" style="font-size:14px; margin-top:4px">On your computer: Settings › Remote access › Pair a phone.</div>
+        <div class="scan"><svg class="rt" viewBox="0 0 160 160"><g fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M4 34V12a8 8 0 0 1 8-8h22M126 4h22a8 8 0 0 1 8 8v22M156 126v22a8 8 0 0 1-8 8h-22M34 156H12a8 8 0 0 1-8-8v-22"/></g></svg></div>
+        <div class="row" style="min-height:40px"><span class="ic"><svg width="20" height="20"><use href="#mesh"/></svg></span><div class="tx"><div class="nm" style="font-size:15px">Tailscale</div></div><span class="meta"><span class="dot"></span>Connected</span></div>
+        <div style="flex:1"></div>
+      </div>
+      <div class="foot"><div class="btn ghost">Paste a pairing link</div></div>
+    </div>
+    <p class="why">Camera first, paste as the fallback. Camera off: the viewport shows one line, "Camera is off. Allow it in Settings", and the paste button stays.</p>
+  </div>
+
+  <!-- 6 Nearby -->
+  <div class="cell">
+    <p class="label"><b>6. Same Wi-Fi</b> · looking nearby</p>
+    <div class="phone">
+      <div class="status"><span>9:41</span><i></i></div>
+      <div class="nav"><svg width="20" height="20"><use href="#back"/></svg>Back<span class="t"></span></div>
+      <div class="body">
+        <div class="hero" style="margin-top:12px; margin-bottom:12px">
+          <svg width="28" height="28" style="color:var(--ink-soft)"><use href="#wifi"/></svg>
+          <div class="h" style="margin-top:8px">Computers nearby</div>
+          <div class="sub">On the computer, turn on Settings › Remote access › Visible on this network.</div>
+        </div>
+        <div class="group" style="margin-top:8px">
+          <div class="glabel" style="display:flex; gap:8px; align-items:center">On this Wi-Fi <span class="spinner"></span></div>
+          <div class="row sel"><span class="ic"><svg width="22" height="22"><use href="#laptop"/></svg></span><div class="tx"><div class="nm">Philip MacBook Pro</div><div class="dt">192.168.1.20</div></div><svg class="chev" width="16" height="16"><use href="#chev"/></svg></div>
+          <div class="row"><span class="ic"><svg width="22" height="22"><use href="#desktop"/></svg></span><div class="tx"><div class="nm">gomi</div><div class="dt">192.168.1.31</div></div><svg class="chev" width="16" height="16"><use href="#chev"/></svg></div>
+        </div>
+        <div style="flex:1"></div>
+      </div>
+      <div class="foot"><div class="btn text" style="height:36px">Not listed? Scan a code instead</div></div>
+    </div>
+    <p class="why">Tap a computer to pair. Local Network off: one Petrol notice with an "Open Settings" link in place of the list. Hotel and office Wi-Fi often block discovery, so the code is always one tap away.</p>
+  </div>
+
+  <!-- 7 Confirm -->
+  <div class="cell">
+    <p class="label"><b>7. Confirm</b> · either pairing path</p>
+    <div class="phone">
+      <div class="status"><span>9:41</span><i></i></div>
+      <div class="body dim">
+        <div class="h" style="margin-top:60px">Computers nearby</div>
+      </div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="grab"></div>
+        <div style="display:flex; gap:12px; align-items:center"><svg width="28" height="28" style="color:var(--ink-soft)"><use href="#laptop"/></svg><div><div class="h" style="font-size:18px">Pair with Philip MacBook Pro?</div></div></div>
+        <div class="sub" style="font-size:14px; margin-top:12px">Check this code matches the one on the computer.</div>
+        <div class="code">482 913</div>
+        <div class="hint" style="margin-bottom:20px">Only pair with a computer you own.</div>
+        <div class="btn primary">Pair</div>
+        <div class="btn text" style="height:40px; color:var(--ink-soft)">Cancel</div>
+      </div>
+    </div>
+    <p class="why">The safety warning shrinks to one line; the code match does the real work. Sheet rises 8px and fades in, 200ms, no bounce.</p>
+  </div>
+
+  <!-- 8 Connected -->
+  <div class="cell">
+    <p class="label"><b>8. Connected</b> · hand-off to chats</p>
+    <div class="phone">
+      <div class="status"><span>9:41</span><i></i></div>
+      <div class="body" style="align-items:center; justify-content:center; text-align:center; padding-bottom:80px">
+        <svg width="56" height="51" style="color:var(--ink)"><use href="#nekko"/></svg>
+        <div class="h" style="margin-top:16px">Connected</div>
+        <div class="sub" style="display:flex; gap:6px; align-items:center; margin-top:4px"><span class="dot"></span>Philip MacBook Pro is online</div>
+      </div>
+      <div class="foot"><div class="btn primary">Open chats</div></div>
+    </div>
+    <p class="why">A beat of confirmation, then chats. Auto-advances after 1.2s; the button is there for anyone who reads faster.</p>
+  </div>
+
+  <!-- 1 Dusk -->
+  <div class="cell">
+    <p class="label"><b>1. Welcome</b> · Dusk</p>
+    <div class="phone dusk">
+      <div class="status"><span>9:41</span><i></i></div>
+      <div class="body">
+        <div class="hero">
+          <svg class="mascot" width="48" height="44" style="color:var(--ink)"><use href="#nekko"/></svg>
+          <div class="title">Your agent,<br>in your pocket</div>
+          <div class="sub">Follow chats, approve tools and start work on your computers.</div>
+        </div>
+        <div class="btn primary"><svg width="20" height="20"><use href="#cloud"/></svg>Continue with Nekko Cloud</div>
+        <div class="hint" style="margin-top:8px">Works anywhere. End-to-end encrypted.</div>
+        <div class="group" style="margin-top:36px">
+          <div class="glabel">Or connect without an account</div>
+          <div class="row"><span class="ic"><svg width="22" height="22"><use href="#mesh"/></svg></span><div class="tx"><div class="nm">Tailscale</div><div class="dt">Over your private tailnet</div></div><svg class="chev" width="16" height="16"><use href="#chev"/></svg></div>
+          <div class="row"><span class="ic"><svg width="22" height="22"><use href="#wifi"/></svg></span><div class="tx"><div class="nm">Same Wi-Fi</div><div class="dt">Nearby, no internet needed</div></div><svg class="chev" width="16" height="16"><use href="#chev"/></svg></div>
+        </div>
+        <div style="flex:1"></div>
+      </div>
+      <div class="foot"><div class="btn text">Try a model on this iPhone · Beta</div></div>
+    </div>
+    <p class="why">Deep plum fill with the #854F6C edge, as the Nekko themes do in dark.</p>
+  </div>
+
+</div>
+
+<h2>What changed from the current screen</h2>
+<div class="notes">
+  <table>
+    <tr><th>Current</th><th>Problem</th><th>Now</th></tr>
+    <tr><td>Phone, cloud, three computers diagram</td><td>Decoration; the "Nekko Cloud" label collides with the mascot, which clips into the card</td><td>Gone. The mascot alone, small, above the title</td></tr>
+    <tr><td>White card on a tinted gradient</td><td>Card on a page ("one surface per layer")</td><td>One <code>paper</code> surface, groups separated by space</td></tr>
+    <tr><td>"Connect your iPhone" / "Choose how to reach your computers"</td><td>Asks the user to make a networking decision before they know why</td><td>Says what the app does; the one obvious next step is the button</td></tr>
+    <tr><td>Plum pill, icon left, three-line centred text, "Recommended for…"</td><td>Wraps, misaligns, and a primary that explains itself</td><td>50pt button, one label. Benefit as one faint line under it</td></tr>
+    <tr><td>Direct Connect</td><td>Our jargon</td><td>Same Wi-Fi</td></tr>
+    <tr><td>Beta link in large plum type with an icon</td><td>Competes with the primary</td><td>Text button at the foot, 15pt</td></tr>
+  </table>
+
+  <h3>Build notes (iOS)</h3>
+  <ul>
+    <li><code>WelcomeView</code> in <code>PairView.swift</code> becomes frame 1; <code>TailscaleGuide</code> becomes frame 4 (its numbered steps shrink to what is missing); <code>PairView</code> + <code>NearbySection</code> split into frames 5 and 6; <code>ConfirmPairSheet</code> becomes 7.</li>
+    <li>SF Symbols on device: <code>cloud</code>, <code>point.3.connected.trianglepath.dotted</code>, <code>wifi</code>, <code>laptopcomputer</code>, <code>desktopcomputer</code>. Status uses the dot and a word; the mascot is ours.</li>
+    <li>Palette tokens only (<code>palette.accent</code>, <code>inkSoft</code>, <code>inkFaint</code>, <code>info</code>). Buttons 50pt here because first-run is all finger; rows 56pt.</li>
+    <li>Pairing code match (frame 7) is new: needs the computer to show the same six digits. If that is out of scope, keep today's sheet copy without the code.</li>
+    <li>Update <code>FirstRunTests</code> and <code>RouteChoiceEvidenceUITests</code> for the new labels.</li>
+  </ul>
+</div>
+
+</body>
+</html>
