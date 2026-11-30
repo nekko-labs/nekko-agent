@@ -1,28 +1,35 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import type { ImportBatch, ImportPreview, ImportReceipt } from '@nekko-agent/shared';
+import type { ImportBatch, ImportPreview, ImportReceipt, ImportRequest } from '@nekko-agent/shared';
 import { useStore } from '../store.js';
-import { defaultImportPick, importBatchLine, importButtonLabel, importPreviewLines, importReceiptLines, importUndoneLine } from '../importedChats.js';
+import { defaultImportPick, importBatchLine, importButtonLabel, importFailedLines, importOfferFor, importPreviewLines, importReceiptLines, importUndoneLine } from '../importedChats.js';
+import { openSettingsGroup } from '../settingsIndex.js';
 import { SettingsSection } from './SettingsSection.js';
 import './importChats.css';
 
 /** What an export file holds, with a box per chat. Nothing is written until Import is pressed. */
 export function ImportPreviewList({
-  preview, picked, pickedMemories, busy, onToggle, onToggleMemory, onAll, onImport, onCancel,
+  preview, picked, pickedMemories, account, busy, onToggle, onToggleMemory, onAll, onAccount, onImport, onCancel,
 }: {
   preview: ImportPreview;
   picked: ReadonlySet<string>;
   /** Saved-memory entries the person has ticked. None start ticked. */
   pickedMemories: ReadonlySet<string>;
+  /** The answer to "Which account is this export from?": a connected account's id, or a name. */
+  account: string;
   busy: boolean;
   onToggle: (externalId: string) => void;
   onToggleMemory: (externalId: string) => void;
   /** Tick every chat that can be picked, or clear the pick. */
   onAll: (pick: boolean) => void;
+  onAccount: (account: string) => void;
   onImport: () => void;
   onCancel: () => void;
 }) {
   const pickable = preview.chats.filter((c) => !c.alreadyImported).length;
+  const connected = (preview.connectedAccounts ?? []).filter((a) => a.accountId);
+  const pickedConnected = connected.some((a) => a.accountId === account);
+  const unanswered = !!preview.accountAsk && !account.trim();
 
   return (
     <div data-import-preview className="import-enter mt-(--q-inline)">
@@ -58,8 +65,19 @@ export function ImportPreviewList({
         ))}
       </ul>}
 
+      {preview.accountAsk && <fieldset data-import-account className="mt-(--q-inline) text-xs">
+        <legend className="text-ink-soft">Which account is this export from?</legend>
+        {connected.map((a) => (
+          <label key={a.accountId} className="flex items-center gap-2 py-1">
+            <input type="radio" name="import-account" value={a.accountId ?? ''} checked={account === a.accountId} disabled={busy} onChange={() => onAccount(a.accountId ?? '')} />
+            <span className="min-w-0 flex-1 truncate">{a.email ?? a.accountId}</span>
+          </label>
+        ))}
+        <input className="input mt-(--q-tight) w-full py-1 text-xs" data-import-account-name aria-label="Name the account" placeholder={connected.length ? 'Or name another account' : 'Name the account, e.g. Work'} maxLength={100} disabled={busy} value={pickedConnected ? '' : account} onChange={(e) => onAccount(e.target.value)} />
+      </fieldset>}
+
       <div className="mt-(--q-inline) flex gap-2">
-        <button className="btn btn-ghost py-1 text-xs" data-import-apply disabled={busy || picked.size + pickedMemories.size === 0} onClick={onImport}>{importButtonLabel(picked.size, pickedMemories.size)}</button>
+        <button className="btn btn-ghost py-1 text-xs" data-import-apply disabled={busy || unanswered || picked.size + pickedMemories.size === 0} onClick={onImport}>{importButtonLabel(picked.size, pickedMemories.size)}</button>
         {pickable > 1 && <button className="btn btn-ghost py-1 text-xs" disabled={busy} onClick={() => onAll(picked.size < pickable)}>{picked.size < pickable ? 'Select all' : 'Select none'}</button>}
         <button className="btn btn-ghost py-1 text-xs" data-import-cancel disabled={busy} onClick={onCancel}>Cancel</button>
       </div>
@@ -67,8 +85,14 @@ export function ImportPreviewList({
   );
 }
 
-/** Earlier imports that still have something here, each with its own undo. */
-export function ImportBatchList({ batches, busy, onUndo }: { batches: ImportBatch[]; busy: boolean; onUndo: (batchId: string) => void }) {
+/** Earlier imports that still have something here, each with its own undo. One cut short and
+ *  rolled back offers Retry, and Dismiss in place of Undo. */
+export function ImportBatchList({ batches, busy, onUndo, onRetry }: {
+  batches: ImportBatch[];
+  busy: boolean;
+  onUndo: (batchId: string) => void;
+  onRetry: (batch: ImportBatch) => void;
+}) {
   if (!batches.length) return null;
 
   return (
@@ -76,19 +100,31 @@ export function ImportBatchList({ batches, busy, onUndo }: { batches: ImportBatc
       {batches.map((batch) => (
         <li key={batch.batchId} className="flex items-center gap-2 py-1">
           <span className="min-w-0 flex-1 truncate">{importBatchLine(batch)}</span>
-          <button className="btn btn-ghost shrink-0 py-1 text-xs" data-import-undo={batch.batchId} disabled={busy} onClick={() => onUndo(batch.batchId)}>Undo</button>
+          {batch.interrupted && batch.request && <button className="btn btn-ghost shrink-0 py-1 text-xs" data-import-retry={batch.batchId} disabled={busy} onClick={() => onRetry(batch)}>Retry</button>}
+          <button className="btn btn-ghost shrink-0 py-1 text-xs" data-import-undo={batch.batchId} disabled={busy} onClick={() => onUndo(batch.batchId)}>{batch.interrupted ? 'Dismiss' : 'Undo'}</button>
         </li>
       ))}
     </ul>
   );
 }
 
+/** An import that failed: why, that nothing came in, and Retry with the same request. */
+export function ImportFailed({ message, busy, onRetry }: { message: string; busy: boolean; onRetry: () => void }) {
+  return (
+    <div role="alert" data-import-failed className="import-enter mt-(--q-inline) text-xs text-danger-text">
+      {importFailedLines(message).map((line) => <p key={line}>{line}</p>)}
+      <button className="btn btn-ghost mt-(--q-tight) py-1 text-xs" data-import-retry-failed disabled={busy} onClick={onRetry}>Retry</button>
+    </div>
+  );
+}
+
 /**
  * Bring chats in from another assistant's data export (#2259). The file is read on this
- * computer: first a preview of what it holds, then only the picked chats are written, as read-only
- * history kept off sync. Grok's and ChatGPT's exports and the conversations and memories files of Claude's are read today.
+ * computer: first a preview of what it holds, then only the picked chats are staged and applied
+ * whole, as read-only history that syncs like any chat. Grok's and ChatGPT's exports and the
+ * conversations and memories files of Claude's are read today. Used in Settings and in first-run setup.
  */
-export function ImportChatsSection() {
+export function ImportChats() {
   const { pushToast, refreshSessions } = useStore(useShallow((s) => ({ pushToast: s.pushToast, refreshSessions: s.refreshSessions })));
   const [busy, setBusy] = useState(false);
   const [file, setFile] = useState<{ path: string; preview: ImportPreview } | null>(null);
@@ -97,6 +133,8 @@ export function ImportChatsSection() {
   const [receipt, setReceipt] = useState<ImportReceipt | null>(null);
   const [undone, setUndone] = useState('');
   const [batches, setBatches] = useState<ImportBatch[]>([]);
+  const [account, setAccount] = useState('');
+  const [failure, setFailure] = useState<{ message: string; request: ImportRequest } | null>(null);
 
   // Read from the chats and notes themselves, so an import can be undone after a restart.
   const loadBatches = useCallback(async () => {
@@ -122,11 +160,13 @@ export function ImportChatsSection() {
 
     setUndone('');
     setReceipt(null);
+    setFailure(null);
     await run('Reading the export', async () => {
       const preview = await window.nekko.previewImport({ path });
       setFile({ path, preview });
       setPicked(defaultImportPick(preview));
       setPickedMemories(new Set());
+      setAccount('');
     });
   };
 
@@ -138,22 +178,43 @@ export function ImportChatsSection() {
     return next;
   };
 
-  const apply = () => run('Import', async () => {
-    if (!file) return;
-
-    setReceipt(await window.nekko.importExport({ path: file.path, only: [...picked], memories: [...pickedMemories] }));
-    setFile(null);
+  /** Run an import; a failure leaves nothing behind (it is staged), so it is shown with Retry.
+   *  `retrying` is an import cut short whose row goes once its retry has run. */
+  const importNow = async (request: ImportRequest, retrying?: string) => {
+    setBusy(true);
+    setFailure(null);
+    setUndone('');
+    try {
+      setReceipt(await window.nekko.importExport(request));
+      setFile(null);
+      if (retrying) await window.nekko.undoImport(retrying);
+    } catch (e) {
+      setReceipt(null);
+      setFailure({ message: (e as Error).message, request });
+    } finally {
+      setBusy(false);
+    }
     await Promise.all([refreshSessions(), loadBatches()]);
-  });
+  };
+
+  const apply = () => {
+    if (!file) return;
+    const named = account.trim();
+
+    void importNow({ path: file.path, only: [...picked], memories: [...pickedMemories], ...(named ? { account: named } : {}) });
+  };
 
   const undo = (batchId: string) => run('Undo', async () => {
-    setUndone(importUndoneLine(await window.nekko.undoImport(batchId)));
+    // Dismissing an import that was cut short removes its row; there is nothing to report.
+    const dismissed = batches.some((b) => b.batchId === batchId && b.interrupted);
+    const result = await window.nekko.undoImport(batchId);
+    setUndone(dismissed ? '' : importUndoneLine(result));
     if (receipt?.batchId === batchId) setReceipt(null);
     await Promise.all([refreshSessions(), loadBatches()]);
   });
 
   return (
-    <SettingsSection id="import-chats" title="Import chats" help="Bring your chats in from a Grok, ChatGPT or Claude data export, and Claude's saved memory. Chats arrive as read-only history; everything stays on this computer.">
+    <>
       {!file && <div className="mt-(--q-inline) flex gap-2">
         <button className="btn btn-ghost py-1 text-xs" data-import-choose disabled={busy} onClick={() => { void choose(); }}>Choose export file…</button>
       </div>}
@@ -165,16 +226,42 @@ export function ImportChatsSection() {
         busy={busy}
         onToggle={(id) => setPicked(flipped(picked, id))}
         onToggleMemory={(id) => setPickedMemories(flipped(pickedMemories, id))}
+        account={account}
         onAll={(pick) => setPicked(pick ? defaultImportPick(file.preview) : new Set())}
-        onImport={() => { void apply(); }}
-        onCancel={() => setFile(null)}
+        onAccount={setAccount}
+        onImport={apply}
+        onCancel={() => { setFile(null); setFailure(null); }}
       />}
+
+      {failure && <ImportFailed message={failure.message} busy={busy} onRetry={() => { void importNow(failure.request); }} />}
 
       {receipt && <ul role="status" data-import-receipt className="import-enter mt-(--q-inline) text-xs text-ink-soft">
         {importReceiptLines(receipt).map((line) => <li key={line}>{line}</li>)}
       </ul>}
-      {!file && <ImportBatchList batches={batches} busy={busy} onUndo={(batchId) => { void undo(batchId); }} />}
+      {!file && <ImportBatchList batches={batches} busy={busy} onUndo={(batchId) => { void undo(batchId); }} onRetry={(batch) => { if (batch.request) void importNow(batch.request, batch.batchId); }} />}
       {undone && <p role="status" data-import-undone className="import-enter mt-(--q-inline) text-xs text-ink-soft">{undone}</p>}
+    </>
+  );
+}
+
+/** Once a provider is connected: offer to bring that assistant's chats in (Q5). Nothing for a
+ *  provider with no export to bring. */
+export function ImportOffer({ kind }: { kind: string }) {
+  const name = importOfferFor(kind);
+  if (!name) return null;
+
+  return (
+    <p className="import-enter mt-(--q-inline) text-xs text-ink-soft">
+      <button type="button" className="btn btn-ghost py-1 text-xs" data-import-offer={kind} onClick={() => openSettingsGroup('import-chats')}>Import your {name} chats</button>
+    </p>
+  );
+}
+
+/** Settings › System › Import chats. */
+export function ImportChatsSection() {
+  return (
+    <SettingsSection id="import-chats" title="Import chats" help="Bring your chats in from a Grok, ChatGPT or Claude data export, and Claude's saved memory. Chats arrive as read-only history and sync like your other chats.">
+      <ImportChats />
     </SettingsSection>
   );
 }

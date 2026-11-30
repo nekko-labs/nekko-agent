@@ -26,8 +26,8 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
 /** The receipt in words: what came in, then each thing left out. Nothing is said about a zero. */
 export function importReceiptLines(r: ImportReceipt): string[] {
   const from = providerName(r.provider);
-  const unread = r.unreadable + r.failed;
-  const memoryOnly = !r.imported && !r.duplicates && (r.memoriesImported || r.memoryDuplicates || r.memoryFailed) > 0;
+  const unread = r.unreadable;
+  const memoryOnly = !r.imported && !r.duplicates && (r.memoriesImported || r.memoryDuplicates) > 0;
 
   let first = `${count(r.imported, 'chat', 'chats')} imported from ${from}.`;
   if (!r.imported) first = r.duplicates ? `No new chats: all ${r.duplicates} were already here.` : 'No chats found in this export.';
@@ -45,7 +45,6 @@ export function importReceiptLines(r: ImportReceipt): string[] {
     r.rejectedEntries ? `${count(r.rejectedEntries, 'file in the archive was', 'files in the archive were')} refused.` : '',
     !memoryOnly && r.memoriesImported ? `${count(r.memoriesImported, 'memory note', 'memory notes')} imported.` : '',
     r.memoryDuplicates ? `${count(r.memoryDuplicates, 'memory note was', 'memory notes were')} already here and ${r.memoryDuplicates === 1 ? 'was left as it is' : 'were left as they are'}.` : '',
-    r.memoryFailed ? `${count(r.memoryFailed, 'memory note', 'memory notes')} could not be saved.` : '',
   ].filter(Boolean);
 }
 
@@ -75,7 +74,23 @@ export function importPreviewLines(p: ImportPreview): string[] {
     memoryAlready ? `${memoryAlready} ${memoryAlready === 1 ? 'is' : 'are'} already here.` : '',
     p.memorySkipped ? `${count(p.memorySkipped, 'empty or oversized entry', 'empty or oversized entries')} will be skipped.` : '',
     p.memories.length ? 'Read an entry before you pick it: a picked entry becomes part of what Nekko remembers about you.' : '',
+    p.accountEmail ? `From the ${from} account ${p.accountEmail}.` : '',
+    p.accountMatch === 'different' ? `That is not the ${from} account signed in here.` : '',
+    p.chats.length ? 'They sync like your other chats.' : '',
   ].filter(Boolean);
+}
+
+/** A failed import in words: why, and that it left nothing behind. */
+export function importFailedLines(message: string): string[] {
+  return [`Import failed: ${message}`, 'Nothing was imported.'];
+}
+
+/** Whose chats to offer to bring in once a provider of this kind is connected (Q5), or null. */
+export function importOfferFor(kind: string): string | null {
+  if (kind === 'chatgpt') return 'ChatGPT';
+  if (kind === 'anthropic' || kind === 'claude-code') return 'Claude';
+
+  return null;
 }
 
 export function importButtonLabel(chats: number, memories: number): string {
@@ -102,7 +117,8 @@ export function importUndoneLine(u: ImportUndoResult): string {
 
 /** One earlier import, as a line in the list: where from, what it brought, when. */
 export function importBatchLine(b: ImportBatch): string {
-  const what = [b.chats ? count(b.chats, 'chat', 'chats') : '', b.memories ? count(b.memories, 'memory note', 'memory notes') : ''].filter(Boolean).join(' and ');
+  const brought = [b.chats ? count(b.chats, 'chat', 'chats') : '', b.memories ? count(b.memories, 'memory note', 'memory notes') : ''].filter(Boolean).join(' and ');
+  const what = b.interrupted ? 'stopped before it finished, nothing kept' : brought;
 
   return [providerName(b.provider) || 'Import', what, b.importedAt ? new Date(b.importedAt).toLocaleDateString() : ''].filter(Boolean).join(' · ');
 }

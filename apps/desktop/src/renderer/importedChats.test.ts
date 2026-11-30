@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { IpcChannels, phoneChannelClass } from '@nekko-agent/shared';
-import { defaultImportPick, importButtonLabel, importedBlock, transcriptReadOnly, importPreviewLines, importBatchLine, importReceiptLines, importUndoneLine } from './importedChats.js';
+import { defaultImportPick, importButtonLabel, importedBlock, transcriptReadOnly, importPreviewLines, importBatchLine, importFailedLines, importOfferFor, importReceiptLines, importUndoneLine } from './importedChats.js';
 
 const source = { provider: 'grok', externalId: 'c1', format: 'grok-export-2026-11', batchId: 'b1', importedAt: 1 };
 
@@ -26,9 +26,9 @@ describe('imported chats (#2259)', () => {
 
 describe('the import receipt (#2259)', () => {
   const receipt = {
-    provider: 'grok', batchId: 'b1', imported: 101, duplicates: 0, failed: 0, empty: 0, unreadable: 0,
+    provider: 'grok', batchId: 'b1', imported: 101, duplicates: 0, empty: 0, unreadable: 0,
     offBranchMessages: 0, otherSenderMessages: 0, missingAttachments: 0, noTextMessages: 0, rejectedEntries: 0,
-    memoriesImported: 0, memoryDuplicates: 0, memoryFailed: 0,
+    memoriesImported: 0, memoryDuplicates: 0,
   };
 
   it('says what came in and nothing else when nothing was left out', () => {
@@ -39,7 +39,7 @@ describe('the import receipt (#2259)', () => {
 
   it('names each thing that was left out, with its count', () => {
     const lines = importReceiptLines({
-      ...receipt, imported: 3, duplicates: 2, offBranchMessages: 36, otherSenderMessages: 1, missingAttachments: 48, noTextMessages: 45, empty: 1, unreadable: 2, failed: 1, rejectedEntries: 4,
+      ...receipt, imported: 3, duplicates: 2, offBranchMessages: 36, otherSenderMessages: 1, missingAttachments: 48, noTextMessages: 45, empty: 1, unreadable: 2, rejectedEntries: 4,
     });
 
     expect(lines).toEqual([
@@ -50,7 +50,7 @@ describe('the import receipt (#2259)', () => {
       '48 attachments were not brought over.',
       '45 messages with no text (tool steps) were left out.',
       '1 empty chat was skipped.',
-      '3 chats could not be read.',
+      '2 chats could not be read.',
       '4 files in the archive were refused.',
     ]);
   });
@@ -72,15 +72,25 @@ describe('the import preview (#2259)', () => {
   });
 
   it('says what the file holds before anything is written', () => {
-    expect(importPreviewLines(preview)).toEqual(['3 chats in this Grok export.', '1 is already here.']);
+    expect(importPreviewLines(preview)).toEqual(['3 chats in this Grok export.', '1 is already here.', 'They sync like your other chats.']);
     expect(importPreviewLines({ ...preview, chats: [chat('a')], empty: 2, unreadable: 1, repeated: 1, rejectedEntries: 4 })).toEqual([
       '1 chat in this Grok export.',
       '1 chat is listed twice in the file and shown once.',
       '2 empty chats will be skipped.',
       '1 chat could not be read.',
       '4 files in the archive were refused.',
+      'They sync like your other chats.',
     ]);
     expect(importPreviewLines({ ...preview, chats: [] })).toEqual(['No chats found in this export.']);
+  });
+
+  it('names the ChatGPT account an export is from, and says when it is not the one signed in here (Q8)', () => {
+    const chatgpt = { ...preview, provider: 'chatgpt', account: 'user-1', accountEmail: 'kai@example.com', accountAsk: false, accountMatch: 'same' as const, connectedAccounts: [] };
+
+    expect(importPreviewLines(chatgpt)).toContain('From the ChatGPT account kai@example.com.');
+    expect(importPreviewLines({ ...chatgpt, accountMatch: 'different' })).toContain('That is not the ChatGPT account signed in here.');
+    expect(importPreviewLines({ ...chatgpt, accountMatch: null }).join(' ')).not.toContain('signed in here');
+    expect(importPreviewLines({ ...chatgpt, accountEmail: null }).join(' ')).not.toContain('From the');
   });
 
   it('names the import button by how many chats are picked', () => {
@@ -96,9 +106,9 @@ describe('saved memory in an import (#2259)', () => {
   const entry = (externalId: string, alreadyImported = false) => ({ externalId, title: externalId, body: 'text', updatedAt: null, alreadyImported });
   const preview = { provider: 'claude', account: 'a', chats: [], memories: [entry('m1'), entry('m2', true)], memorySkipped: 1, empty: 0, unreadable: 0, repeated: 0, rejectedEntries: 0 };
   const receipt = {
-    provider: 'claude', batchId: 'b1', imported: 0, duplicates: 0, failed: 0, empty: 0, unreadable: 0,
+    provider: 'claude', batchId: 'b1', imported: 0, duplicates: 0, empty: 0, unreadable: 0,
     offBranchMessages: 0, otherSenderMessages: 0, missingAttachments: 0, noTextMessages: 0, rejectedEntries: 0,
-    memoriesImported: 2, memoryDuplicates: 0, memoryFailed: 0,
+    memoriesImported: 2, memoryDuplicates: 0,
   };
 
   it('starts with no memory entry picked: a person reads one before it becomes memory', () => {
@@ -116,10 +126,9 @@ describe('saved memory in an import (#2259)', () => {
 
   it('reports memory in the receipt, alone or with chats', () => {
     expect(importReceiptLines(receipt)).toEqual(['2 memory notes imported from Claude.']);
-    expect(importReceiptLines({ ...receipt, memoriesImported: 1, memoryDuplicates: 1, memoryFailed: 1 })).toEqual([
+    expect(importReceiptLines({ ...receipt, memoriesImported: 1, memoryDuplicates: 1 })).toEqual([
       '1 memory note imported from Claude.',
       '1 memory note was already here and was left as it is.',
-      '1 memory note could not be saved.',
     ]);
     expect(importReceiptLines({ ...receipt, imported: 3, memoriesImported: 1 })).toEqual([
       '3 chats imported from Claude.',
@@ -154,5 +163,27 @@ describe('earlier imports (#2259)', () => {
     expect(importBatchLine({ ...batch, provider: 'claude', chats: 0, memories: 1 })).toBe(`Claude · 1 memory note · ${day}`);
     expect(importBatchLine({ ...batch, provider: 'claude', chats: 2, memories: 3 })).toBe(`Claude · 2 chats and 3 memory notes · ${day}`);
     expect(importBatchLine({ ...batch, provider: '', importedAt: 0 })).toBe('Import · 101 chats');
+  });
+
+  it('names an import that was cut short and rolled back (Q6)', () => {
+    const day = new Date(batch.importedAt).toLocaleDateString();
+
+    expect(importBatchLine({ ...batch, provider: 'chatgpt', chats: 0, interrupted: true, request: { path: '/x.zip' } })).toBe(`ChatGPT · stopped before it finished, nothing kept · ${day}`);
+  });
+});
+
+describe('a failed import (#2259, Q6)', () => {
+  it('says why and that nothing came in', () => {
+    expect(importFailedLines('could not save the chat: disk full')).toEqual(['Import failed: could not save the chat: disk full', 'Nothing was imported.']);
+  });
+});
+
+describe('the import offer once a provider is connected (#2259, Q5)', () => {
+  it('offers chats from the assistant a person just connected, and nothing for the rest', () => {
+    expect(importOfferFor('chatgpt')).toBe('ChatGPT');
+    expect(importOfferFor('anthropic')).toBe('Claude');
+    expect(importOfferFor('claude-code')).toBe('Claude');
+    expect(importOfferFor('openrouter')).toBeNull();
+    expect(importOfferFor('ollama')).toBeNull();
   });
 });

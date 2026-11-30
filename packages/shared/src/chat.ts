@@ -316,7 +316,6 @@ export interface ImportReceipt {
   imported: number;
   /** Chats already imported from the same source: left as they are. */
   duplicates: number;
-  failed: number;
   empty: number;
   unreadable: number;
   offBranchMessages: number;
@@ -328,7 +327,22 @@ export interface ImportReceipt {
   rejectedEntries: number;
   memoriesImported: number;
   memoryDuplicates: number;
-  memoryFailed: number;
+}
+
+/** What `sessions:import` is asked to do. Kept with an import cut short, so Retry runs it again. */
+export interface ImportRequest {
+  path: string;
+  provider?: string;
+  only?: string[];
+  memories?: string[];
+  /** The answer to the preview's "Which account is this export from?". */
+  account?: string;
+}
+
+/** A ChatGPT account signed in here, to pick as the one an export is from. */
+export interface ImportConnectedAccount {
+  accountId: string | null;
+  email: string | null;
 }
 
 /** One chat in an export file, as a preview lists it: no message text. */
@@ -355,7 +369,15 @@ export interface ImportPreviewMemory {
 /** What `sessions:previewImport` found in an export file. Nothing is written by a preview. */
 export interface ImportPreview {
   provider: string;
+  /** The account the chats will be filed under, when it is settled. */
   account: string | null;
+  /** The export's account email, shown to confirm it; never written into a chat. */
+  accountEmail?: string | null;
+  /** No account can be settled: ask "Which account is this export from?" (ChatGPT only). */
+  accountAsk?: boolean;
+  /** Whether the export's account is a ChatGPT account signed in here. */
+  accountMatch?: 'same' | 'different' | null;
+  connectedAccounts?: ImportConnectedAccount[];
   chats: ImportPreviewChat[];
   /** Saved memory in the file, with its text so each entry can be read before it is picked. */
   memories: ImportPreviewMemory[];
@@ -375,6 +397,9 @@ export interface ImportBatch {
   importedAt: number;
   chats: number;
   memories: number;
+  /** Cut short and rolled back: nothing of it is here. Retry runs `request` again; undo dismisses it. */
+  interrupted?: boolean;
+  request?: ImportRequest;
 }
 
 /** What undoing an import did: `kept` chats were changed after the import and stay. */
