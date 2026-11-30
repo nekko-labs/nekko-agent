@@ -43,6 +43,7 @@ import { CARD_ATTR, flyMovedCards, measureCards, type CardSpot } from './agentCa
 import { useShown } from '../simpleMode.js';
 import { moveChatsToProfile, profilesEnabled, profilesOf } from '../profiles.js';
 import { ProfileMark } from '../components/profiles/ProfileMark.js';
+import { ProjectGlyph } from '../components/ProjectAvatar.js';
 import {
   AGENT_PANEL_SHOWS, DATE_GROUPS, activityAt, DRAFT_GROUP, NEEDS_INPUT_GROUP, STATUS_GROUPS, canReorder, compareCards, dateGroupOf, groupActivityOf, readAgentPanelShows, readAgentPanelView, saveAgentPanelShows, saveAgentPanelView, statusGroupOf, statusWithSubagents, wakeSourcesOf,
   type AgentPanelShows, type AgentPanelView, type SortableCard,
@@ -1081,6 +1082,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
                   ><path d="M9 6l6 6-6 6" /></svg>
                   {b.computer && <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: b.computer.state === 'online' ? 'var(--success)' : 'var(--ink-faint)' }} />}
                   {view.groupBy === 'computer' && view.showComputerIcons && <ComputerGlyph icon={b.computer ? b.computer.icon : b.key === 'computer:here' ? settings?.machineIcon : undefined} />}
+                  {byProject && b.ws && <ProjectGlyph project={b.ws} />}
                   <span className="agent-panel-group-label truncate font-medium" title={b.name} dir="auto">{b.name}</span>
                   {b.computer && b.computer.state !== 'online' && <span className="shrink-0 text-2xs text-ink-faint">{COMPUTER_STATE_WORD[b.computer.state]}</span>}
                   {activity && <GroupActivity kind={activity} animated={settings?.agentActivityAnimation !== false} />}
@@ -1163,6 +1165,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
                           showUpdated={view.showUpdated}
                           showComputer={view.showComputer && view.groupBy !== 'computer'}
                           showComputerIcons={view.showComputerIcons}
+                          showProjectAvatar={view.groupBy !== 'project'}
                           zoneTint={zoneTints?.get(s?.id ?? entry.t?.id ?? '')}
                           onOpen={() => {
                             if (s) onOpenChat(s.id);

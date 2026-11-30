@@ -281,6 +281,8 @@ body.wall-resizing .command-wall-content[data-focus-chat] .command-wall-primary,
 .hover-tip[data-instant] { animation: none; }
 /* A rich tip (a PR or issue): a little more room, still one surface. */
 .hover-tip.hover-tip-rich { padding: 10px 12px; border-radius: 12px; white-space: normal; max-width: min(340px, calc(100vw - 16px)); }
+/* A tip with a control in it (the project avatar's) takes the pointer. */
+.hover-tip[data-interactive] { pointer-events: auto; }
 /* Collapsed: the controls hold the panel's corner so the way back is where it was. */
 .agent-panel-collapsed { display: flex; flex-shrink: 0; align-items: flex-start; padding: 4px 2px; }
 

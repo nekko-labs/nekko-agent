@@ -309,6 +309,7 @@ const api: NekkoApi = {
   searchWorkspace: (id, query) => inv(IpcChannels.workspaceSearch, id, query),
   listFiles: (id) => inv(IpcChannels.workspaceFiles, id),
   getGitStatus: (id, force) => inv(IpcChannels.workspaceGitStatus, id, force),
+  getWorkspaceIcon: (id) => inv(IpcChannels.workspaceIcon, id),
   listChatWorktrees: () => inv(IpcChannels.chatWorktreesList),
   removeChatWorktree: (root) => inv(IpcChannels.chatWorktreesRemove, root),
   getStorageUsage: (refresh) => inv(IpcChannels.storageUsage, { refresh: !!refresh }),
