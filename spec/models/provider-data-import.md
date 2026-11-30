@@ -5,7 +5,7 @@ area: models
 
 # Import provider history and personalization
 
-**Status: partly built, in a draft stack on [#2259](https://github.com/nekko-labs/nekko-agent/issues/2259).** Importing a Grok export file works in the daemon, with no screen yet: chats arrive as read-only history kept off sync, with a receipt and undo. Account-connected import is not built. [Decision 0069](../../docs/decisions/0069-prefer-account-connected-provider-imports.md) records the account-first ordering. [Capability research](../../reports/provider-data-import-capabilities.md) distinguishes documented routes from unverified access.
+**Status: partly built, in a draft stack on [#2259](https://github.com/nekko-labs/nekko-agent/issues/2259).** Importing a Grok export file works in the daemon, with no screen yet: chats arrive as read-only history, staged then applied whole, synced like any chat, with a receipt, Retry and undo. Account-connected import is not built. [Decision 0069](../../docs/decisions/0069-prefer-account-connected-provider-imports.md) records the account-first ordering. [Capability research](../../reports/provider-data-import-capabilities.md) distinguishes documented routes from unverified access.
 
 ## Intent
 
@@ -17,17 +17,18 @@ This is a user-initiated migration, not continuous synchronization or permission
 
 ## What is built
 
-- **Read-only chats.** An imported chat records its source in `imported` (provider, account when the export names one, source chat id, format, batch, time) and is written with `syncOff`, which the person can turn off. Nothing can be sent, queued or cut in it, and auto-archive skips it ([decision 0132](../../docs/decisions/0132-imported-chats-are-read-only-history-kept-off-sync.md)).
+- **Read-only chats.** An imported chat records its source in `imported` (provider, account when the export names one, source chat id, format, batch, time) and syncs like any chat: another computer and the phones get a read-only copy, and undo reaches them. Nothing can be sent, queued or cut in it, and auto-archive skips it ([decision 0132](../../docs/decisions/0132-imported-chats-are-read-only-history-staged-then-synced.md)).
 - **Read locally, within limits.** `nekko-import` opens the zip within fixed limits (entries, expanded size, size of one entry) and refuses traversal, absolute paths, symlinks and encrypted entries. Chats are streamed, so a large export is never held whole. No model call, no network, nothing in the file executed.
 - **Grok** (`grok-export-2026-11`): chats from `prod-grok-backend.json`, keeping the branch the export marks. The account file, with sign-in sessions, is never opened.
 - **What is left out is counted, not guessed at:** messages from other senders, messages with no text (tool steps), messages on other branches, attachments not brought over, empty and unreadable chats, repeats. The receipt names each.
-- **Daemon channels:** `sessions:previewImport` (titles, times and counts, no message text; writes nothing), `sessions:import` (every chat, or the ones in `only`), `sessions:undoImport`, `sessions:importBatches` (read from the chats on disk, so it survives a restart). Not open to phones or other devices.
-- **Once, and undoable.** A chat's id comes from its provider, account, source id and creation time, so importing a file again writes nothing new. Undo removes a batch's chats and keeps any changed since. A file that fails part-way leaves nothing of that import.
+- **Daemon channels:** `sessions:previewImport` (titles, times and counts, no message text; writes nothing), `sessions:import` (every chat, or the ones in `only`), `sessions:undoImport`, `sessions:importBatches` (read from the chats on disk, so it survives a restart, plus interrupted imports with the request to retry). Not open to phones or other devices.
+- **Once, and undoable.** A chat's id comes from its provider, account, source id and creation time, so importing a file again writes nothing new. Undo removes a batch's chats and keeps any changed since.
+- **Staged, then applied whole.** Each chat is staged in the batch's own folder beside the chats and moved in by rename once the whole file was read; a staged chat is in no list, search or sync. A file that fails part-way, or a chat that cannot be saved, leaves nothing of that import. An import the daemon stopped in the middle of is rolled back at start and listed as interrupted; **Retry** runs the same request again.
 
 ## Where the build differs from this spec
 
 - **Branches** (categories: "available branch structure"). One branch is kept: the one the export marks current, else the newest. Messages on other branches are counted, not kept. Pending a decision in [#2259](https://github.com/nekko-labs/nekko-agent/issues/2259).
-- **Staging** (journey step 4; safety: "transactional or a durable recovery journal"). There is no staged copy. A preview reads the file and writes nothing; an import reads it again and writes each picked chat as it goes. A failed read takes back what that import wrote; a crash part-way leaves a partial batch, which is listed and can be undone. Pending a decision in [#2259](https://github.com/nekko-labs/nekko-agent/issues/2259).
+- **Preview and staging are two reads** (journey step 4). A preview reads the file and writes nothing; the import reads it again into staging and applies it at once, with no second look at the staged chats. Decided in [#2259](https://github.com/nekko-labs/nekko-agent/issues/2259) (Philip, answer 6: staged with rollback and retry).
 - **Undo after edits** (safety: "conflict review"). A chat changed since the import stays and is counted as kept; there is no review. Pending a decision in [#2259](https://github.com/nekko-labs/nekko-agent/issues/2259).
 
 ## Planned journey
@@ -118,4 +119,4 @@ These findings are a bounded documentation review, not a claim that future or pa
 
 ## Unfinished work / release blockers
 
-Built so far: Grok export import in the daemon. Open in #2259: Claude and ChatGPT exports, the import screen, account-connected import (no provider has a supported read contract yet), the differences above, and iOS and Android. An imported chat can be read from a connected phone or device like any chat on this computer. This document does not close #2259.
+Built so far: Grok export import in the daemon. Open in #2259: Claude and ChatGPT exports, the import screen, account-connected import (no provider has a supported read contract yet), the differences above, and iOS and Android. Imported chats sync like any chat (Philip, answer 7); iOS and Android don't know `imported` yet, so a phone connected to this computer shows a composer and the send is refused. This document does not close #2259.

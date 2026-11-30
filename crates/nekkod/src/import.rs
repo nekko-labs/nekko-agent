@@ -3,12 +3,15 @@
 //!
 //! The file is one the person picked. It is read locally within `nekko-import`'s limits: no model
 //! call, no network, nothing in it executed. A preview says what the file holds and writes
-//! nothing. An import writes each picked chat off sync with its source recorded, and leaves a chat
-//! already imported from the same source as it is. Nothing is kept between the two calls: each
-//! reads the file again.
+//! nothing. An import stages each picked chat with its source recorded in the batch's own folder
+//! (`import-staging/<batch>/` beside the chats), then moves the whole batch in; a chat already
+//! imported from the same source is left as it is. A batch that fails is taken back out whole, and
+//! one the daemon stopped in the middle of is rolled back when it starts and listed as interrupted,
+//! with the request it ran, for Retry. Nothing else is kept between calls: each reads the file again.
 
 use nekko_import::archive::{Archive, Limits};
 use serde_json::{Value, json};
+use std::path::PathBuf;
 
 /// The archive a request names, opened within the limits, and which export it is.
 fn open(request: &Value) -> Result<(Archive<std::io::BufReader<std::fs::File>>, nekko_import::Kind), String> {
@@ -61,9 +64,9 @@ pub fn preview(store: &nekko_store::SessionStore, request: &Value) -> Result<Val
 }
 
 /// `importExport({ path, only? })` → the receipt. `only` lists the source chat ids to
-/// bring in; without it every chat in the file comes in. Each chat is written as it is read, so a
-/// large export is never held whole; if the file fails part-way, what this import wrote is taken
-/// back out and the import fails as one.
+/// bring in; without it every chat in the file comes in. Each chat is staged as it is read, so a
+/// large export is never held whole, and the batch is moved in only once the whole file was read
+/// and every chat staged. Anything failing on the way leaves nothing of this import behind.
 pub fn import(store: &nekko_store::SessionStore, request: &Value) -> Result<Value, String> {
     let (mut archive, kind) = open(request)?;
     let rejected = archive.rejected().len();
@@ -75,12 +78,16 @@ pub fn import(store: &nekko_store::SessionStore, request: &Value) -> Result<Valu
         Some(_) => return Err("Choose the chats to import as a list.".into()),
     };
 
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
-    let batch = format!("b_{now:x}");
-    let (mut imported, mut duplicates, mut failed) = (0, 0, 0);
+    let (now, batch, folder) = claim_batch(store)?;
+    let chats = folder.join(CHATS);
+    let state = |s: &str| json!({ "state": s, "provider": provider, "importedAt": now, "request": request });
+    write_state(&folder, &state(STAGING))?;
+
+    let (mut staged, mut duplicates) = (0, 0);
     let (mut off_branch, mut other_senders, mut missing_attachments, mut no_text) = (0, 0, 0, 0);
+    let mut failed: Option<String> = None;
     let read = nekko_import::read_each(kind, &mut archive, &mut |account, chat| {
-        if only.as_ref().is_some_and(|ids| !ids.contains(&chat.external_id.as_str())) {
+        if failed.is_some() || only.as_ref().is_some_and(|ids| !ids.contains(&chat.external_id.as_str())) {
             return;
         }
 
@@ -101,33 +108,44 @@ pub fn import(store: &nekko_store::SessionStore, request: &Value) -> Result<Valu
             "messages": chat.messages,
         });
 
-        match store.put_imported(&source, &record) {
+        match store.stage_imported(&chats, &source, &record) {
             Ok(Some(_)) => {
-                imported += 1;
+                staged += 1;
                 off_branch += chat.off_branch;
                 other_senders += chat.other_senders;
                 missing_attachments += chat.missing_attachments;
                 no_text += chat.no_text;
             }
             Ok(None) => duplicates += 1,
-            Err(_) => failed += 1,
+            Err(e) => failed = Some(e),
         }
     });
-    let export = match read {
-        Ok(export) => export,
-        Err(e) => {
-            // The file failed part-way: nothing of this import stays.
-            let _ = store.remove_imported_batch(&batch, |_| Ok(()));
+    let export = match (read, failed) {
+        (Ok(export), None) => export,
+        (Err(e), _) | (Ok(_), Some(e)) => {
+            // The file failed part-way, or a chat could not be saved: nothing of this import stays.
+            let _ = std::fs::remove_dir_all(&folder);
             return Err(e);
         }
     };
+
+    write_state(&folder, &state(APPLYING))?;
+    let imported = match store.apply_staged(&chats) {
+        Ok(imported) => imported,
+        Err(e) => {
+            let _ = store.remove_imported_batch(&batch, |_| Ok(()));
+            let _ = std::fs::remove_dir_all(&folder);
+            return Err(e);
+        }
+    };
+    let _ = std::fs::remove_dir_all(&folder);
 
     Ok(json!({
         "provider": provider,
         "batchId": batch,
         "imported": imported,
-        "duplicates": duplicates,
-        "failed": failed,
+        // A chat another import of the same file brought in while this one was reading.
+        "duplicates": duplicates + (staged - imported),
         "empty": if only.is_some() { 0 } else { export.counts.empty },
         "unreadable": if only.is_some() { 0 } else { export.counts.unreadable },
         "offBranchMessages": off_branch,
@@ -138,13 +156,100 @@ pub fn import(store: &nekko_store::SessionStore, request: &Value) -> Result<Valu
     }))
 }
 
-/// `undoImport(batchId)`: take one import back out, keeping whatever was changed since.
+/// Where imports are staged: beside the chats, so moving a batch in is a rename on the same disk.
+const STAGING_DIR: &str = "import-staging";
+/// A batch's staged chats, inside its folder.
+const CHATS: &str = "chats";
+/// What a batch's `state.json` says: still reading, moving in, or stopped and rolled back.
+const STAGING: &str = "staging";
+const APPLYING: &str = "applying";
+const INTERRUPTED: &str = "interrupted";
+
+fn staging_root(store: &nekko_store::SessionStore) -> PathBuf {
+    store.dir().parent().map(std::path::Path::to_path_buf).unwrap_or_default().join(STAGING_DIR)
+}
+
+/// A batch's staging folder, only for a batch id this daemon makes (`b_` and hex), so no request
+/// reaches outside it.
+fn batch_folder(store: &nekko_store::SessionStore, batch: &str) -> Option<PathBuf> {
+    let hex = batch.strip_prefix("b_")?;
+    (!hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit())).then(|| staging_root(store).join(batch))
+}
+
+/// A new batch: its time, its id (`b_` and that time in hex) and its staging folder, made here so
+/// two imports started in the same millisecond never share one (the later moves to the next).
+fn claim_batch(store: &nekko_store::SessionStore) -> Result<(u64, String, PathBuf), String> {
+    let root = staging_root(store);
+    std::fs::create_dir_all(&root).map_err(|e| format!("Could not start the import: {e}"))?;
+    let mut now =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+
+    loop {
+        let batch = format!("b_{now:x}");
+        let folder = root.join(&batch);
+        match std::fs::create_dir(&folder) {
+            Ok(()) => return Ok((now, batch, folder)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => now += 1,
+            Err(e) => return Err(format!("Could not start the import: {e}")),
+        }
+    }
+}
+
+fn write_state(folder: &std::path::Path, state: &Value) -> Result<(), String> {
+    std::fs::create_dir_all(folder.join(CHATS)).map_err(|e| format!("Could not start the import: {e}"))?;
+    nekko_js::fs::atomic_write(&folder.join("state.json"), state.to_string().as_bytes(), Default::default())
+        .map_err(|e| format!("Could not start the import: {e}"))
+}
+
+fn read_state(folder: &std::path::Path) -> Option<Value> {
+    serde_json::from_str(&std::fs::read_to_string(folder.join("state.json")).ok()?).ok()
+}
+
+/// At start, before any channel is served: every import the daemon stopped in the middle of is
+/// taken back out (its staged chats, and any it had moved in already) and kept as interrupted, so
+/// the person sees it and can retry it. Returns how many were rolled back.
+pub fn recover(store: &nekko_store::SessionStore) -> usize {
+    let Ok(entries) = std::fs::read_dir(staging_root(store)) else { return 0 };
+    let mut rolled_back = 0;
+
+    for entry in entries.flatten() {
+        let folder = entry.path();
+        let batch = entry.file_name().to_string_lossy().into_owned();
+        let Some(mut state) = read_state(&folder).filter(|_| batch_folder(store, &batch).is_some()) else {
+            let _ = std::fs::remove_dir_all(&folder);
+            continue;
+        };
+
+        match state.get("state").and_then(Value::as_str) {
+            Some(INTERRUPTED) => continue,
+            Some(APPLYING) => {
+                let _ = store.remove_imported_batch(&batch, |_| Ok(()));
+            }
+            _ => {}
+        }
+        state["state"] = json!(INTERRUPTED);
+        let _ = write_state(&folder, &state);
+        let _ = std::fs::remove_dir_all(folder.join(CHATS));
+        rolled_back += 1;
+    }
+
+    rolled_back
+}
+
+/// `undoImport(batchId)`: take one import back out, keeping whatever was changed since. For an
+/// interrupted import, which left nothing behind, it clears the entry.
 pub fn undo(
     store: &nekko_store::SessionStore,
     batch: &str,
     before_delete: impl Fn(&str) -> Result<(), String>,
 ) -> Result<Value, String> {
     let chats = store.remove_imported_batch(batch, before_delete)?;
+    if let Some(folder) = batch_folder(store, batch)
+        && read_state(&folder).is_some_and(|s| s.get("state").and_then(Value::as_str) == Some(INTERRUPTED))
+    {
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
     Ok(json!({
         "removed": chats.removed,
         "kept": chats.kept,
@@ -152,7 +257,8 @@ pub fn undo(
 }
 
 /// `importBatches()`: every import whose chats are still here, newest first, read from the chats
-/// themselves so it survives a restart. Each can be undone by its id.
+/// themselves so it survives a restart, plus every interrupted one (`interrupted`, `request`).
+/// Each can be undone by its id.
 pub fn batches(store: &nekko_store::SessionStore) -> Value {
     struct Batch {
         provider: String,
@@ -171,12 +277,30 @@ pub fn batches(store: &nekko_store::SessionStore) -> Value {
             found.entry(batch.to_string()).or_insert(Batch { provider: provider.into(), imported_at, chats: 0 });
         entry.chats += 1;
     }
-    let mut list: Vec<(String, Batch)> = found.into_iter().collect();
+    let mut list: Vec<(String, Batch, Value)> = found.into_iter().map(|(id, b)| (id, b, Value::Null)).collect();
+    // Imports the daemon stopped in the middle of: nothing of them is here, Retry runs their request.
+    for entry in std::fs::read_dir(staging_root(store)).into_iter().flatten().flatten() {
+        let batch = entry.file_name().to_string_lossy().into_owned();
+        let Some(state) = read_state(&entry.path()) else { continue };
+        if batch_folder(store, &batch).is_none() || state.get("state").and_then(Value::as_str) != Some(INTERRUPTED) {
+            continue;
+        }
+        let provider = state.get("provider").and_then(Value::as_str).unwrap_or_default().to_string();
+        let imported_at = state.get("importedAt").and_then(Value::as_u64).unwrap_or_else(|| at(&batch));
+        let request = state.get("request").cloned().unwrap_or(Value::Null);
+        list.push((batch, Batch { provider, imported_at, chats: 0 }, request));
+    }
     list.sort_by(|a, b| b.1.imported_at.cmp(&a.1.imported_at).then_with(|| b.0.cmp(&a.0)));
     Value::Array(
         list.into_iter()
-            .map(|(id, b)| {
-                json!({ "batchId": id, "provider": b.provider, "importedAt": b.imported_at, "chats": b.chats })
+            .map(|(id, b, request)| {
+                let mut entry =
+                    json!({ "batchId": id, "provider": b.provider, "importedAt": b.imported_at, "chats": b.chats });
+                if !request.is_null() {
+                    entry["interrupted"] = json!(true);
+                    entry["request"] = request;
+                }
+                entry
             })
             .collect(),
     )
