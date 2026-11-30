@@ -14,6 +14,8 @@ vi.mock('../simpleMode.js', async (original) => {
 
 beforeEach(() => { mode.expert = false; withProvider(); });
 const box = () => composerBox(renderChatPane(chatSession(), { commandCenter: true }));
+const suggestionClasses = (html: string) =>
+  html.match(/<div class="([^"]*)" data-composer-suggestions=/)?.[1].split(/\s+/);
 
 describe('composer effort and suggestions', () => {
   for (const cleanStart of [false, true]) for (const props of [{}, { commandCenter: true }, { surface: 'composer' as const }]) {
@@ -25,7 +27,7 @@ describe('composer effort and suggestions', () => {
       expect(out.match(/data-composer-suggestions/g)).toHaveLength(1);
       const row = out.slice(out.indexOf('data-composer-mode-row'));
       expect(row.indexOf('data-chat-mode-button')).toBeLessThan(row.indexOf('data-composer-suggestions'));
-      expect(row).toContain('composer-suggestions ml-auto shrink-0');
+      expect(suggestionClasses(row)).toEqual(expect.arrayContaining(['composer-suggestions', 'ml-auto', 'shrink-0']));
       // Approvals are one of Mode's options, so no separate approvals chip beside it.
       expect(out).not.toContain('data-asks-first');
       // The folder sits on this bottom row, before Mode, and no longer on the bar.
@@ -49,11 +51,11 @@ describe('composer effort and suggestions', () => {
     mode.expert = true;
     const out = composerBox(renderChatPane(chatSession({ messages: [] }), { commandCenter: true, cleanStart: true }));
     expect(out.match(/data-composer-suggestions/g)).toHaveLength(1);
-    expect(out).toContain('composer-suggestions ml-auto shrink-0');
+    expect(suggestionClasses(out)).toEqual(expect.arrayContaining(['composer-suggestions', 'ml-auto', 'shrink-0']));
     expect(out.indexOf('data-composer-suggestions')).toBeGreaterThan(out.indexOf('data-composer-mode-row'));
     expect(out.indexOf('data-composer-suggestions')).toBeGreaterThan(out.indexOf('data-composer-action'));
   });
-  it('puts suggestions in the Mode row, below the action bar, only in Expert', () => {
+  it('puts the draft analyzer in the Mode row below the action bar in Expert', () => {
     mode.expert = true;
     const out = box();
     expect(out).toContain('data-composer-suggestions');
