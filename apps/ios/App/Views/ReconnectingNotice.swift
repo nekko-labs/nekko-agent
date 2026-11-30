@@ -20,8 +20,9 @@ struct ReconnectingNotice: View {
                 .accessibilityHidden(true)
             }
             .font(.footnote.weight(.medium))
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(name) is reconnecting...")
+            // Plain text to accessibility, as the phone chat's subtitle (#2967): a custom element
+            // this short fails the accessibility audit's hit-region check (#2988).
+            .accessibilityRepresentation { Text("\(name) is reconnecting...") }
             .accessibilityIdentifier("reconnect.title")
             Text("Prompts you send wait on this iPhone.")
                 .font(.footnote)

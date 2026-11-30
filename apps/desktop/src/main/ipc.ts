@@ -155,6 +155,6 @@ export function registerIpc(engine: EngineProcess, isAppWindow: (sender: WebCont
     }
     const model = engine.running ? await engine.call<EngineStatus>(IpcChannels.engineStatus) : null;
     return { agentRunning: engine.running, modelRunning: model?.running ?? false,
-      modelAvailable: Boolean(model?.install.binPath || model?.diffusionInstall?.binPath || model?.mlxInstall?.binPath) };
+      modelAvailable: Boolean(model?.install.binPath || model?.diffusionInstall?.binPath || model?.mlxInstall?.binPath || model?.airllmInstall?.binPath) };
   });
 }

@@ -3,7 +3,6 @@ package com.nekko.android.data
 import com.nekko.protocol.ProtocolCheck
 import com.nekko.protocol.Activity
 import com.nekko.protocol.DenyReason
-import com.nekko.protocol.Appearance
 import com.nekko.protocol.ModelInfo
 import com.nekko.protocol.PublicProvider
 import com.nekko.protocol.RelayState
@@ -46,9 +45,22 @@ data class Computer(
     val connectionDisabled: Boolean? = null,
     /** Which kinds of route this phone dials to reach it (#3346). Saves from before this load as [RouteChoice.AUTO]. */
     val routeChoice: RouteChoice = RouteChoice.AUTO,
+    /**
+     * A computer of this phone's Nekko Cloud account with no pairing (decision 0128): dialed with the account
+     * HELLO, never saved with the pairings, gone on sign-out. Its [relayUrl] and [alts] are its `reach` record's routes.
+     */
+    val fromAccount: Boolean = false,
+    /**
+     * Routes the computer's `reach` record adds to a paired computer (decision 0128), kept in memory only:
+     * the saved pairing is never rewritten, and they go when the record is tombstoned or gone.
+     */
+    val accountRoutes: List<String> = emptyList(),
 ) {
-    /** The addresses this phone dials, in the pairing's order: [routeChoice]'s kinds, or all when that leaves none. */
-    val routes: List<String> get() = routeChoice.filter(listOf(relayUrl) + alts)
+    /**
+     * The addresses this phone dials, in the pairing's order then any the account added: [routeChoice]'s kinds,
+     * or all when that leaves none.
+     */
+    val routes: List<String> get() = routeChoice.filter((listOf(relayUrl) + alts + accountRoutes).distinct())
 }
 
 /** Secret half of a pairing, kept in [SecureStore] only. */
@@ -90,8 +102,6 @@ data class ComputersState(
     val defaults: RemoteDefaults = RemoteDefaults(),
     /** The computer's phone-settable settings (Settings → On <computer>); defaults until it answers. */
     val pcSettings: PcSettings = PcSettings(),
-    /** The connected computer's theme, for "Same as computer"; null until it has said. */
-    val appearance: Appearance? = null,
     val models: Map<String, List<ModelInfo>> = emptyMap(),
     /** Why a provider's models could not be listed, by provider id. */
     val modelErrors: Map<String, String> = emptyMap(),

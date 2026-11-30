@@ -1356,13 +1356,16 @@ impl Turns {
             "noTools": js::truthy(opts.get("noTools")),
         });
         let mut tools = turn::turn_tools(&tool_input);
+        let opted_in = loaded.get("orchestrate") == Some(&Value::Bool(true));
+        let worker = shared.admitted && facts.get(orchestrate_state::WORKER_FACT) == Some(&Value::Bool(true));
+        let coordination =
+            (opted_in && !worker).then(|| orchestrate_state::coordination_reason(&loaded, opts)).flatten();
         let role = if shared.admitted
             && !sandbox
             && !claude_code
             && !crate::connections::offline(&loaded)
             && self.dispatch.get().is_some()
-            && (loaded.get("orchestrate") == Some(&Value::Bool(true))
-                || facts.get(orchestrate_state::WORKER_FACT) == Some(&Value::Bool(true)))
+            && (coordination.is_some() || worker)
         {
             // Admission sends only a subset of settings. Read the same exact
             // capability overrides that the worker router uses, without copying
@@ -1374,8 +1377,8 @@ impl Turns {
         } else {
             None
         };
-        let worker = shared.admitted && facts.get(orchestrate_state::WORKER_FACT) == Some(&Value::Bool(true));
-        if worker {
+        let direct_opt_in = shared.admitted && opted_in && role.is_none();
+        if worker || direct_opt_in {
             tools.retain(|t| !matches!(turn::catalog::name(t), "spawn_agent" | "delegation_targets"));
         } else if role.is_none()
             && let Some(spawn) = tools.iter_mut().find(|t| turn::catalog::name(t) == "spawn_agent")
@@ -1407,6 +1410,67 @@ impl Turns {
         } else {
             None
         };
+        let turn_model = str_at(opts, "modelId").filter(|m| !js::trim(m).is_empty() && *m != "__auto__");
+        // Reuse this snapshot for the harness so the displayed default and the
+        // launch setting cannot disagree if settings change before streaming.
+        let claude_subagent_model = if claude_code {
+            let st = self.settings.clone();
+            let saved = tokio::task::spawn_blocking(move || st.shared()).await.unwrap_or_default();
+            let providers = saved.get("providers").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+            crate::subagent_model::claude_code_env(saved.get("orchestration"), providers, turn_model)
+        } else {
+            None
+        };
+        let mut strategy = if claude_code {
+            json!({"tools": "claude-code", "orchestration": "external"})
+        } else {
+            let tools = if code_mode.is_some() {
+                "code"
+            } else if tools.is_empty() {
+                "none"
+            } else {
+                "list"
+            };
+            let (orchestration, reason) = if worker {
+                ("worker", None)
+            } else if role.is_some() {
+                ("coordinator", coordination)
+            } else if !opted_in {
+                ("direct", Some("off"))
+            } else if coordination.is_none() {
+                ("direct", Some("not-needed"))
+            } else {
+                ("direct", Some("unavailable"))
+            };
+            let mut value = json!({"tools":tools, "orchestration":orchestration});
+            if let Some(reason) = reason {
+                value["reason"] = json!(reason);
+            }
+            value
+        };
+        if let Some(model) = turn_model {
+            strategy["modelId"] = if claude_code {
+                json!(nekko_agent::providers::claude_code::concrete_model_id(model))
+            } else {
+                json!(model)
+            };
+        }
+        let can_delegate = tools
+            .iter()
+            .chain(code_mode.iter().flat_map(|code| code.wrapped.iter()))
+            .any(|tool| turn::catalog::name(tool) == "spawn_agent");
+        if claude_code || can_delegate {
+            let model = if claude_code {
+                claude_subagent_model.as_deref()
+            } else {
+                crate::subagent_model::planned_default(settings.get("orchestration"), turn_model)
+            };
+            if let Some(model) = model {
+                strategy["subagentModelId"] = json!(model);
+            } else {
+                strategy["subagentsDeferred"] = json!(true);
+            }
+        }
         let workspaces: Vec<Value> = if sandbox {
             turn::variants::sandbox_workspaces(&loaded)
         } else {
@@ -1473,6 +1537,16 @@ impl Turns {
         let messages_before = session_value.get("messages").and_then(Value::as_array).map_or(0, Vec::len);
         if !wake {
             turn::apply_turn_input(&mut session_value, opts, nekko_js::now_ms());
+        }
+        if shared.admitted
+            && !wake
+            && facts.get("providerError").is_none_or(|v| v.is_null())
+            && let Some(messages) = session_value["messages"].as_array_mut()
+            && let Some(input) = messages
+                .get_mut(messages_before..)
+                .and_then(|m| m.iter_mut().rfind(|m| str_at(m, "role") == Some("user")))
+        {
+            input["turnStrategy"] = strategy;
         }
         keep_turn_context(&mut session_value, messages_before, parts);
         // Attach fresh role data to this request's user message only. A spawn
@@ -1594,6 +1668,7 @@ impl Turns {
                 &facts["provider"],
                 &mode,
                 str_at(facts, "effort"),
+                claude_subagent_model,
                 wake,
             )
             .await;
@@ -1853,6 +1928,7 @@ impl Turns {
         provider: &Value,
         mode: &str,
         effort: Option<&str>,
+        subagent_model: Option<String>,
         wake: bool,
     ) {
         use crate::harness::{BRIDGE_SERVER, BRIDGE_TOOL, INTERRUPT_GRACE, Wanted, permission_mode, provider_account};
@@ -1908,15 +1984,7 @@ impl Turns {
             effort: effort.filter(|e| *e != "normal").map(str::to_string),
             permission_mode: permission_mode(mode),
             config_dir,
-            subagent_model: {
-                let settings = self.settings.shared();
-                let providers = settings.get("providers").and_then(Value::as_array).cloned().unwrap_or_default();
-                crate::subagent_model::claude_code_env(
-                    settings.get("orchestration").filter(|o| !o.is_null()),
-                    &providers,
-                    str_at(opts, "modelId"),
-                )
-            },
+            subagent_model,
         };
         let same_account = |s: &Value| str_at(s, "claudeCodeAccount") == account.as_deref();
         let set_account = |obj: &mut serde_json::Map<String, Value>| match &account {
@@ -2001,18 +2069,24 @@ impl Turns {
                 }
                 persist(store, session, incognito).await;
             }
+            // A cold start says nothing for seconds (hooks, the user's MCP servers): name the wait.
+            hub.publish(
+                "agent:event",
+                json!({ "type": "claude_code_phase", "sessionId": session_id, "phase": "launching" }),
+                false,
+            );
             match nekko_harness::Session::spawn(spec) {
                 Ok(mut child) => {
                     // How many background tasks it runs, for the chat to show between turns.
                     let harness = Arc::downgrade(&self.harness);
                     let hub = lock(&self.wakes).get(&session_id).map(|(_, hub)| hub.clone());
                     let id = session_id.clone();
-                    child.on_background_change(move |n, watchers| {
+                    child.on_background_change(move |n, watchers, names| {
                         if let Some(h) = harness.upgrade() {
                             h.note_background(&id, n, watchers);
                         }
                         if let Some(hub) = &hub {
-                            let event = json!({ "type": "claude_code_background", "sessionId": id, "tasks": n });
+                            let event = json!({ "type": "claude_code_background", "sessionId": id, "tasks": n, "names": names });
                             hub.publish("agent:event", event, false);
                         }
                     });

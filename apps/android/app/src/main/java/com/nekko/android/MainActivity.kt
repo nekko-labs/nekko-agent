@@ -60,8 +60,7 @@ class MainActivity : FragmentActivity() {
         }
         setContent {
             val choice by app.themePrefs.choice.collectAsStateWithLifecycle()
-            val computer by repo.appearance.collectAsStateWithLifecycle()
-            val look = ThemeResolver.resolve(choice, computer, isSystemInDarkTheme())
+            val look = ThemeResolver.resolve(choice, isSystemInDarkTheme())
             // The Spooky theme's October icon (#2118): switched when the app goes to the background.
             spookyTheme = look.preset?.id == SpookyIcon.PRESET
             // Status and navigation bar icons follow the app's theme, not only the phone's.
@@ -187,6 +186,7 @@ class MainActivity : FragmentActivity() {
                 // Any chat link sets or drops the pending Always allow (taken by that chat's card).
                 if (link is DeepLink.Chat) (application as NekkoApp).alwaysAllow.opened(link.id, link.alwaysAllow)
                 // OpenRouter's sign-in came back: the key is fetched and checked while Phone chats opens.
+                if (link is DeepLink.CloudCallback) (application as NekkoApp).finishCloudSignIn(link.raw)
                 if (link is DeepLink.OpenRouterKey) (application as NekkoApp).let { app -> app.appScope.launch { app.phoneChats.finishOpenRouterSignIn(link.raw) } }
                 incomingLink.value = link
             }

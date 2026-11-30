@@ -8,10 +8,13 @@
 
 use crate::capacity::{FitRequest, Hardware, PlanOptions, compute_fit};
 use crate::launch::{
-    Companions, build_args, diffusion_args, explain_load_error, is_missing_dll_exit, missing_dll_message, mlx_args,
-    resolve_companions, unsupported_load_reason,
+    Companions, build_args, diffusion_args, explain_load_error, is_missing_dll_exit, lora_args, missing_dll_message,
+    mlx_args, mlx_dflash2_args, resolve_companions, unsupported_load_reason,
 };
-use crate::library::{default_context_tokens, model_facts_for};
+use crate::library::{
+    default_context_tokens, dependent_weights, gguf_is_dependent_now, model_facts_for, validate_lora_pair,
+    validate_mlx_dflash2_pair,
+};
 use crate::load_check::{EngineInUse, Level, load_check};
 use crate::{BoxFuture, num};
 use nekko_tools::path::native as path;
@@ -22,6 +25,7 @@ use std::time::Duration;
 
 /// A cold start of a large model off a slow disk is genuinely slow.
 const LOAD_BUDGET_SECS: u64 = 600;
+const AIRLLM_LOAD_BUDGET_SECS: u64 = 4 * 3600;
 const SWEEP_INTERVAL: Duration = Duration::from_secs(30);
 const SYNC_INTERVAL: Duration = Duration::from_secs(3);
 /// How long the GPU reading gets to catch up before a load is measured.
@@ -79,6 +83,15 @@ pub trait Env: Send + Sync {
     /// The flags a `llama-server` binary accepts.
     fn flags(&self, bin: String) -> BoxFuture<Arc<HashSet<String>>>;
     fn work_dir(&self) -> Option<String>;
+    /// AirLLM's server script and the folder every model's split layers live in.
+    fn airllm_paths(&self) -> Option<(String, String)> {
+        None
+    }
+    /// Free bytes on the disk that holds `dir`.
+    fn disk_free(&self, dir: &str) -> Option<f64> {
+        let _ = dir;
+        None
+    }
     fn companions_dir(&self, model_id: &str) -> Option<String>;
     fn image_companions_dir(&self) -> Option<String>;
     /// Copy the Visual C++ runtime beside a binary when Windows lacks it.
@@ -314,7 +327,7 @@ fn js_eq(a: Option<&Value>, b: Option<&Value>) -> bool {
 
 /// A reload with the same settings is not a reload (`sameParams`).
 fn same_params(a: &Value, b: &Value) -> bool {
-    const KEYS: [&str; 21] = [
+    const KEYS: [&str; 23] = [
         "contextTokens",
         "gpuLayers",
         "kvCacheDtype",
@@ -330,12 +343,14 @@ fn same_params(a: &Value, b: &Value) -> bool {
         "seed",
         "speculative",
         "draftModelId",
+        "adapterModelId",
         "cpuMoeLayers",
         "cpuFfnLayers",
         "moeCacheMiB",
         "kvOnGpu",
         "lazyTables",
         "threadsBatch",
+        "airllmCompression",
     ];
     let diffusion = |v: &Value| nekko_js::stringify(v.get("diffusion").filter(|d| !d.is_null()).unwrap_or(&json!({})));
     KEYS.iter().all(|k| js_eq(a.get(*k), b.get(*k))) && diffusion(a) == diffusion(b)
@@ -350,6 +365,10 @@ fn placement_for(
     let total = model.get("layers").filter(|l| !l.is_null()).cloned();
     if model.get("format").and_then(Value::as_str) == Some("mlx") {
         return (total.clone(), total, Some("gpu"));
+    }
+    // AirLLM holds one layer at a time; the rest stays on disk.
+    if model.get("format").and_then(Value::as_str) == Some("safetensors") {
+        return (total, None, Some(if gpu_capable { "gpu" } else { "cpu" }));
     }
     if model.get("modality").and_then(Value::as_str) == Some("image") {
         let d = params.get("diffusion");
@@ -753,37 +772,99 @@ impl ModelServer {
         }
         let caching = self.env.prompt_caching();
         let existing = get(&self.state.lock().unwrap().children, id).cloned();
-        if let Some(existing) = existing {
-            if same_params(&existing.params, &params) && existing.prompt_caching == Some(caching) {
-                let now = self.env.now();
-                let mut s = self.state.lock().unwrap();
-                let entry = get_mut(&mut s.children, id).expect("there");
-                entry.last_used_at = now;
-                // The TTL is residency policy: it applies without a reload.
-                let mut p = entry.params.as_object().cloned().unwrap_or_default();
-                match params.get("ttlSeconds") {
-                    Some(t) => {
-                        p.insert("ttlSeconds".into(), t.clone());
-                    }
-                    None => {
-                        p.shift_remove("ttlSeconds");
-                    }
+        if let Some(existing) = &existing
+            && same_params(&existing.params, &params)
+            && existing.prompt_caching == Some(caching)
+        {
+            let now = self.env.now();
+            let mut s = self.state.lock().unwrap();
+            let entry = get_mut(&mut s.children, id).expect("there");
+            entry.last_used_at = now;
+            // The TTL is residency policy: it applies without a reload.
+            let mut p = entry.params.as_object().cloned().unwrap_or_default();
+            match params.get("ttlSeconds") {
+                Some(t) => {
+                    p.insert("ttlSeconds".into(), t.clone());
                 }
-                entry.params = Value::Object(p);
-                return reply(true, format!("{id} is already loaded."));
+                None => {
+                    p.shift_remove("ttlSeconds");
+                }
             }
-            self.unload(id).await;
+            entry.params = Value::Object(p);
+            return reply(true, format!("{id} is already loaded."));
         }
 
         let Some(model) = self.env.find_model(id.to_string()).await else {
             return reply(false, format!("{id} is not in the library."));
         };
         let image = model.get("modality").and_then(Value::as_str) == Some("image");
-        let mlx = model.get("format").and_then(Value::as_str) == Some("mlx");
+        let airllm = model.get("format").and_then(Value::as_str) == Some("safetensors");
+        // Neither MLX nor AirLLM reads a GGUF: none of llama.cpp's rules apply.
+        let mlx = airllm || model.get("format").and_then(Value::as_str) == Some("mlx");
+        let reject = |message: String| {
+            self.set_error(id, &message);
+            reply(false, message)
+        };
+        if dependent_weights(&model) {
+            return reject(unsupported_load_reason(&model).expect("dependent weights are not standalone"));
+        }
+        if !mlx && gguf_is_dependent_now(&model) {
+            return reject("These weights contain an adapter, not a standalone model. Refresh the library and select a compatible base.".into());
+        }
+        let adapter_path = match params.get("adapterModelId") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(adapter_id)) if !adapter_id.trim().is_empty() && adapter_id != id => {
+                let Some(adapter) = self.env.find_model(adapter_id.clone()).await else {
+                    return reject(format!("The selected LoRA adapter {adapter_id} is not in the library."));
+                };
+                match validate_lora_pair(&model, &adapter) {
+                    Ok(path) => Some(path),
+                    Err(e) => return reject(e),
+                }
+            }
+            _ => return reject("Select a distinct LoRA adapter by its library ID.".into()),
+        };
+        let is_dflash2 = |m: &Value| m["format"] == "mlx" && m["modality"] == "draft";
+        if is_dflash2(&model) {
+            let message = unsupported_load_reason(&model).expect("draft models are not standalone");
+            self.set_error(id, &message);
+            return reply(false, message);
+        }
+        // Inspect the explicitly selected draft before choosing a runtime or
+        // evicting other models. Ordinary drafts retain their old fallback.
+        let draft_id = params.get("draftModelId").filter(|d| nekko_js::truthy(Some(d))).map(nekko_js::display);
+        let draft = match &draft_id {
+            Some(d) => self.env.find_model(d.clone()).await,
+            None => None,
+        };
+        if params["speculative"] != false {
+            if draft.as_ref().is_some_and(|d| dependent_weights(d) || gguf_is_dependent_now(d)) {
+                return reject("An adapter cannot be used as a speculative draft model.".into());
+            }
+            if adapter_path.is_some() && draft_id.is_some() {
+                return reject(
+                    "LoRA pairing cannot be combined with a speculative draft. Select no draft and try again.".into(),
+                );
+            }
+        }
+        let dflash2 =
+            draft.as_ref().filter(|d| is_dflash2(d)).filter(|_| params.get("speculative") != Some(&Value::Bool(false)));
+        let target_path = text(model.get("path"));
+        if let Some(draft) = dflash2
+            && (image || !mlx || !validate_mlx_dflash2_pair(&target_path, &text(draft.get("path"))))
+        {
+            let message = "The selected MLX DFlash2 draft requires a matching stock Qwen3.8-27B MLX target.";
+            self.set_error(id, message);
+            return reply(false, message);
+        }
         let engine = self
             .env
             .engine(if image {
                 "diffusion"
+            } else if dflash2.is_some() {
+                "mlx-dflash2"
+            } else if airllm {
+                "airllm"
             } else if mlx {
                 "mlx"
             } else {
@@ -793,6 +874,12 @@ impl ModelServer {
         let Some(Engine { bin, in_use }) = engine else {
             let message = if image {
                 "Install stable-diffusion.cpp from Model Server to run this image-generation model.".to_string()
+            } else if dflash2.is_some() {
+                "MLX DFlash2 requires an Apple Silicon Mac with mlx_vlm.server (mlx-vlm 0.8.1) on the daemon's PATH."
+                    .to_string()
+            } else if airllm {
+                unsupported_load_reason(&model)
+                    .unwrap_or_else(|| "Install AirLLM from Model Server to run this model.".into())
             } else if mlx {
                 if nekko_js::truthy(model.get("mlxRunnable")) {
                     "Install MLX from Model Server to run this model.".to_string()
@@ -819,6 +906,17 @@ impl ModelServer {
                 return reply(false, check.reason);
             }
             self.say(check.reason);
+        }
+        let adapter_args = if let Some(path) = &adapter_path {
+            match lora_args(path, self.env.flags(bin.clone()).await.as_ref()) {
+                Ok(args) => Some(args),
+                Err(e) => return reject(e),
+            }
+        } else {
+            None
+        };
+        if existing.is_some() {
+            self.unload(id).await;
         }
         if !mlx {
             let copied = self.env.vc_runtime(&path::dirname(&bin));
@@ -910,10 +1008,8 @@ impl ModelServer {
 
         // A draft model must be the same kind of file as its target.
         let mut draft_path = None;
-        if let Some(draft_id) = params.get("draftModelId").filter(|d| nekko_js::truthy(Some(d))) {
-            let draft_id = nekko_js::display(draft_id);
-            let draft = self.env.find_model(draft_id.clone()).await;
-            match draft {
+        if let Some(draft_id) = draft_id {
+            match &draft {
                 Some(d) if (d.get("format").and_then(Value::as_str) == Some("mlx")) == mlx => {
                     draft_path = Some(text(d.get("path")));
                 }
@@ -932,7 +1028,39 @@ impl ModelServer {
                     }),
                 )
             };
-        let args = if image {
+        // AirLLM's first load of a model splits it into one file per layer:
+        // about the model's size again, less when compressed.
+        let mut airllm_paths = None;
+        if airllm {
+            let Some((script, root)) = self.env.airllm_paths() else {
+                return reject("Install AirLLM from Model Server to run this model.".into());
+            };
+            let layers = path::join(&[&root, &crate::airllm::layer_key(id)]);
+            let compression = crate::launch::airllm_compression(&params);
+            let ready = std::path::Path::new(&path::join(&[&layers, &format!("{compression}.ready")])).is_file();
+            let size = model.get("sizeBytes").and_then(Value::as_f64).unwrap_or(0.0);
+            let need = crate::airllm::split_bytes(size, compression) * 1.05;
+            if !ready
+                && let Some(free) = self.env.disk_free(&root)
+                && free < need
+            {
+                return reject(format!(
+                    "Preparing {} for AirLLM splits it into layers once, which needs about {} free on the disk with the engine folder; {} is free.",
+                    text(model.get("name")),
+                    gib(need),
+                    gib(free)
+                ));
+            }
+            if !ready {
+                self.say(format!(
+                    "{id}: the first AirLLM load splits the model into layers; this can take a long time."
+                ));
+            }
+            airllm_paths = Some((script, layers));
+        }
+        let args = if let Some((script, layers)) = &airllm_paths {
+            Ok(crate::launch::airllm_args(&model, DAEMON_PORT, &params, script, layers))
+        } else if image {
             let mut m = model.clone();
             let mut preset = m.get("preset").and_then(Value::as_object).cloned().unwrap_or_default();
             nekko_js::spread_into(&mut preset, &params);
@@ -943,11 +1071,14 @@ impl ModelServer {
                 self.env.companions_dir(id).as_deref(),
                 self.env.image_companions_dir().as_deref(),
             )
+        } else if let Some(draft) = dflash2 {
+            Ok(mlx_dflash2_args(&target_path, DAEMON_PORT, &text(draft.get("path"))))
         } else if mlx {
             Ok(mlx_args(&model, DAEMON_PORT, &params, draft_path.as_deref()))
         } else {
             let flags = self.env.flags(bin.clone()).await;
             companions.draft_model = draft_path.clone();
+            companions.draft_arch = draft.as_ref().and_then(|d| d["architecture"].as_str()).map(str::to_string);
             let mut p = params.as_object().cloned().unwrap_or_default();
             match &context {
                 Some(c) if !c.is_null() => {
@@ -957,7 +1088,14 @@ impl ModelServer {
                     p.shift_remove("contextTokens");
                 }
             }
-            Ok(build_args(&model, DAEMON_PORT, &Value::Object(p), &companions, &|f| flags.contains(f), caching))
+            if adapter_args.is_some() {
+                // Automatic speculation was not validated with a LoRA attached.
+                p.insert("speculative".into(), Value::Bool(false));
+            }
+            let mut args =
+                build_args(&model, DAEMON_PORT, &Value::Object(p), &companions, &|f| flags.contains(f), caching);
+            args.extend(adapter_args.into_iter().flatten());
+            Ok(args)
         };
         let args = match args {
             Ok(a) => a,
@@ -997,10 +1135,26 @@ impl ModelServer {
             "healthPath": if image { "/v1/models" } else { "/health" },
         });
         let mut spec = spec.as_object().cloned().unwrap_or_default();
-        if !image {
+        if dflash2.is_some() {
+            // mlx-vlm reports HTTP 200 during background preload and will
+            // report model_ready even if it fell back to target-only decoding.
+            spec.insert("healthExpect".into(), json!("\"model_ready\":true"));
+            spec.insert("healthReadyLog".into(), json!("Drafter ready; speculative decoding enabled."));
+            spec.insert("upstreamModel".into(), json!(target_path));
+            spec.insert("env".into(), json!({ "HF_HUB_OFFLINE": "1" }));
+        } else if !image {
+            if mlx {
+                // mlx_lm maps this name to its launch-time --model directory;
+                // the AirLLM script answers to the same name.
+                spec.insert("upstreamModel".into(), json!("default_model"));
+            }
+            if airllm {
+                spec.insert("env".into(), json!({ "HF_HUB_OFFLINE": "1", "PYTHONUNBUFFERED": "1" }));
+            }
             spec.insert("healthExpect".into(), json!("\"ok\""));
         }
-        spec.insert("budgetSecs".into(), json!(LOAD_BUDGET_SECS));
+        // Splitting a large model into layers the first time takes far longer than any other load.
+        spec.insert("budgetSecs".into(), json!(if airllm { AIRLLM_LOAD_BUDGET_SECS } else { LOAD_BUDGET_SECS }));
         let spawned_at = self.env.now();
         // The load races its watch: progress and graphics memory every tick,
         // and overload protection, which drops the spawn (killing the half
@@ -1333,6 +1487,9 @@ impl ModelServer {
         let Some(model) = self.env.find_model(requested.to_string()).await else {
             return json!({ "ok": false, "status": 404, "message": format!("No model named {requested}. Check /v1/models.") });
         };
+        if dependent_weights(&model) {
+            return json!({ "ok": false, "status": 400, "message": unsupported_load_reason(&model) });
+        }
         if (model.get("modality").and_then(Value::as_str) == Some("image")) != image {
             let message = if image {
                 "This endpoint needs an image-generation model."
@@ -1365,15 +1522,19 @@ impl ModelServer {
         self.sync().await;
         let models = self.env.list_models().await;
         let loaded: HashSet<String> = self.loaded_ids().into_iter().collect();
-        let data: Vec<Value> = models.iter().map(|m| model_row(m, loaded.contains(&text(m.get("id"))))).collect();
+        let data: Vec<Value> = models
+            .iter()
+            .filter(|m| !dependent_weights(m))
+            .map(|m| model_row(m, loaded.contains(&text(m.get("id")))))
+            .collect();
         json!({ "object": "list", "data": data })
     }
 
     /// `GET /v1/models/{id}` (`routerModel`).
     pub async fn router_model(&self, id: &str) -> Value {
         match self.env.find_model(id.to_string()).await {
-            Some(m) => model_row(&m, get(&self.state.lock().unwrap().children, id).is_some()),
-            None => Value::Null,
+            Some(m) if !dependent_weights(&m) => model_row(&m, get(&self.state.lock().unwrap().children, id).is_some()),
+            _ => Value::Null,
         }
     }
 

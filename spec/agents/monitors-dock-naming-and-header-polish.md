@@ -46,6 +46,15 @@ User intent (Philip): "In the local models, change the settings and load to be i
 
 Not verified: packaged app and a real engine.
 
+## Local models monitor: Recent only, by name (2026-11-28)
+
+User intent (Philip): "In the local models monitor, remove the starred models section. In the recent ones, simplify and just show the name, remove the second detail line." This replaces the Starred half of *Starred and Recent* above.
+
+- **No Starred group** `[implemented; unit-tested]`. The monitor no longer lists starred models, and its rows (loaded and recent) have no star toggle. Stars themselves are unchanged and still drive the model picker's Starred section.
+- **Recent rows are the name alone** `[implemented; unit-tested]`. Each Recent row shows the model's name with its **Settings** and **Load** icons; the line of kind, parameter size, quantization and file size under it is gone. Recent still holds up to 3 models, newest first, never a loaded one; a starred model now shows in Recent like any other.
+
+Not verified: packaged app and a real engine.
+
 ## Task systems, Agent Monitor Tasks and focus-mode clean start (2026-10-16)
 
 - **Implemented: source priority.** The system prompt (`crates/nekko-context/src/prompt.rs`) tells the agent to use workspace folders first, then connected connectors, and only then CLI tools, unless the task is to run something.
@@ -78,3 +87,14 @@ User intent (Philip): nothing in a monitor wears a button box; the header's mini
 
 Not verified: packaged app, native window chrome, real runner and provider data (the fixture is synthetic).
 
+
+## Height resize above and below the wall (2026-11-26)
+
+User intent (Philip): when the monitors dock sits at the top or bottom, it gets the same kind of resize bar the side positions have, to make it taller or shorter.
+
+- **Edge handle** `[implemented; unit-tested; renderer-verified in an isolated fixture]`. Docked at the top or bottom, the dock's edge facing the wall is a horizontal handle: the same thin accent grip as the side handle, shown on hover, focus or drag, with a row-resize cursor. Dragging it moves the dock's ceiling. Left and right docks keep their width handle; there is only ever one.
+- **Limits.** The dock stays as tall as its monitors, up to the dragged height, so a short dock never gains empty space. The default ceiling is 360px (unchanged), the smallest is 120px, and it grows only until every monitor in the row shows its whole body, leaving the wall at least 240px. A drag within 20px of 360px snaps to it.
+- **Keyboard and reset.** The handle is a focusable separator: Arrow Up and Down move the edge 24px in the direction they point, Home or a double-click returns to 360px.
+- **Not saved.** Like the side width, the height is local to the mounted view and resets when the dock remounts. Narrow layouts (under 768px) keep their fixed height and show no handle.
+
+Not verified: packaged app, native window chrome, real provider data (the fixture is synthetic).

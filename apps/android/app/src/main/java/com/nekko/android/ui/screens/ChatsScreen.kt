@@ -27,6 +27,11 @@ import com.nekko.android.ui.chat.RowChip
 import androidx.compose.material.icons.filled.Outbox
 import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.semantics.selected
@@ -143,7 +148,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
-import com.nekko.protocol.ChatSearch
+import com.nekko.protocol.FinderSearch
+import com.nekko.android.data.FinderTexts
 import com.nekko.android.ui.components.StatusGlyph
 import com.nekko.android.ui.components.StatusGlyphIcon
 import com.nekko.android.ui.components.Tone
@@ -210,6 +216,8 @@ fun ChatsScreen(
     onOpenPhone: (String?) -> Unit = {},
     /** The view menu's Customize… (#2426). */
     onCustomize: (() -> Unit)? = null,
+    /** The welcome's Connect with Nekko Cloud (decision 0128). */
+    onCloud: () -> Unit = {},
 ) {
     val s by repo.state.collectAsStateWithLifecycle()
     val outbox by repo.outbox.state.collectAsStateWithLifecycle()
@@ -268,7 +276,9 @@ fun ChatsScreen(
     val phoneName = stringResource(R.string.chats_this_phone)
     val all = remember(s, phoneState, filter, phoneName) {
         AllChats.of(
-            s, phoneState?.chats.orEmpty(), phoneState?.running.orEmpty(), phoneState?.providers?.isNotEmpty() == true,
+            // This phone's chats and place only while its beta setting is on (PhoneCloudBeta).
+            s, phoneState?.takeIf { it.available }?.chats.orEmpty(), phoneState?.takeIf { it.available }?.running.orEmpty(),
+            phoneState?.let { it.available && it.providers.isNotEmpty() } == true,
             filter.ifEmpty { null }, phoneName,
         )
     }
@@ -314,13 +324,22 @@ fun ChatsScreen(
     val needsYou = remember(all, view) {
         if (view.groupBy == ChatListView.GroupBy.STATUS) emptyList() else all.chats.filter { !it.archived && all.activity[it.id] == Activity.NEEDS_YOU }
     }
-    // Search: every word, any case or accent, in the title, first prompt or last reply, archived chats too.
+    // Search: every word, any case or accent, in the title, first prompt or last reply, archived chats too,
+    // and in what the chats said once their computer sends it (#3448): the row then shows the line that matched.
     var query by rememberSaveable { mutableStateOf("") }
     // Search chats, from the computer menu: a field under the top bar (the mode pill steps away) until closed.
     var searching by rememberSaveable { mutableStateOf(false) }
     val closeSearch = { query = ""; searching = false }
     BackHandler(enabled = searching, onBack = closeSearch)
-    val found = remember(all, query) { if (query.isBlank()) emptyList() else ChatSearch.matches(all.chats.filter { it.isVisible }, query) }
+    val finderTexts = remember(repo) { FinderTexts() }
+    val texts by finderTexts.texts.collectAsStateWithLifecycle()
+    val searchKey = all.chats.joinToString(",") { "${it.id}:${it.updatedAt}" }
+    LaunchedEffect(finderTexts, query.isNotBlank(), searchKey, onlineKey) {
+        if (query.isBlank()) return@LaunchedEffect
+        // Each computer is asked about its own chats only, over its own connection, while someone searches.
+        for (pc in all.shown) repo.callerFor(pc.id)?.let { finderTexts.load(pc.id, all.on(pc.id).filter { it.isVisible }, it) }
+    }
+    val found = remember(all, query, texts) { if (query.isBlank()) emptyList() else FinderSearch.hits(all.chats.filter { it.isVisible }, query, texts) }
     val restore: (SessionSummary) -> Unit = { chat ->
         actionError = null
         onOwner(chat) { scope.launch {
@@ -510,7 +529,7 @@ fun ChatsScreen(
                 if (!s.ready) {
                     Box(Modifier.fillMaxSize().padding(padding))
                 } else if (active == null) {
-                    Welcome(onPair, Modifier.padding(padding), onSkipFirstRun)
+                    Welcome(onPair, onCloud, Modifier.padding(padding), onSkipFirstRun)
                 } else {
                     PullToRefreshBox(
                         isRefreshing = pulling,
@@ -575,9 +594,17 @@ fun ChatsScreen(
                                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                                     }
                                 }
-                                itemsIndexed(found, key = { _, it -> "found:${it.id}" }) { _, summary ->
-                                    if (summary.archived) ArchivedRow(summary, onLongClick = { pressDone(summary) }) { openChat(summary) }
-                                    else activeRow(summary)
+                                itemsIndexed(found, key = { _, it -> "found:${it.chat.id}" }) { _, hit ->
+                                    val summary = hit.chat
+                                    Column {
+                                        if (summary.archived) ArchivedRow(summary, onLongClick = { pressDone(summary) }) { openChat(summary) }
+                                        else activeRow(summary)
+                                        // Where the words were found, when the title alone doesn't say (#3448).
+                                        hit.snippet?.let { line ->
+                                            Text(line, style = MaterialTheme.typography.bodySmall, color = p.inkSoft, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(start = 40.dp, end = 16.dp, bottom = 6.dp).testTag("chats.row.snippet"))
+                                        }
+                                    }
                                 }
                             } else if (all.chats.isEmpty()) {
                                 item(key = "empty") {
@@ -1445,53 +1472,62 @@ private fun ArchivedRow(s: SessionSummary, onLongClick: () -> Unit, onClick: () 
     }
 }
 
-/** No computer yet: say what the app does and how to start. */
+/**
+ * No computer yet: what the app does, and the two ways to reach a computer (decision 0128): sign in to
+ * Nekko Cloud and every computer on the account shows up with no pairing, or pair over Tailscale.
+ */
 @Composable
-private fun Welcome(onPair: () -> Unit, modifier: Modifier = Modifier, onSkipFirstRun: (() -> Unit)? = null) {
+private fun Welcome(onPair: () -> Unit, onCloud: () -> Unit, modifier: Modifier = Modifier, onSkipFirstRun: (() -> Unit)? = null) {
     val p = Nekko.palette
+    val cloud = (LocalContext.current.applicationContext as? com.nekko.android.NekkoApp)?.cloud
+    val signedIn = cloud?.view?.collectAsStateWithLifecycle()?.value?.signedIn == true
     Column(
-        modifier.fillMaxSize().padding(horizontal = 24.dp),
-        verticalArrangement = Arrangement.Center,
+        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (onSkipFirstRun != null) {
-            StepLabel(2)
-            Spacer(Modifier.height(16.dp))
-        }
-        Box(
-            Modifier.size(72.dp).clip(RoundedCornerShape(20.dp)).background(p.accentSoft),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(Icons.Filled.QrCode2, contentDescription = null, tint = p.accent, modifier = Modifier.size(36.dp))
-        }
-        Spacer(Modifier.height(16.dp))
+        if (onSkipFirstRun != null) StepLabel(2)
         Text(stringResource(R.string.chats_intro_title), style = MaterialTheme.typography.headlineSmall, color = p.ink, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(8.dp))
         Text(
             stringResource(R.string.chats_welcome_body),
             style = MaterialTheme.typography.bodyLarge,
             color = p.inkSoft,
             textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(24.dp))
-        Button(onClick = onPair, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-            Icon(Icons.Filled.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.size(8.dp))
-            Text(stringResource(R.string.chats_pair_title))
+        WelcomeCard {
+            Text(stringResource(R.string.welcome_cloud_title), style = MaterialTheme.typography.titleMedium, color = p.ink)
+            Text(stringResource(R.string.welcome_cloud_body), style = MaterialTheme.typography.bodyMedium, color = p.inkSoft)
+            Button(onClick = onCloud, modifier = Modifier.fillMaxWidth().height(48.dp).testTag("welcome.cloud")) {
+                Icon(Icons.Outlined.Cloud, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(8.dp))
+                Text(stringResource(if (signedIn) R.string.welcome_cloud_open else R.string.cloud_sign_in_title))
+            }
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            stringResource(R.string.chats_welcome_scan),
-            style = MaterialTheme.typography.bodySmall,
-            color = p.inkFaint,
-            textAlign = TextAlign.Center,
-        )
+        WelcomeCard {
+            Text(stringResource(R.string.welcome_tailscale_title), style = MaterialTheme.typography.titleMedium, color = p.ink)
+            Text(stringResource(R.string.welcome_tailscale_body), style = MaterialTheme.typography.bodyMedium, color = p.inkSoft)
+            OutlinedButton(onClick = onPair, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                Icon(Icons.Filled.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(8.dp))
+                Text(stringResource(R.string.chats_pair_title))
+            }
+            Text(stringResource(R.string.chats_welcome_scan), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+        }
         if (onSkipFirstRun != null) {
-            Spacer(Modifier.height(8.dp))
             TextButton(onClick = onSkipFirstRun, modifier = Modifier.testTag("firstRun.skip")) { Text(stringResource(R.string.chats_skip)) }
         }
-        Spacer(Modifier.height(80.dp))
+        Spacer(Modifier.height(56.dp))
     }
+}
+
+@Composable
+private fun WelcomeCard(content: @Composable ColumnScope.() -> Unit) {
+    val p = Nekko.palette
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.surface).border(1.dp, p.line, RoundedCornerShape(16.dp)).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        content = content,
+    )
 }
 
 /**

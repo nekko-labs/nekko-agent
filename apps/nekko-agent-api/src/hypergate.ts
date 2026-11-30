@@ -4,16 +4,23 @@ import { authenticate } from './auth.js';
 import type { Features } from './features.js';
 import { fields, isSetup } from './hypergate-format.js';
 
+/**
+ * Who may use Hypergate's cloud features while they are staff-only. A verified company mailbox
+ * qualifies without an individual rollout flag; the explicit staff roster covers employees who
+ * use an approved alternate address.
+ */
+export async function hypergateAllowed(db: Db, features: Features, userId: string): Promise<boolean> {
+  const {rows} = await db.query<{email:string}>('select lower(email) as email from users where id=$1 and email_verified=true',[userId]);
+  const email=rows[0]?.email;
+  return !!email && (features.staff.has(email) || /^[^@\s]+@nekkolabs\.com$/.test(email));
+}
+
 export function registerHypergate(app: FastifyInstance, db: Db, features: Features, rateLimit: { max: number; timeWindow: number }) {
   app.route({ method: ['GET','PUT'], url: '/v1/hypergate/setup', config: { rateLimit }, handler: async (req, reply) => {
     reply.header('cache-control','no-store');
     const user = await authenticate(db, req);
     if (!user) return reply.code(401).send({error:'unauthenticated'});
-    // A verified company mailbox qualifies without an individual rollout flag. Also honor
-    // the explicit staff roster for employees who use an approved alternate address.
-    const {rows: staff} = await db.query<{email:string}>('select lower(email) as email from users where id=$1 and email_verified=true',[user.userId]);
-    const email=staff[0]?.email;
-    if (!email || !(features.staff.has(email) || /^[^@\s]+@nekkolabs\.com$/.test(email))) return reply.code(403).send({error:'coming-soon'});
+    if (!(await hypergateAllowed(db, features, user.userId))) return reply.code(403).send({error:'coming-soon'});
     const columns = 'revision, updated_at as "updatedAt", setup';
     if (req.method === 'GET') {
       const { rows } = await db.query('select '+columns+' from hypergate_setups where user_id=$1',[user.userId]);

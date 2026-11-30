@@ -28,6 +28,8 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     var onOpen: ((_ sessionId: String) -> Void)?
     var onFocusComputer: ((String) -> Void)?
     var onOpenTag: ((String) -> Void)?
+    /// A runner alert's tap: that computer's page (nil: the active computer's).
+    var onOpenComputer: ((String?) -> Void)?
     var onRemote: ((NativeNotificationInfo) -> Void)?
     var wants: (PushKind) -> Bool = { _ in true }
     /// Read at submission time, never an enqueued per-computer count. Nil leaves APNs alone.
@@ -131,6 +133,20 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         submit(content, identifier: "\(computerId).\(e.sessionId).\(UUID().uuidString)")
     }
 
+    /// A fleet runner alert while connected out of sight. Every Mac in the organization sends
+    /// the same one, so its identifier is the alert's tag and a second copy replaces the first.
+    /// A tap opens the computer's page, where its CI runners are.
+    func postRunner(id: String, title: String, body: String, computerId: String, hideContent: Bool) {
+        let tag = E2E.runnerTag(id)
+        let content = UNMutableNotificationContent()
+        content.threadIdentifier = "nekko.runners"
+        content.title = hideContent || title.isEmpty ? String(localized: "CI runner alert") : title
+        content.body = hideContent || body.isEmpty ? String(localized: "A Mac in your organization needs a look.") : body
+        content.sound = .default
+        content.userInfo = ["kind": PushKind.runner.rawValue, "tag": tag, "computerId": computerId]
+        submit(content, identifier: "nekko.runner.\(tag)")
+    }
+
     /// *Send a test notification* when the relay can't push: shown by the app, in a second.
     func postTest(computer: String) {
         let content = UNMutableNotificationContent()
@@ -204,6 +220,11 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let info = NativeNotificationInfo(response.notification.request.content.userInfo)
         if response.notification.request.trigger is UNPushNotificationTrigger { await remoteReceived(info) }
+        if info.kind == PushKind.runner.rawValue {
+            // A pushed one has no computer: the one in use, whose page lists the fleet too.
+            await openComputer(info.computerId)
+            return
+        }
         guard let sid = info.sessionId else {
             if let tag = info.tag { await openTag(tag) }
             return
@@ -225,6 +246,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     private func remoteReceived(_ info: NativeNotificationInfo) { onRemote?(info) }
     private func focusComputer(_ id: String) { onFocusComputer?(id) }
     private func openTag(_ tag: String) { onOpenTag?(tag) }
+    private func openComputer(_ id: String?) { onOpenComputer?(id) }
 
     private func answer(_ sessionId: String, _ callId: String, allow: Bool) async {
         await onApprove?(sessionId, callId, allow)

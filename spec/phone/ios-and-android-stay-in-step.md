@@ -49,6 +49,7 @@ Both implementations use scoped counts and initial English `status`, `send to NA
 | Nekko in the car: voice-first, active work, Results of voice commands ([spec](carplay.md)) | CarPlay app built 2026-11-14 ([#2781](https://github.com/nekko-labs/nekko-agent/issues/2781)): Linux-tested logic, not yet in CarPlay Simulator; waits on Apple's entitlement | Android Auto as a messaging app through notifications (2026-11-17): a finished reply read aloud in the car, with Reply. No Work list, Results, Allow/Deny or Stop: Android Auto has no category for a voice agent | [#2782](https://github.com/nekko-labs/nekko-agent/issues/2782) |
 | GitHub star ask under the 10th and 50th reply ([spec](../platform/github-star-ask.md)) | Built 2026-11-09 ([#2423](https://github.com/nekko-labs/nekko-agent/issues/2423)): inline card, link to the repository only, verified in Native iOS CI, not on a device | Built 2026-11-09: inline card, link to the repository only, emulator-verified, not on a physical phone | Both: the native store rating request once on the App Store and Google Play (planned). |
 | Open your own computer from an organization's list with no pairing ([spec](../platform/organizations.md), desktop since #2806) | Separate issue #2804 | Protocol layer only (`FleetLink`, unit-tested); no Cloud sign-in, keyring unlock or org list in the app | [#2835](https://github.com/nekko-labs/nekko-agent/issues/2835) |
+| The account's computers connect without pairing: `reach` records, route merge by room, the account HELLO ([spec](iphone-account-computers-without-pairing.md), decision 0128) | Built 2026-11-28 ([#3610](https://github.com/nekko-labs/nekko-agent/issues/3610)): background sync, computers from your account, merged routes, plain refusals. NekkoKit and NekkoProtocol tested; app target and device not verified | Built 2026-11-28 (`reach` records in `CloudSync`, route merge, account HELLO, `AccountSyncLoop`; JVM tested); reachable from 2026-11-29 with Settings → Nekko Cloud sign-in and the welcome's *Connect with Nekko Cloud* | [#3611](https://github.com/nekko-labs/nekko-agent/issues/3611), [#2835](https://github.com/nekko-labs/nekko-agent/issues/2835) |
 | Paid cloud clip picker with a live total ([spec](../agents/media-tools-for-chat-agents.md), desktop since #2973 step 6) | Built 2026-11-20 (`ClipPickerCard`, logic in `ClipPicker`): segmented Length, Audio and Resolution, a Total that updates, the cannot-be-stopped warning with where the prompt goes, Cancel and **Make clip · $2.40**; answers carry the total, so no second approval. Logic Linux-tested; app target not built here and no simulator evidence yet | Built 2026-11-20 (`ClipPickerCard`, logic in `ClipPicker.kt`; JVM-tested, no emulator evidence yet) | None: both phones have it ([#3038](https://github.com/nekko-labs/nekko-agent/issues/3038)); visual evidence pending on both. |
 | Agent-made pictures under the tool row, and the **Making a clip** chip ([spec](../agents/media-tools-for-chat-agents.md), desktop since #2973) | Built 2026-11-20: `generate_image` / `edit_image` pictures load on demand through `session:photo` and open in the image viewer; the clip chip shows stage and **Cancel clip**; clips are never a timed wake-up. Logic Linux-tested; no simulator evidence yet | Built 2026-11-20: the same pictures through `session:photo`, opened full screen on a tap; the clip chip with **Cancel clip**. JVM-tested; no emulator evidence yet | None: both phones have it; visual evidence pending on both. |
 | Take back an always-allowed MCP tool or a known recipient (desktop since #2960, decisions 0054 and 0063) | Built 2026-11-17: Model panel → **Allowed without asking** (`ChatGrantsList`), each removal signed with Face ID or the passcode (`knownRecipients` joins `PHONE_GUARDED_OPTION_KEYS`); NekkoKit-tested, app target CI-built | Built 2026-11-18: Model sheet → **Allowed without asking** (`GrantsSheet`), each removal signed with the screen lock through `setRunOption`; controller JVM-tested | None: both phones have it. |
@@ -65,9 +66,19 @@ Both implementations use scoped counts and initial English `status`, `send to NA
 
 Both: JVM or Linux unit tests only; neither app's screens have been looked at on a device or emulator yet.
 
+## Chat groups and tags (#3334)
+
+| Feature | iPhone | Android | Gap / follow-up |
+| --- | --- | --- | --- |
+| Groups with colours and tags on chats ([spec](../agents/chat-groups.md), desktop since #3335): the list clusters chats by group and shows tags; the title reads group / #tags / title | Not built. `chatGroup` and `tags` already sync and are on the phone allowlist; the groups' names and colours are per-computer localStorage prefs the phone cannot read | Same | [#3478](https://github.com/nekko-labs/nekko-agent/issues/3478) (iPhone), [#3479](https://github.com/nekko-labs/nekko-agent/issues/3479) (Android) |
+
 ## Pending response messages (#2476, #2497)
 
 Both phones keep in-chat answers and one-time Allow/Deny as pending response messages: the iPhone since #2499 (2026-11-13), Android since [#2497](https://github.com/nekko-labs/nekko-agent/issues/2497) (2026-11-16, JVM-tested and emulator-verified, not on a physical phone).
+
+## Cloud models on the phone are a beta setting
+
+Both phones: **Settings → Beta → Cloud models on This iPhone / This phone**, off for a new install, on for one that already used it. Same rule, same surfaces hidden, same wording. One difference, written down: with no computer paired the iPhone shows only its welcome screen (no Settings), so its welcome link says *(beta)* and turns it on; Android's Chats screen and Settings are there with no computer, so the switch is the way in. See [the beta setting](phone-cloud-models-beta-setting.md).
 
 ## Direct cloud text chats (#2414, not shipped)
 
@@ -91,15 +102,15 @@ Checked on 2026-11-07 against every iOS change on `main` since 2026-10-30 ([repo
 
 | Feature | Android side | Tracked by |
 | --- | --- | --- |
+| [First-run connection wizard](iphone-connection-wizard.md) on iPhone | Match the Cloud, Tailscale, and Direct Connect choices, route-specific setup, artwork, and motion. | [#3670](https://github.com/nekko-labs/nekko-agent/issues/3670) |
 | Computer controls: Cloud fleet group | Waits with Nekko Cloud (#2122); service management, the Models filter and Connect to <computer> landed (2026-11-12/13) | [#2059](https://github.com/nekko-labs/nekko-agent/issues/2059) |
-| Push notifications | No push; the keep-alive service covers an open connection | [#2121](https://github.com/nekko-labs/nekko-agent/issues/2121) |
+| Push notifications (chats, and CI runner alerts since #3516) | No push; the keep-alive service covers an open connection | [#2121](https://github.com/nekko-labs/nekko-agent/issues/2121) |
 | Nekko Cloud machines | Deferred until proven on the iPhone | [#2122](https://github.com/nekko-labs/nekko-agent/issues/2122) |
 | Apple Watch glance | No Wear OS app; needs a decision | [#2123](https://github.com/nekko-labs/nekko-agent/issues/2123) |
 | Background grace period | The keep-alive service holds the socket instead | AN-28 |
 | CarPlay: voice-first, active work across computers, command results (iPhone #2783, 2026-11-14) | Replies read aloud and answered by voice in Android Auto (notifications); no Work list, Results, approvals or Stop | [#2782](https://github.com/nekko-labs/nekko-agent/issues/2782) |
 | Real brand marks on sign-in and provider headings (iPhone #2930, 2026-11-17) | Android has no Nekko Cloud sign-in yet; provider marks exist on chat rows only | [#2938](https://github.com/nekko-labs/nekko-agent/issues/2938) |
-| Models on This Phone: provider buttons, Anthropic choice with a disabled Claude subscription and a sad Nekko (iPhone #2931, 2026-11-17) | Not started | [#2939](https://github.com/nekko-labs/nekko-agent/issues/2939) |
-| Settings: Nekko Cloud profile on top, Computers second, avatar rows with a plus (iPhone #2929, 2026-11-17) | Not started | [#2940](https://github.com/nekko-labs/nekko-agent/issues/2940) |
+| Settings: Nekko Cloud profile on top (iPhone #2929, 2026-11-17) | Computers first, Models on This phone, avatar rows with a plus and the quiet design built 2026-11-26; the Nekko Cloud profile row on top 2026-11-29 (#2835) | [#2940](https://github.com/nekko-labs/nekko-agent/issues/2940) |
 
 Android features the iPhone lacks have not been audited yet.
 
@@ -121,13 +132,28 @@ Nothing is recorded as a true OS exclusive yet.
 
 | Feature | iPhone | Android | Follow-up |
 | --- | --- | --- | --- |
-| A synced chat names the computer it belongs to, and chats group by computer | Not implemented: synced chats show without their computer | Not implemented: no Nekko Cloud sync screens yet (#2835) | [#3147](https://github.com/nekko-labs/nekko-agent/issues/3147) |
+| A synced chat names the computer it belongs to, and chats group by computer | Not implemented: synced chats show without their computer | Not implemented: synced chats show without their computer (Settings → Nekko Cloud, 2026-11-29) | [#3147](https://github.com/nekko-labs/nekko-agent/issues/3147) |
 
 ## Quiet transcript follow-up
 
 | Feature | iPhone | Android | Follow-up |
 | --- | --- | --- | --- |
 | Collapsed progress notes and continuation summaries | Implemented on #2452 branch, native-unverified | Same folds (2026-11-13); the system bar hides the keyboard | None |
+| Saved chats and chat lists written off the main thread, unchanged chats skipped (#3386) | Implemented, unit-tested in NekkoKit | Not implemented: `OfflineFileStore.save` writes synchronously on the caller's thread | https://github.com/nekko-labs/nekko-agent/issues/3419 |
+
+
+## Performance pass (iPhone first, 2026-11-26)
+
+| Feature | iPhone | Android | Follow-up |
+| --- | --- | --- | --- |
+| Relay reconnect backoff has 0 to 50% random jitter (#3385) | Implemented, unit-tested in NekkoProtocol | Not implemented: fixed 1, 2, 4 ... 30 s | https://github.com/nekko-labs/nekko-agent/issues/3392 |
+
+## Performance pass (iPhone first, 2026-11-26)
+
+| Feature | iPhone | Android | Follow-up |
+| --- | --- | --- | --- |
+| Streamed text is folded in once per display frame (#3387) | Implemented, unit-tested in NekkoKit | Not implemented: one state update per token | https://github.com/nekko-labs/nekko-agent/issues/3432 |
+| Mermaid web view released when idle, disk cache pruned to 30 days and 64 MB (#3389) | Implemented, unit-tested in NekkoKit | Not implemented: the web view lives for the process and the disk cache grows | https://github.com/nekko-labs/nekko-agent/issues/3436 |
 
 ## Performance pass (Android, 2026-11-26)
 
@@ -135,4 +161,5 @@ Nothing is recorded as a true OS exclusive yet.
 | --- | --- | --- | --- |
 | Chat re-reads skip the skills read | Implemented (#3388) | Implemented (#3415) | None |
 | Paged chat open (`session:page`, tail first, older on scroll) | Waits for the engine | Waits for the engine | Engine: [#3439](https://github.com/nekko-labs/nekko-agent/issues/3439); client: iPhone [#3388](https://github.com/nekko-labs/nekko-agent/issues/3388), Android [#3415](https://github.com/nekko-labs/nekko-agent/issues/3415). Both use the contract in #3439. |
+| Search inside chat messages (`sessions:finderText`, a snippet of the matching line) | Implemented (2026-11-27) | Implemented (2026-11-27) | None ([#3448](https://github.com/nekko-labs/nekko-agent/issues/3448): engine #3563, Android #3594, iPhone in the same stack). See [search-inside-chat-messages.md](search-inside-chat-messages.md). |
 

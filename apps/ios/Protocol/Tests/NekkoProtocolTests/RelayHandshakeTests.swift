@@ -45,7 +45,8 @@ extension RelayClientTests {
     /// A client configured as the fixture's phone, against a fake holding the
     /// fixture's keys that never challenges by itself (the test feeds the
     /// fixture's sealed challenge with `offer`).
-    func fixtureClient(_ f: HandshakeFixture, challengeWait: TimeInterval, signer: HelloSigner? = nil) throws -> (RelayClient, Recorder, FakeRelay) {
+    func fixtureClient(_ f: HandshakeFixture, challengeWait: TimeInterval, signer: HelloSigner? = nil, accountDevice: String? = nil,
+                       accountHello: (@Sendable (FleetLink.Binding) -> JSONValue?)? = nil) throws -> (RelayClient, Recorder, FakeRelay) {
         let host = try P256.Signing.PrivateKey(rawRepresentation: f.privateKey("hostKey"))
         let relay = FakeRelay(computer: TestComputer(room: f.room, roomKey: f.keyBytes, hostKey: host), known: [f.device.str("deviceId")!])
         relay.challenges = false
@@ -58,6 +59,11 @@ extension RelayClientTests {
         cfg.retryMax = 0.08
         cfg.challengeWait = challengeWait
         cfg.helloSigner = signer
+        if let accountDevice {
+            cfg.deviceId = FleetLink.linkDeviceId(accountDevice)
+            cfg.pairCode = "ABCD2345" // never sent for an account device
+            cfg.accountHello = accountHello
+        }
         let c = RelayClient(config: cfg, transport: relay)
         let r = Recorder()
         r.attach(c)
@@ -398,12 +404,14 @@ extension RelayClientTests {
     func testANewChallengeRestartsTheWaitForTheWelcome() async throws {
         let relay = FakeRelay(key: key, known: ["dev-1"])
         relay.silent = true
-        let (c, r) = client(relay, handshakeTimeout: 0.4)
+        // Each sleep stays 0.4-0.5s under the timeout, so a slow CI runner cannot fire it,
+        // while the two together outlast the first wait (1.1s against 1.0s).
+        let (c, r) = client(relay, handshakeTimeout: 1.0)
         c.connect()
-        await sleep(0.25)
+        await sleep(0.5)
         let conn = try XCTUnwrap(relay.sync { relay.current })
         conn.challenge()
-        await sleep(0.25)
+        await sleep(0.6)
         XCTAssertEqual(relay.sync { relay.urls.count }, 1, "the second HELLO has its own time")
         XCTAssertEqual(relay.sync { relay.hellos.count }, 2)
         await waitForDials(relay, 2)

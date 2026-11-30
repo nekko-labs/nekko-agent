@@ -16,11 +16,12 @@ use std::path::Path;
 use std::sync::Mutex;
 
 /// The fields `setSessionOptions` takes (its `Pick<Session, ...>`).
-const OPTION_KEYS: &[&str] = &[
+pub(crate) const OPTION_KEYS: &[&str] = &[
     "title",
     "turnFailure",
     "pinned",
     "tags",
+    "chatGroup",
     "order",
     "mode",
     "disabledTools",
@@ -51,6 +52,7 @@ const OPTION_KEYS: &[&str] = &[
     "privacy",
     "allowedMcpTools",
     "knownRecipients",
+    "profileId",
 ];
 
 /// `STARTER_MODES` (packages/shared/src/saved-modes.ts): the saved modes until
@@ -154,9 +156,10 @@ fn apply_mode(s: &mut JsObject, options: &Value) {
 
 /// What a running turn's save takes from disk rather than from memory
 /// (`USER_FIELDS` in sessions.ts): the user may change them mid-turn.
-const USER_FIELDS: &[&str] = &[
+pub(crate) const USER_FIELDS: &[&str] = &[
     "pinned",
     "tags",
+    "chatGroup",
     "order",
     "mode",
     "disabledTools",
@@ -191,6 +194,7 @@ const USER_FIELDS: &[&str] = &[
     "connectivityNotices",
     "allowedMcpTools",
     "knownRecipients",
+    "profileId",
 ];
 
 /// A queued prompt's text, when text is all it is.
@@ -424,7 +428,9 @@ impl SessionStore {
         if nekko_js::truthy(s.get("incognito")) {
             self.remove_review(id)?;
         }
-        self.write_text(id, &chat_text(&self.dir, s, None)?)
+        self.write_text(id, &chat_text(&self.dir, s, None)?)?;
+        self.note_meta_fields(s);
+        Ok(())
     }
 
     fn write_text(&self, id: &str, text: &str) -> Result<(), String> {
@@ -499,7 +505,9 @@ impl SessionStore {
             if nekko_js::truthy(head.get("incognito")) {
                 self.remove_review(&id)?;
             }
-            self.write_text(&id, &chat_text(&self.dir, &head, messages.as_deref())?)
+            self.write_text(&id, &chat_text(&self.dir, &head, messages.as_deref())?)?;
+            self.note_meta_fields(&head);
+            Ok(())
         });
         if let Some(m) = messages
             && let Some(obj) = lock().as_object_mut()
@@ -571,6 +579,12 @@ impl SessionStore {
         );
         s.set("supportingWorkspaceIds", supporting.filter(|v| v.as_array().is_some_and(|a| !a.is_empty())).cloned());
         s.set("parentSessionId", parent_id.map(|p| json!(p)));
+        // A chat belongs to one profile for life: a sub-agent takes its parent's, a top-level chat the active one.
+        let profile = match parent_id {
+            Some(_) => parent.as_ref().and_then(|p| p.get("profileId")).filter(|v| v.is_string()).cloned(),
+            None => settings.get("activeProfileId").filter(|v| v.as_str().is_some_and(|s| !s.is_empty())).cloned(),
+        };
+        s.set("profileId", profile);
         s.set("messages", Some(json!([])));
         s.set("createdAt", Some(json!(now)));
         s.set("updatedAt", Some(json!(now)));
@@ -718,6 +732,9 @@ impl SessionStore {
             let text = chat_text(&self.dir, fields, None)?;
             let written = write_atomic(&self.path(id), &text).map_err(|e| format!("could not save the chat: {e}"));
             self.touched(id);
+            if written.is_ok() {
+                self.note_meta_fields(fields);
+            }
             written
         })
     }
@@ -734,6 +751,7 @@ impl SessionStore {
                 _ => Ok(()),
             };
             self.touched(id);
+            self.forget_meta_fields(id);
             removed
         })
     }
@@ -787,6 +805,7 @@ impl SessionStore {
                 _ => {}
             }
             self.touched(id);
+            self.forget_meta_fields(id);
 
             count += 1;
         }
@@ -883,6 +902,7 @@ impl SessionStore {
                 _ => {}
             }
             self.touched(id);
+            self.forget_meta_fields(id);
             count += 1;
         }
         Ok(count)
@@ -1007,6 +1027,7 @@ impl SessionStore {
             "privacy",
             "incognito",
             "syncOff",
+            "profileId",
         ] {
             if let Some(v) = src.get(key) {
                 s.insert(key.into(), v.clone());

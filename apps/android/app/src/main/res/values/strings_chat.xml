@@ -191,6 +191,8 @@
     <string name="chat_change_failed">Couldn’t change it.</string>
     <string name="chat_unload_failed">Couldn’t unload it.</string>
     <string name="chat_notice_deny">Deny</string>
+    <string name="chat_notice_runner_title">CI runner alert</string>
+    <string name="chat_notice_runner_text">A Mac in your organization needs a look.</string>
     <string name="chat_notice_test_title">Test from Nekko Agent</string>
     <string name="chat_notice_test_text">Notifications from %1$s will look like this.</string>
     <string name="chat_notice_staying_connected">Staying connected</string>

@@ -14,6 +14,8 @@ public enum Channels {
     public static let providersSetEnabled = "providers:setEnabled"
     public static let modelsList = "models:list"
     public static let sessionsSummaries = "sessions:summaries"
+    /// What chats said, for the chat list's search (#3448, `PHONE_FINDER_VIEW`): a few chats at a time.
+    public static let sessionsFinderText = "sessions:finderText"
     public static let sessionCreate = "session:create"
     public static let sessionGet = "session:get"
     /// One photo a user attached, sharp enough for the full-screen viewer: `(chatId, messageId, index)` → a data URL or null.
@@ -50,6 +52,8 @@ public enum Channels {
     public static let appInfo = "app:info"
     /// Service discovery is Read; updater reads additionally require the owner's opt-in.
     public static let serviceStatus = "service:status"
+    /// The organizations' computers that run CI runners (decision 0064), through the paired computer.
+    public static let fleetRunners = "fleet:runners"
     public static let serviceUpdateState = "service:updateState"
     public static let serviceRestart = "service:restart"
     public static let serviceUpdateCheck = "service:updateCheck"
@@ -142,10 +146,10 @@ public enum Channels {
 
     public static let all = [
         chatGenerateImage, engineModels,
-        settingsGet, settingsUpdate, providersList, modelsList, sessionsSummaries, sessionCreate, sessionGet, sessionPhoto, attachmentUpload,
+        settingsGet, settingsUpdate, providersList, modelsList, sessionsSummaries, sessionsFinderText, sessionCreate, sessionGet, sessionPhoto, attachmentUpload,
         sessionSetOptions, sessionSetSupportingWorkspaces, sessionDelete, voiceStatus, voiceTranscribe, chatSend, chatAbort, chatQueue,
         chatInterruptQueued, chatPending, chatAnswer, toolApprove, workspaceList, workspaceAddByPath, workspaceRemove, appInfo, activityState, skillsRunnable, toolsList, changesList, auditRead,
-        chatEditQueued, sessionFork, tasksList, taskRunNow, workflowsList, workflowRun, prSessionList,
+        chatEditQueued, sessionFork, tasksList, taskRunNow, workflowsList, workflowRun, prSessionList, fleetRunners,
         usageSummary, limitsGet, sessionWatches, sessionCancelWatch, machineSummary, monitorSummary, securityChallenge, appQuit, deviceSignOut, remoteStop,
         providersSealKey, providersSaveSealed, providersSetEnabled,
         serviceStatus, serviceUpdateState, serviceRestart, serviceUpdateCheck, serviceUpdateDownload, serviceUpdateInstall,
@@ -156,6 +160,8 @@ public enum Channels {
         MonitorChannels.systemStats, MonitorChannels.gpuStats, MonitorChannels.engineStatus, MonitorChannels.contextPreview,
         MonitorChannels.modelUnload,
         artifactRead, previewFetch,
+        // The fleet's CI runners through the computer (#3517) and chats' text for search (#3563).
+        fleetRunners, "sessions:finderText",
         // Allowed for clients that aren't this app: a connected computer's plan changes and model settings.
         "chat:steer", chatInterruptQueued, "engine:settings", "engine:saveModelPreset", "engine:unloadAll", "model:load",
         // IO-33 FA-3, FA-6 (Terminal.swift).
@@ -168,6 +174,8 @@ public enum Events {
     public static let agentEvent = "agent:event"
     /// The desktop's theme changed; payload is an `Appearance`.
     public static let appearanceUpdated = "appearance:updated"
+    /// A fleet CI runner went offline mid-job or into Error; payload `{ id, title, body }`.
+    public static let runnerAlert = "runners:fleetAlert"
 }
 
 /// `chat:send` errors unless the session names a concrete, enabled model.
@@ -361,13 +369,15 @@ public struct ChatMessage: Equatable, Sendable {
     public var turnStats: TurnStats? = nil
     /// An image chat's reply: how its picture (or clip) was made.
     public var generated: GeneratedPicture? = nil
+    /// The computer’s admitted strategy, present only on a persisted user message.
+    public var turnStrategy: TurnStrategy? = nil
 
     public static func == (a: ChatMessage, b: ChatMessage) -> Bool {
         a.id == b.id && a.role == b.role && a.content == b.content && a.reasoning == b.reasoning
             && a.createdAt == b.createdAt && a.imageCount == b.imageCount && a.skill?.name == b.skill?.name
             && a.skill?.input == b.skill?.input && a.toolCalls == b.toolCalls && a.toolResult == b.toolResult
             && a.interrupted == b.interrupted && a.images == b.images && a.turnStats == b.turnStats
-            && a.generated == b.generated
+            && a.generated == b.generated && a.turnStrategy == b.turnStrategy
     }
 
     public static func from(_ v: JSONValue?) -> ChatMessage? {
@@ -382,7 +392,8 @@ public struct ChatMessage: Equatable, Sendable {
             toolCalls: v["toolCalls"]?.array?.compactMap(ToolCall.from) ?? [],
             toolResult: ToolResult.from(v["toolResult"]), interrupted: v.flag("interrupted"),
             turnStats: role == "assistant" ? TurnStats.from(v["turnStats"]) : nil,
-            generated: role == "assistant" ? GeneratedPicture.from(v["generated"]) : nil)
+            generated: role == "assistant" ? GeneratedPicture.from(v["generated"]) : nil,
+            turnStrategy: role == "user" ? TurnStrategy.from(v["turnStrategy"]) : nil)
     }
 }
 

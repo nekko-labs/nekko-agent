@@ -74,7 +74,7 @@ export function createDesktopTray(options: {
     }
   };
   const readModelStatus = async () => {
-    const runtimes = process.platform === 'darwin' && process.arch === 'arm64' ? ['llama', 'diffusion', 'mlx'] : ['llama', 'diffusion'];
+    const runtimes = process.platform === 'darwin' && process.arch === 'arm64' ? ['llama', 'diffusion', 'mlx', 'airllm'] : ['llama', 'diffusion', 'airllm'];
     const [running, ...bins] = await Promise.all([
       engine.call<boolean>('engine:running'),
       ...runtimes.map(r => engine.call<string | null>('engine:installedBin', r)),

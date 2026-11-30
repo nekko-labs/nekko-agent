@@ -28,6 +28,7 @@ on:
     paths:
       - 'docs/**'
       - 'ASSETS.md'
+      - 'TRADEMARKS.md'
       - 'CONTRIBUTING.md'
       - 'scripts/build-docs.mjs'
       - 'scripts/site-languages/**'
@@ -39,6 +40,7 @@ on:
     paths:
       - 'docs/**'
       - 'ASSETS.md'
+      - 'TRADEMARKS.md'
       - 'CONTRIBUTING.md'
       - 'scripts/build-docs.mjs'
       - 'scripts/site-languages/**'
@@ -98,8 +100,8 @@ jobs:
         if: steps.diff.outputs.changed == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1
         with:
-          client-id: ${{ vars.RUNTIME_UPDATE_APP_CLIENT_ID }}
-          private-key: ${{ secrets.RUNTIME_UPDATE_APP_PRIVATE_KEY }}
+          client-id: ${{ vars.NEKKO_APP_CLIENT_ID || vars.RUNTIME_UPDATE_APP_CLIENT_ID }}
+          private-key: ${{ vars.NEKKO_APP_CLIENT_ID && secrets.NEKKO_APP_PRIVATE_KEY || secrets.RUNTIME_UPDATE_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
           permission-contents: write

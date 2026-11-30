@@ -12,7 +12,8 @@ const PLAN_REFRESH_MS = 5000;
 /** Replan for edits and changes in headroom. Never present an old request as the current configuration. */
 export function useLoadPlacement(providerId: string, model: Pick<LocalModel, 'id' | 'layers' | 'format'>, params: LoadParams) {
   const { id, layers } = model;
-  const mlx = model.format === 'mlx';
+  // The placement planner models GGUF only, not MLX or AirLLM.
+  const mlx = model.format === 'mlx' || model.format === 'safetensors';
   const [answer, setAnswer] = useState<{ params: LoadParams; modelId: string; providerId: string; layers?: number; plan: PlacementPlan | null }>();
   useEffect(() => mlx ? undefined : pollLoadMemory(
     async () => window.nekko.runtimePlace(providerId, id, toPlacementRequest(params, { layers })).catch(() => null),

@@ -23,7 +23,8 @@ import { basename, dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Marked } from 'marked';
 import { writeContributors } from './build-contributors.mjs';
-import { build as buildDesignSystem, writeDesignSystem } from './build-design-system.mjs';
+import { writeDesignSystem } from './build-design-system.mjs';
+import { ZIP_NAME, writeBrandZip } from './make-brand-kit.mjs';
 import { decorateEnglish, localize, pageSources } from './site-languages/catalog.mjs';
 import { runtimeMessages } from './site-languages/runtime-messages.mjs';
 
@@ -839,6 +840,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     write(files);
     console.log(`wrote ${files.size} files to apps/website`);
     console.log(writeDesignSystem(site));
+    console.log(`brand/${ZIP_NAME}: ${writeBrandZip().length} files`);
     console.log(await writeRelease());
     console.log(await writeContributors(site));
     // The page again, now with the avatars that refresh just cached.

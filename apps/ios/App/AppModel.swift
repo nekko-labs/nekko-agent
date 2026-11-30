@@ -50,6 +50,8 @@ final class AppModel {
     /// Made in `start()`, with its handlers.
     private var network: NetworkWatcher?
     private var started = false
+    /// The repeating Nekko Cloud sync that keeps the account's computers current.
+    private var reachSync: Task<Void, Never>?
     private var foreground = true
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
 
@@ -57,6 +59,8 @@ final class AppModel {
     var pendingLink: PairingLink?
     /// A chat to open (notification tap, Live Activity tap, `nekko-agent://chat/<id>`).
     var openChat: String?
+    /// A computer's page to open (a CI runner alert's tap).
+    var openComputer: String?
     /// `nekko-agent://chat/<id>?listen=1` (the card's mic on iOS 17): that chat's composer starts listening once.
     var listenIn: String?
     /// `nekko-agent://chat/<id>?alwaysAllow=<call id>` (the notification's or the
@@ -95,6 +99,8 @@ final class AppModel {
     private let shareInbox = ShareInbox(defaults: UserDefaults(suiteName: StatusSnapshot.appGroup) ?? .standard)
 
     init() {
+        // Streamed text is folded into the chat once per display frame (#3387).
+        ChatModel.defaultDeltaInterval = 1 / Double(max(30, min(120, UIScreen.main.maximumFramesPerSecond)))
         let keychain = KeychainStore()
         #if DEBUG
         // UI tests start from a fresh install; the Keychain outlives uninstalling the app.
@@ -177,6 +183,10 @@ final class AppModel {
         if args.contains("-uiTestPairSuccess") { justPaired = "ui-test" }
         if args.contains("-uiTestTailscaleSetup") { tailscaleSetup = "ui-test" }
         #endif
+        // The beta setting: off for a new install, on for one that already used chats on this iPhone.
+        let phoneBeta = PhoneProviders.betaOn(stored: prefs.phoneCloudBeta, hasAnything: phone.hasAnything)
+        if prefs.phoneCloudBeta == nil && phoneBeta { prefs.phoneCloudBeta = true }
+        phone.available = phoneBeta
         if NativeFixtureRoute.isolated { return }
         // Here, not in `start()`: a tap on the card can launch the app in the
         // background, locked, and the card needs no connection to answer it.
@@ -185,7 +195,7 @@ final class AppModel {
         // iPhone's), so the card agrees with the list; the card stays the active computer's.
         activities.source = { [weak self] in
             guard let self, self.store.summariesLoaded, let c = self.store.active else { return nil }
-            let phoneChats = self.phone.summaries
+            let phoneChats = self.phone.available ? self.phone.summaries : []
             return .init(summaries: self.store.chats(on: nil) + phoneChats,
                          activity: self.store.activity(on: nil).merging(self.phone.activity) { a, _ in a },
                          computerId: c.id, computerName: c.name,
@@ -228,6 +238,11 @@ final class AppModel {
         IntentRouter.approve = { [weak self] sid, callId, allow in await self?.answerApproval(sid, callId, allow) }
         IntentRouter.stop = { [weak self] sid in await self?.stopChat(sid) }
         store.onComputerEvent = { [weak self] id, e in self?.onEvent(e, computerId: id) }
+        // Out of sight only, like a finished reply: the computer page shows the runners.
+        store.onRunnerAlert = { [weak self] computerId, id, title, body in
+            guard let self, !self.foreground, self.prefs.wants(.runner) else { return }
+            self.notifier.postRunner(id: id, title: title, body: body, computerId: computerId, hideContent: self.prefs.appLock)
+        }
         notifier.onFocusComputer = { [weak self] id in
             guard let self, id != self.store.activeId, self.store.computers.contains(where: { $0.id == id }) else { return }
             self.store.connect(id)
@@ -236,6 +251,12 @@ final class AppModel {
             guard let self, let chat = self.store.chats(on: nil).first(where: { E2E.activityTag($0.id) == tag }) else { return }
             self.store.focus(chat: chat.id)
             self.openChat = chat.id
+        }
+        notifier.onOpenComputer = { [weak self] id in
+            guard let self else { return }
+            let known = id.flatMap { id in self.store.computers.first { $0.id == id } }
+            if let known, known.id != self.store.activeId { self.store.connect(known.id) }
+            self.openComputer = known?.id ?? self.store.activeId
         }
         notifier.onRemote = { [weak self] info in self?.receivedRemoteNotification(info) }
         notifier.wants = { [weak self] kind in kind == .test || self?.prefs.wants(kind) == true }
@@ -260,6 +281,7 @@ final class AppModel {
         if prefs.keepChatList { store.chatListCache = chatLists }
         if prefs.keepTranscripts { store.transcriptCache = transcriptFiles }
         store.load(preferredId: prefs.defaultComputer)
+        watchAccountComputers()
         if !store.computers.isEmpty { registerForPush() }
         // Paired but never onboarded: closed on the first run's last step (iOS hasn't
         // asked yet: show it again), or paired before the first run existed (done).
@@ -267,6 +289,26 @@ final class AppModel {
             Task {
                 let asked = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus != .notDetermined
                 if asked { prefs.onboarded = true } else { showNotificationStep = true }
+            }
+        }
+    }
+
+    // MARK: The account's computers (decision 0128)
+
+    /// Computers of this iPhone's Nekko Cloud account connect with no pairing: their `reach` records come from sync,
+    /// which runs here, on launch, on foreground and every few minutes while the app is open, not only from the Cloud screens.
+    private func watchAccountComputers() {
+        store.accountLink = { [weak self] in self?.cloud.accountLink() }
+        store.accountCatchUp = { [weak self] in await self?.cloud.syncQuietly() }
+        cloud.onReachChange = { [weak self] records in Task { await self?.store.applyReach(records) } }
+        // What was kept from the last sync shows at once; the sync below refreshes it.
+        Task { await store.applyReach(cloud.reach) }
+        reachSync?.cancel()
+        reachSync = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                if self.foreground { await self.cloud.syncQuietly() }
+                try? await Task.sleep(for: .seconds(CloudSync.backgroundEvery))
             }
         }
     }
@@ -280,6 +322,7 @@ final class AppModel {
         OutboxRefresh.cancel()
         if started {
             store.nudge()
+            Task { await cloud.syncQuietly() }
             publishVoiceReadiness()
             Task { await refreshNotificationPermission() }
         }
@@ -748,6 +791,7 @@ final class AppModel {
         case .needsYou: prefs.notifyNeedsYou = on
         case .finished: prefs.notifyFinished = on
         case .failed: prefs.notifyFailed = on
+        case .runner: prefs.notifyRunners = on
         case .test: return
         }
         Task { await refreshNotificationPermission() }
@@ -884,6 +928,14 @@ final class AppModel {
     }
 
     /// Settings → Forget everything on this iPhone.
+    /// Settings → Beta: turn chats on this iPhone's own providers on or off. Off hides them,
+    /// stops a reply that is coming in, and leaves the providers, keys and chats as they are.
+    func setPhoneCloudBeta(_ on: Bool) {
+        prefs.phoneCloudBeta = on
+        phone.available = on
+        if !on && prefs.chatsFilter == PhoneProviders.computerId { prefs.chatsFilter = nil }
+    }
+
     func forgetEverything() {
         for c in store.computers { store.forget(c.id) }
         cloud.forgetAll()

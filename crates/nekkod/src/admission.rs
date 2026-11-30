@@ -749,6 +749,13 @@ async fn admit(
     }
     facts.insert("spawn".into(), json!(!sandbox));
     let mut account = pick(&provider, &["auth", "kind", "tokenKey"]);
+    // Claude Code authenticates inside its own process. Record that billing
+    // route now so reconfiguring the login can't rewrite the turn's cost later.
+    if kind == "claude-code"
+        && let Some(auth) = ctx.claude_policy.auth_for(&provider)
+    {
+        account["auth"] = json!(auth.as_str());
+    }
     account["incognito"] = json!(incognito);
     facts.insert("account".into(), account);
 
@@ -778,6 +785,10 @@ async fn admit(
         && let Some(text) = crate::prompt_profile::model_instructions(&settings, s(&provider, "id"), kind, model_id)
     {
         spec_settings["modelSystemInstructions"] = json!(text);
+    }
+    // Carry only the routing decision, never the gateway URL or bearer token in the prompt.
+    if !sandbox && crate::hypergate::enabled(&settings) {
+        spec_settings["hypergateEnabled"] = json!(true);
     }
     spec_settings["providers"] = Value::Array(providers);
     let mut spec = json!({

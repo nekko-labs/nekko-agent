@@ -1,3 +1,7 @@
+import { PROMPT_SAVE_ACTIONS, recordPromptRun, type PromptSaveKind } from '../promptReuse.js';
+import { SavePromptDialog } from './SavePromptDialog.js';
+import { PromptReuseTip } from './PromptReuseTip.js';
+import { TurnStrategyRow } from './agent-console/TurnStrategyRow';
 import { fusionEnabled, fusionStrategy } from '@nekko-agent/shared';
 import { useChatEngine, useDropCodeModeOnClaudeAgent } from './codeModeLock.js';
 import { ContextChangeNotice, showContextChangeNotice } from './ContextChangeNotice.js';
@@ -37,7 +41,7 @@ import { CHAT_MODE_LABEL, chatCodeModeSavings, privacyMode, CLAUDE_CODE_PROVIDER
 import type { AutoProviderPick, BootedSimulator, ProviderPool } from '@nekko-agent/shared';
 import { useShallow } from 'zustand/react/shallow';
 import { approvalAfterResult } from './ChatPane.approval.js';
-import { useStore } from '../store.js';
+import { addCreatedSession, useStore } from '../store.js';
 import { useModelCatalogVersion } from '../modelCatalog.js';
 import { SubagentBanner } from './SubagentBanner.js';
 import { useGitStatus } from '../useGitStatus.js';
@@ -45,6 +49,7 @@ import { anchorLiveRun, beginResumedRun, clearLiveRun, engineLost, getLiveRun, o
 import { getCachedSession, holdTranscript, loadSession, putCachedSession, withSummaryFields } from '../sessionCache.js';
 import { retryUntilAnswered } from '../retryUntilAnswered.js';
 import { usePaneVisible } from '../paneVisibility.js';
+import { useParkedAnimations } from '../parkedAnimations.js';
 import { useVisibleInterval } from '../visibleInterval.js';
 import { watchEventFilter } from '../agentWatches.js';
 import { reportAgentWorking } from '../workingAgents.js';
@@ -120,6 +125,7 @@ import { NekkoAvatar } from './Mascot.js';
 import { ChatMascot } from './ChatMascot.js';
 import { PixelWaveBackground, pixelWaveFor, showEmptyAgentWave } from './PixelWaveBackground.js';
 import { WorktreeChip } from './WorktreeChip.js';
+import { ChatGroupTagButton } from './ChatGroupTagControls.js';
 import { FolderPicker, openRepoBrowser } from './FolderPicker.js';
 import { environmentActions } from '../environmentActions.js';
 import { summarizeChanges } from '../changeSummary.js';
@@ -481,6 +487,7 @@ const TranscriptRowView = memo(function TranscriptRowView({
   /** Photo chats: attach a generated picture to the composer to change it. */
   onEditImage?: (src: string) => void;
 }) {
+  if (row.kind === 'strategy') return <TurnStrategyRow strategy={row.strategy} />;
   if (row.kind === 'activity') return <ActivityGroup items={row.items} />;
   if (row.kind === 'compaction') return <CompactionSummary message={row.message} latest={row.latest} />;
   if (row.kind === 'stats') return <div className="msg-ai"><ReplyStatsRow stats={row.stats} /></div>;
@@ -607,8 +614,9 @@ const LiveReplyStatus = memo(function LiveReplyStatus({
   const liveRate = status.streaming ? liveTokenRate(run) : null;
   // Agrees with the turn status line: "Starting" or "Writing reply" for half an hour reads as hung or busy
   // when Claude Code is only waiting on its own background work.
-  const waiting = !!run && turnActivityLabel(run, undefined, backgroundTasks).startsWith('Waiting on');
-  const label = !status.streaming ? '' : waiting ? 'Waiting on background tasks' : shortLiveStatus(run?.activity) || 'Working';
+  const line = run ? turnActivityLabel(run, undefined, backgroundTasks) : '';
+  const label = !status.streaming ? '' : line.startsWith('Waiting on') ? 'Waiting on background tasks'
+    : /^(Starting Claude Code|Running session hooks|Finishing up)$/.test(line) ? line : shortLiveStatus(run?.activity) || 'Working';
   return <ReplyStatus {...status} tps={liveRate?.rate ?? status.tps} estimatedRate={!!liveRate} status={label} iconState={status.streaming ? replyIconState(run?.activity) : 'idle'} elapsed={status.streaming ? elapsed : 0} nextWakeAt={nextWakeAt} now={now} />;
 });
 
@@ -753,6 +761,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const [cost, setCost] = useState(0);
   const [avoidedCosts, setAvoidedCosts] = useState<import('@nekko-agent/shared').AvoidedCosts>();
   const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [reuseOffer, setReuseOffer] = useState<string | null>(null);
+  const [savePrompt, setSavePrompt] = useState<{ kind: PromptSaveKind; body: string } | null>(null);
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
   // The + menu's Skill row expands its skills as a side flyout on hover (no
   // click needed); a short close-delay lets the pointer cross the seam.
@@ -863,10 +873,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // open the very picker it points at.
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const contextChangeNoticeEnabled = useStore(s => showContextChangeNotice(s.settings));
-  const [contextChangeNotice, setContextChangeNotice] = useState(false);
+  const [contextChangeNotice, setContextChangeNotice] = useState<'model' | 'effort' | null>(null);
   const contextNoticeTrigger = useRef<HTMLElement | null>(null);
   const closeContextNotice = () => {
-    setContextChangeNotice(false);
+    setContextChangeNotice(null);
     requestAnimationFrame(() => contextNoticeTrigger.current?.focus());
   };
   // The "choose a model" tooltip is a one-shot nudge: opening the picker means
@@ -1457,6 +1467,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // windows are all full chats, so surface alone cannot choose one. A legacy
   // composer-only pane hands Ctrl+F to the transcript window it drives.
   const paneShown = usePaneVisible();
+  // A parked pane holds its animations; data-pane-hidden below is for the decor clock only (#712).
+  useParkedAnimations(paneRef, paneShown);
   const searchTargetRef = useRef({ surface, selected, paneShown });
   searchTargetRef.current = { surface, selected, paneShown };
   useEffect(() => {
@@ -1929,6 +1941,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     }
     if (override === undefined) { setDraft(''); setPendingImages([]); setPendingVideos([]); setAttachmentNotes({}); setFreshPaths([]); clearDraft(sessionId); }
     setActiveSkill(null);
+    setReuseOffer(null);
     beginTurn(true);
     const sent: ChatMessage = {
       id: 'tmp',
@@ -1955,6 +1968,13 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     } finally {
       // The turn is over (or was refused): its prompt is saved or was never taken.
       setSentPrompt((p) => (p === sent ? null : p));
+    }
+
+    const currentSettings = useStore.getState().settings;
+    if (session && !session.incognito && override === undefined && !skill && !images.length && !videos.length
+      && !sendablePaths.length && currentSettings && input.trim() && text === typed
+      && recordPromptRun(typed, (currentSettings.prompts ?? []).map(p => p.body))) {
+      setReuseOffer(typed);
     }
 
     // Auto-file a project-less chat under the project it's about, inferred from
@@ -2288,7 +2308,23 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // Every skill this chat can run, in the same order `/` offers them (built-ins
   // plus installed, highlighted first). The + menu lists these.
   const allSkills = useMemo(() => matchSkills('', installedSkillDefs), [installedSkillDefs]);
-  const slashMenuOpen = !menuClosed && (skillMatches.length > 0 || slashMatches.length > 0);
+  const canSavePrompt = !!settings && !session?.incognito && !imageMode;
+  const saveMatches = canSavePrompt && slashQuery !== null
+    ? PROMPT_SAVE_ACTIONS.filter(action => action.label.toLowerCase().includes(slashQuery)) : [];
+  const slashMenuOpen = !attachMenuOpen && !menuClosed && (skillMatches.length > 0 || slashMatches.length > 0 || saveMatches.length > 0);
+  const beginSavePrompt = (kind: PromptSaveKind, body: string) => {
+    setMenuClosed(true);
+    closeAttachMenu();
+    composerRef.current?.focus();
+    setSavePrompt({ kind, body });
+  };
+
+  const slashCount = skillMatches.length + slashMatches.length + saveMatches.length;
+  const slashSelected = Math.min(menuSel, slashCount - 1);
+  const slashOptionId = (index: number) => `slash-option-${sessionId}-${index}`;
+  useEffect(() => {
+    if (slashMenuOpen) document.getElementById(`slash-option-${sessionId}-${slashSelected}`)?.scrollIntoView({ block: 'nearest' });
+  }, [sessionId, slashMenuOpen, slashSelected]);
 
   const atQuery = atTrigger(draft, caretAt)?.query ?? null;
   const atMatches =
@@ -2330,14 +2366,19 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     applyComposerEdit(skillSelectionEdit(draft, sk, at));
   };
 
-  // Pick a slash-menu row by its combined index (skills first, then prompts).
+  // Walk down the skills column, then the saved prompts column and save actions.
   const pickSlashIndex = (i: number) => {
     if (i < skillMatches.length) {
       armSkill(skillMatches[i], caretAt);
       return;
     }
     const p = slashMatches[i - skillMatches.length];
-    if (p) applyComposerEdit(promptSelectionEdit(draft, p.body, caretAt));
+    if (p) {
+      applyComposerEdit(promptSelectionEdit(draft, p.body, caretAt));
+      return;
+    }
+    const action = saveMatches[i - skillMatches.length - slashMatches.length];
+    if (action) beginSavePrompt(action.kind, promptSelectionEdit(draft, '', caretAt).text.trim());
   };
 
   const pickFile = async (f: IndexedFile) => {
@@ -2389,7 +2430,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
 
   const onComposerKeyDown = (e: React.KeyboardEvent<MarkdownEditorElement>) => {
     if (e.nativeEvent.isComposing) return;
-    const menuCount = slashMenuOpen ? skillMatches.length + slashMatches.length : atMenuOpen ? atMatches.length : 0;
+    const menuCount = slashMenuOpen ? slashCount : atMenuOpen ? atMatches.length : 0;
     if (slashMenuOpen || atMenuOpen) {
       // Escape closes the menu and keeps the draft; typing re-opens it.
       if (e.key === 'Escape') {
@@ -2398,8 +2439,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         return;
       }
       if (menuCount > 0) {
-        if (e.key === 'ArrowDown') { e.preventDefault(); setMenuSel((s) => (s + 1) % menuCount); return; }
-        if (e.key === 'ArrowUp') { e.preventDefault(); setMenuSel((s) => (s - 1 + menuCount) % menuCount); return; }
+        if (e.key === 'ArrowDown') { e.preventDefault(); setMenuSel((s) => (Math.min(s, menuCount - 1) + 1) % menuCount); return; }
+        if (e.key === 'ArrowUp') { e.preventDefault(); setMenuSel((s) => (Math.min(s, menuCount - 1) - 1 + menuCount) % menuCount); return; }
         if (e.key === 'Enter' && !e.shiftKey) {
           e.preventDefault();
           const i = Math.min(menuSel, menuCount - 1);
@@ -2911,7 +2952,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const effortProps = {
     metadata: selectedModelInfo?.effort,
     session, onSessionChange: setSession, modelId: autoPick?.modelId ?? (modelId === AUTO_MODEL_ID ? undefined : modelId ?? undefined),
-    onChanged: () => { if (session?.messages.length && contextChangeNoticeEnabled) { contextNoticeTrigger.current = document.activeElement as HTMLElement; setContextChangeNotice(true); } },
+    onChanged: () => { if (session?.messages.length && contextChangeNoticeEnabled) { contextNoticeTrigger.current = document.activeElement as HTMLElement; setContextChangeNotice('effort'); } },
   };
   const autoQualityControl = modelId === AUTO_MODEL_ID ? (
     <AutoQualityMenu
@@ -2933,6 +2974,50 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       }}
     />
   ) : null;
+  const movePromptToNewChat = async () => {
+    if (!session) throw new Error('Missing source chat');
+    const created = await window.nekko.createSession(session.workspaceId);
+    let next: Session;
+    try {
+      const saved = await window.nekko.setSessionOptions(created.id, {
+        ...(providerId ? { providerId } : {}),
+        ...(modelId && modelId !== AUTO_MODEL_ID ? { modelId } : {}),
+        autoModel: modelId === AUTO_MODEL_ID,
+        autoProviderSwitch: modelId === AUTO_MODEL_ID && autoSwitch,
+        autoQuality,
+        effort: session.effort,
+        offline: session.offline ?? false,
+        cloudOnly: session.cloudOnly ?? false,
+        incognito: session.incognito ?? false,
+        syncOff: session.syncOff ?? false,
+        ...(session.privacy ? { privacy: session.privacy } : {}),
+        executionMode: session.executionMode ?? 'unified',
+        mode: session.mode,
+        disabledTools: session.disabledTools ?? [],
+        disabledMcpServers: session.disabledMcpServers ?? [],
+        disabledConnectors: session.disabledConnectors ?? [],
+        ...(session.chatType === 'image' ? { chatType: 'image', imageParams: session.imageParams } : {}),
+      }, { chatOnly: true });
+      if (!saved) throw new Error('Could not configure new chat');
+      next = saved;
+    } catch (error) {
+      await window.nekko.deleteSession(created.id).catch(() => {});
+      throw error;
+    }
+    // Transfer only unsent text. Attachments are tied to the original chat.
+    // Update the flush snapshot before navigation can unmount this composer.
+    const text = voiceDraft.current;
+    const store = useStore.getState();
+    putCachedSession(next);
+    addCreatedSession(next);
+    if (text.trim()) {
+      store.seedComposer(next.id, text, []);
+      latestDraft.current = { ...latestDraft.current, text: '' };
+      setVoiceDraft('');
+    }
+    setContextChangeNotice(null);
+    store.showNewChat(next.id);
+  };
   const modelControls = (
     <div className="flex min-w-0 shrink items-center gap-2 rounded-lg">
     {(showModel || needsModel) && <ModelPicker
@@ -2963,7 +3048,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       onModel={(pid, v) => {
         if (session?.messages.length && contextChangeNoticeEnabled && (pid !== providerId || v !== modelId)) {
           contextNoticeTrigger.current = paneRef.current?.querySelector('button[aria-haspopup="listbox"]') ?? null;
-          setContextChangeNotice(true);
+          setContextChangeNotice('model');
         }
         if (pid) setProviderId(pid);
         pickedModel.current = pid ? { sessionId, providerId: pid, modelId: v } : null;
@@ -2987,26 +3072,28 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     />}
     {/* Simple mode can hide the model and keep effort: then the gauge stands alone. */}
     {!(showModel || needsModel) && showEffort && <EffortSlider {...effortProps} />}
+    <ChatGroupTagButton sessionId={sessionId} />
     </div>
   );
 
   // Suggestions share the Mode row, anchored at its far right.
-  const promptSuggestions = !imageMode && expertMode && showSuggest && <div className="composer-suggestions ml-auto shrink-0 empty:hidden" data-composer-suggestions>
-    <PromptAnalyzer
-      variant="chip"
+  const showReuseTip = !!reuseOffer && paneShown && canSavePrompt && !streaming && !slashMenuOpen && !attachMenuOpen && !savePrompt;
+  const promptSuggestions = !imageMode && ((expertMode && showSuggest) || showReuseTip) && <div className="composer-suggestions ml-auto flex shrink-0 items-center gap-2 empty:hidden" data-composer-suggestions>
+    {showReuseTip && <PromptReuseTip
+      onDismiss={() => { setReuseOffer(null); composerRef.current?.focus(); }}
+      onSave={() => { beginSavePrompt('prompt', reuseOffer); setReuseOffer(null); }}
+    />}
+    {expertMode && showSuggest && <PromptAnalyzer
       text={deferredDraft}
       sessionId={sessionId}
-      canModelFill={hasProvider}
       workspaces={settings?.workspaces ?? []}
       contextItems={ctx?.items ?? []}
       activeWorkspaceIds={session ? getSessionWorkspaceIds(session) : []}
-      onFill={({ snippet, placement }) => {
-        setDraft((d) =>
-          placement === 'start' ? `${snippet}\n\n${d.replace(/^\s+/, '')}` : `${d.replace(/\s+$/, '')}\n\n${snippet}`,
-        );
+      onFill={(snippet) => {
+        setDraft((d) => `${d.trimEnd()}\n\n${snippet}`);
         composerRef.current?.focus();
       }}
-    />
+    />}
   </div>;
 
   return (
@@ -3016,7 +3103,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     <ChatImages.Provider value={chatImages}>
     {/* Portaled popups (the Mode panel and its lists) bubble here through React but are not part of the chat. */}
     <div ref={paneRef} onContextMenu={(e) => { if (surface === 'composer' || e.defaultPrevented || !e.currentTarget.contains(e.target as Node) || (e.target as HTMLElement).closest('a, img, textarea, [contenteditable], [data-agent-logs]')) return; e.preventDefault(); const picked = window.getSelection(); setChatMenu({ x: e.clientX, y: e.clientY, selection: picked && e.currentTarget.contains(picked.anchorNode) ? picked.toString() : '' }); }} data-session-id={sessionId} data-pane-hidden={paneShown ? undefined : ''} data-chat-surface={surface} data-clean-start={cleanStart || undefined} data-chat-expanding={expanding || undefined} onAnimationEnd={expanding ? (e) => { if (e.animationName === 'composer-expand-in') setExpanding(false); } : undefined} className="relative flex h-full min-h-0 min-w-0 overflow-hidden">
-      {contextChangeNotice && <ContextChangeNotice tokens={ctx ? ctxUsed : undefined} onClose={closeContextNotice} />}
+      {savePrompt && canSavePrompt && <SavePromptDialog kind={savePrompt.kind} initialBody={savePrompt.body} onClose={() => setSavePrompt(null)} />}
+      {contextChangeNotice && <ContextChangeNotice tokens={ctx ? ctxUsed : undefined} change={contextChangeNotice} hasAttachments={pendingImages.length + pendingVideos.length + freshPaths.length > 0} onClose={closeContextNotice} onMove={movePromptToNewChat} />}
       {chatMenu && <ContextMenu x={chatMenu.x} y={chatMenu.y} onClose={() => setChatMenu(null)}>
         {chatMenu.selection && <ContextAction onClick={() => { void navigator.clipboard.writeText(chatMenu.selection).catch(() => useStore.getState().pushToast('error', "Couldn't copy text.")); setChatMenu(null); }}><CopyIcon className="mr-2 inline h-3.5 w-3.5" />Copy</ContextAction>}
         <ContextAction onClick={() => { void navigator.clipboard.writeText(chatMarkdown()).catch(() => useStore.getState().pushToast('error', "Couldn't copy chat.")); setChatMenu(null); }}><CopyIcon className="mr-2 inline h-3.5 w-3.5" />Copy chat</ContextAction>
@@ -3090,7 +3178,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
             renderRow={renderRow}
             estimate={estimate}
             cacheKey={sessionId}
-            className={`${contentWidth} space-y-5`}
+            className={`${contentWidth} transcript-column space-y-5`}
             onPinnedChange={onPinnedChange}
             onGrowWhileUnpinned={onGrowWhileUnpinned}
             stampOf={transcriptRowStamp}
@@ -3137,7 +3225,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                 {/* The reply being written: repaints once a frame on its own. */}
                 {imageMode
                   ? <ImageLiveTurn sessionId={sessionId} streaming={streaming} />
-                  : <LiveTurn sessionId={sessionId} held={held} prs={prs} priorPrUrls={priorPrUrls} onImageClick={setLightbox} pendingCallId={approval?.call.id} backgroundTasks={claudeBackground} />}
+                  : <LiveTurn sessionId={sessionId} held={held} prs={prs} priorPrUrls={priorPrUrls} onImageClick={setLightbox} pendingCallId={approval?.call.id} backgroundTasks={claudeBackground} worker={claudeCodeChat ? 'Claude Code' : undefined} />}
                 <LiveReplyStatus
                   sessionId={sessionId}
                   backgroundTasks={claudeBackground}
@@ -3150,7 +3238,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   persisted={!streaming && !![...(session?.messages ?? [])].reverse().find((m) => m.role === 'assistant')?.turnStats}
                   blocked={errorNotice ? 'Needs attention' : approval ? 'Waiting for approval' : question ? 'Waiting for your answer' : secretAsk ? `Waiting for ${secretAsk.name}` : null}
                 />
-                {!streaming && <ChatBackgroundWork tasks={claudeBackground} subAgents={subagentChildren} />}
+                <ChatBackgroundWork tasks={claudeBackground} subAgents={subagentChildren} sessionId={sessionId} live={streaming} />
                 <ConnectivityNotices notices={mergeConnectivityNotices(session?.connectivityNotices, liveConnectivity)} />
                 {remoteBlock && <div role="status" data-computer-block={syncedHome ? 'synced' : ''} className="mx-auto mb-1 flex w-full max-w-3xl items-center gap-3 rounded-lg border px-3 py-1.5 text-xs text-ink-soft" style={{ borderColor: 'var(--line)', background: 'var(--surface-2)' }}>
                   <span className="min-w-0 flex-1">{remoteBlock}</span>
@@ -3479,52 +3567,48 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
               )}
               {slashMenuOpen && (
                 <div
-                  className="card absolute bottom-full left-0 z-40 mb-2 max-h-80 w-full max-w-md overflow-y-auto p-2 shadow-(--shadow-float)"
+                  className="card absolute bottom-full left-0 z-40 mb-2 flex max-h-80 w-full max-w-lg flex-col gap-2 p-2 shadow-(--shadow-float)"
                   id={`slash-menu-${sessionId}`}
                   role="listbox"
-                  aria-label="Skills and prompts"
+                  aria-label="Skills and saved prompts"
                 >
-                  {skillMatches.length > 0 && (
-                    <>
-                      <div className="px-2 py-1 text-xs text-ink-soft">Skills</div>
+                  <div className="grid min-h-0 grid-cols-2 gap-2 overflow-y-auto">
+                    <div role="group" aria-label="Skills" className="min-w-0">
+                      <div aria-hidden="true" className="px-2 py-1 text-xs text-ink-soft">Skills</div>
                       {skillMatches.map((sk, i) => (
-                        <button
-                          key={sk.id}
-                          role="option"
-                          aria-selected={i === menuSel}
-                          className={`flex w-full items-center gap-2 rounded-lg px-3 py-1 text-left hover:bg-surface-2 ${i === menuSel ? 'bg-surface-2' : ''}`}
-                          onClick={() => armSkill(sk, caretAt)}
-                          onMouseEnter={() => setMenuSel(i)}
-                          title={sk.description}
-                        >
-                          {sk.highlighted && <span className="text-xs text-accent">★</span>}
-                          <span className="font-mono text-sm text-accent">/{sk.name}</span>
-                          <span className="min-w-0 flex-1 truncate text-2xs text-ink-faint">{sk.description}</span>
+                        <button key={sk.id} type="button" role="option" tabIndex={-1}
+                          id={slashOptionId(i)} aria-selected={i === slashSelected}
+                          className={`flex w-full flex-col rounded-lg px-2 py-1 text-left hover:bg-surface-2 ${i === slashSelected ? 'bg-surface-2' : ''}`}
+                          onClick={() => pickSlashIndex(i)} onMouseEnter={() => setMenuSel(i)} title={sk.description}>
+                          <span className="w-full truncate font-mono text-xs text-ink">{sk.highlighted && <span className="mr-1 text-accent">★</span>}/{sk.name}</span>
+                          <span className="w-full truncate text-2xs text-ink-faint">{sk.description}</span>
                         </button>
                       ))}
-                    </>
-                  )}
-                  {slashMatches.length > 0 && (
-                    <>
-                      <div className="px-2 py-1 text-xs text-ink-soft">Prompts</div>
+                      {!skillMatches.length && <p className="px-2 py-1 text-xs text-ink-faint">No matching skills</p>}
+                    </div>
+                    <div role="group" aria-label="Saved prompts" className="min-w-0">
+                      <div aria-hidden="true" className="px-2 py-1 text-xs text-ink-soft">Saved prompts</div>
                       {slashMatches.map((p, i) => {
                         const idx = skillMatches.length + i;
-                        return (
-                          <button
-                            key={p.id}
-                            role="option"
-                            aria-selected={idx === menuSel}
-                            className={`flex w-full flex-col rounded-lg px-3 py-1 text-left hover:bg-surface-2 ${idx === menuSel ? 'bg-surface-2' : ''}`}
-                            onClick={() => { setDraft(p.body); composerRef.current?.focus(); }}
-                            onMouseEnter={() => setMenuSel(idx)}
-                          >
-                            <span className="font-mono text-sm text-accent">/{p.name}</span>
-                            <span className="truncate text-2xs text-ink-faint">{p.body}</span>
-                          </button>
-                        );
+                        return <button key={p.id} type="button" role="option" tabIndex={-1}
+                          id={slashOptionId(idx)} aria-selected={idx === slashSelected}
+                          className={`flex w-full flex-col rounded-lg px-2 py-1 text-left hover:bg-surface-2 ${idx === slashSelected ? 'bg-surface-2' : ''}`}
+                          onClick={() => pickSlashIndex(idx)} onMouseEnter={() => setMenuSel(idx)}>
+                          <span className="w-full truncate font-mono text-xs text-ink">/{p.name}</span>
+                          <span className="w-full truncate text-2xs text-ink-faint">{p.body}</span>
+                        </button>;
                       })}
-                    </>
-                  )}
+                      {!slashMatches.length && <p className="px-2 py-1 text-xs text-ink-faint">No matching prompts</p>}
+                    </div>
+                  </div>
+                  {!!saveMatches.length && <div role="group" aria-label="Save draft" className="flex flex-wrap gap-1">
+                    {saveMatches.map(({ kind, label }, i) => {
+                      const idx = skillMatches.length + slashMatches.length + i;
+                      return <button key={kind} type="button" role="option" tabIndex={-1} id={slashOptionId(idx)} aria-selected={idx === slashSelected}
+                        className={`btn btn-ghost ${idx === slashSelected ? 'bg-surface-2' : ''}`}
+                        onClick={() => pickSlashIndex(idx)} onMouseEnter={() => setMenuSel(idx)}>{label}</button>;
+                    })}
+                  </div>}
                 </div>
               )}
                  <SimulatorStatus sessionId={sessionId} onOpen={showSimulator} />
@@ -3632,10 +3716,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   onDrop={onDropFiles}
                 >
                   {/* The → badge announces the ghost-accept key, top-right in the
-                      textarea's padding so it never overlaps the text. */}
+                      editor's padding so it never overlaps the text. */}
                   {ghostSuggestion && (
                     <span
-                      className="pointer-events-none absolute right-3 top-5 z-10 select-none rounded-md border border-line bg-surface-2 px-2 py-0.5 font-mono text-2xs leading-none text-ink-faint"
+                      className="pointer-events-none absolute right-3 top-3 z-10 select-none rounded-md border border-line bg-surface-2 px-2 py-0.5 font-mono text-2xs leading-none text-ink-faint"
                       aria-hidden
                     >
                       →
@@ -3643,10 +3727,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   )}
                   <MarkdownEditor
                     ref={composerRef}
-                    className={`relative ${compact ? 'min-h-[44px]' : 'min-h-[64px]'} w-full overflow-y-auto whitespace-pre-wrap break-words bg-transparent px-5 pb-2 pt-4 text-sm text-ink caret-ink outline-hidden [scrollbar-gutter:stable] empty:before:content-[attr(data-placeholder)] empty:before:text-ink-faint`}
+                    className="relative min-h-[36px] w-full overflow-y-auto whitespace-pre-wrap break-words bg-transparent px-5 pb-1 pt-3 text-sm leading-[20px] text-ink caret-ink outline-hidden [scrollbar-gutter:stable] empty:before:block empty:before:truncate empty:before:content-[attr(data-placeholder)] empty:before:text-ink-faint"
                     placeholder={remoteBlock ? remoteBlock : imageMode ? 'Describe your picture: who or what, where, the light, the style…' : streaming ? 'Add a message for the agent…' : ghostSuggestion ?? (setupNeeded ? 'Add a model provider in Models first' : 'Message Nekko Agent…  (/ for prompts, @ to attach files)')}
                     value={draft}
                     aria-expanded={slashMenuOpen || atMenuOpen}
+                    aria-activedescendant={slashMenuOpen ? slashOptionId(slashSelected) : undefined}
                     aria-controls={slashMenuOpen ? `slash-menu-${sessionId}` : atMenuOpen ? `at-menu-${sessionId}` : undefined}
                     onChange={(text) => { setDraft(text); setCaret(composerCaret()); setMenuClosed(false); }}
                     onPaste={imageMode ? onPhotoPaste : onPaste}
@@ -3760,6 +3845,14 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                           <BranchIcon className="h-3.5 w-3.5 shrink-0" />
                           <span className="flex-1">Repository</span>
                         </button>
+                        {canSavePrompt && PROMPT_SAVE_ACTIONS.map(({ kind, label }) => (
+                          <button key={kind} type="button" role="menuitem"
+                            className="flex w-full items-center gap-2 rounded-lg px-3 py-1 text-left text-xs hover:bg-surface-2"
+                            onClick={() => beginSavePrompt(kind, draft)} onMouseEnter={closeSkillsFly}>
+                            {kind === 'skill' ? <WandIcon className="h-3.5 w-3.5 shrink-0" /> : <FileIcon className="h-3.5 w-3.5 shrink-0" />}
+                            {label}
+                          </button>
+                        ))}
                         {/* Simple has no strip above the box: its two switches live here. */}
                         {plusCarries && session && <>
                           <div className="my-1 border-t border-line" />

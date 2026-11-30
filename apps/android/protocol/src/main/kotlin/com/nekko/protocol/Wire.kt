@@ -32,6 +32,8 @@ object Channels {
     const val ACTIVITY_STATE = "activity:state"
     const val MODELS_LIST = "models:list"
     const val SESSIONS_SUMMARIES = "sessions:summaries"
+    /** What chats said, for the chat list's search (#3448, `PHONE_FINDER_VIEW`): a few chats at a time. */
+    const val SESSIONS_FINDER_TEXT = "sessions:finderText"
     const val SESSION_CREATE = "session:create"
     const val SESSION_GET = "session:get"
     const val SESSION_SET_OPTIONS = "session:setOptions"
@@ -41,6 +43,8 @@ object Channels {
     /** A mono 16 kHz 16-bit PCM WAV as a JSON array of byte values → the text. */
     const val VOICE_TRANSCRIBE = "voice:transcribe"
     const val ENGINE_MODELS = "engine:models"
+    /** The organizations' computers that run CI runners (decision 0064), through the paired computer. */
+    const val FLEET_RUNNERS = "fleet:runners"
     const val CHAT_GENERATE_IMAGE = "chat:generateImage"
     const val SESSION_PHOTO = "session:photo"
     const val CHAT_SEND = "chat:send"
@@ -151,7 +155,7 @@ object Channels {
         setOf(ServiceChannels.UPDATE_CHECK, ServiceChannels.UPDATE_DOWNLOAD, ServiceChannels.RESTART, ServiceChannels.UPDATE_INSTALL)
 
     val ALL = listOf(
-        ENGINE_MODELS, CHAT_GENERATE_IMAGE, SESSION_PHOTO, SETTINGS_GET, SETTINGS_UPDATE, SESSION_DELETE, VOICE_STATUS, VOICE_TRANSCRIBE, PROVIDERS_LIST, MODELS_LIST, SESSIONS_SUMMARIES, SESSION_CREATE, SESSION_GET,
+        ENGINE_MODELS, CHAT_GENERATE_IMAGE, SESSION_PHOTO, SETTINGS_GET, SETTINGS_UPDATE, SESSION_DELETE, VOICE_STATUS, VOICE_TRANSCRIBE, PROVIDERS_LIST, MODELS_LIST, SESSIONS_SUMMARIES, SESSIONS_FINDER_TEXT, SESSION_CREATE, SESSION_GET,
         SESSION_SET_OPTIONS, CHAT_SEND, CHAT_ABORT, CHAT_QUEUE, CHAT_PENDING, CHAT_ANSWER, TOOL_APPROVE,
         WORKSPACE_LIST, APP_INFO, ACTIVITY_STATE, MACHINE_SUMMARY, SKILLS_RUNNABLE, TOOLS_LIST, CHANGES_LIST, AUDIT_READ, MONITOR_SUMMARY,
         SYSTEM_STATS, GPU_STATS, ENGINE_STATUS, CONTEXT_PREVIEW, SESSION_WATCHES, SESSION_CANCEL_WATCH, MODEL_UNLOAD,
@@ -167,8 +171,6 @@ object Channels {
 
 object Events {
     const val AGENT_EVENT = "agent:event"
-    /** The desktop's theme changed (`IpcEvents.appearanceUpdated`); payload is an [Appearance]. */
-    const val APPEARANCE_UPDATED = "appearance:updated"
 }
 
 /** `sendChat` errors unless the session names a concrete, enabled model. */
@@ -248,16 +250,19 @@ data class ChatMessage(
     val turnStats: TurnStats? = null,
     /** A picture an image chat made (`generated`), for Edit under it (#2230). */
     val generated: GeneratedPicture? = null,
+    /** The computer’s admitted strategy, present only on a persisted user message. */
+    val turnStrategy: TurnStrategy? = null,
 ) {
     val imageCount: Int get() = images.size
 
     companion object {
         fun from(e: JsonElement?): ChatMessage? {
             val o = e.obj() ?: return null
+            val role = o.str("role") ?: return null
             val skill = o["skill"].obj()?.let { s -> (s.str("name") ?: return@let null) to (s.str("input") ?: "") }
             return ChatMessage(
                 id = o.str("id") ?: return null,
-                role = o.str("role") ?: return null,
+                role = role,
                 content = o.str("content") ?: "",
                 reasoning = o.str("reasoning"),
                 createdAt = o.long("createdAt"),
@@ -269,7 +274,8 @@ data class ChatMessage(
                 toolResult = ToolResult.from(o["toolResult"]),
                 interrupted = o.bool("interrupted"),
                 turnStats = TurnStats.from(o["turnStats"]),
-                generated = if (o.str("role") == "assistant") GeneratedPicture.from(o["generated"]) else null,
+                generated = if (role == "assistant") GeneratedPicture.from(o["generated"]) else null,
+                turnStrategy = if (role == "user") TurnStrategy.from(o["turnStrategy"]) else null,
             )
         }
     }
@@ -750,41 +756,6 @@ data class VoiceInstall(val installed: Boolean, val installing: Boolean) {
 
 /** `voice:transcribe`'s one argument: the WAV bytes as numbers 0..255, as the desktop sends them. */
 fun wavArg(wav: ByteArray): JsonArray = JsonArray(wav.map { JsonPrimitive(it.toInt() and 0xFF) })
-
-/**
- * The desktop's look, as `appearanceOf` (packages/shared/src/themes.ts) builds
- * it for the `appearance:updated` event, or read from `settings:get`. Same
- * rules on both paths: the mode (anything unknown is system), a preset id, and
- * accents as `#rrggbb`.
- */
-data class Appearance(
-    val theme: ThemeMode = ThemeMode.SYSTEM,
-    val preset: String? = null,
-    val accent: Long? = null,
-    val accent2: Long? = null,
-) {
-    enum class ThemeMode { SYSTEM, LIGHT, DARK }
-
-    companion object {
-        fun from(e: JsonElement?): Appearance {
-            val o = e.obj() ?: return Appearance()
-            val theme = when (o.str("theme")) {
-                "light" -> ThemeMode.LIGHT
-                "dark" -> ThemeMode.DARK
-                else -> ThemeMode.SYSTEM
-            }
-            val preset = o.str("themePreset")?.takeIf { it.length in 1..32 && it.all { c -> c in 'a'..'z' || c in '0'..'9' || c == '-' } }
-            return Appearance(theme, preset, hex(o.str("accent")), hex(o.str("accent2")))
-        }
-
-        /** `#rrggbb` as an opaque ARGB value, else null. */
-        fun hex(v: String?): Long? {
-            if (v == null || v.length != 7 || v[0] != '#') return null
-            val rgb = v.substring(1).toLongOrNull(16) ?: return null
-            return 0xFF000000L or rgb
-        }
-    }
-}
 
 data class ModelInfo(
     val id: String,

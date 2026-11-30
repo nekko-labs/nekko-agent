@@ -15,7 +15,7 @@ import { createPrivateKey, sign as cryptoSign, createSign, type KeyObject } from
 export interface PushPayload {
   title: string;
   body: string;
-  /** What it is about ('needs-you' | 'finished' | 'failed' | 'test'); the phone groups and dismisses by it. */
+  /** What it is about ('needs-you' | 'finished' | 'failed' | 'runner' | 'test'); the phone groups and dismisses by it. */
   kind?: string;
   /** The chat's opaque tag (a hash of the session id), so a later `dismiss` can find it. */
   tag?: string;
@@ -30,6 +30,12 @@ export function alertPayload(payload: PushPayload) {
   if (validBadge(payload.badge)) aps.badge = payload.badge;
   return { aps, ...(payload.kind ? { kind: payload.kind } : {}), ...(payload.tag ? { tag: payload.tag } : {}) };
 }
+
+/**
+ * A runner alert replaces an earlier one with the same tag: every Mac in the organization
+ * sends it, from its own room, and the phone shows it once (exported for tests).
+ */
+export const apnsCollapseId = (payload: PushPayload) => (payload.kind === 'runner' ? payload.tag : undefined);
 
 /** A silent push that tells an iPhone to remove the delivered notification for a chat (exported for tests). */
 export function dismissPayload(tag: string, badge?: number) {
@@ -264,6 +270,7 @@ async function sendApns(
   body: unknown,
   pushType: 'alert' | 'liveactivity' | 'background' = 'alert',
   priority: 5 | 10 = 10,
+  collapseId?: string,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     const client = http2.connect(`https://${host}`);
@@ -277,6 +284,7 @@ async function sendApns(
       // Apple requires priority 5 for a background (silent) push.
       'apns-priority': pushType === 'background' ? '5' : String(priority),
       'content-type': 'application/json',
+      ...(collapseId ? { 'apns-collapse-id': collapseId } : {}),
     });
     let status = 0;
     req.on('response', (h) => (status = Number(h[':status'])));
@@ -420,7 +428,7 @@ export function createPushSender(env: NodeJS.ProcessEnv = process.env): PushSend
       try {
         if (platform === 'ios') {
           if (!apnsJwt) return void console.log('[push] APNs not configured (set APNS_KEY_P8/APNS_KEY_ID/APNS_TEAM_ID)');
-          await sendApns(apnsHost, apnsJwt(), topicFor(app), token, alertPayload(payload));
+          await sendApns(apnsHost, apnsJwt(), topicFor(app), token, alertPayload(payload), 'alert', 10, apnsCollapseId(payload));
           console.log('[push] APNs sent');
         } else {
           if (!fcmToken || !serviceAccount) return void console.log('[push] FCM not configured (set FCM_SERVICE_ACCOUNT)');

@@ -191,6 +191,8 @@
     <string name="chat_change_failed">変更できませんでした。</string>
     <string name="chat_unload_failed">アンロードできませんでした。</string>
     <string name="chat_notice_deny">拒否</string>
+    <string name="chat_notice_runner_title">CIランナーの通知</string>
+    <string name="chat_notice_runner_text">組織内のMacを確認してください。</string>
     <string name="chat_notice_test_title">Nekko Agent からのテスト</string>
     <string name="chat_notice_test_text">%1$s からの通知はこのように表示されます。</string>
     <string name="chat_notice_staying_connected">接続を維持中</string>

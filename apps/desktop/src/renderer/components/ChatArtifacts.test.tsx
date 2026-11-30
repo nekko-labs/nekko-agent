@@ -1,7 +1,7 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ChatArtifacts, HtmlRenderingCard, LivePreviewCard, htmlThumbnail, locateCardFile, THUMB_MAX_CHARS } from './ChatArtifacts.js';
+import { ChatArtifacts, HtmlRenderingCard, LivePreviewCard, cardFileListed, htmlThumbnail, locateCardFile, THUMB_MAX_CHARS } from './ChatArtifacts.js';
 import { chatArtifacts } from '../chatArtifacts.js';
 import { sessionArtifacts } from '../artifactsIndex.js';
 
@@ -217,6 +217,37 @@ describe('HTML rendering card', () => {
     expect(listDir.mock.calls.length).toBe(calls);
     await locateCardFile('C:/code/nekko-agent/nekko-designs/plan-design.html', listDir, 90_000);
     expect(listDir.mock.calls.length).toBeGreaterThan(calls);
+  });
+
+  it('gives a path the reply only named a card once the file is found there, and none when it is missing', async () => {
+    const listDir = vi.fn(async (p: string) => (p === '/repo' ? [{ name: 'made.png', path: '/repo/made.png', dir: false }] : []));
+    vi.stubGlobal('window', { nekko: { listDir, readFile: vi.fn(async () => ({ content: '', binary: false, truncated: false })) } });
+    const artifacts = chatArtifacts('Wrote `made.png`. The app also reads `icon.svg` and `public/favicon.svg`.', '/repo');
+    expect(artifacts.map((a) => a.named)).toEqual([true, true, true]);
+    expect(render(<ChatArtifacts artifacts={artifacts} sessionId="s" />)).toBe('');
+    await runEffects();
+    await new Promise((r) => setTimeout(r, 0));
+    const shown = render(<ChatArtifacts artifacts={artifacts} sessionId="s" />);
+    expect(shown).toContain('made.png');
+    expect(shown).not.toContain('icon.svg');
+    expect(shown).not.toContain('favicon.svg');
+    expect(shown).toContain('chat-artifact-grid');
+  });
+
+  it('still shows a linked file that is missing, saying it is not found', async () => {
+    vi.stubGlobal('window', { nekko: { listDir: vi.fn(async () => []), readFile: vi.fn(async () => ({ content: '', binary: false, truncated: false })) } });
+    const artifacts = chatArtifacts('See [the icon](/repo/gone.png).', '/repo');
+    expect(render(<ChatArtifacts artifacts={artifacts} sessionId="s" />)).toContain('gone.png');
+  });
+
+  it('checks a named file at most once a minute', async () => {
+    const listDir = vi.fn(async () => [{ name: 'a.png', path: '/x/a.png', dir: false }]);
+    expect(await cardFileListed('/x/a.png', listDir, 1_000)).toBe(true);
+    await cardFileListed('/x/a.png', listDir, 30_000);
+    expect(listDir).toHaveBeenCalledTimes(1);
+    await cardFileListed('/x/a.png', listDir, 90_000);
+    expect(listDir).toHaveBeenCalledTimes(2);
+    expect(await cardFileListed('/x/b.png', listDir, 1_000)).toBe(false);
   });
 
   it('never reads host files in Sandbox', async () => {

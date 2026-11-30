@@ -121,7 +121,11 @@ impl Env for Surroundings {
     fn engine(&self, runtime: &'static str) -> BoxFuture<Option<Engine>> {
         let installs = self.installs.clone();
         Box::pin(async move {
-            let install = installs.detect(runtime).await;
+            let install = if runtime == "mlx-dflash2" {
+                json!({ "binPath": installs.mlx_dflash2_bin_path().await?, "source": "external" })
+            } else {
+                installs.detect(runtime).await
+            };
             let bin = install.get("binPath").and_then(Value::as_str)?.to_string();
             Some(Engine { bin, in_use: EngineInUse::from_install(&install) })
         })
@@ -166,6 +170,13 @@ impl Env for Surroundings {
     }
     fn work_dir(&self) -> Option<String> {
         Some(path::join(&[&self.data_dir, "engine", "templates"]))
+    }
+    fn airllm_paths(&self) -> Option<(String, String)> {
+        self.installs.airllm_paths()
+    }
+    fn disk_free(&self, dir: &str) -> Option<f64> {
+        let _ = std::fs::create_dir_all(dir);
+        nekko_machine::probe::disk_free(std::path::Path::new(dir))
     }
     fn companions_dir(&self, model_id: &str) -> Option<String> {
         Some(folders::companions_dir(&self.library.models_dir(), model_id))
@@ -320,6 +331,7 @@ impl Server {
         m.insert("install".into(), install);
         m.insert("diffusionInstall".into(), self.installs.detect("diffusion").await);
         m.insert("mlxInstall".into(), self.installs.detect("mlx").await);
+        m.insert("airllmInstall".into(), self.installs.detect("airllm").await);
         for k in ["running", "startedAt", "resident", "loading", "log", "port"] {
             if let Some(v) = state.get(k) {
                 m.insert(k.into(), v.clone());

@@ -33,7 +33,7 @@ describe("migrations", () => {
       [],
     );
     expect(rows.map((r) => r.table_name)).toEqual([
-      "api_tokens", "cloud_machines", "donations", "email_suppressions", "feature_flags", "feedback", "feedback_screenshots", "fleet_computers", "hypergate_setups", "library_share_versions", "library_shares", "machine_usage", "org_activity", "org_fleet_computers", "org_invites", "org_members", "orgs", "pending_auth_deletions", "privacy_case_events", "privacy_cases", "schema_migrations", "signups", "sync_devices", "sync_key_wraps", "sync_keyrings", "sync_object_history", "sync_objects", "sync_usage", "used_unsubscribe_tokens", "users",
+      "api_tokens", "cloud_machines", "donations", "email_suppressions", "feature_flags", "feedback", "feedback_screenshots", "fleet_computers", "hypergate_oauth_clients", "hypergate_oauth_grants", "hypergate_oauth_tokens", "hypergate_setups", "library_share_versions", "library_shares", "machine_usage", "org_activity", "org_fleet_computers", "org_invites", "org_members", "orgs", "pending_auth_deletions", "privacy_case_events", "privacy_cases", "schema_migrations", "signups", "sync_devices", "sync_key_wraps", "sync_keyrings", "sync_object_history", "sync_objects", "sync_usage", "used_unsubscribe_tokens", "users",
     ]);
   });
 
@@ -47,6 +47,8 @@ describe("parseSignup", () => {
   it("rejects a bad email and an unknown list", () => {
     expect(parseSignup({ email: "nope" }).ok).toBe(false);
     expect(parseSignup({ email: "a@b.co", list: "Bad List" }).ok).toBe(false);
+    expect(parseSignup({ email: "a@b.co", list: "made-up" }).ok).toBe(false);
+    expect(parseSignup({ email: "a@b.co", list: "app" }).ok).toBe(true);
   });
 
   it("keeps only a path for source and only utm_* keys", () => {

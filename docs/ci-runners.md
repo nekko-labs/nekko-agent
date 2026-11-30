@@ -8,12 +8,12 @@ while you are away and the Mac is plugged in.
 
 The **Automations** panel on the Agent board shows your connected CI runners even
 when no chat automations are scheduled, in a short form: each runner's name, state,
-switch, then only what is happening now, as one flat list: a running job (with its step
+settings gear and switch, then only what is happening now, as one flat list: a running job (with its step
 and progress bar), a queued job, a VM starting or being deleted. A VM ready for a job is a
 count beside the state ("Running · 1 idle"), not a row. A queued job always shows **Start now**
 and **Skip**, since it is a decision waiting on you. A running job's actions (Cancel/Re-run,
-**Live log**) and the settings gear appear when you hover or Tab to the row, and take no width
-until then, so names are not cut short. **Completed · N jobs** opens the jobs that ended; each
+**Live log**) appear when you hover or Tab to the row, and take no width
+until then. The gear is always visible, just left of the switch. A waiting runner shows the asleep icon: hover it or Tab to it to read all the reasons. **No pending jobs** means nothing is queued or running; it doesn’t erase completed history. **Completed · N jobs** opens the jobs that ended; each
 one opens to its steps, job log and VM log. A runner error ends with **Open settings**. Cancel and restart still ask for
 confirmation because they affect the workflow run on GitHub. Hover the runner's name for its
 scope, label, mode and keep-awake setting.
@@ -25,6 +25,30 @@ Choose **View CI runners** to open the full CI section in Automations, where you
 can also connect GitHub and set up this Mac. With no connected runners the panel
 shows a short setup hint. Runners are hidden when the connected service does not
 support them; a temporary service failure shows an error and retries.
+
+## See your other Macs
+
+With a Nekko Cloud Pro or Enterprise plan, share a Mac with your organization in
+**Settings > Nekko Cloud > Fleet management** (the switch is off until you turn it on). Every
+member then sees, under that Mac in **Computers**, one line per runner while it is online:
+"CI runner nekko-cloud-mac: running a job (1 of 2 VMs)", "ready", "waiting", "off" or "needs
+attention". Only the label, the state and the VM counts are shared, sealed so Nekko Cloud
+cannot read them; repos, jobs and why a runner waits stay on the Mac. One Mac needs none of this.
+
+On your iPhone or Android phone, the same lines appear under **CI runners** on the page of the
+computer you are connected to, read through that computer.
+
+Your desktop also tells you when another Mac in your organizations goes offline with a job
+running (GitHub reports that job as failed) or when one of its runners stops with an error.
+Turn these off with the other desktop notifications in Settings.
+
+Your phone hears about the same two things through the computer it is paired with. On the
+iPhone, Nekko Cloud's relay pushes "CI runner alert: A Mac in your organization needs a look.",
+without the Mac's name, because the relay cannot read what your computers say. While the app
+is still connected in the background, the iPhone and Android phones show the full words
+instead. Several of your Macs may send the same alert; the phone shows it once. Tap it to open
+the computer's page, where its **CI runners** are. Turn it off with **CI runners** under
+**Settings > Notify me about** (iPhone) or **Settings > Connection > Notify me about** (Android).
 
 ## What it does
 
@@ -258,6 +282,36 @@ from an org admin, since for anyone else GitHub answers 403 and every run goes t
 request), an API error or a timeout all give the hosted runner. Nekko Agent's own
 `ios-native.yml` uses it.
 
+**Pick through Nekko Cloud** (Pro or Enterprise). In the runner's settings, tick **Let the Nekko
+Cloud picker send jobs here**: this Mac then tells Nekko Cloud, every 30 seconds, its runner label,
+the repos it serves and how many VMs could take a job right now (none while it waits for you).
+Give the picker the Cloud address and let the job ask GitHub for an ID token; no secret is needed:
+
+```yaml
+jobs:
+  pick:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    outputs:
+      runs-on: ${{ steps.pick.outputs.runs-on }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: pick
+        uses: ./.github/actions/pick-runner
+        with:
+          cloud: https://nekko-agent-api.fly.dev
+  build:
+    needs: pick
+    runs-on: ${{ fromJSON(needs.pick.outputs.runs-on) }}
+```
+
+Nekko Cloud answers only for a repo a Mac with live status serves, holds the VM it hands out for
+3 minutes so two jobs at once do not both get it, and otherwise says to use the hosted runner. If
+Cloud cannot answer, the picker carries on with the token check above, then hosted. A fork pull
+request gets no ID token, so it goes hosted. If Cloud refuses this Mac (no plan, signed out), the
+reason shows under the setting.
+
 **On a public repo, the picker does not keep fork code off your Mac.** A pull request runs its
 own copy of the workflow file, so a fork could name your runner directly. Before you point a
 public repo's jobs at this Mac, turn on **Require approval for all external contributors** in the
@@ -373,9 +427,11 @@ kept: if you save a value outside its range, the saved value is the nearest allo
   With **On power** off, Balanced still takes jobs on battery only above 80% charge, Runner first
   above 50%, and Do not disturb never. A charge the Mac can't read counts as too low.
 - **Trusted networks**: up to 32, recognised by the router's hardware address and listed as
-  `gw:...` ids. The address comes from macOS's own network state (`scutil`), then `arp`, which
-  sees nothing without Local Network permission. **Trust this network** adds the one this Mac is on, shown with a
-  **This network** badge.
+  `gw:...` ids. Open the gear, find **Trusted networks**, check **Current network**, then choose
+  **Trust this network** and **Save**. The runner checks the physical router again before saving,
+  even when a VPN carries the default route. If the router changes or can’t be identified, it
+  isn’t approved. Reconnect to Wi-Fi or Ethernet and wait for detection. Approving a router
+  doesn’t override the VPN or hotspot rules.
 - **Safety**: **Re-run jobs lost to sleep**.
 - **Max job time**: 30 min, 1 h, 2 h or 6 h (the runner accepts 10 minutes to 24 hours).
 

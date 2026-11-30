@@ -88,6 +88,26 @@ describe('shared Nekko directory', () => {
     expect(existsSync(join(source, 'desktop', 'Preferences'))).toBe(false);
   });
 
+  it('leaves the running browser its own caches and keeps the old copies in place', () => {
+    const { source, target } = fixture();
+    for (const root of [source, target]) for (const cache of ['GPUPersistentCache', 'ShaderCache', 'Code Cache']) {
+      mkdirSync(join(root, 'desktop', cache), { recursive: true });
+      writeFileSync(join(root, 'desktop', cache, 'data'), root);
+    }
+    mkdirSync(join(source, 'desktop', 'GPUCache'));
+    writeFileSync(join(source, 'desktop', 'Preferences'), 'user settings');
+    writeFileSync(join(source, 'settings.json'), '{}');
+    migrateUserData(source, target);
+    expect(readFileSync(join(target, 'desktop', 'Preferences'), 'utf8')).toBe('user settings');
+    for (const cache of ['GPUPersistentCache', 'ShaderCache', 'Code Cache']) {
+      expect(readFileSync(join(target, 'desktop', cache, 'data'), 'utf8')).toBe(target);
+      expect(readFileSync(join(source, 'desktop', cache, 'data'), 'utf8')).toBe(source);
+    }
+    // A cache the new profile does not have yet still moves.
+    expect(existsSync(join(target, 'desktop', 'GPUCache'))).toBe(true);
+    expect(existsSync(join(target, 'backups'))).toBe(false);
+  });
+
   it('keeps the original credential scope and browser data on a second move', () => {
     const { dir, source, target } = fixture();
     const original = join(dir, 'first');

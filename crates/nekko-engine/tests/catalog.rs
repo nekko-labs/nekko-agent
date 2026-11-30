@@ -178,7 +178,7 @@ async fn a_model_is_cached() {
 /// A repo that publishes several releases of one model, each in the same
 /// quantizations (`nokeepai/Inkling-2-Mini-Unbound-GGUF`): every build gets its
 /// own label, so asking for one never fetches another, and LoRA adapters are
-/// not offered as models.
+/// offered separately as dependent weights.
 #[tokio::test]
 async fn releases_in_one_repo_stay_apart() {
     let id = "nokeepai/Inkling-2-Mini-Unbound-GGUF";
@@ -212,7 +212,7 @@ async fn releases_in_one_repo_stay_apart() {
             q["file"].as_str().unwrap()
         )
     };
-    let rows: Vec<String> = quants.iter().map(row).collect();
+    let rows: Vec<String> = quants.iter().filter(|q| q["dependent"] != true).map(row).collect();
     assert_eq!(
         rows,
         [
@@ -226,5 +226,31 @@ async fn releases_in_one_repo_stay_apart() {
         ]
     );
     assert_eq!(quants[1]["note"], "Effectively full quality. Large.", "the note follows the quantization");
-    assert!(quants.iter().all(|q| q["extraFiles"][0] == "mmproj-Inkling-2-Mini-BF16.gguf"));
+    assert!(
+        quants
+            .iter()
+            .filter(|q| q["dependent"] != true)
+            .all(|q| q["extraFiles"][0] == "mmproj-Inkling-2-Mini-BF16.gguf")
+    );
+    assert_eq!(quants.iter().filter(|q| q["dependent"] == true && q["extraFiles"] == json!([])).count(), 2);
+}
+
+#[test]
+fn a_hugging_face_checkpoint_is_one_safetensors_download_for_airllm() {
+    let tree = serde_json::json!([
+        { "type": "file", "path": "config.json", "size": 1.0 },
+        { "type": "file", "path": "model-00001-of-00002.safetensors", "size": 5.0e9 },
+        { "type": "file", "path": "model-00002-of-00002.safetensors", "size": 4.0e9 },
+        { "type": "file", "path": "model.safetensors.index.json", "size": 1.0 },
+        { "type": "file", "path": "tokenizer.json", "size": 1.0 },
+        { "type": "file", "path": "README.md", "size": 1.0 },
+        { "type": "directory", "path": "original" },
+    ]);
+    let q = nekko_engine::catalog::safetensors_quant("meta-llama/Llama-3.1-8B-Instruct", &tree).unwrap();
+    assert_eq!(q["format"], "safetensors");
+    assert_eq!(q["label"], "Safetensors");
+    assert_eq!(q["file"], "model-00001-of-00002.safetensors");
+    assert_eq!(q["extraFiles"].as_array().unwrap().len(), 4, "everything but the README and folders");
+    assert!(nekko_engine::catalog::safetensors_quant("mlx-community/Llama-3.1-8B-4bit", &tree).is_none());
+    assert!(nekko_engine::catalog::safetensors_quant("x/y", &serde_json::json!([{ "path": "a.gguf" }])).is_none());
 }

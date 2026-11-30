@@ -15,7 +15,7 @@ const MAX_READ: usize = 1_000_000;
 /// Images above this are not inlined.
 const MAX_IMAGE: u64 = 8_000_000;
 
-fn image_mime(p: &str) -> Option<&'static str> {
+pub(crate) fn image_mime(p: &str) -> Option<&'static str> {
     match path::extname(p).to_lowercase().as_str() {
         ".png" => Some("image/png"),
         ".jpg" | ".jpeg" => Some("image/jpeg"),
@@ -26,7 +26,7 @@ fn image_mime(p: &str) -> Option<&'static str> {
 }
 
 /// Does the content start the way its extension says it should?
-fn has_signature(mime: &str, buf: &[u8]) -> bool {
+pub(crate) fn has_signature(mime: &str, buf: &[u8]) -> bool {
     match mime {
         "image/png" => buf.starts_with(&[137, 80, 78, 71, 13, 10, 26, 10]),
         "image/jpeg" => buf.len() >= 3 && buf[0] == 255 && buf[1] == 216 && buf[2] == 255,
@@ -38,7 +38,7 @@ fn has_signature(mime: &str, buf: &[u8]) -> bool {
 
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-fn base64(bytes: &[u8]) -> String {
+pub(crate) fn base64(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
         let n = (u32::from(chunk[0]) << 16)

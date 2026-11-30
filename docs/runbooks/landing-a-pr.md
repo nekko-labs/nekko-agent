@@ -45,6 +45,68 @@ If someone else is already assigned, ask before taking it over. If you stop with
 
 Put the requester's prompt, screenshots or other chat context in the issue only when they said to (the app's Settings > Project management holds the same choice for its own users). Then put `Closes #<n>` in the PR description. A fix for a baseline failure links the issue for that failure.
 
+## Title a PR by its initiative
+
+A PR title starts with the initiative or goal the change serves, so the PR list
+groups itself by body of work (#3581):
+
+```
+<Initiative>: <what changed>
+Optimizations: Android: write saved chats off the main thread
+CI Runners: Setup: record the final check
+Nekko Cloud: Sync: each chat belongs to the computer that started it
+```
+
+- Pick the initiative from the work's purpose, never from the platform it touches.
+  There is no iPhone, Android or Desktop initiative: an iPhone speed fix is
+  Optimizations, an iPhone UI-test fix is CI, the iPhone model picker is Model Picker.
+- Keep a narrower existing prefix after the initiative (`Optimizations: Android: ...`),
+  and drop words the initiative already says (`Nekko Cloud API: ...` becomes
+  `Nekko Cloud: API: ...`, `Agents panel: ...` becomes `Agents Panel: ...`).
+- When two fit, the main purpose wins: a speed or resource goal is Optimizations
+  even on a Cloud or phone component, and a test-only or CI-only change is CI.
+- A change that serves none of them (a one-off copy tweak) keeps a plain title.
+  Add a new initiative here only when a body of work will span several PRs.
+
+| Initiative | What it covers |
+| --- | --- |
+| Fleet | The organization fleet: org computers, fleet view, fleet-connect, org presence |
+| Connected Computers | Pairing computers and phones, federation, running on another computer, computer names and icons |
+| CI Runners | The CI runner product: setup, images, VMs, jobs, the runner picker |
+| Nekko Cloud | Cloud API, accounts and sign-in, sync, Relay, the Cloud console, plans and billing |
+| Optimizations | Speed, memory, CPU, GPU and load work, the perf harness and perf-history |
+| CI | This repo's CI and test health: failing or flaky tests, lint on `main`, workflows |
+| Releases | Versioning, release and packaging pipelines, nightly and TestFlight distribution |
+| Security & Privacy | Signing, keystores, permissions, Privacy Shield, sandboxing, GDPR, dependency advisories |
+| Claude Agent | Claude Code integration: Claude subscriptions and logins, approvals, Claude Code chats |
+| Providers | Model provider accounts, keys, setup and catalog discovery |
+| Model Picker | Choosing a model and effort, routing, Fusion, prompt profiles |
+| Model Server | Local models: loading, memory and VRAM, the scheduler, overload protection |
+| Models Page | The Models page |
+| Agents Panel | The Agents panel, the wall and zones, agent cards, phone chat lists |
+| Chat | The chat transcript and chat windows |
+| Composer | The message box and its controls |
+| Plan Sheet | The agent's plan sheet |
+| Subagents | Sub-agent chats and their display |
+| PR Workflow | PR and issue chips, PR watches, the PR lifecycle in chat |
+| Connectors | Connectors and repositories in a chat's environment |
+| Library | The Library, designs, the design canvas and board |
+| Design System | Tokens, themes, icons, brand, quiet surfaces |
+| Monitors | The Monitors panel and dock, simulators |
+| Live Activity | iPhone Live Activities |
+| Voice | Dictation, hands-free voice, CarPlay |
+| Photo | Photo and Video mode |
+| Usage & Limits | Usage, plan limits, continuing at a limit reset |
+| Telemetry | Analytics, consent, error reports, feedback |
+| Setup | First-run setup and page introductions |
+| Localization | Languages and translations |
+| Profiles | App profiles |
+| Orchestrate | Mode → Orchestrate, delegating to local and hosted workers |
+| Automations | Scheduled Tasks and the Automations panel |
+| Website | nekkoagent.com |
+| Docs | README, product docs, the spec as docs |
+| Dev Tooling | The development runtime, dev builds and local signing |
+
 ## Always land work as a PR
 
 The default for every change is: commit it to a branch, push, open a PR, and merge it.
@@ -85,6 +147,14 @@ Both also run nightly. Until #712 is fixed, `perf` misses the cold-chat paint
 budget on unchanged code about half the time; see
 [failing checks](failing-checks.md). Do not merge with `--admin`: it skips `gate`.
 
+The shared `.claude/settings.json` disables Claude Code's default commit and PR
+credit and session URLs. For a local backstop, enable the optional commit hook
+with `git config --local core.hooksPath .githooks` if you do not already use a
+hooks path. This setting applies to all worktrees of the clone. The hook rejects
+common generated footers and session links; it does not rewrite messages or
+scan history. Read back the final PR description after editing or uploading
+evidence. Legitimate provider mentions and human trailers are welcome.
+
 The auto-merge workflow arms auto-merge on every ready PR into main, so `gh pr
 merge --auto --squash` is a belt to its braces. It also runs on every push, so a
 fix to a red PR merges itself once `gate` goes green. Every 15 minutes
@@ -94,12 +164,19 @@ the still-open linked issues of any PR merged in the last day (GitHub skips
 `Closes #n` on the bot's merges).
 `queue-repair.yml` picks up what is left: it merges `main` into a conflicting PR
 (settling conflicts in the append-only files by rule), and hands a code conflict
-or a `gate` still red after the re-run to Codex with a `@codex` comment. If Codex
-is not set up or does not push a fix within an hour, the PR gets the
-`needs-human` label; your next push clears it. (Both files keep their queue-era
+or a `gate` still red after the re-run to Nekko Agent: a brief comment from
+`nekko-agent[bot]` and the `needs-agent` label, which a machine running Nekko
+picks up ([Fix PR](nekko-fix-pr.md)). If Nekko
+does not push a fix within an hour, the PR gets the `needs-human` label; your next push clears it. (Both files keep their queue-era
 names.) To keep a ready PR from merging, mark it draft or label it `hold`: the
 auto-merge workflow turns auto-merge off for either, and back on when you mark it
 ready or remove `hold`.
+
+No iOS batch takes a draft or held PR, so on an iOS change `gate` fails at once
+there ("no batch will take this PR while ...") rather than waiting 170 minutes for
+a batch that never comes. Marking the PR ready or removing `hold` re-runs the
+head's red CI (auto-merge.yml's `rerun-gate`; ci.yml has no trigger for either),
+and the re-run `gate` waits for the next batch.
 
 Platform builds run nightly, not per change. With a `deploy:linux`, `deploy:windows`,
 `deploy:macos`, `deploy:ios` or `deploy:android` label, `gate` on the PR waits for the
@@ -200,8 +277,8 @@ below). "CI is still running" is never a reason to stay draft.
 - **No PR CI after a push** means a conflict with `main` (`mergeable_state:
   dirty`): GitHub computes no merge ref and triggers nothing. Merge `main` in,
   or let `queue-repair.yml` do it within 15 minutes.
-- **A `@codex` comment you did not write** is `queue-repair.yml` asking Codex to
-  fix the PR. Pushing your own fix first is fine: a new commit supersedes it.
+- **A `needs-agent` label or a "Nekko:" comment you did not write** is
+  `queue-repair.yml` handing the PR to Nekko Agent to fix. Pushing your own fix first is fine: a new commit supersedes it.
 - **Typecheck fails on a new import after merging `main`**: your worktree's
   `node_modules` is stale. Run `npm ci --ignore-scripts` before believing it.
 

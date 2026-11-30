@@ -46,6 +46,7 @@ mod engine;
 mod federation;
 mod feedback;
 mod fleet;
+mod fleet_alerts;
 mod gcp;
 mod harness;
 mod host_name;
@@ -68,6 +69,7 @@ mod model_server;
 mod model_tunnel;
 mod native;
 mod oauth;
+mod pair_lobby;
 // Prompt integration for Orchestrate is separate from its read-only projection.
 #[allow(dead_code)]
 mod orchestrate_state;
@@ -103,6 +105,8 @@ mod skill_sources;
 mod small_services;
 mod spawn;
 mod speeds;
+mod storage;
+mod storage_runners;
 mod subagent_model;
 mod subagents;
 mod svg_safe;
@@ -210,6 +214,11 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     let engine = Arc::new(engine::Engine::new());
     let data_dir = std::path::PathBuf::from(&cfg.data_dir);
     let sessions = Arc::new(nekko_store::SessionStore::new(&cfg.data_dir));
+    {
+        // `session_meta` events carry the chat's changed fields (title, plan, updatedAt, ...).
+        let sessions = sessions.clone();
+        hub.set_meta_fields(Arc::new(move |id| sessions.meta_event_fields(id)));
+    }
     let mcp: Arc<mcp::Mcp> = Arc::default();
     let changes = Arc::new(nekko_tools::ChangeTracker::persistent(sessions.clone()));
     {
@@ -292,8 +301,19 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     let machine = Arc::new(nekko_machine::Machine::new(Some(data_dir.clone()), Box::new(engine_bin)));
     let library = library::Library::new(settings.clone(), machine.clone(), engine.clone());
     let _ = engine.speeds.sink.set(speeds::Speeds::new(machine.clone(), library.clone()));
-    // What this computer tells the organizations it is shared with: its name and the
-    // local models it can serve (the model library, never a cloud provider's models).
+    #[cfg(unix)]
+    let runners = runner::Runners::start(
+        data_dir.clone(),
+        machine.clone(),
+        Box::new(read_settings()),
+        hub.clone(),
+        cfg.github_api_url.clone(),
+    );
+    #[cfg(unix)]
+    runner::picker_presence_loop(runners.clone(), cloud.clone());
+    // What this computer tells the organizations it is shared with: its name, the
+    // local models it can serve (the model library, never a cloud provider's models)
+    // and its CI runners' coarse state.
     cloud.set_host(nekko_cloud::HostInfo {
         app_version: cfg.app_version.clone().unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string()),
         name: {
@@ -312,7 +332,20 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
             let remote = remote.clone();
             Some(Arc::new(move || fleet::connect_info(&remote)))
         },
+        // How this account's devices reach this one without pairing (decision 0128).
+        reach: {
+            let remote = remote.clone();
+            Some(Arc::new(move || fleet::reach_info(&remote)))
+        },
+        #[cfg(unix)]
+        runners: {
+            let runners = runners.clone();
+            Some(Arc::new(move || runners.fleet_summary()))
+        },
+        #[cfg(not(unix))]
+        runners: None,
     });
+    fleet_alerts::spawn(cloud.clone(), hub.clone());
     {
         // Abandoned downloads can be GBs each (#1035).
         let dir = std::path::PathBuf::from(library.models_dir());
@@ -399,13 +432,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         installs: installs.clone(),
         server: server.clone(),
         #[cfg(unix)]
-        runners: runner::Runners::start(
-            data_dir.clone(),
-            machine.clone(),
-            Box::new(read_settings()),
-            hub.clone(),
-            cfg.github_api_url.clone(),
-        ),
+        runners: runners.clone(),
         resource_queue: Arc::new(resource_queue::ResourceQueue::new(data_dir.clone(), Box::new(read_settings()))),
         voice: voice.clone(),
         cloud: cloud.clone(),
@@ -521,6 +548,8 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     }
     connections::follow(ctx.clone());
     telemetry::start(ctx.clone());
+    // A setup email that didn't reach Nekko Cloud is sent again later.
+    feedback::start_retry(ctx.clone());
     // Claude Agent chats' idle Claude Code children are ended after 15 minutes.
     ctx.turns.harness.start_reaper();
     // Claude Agent's approval bridge: the app's own CLI, else `nekko-agent` on PATH.

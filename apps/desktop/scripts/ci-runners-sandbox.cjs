@@ -104,6 +104,8 @@ app.whenReady().then(async () => {
     'setup-no-xcode': async () => { await step2(); },
     'setup-download': async () => {},
     'setup-install': async () => { await details(); },
+    'setup-xcode-copy': async () => { await details(); },
+    'setup-simulator': async () => { await details(); },
     'setup-refresh': async () => { await details(); },
     'setup-waiting': async () => { await details(); },
     'setup-cancel': async () => { await details(); await click(byText('[role=dialog] button', 'Cancel setup')); await sleep(300); },
@@ -136,6 +138,10 @@ app.whenReady().then(async () => {
     'settings-bottom': async () => {
       await click(`document.querySelector('[aria-label^="Runner settings for"]')`); await sleep(500);
       await run("[...document.querySelectorAll('[role=dialog], [role=dialog] *')].forEach(e=>{e.scrollTop=e.scrollHeight})"); await sleep(200);
+    },
+    'settings-cloud': async () => {
+      await click(`document.querySelector('[aria-label^="Runner settings for"]')`); await sleep(500);
+      await run("(()=>{const r=[...document.querySelectorAll('[role=dialog] p')].find(e=>e.textContent.startsWith('Nekko Cloud'));r&&r.scrollIntoView({block:'center'})})()"); await sleep(200);
     },
     'settings-unsampled': async () => { await click(`document.querySelector('[aria-label^="Runner settings for"]')`); await sleep(500); },
     'linux-slots': async () => { await run("document.querySelector('[data-runner-card]')?.scrollIntoView({block:'start'})"); await sleep(200); },
@@ -192,6 +198,8 @@ app.whenReady().then(async () => {
     'setup-refresh': [['a refresh lists only its stages', "(()=>{const d=document.querySelector('[role=dialog]').innerText;return d.includes('Updating the image')&&d.includes(\"Update Nekko's scripts\")&&d.includes('Test a boot')&&d.includes('keeps taking jobs')&&!d.includes('Add Xcode')&&!d.includes('Lock the VM down')})()"]],
     'setup-install': [['install percentage', "document.querySelector('[role=dialog]').innerText.includes('48%')&&!!document.querySelector('.runner-bar')"],
       ['leaving is the primary button', "(()=>{const b=[...document.querySelectorAll('[role=dialog] button')];const bg=b.find(e=>e.textContent==='Continue in the background');const c=b.find(e=>e.textContent==='Cancel setup');return bg&&bg.classList.contains('btn-primary')&&c&&c.classList.contains('btn-outline')})()"]],
+    'setup-xcode-copy': [['xcode copy line', "document.querySelector('[role=dialog]').innerText.includes('Copying Xcode · 3.1 of 10.2 GB · 12 min left')&&!!document.querySelector('.runner-bar')"]],
+    'setup-simulator': [['simulator line', "document.querySelector('[role=dialog]').innerText.includes('Downloading the iOS simulator · 2.1 of 8.4 GB · 21 min left')&&!!document.querySelector('.runner-bar')"]],
     'setup-waiting': [['the waiting reason shows', "(()=>{const d=document.querySelector('[role=dialog]').innerText;return d.includes('Waiting for a free VM slot')&&!document.querySelector('.runner-bar')})()"]],
     'setup-cancel': [['cancel asks first', "[...document.querySelectorAll('[role=dialog]')].some(d=>d.innerText.includes('What it has built so far is gone'))"]],
     'setup-failed': [['the sentence and Try again', "(()=>{const d=document.querySelector('[role=dialog]').innerText;return d.includes('Free up 42 GB')&&d.includes('Try again')&&d.includes('Show log')})()"]],
@@ -219,6 +227,7 @@ app.whenReady().then(async () => {
     'settings-linux': [['Linux slots and the ready image', "(()=>{const t=document.querySelector('[role=dialog]').innerText;return t.includes('nekko-cloud-mac-linux')&&t.includes('Rebuild Linux image')&&t.includes('ubuntu-24.04 · runner 2.338.1')})()"]],
     'settings-linux-building': [['the build in progress', "(()=>{const t=document.querySelector('[role=dialog]').innerText;return t.includes('Downloading: Downloading Ubuntu 24.04 (1 of 3) 42%')&&[...document.querySelectorAll('[role=dialog] button')].some(b=>b.textContent==='Cancel')})()"]],
     'settings-suggested': [['the suggestion with Apply', "document.querySelector('[role=dialog]').innerText.includes('Suggested for your jobs: 4 vCPUs, 8 GB (now 4 vCPUs, 12 GB).') && [...document.querySelectorAll('[role=dialog] button')].some(b=>b.textContent==='Apply')"]],
+    'settings-cloud': [['the picker switch, ticked, with Cloud\'s refusal', "(()=>{const t=document.body.innerText;return t.includes('Let the Nekko Cloud picker send jobs here')&&!!document.querySelector('[data-testid=runner-cloud-picker-error]')})()"]],
     'settings-unsampled': [['waits for the first reading', "document.body.innerText.includes('Waiting for this Mac\\'s first reading.') && !document.body.innerText.includes('Recommended:')"]],
   };
   try {

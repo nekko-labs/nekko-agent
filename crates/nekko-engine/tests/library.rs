@@ -186,6 +186,76 @@ fn guesses_modality_and_context_as_the_host_does() {
 }
 
 #[test]
+fn discovers_a_renamed_gguf_dflash_head_from_its_header() {
+    let dir = scratch("gguf-dflash-discovery");
+    let head = dir.join("renamed.gguf");
+    std::fs::write(
+        &head,
+        build(&json!({ "pairs": [
+            ["general.architecture", { "type": "string", "value": "dflash" }],
+            ["dflash.block_size", { "type": "u32", "value": 8 }],
+            ["dflash.selector_rank", { "type": "u32", "value": 256 }]
+        ] })),
+    )
+    .unwrap();
+    let cfg = LibraryConfig {
+        models_dir: dir.to_string_lossy().into_owned(),
+        folders: vec![],
+        mlx_runnable: false,
+        airllm: None,
+        now: 1.0,
+    };
+    let rows = library::list(&cfg).unwrap();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    let row = &rows[0];
+    assert_eq!(row["architecture"], "dflash");
+    assert_eq!(row["modality"], "draft");
+    assert!(nekko_engine::launch::unsupported_load_reason(row).unwrap().contains("not on its own"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn recovers_a_cached_unreadable_gguf_without_losing_its_preset() {
+    let dir = scratch("recover-gguf");
+    let file = dir.join("head.gguf");
+    std::fs::write(&file, b"incomplete GGUF").unwrap();
+    let mut cfg = LibraryConfig {
+        models_dir: dir.to_string_lossy().into_owned(),
+        folders: vec![],
+        mlx_runnable: false,
+        airllm: None,
+        now: 1.0,
+    };
+    let before = library::list(&cfg).unwrap().pop().unwrap();
+    assert_eq!(before["readable"], false);
+    let id = before["id"].as_str().unwrap();
+    let preset = json!({"contextTokens": 2048});
+    library::save_preset(&cfg, id, &preset).unwrap();
+    assert_eq!(library::find(&cfg, id).unwrap().unwrap()["readable"], false);
+    assert_eq!(library::find(&cfg, id).unwrap().unwrap()["readable"], false);
+
+    std::fs::write(
+        &file,
+        build(&json!({"pairs": [
+            ["general.name", {"type": "string", "value": "Inkling 2 Mini DFlash2"}],
+            ["general.architecture", {"type": "string", "value": "dflash"}],
+            ["general.file_type", {"type": "u32", "value": 7}]
+        ]})),
+    )
+    .unwrap();
+    cfg.now = 2.0;
+    let recovered = library::find(&cfg, id).unwrap().unwrap();
+    assert_eq!(recovered["readable"], true);
+    assert_eq!(recovered["name"], "Inkling 2 Mini DFlash2");
+    assert_eq!(recovered["modality"], "draft");
+    assert_eq!(recovered["quantization"], "Q8_0");
+    assert_eq!(recovered["addedAt"], 1);
+    assert_eq!(recovered["preset"], preset);
+    assert_eq!(library::find(&cfg, id).unwrap().unwrap(), recovered);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn finds_the_other_apps_folders_as_the_host_does() {
     let g = golden();
     for case in g["candidates"].as_array().unwrap() {
@@ -336,7 +406,7 @@ fn names_a_model_by_its_file_when_the_header_name_is_generic() {
     }
     let models = dir.join("models").to_string_lossy().into_owned();
     let folders = vec![json!({ "id": "lm", "path": lm.to_string_lossy(), "provider": "lmstudio", "enabled": true })];
-    let cfg = LibraryConfig { models_dir: models, folders, mlx_runnable: false, now: 1.0 };
+    let cfg = LibraryConfig { models_dir: models, folders, mlx_runnable: false, airllm: None, now: 1.0 };
     let rows = library::list(&cfg).unwrap();
     let row = |file: &str| rows.iter().find(|r| r["file"].as_str().unwrap().ends_with(file)).unwrap().clone();
 
@@ -381,8 +451,13 @@ fn lists_supported_mlx_cache_geometry_without_guessing() {
     std::fs::create_dir_all(&model).unwrap();
     std::fs::write(model.join("model.safetensors"), [0; 32]).unwrap();
     let write = |v: &Value| std::fs::write(model.join("config.json"), v.to_string()).unwrap();
-    let cfg =
-        LibraryConfig { models_dir: dir.to_string_lossy().into_owned(), folders: vec![], mlx_runnable: true, now: 1.0 };
+    let cfg = LibraryConfig {
+        models_dir: dir.to_string_lossy().into_owned(),
+        folders: vec![],
+        mlx_runnable: true,
+        airllm: None,
+        now: 1.0,
+    };
     let mut config = json!({
         "model_type": "llama", "torch_dtype": "bfloat16", "num_hidden_layers": 80,
         "num_attention_heads": 64, "num_key_value_heads": 8, "head_dim": 128,
@@ -443,7 +518,7 @@ fn a_build_downloaded_from_the_repo_lists_under_the_same_repo_as_the_blocked_fil
     std::fs::write(&dest, named_gguf("Hf")).unwrap();
 
     let folders = vec![json!({ "id": "lm", "path": lm.to_string_lossy(), "provider": "lmstudio", "enabled": true })];
-    let cfg = LibraryConfig { models_dir: models, folders, mlx_runnable: false, now: 1.0 };
+    let cfg = LibraryConfig { models_dir: models, folders, mlx_runnable: false, airllm: None, now: 1.0 };
     let rows = library::list(&cfg).unwrap();
     let repo_of = |end: &str| {
         let row = rows.iter().find(|r| r["file"].as_str().unwrap().ends_with(end)).unwrap();
@@ -468,8 +543,13 @@ fn lists_imports_deletes_and_reports_as_the_host_does() {
     std::fs::write(Path::new(&fetched).join("mmproj-loose-f16.gguf"), build(&g["gguf"][0]["spec"])).unwrap();
 
     let folders: Vec<Value> = denorm(&root, &lib["folders"]).as_array().unwrap().clone();
-    let cfg =
-        LibraryConfig { models_dir: models.clone(), folders, mlx_runnable: false, now: g["now"].as_f64().unwrap() };
+    let cfg = LibraryConfig {
+        models_dir: models.clone(),
+        folders,
+        mlx_runnable: false,
+        airllm: None,
+        now: g["now"].as_f64().unwrap(),
+    };
     let index = || {
         let p = Path::new(&models).join("library.json");
         p.exists().then(|| {
@@ -497,7 +577,7 @@ fn lists_imports_deletes_and_reports_as_the_host_does() {
                 let (count, size) = library::probe(&s(0), args[1].as_str());
                 json!({ "modelCount": count, "sizeBytes": size })
             }
-            "remove" => library::remove(&cfg, &s(0)).unwrap(),
+            "remove" => library::remove(&cfg, &s(0), None).unwrap(),
             "folders" | "seed" => {
                 let env = args[0].as_object().unwrap().clone();
                 let home = env["HOME"].as_str().unwrap().to_string();
@@ -532,4 +612,172 @@ fn lists_imports_deletes_and_reports_as_the_host_does() {
         }
     }
     std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn discovers_mlx_dflash2_heads_from_the_config_not_the_folder_name() {
+    let dir = scratch("mlx-dflash2-discovery");
+    let head = dir.join("local-head");
+    std::fs::create_dir_all(&head).unwrap();
+    std::fs::write(head.join("model.safetensors"), [0; 32]).unwrap();
+    let cfg = LibraryConfig {
+        models_dir: dir.to_string_lossy().into_owned(),
+        folders: vec![],
+        mlx_runnable: true,
+        airllm: None,
+        now: 1.0,
+    };
+    let mut config = json!({ "model_type": "qwen3", "quantization": { "group_size": 64, "bits": 4 } });
+    let write = |v: &Value| std::fs::write(head.join("config.json"), v.to_string()).unwrap();
+    write(&config);
+    assert_eq!(library::list(&cfg).unwrap()[0]["modality"], "chat");
+    config["architectures"] = json!(["DFlash2DraftModel"]);
+    config.as_object_mut().unwrap().remove("quantization");
+    write(&config);
+    let row = library::list(&cfg).unwrap().remove(0);
+    assert_eq!(row["format"], "mlx");
+    assert_eq!(row["modality"], "draft");
+    assert_eq!(row["hasProjector"], false);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn lists_hugging_face_checkpoints_for_airllm_only_where_it_runs() {
+    let dir = scratch("airllm-discovery");
+    let write = |name: &str, model_type: &str, arch: &str| {
+        let folder = dir.join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("model-00001-of-00002.safetensors"), [0; 64]).unwrap();
+        let config = json!({ "model_type": model_type, "architectures": [arch], "num_hidden_layers": 80, "max_position_embeddings": 8192 });
+        std::fs::write(folder.join("config.json"), config.to_string()).unwrap();
+    };
+    write("meta-llama_Llama-3.1-70B", "llama", "LlamaForCausalLM");
+    write("Qwen_Qwen3-32B", "qwen3", "Qwen3ForCausalLM");
+    write("openai_whisper-large-v3", "whisper", "WhisperForConditionalGeneration");
+    let cfg = |airllm: Option<&str>| LibraryConfig {
+        models_dir: dir.to_string_lossy().into_owned(),
+        folders: vec![],
+        mlx_runnable: false,
+        airllm: airllm.map(str::to_string),
+        now: 1.0,
+    };
+    assert!(library::list(&cfg(None)).unwrap().is_empty(), "nothing where AirLLM does not run");
+    let mut rows = library::list(&cfg(Some("darwin"))).unwrap();
+    rows.sort_by_key(|r| r["name"].as_str().unwrap().to_string());
+    assert_eq!(rows.len(), 2, "the speech model is not a chat checkpoint");
+    let (qwen, llama) = (&rows[0], &rows[1]);
+    assert_eq!(llama["format"], "safetensors");
+    assert_eq!(llama["modality"], "chat");
+    assert_eq!(llama["layers"], 80);
+    assert_eq!(llama["maxContext"], 8192);
+    assert_eq!(llama["airllmRunnable"], true);
+    assert!(llama.get("mlxRunnable").is_none());
+    assert_eq!(qwen["airllmRunnable"], false, "a Mac runs Llama-style models only");
+    assert!(qwen["airllmNote"].as_str().unwrap().contains("Llama"));
+    let rows = library::list(&cfg(Some("linux"))).unwrap();
+    assert!(rows.iter().all(|r| r["airllmRunnable"] == true));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn imports_keep_external_dflash_heads_visible_by_id_without_copying_them() {
+    let dir = scratch("external-dflash-import");
+    let cfg = LibraryConfig {
+        models_dir: dir.join("models").to_string_lossy().into_owned(),
+        folders: vec![],
+        mlx_runnable: false,
+        airllm: None,
+        now: 0.0,
+    };
+    let head = build(&json!({"pairs": [
+        ["general.name", {"type":"string", "value":"Qwen3.8-27B-DFlash2"}],
+        ["general.architecture", {"type":"string", "value":"dflash"}]
+    ]}));
+    let add = |sub: &str| {
+        let p = dir.join(sub).join("head.gguf");
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, &head).unwrap();
+        let added = library::import_file(&cfg, &p.to_string_lossy()).unwrap();
+        assert_eq!(added["ok"], true);
+        (p, added["model"]["id"].as_str().unwrap().to_string())
+    };
+    let (first, a) = add("one");
+    let (second, b) = add("two");
+    assert_ne!(a, b);
+    assert!(!Path::new(&cfg.models_dir).join("head.gguf").exists());
+    assert_eq!(library::list(&cfg).unwrap().len(), 2);
+    for (path, id) in [(&first, &a), (&second, &b)] {
+        let row = library::find(&cfg, id).unwrap().unwrap();
+        assert_eq!(row["path"], path.to_string_lossy().as_ref());
+        assert_eq!(row["name"], "Qwen3.8-27B-DFlash2");
+        assert_eq!(row["architecture"], "dflash");
+        assert_eq!(row["modality"], "draft");
+    }
+    library::save_preset(&cfg, &b, &json!({"contextTokens":2048})).unwrap();
+    assert_eq!(library::import_file(&cfg, &second.to_string_lossy()).unwrap()["model"]["id"], b);
+    assert_eq!(library::find(&cfg, &b).unwrap().unwrap()["preset"]["contextTokens"], 2048);
+    std::fs::remove_file(first).unwrap();
+    assert!(library::find(&cfg, &a).unwrap().is_none());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn confirmed_external_gguf_deletes_only_its_named_shards() {
+    let dir = scratch("external-gguf-delete");
+    let outside = dir.join("external");
+    std::fs::create_dir_all(&outside).unwrap();
+    let first = outside.join("Tiny-00001-of-00002.gguf");
+    let second = outside.join("Tiny-00002-of-00002.gguf");
+    let projector = outside.join("mmproj-Tiny.gguf");
+    let other = outside.join("other.gguf");
+    for file in [&first, &second, &projector, &other] {
+        std::fs::write(file, build(&json!({"pairs": []}))).unwrap();
+    }
+    let cfg = LibraryConfig {
+        models_dir: dir.join("models").to_string_lossy().into_owned(),
+        folders: vec![json!({ "id": "external", "path": outside, "provider": "lmstudio", "enabled": true })],
+        mlx_runnable: false,
+        airllm: None,
+        now: 0.0,
+    };
+    let row = library::list(&cfg).unwrap().into_iter().find(|r| r["path"] == first.to_string_lossy().as_ref()).unwrap();
+    let id = row["id"].as_str().unwrap();
+    assert_eq!(library::remove(&cfg, id, None).unwrap()["ok"], false);
+    assert_eq!(library::remove(&cfg, id, other.to_str()).unwrap()["ok"], false);
+    assert!(first.exists() && second.exists());
+    assert_eq!(library::remove(&cfg, id, first.to_str()).unwrap()["ok"], true);
+    assert!(!first.exists() && !second.exists());
+    assert!(other.exists() && projector.exists());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn confirmed_mlx_removes_weights_and_links_without_following_them() {
+    let dir = scratch("mlx-safe-delete");
+    let models = dir.join("models");
+    let model = models.join("model-mlx");
+    std::fs::create_dir_all(&model).unwrap();
+    let config = model.join("config.json");
+    let plain = model.join("model-1.safetensors");
+    let link = model.join("model-2.safetensors");
+    let shared = dir.join("shared-weight");
+    std::fs::write(&config, r#"{"model_type":"qwen3"}"#).unwrap();
+    std::fs::write(&plain, [0; 32]).unwrap();
+    std::fs::write(&shared, [0; 32]).unwrap();
+    std::os::unix::fs::symlink(&shared, &link).unwrap();
+    let cfg = LibraryConfig {
+        models_dir: models.to_string_lossy().into_owned(),
+        folders: vec![],
+        mlx_runnable: true,
+        airllm: None,
+        now: 0.0,
+    };
+    let row = library::list(&cfg).unwrap().remove(0);
+    let id = row["id"].as_str().unwrap();
+    assert_eq!(library::remove(&cfg, id, model.to_str()).unwrap()["ok"], true);
+    assert!(library::list(&cfg).unwrap().is_empty());
+    assert!(config.exists() && shared.exists());
+    assert!(!plain.exists() && std::fs::symlink_metadata(&link).is_err());
+    std::fs::remove_dir_all(dir).unwrap();
 }

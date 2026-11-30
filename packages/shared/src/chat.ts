@@ -57,7 +57,18 @@ export interface AgentWatchView {
   clipStage?: string;
 }
 
+/** The daemon's admitted strategy, not a claim that any tool or worker ran. */
+export interface TurnStrategy {
+  tools: 'code' | 'list' | 'none' | 'claude-code';
+  orchestration: 'direct' | 'coordinator' | 'worker' | 'external';
+  reason?: 'not-needed' | 'requested' | 'separable' | 'unavailable' | 'off';
+  modelId?: string;
+  subagentModelId?: string;
+  subagentsDeferred?: boolean;
+}
+
 export interface ChatMessage {
+  turnStrategy?: TurnStrategy;
   id: string;
   role: Role;
   content: string;
@@ -360,6 +371,12 @@ export interface Session {
   specLinked?: boolean;
   /** Spec-driven methodology id for this chat (see SPEC_METHODOLOGIES). */
   specMethodology?: string;
+  /**
+   * The profile this chat belongs to (spec/platform/profiles.md). Set when it is
+   * made: the active profile, or a sub-agent's or fork's parent's. Unset means
+   * the first profile.
+   */
+  profileId?: string;
   /** When set, the chat picks the best model per turn (model auto-mode). */
   autoModel?: boolean;
   /**
@@ -461,6 +478,8 @@ export interface Session {
   pinned?: boolean;
   /** Free-form tags for organizing/filtering chats. */
   tags?: string[];
+  /** The user's own group for this chat ("Frontend fixes"): one name, trimmed, at most 40 characters. Unset or null means none. */
+  chatGroup?: string | null;
   /** Queued prompts to run one after another when the current turn finishes. */
   queue?: QueuedPrompt[];
   /**
@@ -619,14 +638,28 @@ export type AgentEvent =
    * The session record changed outside the event stream (its plan, its title),
    * so anything showing it should re-read it. Emitted mid-turn, which is why it
    * is an event rather than something a listener polls for.
+   *
+   * `summary` (added 2026-11-26) holds the record's small fields as the daemon
+   * last saved them: `title`, `titleAuto`, `plan`, `updatedAt`, `pinned`,
+   * `archivedAt`, `tags`, `order`, the mode, model and workspace fields, and the
+   * rest of the options a user can set. A field the chat does not have is
+   * `null`. Absent when the daemon has not saved the chat since it started
+   * (then re-read it), and never sent to a phone. A listener may apply it to a
+   * summary it already has instead of reading the list again.
    */
-  | { type: 'session_meta'; sessionId: string; connectivityNotice?: ConnectivityNotice }
+  | { type: 'session_meta'; sessionId: string; connectivityNotice?: ConnectivityNotice; summary?: Record<string, unknown> }
   /**
    * A Claude Agent chat's Claude Code now runs `tasks` background tasks (shell
    * commands, sub-agents). It keeps working after the turn's `done` and wakes
    * on its own when one finishes, so the chat says so meanwhile.
    */
-  | { type: 'claude_code_background'; sessionId: string; tasks: number }
+  | { type: 'claude_code_background'; sessionId: string; tasks: number; names?: string[] }
+  /**
+   * What a Claude Agent chat's Claude Code is doing while it prints nothing:
+   * starting up, running its session hooks, calling the model, thinking. Sent
+   * once per change, so the chat can name a quiet wait.
+   */
+  | { type: 'claude_code_phase'; sessionId: string; phase: 'launching' | 'hooks' | 'requesting' | 'thinking' | 'finishing' }
   /**
    * Claude Code is compacting a Claude Agent chat's context (on its own near
    * the window, or for a typed `/compact`): `running` while it summarizes,

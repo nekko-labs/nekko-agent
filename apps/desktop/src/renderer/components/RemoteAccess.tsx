@@ -1,6 +1,5 @@
 import { useSharedTick, useVisibleInterval } from '../visibleInterval.js';
 import React, { useEffect, useRef, useState } from 'react';
-import QRCode from 'qrcode';
 import { CLOUD_RELAY_URL, pairingLink, relayRoute, phoneDeviceAccess, PHONE_KEY_CHANNEL, PROTECT_COMPUTER_DOCS_URL, relayHost, relayUrlProblem, relayVia, remoteStoppedBanner, type CloudStatus, type DeviceRoute, type SecurityStatus, type LocalRelayStatus, type NetworkVisibilityStatus, type PairingGrant, type PhoneActivityEntry, type RemoteDevice, type RemoteStatus } from '@nekko-agent/shared';
 import { StatusDot } from './primitives/index.js';
 import { Toggle } from './primitives/Toggle.js';
@@ -70,10 +69,23 @@ export function routeTargets(picks: RoutePicks, tailnetUrl: string | undefined, 
 
 /** What is ticked now: the main relay and the extra ones, by kind. Your own relay counts as neither. */
 export function currentPicks(status: RemoteStatus, local: LocalRelayStatus | null): RoutePicks {
-  const urls = status.enabled ? [status.relayUrl, ...(status.alsoRelays ?? [])].filter(Boolean) as string[] : [];
-  const tailnet = (u: string) => connectionName(u, local) === 'Tailscale' || relayRoute(u) === 'tailscale';
-  return { tailscale: urls.some(tailnet), cloud: urls.some((u) => relayVia(u) === 'cloud') };
+  const urls = relayUrlsOf(status);
+  return { tailscale: urls.some((u) => isTailnetRelay(u, local)), cloud: urls.some((u) => relayVia(u) === 'cloud') };
 }
+
+/**
+ * The tailnet address phones reach this computer on: this computer's relay's
+ * own, else the one remote access already uses. Tailscale stopped here leaves
+ * the relay without one, but the ticked route keeps its address, so ticking
+ * Nekko Cloud Relay beside it doesn't wait on Tailscale coming back.
+ */
+export function tailnetUrlOf(status: RemoteStatus, local: LocalRelayStatus | null): string | undefined {
+  return local?.url ?? relayUrlsOf(status).find((u) => isTailnetRelay(u, local));
+}
+
+const relayUrlsOf = (status: RemoteStatus): string[] =>
+  status.enabled ? [status.relayUrl, ...(status.alsoRelays ?? [])].filter(Boolean) as string[] : [];
+const isTailnetRelay = (u: string, local: LocalRelayStatus | null) => connectionName(u, local) === 'Tailscale' || relayRoute(u) === 'tailscale';
 
 /**
  * Where a pairing link sends a device (decision 0116): for `auto`, every route
@@ -150,6 +162,7 @@ export const PAIRING_QR_SIZE = 232;
  * modules; the two-module margin keeps a white quiet zone in the dark theme.
  */
 export async function pairingQr(link: string): Promise<string> {
+  const { default: QRCode } = await import('qrcode');
   const svg = await QRCode.toString(link, { type: 'svg', errorCorrectionLevel: 'L', margin: 2, color: { dark: '#000000', light: '#ffffff' } });
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
@@ -277,9 +290,9 @@ export function RemoteAccess() {
     setUrlProblem(undefined);
     setBusy(true);
     try {
-      let tailnetUrl = localRelay?.url;
-      if (next.tailscale && tailnetUrl) {
-        const t = await relayToEnable(tailnetUrl, { url: tailnetUrl, local: true }, localRelay, () => window.nekko.localRelayStart());
+      let tailnetUrl = tailnetUrlOf(status, localRelay);
+      if (next.tailscale && localRelay?.url) {
+        const t = await relayToEnable(localRelay.url, { url: localRelay.url, local: true }, localRelay, () => window.nekko.localRelayStart());
         if (t.started) setLocalRelay(t.started);
         if (!t.url) return setUrlProblem(t.problem);
         tailnetUrl = t.url;
@@ -287,9 +300,12 @@ export function RemoteAccess() {
       const target = routeTargets(next, tailnetUrl, status.alsoRelays ?? []);
       if (!target) return setUrlProblem('Tailscale isn’t connected on this computer.');
       let s = status;
+      const turningOn = !s.enabled;
       if (!s.enabled || s.relayUrl !== target.main) s = await window.nekko.enableRemote(target.main);
       const have = (s.alsoRelays ?? []).join(' ');
-      if (have !== target.also.join(' ')) s = (await window.nekko.setRemoteRelays?.(target.also)) ?? s;
+      // Turning on always says which relays, so the computer remembers an unticked
+      // Nekko Cloud Relay and the Pro default doesn't add it back.
+      if (turningOn || have !== target.also.join(' ')) s = (await window.nekko.setRemoteRelays?.(target.also)) ?? s;
       setStatus(s);
     } catch (e) {
       setUrlProblem(String((e as Error)?.message ?? e).replace(/^Error:\s*/, ''));
@@ -506,12 +522,14 @@ export function RemoteAccess() {
                   ))}
               </ul>
             )}
+            <AccountDeviceRows rows={status.fleet ?? []} />
           </div>
 
           <div className="text-xs">
             <Field label="Room" value={status.room!} mono />
           </div>
           {picks.tailscale && <LocalRelayCard inUse={status.relayUrl} onStatus={setLocalRelay} />}
+          {cloud?.signedIn && <AccountDevicesSwitch on={status.accountDevices !== false} onChanged={setStatus} />}
           <NetworkVisibilitySwitch />
           <PhoneChangesSwitch />
           <PhoneAccess devices={active} onChanged={() => void refresh()} />
@@ -1113,6 +1131,44 @@ export function PhoneAccessView({
         })}
       </ul>
     </div>
+  );
+}
+
+/**
+ * Decision 0128: phones and computers signed in to this computer's Nekko Cloud
+ * account connect without pairing (on unless turned off). Off turns away the
+ * ones connected that way now; paired devices are not touched.
+ */
+export function AccountDevicesSwitch({ on, onChanged }: { on: boolean; onChanged: (s: RemoteStatus) => void }) {
+  const set = (v: boolean) => {
+    void window.nekko.setRemoteAccountDevices?.(v)
+      .then(onChanged)
+      .catch((e) => useStore.getState().pushToast('error', String(e)));
+  };
+  return (
+    <SettingRow
+      title="Devices on your Nekko Cloud account connect without pairing"
+      detail="A phone signed in to the same account finds this computer and connects through Nekko Cloud Relay, end-to-end encrypted. Turn off to require pairing for every device."
+      control={<Toggle value={on} onChange={set} label="Devices on your Nekko Cloud account connect without pairing" />}
+    />
+  );
+}
+
+/** Devices connected now through the account, not a pairing (decision 0128). */
+export function AccountDeviceRows({ rows }: { rows: NonNullable<RemoteStatus['fleet']> }) {
+  const mine = rows.filter((r) => r.account);
+  if (!mine.length) return null;
+  return (
+    <ul className="mt-(--q-inline)" aria-label="Connected from your Nekko Cloud account">
+      {mine.map((r) => (
+        <li key={r.id} className="quiet-row text-xs">
+          {r.computer ? <ComputerIcon className="h-4 w-4 text-ink-faint" /> : <PhoneIcon className="h-4 w-4 text-ink-faint" />}
+          <span className="text-sm font-medium">{r.name || (r.computer ? 'Computer' : 'Phone')}</span>
+          <StatusDot tone="success" title="Connected now" />
+          <span className="ml-auto text-ink-faint">connected, from your Nekko Cloud account</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 

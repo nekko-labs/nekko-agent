@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Signing in · Nekko Agent</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=plum-white-2" />
+    <style>
+      :root { color-scheme: light dark; --bg: #fbf6f8; --fg: #1c1720; }
+      @media (prefers-color-scheme: dark) { :root { --bg: #0c0c11; --fg: #ece8ef; } }
+      body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, sans-serif; padding: 0 16px; }
+      main { max-width: 32rem; text-align: center; }
+      a { color: inherit; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Back to Nekko Agent…</h1>
+      <p id="msg">Handing your OpenRouter sign-in to the app on this computer.</p>
+    </main>
+    <script>
+      // OpenRouter redirects here (its callback must be a public URL for the app to get its own name and page).
+      // The code is only good with the PKCE verifier the app holds, and it only ever goes to this machine.
+      (function () {
+        var m = location.pathname.match(/^\/auth\/openrouter\/(\d{1,5})\/?$/);
+        var port = m ? Number(m[1]) : 0;
+        var code = new URLSearchParams(location.search).get('code');
+        var msg = document.getElementById('msg');
+        if (port < 1024 || port > 65535 || !code) {
+          msg.textContent = 'This sign-in link is incomplete. Start the OpenRouter sign-in again from Nekko Agent.';
+          return;
+        }
+        var target = 'http://localhost:' + port + '/callback?code=' + encodeURIComponent(code);
+        msg.innerHTML = 'Handing your OpenRouter sign-in to the app on this computer. If nothing happens, <a id="go">continue</a>.';
+        document.getElementById('go').href = target;
+        location.replace(target);
+      })();
+    </script>
+  </body>
+</html>

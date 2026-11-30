@@ -21,6 +21,15 @@ describe('Background work under a finished turn (#2840)', () => {
     { id: 's_b', title: 'Fix #1909 narrow Agents drawer', detail: 'Thinking through the task.' },
   ];
 
+  it('names the background commands, and during a turn shows only the names', () => {
+    const names = ['Run the iOS 27 simulator suite'];
+    expect(renderToStaticMarkup(<BackgroundWork tasks={1} agents={[]} names={names} />)).toContain('Run the iOS 27 simulator suite');
+    const live = renderToStaticMarkup(<BackgroundWork tasks={1} agents={[]} names={names} live />);
+    expect(live).toContain('Running in the background');
+    expect(live).not.toContain('It continues here');
+    expect(renderToStaticMarkup(<BackgroundWork tasks={1} agents={[]} live />)).toBe('');
+  });
+
   it('lists each working sub-agent with what it is doing, and opens it', () => {
     const html = renderToStaticMarkup(<BackgroundWork tasks={2} agents={agents} />);
     expect(html).toContain('Waiting on 2 sub-agents');

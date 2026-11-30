@@ -58,6 +58,19 @@ describe('remote images', () => {
     expect(out).not.toMatch(/<img[^>]+src="https?:/);
     expect(out).toContain('Wall mount');
   });
+  it('shows a single source line below a manual Load image button', () => {
+    const out = html('![Wall mount](https://hamilex.example/a.jpeg)');
+    expect(out).toContain('data-state="blocked"');
+    expect(out).toMatch(/>Load image<.*>From hamilex\.example</);
+    expect(out).not.toContain('Not from a search');
+    expect(out).not.toContain('Loading it contacts');
+  });
+  it('lets document previews choose auto-load without changing chat', () => {
+    const text = '![A](https://x.example/a.png)\n![B](https://x.example/b.png)';
+    expect(renderToStaticMarkup(<Markdown text={text} doc autoLoadImages />)).not.toContain('>Load image<');
+    expect(renderToStaticMarkup(<Markdown text={text} doc autoLoadImages={false} />).match(/>Load image</g)).toHaveLength(2);
+    expect(renderToStaticMarkup(<Markdown text={text} autoLoadImages />).match(/>Load image</g)).toHaveLength(2);
+  });
   it('group lines of nothing but photos into one gallery', () => {
     const out = html('![a](https://x.example/1.png)\n![b](https://x.example/2.png) ![c](https://x.example/3.png)');
     expect(out).toContain('aria-label="3 photos"');
@@ -101,17 +114,25 @@ describe('Markdown', () => {
       expect(linkContextActions('mailto:test@example.com').map((a) => a.label)).not.toContain('Open in in-app browser');
     } finally { vi.unstubAllGlobals(); }
   });
-  it('offers a live web preview without loading any remote frame before a click', () => {
-    const out = html('[Spinner](https://css-loaders.com/spinner/) and [mail](mailto:hi@example.com)');
+  it('shows compact cards inline without mounting any remote content before a click', () => {
+    const out = html('Try [Spinner](https://css-loaders.com/spinner/) or [Thumbs](https://www.dicebear.com/styles/thumbs/), then read on.');
+    expect(out.match(/class="md-link-card"/g)).toHaveLength(2);
     expect(out).toContain('href="https://css-loaders.com/spinner/"');
-    expect(out).toContain('aria-expanded="false">Preview</button>');
-    expect(out).not.toContain('<iframe');
-    expect(out.match(/>Preview<\/button>/g)).toHaveLength(1);
-    expect(html('[bad](javascript:alert(1))')).not.toContain('>Preview</button>');
+    expect(out).toContain('>Spinner</span><bdi class="md-link-card-host">css-loaders.com</bdi>');
+    expect(out).toContain('aria-expanded="false" aria-label="Show live preview of https://css-loaders.com/spinner/"');
+    expect(out).not.toMatch(/<(iframe|img|object|embed|link)\b/);
+    expect(out).toMatch(/Try <span class="md-link-card".*<\/span> or <span class="md-link-card".*<\/span>, then read on\./s);
+    expect(html('[bad](javascript:alert(1))')).not.toContain('md-link-card');
   });
-  it('keeps document links free of chat-only preview controls', () => {
-    const out = renderToStaticMarkup(<Markdown text="[Guide](https://example.com)" doc />);
-    expect(out).not.toContain('>Preview</button>');
+  it('shows bare URLs once and leaves document and local file links unchanged', () => {
+    const url = 'https://example.com/docs';
+    const bare = html(url);
+    expect(bare).toContain(`>${url}</span>`);
+    expect(bare).not.toContain('md-link-card-host');
+    const doc = renderToStaticMarkup(<Markdown text={`[Guide](${url})`} doc />);
+    expect(doc).toContain('>Guide</a>');
+    expect(doc).not.toContain('md-link-card');
+    expect(html('[Report](file:///home/me/report.md)')).not.toContain('md-link-card');
   });
   it('renders the reported GitHub PR reply as a labeled link', () => {
     const out = html('Yes—the GitHub integration is in [PR #309](https://github.com/nekko-labs/nekko-agent/pull/309). It’s an open draft with passing checks, not merged or verified against a live GitHub installation.');
@@ -124,7 +145,7 @@ describe('Markdown', () => {
     expect(out).toContain('data-pr-status="unknown"');
     expect(out).toContain('>#1663</span>');
     expect(out).toContain('>nekko-agent#1662</span>');
-    expect(out).not.toContain('>Preview</button>');
+    expect(out).not.toContain('md-link-card');
   });
   it('draws issue links as issue chips beside PR chips, without a site preview', () => {
     const out = html('Then [PR #3227](https://github.com/nekko-labs/nekko-agent/pull/3227), linked to [issue #3226](https://github.com/nekko-labs/nekko-agent/issues/3226) and https://github.com/nekko-labs/nekko-agent/issues/12');
@@ -132,14 +153,14 @@ describe('Markdown', () => {
     expect(out.match(/data-issue-state="unknown"/g)).toHaveLength(2);
     expect(out).toContain('>issue #3226</span>');
     expect(out).toContain('>nekko-agent#12</span>');
-    expect(out).not.toContain('>Preview</button>');
+    expect(out).not.toContain('md-link-card');
     // The issue list and an issue's sub-pages are ordinary links.
-    expect(html('[all](https://github.com/nekko-labs/nekko-agent/issues)')).toContain('>Preview</button>');
-    expect(html('[x](https://github.com/a/b/issues/12/linked_closing_reference)')).toContain('>Preview</button>');
+    expect(html('[all](https://github.com/nekko-labs/nekko-agent/issues)')).toContain('md-link-card');
+    expect(html('[x](https://github.com/a/b/issues/12/linked_closing_reference)')).toContain('md-link-card');
   });
   it('shows a pointer over every chat link, file links included', () => {
     const out = html('[site](https://example.com) and [#1](https://github.com/a/b/pull/1)');
-    expect(out.match(/cursor-pointer/g)).toHaveLength(2);
+    expect(out.match(/<a [^>]*class="[^"]*cursor-pointer/g)).toHaveLength(2);
     const file = renderToStaticMarkup(<Markdown text="[completionExit.ts](C:\\repo\\completionExit.ts)" />);
     expect(file).toMatch(/<button type="button" class="[^"]*cursor-pointer/);
   });

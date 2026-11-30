@@ -22,7 +22,7 @@ import type {
   OAuthStatus,
   SubscriptionLimits,
 } from '@nekko-agent/shared';
-import { AGENT_REPLAY, HTML_PREVIEW_CHANNELS, IpcChannels, IpcEvents, LIBRARY_THUMBNAIL_CHANNELS } from '@nekko-agent/shared';
+import { AGENT_REPLAY, HTML_PREVIEW_CHANNELS, IpcChannels, IpcEvents, sessionGetArgs, LIBRARY_THUMBNAIL_CHANNELS } from '@nekko-agent/shared';
 import { ENGINE_ENDPOINT_CHANNEL, PICK_FOLDER_CHANNEL, SERVICE_CONTROL_CHANNEL } from '../engineChannels.js';
 import { createEngineSocket, type Listener } from './engine-socket.js';
 import { heldWhileHidden, pageHidden } from './hiddenReads.js';
@@ -36,12 +36,14 @@ import {
   TITLEBAR_OVERLAY_CHANNEL,
   type TitleBarOverlayTheme,
   type WindowChromeBridge,
+  SYSTEM_LANGUAGES_ARG,
 } from '../windowChrome.js';
 import {
   DISPLAY_ARG, DISPLAYS_CHANGED_EVENT, DISPLAYS_CLAIM_CHANNEL, DISPLAYS_LIST_CHANNEL, DISPLAYS_PLACED_EVENT,
   DISPLAYS_PLACEMENT_CHANNEL, DISPLAYS_REPORT_CHANNEL, DISPLAYS_TOGGLE_CHANNEL, type DisplaysState,
   DISPLAYS_DESKTOP_CHANNEL, DISPLAYS_GO_CHANNEL, DISPLAYS_SPACES_MODE_CHANNEL,
 } from '../displayWindows.js';
+import { STORAGE_CLEAR_CACHES_CHANNEL } from '../storageCaches.js';
 
 // Every call goes to the engine's socket (see `routing.ts`).
 const engine = createEngineSocket((operation) => ipcRenderer.invoke(ENGINE_ENDPOINT_CHANNEL, operation));
@@ -138,6 +140,7 @@ const api: NekkoApi = {
   orgDelete: (orgId) => inv(IpcChannels.orgDelete, orgId),
   fleetSetSharing: (orgId, on) => inv(IpcChannels.fleetSetSharing, orgId, on),
   fleetList: (orgId) => inv(IpcChannels.fleetList, orgId),
+  fleetRunners: () => inv(IpcChannels.fleetRunners),
   fleetStatus: () => inv(IpcChannels.fleetStatus),
   voiceStatus: () => inv(IpcChannels.voiceStatus),
   voiceInstall: (engine) => inv(IpcChannels.voiceInstall, engine),
@@ -153,7 +156,7 @@ const api: NekkoApi = {
   engineSettingsSave: (patch) => inv(IpcChannels.engineSettingsSave, patch),
   engineModels: () => inv(IpcChannels.engineModels),
   engineImportModel: (path) => inv(IpcChannels.engineImportModel, path),
-  engineDeleteModel: (id) => inv(IpcChannels.engineDeleteModel, id),
+  engineDeleteModel: (id, confirmedPath) => inv(IpcChannels.engineDeleteModel, id, confirmedPath),
   engineSaveModelPreset: (id, preset) => inv(IpcChannels.engineSaveModelPreset, id, preset),
   engineCatalog: (query, format) => inv(IpcChannels.engineCatalog, query, format),
   engineCatalogModel: (id) => inv(IpcChannels.engineCatalogModel, id),
@@ -161,7 +164,7 @@ const api: NekkoApi = {
   engineCatalogChecks: (id, file) => inv(IpcChannels.engineCatalogChecks, id, file),
   engineFolders: () => inv(IpcChannels.engineFolders),
   engineFoldersSave: (folders) => inv(IpcChannels.engineFoldersSave, folders),
-  engineDownloadModel: (modelId, quantLabel) => inv(IpcChannels.engineDownloadModel, modelId, quantLabel),
+  engineDownloadModel: (modelId, quantLabel, choice) => inv(IpcChannels.engineDownloadModel, modelId, quantLabel, choice),
   engineDownloadCompanions: (modelId) => inv(IpcChannels.engineDownloadCompanions, modelId),
   engineImageCompanions: (modelId) => inv(IpcChannels.engineImageCompanions, modelId),
   engineDownloadImageCompanions: (modelId) => inv(IpcChannels.engineDownloadImageCompanions, modelId),
@@ -205,7 +208,9 @@ const api: NekkoApi = {
   listAgentWatches: (sessionId) => inv(IpcChannels.sessionWatches, sessionId),
   listSessionSummaries: () => inv(IpcChannels.sessionsSummaries),
   createSession: (workspaceId) => inv(IpcChannels.sessionCreate, workspaceId),
-  getSession: (id) => inv(IpcChannels.sessionGet, id),
+  getSession: (id, opts) => inv(IpcChannels.sessionGet, ...sessionGetArgs(id, opts)),
+  sessionPicture: (reference) => inv(IpcChannels.sessionBlob, reference),
+  finderChatText: (ids) => inv(IpcChannels.sessionsFinderText, ids),
   deleteSession: (id) => inv(IpcChannels.sessionDelete, id),
   setSessionWorkspace: (sessionId, workspaceId) => inv(IpcChannels.sessionSetWorkspace, sessionId, workspaceId),
   setSessionSupportingWorkspaces: (sessionId, workspaceIds) => inv(IpcChannels.sessionSetSupportingWorkspaces, sessionId, workspaceIds),
@@ -304,8 +309,18 @@ const api: NekkoApi = {
   searchWorkspace: (id, query) => inv(IpcChannels.workspaceSearch, id, query),
   listFiles: (id) => inv(IpcChannels.workspaceFiles, id),
   getGitStatus: (id, force) => inv(IpcChannels.workspaceGitStatus, id, force),
+  getWorkspaceIcon: (id) => inv(IpcChannels.workspaceIcon, id),
+  getChatProject: (id) => inv(IpcChannels.workspaceChatProject, id),
   listChatWorktrees: () => inv(IpcChannels.chatWorktreesList),
   removeChatWorktree: (root) => inv(IpcChannels.chatWorktreesRemove, root),
+  getStorageUsage: (refresh) => inv(IpcChannels.storageUsage, { refresh: !!refresh }),
+  getDiskSpace: () => inv(IpcChannels.storageDisk),
+  hasOldMergedWorktrees: () => inv(IpcChannels.storageMergedReminder),
+  previewIdleWorktrees: () => inv(IpcChannels.storageIdleWorktrees),
+  removeWorktrees: (roots) => inv(IpcChannels.storageRemoveWorktrees, roots),
+  listRunnerImages: () => inv(IpcChannels.storageRunnerImages),
+  removeRunnerImage: (name) => inv(IpcChannels.storageRemoveRunnerImage, name),
+  clearAppCaches: () => ipcRenderer.invoke(STORAGE_CLEAR_CACHES_CHANNEL),
 
   readFile: (path) => inv(IpcChannels.fileRead, path),
   // The main process serves these on loopback, not the engine (main/htmlPreview.ts).
@@ -332,6 +347,7 @@ const api: NekkoApi = {
   acceptAllChanges: (sessionId) => inv(IpcChannels.changeAcceptAll, sessionId),
 
   listSessionPrs: (sessionId, force) => inv(IpcChannels.prSessionList, sessionId, force),
+  listSessionPrsMany: (sessionIds, force) => inv(IpcChannels.prSessionListMany, sessionIds, force),
   getPrDiff: (url) => inv(IpcChannels.prDiff, url),
   prAction: (url, action) => inv(IpcChannels.prAction, url, action),
   continuePrStack: (sessionId, url) => inv(IpcChannels.prContinueStack, sessionId, url),
@@ -414,6 +430,7 @@ const api: NekkoApi = {
   listRunners: () => inv(IpcChannels.runnerList),
   connectRunner: (req) => inv(IpcChannels.runnerConnect, req),
   updateRunner: (id, settings) => inv(IpcChannels.runnerUpdate, id, settings),
+  approveRunnerNetwork: (id, settings, networkId) => inv(IpcChannels.runnerApproveNetwork, id, settings, networkId),
   removeRunner: (id) => inv(IpcChannels.runnerRemove, id),
   setRunnerEnabled: (id, enabled) => inv(IpcChannels.runnerSetEnabled, id, enabled),
   runnerJobLog: (id, jobId) => inv(IpcChannels.runnerJobLog, id, jobId),
@@ -479,6 +496,11 @@ const api: NekkoApi = {
   computerModelServer: (id, channel, args = []) => inv(IpcChannels.computersCall, id, channel, args),
   createSessionOn: (computerId, workspaceId) => inv(IpcChannels.computersCreateSession, computerId, workspaceId),
   connectFleetComputer: (orgId, deviceId) => inv(IpcChannels.computersConnectFleet, orgId, deviceId),
+  nearbyComputers: () => inv(IpcChannels.computersNearby),
+  openComputerLobby: (link) => inv(IpcChannels.computersLobbyOpen, link),
+  answerComputerLobby: (pair) => inv(IpcChannels.computersLobbyAnswer, pair),
+  closeComputerLobby: () => inv(IpcChannels.computersLobbyClose),
+  joinComputerLobby: (found) => inv(IpcChannels.computersLobbyJoin, found),
   computerCatalog: (id) => inv(IpcChannels.computersCatalog, id),
   listRemoteDevices: () => inv(IpcChannels.remoteDevices),
   revokeRemoteDevice: (deviceId) => inv(IpcChannels.remoteRevoke, deviceId),
@@ -487,6 +509,7 @@ const api: NekkoApi = {
   setRemoteAccess: (deviceId, access) => inv(IpcChannels.remoteSetAccess, deviceId, access),
   setRemoteRoute: (deviceId, route) => inv(IpcChannels.remoteSetRoute, deviceId, route),
   setRemoteRelays: (urls) => inv(IpcChannels.remoteSetRelays, urls),
+  setRemoteAccountDevices: (on) => inv(IpcChannels.remoteSetAccountDevices, on),
   getRemoteActivity: (deviceId) => inv(IpcChannels.remoteActivity, deviceId),
   localRelayStatus: () => inv(IpcChannels.localRelayStatus),
   localRelayStart: () => inv(IpcChannels.localRelayStart),
@@ -578,6 +601,11 @@ const api: NekkoApi = {
     const listener = (_: unknown, e: { path: string }) => cb(e);
     bus.on(IpcEvents.gitChanged, listener);
     return () => bus.removeListener(IpcEvents.gitChanged, listener);
+  },
+  onComputerLobby: (cb) => {
+    const listener = (_: unknown, e: import('@nekko-agent/shared').ComputerLobbyEvent) => cb(e);
+    bus.on(IpcEvents.computersLobby, listener);
+    return () => bus.removeListener(IpcEvents.computersLobby, listener);
   },
   onComputersUpdated: (cb) => {
     const listener = () => cb();
@@ -681,10 +709,15 @@ const chrome: WindowChromeBridge = {
   reportNotificationVisibility: report => { if (process.isMainFrame) ipcRenderer.send(NOTIFICATION_VISIBILITY_CHANNEL, report); },
   deepLinksReady: () => { if (process.isMainFrame) ipcRenderer.send(DEEP_LINKS_READY_CHANNEL); },
   platform: process.platform,
+  systemLanguages: process.argv.find((a) => a.startsWith(SYSTEM_LANGUAGES_ARG))?.slice(SYSTEM_LANGUAGES_ARG.length).split(',').filter(Boolean) ?? [],
   titleBarHeight: TITLEBAR_HEIGHT,
   setTitleBarOverlay: (theme: TitleBarOverlayTheme) => ipcRenderer.send(TITLEBAR_OVERLAY_CHANNEL, theme),
   setPageZoom: (factor) => { if (Number.isFinite(factor) && factor >= 0.8 && factor <= 1.5) webFrame.setZoomFactor(factor); },
   onPageReloading: (listener) => { ipcRenderer.on(PAGE_RELOADING_EVENT, (_event, fadeMs: number) => listener(fadeMs)); },
+  spellingSuggestions: (word) => {
+    if (!process.isMainFrame || typeof word !== 'string' || word.length > 128 || !/^\p{L}[\p{L}\p{M}'’]*$/u.test(word)) return [];
+    return [...new Set(webFrame.getWordSuggestions(word))].filter(suggestion => suggestion && suggestion !== word).slice(0, 3);
+  },
   displays: {
     displayId: process.argv.find((a) => a.startsWith(DISPLAY_ARG))?.slice(DISPLAY_ARG.length) ?? null,
     list: () => ipcRenderer.invoke(DISPLAYS_LIST_CHANNEL),

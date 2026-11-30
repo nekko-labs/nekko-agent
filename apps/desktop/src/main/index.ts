@@ -1,7 +1,8 @@
 // First, so every module below sees the real packaging state in dev.
 import './devRuntime.js';
 import { NOTIFICATION_VISIBILITY_CHANNEL, visibleNotificationSession, visibleNotificationView, notificationWindowContext, trustedNotificationReporter } from '../notificationVisibility.js';
-import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, powerMonitor, screen, shell, systemPreferences } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, powerMonitor, screen, session, shell, systemPreferences } from 'electron';
+import { clearAppCaches, STORAGE_CLEAR_CACHES_CHANNEL } from '../storageCaches.js';
 import { fileURLToPath } from 'url';
 import { join, resolve, sep } from 'path';
 import { existsSync, readFileSync, writeFileSync } from 'fs';
@@ -100,6 +101,7 @@ import {
   TITLEBAR_HEIGHT,
   TITLEBAR_OVERLAY_CHANNEL,
   type TitleBarOverlayTheme,
+  SYSTEM_LANGUAGES_ARG,
 } from '../windowChrome.js';
 
 if (process.env.ELECTRON_RUN_AS_NODE) {
@@ -272,8 +274,10 @@ function newAppWindow(bounds: { x?: number; y?: number; width: number; height: n
       nodeIntegration: false,
       // Enable <webview> for the in-app browser pane (BrowserPane).
       webviewTag: true,
-      // Tells the preload which screen this window fills (multi-monitor).
-      ...(displayId ? { additionalArguments: [`${DISPLAY_ARG}${displayId}`] } : {}),
+      additionalArguments: [
+        `${SYSTEM_LANGUAGES_ARG}${app.getPreferredSystemLanguages().join(',')}`,
+        ...(displayId ? [`${DISPLAY_ARG}${displayId}`] : []),
+      ],
     },
   });
 }
@@ -466,6 +470,7 @@ function registerDisplayWindows(dataDir: string): void {
   displayWindows = windows;
   const trusted = (e: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent) => applicationWindows.has(e.sender.id);
   ipcMain.handle(DISPLAYS_LIST_CHANNEL, (e) => { if (!trusted(e)) throw new Error('untrusted'); return windows.state(e.sender.id); });
+  ipcMain.handle(STORAGE_CLEAR_CACHES_CHANNEL, (e) => { if (!trusted(e)) throw new Error('untrusted'); return clearAppCaches(session.defaultSession); });
   ipcMain.handle(DISPLAYS_TOGGLE_CHANNEL, (e, id: unknown, on: unknown, reducedMotion: unknown) => {
     if (!trusted(e) || typeof id !== 'string') throw new Error('bad request');
     windows.toggle(id, on === true, reducedMotion === true);
