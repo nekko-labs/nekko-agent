@@ -19,6 +19,7 @@ Philip (2026-11-17, from app 0.10.1005): reorganise Settings like Apple's own Se
 - **Models on This iPhone**: each provider is an avatar row that opens its page; **Add a provider** (plus) opens the provider buttons ([#2931](iphone-provider-buttons-and-anthropic-choice.md)).
 - Then Connectors and Connection, and the rest of Settings in its old order.
 - The screen is a plain list: no grouped cards or rules, 20-point gaps between groups, groups told apart by their label.
+- **Exit actions stay with what they affect** `[implemented and verified 2026-11-29 on an iOS 27.0 iPhone simulator]`: the general chat-list computer menu has no **Sign out or disconnect** submenu. A computer's connection toggle and **Sign out this phone** remain on that computer's own settings page, with the existing destructive confirmation. Nekko Cloud account **Sign out** remains under Settings → Profile and asks for confirmation before ending the account session. The separate search/settings bar and account-switcher layout remain planned in #3681.
 
 ## Status
 
@@ -27,6 +28,8 @@ The Settings profile-first screen remains unverified for Dynamic Type, VoiceOver
 The chat-list menu layout is implemented for the empty/signed-out and one-account states in #3681, with isolated iOS 27.0 simulator evidence. It reads the existing single `CloudSync.Account`; it does not change credentials, account state or engine state. **True multi-account switching is planned, not implemented.** It is blocked on [#3690](https://github.com/nekko-labs/nekko-agent/issues/3690): engine profiles must first isolate provider credentials, chats, computers, sync keys, connectors, settings and active engine state. Showing a second selectable account before that would misrepresent switching and risk cross-account data exposure.
 
 Android parity for the menu is [#3691](https://github.com/nekko-labs/nekko-agent/issues/3691), itself dependent on Android Nekko Cloud sign-in [#2835](https://github.com/nekko-labs/nekko-agent/issues/2835). The broader Settings parity remains [#2940](https://github.com/nekko-labs/nekko-agent/issues/2940).
+
+Android parity for keeping exit actions out of the general menu is tracked in [#3683](https://github.com/nekko-labs/nekko-agent/issues/3683); it is not implemented by the iPhone change.
 
 ## Android (#2940)
 
