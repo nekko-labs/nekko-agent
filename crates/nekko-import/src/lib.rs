@@ -6,18 +6,22 @@
 
 pub mod archive;
 pub mod chat;
+pub mod claude;
 pub mod grok;
 
 /// Which export an archive is, told from what it holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Grok,
+    ClaudeChats,
+    ClaudeMemories,
 }
 
 impl Kind {
     pub fn provider(self) -> &'static str {
         match self {
             Kind::Grok => "grok",
+            Kind::ClaudeChats | Kind::ClaudeMemories => "claude",
         }
     }
 
@@ -25,6 +29,7 @@ impl Kind {
     pub fn format(self) -> &'static str {
         match self {
             Kind::Grok => grok::FORMAT,
+            Kind::ClaudeChats | Kind::ClaudeMemories => claude::FORMAT,
         }
     }
 }
@@ -36,17 +41,30 @@ pub fn detect<R: std::io::Read + std::io::Seek>(
     wanted: Option<&str>,
 ) -> Result<Kind, String> {
     let names = archive.names();
-    let found = if grok::looks_like(names) { Some("grok") } else { None };
+    // Claude's export is several zips; its saved memory is one of them and is read as memory.
+    if wanted.is_none_or(|w| w == "claude") && claude::looks_like_memories(names) {
+        return Ok(Kind::ClaudeMemories);
+    }
+    let found = if grok::looks_like(names) {
+        Some("grok")
+    } else if claude::looks_like(names) {
+        Some("claude")
+    } else {
+        None
+    };
 
     match wanted.or(found) {
         Some("grok") => Ok(Kind::Grok),
+        Some("claude") => Ok(Kind::ClaudeChats),
         Some(other) => Err(format!("Importing a {other} export is not supported yet.")),
-        None => Err("This file is not an export Nekko Agent can read: choose a Grok export.".into()),
+        None => Err("This file is not an export Nekko Agent can read: choose a Grok export, or the \
+                     conversations or memories file of a Claude export."
+            .into()),
     }
 }
 
-/// Read an export, handing each chat to `sink` as it is read. What comes back holds the account
-/// and the counts for the receipt.
+/// Read an export, handing each chat to `sink` as it is read. What comes back holds the account,
+/// any saved memory (small, and read whole) and the counts for the receipt.
 pub fn read_each<R: std::io::Read + std::io::Seek>(
     kind: Kind,
     archive: &mut archive::Archive<R>,
@@ -54,5 +72,7 @@ pub fn read_each<R: std::io::Read + std::io::Seek>(
 ) -> Result<chat::Export, String> {
     match kind {
         Kind::Grok => grok::read_each(archive, sink),
+        Kind::ClaudeChats => claude::read_each(archive, sink),
+        Kind::ClaudeMemories => claude::read_memories(archive),
     }
 }

@@ -5,7 +5,7 @@ area: models
 
 # Import provider history and personalization
 
-**Status: partly built, in a draft stack on [#2259](https://github.com/nekko-labs/nekko-agent/issues/2259).** Importing a Grok export file works in the daemon, with no screen yet: chats arrive as read-only history kept off sync, with a receipt and undo. Account-connected import is not built. [Decision 0069](../../docs/decisions/0069-prefer-account-connected-provider-imports.md) records the account-first ordering. [Capability research](../../reports/provider-data-import-capabilities.md) distinguishes documented routes from unverified access.
+**Status: partly built, in a draft stack on [#2259](https://github.com/nekko-labs/nekko-agent/issues/2259).** Importing a Grok export file, or the conversations and memories files of a Claude export, works in the daemon, with no screen yet: chats arrive as read-only history kept off sync, saved memory as notes the person picks, with a receipt and undo. Account-connected import is not built. [Decision 0069](../../docs/decisions/0069-prefer-account-connected-provider-imports.md) records the account-first ordering. [Capability research](../../reports/provider-data-import-capabilities.md) distinguishes documented routes from unverified access.
 
 ## Intent
 
@@ -23,12 +23,15 @@ This is a user-initiated migration, not continuous synchronization or permission
 - **What is left out is counted, not guessed at:** messages from other senders, messages with no text (tool steps), messages on other branches, attachments not brought over, empty and unreadable chats, repeats. The receipt names each.
 - **Daemon channels:** `sessions:previewImport` (titles, times and counts, no message text; writes nothing), `sessions:import` (every chat, or the ones in `only`), `sessions:undoImport`, `sessions:importBatches` (read from the chats on disk, so it survives a restart). Not open to phones or other devices.
 - **Once, and undoable.** A chat's id comes from its provider, account, source id and creation time, so importing a file again writes nothing new. Undo removes a batch's chats and keeps any changed since. A file that fails part-way leaves nothing of that import.
+- **Claude** (`claude-export-2026-11`): chats from the `conversations` zip of the export. The export marks no current branch, so the newest is kept. `light_metadata` (sign-in history) is never opened; projects and design chats are not read.
+- **Saved memory (Claude):** from the `memories` zip. A preview shows each entry with its text, unticked; only picked entries are written, as global memory notes tagged with the provider and batch, never `always`. Undo removes them unless changed since.
 
 ## Where the build differs from this spec
 
 - **Branches** (categories: "available branch structure"). One branch is kept: the one the export marks current, else the newest. Messages on other branches are counted, not kept. Pending a decision in [#2259](https://github.com/nekko-labs/nekko-agent/issues/2259).
 - **Staging** (journey step 4; safety: "transactional or a durable recovery journal"). There is no staged copy. A preview reads the file and writes nothing; an import reads it again and writes each picked chat as it goes. A failed read takes back what that import wrote; a crash part-way leaves a partial batch, which is listed and can be undone. Pending a decision in [#2259](https://github.com/nekko-labs/nekko-agent/issues/2259).
 - **Undo after edits** (safety: "conflict review"). A chat changed since the import stays and is counted as kept; there is no review. Pending a decision in [#2259](https://github.com/nekko-labs/nekko-agent/issues/2259).
+- **Memory review** (categories: "Review/edit before activation"). Entries are read and picked, not edited; a picked entry is active memory once imported. Pending a decision in [#2259](https://github.com/nekko-labs/nekko-agent/issues/2259).
 
 ## Planned journey
 
@@ -80,7 +83,7 @@ An adapter reports capabilities **per provider, account/workspace, authorization
 | Provider | Account-connected findings | Export-file findings |
 | --- | --- | --- |
 | ChatGPT | Current Nekko scopes and official sign-in docs establish identity/inference, not a consumer history/settings/memory read contract. A supported direct adapter remains blocked on that contract and authorization. | Official ZIP export contains chat history and other account data. Category-specific settings/memory coverage and current schema need fixtures; managed workspace availability differs. |
-| Claude | Existing subscription access is through unmodified Claude Code; no Claude.ai data access is established. API managed-agent memory/user-profile endpoints must not be mistaken for consumer memories. | Official export explicitly includes chats, projects, memory, and account data, but excludes original uploaded files. Compatible settings/profile fields still need schema verification. |
+| Claude | Existing subscription access is through unmodified Claude Code; no Claude.ai data access is established. API managed-agent memory/user-profile endpoints must not be mistaken for consumer memories. | Official export explicitly includes chats, projects, memory, and account data, but excludes original uploaded files. Compatible settings/profile fields still need schema verification. **Read 2026-11:** a manifest of category zips; chats in `conversations` with no current branch marked; saved memory in `memories`. |
 | Grok | No documented consumer-history/settings/memory read adapter established in the reviewed sources. An API key is not assumed to grant access to the consumer account. | Official consumer FAQ documents data download in Settings/Data Controls. Payload coverage/schema need verification. Grok on X and standalone Grok must not be conflated. **Read 2026-11:** one zip; chats in `prod-grok-backend.json` with the kept branch marked; uploads beside them; a separate account file with sign-in sessions. |
 
 These findings are a bounded documentation review, not a claim that future or partner integrations are impossible. Recheck official contracts before implementing a provider. Never claim that all four requested categories are available because one is.
@@ -118,4 +121,4 @@ These findings are a bounded documentation review, not a claim that future or pa
 
 ## Unfinished work / release blockers
 
-Built so far: Grok export import in the daemon. Open in #2259: Claude and ChatGPT exports, the import screen, account-connected import (no provider has a supported read contract yet), the differences above, and iOS and Android. An imported chat can be read from a connected phone or device like any chat on this computer. This document does not close #2259.
+Built so far: Grok and Claude export import in the daemon. Open in #2259: ChatGPT exports, the import screen, account-connected import (no provider has a supported read contract yet), the differences above, and iOS and Android. Grok's export holds no saved memory. Planned, not built: a prompt the person runs in Grok ("list everything you remember about me"), whose answer they paste in, then read and pick entries from, as with a Claude export's memory. An imported chat can be read from a connected phone or device like any chat on this computer. This document does not close #2259.

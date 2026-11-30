@@ -35,6 +35,19 @@ pub struct Counts {
     pub other_senders: usize,
     pub missing_attachments: usize,
     pub no_text: usize,
+    /// Memory entries with nothing in them, or too long to take.
+    pub memory_skipped: usize,
+}
+
+/// One saved-memory entry from an export. It is a proposal: nothing here is active until the
+/// person has read it and picked it.
+#[derive(Debug, PartialEq)]
+pub struct Memory {
+    pub external_id: String,
+    pub title: String,
+    pub body: String,
+    /// When the source last changed it, when the export says.
+    pub updated_at: Option<u64>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -43,6 +56,7 @@ pub struct Export {
     pub account: Option<String>,
     /// Filled only by the collecting `read` functions; a streaming read hands chats to its sink.
     pub chats: Vec<Chat>,
+    pub memories: Vec<Memory>,
     pub counts: Counts,
     /// Source chat ids already taken, so a repeat is counted once.
     seen: std::collections::HashSet<String>,
@@ -66,7 +80,7 @@ pub type Sink<'a> = dyn FnMut(Option<&str>, Chat) + 'a;
 
 impl Export {
     pub fn new(account: Option<String>) -> Self {
-        Export { account, chats: Vec::new(), counts: Counts::default(), seen: Default::default() }
+        Export { account, chats: Vec::new(), memories: Vec::new(), counts: Counts::default(), seen: Default::default() }
     }
 
     /// Take one conversation's outcome from a parser: a chat, `Some(None)` for one with nothing to
