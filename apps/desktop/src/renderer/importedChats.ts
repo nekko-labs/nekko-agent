@@ -1,4 +1,4 @@
-import type { ImportBatch, ImportedSource, ImportPreview, ImportReceipt, ImportUndoResult } from '@nekko-agent/shared';
+import type { ImportBatch, ImportedSource, ImportPreview, ImportReceipt, ImportRequest, ImportUndoResult } from '@nekko-agent/shared';
 
 const PROVIDER_NAMES: Record<string, string> = { grok: 'Grok', chatgpt: 'ChatGPT', claude: 'Claude' };
 
@@ -9,12 +9,12 @@ export function providerName(provider: string): string {
   return PROVIDER_NAMES[trimmed.toLowerCase()] ?? trimmed;
 }
 
-/** What an imported chat says where its composer would be. Plain text: React escapes it. */
 /** Whether a chat's messages offer no edit, reset, split or delete: an imported chat is history. */
 export function transcriptReadOnly(readOnly: boolean, session: { imported?: ImportedSource } | null | undefined): boolean {
   return readOnly || !!session?.imported;
 }
 
+/** What an imported chat says where its composer would be. Plain text: React escapes it. */
 export function importedBlock(source: ImportedSource): string {
   const name = providerName(source.provider);
 
@@ -121,4 +121,32 @@ export function importBatchLine(b: ImportBatch): string {
   const what = b.interrupted ? 'stopped before it finished, nothing kept' : brought;
 
   return [providerName(b.provider) || 'Import', what, b.importedAt ? new Date(b.importedAt).toLocaleDateString() : ''].filter(Boolean).join(' · ');
+}
+
+/** A failed import, with what Retry runs again and the interrupted row it would clear. */
+export interface ImportFailure {
+  message: string;
+  request: ImportRequest;
+  retrying?: string;
+}
+
+/**
+ * Run one import. `retrying` is an interrupted import whose row goes once this one has worked.
+ * Clearing that row is not part of the import: if it fails, the import still reads as done.
+ */
+export async function runImport(
+  api: { importExport: (request: ImportRequest) => Promise<ImportReceipt>; undoImport: (batchId: string) => Promise<ImportUndoResult> },
+  request: ImportRequest,
+  retrying?: string,
+): Promise<{ receipt: ImportReceipt | null; failure: ImportFailure | null }> {
+  let receipt: ImportReceipt;
+  try {
+    receipt = await api.importExport(request);
+  } catch (e) {
+    return { receipt: null, failure: { message: (e as Error).message, request, ...(retrying ? { retrying } : {}) } };
+  }
+
+  if (retrying) await api.undoImport(retrying).catch(() => undefined);
+
+  return { receipt, failure: null };
 }

@@ -1137,10 +1137,10 @@ export interface NekkoApi {
   clearSessions(scope: import('./chat.js').ChatClearScope): Promise<number>;
   /** Compatibility no-op: archived history is retained indefinitely. */
   purgeExpiredArchives(): Promise<number>;
-  /** Bring another provider's export file in as read-only chats (#2259). `path` is a file the person picked. */
   /** What an export file holds, read on this computer. Writes nothing. The file says whose export it is; `provider` is only for a caller that already knows. */
   previewImport(request: { path: string; provider?: string }): Promise<ImportPreview>;
-  /** `only`: the source chat ids to bring in; without it, every chat in the file. `memories`: the saved-memory entries to bring in; without it, none. */
+  /** Bring another provider's export file in as read-only chats (#2259). `path` is a file the person picked.
+   *  `only`: the source chat ids to bring in; without it, every chat in the file. `memories`: the saved-memory entries to bring in; without it, none. */
   importExport(request: ImportRequest): Promise<ImportReceipt>;
   /** Take one import back out; chats changed since stay. */
   undoImport(batchId: string): Promise<ImportUndoResult>;

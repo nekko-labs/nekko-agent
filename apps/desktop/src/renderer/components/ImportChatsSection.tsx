@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { ImportBatch, ImportPreview, ImportReceipt, ImportRequest } from '@nekko-agent/shared';
 import { useStore } from '../store.js';
-import { defaultImportPick, importBatchLine, importButtonLabel, importFailedLines, importOfferFor, importPreviewLines, importReceiptLines, importUndoneLine } from '../importedChats.js';
+import { defaultImportPick, importBatchLine, importButtonLabel, importFailedLines, importOfferFor, importPreviewLines, importReceiptLines, importUndoneLine, runImport, type ImportFailure } from '../importedChats.js';
 import { openSettingsGroup } from '../settingsIndex.js';
 import { SettingsSection } from './SettingsSection.js';
 import './importChats.css';
@@ -33,9 +33,9 @@ export function ImportPreviewList({
 
   return (
     <div data-import-preview className="import-enter mt-(--q-inline)">
-      <ul role="status" className="text-xs text-ink-soft">
+      <div role="status"><ul className="text-xs text-ink-soft">
         {importPreviewLines(preview).map((line) => <li key={line}>{line}</li>)}
-      </ul>
+      </ul></div>
 
       {preview.chats.length > 0 && <ul className="mt-(--q-inline) max-h-64 overflow-y-auto text-xs">
         {preview.chats.map((chat) => (
@@ -134,7 +134,7 @@ export function ImportChats() {
   const [undone, setUndone] = useState('');
   const [batches, setBatches] = useState<ImportBatch[]>([]);
   const [account, setAccount] = useState('');
-  const [failure, setFailure] = useState<{ message: string; request: ImportRequest } | null>(null);
+  const [failure, setFailure] = useState<ImportFailure | null>(null);
 
   // Read from the chats and notes themselves, so an import can be undone after a restart.
   const loadBatches = useCallback(async () => {
@@ -184,16 +184,11 @@ export function ImportChats() {
     setBusy(true);
     setFailure(null);
     setUndone('');
-    try {
-      setReceipt(await window.nekko.importExport(request));
-      setFile(null);
-      if (retrying) await window.nekko.undoImport(retrying);
-    } catch (e) {
-      setReceipt(null);
-      setFailure({ message: (e as Error).message, request });
-    } finally {
-      setBusy(false);
-    }
+    const out = await runImport(window.nekko, request, retrying);
+    setReceipt(out.receipt);
+    setFailure(out.failure);
+    if (out.receipt) setFile(null);
+    setBusy(false);
     await Promise.all([refreshSessions(), loadBatches()]);
   };
 
@@ -233,11 +228,11 @@ export function ImportChats() {
         onCancel={() => { setFile(null); setFailure(null); }}
       />}
 
-      {failure && <ImportFailed message={failure.message} busy={busy} onRetry={() => { void importNow(failure.request); }} />}
+      {failure && <ImportFailed message={failure.message} busy={busy} onRetry={() => { void importNow(failure.request, failure.retrying); }} />}
 
-      {receipt && <ul role="status" data-import-receipt className="import-enter mt-(--q-inline) text-xs text-ink-soft">
+      {receipt && <div role="status" data-import-receipt className="import-enter mt-(--q-inline)"><ul className="text-xs text-ink-soft">
         {importReceiptLines(receipt).map((line) => <li key={line}>{line}</li>)}
-      </ul>}
+      </ul></div>}
       {!file && <ImportBatchList batches={batches} busy={busy} onUndo={(batchId) => { void undo(batchId); }} onRetry={(batch) => { if (batch.request) void importNow(batch.request, batch.batchId); }} />}
       {undone && <p role="status" data-import-undone className="import-enter mt-(--q-inline) text-xs text-ink-soft">{undone}</p>}
     </>

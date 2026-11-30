@@ -699,7 +699,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     setContinuing(true);
     const fork = await window.nekko.forkSession(sessionId).catch(() => null);
     setContinuing(false);
-    if (!fork) { useStore.getState().pushToast('error', 'Could not copy this chat to this computer.'); return; }
+    if (!fork) { useStore.getState().pushToast('error', importedFrom ? 'Could not copy this chat into a new one.' : 'Could not copy this chat to this computer.'); return; }
     await refreshSessions();
     if (commandCenter) useStore.getState().focusChatOnWall(fork.id, { keepLayout: true });
     else useStore.getState().openChatPane(fork.id);

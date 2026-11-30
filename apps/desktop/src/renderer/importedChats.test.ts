@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { IpcChannels, phoneChannelClass } from '@nekko-agent/shared';
-import { defaultImportPick, importButtonLabel, importedBlock, transcriptReadOnly, importPreviewLines, importBatchLine, importFailedLines, importOfferFor, importReceiptLines, importUndoneLine } from './importedChats.js';
+import { defaultImportPick, importButtonLabel, importedBlock, transcriptReadOnly, importPreviewLines, importBatchLine, importFailedLines, importOfferFor, importReceiptLines, importUndoneLine, runImport } from './importedChats.js';
 
 const source = { provider: 'grok', externalId: 'c1', format: 'grok-export-2026-11', batchId: 'b1', importedAt: 1 };
 
@@ -185,5 +185,32 @@ describe('the import offer once a provider is connected (#2259, Q5)', () => {
     expect(importOfferFor('claude-code')).toBe('Claude');
     expect(importOfferFor('openrouter')).toBeNull();
     expect(importOfferFor('ollama')).toBeNull();
+  });
+});
+
+describe('running an import from the screen (#2259, Q6)', () => {
+  const request = { path: '/x.zip' };
+  const receipt = { provider: 'grok', batchId: 'b_2_aa', imported: 1 } as never;
+
+  it('reports an import that worked as worked, even when clearing the row it retried fails', async () => {
+    const out = await runImport({
+      importExport: async () => receipt,
+      undoImport: async () => { throw new Error('locked'); },
+    }, request, 'b_1_ff');
+
+    expect(out).toEqual({ receipt, failure: null });
+  });
+
+  it('clears the interrupted row once its retry worked', async () => {
+    const undone: string[] = [];
+    await runImport({ importExport: async () => receipt, undoImport: async (id) => { undone.push(id); return {} as never; } }, request, 'b_1_ff');
+
+    expect(undone).toEqual(['b_1_ff']);
+  });
+
+  it('keeps the request and the row it retries when it fails, so Retry under the error still clears that row', async () => {
+    const out = await runImport({ importExport: async () => { throw new Error('gone'); }, undoImport: async () => ({}) as never }, request, 'b_1_ff');
+
+    expect(out).toEqual({ receipt: null, failure: { message: 'gone', request, retrying: 'b_1_ff' } });
   });
 });
