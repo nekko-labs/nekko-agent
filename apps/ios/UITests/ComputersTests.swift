@@ -45,6 +45,8 @@ final class ComputersTests: XCTestCase {
         XCTAssertTrue(app.buttons["Computers"].waitForExistence(timeout: 5), "the menu is open")
         XCTAssertFalse(app.buttons["Connect"].exists, "nothing to connect: every paired computer stays connected")
         XCTAssertFalse(app.buttons["Forget…"].exists, "forgetting is on the computer's page")
+        XCTAssertFalse(app.buttons["chats.menu.safety"].exists, "safety exits stay on the computer's page")
+        XCTAssertFalse(app.buttons["Sign out or disconnect"].exists, "the general menu has no account or computer exit")
     }
 
     private func pair(_ app: XCUIApplication) {

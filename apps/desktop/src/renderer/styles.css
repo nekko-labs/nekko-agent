@@ -5011,12 +5011,14 @@ html[data-library-transition="list"]::view-transition-new(library-list) { animat
 .runner-mode.on .mi { background: var(--accent-soft); color: var(--accent); }
 .runner-mode .rocket-streak { display: none; }
 
-.runner-stage { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 8px; align-items: center; font-size: 13px; color: var(--ink); }
+.runner-stage { display: grid; grid-template-columns: 16px auto minmax(0, 1fr); gap: 8px; align-items: center; font-size: 13px; color: var(--ink); }
+/* The stage keeps one line; a long note (step, amount, time left) wraps beside it. */
+.runner-stage > span { white-space: nowrap; }
 .runner-stage .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--surface-2); border: 1px solid var(--line); justify-self: center; }
 .runner-stage.now .dot { background: var(--accent); border-color: var(--accent); }
 .runner-stage.bad .dot { background: var(--danger); border-color: var(--danger); }
 .runner-stage.todo { color: var(--ink-faint); }
-.runner-stage small { color: var(--ink-faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+.runner-stage small { color: var(--ink-faint); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
 .runner-bar { height: 5px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
 .runner-bar b { display: block; height: 100%; background: var(--accent); }
 .runner-note { border-radius: 9px; padding: 7px 10px; font-size: 12.5px; color: var(--ink); }
