@@ -1,6 +1,6 @@
 # One Nekko GitHub App, and Cloud automations that only decide (design, 2026-11-30)
 
-Status: **proposed, waiting on Philip's answers** (questions at the end). Decision record: [0130](../docs/decisions/0130-one-nekko-github-app-and-cloud-automations-only-decide.md). Spec: [The Nekko GitHub App and Cloud automations](../spec/automation/nekko-github-app-and-cloud-automations.md). Builds on [decision 0064](../docs/decisions/0064-ci-runner-fleet-through-nekko-cloud.md) (one Nekko-owned App, its key held by Cloud).
+Status: **accepted 2026-11-30**, with Philip's answers at the end. Decision record: [0130](../docs/decisions/0130-one-nekko-github-app-and-cloud-automations-only-decide.md). Spec: [The Nekko GitHub App and Cloud automations](../spec/automation/nekko-github-app-and-cloud-automations.md). Builds on [decision 0064](../docs/decisions/0064-ci-runner-fleet-through-nekko-cloud.md) (one Nekko-owned App, its key held by Cloud).
 
 ## Why
 
@@ -155,16 +155,24 @@ Unchanged in shape, per 0064: fleet Macs get JIT runner configs from the broker 
 
 ## 4. Phases
 
-1. **Register and switch identity** (small). Philip registers the App and the placeholder (manifest link from us, two clicks). Swap `RUNTIME_UPDATE_APP_*` for `NEKKO_APP_*` in the 5 workflows. Remove the Codex step from `queue-repair` (it labels `needs-human` as it does today with no secret) and its docs. Delete the old runtime App.
+1. **Register and switch identity** (small). Philip registers the App (the link above). Swap `RUNTIME_UPDATE_APP_*` for `NEKKO_APP_*` in the 5 workflows. Remove the Codex step from `queue-repair` (it labels `needs-human` as it does today with no secret) and its docs. Delete the old runtime App.
 2. **Cloud inbox and Actions target** (medium). Webhook endpoint, rules, runs table, dispatch to Actions, `workflow_run` completion. Move runtime updates and sweeper/repair triggers onto it; slow the crons to fallbacks.
 3. **Fleet target and broker** (large, shares 0064 P4). Run requests to machines over the relay, the broker's narrowed tokens, OIDC for workflows (drop the repo secret). Fix PR and `/nekko review` go live here.
 4. **Fleet runners on the App** (0064 P4). Retire the per-Mac runner Apps for brokered Macs.
 5. **Product surface.** The Automations tab lists Cloud rules and runs beside scheduled tasks and CI runners, on desktop, iPhone and Android, and users can write their own rules for their own repos.
 
-## Questions for Philip
+## Answers (Philip, 2026-11-30)
 
-1. **The App's name.** `nekko` is very likely refused because `github.com/Nekko` exists. Recommended: work as `nekko-agent` now, file for `nekko`, and keep `/nekko` as the command either way. Or use `nekko-bot` now?
-2. **Who may install it.** Public (anyone, for runners and reviews), or private to `nekko-labs` until phase 5? Recommended: private until phase 3 ships, then public.
-3. **Personal-account runners need repo Administration.** Include it in the one App (installers on orgs see it too), or keep personal accounts on the bring-your-own-App path? Recommended: leave it out; personal accounts use their own App.
-4. **Workflows permission.** Without it, the bot can't push a commit that changes `.github/workflows/`. A fix that needs one goes to `needs-human`. Recommended: keep it out.
-5. **Fix PR model.** Which machine and which model take Fix PR runs on `nekko-agent` itself: your always-on Mac with its default model, or a named one?
+1. **Name: `nekko-agent`.** GitHub's username policy says it does not release names for being inactive; only a valid trademark complaint can free one. So `nekko` is possible only if Nekko Labs holds a registered trademark for it and files that complaint. The command stays `/nekko`.
+2. **Public.**
+3. **No repository Administration.** Personal-account runners keep the bring-your-own-App path. Org runners (Self-hosted runners) stay in.
+4. **No Workflows write.** A fix that needs a workflow change goes to `needs-human`.
+5. **Fix PR on `nekko-agent` runs on Philip's Mac, with Sonnet 5.5 as the subagent that does the fix.**
+
+## Registering the App
+
+One click from Philip, on GitHub, using [URL parameters](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-using-url-parameters) that pre-fill the form with the permissions above (the webhook stays off until phase 2's Cloud inbox exists):
+
+`https://github.com/organizations/nekko-labs/settings/apps/new?name=nekko-agent&url=https%3A%2F%2Fnekkoagent.com&public=true&webhook_active=false&contents=write&pull_requests=write&issues=write&checks=read&actions=write&organization_self_hosted_runners=write&metadata=read&events%5B%5D=issue_comment&events%5B%5D=pull_request&events%5B%5D=pull_request_review&events%5B%5D=check_suite&events%5B%5D=workflow_run&events%5B%5D=workflow_job&events%5B%5D=push`
+
+Then, by hand (only the owner can): **Generate a private key**, **Install App** on `nekko-agent`, and save the App's Client ID as the repo variable `NEKKO_APP_CLIENT_ID` and the key as the repo secret `NEKKO_APP_PRIVATE_KEY`. No agent ever sees the key.

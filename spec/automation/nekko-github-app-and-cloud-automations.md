@@ -5,7 +5,7 @@ area: automation
 
 # The Nekko GitHub App and Cloud automations
 
-**Status: `[designed, not built]`.** Design: [reports/nekko-app-and-cloud-automations-design.md](../../reports/nekko-app-and-cloud-automations-design.md). Decision: [0130](../../docs/decisions/0130-one-nekko-github-app-and-cloud-automations-only-decide.md), which extends [0064](../../docs/decisions/0064-ci-runner-fleet-through-nekko-cloud.md).
+**Status: `[designed, not built]`.** Design: [reports/nekko-app-and-cloud-automations-design.md](../../reports/nekko-app-and-cloud-automations-design.md). Decision: [0130](../../docs/decisions/0130-one-nekko-github-app-and-cloud-automations-only-decide.md) (accepted 2026-11-30), which extends [0064](../../docs/decisions/0064-ci-runner-fleet-through-nekko-cloud.md).
 
 ## What it is for
 
@@ -13,7 +13,7 @@ Nekko does work around your repositories: it keeps ready PRs merging, fixes the 
 
 ## User intent
 
-- **One bot.** Everything Nekko does on GitHub shows up as the Nekko App: pushes, comments, reviews, labels and runner registration. You install one App, not one per feature or per Mac. Planned name `nekko`; `nekko-agent` if GitHub keeps `nekko` (another account holds it). Each feature only ever uses the narrow slice of the App's access it needs.
+- **One bot.** Everything Nekko does on GitHub shows up as the Nekko App: pushes, comments, reviews, labels and runner registration. You install one App, not one per feature or per Mac. The App is `nekko-agent` (`nekko` belongs to another GitHub account). Each feature only ever uses the narrow slice of the App's access it needs.
 - **Talk to it with `/nekko`.** On a PR, a comment starting `/nekko review [focus]`, `/nekko approve [focus]`, `/nekko fix` or `/nekko update` asks the bot to do that. Only people the repo allows can ask. `@nekko` is never used, because it would notify an unrelated GitHub user.
 - **Nekko Cloud decides, it doesn't run.** Cloud keeps the triggers (GitHub events, schedules, a tap on the phone), the rules that say what each one starts, and the record of every run. It never checks out your code, runs your scripts or skills, or calls a model.
 - **The work runs where you already pay for it:** in your repo's GitHub Actions, or on a computer in your fleet running Nekko with your own models and keys. A rule names where it runs and what to do when that place is unavailable.
@@ -30,7 +30,7 @@ Nekko does work around your repositories: it keeps ready PRs merging, fixes the 
 
 ## Phases
 
-1. Register the App and its placeholder name; move this repo's workflows onto it; remove Codex.
+1. Register the App; move this repo's workflows onto it; remove Codex.
 2. Cloud inbox, rules and runs, dispatching to GitHub Actions.
 3. Fleet computers as a target, with the token broker: Fix PR and `/nekko review` go live.
 4. Fleet CI runners on the App (0064 P4).
