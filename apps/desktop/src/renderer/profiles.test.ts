@@ -51,12 +51,13 @@ describe('profiles', () => {
     expect(centreSquare(120, 300)).toEqual({ x: 0, y: 90, side: 120 });
   });
 
-  it('switches on Ctrl/Cmd+Shift+digit only, leaving Ctrl+digit to the wall', () => {
-    const k = (o: Partial<KeyboardEvent>) => ({ metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, code: '', ...o });
-    expect(profileShortcutIndex(k({ ctrlKey: true, shiftKey: true, code: 'Digit2' }))).toBe(1);
-    expect(profileShortcutIndex(k({ metaKey: true, shiftKey: true, code: 'Digit9' }))).toBe(8);
-    expect(profileShortcutIndex(k({ ctrlKey: true, code: 'Digit2' }))).toBeNull();
-    expect(profileShortcutIndex(k({ ctrlKey: true, shiftKey: true, code: 'Digit0' }))).toBeNull();
+  it('switches with a bare digit in the open window, never with a chord the wall owns', () => {
+    const k = (o: Partial<KeyboardEvent>) => ({ metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, key: '', ...o });
+    expect(profileShortcutIndex(k({ key: '2' }))).toBe(1);
+    expect(profileShortcutIndex(k({ key: '9' }))).toBe(8);
+    expect(profileShortcutIndex(k({ ctrlKey: true, key: '2' }))).toBeNull();
+    expect(profileShortcutIndex(k({ ctrlKey: true, shiftKey: true, key: '1' }))).toBeNull();
+    expect(profileShortcutIndex(k({ key: '0' }))).toBeNull();
   });
 
   it('bundles 18 distinct single-colour cats', () => {

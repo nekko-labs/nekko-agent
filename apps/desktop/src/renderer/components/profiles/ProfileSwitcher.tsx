@@ -11,14 +11,14 @@ import { CheckIcon, PlusIcon } from '../../icons.js';
 import { ProfileEditor } from './ProfileEditor.js';
 import { ProfileMark } from './ProfileMark.js';
 
-const isMac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
-const shortcut = (n: number) => (isMac ? `⌘⇧${n}` : `Ctrl+Shift+${n}`);
-
-/** Ctrl/Cmd+Shift+1..9 switches profile (plain Ctrl+1..9 selects a wall window). */
-export function profileShortcutIndex(e: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'code'>): number | null {
-  if (!(e.metaKey || e.ctrlKey) || !e.shiftKey || e.altKey) return null;
-  const m = /^Digit([1-9])$/.exec(e.code);
-  return m ? Number(m[1]) - 1 : null;
+/**
+ * In the open window, 1..9 switches to that row's profile. Not a global chord:
+ * Ctrl+1..9 selects a wall window and Ctrl/Cmd+Shift+1..2 picks the wall layout.
+ */
+export function profileShortcutIndex(e: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'key'>, target?: EventTarget | null): number | null {
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return null;
+  if (typeof HTMLElement !== 'undefined' && target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return null;
+  return /^[1-9]$/.test(e.key) ? Number(e.key) - 1 : null;
 }
 
 export function switchProfile(id: string) {
@@ -46,6 +46,8 @@ export function ProfileSwitcher({ label }: { label: (name: string) => string }) 
   const active = activeProfile(settings);
   const [open, setOpen] = useState(false);
   const [pane, setPane] = useState<Pane>({ kind: 'list' });
+  const paneRef = useRef<Pane['kind']>('list');
+  paneRef.current = pane.kind;
   const [pending, setPending] = useState<Record<string, PendingInput>>({});
   const [running, setRunning] = useState<ReadonlySet<string>>(new Set());
   const anchor = useRef<HTMLButtonElement>(null);
@@ -76,24 +78,19 @@ export function ProfileSwitcher({ label }: { label: (name: string) => string }) 
     setRunning(new Set(runningSessionIds()));
     window.nekko.pendingInput().then(setPending).catch(() => {}); // Status words are a hint; the window works without them.
     const onDoc = (e: MouseEvent) => { const t = e.target as Node; if (!anchor.current?.contains(t) && !pop.current?.contains(t)) close(); };
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { close(); anchor.current?.focus(); } };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { close(); anchor.current?.focus(); return; }
+      const i = paneRef.current === 'list' ? profileShortcutIndex(e, e.target) : null;
+      const target = i === null ? undefined : profilesOf(useStore.getState().settings)[i];
+      if (!target) return;
+      e.preventDefault();
+      switchProfile(target.id);
+      close();
+    };
     document.addEventListener('mousedown', onDoc);
     document.addEventListener('keydown', onKey);
     return () => { document.removeEventListener('mousedown', onDoc); document.removeEventListener('keydown', onKey); };
   }, [open]);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const i = profileShortcutIndex(e);
-      if (i === null) return;
-      const target = profilesOf(useStore.getState().settings)[i];
-      if (!target) return;
-      e.preventDefault();
-      switchProfile(target.id);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
 
   const close = () => { setOpen(false); setPane({ kind: 'list' }); };
 
@@ -145,7 +142,7 @@ export function ProfileSwitcher({ label }: { label: (name: string) => string }) 
                       <span className="block truncate text-sm" dir="auto">{p.name}</span>
                       <span className="block text-2xs" style={{ color: status.needsYou ? 'var(--attention-text)' : 'var(--ink-faint)' }}>{status.text}</span>
                     </span>
-                    {on ? <CheckIcon className="h-3.5 w-3.5 text-accent" /> : i < 9 && <kbd className="font-mono text-2xs text-ink-faint">{shortcut(i + 1)}</kbd>}
+                    {on ? <CheckIcon className="h-3.5 w-3.5 text-accent" /> : i < 9 && <kbd className="font-mono text-2xs text-ink-faint" title={`Press ${i + 1} to switch`}>{i + 1}</kbd>}
                   </button>
                 );
               })}

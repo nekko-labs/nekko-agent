@@ -24,7 +24,7 @@ This is not the existing "data profile" (the `~/.nekko/nekko-agent` folder, [leg
 
 ## What the user sees
 
-- **Switcher.** The profile's mark (its icon in its colour, on a soft tint of that colour) sits in the left rail **right above Send feedback** (Philip, 2026-11-29); its name shows beside it when the rail expands. Clicking it opens the switcher window upward. At the top: the active profile, large, with its Nekko Cloud account and computers, and Edit. Then one row per profile with its agent status in words ("1 needs you · 2 working") and its shortcut, then New profile and Manage profiles. `Ctrl/Cmd+Shift+1..9` switches (plain `Ctrl+1..9` already selects a wall window). Edit and New profile open the editor in the same window.
+- **Switcher.** The profile's mark (its icon in its colour, on a soft tint of that colour) sits in the left rail **right above Send feedback** (Philip, 2026-11-29); its name shows beside it when the rail expands. Clicking it opens the switcher window upward. At the top: the active profile, large, with its Nekko Cloud account and computers, and Edit. Then one row per profile with its agent status in words ("1 needs you · 2 working") and its shortcut, then New profile and Manage profiles. With the window open, `1`..`9` switches to that row (`Ctrl+1..9` already selects a wall window and `Ctrl/Cmd+Shift+1..2` the wall layout, so no global chord). Edit and New profile open the editor in the same window.
 - **The active profile.** The rail's profile is the active one: new chats are made in it, and Settings shows its settings. Switching it does not hide other profiles' agents.
 - **Icon and colour.** The editor offers 18 simple cat faces, each tinted with the profile's colour, and **+** to upload a picture (PNG, JPEG, WebP or GIF; cropped to a centred square and resized to 160 px). The colour picker is the one chat groups use: the preset swatches, saved custom colours and a wheel.
 - **The wall mixes profiles.** Agents from every profile can share the wall (Philip, 2026-11-29). Each window's title starts with its profile's icon, and a thin top edge carries the profile's colour. The wall toolbar has a profile view: **All profiles** (the default, mixed), **Grouped** (the windows sectioned by profile) or one profile (only its windows). The view filters what you see; it does not change the active profile.
@@ -110,7 +110,7 @@ The account record lists profiles. Each profile's chats are sealed under a per-p
 ## Acceptance criteria
 
 - [ ] With two profiles, no note, setting, folder, connector, token, task or search result from one appears in the other's screens. Chats from other profiles appear only on the wall and in the agent panel, each marked with its profile, and the profile view can hide them.
-- [ ] The profile mark sits right above Send feedback; the switcher window switches in one click or `Ctrl/Cmd+Shift+1..9`, and its editor sets the name, a cat icon or uploaded picture, and the colour.
+- [ ] The profile mark sits right above Send feedback; the switcher window switches in one click, or a digit with the window open, and its editor sets the name, a cat icon or uploaded picture, and the colour.
 - [ ] Each profile signs in to its own Nekko Cloud account, and its computers are only that account's.
 - [ ] The canary suite passes on Windows, macOS and Linux and runs in `gate`.
 - [ ] A file tool call into another profile's folder or data is refused in every sandbox mode and never raises an approval.
