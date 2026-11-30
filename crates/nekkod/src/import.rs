@@ -113,7 +113,10 @@ pub fn import(store: &nekko_store::SessionStore, request: &Value, connected: &[C
     let (now, batch, folder) = claim_batch(store)?;
     let chats = folder.join(CHATS);
     let state = |s: &str| json!({ "state": s, "provider": provider, "importedAt": now, "request": request });
-    write_state(&folder, &state(STAGING))?;
+    if let Err(e) = write_state(&folder, &state(STAGING)) {
+        abandon(&folder);
+        return Err(e);
+    }
 
     let (mut staged, mut duplicates) = (0, 0);
     let (mut off_branch, mut other_senders, mut missing_attachments, mut no_text) = (0, 0, 0, 0);
@@ -161,24 +164,30 @@ pub fn import(store: &nekko_store::SessionStore, request: &Value, connected: &[C
         (Ok(export), None) => export,
         (Err(e), _) | (Ok(_), Some(e)) => {
             // The file failed part-way, or a chat could not be saved: nothing of this import stays.
-            let _ = std::fs::remove_dir_all(&folder);
+            abandon(&folder);
             return Err(e);
         }
     };
 
-    write_state(&folder, &state(APPLYING))?;
+    if let Err(e) = write_state(&folder, &state(APPLYING)) {
+        abandon(&folder);
+        return Err(e);
+    }
     let applied = store.apply_staged(&chats).and_then(|imported| {
-        put_memories(store, request, &export, provider, &batch, now).map(|memories| (imported, memories))
+        let memories = put_memories(store, request, &export, provider, &batch, now)?;
+        finish(&folder).map(|()| (imported, memories))
     });
     let (imported, (memories_imported, memory_duplicates)) = match applied {
         Ok(applied) => applied,
         Err(e) => {
-            roll_back(store, &batch, now);
-            let _ = std::fs::remove_dir_all(&folder);
+            // Taken back out whole. If that fails too, the folder still says `applying`, so the
+            // next start tries again.
+            if roll_back(store, &batch, now).is_ok() {
+                abandon(&folder);
+            }
             return Err(e);
         }
     };
-    let _ = std::fs::remove_dir_all(&folder);
 
     Ok(json!({
         "provider": provider,
@@ -256,7 +265,8 @@ fn chosen_account(
     }
 
     match connected {
-        [one] => one.account_id.clone().or_else(|| one.email.clone()),
+        // Its account id only: an email is never written into a chat, and a chat syncs.
+        [one] => one.account_id.clone(),
         _ => None,
     }
 }
@@ -311,9 +321,11 @@ fn put_memories(
 }
 
 /// Take a batch back out whole: its chats and its memory notes, as undo does.
-fn roll_back(store: &nekko_store::SessionStore, batch: &str, imported_at: u64) {
-    let _ = store.remove_imported_batch(batch, |_| Ok(()));
-    let _ = memory::remove_imported(&data_dir(store), batch, imported_at);
+fn roll_back(store: &nekko_store::SessionStore, batch: &str, imported_at: u64) -> Result<(), String> {
+    store.remove_imported_batch(batch, |_| Ok(()))?;
+    memory::remove_imported(&data_dir(store), batch, imported_at)?;
+
+    Ok(())
 }
 
 /// The data folder the chats live in: memory notes and staged imports are kept beside them.
@@ -334,30 +346,67 @@ fn staging_root(store: &nekko_store::SessionStore) -> PathBuf {
     data_dir(store).join(STAGING_DIR)
 }
 
-/// A batch's staging folder, only for a batch id this daemon makes (`b_` and hex), so no request
-/// reaches outside it.
-fn batch_folder(store: &nekko_store::SessionStore, batch: &str) -> Option<PathBuf> {
-    let hex = batch.strip_prefix("b_")?;
-    (!hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit())).then(|| staging_root(store).join(batch))
+/// Whether `batch` is an id this daemon makes: `b_`, the import time in hex, and (since
+/// 2026-11-30) `_` and a random hex part. Nothing else names a staging folder, so no request
+/// reaches outside one.
+fn valid_batch(batch: &str) -> bool {
+    let hex = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_hexdigit());
+    let Some(rest) = batch.strip_prefix("b_") else { return false };
+
+    match rest.split_once('_') {
+        Some((time, random)) => hex(time) && hex(random),
+        None => hex(rest),
+    }
 }
 
-/// A new batch: its time, its id (`b_` and that time in hex) and its staging folder, made here so
-/// two imports started in the same millisecond never share one (the later moves to the next).
+/// The import time a batch id carries.
+fn batch_time(batch: &str) -> Option<u64> {
+    let rest = batch.strip_prefix("b_")?;
+    u64::from_str_radix(rest.split('_').next()?, 16).ok()
+}
+
+/// A batch's staging folder, only for a batch id this daemon makes.
+fn batch_folder(store: &nekko_store::SessionStore, batch: &str) -> Option<PathBuf> {
+    valid_batch(batch).then(|| staging_root(store).join(batch))
+}
+
+/// A new batch: its time, its id and its staging folder. The random part keeps two batches apart
+/// even when the clock repeats a millisecond or steps back, so a failing import never takes out
+/// another one's chats.
 fn claim_batch(store: &nekko_store::SessionStore) -> Result<(u64, String, PathBuf), String> {
     let root = staging_root(store);
     std::fs::create_dir_all(&root).map_err(|e| format!("Could not start the import: {e}"))?;
-    let mut now =
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
 
     loop {
-        let batch = format!("b_{now:x}");
+        let mut random = [0u8; 4];
+        getrandom::fill(&mut random).map_err(|e| format!("Could not start the import: {e}"))?;
+        let batch = format!("b_{now:x}_{:08x}", u32::from_be_bytes(random));
         let folder = root.join(&batch);
         match std::fs::create_dir(&folder) {
             Ok(()) => return Ok((now, batch, folder)),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => now += 1,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(format!("Could not start the import: {e}")),
         }
     }
+}
+
+/// A batch that came in whole: its state goes first and must go, so a folder left behind (a file
+/// held open on Windows, a stop right here) never reads as an import cut short.
+fn finish(folder: &std::path::Path) -> Result<(), String> {
+    match std::fs::remove_file(folder.join("state.json")) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("Could not finish the import: {e}")),
+        _ => {}
+    }
+    abandon(folder);
+
+    Ok(())
+}
+
+/// Remove a batch's folder, its state first, so whatever stays behind says nothing.
+fn abandon(folder: &std::path::Path) {
+    let _ = std::fs::remove_file(folder.join("state.json"));
+    let _ = std::fs::remove_dir_all(folder);
 }
 
 fn write_state(folder: &std::path::Path, state: &Value) -> Result<(), String> {
@@ -389,7 +438,9 @@ pub fn recover(store: &nekko_store::SessionStore) -> usize {
             Some(INTERRUPTED) => continue,
             Some(APPLYING) => {
                 let at = state.get("importedAt").and_then(Value::as_u64).unwrap_or_default();
-                roll_back(store, &batch, at);
+                if roll_back(store, &batch, at).is_err() {
+                    continue; // still `applying`: tried again at the next start
+                }
             }
             _ => {}
         }
@@ -411,7 +462,7 @@ pub fn undo(
     before_delete: impl Fn(&str) -> Result<(), String>,
 ) -> Result<Value, String> {
     let chats = store.remove_imported_batch(batch, before_delete)?;
-    let imported_at = batch.strip_prefix("b_").and_then(|hex| u64::from_str_radix(hex, 16).ok());
+    let imported_at = batch_time(batch);
     let (memories_removed, memories_kept) = match imported_at {
         Some(at) => memory::remove_imported(&data_dir(store), batch, at)?,
         None => (0, 0),
@@ -441,7 +492,7 @@ pub fn batches(store: &nekko_store::SessionStore) -> Value {
         memories: usize,
     }
     let mut found: std::collections::BTreeMap<String, Batch> = std::collections::BTreeMap::new();
-    let at = |batch: &str| batch.strip_prefix("b_").and_then(|hex| u64::from_str_radix(hex, 16).ok()).unwrap_or(0);
+    let at = |batch: &str| batch_time(batch).unwrap_or(0);
 
     for chat in store.summaries() {
         let Some(source) = chat.get("imported").filter(|s| s.is_object()) else { continue };
@@ -515,6 +566,8 @@ mod tests {
         assert_eq!(chosen_account("chatgpt", None, &one, Some(" Work ")).as_deref(), Some("Work"));
         assert_eq!(chosen_account("chatgpt", None, &one, None).as_deref(), Some("acc-1"));
         assert_eq!(chosen_account("chatgpt", None, &two, None), None, "two connected: ask");
+        let email_only = [Connected { account_id: None, email: Some("kai@example.com".into()) }];
+        assert_eq!(chosen_account("chatgpt", None, &email_only, None), None, "never an email: ask");
         assert_eq!(chosen_account("chatgpt", None, &[], Some("  ")), None, "nothing: ask");
         assert_eq!(chosen_account("chatgpt", None, &[], Some(&"x".repeat(500))).unwrap().len(), ACCOUNT_CHARS);
         assert_eq!(chosen_account("grok", None, &one, Some("Work")), None, "Grok and Claude name their own");
@@ -547,5 +600,48 @@ mod tests {
 
         assert_eq!(found, [connected("acc-1", "kai@example.com")]);
         assert!(!format!("{found:?}").contains("secret"));
+    }
+
+    #[test]
+    fn a_batch_id_is_its_time_and_a_random_part_and_nothing_else_is_taken_for_one() {
+        assert_eq!(batch_time("b_1a2b_00ff00ff"), Some(0x1a2b));
+        assert_eq!(batch_time("b_1a2b"), Some(0x1a2b), "ids made before the random part");
+        assert!(valid_batch("b_1a2b_00ff00ff"));
+        for bad in ["b_", "b_xyz", "b_1/..", "../b_1", "b_1_", "b_1_zz", "b__ff", "b_1_2_3", "c_1"] {
+            assert!(!valid_batch(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn two_batches_claimed_at_once_get_different_ids() {
+        let dir = std::env::temp_dir().join(format!("nekkod-claim-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sessions")).unwrap();
+        let store = nekko_store::SessionStore::new(&dir);
+
+        let (_, a, _) = claim_batch(&store).unwrap();
+        let (_, b, _) = claim_batch(&store).unwrap();
+
+        assert_ne!(a, b);
+        assert!(valid_batch(&a) && valid_batch(&b), "{a} {b}");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// The state goes before the folder: if the folder can't be removed after an import finished,
+    /// what is left says nothing, and the next start never mistakes it for one cut short.
+    #[cfg(unix)]
+    #[test]
+    fn finishing_a_batch_clears_its_state_even_when_the_folder_stays() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = std::env::temp_dir().join(format!("nekkod-finish-{}", std::process::id()));
+        write_state(&folder, &json!({ "state": APPLYING })).unwrap();
+        std::fs::write(folder.join(CHATS).join("stuck.json"), "{}").unwrap();
+        std::fs::set_permissions(folder.join(CHATS), std::fs::Permissions::from_mode(0o555)).unwrap();
+
+        let finished = finish(&folder);
+
+        std::fs::set_permissions(folder.join(CHATS), std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(finished.is_ok(), "{finished:?}");
+        assert!(read_state(&folder).is_none());
+        std::fs::remove_dir_all(folder).ok();
     }
 }
