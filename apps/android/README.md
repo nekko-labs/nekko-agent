@@ -22,6 +22,12 @@ CI have been removed. Remaining native feature gaps below stay tracked separatel
   (saves the tool in the chat's `allowedMcpTools`, signed, before allowing); the agent's questions as choices with a free-text
   answer. Transcripts are re-read after each turn and after reconnecting.
 
+- **Nekko Cloud:** *Settings → Nekko Cloud* (also the welcome's *Connect with Nekko Cloud*) signs in with
+  Apple, GitHub or Google in the browser or an emailed code, joins the account's end-to-end encrypted sync
+  with the recovery key or by approval on a computer, approves a new computer, and reads synced chats
+  offline. Once joined, every computer on the account shows up with no pairing (decision 0128): synced on
+  launch, on foreground and every 3 minutes while open.
+
 - **App lock:** fingerprint, face or the phone's screen lock every time the app
   opens or comes back (on by default, *Settings → Security*). Locked means nothing
   is shown or approvable, recents stay blank (`FLAG_SECURE`), and after a restart

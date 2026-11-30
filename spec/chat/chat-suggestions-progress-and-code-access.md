@@ -52,3 +52,12 @@ A primary mouse or touch drag left holds the reveal even while stationary and st
 The gesture writes the transform straight onto the transcript list (React never sets that property, so rendering new content cannot overwrite it) and shows the times with one class at half the reveal. No horizontal scroll is introduced. Renderer-only: no new data, settings, native permissions or host calls. `[implemented in the shared desktop/Local Web UI renderer; 13 focused gesture tests and desktop typecheck pass; 19 isolated macOS Electron interaction checks pass at 1100px and 430px, with matching right-swipe, left-pull, release screenshots and recorded motion frames captured and inspected; physical trackpad momentum, touch hardware and packaged apps unverified]`
 
 User intent (2026-11-04): text in a chat can be highlighted and copied without the swipe getting in the way. Right-clicking in a chat with text selected in it adds **Copy** above Copy chat and Export as Markdown, which copies exactly the selected text; with nothing selected the menu is unchanged. Right-clicking a link keeps the link menu. `[implemented on the desktop; 3 focused gesture tests and a hidden Electron run with real mouse input pass at 1100px and at 100%, 125% and 150% text scale, with the same run failing on the previous build; touch hardware unverified]`
+
+## Save and reuse prompts in the composer
+
+User intent (#3716): make a draft easy to reuse, and offer to save plain text the user keeps sending.
+
+- In desktop and Local Web UI, `/` lists skills and saved prompts in separate columns. Picking a saved prompt replaces only the slash query with editable text. A skill uses the existing skill chip. **Save prompt** and **Save as skill** in `/` and `+` open a form to name and edit the current draft, without sending it.
+- After the third admitted send of similar plain text in one renderer, Suggestions offers **No thanks** or **Save prompt**. Matching ignores case, spacing, terminal punctuation, and a small typo in longer text. It uses bounded in-memory history and no model call. It excludes Incognito, already saved prompts, skills, and sends with attachments. Declining suppresses further offers for that prompt while its entry remains in recent history. Nothing new is persisted until the user confirms a save.
+
+Implemented in the shared renderer. Verified with focused tests and an isolated macOS Electron fixture at 960px and 390px. Saving and reusing both types was checked with a stub bridge; live-host persistence and native mobile are not verified.

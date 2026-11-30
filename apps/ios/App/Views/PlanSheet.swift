@@ -7,7 +7,8 @@ import SwiftUI
 /// of accent in its surface, so no line divides them.
 ///
 /// Folded (the default) it is one or two lines: the step being worked (its
-/// mark, loop kind, title, pass and "2 of 4") and a row of chips for it.
+/// mark, title, pass and "2 of 4") and a row of chips for it. No loop-kind words (Build,
+/// Verify, Ship): the desktop dropped them (#2007) and the phones follow (#2843).
 /// Tapping it opens the whole plan, every step with its detail and chips;
 /// finished steps squeeze to their title and open or fold when tapped, except
 /// the last one with results for the user (a PR, a check's evidence), which
@@ -94,7 +95,6 @@ struct PlanSheet: View {
             Button { toggle(true) } label: {
                 HStack(spacing: 8) {
                     PlanStepMark(step: current, paused: paused)
-                    if let kind = current.kind { KindLabel(kind: kind, current: current.status == .active) }
                     Text(current.title).font(.footnote).lineLimit(1)
                         .foregroundStyle(current.status == .done ? palette.inkSoft : palette.ink)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -205,11 +205,6 @@ struct PlanSheet: View {
             PlanStepMark(step: step, paused: paused)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 8) {
-                    // The loop kind sits in a fixed column, as on the desktop.
-                    Group {
-                        if let kind = step.kind { KindLabel(kind: kind, current: step.status == .active) } else { Color.clear }
-                    }
-                    .frame(width: 46, alignment: .leading)
                     Text(step.title).font(.footnote).lineLimit(1)
                         .strikethrough(step.status == .skipped)
                         .foregroundStyle(step.squeezed ? palette.inkSoft : palette.ink)
@@ -229,7 +224,7 @@ struct PlanSheet: View {
                             }
                         }
                     }
-                    .padding(.leading, 54)
+                    // Under the title: there is no loop-kind column before it any more (#2843).
                     .transition(.opacity)
                 }
             }
@@ -364,17 +359,6 @@ private struct PlanStepMark: View {
         } else {
             glyph.accessibilityLabel(step.verification == nil ? label : "\(label), agent-reported")
         }
-    }
-}
-
-/// The step's place in the loop: a small word before its title, in the accent while worked.
-private struct KindLabel: View {
-    let kind: PlanStep.Kind
-    let current: Bool
-    @Environment(\.palette) private var palette
-
-    var body: some View {
-        Text(kind.label).font(.caption.weight(.semibold)).foregroundStyle(current ? palette.accent : palette.inkSoft).fixedSize()
     }
 }
 

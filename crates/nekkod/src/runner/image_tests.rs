@@ -117,14 +117,18 @@ impl BuildHost for Fake {
         self.log(format!("password {password}"));
         self.on("boot")
     }
-    async fn guest(&self, _password: &str, step: &Step) -> Result<(), String> {
+    async fn guest(&self, _password: &str, step: &Step, report: &Report<'_>) -> Result<(), String> {
         self.log(format!("guest {}", step.label));
+        if step.progress {
+            report(Progress::Bytes(1, 2));
+        }
         self.fails(&step.command)
     }
-    async fn send_xcode(&self, _password: &str) -> Result<(), String> {
+    async fn send_xcode(&self, _password: &str, report: &Report<'_>) -> Result<(), String> {
         if *self.fills_disk.lock().unwrap() {
             *self.free_gb.lock().unwrap() = 18.0;
         }
+        report(Progress::Bytes(4, 8));
         self.on("send_xcode")
     }
     async fn shutdown(&self, _password: &str) -> Result<(), String> {
@@ -1157,4 +1161,146 @@ async fn real_disk_takes_the_new_scripts_and_keeps_its_seal() {
     // Read back through a read-only mount, as the test boot does.
     let back = host.with_disk(&bundle, |m| read_on(m, at)).await.unwrap();
     assert_eq!(back.as_deref(), Some(std::str::from_utf8(probe).unwrap()));
+}
+
+#[tokio::test]
+async fn each_step_starts_without_the_last_ones_bar() {
+    let rig = Rig::new();
+    let job = rig.job(Fake::default());
+    job.build(request(Kind::Xcode)).unwrap();
+    finish(&job).await;
+
+    let views = rig.views.lock().unwrap();
+    assert!(views.iter().any(|v| v.detail == "Copying Xcode" && v.bytes == Some((4, 8))), "Xcode copy progress");
+    assert!(
+        views.iter().any(|v| v.detail == "Downloading the iOS simulator" && v.bytes == Some((1, 2))),
+        "simulator progress"
+    );
+
+    // Install's fraction, the copy's bytes and the simulator's bytes all go when the next step starts.
+    for next in ["First boot", "Selecting Xcode", "Allowing the Homebrew installer"] {
+        let v = views.iter().find(|v| v.detail == next).unwrap_or_else(|| panic!("no {next}"));
+        assert_eq!((v.bytes, v.fraction, v.eta_secs), (None, None, None), "{next}");
+    }
+}
+
+#[test]
+fn only_the_simulator_download_reports_progress() {
+    let steps = xcode_steps(Kind::Xcode);
+    let labels: Vec<&str> = steps.iter().filter(|s| s.progress).map(|s| s.label).collect();
+    assert_eq!(labels, ["Downloading the iOS simulator"]);
+    assert!(xcode_steps(Kind::MacosOnly).iter().all(|s| !s.progress));
+}
+
+#[test]
+fn time_left_waits_for_a_settled_rate() {
+    let s = Duration::from_secs;
+    assert_eq!(time_left(s(10), 0.0, 0.5), None, "too early");
+    assert_eq!(time_left(s(30), 0.0, 0.005), None, "too little gained");
+    assert_eq!(time_left(s(30), 0.0, 1.5), None, "past the end");
+    assert_eq!(time_left(s(30), 0.0, 0.5), Some(30));
+    // A resumed download counts only what this run fetched.
+    assert_eq!(time_left(s(30), 0.5, 0.75), Some(30));
+}
+
+#[tokio::test]
+async fn the_clock_restarts_with_each_step() {
+    let rig = Rig::new();
+    let job = rig.job(Fake::default());
+    *job.clock.lock().unwrap() = Some((Instant::now() - Duration::from_secs(60), 0.0));
+    assert_eq!(job.time_left_at(0.5), Some(60));
+
+    job.detail("Downloading the iOS simulator");
+    assert_eq!(job.time_left_at(0.1), None, "a new step times from its first report");
+    assert_eq!(job.clock.lock().unwrap().map(|(_, from)| from), Some(0.1));
+}
+
+#[test]
+fn download_bytes_reads_xcodebuild_sizes() {
+    let line = |sizes: &str| format!("Downloading iOS 26.2 Simulator (23C52) (arm64): 1.8% ({sizes})");
+    assert_eq!(download_bytes(&line("69 kB of 8.39 GB")), Some((69_000, 8_390_000_000)));
+    assert_eq!(download_bytes(&line("149.9 MB of 8.39 GB")), Some((149_900_000, 8_390_000_000)));
+    assert_eq!(download_bytes(&line("1.5 TB of 2 TB")), Some((1_500_000_000_000, 2_000_000_000_000)));
+    assert_eq!(download_bytes(&line("9 GB of 8 GB")), Some((8_000_000_000, 8_000_000_000)), "never past the total");
+    assert_eq!(download_bytes(&line("1 GB of 0 GB")), None);
+    assert_eq!(download_bytes(&line("Zero KB of 8.39 GB")), None);
+    assert_eq!(download_bytes(&line("1e20 TB of 2 TB")), None, "no exponent overflows the percent");
+    assert_eq!(download_bytes("Downloading iOS 26.2 Simulator (23C52) (arm64): Preparing to download..."), None);
+    assert_eq!(download_bytes("Download was cancelled."), None);
+}
+
+const PROBE: &[u8] = include_bytes!("testdata/xcodebuild-download-platform.txt");
+
+fn sampled(chunk: usize) -> (Vec<String>, Option<(u64, u64)>) {
+    let (mut parse, mut lines, mut last) = (DownloadLog::default(), vec![], None);
+    for part in PROBE.chunks(chunk) {
+        let (more, bytes) = parse.feed(part);
+        lines.extend(more);
+        last = bytes.or(last);
+    }
+    lines.extend(parse.finish());
+    (lines, last)
+}
+
+#[test]
+fn download_log_samples_real_xcodebuild_output() {
+    // Captured from `xcodebuild -downloadPlatform iOS` on Xcode 27.2 through a pipe, then cancelled.
+    let (lines, last) = sampled(PROBE.len());
+    assert_eq!(last, Some((149_900_000, 8_390_000_000)));
+    assert_eq!(lines.first().map(String::as_str), Some("Finding content..."));
+    assert!(lines.iter().any(|l| l.ends_with("Preparing to download...")));
+    assert_eq!(lines.last().map(String::as_str), Some("Download was cancelled."), "a last line with no newline");
+    assert!(lines[lines.len() - 2].ends_with("1.8% (149.9 MB of 8.39 GB)"), "the newest update before it");
+
+    // One update per whole percent, not the 35 it printed.
+    let updates = lines.iter().filter(|l| download_bytes(l).is_some()).count();
+    assert_eq!(updates, 3, "{lines:#?}");
+    assert!(lines.iter().all(|l| l == l.trim()), "trailing spaces trimmed");
+
+    // Chunks split mid-number read the same.
+    assert_eq!(sampled(1), (lines.clone(), last));
+    assert_eq!(sampled(7), (lines, last));
+}
+
+#[test]
+fn download_log_keeps_split_characters_and_skips_repeats() {
+    let mut parse = DownloadLog::default();
+    assert_eq!(parse.feed(b"caf\xc3").0, Vec::<String>::new());
+    assert_eq!(parse.feed(b"\xa9\r\ncaf\xc3\xa9\n").0, ["café"]);
+    assert_eq!(parse.finish(), Vec::<String>::new());
+}
+
+#[test]
+fn tar_size_counts_headers_and_padded_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("Xcode.app");
+    std::fs::create_dir_all(root.join("empty")).unwrap();
+    std::fs::write(root.join("file"), vec![0u8; 1000]).unwrap();
+    std::os::unix::fs::symlink("file", root.join("link")).unwrap();
+    std::fs::hard_link(root.join("file"), root.join("empty/hard")).unwrap();
+    // Five headers (the app, the folder, the file, the symlink, the hard link) and the
+    // file's 1000 bytes padded to 1024, sent once for both of its names.
+    assert_eq!(tar_size(&root), 5 * 512 + 1024);
+}
+
+#[tokio::test]
+async fn pump_copies_everything_and_reports_under_the_total() {
+    let data: Vec<u8> = (0..300_000u32).map(|i| i as u8).collect();
+    let (mut out, seen) = (Vec::new(), Mutex::new(vec![]));
+    let report = |p: Progress| seen.lock().unwrap().push(p);
+    pump(&data[..], &mut out, Some((&report, data.len() as u64))).await;
+    assert_eq!(out, data);
+    // The first chunk reports at once; the rest wait out the interval. Never 100% before the end.
+    let total = data.len() as u64;
+    assert_eq!(*seen.lock().unwrap(), [Progress::Bytes(256 * 1024, total)]);
+
+    let small = vec![7u8; 1000];
+    let (mut out, seen) = (Vec::new(), Mutex::new(vec![]));
+    let report = |p: Progress| seen.lock().unwrap().push(p);
+    pump(&small[..], &mut out, Some((&report, 1000))).await;
+    assert_eq!(*seen.lock().unwrap(), [Progress::Bytes(990, 1000)]);
+
+    let mut out = Vec::new();
+    pump(&small[..], &mut out, None).await;
+    assert_eq!(out, small);
 }

@@ -14,6 +14,7 @@ import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.printToString
@@ -81,6 +82,8 @@ class LiveRelayTest {
             waitFor(hasText("Pair a computer"))
             waitFor(hasText("Step 2 of 3"))
             shot("0-welcome")
+            // A small screen puts the pair card below the fold of the scrolling Welcome.
+            compose.onAllNodes(hasText("Pair a computer"), useUnmergedTree = true).onFirst().performScrollTo()
             tap(hasText("Pair a computer"))
 
             waitFor(hasText("Pairing link"))

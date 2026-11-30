@@ -65,6 +65,41 @@ extension CloudSyncTests {
         XCTAssertNil(secrets.get("cloud.reach"), "the room secret does not stay in the Keychain")
     }
 
+    func testSigningBackInRecoversAnUnchangedReachRecordWithoutPairing() async throws {
+        let fake = FakeCloud()
+        let mac = try computer(fake)
+        try sealReach(fake, mac, rev: 1)
+        let secrets = MemorySecrets()
+        let key = SyncCrypto.SoftwareKey()
+        let p = phone(fake, key: key, secrets: secrets)
+        try await p.verifyCode(email: "ada@example.com", code: "123456")
+        try await p.restore(recoveryKey: mac.recovery.text)
+        let before = try XCTUnwrap(p.reach.first)
+        await p.signOut()
+        let relaunched = phone(fake, key: key, secrets: secrets)
+        try await relaunched.verifyCode(email: "ada@example.com", code: "123456")
+        try await relaunched.sync()
+        XCTAssertEqual(relaunched.reach, [before])
+    }
+
+    func testReachBackfillDoesNotRestoreAnOlderRevisionAfterTombstone() async throws {
+        let fake = FakeCloud()
+        let mac = try computer(fake)
+        let p = phone(fake)
+        try sealReach(fake, mac, rev: 1)
+        try await p.verifyCode(email: "ada@example.com", code: "123456")
+        try await p.restore(recoveryKey: mac.recovery.text)
+        XCTAssertEqual(p.reach.count, 1)
+        try sealReach(fake, mac, rev: 2, tombstone: true)
+        try await p.sync()
+        XCTAssertTrue(p.reach.isEmpty)
+        await p.signOut()
+        try sealReach(fake, mac, rev: 1)
+        try await p.verifyCode(email: "ada@example.com", code: "123456")
+        try await p.sync()
+        XCTAssertTrue(p.reach.isEmpty, "backfill keeps the tombstone's revision watermark")
+    }
+
     func testTamperedSwappedAndRolledBackReachRecordsAreIgnored() async throws {
         let fake = FakeCloud()
         let mac = try computer(fake)
