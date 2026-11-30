@@ -130,10 +130,10 @@ The iPhone's plan sheet (PlanSheet.swift, the desktop's `PlanSheet.tsx`) on Andr
 - **Which plan:** the chat's own plan. On a Claude Agent chat without one, it is Claude Code's own plan rebuilt from its successful `TodoWrite` and `TaskCreate`/`TaskUpdate` calls. When there is none, there is no sheet: nothing is made up from tool calls.
 - **Placement:** right on the composer's top edge, rounded on top, the surface with a touch of accent.
 - **Folded** (the default):
-  - the step being worked: its mark, loop kind, title, pass and "3 of 4";
+  - the step being worked: its mark, title, pass and "3 of 4" (no Build/Verify/Ship word since #2843);
   - a row of chips: Sub-agents (running and done), the step's PRs or else the newest one, and the step's task links or else the chat's.
 - **Opened by a tap:**
-  - every step, with its kind in a fixed column, its detail and its chips;
+  - every step, with its title, then its detail and its chips under it (no kind column since #2843);
   - finished steps squeeze to their title and open or fold when tapped, except the last one with results (a PR, or a check's evidence), which starts open.
 - **Chips:** they are placed by the app, not the model.
   - **PR chips:** only the chat's own PRs (`pr:sessionList`), with number, state and CI.

@@ -62,6 +62,9 @@ export interface TurnStrategy {
   tools: 'code' | 'list' | 'none' | 'claude-code';
   orchestration: 'direct' | 'coordinator' | 'worker' | 'external';
   reason?: 'not-needed' | 'requested' | 'separable' | 'unavailable' | 'off';
+  modelId?: string;
+  subagentModelId?: string;
+  subagentsDeferred?: boolean;
 }
 
 export interface ChatMessage {
@@ -644,7 +647,13 @@ export type AgentEvent =
    * commands, sub-agents). It keeps working after the turn's `done` and wakes
    * on its own when one finishes, so the chat says so meanwhile.
    */
-  | { type: 'claude_code_background'; sessionId: string; tasks: number }
+  | { type: 'claude_code_background'; sessionId: string; tasks: number; names?: string[] }
+  /**
+   * What a Claude Agent chat's Claude Code is doing while it prints nothing:
+   * starting up, running its session hooks, calling the model, thinking. Sent
+   * once per change, so the chat can name a quiet wait.
+   */
+  | { type: 'claude_code_phase'; sessionId: string; phase: 'launching' | 'hooks' | 'requesting' | 'thinking' | 'finishing' }
   /**
    * Claude Code is compacting a Claude Agent chat's context (on its own near
    * the window, or for a typed `/compact`): `running` while it summarizes,

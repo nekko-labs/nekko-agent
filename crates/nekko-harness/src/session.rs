@@ -161,12 +161,14 @@ pub struct Session {
     peeked: Option<String>,
     /// Background tasks Claude Code says are running (`background_tasks_changed`).
     background: usize,
+    /// What Claude Code calls each of them, for the chat to name.
+    background_names: Vec<String>,
     /// The calls that started a background watcher ([`is_watcher`]), until they end.
     watchers: HashSet<String>,
     /// The tasks and watchers last told to [`Session::on_background_change`].
     reported: (usize, usize),
     /// Told the new counts whenever they change ([`Session::on_background_change`]).
-    on_background: Option<Box<dyn Fn(usize, usize) + Send + Sync>>,
+    on_background: Option<Box<dyn Fn(usize, usize, &[String]) + Send + Sync>>,
     /// Whether this child has reported a `command_lifecycle` for a message.
     reports_commands: bool,
     stderr: Arc<Mutex<VecDeque<String>>>,
@@ -231,6 +233,7 @@ impl Session {
             lines,
             peeked: None,
             background: 0,
+            background_names: Vec::new(),
             watchers: HashSet::new(),
             reported: (0, 0),
             on_background: None,
@@ -276,7 +279,7 @@ impl Session {
     /// Hear the number of background tasks, and how many of them are watchers,
     /// each time either changes, and 0 when the child ends with some still
     /// counted (they end with it).
-    pub fn on_background_change(&mut self, f: impl Fn(usize, usize) + Send + Sync + 'static) {
+    pub fn on_background_change(&mut self, f: impl Fn(usize, usize, &[String]) + Send + Sync + 'static) {
         self.on_background = Some(Box::new(f));
     }
 
@@ -288,7 +291,12 @@ impl Session {
         let Ok(v) = serde_json::from_str::<Value>(line) else { return };
         match v.get("subtype").and_then(Value::as_str) {
             Some("background_tasks_changed") => {
-                self.set_background(v.get("tasks").and_then(Value::as_array).map_or(0, Vec::len));
+                let tasks = v.get("tasks").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+                // Sub-agents are named by their own chats.
+                let named = tasks.iter().filter(|t| !t["task_type"].as_str().is_some_and(|k| k.contains("agent")));
+                self.background_names =
+                    named.filter_map(|t| t.get("description")?.as_str().map(str::to_string)).collect();
+                self.set_background(tasks.len());
             }
             Some("task_notification") => {
                 if let Some(id) = v.get("tool_use_id").and_then(Value::as_str) {
@@ -315,6 +323,9 @@ impl Session {
             self.watchers.clear();
         }
         self.background = n;
+        if n == 0 {
+            self.background_names.clear();
+        }
         self.report();
     }
 
@@ -324,7 +335,7 @@ impl Session {
         if now != self.reported {
             self.reported = now;
             if let Some(f) = &self.on_background {
-                f(now.0, now.1);
+                f(now.0, now.1, &self.background_names);
             }
         }
     }
