@@ -23,10 +23,10 @@ hypergate run --agent claude-code --with github-personal-access-token -- node sc
 Then make it a scheduled task in Nekko: **Automations > New scheduled task**, a **Schedule** trigger every 15 minutes, and one **Shell** step in `~/code/nekko-agent`:
 
 ```bash
-git pull -q --no-rebase && hypergate run --agent claude-code --with github-personal-access-token -- node scripts/nekko-fix-pr.mjs
+git pull -q --no-rebase && NEKKO_FIX_PROVIDER=claude-code-mwbk9wwc hypergate run --agent claude-code --with github-personal-access-token -- node scripts/nekko-fix-pr.mjs
 ```
 
-To run a different model, set `NEKKO_FIX_PROVIDER` and `NEKKO_FIX_MODEL` in the step. `NEKKO_FIX_TIMEOUT` caps one chat (3600 seconds by default).
+`NEKKO_FIX_PROVIDER` takes a provider id, or a kind (`claude-code`, the default) that picks the first enabled account of that kind. With more than one Claude account, name the one to use: on Philip's Mac that is the Nekko Labs account, `NEKKO_FIX_PROVIDER=claude-code-mwbk9wwc`. `NEKKO_FIX_MODEL` picks the model (`claude-sonnet-5-5` by default; `nekko-agent models <provider> --json` lists them). `NEKKO_FIX_TIMEOUT` caps one chat (3600 seconds by default).
 
 ## Limits until Cloud dispatch (phases 2 and 3)
 
