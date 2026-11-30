@@ -5157,8 +5157,8 @@ html[data-library-transition="list"]::view-transition-new(library-list) { animat
 .wall-view-preview__pane { fill: color-mix(in srgb, currentColor 12%, transparent); }
 .wall-view-choice:has(input:checked) .wall-view-preview { color: var(--accent); }
 .wall-view-choice strong { font-size: var(--text-xs); font-weight: 600; color: var(--ink); }
-.wall-view-choice__hint { font-size: var(--text-2xs); color: var(--ink-soft); }
-.wall-view-choice kbd { margin-top: 5px; font-family: inherit; font-size: var(--text-2xs); color: var(--ink-faint); }
+.wall-view-choice__label { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 8px; width: 100%; }
+.wall-view-choice kbd { font-family: inherit; font-size: var(--text-2xs); color: var(--ink-faint); white-space: nowrap; }
 .wall-view-snap { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 0 2px; cursor: pointer; }
 .wall-view-snap > span { display: grid; gap: 3px; }
 .wall-view-snap strong { font-size: var(--text-xs); font-weight: 500; color: var(--ink); }
