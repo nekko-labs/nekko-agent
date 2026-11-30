@@ -157,6 +157,8 @@ async fn chat_badge_uses_the_nested_checkout_from_completed_commands() {
     let d = start_with(data.path());
     let (_, added) = post(d.port, "workspace:addByPath", json!([scope]), Some(TOKEN)).await;
     let id = &added[0]["id"];
+    std::fs::create_dir_all(data.path().join("sessions")).unwrap();
+
     for (sid, cwd, expected) in [
         ("s_repo", repo.to_str().unwrap(), Some("nekko-agent")),
         ("s_worktree", "branch-checkout", Some("nekko-agent")),
