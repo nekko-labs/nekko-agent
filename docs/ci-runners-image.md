@@ -81,6 +81,10 @@ never harms the image you have.
 | Test | A clone must boot, reject a `not-a-config` seed and power off within 10 minutes, and its boot log must show the runner ran: a guest also powers off on a seed it could not read | Keeps the build and shows the log |
 | Finish | Swaps the image in, writes `image.json` (the proof plus `tools`), applies the chosen mode, turns the runner on, deletes the build folder | Safe to run again |
 
+Downloading macOS, installing it, copying Xcode and downloading the iOS simulator each show a bar
+with the time left, for example "Copying Xcode · 3.1 of 10.2 GB · 12 min left". The other steps print
+nothing Nekko can measure, so they show what they are doing without a bar.
+
 Between stages it waits, with the reason on screen, for critical memory, heat, the disk floor,
 from Install on for power, and, before a stage that boots a VM (Install, Xcode, Lockdown, Tools,
 Test), for a free macOS VM slot. An idle runner VM gives its slot up at once; a running job is

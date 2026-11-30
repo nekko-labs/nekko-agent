@@ -52,6 +52,7 @@ pub(crate) const OPTION_KEYS: &[&str] = &[
     "privacy",
     "allowedMcpTools",
     "knownRecipients",
+    "profileId",
 ];
 
 /// `STARTER_MODES` (packages/shared/src/saved-modes.ts): the saved modes until
@@ -193,6 +194,7 @@ pub(crate) const USER_FIELDS: &[&str] = &[
     "connectivityNotices",
     "allowedMcpTools",
     "knownRecipients",
+    "profileId",
 ];
 
 /// A queued prompt's text, when text is all it is.
@@ -577,6 +579,12 @@ impl SessionStore {
         );
         s.set("supportingWorkspaceIds", supporting.filter(|v| v.as_array().is_some_and(|a| !a.is_empty())).cloned());
         s.set("parentSessionId", parent_id.map(|p| json!(p)));
+        // A chat belongs to one profile for life: a sub-agent takes its parent's, a top-level chat the active one.
+        let profile = match parent_id {
+            Some(_) => parent.as_ref().and_then(|p| p.get("profileId")).filter(|v| v.is_string()).cloned(),
+            None => settings.get("activeProfileId").filter(|v| v.as_str().is_some_and(|s| !s.is_empty())).cloned(),
+        };
+        s.set("profileId", profile);
         s.set("messages", Some(json!([])));
         s.set("createdAt", Some(json!(now)));
         s.set("updatedAt", Some(json!(now)));
@@ -1019,6 +1027,7 @@ impl SessionStore {
             "privacy",
             "incognito",
             "syncOff",
+            "profileId",
         ] {
             if let Some(v) = src.get(key) {
                 s.insert(key.into(), v.clone());

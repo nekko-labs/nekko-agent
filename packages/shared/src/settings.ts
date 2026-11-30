@@ -51,6 +51,25 @@ export interface ExperimentalFlags {
   /** Listen on 127.0.0.1 for inbound workflow webhooks. */
   workflowLoopbackListener?: boolean;
   resourceQueue?: boolean;
+  /** Profiles (spec/platform/profiles.md): the rail switcher and chats tagged by profile. */
+  profiles?: boolean;
+}
+
+/** A built-in profile icon: one of the bundled cat faces, by id. */
+export interface ProfileCatIcon { kind: 'cat'; id: string }
+/** A picture the user uploaded: a square WebP data URL, 160 px. */
+export interface ProfileImageIcon { kind: 'image'; dataUrl: string }
+
+/**
+ * A profile (spec/platform/profiles.md, decision 0131): Personal, Work, a client.
+ * `color` is a chat-group colour, a preset index or `#rrggbb`.
+ */
+export interface Profile {
+  id: string;
+  name: string;
+  color: number | string;
+  icon: ProfileCatIcon | ProfileImageIcon;
+  createdAt: number;
 }
 
 /**
@@ -480,6 +499,13 @@ export interface AppSettings {
   engineBinPath?: string;
   /** Experimental feature toggles (Settings → Experimental). Off = surface hidden. */
   experimental?: ExperimentalFlags;
+  /**
+   * The profiles, in the switcher's order. Empty or unset: one implicit profile.
+   * shortcut: kept in settings.json until profiles are isolated (#3739), which moves them to profiles.json.
+   */
+  profiles?: Profile[];
+  /** The profile new chats are made in; unset or unknown means the first. */
+  activeProfileId?: string;
   /** Developer controls; each preference documents its own default. */
   developer?: {
     /** Desktop server controls, off by default. */
