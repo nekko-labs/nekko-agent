@@ -56,21 +56,25 @@ const MAX_SVG: u64 = 256_000;
 /// The project's icon as `{ dataUrl, file }`, or Null when it has none.
 /// `file` is the path relative to `root`, with forward slashes.
 pub fn project_icon(root: &Path) -> Value {
-    if !root.is_dir() {
-        return Value::Null;
-    }
+    let Ok(root) = root.canonicalize() else { return Value::Null };
     ICON_FILES
         .iter()
-        .find_map(|rel| read_icon(&root.join(rel)).map(|data_url| json!({ "dataUrl": data_url, "file": rel })))
+        .find_map(|rel| {
+            let candidate = root.join(rel);
+            let target = candidate.canonicalize().ok()?;
+            if !target.starts_with(&root) {
+                return None;
+            }
+            read_icon(&target, rel).map(|data_url| json!({ "dataUrl": data_url, "file": rel }))
+        })
         .unwrap_or(Value::Null)
 }
 
-fn read_icon(path: &Path) -> Option<String> {
+fn read_icon(path: &Path, name: &str) -> Option<String> {
     let meta = std::fs::metadata(path).ok()?;
     if !meta.is_file() {
         return None;
     }
-    let name = path.to_string_lossy();
     if name.to_lowercase().ends_with(".svg") {
         if meta.len() > MAX_SVG {
             return None;
@@ -83,7 +87,7 @@ fn read_icon(path: &Path) -> Option<String> {
         }
         return Some(format!("data:image/svg+xml;base64,{}", base64(text.as_bytes())));
     }
-    let mime = image_mime(&name)?;
+    let mime = image_mime(name)?;
     if meta.len() > MAX_RASTER {
         return None;
     }

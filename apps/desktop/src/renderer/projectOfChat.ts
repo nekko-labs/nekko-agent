@@ -1,4 +1,4 @@
-import type { SessionSummary, TerminalInfo, WorkspaceFolder } from '@nekko-agent/shared';
+import type { SessionSummary, TerminalInfo, WorkspaceFolder, WorkspaceIcon } from '@nekko-agent/shared';
 
 /**
  * Which saved project a chat belongs to, for the avatar on its agent row
@@ -11,7 +11,9 @@ import type { SessionSummary, TerminalInfo, WorkspaceFolder } from '@nekko-agent
  * checkout of a worktree it made, and last its parent chat's project.
  */
 export type ProjectMatch = {
-  project: WorkspaceFolder;
+  project: Pick<WorkspaceFolder, 'id' | 'name' | 'repo'>;
+  checkoutIcon?: WorkspaceIcon | null;
+  canStart?: boolean;
   /** Plain words for the tip: "This chat works in it". */
   how: string;
 };
