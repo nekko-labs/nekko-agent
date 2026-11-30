@@ -215,6 +215,8 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     let engine = Arc::new(engine::Engine::new());
     let data_dir = std::path::PathBuf::from(&cfg.data_dir);
     let sessions = Arc::new(nekko_store::SessionStore::new(&cfg.data_dir));
+    // An import the daemon stopped in the middle of is taken back out before anything reads the chats.
+    import::recover(&sessions);
     {
         // `session_meta` events carry the chat's changed fields (title, plan, updatedAt, ...).
         let sessions = sessions.clone();

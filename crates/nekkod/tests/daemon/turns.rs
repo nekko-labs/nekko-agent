@@ -1679,7 +1679,7 @@ async fn an_imported_chat_takes_no_turn() {
     ]);
     let session = json!({
         "id": "s_imported", "title": "From Grok", "workspaceId": "w1", "messages": history,
-        "createdAt": 1, "updatedAt": 2, "syncOff": true,
+        "createdAt": 1, "updatedAt": 2,
         "imported": { "provider": "grok", "externalId": "c1", "format": "grok-export-2026-11", "batchId": "b1", "importedAt": 3 }
     });
     let rig = turn_rig("imported", session);
@@ -1715,7 +1715,7 @@ async fn nothing_else_can_run_queue_or_cut_an_imported_chat() {
     ]);
     let session = json!({
         "id": "s_imported2", "title": "From Grok", "workspaceId": "w1", "messages": history,
-        "createdAt": 1, "updatedAt": 2, "syncOff": true,
+        "createdAt": 1, "updatedAt": 2,
         "imported": { "provider": "grok", "externalId": "c1", "format": "grok-export-2026-11", "batchId": "b1", "importedAt": 3 }
     });
     let rig = turn_rig("imported-ways-in", session);
@@ -1749,7 +1749,7 @@ async fn a_copy_of_an_imported_chat_carries_its_history_to_the_model() {
     ]);
     let session = json!({
         "id": "s_imported3", "title": "From Grok", "workspaceId": "w1", "messages": history,
-        "createdAt": 1, "updatedAt": 2, "syncOff": true,
+        "createdAt": 1, "updatedAt": 2,
         "imported": { "provider": "grok", "externalId": "c1", "format": "grok-export-2026-11", "batchId": "b1", "importedAt": 3 }
     });
     let rig = turn_rig("imported-continue", session);
@@ -1761,7 +1761,6 @@ async fn a_copy_of_an_imported_chat_carries_its_history_to_the_model() {
     let id = copy["id"].as_str().unwrap().to_string();
     let saved = saved_session(&rig, &id);
     assert!(saved.get("imported").is_none(), "the copy is an ordinary chat: {saved}");
-    assert_eq!(saved["syncOff"], true, "and stays off sync");
 
     let spec = turn_spec(&rig, &model, "t_copy", &id, json!({ "text": "What is my starter called?" }));
     let (status, started) = post(rig.d.port, "chat:turn", json!([spec]), Some(TOKEN)).await;

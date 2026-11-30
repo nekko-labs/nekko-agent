@@ -867,7 +867,7 @@ fn grok_export_of(path: &std::path::Path, ids: &[&str]) {
 }
 
 /// #2259: `sessions:import` reads an export file the person picked, writes its chats as read-only
-/// history kept off sync, and answers with a receipt. The same file again writes nothing.
+/// history that syncs like any chat, and answers with a receipt. The same file again writes nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn importing_a_grok_export_writes_its_chats_once_and_says_what_it_did() {
     let data = std::env::temp_dir().join(format!("nekkod-import-{}", std::process::id()));
@@ -889,7 +889,7 @@ async fn importing_a_grok_export_writes_its_chats_once_and_says_what_it_did() {
     let chats = list.as_array().unwrap();
     assert_eq!(chats.len(), 1, "{list}");
     assert_eq!(chats[0]["title"], "Chat conv-1");
-    assert_eq!(chats[0]["syncOff"], true);
+    assert!(chats[0].get("syncOff").is_none(), "synced like any chat (Q7)");
     assert_eq!(chats[0]["updatedAt"], 1_790_071_500_000u64, "the export's time, not now");
     let source = &chats[0]["imported"];
     assert_eq!(
@@ -1024,7 +1024,7 @@ async fn a_claude_export_is_recognised_previewed_and_imported_without_naming_the
         (&source["provider"], &source["account"], &source["externalId"], &source["format"]),
         (&json!("claude"), &json!("acct-c"), &json!("conv-c1"), &json!("claude-export-2026-11"))
     );
-    assert_eq!(list[0]["syncOff"], true);
+    assert!(list[0].get("syncOff").is_none(), "synced like any chat (Q7)");
 
     // A zip that is neither is refused, and so is a Claude file called a Grok one.
     let other = data.join("other.zip");
@@ -1110,6 +1110,22 @@ async fn saved_memory_from_a_claude_export_is_only_written_for_the_entries_picke
     let (_, undone) = post(d.port, "sessions:undoImport", json!([batch]), Some(TOKEN)).await;
     assert_eq!((&undone["memoriesRemoved"], &undone["memoriesKept"]), (&json!(1), &json!(0)), "{undone}");
     assert!(notes(&d).await.1.as_array().unwrap().is_empty());
+
+    // An import the daemon stopped while moving it in loses its memory notes too at the next start.
+    let picked = json!([{ "path": path, "memories": ["file:/memories/cooking/bread.md"] }]);
+    let (_, receipt) = post(d.port, "sessions:import", picked, Some(TOKEN)).await;
+    assert_eq!(receipt["memoriesImported"], 1, "{receipt}");
+    let batch = receipt["batchId"].as_str().unwrap().to_string();
+    drop(d);
+    let folder = data.join("import-staging").join(&batch);
+    std::fs::create_dir_all(folder.join("chats")).unwrap();
+    let at = u64::from_str_radix(batch.strip_prefix("b_").unwrap(), 16).unwrap();
+    let state = json!({ "state": "applying", "provider": "claude", "importedAt": at, "request": { "path": path } });
+    std::fs::write(folder.join("state.json"), state.to_string()).unwrap();
+
+    let d = start_with(&data);
+
+    assert!(notes(&d).await.1.as_array().unwrap().is_empty(), "rolled back with its chats");
     let _ = std::fs::remove_dir_all(&data);
 }
 
@@ -1195,7 +1211,7 @@ async fn the_import_channels_hold_up_under_odd_paths_requests_and_load() {
     let (_, list) = post(d.port, "sessions:summaries", json!([]), Some(TOKEN)).await;
     assert_eq!(list.as_array().unwrap().len(), 6);
 
-    // A disk that refuses the write: the receipt says how many failed, and nothing half-written is listed.
+    // A disk that refuses the write: the import fails as one, nothing of it is listed or left staged.
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -1206,8 +1222,10 @@ async fn the_import_channels_hold_up_under_odd_paths_requests_and_load() {
         let (status, receipt) =
             post(d.port, "sessions:import", json!([{ "path": other.to_string_lossy() }]), Some(TOKEN)).await;
         std::fs::set_permissions(&sessions, std::fs::Permissions::from_mode(0o755)).unwrap();
-        assert_eq!(status, 200, "{receipt}");
-        assert_eq!((&receipt["imported"], &receipt["failed"]), (&json!(0), &json!(2)), "{receipt}");
+        assert_eq!(status, 400, "{receipt}");
+        assert!(receipt.to_string().contains("could not save the chat"), "{receipt}");
+        let staged: Vec<_> = std::fs::read_dir(data.join("import-staging")).unwrap().filter_map(|e| e.ok()).collect();
+        assert!(staged.is_empty(), "{staged:?}");
         let leftovers: Vec<_> =
             std::fs::read_dir(&sessions).unwrap().filter_map(|e| e.ok()).map(|e| e.file_name()).collect();
         assert_eq!(leftovers.iter().filter(|n| n.to_string_lossy().ends_with(".json")).count(), 6, "{leftovers:?}");
@@ -1262,6 +1280,67 @@ async fn earlier_imports_are_listed_from_what_is_on_disk_and_can_be_undone_after
     let (_, left) = post(d.port, "sessions:importBatches", json!([]), Some(TOKEN)).await;
     assert_eq!(left.as_array().unwrap().len(), 1);
     assert_eq!(left[0]["batchId"], second["batchId"]);
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+/// #2259 (Q6, staged with rollback and retry): an import is staged beside the chats and moved in
+/// once whole. One the daemon stopped in the middle of is rolled back when it starts, listed as
+/// interrupted with the request it ran, and can be retried with that request; undoing it clears it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_import_cut_short_by_a_stop_is_rolled_back_at_start_and_can_be_retried() {
+    let data = std::env::temp_dir().join(format!("nekkod-import-staged-{}", std::process::id()));
+    std::fs::create_dir_all(data.join("sessions")).unwrap();
+    let export = data.join("grok-export.zip");
+    grok_export_of(&export, &["conv-1", "conv-2"]);
+    let request = json!({ "provider": "grok", "path": export.to_string_lossy() });
+
+    let d = start_with(&data);
+    let (_, receipt) = post(d.port, "sessions:import", json!([request]), Some(TOKEN)).await;
+    assert_eq!(receipt["imported"], 2, "{receipt}");
+    let batch = receipt["batchId"].as_str().unwrap().to_string();
+    let staging = data.join("import-staging");
+    assert!(!staging.join(&batch).exists(), "nothing left staged after an import");
+    drop(d);
+
+    // As if the daemon stopped while moving that batch in: its chats are here, its folder says so.
+    std::fs::create_dir_all(staging.join(&batch).join("chats")).unwrap();
+    let state = |s: &str, at: u64| json!({ "state": s, "provider": "grok", "importedAt": at, "request": request });
+    std::fs::write(staging.join(&batch).join("state.json"), state("applying", 1_795_000_000_000).to_string()).unwrap();
+    // And one it stopped while still reading: a staged chat that never reached the list.
+    std::fs::create_dir_all(staging.join("b_1").join("chats")).unwrap();
+    std::fs::write(staging.join("b_1").join("chats").join("s_x.json"), "{}").unwrap();
+    std::fs::write(staging.join("b_1").join("state.json"), state("staging", 1).to_string()).unwrap();
+
+    let d = start_with(&data);
+    let (_, list) = post(d.port, "sessions:summaries", json!([]), Some(TOKEN)).await;
+    let (status, batches) = post(d.port, "sessions:importBatches", json!([]), Some(TOKEN)).await;
+
+    assert!(list.as_array().unwrap().is_empty(), "the cut-short batch is rolled back: {list}");
+    assert_eq!(status, 200, "{batches}");
+    let interrupted: Vec<_> = batches
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| (b["batchId"].clone(), b["interrupted"].clone(), b["chats"].clone()))
+        .collect();
+    assert_eq!(interrupted, vec![(json!(batch), json!(true), json!(0)), (json!("b_1"), json!(true), json!(0))]);
+    assert_eq!(batches[0]["request"], request, "Retry runs the same request");
+    assert!(!staging.join("b_1").join("chats").exists(), "staged chats are gone");
+
+    let (_, retried) = post(d.port, "sessions:import", json!([batches[0]["request"]]), Some(TOKEN)).await;
+    assert_eq!(retried["imported"], 2, "{retried}");
+    let (_, list) = post(d.port, "sessions:summaries", json!([]), Some(TOKEN)).await;
+    assert_eq!(list.as_array().unwrap().len(), 2);
+
+    for gone in [&batch, "b_1"] {
+        let (status, undone) = post(d.port, "sessions:undoImport", json!([gone]), Some(TOKEN)).await;
+        assert_eq!((status, &undone["removed"]), (200, &json!(0)), "{undone}");
+    }
+    let (_, left) = post(d.port, "sessions:importBatches", json!([]), Some(TOKEN)).await;
+    assert_eq!(left.as_array().unwrap().len(), 1, "{left}");
+    assert_eq!(left[0]["batchId"], retried["batchId"]);
+    let (_, _) = post(d.port, "sessions:undoImport", json!(["../sessions"]), Some(TOKEN)).await;
+    assert!(data.join("sessions").exists(), "an undo never reaches outside its staging folder");
     let _ = std::fs::remove_dir_all(&data);
 }
 
