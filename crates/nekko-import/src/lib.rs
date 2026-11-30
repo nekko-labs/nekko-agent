@@ -6,6 +6,7 @@
 
 pub mod archive;
 pub mod chat;
+pub mod chatgpt;
 pub mod claude;
 pub mod grok;
 
@@ -13,6 +14,7 @@ pub mod grok;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Grok,
+    ChatGpt,
     ClaudeChats,
     ClaudeMemories,
 }
@@ -21,6 +23,7 @@ impl Kind {
     pub fn provider(self) -> &'static str {
         match self {
             Kind::Grok => "grok",
+            Kind::ChatGpt => "chatgpt",
             Kind::ClaudeChats | Kind::ClaudeMemories => "claude",
         }
     }
@@ -29,6 +32,7 @@ impl Kind {
     pub fn format(self) -> &'static str {
         match self {
             Kind::Grok => grok::FORMAT,
+            Kind::ChatGpt => chatgpt::FORMAT,
             Kind::ClaudeChats | Kind::ClaudeMemories => claude::FORMAT,
         }
     }
@@ -45,8 +49,11 @@ pub fn detect<R: std::io::Read + std::io::Seek>(
     if wanted.is_none_or(|w| w == "claude") && claude::looks_like_memories(names) {
         return Ok(Kind::ClaudeMemories);
     }
+    // ChatGPT's before Claude's: an older ChatGPT export also has a `conversations.json`.
     let found = if grok::looks_like(names) {
         Some("grok")
+    } else if chatgpt::looks_like(names) {
+        Some("chatgpt")
     } else if claude::looks_like(names) {
         Some("claude")
     } else {
@@ -55,10 +62,11 @@ pub fn detect<R: std::io::Read + std::io::Seek>(
 
     match wanted.or(found) {
         Some("grok") => Ok(Kind::Grok),
+        Some("chatgpt") => Ok(Kind::ChatGpt),
         Some("claude") => Ok(Kind::ClaudeChats),
         Some(other) => Err(format!("Importing a {other} export is not supported yet.")),
-        None => Err("This file is not an export Nekko Agent can read: choose a Grok export, or the \
-                     conversations or memories file of a Claude export."
+        None => Err("This file is not an export Nekko Agent can read: choose a Grok or ChatGPT \
+                     export, or the conversations or memories file of a Claude export."
             .into()),
     }
 }
@@ -72,6 +80,7 @@ pub fn read_each<R: std::io::Read + std::io::Seek>(
 ) -> Result<chat::Export, String> {
     match kind {
         Kind::Grok => grok::read_each(archive, sink),
+        Kind::ChatGpt => chatgpt::read_each(archive, sink),
         Kind::ClaudeChats => claude::read_each(archive, sink),
         Kind::ClaudeMemories => claude::read_memories(archive),
     }

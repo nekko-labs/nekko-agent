@@ -1042,6 +1042,68 @@ async fn a_claude_export_is_recognised_previewed_and_imported_without_naming_the
     let _ = std::fs::remove_dir_all(&data);
 }
 
+/// #2259: a ChatGPT export is recognised by what it holds, its chats come from every numbered
+/// chats file, and the account file beside them is never read.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chatgpt_export_is_recognised_previewed_and_imported_without_naming_the_provider() {
+    use std::io::Write;
+    let data = std::env::temp_dir().join(format!("nekkod-import-chatgpt-{}", std::process::id()));
+    std::fs::create_dir_all(data.join("sessions")).unwrap();
+    let export = data.join("chatgpt-export.zip");
+    let node = |id: &str, parent: &str, role: &str, kind: &str, text: &str, second: f64| {
+        json!({ "id": id, "parent": parent, "message": { "id": id, "author": { "role": role },
+            "content": { "content_type": kind, "parts": [text] }, "create_time": 1_790_071_200.0 + second, "metadata": {} } })
+    };
+    let chat = |id: &str, title: &str| {
+        json!({ "id": id, "title": title, "create_time": 1_790_071_200.0, "update_time": 1_790_071_500.0,
+            "current_node": "a", "mapping": {
+                "root": { "id": "root", "message": null, "parent": null },
+                "u": node("u", "root", "user", "text", "What hydration?", 0.0),
+                "t": node("t", "u", "assistant", "thoughts", "", 2.0),
+                "a": node("a", "t", "assistant", "text", "About 70 percent.", 5.0),
+            } })
+    };
+    let mut w = zip::ZipWriter::new(std::fs::File::create(&export).unwrap());
+    for (name, chats) in [
+        ("conversations-000.json", json!([chat("conv-g1", "Bread")])),
+        ("conversations-001.json", json!([chat("conv-g2", "Rye")])),
+    ] {
+        w.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+        w.write_all(chats.to_string().as_bytes()).unwrap();
+    }
+    w.start_file("user.json", zip::write::SimpleFileOptions::default()).unwrap();
+    w.write_all(b"{\"id\": \"user-1\", \"email\": \"never@read.example\"}").unwrap();
+    w.finish().unwrap();
+    let d = start_with(&data);
+    let file = json!([{ "path": export.to_string_lossy() }]);
+
+    let (status, preview) = post(d.port, "sessions:previewImport", file.clone(), Some(TOKEN)).await;
+
+    assert_eq!(status, 200, "{preview}");
+    assert_eq!((&preview["provider"], &preview["account"]), (&json!("chatgpt"), &Value::Null));
+    assert_eq!(preview["chats"].as_array().unwrap().len(), 2, "{preview}");
+    assert_eq!(preview["chats"][0]["messages"], 2, "{preview}");
+
+    let (status, receipt) = post(d.port, "sessions:import", file.clone(), Some(TOKEN)).await;
+
+    assert_eq!(status, 200, "{receipt}");
+    assert_eq!(
+        (&receipt["provider"], &receipt["imported"], &receipt["noTextMessages"]),
+        (&json!("chatgpt"), &json!(2), &json!(2)),
+        "{receipt}"
+    );
+    assert!(!receipt.to_string().contains("never@read"), "{receipt}");
+    let (_, list) = post(d.port, "sessions:summaries", json!([]), Some(TOKEN)).await;
+    let source = &list[0]["imported"];
+    assert_eq!((&source["provider"], &source["format"]), (&json!("chatgpt"), &json!("chatgpt-export-2026-11")));
+    assert!(source.get("account").is_none(), "{source}");
+    assert_eq!(list[0]["syncOff"], true);
+
+    let (_, again) = post(d.port, "sessions:import", file, Some(TOKEN)).await;
+    assert_eq!((&again["imported"], &again["duplicates"]), (&json!(0), &json!(2)), "{again}");
+    let _ = std::fs::remove_dir_all(&data);
+}
+
 /// #2259: saved memory in a Claude export is a proposal. A preview shows each entry so it can be
 /// read; nothing becomes a memory note until it is picked, and undo takes the batch back out.
 #[tokio::test(flavor = "multi_thread")]
