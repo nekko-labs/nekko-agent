@@ -409,11 +409,12 @@ jobs:
             xcrun simctl uninstall "$DEVICE" dev.nekkolabs.nekkoagent || true
             # On a hosted runner the first notification-permission request after the boot took 2 to 12
             # minutes to show its prompt, so the first journey waited out its 4 minutes and the second try's
-            # came at once (#3696). Make that first request now, from a throwaway install left running
-            # while the stack below starts; it is uninstalled before the journey.
-            xcrun simctl install "$DEVICE" DerivedData/Build/Products/Debug-iphonesimulator/NekkoNative.app || true
-            xcrun simctl launch "$DEVICE" dev.nekkolabs.nekkoagent -uiTestWarmNotifications -splash NO -appLock NO || true
-            echo "Notification warm-up launched at $(date -u +%H:%M:%S)"
+            # came at once (#3696). Make that first request now and wait for its prompt, however long it
+            # takes; the app is uninstalled before the journey, which then asks again from scratch.
+            echo "Notification warm-up starts at $(date -u +%H:%M:%S)"
+            TEST_RUNNER_NEKKO_WARM_NOTIFICATIONS=1 xcodebuild "${COMMON[@]}" -resultBundlePath evidence/notification-warm-up.xcresult \
+              test-without-building -only-testing:NekkoNativeUITests/NotificationWarmUpTests || echo "Notification warm-up did not see the prompt"
+            echo "Notification warm-up ends at $(date -u +%H:%M:%S)"
             for THEME in $THEMES; do
               # The first journey after the boot can time out reading the app at any step, and the same
               # journey then passes (#1567). So one more try, with a fresh stack and install. Right after
@@ -424,7 +425,7 @@ jobs:
                 journey=0
                 ../../apps/ios/scripts/itest-stack.sh "/tmp/stack-$THEME.env" || { journey=1; continue; }
                 . "/tmp/stack-$THEME.env"
-                # The warm-up install above, if still there, so this run pairs from scratch.
+                # The warm-up's install, if still there, so this run pairs from scratch.
                 xcrun simctl uninstall "$DEVICE" dev.nekkolabs.nekkoagent || true
                 echo "Journey $THEME try $try starts at $(date -u +%H:%M:%S)"
                 TEST_RUNNER_NEKKO_ITEST_LINK="$NEKKO_ITEST_LINK" TEST_RUNNER_NEKKO_ITEST_THEME="$THEME" \
