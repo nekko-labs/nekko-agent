@@ -3,9 +3,11 @@
 //!
 //! The file is one the person picked. It is read locally within `nekko-import`'s limits: no model
 //! call, no network, nothing in it executed. A preview says what the file holds and writes
-//! nothing. An import writes each picked chat off sync with its source recorded, and leaves a chat
-//! already imported from the same source as it is. Nothing is kept between the two calls: each
-//! reads the file again.
+//! nothing. An import stages each picked chat with its source recorded in the batch's own folder
+//! (`import-staging/<batch>/` beside the chats), then moves the whole batch in; a chat already
+//! imported from the same source is left as it is. A batch that fails is taken back out whole, and
+//! one the daemon stopped in the middle of is rolled back when it starts and listed as interrupted,
+//! with the request it ran, for Retry. Nothing else is kept between calls: each reads the file again.
 
 use nekko_import::archive::{Archive, Limits};
 use nekko_workspace::memory;
@@ -34,14 +36,18 @@ fn open(request: &Value) -> Result<(Archive<std::io::BufReader<std::fs::File>>, 
 /// `previewImport({ path })`: the chats in the file by title, time and size, and which are already
 /// here; no message text leaves the file. Saved memory comes with its text, because a memory entry
 /// has to be read before it is picked. Chats are read one at a time and only their summaries kept.
-pub fn preview(store: &nekko_store::SessionStore, request: &Value) -> Result<Value, String> {
+/// It also says which account the chats will be filed under, or asks (`accountAsk`), with the
+/// ChatGPT accounts connected here to pick from.
+pub fn preview(store: &nekko_store::SessionStore, request: &Value, connected: &[Connected]) -> Result<Value, String> {
     let (mut archive, kind) = open(request)?;
     let rejected = archive.rejected().len();
     let provider = kind.provider();
+    let requested = request.get("account").and_then(Value::as_str);
 
     let mut chats: Vec<Value> = Vec::new();
     let export = nekko_import::read_each(kind, &mut archive, &mut |account, chat| {
-        let account = account.unwrap_or_default();
+        let account = chosen_account(provider, account, connected, requested).unwrap_or_default();
+        let account = account.as_str();
         chats.push(json!({
             "externalId": chat.external_id,
             "title": chat.title,
@@ -52,7 +58,8 @@ pub fn preview(store: &nekko_store::SessionStore, request: &Value) -> Result<Val
         }));
     })?;
 
-    let account = export.account.as_deref().unwrap_or_default();
+    let chosen = chosen_account(provider, export.account.as_deref(), connected, requested);
+    let account = chosen.as_deref().unwrap_or_default();
     let memories: Vec<Value> = export
         .memories
         .iter()
@@ -69,7 +76,11 @@ pub fn preview(store: &nekko_store::SessionStore, request: &Value) -> Result<Val
 
     Ok(json!({
         "provider": provider,
-        "account": export.account,
+        "account": chosen,
+        "accountEmail": export.account_email,
+        "accountAsk": provider == CHATGPT && chosen.is_none(),
+        "accountMatch": account_match(export.account_email.as_deref(), connected),
+        "connectedAccounts": if provider == CHATGPT { connected.iter().map(Connected::to_json).collect() } else { Vec::new() },
         "chats": chats,
         "memories": memories,
         "memorySkipped": export.counts.memory_skipped,
@@ -81,10 +92,12 @@ pub fn preview(store: &nekko_store::SessionStore, request: &Value) -> Result<Val
 }
 
 /// `importExport({ path, only?, memories? })` → the receipt. `only` lists the source chat ids to
-/// bring in; without it every chat in the file comes in. Each chat is written as it is read, so a
-/// large export is never held whole; if the file fails part-way, what this import wrote is taken
-/// back out and the import fails as one.
-pub fn import(store: &nekko_store::SessionStore, request: &Value) -> Result<Value, String> {
+/// bring in; without it every chat in the file comes in. `memories` names the saved-memory entries
+/// to bring in; without it none do. Each chat is staged as it is read, so a
+/// large export is never held whole, and the batch is moved in only once the whole file was read
+/// and every chat staged. Anything failing on the way leaves nothing of this import behind.
+/// `account` answers the preview's "Which account is this export from?" when it asked.
+pub fn import(store: &nekko_store::SessionStore, request: &Value, connected: &[Connected]) -> Result<Value, String> {
     let (mut archive, kind) = open(request)?;
     let rejected = archive.rejected().len();
     let (provider, format) = (kind.provider(), kind.format());
@@ -95,12 +108,18 @@ pub fn import(store: &nekko_store::SessionStore, request: &Value) -> Result<Valu
         Some(_) => return Err("Choose the chats to import as a list.".into()),
     };
 
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
-    let batch = format!("b_{now:x}");
-    let (mut imported, mut duplicates, mut failed) = (0, 0, 0);
+    let requested = request.get("account").and_then(Value::as_str);
+
+    let (now, batch, folder) = claim_batch(store)?;
+    let chats = folder.join(CHATS);
+    let state = |s: &str| json!({ "state": s, "provider": provider, "importedAt": now, "request": request });
+    write_state(&folder, &state(STAGING))?;
+
+    let (mut staged, mut duplicates) = (0, 0);
     let (mut off_branch, mut other_senders, mut missing_attachments, mut no_text) = (0, 0, 0, 0);
+    let mut failed: Option<String> = None;
     let read = nekko_import::read_each(kind, &mut archive, &mut |account, chat| {
-        if only.as_ref().is_some_and(|ids| !ids.contains(&chat.external_id.as_str())) {
+        if failed.is_some() || only.as_ref().is_some_and(|ids| !ids.contains(&chat.external_id.as_str())) {
             return;
         }
 
@@ -111,8 +130,13 @@ pub fn import(store: &nekko_store::SessionStore, request: &Value) -> Result<Valu
             "batchId": batch,
             "importedAt": now,
         });
-        if let Some(account) = account {
-            source["account"] = json!(account);
+        match chosen_account(provider, account, connected, requested) {
+            Some(account) => source["account"] = json!(account),
+            None if provider == CHATGPT => {
+                failed = Some(ASK_ACCOUNT.into());
+                return;
+            }
+            None => {}
         }
         let record = json!({
             "title": chat.title,
@@ -121,61 +145,49 @@ pub fn import(store: &nekko_store::SessionStore, request: &Value) -> Result<Valu
             "messages": chat.messages,
         });
 
-        match store.put_imported(&source, &record) {
+        match store.stage_imported(&chats, &source, &record) {
             Ok(Some(_)) => {
-                imported += 1;
+                staged += 1;
                 off_branch += chat.off_branch;
                 other_senders += chat.other_senders;
                 missing_attachments += chat.missing_attachments;
                 no_text += chat.no_text;
             }
             Ok(None) => duplicates += 1,
-            Err(_) => failed += 1,
+            Err(e) => failed = Some(e),
         }
     });
-    let export = match read {
-        Ok(export) => export,
-        Err(e) => {
-            // The file failed part-way: nothing of this import stays.
-            let _ = store.remove_imported_batch(&batch, |_| Ok(()));
+    let export = match (read, failed) {
+        (Ok(export), None) => export,
+        (Err(e), _) | (Ok(_), Some(e)) => {
+            // The file failed part-way, or a chat could not be saved: nothing of this import stays.
+            let _ = std::fs::remove_dir_all(&folder);
             return Err(e);
         }
     };
 
-    // Saved memory is never written unless its entries are named: reading a file is not consent
-    // to make what it holds part of every later chat.
-    let wanted: Vec<&str> =
-        request.get("memories").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
-    let account = export.account.as_deref().unwrap_or_default();
-    let (mut memories_imported, mut memory_duplicates, mut memory_failed) = (0, 0, 0);
-    for entry in export.memories.iter().filter(|m| wanted.contains(&m.external_id.as_str())) {
-        let id = memory::imported_id(provider, account, &entry.external_id);
-        let note = memory::ImportedNote {
-            id: &id,
-            provider,
-            batch: &batch,
-            title: &entry.title,
-            body: &entry.body,
-            created_at: entry.updated_at.unwrap_or(now),
-            imported_at: now,
-        };
-
-        match memory::put_imported(&data_dir(store), &note) {
-            Ok(true) => memories_imported += 1,
-            Ok(false) => memory_duplicates += 1,
-            Err(_) => memory_failed += 1,
+    write_state(&folder, &state(APPLYING))?;
+    let applied = store.apply_staged(&chats).and_then(|imported| {
+        put_memories(store, request, &export, provider, &batch, now).map(|memories| (imported, memories))
+    });
+    let (imported, (memories_imported, memory_duplicates)) = match applied {
+        Ok(applied) => applied,
+        Err(e) => {
+            roll_back(store, &batch, now);
+            let _ = std::fs::remove_dir_all(&folder);
+            return Err(e);
         }
-    }
+    };
+    let _ = std::fs::remove_dir_all(&folder);
 
     Ok(json!({
         "provider": provider,
         "batchId": batch,
         "memoriesImported": memories_imported,
         "memoryDuplicates": memory_duplicates,
-        "memoryFailed": memory_failed,
         "imported": imported,
-        "duplicates": duplicates,
-        "failed": failed,
+        // A chat another import of the same file brought in while this one was reading.
+        "duplicates": duplicates + (staged - imported),
         "empty": if only.is_some() { 0 } else { export.counts.empty },
         "unreadable": if only.is_some() { 0 } else { export.counts.unreadable },
         "offBranchMessages": off_branch,
@@ -186,13 +198,213 @@ pub fn import(store: &nekko_store::SessionStore, request: &Value) -> Result<Valu
     }))
 }
 
-/// The data folder the chats live in: memory notes are kept beside them.
+const CHATGPT: &str = "chatgpt";
+const ASK_ACCOUNT: &str = "Which account is this export from? Pick one, or name it.";
+/// The longest account name a person may type in answer.
+const ACCOUNT_CHARS: usize = 100;
+
+/// A ChatGPT account signed in here (Sign in with ChatGPT), as its token names it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Connected {
+    pub account_id: Option<String>,
+    pub email: Option<String>,
+}
+
+impl Connected {
+    fn to_json(&self) -> Value {
+        json!({ "accountId": self.account_id, "email": self.email })
+    }
+}
+
+/// The ChatGPT accounts signed in here: each enabled ChatGPT subscription provider's token, once.
+/// `stored` reads a token by its key; only its account id and email are kept.
+pub fn connected_chatgpt(settings: &Value, stored: impl Fn(&str) -> Option<Value>) -> Vec<Connected> {
+    let mut found: Vec<Connected> = Vec::new();
+
+    for provider in settings.get("providers").and_then(Value::as_array).into_iter().flatten() {
+        let text = |k: &str| provider.get(k).and_then(Value::as_str).filter(|v| !v.is_empty());
+        if text("kind") != Some(CHATGPT) || provider.get("enabled") == Some(&json!(false)) {
+            continue;
+        }
+        let Some(token) = text("tokenKey").and_then(&stored) else { continue };
+        let field = |k: &str| token.get(k).and_then(Value::as_str).filter(|v| !v.is_empty()).map(str::to_string);
+        let account = Connected { account_id: field("accountId"), email: field("accountEmail") };
+        if (account.account_id.is_some() || account.email.is_some()) && !found.contains(&account) {
+            found.push(account);
+        }
+    }
+
+    found
+}
+
+/// Which account an export's chats are filed under (#2259, Q8). Grok and Claude exports name their
+/// own. For ChatGPT: the account `user.json` names; else the one the person named in the preview;
+/// else the one ChatGPT account connected here. `None` means ask.
+fn chosen_account(
+    provider: &str,
+    named: Option<&str>,
+    connected: &[Connected],
+    requested: Option<&str>,
+) -> Option<String> {
+    if provider != CHATGPT || named.is_some() {
+        return named.map(str::to_string);
+    }
+
+    let requested = requested.map(str::trim).filter(|a| !a.is_empty() && !a.chars().any(char::is_control));
+    if let Some(name) = requested {
+        return Some(name.chars().take(ACCOUNT_CHARS).collect());
+    }
+
+    match connected {
+        [one] => one.account_id.clone().or_else(|| one.email.clone()),
+        _ => None,
+    }
+}
+
+/// Whether the export's account is one connected here: `same`, `different`, or nothing to tell by.
+fn account_match(email: Option<&str>, connected: &[Connected]) -> Option<&'static str> {
+    let email = email?;
+    if connected.is_empty() {
+        return None;
+    }
+    let same = connected.iter().any(|c| c.email.as_deref().is_some_and(|e| e.eq_ignore_ascii_case(email)));
+
+    Some(if same { "same" } else { "different" })
+}
+
+/// The picked saved-memory entries, written once the chats are in. Saved memory is never written
+/// unless its entries are named: reading a file is not consent to make what it holds part of every
+/// later chat. Returns (written, already here).
+fn put_memories(
+    store: &nekko_store::SessionStore,
+    request: &Value,
+    export: &nekko_import::chat::Export,
+    provider: &str,
+    batch: &str,
+    now: u64,
+) -> Result<(usize, usize), String> {
+    let wanted: Vec<&str> =
+        request.get("memories").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+    let account = export.account.as_deref().unwrap_or_default();
+    let (mut written, mut duplicates) = (0, 0);
+
+    for entry in export.memories.iter().filter(|m| wanted.contains(&m.external_id.as_str())) {
+        let id = memory::imported_id(provider, account, &entry.external_id);
+        let note = memory::ImportedNote {
+            id: &id,
+            provider,
+            batch,
+            title: &entry.title,
+            body: &entry.body,
+            created_at: entry.updated_at.unwrap_or(now),
+            imported_at: now,
+        };
+
+        if memory::put_imported(&data_dir(store), &note)? {
+            written += 1;
+        } else {
+            duplicates += 1;
+        }
+    }
+
+    Ok((written, duplicates))
+}
+
+/// Take a batch back out whole: its chats and its memory notes, as undo does.
+fn roll_back(store: &nekko_store::SessionStore, batch: &str, imported_at: u64) {
+    let _ = store.remove_imported_batch(batch, |_| Ok(()));
+    let _ = memory::remove_imported(&data_dir(store), batch, imported_at);
+}
+
+/// The data folder the chats live in: memory notes and staged imports are kept beside them.
 fn data_dir(store: &nekko_store::SessionStore) -> PathBuf {
     store.dir().parent().map(std::path::Path::to_path_buf).unwrap_or_default()
 }
 
+/// Where imports are staged: beside the chats, so moving a batch in is a rename on the same disk.
+const STAGING_DIR: &str = "import-staging";
+/// A batch's staged chats, inside its folder.
+const CHATS: &str = "chats";
+/// What a batch's `state.json` says: still reading, moving in, or stopped and rolled back.
+const STAGING: &str = "staging";
+const APPLYING: &str = "applying";
+const INTERRUPTED: &str = "interrupted";
+
+fn staging_root(store: &nekko_store::SessionStore) -> PathBuf {
+    data_dir(store).join(STAGING_DIR)
+}
+
+/// A batch's staging folder, only for a batch id this daemon makes (`b_` and hex), so no request
+/// reaches outside it.
+fn batch_folder(store: &nekko_store::SessionStore, batch: &str) -> Option<PathBuf> {
+    let hex = batch.strip_prefix("b_")?;
+    (!hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit())).then(|| staging_root(store).join(batch))
+}
+
+/// A new batch: its time, its id (`b_` and that time in hex) and its staging folder, made here so
+/// two imports started in the same millisecond never share one (the later moves to the next).
+fn claim_batch(store: &nekko_store::SessionStore) -> Result<(u64, String, PathBuf), String> {
+    let root = staging_root(store);
+    std::fs::create_dir_all(&root).map_err(|e| format!("Could not start the import: {e}"))?;
+    let mut now =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+
+    loop {
+        let batch = format!("b_{now:x}");
+        let folder = root.join(&batch);
+        match std::fs::create_dir(&folder) {
+            Ok(()) => return Ok((now, batch, folder)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => now += 1,
+            Err(e) => return Err(format!("Could not start the import: {e}")),
+        }
+    }
+}
+
+fn write_state(folder: &std::path::Path, state: &Value) -> Result<(), String> {
+    std::fs::create_dir_all(folder.join(CHATS)).map_err(|e| format!("Could not start the import: {e}"))?;
+    nekko_js::fs::atomic_write(&folder.join("state.json"), state.to_string().as_bytes(), Default::default())
+        .map_err(|e| format!("Could not start the import: {e}"))
+}
+
+fn read_state(folder: &std::path::Path) -> Option<Value> {
+    serde_json::from_str(&std::fs::read_to_string(folder.join("state.json")).ok()?).ok()
+}
+
+/// At start, before any channel is served: every import the daemon stopped in the middle of is
+/// taken back out (its staged chats, and any it had moved in already) and kept as interrupted, so
+/// the person sees it and can retry it. Returns how many were rolled back.
+pub fn recover(store: &nekko_store::SessionStore) -> usize {
+    let Ok(entries) = std::fs::read_dir(staging_root(store)) else { return 0 };
+    let mut rolled_back = 0;
+
+    for entry in entries.flatten() {
+        let folder = entry.path();
+        let batch = entry.file_name().to_string_lossy().into_owned();
+        let Some(mut state) = read_state(&folder).filter(|_| batch_folder(store, &batch).is_some()) else {
+            let _ = std::fs::remove_dir_all(&folder);
+            continue;
+        };
+
+        match state.get("state").and_then(Value::as_str) {
+            Some(INTERRUPTED) => continue,
+            Some(APPLYING) => {
+                let at = state.get("importedAt").and_then(Value::as_u64).unwrap_or_default();
+                roll_back(store, &batch, at);
+            }
+            _ => {}
+        }
+        state["state"] = json!(INTERRUPTED);
+        let _ = write_state(&folder, &state);
+        let _ = std::fs::remove_dir_all(folder.join(CHATS));
+        rolled_back += 1;
+    }
+
+    rolled_back
+}
+
 /// `undoImport(batchId)`: take one import back out, chats and memory notes, keeping whatever was
-/// changed since. A batch id is `b_` and the import's time, which is what its notes are stamped with.
+/// changed since. A batch id is `b_` and the import's time, which is what its notes are stamped
+/// with. For an interrupted import, which left nothing behind, it clears the entry.
 pub fn undo(
     store: &nekko_store::SessionStore,
     batch: &str,
@@ -204,6 +416,11 @@ pub fn undo(
         Some(at) => memory::remove_imported(&data_dir(store), batch, at)?,
         None => (0, 0),
     };
+    if let Some(folder) = batch_folder(store, batch)
+        && read_state(&folder).is_some_and(|s| s.get("state").and_then(Value::as_str) == Some(INTERRUPTED))
+    {
+        let _ = std::fs::remove_dir_all(&folder);
+    }
 
     Ok(json!({
         "removed": chats.removed,
@@ -214,7 +431,8 @@ pub fn undo(
 }
 
 /// `importBatches()`: every import whose chats or notes are still here, newest first, read from
-/// the chats and notes themselves so it survives a restart. Each can be undone by its id.
+/// the chats and notes themselves so it survives a restart, plus every interrupted one (`interrupted`, `request`).
+/// Each can be undone by its id.
 pub fn batches(store: &nekko_store::SessionStore) -> Value {
     struct Batch {
         provider: String,
@@ -251,13 +469,83 @@ pub fn batches(store: &nekko_store::SessionStore) -> Value {
         entry.memories += 1;
     }
 
-    let mut list: Vec<(String, Batch)> = found.into_iter().collect();
+    let mut list: Vec<(String, Batch, Value)> = found.into_iter().map(|(id, b)| (id, b, Value::Null)).collect();
+    // Imports the daemon stopped in the middle of: nothing of them is here, Retry runs their request.
+    for entry in std::fs::read_dir(staging_root(store)).into_iter().flatten().flatten() {
+        let batch = entry.file_name().to_string_lossy().into_owned();
+        let Some(state) = read_state(&entry.path()) else { continue };
+        if batch_folder(store, &batch).is_none() || state.get("state").and_then(Value::as_str) != Some(INTERRUPTED) {
+            continue;
+        }
+        let provider = state.get("provider").and_then(Value::as_str).unwrap_or_default().to_string();
+        let imported_at = state.get("importedAt").and_then(Value::as_u64).unwrap_or_else(|| at(&batch));
+        let request = state.get("request").cloned().unwrap_or(Value::Null);
+        list.push((batch, Batch { provider, imported_at, chats: 0, memories: 0 }, request));
+    }
     list.sort_by(|a, b| b.1.imported_at.cmp(&a.1.imported_at).then_with(|| b.0.cmp(&a.0)));
     Value::Array(
         list.into_iter()
-            .map(|(id, b)| {
-                json!({ "batchId": id, "provider": b.provider, "importedAt": b.imported_at, "chats": b.chats, "memories": b.memories })
+            .map(|(id, b, request)| {
+                let mut entry =
+                    json!({ "batchId": id, "provider": b.provider, "importedAt": b.imported_at, "chats": b.chats, "memories": b.memories });
+                if !request.is_null() {
+                    entry["interrupted"] = json!(true);
+                    entry["request"] = request;
+                }
+                entry
             })
             .collect(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn connected(id: &str, email: &str) -> Connected {
+        Connected { account_id: Some(id.into()), email: Some(email.into()) }
+    }
+
+    #[test]
+    fn a_chatgpt_export_is_filed_under_its_own_account_then_the_named_one_then_the_one_connected() {
+        let one = [connected("acc-1", "kai@example.com")];
+        let two = [connected("acc-1", "kai@example.com"), connected("acc-2", "work@example.com")];
+
+        assert_eq!(chosen_account("chatgpt", Some("user-1"), &one, Some("Work")).as_deref(), Some("user-1"));
+        assert_eq!(chosen_account("chatgpt", None, &one, Some(" Work ")).as_deref(), Some("Work"));
+        assert_eq!(chosen_account("chatgpt", None, &one, None).as_deref(), Some("acc-1"));
+        assert_eq!(chosen_account("chatgpt", None, &two, None), None, "two connected: ask");
+        assert_eq!(chosen_account("chatgpt", None, &[], Some("  ")), None, "nothing: ask");
+        assert_eq!(chosen_account("chatgpt", None, &[], Some(&"x".repeat(500))).unwrap().len(), ACCOUNT_CHARS);
+        assert_eq!(chosen_account("grok", None, &one, Some("Work")), None, "Grok and Claude name their own");
+    }
+
+    #[test]
+    fn the_preview_says_whether_the_exports_account_is_the_one_connected() {
+        let one = [connected("acc-1", "Kai@Example.com")];
+
+        assert_eq!(account_match(Some("kai@example.com"), &one), Some("same"));
+        assert_eq!(account_match(Some("other@example.com"), &one), Some("different"));
+        assert_eq!(account_match(Some("kai@example.com"), &[]), None);
+        assert_eq!(account_match(None, &one), None);
+    }
+
+    #[test]
+    fn only_enabled_chatgpt_sign_ins_count_as_connected_and_each_once() {
+        let settings = json!({ "providers": [
+            { "kind": "chatgpt", "tokenKey": "t1" },
+            { "kind": "chatgpt", "tokenKey": "t1-again" },
+            { "kind": "chatgpt", "tokenKey": "t2", "enabled": false },
+            { "kind": "anthropic", "tokenKey": "t3" },
+            { "kind": "chatgpt", "tokenKey": "gone" },
+            { "kind": "chatgpt" }
+        ]});
+        let token = json!({ "accessToken": "secret", "accountId": "acc-1", "accountEmail": "kai@example.com" });
+        let stored = |key: &str| (key != "gone").then(|| token.clone());
+
+        let found = connected_chatgpt(&settings, stored);
+
+        assert_eq!(found, [connected("acc-1", "kai@example.com")]);
+        assert!(!format!("{found:?}").contains("secret"));
+    }
 }

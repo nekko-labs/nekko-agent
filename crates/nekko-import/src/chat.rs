@@ -54,6 +54,9 @@ pub struct Memory {
 pub struct Export {
     /// The account id the export is filed under, when the archive names one.
     pub account: Option<String>,
+    /// The account's email, when the archive names one: only to tell whether it is an account
+    /// already connected here. Never written into a chat.
+    pub account_email: Option<String>,
     /// Filled only by the collecting `read` functions; a streaming read hands chats to its sink.
     pub chats: Vec<Chat>,
     pub memories: Vec<Memory>,
@@ -80,7 +83,14 @@ pub type Sink<'a> = dyn FnMut(Option<&str>, Chat) + 'a;
 
 impl Export {
     pub fn new(account: Option<String>) -> Self {
-        Export { account, chats: Vec::new(), memories: Vec::new(), counts: Counts::default(), seen: Default::default() }
+        Export {
+            account,
+            account_email: None,
+            chats: Vec::new(),
+            memories: Vec::new(),
+            counts: Counts::default(),
+            seen: Default::default(),
+        }
     }
 
     /// Take one conversation's outcome from a parser: a chat, `Some(None)` for one with nothing to

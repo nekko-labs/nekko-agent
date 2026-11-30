@@ -3,8 +3,8 @@
 //! One zip. The chats are split across `conversations-000.json`, `conversations-001.json`, ... (an
 //! older export has a single `conversations.json`), each an array of chats. A chat is a tree of
 //! messages keyed by id, and `current_node` names the message the person last saw, so the branch
-//! kept is the one ending there. `user.json` holds the account (email, birth date) and is never
-//! opened here; uploads (`file-*.dat`), `library_files.json`, `group_chats.json`, `ads.json` and
+//! kept is the one ending there. Of `user.json` only the account id and email are read; the
+//! birth date and the rest are skipped, never held. Uploads (`file-*.dat`), `library_files.json`, `group_chats.json`, `ads.json` and
 //! `pages/` are not read either. The export holds no saved memory and no custom instructions.
 //! OpenAI publishes no schema for it, so anything unrecognised is counted, never guessed at.
 
@@ -52,9 +52,9 @@ pub fn read_each<R: Read + Seek>(archive: &mut Archive<R>, sink: &mut Sink) -> R
     }
     files.sort();
 
-    // The account is in `user.json`, which also holds the email and birth date: it is not read.
-    // A ChatGPT chat id is unique on its own, so none is needed.
-    let mut export = Export::new(None);
+    let (account, email) = account(archive);
+    let mut export = Export::new(account);
+    export.account_email = email;
     let not_ours = "This file is not a ChatGPT export: its chats file is not a list of conversations.";
     for (_, name) in files {
         let entry = archive.open_entry(&name)?.ok_or("The export's chats file could not be read.")?;
@@ -66,6 +66,39 @@ pub fn read_each<R: Read + Seek>(archive: &mut Archive<R>, sink: &mut Sink) -> R
     }
 
     Ok(export)
+}
+
+/// The most `user.json` may hold to be read: it is a few hundred bytes.
+const USER_FILE_BYTES: usize = 64 * 1024;
+
+/// The account id and email from `user.json`, when it holds usable ones. Only those two fields
+/// are deserialized; the birth date and everything else in the file are skipped unread. A missing,
+/// large or odd file names no account, and the chats are read all the same.
+fn account<R: Read + Seek>(archive: &mut Archive<R>) -> (Option<String>, Option<String>) {
+    #[derive(serde::Deserialize)]
+    struct User {
+        id: Option<String>,
+        email: Option<String>,
+    }
+
+    let Ok(Some(entry)) = archive.open_entry("user.json") else { return (None, None) };
+    let mut bytes = Vec::new();
+    if entry.take(USER_FILE_BYTES as u64 + 1).read_to_end(&mut bytes).is_err() || bytes.len() > USER_FILE_BYTES {
+        return (None, None);
+    }
+    let Ok(user) = serde_json::from_slice::<User>(&bytes) else { return (None, None) };
+
+    let id = user
+        .id
+        .map(|id| id.trim().to_string())
+        .filter(|id| !id.is_empty() && id.len() <= 128 && !id.chars().any(char::is_control));
+    let email = user.email.map(|e| e.trim().to_string()).filter(|e| {
+        e.len() <= 254
+            && e.split_once('@')
+                .is_some_and(|(l, d)| !l.is_empty() && d.contains('.') && !e.contains(char::is_whitespace))
+    });
+
+    (id, email)
 }
 
 /// [`read_each`], with the chats collected. For a file small enough to hold whole.
@@ -272,7 +305,7 @@ mod tests {
 
         let out = read(&mut a).unwrap();
 
-        assert_eq!(out.account, None, "user.json is never read");
+        assert_eq!(out.account, None, "no user.json, no account");
         assert_eq!(out.counts, Counts::default());
         let chat = &out.chats[0];
         assert_eq!((chat.external_id.as_str(), chat.title.as_str()), ("conv-1", "Bread hydration"));
@@ -403,13 +436,54 @@ mod tests {
     }
 
     #[test]
+    fn the_account_comes_from_user_json_and_nothing_else_in_it_is_kept() {
+        let one = conversation("conv-1", "Hi", "m", vec![says("m", "root", "user", "Hi", 0)]);
+        let user = json!({ "id": "user-abc", "email": "kai@example.com", "birth_date": "2001-02-03",
+            "birth_year": 2001, "verified_birth_date": "2001-02-03", "chatgpt_plus_user": true,
+            "ChatGPT Model Policy applied to your account": "adult" });
+        let mut a = zipped(&[
+            ("conversations-000.json", Value::Array(vec![one]).to_string().into_bytes()),
+            ("user.json", user.to_string().into_bytes()),
+        ]);
+        let mut accounts = Vec::new();
+
+        let out = read_each(&mut a, &mut |account, _| accounts.push(account.map(str::to_string))).unwrap();
+
+        assert_eq!((out.account.as_deref(), out.account_email.as_deref()), (Some("user-abc"), Some("kai@example.com")));
+        assert_eq!(accounts, [Some("user-abc".to_string())], "each chat is filed under it");
+        let held = format!("{out:?}");
+        for never in ["2001", "adult", "plus"] {
+            assert!(!held.contains(never), "{never} was kept: {held}");
+        }
+    }
+
+    #[test]
+    fn an_export_whose_user_json_is_missing_or_odd_names_no_account_and_still_reads() {
+        let one = Value::Array(vec![conversation("c", "Hi", "m", vec![says("m", "root", "user", "Hi", 0)])]);
+        for user in [
+            None,
+            Some(b"not json".to_vec()),
+            Some(br#"{"id": "  ", "email": "nope"}"#.to_vec()),
+            Some(br#"[1]"#.to_vec()),
+        ] {
+            let mut files = vec![("conversations-000.json", one.to_string().into_bytes())];
+            files.extend(user.map(|u| ("user.json", u)));
+            let mut a = zipped(&files);
+
+            let out = read(&mut a).unwrap();
+
+            assert_eq!((out.account, out.account_email, out.chats.len()), (None, None, 1));
+        }
+    }
+
+    #[test]
     fn chats_across_several_files_come_out_in_file_order_and_a_repeat_is_counted() {
         let one = |id: &str| conversation(id, id, "m", vec![says("m", "root", "user", "Hi", 0)]);
         let file = |chats: Vec<Value>| Value::Array(chats).to_string().into_bytes();
         let mut a = zipped(&[
             ("conversations-001.json", file(vec![one("b"), one("a")])),
             ("conversations-000.json", file(vec![one("a")])),
-            ("user.json", b"{\"email\": \"never read\"}".to_vec()),
+            ("user.json", b"{\"email\": \"not an address\"}".to_vec()),
         ]);
 
         let out = read(&mut a).unwrap();

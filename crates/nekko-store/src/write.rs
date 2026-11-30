@@ -764,14 +764,15 @@ impl SessionStore {
         })
     }
 
-    /// Write a chat brought in from another provider's export, and say which chat it became.
+    /// The file an imported chat becomes, and its id.
     ///
     /// `source` is the chat's `imported` record (provider, account, externalId, format, batchId,
     /// importedAt); `chat` carries the title, messages and the source's own createdAt/updatedAt.
-    /// The id is derived from provider + account + externalId, so the same source chat lands in
-    /// the same file: a second import writes nothing and returns `None`. Imported chats are
-    /// written off sync; turning it on is the user's choice, never the import's.
-    pub fn put_imported(&self, source: &Value, chat: &Value) -> Result<Option<String>, String> {
+    /// The id is derived from provider + account + externalId, so the same source chat always
+    /// lands in the same file, on every computer of the account. Imported chats sync like any chat
+    /// (#2259, Q7): another computer and the phones get a read-only copy, and undo's delete goes
+    /// to them too.
+    fn imported_record(source: &Value, chat: &Value) -> Result<(String, Map<String, Value>), String> {
         let text = |k: &str| source.get(k).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty());
         let provider = text("provider").ok_or("an import without a provider")?;
         let external = text("externalId").ok_or("an import without a source chat id")?;
@@ -796,21 +797,64 @@ impl SessionStore {
         let imported_at = source.get("importedAt").and_then(Value::as_u64).unwrap_or(u64::MAX);
         let updated = chat.get("updatedAt").and_then(Value::as_u64).unwrap_or(created).min(imported_at);
         s.insert("updatedAt".into(), json!(updated));
-        s.insert("syncOff".into(), json!(true));
         s.insert("imported".into(), source.clone());
 
-        self.with_chat(&id, || {
-            if self.path(&id).exists() {
-                return Ok(None);
-            }
-            std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
-            let text = chat_text(&self.dir, &s, None)?;
-            let written = write_atomic(&self.path(&id), &text).map_err(|e| format!("could not save the chat: {e}"));
-            self.touched(&id);
-            written?;
-            self.note_meta_fields(&s);
-            Ok(Some(id.clone()))
-        })
+        Ok((id, s))
+    }
+
+    /// Stage a chat brought in from another provider's export in `staging`, a batch's own folder
+    /// beside the chats, and say which chat it becomes. A staged chat is in no list, no search and
+    /// no sync until [`Self::apply_staged`] moves it in. `None` when the chat is here already or
+    /// staged already (an export that lists it twice).
+    pub fn stage_imported(&self, staging: &Path, source: &Value, chat: &Value) -> Result<Option<String>, String> {
+        let (id, s) = Self::imported_record(source, chat)?;
+        let staged = staging.join(format!("{id}.json"));
+        if self.path(&id).exists() || staged.exists() {
+            return Ok(None);
+        }
+
+        std::fs::create_dir_all(staging).map_err(|e| format!("could not stage the chat: {e}"))?;
+        let text = chat_text(&self.dir, &s, None)?;
+        write_atomic(&staged, &text).map_err(|e| format!("could not stage the chat: {e}"))?;
+        Ok(Some(id))
+    }
+
+    /// Move a staged batch's chats in, each by a rename on the same disk, and say how many came
+    /// in. A chat that arrived here meanwhile (another import of the same file) is left as it is.
+    pub fn apply_staged(&self, staging: &Path) -> Result<usize, String> {
+        let Ok(entries) = std::fs::read_dir(staging) else { return Ok(0) };
+        std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
+        let mut moved = 0;
+
+        for entry in entries.flatten() {
+            let staged = entry.path();
+            let Some(id) = staged.file_stem().and_then(|s| s.to_str()).filter(|id| valid_id(id)).map(str::to_string)
+            else {
+                continue;
+            };
+
+            let fields = std::fs::read_to_string(&staged)
+                .ok()
+                .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+                .and_then(|v| v.as_object().cloned())
+                .ok_or_else(|| format!("could not read the staged chat {id}"))?;
+
+            let came_in = self.with_chat(&id, || {
+                if self.path(&id).exists() {
+                    std::fs::remove_file(&staged).ok();
+                    return Ok(false);
+                }
+                let renamed =
+                    std::fs::rename(&staged, self.path(&id)).map_err(|e| format!("could not save the chat: {e}"));
+                self.touched(&id);
+                renamed?;
+                self.note_meta_fields(&fields);
+                Ok::<_, String>(true)
+            })?;
+            moved += usize::from(came_in);
+        }
+
+        Ok(moved)
     }
 
     /// Whether a chat was imported from another provider's export: read-only history.
@@ -1601,8 +1645,47 @@ mod tests {
         (source, chat)
     }
 
+    impl SessionStore {
+        /// One imported chat staged and applied on its own, as a batch of one.
+        fn put_imported(&self, source: &Value, chat: &Value) -> Result<Option<String>, String> {
+            let staging = self.dir.with_file_name(format!("staging-{}", nekko_js::now_ms()));
+            let staged = self.stage_imported(&staging, source, chat);
+            let applied = staged.as_ref().map_or(Ok(0), |_| self.apply_staged(&staging));
+            std::fs::remove_dir_all(&staging).ok();
+            match (staged?, applied?) {
+                (Some(id), 1) => Ok(Some(id)),
+                _ => Ok(None),
+            }
+        }
+    }
+
     #[test]
-    fn an_imported_chat_keeps_its_source_and_times_and_stays_off_sync() {
+    fn a_staged_chat_stays_out_of_the_list_until_its_batch_is_applied() {
+        let dir = std::env::temp_dir().join(format!("nekko-import-staged-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sessions")).unwrap();
+        let store = SessionStore::new(&dir);
+        let (source, chat) = import_fixture();
+        let (first, second) = (dir.join("staging-1"), dir.join("staging-2"));
+
+        let id = store.stage_imported(&first, &source, &chat).unwrap().expect("staged");
+
+        assert!(store.summaries().is_empty(), "staged is not in the list");
+        assert!(store.get(&id).is_none());
+        assert_eq!(store.stage_imported(&first, &source, &chat).unwrap(), None, "listed twice in one export");
+        assert_eq!(store.stage_imported(&second, &source, &chat).unwrap(), Some(id.clone()), "another batch");
+
+        assert_eq!(store.apply_staged(&first).unwrap(), 1);
+
+        assert_eq!(store.summaries().len(), 1);
+        assert_eq!(store.get(&id).unwrap()["imported"], source);
+        assert_eq!(std::fs::read_dir(&first).unwrap().count(), 0, "nothing left staged");
+        assert_eq!(store.apply_staged(&second).unwrap(), 0, "here already: the first batch's copy stays");
+        assert_eq!(store.stage_imported(&first, &source, &chat).unwrap(), None, "here already");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn an_imported_chat_keeps_its_source_and_times_and_syncs_like_any_chat() {
         let dir = std::env::temp_dir().join(format!("nekko-import-put-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("sessions")).unwrap();
         let store = SessionStore::new(&dir);
@@ -1616,7 +1699,7 @@ mod tests {
         assert_eq!(saved["title"], "Bread hydration");
         assert_eq!(saved["createdAt"], 1_790_000_000_000u64);
         assert_eq!(saved["updatedAt"], 1_790_000_060_000u64, "the source's time, not now");
-        assert_eq!(saved["syncOff"], true);
+        assert!(saved.get("syncOff").is_none(), "synced like any chat (#2259, Q7)");
         assert_eq!(saved["messages"], chat["messages"]);
         std::fs::remove_dir_all(dir).ok();
     }
@@ -1746,7 +1829,7 @@ mod tests {
     }
 
     #[test]
-    fn continuing_an_imported_chat_makes_an_ordinary_chat_that_still_stays_off_sync() {
+    fn continuing_an_imported_chat_makes_an_ordinary_chat() {
         let dir = std::env::temp_dir().join(format!("nekko-import-fork-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("sessions")).unwrap();
         let store = SessionStore::new(&dir);
@@ -1756,7 +1839,7 @@ mod tests {
         let fork = store.fork(&id, &Value::Null).unwrap().expect("a fork");
 
         assert!(fork.get("imported").is_none(), "the copy is a chat made here");
-        assert_eq!(fork["syncOff"], true);
+        assert!(fork.get("syncOff").is_none());
         assert_eq!(fork["messages"].as_array().unwrap().len(), 2);
         std::fs::remove_dir_all(dir).ok();
     }
