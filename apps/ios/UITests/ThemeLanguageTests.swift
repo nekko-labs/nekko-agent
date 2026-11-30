@@ -107,7 +107,7 @@ final class ThemeLanguageTests: XCTestCase {
         app.launchArguments = ["-appLock", "NO", "-onboarded", "YES", "-uiTestReset", "YES", "-splash", "NO",
                                "-AppleLanguages", "(ja)", "-theme", "autumn"]
         app.launch()
-        XCTAssertTrue(app.buttons["コンピュータとペアリング"].waitForExistence(timeout: 10), "the first screen in Japanese")
+        XCTAssertTrue(app.buttons["welcome.tailscale"].waitForExistence(timeout: 10), "the first screen")
         attach(app, "ja-first-run")
         pair(app, pairButton: "コンピュータとペアリング", pair: "ペアリング", notNow: "今はしない")
         openSettings(app, settings: "設定")
@@ -119,8 +119,9 @@ final class ThemeLanguageTests: XCTestCase {
         let wizard = app.buttons["welcome.tailscale"]
         if wizard.waitForExistence(timeout: 2) {
             wizard.tap()
-            let start = app.buttons["welcome.pair"]
-            XCTAssertTrue(start.waitForExistence(timeout: 5))
+            // The pair step is translated; the wizard's choices are not yet.
+            let start = app.buttons[pairButton]
+            XCTAssertTrue(start.waitForExistence(timeout: 5), "the pair step in the app's language")
             start.tap()
         } else {
             let start = app.buttons[pairButton]
