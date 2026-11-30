@@ -1043,7 +1043,8 @@ async fn a_claude_export_is_recognised_previewed_and_imported_without_naming_the
 }
 
 /// #2259: a ChatGPT export is recognised by what it holds, its chats come from every numbered
-/// chats file, and the account file beside them is never read.
+/// chats file, and they are filed under the account `user.json` names (Q8). The email is shown in
+/// the preview to confirm the account, never written into a chat.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_chatgpt_export_is_recognised_previewed_and_imported_without_naming_the_provider() {
     use std::io::Write;
@@ -1072,7 +1073,7 @@ async fn a_chatgpt_export_is_recognised_previewed_and_imported_without_naming_th
         w.write_all(chats.to_string().as_bytes()).unwrap();
     }
     w.start_file("user.json", zip::write::SimpleFileOptions::default()).unwrap();
-    w.write_all(b"{\"id\": \"user-1\", \"email\": \"never@read.example\"}").unwrap();
+    w.write_all(b"{\"id\": \"user-1\", \"email\": \"kai@example.com\", \"birth_date\": \"2001-02-03\"}").unwrap();
     w.finish().unwrap();
     let d = start_with(&data);
     let file = json!([{ "path": export.to_string_lossy() }]);
@@ -1080,7 +1081,11 @@ async fn a_chatgpt_export_is_recognised_previewed_and_imported_without_naming_th
     let (status, preview) = post(d.port, "sessions:previewImport", file.clone(), Some(TOKEN)).await;
 
     assert_eq!(status, 200, "{preview}");
-    assert_eq!((&preview["provider"], &preview["account"]), (&json!("chatgpt"), &Value::Null));
+    assert_eq!(
+        (&preview["provider"], &preview["account"], &preview["accountEmail"], &preview["accountAsk"]),
+        (&json!("chatgpt"), &json!("user-1"), &json!("kai@example.com"), &json!(false))
+    );
+    assert!(!preview.to_string().contains("2001"), "{preview}");
     assert_eq!(preview["chats"].as_array().unwrap().len(), 2, "{preview}");
     assert_eq!(preview["chats"][0]["messages"], 2, "{preview}");
 
@@ -1092,15 +1097,41 @@ async fn a_chatgpt_export_is_recognised_previewed_and_imported_without_naming_th
         (&json!("chatgpt"), &json!(2), &json!(2)),
         "{receipt}"
     );
-    assert!(!receipt.to_string().contains("never@read"), "{receipt}");
+    assert!(!receipt.to_string().contains("kai@example.com"), "{receipt}");
     let (_, list) = post(d.port, "sessions:summaries", json!([]), Some(TOKEN)).await;
     let source = &list[0]["imported"];
     assert_eq!((&source["provider"], &source["format"]), (&json!("chatgpt"), &json!("chatgpt-export-2026-11")));
-    assert!(source.get("account").is_none(), "{source}");
+    assert_eq!(source["account"], "user-1", "{source}");
     assert!(list[0].get("syncOff").is_none(), "synced like any chat (Q7)");
+    let (_, saved) = post(d.port, "session:get", json!([list[0]["id"]]), Some(TOKEN)).await;
+    assert!(!saved.to_string().contains("kai@example.com"), "the email is never written into a chat");
 
     let (_, again) = post(d.port, "sessions:import", file, Some(TOKEN)).await;
     assert_eq!((&again["imported"], &again["duplicates"]), (&json!(0), &json!(2)), "{again}");
+
+    // An export that names no account, with no ChatGPT account connected here: the preview asks,
+    // and the import needs the answer.
+    let unnamed = data.join("chatgpt-unnamed.zip");
+    let mut w = zip::ZipWriter::new(std::fs::File::create(&unnamed).unwrap());
+    w.start_file("conversations-000.json", zip::write::SimpleFileOptions::default()).unwrap();
+    w.write_all(json!([chat("conv-g3", "Spelt")]).to_string().as_bytes()).unwrap();
+    w.finish().unwrap();
+    let path = unnamed.to_string_lossy().to_string();
+
+    let (_, preview) = post(d.port, "sessions:previewImport", json!([{ "path": path }]), Some(TOKEN)).await;
+    let (status, refused) = post(d.port, "sessions:import", json!([{ "path": path }]), Some(TOKEN)).await;
+    let (_, named) = post(d.port, "sessions:import", json!([{ "path": path, "account": " Work " }]), Some(TOKEN)).await;
+
+    assert_eq!(
+        (&preview["account"], &preview["accountAsk"], &preview["connectedAccounts"]),
+        (&Value::Null, &json!(true), &json!([]))
+    );
+    assert_eq!(status, 400, "{refused}");
+    assert!(refused.to_string().contains("Which account is this export from?"), "{refused}");
+    assert_eq!(named["imported"], 1, "{named}");
+    let (_, list) = post(d.port, "sessions:summaries", json!([]), Some(TOKEN)).await;
+    let spelt = list.as_array().unwrap().iter().find(|c| c["title"] == "Spelt").unwrap();
+    assert_eq!(spelt["imported"]["account"], "Work");
     let _ = std::fs::remove_dir_all(&data);
 }
 

@@ -26,7 +26,7 @@ This is a user-initiated migration, not continuous synchronization or permission
 - **Staged, then applied whole.** Each chat is staged in the batch's own folder beside the chats and moved in by rename once the whole file was read; picked memory entries are written right after. A staged chat is in no list, search or sync. A file that fails part-way, or a chat or note that cannot be saved, leaves nothing of that import. An import the daemon stopped in the middle of is rolled back at start and listed as interrupted; **Retry** runs the same request again.
 - **Claude** (`claude-export-2026-11`): chats from the `conversations` zip of the export. The export marks no current branch, so the newest is kept. `light_metadata` (sign-in history) is never opened; projects and design chats are not read.
 - **Saved memory (Claude):** from the `memories` zip. A preview shows each entry with its text, unticked; only picked entries are written, as global memory notes tagged with the provider and batch, never `always`. Undo removes them unless changed since.
-- **ChatGPT** (`chatgpt-export-2026-11`): chats from every `conversations-NNN.json`, keeping the branch the export marks current. Reasoning and tool calls are left out; the words of a spoken message are kept. `user.json` (email, birth date) is never opened, so ChatGPT chats carry no account. The 2026-11 export holds no saved memory or custom instructions.
+- **ChatGPT** (`chatgpt-export-2026-11`): chats from every `conversations-NNN.json`, keeping the branch the export marks current. Reasoning and tool calls are left out; the words of a spoken message are kept. Of `user.json` only the account id and email are read (the birth date and the rest are skipped, never held): the chats are filed under that id, and the preview shows the email and whether it is the ChatGPT account signed in here. An export with no `user.json` is filed under the account the person names in the preview, else the one ChatGPT account signed in here; with neither, the preview asks *Which account is this export from?* The 2026-11 export holds no saved memory or custom instructions.
 
 ## Where the build differs from this spec
 
@@ -34,7 +34,6 @@ This is a user-initiated migration, not continuous synchronization or permission
 - **Preview and staging are two reads** (journey step 4). A preview reads the file and writes nothing; the import reads it again into staging and applies it at once, with no second look at the staged chats. Decided in [#2259](https://github.com/nekko-labs/nekko-agent/issues/2259) (Philip, answer 6: staged with rollback and retry).
 - **Undo after edits** (safety: "conflict review"). A chat changed since the import stays and is counted as kept; there is no review. Pending a decision in [#2259](https://github.com/nekko-labs/nekko-agent/issues/2259).
 - **Memory review** (categories: "Review/edit before activation"). Entries are read and picked, not edited; a picked entry is active memory once imported. Pending a decision in [#2259](https://github.com/nekko-labs/nekko-agent/issues/2259).
-- **Origin of a ChatGPT export** (capability contract: "ask the person to label it"). ChatGPT chats carry no account and are not labelled; their source ids are unique on their own. Pending a decision in [#2259](https://github.com/nekko-labs/nekko-agent/issues/2259).
 
 ## Planned journey
 

@@ -36,14 +36,18 @@ fn open(request: &Value) -> Result<(Archive<std::io::BufReader<std::fs::File>>, 
 /// `previewImport({ path })`: the chats in the file by title, time and size, and which are already
 /// here; no message text leaves the file. Saved memory comes with its text, because a memory entry
 /// has to be read before it is picked. Chats are read one at a time and only their summaries kept.
-pub fn preview(store: &nekko_store::SessionStore, request: &Value) -> Result<Value, String> {
+/// It also says which account the chats will be filed under, or asks (`accountAsk`), with the
+/// ChatGPT accounts connected here to pick from.
+pub fn preview(store: &nekko_store::SessionStore, request: &Value, connected: &[Connected]) -> Result<Value, String> {
     let (mut archive, kind) = open(request)?;
     let rejected = archive.rejected().len();
     let provider = kind.provider();
+    let requested = request.get("account").and_then(Value::as_str);
 
     let mut chats: Vec<Value> = Vec::new();
     let export = nekko_import::read_each(kind, &mut archive, &mut |account, chat| {
-        let account = account.unwrap_or_default();
+        let account = chosen_account(provider, account, connected, requested).unwrap_or_default();
+        let account = account.as_str();
         chats.push(json!({
             "externalId": chat.external_id,
             "title": chat.title,
@@ -54,7 +58,8 @@ pub fn preview(store: &nekko_store::SessionStore, request: &Value) -> Result<Val
         }));
     })?;
 
-    let account = export.account.as_deref().unwrap_or_default();
+    let chosen = chosen_account(provider, export.account.as_deref(), connected, requested);
+    let account = chosen.as_deref().unwrap_or_default();
     let memories: Vec<Value> = export
         .memories
         .iter()
@@ -71,7 +76,11 @@ pub fn preview(store: &nekko_store::SessionStore, request: &Value) -> Result<Val
 
     Ok(json!({
         "provider": provider,
-        "account": export.account,
+        "account": chosen,
+        "accountEmail": export.account_email,
+        "accountAsk": provider == CHATGPT && chosen.is_none(),
+        "accountMatch": account_match(export.account_email.as_deref(), connected),
+        "connectedAccounts": if provider == CHATGPT { connected.iter().map(Connected::to_json).collect() } else { Vec::new() },
         "chats": chats,
         "memories": memories,
         "memorySkipped": export.counts.memory_skipped,
@@ -87,7 +96,8 @@ pub fn preview(store: &nekko_store::SessionStore, request: &Value) -> Result<Val
 /// to bring in; without it none do. Each chat is staged as it is read, so a
 /// large export is never held whole, and the batch is moved in only once the whole file was read
 /// and every chat staged. Anything failing on the way leaves nothing of this import behind.
-pub fn import(store: &nekko_store::SessionStore, request: &Value) -> Result<Value, String> {
+/// `account` answers the preview's "Which account is this export from?" when it asked.
+pub fn import(store: &nekko_store::SessionStore, request: &Value, connected: &[Connected]) -> Result<Value, String> {
     let (mut archive, kind) = open(request)?;
     let rejected = archive.rejected().len();
     let (provider, format) = (kind.provider(), kind.format());
@@ -97,6 +107,8 @@ pub fn import(store: &nekko_store::SessionStore, request: &Value) -> Result<Valu
         Some(Value::Array(ids)) => Some(ids.iter().filter_map(Value::as_str).collect()),
         Some(_) => return Err("Choose the chats to import as a list.".into()),
     };
+
+    let requested = request.get("account").and_then(Value::as_str);
 
     let (now, batch, folder) = claim_batch(store)?;
     let chats = folder.join(CHATS);
@@ -118,8 +130,13 @@ pub fn import(store: &nekko_store::SessionStore, request: &Value) -> Result<Valu
             "batchId": batch,
             "importedAt": now,
         });
-        if let Some(account) = account {
-            source["account"] = json!(account);
+        match chosen_account(provider, account, connected, requested) {
+            Some(account) => source["account"] = json!(account),
+            None if provider == CHATGPT => {
+                failed = Some(ASK_ACCOUNT.into());
+                return;
+            }
+            None => {}
         }
         let record = json!({
             "title": chat.title,
@@ -179,6 +196,80 @@ pub fn import(store: &nekko_store::SessionStore, request: &Value) -> Result<Valu
         "noTextMessages": no_text,
         "rejectedEntries": rejected,
     }))
+}
+
+const CHATGPT: &str = "chatgpt";
+const ASK_ACCOUNT: &str = "Which account is this export from? Pick one, or name it.";
+/// The longest account name a person may type in answer.
+const ACCOUNT_CHARS: usize = 100;
+
+/// A ChatGPT account signed in here (Sign in with ChatGPT), as its token names it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Connected {
+    pub account_id: Option<String>,
+    pub email: Option<String>,
+}
+
+impl Connected {
+    fn to_json(&self) -> Value {
+        json!({ "accountId": self.account_id, "email": self.email })
+    }
+}
+
+/// The ChatGPT accounts signed in here: each enabled ChatGPT subscription provider's token, once.
+/// `stored` reads a token by its key; only its account id and email are kept.
+pub fn connected_chatgpt(settings: &Value, stored: impl Fn(&str) -> Option<Value>) -> Vec<Connected> {
+    let mut found: Vec<Connected> = Vec::new();
+
+    for provider in settings.get("providers").and_then(Value::as_array).into_iter().flatten() {
+        let text = |k: &str| provider.get(k).and_then(Value::as_str).filter(|v| !v.is_empty());
+        if text("kind") != Some(CHATGPT) || provider.get("enabled") == Some(&json!(false)) {
+            continue;
+        }
+        let Some(token) = text("tokenKey").and_then(&stored) else { continue };
+        let field = |k: &str| token.get(k).and_then(Value::as_str).filter(|v| !v.is_empty()).map(str::to_string);
+        let account = Connected { account_id: field("accountId"), email: field("accountEmail") };
+        if (account.account_id.is_some() || account.email.is_some()) && !found.contains(&account) {
+            found.push(account);
+        }
+    }
+
+    found
+}
+
+/// Which account an export's chats are filed under (#2259, Q8). Grok and Claude exports name their
+/// own. For ChatGPT: the account `user.json` names; else the one the person named in the preview;
+/// else the one ChatGPT account connected here. `None` means ask.
+fn chosen_account(
+    provider: &str,
+    named: Option<&str>,
+    connected: &[Connected],
+    requested: Option<&str>,
+) -> Option<String> {
+    if provider != CHATGPT || named.is_some() {
+        return named.map(str::to_string);
+    }
+
+    let requested = requested.map(str::trim).filter(|a| !a.is_empty() && !a.chars().any(char::is_control));
+    if let Some(name) = requested {
+        return Some(name.chars().take(ACCOUNT_CHARS).collect());
+    }
+
+    match connected {
+        [one] => one.account_id.clone().or_else(|| one.email.clone()),
+        _ => None,
+    }
+}
+
+/// Whether the export's account is one connected here: `same`, `different`, or nothing to tell by.
+fn account_match(email: Option<&str>, connected: &[Connected]) -> Option<&'static str> {
+    let email = email?;
+    if connected.is_empty() {
+        return None;
+    }
+    let same = connected.iter().any(|c| c.email.as_deref().is_some_and(|e| e.eq_ignore_ascii_case(email)));
+
+    Some(if same { "same" } else { "different" })
 }
 
 /// The picked saved-memory entries, written once the chats are in. Saved memory is never written
@@ -405,4 +496,56 @@ pub fn batches(store: &nekko_store::SessionStore) -> Value {
             })
             .collect(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn connected(id: &str, email: &str) -> Connected {
+        Connected { account_id: Some(id.into()), email: Some(email.into()) }
+    }
+
+    #[test]
+    fn a_chatgpt_export_is_filed_under_its_own_account_then_the_named_one_then_the_one_connected() {
+        let one = [connected("acc-1", "kai@example.com")];
+        let two = [connected("acc-1", "kai@example.com"), connected("acc-2", "work@example.com")];
+
+        assert_eq!(chosen_account("chatgpt", Some("user-1"), &one, Some("Work")).as_deref(), Some("user-1"));
+        assert_eq!(chosen_account("chatgpt", None, &one, Some(" Work ")).as_deref(), Some("Work"));
+        assert_eq!(chosen_account("chatgpt", None, &one, None).as_deref(), Some("acc-1"));
+        assert_eq!(chosen_account("chatgpt", None, &two, None), None, "two connected: ask");
+        assert_eq!(chosen_account("chatgpt", None, &[], Some("  ")), None, "nothing: ask");
+        assert_eq!(chosen_account("chatgpt", None, &[], Some(&"x".repeat(500))).unwrap().len(), ACCOUNT_CHARS);
+        assert_eq!(chosen_account("grok", None, &one, Some("Work")), None, "Grok and Claude name their own");
+    }
+
+    #[test]
+    fn the_preview_says_whether_the_exports_account_is_the_one_connected() {
+        let one = [connected("acc-1", "Kai@Example.com")];
+
+        assert_eq!(account_match(Some("kai@example.com"), &one), Some("same"));
+        assert_eq!(account_match(Some("other@example.com"), &one), Some("different"));
+        assert_eq!(account_match(Some("kai@example.com"), &[]), None);
+        assert_eq!(account_match(None, &one), None);
+    }
+
+    #[test]
+    fn only_enabled_chatgpt_sign_ins_count_as_connected_and_each_once() {
+        let settings = json!({ "providers": [
+            { "kind": "chatgpt", "tokenKey": "t1" },
+            { "kind": "chatgpt", "tokenKey": "t1-again" },
+            { "kind": "chatgpt", "tokenKey": "t2", "enabled": false },
+            { "kind": "anthropic", "tokenKey": "t3" },
+            { "kind": "chatgpt", "tokenKey": "gone" },
+            { "kind": "chatgpt" }
+        ]});
+        let token = json!({ "accessToken": "secret", "accountId": "acc-1", "accountEmail": "kai@example.com" });
+        let stored = |key: &str| (key != "gone").then(|| token.clone());
+
+        let found = connected_chatgpt(&settings, stored);
+
+        assert_eq!(found, [connected("acc-1", "kai@example.com")]);
+        assert!(!format!("{found:?}").contains("secret"));
+    }
 }
