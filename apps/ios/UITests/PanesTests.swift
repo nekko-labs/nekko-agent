@@ -205,9 +205,9 @@ final class PanesTests: XCTestCase {
     /// `listHidden`: tabletop shows one pane with the list behind an edge tab, so its pill is off screen.
     private func pairAndWait(_ app: XCUIApplication, listHidden: Bool = false) {
         let link = ProcessInfo.processInfo.environment["NEKKO_ITEST_LINK"] ?? ""
-        let start = app.buttons["Pair with your computer"]
+        let start = app.buttons["welcome.tailscale"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
-        start.tap()
+        openWelcomePairing(app, choice: start)
         let field = app.input("nekko-agent-pair:?relay=…")
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()

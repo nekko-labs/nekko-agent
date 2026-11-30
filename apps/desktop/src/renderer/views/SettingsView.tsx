@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { ImportChatsSection } from '../components/ImportChatsSection.js';
 import { AboutYouSection } from './AboutYouSettings.js';
+import { ProfilesSection } from '../components/profiles/ProfilesSection.js';
 import { allowModeChange } from '../components/YoloWarning.js';
 import { CHAT_MODE_ICON, GfServerIcon, SettingsIcon } from '../gentleface-icons.js';
 import { CHAT_MODE_LABEL, AUTO_ARCHIVE_CHOICES, AUTO_ARCHIVE_DEFAULT_DAYS, autoArchiveDays, DEFAULT_GUARDRAILS, keepSecrets, promptCachingEnabled, RUN_POLICY_OPTIONS, withoutSecrets } from '@nekko-agent/shared';
@@ -278,6 +279,7 @@ export function SettingsView() {
               <ErrorBoundary label="Agent server"><AgentServerSection /></ErrorBoundary>
             </SettingsGroup>
             <SettingsGroup id="profile">
+              <ErrorBoundary label="Profiles"><ProfilesSection /></ErrorBoundary>
               <AboutYouSection settings={settings} update={update} />
             </SettingsGroup>
             <SettingsGroup id="support">

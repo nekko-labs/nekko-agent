@@ -81,7 +81,7 @@ import com.nekko.protocol.SessionSummary
  * The agent's plan as the desktop and the iPhone draw it (#2115, `PlanSheet.tsx`, PlanSheet.swift):
  * a sheet tucked behind the composer's top edge, with a touch of accent in its surface.
  *
- * Folded (the default) it is one or two lines: the step being worked (its mark, loop kind, title,
+ * Folded (the default) it is one or two lines: the step being worked (its mark, title,
  * pass and "2 of 4") and a row of chips for it. Tapping it opens the whole plan, every step with
  * its detail and chips; finished steps squeeze to their title and open or fold when tapped, except
  * the last one with results for the user (a PR, a check's evidence), which starts open. Chips are
@@ -174,8 +174,6 @@ fun PlanSheet(plan: ChatViewModel.PlanUi, mode: PlanDisplay, onMode: (PlanDispla
                     StepMark(step, plan.paused)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            // The loop kind sits in a fixed column, as on the desktop.
-                            Box(Modifier.width(52.dp)) { step.kind?.let { KindLabel(it, step.status == PlanStep.Status.ACTIVE) } }
                             Text(
                                 step.title, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 color = if (step.squeezed) p.inkSoft else p.ink,
@@ -185,7 +183,8 @@ fun PlanSheet(plan: ChatViewModel.PlanUi, mode: PlanDisplay, onMode: (PlanDispla
                             PassLabel(step)
                         }
                         AnimatedVisibility(more && shown && (!compact || step.squeezed), enter = fadeIn(tween(120)), exit = fadeOut(tween(120))) {
-                            Column(Modifier.padding(start = 60.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            // Under the title: there is no loop-kind column before it any more (#2843).
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 step.detail?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                                 if (chips) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     own?.projects.orEmpty().forEach { ProjectChip(it) }
@@ -232,7 +231,6 @@ private fun Folded(plan: ChatViewModel.PlanUi, showPrs: Boolean, onOpenChat: (St
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             StepMark(current, plan.paused)
-            current.kind?.let { KindLabel(it, current.status == PlanStep.Status.ACTIVE) }
             Text(
                 current.title, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = if (current.status == PlanStep.Status.DONE) p.inkSoft else p.ink, modifier = Modifier.weight(1f),
@@ -293,12 +291,6 @@ private fun StepMark(step: PlanStep, paused: Boolean) {
     ) { Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(13.dp)) }
 }
 
-/** The step's place in the loop: a small word before its title, in the accent while worked. */
-@Composable
-private fun KindLabel(kind: PlanStep.Kind, current: Boolean) {
-    val p = Nekko.palette
-    Text(kind.label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = if (current) p.accent else p.inkSoft, maxLines = 1)
-}
 
 /** "Pass 2": Verify sent the work back to this step. */
 @Composable

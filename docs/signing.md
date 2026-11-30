@@ -598,18 +598,37 @@ secret. The release job will continue using OIDC after the token is removed.
 same packages, so both jobs need the scope. v0.8.1 failed here with
 `404 Not Found - PUT .../@nekko-agent%2fnekkod-darwin-arm64`: npm answers 404,
 not 403, when the scope's organization does not exist or the token cannot
-write to it.
+write to it. Every tag from v0.8.1 to v0.10.1017 failed the same way (#2277),
+because the organization was never created: the registry answers
+`https://registry.npmjs.org/-/org/nekko-agent/package` with 404 "Scope not
+found". `publish-web` now checks that endpoint first and names the cause.
+`nekko-agent` on npm stays at 0.8.0 until this is done, since `publish-cli`
+waits for the engine packages it pins.
 
 One-time setup, on npmjs.com, signed in as the account that owns
 `nekko-agent`:
 
 1. Create the free organization `nekko-agent` (this is the `@nekko-agent` scope).
-2. Create a granular access token with **Read and write** on packages and on
-   the `@nekko-agent` scope (a token limited to selected packages cannot
-   create new ones), and store it as the repository secret `NPM_TOKEN`.
-3. After the first tagged release publishes them, add the same trusted
-   publisher as above to each `@nekko-agent/nekkod-*` package and to
-   `nekko-agent-local-web-ui`, then harden and revoke the token as above.
+2. Create a granular access token with **Read and write** on **All
+   packages**: `nekko-agent-local-web-ui` is a new unscoped package, and a
+   token limited to selected packages and scopes cannot create one. Replace
+   the existing `NPM_TOKEN` rather than trusting its old scopes: it has
+   never published to `@nekko-agent`. Store the new token as the
+   repository secret `NPM_TOKEN`. If the account or packages require 2FA,
+   tick **Bypass two-factor authentication**, or CI cannot publish with it.
+3. Re-run the failed jobs of the latest tagged release run. It publishes the
+   four `@nekko-agent/nekkod-*` packages, `nekko-agent-local-web-ui` and then
+   the CLI.
+4. Add the same trusted publisher as above to each `@nekko-agent/nekkod-*`
+   package and to `nekko-agent-local-web-ui` (and to `nekko-agent` if it has
+   none), then harden and revoke the token as above. A trusted publisher can
+   only be added once the package exists, and a new one must see a successful
+   publish within 2 days or it expires, so add them shortly before the next
+   tag.
+
+Do step 4 before January 2027: npm then removes direct publishing with
+granular access tokens, so after that date the token path can only stage a
+publish and only OIDC can publish from CI.
 
 Re-running a failed release is safe: each publish skips a version that is
 already on npm.

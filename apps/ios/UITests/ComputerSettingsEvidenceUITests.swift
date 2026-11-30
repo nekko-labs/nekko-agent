@@ -14,6 +14,21 @@ final class ComputerSettingsEvidenceUITests: XCTestCase {
         attach(app, "computer-list")
     }
 
+    func testGeneralMenuKeepsExitActionsInSettings() {
+        let app = launch(["-uiTestGeneralMenuEvidence"])
+        let menu = app.buttons["chats.menu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 10))
+        menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(app.buttons["Computers"].waitForExistence(timeout: 5))
+        if baseline {
+            XCTAssertTrue(app.buttons["chats.menu.safety"].exists)
+        } else {
+            XCTAssertFalse(app.buttons["chats.menu.safety"].exists)
+            XCTAssertFalse(app.buttons["Sign out or disconnect"].exists)
+        }
+        attach(app, "general-computer-menu")
+    }
+
     func testModelsEvidenceAndFilters() {
         let app = launch()
         openComputer(app)
@@ -64,6 +79,31 @@ final class ComputerSettingsEvidenceUITests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertEqual(toggle.value as? String, "0")
         attach(app, "computer-disconnected")
+    }
+
+    func testComputerSignOutStaysOnItsPageAndConfirms() {
+        let app = launch()
+        openComputer(app)
+        let signOut = app.buttons["safety.signOut"]
+        scrollTo(signOut, in: app.collectionViews.firstMatch)
+        XCTAssertTrue(signOut.waitForExistence(timeout: 10), "the computer page keeps its sign-out action")
+        signOut.tap()
+        XCTAssertTrue(app.buttons["Sign out this phone"].waitForExistence(timeout: 5), "the destructive confirmation appears")
+        attach(app, "computer-sign-out-confirmation")
+    }
+
+    func testCloudProfileSignOutConfirms() throws {
+        if baseline { throw XCTSkip("The confirmation is a new surface") }
+        let app = XCUIApplication()
+        app.launchArguments = ["-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-uiTestReset", "YES",
+                               "-theme", "computer", "-AppleLanguages", "(en)", "-uiTestCloudProfileEvidence"]
+        app.launch()
+        let signOut = app.buttons["cloud.signOut"]
+        XCTAssertTrue(signOut.waitForExistence(timeout: 10), "Profile keeps the account sign-out action")
+        signOut.tap()
+        XCTAssertTrue(app.staticTexts["Sign out of Nekko Cloud?"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["cloud.signOut.confirm"].exists)
+        attach(app, "cloud-profile-sign-out-confirmation")
     }
 
     func testServiceOptInAndRestartConfirmation() throws {

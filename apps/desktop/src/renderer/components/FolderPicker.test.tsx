@@ -39,6 +39,35 @@ describe('composer folder picker', () => {
     } finally { useStore.setState({ settings: prev.settings, sessions: prev.sessions }); }
   });
 
+  it('names supporting folders as such once the primary is cleared (#2403)', () => {
+    const prev = useStore.getState();
+    useStore.setState({ settings: { ...prev.settings, workspaces: folders } as any, sessions: [{ id: 's', supportingWorkspaceIds: ['a'] } as any] });
+    try {
+      const plain = renderToStaticMarkup(<FolderPicker sessionId="s" session={null} onChange={() => {}} />);
+      expect(plain).toContain('>Supporting: nekko-agent<');
+      expect(plain).toContain('Primary folder: none');
+      const summary = renderToStaticMarkup(<FolderPicker sessionId="s" session={null} selectedSummary onChange={() => {}} />);
+      expect(summary).toContain('Environment: Supporting: nekko-agent');
+      expect(summary).not.toContain('>No folder<');
+    } finally { useStore.setState({ settings: prev.settings, sessions: prev.sessions }); }
+  });
+
+  it('says clearing the primary keeps the folders, and "No folder" only when there are none (#2403)', () => {
+    const menu = (chat: React.ComponentProps<typeof FolderPickerMenu>['chat']) => renderToStaticMarkup(
+      <FolderPickerMenu folders={folders} chat={chat} onPick={() => {}} onClear={() => {}} onAdd={() => {}} onRemove={() => {}} />);
+    for (const chat of [{ workspaceId: 'a' }, { supportingWorkspaceIds: ['b'] }]) {
+      const out = menu(chat);
+      expect(out).toContain('>No main folder<');
+      expect(out).toContain('Keep the folders as supporting only');
+      expect(out).not.toContain('>No folder<');
+    }
+    for (const chat of [null, {}, { supportingWorkspaceIds: ['gone'] }]) {
+      const out = menu(chat);
+      expect(out).toContain('>No folder<');
+      expect(out).toContain('No working directory');
+    }
+  });
+
   it('lists a folder saved twice (any case or trailing slash) once', () => {
     const prev = useStore.getState();
     const dupes = [...folders, { id: 'c', name: 'code', path: 'C:\\Users\\p\\code', addedAt: 0 }, { id: 'd', name: 'code', path: 'c:\\users\\p\\code\\', addedAt: 0 }];

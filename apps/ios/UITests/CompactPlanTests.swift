@@ -16,6 +16,14 @@ final class CompactPlanTests: XCTestCase {
         image.name = "compact-plan-composer"
         image.lifetime = .keepAlways
         add(image)
+        // The plan open: titles in one column, no Build/Verify/Ship words before them (#2843).
+        app.buttons["chat.planFolded"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["chat.planStep.compare"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Verify"].exists, "the loop kind is not drawn")
+        let open = XCTAttachment(screenshot: app.screenshot())
+        open.name = "compact-plan-open"
+        open.lifetime = .keepAlways
+        add(open)
     }
 
     func testCompactRowsAndHistory() {

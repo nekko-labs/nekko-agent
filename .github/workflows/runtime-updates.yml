@@ -23,21 +23,21 @@ jobs:
       matrix:
         runtime: [llama, diffusion]
     steps:
-      - name: Check runtime updater App credentials
+      - name: Check Nekko App credentials
         env:
-          APP_CLIENT_ID: ${{ vars.RUNTIME_UPDATE_APP_CLIENT_ID }}
-          APP_PRIVATE_KEY: ${{ secrets.RUNTIME_UPDATE_APP_PRIVATE_KEY }}
+          APP_CLIENT_ID: ${{ vars.NEKKO_APP_CLIENT_ID || vars.RUNTIME_UPDATE_APP_CLIENT_ID }}
+          APP_PRIVATE_KEY: ${{ vars.NEKKO_APP_CLIENT_ID && secrets.NEKKO_APP_PRIVATE_KEY || secrets.RUNTIME_UPDATE_APP_PRIVATE_KEY }}
         run: |
           if [ -z "$APP_CLIENT_ID" ] || [ -z "$APP_PRIVATE_KEY" ]; then
-            echo "::error::Configure RUNTIME_UPDATE_APP_CLIENT_ID and RUNTIME_UPDATE_APP_PRIVATE_KEY for an App installed only on this repository."
+            echo "::error::Configure NEKKO_APP_CLIENT_ID and NEKKO_APP_PRIVATE_KEY for the nekko-agent App (decision 0130)."
             exit 1
           fi
       - name: Create repository-scoped App token
         id: app-token
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1
         with:
-          client-id: ${{ vars.RUNTIME_UPDATE_APP_CLIENT_ID }}
-          private-key: ${{ secrets.RUNTIME_UPDATE_APP_PRIVATE_KEY }}
+          client-id: ${{ vars.NEKKO_APP_CLIENT_ID || vars.RUNTIME_UPDATE_APP_CLIENT_ID }}
+          private-key: ${{ vars.NEKKO_APP_CLIENT_ID && secrets.NEKKO_APP_PRIVATE_KEY || secrets.RUNTIME_UPDATE_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
           permission-contents: write

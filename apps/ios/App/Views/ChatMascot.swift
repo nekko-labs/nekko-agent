@@ -80,7 +80,6 @@ struct ChatMascot: View {
 /// The desktop's greeting cat (GreetingNekko.tsx): a face peeking over the new chat's
 /// composer, its paws on the box's top edge. Tapping laughs locally.
 struct GreetingCat: View {
-    @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @State private var laughing = false
@@ -100,7 +99,7 @@ struct GreetingCat: View {
         } label: {
             TimelineView(.animation(minimumInterval: 0.12, paused: !laughing || motionDisabled || scenePhase != .active)) { timeline in
                 let lifted = Int(timeline.date.timeIntervalSinceReferenceDate * 8) % 2 == 0
-                drawing
+                GreetingCatFace(happy: laughing)
                     .offset(y: laughing && !motionDisabled && scenePhase == .active && lifted ? -3 : 0)
             }
             .contentShape(Rectangle())
@@ -118,7 +117,16 @@ struct GreetingCat: View {
         }
     }
 
-    private var drawing: some View {
+}
+
+/// Shared over-the-edge head and paws. `eyeOffset` moves the gaze without moving the paws.
+struct GreetingCatFace: View {
+    @Environment(\.palette) private var palette
+    var happy = false
+    var blink = false
+    var eyeOffset: CGFloat = 0
+
+    var body: some View {
         Canvas { context, size in
             // The desktop's 32 x 30 viewBox.
             context.scaleBy(x: size.width / 32, y: size.height / 30)
@@ -137,15 +145,15 @@ struct GreetingCat: View {
             head.clip(to: Path(CGRect(x: 0, y: 0, width: 32, height: 25)))
             head.fill(face, with: .color(palette.surface))
             head.stroke(face, with: .color(palette.ink), style: StrokeStyle(lineWidth: 2, lineJoin: .miter))
-            // Eyes glance down at the message box; no colored mouth or nose.
+            // No colored mouth or nose.
             for x in [11, 20] {
-                if laughing {
+                if happy {
                     head.stroke(polygon([(CGFloat(x) - 1, 17), (CGFloat(x) + 1, 15), (CGFloat(x) + 3, 17)]), with: .color(palette.ink), lineWidth: 1)
                 } else {
-                    head.fill(Path(CGRect(x: x, y: 16, width: 2, height: 3)), with: .color(palette.ink))
+                    head.fill(Path(CGRect(x: CGFloat(x), y: 16 + eyeOffset + (blink ? 1 : 0), width: 2, height: blink ? 1 : 3)), with: .color(palette.ink))
                 }
             }
-            if laughing {
+            if happy {
                 head.fill(Path(CGRect(x: 14, y: 20, width: 4, height: 3)), with: .color(palette.ink))
             }
             // Flip around the edge (y = 25), putting the small toes at the bottom.
