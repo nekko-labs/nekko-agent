@@ -54,7 +54,7 @@ export function placeTip(anchor: TipBox, tip: { width: number; height: number },
  * `overflow: hidden` panel can clip it. Measures itself after mounting, then
  * fades in and moves 4px out from the anchor.
  */
-export function TipBubble({ id, anchor, side, instant, className = '', interactive = false, onPointerEnter, onPointerLeave, children }: {
+export function TipBubble({ id, anchor, side, instant, className = '', interactive = false, role = 'tooltip', label, onPointerEnter, onPointerLeave, children }: {
   id: string;
   /** Returns the box to sit beside, read once the bubble has a size. */
   anchor: () => TipBox | null;
@@ -63,6 +63,8 @@ export function TipBubble({ id, anchor, side, instant, className = '', interacti
   className?: string;
   /** A tip the pointer may move onto (scrollable details); others ignore the pointer. */
   interactive?: boolean;
+  role?: 'tooltip' | 'dialog';
+  label?: string;
   onPointerEnter?: () => void;
   onPointerLeave?: () => void;
   children: React.ReactNode;
@@ -78,7 +80,7 @@ export function TipBubble({ id, anchor, side, instant, className = '', interacti
   }, [anchor, side, children]);
   if (typeof document === 'undefined') return null;
   return createPortal(
-    <div ref={tip} id={id} role="tooltip" className={`hover-tip${className ? ` ${className}` : ''}`}
+    <div ref={tip} id={id} role={role} aria-label={label} className={`hover-tip${className ? ` ${className}` : ''}`}
       data-side={pos?.side ?? side} data-instant={instant || undefined} data-interactive={interactive || undefined}
       onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave}
       style={pos ? { left: pos.left, top: pos.top } : { left: -9999, top: -9999, visibility: 'hidden' }}>

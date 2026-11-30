@@ -404,12 +404,14 @@ extension RelayClientTests {
     func testANewChallengeRestartsTheWaitForTheWelcome() async throws {
         let relay = FakeRelay(key: key, known: ["dev-1"])
         relay.silent = true
-        let (c, r) = client(relay, handshakeTimeout: 0.4)
+        // Each sleep stays 0.4-0.5s under the timeout, so a slow CI runner cannot fire it,
+        // while the two together outlast the first wait (1.1s against 1.0s).
+        let (c, r) = client(relay, handshakeTimeout: 1.0)
         c.connect()
-        await sleep(0.25)
+        await sleep(0.5)
         let conn = try XCTUnwrap(relay.sync { relay.current })
         conn.challenge()
-        await sleep(0.25)
+        await sleep(0.6)
         XCTAssertEqual(relay.sync { relay.urls.count }, 1, "the second HELLO has its own time")
         XCTAssertEqual(relay.sync { relay.hellos.count }, 2)
         await waitForDials(relay, 2)
