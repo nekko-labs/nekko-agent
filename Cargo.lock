@@ -2436,6 +2436,7 @@ dependencies = [
  "icu_normalizer",
  "if-addrs",
  "libc",
+ "nekko-acp",
  "nekko-agent",
  "nekko-appconfig",
  "nekko-automation",

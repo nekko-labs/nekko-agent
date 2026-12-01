@@ -191,6 +191,8 @@ impl Table {
             handler!(|ctx, channel, args| crate::claude_policy::plan_usage_route(ctx, &args).await),
         );
         t.add(&["claude:backgroundTasks"], handler!(|ctx, channel, args| Ok(ctx.turns.harness.background_tasks())));
+        // The agent apps this computer can run in a chat over ACP, and whether each is installed.
+        t.add(&["acp:apps"], handler!(|ctx, channel, args| Ok(crate::turns::agent_app::list_apps())));
         t.add(
             &["claude:codeStatus"],
             handler!(|ctx, channel, args| crate::claude_policy::code_status_route(ctx, &args).await),
@@ -837,6 +839,7 @@ impl Table {
                     && let Some(id) = args.first().and_then(Value::as_str)
                 {
                     ctx.turns.harness.close(id).await;
+                    ctx.turns.agent_apps.close(id).await;
                     ctx.turns.secrets.forget(id);
                 }
                 let closing = channel == "session:delete"

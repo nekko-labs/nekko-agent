@@ -222,11 +222,11 @@ pub(crate) const CLOUD_ONLY_REFUSAL: &str =
 /// `providerEndpoint` and `offlineProviderAllowed`, shared with the workflow engine (nekko-turn).
 pub(crate) use nekko_turn::providers::{cloud_provider_allowed, offline_provider_allowed, provider_endpoint};
 
-/// Whether a turn may run on this provider: one with a valid endpoint, or
-/// Claude Agent (`claude-code`), which runs the user's own Claude Code and has
-/// no URL at all.
+/// Whether a turn may run on this provider: one with a valid endpoint, or an
+/// external agent (Claude Agent, an agent app over ACP), which runs the user's
+/// own copy of the app and has no URL at all.
 pub(crate) fn turn_provider_allowed(provider: &Value) -> bool {
-    s(provider, "kind") == "claude-code" || provider_endpoint(provider).is_some()
+    nekko_agent::is_external_agent_kind(s(provider, "kind")) || provider_endpoint(provider).is_some()
 }
 
 /// `clampMaxOutputTokens`: no limit unless the user set one (unset, 0 or not
@@ -537,6 +537,10 @@ async fn admit(
     crate::claude_policy::ensure_auth_status(ctx, &provider).await;
     if let Err(refusal) = ctx.claude_policy.gate_turn(&provider, &opts) {
         return ended(ctx, &session_id, refusal.message).await;
+    }
+    // The same for an agent app: its policy row decides whether it may run unattended.
+    if let Err(message) = crate::turns::agent_app::gate_turn(&provider, &opts) {
+        return ended(ctx, &session_id, &message).await;
     }
     let Some(mut session) = session else { return ended(ctx, &session_id, "Session not found.").await };
     if nekko_js::truthy(session.get("claudeCodeSubagent")) {
@@ -987,6 +991,8 @@ mod tests {
         assert!(provider_endpoint(&p("mystery", "http://x")).is_none());
         assert!(provider_endpoint(&p("claude-code", "")).is_none());
         assert!(turn_provider_allowed(&p("claude-code", "")));
+        assert!(provider_endpoint(&p("acp-agent", "")).is_none());
+        assert!(turn_provider_allowed(&p("acp-agent", "")));
         assert!(!turn_provider_allowed(&p("mystery", "http://x")));
         assert!(turn_provider_allowed(&p("openai", "https://api.openai.com/v1")));
     }

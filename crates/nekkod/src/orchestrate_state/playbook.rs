@@ -209,7 +209,7 @@ impl Catalog {
             }
             // Ollama Cloud likewise has no fixed list; its tags match the local family rules.
             OpenaiCompat => Self::Compat,
-            ClaudeCode => return None,
+            ClaudeCode | AcpAgent => return None,
         })
     }
 
