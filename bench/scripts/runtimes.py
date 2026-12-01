@@ -97,6 +97,24 @@ NEKKO_DATA_DIR = Path(os.environ.get("NEKKO_BENCH_DATA_DIR", HOME / ".nekko/nekk
 NEKKO_ENGINE_PORT = int(os.environ.get("NEKKO_ENGINE_PORT", "11500"))
 NEKKO_ENGINE_DIR = Path(os.environ.get("NEKKO_ENGINE_DIR", NEKKO_DATA_DIR / "engine/win-x64-cuda"))
 OLLAMA_EXE = os.environ.get("OLLAMA_EXE", str(HOME / "AppData/Local/Programs/Ollama/ollama.exe"))
+# Basalt (jesdga95/basalt, what-if engine for #3495): the release archive with its
+# venv, its packs, and the CUDA 13 runtime DLLs it needs on PATH (llama.cpp's cudart zip).
+BASALT_DIR = Path(os.environ.get("BASALT_DIR", HOME / "code/nekko-agent/.scratch/basalt"))
+BASALT_APP = BASALT_DIR / "app" / "basalt-v0.6.0-windows-x64"
+BASALT_CUDA = Path(os.environ.get("BASALT_CUDA", HOME / "code/nekko-agent/.scratch/llama-b12900/bin"))
+BASALT_PORT = 8097
+# GPU memory anything other than the runtime under test may hold (the desktop
+# takes about 2.4 GB); above it a run waits rather than measure a crowded card.
+GPU_FREE_LIMIT_MIB = int(os.environ.get("BENCH_GPU_LIMIT_MIB", "6000"))
+
+# Nekko engine load settings per variant, saved as the model's preset before loading.
+#   nekko          what Nekko ships (no preset: the engine's own defaults)
+#   nekko-matched  the others' settings: f16 cache, llama.cpp's default batches, no drafting
+#   nekko-opt      the best from engine_sweep.py (per model, `nekko_opt_preset`)
+NEKKO_PRESETS = {
+    "nekko": {},
+    "nekko-matched": {"speculative": False, "kvCacheDtype": "f16", "batchSize": 2048, "ubatchSize": 512},
+}
 
 
 @dataclass
@@ -219,13 +237,87 @@ def unload_everything() -> None:
     lmstudio_unload_all()
     llama_server_stop()
     vllm_stop()
+    basalt_stop()
     time.sleep(3)
 
 
-def load_nekko(model: str) -> Endpoint:
+def wait_for_gpu(limit_mib: int = GPU_FREE_LIMIT_MIB, max_wait_s: float = 8 * 3600) -> None:
+    """Wait until nothing else holds the card (another app's model, a browser's
+    WebGPU work): a crowded card measures the crowd, not the runtime."""
+    t0 = time.time()
+    said = 0.0
+    while (used := gpu_used_mib()) > limit_mib:
+        if time.time() - said > 600:
+            print(f"waiting: the GPU holds {used} MiB outside the benchmark (limit {limit_mib}); "
+                  "close what is using it and the run continues", flush=True)
+            said = time.time()
+        if time.time() - t0 > max_wait_s:
+            raise RuntimeError(f"the GPU stayed above {limit_mib} MiB for {max_wait_s / 3600:.0f} h")
+        time.sleep(30)
+
+
+def nekko_api(channel: str, *args) -> object:
+    """One call to the Nekko daemon's API (the one `nekko_env` pins)."""
+    env = nekko_env()
+    req = urllib.request.Request(f"{env['NEKKO_URL']}/api/{channel}", data=json.dumps({"args": list(args)}).encode(),
+                                 headers={"Content-Type": "application/json",
+                                          "Authorization": f"Bearer {env['NEKKO_TOKEN']}"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return json.loads(r.read() or b"null")
+
+
+def load_nekko(model: str, variant: str = "nekko") -> Endpoint:
     m = MODELS[model]
+    preset = NEKKO_PRESETS.get(variant)
+    if preset is None:
+        preset = m.get("nekko_opt_preset")
+        if preset is None:
+            raise RuntimeError(f"{model} has no nekko_opt_preset yet (run engine_sweep.py first)")
+    nekko_api("engine:saveModelPreset", m["nekko"], preset)
     nekko("local", "load", m["nekko"], "--ctx", str(CTX), "--ttl", "14400", timeout=900)
-    return Endpoint("nekko", f"http://127.0.0.1:{NEKKO_ENGINE_PORT}/v1", m["nekko"], "nekko-engine")
+    return Endpoint(variant, f"http://127.0.0.1:{NEKKO_ENGINE_PORT}/v1", m["nekko"], "nekko-engine")
+
+
+_BASALT: subprocess.Popen | None = None
+
+
+def basalt_stop() -> None:
+    global _BASALT
+    if _BASALT is not None:
+        subprocess.run(["taskkill", "/PID", str(_BASALT.pid), "/T", "/F"], capture_output=True)
+        _BASALT = None
+    run(["powershell", "-NoProfile", "-Command",
+         f"Get-NetTCPConnection -State Listen -LocalPort {BASALT_PORT} -ErrorAction SilentlyContinue | "
+         "ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }"], check=False)
+
+
+def load_basalt(model: str) -> Endpoint:
+    """Basalt with its defaults for the pack (fp16 cache, its drafters on), the
+    same context as the others, one slot. Its pack is its own NVFP4 build, so
+    the weights are not the GGUF's."""
+    global _BASALT
+    m = MODELS[model]
+    if not m.get("basalt_pack"):
+        raise RuntimeError(f"Basalt has no pack for {model}")
+    cfg = {"version": 2,
+           "models": [{"model": str(BASALT_DIR / "models" / m["basalt_pack"]), "alias": m["ollama"],
+                       "max-context": CTX, "parallel": 1}],
+           "server": {"host": "127.0.0.1", "port": BASALT_PORT}}
+    cfg_path = BASALT_DIR / "bench_config.json"
+    cfg_path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+    env = {**os.environ, "PATH": str(BASALT_CUDA) + os.pathsep + os.environ.get("PATH", "")}
+    log = open(BASALT_DIR / "bench-basalt.log", "w", encoding="utf-8")
+    _BASALT = subprocess.Popen([str(BASALT_APP / "bin" / "basalt.exe"), "serve", "--config", str(cfg_path)],
+                               cwd=BASALT_APP, env=env, stdout=log, stderr=subprocess.STDOUT,
+                               creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+    deadline = time.time() + 900
+    while not up(f"http://127.0.0.1:{BASALT_PORT}/v1/models"):
+        if _BASALT.poll() is not None:
+            raise RuntimeError(f"basalt exited ({_BASALT.returncode}); see {log.name}")
+        if time.time() > deadline:
+            raise RuntimeError("basalt did not come up")
+        time.sleep(2)
+    return Endpoint("basalt", f"http://127.0.0.1:{BASALT_PORT}/v1", m["ollama"], "bench-basalt")
 
 
 def load_ollama(model: str) -> Endpoint:
@@ -267,7 +359,7 @@ def load_llama_server(model: str, extra: tuple[str, ...] = ()) -> Endpoint:
         if time.time() > deadline:
             raise RuntimeError("llama-server did not become healthy")
         time.sleep(1)
-    return Endpoint("llama-server", f"http://127.0.0.1:{LLAMA_SERVER_PORT}/v1", m["ollama"], "")
+    return Endpoint("llama-server", f"http://127.0.0.1:{LLAMA_SERVER_PORT}/v1", m["ollama"], "bench-llama-server")
 
 
 def load_llama_server_mtp(model: str) -> Endpoint:
@@ -290,7 +382,7 @@ def vllm_stop() -> None:
         time.sleep(10)
 
 
-def load_vllm(model: str) -> Endpoint:
+def load_vllm(model: str, spec: bool = False) -> Endpoint:
     """vLLM in Docker Desktop (it has no Windows build), GPU passed through.
     Every setting is vLLM's default except the context (same as the others) and
     the tool-call and reasoning parsers, without which an agent cannot call
@@ -305,6 +397,10 @@ def load_vllm(model: str) -> Endpoint:
            "-p", f"127.0.0.1:{VLLM_PORT}:8000", "-v", f"{VLLM_HF_HOME}:/root/.cache/huggingface:ro",
            "-e", "HF_HUB_OFFLINE=1", VLLM_IMAGE, m["vllm"], "--served-model-name", m["ollama"],
            "--max-model-len", str(CTX), "--enable-auto-tool-choice", *m["vllm_args"]]
+    if spec:
+        if not m.get("vllm_spec"):
+            raise RuntimeError(f"no vLLM drafting set up for {model}")
+        cmd += ["--speculative-config", json.dumps(m["vllm_spec"])]
     run(cmd, timeout=300)
     deadline = time.time() + 1500  # first start compiles CUDA graphs
     while not up(f"http://127.0.0.1:{VLLM_PORT}/health"):
@@ -315,17 +411,41 @@ def load_vllm(model: str) -> Endpoint:
         if time.time() > deadline:
             raise RuntimeError("vLLM did not become healthy")
         time.sleep(5)
-    return Endpoint("vllm", f"http://127.0.0.1:{VLLM_PORT}/v1", m["ollama"], "")
+    return Endpoint("vllm-mtp" if spec else "vllm", f"http://127.0.0.1:{VLLM_PORT}/v1", m["ollama"], "bench-vllm")
 
 
-LOADERS = {"nekko": load_nekko, "ollama": load_ollama, "lmstudio": load_lmstudio, "llama-server": load_llama_server,
-           "llama-server-mtp": load_llama_server_mtp, "vllm": load_vllm}
+LOADERS = {"nekko": load_nekko, "nekko-matched": lambda m: load_nekko(m, "nekko-matched"),
+           "nekko-opt": lambda m: load_nekko(m, "nekko-opt"),
+           "ollama": load_ollama, "lmstudio": load_lmstudio, "llama-server": load_llama_server,
+           "llama-server-mtp": load_llama_server_mtp, "vllm": load_vllm, "vllm-mtp": lambda m: load_vllm(m, True),
+           "basalt": load_basalt}
+
+# Where each runtime serves (OpenClaw and DeepSeek Harness configs, Nekko Agent providers).
+RUNTIME_URLS = {"nekko": f"http://127.0.0.1:{NEKKO_ENGINE_PORT}/v1",
+                "nekko-matched": f"http://127.0.0.1:{NEKKO_ENGINE_PORT}/v1",
+                "nekko-opt": f"http://127.0.0.1:{NEKKO_ENGINE_PORT}/v1",
+                "ollama": "http://127.0.0.1:11434/v1", "lmstudio": f"http://127.0.0.1:{LMSTUDIO_PORT}/v1",
+                "llama-server": f"http://127.0.0.1:{LLAMA_SERVER_PORT}/v1",
+                "llama-server-mtp": f"http://127.0.0.1:{LLAMA_SERVER_PORT}/v1",
+                "vllm": f"http://127.0.0.1:{VLLM_PORT}/v1", "vllm-mtp": f"http://127.0.0.1:{VLLM_PORT}/v1",
+                "basalt": f"http://127.0.0.1:{BASALT_PORT}/v1"}
+
+# Nekko Agent providers the isolated bench daemon needs to reach the other servers.
+BENCH_PROVIDERS = [
+    {"id": "ollama-local", "kind": "ollama", "label": "Ollama (bench)", "baseUrl": "http://127.0.0.1:11434", "enabled": True},
+    {"id": "lmstudio-x", "kind": "lmstudio", "label": "LM Studio (bench)", "baseUrl": f"http://127.0.0.1:{LMSTUDIO_PORT}/v1", "enabled": True},
+    {"id": "bench-llama-server", "kind": "openai-compat", "label": "llama-server (bench)",
+     "baseUrl": f"http://127.0.0.1:{LLAMA_SERVER_PORT}/v1", "enabled": True},
+    {"id": "bench-vllm", "kind": "vllm", "label": "vLLM (bench)", "baseUrl": f"http://127.0.0.1:{VLLM_PORT}/v1", "enabled": True},
+    {"id": "bench-basalt", "kind": "openai-compat", "label": "Basalt (bench)", "baseUrl": f"http://127.0.0.1:{BASALT_PORT}/v1", "enabled": True},
+]
 
 
 def exclusive(runtime: str, model: str) -> tuple[Endpoint, dict]:
     """Unload everything, load `model` on `runtime` only. Returns the endpoint
     and a state record (GPU memory before/after, GPU processes)."""
     unload_everything()
+    wait_for_gpu()
     before = gpu_used_mib()
     t0 = time.time()
     ep = LOADERS[runtime](model)

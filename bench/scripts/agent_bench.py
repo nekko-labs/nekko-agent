@@ -135,25 +135,28 @@ VERIFIERS = {"fix-bug": v_fix_bug, "rename": v_rename, "csv-report": v_csv_repor
 
 
 def openclaw_config(path: Path, model: str) -> None:
-    """One pinned OpenClaw config with a provider per runtime, same model."""
+    """One pinned OpenClaw config with a provider per runtime, same model, plus
+    OpenClaw's own Ollama provider on Ollama's native API (`openclaw-native`),
+    the way OpenClaw's onboarding sets Ollama up (docs.openclaw.ai/providers/ollama)."""
     m = rt.MODELS[model]
+    def entry(mid: str, extra: dict | None = None) -> dict:
+        e = {"id": mid, "name": mid, "reasoning": True, "input": ["text"],
+             "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},
+             "contextWindow": rt.CTX, "contextTokens": rt.CTX, "maxTokens": 8192}
+        return e | (extra or {})
     def provider(base: str, mid: str) -> dict:
         return {"baseUrl": base, "apiKey": "none", "api": "openai-completions", "timeoutSeconds": TIMEOUT,
-                "models": [{"id": mid, "name": mid, "api": "openai-completions", "reasoning": True,
-                            "input": ["text"], "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},
-                            "contextWindow": rt.CTX, "contextTokens": rt.CTX, "maxTokens": 8192,
-                            "compat": {"supportsUsageInStreaming": True, "supportsTools": True}}]}
-    cfg = {"models": {"providers": {
-        "bench-nekko": provider(f"http://127.0.0.1:{rt.NEKKO_ENGINE_PORT}/v1", m["nekko"]),
-        "bench-ollama": provider("http://127.0.0.1:11434/v1", m["ollama"]),
-        "bench-lmstudio": provider(f"http://127.0.0.1:{rt.LMSTUDIO_PORT}/v1", m["ollama"]),
-        "bench-vllm": provider(f"http://127.0.0.1:{rt.VLLM_PORT}/v1", m["ollama"]),
-    }}}
-    path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+                "models": [entry(mid, {"api": "openai-completions",
+                                       "compat": {"supportsUsageInStreaming": True, "supportsTools": True}})]}
+    providers = {f"bench-{r}": provider(url, m["nekko"] if r.startswith("nekko") else m["ollama"])
+                 for r, url in rt.RUNTIME_URLS.items()}
+    providers["ollama"] = {"baseUrl": "http://127.0.0.1:11434", "apiKey": "ollama-local", "api": "ollama",
+                           "timeoutSeconds": TIMEOUT, "models": [entry(m["ollama"], {"params": {"num_ctx": rt.CTX}})]}
+    path.write_text(json.dumps({"models": {"providers": providers}}, indent=2), encoding="utf-8")
 
 
-def run_openclaw(ws: Path, prompt: str, ep: rt.Endpoint, cfg: Path, log: Path) -> dict:
-    model = f"bench-{ep.runtime}/{ep.model_id}"
+def run_openclaw(ws: Path, prompt: str, ep: rt.Endpoint, cfg: Path, log: Path, native: bool = False) -> dict:
+    model = f"ollama/{ep.model_id}" if native else f"bench-{ep.runtime}/{ep.model_id}"
     cmd = [rt.which("openclaw"), "agent", "exec", "--config", str(cfg), "--cwd", str(ws), "--model", model,
            "--json", "--timeout", str(TIMEOUT), prompt]
     t0 = time.perf_counter()
@@ -326,6 +329,7 @@ def main() -> None:
                 "versions": rt.runtime_versions(), "scripts": {"commit": commit},
                 "settings": {"nekko": "chat --new --approve yolo, default thinking",
                              "openclaw": "agent exec --config <pinned> --json, default thinking and tool mode",
+                             "openclaw-native": "the same, through OpenClaw's bundled Ollama provider on Ollama's native API (num_ctx 65536)",
                              "dsh": "dsh headless --json --permission-mode workspace-write --approval-policy never, "
                                     "bench overlay (agents/dsh-bench-patch.yml), own DSH_HOME, telemetry off"},
                 "runtimes": {}}
@@ -353,6 +357,10 @@ def main() -> None:
                     log = out / "logs" / f"{ws.name}.log"
                     if harness == "openclaw":
                         rec = run_openclaw(ws, prompt, ep, cfg, log)
+                    elif harness == "openclaw-native":
+                        if runtime != "ollama":
+                            raise SystemExit("openclaw-native runs on ollama only")
+                        rec = run_openclaw(ws, prompt, ep, cfg, log, native=True)
                     elif harness == "dsh":
                         rec = run_dsh(ws, prompt, ep, log)
                     else:

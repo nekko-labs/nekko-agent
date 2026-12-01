@@ -173,8 +173,7 @@ def main() -> None:
     unknown = [n for n in names if n not in all_cfg]
     if unknown:
         raise SystemExit(f"unknown configs {unknown}; known: {list(all_cfg)}")
-    if rt.gpu_used_mib() > 6000:
-        raise SystemExit(f"GPU already holds {rt.gpu_used_mib()} MiB; unload other runtimes first")
+    rt.wait_for_gpu()
 
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     out = ROOT / "runs" / f"{stamp}-sweep{('-' + args.name) if args.name else ''}-{args.build}-{args.model}"
@@ -195,6 +194,7 @@ def main() -> None:
         flags = all_cfg[name]
         print(f"== {name}: {' '.join(flags) or '(defaults)'}", flush=True)
         rec: dict = {"flags": flags}
+        rt.wait_for_gpu()
         try:
             p = start(args.build, args.model, flags, out / f"server-{name}.log")
         except RuntimeError as e:
