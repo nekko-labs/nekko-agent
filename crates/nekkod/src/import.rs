@@ -165,7 +165,8 @@ pub fn import(store: &nekko_store::SessionStore, request: &Value) -> Result<Valu
         Err(e) => {
             // Taken back out whole. If that fails too, the folder still says `applying`, so the
             // next start tries again.
-            if roll_back(store, &batch, now).is_ok() {
+            // Once more if it fails (a file held open a moment), then left `applying` for the next start.
+            if roll_back(store, &batch, now).or_else(|_| roll_back(store, &batch, now)).is_ok() {
                 abandon(&folder);
             }
             return Err(e);
@@ -327,6 +328,12 @@ fn read_state(folder: &std::path::Path) -> Option<Value> {
     serde_json::from_str(&std::fs::read_to_string(folder.join("state.json")).ok()?).ok()
 }
 
+/// Whether a batch's state can't be read right now although it is there (a file held open):
+/// such a folder is left for the next start rather than taken for one with nothing to recover.
+fn state_held(folder: &std::path::Path) -> bool {
+    std::fs::read(folder.join("state.json")).is_err_and(|e| e.kind() != std::io::ErrorKind::NotFound)
+}
+
 /// At start, before any channel is served: every import the daemon stopped in the middle of is
 /// taken back out (its staged chats, and any it had moved in already) and kept as interrupted, so
 /// the person sees it and can retry it. Returns how many were rolled back.
@@ -337,6 +344,9 @@ pub fn recover(store: &nekko_store::SessionStore) -> usize {
     for entry in entries.flatten() {
         let folder = entry.path();
         let batch = entry.file_name().to_string_lossy().into_owned();
+        if batch_folder(store, &batch).is_some() && state_held(&folder) {
+            continue;
+        }
         let Some(mut state) = read_state(&folder).filter(|_| batch_folder(store, &batch).is_some()) else {
             let _ = std::fs::remove_dir_all(&folder);
             continue;
@@ -482,6 +492,34 @@ mod tests {
 
         assert_ne!(a, b);
         assert!(valid_batch(&a) && valid_batch(&b), "{a} {b}");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// A batch whose state can't be read right now (a file held open on Windows) is left for the
+    /// next start: deleting it would lose the only record that the batch was cut short.
+    #[cfg(unix)]
+    #[test]
+    fn a_cut_short_batch_whose_state_cannot_be_read_now_is_left_for_the_next_start() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("nekkod-recover-held-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sessions")).unwrap();
+        let store = nekko_store::SessionStore::new(&dir);
+        let folder = staging_root(&store).join("b_1a_00ff00ff");
+        write_state(&folder, &json!({ "state": APPLYING, "importedAt": 1 })).unwrap();
+        let state = folder.join("state.json");
+        std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let held_out = std::fs::read_to_string(&state).is_err(); // root reads anything
+
+        recover(&store);
+
+        std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o644)).unwrap();
+        if held_out {
+            assert_eq!(read_state(&folder).unwrap()["state"], APPLYING, "still there, still applying");
+        }
+        let stray = staging_root(&store).join("b_2b_00ff00ff");
+        std::fs::create_dir_all(stray.join(CHATS)).unwrap();
+        recover(&store);
+        assert!(!stray.exists(), "a folder with no state at all is removed");
         std::fs::remove_dir_all(dir).ok();
     }
 
