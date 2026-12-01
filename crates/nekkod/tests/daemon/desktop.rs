@@ -497,3 +497,56 @@ async fn the_host_boot_work_runs_here_and_the_relay_and_listing_report_their_sta
     assert!(!desk.root.join("user-data/bin").exists());
     drop(d);
 }
+
+/// Start a desktop daemon with no NEKKO_DATA_DIR and wait for its API server.
+async fn start_without_link_env(desk: &Desk) -> (Daemon, u16) {
+    let port = free_port();
+    desk.settings(json!({ "apiServer": { "port": port, "token": API_TOKEN } }));
+    let d = desk.start(&[("NEKKO_DATA_DIR", None)]);
+    until("the API server listening", Duration::from_secs(15), || async {
+        let s = post(d.port, "apiServer:status", json!([]), Some(TOKEN)).await;
+        (s.1["running"] == true).then_some(())
+    })
+    .await;
+    (d, port)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_on_another_data_dir_leaves_the_default_cli_link_alone() {
+    // A development app or a test on its own data directory, with the home's
+    // default link already published by the real app (#3803).
+    let desk = Desk::new("link-other-dir");
+    let default_dir = desk.home.join(".nekko/nekko-agent");
+    std::fs::create_dir_all(&default_dir).unwrap();
+    let apps = json!({ "url": "http://127.0.0.1:1439", "token": "the-apps-token", "enabled": true, "pid": 1 });
+    std::fs::write(default_dir.join("cli-link.json"), apps.to_string()).unwrap();
+
+    let (d, _) = start_without_link_env(&desk).await;
+    // Publication follows the listener closely (#2039); give it ample time to (wrongly) happen.
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let link: Value = serde_json::from_str(&std::fs::read_to_string(default_dir.join("cli-link.json")).unwrap()).unwrap();
+    assert_eq!(link, apps, "the real app's link was replaced");
+    quit(d);
+    let link: Value = serde_json::from_str(&std::fs::read_to_string(default_dir.join("cli-link.json")).unwrap()).unwrap();
+    assert_eq!(link, apps, "shutting down replaced the real app's link");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_on_the_default_data_dir_publishes_the_cli_link_without_nekko_data_dir() {
+    let mut desk = Desk::new("link-default-dir");
+    desk.data = desk.home.join(".nekko/nekko-agent");
+    std::fs::create_dir_all(desk.data.join("sessions")).unwrap();
+
+    let (d, port) = start_without_link_env(&desk).await;
+    let at = desk.data.clone();
+    let wait = Desk { root: desk.root.join("unused"), data: at.clone(), link_dir: at, home: desk.home.clone() };
+    let link = wait
+        .wait_link(
+            &json!({ "url": format!("http://127.0.0.1:{port}"), "token": API_TOKEN, "enabled": true, "pid": d.child.id() }),
+            Duration::from_secs(15),
+        )
+        .await
+        .unwrap();
+    assert_eq!(link["pid"], d.child.id());
+    quit(d);
+}
