@@ -1,6 +1,7 @@
 // Isolated renderer; run through layout-evidence-integration.cjs.
 const { app, BrowserWindow, session } = require('electron');
 const assert = require('node:assert/strict');
+const writeGif = require('./evidence-gif.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const out = process.env.NEKKO_INTEGRATION_OUT;
@@ -17,7 +18,8 @@ app.whenReady().then(async () => {
   session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
   const win = new BrowserWindow({ width: 960, height: 760, useContentSize: true, x: -10000, y: -10000, show: false, focusable: false, webPreferences: { offscreen: true, sandbox: true, contextIsolation: true, backgroundThrottling: false } });
   const run = script => win.webContents.executeJavaScript(script, true);
-  const shot = async name => fs.writeFileSync(path.join(out, `${name}.png`), (await win.capturePage(undefined, { stayHidden: true })).toPNG());
+  const capture = async () => (await win.capturePage(undefined, { stayHidden: true })).toPNG();
+  const shot = async name => fs.writeFileSync(path.join(out, `${name}.png`), await capture());
   const wait = async expression => {
     for (let i = 0; i < 60; i++) { if (await run(`Boolean(${expression})`)) return; await sleep(50); }
     throw new Error(`Timed out: ${expression}`);
@@ -48,6 +50,7 @@ app.whenReady().then(async () => {
       const f = layoutFixture, installs = [];
       f.settings.prompts = [{id:'weekly', name:'weekly review', body:'Summarize the week and list the next steps.'}];
       f.bridge.listInstalledSkills = async () => [...installs];
+      f.bridge.listExternalSkills = async () => ['write-notes', 'check-types', 'accessibility', 'document', 'refactor', 'summarize', 'triage', 'verify'].map((name) => ({id:'fixture:' + name, name, description:'Check the project and report the findings.', template:'Report what you find.'}));
       f.bridge.installSkill = async (id, target, skill) => {
         installs.push({skillId:id, target, skill, installedAt:Date.now()});
         return {ok:true, installed:installs};
@@ -75,6 +78,62 @@ app.whenReady().then(async () => {
       await run(`${plus}.click()`);
       await sleep(100);
       await shot(`prompt-plus-${width}-${before ? 'before' : 'after'}`);
+      const skills = `document.querySelector('[role="menu"][aria-label="Skills"]')`;
+      const skillRow = before ? `document.querySelector('[role="menuitem"][aria-haspopup="menu"]')` : `document.querySelector('[aria-controls^="attach-skills-"], [data-attach-section="skills"] > button')`;
+      await run(`${skillRow}.click()`);
+      await wait(skills);
+      await sleep(220);
+      await shot(`plus-skills-${width}-${before ? 'before' : 'after'}`);
+      if (!before) {
+        const list = `${skills}.querySelector('.overflow-y-auto')`;
+        const metrics = await run(`(() => {
+          const rect = ${skills}.getBoundingClientRect();
+          return { max: parseFloat(getComputedStyle(${list}).maxHeight), scrollable: ${list}.scrollHeight > ${list}.clientHeight, left: rect.left, right: rect.right, top: rect.top };
+        })()`);
+        assert.equal(metrics.max, 320, JSON.stringify(metrics));
+        assert.ok(metrics.scrollable && metrics.left >= 0 && metrics.right <= width && metrics.top >= 0, JSON.stringify(metrics));
+        await run(`${list}.scrollTop = ${list}.scrollHeight`);
+        assert.ok(await run(`${list}.scrollTop > 0`));
+        assert.ok(await run(`Boolean(${button(skills, 'Add skill')})`));
+
+        const promptRow = `document.querySelector('[data-attach-section="prompts"] > button')`;
+        const prompts = `document.querySelector('[role="menu"][aria-label="Saved prompts"]')`;
+        if (width === 960) {
+          const point = el => run(`(() => { const r = (${el}).getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }; })()`);
+          const move = async el => win.webContents.sendInputEvent({ type: 'mouseMove', ...await point(el) });
+          const frames = [await capture()];
+          await move(promptRow);
+          await wait(prompts);
+          for (let i = 0; i < 6; i++) { frames.push(await capture()); await sleep(40); }
+          await move(`${prompts}.querySelector('button')`);
+          await sleep(180);
+          assert.ok(await run(`Boolean(${prompts})`), 'Panel stays open across the seam');
+          frames.push(await capture());
+          writeGif(path.join(out, 'plus-menu-hover.gif'), frames, 14);
+        } else {
+          await run(`${promptRow}.click()`);
+          await wait(prompts);
+          await wait(`!${skills}`);
+        }
+        await shot(`plus-saved-prompts-${width}-after`);
+        assert.ok(await run(`${prompts}.getBoundingClientRect().right <= innerWidth`));
+        await run(`${prompts}.querySelector('button').focus(); document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+        await wait(`!${prompts}`);
+        assert.ok(await run(`document.activeElement === ${promptRow}`));
+        await run(`${promptRow}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+        await wait(`${plus}.getAttribute('aria-expanded') === 'false'`);
+        assert.ok(await run(`document.activeElement === ${plus}`));
+        await type('Keep my draft.');
+        await run(`${plus}.click()`);
+        await wait(promptRow);
+        await run(`${promptRow}.click()`);
+        await wait(prompts);
+        await run(`${prompts}.querySelector('button').click()`);
+        await wait(`${editor}.value === 'Keep my draft.\\nSummarize the week and list the next steps.'`);
+        assert.ok(await run(`document.activeElement === ${editor} && !layoutFixture.lastSend`));
+        await run(`${editor}.focus(); document.execCommand('selectAll'); document.execCommand('delete')`);
+        continue;
+      }
       await run(`${plus}.click()`);
     }
     if (before) {
