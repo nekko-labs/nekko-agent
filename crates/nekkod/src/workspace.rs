@@ -716,8 +716,12 @@ async fn remove_folder(ctx: &Ctx, id: &str) -> Result<Value, String> {
     let affected: Vec<String> = blocking({
         let store = store.clone();
         move || {
+            // Only chats whose file mentions the folder's id can use it: the rest
+            // are searched as bytes and never parsed. Parsing every transcript
+            // took minutes on a large store, long enough that the CLI looked
+            // hung and a caller that gave up left the folder in place (#3804).
             store
-                .list()
+                .list_containing(&wid)
                 .into_iter()
                 .filter(|s| {
                     s.get("workspaceId").and_then(Value::as_str) == Some(wid.as_str())
