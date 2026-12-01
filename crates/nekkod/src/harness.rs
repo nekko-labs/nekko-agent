@@ -646,6 +646,20 @@ pub fn decide(
     rules: &[nekko_tools::GuardrailRule],
     roots: &[PathBuf],
 ) -> Decision {
+    decide_as("Claude Code", mode, tool, input, rules, roots)
+}
+
+/// [`decide`] for another external agent: `subject` is how its prompts name it
+/// ("OpenCode wants to run a command."). An agent app's calls are classified
+/// as the Claude Code tool they stand for (`Bash`, `Edit`).
+pub fn decide_as(
+    subject: &str,
+    mode: &str,
+    tool: &str,
+    input: &serde_json::Value,
+    rules: &[nekko_tools::GuardrailRule],
+    roots: &[PathBuf],
+) -> Decision {
     use nekko_tools::Action;
     let ask = |reason: String, sev: &'static str| Decision::Ask { reason, severity: sev };
     // Nekko's own watch: it only schedules a wake-up of this chat and grants
@@ -679,7 +693,7 @@ pub fn decide(
         if d.action == Action::Deny {
             return Decision::Deny(format!("Blocked by a guardrail rule ({}).", why.unwrap_or_else(|| "deny".into())));
         }
-        let reason = why.unwrap_or_else(|| "Claude Code wants to run a command.".into());
+        let reason = why.unwrap_or_else(|| format!("{subject} wants to run a command."));
         let sev = severity(d.severity);
         return match mode {
             "guardrails" if d.action == Action::Allow => Decision::Allow,
@@ -702,19 +716,17 @@ pub fn decide(
         return match mode {
             "yolo" => Decision::Allow,
             "guardrails" if ours && git => ask(
-                format!("Claude Code wants to change git configuration, which can name programs git runs: {path}"),
+                format!("{subject} wants to change git configuration, which can name programs git runs: {path}"),
                 "high",
             ),
             "guardrails" if ours => Decision::Allow,
-            _ if !ours => {
-                ask(format!("Claude Code wants to change a file outside this chat's folders: {path}"), "high")
-            }
-            _ => ask(format!("Claude Code wants to change {path}."), "medium"),
+            _ if !ours => ask(format!("{subject} wants to change a file outside this chat's folders: {path}"), "high"),
+            _ => ask(format!("{subject} wants to change {path}."), "medium"),
         };
     }
     match mode {
         "yolo" => Decision::Allow,
-        _ => ask(format!("Claude Code wants to use {tool}."), "medium"),
+        _ => ask(format!("{subject} wants to use {tool}."), "medium"),
     }
 }
 

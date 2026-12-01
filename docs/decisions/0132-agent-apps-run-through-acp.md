@@ -33,3 +33,9 @@ Option 2 runs apps inside chats. Option 3 stays as the fallback every app gets o
 - An app whose ACP support is a preview (Droid, Copilot CLI, DeepSeek Harness) is marked preview in the UI until a real session passes our ACP itest.
 - When an app changes its config schema (OpenCode V1 to V2 is the live case), only its writer and catalog row change.
 - The catalog is `packages/shared/src/agent-apps.ts`. Its facts carry a read date and an `unverified` list, which each phase settles before it ships the part that depends on them.
+
+## Update (#3776): our own ACP client, no SDK crate
+
+The layer that runs apps in chats is `crates/nekko-acp`, a small JSON-RPC client over the child's stdio written against the protocol text, not the `agent-client-protocol` crate this record first named. On 2026-12-01 that crate was 5.6.1 (Apache-2.0) and built its connection around closures on its own executor and its own process spawner, with protocol v1 and v2 types behind builders. The client needs what it does not give: Nekko's process handling (Windows `.cmd` shims, `taskkill /T` as the Stop fallback), requests answered from concurrent tasks so a permission waiting on a person never blocks the stream, and tolerant parsing, since every app differs at the protocol's edges (the first three apps tried disagreed on what `session/new` returns). The wire is newline JSON and about a dozen methods. The crate adds no third-party dependency, so there is nothing to record under the third-party runbook. If the protocol outgrows this, swapping in the SDK touches `nekko-acp` only.
+
+The daemon launches an app by catalog id from a table in `nekko-acp` (`catalog.rs`), not from a command in the provider's settings: anything that can write settings (a synced profile, a pasted export) must not be able to run a program as the user. A test in `packages/shared` fails when the table and `packages/shared/src/agent-apps.ts` drift.

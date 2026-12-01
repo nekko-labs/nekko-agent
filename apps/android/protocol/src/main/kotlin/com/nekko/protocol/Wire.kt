@@ -68,9 +68,9 @@ object Channels {
     /** Save or forget a folder on the computer (signed Changes); forgetting never deletes files. */
     const val WORKSPACE_ADD_BY_PATH = "workspace:addByPath"
     const val WORKSPACE_REMOVE = "workspace:remove"
-    /** The connected GitHub or GitLab account's repositories (read; an optional search), decision 0133. */
+    /** The connected GitHub or GitLab account's repositories (read; an optional search), decision 0134. */
     const val REPOS_LIST = "repos:list"
-    /** Clone, or reuse, a repository on the computer and save it as a folder (a signed Change), decision 0133. */
+    /** Clone, or reuse, a repository on the computer and save it as a folder (a signed Change), decision 0134. */
     const val REPOS_CLONE = "repos:clone"
     /** Set a chat's supporting folders (a signed Change); the primary is not settable from a phone. */
     const val SESSION_SET_SUPPORTING_WORKSPACES = "session:setSupportingWorkspaces"

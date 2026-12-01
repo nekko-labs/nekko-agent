@@ -128,7 +128,7 @@ describe('saved folders from a phone', () => {
   }
 });
 
-describe('repositories from a phone (decision 0133)', () => {
+describe('repositories from a phone (decision 0134)', () => {
   const repo = { provider: 'github', id: '1', fullName: 'acme/app', cloneUrl: 'https://github.com/acme/app.git', webUrl: 'https://github.com/acme/app', defaultBranch: 'main', private: true, description: 'App', updatedAt: '2026-12-01T00:00:00Z' };
 
   it('lists the account\'s repositories as a read, with an optional bounded search', async () => {

@@ -381,7 +381,12 @@ async fn bash(call: &ToolCall, ctx: &ToolContext) -> Outcome {
         if let (Some(sid), Some(log)) = (session(ctx), ctx.command_log.as_ref())
             && !text.is_empty()
         {
-            log.append(sid, workspace_id.as_deref(), &sanitize_for_terminal(text));
+            let sanitized = sanitize_for_terminal(text);
+            log.append(sid, workspace_id.as_deref(), &sanitized);
+            // Per-call event so the transcript card can stream this command's output.
+            if let Some(call_id) = ctx.tool_call_id.as_deref() {
+                log.append_for_call(sid, call_id, &sanitized);
+            }
         }
     };
     // The chat's secrets never reach the Agent commands terminal (#2594).

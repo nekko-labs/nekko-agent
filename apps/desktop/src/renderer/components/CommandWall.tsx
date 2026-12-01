@@ -53,7 +53,6 @@ import { foldWindow, growWindow, mostOverlapping, outerSide, slideWindow, type B
 import { ChatPane } from './ChatPane.js';
 import { FilePane } from './FilePane.js';
 import { ExplorerPane } from './ExplorerPane.js';
-import { WorkingSubagents } from './WorkingSubagents.js';
 import { FocusIcon } from '../gentleface-icons.js';
 import { agentStatusOfLane, type AgentStatus } from './WorkspaceCard.js';
 import { wakeSourcesOf } from '../views/agentPanelView.js';
@@ -879,7 +878,6 @@ export function CommandWall({
     // Parked at the hero's size, so at its density too: nothing in the window changes when it comes back.
     const density = densityOf(parked && geometry.hero ? geometry.hero : pane.id);
     const logsOpen = logsPane?.id === pane.id && !logsClosing && !logsOverlay;
-    const subagents = session ? childrenOf.get(session.id) : undefined;
     const snap = snapping && pane.id !== snapHero;
     const entering = enteringPane.current === pane.id;
     const lifted = lift?.paneId === pane.id;
@@ -893,7 +891,7 @@ export function CommandWall({
       entering, leaving,
       pane, title, session, terminal, project?.name, projects.length > 1, status?.label, status?.live, needsYou, agentStatus,
       flashing, selected, n, box?.x, box?.y, box?.width, box?.height, parked, hero, focusedChat, folded, showCompanions,
-      inDeck, fullSurface, density, logsOpen, snap, workspaces, lifted, pickable, wallArrangement(state.layout), state.root, subagents, running, pending,
+      inDeck, fullSurface, density, logsOpen, snap, workspaces, lifted, pickable, wallArrangement(state.layout), state.root,
     ];
     return <WallLeaf key={pane.id} deps={deps} render={() => {
       const companions = pane.kind === 'chat' ? workspaceCompanions(workspaces, pane.refId) : [];
@@ -1006,8 +1004,6 @@ export function CommandWall({
               })}
             </div>
           </div>
-          {/* With a plan, the plan sheet carries the sub-agents on their steps. */}
-          {session && !session.agentPlan?.length && <WorkingSubagents children={subagents ?? []} running={running} pending={pending} onOpen={(id) => { const { setState, onSelect } = live.current; setState((s) => openWallPane(s, 'chat', id)); onSelect(id); }} />}
         </PaneFrame></>}
       </div>
       );

@@ -19,6 +19,11 @@ const FAILURE = "You've hit your usage limit.";
 const EXPIRED = 'chatgpt 401: { "error": { "message": "Provided authentication token is expired. Please try signing in again.", "type": "invalid_request_error", "code": "token_expired", "param": null }, "status": 401 }';
 const chatgpt = { ...provider, kind: 'chatgpt', baseUrl: 'https://chatgpt.com/backend-api/codex', label: 'ChatGPT', tokenKey: 'fixture-token' };
 const openaiKey = { ...provider, kind: 'openai', baseUrl: 'https://api.openai.com/v1', label: 'OpenAI', auth: 'key' };
+// What the harness says for Claude Code's authentication_failed (crates/nekko-harness/src/map.rs).
+const SIGNED_OUT = 'Claude Code is not signed in. Open a terminal, run `claude` and sign in with /login, then send your message again.';
+const claudeCode = { ...provider, kind: 'claude-code', baseUrl: '', label: 'Claude subscription', auth: undefined, claudeCode: { account: 'work' } };
+// Claude Code's login as the fake status reads it; `claudeLogin()` signs it in.
+let claudeLoggedIn = false;
 
 function makeSession(afterMessageId: string) {
   const call = { id: 'c1', name: 'grep', input: { pattern: 'swipe' } };
@@ -45,6 +50,14 @@ const bridge: any = {
   nextAgentWatchAt: async () => null,
   updateSettings: async (patch: any) => ({ ...useStore.getState().settings, ...patch }),
   setSessionOptions: async (id: string, patch: any) => { calls.push({ id, patch }); record = { ...record, ...patch }; return record; },
+  getClaudeCodeStatus: async (providerId: string, account?: string) => {
+    calls.push({ status: [providerId, account] });
+    return claudeLoggedIn
+      ? { installed: true, version: '2.1.333', loggedIn: true, auth: 'subscription', email: 'philip@example.com', subscriptionType: 'max' }
+      : { installed: true, version: '2.1.333', loggedIn: false };
+  },
+  createTerminal: async (opts: any) => { calls.push({ createTerminal: opts }); return { id: 'term-signin', title: opts.title, cwd: '', shell: 'fixture', status: 'running' }; },
+  runInTerminal: async (id: string, command: string) => { calls.push({ runInTerminal: [id, command] }); },
 };
 Object.assign(window, { nekko: new Proxy(bridge, { get(target, key: string) { if (key in target) return target[key]; if (key.startsWith('on')) return () => () => {}; return () => Promise.resolve(null); } }) });
 
@@ -69,6 +82,9 @@ function Fixture() {
     running: () => { const { turnFailure: _, ...s } = makeSession('t1'); open({ ...s, activeRun: { startedAt: at } }); },
     // A refused sign-in: a subscription signs in again in place, a key goes to Models.
     expired: () => { const s = makeSession('t1'); open({ ...s, turnFailure: { ...s.turnFailure, message: EXPIRED } }, chatgpt); },
+    // Claude Code signed out (#3782): Sign in again runs its login in a terminal under the notice.
+    claudeSignedOut: () => { claudeLoggedIn = false; const s = makeSession('t1'); open({ ...s, providerId: 'fixture', turnFailure: { ...s.turnFailure, message: SIGNED_OUT } }, claudeCode); },
+    claudeLogin: () => { claudeLoggedIn = true; },
     badKey: () => { const s = makeSession('t1'); open({ ...s, turnFailure: { ...s.turnFailure, message: 'openai 401: Incorrect API key provided (invalid_api_key)' } }, openaiKey); },
     view: () => useStore.getState().view,
     reopen: () => open(record),

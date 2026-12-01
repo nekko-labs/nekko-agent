@@ -50,7 +50,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * The connected GitHub and GitLab repositories (#2415, decision 0133): search, pick one, and it is
+ * The connected GitHub and GitLab repositories (#2415, decision 0134): search, pick one, and it is
  * cloned on the computer (or reused) and added to this chat's folders. The phone cannot connect a
  * provider or choose the repositories folder, so those cases say to do it on the computer.
  *

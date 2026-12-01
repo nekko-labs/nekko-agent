@@ -121,7 +121,7 @@ public enum RepoCloneResult: Equatable, Sendable {
     }
 }
 
-/// Said when no repositories folder is chosen: the phone cannot set it (decision 0133).
+/// Said when no repositories folder is chosen: the phone cannot set it (decision 0134).
 public struct RepoFolderNeeded: Error, LocalizedError, Equatable, Sendable {
     public let suggested: String?
     public init(suggested: String? = nil) { self.suggested = suggested }

@@ -11,16 +11,35 @@ const STARDUST_GRAINS = 14;
 /** Rows tagged with this attribute (holding the chat id) get the exit. */
 export const ARCHIVE_ROW_ATTR = 'data-archive-row';
 
+/**
+ * A sidebar group tagged with this leaves the panel once its last card goes
+ * (a status or date group, unless empty groups are shown). Archiving that
+ * last card folds the whole group, heading and all, so the panel below slides
+ * up instead of jumping when the heading disappears (#2187).
+ */
+export const LEAVES_WHEN_EMPTY_ATTR = 'data-leaves-when-empty';
+const CARD_SELECTOR = '[data-agent-card]';
+
+/** The group this row's exit should fold too: one that leaves when empty, with no other card staying in it. */
+export function leavingGroup(row: HTMLElement): HTMLElement | null {
+  const group = row.closest?.<HTMLElement>(`[${LEAVES_WHEN_EMPTY_ATTR}]`);
+  if (!group || group.dataset.leaving) return null;
+  const staying = [...group.querySelectorAll<HTMLElement>(CARD_SELECTOR)]
+    .some((card) => card !== row && !row.contains(card) && !card.dataset.archiving && !card.closest('[data-archiving]'));
+  return staying ? null : group;
+}
+
 export function findArchiveRow(sessionId: string): HTMLElement | null {
   return document.querySelector<HTMLElement>(`[${ARCHIVE_ROW_ATTR}="${CSS.escape(sessionId)}"]`);
 }
 
 /**
- * Plays the archive exit on a sidebar row while `archive` runs in parallel,
- * so the engine work overlaps the animation instead of waiting for it. The row
+ * Plays the archive exit on a sidebar row, then runs `archive`, so the panel
+ * cannot drop the row (or its group) before the exit has played. The row
  * closes to the left, stardust drifts out of where it vanished, and its height
- * collapses so the rows below slide up into its place. If `archive` reports
- * failure the row is put back as it was.
+ * collapses so the rows below slide up into its place. When it was the last
+ * card of a group that leaves when empty, the group folds with it. If
+ * `archive` reports failure the row (and its group) is put back as it was.
  */
 export async function archiveWithExit(row: HTMLElement | null, archive: () => Promise<boolean>): Promise<void> {
   if (!row || row.dataset.archiving || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -32,9 +51,6 @@ export async function archiveWithExit(row: HTMLElement | null, archive: () => Pr
   const rect = row.getBoundingClientRect();
   const computed = getComputedStyle(row);
 
-  // Kick the engine work off immediately; the animation plays over it, not before it.
-  const archiving = archive();
-
   const close = row.animate(
     [
       { clipPath: 'inset(0 0 0 0 round 8px)', opacity: 1 },
@@ -45,18 +61,28 @@ export async function archiveWithExit(row: HTMLElement | null, archive: () => Pr
   await settled(close, ROW_CLOSE_MS);
   scatterStardust(rect);
 
-  const collapse = row.animate(
+  // The last card of a group that is about to go: fold the group, heading included,
+  // so its heading does not vanish in one frame after the row has slid away.
+  const group = leavingGroup(row);
+  if (group) group.dataset.leaving = 'true';
+  const target = group ?? row;
+  const box = group ? group.getBoundingClientRect() : rect;
+  const style = group ? getComputedStyle(group) : computed;
+  const collapse = target.animate(
     [
-      { height: `${rect.height}px`, marginTop: computed.marginTop, marginBottom: computed.marginBottom, overflow: 'hidden' },
-      { height: '0px', marginTop: '0px', marginBottom: '0px', overflow: 'hidden' },
+      { height: `${box.height}px`, marginTop: style.marginTop, marginBottom: style.marginBottom, opacity: 1, overflow: 'hidden' },
+      { height: '0px', marginTop: '0px', marginBottom: '0px', opacity: group ? 0 : 1, overflow: 'hidden' },
     ],
     { duration: ROW_COLLAPSE_MS, delay: 60, easing: EASE_OUT, fill: 'forwards' },
   );
   await settled(collapse, ROW_COLLAPSE_MS + 60);
 
+  // Archive once the exit has played. Started together, a quick engine took the
+  // row (and its group's heading) off the panel mid-exit, so the panel jumped
+  // anyway (#2187). The exit is about half a second.
   let done = false;
   try {
-    done = await archiving;
+    done = await archive();
   } finally {
     // Archived rows are unmounted by now; a failed one comes back.
     if (!done) {
@@ -64,9 +90,22 @@ export async function archiveWithExit(row: HTMLElement | null, archive: () => Pr
       collapse.cancel();
       row.style.pointerEvents = '';
       delete row.dataset.archiving;
+      if (group) delete group.dataset.leaving;
     }
   }
+  // The panel drops the folded group once the archive lands. Should it stay
+  // after all (a view change mid-exit), open it again rather than leave it at no height.
+  if (done && group) {
+    window.setTimeout(() => {
+      if (!group.isConnected) return;
+      collapse.cancel();
+      delete group.dataset.leaving;
+    }, GROUP_SETTLE_MS);
+  }
 }
+
+/** How long the panel has to drop an emptied group before its fold is undone. */
+export const GROUP_SETTLE_MS = 600;
 
 /**
  * An animation's end, or its scheduled end if the page stops painting (a
