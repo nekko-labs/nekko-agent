@@ -43,6 +43,6 @@ it from the engine status (`setEngineBackend`) so its readouts match.
   the Metal measurement.
 - **MTP on every backend.** LM Studio does, and it is likely to help on a Mac,
   but it is unmeasured there: left for a Mac run.
-- **Re-plan presets saved with q8_0.** Would move already-downloaded models to
-  f16 at once, but cannot tell a planner-written q8_0 from one the user chose.
-  Left as a follow-up.
+- **Re-plan every preset saved with q8_0.** Would also override a q8_0 the
+  user chose. Instead only presets the planner wrote are planned again: they
+  still carry `budgetFraction`, which the load drawer never saves (2026-12-01).
