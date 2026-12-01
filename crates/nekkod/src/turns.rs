@@ -2081,12 +2081,22 @@ impl Turns {
                     let harness = Arc::downgrade(&self.harness);
                     let hub = lock(&self.wakes).get(&session_id).map(|(_, hub)| hub.clone());
                     let id = session_id.clone();
-                    child.on_background_change(move |n, watchers, names| {
+                    child.on_background_change(move |n, watchers, items| {
                         if let Some(h) = harness.upgrade() {
                             h.note_background(&id, n, watchers);
                         }
                         if let Some(hub) = &hub {
-                            let event = json!({ "type": "claude_code_background", "sessionId": id, "tasks": n, "names": names });
+                            // names: backward-compat list of non-agent descriptions
+                            let names: Vec<&str> = items.iter()
+                                .filter_map(|i| i["name"].as_str())
+                                .collect();
+                            let event = json!({
+                                "type": "claude_code_background",
+                                "sessionId": id,
+                                "tasks": n,
+                                "names": names,
+                                "items": items,
+                            });
                             hub.publish("agent:event", event, false);
                         }
                     });
