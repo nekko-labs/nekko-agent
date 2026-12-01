@@ -16,6 +16,10 @@ implemented, planned and unverified capabilities, security boundaries and device
 verification limitations, see the [native iOS specification](../../spec/phone/native-ios-app.md).
 Removing Expo does not claim full native parity or complete outstanding device tests.
 
+## Usage and hardware at a glance
+
+On **Chats**, the floating bottom panel shows fleet usage from the existing **Usage and limits** data together with live CPU, memory, GPU and loaded-model readings from the active computer. Use its two detail buttons for the full Usage and Monitors screens. Collapse it with the left chevron to leave a tab on the left edge; that choice stays on this iPhone. Offline usage is labelled last known, and unavailable hardware is never shown as zero. This source capability is not a release claim; see the [panel specification](../../spec/phone/iphone-floating-usage-and-hardware-panel.md) for current verification status.
+
 ## Direct cloud text chats (no computer)
 
 Use **Settings → Models on this iPhone → Add a provider**, or choose **This iPhone** in New chat’s Run on menu and add a provider from its model picker. Bring your own provider API key; subscriptions are not API credentials. Direct chats have no tools, photos or sync. See the [setup and troubleshooting guide](docs/direct-cloud-chat.md).
