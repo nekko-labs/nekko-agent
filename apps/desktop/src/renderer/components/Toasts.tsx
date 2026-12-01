@@ -1,6 +1,6 @@
 import React from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { useStore } from '../store.js';
+import { useStore, type Toast } from '../store.js';
 
 const COLOR = { info: 'var(--info)', error: 'var(--danger)', success: 'var(--success)' };
 
@@ -11,7 +11,12 @@ const COLOR = { info: 'var(--info)', error: 'var(--danger)', success: 'var(--suc
  * dismissed toast fades down briefly before it goes.
  */
 export function Toasts() {
-  const { toasts, dismissToast } = useStore(useShallow((s) => ({ toasts: s.toasts, dismissToast: s.dismissToast })));
+  const { toasts, dismissToast, runToastAction } = useStore(useShallow((s) => ({ toasts: s.toasts, dismissToast: s.dismissToast, runToastAction: s.runToastAction })));
+  return <ToastList toasts={toasts} dismissToast={dismissToast} runToastAction={runToastAction} />;
+}
+
+/** The stack itself, from the toasts it is given (the store's, in the app). */
+export function ToastList({ toasts, dismissToast, runToastAction }: { toasts: Toast[]; dismissToast: (id: string) => void; runToastAction: (id: string) => void }) {
   if (toasts.length === 0) return null;
   return (
     // On a phone the stack spans the screen above the tab bar; from sm up it is
@@ -32,6 +37,17 @@ export function Toasts() {
             <span key={t.count} aria-label={`${t.count} times`} className="fade-in shrink-0 text-sm leading-snug tabular-nums text-ink-faint">
               ×{t.count}
             </span>
+          )}
+          {t.action && (
+            // Undo and the like (#2406): its own button, so clicking the toast still just closes it.
+            <button
+              type="button"
+              data-toast-action
+              className="-my-0.5 shrink-0 cursor-pointer rounded px-1.5 py-0.5 text-sm font-medium leading-snug text-accent hover:bg-surface-2"
+              onClick={(e) => { e.stopPropagation(); runToastAction(t.id); }}
+            >
+              {t.action}
+            </button>
           )}
           {t.kind === 'error' && (
             <button
