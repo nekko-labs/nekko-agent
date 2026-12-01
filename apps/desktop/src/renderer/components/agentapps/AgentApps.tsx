@@ -13,6 +13,9 @@ const hostPlatform = () => (typeof navigator === 'undefined' ? '' : navigator.pl
 /** What each config-file app's dialog offers beyond the models: making Nekko's model its default. */
 const DEFAULT_TOGGLE: Record<string, string> = {
   openclaw: "Make Nekko's model OpenClaw's default",
+  codex: "Make Nekko's model Codex's default",
+  opencode: "Make Nekko's model OpenCode's default",
+  'qwen-code': "Make Nekko's model Qwen Code's model",
 };
 
 /** Where an app opens: a project Nekko already knows, or a folder picked here. */

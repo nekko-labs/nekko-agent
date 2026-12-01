@@ -151,7 +151,7 @@ export const AGENT_APPS: readonly AgentAppDef[] = [
       key: 'model_providers.nekko',
     },
     mark: 'codex',
-    unverified: ['codex-acp install command'],
+    unverified: ['codex-acp install command', 'a provider with no key (Nekko writes neither env_key nor a token)', 'the Windows config path (CODEX_HOME defaults to ~/.codex)'],
   },
   {
     id: 'openclaw',
@@ -200,7 +200,7 @@ export const AGENT_APPS: readonly AgentAppDef[] = [
       key: 'provider.nekko',
     },
     mark: 'opencode',
-    unverified: ['npm package name', 'config schema differs between OpenCode V1 and V2'],
+    unverified: ['npm package name (the curl script installs V2)', 'config schema differs between OpenCode V1 and V2: Nekko writes V1 and refuses a V2 config', 'a command that tells V1 from V2', 'the Windows config path'],
   },
   {
     id: 'hermes',
@@ -249,7 +249,7 @@ export const AGENT_APPS: readonly AgentAppDef[] = [
       key: 'customModels[]',
     },
     preview: true,
-    unverified: ['Windows install', 'ACP mode beyond the launch flag', 'license'],
+    unverified: ['Windows install', 'ACP mode beyond the launch flag', 'license', 'how a custom model becomes the default (Nekko adds the models and leaves the default alone)'],
   },
   {
     id: 'pi',
@@ -307,7 +307,7 @@ export const AGENT_APPS: readonly AgentAppDef[] = [
     chat: { kind: 'acp', command: ['cline', '--acp'] },
     models: { kind: 'none' },
     mark: 'cline',
-    unverified: ['provider id and config file for a custom OpenAI-compatible endpoint'],
+    unverified: ['provider id and providers.json schema for a custom OpenAI-compatible endpoint (`cline auth -p <id> -k <key> -m <model> -b <url>` sets one, but the id for OpenAI-compatible is not documented)'],
   },
   {
     id: 'copilot',
@@ -354,7 +354,7 @@ export const AGENT_APPS: readonly AgentAppDef[] = [
       key: 'llm-pi-ai.config.providers.nekko',
     },
     preview: true,
-    unverified: ['native Windows support', 'default DSH_HOME'],
+    unverified: ['native Windows support', 'default DSH_HOME (~/.dsh, %USERPROFILE%\\.dsh implied on Windows)', 'cordis.patch.yml is a list of plugin entries (`- id: llm-pi-ai`), not a mapping, and `dsh web` uses a profile named web: no writer yet'],
   },
   {
     id: 'qwen-code',

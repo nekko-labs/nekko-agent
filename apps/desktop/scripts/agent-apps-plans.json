@@ -1,0 +1,814 @@
+{
+  "codex": {
+    "app": "codex",
+    "label": "Codex CLI",
+    "action": "use-nekko",
+    "undo": false,
+    "file": "C:\\Users\\you\\.codex\\config.toml",
+    "exists": true,
+    "changed": true,
+    "summary": [
+      "Add or update the \"nekko\" provider ([model_providers.nekko]) pointing at http://127.0.0.1:11500/v1 with the Responses API.",
+      "It uses the Model Server's key as the provider's bearer token. Codex calls that option experimental and prefers an environment variable, but a terminal Nekko did not start would not have one.",
+      "Make qwen3-8b-q4_k_m on nekko Codex's default model (it was gpt-5).",
+      "Nothing else in the file changes."
+    ],
+    "backup": true,
+    "diff": {
+      "added": 8,
+      "removed": 2,
+      "hunks": [
+        {
+          "oldStart": 1,
+          "newStart": 1,
+          "lines": [
+            {
+              "t": "ctx",
+              "s": "# Codex"
+            },
+            {
+              "t": "del",
+              "s": "model = \"gpt-5\""
+            },
+            {
+              "t": "del",
+              "s": "model_provider = \"openai\""
+            },
+            {
+              "t": "add",
+              "s": "model = \"qwen3-8b-q4_k_m\""
+            },
+            {
+              "t": "add",
+              "s": "model_provider = \"nekko\""
+            },
+            {
+              "t": "ctx",
+              "s": ""
+            },
+            {
+              "t": "ctx",
+              "s": "[model_providers.work]"
+            },
+            {
+              "t": "ctx",
+              "s": "name = \"Work proxy\""
+            },
+            {
+              "t": "ctx",
+              "s": "base_url = \"https://llm.example.test/v1\""
+            },
+            {
+              "t": "ctx",
+              "s": "env_key = \"WORK_KEY\""
+            },
+            {
+              "t": "ctx",
+              "s": "wire_api = \"responses\""
+            },
+            {
+              "t": "add",
+              "s": ""
+            },
+            {
+              "t": "add",
+              "s": "[model_providers.nekko]"
+            },
+            {
+              "t": "add",
+              "s": "name = \"Nekko\""
+            },
+            {
+              "t": "add",
+              "s": "base_url = \"http://127.0.0.1:11500/v1\""
+            },
+            {
+              "t": "add",
+              "s": "wire_api = \"responses\""
+            },
+            {
+              "t": "add",
+              "s": "experimental_bearer_token = \"••••••••\""
+            },
+            {
+              "t": "ctx",
+              "s": ""
+            },
+            {
+              "t": "ctx",
+              "s": "[projects.\"/code/nekko-agent\"]"
+            },
+            {
+              "t": "ctx",
+              "s": "trust_level = \"trusted\""
+            }
+          ]
+        }
+      ]
+    },
+    "fingerprint": "8997b0fd8a999aaf"
+  },
+  "opencode": {
+    "app": "opencode",
+    "label": "OpenCode",
+    "action": "use-nekko",
+    "undo": false,
+    "file": "C:\\Users\\you\\.config\\opencode\\opencode.json",
+    "exists": true,
+    "changed": true,
+    "summary": [
+      "Add or update the \"nekko\" provider (provider.nekko) pointing at http://127.0.0.1:11500/v1 with 2 models.",
+      "It uses the Model Server's API key.",
+      "Make nekko/qwen3-8b-q4_k_m OpenCode's default model (it was anthropic/claude-sonnet-4).",
+      "This is OpenCode V1's config schema. Nothing else in the file changes."
+    ],
+    "backup": true,
+    "diff": {
+      "added": 18,
+      "removed": 2,
+      "hunks": [
+        {
+          "oldStart": 1,
+          "newStart": 1,
+          "lines": [
+            {
+              "t": "ctx",
+              "s": "{"
+            },
+            {
+              "t": "ctx",
+              "s": "  // OpenCode"
+            },
+            {
+              "t": "ctx",
+              "s": "  \"$schema\": \"https://opencode.ai/config.json\","
+            },
+            {
+              "t": "del",
+              "s": "  \"model\": \"anthropic/claude-sonnet-4\","
+            },
+            {
+              "t": "add",
+              "s": "  \"model\": \"nekko/qwen3-8b-q4_k_m\","
+            },
+            {
+              "t": "ctx",
+              "s": "  \"provider\": {"
+            },
+            {
+              "t": "del",
+              "s": "    \"work\": { \"npm\": \"@ai-sdk/openai-compatible\", \"options\": { \"baseURL\": \"https://llm.example.test/v1\" } }"
+            },
+            {
+              "t": "add",
+              "s": "    \"work\": { \"npm\": \"@ai-sdk/openai-compatible\", \"options\": { \"baseURL\": \"https://llm.example.test/v1\" } },"
+            },
+            {
+              "t": "add",
+              "s": "    \"nekko\": {"
+            },
+            {
+              "t": "add",
+              "s": "      \"npm\": \"@ai-sdk/openai-compatible\","
+            },
+            {
+              "t": "add",
+              "s": "      \"name\": \"Nekko\","
+            },
+            {
+              "t": "add",
+              "s": "      \"options\": {"
+            },
+            {
+              "t": "add",
+              "s": "        \"baseURL\": \"http://127.0.0.1:11500/v1\","
+            },
+            {
+              "t": "add",
+              "s": "        \"apiKey\": \"••••••••\""
+            },
+            {
+              "t": "add",
+              "s": "      },"
+            },
+            {
+              "t": "add",
+              "s": "      \"models\": {"
+            },
+            {
+              "t": "add",
+              "s": "        \"qwen3-8b-q4_k_m\": {"
+            },
+            {
+              "t": "add",
+              "s": "          \"name\": \"Qwen3 8B\""
+            },
+            {
+              "t": "add",
+              "s": "        },"
+            },
+            {
+              "t": "add",
+              "s": "        \"gemma-4-e4b\": {"
+            },
+            {
+              "t": "add",
+              "s": "          \"name\": \"Gemma 4 E4B\""
+            },
+            {
+              "t": "add",
+              "s": "        }"
+            },
+            {
+              "t": "add",
+              "s": "      }"
+            },
+            {
+              "t": "add",
+              "s": "    }"
+            },
+            {
+              "t": "ctx",
+              "s": "  }"
+            },
+            {
+              "t": "ctx",
+              "s": "}"
+            }
+          ]
+        }
+      ]
+    },
+    "fingerprint": "efb17626ac632dc4"
+  },
+  "hermes": {
+    "app": "hermes",
+    "label": "Hermes Agent",
+    "action": "use-nekko",
+    "undo": false,
+    "file": "C:\\Users\\you\\.hermes\\config.yaml",
+    "exists": true,
+    "changed": true,
+    "summary": [
+      "Make Hermes answer with qwen3-8b-q4_k_m from Nekko's Model Server (http://127.0.0.1:11500/v1).",
+      "It was claude-sonnet-4.",
+      "It uses the Model Server's API key.",
+      "Undo puts the model setting back as it was. Nothing else in the file changes."
+    ],
+    "backup": true,
+    "diff": {
+      "added": 4,
+      "removed": 2,
+      "hunks": [
+        {
+          "oldStart": 1,
+          "newStart": 1,
+          "lines": [
+            {
+              "t": "ctx",
+              "s": "# Hermes"
+            },
+            {
+              "t": "ctx",
+              "s": "model:"
+            },
+            {
+              "t": "del",
+              "s": "  default: claude-sonnet-4  # my pick"
+            },
+            {
+              "t": "del",
+              "s": "  provider: anthropic"
+            },
+            {
+              "t": "add",
+              "s": "  default: qwen3-8b-q4_k_m  # my pick"
+            },
+            {
+              "t": "add",
+              "s": "  provider: custom"
+            },
+            {
+              "t": "add",
+              "s": "  base_url: \"http://127.0.0.1:11500/v1\""
+            },
+            {
+              "t": "add",
+              "s": "  api_key: ••••••••"
+            },
+            {
+              "t": "ctx",
+              "s": ""
+            },
+            {
+              "t": "ctx",
+              "s": "toolsets:"
+            },
+            {
+              "t": "ctx",
+              "s": "  - web"
+            }
+          ]
+        }
+      ]
+    },
+    "fingerprint": "a3b4f13f8c6c55e0"
+  },
+  "droid": {
+    "app": "droid",
+    "label": "Droid",
+    "action": "use-nekko",
+    "undo": false,
+    "file": "C:\\Users\\you\\.factory\\settings.json",
+    "exists": true,
+    "changed": true,
+    "summary": [
+      "Add 2 models to Droid's customModels, named \"Nekko: <model>\", pointing at http://127.0.0.1:11500/v1. They appear in Droid's model picker.",
+      "They use the Model Server's API key.",
+      "Your own custom models stay as they are, and no default model is changed. Nothing else in the file changes."
+    ],
+    "backup": true,
+    "diff": {
+      "added": 20,
+      "removed": 1,
+      "hunks": [
+        {
+          "oldStart": 1,
+          "newStart": 1,
+          "lines": [
+            {
+              "t": "ctx",
+              "s": "{"
+            },
+            {
+              "t": "ctx",
+              "s": "  \"model\": \"claude-opus\","
+            },
+            {
+              "t": "ctx",
+              "s": "  \"customModels\": ["
+            },
+            {
+              "t": "del",
+              "s": "    { \"model\": \"work\", \"displayName\": \"Work\", \"baseUrl\": \"https://llm.example.test/v1\", \"provider\": \"generic-chat-completion-api\" }"
+            },
+            {
+              "t": "add",
+              "s": "    {"
+            },
+            {
+              "t": "add",
+              "s": "      \"model\": \"work\","
+            },
+            {
+              "t": "add",
+              "s": "      \"displayName\": \"Work\","
+            },
+            {
+              "t": "add",
+              "s": "      \"baseUrl\": \"https://llm.example.test/v1\","
+            },
+            {
+              "t": "add",
+              "s": "      \"provider\": \"generic-chat-completion-api\""
+            },
+            {
+              "t": "add",
+              "s": "    },"
+            },
+            {
+              "t": "add",
+              "s": "    {"
+            },
+            {
+              "t": "add",
+              "s": "      \"model\": \"qwen3-8b-q4_k_m\","
+            },
+            {
+              "t": "add",
+              "s": "      \"displayName\": \"Nekko: Qwen3 8B\","
+            },
+            {
+              "t": "add",
+              "s": "      \"baseUrl\": \"http://127.0.0.1:11500/v1\","
+            },
+            {
+              "t": "add",
+              "s": "      \"provider\": \"generic-chat-completion-api\","
+            },
+            {
+              "t": "add",
+              "s": "      \"apiKey\": \"••••••••\""
+            },
+            {
+              "t": "add",
+              "s": "    },"
+            },
+            {
+              "t": "add",
+              "s": "    {"
+            },
+            {
+              "t": "add",
+              "s": "      \"model\": \"gemma-4-e4b\","
+            },
+            {
+              "t": "add",
+              "s": "      \"displayName\": \"Nekko: Gemma 4 E4B\","
+            },
+            {
+              "t": "add",
+              "s": "      \"baseUrl\": \"http://127.0.0.1:11500/v1\","
+            },
+            {
+              "t": "add",
+              "s": "      \"provider\": \"generic-chat-completion-api\","
+            },
+            {
+              "t": "add",
+              "s": "      \"apiKey\": \"••••••••\""
+            },
+            {
+              "t": "add",
+              "s": "    }"
+            },
+            {
+              "t": "ctx",
+              "s": "  ]"
+            },
+            {
+              "t": "ctx",
+              "s": "}"
+            }
+          ]
+        }
+      ]
+    },
+    "fingerprint": "cd43fd0b17cfacbd"
+  },
+  "pi": {
+    "app": "pi",
+    "label": "Pi",
+    "action": "use-nekko",
+    "undo": false,
+    "file": "C:\\Users\\you\\.pi\\agent\\models.json",
+    "exists": true,
+    "changed": true,
+    "summary": [
+      "Add or update the \"nekko\" provider (providers.nekko) pointing at http://127.0.0.1:11500/v1 with 2 models.",
+      "It uses the Model Server's API key.",
+      "Pick the model with /model in Pi; its default model is set elsewhere and is left alone. Nothing else in the file changes."
+    ],
+    "backup": true,
+    "diff": {
+      "added": 14,
+      "removed": 1,
+      "hunks": [
+        {
+          "oldStart": 1,
+          "newStart": 1,
+          "lines": [
+            {
+              "t": "ctx",
+              "s": "{"
+            },
+            {
+              "t": "ctx",
+              "s": "  \"providers\": {"
+            },
+            {
+              "t": "del",
+              "s": "    \"ollama\": { \"baseUrl\": \"http://localhost:11434/v1\", \"api\": \"openai-completions\", \"apiKey\": \"ollama\", \"models\": [{ \"id\": \"llama3\" }] }"
+            },
+            {
+              "t": "add",
+              "s": "    \"ollama\": { \"baseUrl\": \"http://localhost:11434/v1\", \"api\": \"openai-completions\", \"apiKey\": \"ollama\", \"models\": [{ \"id\": \"llama3\" }] },"
+            },
+            {
+              "t": "add",
+              "s": "    \"nekko\": {"
+            },
+            {
+              "t": "add",
+              "s": "      \"baseUrl\": \"http://127.0.0.1:11500/v1\","
+            },
+            {
+              "t": "add",
+              "s": "      \"api\": \"openai-completions\","
+            },
+            {
+              "t": "add",
+              "s": "      \"apiKey\": \"••••••••\","
+            },
+            {
+              "t": "add",
+              "s": "      \"models\": ["
+            },
+            {
+              "t": "add",
+              "s": "        {"
+            },
+            {
+              "t": "add",
+              "s": "          \"id\": \"qwen3-8b-q4_k_m\""
+            },
+            {
+              "t": "add",
+              "s": "        },"
+            },
+            {
+              "t": "add",
+              "s": "        {"
+            },
+            {
+              "t": "add",
+              "s": "          \"id\": \"gemma-4-e4b\""
+            },
+            {
+              "t": "add",
+              "s": "        }"
+            },
+            {
+              "t": "add",
+              "s": "      ]"
+            },
+            {
+              "t": "add",
+              "s": "    }"
+            },
+            {
+              "t": "ctx",
+              "s": "  }"
+            },
+            {
+              "t": "ctx",
+              "s": "}"
+            }
+          ]
+        }
+      ]
+    },
+    "fingerprint": "fa104b38177e48d5"
+  },
+  "oh-my-pi": {
+    "app": "oh-my-pi",
+    "label": "Oh My Pi",
+    "action": "use-nekko",
+    "undo": false,
+    "file": "C:\\Users\\you\\.omp\\agent\\models.yml",
+    "exists": true,
+    "changed": true,
+    "summary": [
+      "Add or update the \"nekko\" provider (providers.nekko) pointing at http://127.0.0.1:11500/v1 with 2 models.",
+      "It uses the Model Server's API key.",
+      "Pick the model in Oh My Pi's model picker; its default model is set elsewhere and is left alone. Nothing else in the file changes."
+    ],
+    "backup": true,
+    "diff": {
+      "added": 11,
+      "removed": 0,
+      "hunks": [
+        {
+          "oldStart": 5,
+          "newStart": 5,
+          "lines": [
+            {
+              "t": "ctx",
+              "s": "    api: openai-completions"
+            },
+            {
+              "t": "ctx",
+              "s": "    models:"
+            },
+            {
+              "t": "ctx",
+              "s": "      - id: llama3"
+            },
+            {
+              "t": "add",
+              "s": "  nekko:"
+            },
+            {
+              "t": "add",
+              "s": "    baseUrl: \"http://127.0.0.1:11500/v1\""
+            },
+            {
+              "t": "add",
+              "s": "    api: openai-completions"
+            },
+            {
+              "t": "add",
+              "s": "    apiKey: ••••••••"
+            },
+            {
+              "t": "add",
+              "s": "    models:"
+            },
+            {
+              "t": "add",
+              "s": "      - id: qwen3-8b-q4_k_m"
+            },
+            {
+              "t": "add",
+              "s": "        name: \"Qwen3 8B\""
+            },
+            {
+              "t": "add",
+              "s": "        contextWindow: 32768"
+            },
+            {
+              "t": "add",
+              "s": "      - id: gemma-4-e4b"
+            },
+            {
+              "t": "add",
+              "s": "        name: \"Gemma 4 E4B\""
+            },
+            {
+              "t": "add",
+              "s": "        contextWindow: 131072"
+            }
+          ]
+        }
+      ]
+    },
+    "fingerprint": "fef9861cca7761d7"
+  },
+  "qwen-code": {
+    "app": "qwen-code",
+    "label": "Qwen Code",
+    "action": "use-nekko",
+    "undo": false,
+    "file": "C:\\Users\\you\\.qwen\\settings.json",
+    "exists": true,
+    "changed": true,
+    "summary": [
+      "Add 2 models to Qwen Code's modelProviders.openai, pointing at http://127.0.0.1:11500/v1.",
+      "The Model Server's API key goes in the settings' own env block as NEKKO_API_KEY.",
+      "Make qwen3-8b-q4_k_m Qwen Code's model (it was work).",
+      "Your own models stay as they are. Nothing else in the file changes."
+    ],
+    "backup": true,
+    "diff": {
+      "added": 29,
+      "removed": 2,
+      "hunks": [
+        {
+          "oldStart": 1,
+          "newStart": 1,
+          "lines": [
+            {
+              "t": "ctx",
+              "s": "{"
+            },
+            {
+              "t": "ctx",
+              "s": "  \"modelProviders\": {"
+            },
+            {
+              "t": "ctx",
+              "s": "    \"openai\": ["
+            },
+            {
+              "t": "del",
+              "s": "      { \"id\": \"work\", \"name\": \"Work\", \"envKey\": \"WORK_KEY\", \"baseUrl\": \"https://llm.example.test/v1\" }"
+            },
+            {
+              "t": "add",
+              "s": "      {"
+            },
+            {
+              "t": "add",
+              "s": "        \"id\": \"work\","
+            },
+            {
+              "t": "add",
+              "s": "        \"name\": \"Work\","
+            },
+            {
+              "t": "add",
+              "s": "        \"envKey\": \"WORK_KEY\","
+            },
+            {
+              "t": "add",
+              "s": "        \"baseUrl\": \"https://llm.example.test/v1\""
+            },
+            {
+              "t": "add",
+              "s": "      },"
+            },
+            {
+              "t": "add",
+              "s": "      {"
+            },
+            {
+              "t": "add",
+              "s": "        \"id\": \"qwen3-8b-q4_k_m\","
+            },
+            {
+              "t": "add",
+              "s": "        \"name\": \"Nekko: Qwen3 8B\","
+            },
+            {
+              "t": "add",
+              "s": "        \"description\": \"Added by Nekko Agent\","
+            },
+            {
+              "t": "add",
+              "s": "        \"envKey\": \"NEKKO_API_KEY\","
+            },
+            {
+              "t": "add",
+              "s": "        \"baseUrl\": \"http://127.0.0.1:11500/v1\""
+            },
+            {
+              "t": "add",
+              "s": "      },"
+            },
+            {
+              "t": "add",
+              "s": "      {"
+            },
+            {
+              "t": "add",
+              "s": "        \"id\": \"gemma-4-e4b\","
+            },
+            {
+              "t": "add",
+              "s": "        \"name\": \"Nekko: Gemma 4 E4B\","
+            },
+            {
+              "t": "add",
+              "s": "        \"description\": \"Added by Nekko Agent\","
+            },
+            {
+              "t": "add",
+              "s": "        \"envKey\": \"NEKKO_API_KEY\","
+            },
+            {
+              "t": "add",
+              "s": "        \"baseUrl\": \"http://127.0.0.1:11500/v1\""
+            },
+            {
+              "t": "add",
+              "s": "      }"
+            },
+            {
+              "t": "ctx",
+              "s": "    ]"
+            },
+            {
+              "t": "ctx",
+              "s": "  },"
+            },
+            {
+              "t": "del",
+              "s": "  \"model\": { \"name\": \"work\" }"
+            },
+            {
+              "t": "add",
+              "s": "  \"model\": { \"name\": \"qwen3-8b-q4_k_m\" },"
+            },
+            {
+              "t": "add",
+              "s": "  \"env\": {"
+            },
+            {
+              "t": "add",
+              "s": "    \"NEKKO_API_KEY\": \"••••••••\""
+            },
+            {
+              "t": "add",
+              "s": "  },"
+            },
+            {
+              "t": "add",
+              "s": "  \"security\": {"
+            },
+            {
+              "t": "add",
+              "s": "    \"auth\": {"
+            },
+            {
+              "t": "add",
+              "s": "      \"selectedType\": \"openai\""
+            },
+            {
+              "t": "add",
+              "s": "    }"
+            },
+            {
+              "t": "add",
+              "s": "  }"
+            },
+            {
+              "t": "ctx",
+              "s": "}"
+            }
+          ]
+        }
+      ]
+    },
+    "fingerprint": "a6421e17ee793d8c"
+  }
+}

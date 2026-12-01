@@ -16,9 +16,19 @@
 //! the renderer. A new app is one [`Adapter`]; [`openclaw::OpenClaw`] is the
 //! model.
 
+pub mod codex;
+pub mod common;
 pub mod diff;
+pub mod droid;
+pub mod hermes;
 pub mod json5;
+pub mod omp;
 pub mod openclaw;
+pub mod opencode;
+pub mod pi;
+pub mod qwen;
+pub mod toml;
+pub mod yaml;
 
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
@@ -715,3 +725,6 @@ pub fn status(adapter: &dyn Adapter, env: &Env, journal_dir: &Path) -> Value {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod apps_tests;

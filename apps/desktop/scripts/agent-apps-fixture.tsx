@@ -7,13 +7,16 @@ import { useStore } from '../src/renderer/store';
 import { AgentApps } from '../src/renderer/components/agentapps/AgentApps';
 import { GfBotsIcon } from '../src/renderer/gentleface-icons';
 import plans from './openclaw-connect-plans.json';
+import appPlans from './agent-apps-plans.json';
+import { AppConfigDialog } from '../src/renderer/components/appconfig/AppConfigDialog';
 import '@fontsource-variable/geist';
 import '@fontsource-variable/geist-mono';
 
 // What this fixture's computer has installed, with the versions `--version` would print.
 const INSTALLED: Record<string, string> = {
-  'claude-code': '2.1.284', openclaw: '2026.11.12', opencode: '0.9.1', pi: '0.14.0', cline: '1.2.0', copilot: '1.0.8', 'qwen-code': '0.5.2',
+  'claude-code': '2.1.284', openclaw: '2026.11.12', opencode: '0.9.1', pi: '0.14.0', 'oh-my-pi': '3.2.1', cline: '1.2.0', copilot: '1.0.8', dsh: '0.2.0', 'qwen-code': '0.5.2',
 };
+const writerPlans = appPlans as unknown as Record<string, Record<string, unknown>>;
 const CONFIG = 'C:\\Users\\you\\.openclaw\\openclaw.json';
 const fx = { installed: { ...INSTALLED } as Record<string, string>, openclawApplied: false, calls: [] as unknown[] };
 
@@ -25,15 +28,20 @@ const bridge = {
       : { id: a.id, installed: false }));
   },
   appConfigStatus: async (app: string) => {
-    if (app !== 'openclaw') throw new Error(`Nekko does not set up ${app}.`);
+    if (app !== 'openclaw') {
+      // The other writers: only the ones that have one answer, like the daemon.
+      if (!writerPlans[app]) throw new Error(`Nekko does not set up ${app}.`);
+      return { app, label: String(writerPlans[app].label), file: String(writerPlans[app].file), exists: true, actions: ['use-nekko'], applied: {}, modelServer: { running: true, models: 2 } };
+    }
     return {
       app, label: 'OpenClaw', file: CONFIG, exists: true, actions: ['use-nekko', 'enable-gateway'],
       applied: fx.openclawApplied ? { 'use-nekko': { at: '2026-12-01T10:00:00Z', backup: `${CONFIG}.nekko-backup-20261201-100000`, file: CONFIG } } : {},
       modelServer: { running: true, models: 2 },
     };
   },
-  appConfigPlan: async (_app: string, action: string, options?: { makeDefault?: boolean }) => {
-    fx.calls.push({ plan: action, options });
+  appConfigPlan: async (app: string, action: string, options?: { makeDefault?: boolean }) => {
+    fx.calls.push({ plan: action, options, app });
+    if (app !== 'openclaw' && writerPlans[app]) return structuredClone(writerPlans[app]);
     if (action === 'use-nekko') return structuredClone(options?.makeDefault ? plans.useNekko : plans.useNekkoKeepDefault);
     if (action === 'undo:use-nekko') return plans.undoUseNekko;
     throw new Error(`no plan for ${action}`);
@@ -70,4 +78,12 @@ const mount = () => {
     </section>
   </main>);
 };
-Object.assign(window, { fixture: { fx, mount, theme } });
+// One app's dialog on its own, for the apps whose row does not offer it in this fixture's state.
+const mountDialog = (app: string) => {
+  useStore.setState({ settings: { workspaces: [], providers: [], onboarded: true } as never, pushToast: () => {} } as never);
+  root.render(<main key={`d${n++}`} style={{ minHeight: '100vh', background: 'var(--paper)', color: 'var(--ink)' }}>
+    <AppConfigDialog app={app} action="use-nekko" title={`Use Nekko in ${String(writerPlans[app].label)}`} confirm={`Write to ${String(writerPlans[app].label)}`}
+      onClose={() => {}} onDone={() => {}} />
+  </main>);
+};
+Object.assign(window, { fixture: { fx, mount, mountDialog, theme, apps: Object.keys(writerPlans) } });
