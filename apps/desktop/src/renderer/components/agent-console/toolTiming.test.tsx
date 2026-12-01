@@ -46,15 +46,14 @@ describe('tool timing and model continuation', () => {
     expect(render(items, { streaming: false, turnRunning: true }, new Map([['row:group-open', true]]))).toContain('Running for 2.5s');
   });
 
-  it('freezes a completed call, removes its running mark and shows the model continuation', () => {
+  it('freezes a completed call and leaves the model continuation to the status line', () => {
     vi.useFakeTimers();
     vi.setSystemTime(30_000);
     const html = render([tool('done', 1250)]);
     expect(html).toContain('Took 1.3s');
     expect(html).not.toContain('data-running="true"');
-    expect(html).toContain('data-model-activity');
-    expect(html).toContain('Tools finished. Nekko is working');
-    expect(html).not.toContain('data-public-reasoning');
+    expect(html).not.toContain('data-model-activity');
+    expect(html).not.toContain('Nekko is working');
     expect(render([tool('done', 1250)], { streaming: false })).not.toContain('data-model-activity');
   });
 

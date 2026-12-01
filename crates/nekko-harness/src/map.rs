@@ -274,6 +274,8 @@ pub struct Mapper {
     compacted: Option<Value>,
     /// The last `claude_code_phase` said this turn.
     phase: Option<&'static str>,
+    /// Claude Code refused the turn for its login (`authentication_failed`).
+    signed_out: bool,
 }
 
 /// A user message's content for stream-json: its text, and its images as
@@ -368,6 +370,7 @@ impl Mapper {
             messaging: HashMap::new(),
             compacted: None,
             phase: None,
+            signed_out: false,
         }
     }
 
@@ -375,6 +378,13 @@ impl Mapper {
     /// anything.
     pub fn context(&self) -> Option<ReportedContext> {
         (self.context != ReportedContext::default()).then_some(self.context)
+    }
+
+    /// Whether Claude Code refused this turn because it is signed out or its
+    /// login expired. The child that said so keeps the old login in memory,
+    /// so the next turn starts a fresh one that reads the new sign-in.
+    pub fn signed_out(&self) -> bool {
+        self.signed_out
     }
 
     /// Tool round trips so far.
@@ -671,6 +681,7 @@ impl Mapper {
         if v.get("is_api_error_message") == Some(&Value::Bool(true)) {
             let text = blocks.iter().filter_map(|b| str_at(b, "text")).collect::<Vec<_>>().join("\n");
             let message = if str_at(v, "error") == Some("authentication_failed") {
+                self.signed_out = true;
                 SIGNED_OUT.to_string()
             } else if text.trim().is_empty() {
                 "Claude Code's request failed.".to_string()

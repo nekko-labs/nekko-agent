@@ -7,7 +7,6 @@ import { usePaneVisible } from '../../paneVisibility.js';
 import { ActivityGroup } from './ActivityGroup.js';
 import { MessageBubble } from './MessageBubble.js';
 import { midTurnVoice } from './transcript.js';
-import { TurnActivityStatus } from './TurnActivityStatus.js';
 import { NEKKO_WORKER, useWorkingVerb } from './workingVerbs.js';
 
 /**
@@ -27,7 +26,6 @@ export const LiveTurn = memo(function LiveTurn({
   held,
   onImageClick,
   pendingCallId,
-  backgroundTasks,
   worker = NEKKO_WORKER,
   prs = EMPTY_PRS,
   priorPrUrls = EMPTY_URLS,
@@ -37,8 +35,6 @@ export const LiveTurn = memo(function LiveTurn({
   onImageClick?: (src: string) => void;
   /** The call waiting for approval, which stays out of the purpose groups. */
   pendingCallId?: string;
-  /** Background tasks Claude Code still runs, which a quiet turn may be waiting on. */
-  backgroundTasks?: number;
   /** Who answers in this chat: "Nekko", or "Claude Code" for a Claude Code chat. */
   worker?: string;
   prs?: PrInfo[];
@@ -75,7 +71,6 @@ export const LiveTurn = memo(function LiveTurn({
             : <MessageBubble message={{ id: `live_${i}`, role: 'assistant', content: block.text, createdAt: 0 }} voice={i < last ? midTurnVoice(block.text) : !live && run.tools.length ? 'reply' : undefined} onImageClick={onImageClick} chronological />}
         </Fragment>
       ))}
-      {live && <TurnActivityStatus run={live} pendingCallId={pendingCallId} backgroundTasks={backgroundTasks} who={who} />}
     </>
   );
 });

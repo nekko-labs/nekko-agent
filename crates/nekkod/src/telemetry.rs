@@ -75,7 +75,11 @@ pub(crate) fn model_attribution(kind: &str, route_model_id: &str, managed_local:
     if route_model_id.is_empty() {
         return ModelAttribution {
             model: None,
-            missing_reason: Some(if kind == "claude-code" { "provider_default" } else { "unavailable" }),
+            missing_reason: Some(if nekko_agent::is_external_agent_kind(kind) {
+                "provider_default"
+            } else {
+                "unavailable"
+            }),
         };
     }
     if managed_local || path_shaped_model_id(route_model_id) {

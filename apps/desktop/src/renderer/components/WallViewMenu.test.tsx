@@ -17,8 +17,11 @@ describe('View options', () => {
   it('explains both layouts with decorative previews and native radio inputs', () => {
     const html = renderToStaticMarkup(<WallViewOptions wall={DEFAULT_WALL_STATE} setWall={() => {}} />);
     expect(html).toContain('Workspace view');
-    expect(html).toContain('One chat at a time');
-    expect(html).toContain('Chats side by side');
+    // #2355: no subtitles; each shortcut sits on its label's line.
+    expect(html).not.toContain('One chat at a time');
+    expect(html).not.toContain('Chats side by side');
+    expect(html).toMatch(/<span class="wall-view-choice__label"><strong>Single agent<\/strong><kbd>[^<]*Shift\+1<\/kbd><\/span>/);
+    expect(html).toMatch(/<span class="wall-view-choice__label"><strong>Multi-agent<\/strong><kbd>[^<]*Shift\+2<\/kbd><\/span>/);
     expect(html.match(/class="wall-view-preview"/g)).toHaveLength(2);
     expect(html.match(/type="radio"/g)).toHaveLength(2);
     expect(html).toContain('role="switch"');
