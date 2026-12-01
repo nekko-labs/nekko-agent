@@ -35,6 +35,7 @@ export function ContextGauge({
   windowReported = false,
   reported,
   ringOnly = false,
+  alignRight = ringOnly,
 }: {
   bundle: ContextBundle | null;
   /** The skill armed in the composer, folded into the token count when present. */
@@ -62,6 +63,8 @@ export function ContextGauge({
   reported?: { used: number; window?: number };
   /** Simple: the ring alone, at the row's right end; the numbers wait in its tooltip. */
   ringOnly?: boolean;
+  /** Keep the breakdown inside the pane when the gauge sits at the right edge. */
+  alignRight?: boolean;
 }) {
   const included = reported ? [] : (bundle?.items ?? []).filter((i: ContextItem) => i.included);
   const base = reported ? reported.used : included.reduce((s, i) => s + i.tokens, 0);
@@ -112,7 +115,7 @@ export function ContextGauge({
       </span>
       {/* Expanded breakdown: segmented bar + per-source rows with %, plus free space. */}
       <div
-        className={`pointer-events-none absolute bottom-7 ${ringOnly ? 'right-0' : 'left-0'} z-40 hidden w-72 rounded-xl border border-line p-3 text-2xs shadow-(--shadow-float) group-hover:block group-focus-within:block`}
+        className={`pointer-events-none absolute bottom-7 ${alignRight ? 'right-0' : 'left-0'} z-40 hidden w-72 rounded-xl border border-line p-3 text-2xs shadow-(--shadow-float) group-hover:block group-focus-within:block`}
         style={{ background: 'var(--surface)' }}
         role="tooltip"
       >

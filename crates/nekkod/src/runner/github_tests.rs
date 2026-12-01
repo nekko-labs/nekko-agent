@@ -844,3 +844,69 @@ async fn a_repo_that_went_public_is_refused_at_mint() {
     assert!(t.gh.mint(&allowed, "n", Guest::Macos).await.is_ok());
     assert!(!t.http.urls().iter().any(|u| u.ends_with("/repos/o/r")), "allowed: no extra check");
 }
+
+fn known_job() -> JobRef {
+    JobRef {
+        repo: "o/r".into(),
+        run_id: 100,
+        job_id: 5,
+        workflow: "CI".into(),
+        job: "build".into(),
+        url: "https://github.com/o/r/actions/runs/100/job/5".into(),
+        pr: Some(PrRef { number: 42, url: "https://github.com/o/r/pull/42".into() }),
+        steps: None,
+    }
+}
+
+#[tokio::test]
+async fn refresh_reads_a_known_job_in_one_request() {
+    let t = rig(
+        vec![
+            token(),
+            (
+                200,
+                json!({
+                    "id": 5,
+                    "name": "build",
+                    "runner_name": "ours",
+                    "html_url": "https://github.com/o/r/actions/runs/100/job/5",
+                    "steps": [{ "name": "Checkout", "status": "completed" }, { "name": "Test", "status": "in_progress" }],
+                }),
+            ),
+        ],
+        true,
+    );
+    let job = t.gh.refresh(&repo_record(), 0, "ours", &known_job()).await.unwrap().unwrap();
+
+    // The run's workflow and pull request are kept; the steps are new.
+    assert_eq!(
+        job,
+        JobRef { steps: Some(JobSteps { done: 1, total: 2, current: Some("Test".into()) }), ..known_job() }
+    );
+    assert_eq!(t.http.urls()[1..], ["GET https://api.github.com/repos/o/r/actions/jobs/5".to_string()]);
+}
+
+#[tokio::test]
+async fn refresh_searches_again_for_a_job_that_is_gone_or_not_ours() {
+    for gone in [(404, json!({ "message": "Not Found" })), (200, json!({ "id": 5, "runner_name": "someone-else" }))] {
+        let mut replies = vec![token(), gone];
+        replies.extend(in_progress());
+        let t = rig(replies, true);
+        let job = t.gh.refresh(&repo_record(), 0, "nekko-mac1-1-1", &known_job()).await.unwrap().unwrap();
+
+        assert_eq!((job.job_id, job.run_id), (5, 100));
+        assert_eq!(
+            t.http.urls()[2],
+            "GET https://api.github.com/repos/o/r/actions/runs?status=in_progress&per_page=10&page=1"
+        );
+    }
+}
+
+#[tokio::test]
+async fn refresh_reports_a_refused_job_without_searching() {
+    let t = rig(vec![token(), (403, json!({ "message": "API rate limit exceeded" }))], true);
+    let e = t.gh.refresh(&repo_record(), 0, "ours", &known_job()).await.unwrap_err();
+
+    assert!(matches!(&e, ProviderError::Other(m) if m.contains("the job") && m.contains("403")), "{e}");
+    assert_eq!(t.http.urls().len(), 2);
+}

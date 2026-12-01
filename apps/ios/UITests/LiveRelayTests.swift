@@ -539,6 +539,10 @@ final class LiveRelayTests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(waitForFrame(menu, in: app, 10))
         menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        // Usage and limits sits under the account disclosure (#3681).
+        let account = app.buttons["chats.menu.account"]
+        XCTAssertTrue(account.waitForExistence(timeout: 10), "the menu has the account row")
+        account.tap()
         XCTAssertTrue(app.buttons["Usage and limits"].firstMatch.tapUntil { app.navigationBars["Usage and limits"].exists }, "the menu opens Usage and limits")
         XCTAssertTrue(app.navigationBars["Usage and limits"].waitForExistence(timeout: 10))
         sleep(2)
@@ -587,7 +591,7 @@ final class LiveRelayTests: XCTestCase {
         XCTAssertTrue(waitForFrame(menu, in: app, 10))
         menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let search = app.textFields["chats.search"]
-        XCTAssertTrue(app.buttons["chats.menu.search"].firstMatch.tapUntil { search.exists }, "the menu opens the search")
+        XCTAssertTrue(app.buttons["Search"].firstMatch.tapUntil { search.exists }, "the menu opens the search")
         attach(app, "modes-0-search")
         app.buttons["chats.search.cancel"].tap()
         XCTAssertTrue(waitGone(search, 5), "Cancel closes the search")

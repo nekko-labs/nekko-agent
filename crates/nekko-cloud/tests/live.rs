@@ -281,6 +281,12 @@ async fn imported_chats_sync_read_only_and_the_first_import_of_a_chat_wins() {
     assert_eq!(copy["imported"]["batchId"], "b_1");
     assert_eq!(copy["imported"]["provider"], "grok");
     assert_eq!(b.store.remove_imported_batch("b_2", |_| Ok(())).unwrap().removed, 0, "B's undo leaves A's copy");
+    // B can't undo A's import either: asking for it deletes nothing, here or on A.
+    assert_eq!(b.store.remove_imported_batch("b_1", |_| Ok(())).unwrap().removed, 0, "B can't undo A's batch");
+    assert!(b.store.get(&id).is_some());
+    call(&b, "sync:now", json!([])).await.unwrap();
+    call(&a, "sync:now", json!([])).await.unwrap();
+    assert!(a.store.get(&id).is_some(), "A keeps its import");
 
     assert_eq!(a.store.remove_imported_batch("b_1", |_| Ok(())).unwrap().removed, 1);
     call(&a, "sync:now", json!([])).await.unwrap();

@@ -136,10 +136,28 @@
           "description": "Compare the engines Nekko Agent manages for local models: llama.cpp, MLX-LM and AirLLM, what each runs, where, and the tradeoffs."
         },
         {
+          "slug": "openclaw",
+          "title": "Use Nekko with OpenClaw",
+          "source": "docs/openclaw.md",
+          "description": "Run OpenClaw on the models in Nekko's Model Server, or add your OpenClaw gateway to Nekko as a provider. Shows the config change first, backs it up and can undo it."
+        },
+        {
+          "slug": "agent-apps",
+          "title": "Agent apps",
+          "source": "docs/agent-apps.md",
+          "description": "Find, install and open Claude Code, Codex, OpenClaw, OpenCode, Hermes and other coding agents from Nekko Agent, and point them at Nekko's local models."
+        },
+        {
           "slug": "fusion-routing",
           "title": "Fusion routing and model tiers",
           "source": "docs/fusion-routing.md",
           "description": "Keep Auto on one provider, opt into Fusion strategies, classify model capabilities and target Small or Medium local subagents."
+        },
+        {
+          "slug": "agent-app-chats",
+          "title": "Chat with other agent apps",
+          "source": "docs/agent-app-chats.md",
+          "description": "Run OpenCode, Hermes, Qwen Code, Codex CLI and other ACP agent apps inside a Nekko chat, with approvals, plan sheet, Stop and resume. What it shows and what it does not."
         },
         {
           "slug": "subscriptions",

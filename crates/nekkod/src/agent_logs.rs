@@ -444,6 +444,24 @@ impl CommandLog for AgentLogs {
     fn append(&self, session_id: &str, workspace_id: Option<&str>, data: &str) {
         AgentLogs::append(self, session_id, workspace_id, data);
     }
+
+    /// Publish a per-call chunk event so the transcript card for this bash call
+    /// can stream its output live, independent of the shared agent command log.
+    fn append_for_call(&self, session_id: &str, tool_call_id: &str, data: &str) {
+        if data.is_empty() {
+            return;
+        }
+        self.hub.publish(
+            "agent:event",
+            serde_json::json!({
+                "type": "tool_output_chunk",
+                "sessionId": session_id,
+                "toolCallId": tool_call_id,
+                "chunk": data,
+            }),
+            false,
+        );
+    }
 }
 
 #[cfg(test)]

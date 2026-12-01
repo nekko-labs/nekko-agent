@@ -141,6 +141,14 @@ export const IpcChannels = {
   engineUnloadAll: 'engine:unloadAll',
   /** The loaded local models, how many are replying, and what their processes hold: what shutting them down frees. */
   engineMemory: 'engine:memory',
+  /** What Nekko knows about an app's config file, and what it has changed there (#3774). */
+  appConfigStatus: 'appconfig:status',
+  /** The change Nekko would make to an app's config, with a diff. Writes nothing. */
+  appConfigPlan: 'appconfig:plan',
+  /** Write a reviewed change (backup first), or `undo:<action>` to put it back. */
+  appConfigApply: 'appconfig:apply',
+  /** Which agent apps are installed, and their versions (the Agent apps page, #3775). Never installs. */
+  agentAppsDetect: 'agentapps:detect',
   gpuStats: 'gpu:stats',
   /** Whether someone is using this computer (input, a chat they started), for background work and New chat's machine pick. */
   activityState: 'activity:state',
@@ -179,6 +187,8 @@ export const IpcChannels = {
   /** A phone opening one photo a user attached, full size (`session:photo`, served by the daemon). */
   sessionPhoto: 'session:photo',
   chatAbort: 'chat:abort',
+  taskStop: 'chat:task-stop',
+  taskBackground: 'chat:task-background',
   chatCompact: 'chat:compact',
   chatCancelCompaction: 'chat:cancelCompaction',
   chatQueue: 'chat:queue',
@@ -517,6 +527,8 @@ export const IpcChannels = {
   claudeCapability: 'claude:capability',
   claudePlanUsage: 'claude:planUsage',
   claudeBackgroundTasks: 'claude:backgroundTasks',
+  /** The agent apps that can run in a chat over ACP, and whether each is installed here. */
+  acpApps: 'acp:apps',
   claudeCodeStatus: 'claude:codeStatus',
   mcpStatus: 'mcp:status',
   mcpHypergate: 'mcp:hypergate',
@@ -1025,6 +1037,8 @@ export interface NekkoApi {
   /** The newest pictures an image chat made, newest last, keyed by message id. */
   sessionImages(sessionId: string, limit: number): Promise<Array<{ messageId: string; src: string }>>;
   abortChat(sessionId: string): Promise<void>;
+  stopTask(sessionId: string, toolUseId: string): Promise<void>;
+  backgroundTask(sessionId: string, toolUseId: string): Promise<void>;
   compactSession(sessionId: string, opts?: { newChat?: boolean }): Promise<Session>;
   cancelSessionCompaction(sessionId: string): Promise<void>;
   /** Append a prompt to a chat's run-queue (runs when the current turn ends). */
@@ -1088,7 +1102,9 @@ export interface NekkoApi {
   listShells(): Promise<ShellOption[]>;
   /** Spawn a PTY-backed shell, optionally scoped to a project / cwd / shell. */
   /** `claudeAccount`: run `claude` there on that Claude Code account (sets `CLAUDE_CONFIG_DIR`; a checked name, never a path). */
-  createTerminal(opts?: { workspaceId?: string; sessionId?: string; cwd?: string; title?: string; shell?: string; cols?: number; rows?: number; claudeAccount?: string }): Promise<TerminalInfo>;
+  createTerminal(opts?: { workspaceId?: string; sessionId?: string; cwd?: string; title?: string; shell?: string; cols?: number; rows?: number; claudeAccount?: string;
+    /** An agent app opened on Nekko's models: the catalog's env templates, filled by the daemon from the Model Server and set on this terminal only (#3775). */
+    agentEnv?: { vars: Record<string, string>; model?: string } }): Promise<TerminalInfo>;
   /** Fetch current info + retained raw scrollback (for reattaching a renderer); `maxBytes` keeps only the tail. */
   terminalSnapshot(id: string, opts?: { maxBytes?: number }): Promise<TerminalSnapshot | null>;
   /** Host aliases from the computer's ~/.ssh/config (display fields only). */
@@ -1361,6 +1377,12 @@ export interface NekkoApi {
   listInstalledSkills(): Promise<import('./skills-market.js').InstalledSkillRecord[]>;
   listExternalSkills(): Promise<import('./skills.js').SkillDef[]>;
   skillTargets(): Promise<import('./skills-market.js').InstallTargetInfo[]>;
+  /** An app's config file and what Nekko has changed in it (OpenClaw first, #3774). */
+  appConfigStatus(app: string): Promise<import('./app-config.js').AppConfigStatus>;
+  appConfigPlan(app: string, action: import('./app-config.js').AppConfigAction, options?: import('./app-config.js').UseNekkoOptions): Promise<import('./app-config.js').AppConfigPlan>;
+  appConfigApply(app: string, action: import('./app-config.js').AppConfigAction, options?: import('./app-config.js').UseNekkoOptions, fingerprint?: string): Promise<import('./app-config.js').AppConfigApplied>;
+  /** Whether each agent app's binary is installed, with its version (the Agent apps page, #3775). */
+  detectAgentApps(apps: { id: string; bin: string }[]): Promise<import('./agent-apps.js').AgentAppDetection[]>;
   installSkill(
     skillId: string,
     target: import('./skills-market.js').InstallTarget,
@@ -1618,6 +1640,8 @@ export interface NekkoApi {
   getClaudePlanUsage(providerId: string): Promise<import('./claude-policy.js').ClaudePlanUsageStatus>;
   /** How many background tasks each Claude Agent chat's Claude Code still runs, by chat id (chats with none are left out). */
   claudeBackgroundTasks(): Promise<Record<string, number>>;
+  /** The agent apps that can run in a chat over ACP, and whether each is installed on this computer. */
+  acpApps(): Promise<import('./agent-apps.js').AcpAppStatus[]>;
   /**
    * Whether the user's Claude Code is installed and signed in; records it for
    * `providerId`'s policy rows. Before a provider is saved, `account` names the

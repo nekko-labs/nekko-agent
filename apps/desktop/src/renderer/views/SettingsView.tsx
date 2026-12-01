@@ -49,6 +49,7 @@ import { PLAN_DISPLAYS, type PlanDisplay } from '../planDisplay.js';
 import { StyleSection } from './StyleSection.js';
 import { openCustomize } from '../components/CustomizeExperience.js';
 import { SimpleModeSettings } from '../components/SimpleModeSettings.js';
+import { WorkingStepsChoice } from '../components/WorkingStepsSetting.js';
 import { OpenNewAgentsSettings } from '../components/ScreensControl.js';
 import { useExpertMode, useShown } from '../simpleMode.js';
 import { forwardWheelToContent } from '../railWheel.js';
@@ -398,6 +399,9 @@ export function SettingsView() {
                 {(['skills', 'connectors'] as const).map((view) => (
                   <SettingRow key={view} title={`Show ${tr(`nav.${view}`)} in sidebar`} control={<Toggle aria-label={`Show ${view === 'skills' ? 'Skills' : 'Connectors'} in sidebar`} on={settings.sidebarViews?.[view] === true} onChange={(v) => update({ sidebarViews: { ...settings.sidebarViews, [view]: v } })} />} />
                 ))}
+              </SettingsSection>
+              <SettingsSection id="working-steps" title="Working steps" help="The tools and reasoning behind each reply. The status line under the conversation always says what is happening now.">
+                <WorkingStepsChoice />
               </SettingsSection>
               <div id="settings-simple">
                 <ErrorBoundary label="Simple mode"><SimpleModeSettings /></ErrorBoundary>

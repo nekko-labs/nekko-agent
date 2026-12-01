@@ -118,7 +118,7 @@ fn hub(files: &[(&str, f64, Option<Vec<u8>>)]) -> Arc<Hub> {
 }
 
 fn engine(source: Source, version: Option<&str>) -> EngineInUse {
-    EngineInUse { source, version: version.map(str::to_string) }
+    EngineInUse { source, version: version.map(str::to_string), backend: None }
 }
 
 fn level(checks: &Value, file: &str) -> Option<(String, String)> {

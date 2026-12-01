@@ -61,7 +61,7 @@ describe('Gentleface controls', () => {
   });
 
   it('embeds only self-contained trusted SVG motion with valid one-shot intervals', () => {
-    expect(Object.keys(GENTLEFACE_MOTION)).toHaveLength(18);
+    expect(Object.keys(GENTLEFACE_MOTION)).toHaveLength(19);
     for (const { svg, frames } of Object.values(GENTLEFACE_MOTION)) {
       expect(svg).toMatch(/^<svg\s/);
       expect(svg).not.toMatch(/<script|<foreignObject|\bon\w+=|(?:href|src)="(?:https?:|data:|javascript:)/i);

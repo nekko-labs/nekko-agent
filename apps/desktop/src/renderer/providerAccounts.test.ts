@@ -110,3 +110,11 @@ describe('an organization seat whose plan Claude Code did not print', () => {
     expect(accountScopeLine(accountIdentity(seat))).toBe('Organization');
   });
 });
+
+describe('agent apps', () => {
+  it('puts every agent app in one family, so the picker lists them side by side instead of as accounts', () => {
+    const apps = [p('acp-opencode', 'acp-agent', 'OpenCode', { acpAgent: { appId: 'opencode' } }), p('acp-hermes', 'acp-agent', 'Hermes Agent', { acpAgent: { appId: 'hermes' } })];
+    expect(familyOf(apps[0]).name).toBe('Agent apps');
+    expect(accountFamilies([...apps, p('lm', 'lmstudio', 'LM Studio')]).map((f) => [f.name, f.providers.length])).toEqual([['Agent apps', 2], ['LM Studio', 1]]);
+  });
+});

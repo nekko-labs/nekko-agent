@@ -70,6 +70,13 @@ Removal runs `git worktree remove` (never `--force`) and **keeps the branch**: u
 
 The preview lists each worktree that would go (its folder, branch, project, size and why it counts as idle: "pushed", "PR merged") with a total, plus a count of worktrees kept and why ("3 have uncommitted changes, 2 were used in the last 3 days, 1 is running, 1 has ignored files that aren't build output"). The person can untick any row; above the list, a running count ("130 of 131 selected · 166 GB") and **Select all** and **Deselect all** (Philip, 2026-11-26: any long pick list in Storage gets both). With nothing selected the remove button is disabled. One removal failing never stops the others; the result says how much was freed and lists anything that could not be removed with Git's reason.
 
+Building the preview reads every worktree's Git status, and each removal takes seconds (the re-check, then Git deleting the folder and its build output), so with a hundred worktrees either step can take minutes. Philip, 2026-12-01, after pressing the button and not being able to tell whether anything happened: the page must always show that it is working.
+
+- While the preview is built, a panel right under the row says "Checking which of your 158 worktrees are idle…", that it can take a minute, and offers Cancel. The row's button reads **Hide** while the panel is open.
+- Removal goes one worktree at a time and shows "Removing 12 of 37…", the space freed so far and a progress bar. Each row turns to "Removing…", then "Removed" (struck through) or "Kept" with the reason, and the list scrolls to follow. **Stop** finishes the worktree it is on and removes no more.
+- While it removes, the row's button and the page's refresh are disabled.
+- When it ends, the panel stays on screen with the outcome ("Removed 35 worktrees, freed 98 GB."), anything kept and why, and anything not reached after Stop, until **Done**. The page measures again by itself.
+
 ### Leftover CI runner images
 
 An image folder under `<data>/runners` (a top-level folder with a `disk.img`, or a folder in `images/`) that no runner record names and that no VM or image build is using. Never offered: `images/default`, `images/linux`, the restore-image cache `images/cache` (the next macOS image build reuses it) and `images/linux-cache`. Also never offered: `default.new` and `linux.new`, where a build that can still be resumed keeps its work (resume or cancel it in the CI runner settings). Offered, labelled for what they are: `linux.old` ("the Linux image before the last rebuild"), and any other bundle such as a hand-made backup. Removal is refused when the runner list (`runners.json`) cannot be read. An image a runner record points to outside `<data>/runners` is not counted or touched. Each is shown with its size and date and removed one at a time after confirmation ("Remove old-image-tart-2026-10-29? 76 GB. Runners don't use it. This can't be undone."). The images runners use are listed with their size and no action.
@@ -95,6 +102,8 @@ When the free space on the data folder's volume drops below **20 GB**, a quiet o
 - Nothing is cleaned automatically.
 
 ## Measuring
+
+A refresh icon (Gentleface `refresh`) at the top right of the page measures again and reloads the runner images and the Nekko Cloud figures; under the heading, one line says when the last measurement was taken, or "Measuring…".
 
 nekkod measures, never the renderer. `storage:usage` returns the last measurement at once, with each category's bytes (or `measuring`) and when it was taken, and starts a fresh one in the background when the last is over 10 minutes old or the caller asks. Folder walks run on blocking threads, one category at a time per volume, never follow symlinks, and skip folders they cannot read. Worktree sizes are measured per worktree, in parallel, and kept so Git management can show them. Free and total disk space are read directly. Opening the page, cleaning up, or the low-disk notice never waits on a walk.
 

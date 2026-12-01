@@ -88,6 +88,17 @@ const scenes: Record<string, () => Promise<RunnerView[]>> = {
     today: { jobs: 14, seconds: 2 * 3600 + 38 * 60 },
     recent: [audit(25 * 60, 'iOS build', 'finished', 14 * 60, [], 903), audit(70 * 60, 'iOS build', 'finished', 17 * 60), audit(3 * 3600, 'iOS build', 'lost', 6 * 60, ['slept'], 899)],
   }, { priority: 'balanced' })],
+  // Busy, but GitHub has not shown which job yet: the console's name, or nothing and the lookup's error.
+  'job-name-from-console': async () => [view({
+    state: 'running', awake: true, reasons: ['userActive'],
+    slots: [{ state: 'running', vm: 'nekko-macbookpro-77cce2cf-1-1', job: null, jobName: 'protocol-and-build', since: NOW - 60, drainEndsAt: null }],
+    queue: [], acceptWhy: [], today: { jobs: 1, seconds: 60 }, recent: [],
+  }, { priority: 'balanced' })],
+  'job-not-found': async () => [view({
+    state: 'running', awake: true, reasons: ['userActive'],
+    slots: [{ state: 'running', vm: 'nekko-macbookpro-77cce2cf-1-1', job: null, lookupError: 'GitHub refused the workflow runs (403: API rate limit exceeded)', since: NOW - 60, drainEndsAt: null }],
+    queue: [], acceptWhy: [], today: { jobs: 1, seconds: 60 }, recent: [],
+  }, { priority: 'balanced' })],
   'recent-job-open': async () => scenes.running(),
   'jobs-live-log': async () => scenes.running(),
   'jobs-cancel-confirm': async () => scenes.running(),

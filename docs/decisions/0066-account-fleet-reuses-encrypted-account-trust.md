@@ -5,7 +5,7 @@ date: 2026-11-07
 
 # 0066. The computer fleet reuses encrypted-account trust, not per-computer pairing
 
-Issue: [#2160](https://github.com/nekko-labs/nekko-agent/issues/2160). Spec: [account-synced computer fleet](../../spec/phone/account-synced-computer-fleet.md).
+Issue: [#2160](https://github.com/nekko-labs/nekko-agent/issues/2160) (closed; the work continues in [#2585](https://github.com/nekko-labs/nekko-agent/issues/2585)). Spec: [account-synced computer fleet](../../spec/phone/account-synced-computer-fleet.md).
 
 ## Context
 

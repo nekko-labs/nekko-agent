@@ -109,13 +109,22 @@ fn chat(entry: &Value, held: &dyn Fn(&str) -> bool) -> Option<Option<Chat>> {
         r.get("parent_response_id").and_then(Value::as_str)
     }
     let made = |r: &Value| r.get("create_time").and_then(time).unwrap_or(0);
-    // Looked up by id, so one long chat is read in linear time. The first reply under an id wins.
+    // Looked up by id, so one long chat is read in linear time. The first reply under an id wins,
+    // and a repeat is dropped before the leaf is chosen: it could never be found by its id.
+    let listed = responses.len();
     let mut by_id: HashMap<&str, &Value> = HashMap::new();
-    for r in &responses {
-        if let Some(i) = id(r) {
-            by_id.entry(i).or_insert(r);
-        }
-    }
+    let responses: Vec<&Value> = responses
+        .into_iter()
+        .filter(|r| {
+            id(r).is_none_or(|i| match by_id.entry(i) {
+                std::collections::hash_map::Entry::Vacant(e) => {
+                    e.insert(r);
+                    true
+                }
+                std::collections::hash_map::Entry::Occupied(_) => false,
+            })
+        })
+        .collect();
     let answered: HashSet<&str> = responses.iter().filter_map(|r| parent(r)).collect();
     let find = |wanted: &str| by_id.get(wanted).copied();
 
@@ -133,7 +142,7 @@ fn chat(entry: &Value, held: &dyn Fn(&str) -> bool) -> Option<Option<Chat>> {
         branch.push(up);
     }
     branch.reverse();
-    let off_branch = responses.len() - branch.len();
+    let off_branch = listed.saturating_sub(branch.len());
     let (mut other_senders, mut missing_attachments, mut no_text) = (0, 0, 0);
 
     let mut messages = Vec::new();
@@ -470,6 +479,29 @@ mod tests {
         let refused = read(&mut a).err().unwrap();
 
         assert!(refused.contains("could not be read"), "{refused}");
+    }
+
+    #[test]
+    fn a_reply_id_listed_twice_keeps_its_first_copy_and_counts_the_other() {
+        let mut a = export(
+            vec![conversation(
+                "conv-r",
+                "Repeat",
+                vec![
+                    response("u1", "human", "What hydration?", None, 0),
+                    response("r1", "ASSISTANT", "About 70 percent.", Some("u1"), 5),
+                    response("r1", "ASSISTANT", "Same id, later.", Some("u1"), 30),
+                    response("u2", "human", "Whole wheat?", Some("r1"), 60),
+                ],
+            )],
+            &[],
+        );
+
+        let out = read(&mut a).unwrap();
+
+        let kept: Vec<String> = roles_and_text(&out.chats[0]).into_iter().map(|(_, text)| text).collect();
+        assert_eq!(kept, ["What hydration?", "About 70 percent.", "Whole wheat?"]);
+        assert_eq!(out.counts.off_branch, 1);
     }
 
     #[test]

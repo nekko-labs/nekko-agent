@@ -1,4 +1,4 @@
-# 0132. Imported chats are read-only history with their source recorded, staged then applied, and synced like any chat
+# 0138. Imported chats are read-only history with their source recorded, staged then applied, and synced like any chat
 
 Date: 2026-11-29, revised 2026-11-30 (Philip's answers 6 and 7 on #2259). Status: proposed, in the draft stack on [#2259](https://github.com/nekko-labs/nekko-agent/issues/2259). Builds on [0069](0069-prefer-account-connected-provider-imports.md) (account-connected first, export files second).
 

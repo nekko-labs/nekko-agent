@@ -170,7 +170,7 @@
         "cwd": "<ROOT>/ws/app/missing"
       },
       "result": {
-        "output": "Command failed: spawn <SHELL> ENOENT\n",
+        "output": "Directory not found: <ROOT>/ws/app/missing",
         "isError": true
       },
       "approvals": [],

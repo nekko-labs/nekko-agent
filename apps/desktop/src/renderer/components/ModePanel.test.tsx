@@ -160,6 +160,14 @@ describe('Code mode on a Claude Agent chat', () => {
     expect(out).toContain('Pick a model other than Claude Code to use it.');
     expect(out.match(/disabled=""/g)).toHaveLength(2);
   });
+  it('locks the picker on an agent app too, naming it in the note', () => {
+    expect(chatEngine([{ id: 'oc', kind: 'acp-agent' }], true, 'oc')).toBe('agent-app');
+    expect(toolApproachLock(false, 'agent-app')).toBe('agent-app');
+    expect(toolApproachLock(true, 'agent-app')).toBe('sandbox');
+    const out = renderToStaticMarkup(<ToolApproachPicker approach="list" locked="agent-app" onPick={() => {}} />);
+    expect(out).toContain('Agent app chats run the app');
+    expect(out.match(/disabled=""/g)).toHaveLength(2);
+  });
   it('holds the picker until the provider list can say what runs the chat', () => {
     expect(chatEngine([], false, 'cc')).toBe('unknown');
     expect(toolApproachLock(false, 'unknown')).toBe('unknown');

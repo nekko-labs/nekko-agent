@@ -555,6 +555,57 @@ pub fn fake_claude() {
             // bookkeeping line that lands between turns when the first was stopped.
             std::thread::sleep(std::time::Duration::from_millis(300));
             out(json!({ "type": "system", "subtype": "commands_changed", "session_id": session }));
+        } else if text == "task output" {
+            // Simulates a Claude Code bash task that streams output via get_task_output.
+            // The daemon should poll with control_requests and emit tool_output_chunk events.
+            let call_id = "toolu_task1";
+            let task_id = "t-stream-1";
+            out(assistant(
+                "m_to1",
+                json!([{ "type": "tool_use", "id": call_id, "name": "Bash", "input": { "command": "npm test" } }]),
+            ));
+            // task_started tells the daemon to begin polling get_task_output.
+            out(json!({ "type": "system", "subtype": "task_started", "task_id": task_id,
+                "tool_use_id": call_id, "description": "npm test", "session_id": session }));
+            // Respond to get_task_output polls as Claude Code 2.1.333 does: the
+            // payload under `response.response`, the last bytes of the output
+            // as `output` and the whole size as `total_bytes`. The third reply's
+            // window has rolled past "line 1" (a stand-in for the 8 KiB limit).
+            let mut written = String::new();
+            let mut polls = 0;
+            for line in lines.by_ref() {
+                let Ok(m) = serde_json::from_str::<Value>(&line.unwrap_or_default()) else { continue };
+                if m["type"] != "control_request" {
+                    continue;
+                }
+                let subtype = m["request"]["subtype"].as_str().unwrap_or_default();
+                if subtype == "get_task_output" {
+                    let req_id = m["request_id"].as_str().unwrap_or_default();
+                    polls += 1;
+                    written.push_str(&format!("line {polls}\n"));
+                    let window = if polls == 3 { written["line 1\n".len()..].to_string() } else { written.clone() };
+                    out(json!({
+                        "type": "control_response",
+                        "response": { "subtype": "success", "request_id": req_id, "response": {
+                            "output": window, "total_bytes": written.len(), "truncated": polls == 3 } }
+                    }));
+                    if polls == 3 {
+                        break;
+                    }
+                } else {
+                    // Any other control_request (stop, etc.): generic success.
+                    out(json!({ "type": "control_response",
+                        "response": { "subtype": "success", "request_id": m["request_id"], "response": {} } }));
+                }
+            }
+            // Task finished: notify and send the tool result.
+            out(json!({ "type": "system", "subtype": "task_notification",
+                "task_id": task_id, "tool_use_id": call_id, "status": "completed", "session_id": session }));
+            out(json!({ "type": "user", "message": { "role": "user", "content": [{
+                "type": "tool_result", "tool_use_id": call_id, "content": "2 passed",
+            }] }, "parent_tool_use_id": null }));
+            out(assistant("m_to2", json!([{ "type": "text", "text": "tests passed" }])));
+            out(result("tests passed", "completed"));
         } else {
             let reply = format!("echo {}: {text}", std::process::id());
             out(assistant("m_e", json!([{ "type": "text", "text": reply }])));
@@ -1701,9 +1752,12 @@ async fn background_tasks_are_counted_after_done() {
     tokio::time::sleep(Duration::from_millis(300)).await;
     let events: Vec<Value> = rig.events.lock().unwrap().iter().filter(|e| e["sessionId"] == "s_cc").cloned().collect();
     assert_eq!(kinds(&events).iter().filter(|k| *k == "done").count(), 2, "{:?}", kinds(&events));
-    let counts: Vec<&Value> =
-        events.iter().filter(|e| e["type"] == "claude_code_background").map(|e| &e["tasks"]).collect();
-    assert_eq!(counts, [&json!(1), &json!(0)]);
+    let background: Vec<&Value> = events.iter().filter(|e| e["type"] == "claude_code_background").collect();
+    let counts: Vec<&Value> = background.iter().map(|e| &e["tasks"]).collect();
+    // Started, then its notification marks it completed while it is still
+    // listed (the chat shows the finished row before it drops off, #3793), then none.
+    assert_eq!(counts, [&json!(1), &json!(1), &json!(0)]);
+    assert_eq!(background[1]["items"][0]["status"], "completed", "{:?}", background[1]);
     let (_, tasks) = post(rig.d.port, "claude:backgroundTasks", json!([]), Some(TOKEN)).await;
     assert_eq!(tasks, json!({}));
 }
@@ -1803,4 +1857,27 @@ async fn picture_tools_reach_claude_code_only_where_the_policy_allows_them() {
         }
     }
     post(rig.d.port, "engine:stop", json!([]), Some(TOKEN)).await;
+}
+
+/// The daemon polls get_task_output while a Claude Code bash task runs and
+/// publishes tool_output_chunk agent events with only the new bytes each time.
+/// When the task ends (task_notification) the events stop.
+#[tokio::test(flavor = "multi_thread")]
+async fn daemon_polls_task_output_and_emits_chunks() {
+    let rig = rig("task-output", "yolo", true);
+    let (status, body) = post(rig.d.port, "chat:turn", json!([spec(&rig, "to1", "task output")]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let (events, end) = turn_record(&rig, "to1", "s_cc").await;
+    assert_eq!(end["aborted"], false, "{end}");
+
+    // At least one tool_output_chunk event should have been published.
+    let chunks: Vec<&Value> = events.iter().filter(|e| e["type"] == "tool_output_chunk").collect();
+    assert!(!chunks.is_empty(), "expected tool_output_chunk events; got: {events:?}");
+    // All chunks must reference the same tool call id.
+    let call_ids: std::collections::HashSet<_> =
+        chunks.iter().map(|e| e["toolCallId"].as_str().unwrap_or_default()).collect();
+    assert_eq!(call_ids.len(), 1, "chunks mixed across calls: {call_ids:?}");
+    // Every line once, in order: nothing repeated when the window rolled.
+    let full: String = chunks.iter().filter_map(|e| e["chunk"].as_str()).collect();
+    assert_eq!(full, "line 1\nline 2\nline 3\n");
 }
