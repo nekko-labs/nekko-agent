@@ -887,28 +887,47 @@ impl SessionStore {
             return Ok(undo);
         }
 
-        for chat in self.summaries() {
-            let Some(source) =
-                chat.get("imported").filter(|s| s.get("batchId").and_then(Value::as_str) == Some(batch_id))
-            else {
-                continue;
-            };
-            let Some(id) = chat.get("id").and_then(Value::as_str) else { continue };
-            // A copy synced from another computer names it as home: only that computer undoes it.
-            if chat.get("home").and_then(|h| h.get("deviceId")).and_then(Value::as_str).is_some_and(|d| !d.is_empty()) {
-                continue;
-            }
-            // Every write stamps `updatedAt` with the time it was made, and an import writes the
-            // source's own (earlier) time: a later stamp means the chat was changed here since.
-            let imported_at = source.get("importedAt").and_then(Value::as_f64).unwrap_or(0.0);
-            if chat.get("updatedAt").and_then(Value::as_f64).unwrap_or(f64::NAN) > imported_at {
-                undo.kept += 1;
-                continue;
-            }
+        let listed: Vec<String> = self
+            .summaries()
+            .iter()
+            .filter(|chat| {
+                chat.get("imported").and_then(|s| s.get("batchId")).and_then(Value::as_str) == Some(batch_id)
+            })
+            .filter_map(|chat| chat.get("id").and_then(Value::as_str).map(str::to_string))
+            .collect();
 
-            before_delete(id)?;
-            self.delete(id)?;
-            undo.removed += 1;
+        for id in &listed {
+            // Decided under the chat's lock from the file as it stands: a pull may have put
+            // another computer's copy in place since the list was read.
+            let removed = self.with_chat(id, || {
+                let Some(meta) = self.meta_raw(id) else { return Ok(None) };
+                let Some(source) =
+                    meta.get("imported").filter(|s| s.get("batchId").and_then(Value::as_str) == Some(batch_id))
+                else {
+                    return Ok(None);
+                };
+                // A copy synced from another computer names it as home (`nekko_cloud::records::home_of`):
+                // only that computer undoes it.
+                let home = meta.get("home").and_then(|h| h.get("deviceId")).and_then(Value::as_str);
+                if home.is_some_and(|d| !d.is_empty()) {
+                    return Ok(None);
+                }
+                // Every write stamps `updatedAt` with the time it was made, and an import writes the
+                // source's own (earlier) time: a later stamp means the chat was changed here since.
+                let imported_at = source.get("importedAt").and_then(Value::as_f64).unwrap_or(0.0);
+                if meta.get("updatedAt").and_then(Value::as_f64).unwrap_or(f64::NAN) > imported_at {
+                    return Ok(Some(false));
+                }
+
+                before_delete(id)?;
+                self.delete_held(id)?;
+                Ok::<_, String>(Some(true))
+            })?;
+            match removed {
+                Some(true) => undo.removed += 1,
+                Some(false) => undo.kept += 1,
+                None => {}
+            }
         }
 
         Ok(undo)
@@ -919,16 +938,19 @@ impl SessionStore {
         if !valid_id(id) {
             return Ok(());
         }
-        self.with_chat(id, || {
-            self.remove_review(id)?;
-            let removed = match std::fs::remove_file(self.path(id)) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
-                _ => Ok(()),
-            };
-            self.touched(id);
-            self.forget_meta_fields(id);
-            removed
-        })
+        self.with_chat(id, || self.delete_held(id))
+    }
+
+    /// [`delete`](Self::delete) for a caller already inside the chat's lock.
+    fn delete_held(&self, id: &str) -> Result<(), String> {
+        self.remove_review(id)?;
+        let removed = match std::fs::remove_file(self.path(id)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        };
+        self.touched(id);
+        self.forget_meta_fields(id);
+        removed
     }
 
     /// `clearSessions`: local calendar boundaries, inclusive on updatedAt.
@@ -1824,6 +1846,26 @@ mod tests {
         let mut copy = store.get(&id).unwrap();
         copy["home"] = json!({ "deviceId": "dev-a", "device": "Desk" });
         store.put_synced(&copy).unwrap();
+
+        assert_eq!(store.remove_imported_batch("b1", |_| Ok(())).unwrap(), ImportUndo { removed: 0, kept: 0 });
+
+        assert!(store.get(&id).is_some());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// A pull can put another computer's copy in place after the list was read: undo decides from
+    /// the file as it stands when it deletes.
+    #[test]
+    fn undo_decides_from_the_chat_as_it_is_when_it_deletes() {
+        let dir = std::env::temp_dir().join(format!("nekko-import-undo-late-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sessions")).unwrap();
+        let store = SessionStore::new(&dir);
+        let (source, chat) = import_fixture();
+        let id = store.put_imported(&source, &chat).unwrap().unwrap();
+        assert_eq!(store.summaries().len(), 1);
+        let mut copy = store.get(&id).unwrap();
+        copy["home"] = json!({ "deviceId": "dev-a", "device": "Desk" });
+        std::fs::write(store.path(&id), copy.to_string()).unwrap(); // the listing hasn't seen it
 
         assert_eq!(store.remove_imported_batch("b1", |_| Ok(())).unwrap(), ImportUndo { removed: 0, kept: 0 });
 
