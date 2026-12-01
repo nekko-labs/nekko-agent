@@ -1,0 +1,42 @@
+[package]
+name = "nekko-setup"
+description = "The one-click installer card (nekko-designs/one-click-installer-design-v2.html): installs Nekko Agent, then offers Open. Wraps the NSIS installer on Windows, copies from the disk image on macOS, and integrates the AppImage on Linux."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "nekko-setup"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+# The card is drawn as SVG on the CPU (no GPU, no webview): it opens the same way
+# in a VM, over Remote Desktop and on a Linux box with no WebKit.
+resvg = { workspace = true, features = ["text"] }
+serde.workspace = true
+serde_json.workspace = true
+# Only the dlopen backends: nothing to link at build time, and nothing beyond
+# what any X11 or Wayland desktop already has at run time.
+softbuffer = { version = "0.4", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"] }
+winit = { version = "0.30", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+  "Win32_Graphics_Dwm",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_Registry",
+  "Win32_System_Threading",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.build-dependencies]
+# The .exe's icon and its manifest (asInvoker: a file named *Setup* with no
+# manifest is elevated by Windows' installer detection).
+embed-resource = "3"
