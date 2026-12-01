@@ -119,6 +119,17 @@ pub trait Provider: Send + Sync + 'static {
         runner_id: u64,
         runner_name: &str,
     ) -> impl Future<Output = Result<Option<JobRef>, ProviderError>> + Send;
+    /// `known`, the job the runner was last seen on, read again; by default a new [`Provider::job`] search.
+    fn refresh(
+        &self,
+        r: &RunnerRecord,
+        runner_id: u64,
+        runner_name: &str,
+        known: &JobRef,
+    ) -> impl Future<Output = Result<Option<JobRef>, ProviderError>> + Send {
+        let _ = known;
+        self.job(r, runner_id, runner_name)
+    }
     /// Jobs waiting for a runner with this record's labels for `guest`.
     fn queued(
         &self,
@@ -163,6 +174,19 @@ impl<G: Provider, L: Provider> Provider for ByLink<G, L> {
         match r.link {
             Link::Github(_) => self.github.job(r, runner_id, runner_name).await,
             Link::Gitlab(_) => self.gitlab.job(r, runner_id, runner_name).await,
+        }
+    }
+
+    async fn refresh(
+        &self,
+        r: &RunnerRecord,
+        runner_id: u64,
+        runner_name: &str,
+        known: &JobRef,
+    ) -> Result<Option<JobRef>, ProviderError> {
+        match r.link {
+            Link::Github(_) => self.github.refresh(r, runner_id, runner_name, known).await,
+            Link::Gitlab(_) => self.gitlab.refresh(r, runner_id, runner_name, known).await,
         }
     }
 
@@ -301,13 +325,14 @@ mod tests {
             assert_eq!(p.mint(r, "n", Guest::Macos).await.unwrap().seed_file, tag);
             p.status(r, 5).await.unwrap();
             p.job(r, 5, "n").await.unwrap();
+            p.refresh(r, 5, "n", &job).await.unwrap();
             p.queued(r, Guest::Macos).await.unwrap();
             p.remove(r, 5).await.unwrap();
             p.remove_stale(r, "nekko-h-").await.unwrap();
             p.rerun(r, &job).await.unwrap();
             p.cancel(r, &job).await.unwrap();
             let want: Vec<String> =
-                ["mint n", "status 5", "job 5 n", "queued", "remove 5", "remove_stale nekko-h-", "rerun 9", "cancel 9"]
+                ["mint n", "status 5", "job 5 n", "job 5 n", "queued", "remove 5", "remove_stale nekko-h-", "rerun 9", "cancel 9"]
                     .iter()
                     .map(|c| format!("{tag} {c}"))
                     .collect();
