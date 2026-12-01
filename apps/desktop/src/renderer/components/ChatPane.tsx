@@ -1978,6 +1978,13 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         ...(images.length ? { images } : {}),
         ...(videos.length ? { videos } : {}),
         ...(skill ? { skill: { name: skill.name, input } } : {}),
+        ...(pick ? { route: {
+          quality: autoQuality,
+          ...(autoSwitch ? { fusion: fusionStrategy(settings?.fusion) } : {}),
+          complex: pick.complex,
+          ...(pick.switched ? { switched: true } : {}),
+          reason: pick.reason,
+        } } : {}),
       });
     } finally {
       // The turn is over (or was refused): its prompt is saved or was never taken.

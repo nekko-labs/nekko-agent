@@ -1,6 +1,8 @@
 /** Chat / agent conversation types. */
 
 import type { EffortLevel } from './settings.js';
+import type { AutoQuality } from './model-select.js';
+import type { FusionStrategy } from './fusion.js';
 
 export type Role = 'system' | 'user' | 'assistant' | 'tool';
 
@@ -59,12 +61,36 @@ export interface AgentWatchView {
 
 /** The daemon's admitted strategy, not a claim that any tool or worker ran. */
 export interface TurnStrategy {
-  tools: 'code' | 'list' | 'none' | 'claude-code';
+  tools: 'code' | 'list' | 'none' | 'claude-code' | 'acp-agent';
   orchestration: 'direct' | 'coordinator' | 'worker' | 'external';
   reason?: 'not-needed' | 'requested' | 'separable' | 'unavailable' | 'off';
   modelId?: string;
   subagentModelId?: string;
   subagentsDeferred?: boolean;
+  providerId?: string;
+  /** The effort the turn was admitted with, when one was set. */
+  effort?: EffortLevel;
+  /** Tools offered to the model (code mode's `search_tools`/`run_code` count as theirs). */
+  toolCount?: number;
+  /** Tools code mode put behind `run_code` instead of offering them. */
+  codeTools?: number;
+  /** Where the turn's tools ran. Absent on an external harness. */
+  execution?: ExecutionMode;
+  /** How Auto or Fusion picked the model, when one of them did. */
+  route?: TurnRoute;
+}
+
+/** Auto's pick for one turn, as the sender resolved it (`SendOptions.route`). */
+export interface TurnRoute {
+  quality: AutoQuality;
+  /** Set when Fusion could switch providers for this turn. */
+  fusion?: FusionStrategy;
+  /** The prompt read as complex work. */
+  complex: boolean;
+  /** The pick moved the turn off the chat's own provider. */
+  switched?: boolean;
+  /** Auto's one-sentence reason, for the tooltip. */
+  reason?: string;
 }
 
 export interface ChatMessage {
@@ -887,6 +913,8 @@ export interface SendOptions {
    * `unattended_runs` policy row for its auth (claude-policy.ts).
    */
   unattended?: boolean;
+  /** How Auto picked `modelId`, saved on the turn's strategy. Only when Auto picked it. */
+  route?: TurnRoute;
 }
 
 /**
