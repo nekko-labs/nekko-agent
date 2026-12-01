@@ -197,6 +197,35 @@ impl Library {
         nekko_engine::runtimes::overhead_floor(&calibration, "llamacpp", version)
     }
 
+    /// Plan again the presets downloads were given with a q8_0 cache, once the
+    /// installed engine defaults to f16 (CUDA, #3825). Presets anyone saved
+    /// are left alone (`acquire::replanned_preset`). Returns how many changed.
+    pub async fn replan_untouched_presets(self: &Arc<Self>) -> usize {
+        // Reading the install records its backend, which the default follows.
+        let (_, _, install) = self.host_state().await;
+        if nekko_engine::capacity::engine_kv_default() != "f16" {
+            return 0;
+        }
+        let hw = self.hardware().await;
+        if hw.devices.is_empty() {
+            return 0;
+        }
+        let floor = self.overhead_floor(install.as_ref().and_then(|i| i.get("version")));
+        let Ok(rows) = self.list().await else { return 0 };
+        let mut changed = 0;
+        for row in rows.iter().filter(|r| !lib::folder_model(r)) {
+            let Some(preset) = nekko_engine::acquire::replanned_preset(row, Some(&hw), floor) else { continue };
+            let id = row.get("id").map(nekko_js::display).unwrap_or_default();
+            if self.save_preset(&id, preset).await.is_ok() {
+                changed += 1;
+            }
+        }
+        if changed > 0 {
+            crate::logs::note(&format!("nekkod: planned {changed} model presets again for the f16 KV cache default"));
+        }
+        changed
+    }
+
     /// `engine:models`: rows with load state, the last failure and the GPU fit.
     pub async fn models(self: &Arc<Self>) -> Result<Value, String> {
         let rows = self.list().await?;

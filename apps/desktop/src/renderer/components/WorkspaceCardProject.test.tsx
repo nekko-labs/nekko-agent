@@ -35,6 +35,12 @@ describe('the project avatar on an agent row', () => {
     expect(html).not.toContain('data-project-pattern');
     icon.current = null;
   });
+  it('draws the repository a chat keeps, even one synced from another computer', () => {
+    const chatProject = { name: 'hypergate', workspaceId: 'ws_elsewhere', icon: { dataUrl: 'data:image/svg+xml;base64,AAAA', file: 'apps/web/public/favicon.svg' }, fromTitle: true };
+    const html = render({ workspaceId: 'ws_elsewhere', home: { deviceId: 'd', device: 'gomi' }, chatProject } as Partial<SessionSummary>);
+    expect(html).toContain('aria-label="Project: hypergate"');
+    expect(html).toContain('data-project-icon="apps/web/public/favicon.svg"');
+  });
   it('is left out where the group heading names the project, and when no project is found', () => {
     expect(render({}, { showProjectAvatar: false })).not.toContain('data-project-avatar');
     expect(render({ workspaceId: undefined })).not.toContain('data-project-avatar');

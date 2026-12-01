@@ -51,6 +51,7 @@ export function addKindFor(family: AccountFamily): ProviderSetupKind {
   if (family.id === 'openai') return family.providers.some((p) => p.kind === 'chatgpt') ? 'chatgpt' : 'openai';
   if (family.id === 'gemini') return 'gemini';
   if (family.id === 'ollama-cloud') return 'ollama-cloud';
+  if (family.id === 'openclaw') return 'openclaw';
   if (family.id === 'openrouter') return 'openrouter';
   return 'openai-compat';
 }
@@ -75,7 +76,7 @@ function FamilySection({ family, identities, limits, onAdd, renderDetails }: {
   return (
     <section className="min-w-0" aria-label={family.name} data-provider-family={family.id}>
       <div className="mb-2 flex min-w-0 items-center gap-2">
-        <ProviderMark kind={markKind} tile />
+        <ProviderMark kind={markKind} tile label={family.name} />
         <div className="min-w-0">
           <h3 className="truncate text-base font-semibold text-ink">{family.name}</h3>
           <p className="truncate text-xs text-ink-faint" data-family-summary>

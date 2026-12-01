@@ -37,8 +37,10 @@ nekko-codemode = { path = "../nekko-codemode" }
 nekko-privacy = { path = "../nekko-privacy" }
 nekko-connectors = { path = "../nekko-connectors" }
 nekko-context = { path = "../nekko-context" }
+nekko-appconfig = { path = "../nekko-appconfig" }
 nekko-decide = { path = "../nekko-decide" }
 nekko-engine = { path = "../nekko-engine" }
+nekko-acp = { path = "../nekko-acp" }
 nekko-harness = { path = "../nekko-harness" }
 nekko-infer = { path = "../nekko-infer" }
 nekko-js = { path = "../nekko-js" }
@@ -95,6 +97,8 @@ core-foundation = "0.10"
 libc.workspace = true
 
 [dev-dependencies]
+# The scripted agent the daemon tests run as an agent app (nekko_acp::fake).
+nekko-acp = { path = "../nekko-acp", features = ["fake-agent"] }
 # Signs the Change proofs a phone sends in the relay itest (IO-33 FA-3).
 p256 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
 tempfile = "3"

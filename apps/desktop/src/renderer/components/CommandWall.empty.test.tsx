@@ -61,3 +61,21 @@ describe('wall vacancy is state-owned, not descendant-owned', () => {
     fixture.streamItems = 2;
   });
 });
+
+describe('a zone freed by archiving its chat (#2187)', () => {
+  const zone = (vacatedBy?: WbPane['vacatedBy']): WbPane => ({ id: 'z', kind: 'zone', refId: '', zone: 'Zone 1', ...(vacatedBy ? { vacatedBy } : {}) });
+  it('offers a message box for the next chat above the usual options, without taking focus', () => {
+    const html = renderToStaticMarkup(wall(state({ root: zone({ chatId: 'old', workspaceIds: [] }), zones: true })));
+    expect(html).toContain('data-zone-new-chat');
+    expect(html).toContain('aria-label="Message a new agent in this zone"');
+    expect(html).not.toContain('autofocus');
+    expect(html).not.toContain('Empty zone');
+    // Terminal, Photo and Video stay one click away below it.
+    expect(html).toContain('data-zone-create="terminal"');
+  });
+  it('keeps the plain empty zone otherwise', () => {
+    const html = renderToStaticMarkup(wall(state({ root: zone(), zones: true })));
+    expect(html).toContain('Empty zone');
+    expect(html).not.toContain('data-zone-new-chat');
+  });
+});

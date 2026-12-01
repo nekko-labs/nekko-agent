@@ -13,6 +13,7 @@
 //! TS shapes (`AgentEvent`, `ChatMessage`), as JSON.
 
 use crate::budget::{CHECKPOINT_EVERY, Repeats, checkpoint_note};
+use crate::carry_on::{MAX_CONTINUES, announces_next_step, continue_nudge};
 use crate::fit::{
     ELIDE_ALL, FIT_TARGET, apply_elision, elidable, elision_for, is_context_overflow, overflow_message, prompt_units,
     reported_window,
@@ -141,6 +142,13 @@ pub trait ToolRunner: Sync {
     /// chance to put in what the user left waiting.
     fn before_step(&self) -> impl Future<Output = ()> + Send {
         async {}
+    }
+
+    /// The title of the chat's first plan step still to do (active, else
+    /// pending), if it has a plan with one. A reply that only announces its
+    /// next move while this is set is asked to carry on (carry_on.rs).
+    fn open_plan_step(&self) -> Option<String> {
+        None
     }
 }
 
@@ -692,6 +700,9 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
         let mut steps: usize = 0;
         let mut first_pass = true;
         let mut repeats = Repeats::default();
+        // Continue nudges sent (carry_on.rs), and whether the last response answered one.
+        let mut continues: usize = 0;
+        let mut continued = false;
 
         let loop_reason = loop {
             if self.opts.cancel.is_cancelled() {
@@ -774,11 +785,26 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
             let message_id = m["id"].clone();
             self.opts.history.push(Value::Object(m));
 
+            // A reply that stops on an announced next step while the plan still
+            // has one is asked to carry on (carry_on.rs), never twice in a row.
+            if !turn.calls.is_empty() {
+                continued = false;
+            }
+            let carry_on = (!turn.runaway
+                && !turn.output_limit
+                && turn.calls.is_empty()
+                && turn.phase.as_deref() != Some("commentary")
+                && !continued
+                && continues < MAX_CONTINUES
+                && announces_next_step(&turn.text))
+            .then(|| self.tools.open_plan_step())
+            .flatten();
+
             // A looping model does not recover by being asked again; and no tool
             // calls means the turn is complete.
             if turn.runaway
                 || turn.output_limit
-                || (turn.calls.is_empty() && turn.phase.as_deref() != Some("commentary"))
+                || (turn.calls.is_empty() && turn.phase.as_deref() != Some("commentary") && carry_on.is_none())
             {
                 let stop = if turn.runaway { "runaway" } else { "complete" };
                 self.event("done", json!({ "messageId": message_id, "stop": stop, "steps": steps }));
@@ -825,6 +851,10 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
                 loop_extra = vec![user_nudge(&loop_nudge(&reason))];
             } else if steps > 0 && steps.is_multiple_of(CHECKPOINT_EVERY) && !turn.calls.is_empty() {
                 loop_extra = vec![user_nudge(&checkpoint_note(steps))];
+            } else if let Some(step) = carry_on {
+                continues += 1;
+                continued = true;
+                loop_extra = vec![user_nudge(&continue_nudge(&step))];
             }
         };
 

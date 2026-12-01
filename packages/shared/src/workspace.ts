@@ -219,4 +219,6 @@ export interface ChatProject {
   name: string;
   workspaceId: string | null;
   icon: WorkspaceIcon | null;
+  /** Guessed from the chat's title, not seen in the commands it ran. */
+  fromTitle?: boolean;
 }

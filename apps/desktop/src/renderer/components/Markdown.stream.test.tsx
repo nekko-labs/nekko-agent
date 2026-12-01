@@ -15,10 +15,10 @@ vi.mock('./ReplyRefChips.js', async (original) => ({
 let root: Root | undefined;
 afterEach(() => { act(() => root?.unmount()); root = undefined; chipRenders.count = 0; });
 
-function mount(text: string, topics = false) {
+function mount(text: string, topics = false, doc = false) {
   const el = document.createElement('div');
   root = createRoot(el);
-  const set = (t: string) => act(() => root!.render(<Markdown text={t} topics={topics} />));
+  const set = (t: string) => act(() => root!.render(<Markdown text={t} topics={topics} doc={doc} />));
   set(text);
   return { el, set };
 }
@@ -52,5 +52,54 @@ describe('streaming markdown', () => {
     expect(el.querySelector('[data-code-block]')?.textContent).toContain('graph TD');
     set(`${open}\n\`\`\`\n`);
     expect(el.querySelector('[data-code-block]')).toBeNull();
+  });
+});
+
+const rows = Array.from({ length: 11 }, (_, i) => `  row ${i + 1}`);
+const fenced = (body: string) => `\`\`\`text\n${body}\n\`\`\``;
+
+describe('compact chat code previews', () => {
+  it('only adds a scroll region and disclosure above ten visible lines', () => {
+    const { el, set } = mount(fenced(`\n${rows.slice(0, 10).join('\n')}\n  \n`));
+    expect(el.querySelector('code')?.textContent).toBe(rows.slice(0, 10).join('\n'));
+    expect(el.querySelector('[aria-expanded]')).toBeNull();
+    set(fenced(rows.join('\n')));
+    const button = el.querySelector<HTMLButtonElement>('[aria-expanded]')!;
+    const pre = el.querySelector('pre')!;
+    expect(button.getAttribute('aria-controls')).toBe(pre.id);
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(pre.tabIndex).toBe(0);
+    expect(pre.classList.contains('code-preview-scroll')).toBe(true);
+    expect(pre.textContent).toBe(rows.join('\n'));
+    act(() => button.click());
+    expect(button.textContent).toBe('Collapse');
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    expect(pre.classList.contains('code-preview-scroll')).toBe(false);
+    act(() => button.click());
+    expect(pre.classList.contains('code-preview-scroll')).toBe(true);
+  });
+
+  it('hides only edge rows on screen and copies the whole snippet', async () => {
+    const code = `\n  one  \n\n  two\n  \n`;
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    vi.useFakeTimers();
+    try {
+      const { el } = mount(fenced(code));
+      expect(el.querySelector('code')?.textContent).toBe('  one  \n\n  two');
+      await act(async () => el.querySelector<HTMLButtonElement>('[title="Copy code"]')!.click());
+      expect(writeText).toHaveBeenCalledWith(code);
+      act(() => vi.runAllTimers());
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('does not fold code in a document preview', () => {
+    const code = `\n${rows.join('\n')}\n`;
+    const { el } = mount(fenced(code), false, true);
+    expect(el.querySelector('pre')?.textContent).toBe(code);
+    expect(el.querySelector('[aria-expanded]')).toBeNull();
   });
 });

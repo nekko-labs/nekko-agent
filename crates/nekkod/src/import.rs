@@ -92,7 +92,7 @@ pub fn import(store: &nekko_store::SessionStore, request: &Value) -> Result<Valu
     let rejected = archive.rejected().len();
     let (provider, format) = (kind.provider(), kind.format());
     // A pick that is not a list is refused: read as no pick, it would bring in every chat.
-    let only: Option<Vec<&str>> = match request.get("only") {
+    let only: Option<std::collections::HashSet<&str>> = match request.get("only") {
         None | Some(Value::Null) => None,
         Some(Value::Array(ids)) => Some(ids.iter().filter_map(Value::as_str).collect()),
         Some(_) => return Err("Choose the chats to import as a list.".into()),
@@ -163,9 +163,8 @@ pub fn import(store: &nekko_store::SessionStore, request: &Value) -> Result<Valu
     let (imported, (memories_imported, memory_duplicates)) = match applied {
         Ok(applied) => applied,
         Err(e) => {
-            // Taken back out whole. If that fails too, the folder still says `applying`, so the
-            // next start tries again.
-            // Once more if it fails (a file held open a moment), then left `applying` for the next start.
+            // Taken back out whole, once more if it fails (a file held open a moment); if that fails
+            // too, the folder still says `applying`, so the next start tries again.
             if roll_back(store, &batch, now).or_else(|_| roll_back(store, &batch, now)).is_ok() {
                 abandon(&folder);
             }
@@ -414,6 +413,10 @@ pub fn batches(store: &nekko_store::SessionStore) -> Value {
 
     for chat in store.summaries() {
         let Some(source) = chat.get("imported").filter(|s| s.is_object()) else { continue };
+        // Another computer's import, synced here: that computer undoes it.
+        if nekko_cloud::records::home_of(&chat).is_some() {
+            continue;
+        }
         let Some(batch) = source.get("batchId").and_then(Value::as_str).filter(|b| !b.is_empty()) else { continue };
         let provider = source.get("provider").and_then(Value::as_str).unwrap_or_default();
         let imported_at = source.get("importedAt").and_then(Value::as_u64).unwrap_or_else(|| at(batch));
@@ -492,6 +495,33 @@ mod tests {
 
         assert_ne!(a, b);
         assert!(valid_batch(&a) && valid_batch(&b), "{a} {b}");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// Another computer's import, synced here, is not one this computer lists to undo.
+    #[test]
+    fn earlier_imports_leave_out_another_computers_batches() {
+        let dir = std::env::temp_dir().join(format!("nekkod-batches-home-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sessions")).unwrap();
+        let store = nekko_store::SessionStore::new(&dir);
+        let chat = json!({ "title": "t", "createdAt": 1, "updatedAt": 1, "messages": [] });
+        let source = |external: &str, batch: &str| json!({ "provider": "grok", "account": "a", "externalId": external, "batchId": batch, "importedAt": 2 });
+        let import = |external: &str, batch: &str| {
+            let folder = staging_root(&store).join(batch);
+            let id = store.stage_imported(&folder, &source(external, batch), &chat).unwrap().unwrap();
+            store.apply_staged(&folder).unwrap();
+            id
+        };
+        import("c1", "b_1a_00ff00ff");
+        let theirs = import("c2", "b_2b_00ff00ff");
+        let mut copy = store.get(&theirs).unwrap();
+        copy["home"] = json!({ "deviceId": "dev-a", "device": "Desk" });
+        store.put_synced(&copy).unwrap();
+
+        let listed = batches(&store);
+
+        let ids: Vec<&str> = listed.as_array().unwrap().iter().filter_map(|b| b["batchId"].as_str()).collect();
+        assert_eq!(ids, ["b_1a_00ff00ff"]);
         std::fs::remove_dir_all(dir).ok();
     }
 

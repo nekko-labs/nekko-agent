@@ -11,6 +11,7 @@ vi.mock('../simpleMode.js', () => ({
   useExpertMode: () => [saved.expert, vi.fn()],
   useSimpleChoices: () => [saved.choices, vi.fn()],
   useShown: () => true,
+  useWorkingSteps: () => ['smart', vi.fn()],
 }));
 
 import { AgentOutputDetail } from './AgentOutputDetail.js';
@@ -49,6 +50,9 @@ describe('Agent output detail', () => {
     expect(output).toContain('not permissions or answer length');
     expect(output).toContain('data-detail-level="minimal"');
     expect(output).not.toContain('data-chat-mode');
+    // Working steps sits beside it, with Smart chosen by default.
+    expect(output).toMatch(/aria-label="Working steps"/);
+    expect(output).toMatch(/aria-checked="true"[^>]*>(?:(?!<\/button>).)*Smart/);
   });
 
   it('keeps the setup preview and monitors available without the compact variant', () => {

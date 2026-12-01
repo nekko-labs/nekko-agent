@@ -16,10 +16,15 @@
 //! chunk), read from the tail of what already passed through, so the bytes
 //! the client gets are not touched or held back.
 //!
+//! The OpenAI Responses API (`/v1/responses`, for Codex) and the Anthropic Messages API
+//! (`/v1/messages`, for Claude Code) are the other exception: they are translated to chat
+//! completions and back (the `compat` module), on the same models, auth and load-on-demand.
+//!
 //! Decisions (`/v1/decisions`, `/v1/systemone`) are the one exception to
 //! proxying: the decision model runs inside the daemon, so those requests are
 //! answered by the [`Decisions`] service behind the same auth and CORS.
 
+use crate::compat::{self, Api};
 use crate::supervisor::{ActiveGuard, Kind, Supervisor};
 use axum::Router;
 use axum::body::Body;
@@ -271,6 +276,10 @@ async fn route(s: Shared, req: Request) -> Response {
     if let Some(key) = s.config.api_key.as_deref().filter(|k| !k.is_empty())
         && !authorized(req.headers(), key)
     {
+        // The compat routes answer in their own API's error shape, which is what its SDK reads.
+        if let Some(api) = Api::for_path(path.strip_prefix("/v1").unwrap_or(&path)) {
+            return api.error(401, "Invalid API key.");
+        }
         return (
             StatusCode::UNAUTHORIZED,
             axum::Json(json!({ "error": { "message": "Invalid API key.", "type": "invalid_request_error" } })),
@@ -279,6 +288,9 @@ async fn route(s: Shared, req: Request) -> Response {
     }
 
     let bare = path.strip_prefix("/v1").unwrap_or(&path).to_string();
+    if let Some(api) = Api::for_path(&bare) {
+        return translated(&s, api, req).await;
+    }
     if bare == "/decisions" || bare == "/systemone" {
         return decide(&s, req).await;
     }
@@ -330,6 +342,98 @@ async fn route(s: Shared, req: Request) -> Response {
         }
         None => res,
     }
+}
+
+/// A model for a Messages or Responses request. A name this server does not know (Claude Code
+/// sends `claude-sonnet-...`, Codex its own default) stands in as the model used most recently,
+/// so these clients work with no model setting at all; with nothing loaded the answer says what
+/// to set instead.
+async fn resolve_translated(
+    s: &Shared,
+    requested: Option<String>,
+) -> Result<Arc<crate::supervisor::Child>, (u16, String)> {
+    match resolve(s, requested.clone(), false).await {
+        Err((404, _)) if requested.is_some() => s.supervisor.most_recent(Kind::Chat).ok_or_else(|| {
+            (
+                404,
+                format!(
+                    "No model named {}, and no model is loaded to stand in for it. Name one from /v1/models (Claude Code: ANTHROPIC_MODEL, Codex: model).",
+                    requested.unwrap_or_default()
+                ),
+            )
+        }),
+        other => other,
+    }
+}
+
+/// `POST /v1/responses`, `POST /v1/messages` and `POST /v1/messages/count_tokens`: the request is
+/// translated to a chat completion for a local model, and the reply (streamed or whole) back.
+async fn translated(s: &Shared, api: Api, req: Request) -> Response {
+    if req.method() != Method::POST {
+        return api.error(405, "This endpoint takes POST requests.");
+    }
+    let body = match axum::body::to_bytes(req.into_body(), 25 * 1024 * 1024).await {
+        Ok(b) => b,
+        Err(_) => return api.error(413, "Request body too large."),
+    };
+    let body: Value = match serde_json::from_slice(&body) {
+        Ok(v) => v,
+        Err(_) => return api.error(400, "The request body must be JSON."),
+    };
+    let (mut chat, ctx) = match api.to_chat(&body) {
+        Ok(t) => t,
+        Err(message) => return api.error(400, message),
+    };
+    if api == Api::CountTokens {
+        return axum::Json(json!({ "input_tokens": compat::estimate_tokens(&chat) })).into_response();
+    }
+    let stream = chat.get("stream").and_then(Value::as_bool).unwrap_or(false);
+    let child = match resolve_translated(s, Api::requested_model(&body)).await {
+        Ok(c) => c,
+        Err((status, message)) => return api.error(status, message),
+    };
+    chat["model"] = Value::String(child.model_id.clone());
+    let chat = serde_json::to_vec(&chat).expect("JSON values serialize");
+    let chat = match &child.upstream_model {
+        Some(model) => match local_model_body(&chat, model) {
+            Ok(b) => b,
+            Err(message) => return api.error(400, message),
+        },
+        None => chat.into(),
+    };
+    let mut headers = HeaderMap::new();
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    let guard = child.begin();
+    let res = proxy(s, child.port, "/v1/chat/completions".into(), &Method::POST, &headers, chat, guard).await;
+    let (parts, upstream) = res.into_parts();
+    let upstream = match s.meter.clone() {
+        Some(meter) => Body::new(Metered { inner: upstream, tail: Vec::new(), meter, child: Some(child.clone()) }),
+        None => upstream,
+    };
+    let model_header = HeaderValue::from_str(&child.model_id).ok();
+    let mut res = if !parts.status.is_success() {
+        let bytes = axum::body::to_bytes(upstream, 1024 * 1024).await.unwrap_or_default();
+        api.error(parts.status.as_u16(), Api::upstream_message(&bytes))
+    } else if stream {
+        let mut res = Response::new(Body::new(compat::Translated::new(upstream, api.emitter(ctx))));
+        res.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("text/event-stream"));
+        res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+        res
+    } else {
+        let bytes = match axum::body::to_bytes(upstream, 100 * 1024 * 1024).await {
+            Ok(b) => b,
+            Err(e) => return api.error(502, format!("The model server stopped responding: {e}")),
+        };
+        match serde_json::from_slice::<Value>(&bytes) {
+            Ok(chat) => axum::Json(api.reply(&ctx, &chat)).into_response(),
+            Err(_) => api.error(502, "The model server sent a reply that was not JSON."),
+        }
+    };
+    // Which model really answered, since the name a client sent may not be one of ours.
+    if let Some(v) = model_header {
+        res.headers_mut().insert("x-nekko-model", v);
+    }
+    res
 }
 
 /// A decision request, answered in-process by the loaded decision model rather than proxied.

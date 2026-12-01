@@ -17,6 +17,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } fr
 import { dirname, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 import { copyVcRuntime } from '../../../scripts/vc-runtime.mjs';
 import { signDevDaemon } from './dev-signing.cjs';
 
@@ -140,6 +141,15 @@ for (const name of readdirSync(dirname(built))) {
     copyFileSync(join(dirname(built), name), join(dest, name));
     console.log(`staged ${name}`);
   }
+}
+
+// Linux: the installer card the AppImage's first run hands over to
+// (src/main/linuxSetup.ts, crates/nekko-setup). Windows and macOS ship it
+// outside the app instead (scripts/setup-card.cjs).
+if (process.platform === 'linux') {
+  const { buildSetup } = createRequire(import.meta.url)('./setup-card.cjs');
+  copyFileSync(buildSetup(), join(dest, 'nekko-setup'));
+  console.log(`staged nekko-setup -> ${join(dest, 'nekko-setup')}`);
 }
 
 // The Visual C++ runtime nekkod imports, app-local, so a PC without the redistributable still
