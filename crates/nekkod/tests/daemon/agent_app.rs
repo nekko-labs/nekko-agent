@@ -439,7 +439,8 @@ async fn real_opencode_answers_reads_a_file_and_resumes() {
     std::fs::create_dir_all(data.join("sessions")).unwrap();
     std::fs::create_dir_all(&workspace).unwrap();
     std::fs::write(workspace.join("hello.txt"), "hello from the smoke folder").unwrap();
-    let session = json!({ "id": "s_app", "title": "app", "messages": [], "mode": "yolo", "createdAt": 1, "updatedAt": 1 });
+    let session =
+        json!({ "id": "s_app", "title": "app", "messages": [], "mode": "yolo", "createdAt": 1, "updatedAt": 1 });
     std::fs::write(data.join("sessions/s_app.json"), session.to_string()).unwrap();
     let d = start_with_env(&data, json!({}), &[]);
     let events = record_events(d.port);

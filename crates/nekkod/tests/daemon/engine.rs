@@ -148,7 +148,12 @@ async fn serves_the_model_library_and_its_folders_itself() {
     )
     .await;
     let blob = ollama.join("blobs/sha256-abc");
-    let (_, deleted) = post(d.port, "engine:deleteModel", json!(["ollama/tiny:latest", blob]), Some(TOKEN)).await;
+    let (_, models) = post(d.port, "engine:models", json!([]), Some(TOKEN)).await;
+    let model_path = models.as_array().unwrap().iter().find(|m| m["id"] == "ollama/tiny:latest").unwrap()["path"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (_, deleted) = post(d.port, "engine:deleteModel", json!(["ollama/tiny:latest", model_path]), Some(TOKEN)).await;
     assert_eq!(deleted["ok"], true, "{deleted}");
     assert!(blob.exists(), "Ollama blob must be preserved");
     assert!(!ollama.join("manifests/registry.ollama.ai/library/tiny/latest").exists());
@@ -289,7 +294,7 @@ async fn downloads_models_itself_and_merges_the_hosts_jobs() {
     let (_, missing) = post(d.port, "engine:downloadImageCompanions", json!(["nope"]), Some(TOKEN)).await;
     assert_eq!(missing, json!({ "ok": false, "message": "That model is not in the library." }));
     let (_, gone) = post(d.port, "engine:downloadModel", json!(["acme/missing-GGUF", "Q4_K_M"]), Some(TOKEN)).await;
-    assert_eq!(gone, json!({ "ok": false, "message": "That model is no longer published." }));
+    assert_eq!(gone, json!({ "ok": false, "message": "That build is no longer published." }));
 
     // A download cancelled midway keeps its partial file for a resume.
     let (_, slow) = post(d.port, "engine:downloadModel", json!(["acme/slow-GGUF", "Q4_K_M"]), Some(TOKEN)).await;
