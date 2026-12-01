@@ -183,6 +183,12 @@ fn a_killed_reply_keeps_what_streamed() {
 #[test]
 fn signed_out_reads_as_a_sign_in_prompt() {
     let items = map_all(&fixture("signed-out/turn-no-credentials.jsonl"));
+    let mut m = Mapper::new("s1");
+    assert!(!m.signed_out());
+    for line in fixture("signed-out/turn-no-credentials.jsonl") {
+        m.map_line(&line);
+    }
+    assert!(m.signed_out(), "the next turn must start a fresh Claude Code");
     let ev = events(&items);
     assert_eq!(kinds(&ev), ["error"]);
     assert!(ev[0]["message"].as_str().unwrap().contains("/login"));

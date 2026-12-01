@@ -133,9 +133,11 @@ final class PendingResponsesUITests: XCTestCase {
         return found
     }
 
+    /// Ends as soon as the state holds. On a loaded runner one accessibility query took about
+    /// 2 s, so a 3 s limit checked once and gave up on a screen already right (#2965).
     private func wait(_ predicate: @escaping () -> Bool) -> Bool {
         let expectation = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in predicate() }, object: nil)
-        return XCTWaiter.wait(for: [expectation], timeout: 3) == .completed
+        return XCTWaiter.wait(for: [expectation], timeout: 10) == .completed
     }
 
     private func checkCalls(_ app: XCUIApplication, attempts: Int, accepted: Int) {

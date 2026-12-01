@@ -1962,6 +1962,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nekko-appconfig"
+version = "0.10.1004"
+dependencies = [
+ "chrono",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "nekko-automation"
 version = "0.10.1004"
 dependencies = [
@@ -2416,6 +2425,7 @@ dependencies = [
  "if-addrs",
  "libc",
  "nekko-agent",
+ "nekko-appconfig",
  "nekko-automation",
  "nekko-cloud",
  "nekko-codemode",
