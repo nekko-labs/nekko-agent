@@ -6,7 +6,7 @@ status: in-progress
 
 # Account-synced computer fleet
 
-Tracking: [#2160](https://github.com/nekko-labs/nekko-agent/issues/2160).
+Tracking: [#2585](https://github.com/nekko-labs/nekko-agent/issues/2585) and its sub-issues. [#2160](https://github.com/nekko-labs/nekko-agent/issues/2160), where this started, is closed.
 
 **Organizations.** Sharing a computer with a team uses the same trust gate with a different scope: an organization's members see its computers, sealed under an org key. See [organizations](../platform/organizations.md) and [decision 0086](../../docs/decisions/0086-organizations-own-the-computer-fleet.md). This page stays the account-only fleet (`/v1/fleet`); the org routes (`/v1/orgs/:id/fleet`) are separate and independent of `NEKKO_FLEET_ENABLED`.
 
