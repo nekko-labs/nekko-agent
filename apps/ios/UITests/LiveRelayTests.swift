@@ -54,12 +54,12 @@ final class LiveRelayTests: XCTestCase {
         // On a freshly made simulator the first tap after install can land while
         // the screen is still settling (the light pass, #831): tap Continue again
         // while the intro is still showing.
-        let start = app.buttons["Pair with your computer"]
+        let start = app.buttons["welcome.tailscale"]
         var taps = 1
         while !start.waitForExistence(timeout: 5), taps < 4, intro.exists { intro.tap(); taps += 1 }
         XCTAssertTrue(start.exists, "pairing follows the intro")
         attach(app, "\(theme)-0-welcome")
-        start.tap()
+        openWelcomePairing(app, choice: start)
         let field = app.input("nekko-agent-pair:?relay=…")
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
@@ -340,9 +340,9 @@ final class LiveRelayTests: XCTestCase {
         app.launchArguments = ["-splash", "NO", "-appLock", "NO", "-theme", "light", "-onboarded", "YES", "-uiTestReset", "YES"]
         app.launch()
         allowSystemAlerts()
-        let start = app.buttons["Pair with your computer"]
+        let start = app.buttons["welcome.tailscale"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
-        start.tap()
+        openWelcomePairing(app, choice: start)
         let field = app.input("nekko-agent-pair:?relay=…")
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
@@ -419,9 +419,9 @@ final class LiveRelayTests: XCTestCase {
         app.launchArguments = ["-splash", "NO", "-appLock", "NO", "-theme", "light", "-onboarded", "YES", "-uiTestReset", "YES"]
         app.launch()
         allowSystemAlerts()
-        let start = app.buttons["Pair with your computer"]
+        let start = app.buttons["welcome.tailscale"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
-        start.tap()
+        openWelcomePairing(app, choice: start)
         let field = app.input("nekko-agent-pair:?relay=…")
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
@@ -570,9 +570,9 @@ final class LiveRelayTests: XCTestCase {
         app.launchArguments = ["-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-theme", "light", "-expertMode", "NO", "-uiTestReset", "YES"]
         app.launch()
         allowSystemAlerts()
-        let start = app.buttons["Pair with your computer"]
+        let start = app.buttons["welcome.tailscale"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
-        start.tap()
+        openWelcomePairing(app, choice: start)
         let field = app.input("nekko-agent-pair:?relay=…")
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
@@ -716,9 +716,9 @@ final class LiveRelayTests: XCTestCase {
         app.launchArguments = ["-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-theme", "light", "-uiTestReset", "YES"]
         app.launch()
         allowSystemAlerts()
-        let start = app.buttons["Pair with your computer"]
+        let start = app.buttons["welcome.tailscale"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
-        start.tap()
+        openWelcomePairing(app, choice: start)
         let field = app.input("nekko-agent-pair:?relay=…")
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
@@ -783,9 +783,9 @@ final class LiveRelayTests: XCTestCase {
         app.launchArguments = ["-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-theme", "light", "-uiTestReset", "YES"]
         app.launch()
         allowSystemAlerts()
-        let start = app.buttons["Pair with your computer"]
+        let start = app.buttons["welcome.tailscale"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
-        start.tap()
+        openWelcomePairing(app, choice: start)
         let field = app.input("nekko-agent-pair:?relay=…")
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
@@ -836,7 +836,7 @@ final class LiveRelayTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-uiTestReset", "YES"]
         app.launch()
-        XCTAssertTrue(app.buttons["Pair with your computer"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["welcome.tailscale"].waitForExistence(timeout: 10))
 
         XCUIDevice.shared.system.open(link)
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")

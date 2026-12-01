@@ -139,8 +139,8 @@ async fn auto_target(
         .transpose()?;
     let providers = settings.get("providers").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
     let source = providers.iter().find(|p| p.get("id") == Some(provider_id));
-    // Claude Code runs its own sub-agents, not this tool.
-    if source.is_none_or(|p| p.get("kind").and_then(Value::as_str) == Some("claude-code")) {
+    // An external agent runs its own sub-agents, not this tool.
+    if source.is_none_or(|p| p.get("kind").and_then(Value::as_str).is_some_and(nekko_agent::is_external_agent_kind)) {
         return if strict {
             Err("Automatic assignment routing is unavailable on the parent provider.".into())
         } else {

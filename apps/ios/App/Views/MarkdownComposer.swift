@@ -22,6 +22,17 @@ struct MarkdownComposerField: View {
     @State private var editor = MarkdownEditorState()
     @Environment(\.palette) private var palette
 
+    /// How long the paste chip stays: 4 s (MD-4). A UI test on a loaded runner can ask for
+    /// longer with `-pasteOfferSeconds`: reading the box back there took 6 s, and the chip
+    /// was gone before the test looked for it (#3735).
+    private static var offerSeconds: Double {
+        #if DEBUG
+        let asked = UserDefaults.standard.double(forKey: "pasteOfferSeconds")
+        if asked > 0 { return asked }
+        #endif
+        return 4
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let offer = editor.pasteOffer {
@@ -36,7 +47,7 @@ struct MarkdownComposerField: View {
                 .accessibilityLabel("Pasted as text. Use formatting")
                 .accessibilityIdentifier("composer.useFormatting")
                 .task(id: offer.id) {
-                    try? await Task.sleep(nanoseconds: 4_000_000_000)
+                    try? await Task.sleep(for: .seconds(Self.offerSeconds))
                     if editor.pasteOffer?.id == offer.id { editor.pasteOffer = nil }
                 }
             }
