@@ -43,6 +43,9 @@ primary_region = "iad"   # next to Neon's aws-us-east-1
     soft_limit = 400
     hard_limit = 500
 
+  # This check only takes a failing machine out of routing; it never restarts
+  # it. src/watchdog.ts asks the same route and kills a wedged process so the
+  # on-failure restart policy starts it again (README "Liveness").
   [[http_service.checks]]
     method = "GET"
     path = "/healthz"

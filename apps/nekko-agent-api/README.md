@@ -550,6 +550,29 @@ dist/dev/load-probe.js --measure` prints peak RSS for one pull page and push
 latency at 50 and 200 objects (PGlite has no network round trip, so latencies
 understate Neon's).
 
+## Liveness
+
+The machine never stops on its own (`fly.toml`: `auto_stop_machines = "off"`,
+`min_machines_running = 1`): the machine sweeps run on timers in this process.
+
+Fly's health check (`GET /healthz` every 30s) only takes a failing machine out
+of routing. It never restarts it, and the restart policy (`on-failure`) fires
+only when the process exits. On 2026-11-30 the process wedged near its heap cap:
+pulls slowed from 2s to 5s, then nothing answered, the check went critical, and
+every request got a 503 from Fly's proxy until the machine was restarted by hand.
+
+So `src/watchdog.ts` runs a worker thread that asks `/healthz` on
+`127.0.0.1` every 15s (10s timeout), starting 60s after boot. After 4 misses in
+a row it writes `watchdog: /healthz failed 4 times in a row; killing the
+process so Fly restarts it` to stderr and kills the process with SIGKILL; the
+restart policy starts it again. A wedge costs about a minute and a half instead
+of an outage. The worker has its own event loop, so a blocked main thread can't
+stop it. `NEKKO_WATCHDOG=0` turns it off. `/healthz` isn't logged, so neither
+probe fills the request log.
+
+To look for a watchdog restart: `fly logs -a nekko-agent-api | grep watchdog`,
+and `fly machine status <id> -d` lists the exit in its events.
+
 ## Cost
 
 Fly has no spending cap or billing alert; usage past the credits is billed to
