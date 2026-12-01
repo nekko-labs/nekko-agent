@@ -48,10 +48,9 @@ data class RemoteRepo(
      * Exactly the fields `repos:list` returned: the phone gate refuses any other key, and the
      * computer re-checks the clone address against the connected provider.
      */
+    /** What `repos:clone` needs, as the desktop and iPhone send it: nothing a long description could get refused for. */
     fun toJson(): JsonObject = buildJsonObject {
-        put("provider", provider); put("id", id); put("fullName", fullName); put("cloneUrl", cloneUrl)
-        put("webUrl", webUrl); put("defaultBranch", defaultBranch); put("private", private)
-        put("description", description); put("updatedAt", updatedAt)
+        put("provider", provider); put("fullName", fullName); put("cloneUrl", cloneUrl); put("webUrl", webUrl)
     }
 
     companion object {

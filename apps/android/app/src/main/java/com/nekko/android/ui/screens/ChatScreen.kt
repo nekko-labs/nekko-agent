@@ -542,13 +542,6 @@ private fun ChatScreenContent(
                                         modifier = Modifier.testTag("chat.files"),
                                     )
                                     DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.repos_title)) },
-                                        leadingIcon = { Icon(Icons.Outlined.AccountTree, contentDescription = null) },
-                                        onClick = { showMenu = false; showRepos = true },
-                                        enabled = online && chat.savedAt == null,
-                                        modifier = Modifier.testTag("chat.repos"),
-                                    )
-                                    DropdownMenuItem(
                                         text = { Text(stringResource(R.string.chats_terminals)) },
                                         leadingIcon = { Icon(Icons.Outlined.Terminal, contentDescription = null) },
                                         onClick = { showMenu = false; vm.openTerminals() },
@@ -827,6 +820,7 @@ private fun ChatScreenContent(
                         onInterrupt = vm::interruptQueued,
                         onNewAgent = onNewChat,
                         onTerminal = vm::openTerminals,
+                        onAddRepository = { showRepos = true },
                         onVoiceConversation = if (dictationOn && chat.chatType != "image") ({ showVoiceConversation = true }) else null,
                         voiceControls = if (chat.chatType == "image") null else { composer ->
                             com.nekko.android.voice.ChatVoiceControls(

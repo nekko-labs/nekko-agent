@@ -65,13 +65,15 @@ class ChatReposTest {
         assertTrue(RemoteRepoList.from(null).noProviders)
     }
 
-    @Test fun `a repository goes back with exactly the fields the phone gate allows`() {
+    @Test fun `a repository goes back with the four fields the desktop sends`() {
         val repo = RemoteRepoList.from(json(listReply)).repos.first()
         val sent: JsonObject = repo.toJson()
-        assertEquals(setOf("provider", "id", "fullName", "cloneUrl", "webUrl", "defaultBranch", "private", "description", "updatedAt"), sent.keys)
+        assertEquals(setOf("provider", "fullName", "cloneUrl", "webUrl"), sent.keys)
         assertEquals("acme/app", sent["fullName"]!!.jsonPrimitive.content)
-        assertEquals("true", sent["private"]!!.jsonPrimitive.content)
-        assertEquals(repo, RemoteRepo.from(sent))
+        assertEquals(repo.cloneUrl, sent["cloneUrl"]!!.jsonPrimitive.content)
+        // Read back it is the same repository to the computer: provider, name and addresses.
+        val back = RemoteRepo.from(sent)!!
+        assertEquals(listOf(repo.provider, repo.fullName, repo.cloneUrl, repo.webUrl), listOf(back.provider, back.fullName, back.cloneUrl, back.webUrl))
     }
 
     @Test fun `clone results`() {

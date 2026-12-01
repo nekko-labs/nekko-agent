@@ -701,7 +701,8 @@ class ChatViewModel(
     val environment = ChatEnvironment(
         sessionId,
         read = { channel, args -> repo.caller.call(channel, *args.toTypedArray()) },
-        change = { channel, args -> repo.callChange(channel, args, timeoutMs = 150_000) },
+        // A first clone can take minutes; the computer stops it at 15 (same wait as the iPhone).
+        change = { channel, args -> repo.callChange(channel, args, timeoutMs = 16 * 60_000L) },
         folders = { repo.state.value.workspaces },
         onFolders = repo::setWorkspaces,
     )
