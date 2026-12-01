@@ -92,10 +92,20 @@ export interface AgentAppDef {
   platforms?: readonly ('win32' | 'darwin' | 'linux')[];
   /** The vendor calls it a preview, or its ACP mode is not documented well enough to rely on. */
   preview?: boolean;
-  /** Icon in `public/agent-apps/<mark>.svg`; absent uses the generic agent mark. */
+  /** Icon in `public/providers/<mark>.svg` (Lobe Icons); absent uses the generic agent mark. */
   mark?: string;
   /** Facts we could not confirm from the vendor's docs on the date above. */
   unverified?: readonly string[];
+}
+
+/** What the daemon found on this computer for one app (`agentapps:detect`). */
+export interface AgentAppDetection {
+  id: string;
+  installed: boolean;
+  /** Where the binary is. */
+  path?: string;
+  /** From `<bin> --version`; absent when the binary did not answer in time. */
+  version?: string | null;
 }
 
 export const AGENT_APPS: readonly AgentAppDef[] = [
@@ -115,7 +125,7 @@ export const AGENT_APPS: readonly AgentAppDef[] = [
     models: {
       kind: 'env',
       api: 'anthropic-messages',
-      vars: { ANTHROPIC_BASE_URL: '{baseUrlRoot}', ANTHROPIC_AUTH_TOKEN: '{apiKey}' },
+      vars: { ANTHROPIC_BASE_URL: '{baseUrlRoot}', ANTHROPIC_AUTH_TOKEN: '{apiKey}', ANTHROPIC_MODEL: '{model}' },
     },
     mark: 'claude',
   },
@@ -316,16 +326,15 @@ export const AGENT_APPS: readonly AgentAppDef[] = [
     models: {
       kind: 'env',
       api: 'openai-chat',
+      // Only the two variables GitHub's docs name. The model is picked inside Copilot with /model.
       vars: {
-        COPILOT_PROVIDER_TYPE: 'openai',
         COPILOT_PROVIDER_BASE_URL: '{baseUrl}',
         COPILOT_PROVIDER_API_KEY: '{apiKey}',
-        COPILOT_MODEL: '{model}',
       },
     },
     preview: true,
     mark: 'copilot',
-    unverified: ['COPILOT_MODEL vs COPILOT_PROVIDER_MODEL_ID'],
+    unverified: ['COPILOT_PROVIDER_TYPE and a model variable (GitHub documents providers.json for BYOK; the COPILOT_PROVIDER_* variables apply only when it declares none)'],
   },
   {
     id: 'dsh',

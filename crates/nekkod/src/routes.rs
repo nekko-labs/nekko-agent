@@ -637,6 +637,10 @@ impl Table {
             handler!(|ctx, channel, args| ctx.server.clone().route(channel, &args).await),
         );
         t.add(
+            crate::agent_apps::CHANNELS,
+            handler!(|ctx, channel, args| crate::agent_apps::route(ctx, channel, &args).await),
+        );
+        t.add(
             crate::app_config::CHANNELS,
             handler!(|ctx, channel, args| crate::app_config::route(ctx, channel, &args).await),
         );
@@ -1250,10 +1254,15 @@ async fn create_terminal(ctx: &Ctx, opts: &Value) -> Result<Value, String> {
     // `claudeAccount`: a terminal for signing in to a second Claude Code
     // account, so a `claude` typed there uses that account's folder. Only a
     // checked account name is accepted, never a path or other variables.
-    let env = match nekko_harness::account_config_dir(s("claudeAccount"))? {
+    let mut env = match nekko_harness::account_config_dir(s("claudeAccount"))? {
         Some(dir) => vec![("CLAUDE_CONFIG_DIR".to_string(), dir.to_string_lossy().into_owned())],
         None => Vec::new(),
     };
+    // `agentEnv`: an agent app opened on Nekko's models gets the Model Server's
+    // address and key as variables of this one terminal, never written to a file.
+    if let Some(wanted) = opts.get("agentEnv") {
+        env.extend(crate::agent_apps::terminal_env(ctx, wanted).await?);
+    }
     let spec = CreateSpec {
         title: s("title").map(str::to_string),
         workspace_id: s("workspaceId").map(str::to_string),

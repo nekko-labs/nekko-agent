@@ -136,6 +136,12 @@
           "description": "Run OpenClaw on the models in Nekko's Model Server, or add your OpenClaw gateway to Nekko as a provider. Shows the config change first, backs it up and can undo it."
         },
         {
+          "slug": "agent-apps",
+          "title": "Agent apps",
+          "source": "docs/agent-apps.md",
+          "description": "Find, install and open Claude Code, Codex, OpenClaw, OpenCode, Hermes and other coding agents from Nekko Agent, and point them at Nekko's local models."
+        },
+        {
           "slug": "fusion-routing",
           "title": "Fusion routing and model tiers",
           "source": "docs/fusion-routing.md",
