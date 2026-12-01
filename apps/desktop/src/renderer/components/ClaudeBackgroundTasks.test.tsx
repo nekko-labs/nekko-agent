@@ -132,4 +132,18 @@ describe('Per-task status rows (#3781)', () => {
     expect(renderToStaticMarkup(<BackgroundWork tasks={1} agents={[]} items={[running(120000)]} />)).toContain('2m');
     expect(renderToStaticMarkup(<BackgroundWork tasks={1} agents={[]} items={[running(30000)]} />)).toContain('30s');
   });
+
+  it('counts only what is still running, and puts no glyph on the heading over rows that have one', () => {
+    const items: BackgroundItem[] = [
+      { id: 'c1', kind: 'command', name: 'Run the benchmark', status: 'failed', detail: 'exit code 1' },
+      { id: 'c2', kind: 'command', name: 'Serve ollama', status: 'running' },
+      { id: 'w1', kind: 'watch', name: 'Watch the pipeline', status: 'running' },
+    ];
+    const html = renderToStaticMarkup(<BackgroundWork tasks={3} agents={[]} items={items} />);
+    expect(html).toContain('Waiting on 1 background command and 1 watch');
+    // The heading is the first paragraph; its rows come after it.
+    expect(html.split('</p>')[0]).not.toContain('role="img"');
+    const done = items.map((i) => ({ ...i, status: 'completed' as const }));
+    expect(renderToStaticMarkup(<BackgroundWork tasks={0} agents={[]} items={done} />)).toContain('Finished in the background');
+  });
 });

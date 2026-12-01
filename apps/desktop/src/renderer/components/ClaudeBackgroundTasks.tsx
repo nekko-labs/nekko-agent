@@ -109,11 +109,11 @@ function isTerminal(status: BackgroundItem['status']): boolean {
 }
 
 /** Map a background task's status to our StatusIcon status prop. */
-function taskStatusGlyph(status: BackgroundItem['status']): 'working' | 'idle' | 'error' | undefined {
+function taskStatusGlyph(status: BackgroundItem['status']): 'working' | 'idle' | 'error' | 'done' {
   switch (status) {
     case 'paused': return 'idle';
     case 'failed': case 'killed': return 'error';
-    case 'completed': case 'stopped': return undefined; // done (check)
+    case 'completed': case 'stopped': return 'done';
     default: return 'working';
   }
 }
@@ -177,9 +177,11 @@ export function BackgroundWork({
   live?: boolean;
 }) {
   const nonAgentItems = items.filter((i) => i.kind !== 'agent');
-  const commands = nonAgentItems.filter((i) => i.kind === 'command').length;
-  const watches = nonAgentItems.filter((i) => i.kind === 'watch').length;
-  const otherTasks = nonAgentItems.filter((i) => i.kind !== 'command' && i.kind !== 'watch').length;
+  // The heading counts what is still being waited on; a finished row only lingers.
+  const waiting = nonAgentItems.filter((i) => !isTerminal(i.status));
+  const commands = waiting.filter((i) => i.kind === 'command').length;
+  const watches = waiting.filter((i) => i.kind === 'watch').length;
+  const otherTasks = waiting.filter((i) => i.kind !== 'command' && i.kind !== 'watch').length;
   const hasItems = nonAgentItems.length > 0 || agents.length > 0;
 
   // During a turn: show only when we have named items or agents; the status line carries the count.
@@ -193,7 +195,8 @@ export function BackgroundWork({
     heading = 'Running in the background';
   } else if (hasItems) {
     const h = backgroundWorkHeading(agents.length, commands, watches, otherTasks);
-    heading = noAgents && nonAgentItems.length > 0 ? `${h}. It continues here when one finishes.` : h;
+    // Only finished rows left, lingering before they drop off.
+    heading = !h ? 'Finished in the background' : noAgents && waiting.length > 0 ? `${h}. It continues here when one finishes.` : h;
   } else {
     // Fallback: structured items not yet received but tasks > 0.
     heading = `${claudeBackgroundLabel(tasks)}. It continues here when one finishes.`;
@@ -202,7 +205,8 @@ export function BackgroundWork({
   return (
     <div data-claude-background role="status" className="text-xs">
       <p className="flex items-center gap-2 px-3 font-medium text-ink-soft">
-        {noAgents && nonAgentItems.length > 0 && <StatusIcon status="working" />}
+        {/* Only the count-only fallback has no rows to carry a glyph, so only it shows one here. */}
+        {!hasItems && <StatusIcon status="working" />}
         <span>{heading}</span>
       </p>
       {hasItems && (
@@ -225,9 +229,11 @@ export function BackgroundWork({
           {nonAgentItems.map((item) => (
             <li
               key={item.id}
-              className="flex w-full min-w-0 items-center gap-2 px-3 py-2"
+              // The same box as a sub-agent's quiet-row, without its hover: nothing to open.
+              className="flex w-full min-w-0 items-center gap-[var(--q-inline)] rounded-lg px-3 py-2"
               data-background-item={item.id}
               data-status={item.status ?? 'running'}
+              title={`${item.name}: ${itemDetail(item)}`}
             >
               <StatusIcon status={taskStatusGlyph(item.status)} />
               <span className="shrink-0 font-medium text-ink">{item.name}</span>
