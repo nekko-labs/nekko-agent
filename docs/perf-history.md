@@ -39,6 +39,19 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #3869 Winter theme runs on the compositor (2026-12-02)
+Area: renderer
+Result: improvement
+Conditions: MacBook Pro, macOS 27.2, Playwright Chromium (headed, 2056x1250, 120 Hz display), the Winter rules from styles.css with ten flakes and the aurora, one 5-second window per variant after 1.5 s settle, `Performance.getMetrics` deltas
+
+| Metric | Before | After |
+|---|---|---|
+| Style recalculations in 5 s, snow + aurora | 600 | 64 |
+| Style recalculations in 5 s, snow only | 600 | 0 |
+| Main-thread task time, snow + aurora | 7.5% | 1.2% |
+
+Why: Chromium restyles the page every frame for an animated inline `<svg>` and repaints a `background-position` animation, so each flake now moves on a `div` and the aurora slides by `transform`. The live app showed the cost as 25-45% renderer CPU at idle with Winter on, because each style pass covers the whole app; that figure is from `ps`, not re-measured in the app after the fix. Source: issue #3869 and its PR.
+
 ### #3825 CUDA engine defaults: f16 KV, 2048-token batches, MTP drafting (2026-12-01)
 Area: local inference
 Result: improvement
