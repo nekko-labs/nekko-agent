@@ -33,6 +33,7 @@
 //!   (interrupt, then send).
 
 mod account;
+mod apps;
 mod auth;
 mod host_env;
 mod locate;
@@ -43,6 +44,7 @@ mod subagent_log;
 mod turn;
 
 pub use account::{MAX_ACCOUNT_LEN, account_config_dir, is_account_name};
+pub use apps::{Detected, SearchEnv, detect_app, find_in, parse_app_version, valid_bin_name};
 pub use auth::{AuthStatus, auth_status, parse_auth_status};
 pub use host_env::host_session_vars;
 pub use locate::{ClaudeBin, MIN_VERSION, locate, parse_version, pick_windows_candidate};

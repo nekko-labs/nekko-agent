@@ -385,6 +385,7 @@ const api: NekkoApi = {
   listInstalledSkills: () => inv(IpcChannels.skillsInstalled),
   listExternalSkills: () => inv(IpcChannels.skillsExternal),
   skillTargets: () => inv(IpcChannels.skillsTargets),
+  detectAgentApps: (apps) => inv(IpcChannels.agentAppsDetect, apps),
   appConfigStatus: (app) => inv(IpcChannels.appConfigStatus, app),
   appConfigPlan: (app, action, options) => inv(IpcChannels.appConfigPlan, app, action, options ?? {}),
   appConfigApply: (app, action, options, fingerprint) => inv(IpcChannels.appConfigApply, app, action, options ?? {}, fingerprint),

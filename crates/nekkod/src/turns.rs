@@ -53,6 +53,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
 
+pub mod agent_app;
+
 /// The built-in tools the daemon runs itself (`nekko-tools`).
 const NATIVE: &[&str] = &[
     "read_file",
@@ -456,6 +458,8 @@ pub struct Turns {
     pub agent_logs: Arc<crate::agent_logs::AgentLogs>,
     /// Claude Agent chats' Claude Code children (harness.rs).
     pub harness: Arc<crate::harness::Harness>,
+    /// Agent-app chats' app processes (turns/agent_app.rs).
+    pub agent_apps: Arc<agent_app::AgentApps>,
     running: Mutex<HashMap<String, Arc<Shared>>>,
     /// The last Claude Agent turn's spec and hub by chat, for the turn a
     /// wake-up of its Claude Code child starts ([`Turns::wake`]).
@@ -527,6 +531,7 @@ impl Turns {
             sandboxes,
             agent_logs,
             harness: crate::harness::Harness::new(),
+            agent_apps: agent_app::AgentApps::new(),
             running: Mutex::default(),
             wakes: Mutex::default(),
             pending: Pending::default(),
@@ -1327,13 +1332,20 @@ impl Turns {
                 "provider": opts.get("providerId").cloned().unwrap_or(Value::Null),
                 "model": opts.get("modelId").cloned().unwrap_or(Value::Null),
                 "claudeCode": facts.pointer("/provider/kind").and_then(Value::as_str) == Some("claude-code"),
+                "agentApp": facts.pointer("/provider/acpAgent/appId").cloned().unwrap_or(Value::Null),
             }));
         }
         // A Claude Agent chat: the user's Claude Code runs the turn and its
-        // own tools, so none of Nekko's tools or MCP servers are set up.
+        // own tools, so none of Nekko's tools or MCP servers are set up. An
+        // agent-app chat (ACP) is the same: the app runs the turn and its tools.
         let claude_code = facts.pointer("/provider/kind").and_then(Value::as_str) == Some("claude-code");
+        let agent_app = facts.pointer("/provider/kind").and_then(Value::as_str) == Some("acp-agent");
+        let external = claude_code || agent_app;
         if claude_code && sandbox {
             return early("Claude subscription chats run Claude Code on this computer, so they cannot use a sandbox.");
+        }
+        if agent_app && sandbox {
+            return early("Agent app chats run the app on this computer, so they cannot use a sandbox.");
         }
         if js::truthy(loaded.get("unattended")) {
             shared.unattended.on.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -1346,7 +1358,7 @@ impl Turns {
         // MCP: this daemon syncs and calls the turn's servers
         // (`facts.mcpServers`, which admission always sends). A sandbox chat,
         // a Claude Code chat and an offline one have none.
-        let own_mcp = facts.get("mcpServers").filter(|s| s.is_array() && !sandbox && !claude_code).cloned();
+        let own_mcp = facts.get("mcpServers").filter(|s| s.is_array() && !sandbox && !external).cloned();
         let mcp_tools = match &own_mcp {
             Some(configs) if !crate::connections::offline(&loaded) => {
                 let any = configs.as_array().is_some_and(|a| a.iter().any(|c| c.get("enabled") == Some(&json!(true))));
@@ -1365,14 +1377,14 @@ impl Turns {
                 ps.iter().any(|p| str_at(p, "kind") == Some("openrouter") && p.get("enabled") != Some(&json!(false)))
             });
         let media = !sandbox
-            && !claude_code
+            && !external
             && !js::truthy(opts.get("noTools"))
             && match &self.media {
                 Some(server) => cloud_pictures || !server.ready_media_models().await.is_empty(),
                 None => false,
             };
         let video = !sandbox
-            && !claude_code
+            && !external
             && !js::truthy(opts.get("noTools"))
             && match &self.media {
                 Some(server) => cloud_pictures || !server.ready_video_models().await.is_empty(),
@@ -1396,7 +1408,7 @@ impl Turns {
             (opted_in && !worker).then(|| orchestrate_state::coordination_reason(&loaded, opts)).flatten();
         let role = if shared.admitted
             && !sandbox
-            && !claude_code
+            && !external
             && !crate::connections::offline(&loaded)
             && self.dispatch.get().is_some()
             && (coordination.is_some() || worker)
@@ -1428,7 +1440,7 @@ impl Turns {
         }
         // Code mode (`toolApproach: 'code'`): the model gets `search_tools` and
         // `run_code` in place of the tools code can call (nekko-codemode).
-        let code_mode = if !sandbox && !claude_code && str_at(&loaded, "toolApproach") == Some("code") {
+        let code_mode = if !sandbox && !external && str_at(&loaded, "toolApproach") == Some("code") {
             let (direct, wrapped) = nekko_codemode::split(std::mem::take(&mut tools));
             tools = nekko_codemode::offer(direct, &wrapped);
             (!wrapped.is_empty()).then(|| {
@@ -1457,6 +1469,8 @@ impl Turns {
         };
         let mut strategy = if claude_code {
             json!({"tools": "claude-code", "orchestration": "external"})
+        } else if agent_app {
+            json!({"tools": "acp-agent", "orchestration": "external"})
         } else {
             let tools = if code_mode.is_some() {
                 "code"
@@ -1706,6 +1720,10 @@ impl Turns {
                 wake,
             )
             .await;
+            return self.end_turn(&store, shared, &session, forwarder, incognito).await;
+        }
+        if config.kind == ProviderKind::AcpAgent {
+            self.agent_app_turn(shared, &store, &session, incognito, &workspaces, opts, &facts["provider"]).await;
             return self.end_turn(&store, shared, &session, forwarder, incognito).await;
         }
 
@@ -2408,9 +2426,9 @@ impl Turns {
     }
 }
 
-/// Claude Code has no completion sideband; naming stays in its ordinary turn.
+/// An external agent has no completion sideband; naming stays in its ordinary turn.
 fn sideband_title_supported(provider: &Value) -> bool {
-    provider.is_object() && str_at(provider, "kind") != Some("claude-code")
+    provider.is_object() && !str_at(provider, "kind").is_some_and(nekko_agent::is_external_agent_kind)
 }
 
 fn claude_title_eligible(session: &Value) -> bool {
@@ -4867,6 +4885,7 @@ mod tests {
             assert!(!claude_title_eligible(&session), "{field}");
         }
         assert!(!sideband_title_supported(&json!({ "kind": "claude-code" })));
+        assert!(!sideband_title_supported(&json!({ "kind": "acp-agent" })));
         assert!(!sideband_title_supported(&Value::Null));
         assert!(sideband_title_supported(&json!({ "kind": "anthropic" })));
     }
