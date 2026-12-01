@@ -86,7 +86,25 @@ How it behaves:
 
 ### 4. Chat with any app inside Nekko (#3776)
 
-An installed ACP app appears in the model picker under **Agent apps**. Choosing it makes the chat run that app over ACP. Nekko shows the app's replies, tool calls and plan in the transcript and plan sheet. The app's permission requests use Nekko's approval UI. Stop cancels the turn, and the chat resumes the app's session later when the app supports it.
+An installed ACP app appears in the model picker under **Agent apps**. Choosing it makes the chat run that app over ACP (a provider of kind `acp-agent`, id `acp-<app id>`, created when the app is first picked). Nekko shows the app's replies, tool calls and plan in the transcript and plan sheet. The app's permission requests use Nekko's approval UI. Stop cancels the turn, and the chat resumes the app's session later when the app supports it.
+
+How it behaves:
+
+- **One process per chat**, kept between messages and ended after 15 idle minutes. The chat stores the app's session id, the app and the folder, so a later message asks the app to `session/resume` or `session/load` it, else starts a new session. A change of app or folder starts a new one.
+- **Launch from a table, not from settings.** The daemon starts an app by catalog id from its own table (`crates/nekko-acp/src/catalog.rs`), so a provider config can only name an app Nekko already trusts. A test fails when that table and `packages/shared/src/agent-apps.ts` differ.
+- **Approvals** follow the chat's mode as a Claude Code prompt does: Ask asks every time, Guardrails lets read-only commands and edits inside the chat's folders run, YOLO allows, Plan asks. Only a one-time allow or reject is ever answered, never "always". Stop withdraws a waiting request and tells the app it was cancelled. Whether an app asks at all is its own setting (OpenCode allows its own edits by default).
+- **Folders and terminals.** `fs/*` only inside the chat's folders (links followed, git configuration refused). `terminal/*` runs in a Nekko terminal listed for the chat, allowed by the app's own permission request or else by the mode.
+- **Model and mode.** If the app offers models in `session/new` the picker's model is set on it, and Nekko's plan mode switches the app to its own plan mode when it has one; otherwise the chat shows the app's name only.
+- **Policy row per app, for turns nobody sent** (a scheduled task, a watch, continuing at a limit). Every message is a person's. An unattended one goes through admission like Claude Code, and each app has a row in the table: Codex CLI and Copilot CLI (billed on a consumer plan) refuse it, and every other app allows it as any agent would. A provider's `acpAgent.allowUnattended: true` opts one in, for an app signed in with an API key. No plan terms were read per app for this change; the rows other than those two are a default, not a finding.
+- **Not carried over from the Claude Code path:** Nekko's own tools through a bridge (watch, pictures, chat naming), sub-agent child chats, the Logs-drawer mirror of shell commands, MCP servers, and compaction (the app keeps its own context).
+
+What was run, by app (2026-12-01, this machine):
+
+| App | Result |
+| --- | --- |
+| OpenCode 1.18.18 | Verified through the real daemon: replies, a mapped file read, session id saved. Its own permission settings never asked, so its approvals are verified on the fake agent only. |
+| Hermes Agent, OpenClaw 2026.11.12 | Start and `initialize`; `session/new` fails here (Hermes has no model provider set up, OpenClaw's gateway is not running). Unverified past that. |
+| Codex CLI, Droid, Pi, Oh My Pi, Cline, Copilot CLI, DeepSeek Harness, Qwen Code | Not installed here: unverified. Droid, Copilot CLI and DeepSeek Harness are marked preview until a real session passes. |
 
 ### 5. Codex and Claude Code on local models (#3777)
 
@@ -118,5 +136,5 @@ The Model Server also serves the OpenAI Responses API (`/v1/responses`, for Code
 - Unverified (journeys 1 and 2): a real OpenClaw reading the file Nekko wrote and answering with a Nekko model, and a real gateway answering the preset. OpenClaw 2026.11.12 is installed on the development machine, but its launcher ignored `OPENCLAW_CONFIG_PATH` there and read the real config, so it was not run against a written file. The written keys follow OpenClaw's documented custom-provider schema. The exact HTTP status of a disabled gateway endpoint (404 assumed) is from its docs, not observed.
 - Implemented, journey 3 (#3775): detection (`nekko-harness` `apps.rs`, tested with a fake PATH and home), the Agent apps section with install, open in terminal and env terminals, and the docs page "Agent apps". Not run against real installs of the apps.
 - Implemented, journey 3's writers (#3775): the seven adapters above with their tests (fresh file, the person's own settings and comments, update, Undo, a file that does not parse, a key never shown in the diff), the TOML and YAML editors, and a daemon test that sets up Codex and Hermes in their own formats in a scratch home. Not run against real installs of the apps.
+- Implemented, desktop (#3776, stacked PRs #3780, #3786 and #3791): journey 4. The ACP client (`crates/nekko-acp`), the `acp-agent` provider and turn in nekkod, approvals, `fs/*` and `terminal/*`, resume, the per-app unattended policy, the **Agent apps** group in the model picker and the docs page. Verified against a fake ACP agent and a real OpenCode only; see journey 4 for the rest. The phones are not done: [#3789](https://github.com/nekko-labs/nekko-agent/issues/3789), [#3790](https://github.com/nekko-labs/nekko-agent/issues/3790).
 - Implemented, journey 5: the Responses and Messages routes (#3777): translation unit tests and a router itest per route against the fake model server; Claude Code (`claude -p`) was run against the Messages route over a fake model server and answered. Codex and a real local model were not run.
-- Planned: journey 4 UI; the ACP daemon backend is implemented in #3786.

@@ -398,6 +398,36 @@ export function acpAgentApps(): AgentAppDef[] {
   return AGENT_APPS.filter((app) => app.chat.kind === 'acp');
 }
 
+/** One app as `acp:apps` reports it: whether it can run in a chat on this computer right now. */
+export interface AcpAppStatus {
+  id: AgentAppId;
+  name: string;
+  /** Its binary is on PATH (and `npx`, for an app run through an adapter). */
+  installed: boolean;
+  path: string | null;
+  /** The vendor calls its ACP mode a preview. */
+  preview: boolean;
+  /** False: an unattended turn (scheduled task, watch, auto-continue) is refused unless the provider opts in. */
+  unattended: boolean;
+}
+
+/** The saved provider id for an app's chats: stable, so every surface that creates it agrees. */
+export function acpProviderId(appId: string): string {
+  return `acp-${appId}`;
+}
+
+/** The `acp-agent` provider that runs an app's chats. */
+export function acpAgentProvider(app: { id: string; name: string }): import('./models.js').ProviderConfig {
+  return {
+    id: acpProviderId(app.id),
+    kind: 'acp-agent',
+    label: app.name,
+    baseUrl: '',
+    enabled: true,
+    acpAgent: { appId: app.id },
+  };
+}
+
 /** Apps that can serve models to Nekko (shown as provider presets). */
 export function servingAgentApps(): AgentAppDef[] {
   return AGENT_APPS.filter((app) => app.serves);

@@ -163,3 +163,9 @@ Nothing is recorded as a true OS exclusive yet.
 | Paged chat open (`session:page`, tail first, older on scroll) | Waits for the engine | Waits for the engine | Engine: [#3439](https://github.com/nekko-labs/nekko-agent/issues/3439); client: iPhone [#3388](https://github.com/nekko-labs/nekko-agent/issues/3388), Android [#3415](https://github.com/nekko-labs/nekko-agent/issues/3415). Both use the contract in #3439. |
 | Search inside chat messages (`sessions:finderText`, a snippet of the matching line) | Implemented (2026-11-27) | Implemented (2026-11-27) | None ([#3448](https://github.com/nekko-labs/nekko-agent/issues/3448): engine #3563, Android #3594, iPhone in the same stack). See [search-inside-chat-messages.md](search-inside-chat-messages.md). |
 
+
+## Agent-app chats (desktop first, 2026-12-01)
+
+| Feature | iPhone | Android | Follow-up |
+| --- | --- | --- | --- |
+| A chat running on another agent app over ACP ([spec](../agents/agent-apps.md), journey 4, desktop since #3776): its provider kind `acp-agent`, tool calls marked `executedBy: <app id>`, strategy `tools: "acp-agent"` | Transcript, tool rows, approvals, plan sheet and Stop come through unchanged; the strategy row is missing (the protocol layer drops the unknown `tools` value) and the provider mark is the generic one. Not built | Same: the strategy row is missing and the mark is generic. Not built | iPhone [#3789](https://github.com/nekko-labs/nekko-agent/issues/3789), Android [#3790](https://github.com/nekko-labs/nekko-agent/issues/3790) |

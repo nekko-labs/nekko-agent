@@ -1174,12 +1174,16 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // A Claude Agent chat's gauge and card read Claude Code's own figures once
   // it has reported them for the picked model (see reportedClaudeCodeContext).
   const claudeCodeChat = providers.find((p) => p.id === providerId)?.kind === CLAUDE_CODE_PROVIDER_KIND;
+  // An agent app (OpenCode, Hermes, ...) runs the chat over ACP: it keeps its own context and tools like Claude Code does.
+  const agentAppProvider = providers.find((p) => p.id === providerId && p.kind === 'acp-agent');
+  const workerName = claudeCodeChat ? 'Claude Code' : agentAppProvider?.label;
   // Code mode never applies on Claude Code: a chat that is on it, or moves to it, goes back to the tool list.
   useDropCodeModeOnClaudeAgent(useChatEngine(providerId), session, setSession, !readOnly);
   const claudeCodeContext = claudeCodeChat ? session?.claudeCodeContext : undefined;
+  const agentAppContext = agentAppProvider ? session?.acpContext : undefined;
   const reportedCtx = useMemo(
-    () => reportedClaudeCodeContext({ claudeCodeContext }, modelId ?? undefined),
-    [claudeCodeContext, modelId],
+    () => reportedClaudeCodeContext({ claudeCodeContext: claudeCodeContext ?? agentAppContext }, modelId ?? undefined),
+    [claudeCodeContext, agentAppContext, modelId],
   );
   // Claude Code's `system/init` reports the specific version it resolved the
   // alias to. The chip prefers that over the generic alias so a plan chat
@@ -2711,7 +2715,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     if (Object.keys(crossModels).length) return crossModels;
     const entries = await Promise.all(
       providers
-        .filter((p) => p.enabled && p.id !== providerId && p.kind !== CLAUDE_CODE_PROVIDER_KIND && (!session?.cloudOnly || cloudProviderAllowed(p)))
+        .filter((p) => p.enabled && p.id !== providerId && p.kind !== CLAUDE_CODE_PROVIDER_KIND && p.kind !== 'acp-agent' && (!session?.cloudOnly || cloudProviderAllowed(p)))
         .map((p) =>
           window.nekko
             .listModels(p.id)
@@ -2736,7 +2740,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       // A cloud-only chat's Auto never moves a turn onto this machine, and no
       // turn ever overflows onto a Claude Agent: rotating onto a Claude plan
       // when another account is spent is what Anthropic's terms rule out.
-      .filter((p) => p.enabled && p.id !== providerId && p.kind !== CLAUDE_CODE_PROVIDER_KIND && (!session?.cloudOnly || cloudProviderAllowed(p)))
+      .filter((p) => p.enabled && p.id !== providerId && p.kind !== CLAUDE_CODE_PROVIDER_KIND && p.kind !== 'acp-agent' && (!session?.cloudOnly || cloudProviderAllowed(p)))
       .map((p) => {
         const key = limitsKeyFor(p);
         return {
@@ -3269,11 +3273,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                 {/* The reply being written: repaints once a frame on its own. */}
                 {imageMode
                   ? <ImageLiveTurn sessionId={sessionId} streaming={streaming} />
-                  : <LiveTurn sessionId={sessionId} held={held} prs={prs} priorPrUrls={priorPrUrls} onImageClick={setLightbox} pendingCallId={approval?.call.id} worker={claudeCodeChat ? 'Claude Code' : undefined} />}
+                  : <LiveTurn sessionId={sessionId} held={held} prs={prs} priorPrUrls={priorPrUrls} onImageClick={setLightbox} pendingCallId={approval?.call.id} worker={workerName} />}
                 <LiveReplyStatus
                   sessionId={sessionId}
                   backgroundTasks={claudeBackground}
-                  worker={claudeCodeChat ? 'Claude Code' : undefined}
+                  worker={workerName}
                   startedAt={turnStart.current}
                   streaming={streaming}
                   tps={tps}
@@ -3394,9 +3398,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   </div>
                   );
                 })()}
-                {/* Claude Code keeps and compacts a Claude Agent chat's context
+                {/* Claude Code (and any other agent app) keeps and compacts its chat's context
                     itself, so Nekko neither warns nor compacts it. */}
-                {activeProvider?.kind !== CLAUDE_CODE_PROVIDER_KIND && (
+                {activeProvider?.kind !== CLAUDE_CODE_PROVIDER_KIND && activeProvider?.kind !== 'acp-agent' && (
                   <LiveContextWarning
                     sessionId={sessionId}
                     marks={marks}
