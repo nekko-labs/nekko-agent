@@ -438,6 +438,24 @@ impl Table {
                 .map_err(|e| e.to_string())?
             }),
         );
+        t.add(
+            &["chat:task-stop"],
+            handler!(|ctx, channel, args| {
+                let session_id = str_arg(&args, 0).unwrap_or_default().to_string();
+                let tool_use_id = str_arg(&args, 1).unwrap_or_default().to_string();
+                ctx.turns.stop_task(&session_id, &tool_use_id);
+                Ok(Value::Null)
+            }),
+        );
+        t.add(
+            &["chat:task-background"],
+            handler!(|ctx, channel, args| {
+                let session_id = str_arg(&args, 0).unwrap_or_default().to_string();
+                let tool_use_id = str_arg(&args, 1).unwrap_or_default().to_string();
+                ctx.turns.background_task(&session_id, &tool_use_id);
+                Ok(Value::Null)
+            }),
+        );
         // Stop the chat's turn, image turn and dev servers at once.
         t.add(
             &["chat:abort"],
