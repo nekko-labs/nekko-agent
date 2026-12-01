@@ -267,8 +267,10 @@ def remove_workspace(wid: str) -> None:
 def run_nekko(ws: Path, prompt: str, ep: rt.Endpoint, log: Path) -> dict:
     listed = json.loads(rt.nekko("workspace", "add", str(ws), "--json").stdout)
     wid = next(w["id"] for w in listed if Path(w["path"]) == ws)
+    # Nekko's Ollama provider names models with their tag.
+    model = f"{ep.model_id}:latest" if ep.runtime == "ollama" and ":" not in ep.model_id else ep.model_id
     cmd = [rt.which("nekko-agent"), "chat", "--new", "--workspace", wid, "--provider", ep.nekko_provider,
-           "--model", ep.model_id, "--approve", "yolo", "--json", "--timeout", str(TIMEOUT), prompt]
+           "--model", model, "--approve", "yolo", "--json", "--timeout", str(TIMEOUT), prompt]
     t0 = time.perf_counter()
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
