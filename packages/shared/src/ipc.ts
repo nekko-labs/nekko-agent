@@ -141,6 +141,12 @@ export const IpcChannels = {
   engineUnloadAll: 'engine:unloadAll',
   /** The loaded local models, how many are replying, and what their processes hold: what shutting them down frees. */
   engineMemory: 'engine:memory',
+  /** What Nekko knows about an app's config file, and what it has changed there (#3774). */
+  appConfigStatus: 'appconfig:status',
+  /** The change Nekko would make to an app's config, with a diff. Writes nothing. */
+  appConfigPlan: 'appconfig:plan',
+  /** Write a reviewed change (backup first), or `undo:<action>` to put it back. */
+  appConfigApply: 'appconfig:apply',
   gpuStats: 'gpu:stats',
   /** Whether someone is using this computer (input, a chat they started), for background work and New chat's machine pick. */
   activityState: 'activity:state',
@@ -1348,6 +1354,10 @@ export interface NekkoApi {
   listInstalledSkills(): Promise<import('./skills-market.js').InstalledSkillRecord[]>;
   listExternalSkills(): Promise<import('./skills.js').SkillDef[]>;
   skillTargets(): Promise<import('./skills-market.js').InstallTargetInfo[]>;
+  /** An app's config file and what Nekko has changed in it (OpenClaw first, #3774). */
+  appConfigStatus(app: string): Promise<import('./app-config.js').AppConfigStatus>;
+  appConfigPlan(app: string, action: import('./app-config.js').AppConfigAction, options?: import('./app-config.js').UseNekkoOptions): Promise<import('./app-config.js').AppConfigPlan>;
+  appConfigApply(app: string, action: import('./app-config.js').AppConfigAction, options?: import('./app-config.js').UseNekkoOptions, fingerprint?: string): Promise<import('./app-config.js').AppConfigApplied>;
   installSkill(
     skillId: string,
     target: import('./skills-market.js').InstallTarget,

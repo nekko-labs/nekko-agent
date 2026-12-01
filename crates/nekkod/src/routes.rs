@@ -637,6 +637,10 @@ impl Table {
             handler!(|ctx, channel, args| ctx.server.clone().route(channel, &args).await),
         );
         t.add(
+            crate::app_config::CHANNELS,
+            handler!(|ctx, channel, args| crate::app_config::route(ctx, channel, &args).await),
+        );
+        t.add(
             crate::installs::CHANNELS,
             handler!(|ctx, channel, args| ctx.installs.clone().route(channel, &args).await),
         );

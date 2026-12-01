@@ -19,6 +19,8 @@ The terminal commands Claude Code runs in such a chat (its Bash and PowerShell t
 
 When you pick Claude, Nekko first checks whether Claude Code is installed (it runs `claude --version` and `claude auth status`). If it isn't, **Install Claude Code** opens a terminal inside Nekko and runs Anthropic's own installer (`curl -fsSL https://claude.ai/install.sh | bash`, or `irm https://claude.ai/install.ps1 | iex` on Windows). If it isn't signed in, **Connect** opens Claude Code in that terminal so you can type `/login`. Once it's connected, the panel says so in green, with the account and plan it uses.
 
+If Claude Code gets signed out later, or its login expires, the chat's reply stops with **Sign-in expired** and a **Sign in again** button. It opens a terminal under the notice that runs `claude auth login` for that chat's Claude account, which opens Anthropic's sign-in page in your browser; the sign-in happens in Claude Code, and Nekko never sees it. Once Claude Code says it is signed in, the notice turns green with the account, and **Retry** sends your message again.
+
 ### Fable on a Claude plan
 
 Anthropic doesn't sell Fable like the other models: what you get depends on your plan. The model picker says which case is yours beside each Fable model, using the plan Claude Code reports (`claude auth status`). Hover the row for one more sentence.

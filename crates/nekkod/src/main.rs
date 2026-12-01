@@ -13,6 +13,7 @@ mod activity;
 mod admission;
 mod agent_logs;
 mod api_server;
+mod app_config;
 mod artifacts;
 mod audit;
 mod auto_continue;

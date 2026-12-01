@@ -31,6 +31,7 @@ export function familyOf(provider: ProviderConfig): { id: string; name: string }
     const mark = providerMarkKind(provider);
     if (mark === 'gemini') return { id: 'gemini', name: 'Gemini' };
     if (mark === 'ollama-cloud') return { id: 'ollama-cloud', name: 'Ollama Cloud' };
+    if (mark === 'openclaw') return { id: 'openclaw', name: 'OpenClaw gateway' };
   }
   return { id: `provider:${provider.id}`, name: provider.label ?? provider.id };
 }
