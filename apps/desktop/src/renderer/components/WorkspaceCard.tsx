@@ -459,7 +459,7 @@ function WorkspaceCardImpl({
         {showModel && <Fact
           grow
           tone={isChat ? 'var(--accent-2)' : 'var(--success)'}
-          icon={isChat ? providerKind && <ProviderMark kind={providerKind} inline /> : <TerminalIcon className="h-2.5 w-2.5 shrink-0" />}
+          icon={isChat ? providerKind && <ProviderMark kind={providerKind} inline label={provider?.label} /> : <TerminalIcon className="h-2.5 w-2.5 shrink-0" />}
           title={`${provider ? `${provider.label} / ` : ''}${session?.modelId ?? model}`}
         >
           {model}
