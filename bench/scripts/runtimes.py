@@ -40,6 +40,34 @@ MODELS = {
         # vLLM's default 256 sequences need more hybrid-attention state than fits
         # beside 64K of context on 32 GB; every test here sends one request at a time.
         "vllm_args": ["--tool-call-parser", "qwen3_coder", "--reasoning-parser", "qwen3", "--max-num-seqs", "16"],
+        # Drafting (engine_sweep.py): the GGUF carries one MTP layer; z-lab's DFlash 2
+        # block drafter is a separate file.
+        "mtp_in_gguf": True,
+        "draft_file": "Qwen3.8-27B-DFlash2-Q4_K_M.gguf",
+        "draft_kinds": ["draft-dflash", "draft-dflash2"],
+        "draft_ns": (7, 12),
+        # vLLM's own MTP drafting reads the AWQ checkpoint's MTP weights (kept in BF16).
+        "vllm_spec": {"method": "mtp", "num_speculative_tokens": 3},
+        # Basalt (what-if engine, #3495): its own NVFP4 pack of QUASAR's QAT checkpoint,
+        # with the MTP layer and the same DFlash 2 drafter inside. Not the GGUF's bytes.
+        "basalt_pack": "Qwen3.8-27B-QUASAR-NVFP4.basalt",
+    },
+    # Google's quantization-aware-trained 4-bit Gemma 4 E4B, the one build every
+    # runtime can serve: q4_0 GGUF for the llama.cpp runtimes, Google's w4a16
+    # compressed-tensors export of the same checkpoint for vLLM.
+    "gemma-4-e4b-qat": {
+        "file": HOME / ".lmstudio/models/google/gemma-4-E4B-it-qat-q4_0-gguf/gemma-4-E4B_q4_0-it.gguf",
+        "nekko": "lmstudio/google/gemma-4-E4B-it-qat-q4_0-gguf/gemma-4-E4B_q4_0-it",
+        "ollama": "bench-gemma4-e4b-qat-q4_0",
+        "lmstudio_key": "gemma-4-e4b-it-qat",
+        "tokenizer": "unsloth/gemma-4-E4B-it",
+        "vllm": "google/gemma-4-E4B-it-qat-w4a16-ct",
+        "vllm_args": ["--tool-call-parser", "gemma4", "--reasoning-parser", "gemma4"],
+        # Google's MTP "assistant" drafter for the QAT model (unsloth's GGUF of
+        # google/gemma-4-E4B-it-qat-q4_0-unquantized-assistant).
+        "draft_file": "mtp-gemma-4-E4B-it.gguf",
+        "draft_kinds": ["draft-mtp", "draft-simple"],
+        "draft_ns": (3, 6),
     },
     "gemma-4-e4b": {
         "file": HOME / ".lmstudio/models/lmstudio-community/gemma-4-E4B-it-GGUF/gemma-4-E4B-it-Q4_K_M.gguf",
