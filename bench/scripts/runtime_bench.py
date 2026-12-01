@@ -47,14 +47,25 @@ def sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def fixed_prompt_once(ep: rt.Endpoint) -> dict:
+CODE_EDIT = Path(__file__).parent / "sweep" / "code_edit_input.rs"
+CODE_EDIT_ASK = (
+    "Rename the function `is_network_error` to `is_connection_error` everywhere in this Rust file. "
+    "Reply with the complete updated file only, in one ```rust code block, with nothing before or after it.\n\n"
+)
+# Every switch the runtimes know for "answer without thinking" (each ignores the others').
+NO_THINK = {"chat_template_kwargs": {"enable_thinking": False}, "think": False}
+
+
+def fixed_prompt_once(ep: rt.Endpoint, prompt: str = FIXED_PROMPT, max_tokens: int = 128,
+                      temperature: float = 0.2, extra: dict | None = None) -> dict:
     body = {
         "model": ep.model_id,
-        "messages": [{"role": "user", "content": FIXED_PROMPT}],
-        "max_tokens": 128,
-        "temperature": 0.2,
+        "messages": [{"role": "user", "content": prompt}],
+        "max_tokens": max_tokens,
+        "temperature": temperature,
         "stream": True,
         "stream_options": {"include_usage": True},
+        **(extra or {}),
     }
     req = urllib.request.Request(f"{ep.base_url}/chat/completions", data=json.dumps(body).encode(),
                                  headers={"Content-Type": "application/json"})
@@ -85,6 +96,7 @@ def fixed_prompt_once(ep: rt.Endpoint) -> dict:
                     text += piece
     end = time.perf_counter()
     tokens = (usage or {}).get("completion_tokens") or chunks
+    text_hash = hashlib.sha256(text.encode()).hexdigest()[:16]
     decode = (tokens - 1) / (last - first) if first and last and last > first and tokens > 1 else None
     return {
         "ttft_ms": round((first - t0) * 1000, 1) if first else None,
@@ -95,6 +107,8 @@ def fixed_prompt_once(ep: rt.Endpoint) -> dict:
         "decode_tps": round(decode, 2) if decode else None,
         "prompt_tokens": (usage or {}).get("prompt_tokens"),
         "text_head": text[:300],
+        "chars": len(text),
+        "sha": text_hash,
     }
 
 
@@ -112,11 +126,13 @@ def main() -> None:
     ap.add_argument("--runtimes", nargs="+", default=["nekko", "ollama", "lmstudio", "llama-server"])
     ap.add_argument("--runs", type=int, default=5)
     ap.add_argument("--skip-hash", action="store_true")
+    ap.add_argument("--edit-runs", type=int, default=3)
+    ap.add_argument("--name", default="")
     args = ap.parse_args()
 
     m = rt.MODELS[args.model]
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    out = ROOT / "runs" / f"{stamp}-alex-runtimes-{args.model}"
+    out = ROOT / "runs" / f"{stamp}-alex-runtimes-{args.name + '-' if args.name else ''}{args.model}"
     out.mkdir(parents=True)
     commit = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     dirty = bool(subprocess.run(["git", "-C", str(ROOT), "status", "--porcelain", "--", "scripts"],
@@ -171,10 +187,25 @@ def main() -> None:
         rec["fixed_prompt"] = {"ttft_ms": summarise([r["ttft_ms"] for r in runs]),
                                "decode_tps": summarise([r["decode_tps"] for r in runs]),
                                "e2e_s": summarise([r["e2e_s"] for r in runs])}
+        # A whole-file code edit: the reply copies the prompt (where n-gram drafting pays), thinking off.
+        edit_prompt = CODE_EDIT_ASK + CODE_EDIT.read_text(encoding="utf-8")
+        edits = []
+        for i in range(args.edit_runs):
+            r = fixed_prompt_once(ep, edit_prompt, 8192, 0, NO_THINK)
+            r.update({"runtime": name, "workload": "code-edit", "i": i})
+            raw.write(json.dumps(r) + "\n")
+            raw.flush()
+            edits.append(r)
+        rec["code_edit"] = {"ttft_ms": summarise([r["ttft_ms"] for r in edits]),
+                            "decode_tps": summarise([r["decode_tps"] for r in edits]),
+                            "e2e_s": summarise([r["e2e_s"] for r in edits]),
+                            "completion_tokens": summarise([r["completion_tokens"] for r in edits]),
+                            "shas": sorted({r["sha"] for r in edits})}
         rec["state"]["gpu_used_mib_end"] = rt.gpu_used_mib()
         manifest["runtimes"][name] = rec
         (out / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-        print(json.dumps({name: {k: rec.get(k) for k in ("llama_benchy", "fixed_prompt")}}, indent=1), flush=True)
+        print(json.dumps({name: {k: rec.get(k) for k in ("llama_benchy", "fixed_prompt", "code_edit")}}, indent=1),
+              flush=True)
     rt.unload_everything()
     manifest["finished"] = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
