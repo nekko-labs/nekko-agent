@@ -7,6 +7,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+mod app_config;
 mod artifacts;
 mod assist;
 mod automation;

@@ -130,6 +130,12 @@
           "description": "Compare the engines Nekko Agent manages for local models: llama.cpp, MLX-LM and AirLLM, what each runs, where, and the tradeoffs."
         },
         {
+          "slug": "openclaw",
+          "title": "Use Nekko with OpenClaw",
+          "source": "docs/openclaw.md",
+          "description": "Run OpenClaw on the models in Nekko's Model Server, or add your OpenClaw gateway to Nekko as a provider. Shows the config change first, backs it up and can undo it."
+        },
+        {
           "slug": "fusion-routing",
           "title": "Fusion routing and model tiers",
           "source": "docs/fusion-routing.md",

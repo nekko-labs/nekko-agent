@@ -1,0 +1,15 @@
+[package]
+name = "nekko-appconfig"
+description = "Writes Nekko's entries into other apps' own config files: a plan with a diff, a backup beside the file, only Nekko's keys, and an undo. One adapter per app (OpenClaw first); comments and layout in the file are kept."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+chrono.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

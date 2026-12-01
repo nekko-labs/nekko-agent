@@ -5,7 +5,7 @@ area: agents
 
 # Agent apps: working with the coding agents people already use
 
-`[catalog shipped; OpenClaw (#3774), Agent apps page (#3775), ACP chats (#3776) and the Model Server APIs (#3777) planned]` Umbrella issue: #3773. Decision: [0132](../../docs/decisions/0132-agent-apps-run-through-acp.md).
+`[catalog and OpenClaw in both directions (#3774) implemented, real-OpenClaw run unverified; Agent apps page (#3775), ACP chats (#3776) and the Model Server APIs (#3777) planned]` Umbrella issue: #3773. Decision: [0132](../../docs/decisions/0132-agent-apps-run-through-acp.md).
 
 ## User intent
 
@@ -47,9 +47,26 @@ Hermes Desktop is a desktop app with no CLI, so Nekko can only point it at the M
 3. Nekko shows the change it will make to `~/.openclaw/openclaw.json`: a `nekko` provider with the server's address, key and models, and optionally `nekko/<model>` as OpenClaw's default model. Nekko backs the file up, then writes only those keys.
 4. OpenClaw now answers with Nekko's models. **Undo** removes the provider and restores the old default.
 
+How it behaves:
+
+- The action sits beside the Model Server's address (Models > Model server). The Agent apps page's OpenClaw row (#3775) will open the same dialog.
+- The file is the one OpenClaw reads: `OPENCLAW_CONFIG_PATH`, then `OPENCLAW_STATE_DIR`, then the `OPENCLAW_PROFILE` folder, then `~/.openclaw/openclaw.json` under `OPENCLAW_HOME`. The dialog names the path.
+- Nekko writes `models.providers.nekko` as `baseUrl` (`http://127.0.0.1:<port>/v1`), `api: "openai-completions"`, `apiKey` (the Model Server's key) or `auth: "none"` when it has none, and `models` (the chat models the server lists). With the default switch on it also sets `agents.defaults.model.primary` to `nekko/<model>`.
+- Comments, quoting, indentation and every other key stay as they were: the edit is made in the file's own text. The key is masked in the diff.
+- A file that does not parse, or has no object at the top, is refused with its line number and nothing is written. A Model Server with no models is refused. A Model Server that is not running is written with a notice.
+- Undo restores each key from a journal kept in Nekko's data folder, applying twice still undoes to the file as it was before the first write, and a default the person changed since is left alone.
+
 ### 2. Use OpenClaw from Nekko (#3774)
 
 **Add provider > OpenClaw gateway** fills in `http://127.0.0.1:18789/v1` and model `openclaw/default`, and asks for the gateway token, which goes in the vault. If the gateway's chat endpoint is off, Nekko says so and offers to turn it on in the config.
+
+How it behaves:
+
+- The preset sits under **More** in the add-provider strip. It is an OpenAI-compatible provider that pins `openclaw/default` (`customModelId`), so that model is offered even when the gateway keeps `/v1/models` for its operator. Agents the gateway lists (`openclaw/<agentId>`) appear after it.
+- If OpenClaw's config sets `gateway.port`, the address uses it. The token is optional, for a gateway with no auth.
+- When the config says `gateway.http.endpoints.chatCompletions.enabled` is off, or the gateway answers 404, the preset says the endpoint is off and offers the same diff, backup and Undo to turn that one key on. When the config cannot be found it names the key instead. The gateway needs a restart afterwards.
+- The gateway's token is never read from OpenClaw's config.
+- The phones show no mark for any OpenAI-compatible preset (Gemini, Ollama Cloud, this one), and the gateway lives on the computer, so there is no phone UI and no parity gap.
 
 ### 3. Find, install and open an app (#3775)
 
@@ -80,4 +97,6 @@ The Model Server also serves the OpenAI Responses API (`/v1/responses`, for Code
 ## Status
 
 - Implemented: the catalog with its tests (#3773).
-- Planned: everything in the journeys.
+- Implemented, journeys 1 and 2 (#3774): the config writer (`crates/nekko-appconfig`: plan with diff, backup, in-place edit, journal, undo; unit tests for a fresh file, existing providers, updating `nekko`, `auth: "none"`, backup, undo, a malformed file) and its daemon channels `appconfig:status`, `appconfig:plan`, `appconfig:apply` (tested end to end in a scratch home); Use with OpenClaw in the Model Server section; the OpenClaw gateway preset with its mark, the `openclaw/default` pin and the endpoint notice; the docs page "Use Nekko with OpenClaw".
+- Unverified (journeys 1 and 2): a real OpenClaw reading the file Nekko wrote and answering with a Nekko model, and a real gateway answering the preset. OpenClaw 2026.11.12 is installed on the development machine, but its launcher ignored `OPENCLAW_CONFIG_PATH` there and read the real config, so it was not run against a written file. The written keys follow OpenClaw's documented custom-provider schema. The exact HTTP status of a disabled gateway endpoint (404 assumed) is from its docs, not observed.
+- Planned: journeys 3 to 5, and the other apps' writers (they reuse the writer framework).

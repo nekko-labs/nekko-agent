@@ -14,10 +14,13 @@ const MARKS: Partial<Record<ProviderSetupKind, { icon: string; color: string }>>
   ollama: { icon: 'ollama', color: '#42424c' },
   lmstudio: { icon: 'lmstudio', color: '#6850b8' },
   vllm: { icon: 'vllm', color: '#246676' },
+  openclaw: { icon: 'openclaw', color: '#b8433c' },
 };
 
-export function providerMarkKind(provider: Pick<ProviderConfig, 'kind' | 'baseUrl'>): ProviderSetupKind {
+export function providerMarkKind(provider: Pick<ProviderConfig, 'kind' | 'baseUrl'> & { customModelId?: string }): ProviderSetupKind {
   if (provider.kind === 'openai-compat') {
+    // The OpenClaw gateway preset pins the agent `openclaw/default`.
+    if (provider.customModelId?.startsWith('openclaw')) return 'openclaw';
     try {
       const host = new URL(provider.baseUrl ?? '').hostname;
       if (host === 'generativelanguage.googleapis.com') return 'gemini';
