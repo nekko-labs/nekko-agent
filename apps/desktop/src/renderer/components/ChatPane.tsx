@@ -3838,8 +3838,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                       ref={attachButtonRef}
                       className="action-target composer-bar-button grid place-items-center rounded-lg text-ink-faint transition-colors hover:bg-surface-2 hover:text-ink"
                       onClick={() => (attachMenuOpen ? closeAttachMenu() : setAttachMenuOpen(true))}
-                      title="Add a photo, video, file, folder, skill, or saved prompt"
-                      aria-label="Add a photo, video, file, folder, skill, or saved prompt"
+                      title="Add a photo, video, file, folder, or skill"
+                      aria-label="Add a photo, video, file, folder, or skill"
                       aria-haspopup="menu"
                       aria-expanded={attachMenuOpen}
                     >
