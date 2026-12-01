@@ -541,6 +541,8 @@ function makeWebClient(): NekkoApi {
     generateImageTurn: (opts) => call(IpcChannels.chatGenerateImage, opts),
     sessionImages: (sessionId, limit) => call(IpcChannels.sessionImages, sessionId, limit),
     abortChat: (sessionId) => call(IpcChannels.chatAbort, sessionId),
+    stopTask: (sessionId, toolUseId) => call(IpcChannels.taskStop, sessionId, toolUseId),
+    backgroundTask: (sessionId, toolUseId) => call(IpcChannels.taskBackground, sessionId, toolUseId),
     compactSession: (sessionId, opts) => call(IpcChannels.chatCompact, sessionId, opts),
     cancelSessionCompaction: (sessionId) => call(IpcChannels.chatCancelCompaction, sessionId),
     queuePrompt: (sessionId, text) => call(IpcChannels.chatQueue, sessionId, text),
