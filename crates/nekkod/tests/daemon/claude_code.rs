@@ -1701,9 +1701,12 @@ async fn background_tasks_are_counted_after_done() {
     tokio::time::sleep(Duration::from_millis(300)).await;
     let events: Vec<Value> = rig.events.lock().unwrap().iter().filter(|e| e["sessionId"] == "s_cc").cloned().collect();
     assert_eq!(kinds(&events).iter().filter(|k| *k == "done").count(), 2, "{:?}", kinds(&events));
-    let counts: Vec<&Value> =
-        events.iter().filter(|e| e["type"] == "claude_code_background").map(|e| &e["tasks"]).collect();
-    assert_eq!(counts, [&json!(1), &json!(0)]);
+    let background: Vec<&Value> = events.iter().filter(|e| e["type"] == "claude_code_background").collect();
+    let counts: Vec<&Value> = background.iter().map(|e| &e["tasks"]).collect();
+    // Started, then its notification marks it completed while it is still
+    // listed (the chat shows the finished row before it drops off, #3793), then none.
+    assert_eq!(counts, [&json!(1), &json!(1), &json!(0)]);
+    assert_eq!(background[1]["items"][0]["status"], "completed", "{:?}", background[1]);
     let (_, tasks) = post(rig.d.port, "claude:backgroundTasks", json!([]), Some(TOKEN)).await;
     assert_eq!(tasks, json!({}));
 }
