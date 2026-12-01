@@ -2,6 +2,7 @@ import React, { Suspense, useEffect, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { navOrder, moveNav, sidebarViewVisible } from './nav-order.js';
 import { useStore, viewEnabled, type View } from './store.js';
+import { isScreenWindow } from './displays.js';
 import { useModelCatalogVersion } from './modelCatalog.js';
 import { startLiveRuns } from './liveRuns.js';
 import { startSessionSummaryRefresh } from './sessionSummaryRefresh.js';
@@ -155,7 +156,11 @@ export function App() {
   const profilesOn = useStore((s) => profilesEnabled(s.settings));
   useEffect(() => {
     if (!sweepReady) return;
-    const sweep = () => void useStore.getState().autoArchiveIdle().catch(() => { /* retried next sweep */ });
+    const sweep = () => {
+      void useStore.getState().autoArchiveIdle().catch(() => { /* retried next sweep */ });
+      // Chats opened and never touched in an earlier run (a crash, a quit) are not kept.
+      if (!isScreenWindow) void useStore.getState().sweepEmptyChats({ staleOnly: true }).catch(() => { /* retried next sweep */ });
+    };
     sweep();
     const t = window.setInterval(sweep, 6 * 60 * 60 * 1000);
     return () => window.clearInterval(t);
