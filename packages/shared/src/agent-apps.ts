@@ -443,10 +443,10 @@ export function agentAppInstallCommand(app: AgentAppDef, platform: string): stri
   return native ?? app.install.npm;
 }
 
-/**
- * Whether Nekko's Model Server can back this app today. It speaks OpenAI chat
- * completions; the Responses and Messages APIs arrive with #3777.
- */
-export function modelServerCanBack(app: AgentAppDef, served: readonly ModelApi[] = ['openai-chat']): boolean {
+/** The wire formats the Model Server serves: chat completions, plus Responses and Messages translated onto the same models. */
+export const MODEL_SERVER_APIS: readonly ModelApi[] = ['openai-chat', 'openai-responses', 'anthropic-messages'];
+
+/** Whether Nekko's Model Server can back this app, given the APIs it serves. */
+export function modelServerCanBack(app: AgentAppDef, served: readonly ModelApi[] = MODEL_SERVER_APIS): boolean {
   return app.models.kind !== 'none' && served.includes(app.models.api);
 }

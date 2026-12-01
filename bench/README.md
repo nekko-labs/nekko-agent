@@ -7,6 +7,12 @@ mlx-lm. It measures speed, not model quality. Results: [REPORT.md](REPORT.md)
 [REPORT-m1-max-qwen38-inkling2.md](REPORT-m1-max-qwen38-inkling2.md) (M1 Max,
 Qwen3.8-27B and Inkling 2 Mini, DFlash2 against classic). One report per machine.
 
+[agents/README.md](agents/README.md) describes a wider head-to-head:
+
+- **Runtimes:** the Nekko engine against Ollama, LM Studio and plain
+  llama-server on the same GGUF, measured with Alex Ziskind's llama-benchy.
+- **Agents:** Nekko Agent against OpenClaw on verified coding tasks.
+
 Everything here is meant to be rerun, checked and improved: every number in the
 report comes from a run folder below, and every run folder records how it was
 measured.

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { CloudStatus, IdlePreview, KeptReason, RunnerImage, StorageCategory, StorageCategoryId, StorageUsage } from '@nekko-agent/shared';
 import { StorageAuditButton } from './StorageAudit.js';
 import { SettingsSection } from './SettingsSection.js';
@@ -6,6 +6,7 @@ import { HistorySettings } from './HistorySettings.js';
 import { thisComputerName } from './ComputerChip.js';
 import { useStore } from '../store.js';
 import { formatBytes } from './storageFormat.js';
+import { GfRefreshIcon } from '../gentleface-icons.js';
 
 export { formatBytes } from './storageFormat.js';
 
@@ -72,6 +73,11 @@ function Confirm({ title, hint, children, actions }: { title: string; hint: stri
   );
 }
 
+/** A cleanup that is checking or under way: a quiet raised surface right under its row, so it is seen. */
+function Panel({ children, ...rest }: { children: React.ReactNode } & React.HTMLAttributes<HTMLDivElement>) {
+  return <div className="mx-3 mb-(--q-inline) rounded-xl p-4" style={{ background: 'var(--surface)' }} {...rest}>{children}</div>;
+}
+
 function StorageRow({ id, title, detail, bytes, children }: { id: StorageCategoryId; title: string; detail: React.ReactNode; bytes: number | null; children?: React.ReactNode }) {
   return (
     <div data-storage-row={id} className="quiet-row flex min-h-(--q-row) flex-wrap items-center gap-x-4 gap-y-2 py-(--q-inline)">
@@ -86,41 +92,159 @@ function StorageRow({ id, title, detail, bytes, children }: { id: StorageCategor
   );
 }
 
-function IdleWorktrees({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
+/** A thin determinate bar for a cleanup in progress. */
+function Progress({ value, max, label }: { value: number; max: number; label: string }) {
+  return (
+    <div role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={max} aria-valuenow={value} className="mt-(--q-inline) h-1.5 overflow-hidden rounded-full" style={{ background: 'var(--surface-2)' }}>
+      <span className="block h-full transition-[width] duration-(--dur-med) ease-(--ease-out)" style={{ width: `${max > 0 ? (value / max) * 100 : 0}%`, background: 'var(--accent)' }} />
+    </div>
+  );
+}
+
+/** Where one picked worktree is in a removal: waiting, going now, gone, or kept with Git's reason. */
+type RowState = { kind: 'removing' } | { kind: 'removed' } | { kind: 'failed'; error: string };
+type Phase = 'pick' | 'removing' | 'done';
+
+/**
+ * "Remove idle worktrees": a preview to pick from, then removal one worktree
+ * at a time so the page can say how far it has got (each takes seconds: the
+ * daemon re-checks it, then Git deletes the folder and its build output).
+ */
+function IdleWorktrees({ count, onRemoved, onBusy, onClose }: { count: number; onRemoved: () => void; onBusy: (busy: boolean) => void; onClose: () => void }) {
   const [preview, setPreview] = useState<IdlePreview | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState<Phase>('pick');
+  const [states, setStates] = useState<Record<string, RowState>>({});
+  const [freed, setFreed] = useState(0);
+  const [stopping, setStopping] = useState(false);
   const [error, setError] = useState('');
+  const stop = useRef(false);
+  const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
     window.nekko.previewIdleWorktrees()
       .then((p) => { setPreview(p); setPicked(new Set(p.idle.map((w) => w.root))); })
       .catch((e) => setError(errorText(e)));
   }, []);
-  if (error) return <p role="alert" className="mt-(--q-inline) text-xs text-danger-text">{error}</p>;
-  if (!preview) return <p className="mt-(--q-inline) text-xs text-ink-faint">Checking which worktrees are idle…</p>;
+  // Keep the worktree being removed in view in the scrolling list.
+  const current = Object.entries(states).find(([, s]) => s.kind === 'removing')?.[0];
+  useEffect(() => {
+    if (current) list.current?.querySelector(`[data-worktree-row="${CSS.escape(current)}"]`)?.scrollIntoView?.({ block: 'nearest' });
+  }, [current]);
+
+  if (error) {
+    return (
+      <Panel>
+        <p role="alert" className="text-xs text-danger-text">Couldn't check the worktrees: {error}</p>
+        <div className="mt-3"><button type="button" className="btn btn-ghost py-1 text-xs" onClick={onClose}>Close</button></div>
+      </Panel>
+    );
+  }
+  if (!preview) {
+    return (
+      <Panel>
+        <p role="status" className="text-sm">Checking which of your {plural(count, 'worktree')} are idle…</p>
+        <p className="mt-(--q-tight) text-xs text-ink-faint">Each one's Git status is read, so this can take a minute.</p>
+        <Progress value={0} max={1} label="Checking worktrees" />
+        <div className="mt-3"><button type="button" className="btn btn-ghost py-1 text-xs" onClick={onClose}>Cancel</button></div>
+      </Panel>
+    );
+  }
   const size = (roots: Iterable<string>) => [...roots].reduce((n, r) => n + (preview.idle.find((w) => w.root === r)?.bytes ?? 0), 0);
   const kept = Object.entries(preview.kept).filter(([, n]) => n) as [KeptReason, number][];
   const keptTotal = kept.reduce((n, [, k]) => n + k, 0);
   const keptLine = kept.map(([k, n]) => `${n} ${KEPT_TEXT[k]}`).join(' · ');
+  const queue = preview.idle.filter((w) => picked.has(w.root));
+  const all = Object.values(states);
+  const removedCount = all.filter((s) => s.kind === 'removed').length;
+  const failed = Object.entries(states).flatMap(([root, s]) => (s.kind === 'failed' ? [{ root, error: s.error }] : []));
+  const finished = removedCount + failed.length;
+
   const remove = async () => {
-    setBusy(true);
-    try {
-      const r = await window.nekko.removeWorktrees(preview.idle.filter((w) => picked.has(w.root)).map((w) => w.root));
-      const failed = r.failed.length ? ` ${plural(r.failed.length, "worktree")} couldn't be removed: ${r.failed.map((f) => `${folderName(f.root)} (${f.error})`).join('; ')}` : '';
-      toast(r.failed.length ? 'error' : 'success', `Removed ${plural(r.removed.length, 'worktree')}, freed ${formatBytes(r.freed)}.${failed}`);
-      onDone();
-    } catch (e) { setError(errorText(e)); setBusy(false); }
+    stop.current = false;
+    setPhase('removing');
+    onBusy(true);
+    let total = 0, gone = 0, bad = 0;
+    for (const w of queue) {
+      if (stop.current) break;
+      setStates((s) => ({ ...s, [w.root]: { kind: 'removing' } }));
+      let next: RowState;
+      try {
+        // One at a time: the daemon re-checks each just before it goes, and the page can show progress.
+        const r = await window.nekko.removeWorktrees([w.root]);
+        const f = r.failed.find((x) => x.root === w.root);
+        if (r.removed.includes(w.root)) { total += r.freed; gone++; next = { kind: 'removed' }; } else { bad++; next = { kind: 'failed', error: f?.error ?? 'Not removed.' }; }
+      } catch (e) { bad++; next = { kind: 'failed', error: errorText(e) }; }
+      setStates((s) => ({ ...s, [w.root]: next }));
+      setFreed(total);
+    }
+    setPhase('done');
+    onBusy(false);
+    toast(bad ? 'error' : 'success', `Removed ${plural(gone, 'worktree')}, freed ${formatBytes(total)}.${bad ? ` ${plural(bad, 'worktree')} couldn't be removed.` : ''}`);
+    onRemoved();
   };
+
   if (preview.idle.length === 0) {
-    return <p className="mt-(--q-inline) text-xs text-ink-faint">No idle worktrees right now.{keptLine && ` Kept: ${keptLine}.`} <button type="button" className="btn btn-ghost py-1 text-xs" onClick={onCancel}>Close</button></p>;
+    return (
+      <Panel>
+        <p role="status" className="text-sm">No idle worktrees right now.</p>
+        {keptLine && <p className="mt-(--q-tight) text-xs text-ink-faint">All {plural(keptTotal, 'worktree')} kept: {keptLine}.</p>}
+        <div className="mt-3"><button type="button" className="btn btn-ghost py-1 text-xs" autoFocus onClick={onClose}>Close</button></div>
+      </Panel>
+    );
   }
+
+  const rows = (
+    <div ref={list} className="mt-(--q-inline) max-h-[220px] overflow-auto">
+      {(phase === 'pick' ? preview.idle : queue).map((w) => {
+        const st = states[w.root];
+        return (
+          <label key={w.root} data-worktree-row={w.root} className={`grid grid-cols-[16px_1fr_auto] items-start gap-x-2 py-(--q-inline) text-sm transition-opacity duration-(--dur-med) ${st?.kind === 'removed' ? 'opacity-50' : ''}`} title={st?.kind === 'failed' ? st.error : w.root}>
+            <input type="checkbox" className="mt-[3px] accent-(--accent)" data-worktree={w.root} disabled={phase !== 'pick'} checked={picked.has(w.root)} onChange={() => setPicked((p) => { const n = new Set(p); if (n.has(w.root)) n.delete(w.root); else n.add(w.root); return n; })} />
+            <span className="min-w-0">
+              <span className={`block truncate ${st?.kind === 'removed' ? 'line-through' : ''}`}>{folderName(w.root)}</span>
+              <span className={`block truncate text-xs ${st?.kind === 'failed' ? 'text-warning-text' : 'text-ink-faint'}`}>
+                {st?.kind === 'failed' ? st.error : [w.projectName, w.branch ?? `detached at ${w.head.slice(0, 7)}`, w.reason === 'merged' ? 'PR merged' : 'pushed'].filter(Boolean).join(' · ')}
+              </span>
+            </span>
+            <span data-worktree-state={st?.kind ?? 'waiting'} className={`font-mono text-xs ${st?.kind === 'removed' ? 'text-success-text' : st?.kind === 'failed' ? 'text-warning-text' : 'text-ink-soft'}`}>
+              {st?.kind === 'removing' ? 'Removing…' : st?.kind === 'removed' ? 'Removed' : st?.kind === 'failed' ? 'Kept' : w.bytes === null ? '–' : formatBytes(w.bytes)}
+            </span>
+          </label>
+        );
+      })}
+    </div>
+  );
+
+  if (phase !== 'pick') {
+    const stopped = phase === 'done' && finished < queue.length;
+    const title = phase === 'removing'
+      ? `Removing ${Math.min(finished + 1, queue.length)} of ${queue.length}…`
+      : `Removed ${plural(removedCount, 'worktree')}, freed ${formatBytes(freed)}.`;
+    const hint = phase === 'removing'
+      ? `${formatBytes(freed)} freed so far. Each one is checked again just before it goes; branches are kept.`
+      : [stopped && `Stopped with ${queue.length - finished} not removed.`, failed.length > 0 && `${plural(failed.length, 'worktree')} couldn't be removed and ${failed.length === 1 ? 'was' : 'were'} kept; the reason is beside each.`, 'Branches are kept, so you can check any of them out again.'].filter(Boolean).join(' ');
+    return (
+      <Panel data-idle-worktrees={phase}>
+        <h3 role="status" aria-live="polite" className="text-sm font-semibold">{title}</h3>
+        <p className="mt-(--q-tight) text-xs text-ink-faint">{hint}</p>
+        <Progress value={finished} max={queue.length} label="Removing worktrees" />
+        {rows}
+        <div className="mt-3 flex flex-wrap gap-2">
+          {phase === 'removing'
+            ? <button type="button" className="btn btn-ghost py-1 text-xs" disabled={stopping} onClick={() => { stop.current = true; setStopping(true); }}>{stopping ? 'Stopping after this one…' : 'Stop'}</button>
+            : <button type="button" className="btn btn-ghost py-1 text-xs" autoFocus onClick={onClose}>Done</button>}
+        </div>
+      </Panel>
+    );
+  }
+
   return (
     <Confirm
       title={`Remove ${plural(preview.idle.length, 'idle worktree')}? Frees about ${formatBytes(size(preview.idle.map((w) => w.root)))}.`}
       hint="Each is clean, unused for 3 days and fully pushed. Branches are kept, so you can check any of them out again."
       actions={<>
-        <button type="button" className="btn btn-ghost py-1 text-xs" autoFocus disabled={busy} onClick={onCancel}>Cancel</button>
-        <button type="button" className="btn btn-ghost py-1 text-xs text-danger-text" disabled={busy || picked.size === 0} onClick={() => void remove()}>{busy ? 'Removing…' : `Remove ${plural(picked.size, 'worktree')}`}</button>
+        <button type="button" className="btn btn-ghost py-1 text-xs" autoFocus onClick={onClose}>Cancel</button>
+        <button type="button" className="btn btn-ghost py-1 text-xs text-danger-text" disabled={picked.size === 0} onClick={() => void remove()}>{`Remove ${plural(picked.size, 'worktree')}`}</button>
       </>}
     >
       <div className="mt-(--q-inline) flex flex-wrap items-center gap-2">
@@ -130,18 +254,7 @@ function IdleWorktrees({ onDone, onCancel }: { onDone: () => void; onCancel: () 
           <button type="button" className="btn btn-ghost py-1 text-xs" onClick={() => setPicked(new Set())}>Deselect all</button>
         </span>
       </div>
-      <div className="mt-(--q-inline) max-h-[220px] overflow-auto">
-        {preview.idle.map((w) => (
-          <label key={w.root} className="grid grid-cols-[16px_1fr_auto] items-start gap-x-2 py-(--q-inline) text-sm" title={w.root}>
-            <input type="checkbox" className="mt-[3px] accent-(--accent)" data-worktree={w.root} checked={picked.has(w.root)} onChange={() => setPicked((p) => { const n = new Set(p); if (n.has(w.root)) n.delete(w.root); else n.add(w.root); return n; })} />
-            <span className="min-w-0">
-              <span className="block truncate">{folderName(w.root)}</span>
-              <span className="block truncate text-xs text-ink-faint">{[w.projectName, w.branch ?? `detached at ${w.head.slice(0, 7)}`, w.reason === 'merged' ? 'PR merged' : 'pushed'].filter(Boolean).join(' · ')}</span>
-            </span>
-            <span className="font-mono text-xs text-ink-soft">{w.bytes === null ? '–' : formatBytes(w.bytes)}</span>
-          </label>
-        ))}
-      </div>
+      {rows}
       {keptTotal > 0 && (
         <details className="mt-(--q-inline) text-xs text-ink-faint">
           <summary className="w-fit cursor-pointer">{keptTotal} kept</summary>
@@ -239,14 +352,17 @@ export function StorageSettings({ goTo, openView, refreshSessions }: { goTo: (gr
   const [cloud, setCloud] = useState<CloudStatus | null>(null);
   const [open, setOpen] = useState<Open>(null);
   const [error, setError] = useState('');
+  const [removing, setRemoving] = useState(false);
   const load = useCallback(async (refresh = false) => {
     try { setUsage(await window.nekko.getStorageUsage(refresh)); setError(''); } catch (e) { setError(`Could not measure storage: ${errorText(e)}`); }
     window.nekko.listRunnerImages().then(setImages).catch(() => setImages([]));
   }, []);
+  const loadCloud = useCallback(() => { window.nekko.cloudStatus().then(setCloud).catch(() => setCloud(null)); }, []);
   useEffect(() => {
     void load();
-    window.nekko.cloudStatus().then(setCloud).catch(() => setCloud(null));
-  }, [load]);
+    loadCloud();
+  }, [load, loadCloud]);
+  const refreshAll = () => { void load(true); loadCloud(); };
   // While measuring, read the last result every 2 s until it settles.
   useEffect(() => {
     if (!usage?.measuring) return;
@@ -279,10 +395,10 @@ export function StorageSettings({ goTo, openView, refreshSessions }: { goTo: (gr
       case 'worktrees': return (
         <React.Fragment key="worktrees">
           <StorageRow id="worktrees" title="Agent worktrees" bytes={b} detail={`${c.detail?.count ?? 0} checkouts · ${formatBytes(c.detail?.buildOutputBytes ?? 0)} of it is build output (node_modules, target)`}>
-            <button type="button" className="btn py-1 text-xs" disabled={b === null || open === 'worktrees'} onClick={() => toggle('worktrees')}>Remove idle worktrees…</button>
+            <button type="button" className="btn py-1 text-xs" disabled={b === null || removing} aria-expanded={open === 'worktrees'} onClick={() => toggle('worktrees')}>{open === 'worktrees' ? 'Hide' : 'Remove idle worktrees…'}</button>
             <button type="button" className="btn btn-ghost py-1 text-xs" onClick={() => goTo('tools')}>See all</button>
           </StorageRow>
-          {open === 'worktrees' && <IdleWorktrees onDone={done} onCancel={() => setOpen(null)} />}
+          {open === 'worktrees' && <IdleWorktrees count={c.detail?.count ?? 0} onBusy={setRemoving} onRemoved={() => void load(true)} onClose={() => setOpen(null)} />}
         </React.Fragment>
       );
       case 'runners': return (
@@ -325,11 +441,15 @@ export function StorageSettings({ goTo, openView, refreshSessions }: { goTo: (gr
 
   return (
     <SettingsSection id="storage" title={thisComputerName()} help="Where Nekko's disk space goes, and cleanup that never touches models, Library files, prompts or commits." data-storage
-      meta={disk ? <span className="font-mono text-xs text-ink-soft">{formatBytes(disk.free)} free of {formatBytes(disk.total)}</span> : undefined}>
+      meta={disk ? <span className="font-mono text-xs text-ink-soft">{formatBytes(disk.free)} free of {formatBytes(disk.total)}</span> : undefined}
+      actions={
+        <button type="button" data-storage-refresh className="btn btn-ghost p-1 text-ink-soft" aria-label="Measure again" title={usage?.measuring ? 'Measuring…' : 'Measure again'} disabled={usage?.measuring || removing} onClick={refreshAll}>
+          <GfRefreshIcon className="h-4 w-4" />
+        </button>
+      }>
       <div className="mt-(--q-tight) flex flex-wrap items-center gap-2 text-xs text-ink-soft"><StorageAuditButton /> Start a read-only chat about these measurements.</div>
-      <p className="mt-(--q-tight) text-xs text-ink-faint">
+      <p role="status" className="mt-(--q-tight) text-xs text-ink-faint">
         {usage?.measuring ? 'Measuring…' : usage?.measuredAt ? `Measured ${ago(usage.measuredAt)}` : 'Not measured yet'}
-        {' · '}<button type="button" className="btn btn-ghost py-1 text-xs text-(--accent)" disabled={usage?.measuring} onClick={() => void load(true)}>Measure again</button>
       </p>
       {disk && (
         <>
