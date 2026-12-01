@@ -261,6 +261,8 @@ By default the panel follows each working agent around its loop: **Draft** (noth
 
 The group heading stays at the top of the list while you scroll its agents, then yields to the next group.
 
+Right-click an active chat and choose **Pin chat** to keep it in **Pinned**, above the regular agent groups. Right-click it again and choose **Unpin chat** to return it to its usual group. The Pinned section disappears when there are no pins to show.
+
 ### Project avatars and profile marks
 
 Each agent row starts with a tiny avatar for its project. When the project's repository has an icon (`icon.svg` or `icon.png` at its root, `.github/icon.png`, `public/favicon.svg`, `app/icon.png` and similar places), the avatar is that icon. When it has none, the avatar is a simple pattern in one of the zone colours with the project's first letter, and the same project always gets the same one. If a local chat runs commands in a Git checkout under a parent folder like `code`, Nekko can show the repository instead of the parent. Otherwise, Nekko works out the project from the chat's folder, its supporting folders, the repository its sandbox clones, the checkout its worktree came from, or its parent chat. Hover the avatar (or click it) to see which project was detected and why. The avatar comes from the repository, not from a setting: to change it, change the project's icon. **Create a prompt to add one** (or **to change it**) opens a new chat in that project with a ready-made request in the message box, for you to read and send. When the panel is grouped by project, the avatar moves to the group heading. A chat in a detected nested checkout still shows its own avatar when the group heading names the parent folder.
