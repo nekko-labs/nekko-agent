@@ -11,6 +11,7 @@
 mod accounts;
 mod activity;
 mod admission;
+mod agent_apps;
 mod agent_logs;
 mod api_server;
 mod app_config;
@@ -553,6 +554,9 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     feedback::start_retry(ctx.clone());
     // Claude Agent chats' idle Claude Code children are ended after 15 minutes.
     ctx.turns.harness.start_reaper();
+    // Agent-app chats' idle app processes likewise, and the terminals they run commands in.
+    ctx.turns.agent_apps.start_reaper();
+    ctx.turns.agent_apps.set_terminals(terminals.clone());
     // Claude Agent's approval bridge: the app's own CLI, else `nekko-agent` on PATH.
     ctx.turns.harness.configure(harness::BridgeSetup {
         wire_url: format!("http://127.0.0.1:{port}"),

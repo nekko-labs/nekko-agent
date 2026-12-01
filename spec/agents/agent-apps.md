@@ -5,7 +5,7 @@ area: agents
 
 # Agent apps: working with the coding agents people already use
 
-`[catalog and OpenClaw in both directions (#3774) implemented, real-OpenClaw run unverified; Agent apps page (#3775), ACP chats (#3776) and the Model Server APIs (#3777) planned]` Umbrella issue: #3773. Decision: [0132](../../docs/decisions/0132-agent-apps-run-through-acp.md).
+`[catalog and OpenClaw in both directions (#3774) implemented, real-OpenClaw run unverified; Agent apps page and the writers for seven apps (#3775) implemented, no real app run; ACP chats (#3776) and the Model Server APIs (#3777) planned]` Umbrella issue: #3773. Decision: [0132](../../docs/decisions/0132-agent-apps-run-through-acp.md).
 
 ## User intent
 
@@ -72,6 +72,18 @@ How it behaves:
 
 The **Agent apps** page lists every app with its mark, and shows whether it is installed and its version. A missing app shows its official install command, which Nekko runs in a Nekko terminal only when asked. **Open in terminal** starts the app in the chosen project folder. **Use Nekko's models** does for any app what journey 1 does for OpenClaw: it writes the app's own config after showing the diff and taking a backup, or sets env vars on that one terminal.
 
+How it behaves:
+
+- The page is the **Agent apps** section of Models (side menu entry, and **Go to Agent apps** in the command palette). It sits with the Model Server and the cloud providers because "use Nekko's models" and Claude's setup (**Claude setup** on its row opens Add provider's Claude setup) already live there.
+- Detection is the daemon's (`agentapps:detect`): the binary on PATH, then the folders the vendors' installers use (`~/.local/bin`, `~/.opencode/bin`, `~/.bun/bin`, npm's global folder, Homebrew), then `<bin> --version`. It never installs, updates or signs in. The answer is kept for 15 seconds and looked up again when the window regains focus.
+- A row shows only what applies: not installed gives the install command (behind **Install**, in full with **Copy** and **Install in terminal**) or a link to the vendor's page when none is documented for this system; installed gives **Open in terminal**, plus **Use Nekko's models** when the Model Server speaks the app's API. A preview app carries a *Preview* tag. An installed config-file app with no verified writer says *not available yet*.
+- Install and open run in a visible Nekko terminal, on a click only. Open uses the open project, or a folder chosen at the top of the page, else the home folder.
+- An env-based app (Claude Code, Copilot CLI) opens in a terminal whose environment holds the Model Server's address and key (`terminal:create` with `agentEnv`, filled by the daemon from the catalog's templates; only `ANTHROPIC_*` and `COPILOT_*` names are accepted). The key is never written to a file, a shell profile or the renderer.
+- Marks are Lobe Icons (MIT). Droid, Oh My Pi and DeepSeek Harness have none there, so they show the generic agent mark.
+- Use Nekko's models writes the app's own config for OpenClaw, Codex CLI (TOML), OpenCode (JSONC, V1 schema), Hermes Agent (YAML), Droid, Pi, Oh My Pi (YAML) and Qwen Code, each read from the vendor's docs on 2026-12-01 (`crates/nekko-appconfig`, one adapter per app, a `Document` per format). TOML and YAML are edited in place so comments and layout stay. What each adapter writes is in [Agent apps](../../docs/agent-apps.md); the catalog's `unverified` lists what is still open.
+- Not available yet, and why: DeepSeek Harness (its `cordis.patch.yml` is a list of plugin entries under a profile folder Nekko cannot name), Cline (no documented file for a custom endpoint; `cline auth -b` sets one from the command line). OpenCode V2 configs are refused (a different schema, and the docs name no way to tell the versions apart). Droid, Pi and Oh My Pi get the models but no default: the vendors' docs put the default somewhere Nekko does not write.
+- Phones: none. This is a desktop setup page (it opens terminals and edits files on the computer), and the phones have no equivalent, so there is no parity gap row.
+
 ### 4. Chat with any app inside Nekko (#3776)
 
 An installed ACP app appears in the model picker under **Agent apps**. Choosing it makes the chat run that app over ACP. Nekko shows the app's replies, tool calls and plan in the transcript and plan sheet. The app's permission requests use Nekko's approval UI. Stop cancels the turn, and the chat resumes the app's session later when the app supports it.
@@ -99,4 +111,6 @@ The Model Server also serves the OpenAI Responses API (`/v1/responses`, for Code
 - Implemented: the catalog with its tests (#3773).
 - Implemented, journeys 1 and 2 (#3774): the config writer (`crates/nekko-appconfig`: plan with diff, backup, in-place edit, journal, undo; unit tests for a fresh file, existing providers, updating `nekko`, `auth: "none"`, backup, undo, a malformed file) and its daemon channels `appconfig:status`, `appconfig:plan`, `appconfig:apply` (tested end to end in a scratch home); Use with OpenClaw in the Model Server section; the OpenClaw gateway preset with its mark, the `openclaw/default` pin and the endpoint notice; the docs page "Use Nekko with OpenClaw".
 - Unverified (journeys 1 and 2): a real OpenClaw reading the file Nekko wrote and answering with a Nekko model, and a real gateway answering the preset. OpenClaw 2026.11.12 is installed on the development machine, but its launcher ignored `OPENCLAW_CONFIG_PATH` there and read the real config, so it was not run against a written file. The written keys follow OpenClaw's documented custom-provider schema. The exact HTTP status of a disabled gateway endpoint (404 assumed) is from its docs, not observed.
-- Planned: journeys 3 to 5, and the other apps' writers (they reuse the writer framework).
+- Implemented, journey 3 (#3775): detection (`nekko-harness` `apps.rs`, tested with a fake PATH and home), the Agent apps section with install, open in terminal and env terminals, and the docs page "Agent apps". Not run against real installs of the apps.
+- Implemented, journey 3's writers (#3775): the seven adapters above with their tests (fresh file, the person's own settings and comments, update, Undo, a file that does not parse, a key never shown in the diff), the TOML and YAML editors, and a daemon test that sets up Codex and Hermes in their own formats in a scratch home. Not run against real installs of the apps.
+- Planned: journeys 4 and 5.

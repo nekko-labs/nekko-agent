@@ -147,6 +147,8 @@ export const IpcChannels = {
   appConfigPlan: 'appconfig:plan',
   /** Write a reviewed change (backup first), or `undo:<action>` to put it back. */
   appConfigApply: 'appconfig:apply',
+  /** Which agent apps are installed, and their versions (the Agent apps page, #3775). Never installs. */
+  agentAppsDetect: 'agentapps:detect',
   gpuStats: 'gpu:stats',
   /** Whether someone is using this computer (input, a chat they started), for background work and New chat's machine pick. */
   activityState: 'activity:state',
@@ -1094,7 +1096,9 @@ export interface NekkoApi {
   listShells(): Promise<ShellOption[]>;
   /** Spawn a PTY-backed shell, optionally scoped to a project / cwd / shell. */
   /** `claudeAccount`: run `claude` there on that Claude Code account (sets `CLAUDE_CONFIG_DIR`; a checked name, never a path). */
-  createTerminal(opts?: { workspaceId?: string; sessionId?: string; cwd?: string; title?: string; shell?: string; cols?: number; rows?: number; claudeAccount?: string }): Promise<TerminalInfo>;
+  createTerminal(opts?: { workspaceId?: string; sessionId?: string; cwd?: string; title?: string; shell?: string; cols?: number; rows?: number; claudeAccount?: string;
+    /** An agent app opened on Nekko's models: the catalog's env templates, filled by the daemon from the Model Server and set on this terminal only (#3775). */
+    agentEnv?: { vars: Record<string, string>; model?: string } }): Promise<TerminalInfo>;
   /** Fetch current info + retained raw scrollback (for reattaching a renderer); `maxBytes` keeps only the tail. */
   terminalSnapshot(id: string, opts?: { maxBytes?: number }): Promise<TerminalSnapshot | null>;
   /** Host aliases from the computer's ~/.ssh/config (display fields only). */
@@ -1362,6 +1366,8 @@ export interface NekkoApi {
   appConfigStatus(app: string): Promise<import('./app-config.js').AppConfigStatus>;
   appConfigPlan(app: string, action: import('./app-config.js').AppConfigAction, options?: import('./app-config.js').UseNekkoOptions): Promise<import('./app-config.js').AppConfigPlan>;
   appConfigApply(app: string, action: import('./app-config.js').AppConfigAction, options?: import('./app-config.js').UseNekkoOptions, fingerprint?: string): Promise<import('./app-config.js').AppConfigApplied>;
+  /** Whether each agent app's binary is installed, with its version (the Agent apps page, #3775). */
+  detectAgentApps(apps: { id: string; bin: string }[]): Promise<import('./agent-apps.js').AgentAppDetection[]>;
   installSkill(
     skillId: string,
     target: import('./skills-market.js').InstallTarget,

@@ -712,6 +712,7 @@ function makeWebClient(): NekkoApi {
     listInstalledSkills: () => call(IpcChannels.skillsInstalled),
         listExternalSkills: () => call(IpcChannels.skillsExternal),
     skillTargets: () => call(IpcChannels.skillsTargets),
+    detectAgentApps: (apps) => call(IpcChannels.agentAppsDetect, apps),
     appConfigStatus: (app) => call(IpcChannels.appConfigStatus, app),
     appConfigPlan: (app, action, options) => call(IpcChannels.appConfigPlan, app, action, options ?? {}),
     appConfigApply: (app, action, options, fingerprint) => call(IpcChannels.appConfigApply, app, action, options ?? {}, fingerprint),
