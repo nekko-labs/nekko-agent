@@ -671,7 +671,14 @@ export type AgentEvent =
    * it as the user asked (`turnFailure.continueAt`). The desktop shows it as a
    * reminder.
    */
-  | { type: 'limit_reset'; sessionId: string; continuing: boolean };
+  | { type: 'limit_reset'; sessionId: string; continuing: boolean }
+  /**
+   * A chunk of output from a native Nekko bash call, attributed to its tool
+   * call id. Emitted by the daemon while the command runs, so the transcript
+   * card can stream it live. Claude Code commands emit their output once at
+   * the end via `tool_result`; this event is not emitted for them.
+   */
+  | { type: 'tool_output_chunk'; sessionId: string; toolCallId: string; chunk: string };
 
 /**
  * What a session is waiting on a person for, right now.

@@ -3785,7 +3785,13 @@ impl TurnTools {
             && (is_ported(name) || PROCESS_TOOLS.contains(&name))
         {
             let call: ToolCall = serde_json::from_value(call.clone()).map_err(|e| e.to_string())?;
-            return serde_json::to_value(nekko_tools::execute(&call, ctx).await).map_err(|e| e.to_string());
+            // Clone the shared context and stamp this call's id so the command
+            // log can emit per-call output events for the transcript card.
+            let mut ctx = ctx.clone();
+            if name == "bash" || name == "start_process" {
+                ctx.tool_call_id = Some(call.id.clone());
+            }
+            return serde_json::to_value(nekko_tools::execute(&call, &ctx).await).map_err(|e| e.to_string());
         }
         Err(format!("{name}: no tool runner for it here"))
     }

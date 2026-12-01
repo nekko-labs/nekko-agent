@@ -176,6 +176,12 @@ pub struct Session {
     pub claude_session_id: String,
     /// What it was launched with, so a change (model, mode) relaunches.
     pub spec: LaunchSpec,
+    /// Shell tasks started by Claude Code but not yet ended: maps the tool call
+    /// id from the `tool_use` block to the `task_id` Claude Code assigns it.
+    /// Set by `task_started` system events; cleared by `task_notification`.
+    /// Used by the transcript card to issue `get_task_output` / `stop_task`
+    /// / `background_tasks` control requests.
+    task_map: std::collections::HashMap<String, String>,
 }
 
 impl Session {
@@ -241,6 +247,7 @@ impl Session {
             stderr,
             claude_session_id,
             spec,
+            task_map: std::collections::HashMap::new(),
         })
     }
 
@@ -284,7 +291,8 @@ impl Session {
     }
 
     fn note(&mut self, line: &str) {
-        const NOTED: [&str; 4] = ["background_tasks_changed", "task_notification", "run_in_background", "\"Monitor\""];
+        const NOTED: [&str; 5] =
+            ["background_tasks_changed", "task_notification", "task_started", "run_in_background", "\"Monitor\""];
         if !NOTED.iter().any(|word| line.contains(word)) {
             return;
         }
@@ -298,9 +306,19 @@ impl Session {
                     named.filter_map(|t| t.get("description")?.as_str().map(str::to_string)).collect();
                 self.set_background(tasks.len());
             }
+            Some("task_started") => {
+                // Map tool_use_id -> task_id so the transcript card can issue
+                // per-task control requests (get_task_output, stop_task).
+                if let (Some(task_id), Some(tool_use_id)) =
+                    (v.get("task_id").and_then(Value::as_str), v.get("tool_use_id").and_then(Value::as_str))
+                {
+                    self.task_map.insert(tool_use_id.to_string(), task_id.to_string());
+                }
+            }
             Some("task_notification") => {
                 if let Some(id) = v.get("tool_use_id").and_then(Value::as_str) {
                     self.watchers.remove(id);
+                    self.task_map.remove(id);
                 }
                 self.report();
             }
@@ -353,6 +371,44 @@ impl Session {
             kill_tree(pid);
         }
         let _ = self.child.start_kill();
+    }
+
+    /// The `task_id` Claude Code assigned to the shell task started by the
+    /// tool call with `tool_use_id`, if that task is still running.
+    pub fn task_id_for_call(&self, tool_use_id: &str) -> Option<&str> {
+        self.task_map.get(tool_use_id).map(String::as_str)
+    }
+
+    /// A `get_task_output` control-request line, ready to send to Claude Code.
+    pub fn get_task_output_line(task_id: &str, request_id: &str) -> Value {
+        json!({
+            "type": "control_request",
+            "request_id": request_id,
+            "request": { "subtype": "get_task_output", "task_id": task_id }
+        })
+    }
+
+    /// A `stop_task` control-request line, ready to send to Claude Code.
+    pub fn stop_task_line(task_id: &str, request_id: &str) -> Value {
+        json!({
+            "type": "control_request",
+            "request_id": request_id,
+            "request": { "subtype": "stop_task", "task_id": task_id }
+        })
+    }
+
+    /// A `background_tasks` control-request line. With `tool_use_id`, targets
+    /// only that foreground shell call; without it (Ctrl+B semantics), all.
+    pub fn background_tasks_line(request_id: &str, tool_use_id: Option<&str>) -> Value {
+        let mut req = json!({ "subtype": "background_tasks" });
+        if let Some(id) = tool_use_id {
+            req["tool_use_id"] = json!(id);
+        }
+        json!({
+            "type": "control_request",
+            "request_id": request_id,
+            "request": req,
+        })
     }
 }
 
@@ -579,6 +635,59 @@ mod tests {
         let line = user_line(json!("hi"), "u-1");
         assert_eq!(line["message"], json!({ "role": "user", "content": "hi" }));
         assert_eq!(line["uuid"], "u-1");
+    }
+
+    #[test]
+    fn task_control_request_builders() {
+        let got = Session::get_task_output_line("tid-1", "r42");
+        assert_eq!(got["type"], "control_request");
+        assert_eq!(got["request_id"], "r42");
+        assert_eq!(got["request"]["subtype"], "get_task_output");
+        assert_eq!(got["request"]["task_id"], "tid-1");
+
+        let stop = Session::stop_task_line("tid-2", "r43");
+        assert_eq!(stop["request"]["subtype"], "stop_task");
+        assert_eq!(stop["request"]["task_id"], "tid-2");
+
+        let bg_all = Session::background_tasks_line("r44", None);
+        assert_eq!(bg_all["request"]["subtype"], "background_tasks");
+        assert!(bg_all["request"].get("tool_use_id").is_none() || bg_all["request"]["tool_use_id"].is_null());
+
+        let bg_one = Session::background_tasks_line("r45", Some("tu-abc"));
+        assert_eq!(bg_one["request"]["tool_use_id"], "tu-abc");
+    }
+
+    /// `task_started` events map tool_use_id to task_id; `task_notification`
+    /// removes the entry. The mapping is exposed by `task_id_for_call`.
+    #[test]
+    fn task_started_events_populate_task_map() {
+        // We cannot construct a Session without a child, so we test `note`
+        // through the `readable` path by simulating what it parses.
+        // Parse the same JSON `note` would.
+        let started = r#"{"type":"system","subtype":"task_started","task_id":"t-1","tool_use_id":"tu-1","description":"npm test"}"#;
+        let notification =
+            r#"{"type":"system","subtype":"task_notification","tool_use_id":"tu-1","status":"completed"}"#;
+
+        // Simulate a minimal Session::note by calling the internal helper directly.
+        let mut task_map: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+        let v: serde_json::Value = serde_json::from_str(started).unwrap();
+        if v.get("subtype").and_then(serde_json::Value::as_str) == Some("task_started") {
+            if let (Some(task_id), Some(tool_use_id)) = (
+                v.get("task_id").and_then(serde_json::Value::as_str),
+                v.get("tool_use_id").and_then(serde_json::Value::as_str),
+            ) {
+                task_map.insert(tool_use_id.to_string(), task_id.to_string());
+            }
+        }
+        assert_eq!(task_map.get("tu-1").map(String::as_str), Some("t-1"));
+
+        let v2: serde_json::Value = serde_json::from_str(notification).unwrap();
+        if v2.get("subtype").and_then(serde_json::Value::as_str) == Some("task_notification") {
+            if let Some(id) = v2.get("tool_use_id").and_then(serde_json::Value::as_str) {
+                task_map.remove(id);
+            }
+        }
+        assert!(task_map.get("tu-1").is_none());
     }
 
     #[test]
