@@ -741,7 +741,14 @@ async fn orchestrate_uses_direct_tools_for_simple_turns_and_saves_actual_strateg
         if coord {
             strategy["subagentsDeferred"] = json!(true);
         }
-        assert_eq!(user["turnStrategy"], strategy);
+        let mut saved = user["turnStrategy"].clone();
+        let tools = saved.as_object_mut().unwrap().remove("toolCount").and_then(|n| n.as_u64()).unwrap();
+        assert!(tools > 0, "{saved}");
+        strategy["providerId"] = json!("p1");
+        strategy["effort"] = saved["effort"].clone();
+        assert!(saved["effort"].is_string(), "{saved}");
+        strategy["execution"] = json!("worktree");
+        assert_eq!(saved, strategy);
     }
 }
 
