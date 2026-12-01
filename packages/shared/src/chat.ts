@@ -678,7 +678,8 @@ export type AgentEvent =
    * card can stream it live. Claude Code commands emit their output once at
    * the end via `tool_result`; this event is not emitted for them.
    */
-  | { type: 'tool_output_chunk'; sessionId: string; toolCallId: string; chunk: string };
+  | { type: 'tool_output_chunk'; sessionId: string; toolCallId: string; chunk: string }
+  | { type: 'tool_task_started'; sessionId: string; toolCallId: string; taskId: string };
 
 /**
  * What a session is waiting on a person for, right now.

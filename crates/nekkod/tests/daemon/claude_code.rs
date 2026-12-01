@@ -555,6 +555,52 @@ pub fn fake_claude() {
             // bookkeeping line that lands between turns when the first was stopped.
             std::thread::sleep(std::time::Duration::from_millis(300));
             out(json!({ "type": "system", "subtype": "commands_changed", "session_id": session }));
+        } else if text == "task output" {
+            // Simulates a Claude Code bash task that streams output via get_task_output.
+            // The daemon should poll with control_requests and emit tool_output_chunk events.
+            let call_id = "toolu_task1";
+            let task_id = "t-stream-1";
+            out(assistant(
+                "m_to1",
+                json!([{ "type": "tool_use", "id": call_id, "name": "Bash", "input": { "command": "npm test" } }]),
+            ));
+            // task_started tells the daemon to begin polling get_task_output.
+            out(json!({ "type": "system", "subtype": "task_started", "task_id": task_id,
+                "tool_use_id": call_id, "description": "npm test", "session_id": session }));
+            // Respond to get_task_output polls with incremental output.
+            let mut accumulated = String::new();
+            let mut done = false;
+            for line in lines.by_ref() {
+                let Ok(m) = serde_json::from_str::<Value>(&line.unwrap_or_default()) else { continue };
+                if m["type"] != "control_request" { continue; }
+                let subtype = m["request"]["subtype"].as_str().unwrap_or_default();
+                if subtype == "get_task_output" {
+                    let req_id = m["request_id"].as_str().unwrap_or_default();
+                    if accumulated.is_empty() {
+                        accumulated.push_str("line 1\n");
+                    } else if !done {
+                        accumulated.push_str("line 2\n");
+                        done = true;
+                    }
+                    out(json!({
+                        "type": "control_response",
+                        "response": { "subtype": "success", "request_id": req_id, "output": accumulated }
+                    }));
+                    if done { break; }
+                } else {
+                    // Any other control_request (stop, etc.): generic success.
+                    out(json!({ "type": "control_response",
+                        "response": { "subtype": "success", "request_id": m["request_id"], "response": {} } }));
+                }
+            }
+            // Task finished: notify and send the tool result.
+            out(json!({ "type": "system", "subtype": "task_notification",
+                "task_id": task_id, "tool_use_id": call_id, "status": "completed", "session_id": session }));
+            out(json!({ "type": "user", "message": { "role": "user", "content": [{
+                "type": "tool_result", "tool_use_id": call_id, "content": "2 passed",
+            }] }, "parent_tool_use_id": null }));
+            out(assistant("m_to2", json!([{ "type": "text", "text": "tests passed" }])));
+            out(result("tests passed", "completed"));
         } else {
             let reply = format!("echo {}: {text}", std::process::id());
             out(assistant("m_e", json!([{ "type": "text", "text": reply }])));
@@ -1803,4 +1849,28 @@ async fn picture_tools_reach_claude_code_only_where_the_policy_allows_them() {
         }
     }
     post(rig.d.port, "engine:stop", json!([]), Some(TOKEN)).await;
+}
+
+/// The daemon polls get_task_output while a Claude Code bash task runs and
+/// publishes tool_output_chunk agent events with only the new bytes each time.
+/// When the task ends (task_notification) the events stop.
+#[tokio::test(flavor = "multi_thread")]
+async fn daemon_polls_task_output_and_emits_chunks() {
+    let rig = rig("task-output", "yolo", true);
+    let (status, body) = post(rig.d.port, "chat:turn", json!([spec(&rig, "to1", "task output")]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let (events, end) = turn_record(&rig, "to1", "s_cc").await;
+    assert_eq!(end["aborted"], false, "{end}");
+
+    // At least one tool_output_chunk event should have been published.
+    let chunks: Vec<&Value> = events.iter().filter(|e| e["type"] == "tool_output_chunk").collect();
+    assert!(!chunks.is_empty(), "expected tool_output_chunk events; got: {events:?}");
+    // All chunks must reference the same tool call id.
+    let call_ids: std::collections::HashSet<_> =
+        chunks.iter().map(|e| e["toolCallId"].as_str().unwrap_or_default()).collect();
+    assert_eq!(call_ids.len(), 1, "chunks mixed across calls: {call_ids:?}");
+    // The chunks should cover both polling responses.
+    let full: String = chunks.iter().filter_map(|e| e["chunk"].as_str()).collect();
+    assert!(full.contains("line 1"), "first chunk missing; got: {full:?}");
+    assert!(full.contains("line 2"), "second chunk missing; got: {full:?}");
 }

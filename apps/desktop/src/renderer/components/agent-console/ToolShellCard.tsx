@@ -1,9 +1,12 @@
 import { memo, useContext, useEffect, useRef, useState } from 'react';
 import type { AgentEvent, ToolCall, ToolResult } from '@nekko-agent/shared';
 import { WatchSessionContext } from '../../agentWatches.js';
+import { ChatCodeRun } from '../ChatCodeRun.js';
 import { HighlightedCode } from '../HighlightedCode.js';
-import { ExternalIcon, SendIcon } from '../../icons.js';
+import { ExternalIcon } from '../../icons.js';
 import { useStore } from '../../store.js';
+import { terminalText, sharedOutputMessage } from '../../suggestedCommands.js';
+import { LeadDots } from './ActivityGroup.js';
 
 /** Shell tool names that get the live terminal card treatment. */
 const SHELL_RE = /^(?:functions\.)?(?:bash|start_process|powershell)$/i;
@@ -24,39 +27,41 @@ interface Props {
  * Live terminal card shown in the transcript for every shell tool call.
  *
  * While the call runs (`live=true`) the card subscribes to `tool_output_chunk`
- * agent events keyed by `call.id` and writes them into an xterm.js terminal so
- * ANSI colours and control codes render correctly. A Stop button aborts the
- * current turn.
+ * agent events keyed by `call.id` and writes them into an xterm.js terminal.
+ * When a `tool_task_started` event maps the call to a Claude Code task_id,
+ * the Stop button sends stop_task; otherwise it aborts the whole turn.
+ * A Background button appears only for Claude Code tasks.
  *
  * When the call completes (`live=false`) the xterm is disposed and the
- * accumulated output (or `result.output`) is shown in a static scrollable block.
- * Actions: Share output (copies to clipboard) and Open in the agent terminal panel.
- *
- * The session ID is read from WatchSessionContext, which ChatPane provides.
+ * accumulated output is shown in a static scrollable block.
  */
 export const ToolShellCard = memo(function ToolShellCard({ call, result, live, failed }: Props) {
   const sessionId = useContext(WatchSessionContext);
+  const codeRun = useContext(ChatCodeRun);
   const [chunks, setChunks] = useState<string[]>([]);
+  // Set when Claude Code emits task_started for this tool call.
+  const [taskId, setTaskId] = useState<string | null>(null);
   const termHostRef = useRef<HTMLDivElement>(null);
-  // Track how many chunks have been written so we can feed newly-arrived ones.
   const writtenRef = useRef(0);
-  // Keep the mounted terminal surface in a ref so we can write to it and dispose it.
   const termRef = useRef<{ write(d: string): void; dispose(): void } | null>(null);
 
   const command = typeof call.input.command === 'string' ? call.input.command : JSON.stringify(call.input);
   const isPS = /powershell$/i.test(call.name);
 
-  // --- Subscribe to live output chunks ---
+  // Subscribe to live output chunks.
   useEffect(() => {
     if (!live || !sessionId) return;
     return window.nekko.onAgentEvent((e: AgentEvent) => {
       if (e.type === 'tool_output_chunk' && e.sessionId === sessionId && e.toolCallId === call.id) {
         setChunks((prev) => [...prev, e.chunk]);
       }
+      if (e.type === 'tool_task_started' && e.sessionId === sessionId && e.toolCallId === call.id) {
+        setTaskId(e.taskId);
+      }
     });
   }, [sessionId, call.id, live]);
 
-  // --- Write newly-arrived chunks to xterm ---
+  // Write newly-arrived chunks to xterm.
   useEffect(() => {
     const term = termRef.current;
     if (!term) return;
@@ -66,7 +71,7 @@ export const ToolShellCard = memo(function ToolShellCard({ call, result, live, f
     }
   }, [chunks]);
 
-  // --- Mount xterm while running ---
+  // Mount xterm while running.
   useEffect(() => {
     if (!live) return;
     const el = termHostRef.current;
@@ -103,7 +108,6 @@ export const ToolShellCard = memo(function ToolShellCard({ call, result, live, f
 
       termRef.current = term;
 
-      // Drain any chunks that arrived before xterm mounted.
       while (writtenRef.current < chunks.length) {
         term.write(chunks[writtenRef.current]);
         writtenRef.current++;
@@ -120,73 +124,92 @@ export const ToolShellCard = memo(function ToolShellCard({ call, result, live, f
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [live]);
 
-  // --- Computed display values ---
-  // Prefer accumulated chunks (richer ANSI) over result.output (may be truncated / stripped).
   const rawOutput = chunks.length > 0 ? chunks.join('') : (result?.output ?? '');
-  // Strip common ANSI escape sequences for the static pre view.
   const staticOutput = rawOutput.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').replace(/\x1b\][^\x07]*\x07/g, '').trim();
 
-  const copyOutput = async () => {
-    if (!staticOutput) {
-      useStore.getState().pushToast('info', 'No output yet.');
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(staticOutput);
-      useStore.getState().pushToast('info', 'Output copied.');
-    } catch {
-      useStore.getState().pushToast('error', "Couldn't reach the clipboard.");
+  const shareOutput = () => {
+    if (!rawOutput) return;
+    const text = terminalText(rawOutput, 80);
+    if (codeRun?.share) {
+      codeRun.share(sharedOutputMessage(text));
     }
   };
 
   const stop = () => {
-    if (sessionId) void window.nekko.abortChat(sessionId);
+    if (!sessionId) return;
+    if (taskId) {
+      void window.nekko.stopTask(sessionId, call.id);
+    } else {
+      void window.nekko.abortChat(sessionId);
+    }
+  };
+
+  const background = () => {
+    if (sessionId && taskId) void window.nekko.backgroundTask(sessionId, call.id);
   };
 
   const openTerminalPanel = () => {
-    // Open the session's agent log terminal in a panel (if one is available).
     const terminals = useStore.getState().terminals;
     const agentTerm = terminals.find((t) => t.sessionId === sessionId && t.id.startsWith('agent_'));
     if (agentTerm) useStore.getState().openTerminalPane(agentTerm.id);
   };
 
-  const statusText = failed || result?.isError ? 'failed' : result ? 'done' : '';
-  const statusColour = failed || result?.isError ? 'text-danger' : 'text-status-ok';
+  const isFailed = failed || result?.isError;
+  const isDone = !live && result !== undefined;
+  const statusGlyph = isFailed ? '✗' : isDone ? '✓' : null;
+  const statusColour = isFailed ? 'text-danger' : 'text-status-ok';
 
   return (
     <div
-      className={`mt-0.5 overflow-hidden rounded border text-xs ${live ? 'border-accent/30 bg-surface-2 shadow-sm ring-1 ring-accent/10' : 'border-line bg-surface-2'}`}
+      className={[
+        'mt-0.5 overflow-hidden rounded border text-xs',
+        'motion-safe:transition-all',
+        live
+          ? 'border-accent/30 bg-surface-2 shadow-md ring-1 ring-accent/15'
+          : 'border-line bg-transparent',
+      ].join(' ')}
       data-tool-shell-card
       data-call-id={call.id}
       data-live={live || undefined}
     >
       {/* Command header */}
       <div className="flex min-w-0 items-center gap-2 px-2 py-1">
+        {live && <LeadDots />}
+        {!live && statusGlyph && (
+          <span className={`shrink-0 font-medium ${statusColour}`}>{statusGlyph}</span>
+        )}
         <div className="min-w-0 flex-1 overflow-hidden">
           <HighlightedCode language={isPS ? 'powershell' : 'bash'} text={command} />
         </div>
         <span className="ml-auto flex shrink-0 items-center gap-1">
-          {!live && statusText && (
-            <span className={`font-medium ${statusColour}`}>{statusText}</span>
+          {live && taskId && (
+            <button
+              type="button"
+              className="quiet-tab code-action items-center!"
+              title="Move this task to the background"
+              onClick={background}
+            >
+              Background
+            </button>
           )}
           {live && (
             <button
               type="button"
               className="quiet-tab code-action items-center! text-danger"
-              title="Stop this command (aborts the turn)"
+              title={taskId ? 'Stop this task' : 'Stop this turn'}
               onClick={stop}
             >
-              Stop
+              {taskId ? 'Stop task' : 'Stop turn'}
             </button>
           )}
-          {staticOutput && (
+          {rawOutput && codeRun?.share && (
             <button
               type="button"
               className="quiet-tab code-action items-center!"
-              title="Copy output to clipboard"
-              onClick={() => void copyOutput()}
+              title="Share output into composer"
+              onClick={shareOutput}
             >
-              <SendIcon className="h-3 w-3" />
+              Share
             </button>
           )}
           <button

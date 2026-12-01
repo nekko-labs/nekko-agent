@@ -185,6 +185,8 @@ export const IpcChannels = {
   /** A phone opening one photo a user attached, full size (`session:photo`, served by the daemon). */
   sessionPhoto: 'session:photo',
   chatAbort: 'chat:abort',
+  taskStop: 'chat:task-stop',
+  taskBackground: 'chat:task-background',
   chatCompact: 'chat:compact',
   chatCancelCompaction: 'chat:cancelCompaction',
   chatQueue: 'chat:queue',
@@ -1027,6 +1029,8 @@ export interface NekkoApi {
   /** The newest pictures an image chat made, newest last, keyed by message id. */
   sessionImages(sessionId: string, limit: number): Promise<Array<{ messageId: string; src: string }>>;
   abortChat(sessionId: string): Promise<void>;
+  stopTask(sessionId: string, toolUseId: string): Promise<void>;
+  backgroundTask(sessionId: string, toolUseId: string): Promise<void>;
   compactSession(sessionId: string, opts?: { newChat?: boolean }): Promise<Session>;
   cancelSessionCompaction(sessionId: string): Promise<void>;
   /** Append a prompt to a chat's run-queue (runs when the current turn ends). */

@@ -18,74 +18,71 @@ a live terminal card:
 
 - **While running**: elevated card with the command header, a live xterm.js
   terminal fed by streamed output chunks (ANSI-aware), elapsed timer (provided by
-  the existing StepRow/ToolElapsed), and a Stop button that aborts the current
-  turn.
-- **When done**: compact card with command, exit status, and static scrollable
-  output. Collapsed by default; click to expand.
-- **Actions**: Stop (while running), copy output to clipboard, open the session's
-  agent terminal in a panel.
+  the existing StepRow/ToolElapsed), and action buttons.
+- **When done**: compact card with command, exit status (checkmark/cross), and
+  static scrollable output.
+- **Actions**: Stop turn / Stop task / Background (Claude Code tasks only),
+  Share output (into composer via ChatCodeRun context), open agent terminal panel.
 
 ## Non-goals
 
-- Stdin: the terminal is read-only. The agent's shell is not interactive from the
-  UI; this is a viewer, not a controller.
-- Claude Code task-level stop: the `stop_task` control request infrastructure is
-  tracked in the backend (`session.rs` task_map) but the UI uses the existing
-  turn-level abort (abortChat) for now.
+- Stdin: the terminal is read-only.
 - Rewriting the existing background tasks or note() machinery.
 
 ## Architecture
 
 ### Backend (PR 1/2)
 
-New hub event type `tool_output_chunk`:
+**Native bash output** (`tool_output_chunk` events):
+Each chunk is a raw terminal string (may contain ANSI escape codes). Published
+from `AgentLogs::append_for_call` -> called from `nekko-tools/exec.rs` whenever
+`ToolContext.tool_call_id` is set (stamped in `turns.rs` per bash/start_process call).
 
-```json
-{ "type": "tool_output_chunk", "sessionId": "...", "toolCallId": "...", "chunk": "..." }
-```
+**Claude Code task output** (`get_task_output` polling):
+`Session` now polls running tasks once per second via `get_task_output` control
+requests. When a `task_started` event arrives, `poll_next` is set and `task_map`
+records `tool_use_id -> task_id`. On each tick `try_send_task_polls()` sends a
+`get_task_output` for tasks with no outstanding poll. `handle_poll_response()`
+diffs the returned output against the last tail and calls `task_output_cb` with
+only the new bytes; the callback publishes `tool_output_chunk` events keyed by
+`tool_use_id`. Polling stops on `task_notification`.
 
-Each chunk is a raw terminal string (may contain ANSI escape codes) exactly as
-produced by the shell. Published from `AgentLogs::append_for_call`, which is
-called from `nekko-tools/exec.rs` after the existing `append` (session-level
-terminal stream) whenever `ToolContext.tool_call_id` is set.
+`Session.pending_controls: Arc<Mutex<VecDeque<PendingControl>>>` lets the UI
+inject `stop_task` / `background_tasks` control requests. `Turns.stop_task()`
+and `Turns.background_task()` push into this queue; `Turns.control_queues`
+holds Weak references so dead children are pruned automatically.
 
-`ToolContext.tool_call_id` is stamped in `nekkod/turns.rs` by cloning the shared
-context per native call and setting the field for `bash` and `start_process`
-invocations.
+New routes: `chat:task-stop` and `chat:task-background`.
 
-`AgentEvent` union (`shared/chat.ts`) gains the `tool_output_chunk` member so the
-TypeScript renderer can type-narrow on it.
-
-`Session` tracks `task_started` events in a `task_map` (tool_use_id -> task_id)
-for future Claude Code `get_task_output` polling. Control-request builder methods
-(`get_task_output_line`, `stop_task_line`, `background_tasks_line`) are added for
-that future path.
+New event types in `AgentEvent` (`shared/chat.ts`):
+- `tool_output_chunk` - live output chunk keyed by tool call id
+- `tool_task_started` - signals that this call is a Claude Code task (shows Background button)
 
 ### Frontend (PR 2/2)
 
-**`ToolShellCard`** (`agent-console/ToolShellCard.tsx`)
+**`ToolShellCard`** subscribes to `tool_output_chunk` (live xterm) and
+`tool_task_started` (switch from "Stop turn" to "Stop task" + "Background").
+Settles to a compact row with status glyph (checkmark/cross) and static pre.
+Share output uses `terminalText(raw, 80)` + `sharedOutputMessage(text)` via
+`ChatCodeRun.share`. Elevated card styling while running
+(`border-accent/30 shadow-md ring-1 ring-accent/15`); flat on done.
 
-Subscribes to `window.nekko.onAgentEvent` filtered by `sessionId` (from
-`WatchSessionContext`) and `toolCallId` (= `call.id`). While `live=true`, mounts
-a bare xterm.js terminal (read-only, no WebGL, no pty) and feeds chunks into it
-so ANSI colours and control codes render. When `live` becomes false (tool result
-arrives), the xterm is disposed and accumulated output is shown in a styled pre.
+**`ActivityGroup`** auto-opens shell tool steps while live, renders ToolShellCard
+in the detail section.
 
-**`ActivityGroup`** (`ActivityGroup.tsx`)
+## Verification status
 
-- Imports `isShellTool` / `ToolShellCard` from ToolShellCard.
-- `StepRow` auto-opens (default = `live`) for shell tool steps so the live
-  terminal is immediately visible without a click.
-- In the `{open && ...}` detail section, shell tool steps render `ToolShellCard`
-  instead of the generic `<pre>` fallback.
+| Scenario | Status |
+|---|---|
+| Native bash chunks via `tool_output_chunk` | Verified by Rust test (`claude_code_shell_commands_reach_the_chats_command_log`) |
+| Claude Code `get_task_output` polling | Verified by new Rust test (`daemon_polls_task_output_and_emits_chunks`) |
+| UI rendering live/settled | Verified by Vitest (`ToolShellCard.test.tsx`) |
+| Stop task / Background task IPC | Implemented; not yet exercised by an e2e test |
+| get_task_output for foreground Bash tasks | Unverified against real Claude Code CLI - depends on CC version |
 
 ## Constraints
 
 - No stdin (read-only xterm).
-- No xterm for the done state (plain `<pre>` avoids keeping xterm instances alive
-  for every past shell call in a long transcript).
+- No xterm for the done state (plain `<pre>` avoids keeping xterm alive for every past call).
 - One xterm per live call; disposed on unmount or when `live` goes false.
-- `WatchSessionContext` provides sessionId without threading it through the full
-  ActivityGroup prop chain.
-- Stop action uses `window.nekko.abortChat(sessionId)` (turn-level), not
-  task-level stop. Task-level infrastructure exists in the backend for future use.
+- `WatchSessionContext` provides sessionId without threading through ActivityGroup props.

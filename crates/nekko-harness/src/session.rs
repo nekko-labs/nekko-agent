@@ -15,7 +15,26 @@ use tokio::sync::mpsc;
 /// How many stderr lines are kept for an exit's error message.
 const STDERR_TAIL: usize = 40;
 
+/// How often to poll Claude Code for running task output.
+const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
+
 static REQUEST_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// A pending control request from the UI (stop_task or background_tasks),
+/// waiting to be sent to Claude Code on the next poll tick.
+#[derive(Debug)]
+pub enum PendingControl {
+    StopTask { tool_use_id: String },
+    BackgroundTask { tool_use_id: String },
+}
+
+/// An outstanding `get_task_output` poll: maps the request_id back to the
+/// task and tool_use_id so the response can be diffed and published.
+struct TaskPoll {
+    #[allow(dead_code)]
+    task_id: String,
+    tool_use_id: String,
+}
 
 /// Claude Code's permission mode for the chat. There is deliberately no
 /// `bypassPermissions`: every prompt Nekko does not auto-allow reaches the
@@ -182,6 +201,19 @@ pub struct Session {
     /// Used by the transcript card to issue `get_task_output` / `stop_task`
     /// / `background_tasks` control requests.
     task_map: std::collections::HashMap<String, String>,
+    /// When to send the next round of `get_task_output` polls (None = no tasks).
+    poll_next: Option<tokio::time::Instant>,
+    /// Outstanding `get_task_output` requests: request_id -> TaskPoll.
+    poll_pending: std::collections::HashMap<String, TaskPoll>,
+    /// Last output tail published per tool_use_id; used to diff new output.
+    poll_tails: std::collections::HashMap<String, String>,
+    /// Called with (tool_use_id, chunk) when new task output arrives via polling.
+    task_output_cb: Option<Box<dyn Fn(&str, &str) + Send + Sync>>,
+    /// Called with (tool_use_id, task_id) when a `task_started` event arrives.
+    on_task_started: Option<Box<dyn Fn(&str, &str) + Send + Sync>>,
+    /// Pending stop_task / background_tasks requests from the UI.
+    /// Drained and sent on each poll tick.
+    pub pending_controls: Arc<Mutex<VecDeque<PendingControl>>>,
 }
 
 impl Session {
@@ -248,6 +280,12 @@ impl Session {
             claude_session_id,
             spec,
             task_map: std::collections::HashMap::new(),
+            poll_next: None,
+            poll_pending: std::collections::HashMap::new(),
+            poll_tails: std::collections::HashMap::new(),
+            task_output_cb: None,
+            on_task_started: None,
+            pending_controls: Arc::new(Mutex::new(VecDeque::new())),
         })
     }
 
@@ -313,12 +351,23 @@ impl Session {
                     (v.get("task_id").and_then(Value::as_str), v.get("tool_use_id").and_then(Value::as_str))
                 {
                     self.task_map.insert(tool_use_id.to_string(), task_id.to_string());
+                    if let Some(cb) = &self.on_task_started {
+                        cb(tool_use_id, task_id);
+                    }
+                    if self.poll_next.is_none() {
+                        self.poll_next = Some(tokio::time::Instant::now() + POLL_INTERVAL);
+                    }
                 }
             }
             Some("task_notification") => {
                 if let Some(id) = v.get("tool_use_id").and_then(Value::as_str) {
                     self.watchers.remove(id);
                     self.task_map.remove(id);
+                    self.poll_tails.remove(id);
+                    self.poll_pending.retain(|_, p| p.tool_use_id != id);
+                }
+                if self.task_map.is_empty() {
+                    self.poll_next = None;
                 }
                 self.report();
             }
@@ -379,6 +428,97 @@ impl Session {
         self.task_map.get(tool_use_id).map(String::as_str)
     }
 
+    /// Register a callback for live Claude Code task output chunks.
+    /// Called with (tool_use_id, chunk) for each new output segment from polling.
+    pub fn on_task_output(&mut self, f: impl Fn(&str, &str) + Send + Sync + 'static) {
+        self.task_output_cb = Some(Box::new(f));
+    }
+
+    /// Register a callback for `task_started` events from Claude Code.
+    /// Called with (tool_use_id, task_id) so the daemon can publish the event.
+    pub fn on_task_started_event(&mut self, f: impl Fn(&str, &str) + Send + Sync + 'static) {
+        self.on_task_started = Some(Box::new(f));
+    }
+
+    /// If `line` is a control_response to a `get_task_output` poll, diff the
+    /// output, call the callback with any new bytes, and return true so recv()
+    /// can skip the line (the turn loop never sees poll responses).
+    fn handle_poll_response(&mut self, line: &str) -> bool {
+        let Ok(v) = serde_json::from_str::<Value>(line) else { return false };
+        if v.get("type").and_then(Value::as_str) != Some("control_response") {
+            return false;
+        }
+        let Some(resp) = v.get("response") else { return false };
+        let Some(req_id) = resp.get("request_id").and_then(Value::as_str) else { return false };
+        let Some(poll) = self.poll_pending.remove(req_id) else { return false };
+        let output = resp.get("output").and_then(Value::as_str).unwrap_or_default();
+        let last = self.poll_tails.get(&poll.tool_use_id).map(String::as_str).unwrap_or_default();
+        let chunk = if output.starts_with(last) {
+            &output[last.len()..]
+        } else {
+            // Buffer rolled past 8 KiB; treat the whole response as new.
+            output
+        };
+        if !chunk.is_empty() {
+            if let Some(cb) = &self.task_output_cb {
+                cb(&poll.tool_use_id, chunk);
+            }
+            self.poll_tails.insert(poll.tool_use_id, output.to_string());
+        } else if output != last {
+            self.poll_tails.insert(poll.tool_use_id, output.to_string());
+        }
+        true
+    }
+
+    /// Send `line` to Claude Code's stdin.
+    async fn send_line(&mut self, line: Value) -> io::Result<()> {
+        let stdin = self.stdin.as_mut().ok_or_else(|| io::Error::new(io::ErrorKind::BrokenPipe, "stdin closed"))?;
+        let mut bytes = serde_json::to_vec(&line).map_err(io::Error::other)?;
+        bytes.push(b'\n');
+        stdin.write_all(&bytes).await?;
+        stdin.flush().await
+    }
+
+    /// Send `get_task_output` for each running task with no outstanding poll,
+    /// and drain any pending stop_task / background_tasks controls from the UI.
+    async fn try_send_task_polls(&mut self) {
+        let controls: Vec<PendingControl> = {
+            let mut q = self.pending_controls.lock().unwrap_or_else(|e| e.into_inner());
+            q.drain(..).collect()
+        };
+        for ctrl in controls {
+            let req_id = format!("ctrl-{}", REQUEST_SEQ.fetch_add(1, Ordering::Relaxed) + 1);
+            let line = match &ctrl {
+                PendingControl::StopTask { tool_use_id } => {
+                    self.task_map.get(tool_use_id).map(|task_id| Self::stop_task_line(task_id, &req_id))
+                }
+                PendingControl::BackgroundTask { tool_use_id } => {
+                    Some(Self::background_tasks_line(&req_id, Some(tool_use_id)))
+                }
+            };
+            if let Some(line) = line {
+                let _ = self.send_line(line).await;
+            }
+        }
+        let outstanding: std::collections::HashSet<&str> =
+            self.poll_pending.values().map(|p| p.tool_use_id.as_str()).collect();
+        let tasks_to_poll: Vec<(String, String)> = self
+            .task_map
+            .iter()
+            .filter(|(uid, _)| !outstanding.contains(uid.as_str()))
+            .map(|(uid, tid)| (uid.clone(), tid.clone()))
+            .collect();
+        for (tool_use_id, task_id) in tasks_to_poll {
+            let req_id = format!("poll-{}", REQUEST_SEQ.fetch_add(1, Ordering::Relaxed) + 1);
+            let line = Self::get_task_output_line(&task_id, &req_id);
+            if self.send_line(line).await.is_err() {
+                break;
+            }
+            self.poll_pending.insert(req_id, TaskPoll { task_id, tool_use_id });
+        }
+        self.poll_next = Some(tokio::time::Instant::now() + POLL_INTERVAL);
+    }
+
     /// A `get_task_output` control-request line, ready to send to Claude Code.
     pub fn get_task_output_line(task_id: &str, request_id: &str) -> Value {
         json!({
@@ -432,9 +572,32 @@ impl crate::turn::Transport for Session {
         if let Some(line) = self.peeked.take() {
             return Some(line);
         }
-        let line = self.lines.recv().await?;
-        self.note(&line);
-        Some(line)
+        loop {
+            // Fire pending polls when the interval expires.
+            let now = tokio::time::Instant::now();
+            if !self.task_map.is_empty() && self.poll_next.is_some_and(|t| now >= t) {
+                self.try_send_task_polls().await;
+            }
+            let line = if !self.task_map.is_empty() {
+                if let Some(next) = self.poll_next {
+                    tokio::select! {
+                        biased;
+                        line = self.lines.recv() => line,
+                        _ = tokio::time::sleep_until(next) => { continue; }
+                    }
+                } else {
+                    self.lines.recv().await
+                }
+            } else {
+                self.lines.recv().await
+            };
+            let line = line?;
+            self.note(&line);
+            if self.handle_poll_response(&line) {
+                continue;
+            }
+            return Some(line);
+        }
     }
 
     fn reports_commands(&self) -> bool {
