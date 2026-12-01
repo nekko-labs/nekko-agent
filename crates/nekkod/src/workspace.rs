@@ -184,10 +184,16 @@ fn chat_command_cwd(chat: &Value) -> Option<&str> {
             completed.insert(id);
         }
         for call in message["toolCalls"].as_array().into_iter().flatten().rev() {
-            if matches!(call["name"].as_str(), Some("bash" | "start_process"))
-                && call["id"].as_str().is_some_and(|id| completed.contains(id))
-                && let Some(cwd) = call["input"]["cwd"].as_str().filter(|p| !p.is_empty())
-            {
+            if !call["id"].as_str().is_some_and(|id| completed.contains(id)) {
+                continue;
+            }
+            let cwd = match call["name"].as_str() {
+                Some("bash" | "start_process") => call["input"]["cwd"].as_str(),
+                // Claude Code and Codex record no cwd: they `cd` at the start of the command.
+                Some("Bash" | "PowerShell" | "shell") => call["input"]["command"].as_str().and_then(leading_cd),
+                _ => None,
+            };
+            if let Some(cwd) = cwd.filter(|p| !p.is_empty()) {
                 return Some(cwd);
             }
         }
@@ -195,10 +201,55 @@ fn chat_command_cwd(chat: &Value) -> Option<&str> {
     None
 }
 
+/// The folder in a command that starts `cd <folder> &&` (or `;`), unquoted.
+fn leading_cd(command: &str) -> Option<&str> {
+    let rest = command.trim_start().strip_prefix("cd ")?;
+    let end = rest.find(['&', ';', '|', '\n']).unwrap_or(rest.len());
+    let dir = rest[..end].trim().trim_matches(['"', '\'']);
+    (!dir.is_empty() && !dir.starts_with('~') && !dir.starts_with('$') && dir != "-").then_some(dir)
+}
+
+/// The folder inside `scope` whose name starts the chat's title, longest
+/// first: "nekko agent fix the …" is `nekko-agent`. One directory listing.
+fn title_folder(scope: &std::path::Path, title: &str) -> Option<PathBuf> {
+    let norm = |s: &str| s.to_lowercase().replace(['-', '_'], " ");
+    let title = norm(title);
+    std::fs::read_dir(scope)
+        .ok()?
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|name| !name.starts_with('.'))
+        .filter(|name| {
+            let name = norm(name);
+            title.strip_prefix(&name).is_some_and(|rest| rest.is_empty() || !rest.starts_with(char::is_alphanumeric))
+        })
+        .max_by_key(String::len)
+        .map(|name| scope.join(name))
+}
+
 /// A nested checkout a local chat actually used. Only the chat ID crosses the
 /// bridge; resolve the recorded path inside its saved primary folder here.
 async fn chat_project(ctx: &Ctx, sid: String) -> Option<Value> {
     let meta = session_meta(ctx, &sid).await;
+    let found = resolve_chat_project(ctx, &meta, sid.clone()).await;
+    // Kept on the chat, so it syncs to the user's other computers and lists
+    // can draw it without asking. A small icon only: lists carry every chat.
+    let mut kept = found.clone().unwrap_or(Value::Null);
+    if kept["icon"]["dataUrl"].as_str().is_some_and(|u| u.len() > KEPT_ICON_MAX) {
+        kept["icon"] = Value::Null;
+    }
+    if meta["chatProject"] != kept && !meta.is_null() {
+        let store = ctx.sessions.clone();
+        let _ = blocking(move || store.set_chat_project(&sid, &kept)).await;
+    }
+    found
+}
+
+/// The largest icon data URL a chat keeps with it.
+const KEPT_ICON_MAX: usize = 24_000;
+
+async fn resolve_chat_project(ctx: &Ctx, meta: &Value, sid: String) -> Option<Value> {
     if !meta["sandbox"].is_null()
         || !meta["home"].is_null()
         || meta["sandboxRepos"].as_array().is_some_and(|repos| !repos.is_empty())
@@ -208,11 +259,16 @@ async fn chat_project(ctx: &Ctx, sid: String) -> Option<Value> {
     let saved = folders(ctx).await;
     let scope = folder_path(&saved, meta["workspaceId"].as_str()?)?;
     let store = ctx.sessions.clone();
-    let (scope, cwd) = blocking(move || {
+    let title = meta["title"].as_str().unwrap_or_default().to_string();
+    let (scope, cwd, from_title) = blocking(move || {
         let scope = PathBuf::from(scope).canonicalize().ok()?;
         let chat = store.get_refs(&sid)?;
-        let cwd = scope.join(chat_command_cwd(&chat)?).canonicalize().ok()?;
-        (cwd != scope && cwd.starts_with(&scope) && cwd.is_dir()).then_some((scope, cwd))
+        // The commands it ran win; failing those, the project its title names.
+        let (cwd, from_title) = match chat_command_cwd(&chat).and_then(|c| scope.join(c).canonicalize().ok()) {
+            Some(cwd) => (cwd, false),
+            None => (title_folder(&scope, &title)?.canonicalize().ok()?, true),
+        };
+        (cwd != scope && cwd.starts_with(&scope) && cwd.is_dir()).then_some((scope, cwd, from_title))
     })
     .await
     .ok()
@@ -250,7 +306,12 @@ async fn chat_project(ctx: &Ctx, sid: String) -> Option<Value> {
                 folder["path"].as_str().and_then(|p| PathBuf::from(p).canonicalize().ok()).as_deref() == Some(root)
             })
             .and_then(|folder| folder["id"].as_str());
-        Some(json!({ "name": name, "workspaceId": workspace_id, "icon": nekko_workspace::icon::project_icon(root) }))
+        Some(json!({
+            "name": name,
+            "workspaceId": workspace_id,
+            "icon": nekko_workspace::icon::cached_project_icon(root),
+            "fromTitle": from_title,
+        }))
     })
     .await
     .ok()
@@ -488,7 +549,7 @@ async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, 
         }
         "workspace:icon" => {
             let Some(root) = folder_path(&folders(ctx).await, &text(&args, 0)) else { return Ok(Value::Null) };
-            blocking(move || nekko_workspace::icon::project_icon(std::path::Path::new(&root))).await
+            blocking(move || nekko_workspace::icon::cached_project_icon(std::path::Path::new(&root))).await
         }
         "workspace:chatProject" => Ok(chat_project(ctx, text(&args, 0)).await.unwrap_or(Value::Null)),
         "pr:sessionList" => {
@@ -1007,6 +1068,34 @@ pub async fn index_now(index: Arc<Index>, hub: Hub, id: String, root: String) ->
 #[cfg(test)]
 mod tests {
     use nekko_workspace::scoped::secret_path;
+
+    #[test]
+    fn claude_code_commands_name_their_folder_with_a_leading_cd() {
+        use super::leading_cd;
+        assert_eq!(leading_cd("cd /Users/a/code/hypergate && git status"), Some("/Users/a/code/hypergate"));
+        assert_eq!(leading_cd("  cd 'nekko agent'; ls"), Some("nekko agent"));
+        assert_eq!(leading_cd("cd ~/code && ls"), None);
+        assert_eq!(leading_cd("git -C x status"), None);
+        let chat = serde_json::json!({ "messages": [
+            { "role": "assistant", "toolCalls": [{ "id": "a", "name": "Bash", "input": { "command": "cd /r/hypergate && ls" } }] },
+            { "role": "tool", "toolResult": { "toolCallId": "a" } },
+        ]});
+        assert_eq!(super::chat_command_cwd(&chat), Some("/r/hypergate"));
+    }
+
+    #[test]
+    fn a_title_that_starts_with_a_folder_name_names_that_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        for d in ["nekko", "nekko-agent", "hypergate"] {
+            std::fs::create_dir(dir.path().join(d)).unwrap();
+        }
+        let pick =
+            |t: &str| super::title_folder(dir.path(), t).and_then(|p| p.file_name()?.to_str().map(str::to_string));
+        assert_eq!(pick("nekko agent investigate icons").as_deref(), Some("nekko-agent"));
+        assert_eq!(pick("Hypergate Desktop Polish").as_deref(), Some("hypergate"));
+        assert_eq!(pick("nekkoagent").as_deref(), None);
+        assert_eq!(pick("Land Nekko PRs").as_deref(), None);
+    }
 
     #[test]
     fn scoped_files_hide_at_least_what_the_phone_changes_view_hides() {

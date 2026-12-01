@@ -274,15 +274,18 @@ function WorkspaceCardImpl({
 
   // The project this row belongs to, worked out from everything the chat records (projectOfChat.ts).
   const parentChat = useStore((s) => (session?.parentSessionId ? s.sessions.find((c) => c.id === session.parentSessionId) : undefined));
-  const checkout = useChatProject(session && !computer && !home && !session.sandbox && !session.sandboxRepos?.length && session.workspaceId ? session : undefined);
+  const asked = useChatProject(session && !computer && !home && !session.sandbox && !session.sandboxRepos?.length && session.workspaceId ? session : undefined);
+  // What the chat keeps draws at once, and is all a chat synced from another computer has.
+  const checkout = asked ?? session?.chatProject ?? null;
   const projectMatch = useMemo<ProjectMatch | null>(() => {
     // A workspace group still owns the chat for dragging and filtering, but
     // a nested checkout isn't redundant with its parent folder's heading.
     if (checkout) return {
       project: { id: checkout.workspaceId ?? `checkout:${checkout.name}`, name: checkout.name },
-      how: 'This chat ran commands in this repository',
+      how: checkout.fromTitle ? 'Its title names this repository' : 'This chat ran commands in this repository',
       checkoutIcon: checkout.icon,
-      canStart: checkout.workspaceId !== null,
+      // Another computer's folder id means nothing here.
+      canStart: checkout.workspaceId !== null && projects.some((p) => p.id === checkout.workspaceId),
     };
     return !showProjectAvatar ? null : session ? projectOfChat(session, projects, parentChat ? [parentChat] : []) : projectOfTerminal(terminal, projects);
   }, [checkout, showProjectAvatar, session, terminal, projects, parentChat]);
