@@ -54,7 +54,7 @@ app.whenReady().then(async () => {
     if (process.env.NEKKO_EXPECT_BACKGROUND_WAIT === '1') check('names the wait after the answer', finishing.includes('Finishing up') && !finishing.includes('Writing reply'));
     await run(`(() => {
       const f = layoutFixture, sessionId = window.__waitSession;
-      f.emitAgent({ type: 'claude_code_background', sessionId, tasks: 2, names: ['Run the iOS 27 simulator suite', 'Run the iOS 26 simulator suite'] });
+      f.emitAgent({ type: 'claude_code_background', sessionId, tasks: 2, names: ['Run the iOS 27 simulator suite', 'Run the iOS 26 simulator suite'], items: [{ id: 'b1', kind: 'command', name: 'Run the iOS 27 simulator suite' }, { id: 'b2', kind: 'command', name: 'Run the iOS 26 simulator suite' }] });
       f.emitAgent({ type: 'text', sessionId, delta: 'Only the simulator runs are still going.' });
       f.emitAgent({ type: 'usage', sessionId, inputTokens: 1200, outputTokens: 18, outputMs: 900 });
     })()`);
@@ -69,8 +69,8 @@ app.whenReady().then(async () => {
     report.status = status;
     fs.writeFileSync(path.join(out, 'background-wait.png'), (await win.capturePage(undefined, { stayHidden: true, stayAwake: false })).toPNG());
     check('the one status line is shown with the turn clock', /\d+s/.test(status) && !turnRowLeft);
-    if (process.env.NEKKO_EXPECT_BACKGROUND_WAIT === '1') check('names the background tasks', status.includes('Waiting on 2 background tasks'));
-    if (process.env.NEKKO_EXPECT_BACKGROUND_WAIT === '1') check('lists the background commands by name', (await run(`document.querySelector('[data-background-names]')?.textContent || ''`)).includes('iOS 27 simulator suite'));
+    if (process.env.NEKKO_EXPECT_BACKGROUND_WAIT === '1') check('names the background tasks', status.includes('Waiting on 2 background commands'));
+    if (process.env.NEKKO_EXPECT_BACKGROUND_WAIT === '1') check('lists the background commands by name', (await run(`document.querySelector('[data-background-item]')?.textContent || ''`)).includes('iOS 27 simulator suite'));
     check('no horizontal overflow', await run(`document.documentElement.scrollWidth <= innerWidth`));
   } catch (e) { report.errors.push(String(e.stack || e)); }
   fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));

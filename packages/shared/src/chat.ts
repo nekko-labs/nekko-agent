@@ -563,6 +563,16 @@ export interface CompactionProgress {
   error?: string;
 }
 
+export type BackgroundItemKind = 'agent' | 'command' | 'watch' | 'workflow' | 'task';
+export interface BackgroundItem {
+  id: string;
+  kind: BackgroundItemKind;
+  name: string;
+  status?: 'pending' | 'running' | 'paused' | 'completed' | 'failed' | 'killed' | 'stopped';
+  detail?: string;
+  duration_ms?: number;
+}
+
 export type AgentEvent =
   | { type: 'text'; sessionId: string; delta: string }
   | { type: 'reasoning'; sessionId: string; delta: string }
@@ -653,7 +663,7 @@ export type AgentEvent =
    * commands, sub-agents). It keeps working after the turn's `done` and wakes
    * on its own when one finishes, so the chat says so meanwhile.
    */
-  | { type: 'claude_code_background'; sessionId: string; tasks: number; names?: string[] }
+  | { type: 'claude_code_background'; sessionId: string; tasks: number; names?: string[]; items?: BackgroundItem[] }
   /**
    * What a Claude Agent chat's Claude Code is doing while it prints nothing:
    * starting up, running its session hooks, calling the model, thinking. Sent
@@ -671,7 +681,15 @@ export type AgentEvent =
    * it as the user asked (`turnFailure.continueAt`). The desktop shows it as a
    * reminder.
    */
-  | { type: 'limit_reset'; sessionId: string; continuing: boolean };
+  | { type: 'limit_reset'; sessionId: string; continuing: boolean }
+  /**
+   * A chunk of output from a native Nekko bash call, attributed to its tool
+   * call id. Emitted by the daemon while the command runs, so the transcript
+   * card can stream it live. Claude Code commands emit their output once at
+   * the end via `tool_result`; this event is not emitted for them.
+   */
+  | { type: 'tool_output_chunk'; sessionId: string; toolCallId: string; chunk: string }
+  | { type: 'tool_task_started'; sessionId: string; toolCallId: string; taskId: string };
 
 /**
  * What a session is waiting on a person for, right now.

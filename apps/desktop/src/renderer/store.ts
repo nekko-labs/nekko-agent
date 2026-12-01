@@ -348,9 +348,18 @@ interface UiState {
   /** A provider kind the Models page should open Add provider on (a notice's action), consumed once. */
   addProviderKind: ProviderKind | null;
   openAddProvider: (kind: ProviderKind) => void;
+  /** A section of the Models page to scroll to once it shows (the Agent apps page, #3775), consumed once. */
+  modelsJump: string | null;
+  openModelsSection: (section: string) => void;
+  clearModelsJump: () => void;
   /** Open a Nekko terminal running the user's `claude`, where they sign in with /login. */
   /** A Nekko terminal running `claude` to sign in, on `account`'s folder when one is named. */
   openClaudeCodeSignIn: (account?: string) => Promise<void>;
+  /**
+   * A visible Nekko terminal that runs `command` (an agent app's install or the app itself), on a
+   * click only. `agentEnv` points the app at the Model Server on that terminal alone.
+   */
+  runInNekkoTerminal: (run: { title: string; command: string; workspaceId?: string; cwd?: string; agentEnv?: { vars: Record<string, string>; model?: string } }) => Promise<boolean>;
   openChatPane: (sessionId: string) => void;
   openTerminalPane: (terminalId: string) => void;
   openFilePane: (path: string, sessionId?: string) => void;
@@ -698,6 +707,7 @@ export const useStore = create<UiState>((set, get) => ({
   setRepoFolderOffer: (offer) => set({ repoFolderOffer: offer }),
   claudePlanSheet: false,
   addProviderKind: null,
+  modelsJump: null,
   paletteOpen: false,
   activeProjectId: readLastFolder(),
   terminals: [],
@@ -1070,6 +1080,11 @@ export const useStore = create<UiState>((set, get) => ({
     get().setView('models');
     set({ addProviderKind: kind });
   },
+  openModelsSection: (section) => {
+    get().setView('models');
+    set({ modelsJump: section });
+  },
+  clearModelsJump: () => set({ modelsJump: null }),
 
   // Sign-in stays inside Claude Code: this only starts `claude` in a terminal
   // the user can see and type into; Nekko never touches the login itself.
@@ -1086,6 +1101,20 @@ export const useStore = create<UiState>((set, get) => ({
       await window.nekko.runInTerminal(t.id, 'claude');
     } catch (e) {
       get().pushToast('error', `Could not open Claude Code: ${String(e)}`);
+    }
+  },
+
+  runInNekkoTerminal: async ({ title, command, workspaceId, cwd, agentEnv }) => {
+    try {
+      const t = await window.nekko.createTerminal({ title, workspaceId: workspaceId ?? (cwd ? undefined : get().activeProjectId ?? undefined), cwd, agentEnv });
+      await get().refreshTerminals();
+      set({ view: 'command' });
+      get().openTerminalPane(t.id);
+      await window.nekko.runInTerminal(t.id, command);
+      return true;
+    } catch (e) {
+      get().pushToast('error', `Could not open a terminal: ${String(e).replace(/^Error: /, '')}`);
+      return false;
     }
   },
 
