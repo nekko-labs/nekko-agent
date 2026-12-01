@@ -153,6 +153,7 @@ const CLOUD_SHORTCUTS: { kind: ProviderSetupKind; label: string }[] = [
 const MORE_SHORTCUTS: { kind: ProviderSetupKind; label: string }[] = [
   { kind: 'vertex', label: 'Claude on Vertex AI' },
   { kind: 'ollama-cloud', label: 'Ollama Cloud' },
+  { kind: 'openclaw', label: 'OpenClaw gateway' },
   { kind: 'openai-compat', label: 'OpenAI-compatible' },
 ];
 const LOCAL_SHORTCUTS: { kind: ProviderSetupKind; label: string }[] = [
@@ -549,7 +550,7 @@ function ProviderCardContent({ provider, onChanged, embedded = false, claudeStat
       <div className="flex items-start justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <ProviderMark kind={providerMarkKind(provider)} tile />
+            <ProviderMark kind={providerMarkKind(provider)} tile label={provider.label} />
             <h3 className={`text-sm font-semibold ${enabled ? '' : 'text-ink-faint'}`}>{provider.label}</h3>
             {!enabled && <span className="chip">disabled</span>}
             {enabled && conn.state === 'ok' && (

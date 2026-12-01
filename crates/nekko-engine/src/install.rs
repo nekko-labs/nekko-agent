@@ -431,8 +431,19 @@ impl Installer {
         }))
     }
 
-    /// What is usable now, and what we would install if asked (`detect`).
+    /// What is usable now, and what we would install if asked (`detect`). For
+    /// llama.cpp it also records the managed build's backend, which the
+    /// engine's launch defaults follow (`capacity::set_engine_backend`).
     pub async fn detect(&self) -> Value {
+        let found = self.detect_install().await;
+        if self.runtime == "llama" {
+            let managed = found.get("source").and_then(Value::as_str) == Some("managed");
+            crate::capacity::set_engine_backend(found.get("backend").and_then(Value::as_str).filter(|_| managed));
+        }
+        found
+    }
+
+    async fn detect_install(&self) -> Value {
         let gpu = (self.gpu)().await;
         let adapters = (self.adapters)().await;
         let cuda = self.cuda_support(gpu.as_ref()).await;

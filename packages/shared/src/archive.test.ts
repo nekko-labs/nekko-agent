@@ -20,7 +20,7 @@ describe('auto-archiving idle agents', () => {
 
   it('leaves imported chats alone, however old they are', () => {
     const now = 1000 * DAY;
-    const imported ={ provider: 'grok', externalId: 'c1', format: 'grok-export-2026-11', batchId: 'b1', importedAt: now };
+    const imported = { provider: 'grok', externalId: 'c1', format: 'grok-export-2026-11', batchId: 'b1', importedAt: now };
     const all = [{ id: 'old', updatedAt: now - 60 * DAY }, { id: 'brought', updatedAt: now - 400 * DAY, imported }];
 
     expect(agentsToAutoArchive(all, 30, now)).toEqual(['old']);

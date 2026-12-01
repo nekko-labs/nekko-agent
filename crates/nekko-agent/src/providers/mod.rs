@@ -1,5 +1,6 @@
 //! One module per wire protocol, as in `packages/core/src/providers`.
 
+pub mod acp_agent;
 pub mod anthropic;
 pub mod chatgpt;
 pub mod claude_code;

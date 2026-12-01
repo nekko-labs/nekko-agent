@@ -83,6 +83,10 @@ export interface SlotView {
   /** Started for a job the owner accepted now. */
   boosted?: boolean;
   job: JobRef | null;
+  /** The job's name from the runner's console, while `job` is not found yet. Absent from older daemons. */
+  jobName?: string;
+  /** Why the last lookup of the job failed, while `job` is not found yet. */
+  lookupError?: string;
   /** Unix seconds the slot entered `state`. */
   since: number;
   drainEndsAt: number | null;

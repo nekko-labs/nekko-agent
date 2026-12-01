@@ -1092,8 +1092,15 @@ impl ModelServer {
                 // Automatic speculation was not validated with a LoRA attached.
                 p.insert("speculative".into(), Value::Bool(false));
             }
-            let mut args =
-                build_args(&model, DAEMON_PORT, &Value::Object(p), &companions, &|f| flags.contains(f), caching);
+            let mut args = build_args(
+                &model,
+                DAEMON_PORT,
+                &Value::Object(p),
+                &companions,
+                &|f| flags.contains(f),
+                caching,
+                in_use.backend.as_deref(),
+            );
             args.extend(adapter_args.into_iter().flatten());
             Ok(args)
         };

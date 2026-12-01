@@ -37,6 +37,18 @@ describe('describeInterruption', () => {
     expect(describeInterruption('openai 400: 4010 tokens over', true).signInExpired).toBe(false);
   });
 
+  it('reads a signed-out Claude Code as a sign-in to fix, not a failed reply (#3782)', () => {
+    const harness = 'Claude Code is not signed in. Open a terminal, run `claude` and sign in with /login, then send your message again.';
+    const notice = describeInterruption(harness, false, 'Claude Code');
+    expect(notice).toMatchObject({ paused: false, signInExpired: true, title: 'Sign-in expired' });
+    expect(notice.reason).toBe('Claude Code is signed out, or its sign-in expired. Sign in again, then retry.');
+    // The button does what the raw message told the user to do by hand.
+    expect(notice.detail).not.toContain('/login');
+    expect(describeInterruption('Not logged in · Please run /login', true).signInExpired).toBe(true);
+    expect(describeInterruption('Claude Code request failed: authentication_failed', true).signInExpired).toBe(true);
+    expect(describeInterruption('git push rejected: commits must be signed', true).signInExpired).toBe(false);
+  });
+
   it('explains terminated without inventing a cause or calling it a pause', () => {
     const result = describeInterruption('terminated', true);
     expect(result.paused).toBe(false);

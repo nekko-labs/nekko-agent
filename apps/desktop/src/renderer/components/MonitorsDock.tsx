@@ -529,7 +529,7 @@ function Utilization({ providers, usage: localUsage, now, onOpenModels }: Pick<M
       const email = accountEmailOf(provider, accountEmails);
       return <div key={provider.id} className="monitors-dock__provider" data-limits-problem={problem?.kind}>
         <div className="monitors-dock__provider-head">
-          <ProviderMark kind={providerMarkKind(provider)} tile />
+          <ProviderMark kind={providerMarkKind(provider)} tile label={provider.label} />
           <strong className="monitors-dock__provider-name" title={email ? `${provider.label} · ${email}` : undefined}>{provider.label}{email && <span className="monitors-dock__account" data-account-email> · {email}</span>}</strong>
         </div>
         {status && <p role={problem ? 'status' : undefined} style={problem ? { color: needsSignIn ? 'var(--danger)' : 'var(--warning)' } : undefined}>{needsSignIn ? signInStatus(problem!.kind) : status}</p>}

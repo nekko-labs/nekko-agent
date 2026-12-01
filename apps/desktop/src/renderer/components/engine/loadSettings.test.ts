@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Recommendation } from '@nekko-agent/shared';
+import { setEngineBackend, type Recommendation } from '@nekko-agent/shared';
 import {
   contextPerSession,
   contextStops,
@@ -10,6 +10,8 @@ import {
   fromRecommendation,
   keepOf,
   keepParams,
+  PRECISIONS,
+  precisionOf,
   runOnOf,
   toPlacementRequest,
 } from './loadSettings.js';
@@ -89,5 +91,22 @@ describe('load settings', () => {
     const plan = { spareVramBytes: 1024 ** 3 } as Parameters<typeof expertCacheMiB>[0];
     expect(expertCacheMiB(plan, moe)).toBe(1024);
     expect(expertCacheMiB({ ...plan, spareVramBytes: 100 * 1024 ** 2 }, moe)).toBeUndefined();
+  });
+});
+
+describe('the engine KV default follows its backend (#3825)', () => {
+  it('reads f16 on CUDA and q8_0 elsewhere for a load that names none', () => {
+    const at = (dtype: string) => PRECISIONS.findIndex((x) => x.dtype === dtype);
+    try {
+      setEngineBackend('metal');
+      expect(precisionOf({})).toBe(at('q8_0'));
+      expect(toPlacementRequest({}, moe).kvCacheDtype).toBe('q8_0');
+      setEngineBackend('cuda');
+      expect(precisionOf({})).toBe(at('f16'));
+      expect(toPlacementRequest({}, moe).kvCacheDtype).toBe('f16');
+      expect(precisionOf({ kvCacheDtype: 'q4_0' })).toBe(at('q4_0'));
+    } finally {
+      setEngineBackend(undefined);
+    }
   });
 });

@@ -39,6 +39,38 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #3869 Winter theme runs on the compositor (2026-12-02)
+Area: renderer
+Result: improvement
+Conditions: MacBook Pro, macOS 27.2, Playwright Chromium (headed, 2056x1250, 120 Hz display), the Winter rules from styles.css with ten flakes and the aurora, one 5-second window per variant after 1.5 s settle, `Performance.getMetrics` deltas
+
+| Metric | Before | After |
+|---|---|---|
+| Style recalculations in 5 s, snow + aurora | 600 | 64 |
+| Style recalculations in 5 s, snow only | 600 | 0 |
+| Main-thread task time, snow + aurora | 7.5% | 1.2% |
+
+Why: Chromium restyles the page every frame for an animated inline `<svg>` and repaints a `background-position` animation, so each flake now moves on a `div` and the aurora slides by `transform`. The live app showed the cost as 25-45% renderer CPU at idle with Winter on, because each style pass covers the whole app; that figure is from `ps`, not re-measured in the app after the fix. Source: issue #3869 and its PR.
+
+### #3825 CUDA engine defaults: f16 KV, 2048-token batches, MTP drafting (2026-12-01)
+Area: local inference
+Result: improvement
+Conditions: RTX 5090 32 GB, Ryzen 9 9950X3D, Windows 11 26300, driver 621.40; llama.cpp b12658 CUDA 13.5 `llama-server` started directly with each flag set (not through the app's router); 64K context, one slot, `--jinja`, full offload; llama-benchy `ba30cee`, pp2048/tg128, 5 runs (mean ± sd); Qwen3.8-27B Q4_K_M and Gemma 4 E4B Q4_K_M (lmstudio-community). "Old" is the engine's previous argv (`--cache-type-k/v q8_0 --cache-reuse 256 --no-cache-idle-slots --spec-default` plus the vision projector); "new" swaps in an f16 cache, `-b 2048 -ub 2048`, and for Qwen `--spec-type draft-mtp,ngram-mod`.
+
+| Metric | Before | After |
+|---|---|---|
+| Qwen3.8-27B pp2048 (tok/s) | 3,610 ± 91 | 3,736 ± 23 |
+| Qwen3.8-27B tg128 (tok/s) | 70.7 ± 0.5 | 113.5 ± 7.4 |
+| Qwen3.8-27B tg128 at 8K depth (tok/s) | 68.2 ± 1.2 | 111.0 ± 6.6 |
+| Qwen3.8-27B GPU memory (MiB) | 19,453 | 23,318 |
+| Gemma 4 E4B pp2048 (tok/s) | 19,214 ± 1,125 | 24,045 ± 1,517 |
+| Gemma 4 E4B tg128 (tok/s) | 201.6 ± 5.8 | 217.6 ± 5.2 |
+| Gemma 4 E4B GPU memory (MiB) | 5,465 | 6,283 |
+
+Flag by flag on the same build: q8_0 against f16 with the rest new, Gemma decode 203.4 against 217.6 and Qwen 111.9 against 113.5; `-ub 2048 -b 2048` alone over plain llama-server, pp 3,399 to 3,813 (Qwen) and 20,078 to 24,100 (Gemma); MTP alone over plain, Qwen decode 72.7 to 117.9. Fixed-prompt decode with speculation is noisy (Gemma's old argv measured 602 ± 571) and is left out. Also seen: moving from the b11149 engine this machine had installed to b12658 took plain Gemma prompt processing from 14,040 to 20,078 tok/s, Ollama's level, which accounts for most of Ollama's lead on Gemma in the head-to-head (#3772).
+
+Why: q8_0 was the default because it sped up decode on Metal (#3325); on CUDA it slows it. Larger micro-batches fill the GPU during prefill, and Qwen3.8's MTP head drafts ordinary text that the n-gram drafter cannot. Source: #3825, runs kept with the head-to-head bench (`bench/exploratory/ablation`, b12658 rows).
+
 ## Strict native permission-return comparison (#2518, 2026-11-10)
 
 Area: perf harness. Result: failed acceptance and measurement repair; no product speedup established.

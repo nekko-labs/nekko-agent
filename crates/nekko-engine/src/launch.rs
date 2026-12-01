@@ -89,9 +89,25 @@ impl Companions {
     }
 }
 
-/// The flags a `llama-server` build accepts, read from its `--help` (`probeFlags`).
+/// The flags a `llama-server` build accepts, read from its `--help` (`probeFlags`),
+/// plus each kind of speculation its `--spec-type` lists, as `--spec-type=<kind>`
+/// (`--spec-type none,draft-simple,draft-mtp,...`).
 pub fn known_flags(help: &str) -> HashSet<String> {
-    regex!(r"--[a-z0-9][a-z0-9-]*", "").find_iter(help).map(|m| help[m.range()].to_string()).collect()
+    let mut known: HashSet<String> =
+        regex!(r"--[a-z0-9][a-z0-9-]*", "").find_iter(help).map(|m| help[m.range()].to_string()).collect();
+    for line in help.lines() {
+        if let Some(kinds) = line.trim_start().strip_prefix("--spec-type ") {
+            let kinds = kinds.split_whitespace().next().unwrap_or_default();
+            known.extend(kinds.split(',').filter(|k| !k.is_empty()).map(|k| format!("--spec-type={k}")));
+        }
+    }
+    known
+}
+
+/// How many multi-token-prediction (MTP) layers the model's GGUF carries
+/// (`<arch>.nextn_predict_layers`, the library row's `mtpLayers`).
+fn mtp_layers(model: &Value) -> f64 {
+    model.get("mtpLayers").and_then(Value::as_f64).filter(|n| n.is_finite()).unwrap_or(0.0)
 }
 
 /// llama.cpp parses --lora as a CSV list. A single library selection must
@@ -109,18 +125,25 @@ pub(crate) fn lora_args(path: &str, flags: &HashSet<String>) -> Result<[String; 
     Ok(["--lora".into(), path.to_string()])
 }
 
-/// The KV cache type a load runs with: the one it names, else the engine's
-/// default (`capacity::ENGINE_KV_CACHE_DTYPE`, q8_0). With Flash Attention
-/// switched off, f16: llama.cpp refuses a quantized V cache without it.
+/// The KV cache type a load runs with on the installed engine: the one it
+/// names, else the engine's default for its backend
+/// (`capacity::engine_kv_default`: f16 on CUDA, q8_0 elsewhere).
 pub fn effective_kv(params: &Value) -> String {
+    effective_kv_for(params, crate::capacity::engine_backend().as_deref())
+}
+
+/// [`effective_kv`] on an engine of this backend. With Flash Attention
+/// switched off, f16: llama.cpp refuses a quantized V cache without it.
+pub fn effective_kv_for(params: &Value, backend: Option<&str>) -> String {
     match params.get("kvCacheDtype").and_then(Value::as_str).filter(|s| !s.is_empty()) {
         Some(named) => named.to_string(),
         None if params.get("flashAttention") == Some(&Value::Bool(false)) => "f16".into(),
-        None => crate::capacity::ENGINE_KV_CACHE_DTYPE.into(),
+        None => crate::capacity::engine_kv_default_for(backend).into(),
     }
 }
 
-/// The `llama-server` command line for one load (`buildArgs`).
+/// The `llama-server` command line for one load (`buildArgs`), on an engine
+/// of `backend` (`None` when not known: the backend-neutral defaults).
 pub fn build_args(
     model: &Value,
     port: &str,
@@ -128,7 +151,9 @@ pub fn build_args(
     companions: &Companions,
     supports: &dyn Fn(&str) -> bool,
     prompt_caching: bool,
+    backend: Option<&str>,
 ) -> Vec<String> {
+    let cuda = backend == Some("cuda");
     let mut args: Vec<String> = vec![
         "--model".into(),
         text(model.get("path")),
@@ -238,7 +263,12 @@ pub fn build_args(
             push(&mut args, flag, text(p.get(k)));
         }
     }
-    let kv = effective_kv(p);
+    if cuda && !truthy(p, "batchSize") && !truthy(p, "ubatchSize") {
+        let n = nekko_js::number_to_string(crate::capacity::engine_ubatch_for(backend));
+        push(&mut args, "--batch-size", n.clone());
+        push(&mut args, "--ubatch-size", n);
+    }
+    let kv = effective_kv_for(p, backend);
     if kv != "f16" {
         push(&mut args, "--cache-type-k", kv.clone());
         push(&mut args, "--cache-type-v", kv);
@@ -292,7 +322,24 @@ pub fn build_args(
     if supports("--no-cache-idle-slots") {
         args.push("--no-cache-idle-slots".into());
     }
-    if p.get("speculative") != Some(&Value::Bool(false)) && supports("--spec-default") {
+    // The model's own MTP head drafts for it, with the n-gram drafter
+    // `--spec-default` would add (same sizes) on top for repetitive text:
+    // decode 71 -> 114 tok/s on Qwen3.8-27B, RTX 5090, b12658 (#3825). CUDA only so
+    // far, with the whole model on the GPU (its draft context needs about a
+    // gigabyte more), and never beside a draft model.
+    let whole_on_gpu = !explicit
+        || (defined(p, "gpuLayers").is_none_or(|g| layers > 0.0 && nekko_js::to_number(Some(g)) >= layers)
+            && ["cpuMoeLayers", "cpuFfnLayers"].iter().all(|k| defined(p, k).is_none())
+            && p.get("kvOnGpu") != Some(&Value::Bool(false)));
+    let mtp = cuda
+        && whole_on_gpu
+        && mtp_layers(model) >= 1.0
+        && companions.draft_model.is_none()
+        && supports("--spec-type=draft-mtp")
+        && supports("--spec-type=ngram-mod");
+    if p.get("speculative") != Some(&Value::Bool(false)) && mtp {
+        push(&mut args, "--spec-type", "draft-mtp,ngram-mod".into());
+    } else if p.get("speculative") != Some(&Value::Bool(false)) && supports("--spec-default") {
         args.push("--spec-default".into());
         if let Some(draft) = &companions.draft_model
             && supports("--spec-draft-model")

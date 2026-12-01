@@ -1,14 +1,54 @@
 import { PROVIDER_DEFAULTS, type ProviderKind } from '@nekko-agent/shared';
 
 /** Setup choices are not new wire kinds: these services expose compatible APIs. */
-export type ProviderSetupKind = ProviderKind | 'gemini' | 'ollama-cloud';
+export type ProviderSetupKind = ProviderKind | 'gemini' | 'ollama-cloud' | 'openclaw';
 
 export const CLOUD_PROVIDER_PRESETS = {
   gemini: { kind: 'openai-compat' as const, label: 'Google Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', needsKey: true, keyUrl: 'https://aistudio.google.com/apikey', description: 'Use a Google AI Studio API key. Gemini API usage is billed separately from Google AI subscriptions.' },
   'ollama-cloud': { kind: 'openai-compat' as const, label: 'Ollama Cloud', baseUrl: 'https://ollama.com/v1', needsKey: true, keyUrl: 'https://ollama.com/settings/keys', description: 'Run models hosted by Ollama with an Ollama Cloud API key. No Ollama app or model download is needed.' },
 };
 
+/**
+ * OpenClaw's gateway as a provider (#3774): it answers OpenAI chat on this
+ * computer, and its `model` field names an agent, so `openclaw/default` is
+ * always offered even when the gateway keeps its model list to the operator.
+ * The gateway token is its key (optional, since a private gateway can have none).
+ */
+export const OPENCLAW_GATEWAY = {
+  kind: 'openai-compat' as const,
+  label: 'OpenClaw gateway',
+  baseUrl: 'http://127.0.0.1:18789/v1',
+  needsKey: true,
+  keyRequired: false,
+  keyLabel: 'Gateway token',
+  keyPlaceholder: 'OpenClaw gateway token',
+  customModelId: 'openclaw/default',
+  description: 'Chat with your OpenClaw agent from Nekko. The gateway needs its chat endpoint turned on.',
+};
+
+/** A setup choice that fills in a connection for a service with a known address. */
+export type SetupPreset = {
+  kind: 'openai-compat';
+  label: string;
+  baseUrl: string;
+  needsKey: boolean;
+  description: string;
+  keyUrl?: string;
+  /** False when the key may be left empty. */
+  keyRequired?: boolean;
+  keyLabel?: string;
+  keyPlaceholder?: string;
+  /** A pinned model id, always offered first (`customModelId`). */
+  customModelId?: string;
+};
+
+export function setupPreset(choice: ProviderSetupKind): SetupPreset | undefined {
+  if (choice === 'openclaw') return OPENCLAW_GATEWAY;
+  return choice in CLOUD_PROVIDER_PRESETS ? CLOUD_PROVIDER_PRESETS[choice as keyof typeof CLOUD_PROVIDER_PRESETS] : undefined;
+}
+
 export function providerSetupDefaults(choice: ProviderSetupKind) {
+  if (choice === 'openclaw') return OPENCLAW_GATEWAY;
   return choice in CLOUD_PROVIDER_PRESETS
     ? CLOUD_PROVIDER_PRESETS[choice as keyof typeof CLOUD_PROVIDER_PRESETS]
     : { kind: choice as ProviderKind, ...PROVIDER_DEFAULTS[choice as ProviderKind] };

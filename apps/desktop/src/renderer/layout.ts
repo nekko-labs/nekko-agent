@@ -50,6 +50,12 @@ export interface WbPane {
   zone?: string;
   /** Agent board only: the zone's colour, an index into the zone tints. */
   tint?: number;
+  /**
+   * Agent board only: an empty zone just freed by archiving its chat (#2187).
+   * It offers a new chat in the archived chat's folders; only the latest such
+   * zone does, and any other way of emptying or filling a zone clears it.
+   */
+  vacatedBy?: { chatId: string; workspaceIds: string[] };
 }
 
 /**

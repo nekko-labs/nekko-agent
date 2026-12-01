@@ -93,6 +93,7 @@ fn only_public_model_endpoints_need_internet() {
     assert!(!needs_internet(&json!({"kind":"ollama", "baseUrl":"https://inference.example.com"})));
     assert!(needs_internet(&json!({"kind":"openai", "baseUrl":"https://api.openai.com/v1"})));
     assert!(!needs_internet(&json!({"kind":"claude-code"})), "child harness owns its transport");
+    assert!(!needs_internet(&json!({"kind":"acp-agent"})), "the app owns its transport");
 }
 
 #[tokio::test]

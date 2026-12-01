@@ -326,6 +326,9 @@ impl BuildFile {
 pub struct Readings {
     /// macOS VMs on this Mac, any app's.
     pub vms: u8,
+    /// The helper could not count them (timeout, bad output, no helper): `vms` means nothing,
+    /// and a stage that boots a VM waits, as the supervisor starts nothing then (#2385).
+    pub vms_unknown: bool,
     /// Our runner's macOS VMs among them, booting ones included.
     pub runner_vms: u8,
     pub memory_critical: bool,
@@ -340,7 +343,9 @@ pub struct Readings {
 /// macOS place only for a stage that boots one. Idle runner VMs give theirs up
 /// at once, so a runner VM still holding one is running a job.
 fn waiting_reason(r: &Readings, stage: Stage) -> Option<String> {
-    if stage.boots_vm() && r.vms.max(r.runner_vms) >= MAX_MACOS_VMS {
+    if stage.boots_vm() && r.vms_unknown {
+        Some("Cannot count this Mac's VMs".into())
+    } else if stage.boots_vm() && r.vms.max(r.runner_vms) >= MAX_MACOS_VMS {
         Some(if r.runner_vms > 0 { "Waiting for a CI job to finish" } else { "Waiting for a free VM slot" }.into())
     } else if r.memory_critical {
         Some("Waiting for memory to free up".into())
@@ -1685,14 +1690,17 @@ impl BuildHost for RealBuildHost {
     }
 
     async fn readings(&self) -> Readings {
-        let vms = match &self.vm {
-            Ok(v) => v.count_macos_vms().await.unwrap_or(0),
-            Err(_) => 0,
+        // A count that fails is not a count of zero: other apps' macOS VMs could hold the places.
+        let counted = match &self.vm {
+            Ok(v) => v.count_macos_vms().await.ok(),
+            Err(_) => None,
         };
-        let Some(m) = self.mac() else { return Readings { vms, ..Default::default() } };
+        let (vms, vms_unknown) = (counted.unwrap_or(0), counted.is_none());
+        let Some(m) = self.mac() else { return Readings { vms, vms_unknown, ..Default::default() } };
         let host = m.host.as_ref();
         Readings {
             vms,
+            vms_unknown,
             // The job fills this in from the supervisor's count.
             runner_vms: 0,
             memory_critical: host.is_some_and(|h| h.memory == Pressure::Critical),

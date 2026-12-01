@@ -1,5 +1,5 @@
 import type { CommandWallSetting, PendingInput, SessionSummary, TerminalInfo, WallLayout, MonitorsDock, MonitorKey } from '@nekko-agent/shared';
-import { DEFAULT_WALL_LAYOUT, DEFAULT_MONITORS_DOCK, BLOCKED_META, isArchived, sessionLane } from '@nekko-agent/shared';
+import { DEFAULT_WALL_LAYOUT, DEFAULT_MONITORS_DOCK, BLOCKED_META, getSessionWorkspaceIds, isArchived, sessionLane } from '@nekko-agent/shared';
 import {
   allPanes,
   canSplit,
@@ -416,8 +416,13 @@ export function reconcileWall(state: CommandWallState, sessions: SessionSummary[
   const termIds = new Set(terminals.map((t) => t.id));
   let root = state.root;
   for (const p of allPanes(state.root)) {
-    const keep = p.kind === 'chat' ? !!chatById.get(p.refId) && wallChat(chatById.get(p.refId)!) : p.kind === 'terminal' ? termIds.has(p.refId) : true;
-    if (!keep) root = clearZone(root, p.id);
+    const chat = p.kind === 'chat' ? chatById.get(p.refId) : undefined;
+    const keep = p.kind === 'chat' ? !!chat && wallChat(chat) : p.kind === 'terminal' ? termIds.has(p.refId) : true;
+    if (keep) continue;
+    // An archived chat leaves a zone that offers a new chat in its folders (#2187).
+    if (chat && isArchived(chat)) {
+      root = forgetVacated(clearZone(root, p.id, { chatId: chat.id, workspaceIds: getSessionWorkspaceIds(chat) }), p.id);
+    } else root = clearZone(root, p.id);
   }
   return root === state.root ? state : { ...state, root };
 }
@@ -497,9 +502,19 @@ function mapLeaf(node: WbNode | null, id: string, fn: (p: WbPane) => WbPane): Wb
   return { ...node, children: node.children.map((c) => mapLeaf(c, id, fn)!) };
 }
 
-/** Take the agent (or shell) out of a zone and leave the zone, empty, where it was. */
-export function clearZone(root: WbNode | null, paneId: string): WbNode | null {
-  return mapLeaf(root, paneId, (p) => ({ ...p, kind: 'zone', refId: '', zone: p.zone ?? nextZoneName(root) }));
+/**
+ * Take the agent (or shell) out of a zone and leave the zone, empty, where it
+ * was. `vacatedBy` marks a zone emptied by archiving its chat (#2187).
+ */
+export function clearZone(root: WbNode | null, paneId: string, vacatedBy?: WbPane['vacatedBy']): WbNode | null {
+  return mapLeaf(root, paneId, ({ vacatedBy: _was, ...p }) => ({ ...p, kind: 'zone', refId: '', zone: p.zone ?? nextZoneName(root), ...(vacatedBy ? { vacatedBy } : {}) }));
+}
+
+/** Every zone but `keep` forgets the chat it was freed by: only the latest freed zone offers a new chat. */
+function forgetVacated(root: WbNode | null, keep: string): WbNode | null {
+  let out = root;
+  for (const p of allPanes(root)) if (p.vacatedBy && p.id !== keep) out = mapLeaf(out, p.id, ({ vacatedBy: _was, ...rest }) => rest);
+  return out;
 }
 
 /**
@@ -510,7 +525,7 @@ export function fillZone(root: WbNode | null, zoneId: string, kind: PaneKind, re
   if (!findPane(root, zoneId)) return root;
   const there = findPaneByRef(root, kind, refId);
   if (there) return there.id === zoneId ? root : swapPanes(root, there.id, zoneId);
-  return mapLeaf(root, zoneId, (p) => ({ ...p, kind, refId }));
+  return mapLeaf(root, zoneId, ({ vacatedBy: _was, ...p }) => ({ ...p, kind, refId }));
 }
 
 /** Where an agent opened without a place goes: the active zone, else the first empty one, else the first. */

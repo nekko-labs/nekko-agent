@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { AirllmCompression, EngineBackend, EngineMemory, GpuFit, LoadParams, LocalModel, PlacementPlan, Recommendation, SplitPreset } from '@nekko-agent/shared';
-import { ENGINE_KV_CACHE_DTYPE } from '@nekko-agent/shared';
+import { engineKvDefault } from '@nekko-agent/shared';
 import { Toggle } from '../primitives/index.js';
 import { formatBytes, formatTokens } from '../runtimes/verdict.js';
 import { useStore } from '../../store.js';
@@ -424,7 +424,7 @@ export function EngineLoadDrawer({
               recommended={matches.precision}
               value={precisionOf(params)}
               max={PRECISIONS.length - 1}
-              readout={`${PRECISIONS[precisionOf(params)].label} (${params.kvCacheDtype ?? ENGINE_KV_CACHE_DTYPE})`}
+              readout={`${PRECISIONS[precisionOf(params)].label} (${params.kvCacheDtype ?? engineKvDefault()})`}
               ends={['Full', '', 'Smallest']}
               onChange={(i) => patch({ kvCacheDtype: PRECISIONS[i].dtype })}
               hint={`How exactly the model stores what it has read so far. Standard takes half the memory of Full, replies a little faster and gave the same answers in our tests.${precisionOf(params) === 2 ? ' Compact fits the most context, but long replies can drift from Full: best kept for chat.' : ''}`}
