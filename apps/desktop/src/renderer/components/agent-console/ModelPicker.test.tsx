@@ -67,8 +67,25 @@ describe('cloud and local columns', () => {
     expect(out.indexOf('data-model-column="cloud"')).toBeLessThan(out.indexOf('data-model-column="local"'));
     expect(out).toMatch(/overflow-y-auto overscroll-contain px-1" data-model-scroll="cloud"/);
     expect(out).toMatch(/overflow-y-auto overscroll-contain px-1" data-model-scroll="local"/);
-    expect(out).toContain('>Cloud</h3>');
-    expect(out).toContain('>Local</h3>');
+    expect(out).toContain('</svg>Cloud</h3>');
+    expect(out).toContain('</svg>Local</h3>');
+  });
+  it('puts a decorative cloud or laptop glyph before each column header (#2482)', () => {
+    const out = renderToStaticMarkup(<ModelPicker {...props} />);
+    const headers = [...out.matchAll(/<h3[^>]*>(.*?)<\/h3>/g)].map((m) => m[1]).filter((h) => /(Cloud|Local)$/.test(h));
+    expect(headers).toHaveLength(2);
+    for (const h of headers) {
+      expect(h).toMatch(/^<svg[^>]*aria-hidden="true"/);
+      // The header's text stays just its label, so screen readers hear "Cloud" and "Local".
+      expect(h.replace(/<svg[\s\S]*?<\/svg>/, '')).toMatch(/^(Cloud|Local)$/);
+    }
+    // Each header uses the same glyph as its source filter.
+    const glyph = (label: string, tag: string) => {
+      const end = out.indexOf(`</svg>${label}</${tag}>`);
+      return out.slice(out.lastIndexOf('<svg', end), end);
+    };
+    expect(glyph('Cloud', 'h3')).toBe(glyph('Cloud', 'button'));
+    expect(glyph('Local', 'h3')).toBe(glyph('Local', 'button'));
   });
   it('uses one column after provider filtering', () => {
     const out = renderToStaticMarkup(<ModelPicker {...props} filterProviders={(p) => p.id === 'local'} />);
