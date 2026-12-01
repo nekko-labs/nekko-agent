@@ -380,6 +380,20 @@ async fn bash(call: &ToolCall, ctx: &ToolContext) -> Outcome {
     } else {
         Ok(ctx.default_cwd.clone().or_else(|| first_workspace(ctx).map(str::to_string)).unwrap_or_else(process_cwd))
     };
+    // A cwd that repeats the workspace folder's name (`cwd: "my-app"` inside
+    // `.../my-app`) means the workspace itself, as for the file tools (#3829).
+    // Settled before the guardrail scope, so approvals see the real folder.
+    let mut cwd_note = String::new();
+    let cwd = cwd.map(|c| {
+        let raw = arg(call, "cwd").and_then(Value::as_str).unwrap_or_default();
+        match strip_doubled_workspace_prefix(&c, raw, ctx, false) {
+            Some((stripped, note)) if !raw.is_empty() => {
+                cwd_note = note;
+                stripped
+            }
+            _ => c,
+        }
+    });
     let scope = crate::delete_guard::scope_for(ctx, cwd.clone().ok());
     let decision = classify_command_scoped(&command, rules, Dialect::host(), &scope);
     // "Not a read-only command" says nothing the prompt's own wording does not.
@@ -476,10 +490,17 @@ async fn bash(call: &ToolCall, ctx: &ToolContext) -> Outcome {
             if outcome.stdout.is_empty() && outcome.stderr.is_empty() {
                 log_text("(no output)\n");
             }
-            ToolResult::ok(call, if output.is_empty() { "(no output)" } else { output })
+            let output = if output.is_empty() { "(no output)" } else { output };
+            ToolResult::ok(call, format!("{cwd_note}{output}"))
+        }
+        // A missing cwd makes the spawn itself fail as "spawn <shell> ENOENT",
+        // which reads as the shell or the program being missing. Say what is.
+        Some(Failure::Error(message)) if message.contains("ENOENT") && !nodefs::exists(&cwd) => {
+            log_text("[command failed]\n");
+            ToolResult::err(call, format!("{cwd_note}Directory not found: {cwd}"))
         }
         Some(Failure::Error(message)) => {
-            let output = format!("Command failed: {message}\n{}{}", outcome.stdout, outcome.stderr);
+            let output = format!("{cwd_note}Command failed: {message}\n{}{}", outcome.stdout, outcome.stderr);
             log_text("[command failed]\n");
             ToolResult::err(call, js::slice16(&output, cap))
         }
