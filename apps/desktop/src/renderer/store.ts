@@ -8,6 +8,8 @@ import { computerIdOf, AUTO_ARCHIVE_CHOICES, agentsToAutoArchive, autoArchiveDay
 import type { MascotMood } from './components/Mascot.js';
 import { setPageZoom, syncTitleBarOverlay } from './chrome.js';
 import { isScreenWindow } from './displays.js';
+import { closedChatIds, emptyChatsToDelete, EMPTY_CHAT_SETTLE_MS } from './emptyChats.js';
+import { draftSessionIds } from './composerDrafts.js';
 import { ENGINE_PROVIDER_ID } from './components/engine/localModelShortcuts.js';
 import { putCachedSession } from './sessionCache.js';
 import { autoDismisses, overflowToasts, TOAST_EXIT_MS, TOAST_MS } from './toastQueue.js';
@@ -422,6 +424,12 @@ interface UiState {
    * a month). Returns how many it archived. Quiet: one toast for the batch.
    */
   autoArchiveIdle: (now?: number) => Promise<number>;
+  /**
+   * Delete chats nobody touched (see emptyChats.ts): `only` limits it to chats just closed,
+   * `staleOnly` leaves recent ones (a leftover sweep). Never one that is open, has a composer
+   * draft, or is running. Returns how many it deleted.
+   */
+  sweepEmptyChats: (opts?: { only?: ReadonlySet<string>; staleOnly?: boolean }) => Promise<number>;
   /** Bring an archived chat back to the workspace list and open it. */
   restoreChat: (sessionId: string) => Promise<void>;
   /** Delete an archived chat for good. */
@@ -647,6 +655,16 @@ const createdAtSeq = new Map<string, number>();
 export function addCreatedSession(s: Session): void {
   createdAtSeq.set(s.id, sessionListSeq);
   useStore.setState((state) => ({ sessions: [summarizeSession(s), ...state.sessions.filter((x) => x.id !== s.id)] }));
+}
+
+/** Every chat shown in a window or pane of the layout. */
+export function openChatIds(workspaces: ReadonlyArray<{ anchor: { kind: string; refId: string }; root: Parameters<typeof allPanes>[0] }>): Set<string> {
+  const ids = new Set<string>();
+  for (const w of workspaces) {
+    if (w.anchor.kind === 'chat') ids.add(w.anchor.refId);
+    for (const p of allPanes(w.root)) if (p.kind === 'chat') ids.add(p.refId);
+  }
+  return ids;
 }
 
 // Reserve the first-archive tip while its persistent seen flag is being saved.
@@ -1487,6 +1505,34 @@ export const useStore = create<UiState>((set, get) => ({
     return done.length;
   },
 
+  sweepEmptyChats: async (opts) => {
+    const [running, pending] = await Promise.all([
+      window.nekko.runningSessions().catch(() => null),
+      window.nekko.pendingInput().catch(() => null),
+    ]);
+    // Without knowing what is running, deleting anything could drop a chat being sent.
+    if (!running || !pending) return 0;
+    const ids = emptyChatsToDelete({
+      sessions: get().sessions,
+      openIds: openChatIds(get().workspaces),
+      draftIds: draftSessionIds(),
+      busyIds: new Set([...running, ...Object.keys(pending)]),
+      ...opts,
+    });
+    let deleted = 0;
+    for (const id of ids) {
+      try {
+        await window.nekko.deleteSession(id);
+        deleted++;
+      } catch { /* left for the next sweep */ }
+    }
+    if (deleted) {
+      set((s) => (s.activeSessionId && ids.includes(s.activeSessionId) ? { activeSessionId: null } : {}));
+      await get().refreshSessions();
+    }
+    return deleted;
+  },
+
   archiveWorkspace: async (id) => {
     const ws = get().workspaces.find((w) => w.id === id);
     if (!ws) return;
@@ -1684,4 +1730,16 @@ if (typeof window !== 'undefined') {
     timer = setTimeout(persist, 300);
   });
   window.addEventListener?.('beforeunload', persist);
+
+  // A chat that was closed without ever being touched is not kept (emptyChats.ts).
+  // Waits a beat: the composer parks its draft as it unmounts. The main window only,
+  // so a second screen never deletes a chat the first one still shows.
+  if (!isScreenWindow) {
+    useStore.subscribe((s, prev) => {
+      if (s.workspaces === prev.workspaces) return;
+      const closed = closedChatIds(openChatIds(prev.workspaces), openChatIds(s.workspaces));
+      if (!closed.size) return;
+      setTimeout(() => void useStore.getState().sweepEmptyChats({ only: closed }).catch(() => { /* next sweep */ }), EMPTY_CHAT_SETTLE_MS);
+    });
+  }
 }
