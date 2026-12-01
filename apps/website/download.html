@@ -64,7 +64,8 @@
         var RELEASES = 'https://github.com/nekko-labs/nekko-agent/releases/latest';
         // Mirrors BUILDS in site.js. Keep the two in step when adding a platform.
         var BUILDS = [
-          { os: 'win', fmt: '.exe', arch: 'x64', match: /-x64\.exe$/i, pick: true },
+          // The one-click card first; the plain NSIS installer is all older releases have.
+          { os: 'win', fmt: '.exe', arch: 'x64', match: /^NekkoAgent-Setup-[\w.-]+-x64\.exe$/i, fallback: /^NekkoAgent-\d[\w.-]*-x64\.exe$/i, pick: true },
           { os: 'mac', fmt: '.dmg', arch: 'arm64', match: /-arm64\.dmg$/i, pick: true },
           { os: 'mac', fmt: '.dmg', arch: 'x64', match: /-x64\.dmg$/i, pick: true },
           { os: 'linux', fmt: '.AppImage', arch: 'x64', match: /\.AppImage$/i, pick: true },
@@ -141,7 +142,9 @@
             var assets = (rel && rel.assets) || null;
             var url = RELEASES;
             if (assets) {
-              var hit = Object.keys(assets).find(function (name) { return build.match.test(name); });
+              var names = Object.keys(assets);
+              var hit = names.find(function (name) { return build.match.test(name); }) ||
+                (build.fallback && names.find(function (name) { return build.fallback.test(name); }));
               if (hit) url = assets[hit];
             }
             targetEl.textContent = url;

@@ -14,6 +14,9 @@
 // executable's restricted ones and the provisioning profile never apply: a
 // local build without CSC_LINK still launches, with no Touch ID passkeys.
 //
+// It also stages the disk image's "Install Nekko Agent.app" on that unsigned
+// path (setup-card.cjs); a signed build does that in afterSign.
+//
 // No-op on Windows/Linux.
 const { execFileSync } = require('node:child_process');
 const { existsSync } = require('node:fs');
@@ -48,4 +51,7 @@ exports.default = async function afterPack(context) {
   } catch (e) {
     console.warn(`[after-pack] ad-hoc signing failed (continuing): ${e.message}`);
   }
+  // electron-builder fires afterSign only when it signed, so an unsigned build
+  // stages the disk image's installer app (setup-card.cjs) here instead.
+  await require('./setup-card.cjs').onMacSigned(context);
 };
