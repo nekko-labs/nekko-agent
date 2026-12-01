@@ -44,7 +44,7 @@ use nekko_store::SessionStore;
 use nekko_tools::{ChangeTracker, CommandLog, Processes, ToolCall, ToolContext, approver_fn, is_ported};
 use nekko_turn as turn;
 use serde_json::{Map, Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -481,6 +481,10 @@ pub struct Turns {
     dispatch: OnceLock<crate::automation::Dispatcher>,
     /// The model server, for the picture tools (media_tools.rs).
     media: Option<Arc<crate::model_server::Server>>,
+    /// Live control queues for each Claude Code child (stop_task / background_tasks
+    /// from the UI). Weak references: when the child dies the Arc drops and the
+    /// entry is pruned on next access.
+    control_queues: Mutex<HashMap<String, std::sync::Weak<Mutex<VecDeque<nekko_harness::PendingControl>>>>>,
 }
 
 /// Admits the next queued prompt of a chain the daemon admitted itself
@@ -538,6 +542,7 @@ impl Turns {
             background: OnceLock::new(),
             dispatch: OnceLock::new(),
             media: None,
+            control_queues: Mutex::default(),
         }
     }
 
@@ -659,6 +664,35 @@ impl Turns {
         self.connectivity.forget(&shared.session_id);
         self.pending.release(&shared.session_id);
         true
+    }
+
+    /// `chat:task-stop`: push a stop_task request for `tool_use_id`'s Claude Code
+    /// task into the session's pending-control queue. Returns false when the
+    /// session has no live Claude Code child.
+    pub fn stop_task(&self, session_id: &str, tool_use_id: &str) -> bool {
+        self.push_control(session_id, nekko_harness::PendingControl::StopTask { tool_use_id: tool_use_id.to_string() })
+    }
+
+    /// `chat:task-background`: push a background_tasks request for `tool_use_id`
+    /// into the session's pending-control queue. Returns false when the session
+    /// has no live Claude Code child.
+    pub fn background_task(&self, session_id: &str, tool_use_id: &str) -> bool {
+        self.push_control(
+            session_id,
+            nekko_harness::PendingControl::BackgroundTask { tool_use_id: tool_use_id.to_string() },
+        )
+    }
+
+    fn push_control(&self, session_id: &str, ctrl: nekko_harness::PendingControl) -> bool {
+        let weak = lock(&self.control_queues).get(session_id).cloned();
+        if let Some(weak) = weak {
+            if let Some(arc) = weak.upgrade() {
+                lock(&arc).push_back(ctrl);
+                return true;
+            }
+            lock(&self.control_queues).remove(session_id);
+        }
+        false
     }
 
     /// `chat:abort`: stop this session's turns here (a Claude Agent chat's
@@ -2105,9 +2139,7 @@ impl Turns {
                         }
                         if let Some(hub) = &hub {
                             // names: backward-compat list of non-agent descriptions
-                            let names: Vec<&str> = items.iter()
-                                .filter_map(|i| i["name"].as_str())
-                                .collect();
+                            let names: Vec<&str> = items.iter().filter_map(|i| i["name"].as_str()).collect();
                             let event = json!({
                                 "type": "claude_code_background",
                                 "sessionId": id,
@@ -2118,6 +2150,43 @@ impl Turns {
                             hub.publish("agent:event", event, false);
                         }
                     });
+                    // Publish tool_output_chunk events for Claude Code task output.
+                    let hub_to = lock(&self.wakes).get(&session_id).map(|(_, hub)| hub.clone());
+                    let id_to = session_id.clone();
+                    child.on_task_output(move |tool_use_id, chunk| {
+                        if let Some(hub) = &hub_to {
+                            hub.publish(
+                                "agent:event",
+                                json!({
+                                    "type": "tool_output_chunk",
+                                    "sessionId": id_to,
+                                    "toolCallId": tool_use_id,
+                                    "chunk": chunk,
+                                }),
+                                false,
+                            );
+                        }
+                    });
+                    // Publish tool_task_started so the UI card knows a CC task_id.
+                    let hub_ts = lock(&self.wakes).get(&session_id).map(|(_, hub)| hub.clone());
+                    let id_ts = session_id.clone();
+                    child.on_task_started_event(move |tool_use_id, task_id| {
+                        if let Some(hub) = &hub_ts {
+                            hub.publish(
+                                "agent:event",
+                                json!({
+                                    "type": "tool_task_started",
+                                    "sessionId": id_ts,
+                                    "toolCallId": tool_use_id,
+                                    "taskId": task_id,
+                                }),
+                                false,
+                            );
+                        }
+                    });
+                    // Register the child's control queue so stop_task / background_task
+                    // can inject requests while the child lives.
+                    lock(&self.control_queues).insert(session_id.clone(), Arc::downgrade(&child.pending_controls));
                     slot.session = Some(child);
                 }
                 Err(e) => return fail(&format!("Could not start Claude Code: {e}"), &history),
@@ -3815,7 +3884,13 @@ impl TurnTools {
             && (is_ported(name) || PROCESS_TOOLS.contains(&name))
         {
             let call: ToolCall = serde_json::from_value(call.clone()).map_err(|e| e.to_string())?;
-            return serde_json::to_value(nekko_tools::execute(&call, ctx).await).map_err(|e| e.to_string());
+            // Clone the shared context and stamp this call's id so the command
+            // log can emit per-call output events for the transcript card.
+            let mut ctx = ctx.clone();
+            if name == "bash" || name == "start_process" {
+                ctx.tool_call_id = Some(call.id.clone());
+            }
+            return serde_json::to_value(nekko_tools::execute(&call, &ctx).await).map_err(|e| e.to_string());
         }
         Err(format!("{name}: no tool runner for it here"))
     }

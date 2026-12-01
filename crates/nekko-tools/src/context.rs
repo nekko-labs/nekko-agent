@@ -107,6 +107,10 @@ where
 /// `\r\n` line ends, ready for a terminal.
 pub trait CommandLog: Send + Sync {
     fn append(&self, session_id: &str, workspace_id: Option<&str>, data: &str);
+    /// Like `append`, but attributed to a specific tool call so the UI can
+    /// stream output into that call's terminal card. The default is a no-op;
+    /// impls that want per-call streaming override this.
+    fn append_for_call(&self, _session_id: &str, _tool_call_id: &str, _data: &str) {}
 }
 
 /// The id of a chat's agent command-log terminal, `agent_<sessionId>`.
@@ -183,6 +187,10 @@ pub struct ToolContext {
     /// The chat's secrets (#2594): `bash` and `start_process` get them as
     /// environment variables, and their output has the values redacted.
     pub secrets: Option<Arc<crate::secrets::Secrets>>,
+    /// The tool call that is about to run, so `bash` can emit per-call output
+    /// events alongside the shared command log. Set per-call in the daemon
+    /// (turns.rs) before passing the context to `execute`.
+    pub tool_call_id: Option<String>,
 }
 
 impl ToolContext {
@@ -207,6 +215,7 @@ impl ToolContext {
             cancel: Cancel::new(),
             processes: None,
             secrets: None,
+            tool_call_id: None,
         }
     }
 }
