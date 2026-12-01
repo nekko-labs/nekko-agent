@@ -49,6 +49,9 @@ pub struct GgufMetadata {
     /// The oldest llama.cpp build ([`ENGINE_REQUIREMENTS`]) that reads this file
     /// as its maker meant, from header keys it carries.
     pub min_engine_build: Option<u32>,
+    /// Multi-token-prediction layers the model carries for drafting its own
+    /// tokens (`nextn_predict_layers`, Qwen3.8 and DeepSeek-style MTP heads).
+    pub mtp_layers: Option<f64>,
 }
 
 impl GgufMetadata {
@@ -627,6 +630,7 @@ fn to_metadata(kv: &[(String, Val)]) -> GgufMetadata {
         kv_layout: None,
         weight_layout: None,
         unknown_weight_type: None,
+        mtp_layers: num_of(kv, "nextn_predict_layers").filter(|n| *n >= 1.0),
         min_engine_build: ENGINE_REQUIREMENTS
             .iter()
             .filter(|(key, _)| kv.iter().any(|(k, _)| k == key))

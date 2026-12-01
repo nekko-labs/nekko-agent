@@ -1,0 +1,134 @@
+//! The built-in engine's launch defaults follow its backend (#3825): on CUDA an
+//! f16 KV cache, 2048-token batches, and the model's own MTP head drafting
+//! beside the n-gram drafter; every other backend keeps the defaults it had.
+//! Its own test binary: one test records a backend for the whole process.
+
+use nekko_engine::capacity::{
+    AutoFitInput, Device, Hardware, ModelFacts, PlanOptions, auto_fit, engine_kv_default_for, set_engine_backend,
+};
+use nekko_engine::launch::{Companions, build_args, effective_kv_for, known_flags};
+use serde_json::{Value, json};
+
+const GB: f64 = 1024.0 * 1024.0 * 1024.0;
+
+/// A build that lists MTP and the n-gram drafter among its `--spec-type` kinds.
+const HELP: &str = "--spec-default  enable default speculative decoding config\n\
+--spec-draft-model FNAME\n\
+--spec-type none,draft-simple,draft-mtp,draft-dflash,ngram-mod,ngram-cache\n\
+                                        comma-separated list of types\n";
+
+fn args(model: Value, params: Value, companions: &Companions, backend: Option<&str>) -> Vec<String> {
+    let flags = known_flags(HELP);
+    build_args(&model, "9000", &params, companions, &|f| flags.contains(f), true, backend)
+}
+
+fn has(args: &[String], pair: &[&str]) -> bool {
+    args.windows(pair.len()).any(|w| w.iter().zip(pair).all(|(a, b)| a == b))
+}
+
+fn qwen() -> Value {
+    json!({ "path": "/q.gguf", "id": "q", "layers": 64, "mtpLayers": 1 })
+}
+
+#[test]
+fn known_flags_lists_each_spec_type() {
+    let flags = known_flags(HELP);
+    assert!(flags.contains("--spec-default"));
+    assert!(flags.contains("--spec-type=draft-mtp"));
+    assert!(flags.contains("--spec-type=ngram-mod"));
+    assert!(!flags.contains("--spec-type=comma-separated"));
+}
+
+#[test]
+fn cuda_runs_an_f16_cache_and_2048_token_batches() {
+    let out =
+        args(json!({ "path": "/g.gguf", "id": "g", "layers": 42 }), json!({}), &Companions::default(), Some("cuda"));
+    assert!(!out.iter().any(|a| a == "--cache-type-k"), "{out:?}");
+    assert!(has(&out, &["--batch-size", "2048"]) && has(&out, &["--ubatch-size", "2048"]), "{out:?}");
+    assert!(out.iter().any(|a| a == "--spec-default"), "no MTP head: the n-gram default");
+    // A named cache and named batches win.
+    let named = args(
+        json!({ "path": "/g.gguf", "id": "g", "layers": 42 }),
+        json!({ "kvCacheDtype": "q8_0", "ubatchSize": 512 }),
+        &Companions::default(),
+        Some("cuda"),
+    );
+    assert!(has(&named, &["--cache-type-k", "q8_0"]), "{named:?}");
+    assert!(has(&named, &["--ubatch-size", "512"]) && !named.iter().any(|a| a == "--batch-size"), "{named:?}");
+}
+
+#[test]
+fn other_backends_keep_q8_0_and_llama_cpp_batches() {
+    for backend in [Some("metal"), Some("vulkan"), None] {
+        let out = args(qwen(), json!({}), &Companions::default(), backend);
+        assert!(has(&out, &["--cache-type-k", "q8_0"]), "{backend:?} {out:?}");
+        assert!(!out.iter().any(|a| a == "--ubatch-size"), "{backend:?} {out:?}");
+        assert!(out.iter().any(|a| a == "--spec-default") && !out.iter().any(|a| a == "--spec-type"), "{out:?}");
+    }
+    assert_eq!(engine_kv_default_for(Some("metal")), "q8_0");
+    assert_eq!(engine_kv_default_for(Some("cuda")), "f16");
+    assert_eq!(effective_kv_for(&json!({ "flashAttention": false }), Some("metal")), "f16");
+}
+
+#[test]
+fn an_mtp_head_drafts_with_the_n_gram_drafter_on_cuda() {
+    let out = args(qwen(), json!({ "gpuLayers": 64 }), &Companions::default(), Some("cuda"));
+    assert!(has(&out, &["--spec-type", "draft-mtp,ngram-mod"]), "{out:?}");
+    assert!(!out.iter().any(|a| a == "--spec-default"), "{out:?}");
+    // Not with part of the model on the CPU, not beside a draft model, not when speculation is off.
+    let partial = args(qwen(), json!({ "gpuLayers": 40 }), &Companions::default(), Some("cuda"));
+    assert!(!partial.iter().any(|a| a == "draft-mtp,ngram-mod") && partial.contains(&"--spec-default".into()));
+    let draft = Companions { draft_model: Some("/d.gguf".into()), ..Companions::default() };
+    let drafted = args(qwen(), json!({}), &draft, Some("cuda"));
+    assert!(has(&drafted, &["--spec-draft-model", "/d.gguf"]) && !drafted.contains(&"draft-mtp,ngram-mod".into()));
+    let off = args(qwen(), json!({ "speculative": false }), &Companions::default(), Some("cuda"));
+    assert!(!off.iter().any(|a| a.starts_with("--spec")), "{off:?}");
+    // A build that cannot draft with MTP keeps the n-gram default.
+    let old = known_flags("--spec-default\n--spec-type none,draft-simple,ngram-mod\n");
+    let out = build_args(&qwen(), "9000", &json!({}), &Companions::default(), &|f| old.contains(f), true, Some("cuda"));
+    assert!(out.contains(&"--spec-default".into()) && !out.contains(&"draft-mtp,ngram-mod".into()), "{out:?}");
+}
+
+#[test]
+fn the_planner_prefers_f16_on_cuda_and_falls_back_to_q8_0() {
+    // 8 GB of weights, 48 layers, 8 KV heads of 128: 64k of f16 cache is 12 GB.
+    let facts = ModelFacts {
+        id: "m".into(),
+        weights: Some(8.0 * GB),
+        layers: Some(48.0),
+        kv_heads: Some(8.0),
+        head_dim: Some(128.0),
+        max_context: Some(65536.0),
+        ..ModelFacts::default()
+    };
+    let gpu = |gb: f64| Hardware {
+        devices: vec![Device { name: "GPU".into(), total: gb * GB, free: gb * GB }],
+        unified: false,
+        ram_total: 64.0 * GB,
+        ram_free: 48.0 * GB,
+    };
+    let plan = |hw: &Hardware| {
+        auto_fit(&AutoFitInput {
+            facts: &facts,
+            hardware: hw,
+            budget_fraction: 1.0,
+            parallel_slots: None,
+            max_context_tokens: Some(65536.0),
+            options: PlanOptions::default(),
+            engine_kv: true,
+        })
+    };
+    set_engine_backend(Some("metal"));
+    assert_eq!(plan(&gpu(32.0))["request"]["kvCacheDtype"], "q8_0");
+    set_engine_backend(Some("cuda"));
+    let roomy = plan(&gpu(32.0));
+    assert_eq!(
+        (roomy["request"]["kvCacheDtype"].clone(), roomy["request"]["contextTokens"].clone()),
+        (json!("f16"), json!(65536))
+    );
+    // Where 64k only fits at q8_0, the planner keeps the context and says so.
+    let tight = plan(&gpu(20.0));
+    assert_eq!(tight["request"]["kvCacheDtype"], "q8_0", "{tight}");
+    assert!(tight["compromises"].to_string().contains("q8_0"), "{tight}");
+    set_engine_backend(None);
+}
