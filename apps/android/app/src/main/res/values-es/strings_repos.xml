@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Translated from values/strings_repos.xml (scripts/translations.py fill). -->
+<resources>
+    <string name="repos_title">Repositorios</string>
+    <string name="repos_search">Buscar repositorios</string>
+    <string name="repos_add">Añadir repositorio</string>
+    <string name="repos_adding">Añadiendo…</string>
+    <string name="repos_connect">Conecta GitHub o GitLab en Conectores en tu ordenador.</string>
+    <string name="repos_needs_folder">Primero elige en tu ordenador dónde se sincronizan los repositorios: Ajustes › General › Carpeta de repositorios.</string>
+    <string name="repos_added">%1$s añadido a este chat</string>
+    <string name="repos_sandbox">%1$s anotado para el entorno aislado de este chat. Se clona allí cuando se prepare.</string>
+    <string name="repos_private">Privado</string>
+    <string name="repos_none">No se encontraron repositorios.</string>
+    <string name="repos_cancelled">No se añadió nada. Elige un repositorio u otra respuesta.</string>
+    <string name="repos_add_failed">No se pudo añadir el repositorio.</string>
+</resources>

@@ -239,6 +239,7 @@ private fun ChatScreenContent(
     val insert by vm.insert.collectAsStateWithLifecycle()
     var showChanges by remember { mutableStateOf(false) }
     var showAudit by remember { mutableStateOf(false) }
+    var showRepos by remember { mutableStateOf(false) }
     val auditLoad by vm.audit.collectAsStateWithLifecycle()
     // Read with the chat and after each turn: Changes shows only with something in it.
     // A short turn can start and end between two frames, so `running` alone may never appear to change.
@@ -424,6 +425,7 @@ private fun ChatScreenContent(
         )
     }
 
+    if (showRepos) com.nekko.android.ui.chat.RepositoriesSheet(vm.environment, onDismiss = { showRepos = false })
     if (showAudit) {
         AuditSheet(auditLoad.trail, auditLoad.error, onRefresh = vm::loadAudit, onDismiss = { showAudit = false })
     }
@@ -538,6 +540,13 @@ private fun ChatScreenContent(
                                         onClick = { showMenu = false; vm.openFiles() },
                                         enabled = chat.savedAt == null,
                                         modifier = Modifier.testTag("chat.files"),
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.repos_title)) },
+                                        leadingIcon = { Icon(Icons.Outlined.AccountTree, contentDescription = null) },
+                                        onClick = { showMenu = false; showRepos = true },
+                                        enabled = online && chat.savedAt == null,
+                                        modifier = Modifier.testTag("chat.repos"),
                                     )
                                     DropdownMenuItem(
                                         text = { Text(stringResource(R.string.chats_terminals)) },
@@ -733,7 +742,7 @@ private fun ChatScreenContent(
                         }
                     }, startAlways = alwaysNow == a.call.id, onStartedAlways = { alwaysNow = null })
                 }
-                vm.shownQuestion(chat.question)?.let { QuestionCard(it, onAnswer = vm::answer) }
+                vm.shownQuestion(chat.question)?.let { QuestionCard(it, onAnswer = vm::answer, environment = vm.environment) }
                 com.nekko.android.ui.chat.ClipWatchChips(watches, onCancel = vm::cancelClip)
                 prs.firstOrNull()?.takeIf { simple.shown("pr-status", pr = true) }?.let { pr -> PrChip(pr) { showPrs = true } }
                 // An archived chat reads like the desktop's: no message box until it is restored.

@@ -1,0 +1,93 @@
+package com.nekko.android.chat
+
+import com.nekko.protocol.ActionNotes
+import com.nekko.protocol.Channels
+import com.nekko.protocol.ChatFolders
+import com.nekko.protocol.RemoteRepo
+import com.nekko.protocol.RemoteRepoList
+import com.nekko.protocol.RepoCloneResult
+import com.nekko.protocol.Session
+import com.nekko.protocol.WorkspaceFolder
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+/** What adding a repository to a chat came to. */
+sealed interface RepoOutcome {
+    /** On the computer at [path] (cloned or already there) and in the chat's folders. */
+    data class Added(val fullName: String, val path: String) : RepoOutcome {
+        val note: String get() = ActionNotes.repo(fullName, path)
+    }
+
+    /** Nothing was cloned: choose where repositories sync on the computer first (decision 0133). */
+    data class NeedsFolder(val suggested: String) : RepoOutcome
+
+    /** A sandbox chat: recorded for its sandbox. */
+    data class Sandbox(val fullName: String) : RepoOutcome {
+        val note: String get() = ActionNotes.repo(fullName, ActionNotes.SANDBOX_PLACE)
+    }
+}
+
+/**
+ * A chat's environment from the phone (#2415): repositories to list and add, and folders the agent
+ * found. Reads are plain; `repos:clone`, `workspace:addByPath` and `session:setSupportingWorkspaces`
+ * are signed Changes (a proof per call), so [change] is the repository's signing call. The primary
+ * folder is never touched: a phone cannot call `session:setWorkspace`.
+ */
+class ChatEnvironment(
+    private val sessionId: String,
+    private val read: suspend (channel: String, args: List<JsonElement>) -> JsonElement,
+    private val change: suspend (channel: String, args: List<JsonElement>) -> JsonElement,
+    /** The computer's saved folders as the phone last saw them. */
+    private val folders: () -> List<WorkspaceFolder>,
+    /** The saved folders after a change, so Files and the chat list show them. */
+    private val onFolders: (List<WorkspaceFolder>) -> Unit,
+) {
+    /** The repositories matching [query] (searched on the computer; GitLab searches its own side). */
+    suspend fun listRepos(query: String = ""): RemoteRepoList {
+        val q = query.trim()
+        return RemoteRepoList.from(read(Channels.REPOS_LIST, if (q.isEmpty()) emptyList() else listOf(JsonPrimitive(q))))
+    }
+
+    /** Clone (or reuse) [repo] on the computer and add its folder to this chat's supporting folders. */
+    suspend fun addRepo(repo: RemoteRepo): RepoOutcome {
+        val options = buildJsonObject { put("sessionId", sessionId) }
+        val result = RepoCloneResult.from(change(Channels.REPOS_CLONE, listOf(repo.toJson(), options)))
+            ?: error("The computer didn't say where ${repo.fullName} went.")
+        return when (result) {
+            is RepoCloneResult.NeedsFolder -> RepoOutcome.NeedsFolder(result.suggested)
+            is RepoCloneResult.Sandbox -> RepoOutcome.Sandbox(repo.fullName)
+            is RepoCloneResult.Cloned -> {
+                if (result.workspaces.isNotEmpty()) onFolders(result.workspaces)
+                result.folderId?.let { include(it) }
+                RepoOutcome.Added(repo.fullName, result.path)
+            }
+        }
+    }
+
+    /**
+     * Save [path] on the computer and add it to this chat. Returns the line the agent reads, or ""
+     * when nothing needed adding: the chat already has that folder, or it is a managed checkout.
+     */
+    suspend fun addFolder(path: String): String {
+        if (ChatFolders.isManagedCheckout(path)) return ""
+        val session = Session.from(read(Channels.SESSION_GET, listOf(JsonPrimitive(sessionId))))
+        val inChat = listOfNotNull(session?.workspaceId) + session?.supportingWorkspaceIds.orEmpty()
+        if (folders().any { it.id in inChat && it.path?.let { p -> ChatFolders.samePath(p, path) } == true }) return ""
+        val list = WorkspaceFolder.list(change(Channels.WORKSPACE_ADD_BY_PATH, listOf(JsonPrimitive(path))))
+        onFolders(list)
+        val folder = list.firstOrNull { f -> f.path?.let { ChatFolders.samePath(it, path) } == true }
+            ?: error("Couldn't add $path: it isn't a folder this app can open.")
+        include(folder.id, session)
+        return ActionNotes.folder(folder.name, folder.path ?: path)
+    }
+
+    /** Add [id] to the chat's supporting folders, keeping the primary; nothing is sent when it is already there. */
+    private suspend fun include(id: String, known: Session? = null) {
+        val session = known ?: Session.from(read(Channels.SESSION_GET, listOf(JsonPrimitive(sessionId))))
+        val next = ChatFolders.supportingWith(session?.workspaceId, session?.supportingWorkspaceIds.orEmpty(), id) ?: return
+        change(Channels.SESSION_SET_SUPPORTING_WORKSPACES, listOf(JsonPrimitive(sessionId), JsonArray(next.map(::JsonPrimitive))))
+    }
+}
