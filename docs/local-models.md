@@ -136,8 +136,40 @@ pointing the models folder at an existing library adopts everything in it.
 **One address, several models.** The engine serves on `http://127.0.0.1:11500/v1` by
 default, with a `llama-server` process per loaded model behind it. Several models stay
 resident; a request for one that is not loaded loads it; an idle one is evicted on a
-timer; and the address survives every load and unload. It is OpenAI-compatible, so point
-Claude Code, Cursor, Continue or anything else at it and name a model from `/v1/models`.
+timer; and the address survives every load and unload. It speaks three APIs on the same
+models: OpenAI chat completions (`/v1/chat/completions`, for Cursor, Continue and most
+tools), the OpenAI Responses API (`/v1/responses`, for Codex) and the Anthropic Messages
+API (`/v1/messages`, for Claude Code). Name a model from `/v1/models`. Responses and
+Messages are translated onto chat completions, so streaming, tool calls and images work as
+the model allows, but the hosted tools of those APIs (web search, computer use) and
+`previous_response_id` do not exist here.
+
+**Use Claude Code.** Claude Code adds `/v1/messages` itself, so the base URL has no `/v1`:
+
+```
+ANTHROPIC_BASE_URL=http://127.0.0.1:11500
+ANTHROPIC_AUTH_TOKEN=<the server's API key; any text when it has none>
+ANTHROPIC_MODEL=<a model id from /v1/models>
+```
+
+With no `ANTHROPIC_MODEL`, Claude Code asks for names like `claude-sonnet-...`. The server
+does not have those, so it answers with the model used most recently (and says which in an
+`x-nekko-model` header); with nothing loaded the request fails and names the setting to
+use. Set `ANTHROPIC_MODEL` (and `ANTHROPIC_DEFAULT_HAIKU_MODEL` for its small tasks) to pin
+a model, which also loads it on demand.
+
+**Use Codex.** Codex needs the Responses API. In `~/.codex/config.toml`:
+
+```toml
+model = "<a model id from /v1/models>"
+model_provider = "nekko"
+
+[model_providers.nekko]
+name = "Nekko Agent"
+base_url = "http://127.0.0.1:11500/v1"
+env_key = "NEKKO_API_KEY"   # the environment variable that holds the server's key
+wire_api = "responses"
+```
 
 **What stays loaded.** A model has to make room before it loads, in two ways:
 

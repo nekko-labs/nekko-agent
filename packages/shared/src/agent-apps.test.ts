@@ -50,13 +50,14 @@ describe('agent apps catalog', () => {
     }
   });
 
-  it('knows which apps the Model Server can back today and after #3777', () => {
-    const today = AGENT_APPS.filter((a) => modelServerCanBack(a)).map((a) => a.id);
-    expect(today).toContain('openclaw');
-    expect(today).not.toContain('codex');
-    expect(today).not.toContain('claude-code');
-    expect(modelServerCanBack(getAgentApp('codex')!, ['openai-chat', 'openai-responses'])).toBe(true);
-    expect(modelServerCanBack(getAgentApp('claude-code')!, ['openai-chat', 'anthropic-messages'])).toBe(true);
+  it('knows which apps the Model Server can back', () => {
+    const served = AGENT_APPS.filter((a) => modelServerCanBack(a)).map((a) => a.id);
+    expect(served).toEqual(expect.arrayContaining(['openclaw', 'codex', 'claude-code']));
+    // Chat completions alone, as before Responses and Messages were served.
+    const chatOnly = AGENT_APPS.filter((a) => modelServerCanBack(a, ['openai-chat'])).map((a) => a.id);
+    expect(chatOnly).toContain('openclaw');
+    expect(chatOnly).not.toContain('codex');
+    expect(chatOnly).not.toContain('claude-code');
     expect(modelServerCanBack(getAgentApp('terminal')!)).toBe(false);
   });
 

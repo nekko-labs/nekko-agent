@@ -61,7 +61,12 @@ An installed ACP app appears in the model picker under **Agent apps**. Choosing 
 
 ### 5. Codex and Claude Code on local models (#3777)
 
-The Model Server also serves the OpenAI Responses API (`/v1/responses`, for Codex) and the Anthropic Messages API (`/v1/messages`, for Claude Code), translated onto the same local models, so both can use Nekko as their model server.
+The Model Server also serves the OpenAI Responses API (`/v1/responses`, for Codex) and the Anthropic Messages API (`/v1/messages` and `/v1/messages/count_tokens`, for Claude Code), translated onto the same local models with the same key (Bearer or `x-api-key`) and load-on-demand, so both can use Nekko as their model server.
+
+1. Claude Code: `ANTHROPIC_BASE_URL=http://127.0.0.1:11500` (no `/v1`, Claude Code adds it), `ANTHROPIC_AUTH_TOKEN` set to the server's key, `ANTHROPIC_MODEL` set to a model id from `/v1/models`.
+2. Codex: `model_provider = "nekko"` and a `[model_providers.nekko]` block with `base_url = "http://127.0.0.1:11500/v1"`, `env_key` and `wire_api = "responses"`.
+3. A model name the server does not have (Claude Code's default `claude-sonnet-...`, Codex's own default) is answered by the model used most recently, with the real one in an `x-nekko-model` response header. With no model loaded the request fails with a message naming the setting to use.
+4. Streaming, tool calls and results, multi-turn history, images (when the model takes them) and the model's reasoning text work in each API's own event format. Hosted tools, `previous_response_id` and exact `count_tokens` do not: `count_tokens` is an estimate (about four characters a token) that never loads a model.
 
 ## Acceptance criteria
 
@@ -79,5 +84,5 @@ The Model Server also serves the OpenAI Responses API (`/v1/responses`, for Code
 
 ## Status
 
-- Implemented: the catalog with its tests (#3773).
-- Planned: everything in the journeys.
+- Implemented: the catalog with its tests (#3773). Journey 5, the Responses and Messages routes (#3777): translation unit tests and a router itest per route against the fake model server; Claude Code (`claude -p`) was run against the Messages route over a fake model server and answered. Codex and a real local model were not run.
+- Planned: journeys 1 to 4.
