@@ -9,6 +9,7 @@
 //! outputs the TS functions wrote.
 
 pub mod budget;
+pub mod carry_on;
 pub mod fit;
 pub mod history;
 pub mod progress;
