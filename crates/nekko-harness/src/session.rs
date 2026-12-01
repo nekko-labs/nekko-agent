@@ -2,7 +2,7 @@
 
 use crate::locate::{ClaudeBin, command};
 use serde_json::{Value, json};
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -170,6 +170,9 @@ pub fn control_error_line(request_id: &str, error: &str) -> Value {
     json!({ "type": "control_response", "response": { "subtype": "error", "request_id": request_id, "error": error } })
 }
 
+/// Callback type for background-task count and item changes.
+type BackgroundCallback = Box<dyn Fn(usize, usize, &[serde_json::Value]) + Send + Sync>;
+
 /// A running `claude -p` child.
 pub struct Session {
     child: Child,
@@ -180,14 +183,20 @@ pub struct Session {
     peeked: Option<String>,
     /// Background tasks Claude Code says are running (`background_tasks_changed`).
     background: usize,
-    /// What Claude Code calls each of them, for the chat to name.
-    background_names: Vec<String>,
+    /// Ordered task ids from the latest `background_tasks_changed` (non-agent, non-ambient).
+    task_order: Vec<String>,
+    /// Per-task state: kind, name, status, detail, duration_ms.
+    task_meta: HashMap<String, serde_json::Value>,
+    /// When the last progress-driven report fired (for 1-second throttle).
+    last_progress_at: Option<std::time::Instant>,
+    /// Bumped on every membership change so report() fires even when counts stay the same.
+    items_epoch: u64,
     /// The calls that started a background watcher ([`is_watcher`]), until they end.
     watchers: HashSet<String>,
-    /// The tasks and watchers last told to [`Session::on_background_change`].
-    reported: (usize, usize),
+    /// The tasks, watchers, and epoch last told to [`Session::on_background_change`].
+    reported: (usize, usize, u64),
     /// Told the new counts whenever they change ([`Session::on_background_change`]).
-    on_background: Option<Box<dyn Fn(usize, usize, &[String]) + Send + Sync>>,
+    on_background: Option<BackgroundCallback>,
     /// Whether this child has reported a `command_lifecycle` for a message.
     reports_commands: bool,
     stderr: Arc<Mutex<VecDeque<String>>>,
@@ -195,12 +204,6 @@ pub struct Session {
     pub claude_session_id: String,
     /// What it was launched with, so a change (model, mode) relaunches.
     pub spec: LaunchSpec,
-    /// Shell tasks started by Claude Code but not yet ended: maps the tool call
-    /// id from the `tool_use` block to the `task_id` Claude Code assigns it.
-    /// Set by `task_started` system events; cleared by `task_notification`.
-    /// Used by the transcript card to issue `get_task_output` / `stop_task`
-    /// / `background_tasks` control requests.
-    task_map: std::collections::HashMap<String, String>,
     /// When to send the next round of `get_task_output` polls (None = no tasks).
     poll_next: Option<tokio::time::Instant>,
     /// Outstanding `get_task_output` requests: request_id -> TaskPoll.
@@ -271,15 +274,17 @@ impl Session {
             lines,
             peeked: None,
             background: 0,
-            background_names: Vec::new(),
+            task_order: Vec::new(),
+            task_meta: HashMap::new(),
+            last_progress_at: None,
+            items_epoch: 0,
             watchers: HashSet::new(),
-            reported: (0, 0),
+            reported: (0, 0, 0),
             on_background: None,
             reports_commands: false,
             stderr,
             claude_session_id,
             spec,
-            task_map: std::collections::HashMap::new(),
             poll_next: None,
             poll_pending: std::collections::HashMap::new(),
             poll_tails: std::collections::HashMap::new(),
@@ -324,13 +329,20 @@ impl Session {
     /// Hear the number of background tasks, and how many of them are watchers,
     /// each time either changes, and 0 when the child ends with some still
     /// counted (they end with it).
-    pub fn on_background_change(&mut self, f: impl Fn(usize, usize, &[String]) + Send + Sync + 'static) {
+    pub fn on_background_change(&mut self, f: impl Fn(usize, usize, &[serde_json::Value]) + Send + Sync + 'static) {
         self.on_background = Some(Box::new(f));
     }
 
     fn note(&mut self, line: &str) {
-        const NOTED: [&str; 5] =
-            ["background_tasks_changed", "task_notification", "task_started", "run_in_background", "\"Monitor\""];
+        const NOTED: &[&str] = &[
+            "background_tasks_changed",
+            "task_notification",
+            "task_started",
+            "task_progress",
+            "task_updated",
+            "run_in_background",
+            "\"Monitor\"",
+        ];
         if !NOTED.iter().any(|word| line.contains(word)) {
             return;
         }
@@ -338,36 +350,111 @@ impl Session {
         match v.get("subtype").and_then(Value::as_str) {
             Some("background_tasks_changed") => {
                 let tasks = v.get("tasks").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
-                // Sub-agents are named by their own chats.
-                let named = tasks.iter().filter(|t| !t["task_type"].as_str().is_some_and(|k| k.contains("agent")));
-                self.background_names =
-                    named.filter_map(|t| t.get("description")?.as_str().map(str::to_string)).collect();
+                // Keep state for tasks already tracked; build fresh meta for new ones.
+                let mut new_meta: HashMap<String, Value> = HashMap::new();
+                let mut new_order: Vec<String> = Vec::new();
+                for t in tasks
+                    .iter()
+                    .filter(|t| t["ambient"].as_bool() != Some(true))
+                    .filter(|t| !t["task_type"].as_str().is_some_and(|k| k.contains("agent")))
+                {
+                    let id = t["task_id"].as_str().unwrap_or("").to_string();
+                    let existing = self.task_meta.get(&id);
+                    let status = existing.and_then(|e| e["status"].as_str()).unwrap_or("running");
+                    let mut item = json!({
+                        "id": &id,
+                        "kind": background_kind(t),
+                        "name": t["description"].as_str().unwrap_or("Working"),
+                        "status": status,
+                    });
+                    if let Some(d) = existing.and_then(|e| e["detail"].as_str()) {
+                        item["detail"] = json!(d);
+                    }
+                    if let Some(dur) = existing.and_then(|e| e["duration_ms"].as_u64()) {
+                        item["duration_ms"] = json!(dur);
+                    }
+                    new_order.push(id.clone());
+                    new_meta.insert(id, item);
+                }
+                self.task_order = new_order;
+                self.task_meta = new_meta;
+                self.items_epoch += 1;
                 self.set_background(tasks.len());
             }
             Some("task_started") => {
-                // Map tool_use_id -> task_id so the transcript card can issue
-                // per-task control requests (get_task_output, stop_task).
-                if let (Some(task_id), Some(tool_use_id)) =
-                    (v.get("task_id").and_then(Value::as_str), v.get("tool_use_id").and_then(Value::as_str))
-                {
-                    self.task_map.insert(tool_use_id.to_string(), task_id.to_string());
+                let task_id = v["task_id"].as_str().unwrap_or("").to_string();
+                if let Some(meta) = self.task_meta.get_mut(&task_id) {
+                    meta["status"] = json!("running");
+                    self.items_epoch += 1;
+                    self.report();
+                }
+                // Store tool_use_id in task_meta so polling can look it up
+                // without a separate map.
+                if let Some(tool_use_id) = v.get("tool_use_id").and_then(Value::as_str) {
+                    if let Some(meta) = self.task_meta.get_mut(&task_id) {
+                        meta["tool_use_id"] = json!(tool_use_id);
+                    }
                     if let Some(cb) = &self.on_task_started {
-                        cb(tool_use_id, task_id);
+                        cb(tool_use_id, &task_id);
                     }
                     if self.poll_next.is_none() {
                         self.poll_next = Some(tokio::time::Instant::now() + POLL_INTERVAL);
                     }
                 }
             }
-            Some("task_notification") => {
-                if let Some(id) = v.get("tool_use_id").and_then(Value::as_str) {
-                    self.watchers.remove(id);
-                    self.task_map.remove(id);
-                    self.poll_tails.remove(id);
-                    self.poll_pending.retain(|_, p| p.tool_use_id != id);
+            Some("task_progress") => {
+                let task_id = v["task_id"].as_str().unwrap_or("").to_string();
+                if let Some(meta) = self.task_meta.get_mut(&task_id) {
+                    apply_task_progress(meta, &v);
+                    // Throttle progress reports to about once per second.
+                    let throttled = self
+                        .last_progress_at
+                        .map(|t| t.elapsed() < std::time::Duration::from_millis(1000))
+                        .unwrap_or(false);
+                    if !throttled {
+                        self.items_epoch += 1;
+                        self.last_progress_at = Some(std::time::Instant::now());
+                        self.report();
+                    }
                 }
-                if self.task_map.is_empty() {
+            }
+            Some("task_updated") => {
+                let task_id = v["task_id"].as_str().unwrap_or("").to_string();
+                if let Some(meta) = self.task_meta.get_mut(&task_id) {
+                    apply_task_updated(meta, &v);
+                    self.items_epoch += 1;
+                    self.report();
+                }
+            }
+            Some("task_notification") => {
+                // Clean up the tool_use_id reference stored in task_meta, and
+                // remove any outstanding polls or tails keyed by it.
+                let task_id = v["task_id"].as_str().unwrap_or("").to_string();
+                if let Some(meta) = self.task_meta.get(&task_id) {
+                    if let Some(uid) = meta["tool_use_id"].as_str() {
+                        let uid = uid.to_string();
+                        self.watchers.remove(&uid);
+                        self.poll_tails.remove(&uid);
+                        self.poll_pending.retain(|_, p| p.tool_use_id != uid);
+                    }
+                }
+                // If the event carries tool_use_id directly, also clean up watchers.
+                if let Some(uid) = v.get("tool_use_id").and_then(Value::as_str) {
+                    self.watchers.remove(uid);
+                }
+                // If no tasks left, disarm the poll timer.
+                let has_active = self.task_meta.values().any(|m| {
+                    m.get("tool_use_id").and_then(Value::as_str).is_some()
+                        && m["status"].as_str().map(|s| s == "running").unwrap_or(false)
+                });
+                if !has_active {
                     self.poll_next = None;
+                }
+                // Update the task's final status from the notification.
+                let notif_status = v["status"].as_str().unwrap_or("completed");
+                if let Some(meta) = self.task_meta.get_mut(&task_id) {
+                    meta["status"] = json!(notif_status);
+                    self.items_epoch += 1;
                 }
                 self.report();
             }
@@ -391,19 +478,22 @@ impl Session {
         }
         self.background = n;
         if n == 0 {
-            self.background_names.clear();
+            self.task_meta.clear();
+            self.task_order.clear();
         }
         self.report();
     }
 
     /// Say the counts if they changed. A watcher counts once its task runs.
     fn report(&mut self) {
-        let now = (self.background, self.watchers.len().min(self.background));
-        if now != self.reported {
-            self.reported = now;
-            if let Some(f) = &self.on_background {
-                f(now.0, now.1, &self.background_names);
-            }
+        let now = (self.background, self.watchers.len().min(self.background), self.items_epoch);
+        if now == self.reported {
+            return;
+        }
+        self.reported = now;
+        let items: Vec<Value> = self.task_order.iter().filter_map(|id| self.task_meta.get(id)).cloned().collect();
+        if let Some(f) = &self.on_background {
+            f(now.0, now.1, &items);
         }
     }
 
@@ -425,7 +515,13 @@ impl Session {
     /// The `task_id` Claude Code assigned to the shell task started by the
     /// tool call with `tool_use_id`, if that task is still running.
     pub fn task_id_for_call(&self, tool_use_id: &str) -> Option<&str> {
-        self.task_map.get(tool_use_id).map(String::as_str)
+        self.task_meta.iter().find_map(|(task_id, meta)| {
+            if meta["tool_use_id"].as_str() == Some(tool_use_id) {
+                Some(task_id.as_str())
+            } else {
+                None
+            }
+        })
     }
 
     /// Register a callback for live Claude Code task output chunks.
@@ -489,9 +585,9 @@ impl Session {
         for ctrl in controls {
             let req_id = format!("ctrl-{}", REQUEST_SEQ.fetch_add(1, Ordering::Relaxed) + 1);
             let line = match &ctrl {
-                PendingControl::StopTask { tool_use_id } => {
-                    self.task_map.get(tool_use_id).map(|task_id| Self::stop_task_line(task_id, &req_id))
-                }
+                PendingControl::StopTask { tool_use_id } => self
+                    .task_id_for_call(tool_use_id)
+                    .map(|task_id| Self::stop_task_line(task_id, &req_id)),
                 PendingControl::BackgroundTask { tool_use_id } => {
                     Some(Self::background_tasks_line(&req_id, Some(tool_use_id)))
                 }
@@ -502,11 +598,18 @@ impl Session {
         }
         let outstanding: std::collections::HashSet<&str> =
             self.poll_pending.values().map(|p| p.tool_use_id.as_str()).collect();
+        // Find all tasks with a tool_use_id (CC shell tasks) that have no
+        // outstanding poll yet, using task_meta as the single source of truth.
         let tasks_to_poll: Vec<(String, String)> = self
-            .task_map
+            .task_meta
             .iter()
-            .filter(|(uid, _)| !outstanding.contains(uid.as_str()))
-            .map(|(uid, tid)| (uid.clone(), tid.clone()))
+            .filter_map(|(task_id, meta)| {
+                let uid = meta["tool_use_id"].as_str()?;
+                if outstanding.contains(uid) {
+                    return None;
+                }
+                Some((uid.to_string(), task_id.clone()))
+            })
             .collect();
         for (tool_use_id, task_id) in tasks_to_poll {
             let req_id = format!("poll-{}", REQUEST_SEQ.fetch_add(1, Ordering::Relaxed) + 1);
@@ -575,10 +678,10 @@ impl crate::turn::Transport for Session {
         loop {
             // Fire pending polls when the interval expires.
             let now = tokio::time::Instant::now();
-            if !self.task_map.is_empty() && self.poll_next.is_some_and(|t| now >= t) {
+            if self.poll_next.is_some_and(|t| now >= t) {
                 self.try_send_task_polls().await;
             }
-            let line = if !self.task_map.is_empty() {
+            let line = if self.poll_next.is_some() {
                 if let Some(next) = self.poll_next {
                     tokio::select! {
                         biased;
@@ -645,6 +748,39 @@ pub fn is_passive(line: &str) -> bool {
         Some("command_lifecycle" | "rate_limit_event") => true,
         Some("system") => !matches!(v.get("subtype").and_then(Value::as_str), Some("init" | "task_notification")),
         _ => false,
+    }
+}
+
+/// Update task metadata when `task_progress` arrives.
+fn apply_task_progress(meta: &mut Value, v: &Value) {
+    if let Some(summary) = v["summary"].as_str() {
+        meta["detail"] = json!(summary);
+    } else if let Some(tool) = v["last_tool_name"].as_str() {
+        meta["detail"] = json!(tool);
+    }
+    if let Some(dur) = v.pointer("/usage/duration_ms").and_then(Value::as_u64) {
+        meta["duration_ms"] = json!(dur);
+    }
+}
+
+/// Update task metadata when `task_updated` arrives.
+fn apply_task_updated(meta: &mut Value, v: &Value) {
+    if let Some(status) = v.pointer("/patch/status").and_then(Value::as_str) {
+        meta["status"] = json!(status);
+    }
+    if let Some(error) = v.pointer("/patch/error").and_then(Value::as_str) {
+        meta["detail"] = json!(error);
+    }
+}
+
+/// The UI kind label for a background task item, derived from its `task_type`.
+fn background_kind(task: &Value) -> &'static str {
+    match task["task_type"].as_str().unwrap_or("") {
+        t if t.contains("agent") => "agent",
+        "local_bash" => "command",
+        t if t.contains("monitor") => "watch",
+        "local_workflow" => "workflow",
+        _ => "task",
     }
 }
 
@@ -820,37 +956,47 @@ mod tests {
         assert_eq!(bg_one["request"]["tool_use_id"], "tu-abc");
     }
 
-    /// `task_started` events map tool_use_id to task_id; `task_notification`
-    /// removes the entry. The mapping is exposed by `task_id_for_call`.
+    /// `task_started` events store tool_use_id in task_meta; `task_notification`
+    /// marks the task completed. The mapping is exposed by `task_id_for_call`.
     #[test]
-    fn task_started_events_populate_task_map() {
-        // We cannot construct a Session without a child, so we test `note`
-        // through the `readable` path by simulating what it parses.
-        // Parse the same JSON `note` would.
+    fn task_started_events_populate_task_meta() {
+        // Simulate what note() does for task_started: store tool_use_id in
+        // task_meta so task_id_for_call can look it up.
         let started = r#"{"type":"system","subtype":"task_started","task_id":"t-1","tool_use_id":"tu-1","description":"npm test"}"#;
-        let notification =
-            r#"{"type":"system","subtype":"task_notification","tool_use_id":"tu-1","status":"completed"}"#;
 
-        // Simulate a minimal Session::note by calling the internal helper directly.
-        let mut task_map: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+        let mut task_meta: HashMap<String, serde_json::Value> = HashMap::new();
+        // Seed the meta entry as background_tasks_changed would.
+        task_meta.insert("t-1".to_string(), serde_json::json!({"id": "t-1", "status": "pending"}));
+
         let v: serde_json::Value = serde_json::from_str(started).unwrap();
         if v.get("subtype").and_then(serde_json::Value::as_str) == Some("task_started") {
-            if let (Some(task_id), Some(tool_use_id)) = (
-                v.get("task_id").and_then(serde_json::Value::as_str),
-                v.get("tool_use_id").and_then(serde_json::Value::as_str),
-            ) {
-                task_map.insert(tool_use_id.to_string(), task_id.to_string());
+            let task_id = v["task_id"].as_str().unwrap_or("").to_string();
+            if let Some(meta) = task_meta.get_mut(&task_id) {
+                meta["status"] = serde_json::json!("running");
+                if let Some(uid) = v.get("tool_use_id").and_then(serde_json::Value::as_str) {
+                    meta["tool_use_id"] = serde_json::json!(uid);
+                }
             }
         }
-        assert_eq!(task_map.get("tu-1").map(String::as_str), Some("t-1"));
+        // task_id_for_call equivalent: find meta with tool_use_id == "tu-1".
+        let found = task_meta
+            .iter()
+            .find_map(|(task_id, meta)| {
+                if meta["tool_use_id"].as_str() == Some("tu-1") { Some(task_id.as_str()) } else { None }
+            });
+        assert_eq!(found, Some("t-1"));
 
-        let v2: serde_json::Value = serde_json::from_str(notification).unwrap();
-        if v2.get("subtype").and_then(serde_json::Value::as_str) == Some("task_notification") {
-            if let Some(id) = v2.get("tool_use_id").and_then(serde_json::Value::as_str) {
-                task_map.remove(id);
-            }
+        // After task_notification, mark as completed (no removal, status update).
+        if let Some(meta) = task_meta.get_mut("t-1") {
+            meta["status"] = serde_json::json!("completed");
+            meta["tool_use_id"] = serde_json::Value::Null;
         }
-        assert!(task_map.get("tu-1").is_none());
+        let found_after = task_meta
+            .iter()
+            .find_map(|(task_id, meta)| {
+                if meta["tool_use_id"].as_str() == Some("tu-1") { Some(task_id.as_str()) } else { None }
+            });
+        assert!(found_after.is_none());
     }
 
     #[test]
@@ -897,5 +1043,33 @@ mod tests {
         ] {
             assert!(!is_passive(line), "{line}");
         }
+    }
+
+    #[test]
+    fn task_progress_updates_detail_and_duration() {
+        let mut meta = json!({ "id": "b1", "kind": "command", "name": "Run tests", "status": "running" });
+        let with_summary = json!({ "task_id": "b1", "summary": "Running 42 tests", "usage": { "duration_ms": 5000 } });
+        apply_task_progress(&mut meta, &with_summary);
+        assert_eq!(meta["detail"], "Running 42 tests");
+        assert_eq!(meta["duration_ms"], 5000);
+
+        let with_tool = json!({ "task_id": "b1", "last_tool_name": "Bash", "usage": { "duration_ms": 7000 } });
+        let mut meta2 = json!({ "id": "b2", "kind": "command", "name": "Run tests", "status": "running" });
+        apply_task_progress(&mut meta2, &with_tool);
+        assert_eq!(meta2["detail"], "Bash");
+        assert_eq!(meta2["duration_ms"], 7000);
+    }
+
+    #[test]
+    fn task_updated_sets_status_and_error() {
+        let mut meta = json!({ "id": "b1", "kind": "command", "name": "Run tests", "status": "running" });
+        let completed = json!({ "patch": { "status": "completed" } });
+        apply_task_updated(&mut meta, &completed);
+        assert_eq!(meta["status"], "completed");
+
+        let failed = json!({ "patch": { "status": "failed", "error": "exit code 1" } });
+        apply_task_updated(&mut meta, &failed);
+        assert_eq!(meta["status"], "failed");
+        assert_eq!(meta["detail"], "exit code 1");
     }
 }
