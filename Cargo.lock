@@ -1947,6 +1947,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "nekko-acp"
+version = "0.10.1004"
+dependencies = [
+ "libc",
+ "nekko-acp",
+ "nekko-js",
+ "nekko-loop",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "nekko-agent"
 version = "0.10.1004"
 dependencies = [
