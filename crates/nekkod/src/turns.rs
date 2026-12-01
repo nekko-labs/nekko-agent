@@ -665,18 +665,17 @@ impl Turns {
     /// task into the session's pending-control queue. Returns false when the
     /// session has no live Claude Code child.
     pub fn stop_task(&self, session_id: &str, tool_use_id: &str) -> bool {
-        self.push_control(session_id, nekko_harness::PendingControl::StopTask {
-            tool_use_id: tool_use_id.to_string(),
-        })
+        self.push_control(session_id, nekko_harness::PendingControl::StopTask { tool_use_id: tool_use_id.to_string() })
     }
 
     /// `chat:task-background`: push a background_tasks request for `tool_use_id`
     /// into the session's pending-control queue. Returns false when the session
     /// has no live Claude Code child.
     pub fn background_task(&self, session_id: &str, tool_use_id: &str) -> bool {
-        self.push_control(session_id, nekko_harness::PendingControl::BackgroundTask {
-            tool_use_id: tool_use_id.to_string(),
-        })
+        self.push_control(
+            session_id,
+            nekko_harness::PendingControl::BackgroundTask { tool_use_id: tool_use_id.to_string() },
+        )
     }
 
     fn push_control(&self, session_id: &str, ctrl: nekko_harness::PendingControl) -> bool {
@@ -2122,9 +2121,7 @@ impl Turns {
                         }
                         if let Some(hub) = &hub {
                             // names: backward-compat list of non-agent descriptions
-                            let names: Vec<&str> = items.iter()
-                                .filter_map(|i| i["name"].as_str())
-                                .collect();
+                            let names: Vec<&str> = items.iter().filter_map(|i| i["name"].as_str()).collect();
                             let event = json!({
                                 "type": "claude_code_background",
                                 "sessionId": id,
@@ -2140,12 +2137,16 @@ impl Turns {
                     let id_to = session_id.clone();
                     child.on_task_output(move |tool_use_id, chunk| {
                         if let Some(hub) = &hub_to {
-                            hub.publish("agent:event", json!({
-                                "type": "tool_output_chunk",
-                                "sessionId": id_to,
-                                "toolCallId": tool_use_id,
-                                "chunk": chunk,
-                            }), false);
+                            hub.publish(
+                                "agent:event",
+                                json!({
+                                    "type": "tool_output_chunk",
+                                    "sessionId": id_to,
+                                    "toolCallId": tool_use_id,
+                                    "chunk": chunk,
+                                }),
+                                false,
+                            );
                         }
                     });
                     // Publish tool_task_started so the UI card knows a CC task_id.
@@ -2153,20 +2154,21 @@ impl Turns {
                     let id_ts = session_id.clone();
                     child.on_task_started_event(move |tool_use_id, task_id| {
                         if let Some(hub) = &hub_ts {
-                            hub.publish("agent:event", json!({
-                                "type": "tool_task_started",
-                                "sessionId": id_ts,
-                                "toolCallId": tool_use_id,
-                                "taskId": task_id,
-                            }), false);
+                            hub.publish(
+                                "agent:event",
+                                json!({
+                                    "type": "tool_task_started",
+                                    "sessionId": id_ts,
+                                    "toolCallId": tool_use_id,
+                                    "taskId": task_id,
+                                }),
+                                false,
+                            );
                         }
                     });
                     // Register the child's control queue so stop_task / background_task
                     // can inject requests while the child lives.
-                    lock(&self.control_queues).insert(
-                        session_id.clone(),
-                        Arc::downgrade(&child.pending_controls),
-                    );
+                    lock(&self.control_queues).insert(session_id.clone(), Arc::downgrade(&child.pending_controls));
                     slot.session = Some(child);
                 }
                 Err(e) => return fail(&format!("Could not start Claude Code: {e}"), &history),
