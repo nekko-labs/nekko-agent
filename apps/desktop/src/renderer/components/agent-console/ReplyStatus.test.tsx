@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { cssRule, stylesheet } from '../../tests/css.js';
 import { describe, expect, it } from 'vitest';
 import { emptyLiveActivity } from '@nekko-agent/shared';
-import { replyIconState, ReplyStatus } from './ReplyStatus.js';
+import { fmtTurnElapsed, replyIconState, ReplyStatus } from './ReplyStatus.js';
 
 describe('reply measurements', () => {
   it('shows only elapsed time while a run has no token counts', () => {
@@ -40,7 +40,7 @@ describe('reply measurements', () => {
   it('puts the measurements on the line after the sleeping label', () => {
     const html = renderToStaticMarkup(<ReplyStatus streaming={false} status="" elapsed={0} tps={0} out={1300} last={{ out: 1300, tps: 0, secs: 61 }} nextWakeAt={100000 + 13 * 60_000} now={100000} />);
     expect(html).toMatch(/<span class="basis-full" data-reply-sleeping="true">Sleeping · will check in 13 mins<\/span><span[^>]*>1.3k total tokens<\/span>/);
-    expect(html).toContain('· 61s');
+    expect(html).toContain('· 1m 1s');
     const done = renderToStaticMarkup(<ReplyStatus streaming={false} status="" elapsed={0} tps={0} out={0} last={{ out: 1, tps: 0, secs: 1 }} done="Done" />);
     expect(done).toContain('>· 1 total tokens');
     expect(done).not.toContain('basis-full');
@@ -108,7 +108,17 @@ describe('reply status icon', () => {
     expect(html).toContain(state === 'thinking' ? 'reply-thought-bubble' : 'reply-terminal-lines');
     expect(html).not.toContain('pixel-head');
     expect(html).toContain('aria-hidden="true"');
-    expect(html).toContain('334s');
+    expect(html).toContain('5m 34s');
+  });
+
+  it('shows the turn clock in minutes and how long a wait has been quiet', () => {
+    expect(fmtTurnElapsed(48)).toBe('48s');
+    expect(fmtTurnElapsed(572.6)).toBe('9m 33s');
+    expect(fmtTurnElapsed(3840)).toBe('1h 4m');
+    const html = renderToStaticMarkup(<ReplyStatus streaming status="Waiting on 1 background task" elapsed={573} tps={0} out={0} last={null} quiet="Last activity 4m 5s ago" />);
+    expect(html).toContain('9m 33s');
+    expect(html).toContain('· Last activity 4m 5s ago');
+    expect(html).not.toContain('Tool times measure');
   });
 
   it('defaults to the working Nekko', () => {

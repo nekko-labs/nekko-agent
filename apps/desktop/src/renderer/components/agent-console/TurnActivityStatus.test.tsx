@@ -1,9 +1,7 @@
-import React from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { emptyLiveActivity } from '@nekko-agent/shared';
 import type { LiveRun } from '../../liveRuns.js';
-import { TurnActivityStatus, quietFor, turnActivityLabel } from './TurnActivityStatus.js';
+import { quietFor, turnActivityLabel } from './TurnActivityStatus.js';
 
 const call = { id: 't', name: 'bash', input: {} };
 const run = (overrides: Partial<LiveRun> = {}): LiveRun => ({
@@ -51,14 +49,5 @@ describe('whole-turn visibility', () => {
     expect(turnActivityLabel(run({ blocks: [], tools: [] }), undefined, 0, cc)).toBe('Claude Code is ruminating');
     expect(turnActivityLabel(run(), undefined, 0, { worker: 'Nekko', verb: 'percolating' })).toBe('Tools finished · Nekko is percolating');
     expect(turnActivityLabel(run({ generation: { chars: 20, startedAt: 2200, lastAt: 2300 }, blocks: [{ kind: 'text', text: 'x' }] }), undefined, 0, cc)).toBe('Claude Code is responding');
-  });
-  it('labels elapsed time as the whole turn, not the last 1.1 second tool', () => {
-    vi.spyOn(Date, 'now').mockReturnValue(62000);
-    try {
-      const html = renderToStaticMarkup(<TurnActivityStatus run={run()} />);
-      expect(html).toContain('Turn elapsed 1m 1s');
-      expect(html).toContain('Tools finished');
-      expect(html).toContain('Tool times measure individual calls');
-    } finally { vi.restoreAllMocks(); }
   });
 });

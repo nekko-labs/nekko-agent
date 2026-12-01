@@ -37,7 +37,7 @@ import { DictationButton } from './DictationButton.js';
 import { voiceComposer } from '../voiceActions.js';
 import { decideApproval, type ApprovalScope } from './agent-console/approval-decision.js';
 import type { AgentEvent, ChatMessage, SessionSummary, AskAnswer, AskRequest, SecretRequest, AutoQuality, Session, ContextBundle, IndexedFile, ModelInfo, ProviderConfig, SkillDef, PrInfo, QueuePayload, QueuedPrompt } from '@nekko-agent/shared';
-import { CHAT_MODE_LABEL, chatCodeModeSavings, privacyMode, CLAUDE_CODE_PROVIDER_KIND, canOfferSubagent, subagentModelChoice, reportedClaudeCodeContext, DEFAULT_IMAGE_CHAT_PARAMS, pickAutoModel, AUTO_MODEL_ID, matchSkills, modelMediaSupport, mediaSupportNotice, mediaKindOf, estimateTokens, estimateTranscriptTokens, getSessionWorkspaceIds, extractPrUrls, collectSessionPrUrls, detectSessionWorkspace, decodeRate, accumulateDecodeMs, hasResumableProgress, isLocalProvider, cloudProviderAllowed, resolveModelAvailability, claudePlanUsageNotice, estimateCostUSD, getModelPrice, shortLiveStatus, pickAcrossProviders, limitsKeyFor, queueItemPayload, queueItemText, planProgress, usageLimitResetAt } from '@nekko-agent/shared';
+import { CHAT_MODE_LABEL, chatCodeModeSavings, privacyMode, CLAUDE_CODE_PROVIDER_KIND, canOfferSubagent, subagentModelChoice, reportedClaudeCodeContext, DEFAULT_IMAGE_CHAT_PARAMS, pickAutoModel, AUTO_MODEL_ID, matchSkills, modelMediaSupport, mediaSupportNotice, mediaKindOf, estimateTokens, estimateTranscriptTokens, getSessionWorkspaceIds, extractPrUrls, collectSessionPrUrls, detectSessionWorkspace, decodeRate, accumulateDecodeMs, hasResumableProgress, isLocalProvider, cloudProviderAllowed, resolveModelAvailability, claudePlanUsageNotice, estimateCostUSD, getModelPrice, isProjectChat, pickAcrossProviders, limitsKeyFor, queueItemPayload, queueItemText, planProgress, usageLimitResetAt } from '@nekko-agent/shared';
 import type { AutoProviderPick, BootedSimulator, ProviderPool } from '@nekko-agent/shared';
 import { useShallow } from 'zustand/react/shallow';
 import { approvalAfterResult } from './ChatPane.approval.js';
@@ -45,7 +45,7 @@ import { addCreatedSession, useStore } from '../store.js';
 import { useModelCatalogVersion } from '../modelCatalog.js';
 import { SubagentBanner } from './SubagentBanner.js';
 import { useGitStatus } from '../useGitStatus.js';
-import { anchorLiveRun, beginResumedRun, clearLiveRun, engineLost, getLiveRun, onRunOrphaned, takeFinishedRun, useLiveRun, type LiveRun } from '../liveRuns.js';
+import { anchorLiveRun, beginResumedRun, clearLiveRun, engineLost, getLiveRun, lastHeardAt, onRunOrphaned, takeFinishedRun, useLiveRun, type LiveRun } from '../liveRuns.js';
 import { getCachedSession, holdTranscript, loadSession, putCachedSession, withSummaryFields } from '../sessionCache.js';
 import { retryUntilAnswered } from '../retryUntilAnswered.js';
 import { usePaneVisible } from '../paneVisibility.js';
@@ -70,7 +70,8 @@ import type { PendingApproval } from './agent-console/index.js';
 import { SubagentModelControl } from './SubagentModelControl.js';
 import { replyIconState } from './agent-console/ReplyStatus.js';
 import { LiveTurn, producedTokens, useProducedTokens } from './agent-console/LiveTurn.js';
-import { turnActivityLabel } from './agent-console/TurnActivityStatus.js';
+import { quietFor, turnActivityLabel } from './agent-console/TurnActivityStatus.js';
+import { NEKKO_WORKER, useWorkingVerb } from './agent-console/workingVerbs.js';
 import { liveTokenRate } from './agent-console/liveTokenRate.js';
 import { MediaAgentWelcome } from './MediaAgentIntro.js';
 import { ImageModeControls } from './agent-console/ImageModeControls.js';
@@ -139,6 +140,7 @@ import { ShieldCheckIcon } from '../icons.js';
 import { PanelIcon, DownloadIcon, PlusIcon, SearchIcon, CloseIcon, BoltIcon, IncognitoIcon, ThoughtIcon, ListIcon, TerminalIcon, WorktreeIcon, CheckIcon, TrashIcon, UndoIcon } from '../icons.js';
 import { GfSendIcon, GfStopIcon } from '../gentleface-icons.js';
 import { SimulatorStatus, useSimulatorAutoOpen } from './Simulators.js';
+import { ProjectChatContext } from '../simpleMode.js';
 
 /** The wake time is read on watch events; this slow poll only covers a watch the host arms by itself. */
 const WATCH_FALLBACK_POLL_MS = 60_000;
@@ -580,13 +582,13 @@ const LiveUsageChip = memo(function LiveUsageChip({
 });
 
 /**
- * The line under the conversation: what the reply is doing, read off the
- * app-wide fold (so it says the same as the chat's Agent board card), and
- * how long it has been at it.
+ * The line under the conversation, and the reply's only live status: what it
+ * is doing (the observed state `turnActivityLabel` reads off the live run),
+ * how long the turn has run, and how long a wait has been quiet.
  */
 const LiveReplyStatus = memo(function LiveReplyStatus({
-  sessionId, startedAt, backgroundTasks = 0, ...status
-}: Omit<React.ComponentProps<typeof ReplyStatus>, 'status' | 'elapsed'> & { sessionId: string; startedAt: number; backgroundTasks?: number }) {
+  sessionId, startedAt, backgroundTasks = 0, worker, ...status
+}: Omit<React.ComponentProps<typeof ReplyStatus>, 'status' | 'elapsed' | 'quiet'> & { sessionId: string; startedAt: number; backgroundTasks?: number; worker?: string }) {
   const run = useLiveRun(sessionId, !usePaneVisible());
   const [elapsed, setElapsed] = useState(0);
   const [nextWakeAt, setNextWakeAt] = useState<number | null>(null);
@@ -607,17 +609,21 @@ const LiveReplyStatus = memo(function LiveReplyStatus({
     });
     return () => { live = false; off(); };
   }, [sessionId]);
+  // A live run counts before the pane hears its first event (Claude Code's quiet start).
+  const streaming = status.streaming || !!run;
+  const since = startedAt || run?.startedAt || 0;
   useEffect(() => {
-    if (status.streaming && startedAt) setElapsed(Math.round((Date.now() - startedAt) / 1000));
-  }, [status.streaming, startedAt]);
-  useVisibleInterval(() => { if (startedAt) setElapsed(Math.round((Date.now() - startedAt) / 1000)); }, status.streaming ? 500 : null);
-  const liveRate = status.streaming ? liveTokenRate(run) : null;
-  // Agrees with the turn status line: "Starting" or "Writing reply" for half an hour reads as hung or busy
-  // when Claude Code is only waiting on its own background work.
-  const line = run ? turnActivityLabel(run, undefined, backgroundTasks) : '';
-  const label = !status.streaming ? '' : line.startsWith('Waiting on') ? 'Waiting on background tasks'
-    : /^(Starting Claude Code|Running session hooks|Finishing up)$/.test(line) ? line : shortLiveStatus(run?.activity) || 'Working';
-  return <ReplyStatus {...status} tps={liveRate?.rate ?? status.tps} estimatedRate={!!liveRate} status={label} iconState={status.streaming ? replyIconState(run?.activity) : 'idle'} elapsed={status.streaming ? elapsed : 0} nextWakeAt={nextWakeAt} now={now} />;
+    if (streaming && since) setElapsed(Math.round((Date.now() - since) / 1000));
+  }, [streaming, since]);
+  useVisibleInterval(() => { if (since) setElapsed(Math.round((Date.now() - since) / 1000)); setNow(Date.now()); }, streaming ? 500 : null);
+  const liveRate = streaming ? liveTokenRate(run) : null;
+  const verb = useWorkingVerb(run?.startedAt, streaming);
+  // The reply's one status line (the transcript repeats none of it): the same
+  // observed state the steps report, never a guess that a quiet provider hung.
+  const label = streaming && run ? turnActivityLabel(run, undefined, backgroundTasks, { worker: worker ?? NEKKO_WORKER, verb }) : '';
+  const quiet = streaming ? quietFor(label, lastHeardAt(sessionId), now) : '';
+  const iconState = !streaming ? 'idle' : label === 'Thinking' ? 'thinking' : replyIconState(run?.activity);
+  return <ReplyStatus {...status} streaming={streaming} tps={liveRate?.rate ?? status.tps} estimatedRate={!!liveRate} status={label} iconState={iconState} quiet={quiet} elapsed={streaming ? elapsed : 0} nextWakeAt={nextWakeAt} now={now} />;
 });
 
 function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCenter = false, surface = 'full', status, selected, header, cleanStart: cleanStartWanted = false }: {
@@ -888,6 +894,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const [unavailableModel, setUnavailableModel] = useState<string | null>(null);
   const sessionList = useStore((s) => s.sessions);
   const recentModels = useMemo(() => recentModelKeys(sessionList), [sessionList]);
+  // Work on a project shows its steps; a conversation folds them (Settings > Working steps).
+  const workspaceId = session?.workspaceId;
+  const folderChats = useMemo(() => (workspaceId ? sessionList.filter((s) => s.workspaceId === workspaceId).length : 0), [sessionList, workspaceId]);
+  const projectChat = isProjectChat({ repo: git?.repo, changedFiles: changeSummary.files, prs: prs.length, sandboxRepos: session?.sandboxRepos?.length, folderChats });
   // Live telemetry for the subtext under the chat: output tokens, elapsed
   // seconds, and a summary of the last completed reply.
   const [turnOut, setTurnOut] = useState(0);
@@ -3172,7 +3182,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
 
         {surface !== 'composer' && !cleanStart && (
         <div className="relative flex min-h-0 w-full flex-1">
-          <FoldThoughtsContext.Provider value={!isCloudModel || !showThinking}><SubagentParentContext.Provider value={subagentChildren}><SubagentInheritedModelContext.Provider value={delegationDefaultModel ?? (subagentsInherit && modelId && modelId !== AUTO_MODEL_ID ? modelId : undefined)}><WatchSessionContext.Provider value={sessionId}><VirtualTranscript
+          <ProjectChatContext.Provider value={projectChat}><FoldThoughtsContext.Provider value={!isCloudModel || !showThinking}><SubagentParentContext.Provider value={subagentChildren}><SubagentInheritedModelContext.Provider value={delegationDefaultModel ?? (subagentsInherit && modelId && modelId !== AUTO_MODEL_ID ? modelId : undefined)}><WatchSessionContext.Provider value={sessionId}><VirtualTranscript
             ref={transcriptRef}
             rows={rows}
             renderRow={renderRow}
@@ -3225,10 +3235,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                 {/* The reply being written: repaints once a frame on its own. */}
                 {imageMode
                   ? <ImageLiveTurn sessionId={sessionId} streaming={streaming} />
-                  : <LiveTurn sessionId={sessionId} held={held} prs={prs} priorPrUrls={priorPrUrls} onImageClick={setLightbox} pendingCallId={approval?.call.id} backgroundTasks={claudeBackground} worker={claudeCodeChat ? 'Claude Code' : undefined} />}
+                  : <LiveTurn sessionId={sessionId} held={held} prs={prs} priorPrUrls={priorPrUrls} onImageClick={setLightbox} pendingCallId={approval?.call.id} worker={claudeCodeChat ? 'Claude Code' : undefined} />}
                 <LiveReplyStatus
                   sessionId={sessionId}
                   backgroundTasks={claudeBackground}
+                  worker={claudeCodeChat ? 'Claude Code' : undefined}
                   startedAt={turnStart.current}
                   streaming={streaming}
                   tps={tps}
@@ -3357,7 +3368,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
 
               </>
             }
-          /></WatchSessionContext.Provider></SubagentInheritedModelContext.Provider></SubagentParentContext.Provider></FoldThoughtsContext.Provider>
+          /></WatchSessionContext.Provider></SubagentInheritedModelContext.Provider></SubagentParentContext.Provider></FoldThoughtsContext.Provider></ProjectChatContext.Provider>
           {searchOpen && (
             <ChatSearchBar
               key={searchEpoch}

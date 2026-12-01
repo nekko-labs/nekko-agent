@@ -1,0 +1,33 @@
+---
+title: "Smart working steps and one live status line"
+area: chat
+---
+
+# Smart working steps and one live status line
+
+**User intent:** Philip asked (2026-12-01) for three chat changes. Remove the note "Tool times measure individual calls, not the whole reply." everywhere. Stop stating the live status twice: drop the line inside the turn and let the line under the conversation carry the accurate status and the turn's elapsed time. And replace the Simple vs Detailed choice of how much working detail a chat shows with a **Smart** one, made the default: work on a detectable project (existing code, a folder with a repository, something worked on again and again) shows its tool steps, while a conversation (internet research, chatting, questions about the computer such as "how much storage am I using?") minimizes them and shows just the status line.
+
+**Status `[implemented on the desktop and Local Web UI 2026-12-01]`.** Phones unchanged.
+
+## One status line
+
+- The reply's only live status is the line under the conversation (`LiveReplyStatus` → `ReplyStatus`). Its label is `turnActivityLabel`, the observed state the steps report (Running N tools, Thinking, *Nekko is responding*, Waiting on N background tasks, Starting Claude Code, Finishing up, ...), naming the worker ("Claude Code" in a Claude Agent chat). Approval, questions and errors still take its place as before.
+- Its clock is the whole turn, as `48s`, `9m 32s` or `1h 4m`. A quiet wait adds **Last activity 4m 5s ago**.
+- The turn no longer draws its own status line, and a step group no longer draws a live "Thinking" or "Tools finished. Nekko is working…" row: the group headline says what its steps did or are doing.
+
+## Working steps: Smart, Always show, Always fold
+
+Settings > Appearance > **Working steps**, and Customize > Experience under Agent output detail. Kept on this computer (`nekko.workingSteps`); an unset or unknown value is **Smart**, so every install gets Smart from now on.
+
+- **Smart:** a project chat shows its steps exactly as Simple or Detailed does. A conversation folds them: each step group stays closed even while the reply runs, and reasoning rows are out of sight. The group still opens with a click.
+- **Always show:** the behavior before 2026-12-01.
+- **Always fold:** every chat folds, as a conversation does under Smart.
+
+A chat is a project (`isProjectChat`, `packages/shared/src/working-steps.ts`) when any of these holds: its folder is inside a git repository; it has changed files; it has a pull request; its sandbox has repositories; or its folder has three or more chats (`PROJECT_FOLDER_CHATS`), the "consistently worked on" signal. A chat can become a project mid-turn (its first file change), and its steps open from then on.
+
+Simple and Detailed still decide which controls show; Working steps decides only how much of a reply's work is on screen.
+
+## Not done
+
+- The iPhone and Android apps keep their own step display and do not read this setting.
+- Detection does not yet look at what the conversation is about (a code question in a folderless chat stays a conversation).

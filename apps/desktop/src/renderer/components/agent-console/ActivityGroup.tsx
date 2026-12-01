@@ -15,10 +15,8 @@ import { ToolDetail } from './ToolDetail.js';
 import { HoverTip } from '../HoverTip.js';
 import { MemoryCard } from './MemoryCard.js';
 import { ReasoningBlock } from './ReasoningBlock.js';
-import { useShown } from '../../simpleMode.js';
-import { NEKKO_WORKER, workingLine, type Worker } from './workingVerbs.js';
-
-const DEFAULT_WHO: Worker = { worker: NEKKO_WORKER, verb: 'working' };
+import { useShown, useStepsFolded } from '../../simpleMode.js';
+import type { Worker } from './workingVerbs.js';
 
 /** Running dots ahead of a live row's text, in a fixed box so nothing shifts. */
 export const LeadDots = () => <span className="dots dots-lead" aria-hidden="true" />;
@@ -42,10 +40,13 @@ export const ActivityGroup = memo(function ActivityGroup({ items, ...props }: Ac
   // Simple uses the same purpose summary and caret as Expert, minus the
   // reasoning rows (Settings > Simple mode > Reasoning). A turn that only
   // thought draws nothing: its answer follows.
-  const showReasoning = useShown('thinking');
+  // A folded chat (Settings > Working steps) also keeps its steps closed while
+  // the reply runs: the status line under the conversation says what is happening.
+  const folded = useStepsFolded();
+  const showReasoning = useShown('thinking') && !folded;
   if (!showReasoning) {
     const tools = items.filter((item) => item.kind !== 'reasoning');
-    return tools.length ? <ToolActivityGroup items={tools} {...props} /> : null;
+    return tools.length ? <ToolActivityGroup items={tools} {...props} folded={folded} /> : null;
   }
   const parts: React.ReactNode[] = [];
   let tools: Activity[] = [];
@@ -65,12 +66,13 @@ export const ActivityGroup = memo(function ActivityGroup({ items, ...props }: Ac
   return <>{parts}</>;
 });
 
-const ToolActivityGroup = memo(function ToolActivityGroup({ items, streaming = false, toolActivity, pendingCallId, turnRunning = streaming, stateKey = 'group-open', who = DEFAULT_WHO }: { stateKey?: string; items: Activity[]; streaming?: boolean; turnRunning?: boolean; toolActivity?: LiveActivity; pendingCallId?: string; who?: Worker }) {
+const ToolActivityGroup = memo(function ToolActivityGroup({ items, streaming = false, toolActivity, pendingCallId, turnRunning = streaming, stateKey = 'group-open', folded = false }: { stateKey?: string; items: Activity[]; streaming?: boolean; turnRunning?: boolean; toolActivity?: LiveActivity; pendingCallId?: string; who?: Worker; folded?: boolean }) {
   // Open while the turn runs (watching it work is the point), folded away
   // afterwards so a finished transcript reads as answers. Remembered per row,
   // so scrolling a transcript row out of the window and back keeps it as left.
+  // A folded chat stays closed until opened.
   const [openState, setOpen] = useRowState<boolean | null>(stateKey, null);
-  const open = openState ?? (streaming && !items.some(it => it.kind === 'tool' && it.call.name === 'spawn_agent'));
+  const open = openState ?? (!folded && streaming && !items.some(it => it.kind === 'tool' && it.call.name === 'spawn_agent'));
   const tools = items.filter((it): it is Extract<Activity, { kind: 'tool' }> => it.kind === 'tool');
   const toolCount = tools.length;
   const agents = tools.filter((it) => it.call.name === 'spawn_agent');
@@ -94,20 +96,12 @@ const ToolActivityGroup = memo(function ToolActivityGroup({ items, streaming = f
     : isRunningTool(r.step.item, pendingCallId));
   const lastRow = [...rows].reverse().find(rowRunning);
   const iconRow = lastRow ?? rows[rows.length - 1];
-  const tail = items[items.length - 1];
-  const modelActive = streaming && !paused && !pendingCallId && !tools.some((t) => isRunningTool(t))
-    && toolActivity?.steps.at(-1)?.label !== 'Retrying'
-    && (tail?.kind === 'reasoning' || tail?.kind === 'tool');
-  // Only the existing public reasoning event text, never provider carry/metadata.
-  const publicReasoning = modelActive && tail?.kind === 'reasoning' ? tail.text : '';
-  // Who has the floor and a verb for it, not a bare "Waiting for model".
-  const working = workingLine(who);
-  const modelLabel = publicReasoning ? 'Thinking' : working;
+  // The live state (thinking, writing, waiting) is the status line under the
+  // conversation; the group only says what its steps did and are doing.
   const summary = paused
     ? 'Paused until this computer is free'
-    : streaming
-    ? (lastRow ? rowHeadline(lastRow, true) : modelActive ? modelLabel : summarizePurposes(calls))
-    : (toolCount ? summarizePurposes(calls) : 'Thought it through');
+    : streaming && lastRow ? rowHeadline(lastRow, true)
+    : toolCount ? summarizePurposes(calls) : 'Thought it through';
   const ordinary = agents.length === 0 && !watchOnly;
   // The tip lists each group with its count, then lone calls by their purpose.
   const hoverText = [summary, ...rows.flatMap((r) => (r.kind === 'group' ? [`• ${rowHeadline(r, false)} (${r.calls.length})`] : r.step.item.kind === 'tool' ? [`• ${rowHeadline(r, false)}`] : []))].join('\n');
@@ -134,10 +128,6 @@ const ToolActivityGroup = memo(function ToolActivityGroup({ items, streaming = f
         </HoverTip>
         {agents.length === 1 && <SubagentOpenButton call={agents[0].call} />}
       </div>
-      {modelActive && <div className="ml-6 border-l border-line py-1 pl-2 text-ink-soft" data-model-activity>
-        <div className="flex items-center gap-2"><LeadDots /><span>{publicReasoning ? 'Thinking' : toolCount ? `Tools finished. ${working}…` : `${working}…`}</span></div>
-        {publicReasoning && <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap font-sans text-xs leading-relaxed" data-public-reasoning>{publicReasoning}</pre>}
-      </div>}
       {tools.filter((it) => it.call.name === 'remember').map((it) => <MemoryCard key={it.call.id} call={it.call} result={it.result} />)}
       {!open && watchOnly && <WatchThen text={thenSummary(parseWatchCall(lastWatch.call).prompt)} className="pl-10" />}
       {open && (
