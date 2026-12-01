@@ -153,6 +153,7 @@ const CLOUD_SHORTCUTS: { kind: ProviderSetupKind; label: string }[] = [
 const MORE_SHORTCUTS: { kind: ProviderSetupKind; label: string }[] = [
   { kind: 'vertex', label: 'Claude on Vertex AI' },
   { kind: 'ollama-cloud', label: 'Ollama Cloud' },
+  { kind: 'openclaw', label: 'OpenClaw gateway' },
   { kind: 'openai-compat', label: 'OpenAI-compatible' },
 ];
 const LOCAL_SHORTCUTS: { kind: ProviderSetupKind; label: string }[] = [

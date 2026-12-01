@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
-import type { OAuthProvider, OAuthStatus, ProviderConfig, ProviderKind } from '@nekko-agent/shared';
+import React, { useCallback, useEffect, useState } from 'react';
+import type { AppConfigAction, AppConfigStatus, OAuthProvider, OAuthStatus, ProviderConfig, ProviderKind } from '@nekko-agent/shared';
 import { PROVIDER_DEFAULTS, oauthProviderOffered } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
 import { SubscriptionSignIn } from '../SubscriptionSignIn.js';
 import { ProviderChoices } from './ProviderChoices.js';
-import { CLOUD_PROVIDER_PRESETS, KEY_SOURCES, SETUP_LINES, providerSetupDefaults, vertexEndpoint, type ProviderSetupKind } from './providerPresets.js';
+import { KEY_SOURCES, OPENCLAW_GATEWAY, SETUP_LINES, providerSetupDefaults, setupPreset, vertexEndpoint, type ProviderSetupKind } from './providerPresets.js';
+import { OpenClawGatewayNotice, chatEndpointOff } from './OpenClawGatewayNotice.js';
+import { AppConfigDialog } from '../appconfig/AppConfigDialog.js';
 import { CheckIcon } from '../../icons.js';
 import { QuietTabs } from '../primitives/Quiet.js';
 import { KeyFlow, type KeyCheck } from './KeyFlow.js';
@@ -146,12 +148,30 @@ export function AddProvider({
   const [choice, setChoice] = useState<ProviderSetupKind>(startKind ?? (scope === 'cloud' ? 'gemini' : 'ollama'));
   const defaults = providerSetupDefaults(choice);
   const kind = defaults.kind;
-  const preset = choice in CLOUD_PROVIDER_PRESETS ? CLOUD_PROVIDER_PRESETS[choice as keyof typeof CLOUD_PROVIDER_PRESETS] : undefined;
+  const preset = setupPreset(choice);
   const [label, setLabel] = useState(startKind ? providerSetupDefaults(startKind).label : '');
   const [baseUrl, setBaseUrl] = useState(defaults.baseUrl);
   const [googleProject, setGoogleProject] = useState('');
   const [googleLocation, setGoogleLocation] = useState('global');
   const [apiKey, setApiKey] = useState('');
+  // OpenClaw's gateway: what its config says about the chat endpoint, and the
+  // dialog that turns it on (the config writer: diff, backup, undo).
+  const claw = choice === 'openclaw';
+  const [clawStatus, setClawStatus] = useState<AppConfigStatus | null>(null);
+  const [clawDialog, setClawDialog] = useState<AppConfigAction | null>(null);
+  const [answered404, setAnswered404] = useState(false);
+  const refreshClaw = useCallback(() => {
+    window.nekko.appConfigStatus('openclaw').then((s) => {
+      setClawStatus(s);
+      // The gateway's own port, when its config sets one and the address was not changed.
+      const port = s.facts?.gatewayPort;
+      if (port) setBaseUrl((cur) => (cur === OPENCLAW_GATEWAY.baseUrl ? `http://127.0.0.1:${port}/v1` : cur));
+    }, () => setClawStatus(null));
+  }, []);
+  useEffect(() => {
+    if (claw) refreshClaw();
+    else { setClawStatus(null); setAnswered404(false); }
+  }, [claw, refreshClaw]);
   // Where a kind has both a sign-in and an API key (Anthropic, if Claude
   // sign-in is ever offered), the sign-in is the primary path and the key
   // field hides behind a quiet disclosure. ChatGPT is subscription-only, so it
@@ -237,15 +257,26 @@ export function AddProvider({
     baseUrl,
     apiKey: key.trim() || undefined,
     auth: preset || KEY_SOURCES[choice] ? 'apikey' : undefined,
+    customModelId: preset?.customModelId,
     workspaceId: kind === 'anthropic' ? workspaceId.trim() || undefined : undefined,
     enabled: true,
   });
 
   const validInput = (key = apiKey) => {
-    const message = preset && !key.trim() ? `Enter your ${preset.label} API key.`
+    const message = preset && preset.keyRequired !== false && !key.trim() ? `Enter your ${preset.label} API key.`
       : kind === 'vertex' && (!googleProject.trim() || !/^[a-z0-9-]+$/.test(googleProject.trim()) || !/^[a-z0-9-]+$/.test(googleLocation.trim())) ? 'Enter a Google Cloud project ID and a valid location.' : undefined;
     if (message) { setResult({ ok: false, message }); return false; }
     return true;
+  };
+
+  /** A 404 from the gateway means its chat endpoint is off: say that, not the status. */
+  const aware = (check: { ok: boolean; message: string }) => {
+    if (claw && !check.ok && /HTTP 404(?!\d)/.test(check.message)) {
+      setAnswered404(true);
+      return { ok: false, message: 'The gateway answered 404: its chat endpoint is off.' };
+    }
+    if (claw && check.ok) setAnswered404(false);
+    return check;
   };
 
   const test = async () => {
@@ -253,7 +284,7 @@ export function AddProvider({
     setTesting(true);
     setResult(null);
     try {
-      setResult(await window.nekko.testProviderConfig(draft()));
+      setResult(aware(await window.nekko.testProviderConfig(draft())));
     } catch (error) {
       setResult({ ok: false, message: String(error) });
     } finally { setTesting(false); }
@@ -269,9 +300,10 @@ export function AddProvider({
       const config = draft(key);
       const check = await window.nekko.testProviderConfig(config);
       if (!check.ok) {
-        const message = check.message || `Could not connect ${config.label}.`;
+        const shown = aware(check);
+        const message = shown.message || `Could not connect ${config.label}.`;
         if (guided) setKeyCheck({ state: 'failed', message });
-        else { setResult(check); pushToast('error', message); }
+        else { setResult(shown); pushToast('error', message); }
         return;
       }
       await window.nekko.saveProvider(config);
@@ -311,7 +343,7 @@ export function AddProvider({
     <div className={bare ? 'min-w-0' : 'provider-setup-form min-w-0'}>
       <div className="flex min-w-0 flex-col gap-5">
         {!fixedKind && (
-          <ProviderChoices value={claude ? 'anthropic' : choice} onPick={pick} scope={scope} />
+          <ProviderChoices value={claude ? 'anthropic' : choice} onPick={pick} scope={scope} withAgents />
         )}
         {!claude && !bare && (
           <div className="provider-setup-heading">
@@ -397,9 +429,17 @@ export function AddProvider({
         )}
         {plainKeyField && (
           <label className="min-w-0 text-xs font-medium text-ink-soft">
-            API key{optionalKey && !defaults.needsKey ? ' (optional)' : ''}
-            <input className="quiet-field mt-2" type="password" autoComplete="off" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={preset ? `${preset.label} API key` : 'sk-…'} />
+            {preset?.keyLabel ?? 'API key'}{(optionalKey && !defaults.needsKey) || preset?.keyRequired === false ? ' (optional)' : ''}
+            <input className="quiet-field mt-2" type="password" autoComplete="off" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={preset ? preset.keyPlaceholder ?? `${preset.label} API key` : 'sk-…'} />
           </label>
+        )}
+        {claw && (
+          <OpenClawGatewayNotice
+            status={clawStatus}
+            off={chatEndpointOff(clawStatus, answered404)}
+            onEnable={() => setClawDialog('enable-gateway')}
+            onUndo={() => setClawDialog('undo:enable-gateway')}
+          />
         )}
         {oauthProvider && defaults.needsKey && (
           <button
@@ -453,6 +493,16 @@ export function AddProvider({
           </div>
         </div>
       ) : null}
+      {clawDialog && (
+        <AppConfigDialog
+          app="openclaw"
+          action={clawDialog}
+          title={clawDialog === 'enable-gateway' ? "Turn on OpenClaw's chat endpoint" : "Turn off OpenClaw's chat endpoint"}
+          confirm={clawDialog === 'enable-gateway' ? 'Write to OpenClaw' : 'Undo'}
+          onClose={() => setClawDialog(null)}
+          onDone={() => { setAnswered404(false); setResult(null); refreshClaw(); }}
+        />
+      )}
     </div>
   );
 }

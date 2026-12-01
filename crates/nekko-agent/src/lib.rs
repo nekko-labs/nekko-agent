@@ -27,6 +27,7 @@ pub mod types;
 
 pub use http::{AbortController, AbortSignal};
 pub use providers::Io;
+pub use providers::acp_agent::AcpAgentProvider;
 pub use providers::anthropic::AnthropicProvider;
 pub use providers::chatgpt::ChatGptProvider;
 pub use providers::claude_code::ClaudeCodeProvider;
@@ -72,6 +73,7 @@ provider!(AnthropicProvider);
 provider!(OllamaProvider);
 provider!(ChatGptProvider);
 provider!(ClaudeCodeProvider);
+provider!(AcpAgentProvider);
 
 /// Any provider, picked by kind (`createProvider`).
 #[derive(Clone)]
@@ -81,6 +83,7 @@ pub enum AnyProvider {
     Ollama(OllamaProvider),
     ChatGpt(ChatGptProvider),
     ClaudeCode(ClaudeCodeProvider),
+    AcpAgent(AcpAgentProvider),
 }
 
 impl Provider for AnyProvider {
@@ -91,6 +94,7 @@ impl Provider for AnyProvider {
             Self::Ollama(p) => p.config(),
             Self::ChatGpt(p) => p.config(),
             Self::ClaudeCode(p) => p.config(),
+            Self::AcpAgent(p) => p.config(),
         }
     }
 
@@ -101,6 +105,7 @@ impl Provider for AnyProvider {
             Self::Ollama(p) => p.list_models().await,
             Self::ChatGpt(p) => p.list_models().await,
             Self::ClaudeCode(p) => p.list_models().await,
+            Self::AcpAgent(p) => p.list_models().await,
         }
     }
 
@@ -111,6 +116,7 @@ impl Provider for AnyProvider {
             Self::Ollama(p) => p.chat(req),
             Self::ChatGpt(p) => p.chat(req),
             Self::ClaudeCode(p) => p.chat(req),
+            Self::AcpAgent(p) => p.chat(req),
         }
     }
 }
@@ -124,6 +130,7 @@ impl AnyProvider {
             Self::Ollama(p) => p.test().await,
             Self::ChatGpt(p) => p.test().await,
             Self::ClaudeCode(p) => p.test().await,
+            Self::AcpAgent(p) => p.test().await,
         }
     }
 }
@@ -145,6 +152,7 @@ pub fn create_provider_with(config: ProviderConfig, io: Io) -> AnyProvider {
         ProviderKind::Ollama => AnyProvider::Ollama(OllamaProvider::new(config, io)),
         ProviderKind::Chatgpt => AnyProvider::ChatGpt(ChatGptProvider::new(config, io)),
         ProviderKind::ClaudeCode => AnyProvider::ClaudeCode(ClaudeCodeProvider::new(config)),
+        ProviderKind::AcpAgent => AnyProvider::AcpAgent(AcpAgentProvider::new(config)),
         // The Nekko engine's router is OpenAI-compatible on purpose, so chat
         // needs no provider of its own.
         ProviderKind::Openai
@@ -202,5 +210,6 @@ mod tests {
         assert!(matches!(create_provider(config("ollama")), AnyProvider::Ollama(_)));
         assert!(matches!(create_provider(config("chatgpt")), AnyProvider::ChatGpt(_)));
         assert!(matches!(create_provider(config("claude-code")), AnyProvider::ClaudeCode(_)));
+        assert!(matches!(create_provider(config("acp-agent")), AnyProvider::AcpAgent(_)));
     }
 }

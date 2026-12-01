@@ -51,6 +51,7 @@ export function addKindFor(family: AccountFamily): ProviderSetupKind {
   if (family.id === 'openai') return family.providers.some((p) => p.kind === 'chatgpt') ? 'chatgpt' : 'openai';
   if (family.id === 'gemini') return 'gemini';
   if (family.id === 'ollama-cloud') return 'ollama-cloud';
+  if (family.id === 'openclaw') return 'openclaw';
   if (family.id === 'openrouter') return 'openrouter';
   return 'openai-compat';
 }

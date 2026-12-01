@@ -60,7 +60,7 @@ pub fn model_instructions<'a>(
         || provider_id.contains("::")
         || provider_id.ends_with(':')
         || model_id.is_empty()
-        || provider_kind == "claude-code"
+        || nekko_agent::is_external_agent_kind(provider_kind)
     {
         return None;
     }

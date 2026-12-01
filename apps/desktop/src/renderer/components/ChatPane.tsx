@@ -95,6 +95,7 @@ import { promptHistory, recallPrompt, type HistoryCursor } from './agent-console
 import { PERSISTED_INTERRUPTION, shouldShowPersistedInterruption, reconcileInterruptionNotice, describeInterruption, savedTurnFailure, subagentResumeRequest } from './agent-console/interruption.js';
 import { ContinueAtReset } from './agent-console/ContinueAtReset.js';
 import { DockSignIn } from './MonitorsDock.js';
+import { ClaudeSignInAgain } from './claude/ClaudeSignInAgain.js';
 import { SUBSCRIPTION_KINDS } from './providers/AddProvider.js';
 import { cutPrompt, messageCuts, type MessageCuts } from './agent-console/messageCut.js';
 
@@ -848,6 +849,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // A failed reply stays in the transcript with a retry, instead of vanishing
   // with the toast.
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
+  // Who Claude Code signed in as from a Sign-in expired notice's Sign in again,
+  // for the notice it was fixed on; a newer notice starts over (#3782).
+  const [signedInAgain, setSignedInAgain] = useState<{ notice: string; who: string } | null>(null);
   // Seeded from the cached transcript when there is one, so a warm chat opens
   // with its model already chosen instead of settling a render later.
   // (A chat that is not cached waits for its own record, as it always has.)
@@ -2948,6 +2952,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       windowReported={!!selectedModelInfo?.contextLength}
       reported={reportedCtx}
       ringOnly={!expertMode}
+      alignRight={wallWindow}
     />
   ) : null;
   // Privacy Shield is what the strip above the box is for; without it Simple drops it. The Mode button sits under the box.
@@ -3086,9 +3091,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     </div>
   );
 
-  // Suggestions share the Mode row, anchored at its far right.
+  // On the wall, Suggestions sit just before the right-aligned context gauge.
   const showReuseTip = !!reuseOffer && paneShown && canSavePrompt && !streaming && !slashMenuOpen && !attachMenuOpen && !savePrompt;
-  const promptSuggestions = !imageMode && ((expertMode && showSuggest) || showReuseTip) && <div className="composer-suggestions ml-auto flex shrink-0 items-center gap-2 empty:hidden" data-composer-suggestions>
+  const promptSuggestions = !imageMode && ((expertMode && showSuggest) || showReuseTip) && <div className={`composer-suggestions ${wallWindow ? '' : 'ml-auto shrink-0'} flex items-center gap-2 empty:hidden`} data-composer-suggestions>
     {showReuseTip && <PromptReuseTip
       onDismiss={() => { setReuseOffer(null); composerRef.current?.focus(); }}
       onSave={() => { beginSavePrompt('prompt', reuseOffer); setReuseOffer(null); }}
@@ -3275,8 +3280,12 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   // left something behind: the steps it finished are on disk, so
                   // Resume carries on rather than starting the work again.
                   const canResume = canContinueReply;
-                  const interruption = describeInterruption(errorNotice, canResume);
-                  const tone = interruption.paused ? 'var(--warning)' : 'var(--danger)';
+                  const claudeCode = activeProvider?.kind === CLAUDE_CODE_PROVIDER_KIND;
+                  const interruption = describeInterruption(errorNotice, canResume, claudeCode ? 'Claude Code' : activeProvider?.label);
+                  // Signed in again from this notice: what is left is to send the message again.
+                  const signedIn = interruption.signInExpired && signedInAgain?.notice === errorNotice ? signedInAgain : null;
+                  // Signed in again is fixed, not failed: it stops wearing the failure colour.
+                  const tone = signedIn ? 'var(--success)' : interruption.paused ? 'var(--warning)' : 'var(--danger)';
                   // A used-up usage limit with a known reset can carry on by itself then.
                   const now = Date.now();
                   // Only the parent can wake a Claude Code subagent, so its chat asks the parent instead of retrying.
@@ -3303,9 +3312,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                         message the buttons wrapped into a ragged column. */}
                     <div className="flex items-start gap-3">
                       <span className="min-w-0 flex-1 text-ink-soft [overflow-wrap:anywhere]">
-                        <span className="mr-2 font-medium" style={{ color: tone }}>{subagent ? 'Subagent stopped' : interruption.title}</span>
+                        <span className="mr-2 font-medium" style={{ color: tone }}>{subagent ? 'Subagent stopped' : signedIn ? 'Signed in' : interruption.title}</span>
                         {subagent
                           ? `${interruption.reason} Its work so far is saved; its parent chat can resume it.`
+                          : signedIn
+                            ? <span data-notice-signed-in>{signedIn.who ? `Claude Code is signed in as ${signedIn.who}.` : 'Claude Code is signed in.'} Retry sends your message again, approximately {ctx ? ctxUsed.toLocaleString() : 'an unavailable number of'} input context tokens.</span>
                           : <>{interruption.detail} Retrying sends approximately {ctx ? ctxUsed.toLocaleString() : 'an unavailable number of'} input context tokens. Provider caching and billing vary.</>}
                       </span>
                       <button className="shrink-0 rounded-sm p-0.5 text-ink-faint hover:text-ink" title="Dismiss" onClick={() => {
@@ -3320,7 +3331,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                     {/* Retry only fails again until the sign-in is fixed, so the
                         fix sits here: the provider's own sign-in when it has one,
                         otherwise its card in Models (a key or a Claude account). */}
-                    {interruption.signInExpired && activeProvider && !readOnly && (activeProvider.auth === 'subscription' && SUBSCRIPTION_KINDS[activeProvider.kind]
+                    {interruption.signInExpired && !signedIn && activeProvider && !readOnly && (claudeCode
+                      ? <ClaudeSignInAgain provider={activeProvider} onSignedIn={(who) => setSignedInAgain({ notice: errorNotice, who })} />
+                      : activeProvider.auth === 'subscription' && SUBSCRIPTION_KINDS[activeProvider.kind]
                       ? <DockSignIn provider={activeProvider} onSignedIn={() => {}} />
                       : <button className="btn btn-outline shrink-0 px-3 py-0.5 text-2xs" data-notice-fix-sign-in
                           title={`Fix the ${activeProvider.label} sign-in or key in Models`}
@@ -3328,7 +3341,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                           Fix in Models
                         </button>)}
                     {hasPrompt && (
-                      <button className={`btn ${interruption.signInExpired ? 'btn-outline' : 'btn-primary'} shrink-0 px-3 py-0.5 text-2xs`}
+                      <button className={`btn ${interruption.signInExpired && !signedIn ? 'btn-outline' : 'btn-primary'} shrink-0 px-3 py-0.5 text-2xs`}
                         title="Retry using the saved conversation and work" onClick={() => void resumeRun()}>
                         Retry
                       </button>
@@ -3995,13 +4008,16 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                     </button>
                 </div>
               </div>
-                {/* The box's bottom row: the chat's folder, then Mode, with suggestions at the right. */}
+                {/* The box's bottom row: folder and Mode on the left, Suggestions and wall context on the right. */}
                 {!imageMode && <div className="composer-foot-row flex min-w-0 items-center gap-2 border-t border-line px-2 py-1 empty:hidden" data-composer-mode-row>
                   <div className="composer-folders min-w-0">
                     <FolderPicker sessionId={sessionId} session={session} disabled={hasLive} onChange={setSession} selectedSummary />
                   </div>
                   {showMode && <ChatControls session={session} isCloudModel={isCloudModel} modelId={modelId ?? undefined} providerId={providerId} onChange={setSession} toolsInWindow only="mode" />}
-                  {promptSuggestions}
+                  {wallWindow ? <div className="ml-auto flex min-w-0 items-center gap-2 empty:hidden">
+                    {promptSuggestions}
+                    {usageGauge}
+                  </div> : promptSuggestions}
                 </div>}
                 {/* The chat's details: a panel of the composer itself, open or
                     shrunk to the model alone. Simple mode leaves out the

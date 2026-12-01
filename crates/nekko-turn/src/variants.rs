@@ -200,6 +200,9 @@ pub fn compaction_sizes_json(context_window: f64) -> Value {
 /// Why a Claude Agent (`claude-code`) chat is never compacted by Nekko.
 pub const CLAUDE_CODE_COMPACTS: &str = "Claude Code manages this chat's context and compacts it by itself.";
 
+/// Why an agent-app (`acp-agent`) chat is never compacted by Nekko.
+pub const AGENT_APP_COMPACTS: &str = "This app manages its own context and compacts it by itself.";
+
 /// `compactionRefusal(session, provider, offlineAllowed)`: why a chat cannot be compacted.
 pub fn compaction_refusal(
     session: Option<&Value>,
@@ -227,6 +230,9 @@ pub fn compaction_refusal(
     // provider has no model API to write one with.
     if provider.and_then(|p| p.get("kind")).and_then(Value::as_str) == Some("claude-code") {
         return Some(CLAUDE_CODE_COMPACTS);
+    }
+    if provider.and_then(|p| p.get("kind")).and_then(Value::as_str) == Some("acp-agent") {
+        return Some(AGENT_APP_COMPACTS);
     }
     if js::truthy(s.get("offline")) && !offline_allowed {
         return Some("Offline conversations can only be compacted with a local-compatible loopback provider.");

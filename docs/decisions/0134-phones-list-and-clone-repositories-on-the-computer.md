@@ -3,7 +3,7 @@ status: accepted
 date: 2026-12-01
 ---
 
-# 0133. A paired phone may list the computer's connected repositories and clone one onto it
+# 0134. A paired phone may list the computer's connected repositories and clone one onto it
 
 ## Context
 
