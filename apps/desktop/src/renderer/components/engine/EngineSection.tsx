@@ -15,6 +15,7 @@ import { QuietTabs } from '../primitives/index.js';
 import { DownloadsPanel } from './DownloadsPanel.js';
 import { groupDownloads, isActive } from './downloadGroups.js';
 import { EngineServerSettings } from './EngineServerSettings.js';
+import { UseWithOpenClaw } from './UseWithOpenClaw.js';
 import { ModelFolders } from './ModelFolders.js';
 import { DiffusionInstallCard } from './DiffusionInstallCard.js';
 import { AirllmInstallCard, MlxInstallCard } from './MlxInstallCard.js';
@@ -214,6 +215,7 @@ export function EngineSection({
         {!serverOpen && status.resident.length > 0 && <span className="text-xs text-ink-faint">{status.resident.length} loaded</span>}
         <div className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-2">
           {installed && running && <AddressPill address={address} />}
+          {installed && <UseWithOpenClaw />}
           <ServerPowerSwitch
             running={running}
             busy={busy !== null}
