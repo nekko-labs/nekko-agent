@@ -125,7 +125,12 @@ export const ToolShellCard = memo(function ToolShellCard({ call, result, live, f
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [live]);
 
-  const rawOutput = chunks.length > 0 ? chunks.join('') : (result?.output ?? '');
+  // While it runs, what streamed. Once it ends, the fuller of the two: a
+  // foreground command's result holds all of it (the last poll can miss the
+  // end), a backgrounded one's result only says it moved to the background.
+  const streamed = chunks.join('');
+  const finished = result?.output ?? '';
+  const rawOutput = live || streamed.length > finished.length ? streamed : finished;
   const staticOutput = rawOutput.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').replace(/\x1b\][^\x07]*\x07/g, '')
     // Blank lines around it go; the first line's indent stays, as the command printed it.
     .replace(/^(?:[ \t]*\r?\n)+/, '').trimEnd();
