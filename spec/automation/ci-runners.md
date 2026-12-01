@@ -52,6 +52,9 @@ waiting on the user. Below the list, **Completed · N jobs** (N is the runner's 
 opens the same completed rows as the page; each opens to its steps, job log and VM log. A
 runner error ends with an **Open settings** link to the runner's settings sheet.
 
+**Naming a running job** `[implemented 2026-12-01, issue #3830; unit tests and hidden renderer capture against synthetic data; not yet seen with a real runner]`.
+A running slot whose job GitHub had not shown read "Working on A job": the panel's stand-alone label behind the page's prefix, and no name. GitHub has no lookup from runner to job, so nekkod searches recent runs for the runner's name, every 15 s while the VM is busy, and that search can miss (GitHub still catching up, the job past the pages read, a refused request). Now: (1) once found, the job is read again by its id (one request) instead of searching every run; a 404 or another runner's name searches again, and any other refusal is an error; (2) until found, the card shows the name from the runner's own first `<time>: Running job: <name>` line on the VM console (the first 256 KB, complete lines only, control characters dropped, at most 200 characters; the job's own output comes after it, so it cannot rename itself); this name has no link and no actions, which need the job's id; (3) with no name at all, the page reads "Working on a job" and the panel "A job"; (4) a failed lookup shows under the row as "Couldn't look up this job: <reason>", and auth failures stay the runner's error. `SlotView` gains `jobName` and `lookupError`, both only while `job` is unknown. Finished jobs that were never found are #1969.
+
 **Waiting and empty jobs** `[implemented; verified with synthetic runner data, not a live job]`.
 On the page and in the panel, a waiting runner uses the asleep glyph instead of a dot and
 state label. Hover or keyboard focus reveals the state, idle VM count when applicable and
