@@ -10,8 +10,11 @@ export interface ToolCall {
   id: string;
   name: string;
   input: Record<string, unknown>;
-  /** Set when Claude Code ran the call (a Claude Agent chat): shown, never run by Nekko. */
-  executedBy?: 'claude-code';
+  /**
+   * Set when an agent app ran the call (`claude-code`, or the catalog id of an
+   * ACP app such as `opencode`): shown, never run by Nekko.
+   */
+  executedBy?: string;
 }
 
 export interface ToolResult {
@@ -334,6 +337,8 @@ export interface Session {
   /** Explicit dependent work, pinned when Continue as stacked PR is selected. */
   gitStackParent?: { workspaceId: string; url: string; branch: string; sha: string };
   gitWorktrees?: Record<string, { sourceRoot: string; root: string; path: string; branch: string; notice: string }>;
+  /** The repository nekkod found this chat working in (`workspace:chatProject`), kept so lists and synced copies can draw it without asking. */
+  chatProject?: import('./workspace.js').ChatProject;
   /** Additional context folders for this chat; workspaceId remains primary. */
   supportingWorkspaceIds?: string[];
   /**
@@ -374,6 +379,18 @@ export interface Session {
    * idle reap or a restart continues it (`claude --resume`). Set by nekkod.
    */
   claudeCodeSessionId?: string;
+  /**
+   * An agent-app chat's ACP session, with the app (`acpApp`, a catalog id) and
+   * folder (`acpCwd`) it belongs to, so the next turn after an idle reap or a
+   * restart asks the app to bring it back. Set by nekkod.
+   */
+  acpSessionId?: string;
+  acpApp?: string;
+  acpCwd?: string;
+  /** What the app reported when its session started (nekkod): its name and version, and the modes and models it offers. */
+  acpInfo?: { app: string; agent?: { name?: string; version?: string }; modes?: unknown; models?: unknown };
+  /** The agent app's own context figures after its last turn (`used` of `window` tokens), for the gauge. Trusted only while `modelId` matches the chat's. */
+  acpContext?: { used?: number; window?: number; modelId?: string };
   /**
    * A Claude Agent chat's context as Claude Code reported it after its last
    * turn, set by nekkod. `used` is what its last main-thread model call sent

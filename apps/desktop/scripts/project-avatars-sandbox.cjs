@@ -34,7 +34,11 @@ app.whenReady().then(async () => {
       // An icon "in the repo" of one project, drawn here so nothing is fetched.
       const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#2f6f5e"/><path d="M8 22 L16 8 L24 22 Z" fill="#f4e7c5"/></svg>';
       f.bridge.getWorkspaceIcon = async (id) => id === 'w_getsu' ? { dataUrl: 'data:image/svg+xml;base64,' + btoa(svg), file: 'public/favicon.svg' } : null;
-      f.bridge.getChatProject = async (id) => id === 'repo' ? { name: 'nekko-agent', workspaceId: null, icon: { dataUrl: 'data:image/svg+xml;base64,${nestedIcon}', file: '.github/icon.svg' } } : null;
+      const nekko = { dataUrl: 'data:image/svg+xml;base64,${nestedIcon}', file: '.github/icon.svg' };
+      // A monorepo whose icon lives in an app, guessed from the chat's title.
+      const hg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#3b3f8f"/><path d="M9 8v16M23 8v16M9 16h14" stroke="#fff" stroke-width="3"/></svg>';
+      f.bridge.getChatProject = async (id) => id === 'repo' ? { name: 'nekko-agent', workspaceId: null, icon: nekko }
+        : id === 'titled' ? { name: 'hypergate', workspaceId: null, icon: { dataUrl: 'data:image/svg+xml;base64,' + btoa(hg), file: 'apps/web/public/favicon.svg' }, fromTitle: true } : null;
       const workspaces = [
         { id: 'w_code', name: 'code', path: '/code', addedAt: 4 },
         { id: 'w_getsu', name: 'getsu', path: '/code/getsu', addedAt: 1, repo: { provider: 'github', fullName: 'nekko-labs/getsu' } },
@@ -54,7 +58,10 @@ app.whenReady().then(async () => {
         chat('b', 'Diagnose failed build', 'w_kallarity', 'p_work'),
         chat('c', 'Audit sandbox policy', undefined, 'p_client', { sandboxRepos: [{ provider: 'github', fullName: 'nekko-labs/getsu', cloneUrl: '', webUrl: '' }] }),
         chat('d', 'Fix the doctor search filters', 'w_findadoc', 'p_work'),
-        ...(${!!nested} ? [chat('repo', 'Fix chat repo detection', 'w_code', 'p_work'), chat('folder', 'Organize code folders', 'w_code', 'p_personal')].map((r, i) => ({ ...r, updatedAt: t + i })) : []),
+        ...(${!!nested} ? [chat('repo', 'Fix chat repo detection', 'w_code', 'p_work'), chat('folder', 'Organize code folders', 'w_code', 'p_personal'),
+          chat('titled', 'hypergate add n8n to the catalog', 'w_code', 'p_work'),
+          // Another computer's chat: only what it kept travels with it.
+          chat('synced', 'nekko agent compact plan modes', 'w_elsewhere', 'p_personal', { home: { deviceId: 'd2', device: 'gomi' }, chatProject: { name: 'nekko-agent', workspaceId: 'w_elsewhere', icon: nekko } })].map((r, i) => ({ ...r, updatedAt: t + i })) : []),
       );
       f.records.forEach(f.putCachedSession);
       const sum = (r) => ({ ...r, messages: undefined, messageCount: 2, exchangeCount: 2, transcriptTokens: 0, stalled: false, recentTurns: [], prUrls: [], imageCount: 0, lastReplyAt: r.updatedAt });
@@ -83,6 +90,16 @@ app.whenReady().then(async () => {
       await sleep(500);
       await check('the tip names the project', `document.querySelector('[data-project-tip]').textContent.includes('${nested === 'before' ? 'code' : 'nekko-agent'}')`);
       if (nested !== 'before') await check('the unsaved repo does not offer to start a chat in the parent folder', "!document.querySelector('[data-project-icon-prompt]')");
+      if (nested !== 'before') {
+        await run(`${repo}.querySelector('[data-project-avatar]').click()`); await sleep(300);
+        await check('a title naming a monorepo shows its app icon', `!!${row('hypergate add n8n to the catalog')}?.querySelector('img[data-project-icon="apps/web/public/favicon.svg"]')`);
+        await check('a synced chat shows the icon it kept', `!!${row('nekko agent compact plan modes')}?.querySelector('[aria-label="Project: nekko-agent"] img[data-project-icon=".github/icon.svg"]')`);
+        await shot('after-rows', { x: 0, y: 0, width: 420, height: 620 });
+        await run(`${row('hypergate add n8n to the catalog')}.querySelector('[data-project-avatar]').click()`); await sleep(500);
+        await check('the tip says the title named it', "document.querySelector('[data-project-tip]').textContent.includes('title names')");
+        await shot('after-title-tip', { x: 0, y: 0, width: 720, height: 420 });
+        throw 'done';
+      }
       await shot(`${nested}-repo-tooltip`, { x: 0, y: 0, width: 720, height: 420 });
       throw 'done';
     }

@@ -329,6 +329,34 @@ pub fn cli_link_dir() -> PathBuf {
     }
 }
 
+/// The link directory a desktop daemon serving `data_dir` may publish to, or
+/// `None` when it must leave the link alone.
+///
+/// The link is shared: every `nekko-agent` on the machine reads the same file.
+/// A desktop daemon on some other data directory (a development app from a
+/// worktree, an end-to-end test) that wrote the default link would replace the
+/// real app's address, token and pid with its own. When it exits, the CLI
+/// judges the app gone and is locked out of it until the app republishes
+/// (#3803). So publish when the launcher chose the link directory
+/// (`NEKKO_DATA_DIR`), or when the default link directory is this daemon's own
+/// data directory.
+pub fn cli_link_target(data_dir: &Path) -> Option<PathBuf> {
+    if std::env::var_os("NEKKO_DATA_DIR").is_some_and(|d| !d.is_empty()) {
+        return Some(cli_link_dir());
+    }
+    let dir = cli_link_dir();
+    same_dir(&dir, data_dir).then_some(dir)
+}
+
+/// Whether two paths name the same directory, comparing canonical forms when
+/// both exist (case, `..`, links) and the paths as given otherwise.
+fn same_dir(a: &Path, b: &Path) -> bool {
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    }
+}
+
 /// Write (or clear) the address and token the CLI should use by default, `0600`:
 /// it carries a bearer token for an endpoint that can run shell commands.
 pub fn write_cli_link(dir: &Path, link: &Value) {

@@ -11,7 +11,10 @@ use crate::gitguard::{harden_git_command, hardened_git_env, touches_git_config};
 use crate::guardrails::{Action, NOT_READ_ONLY, Severity, classify_command_scoped, default_guardrails};
 use crate::js;
 use crate::nodefs;
-use crate::sandbox::{asks_everything, assert_readable, assert_writable, first_workspace, process_cwd, resolve_path};
+use crate::sandbox::{
+    asks_everything, assert_readable, assert_writable, first_workspace, process_cwd, resolve_path,
+    strip_doubled_workspace_prefix,
+};
 use crate::search::{glob_files, grep_files};
 use crate::secrets::{Secrets, StreamRedactor};
 use serde_json::Value;
@@ -88,8 +91,16 @@ async fn record_original(ctx: &ToolContext, path: &str) -> Result<(), String> {
 }
 
 fn read_file(call: &ToolCall, ctx: &ToolContext) -> Outcome {
+    let raw_path = arg(call, "path").and_then(|v| v.as_str()).unwrap_or_default();
     let p = resolve_path(arg(call, "path"), ctx)?;
     assert_readable(&p, ctx)?;
+    let (p, path_note) = match strip_doubled_workspace_prefix(&p, raw_path, ctx, false) {
+        Some((stripped, note)) => {
+            assert_readable(&stripped, ctx)?;
+            (stripped, note)
+        }
+        None => (p, String::new()),
+    };
     if !nodefs::exists(&p) {
         return Ok(ToolResult::err(call, format!("File not found: {p}")));
     }
@@ -139,7 +150,7 @@ fn read_file(call: &ToolCall, ctx: &ToolContext) -> Outcome {
         } else {
             selected
         };
-        return Ok(ToolResult::ok(call, output));
+        return Ok(ToolResult::ok(call, format!("{path_note}{output}")));
     }
     if big {
         // Enough bytes for READ_CAP characters of any width.
@@ -147,7 +158,7 @@ fn read_file(call: &ToolCall, ctx: &ToolContext) -> Outcome {
         return Ok(ToolResult::ok(
             call,
             format!(
-                "{}\n\u{2026}(truncated: the file is {} MB; use start_line and end_line to read later lines)",
+                "{path_note}{}\n\u{2026}(truncated: the file is {} MB; use start_line and end_line to read later lines)",
                 js::slice16(&head, READ_CAP),
                 size / (1024 * 1024)
             ),
@@ -157,11 +168,11 @@ fn read_file(call: &ToolCall, ctx: &ToolContext) -> Outcome {
         call,
         if js::len16(&content) > READ_CAP {
             format!(
-                "{}\n\u{2026}(truncated; use start_line and end_line to read later lines)",
+                "{path_note}{}\n\u{2026}(truncated; use start_line and end_line to read later lines)",
                 js::slice16(&content, READ_CAP)
             )
         } else {
-            content
+            format!("{path_note}{content}")
         },
     ))
 }
@@ -172,8 +183,16 @@ fn dirname(p: &str) -> String {
 }
 
 async fn write_file(call: &ToolCall, ctx: &ToolContext) -> Outcome {
+    let raw_path = arg(call, "path").and_then(|v| v.as_str()).unwrap_or_default();
     let p = resolve_path(arg(call, "path"), ctx)?;
     assert_writable(&p, ctx)?;
+    let (p, path_note) = match strip_doubled_workspace_prefix(&p, raw_path, ctx, true) {
+        Some((stripped, note)) => {
+            assert_writable(&stripped, ctx)?;
+            (stripped, note)
+        }
+        None => (p, String::new()),
+    };
     if !write_approved(call, ctx, &p, "Write").await {
         return Ok(ToolResult::err(call, "Write not approved by user."));
     }
@@ -182,7 +201,7 @@ async fn write_file(call: &ToolCall, ctx: &ToolContext) -> Outcome {
     // String(a.content ?? '')
     let content = if js::nullish(arg(call, "content")) { String::new() } else { js::to_string(arg(call, "content")) };
     nodefs::write_utf8(&p, &content)?;
-    Ok(ToolResult::ok(call, format!("Wrote {p} ({} bytes)", js::len16(&content))))
+    Ok(ToolResult::ok(call, format!("{path_note}Wrote {p} ({} bytes)", js::len16(&content))))
 }
 
 /// Approve a new file a host tool will write later (a clip still being
@@ -225,8 +244,16 @@ pub async fn save_new_file(
 }
 
 async fn edit_file(call: &ToolCall, ctx: &ToolContext) -> Outcome {
+    let raw_path = arg(call, "path").and_then(|v| v.as_str()).unwrap_or_default();
     let p = resolve_path(arg(call, "path"), ctx)?;
     assert_writable(&p, ctx)?;
+    let (p, path_note) = match strip_doubled_workspace_prefix(&p, raw_path, ctx, false) {
+        Some((stripped, note)) => {
+            assert_writable(&stripped, ctx)?;
+            (stripped, note)
+        }
+        None => (p, String::new()),
+    };
     if !nodefs::exists(&p) {
         return Ok(ToolResult::err(call, format!("File not found: {p}")));
     }
@@ -247,7 +274,7 @@ async fn edit_file(call: &ToolCall, ctx: &ToolContext) -> Outcome {
         nodefs::write_utf8(&p, &updated)?;
         return Ok(ToolResult::ok(
             call,
-            format!("Edited {p} ({} replacements)", call.input["edits"].as_array().map_or(0, Vec::len)),
+            format!("{path_note}Edited {p} ({} replacements)", call.input["edits"].as_array().map_or(0, Vec::len)),
         ));
     }
     // `cur.split(old_string)`: undefined splits nothing off; anything else is
@@ -271,18 +298,27 @@ async fn edit_file(call: &ToolCall, ctx: &ToolContext) -> Outcome {
     // Preserve legacy coercion for explicitly supplied replacement values.
     let new = js::to_string(arg(call, "new_string"));
     nodefs::write_utf8(&p, &js::replace_first(&cur, &old, &new))?;
-    Ok(ToolResult::ok(call, format!("Edited {p}")))
+    Ok(ToolResult::ok(call, format!("{path_note}Edited {p}")))
 }
 
 fn list_dir(call: &ToolCall, ctx: &ToolContext) -> Outcome {
+    let raw_path = arg(call, "path").and_then(|v| v.as_str()).unwrap_or_default();
     let p = resolve_path(arg(call, "path"), ctx)?;
     assert_readable(&p, ctx)?;
+    let (p, path_note) = match strip_doubled_workspace_prefix(&p, raw_path, ctx, false) {
+        Some((stripped, note)) => {
+            assert_readable(&stripped, ctx)?;
+            (stripped, note)
+        }
+        None => (p, String::new()),
+    };
     if !nodefs::exists(&p) {
         return Ok(ToolResult::err(call, format!("Directory not found: {p}")));
     }
     let entries: Vec<String> =
         nodefs::read_dir(&p)?.into_iter().map(|e| if e.is_dir { format!("{}/", e.name) } else { e.name }).collect();
-    Ok(ToolResult::ok(call, if entries.is_empty() { "(empty)".to_string() } else { entries.join("\n") }))
+    let listing = if entries.is_empty() { "(empty)".to_string() } else { entries.join("\n") };
+    Ok(ToolResult::ok(call, format!("{path_note}{listing}")))
 }
 
 fn glob(call: &ToolCall, ctx: &ToolContext) -> Outcome {
@@ -344,6 +380,20 @@ async fn bash(call: &ToolCall, ctx: &ToolContext) -> Outcome {
     } else {
         Ok(ctx.default_cwd.clone().or_else(|| first_workspace(ctx).map(str::to_string)).unwrap_or_else(process_cwd))
     };
+    // A cwd that repeats the workspace folder's name (`cwd: "my-app"` inside
+    // `.../my-app`) means the workspace itself, as for the file tools (#3829).
+    // Settled before the guardrail scope, so approvals see the real folder.
+    let mut cwd_note = String::new();
+    let cwd = cwd.map(|c| {
+        let raw = arg(call, "cwd").and_then(Value::as_str).unwrap_or_default();
+        match strip_doubled_workspace_prefix(&c, raw, ctx, false) {
+            Some((stripped, note)) if !raw.is_empty() => {
+                cwd_note = note;
+                stripped
+            }
+            _ => c,
+        }
+    });
     let scope = crate::delete_guard::scope_for(ctx, cwd.clone().ok());
     let decision = classify_command_scoped(&command, rules, Dialect::host(), &scope);
     // "Not a read-only command" says nothing the prompt's own wording does not.
@@ -440,10 +490,17 @@ async fn bash(call: &ToolCall, ctx: &ToolContext) -> Outcome {
             if outcome.stdout.is_empty() && outcome.stderr.is_empty() {
                 log_text("(no output)\n");
             }
-            ToolResult::ok(call, if output.is_empty() { "(no output)" } else { output })
+            let output = if output.is_empty() { "(no output)" } else { output };
+            ToolResult::ok(call, format!("{cwd_note}{output}"))
+        }
+        // A missing cwd makes the spawn itself fail as "spawn <shell> ENOENT",
+        // which reads as the shell or the program being missing. Say what is.
+        Some(Failure::Error(message)) if message.contains("ENOENT") && !nodefs::exists(&cwd) => {
+            log_text("[command failed]\n");
+            ToolResult::err(call, format!("{cwd_note}Directory not found: {cwd}"))
         }
         Some(Failure::Error(message)) => {
-            let output = format!("Command failed: {message}\n{}{}", outcome.stdout, outcome.stderr);
+            let output = format!("{cwd_note}Command failed: {message}\n{}{}", outcome.stdout, outcome.stderr);
             log_text("[command failed]\n");
             ToolResult::err(call, js::slice16(&output, cap))
         }

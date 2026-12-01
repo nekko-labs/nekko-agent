@@ -4,7 +4,7 @@ import { GfIcon, WorkflowIcon } from '../../gentleface-icons.js';
 import { useStore } from '../../store.js';
 
 const tools: Record<TurnStrategy['tools'], string> = { code: 'Code mode', list: 'Tool list', none: 'No tools', 'claude-code': 'Claude Code', 'acp-agent': 'Agent app' };
-const orchestra = { direct: 'Direct', coordinator: 'Orchestration', worker: 'Worker', external: 'Own harness' };
+const orchestra = { direct: 'Direct', coordinator: 'Orchestration', worker: 'Worker', external: 'Managed by Claude Code' };
 const reasons = {
   'not-needed': 'not needed',
   requested: 'requested',
@@ -33,7 +33,7 @@ export function strategyMetrics(s: TurnStrategy, providerLabel?: string): [strin
   const rows: [string, string, string?][] = [];
   const count = s.toolCount === undefined ? '' : ` · ${s.toolCount}${s.codeTools ? ` + ${s.codeTools} in code` : ''}`;
   rows.push(['Tools', tools[s.tools] + count]);
-  rows.push(['Role', orchestra[s.orchestration] + (s.reason ? ` · ${reasons[s.reason]}` : '')]);
+  rows.push(['Role', (s.orchestration === 'external' && s.tools === 'acp-agent' ? 'Managed by the agent app' : orchestra[s.orchestration]) + (s.reason ? ` · ${reasons[s.reason]}` : '')]);
   if (s.route) {
     const r = s.route;
     const fusion = r.fusion && FUSION_STRATEGIES.find((f) => f.id === r.fusion)?.label;

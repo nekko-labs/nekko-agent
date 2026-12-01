@@ -3607,6 +3607,19 @@ impl ToolRunner for TurnTools {
         let texts = taken.ok().and_then(Result::ok).unwrap_or_default();
         lock(&self.shared.steering).extend(texts.iter().map(|t| Turns::steering_message(t)));
     }
+
+    /// The live plan's active step, else its first pending one (#3864).
+    fn open_plan_step(&self) -> Option<String> {
+        open_plan_step(lock(&self.session).get("agentPlan")?.as_array()?)
+    }
+}
+
+/// The title of a plan's active step, else its first pending one.
+fn open_plan_step(plan: &[Value]) -> Option<String> {
+    let titled = |status: &str| {
+        plan.iter().find(|s| str_at(s, "status") == Some(status)).and_then(|s| str_at(s, "title")).map(str::to_string)
+    };
+    titled("active").or_else(|| titled("pending"))
 }
 
 impl TurnTools {
@@ -4941,6 +4954,16 @@ mod strategy_metrics_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_open_plan_step_is_the_active_one_else_the_first_pending() {
+        let step = |status: &str, title: &str| json!({ "id": title, "status": status, "title": title });
+        let plan = [step("done", "a"), step("pending", "b"), step("active", "c"), step("pending", "d")];
+        assert_eq!(open_plan_step(&plan).as_deref(), Some("c"));
+        assert_eq!(open_plan_step(&plan[..2]).as_deref(), Some("b"));
+        assert_eq!(open_plan_step(&[step("done", "a"), step("skipped", "b")]), None);
+        assert_eq!(open_plan_step(&[]), None);
+    }
 
     #[tokio::test]
     async fn a_tool_results_pictures_leave_the_event_as_blob_references() {

@@ -1,0 +1,23 @@
+# DeepSeek Harness overlay for the head-to-head (agent_bench.py): one local
+# OpenAI-compatible provider whose address and model come from the environment,
+# made the agent's default model. Used with `dsh headless --patch <this file>`.
+- id: llm-pi-ai
+  config:
+    providers:
+      bench:
+        displayName: Bench runtime
+        api: openai-completions
+        baseURL: !!js process.env.DSH_BENCH_BASE_URL
+        apiKeyEnv: DSH_BENCH_API_KEY
+        defaultContextWindow: 65536
+        defaultMaxTokens: 8192
+        models:
+          - id: !!js process.env.DSH_BENCH_MODEL
+            name: !!js process.env.DSH_BENCH_MODEL
+            contextWindow: 65536
+            maxTokens: 8192
+            input: [text]
+- id: agent-default-model
+  config:
+    provider: bench
+    model: !!js process.env.DSH_BENCH_MODEL

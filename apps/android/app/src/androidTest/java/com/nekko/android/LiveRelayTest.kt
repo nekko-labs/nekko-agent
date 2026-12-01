@@ -16,6 +16,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -124,7 +125,9 @@ class LiveRelayTest {
             waitFor(hasText("Here uses more context"))
             shot("4-subagent-choice")
             tap(hasText("In a subagent"))
-            waitFor(hasText("Do this in a subagent, then report back:", substring = true), 30_000)
+            // On CI's 320x640 screen the reply arrives and scrolls the delegated message out of the
+            // few lines the transcript shows (#3838): scroll back to it rather than expect it in view.
+            waitForInTranscript(hasText("Do this in a subagent, then report back:", substring = true), 30_000)
             Thread.sleep(3_000)
             waitGone(hasContentDescription("Stop"), 30_000)
             shot("4-subagent-sent")
@@ -156,6 +159,8 @@ class LiveRelayTest {
             send("ask me which platform")
             waitFor(hasText("Which platform should I build first?"), 30_000)
             shot("6b-question")
+            // The keyboard from typing the prompt covers the card's Submit on a 320x640 screen (#3838).
+            hideKeyboard(scenario)
             tap(hasText("iOS"))
             tap(hasText("Submit"))
             waitGone(hasText("Which platform should I build first?"), 15_000)
@@ -252,6 +257,24 @@ class LiveRelayTest {
             // What was on screen instead, for runs whose screenshots aren't at hand.
             val screen = runCatching { compose.onAllNodes(isRoot(), useUnmergedTree = true).printToString(maxDepth = 40) }.getOrElse { it.toString() }
             throw AssertionError("never saw ${matcher.description}; on screen:\n$screen", e)
+        }
+    }
+
+    /**
+     * [waitFor] for a chat message: the transcript is a lazy list, so a message scrolled out of
+     * view is not on screen at all. Each try scrolls every list that can scroll to an item to the
+     * first one matching, so a small screen finds the message the same as a tall one.
+     */
+    private fun waitForInTranscript(matcher: SemanticsMatcher, timeoutMs: Long) {
+        try {
+            compose.waitUntil(timeoutMs) {
+                compose.onAllNodes(hasScrollToIndexAction()).fetchSemanticsNodes().indices.any { i ->
+                    runCatching { compose.onAllNodes(hasScrollToIndexAction())[i].performScrollToNode(matcher) }.isSuccess
+                } && compose.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+        } catch (e: ComposeTimeoutException) {
+            waitFor(matcher, 0)
+            throw e
         }
     }
 

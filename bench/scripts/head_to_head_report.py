@@ -8,14 +8,15 @@ Every number comes from the named run folders' manifest.json / raw.jsonl.
 from __future__ import annotations
 
 import json
+import os
 import statistics
 import sys
 from collections import defaultdict
 from pathlib import Path
 
 RUNTIME_LABEL = {"nekko": "Nekko engine", "ollama": "Ollama", "lmstudio": "LM Studio", "llama-server": "llama-server (ref)",
-                 "llama-server-mtp": "llama-server + MTP draft (what-if)"}
-HARNESS_LABEL = {"nekko": "Nekko Agent", "openclaw": "OpenClaw"}
+                 "llama-server-mtp": "llama-server + MTP draft (what-if)", "vllm": "vLLM (4-bit safetensors)"}
+HARNESS_LABEL = {"nekko": "Nekko Agent", "openclaw": "OpenClaw", "dsh": "DeepSeek Harness"}
 
 
 def f(x, nd=1):
@@ -40,7 +41,7 @@ def tier1(run: Path) -> str:
     return "\n".join(lines)
 
 
-NEKKO_USAGE = Path.home() / ".nekko/nekko-agent/usage.jsonl"
+NEKKO_USAGE = Path(os.environ.get("NEKKO_BENCH_DATA_DIR", Path.home() / ".nekko/nekko-agent")) / "usage.jsonl"
 
 
 def nekko_session_usage(sessions: set[str]) -> dict[str, dict]:
@@ -75,7 +76,7 @@ def tier2(run: Path) -> str:
             u = usage.get(r.get("session") or "")
             r["model_calls"], r["tokens_in"], r["tokens_out"] = (u["calls"], u["in"], u["out"]) if u else (None, None, None)
         else:
-            r["model_calls"] = r.get("assistant_turns")
+            r["model_calls"] = r.get("assistant_turns") or r.get("model_calls")
     cells: dict[tuple[str, str], list[dict]] = defaultdict(list)
     for r in rows:
         cells[(r["harness"], r["runtime"])].append(r)

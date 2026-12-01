@@ -44,7 +44,7 @@ describe('TurnStrategyRow', () => {
       ['Runs in', 'Worktree'],
     ]);
     expect(strategyMetrics(claude)).toEqual([
-      ['Tools', 'Claude Code'], ['Role', 'Own harness'], ['Model', 'claude-opus-5-5'], ['Provider', 'cc'], ['Sub-agents', 'sonnet'],
+      ['Tools', 'Claude Code'], ['Role', 'Managed by Claude Code'], ['Model', 'claude-opus-5-5'], ['Provider', 'cc'], ['Sub-agents', 'sonnet'],
     ]);
   });
 });

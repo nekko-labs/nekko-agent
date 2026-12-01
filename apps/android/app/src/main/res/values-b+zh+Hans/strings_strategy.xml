@@ -10,4 +10,7 @@
     <string name="strategy_coordinator">编排</string>
     <string name="strategy_worker">执行代理</string>
     <string name="strategy_external">Claude Code 自行管理其工具。</string>
+    <string name="strategy_model">模型：%1$s</string>
+    <string name="strategy_subagent_model">计划的子代理模型：%1$s</string>
+    <string name="strategy_deferred">委派时选择</string>
 </resources>

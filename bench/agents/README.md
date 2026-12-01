@@ -73,7 +73,7 @@ both providers are disabled on the benchmark machine, so those cells are not run
 ```
 python bench/scripts/runtime_bench.py --model qwen3.8-27b
 python bench/scripts/runtime_bench.py --model gemma-4-e4b
-python bench/scripts/agent_bench.py --model qwen3.8-27b --reps 3
+python bench/scripts/agent_bench.py --model qwen3.8-27b --reps 3 \n    --cells nekko@nekko openclaw@nekko dsh@nekko openclaw@ollama dsh@ollama openclaw@lmstudio dsh@lmstudio openclaw@vllm dsh@vllm
 python bench/scripts/agent_bench.py --model gemma-4-e4b --reps 3
 
 # what-if: the engine's llama-server with the model's MTP draft head (Qwen3.8 only)
@@ -93,6 +93,30 @@ Prerequisites:
 - The two Ollama models were created from the Modelfiles described in
   `runtimes.py` (`FROM <gguf>`, `PARAMETER num_ctx 65536`).
 - `lms` is on PATH. The script starts LM Studio's server on port 1338.
+- **vLLM** (`--runtimes ... vllm`, cells `...@vllm`): Docker Desktop with the
+  NVIDIA runtime, the `vllm/vllm-openai:v0.34.0` image (`VLLM_IMAGE` to change
+  it), and the weights already downloaded under `~/.cache/vllm-bench/hf`
+  (`VLLM_HF_HOME`), for example
+  `HF_HOME=~/.cache/vllm-bench/hf uvx --from huggingface_hub hf download <repo>`.
+  vLLM cannot serve these GGUFs, so it runs the closest 4-bit safetensors build
+  named in `runtimes.py` (`vllm`): not the same bytes as the other runtimes.
+  Everything else is vLLM's default except the context, its tool-call and
+  reasoning parsers, and `--max-num-seqs 16` for Qwen3.8. Stopping it also drops
+  Docker's WSL page cache, which otherwise holds about 10 GB of RAM.
+- **DeepSeek Harness** (cells `dsh@...`): the desktop app installed (its `dsh`
+  CLI, `DSH_EXE` to point elsewhere). Runs `dsh headless` from its own home
+  (`DSH_BENCH_HOME`, a temp folder by default, never the user's), with its
+  session telemetry off (`DSH_TELEMETRY_MODE=DISABLED`), through the overlay
+  `bench/agents/dsh-bench-patch.yml`, which adds one OpenAI-compatible provider
+  pointed at the runtime under test. Token totals come from its session
+  projection, since its events carry none.
+- **Measuring a build other than the running app:** set `NEKKO_BENCH_ENDPOINT`
+  (a JSON file with that daemon's `url` and `token`), `NEKKO_BENCH_DATA_DIR`
+  (its data directory) and `NEKKO_ENGINE_PORT` (its engine port).
+
+Article charts (inline SVG for MDX, built from run folders):
+`python bench/scripts/article_charts.py tier1 <run> tg128|pp2048 "<caption>"` and
+`python bench/scripts/article_charts.py tier2 <run> [<run> ...] median|pass "<caption>"`.
 
 Results go to `bench/runs/<stamp>-alex-runtimes-<model>/` and
 `bench/runs/<stamp>-agents-<model>/`:
