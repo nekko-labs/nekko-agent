@@ -49,6 +49,9 @@ public enum Channels {
     public static let workspaceList = "workspace:list"
     public static let workspaceAddByPath = "workspace:addByPath"
     public static let workspaceRemove = "workspace:remove"
+    /// The connected GitHub / GitLab repositories (a Read, optional search), and cloning one (a Change, decision 0133).
+    public static let reposList = "repos:list"
+    public static let reposClone = "repos:clone"
     public static let appInfo = "app:info"
     /// Service discovery is Read; updater reads additionally require the owner's opt-in.
     public static let serviceStatus = "service:status"
@@ -142,13 +145,13 @@ public enum Channels {
     /// A provider added or switched from the phone (`PHONE_PROVIDER_CHANGE_CHANNELS`): change class, with a proof.
     public static let providersChange: Set<String> = [providersSaveSealed, providersSetEnabled]
     /// Every change-class channel the phone calls (`PHONE_CHANGE_CHANNELS`): signed, so Face ID or the passcode is asked.
-    public static let change: Set<String> = gitChange.union(filesChange).union(terminalChange).union(providersChange).union(serviceChange).union([workspaceAddByPath, workspaceRemove, sessionSetSupportingWorkspaces, chatGenerateImage])
+    public static let change: Set<String> = gitChange.union(filesChange).union(terminalChange).union(providersChange).union(serviceChange).union([workspaceAddByPath, workspaceRemove, reposClone, sessionSetSupportingWorkspaces, chatGenerateImage])
 
     public static let all = [
         chatGenerateImage, engineModels,
         settingsGet, settingsUpdate, providersList, modelsList, sessionsSummaries, sessionsFinderText, sessionCreate, sessionGet, sessionPhoto, attachmentUpload,
         sessionSetOptions, sessionSetSupportingWorkspaces, sessionDelete, voiceStatus, voiceTranscribe, chatSend, chatAbort, chatQueue,
-        chatInterruptQueued, chatPending, chatAnswer, toolApprove, workspaceList, workspaceAddByPath, workspaceRemove, appInfo, activityState, skillsRunnable, toolsList, changesList, auditRead,
+        chatInterruptQueued, chatPending, chatAnswer, toolApprove, workspaceList, workspaceAddByPath, workspaceRemove, reposList, reposClone, appInfo, activityState, skillsRunnable, toolsList, changesList, auditRead,
         chatEditQueued, sessionFork, tasksList, taskRunNow, workflowsList, workflowRun, prSessionList, fleetRunners,
         usageSummary, limitsGet, sessionWatches, sessionCancelWatch, machineSummary, monitorSummary, securityChallenge, appQuit, deviceSignOut, remoteStop,
         providersSealKey, providersSaveSealed, providersSetEnabled,
@@ -436,6 +439,8 @@ public struct Session: Equatable, Sendable {
     /// Recipients this chat has written to through an MCP tool (decision 0063):
     /// writing to one of them again does not ask for its recipient.
     public var knownRecipients: [String] = []
+    /// The chat's other folders (`supportingWorkspaceIds`), beside its primary `workspaceId`.
+    public var supportingWorkspaceIds: [String] = []
 
     /// A follow-up the person chose to run in a sub-agent (`inSubagent` in shared/orchestration.ts).
     public static func inSubagent(_ text: String) -> String { "Do this in a subagent, then report back:\n\n\(text)" }
@@ -470,7 +475,8 @@ public struct Session: Equatable, Sendable {
             parentSessionId: v.str("parentSessionId"), chatType: v.str("chatType"), imageParams: ImageChatParams.from(v["imageParams"]), executionMode: v.str("executionMode"),
             disabledTools: v["disabledTools"]?.array?.compactMap(\.string) ?? [],
             allowedMcpTools: v["allowedMcpTools"]?.array?.compactMap(\.string) ?? [],
-            knownRecipients: v["knownRecipients"]?.array?.compactMap(\.string) ?? [])
+            knownRecipients: v["knownRecipients"]?.array?.compactMap(\.string) ?? [],
+            supportingWorkspaceIds: v["supportingWorkspaceIds"]?.array?.compactMap(\.string) ?? [])
     }
 }
 
@@ -971,6 +977,8 @@ public func wavArg(_ wav: Data) -> JSONValue { .array(wav.map { .int(Int64($0)) 
 public struct AskOption: Equatable, Sendable, Hashable {
     public let label: String
     public let description: String?
+    /// What the app does when this is picked (`AskAction`); nil for a plain answer, or one it does not know.
+    public var action: AskAction? = nil
 }
 
 public struct AskQuestion: Equatable, Sendable, Identifiable {
@@ -993,7 +1001,7 @@ public struct AskRequest: Equatable, Sendable {
         let qs: [AskQuestion] = (v["questions"]?.array ?? []).compactMap { q in
             guard let id = q.str("id") else { return nil }
             let opts: [AskOption] = (q["options"]?.array ?? []).compactMap { o in
-                o.str("label").map { AskOption(label: $0, description: o.str("description")) }
+                o.str("label").map { AskOption(label: $0, description: o.str("description"), action: AskAction.from(o["action"])) }
             }
             return AskQuestion(id: id, header: q.str("header") ?? "", question: q.str("question") ?? "", options: opts,
                                multiSelect: q.flag("multiSelect"))
