@@ -148,6 +148,12 @@
           "description": "Keep Auto on one provider, opt into Fusion strategies, classify model capabilities and target Small or Medium local subagents."
         },
         {
+          "slug": "agent-app-chats",
+          "title": "Chat with other agent apps",
+          "source": "docs/agent-app-chats.md",
+          "description": "Run OpenCode, Hermes, Qwen Code, Codex CLI and other ACP agent apps inside a Nekko chat, with approvals, plan sheet, Stop and resume. What it shows and what it does not."
+        },
+        {
           "slug": "subscriptions",
           "title": "Subscription sign-in",
           "source": "docs/SUBSCRIPTIONS.md",

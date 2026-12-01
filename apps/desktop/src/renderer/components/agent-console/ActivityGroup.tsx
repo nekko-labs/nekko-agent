@@ -12,6 +12,7 @@ import { WatchClockChip, WatchDetail, WatchIcon, WatchThen, watchCallHeadline } 
 import { parseWatchCall, thenSummary } from '../../agentWatches.js';
 import { useRowState } from './rowState.js';
 import { ToolDetail } from './ToolDetail.js';
+import { ToolShellCard, isShellTool } from './ToolShellCard.js';
 import { HoverTip } from '../HoverTip.js';
 import { MemoryCard } from './MemoryCard.js';
 import { ReasoningBlock } from './ReasoningBlock.js';
@@ -267,7 +268,9 @@ function ToolElapsed({ startedAt, endedAt, live }: { startedAt?: number; endedAt
   its width.
 */
 function StepRow({ index, item, live, quietSince }: { index: number; item: Activity; live: boolean; quietSince?: number }) {
-  const [open, setOpen] = useRowState(`step-${index}-open`, false);
+  // Shell steps auto-open while the command runs so the live terminal is immediately visible.
+  const shellLive = item.kind === 'tool' && isShellTool(item.call.name) && live;
+  const [open, setOpen] = useRowState(`step-${index}-open`, shellLive);
 
   const kind =
     item.kind === 'tool' ? (item.call.name === 'spawn_agent' ? 'agent' : item.call.name === 'agent_watch' ? 'watch' : 'tool') : item.kind;
@@ -333,6 +336,10 @@ function StepRow({ index, item, live, quietSince }: { index: number; item: Activ
         ) : item.kind === 'note' ? (
           <div className="ml-4 sm:ml-22 border-l border-line py-0.5 pl-2 font-sans text-sm text-ink-soft">
             <Markdown text={item.text} />
+          </div>
+        ) : item.kind === 'tool' && isShellTool(item.call.name) ? (
+          <div className="ml-4 sm:ml-22 mt-0.5">
+            <ToolShellCard call={item.call} result={item.result} live={live} failed={item.failed} />
           </div>
         ) : (
           <pre className="ml-4 sm:ml-22 mt-0.5 max-h-60 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] border-l border-line pl-2 text-xs leading-relaxed text-ink-faint">

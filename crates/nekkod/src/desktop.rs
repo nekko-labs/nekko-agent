@@ -43,6 +43,9 @@ pub const CHANNELS: &[&str] = &[
 
 pub struct Desktop {
     app: AppPaths,
+    /// Where this daemon publishes the CLI link; `None` for a daemon on some
+    /// other data directory, which must not replace the app's (`cli_link_target`).
+    link_dir: Option<std::path::PathBuf>,
     api: ApiServer,
     relay: Arc<LocalRelay>,
     visibility: Arc<NetworkVisibility>,
@@ -86,7 +89,14 @@ impl Desktop {
                 Arc::new(move || relay.upgrade().and_then(|r| r.running_at())),
             )
         };
-        Arc::new(Self { app, api: ApiServer::default(), relay, visibility, webhooks: Arc::default() })
+        let link_dir = cli_install::cli_link_target(data_dir);
+        if link_dir.is_none() {
+            crate::logs::note(&format!(
+                "nekkod: not publishing the CLI link: {} is not the default data directory (set NEKKO_DATA_DIR to publish one)",
+                data_dir.display()
+            ));
+        }
+        Arc::new(Self { app, link_dir, api: ApiServer::default(), relay, visibility, webhooks: Arc::default() })
     }
 
     /// Startup, in the old desktop backend's order: the webhook listener; the local API
@@ -128,14 +138,16 @@ impl Desktop {
     pub async fn shutdown(&self, ctx: &Ctx) {
         self.webhooks.close();
         self.api.stop().await;
-        let s = api_settings(ctx).await;
-        let link = json!({
-            "url": api_server::client_url(&s, &lan()),
-            "token": s["token"],
-            "enabled": false,
-            "updatedAt": nekko_js::now_ms(),
-        });
-        cli_install::write_cli_link(&cli_install::cli_link_dir(), &link);
+        if let Some(dir) = &self.link_dir {
+            let s = api_settings(ctx).await;
+            let link = json!({
+                "url": api_server::client_url(&s, &lan()),
+                "token": s["token"],
+                "enabled": false,
+                "updatedAt": nekko_js::now_ms(),
+            });
+            cli_install::write_cli_link(dir, &link);
+        }
         self.relay.close().await;
         self.visibility.close();
     }
@@ -177,8 +189,9 @@ impl Desktop {
             "updatedAt": nekko_js::now_ms(),
             "pid": std::process::id(),
         });
-        let dir = cli_install::cli_link_dir();
-        let _ = blocking(move || cli_install::write_cli_link(&dir, &link)).await;
+        if let Some(dir) = self.link_dir.clone() {
+            let _ = blocking(move || cli_install::write_cli_link(&dir, &link)).await;
+        }
         let target = self.target(ctx).await;
         // Only tools that already carry an entry, and of those only the ones
         // this app wrote (`integrations:refresh`, small_services.rs).

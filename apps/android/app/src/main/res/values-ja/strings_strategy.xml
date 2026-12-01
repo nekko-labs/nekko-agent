@@ -10,4 +10,7 @@
     <string name="strategy_coordinator">オーケストレーション</string>
     <string name="strategy_worker">ワーカー</string>
     <string name="strategy_external">Claude Code は独自にツールを管理します。</string>
+    <string name="strategy_model">モデル: %1$s</string>
+    <string name="strategy_subagent_model">予定のサブエージェントモデル: %1$s</string>
+    <string name="strategy_deferred">委任時に選択</string>
 </resources>

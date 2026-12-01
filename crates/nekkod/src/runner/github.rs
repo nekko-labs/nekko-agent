@@ -679,6 +679,32 @@ impl<H: Http + 'static> Provider for GitHub<H> {
         Ok(None)
     }
 
+    /// One request for the job the runner is known to be on, instead of searching every run again.
+    async fn refresh(
+        &self,
+        r: &RunnerRecord,
+        runner_id: u64,
+        runner_name: &str,
+        known: &JobRef,
+    ) -> Result<Option<JobRef>, ProviderError> {
+        let path = format!("/repos/{}/actions/jobs/{}", known.repo, known.job_id);
+        let (s, v) = self.call(r, "GET", &path, None).await?;
+        if ok(s) && v["runner_name"].as_str() == Some(runner_name) {
+            // The run's fields (workflow, pull request) do not change while it runs.
+            return Ok(Some(JobRef {
+                job: v["name"].as_str().map_or_else(|| known.job.clone(), String::from),
+                url: v["html_url"].as_str().map_or_else(|| known.url.clone(), String::from),
+                steps: job_steps(&v),
+                ..known.clone()
+            }));
+        }
+        if !ok(s) && s != 404 {
+            return Err(other("the job", s, &v));
+        }
+        // Gone, or no longer this runner's: search again.
+        self.job(r, runner_id, runner_name).await
+    }
+
     async fn queued(&self, r: &RunnerRecord, guest: Guest) -> Result<Vec<QueuedJob>, ProviderError> {
         let ours = labels(r, guest);
         Ok(self
@@ -743,17 +769,9 @@ impl<H: Http + 'static> Provider for GitHub<H> {
     }
 }
 
-/// A job of `run` in `repo`, with its steps once it has any.
-fn job_ref(repo: String, run: &Value, job: &Value) -> JobRef {
-    // shortcut: GitHub lists no pull request for a fork's run, so its jobs show none.
-    let pr = run["pull_requests"][0]["number"].as_u64().map(|number| PrRef {
-        number,
-        url: format!(
-            "{}/pull/{number}",
-            run["repository"]["html_url"].as_str().map_or(format!("https://github.com/{repo}"), String::from)
-        ),
-    });
-    let steps = job["steps"].as_array().filter(|s| !s.is_empty()).map(|steps| {
+/// How far `job` has got; `None` before it lists any steps.
+fn job_steps(job: &Value) -> Option<JobSteps> {
+    job["steps"].as_array().filter(|s| !s.is_empty()).map(|steps| {
         let status = |s: &Value| s["status"].as_str().unwrap_or_default().to_string();
         JobSteps {
             done: steps.iter().filter(|s| status(s) == "completed").count() as u32,
@@ -764,7 +782,20 @@ fn job_ref(repo: String, run: &Value, job: &Value) -> JobRef {
                 .and_then(|s| s["name"].as_str())
                 .map(String::from),
         }
+    })
+}
+
+/// A job of `run` in `repo`, with its steps once it has any.
+fn job_ref(repo: String, run: &Value, job: &Value) -> JobRef {
+    // shortcut: GitHub lists no pull request for a fork's run, so its jobs show none.
+    let pr = run["pull_requests"][0]["number"].as_u64().map(|number| PrRef {
+        number,
+        url: format!(
+            "{}/pull/{number}",
+            run["repository"]["html_url"].as_str().map_or(format!("https://github.com/{repo}"), String::from)
+        ),
     });
+    let steps = job_steps(job);
     JobRef {
         run_id: run["id"].as_u64().unwrap_or_default(),
         job_id: job["id"].as_u64().unwrap_or_default(),

@@ -374,6 +374,11 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     );
     // The model server's policy, over the daemon's own processes and router.
     library.set_installs(installs.clone());
+    // Presets planned for the old q8_0 default move to f16 on a CUDA engine (#3825).
+    {
+        let library = library.clone();
+        tokio::spawn(async move { library.replan_untouched_presets().await });
+    }
     let server = model_server::Server::new(
         settings.clone(),
         cfg.data_dir.clone(),

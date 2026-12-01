@@ -5,7 +5,7 @@ import SwiftUI
 /// The repositories the computer's connected GitHub or GitLab account can reach (`repos:list`),
 /// each one tapped to be cloned onto the computer and added to this chat (`repos:clone`, a
 /// Change: Face ID or the passcode). Phones cannot connect a provider or choose the
-/// repositories folder; both are said plainly (decision 0134, #2415).
+/// repositories folder; both are said plainly (decision 0136, #2415).
 struct RepositoryPicker: View {
     /// Adds the repository to the chat; throws `RepoFolderNeeded` when the computer has no repositories folder.
     var add: (RemoteRepo) async throws -> Void

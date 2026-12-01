@@ -440,9 +440,10 @@ fn recover_unreadable(root: &Root, p: &str, name: Option<&str>, row: &mut Map<St
 }
 
 /// Which header checks a stored row has been through. Bump it when a check is
-/// added (an unknown tensor type and a minimum engine build are the first):
+/// added (an unknown tensor type and a minimum engine build are the first, an
+/// MTP head the third):
 /// rows below it are read once more, and then carry the answer in the index.
-const HEADER_CHECKS: u64 = 2;
+const HEADER_CHECKS: u64 = 3;
 
 /// A row described before the header checks existed (or before the latest one)
 /// gets their answers once, from its header, and is marked so it is not read
@@ -478,6 +479,7 @@ fn refresh_header_checks(stored: &mut Map<String, Value>, p: &str) -> bool {
 fn put_header_checks(row: &mut Map<String, Value>, meta: &GgufMetadata) {
     assign(row, "unknownWeightType", meta.unknown_weight_type.map(|t| num(f64::from(t))));
     assign(row, "minEngineBuild", meta.min_engine_build.map(|b| num(f64::from(b))));
+    assign(row, "mtpLayers", meta.mtp_layers.map(num));
     assign(row, "companion", meta.lora.then(|| lora_companion(meta.adapter_base_repo.as_deref())));
     assign(row, "dependentWeights", (meta.dependent_adapter && !meta.lora).then_some(json!(true)));
     assign(row, "loraBaseRepo", meta.source_repo.as_ref().filter(|_| !meta.dependent_adapter).map(|r| json!(r)));
