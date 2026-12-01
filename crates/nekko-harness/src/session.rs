@@ -151,6 +151,9 @@ pub fn control_error_line(request_id: &str, error: &str) -> Value {
     json!({ "type": "control_response", "response": { "subtype": "error", "request_id": request_id, "error": error } })
 }
 
+/// Callback type for background-task count and item changes.
+type BackgroundCallback = Box<dyn Fn(usize, usize, &[serde_json::Value]) + Send + Sync>;
+
 /// A running `claude -p` child.
 pub struct Session {
     child: Child,
@@ -161,14 +164,16 @@ pub struct Session {
     peeked: Option<String>,
     /// Background tasks Claude Code says are running (`background_tasks_changed`).
     background: usize,
-    /// What Claude Code calls each of them, for the chat to name.
-    background_names: Vec<String>,
+    /// Structured background work items (non-agent tasks), for the chat to list.
+    background_items: Vec<serde_json::Value>,
+    /// Bumped on every membership change so report() fires even when counts stay the same.
+    items_epoch: u64,
     /// The calls that started a background watcher ([`is_watcher`]), until they end.
     watchers: HashSet<String>,
-    /// The tasks and watchers last told to [`Session::on_background_change`].
-    reported: (usize, usize),
+    /// The tasks, watchers, and epoch last told to [`Session::on_background_change`].
+    reported: (usize, usize, u64),
     /// Told the new counts whenever they change ([`Session::on_background_change`]).
-    on_background: Option<Box<dyn Fn(usize, usize, &[String]) + Send + Sync>>,
+    on_background: Option<BackgroundCallback>,
     /// Whether this child has reported a `command_lifecycle` for a message.
     reports_commands: bool,
     stderr: Arc<Mutex<VecDeque<String>>>,
@@ -233,9 +238,10 @@ impl Session {
             lines,
             peeked: None,
             background: 0,
-            background_names: Vec::new(),
+            background_items: Vec::new(),
+            items_epoch: 0,
             watchers: HashSet::new(),
-            reported: (0, 0),
+            reported: (0, 0, 0),
             on_background: None,
             reports_commands: false,
             stderr,
@@ -279,7 +285,7 @@ impl Session {
     /// Hear the number of background tasks, and how many of them are watchers,
     /// each time either changes, and 0 when the child ends with some still
     /// counted (they end with it).
-    pub fn on_background_change(&mut self, f: impl Fn(usize, usize, &[String]) + Send + Sync + 'static) {
+    pub fn on_background_change(&mut self, f: impl Fn(usize, usize, &[serde_json::Value]) + Send + Sync + 'static) {
         self.on_background = Some(Box::new(f));
     }
 
@@ -292,10 +298,22 @@ impl Session {
         match v.get("subtype").and_then(Value::as_str) {
             Some("background_tasks_changed") => {
                 let tasks = v.get("tasks").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
-                // Sub-agents are named by their own chats.
-                let named = tasks.iter().filter(|t| !t["task_type"].as_str().is_some_and(|k| k.contains("agent")));
-                self.background_names =
-                    named.filter_map(|t| t.get("description")?.as_str().map(str::to_string)).collect();
+                // Build structured items; skip ambient housekeeping tasks; skip agent tasks (shown via child chats).
+                let new_items: Vec<Value> = tasks
+                    .iter()
+                    .filter(|t| t["ambient"].as_bool() != Some(true))
+                    .filter(|t| !t["task_type"].as_str().is_some_and(|k| k.contains("agent")))
+                    .map(|t| {
+                        json!({
+                            "id": t["task_id"].as_str().unwrap_or(""),
+                            "kind": background_kind(t),
+                            "name": t["description"].as_str().unwrap_or("Working"),
+                        })
+                    })
+                    .collect();
+                // Bump the epoch on every membership change so report() fires even when counts stay the same.
+                self.items_epoch += 1;
+                self.background_items = new_items;
                 self.set_background(tasks.len());
             }
             Some("task_notification") => {
@@ -324,18 +342,18 @@ impl Session {
         }
         self.background = n;
         if n == 0 {
-            self.background_names.clear();
+            self.background_items.clear();
         }
         self.report();
     }
 
     /// Say the counts if they changed. A watcher counts once its task runs.
     fn report(&mut self) {
-        let now = (self.background, self.watchers.len().min(self.background));
+        let now = (self.background, self.watchers.len().min(self.background), self.items_epoch);
         if now != self.reported {
             self.reported = now;
             if let Some(f) = &self.on_background {
-                f(now.0, now.1, &self.background_names);
+                f(now.0, now.1, &self.background_items);
             }
         }
     }
@@ -426,6 +444,17 @@ pub fn is_passive(line: &str) -> bool {
         Some("command_lifecycle" | "rate_limit_event") => true,
         Some("system") => !matches!(v.get("subtype").and_then(Value::as_str), Some("init" | "task_notification")),
         _ => false,
+    }
+}
+
+/// The UI kind label for a background task item, derived from its `task_type`.
+fn background_kind(task: &Value) -> &'static str {
+    match task["task_type"].as_str().unwrap_or("") {
+        t if t.contains("agent") => "agent",
+        "local_bash" => "command",
+        t if t.contains("monitor") => "watch",
+        "local_workflow" => "workflow",
+        _ => "task",
     }
 }
 

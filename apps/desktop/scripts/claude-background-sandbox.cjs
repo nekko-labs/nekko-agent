@@ -39,14 +39,14 @@ app.whenReady().then(async () => {
       // The first-visit zones intro would cover the chat.
       await run(`document.querySelector('.zones-intro button[aria-label="Close"]')?.click()`);
       await sleep(2000);
-      await run(`layoutFixture.emitAgent({ type: 'claude_code_background', sessionId: window.__claudeBackgroundSession, tasks: 1 })`);
+      await run(`layoutFixture.emitAgent({ type: 'claude_code_background', sessionId: window.__claudeBackgroundSession, tasks: 1, items: [{ id: 'b1', kind: 'command', name: 'Run the iOS 27 simulator suite' }] })`);
       await sleep(300);
       await run(`(${line} || document.querySelector('[data-message-id="a1"]') || document.body).scrollIntoView({block:'center'})`);
       await capture(`chat-background-${width}`);
-      check(`says one task runs (${width})`, await run(`${line}?.textContent.includes('still running 1 background task.')`));
+      check(`shows background command (${width})`, await run(`${line}?.textContent.includes('Waiting on 1 background command')`));
       check(`does not start a run (${width})`, await run(`!document.querySelector('button[aria-label="Stop"]')`));
       check(`no horizontal overflow (${width})`, await run(`document.documentElement.scrollWidth <= innerWidth`));
-      await run(`layoutFixture.emitAgent({ type: 'claude_code_background', sessionId: window.__claudeBackgroundSession, tasks: 0 })`);
+      await run(`layoutFixture.emitAgent({ type: 'claude_code_background', sessionId: window.__claudeBackgroundSession, tasks: 0, items: [] })`);
       await sleep(300);
       check(`gone once none run (${width})`, await run(`!${line}`));
     }

@@ -563,6 +563,9 @@ export interface CompactionProgress {
   error?: string;
 }
 
+export type BackgroundItemKind = 'agent' | 'command' | 'watch' | 'workflow' | 'task';
+export interface BackgroundItem { id: string; kind: BackgroundItemKind; name: string }
+
 export type AgentEvent =
   | { type: 'text'; sessionId: string; delta: string }
   | { type: 'reasoning'; sessionId: string; delta: string }
@@ -653,7 +656,7 @@ export type AgentEvent =
    * commands, sub-agents). It keeps working after the turn's `done` and wakes
    * on its own when one finishes, so the chat says so meanwhile.
    */
-  | { type: 'claude_code_background'; sessionId: string; tasks: number; names?: string[] }
+  | { type: 'claude_code_background'; sessionId: string; tasks: number; names?: string[]; items?: BackgroundItem[] }
   /**
    * What a Claude Agent chat's Claude Code is doing while it prints nothing:
    * starting up, running its session hooks, calling the model, thinking. Sent
