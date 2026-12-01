@@ -112,5 +112,6 @@ export * from './claude-policy.js';
 export * from './claude-plan-models.js';
 export * from './claude-plan-usage-fixture.js';
 export * from './service-management.js';
+export * from './agent-apps.js';
 
 export * from './support.js';
