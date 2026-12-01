@@ -868,13 +868,14 @@ impl SessionStore {
         if self.is_imported(id) { Err(IMPORTED_READ_ONLY.into()) } else { Ok(()) }
     }
 
-    /// Whether this source chat was imported before and is still here.
+    /// Whether this source chat was imported before and is still here. Trimmed as an import trims.
     pub fn has_imported(&self, provider: &str, account: &str, external_id: &str, created_at: u64) -> bool {
-        self.path(&imported_id(provider, account, external_id, created_at)).exists()
+        self.path(&imported_id(provider.trim(), account.trim(), external_id.trim(), created_at)).exists()
     }
 
-    /// Undo one import: remove the chats that batch wrote, except any changed since. Chats
-    /// continued from an imported one are chats made here and are never touched.
+    /// Undo one import: remove the chats that batch wrote, except any changed since or synced
+    /// from another computer. Chats continued from an imported one are chats made here and are
+    /// never touched.
     pub fn remove_imported_batch(
         &self,
         batch_id: &str,
@@ -892,6 +893,10 @@ impl SessionStore {
                 continue;
             };
             let Some(id) = chat.get("id").and_then(Value::as_str) else { continue };
+            // A copy synced from another computer names it as home: only that computer undoes it.
+            if chat.get("home").and_then(|h| h.get("deviceId")).and_then(Value::as_str).is_some_and(|d| !d.is_empty()) {
+                continue;
+            }
             // Every write stamps `updatedAt` with the time it was made, and an import writes the
             // source's own (earlier) time: a later stamp means the chat was changed here since.
             let imported_at = source.get("importedAt").and_then(Value::as_f64).unwrap_or(0.0);
@@ -1737,6 +1742,7 @@ mod tests {
         store.put_imported(&source, &chat).unwrap();
 
         assert!(store.has_imported("grok", "acct-1", "conv-1", created));
+        assert!(store.has_imported(" grok", "acct-1 ", " conv-1 ", created), "trimmed as the import trims them");
         assert!(!store.has_imported("grok", "acct-2", "conv-1", created), "another account's chat");
         assert!(!store.has_imported("grok", "acct-1", "conv-2", created));
         assert!(!store.has_imported("chatgpt", "acct-1", "conv-1", created));
@@ -1786,6 +1792,24 @@ mod tests {
         }
         assert_eq!(store.remove_imported_batch("", |_| Ok(())).unwrap(), ImportUndo { removed: 0, kept: 0 });
         assert_eq!(store.summaries().len(), 4);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// A copy synced from another computer names its home there: only that computer undoes it.
+    #[test]
+    fn undo_leaves_another_computers_imported_chats() {
+        let dir = std::env::temp_dir().join(format!("nekko-import-undo-home-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sessions")).unwrap();
+        let store = SessionStore::new(&dir);
+        let (source, chat) = import_fixture();
+        let id = store.put_imported(&source, &chat).unwrap().unwrap();
+        let mut copy = store.get(&id).unwrap();
+        copy["home"] = json!({ "deviceId": "dev-a", "device": "Desk" });
+        store.put_synced(&copy).unwrap();
+
+        assert_eq!(store.remove_imported_batch("b1", |_| Ok(())).unwrap(), ImportUndo { removed: 0, kept: 0 });
+
+        assert!(store.get(&id).is_some());
         std::fs::remove_dir_all(dir).ok();
     }
 
