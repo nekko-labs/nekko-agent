@@ -31,7 +31,6 @@ describe('Background work under a finished turn (#3781)', () => {
     expect(html).toContain('Run the iOS 27 simulator suite');
     expect(html).toContain('Command');
     expect(html).toContain('Waiting on 1 background command. It continues here when one finishes.');
-    // No background-names list when only commands (they are items now)
     expect(html).toContain('data-background-item="b1"');
   });
 
@@ -77,5 +76,60 @@ describe('Background work under a finished turn (#3781)', () => {
   it('falls back to task-count label when no structured items received', () => {
     const html = renderToStaticMarkup(<BackgroundWork tasks={2} agents={[]} items={[]} />);
     expect(html).toContain('still running 2 background tasks');
+  });
+});
+
+describe('Per-task status rows (#3781)', () => {
+  it('shows working glyph and kind label for a running command', () => {
+    const items: BackgroundItem[] = [{ id: 'b1', kind: 'command', name: 'Run tests', status: 'running' }];
+    const html = renderToStaticMarkup(<BackgroundWork tasks={1} agents={[]} items={items} />);
+    expect(html).toContain('data-background-item="b1"');
+    expect(html).toContain('data-status="running"');
+    expect(html).toContain('Command');
+    expect(html).toContain('Working'); // aria-label from StatusIcon working
+  });
+
+  it('shows summary as detail when running with progress', () => {
+    const items: BackgroundItem[] = [{ id: 'b1', kind: 'command', name: 'Run tests', status: 'running', detail: 'Running 42 tests', duration_ms: 5000 }];
+    const html = renderToStaticMarkup(<BackgroundWork tasks={1} agents={[]} items={items} />);
+    expect(html).toContain('Running 42 tests');
+    expect(html).not.toContain('5m'); // summary replaces duration label
+  });
+
+  it('shows duration when running without summary', () => {
+    const items: BackgroundItem[] = [{ id: 'b1', kind: 'command', name: 'Run tests', status: 'running', duration_ms: 65000 }];
+    const html = renderToStaticMarkup(<BackgroundWork tasks={1} agents={[]} items={items} />);
+    expect(html).toContain('Command · running 1m 5s');
+  });
+
+  it('shows error glyph and failed detail', () => {
+    const items: BackgroundItem[] = [{ id: 'b1', kind: 'command', name: 'Run tests', status: 'failed', detail: 'exit code 1' }];
+    const html = renderToStaticMarkup(<BackgroundWork tasks={1} agents={[]} items={items} />);
+    expect(html).toContain('data-status="failed"');
+    expect(html).toContain('Command · failed: exit code 1');
+    expect(html).toContain('Stopped on an error'); // aria-label from StatusIcon error
+  });
+
+  it('shows done glyph for completed', () => {
+    const items: BackgroundItem[] = [{ id: 'b1', kind: 'command', name: 'Run tests', status: 'completed' }];
+    const html = renderToStaticMarkup(<BackgroundWork tasks={1} agents={[]} items={items} />);
+    expect(html).toContain('data-status="completed"');
+    expect(html).toContain('Command · done');
+    expect(html).toContain('Done'); // aria-label from StatusIcon done (undefined status)
+  });
+
+  it('shows watching glyph for paused', () => {
+    const items: BackgroundItem[] = [{ id: 'b1', kind: 'watch', name: 'Watch PR', status: 'paused' }];
+    const html = renderToStaticMarkup(<BackgroundWork tasks={1} agents={[]} items={items} />);
+    expect(html).toContain('data-status="paused"');
+    expect(html).toContain('Watch · paused');
+    expect(html).toContain('Idle, watching'); // aria-label from StatusIcon idle
+  });
+
+  it('formatDuration formats milliseconds correctly', () => {
+    const running = (ms: number): BackgroundItem => ({ id: 'b1', kind: 'command', name: 'x', status: 'running', duration_ms: ms });
+    expect(renderToStaticMarkup(<BackgroundWork tasks={1} agents={[]} items={[running(65000)]} />)).toContain('1m 5s');
+    expect(renderToStaticMarkup(<BackgroundWork tasks={1} agents={[]} items={[running(120000)]} />)).toContain('2m');
+    expect(renderToStaticMarkup(<BackgroundWork tasks={1} agents={[]} items={[running(30000)]} />)).toContain('30s');
   });
 });

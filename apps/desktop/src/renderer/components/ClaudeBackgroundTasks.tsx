@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { BackgroundItem, SessionSummary } from '@nekko-agent/shared';
 import { getLiveRun, useLiveRunsVersion } from '../liveRuns.js';
 import { useStore } from '../store.js';
@@ -26,17 +26,49 @@ export function useClaudeBackgroundTasks(sessionId: string): number {
   return tasks;
 }
 
-/** Structured background work items from the latest `claude_code_background` event. */
+/** Structured background work items, with terminal items lingering 3 s after removal. */
 export function useClaudeBackgroundItems(sessionId: string): BackgroundItem[] {
   const [items, setItems] = useState<BackgroundItem[]>([]);
+  const lingerTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const prevItems = useRef<BackgroundItem[]>([]);
+
   useEffect(() => {
     setItems([]);
+    prevItems.current = [];
+    for (const t of lingerTimers.current.values()) clearTimeout(t);
+    lingerTimers.current.clear();
+
     return window.nekko.onAgentEvent((e) => {
-      if (e.type === 'claude_code_background' && e.sessionId === sessionId) {
-        setItems(e.items ?? []);
+      if (e.type !== 'claude_code_background' || e.sessionId !== sessionId) return;
+      const incoming = e.items ?? [];
+      const incomingIds = new Set(incoming.map((i) => i.id));
+
+      // Start linger timer for terminal items leaving the list.
+      for (const item of prevItems.current) {
+        if (!incomingIds.has(item.id) && isTerminal(item.status) && !lingerTimers.current.has(item.id)) {
+          const captured = item;
+          const t = setTimeout(() => {
+            setItems((prev) => prev.filter((i) => i.id !== captured.id));
+            lingerTimers.current.delete(captured.id);
+          }, 3000);
+          lingerTimers.current.set(item.id, t);
+        }
       }
+      // Cancel timers for items that reappeared.
+      for (const item of incoming) {
+        const t = lingerTimers.current.get(item.id);
+        if (t !== undefined) { clearTimeout(t); lingerTimers.current.delete(item.id); }
+      }
+
+      prevItems.current = incoming;
+      setItems((prev) => {
+        const lingeringIds = new Set(lingerTimers.current.keys());
+        const lingering = prev.filter((i) => lingeringIds.has(i.id));
+        return [...incoming, ...lingering];
+      });
     });
   }, [sessionId]);
+
   return items;
 }
 
@@ -60,6 +92,43 @@ function kindLabel(kind: BackgroundItem['kind']): string {
     case 'workflow': return 'Workflow';
     default: return 'Task';
   }
+}
+
+/** Format milliseconds as a human-readable duration string. */
+function formatDuration(ms: number): string {
+  const totalSecs = Math.floor(ms / 1000);
+  const mins = Math.floor(totalSecs / 60);
+  const secs = totalSecs % 60;
+  if (mins > 0) return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
+  return `${totalSecs > 0 ? `${totalSecs}s` : ''}`;
+}
+
+/** True for statuses that mean the task has finished (success or failure). */
+function isTerminal(status: BackgroundItem['status']): boolean {
+  return status === 'completed' || status === 'failed' || status === 'killed' || status === 'stopped';
+}
+
+/** Map a background task's status to our StatusIcon status prop. */
+function taskStatusGlyph(status: BackgroundItem['status']): 'working' | 'idle' | 'error' | undefined {
+  switch (status) {
+    case 'paused': return 'idle';
+    case 'failed': case 'killed': return 'error';
+    case 'completed': case 'stopped': return undefined; // done (check)
+    default: return 'working';
+  }
+}
+
+/** One-line detail for a non-agent background item row. */
+function itemDetail(item: BackgroundItem): string {
+  const k = kindLabel(item.kind);
+  const { status, detail, duration_ms } = item;
+  if (detail && !isTerminal(status)) return detail; // summary replaces kind label while running
+  if (status === 'failed' || status === 'killed') return `${k} · failed${detail ? `: ${detail}` : ''}`;
+  if (status === 'completed') return `${k} · done`;
+  if (status === 'stopped') return `${k} · stopped`;
+  if (status === 'paused') return `${k} · paused`;
+  if (duration_ms != null && duration_ms > 0) return `${k} · running ${formatDuration(duration_ms)}`;
+  return k;
 }
 
 /** Heading that counts background work by kind, e.g. "Waiting on 2 sub-agents and 1 background command". */
@@ -158,10 +227,11 @@ export function BackgroundWork({
               key={item.id}
               className="flex w-full min-w-0 items-center gap-2 px-3 py-2"
               data-background-item={item.id}
+              data-status={item.status ?? 'running'}
             >
-              <StatusIcon status="working" />
+              <StatusIcon status={taskStatusGlyph(item.status)} />
               <span className="shrink-0 font-medium text-ink">{item.name}</span>
-              <span className="min-w-0 truncate text-ink-faint">{kindLabel(item.kind)}</span>
+              <span className="min-w-0 truncate text-ink-faint">{itemDetail(item)}</span>
             </li>
           ))}
         </ul>

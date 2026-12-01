@@ -564,7 +564,14 @@ export interface CompactionProgress {
 }
 
 export type BackgroundItemKind = 'agent' | 'command' | 'watch' | 'workflow' | 'task';
-export interface BackgroundItem { id: string; kind: BackgroundItemKind; name: string }
+export interface BackgroundItem {
+  id: string;
+  kind: BackgroundItemKind;
+  name: string;
+  status?: 'pending' | 'running' | 'paused' | 'completed' | 'failed' | 'killed' | 'stopped';
+  detail?: string;
+  duration_ms?: number;
+}
 
 export type AgentEvent =
   | { type: 'text'; sessionId: string; delta: string }
