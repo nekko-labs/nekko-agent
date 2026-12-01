@@ -362,12 +362,12 @@ fn no_diff_shows_a_key_not_even_an_old_one_or_an_undo() {
     let plan = sb.plan("use-nekko", &request(Some("new-secret-key-2"), false)).unwrap();
     assert!(plan.before.contains("old-secret-key-1") && plan.after.contains("new-secret-key-2"));
     for secret in ["old-secret-key-1", "new-secret-key-2"] {
-        assert!(!shown(&plan).contains(secret), "{secret} leaked into the diff");
+        assert!(!shown(&plan).contains(secret), "a key leaked into the diff");
     }
     sb.apply("use-nekko", &request(Some("new-secret-key-2"), false)).unwrap();
     let undo = sb.plan("undo:use-nekko", &json!({})).unwrap();
     for secret in ["old-secret-key-1", "new-secret-key-2"] {
-        assert!(!shown(&undo).contains(secret), "{secret} leaked into the undo diff");
+        assert!(!shown(&undo).contains(secret), "a key leaked into the undo diff");
     }
     sb.undo("use-nekko").unwrap();
     assert!(sb.read().contains("old-secret-key-1"), "the old key itself is restored");

@@ -8,7 +8,7 @@ const out = process.env.NEKKO_INTEGRATION_OUT;
 if (!out) throw Error('Launch through openclaw-connect-integration.cjs');
 const baseline = process.env.NEKKO_TEST_LABEL === 'openclaw-connect-before';
 app.setPath('userData', fs.mkdtempSync(path.join(out, 'profile-')));
-const js = (v) => JSON.stringify(v);
+const js = (v) => JSON.stringify(v).replace(/[<>/\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 app.whenReady().then(async () => {
   const report = { captures: [], checks: [], errors: [] };
