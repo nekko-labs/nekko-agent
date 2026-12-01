@@ -524,10 +524,12 @@ async fn a_daemon_on_another_data_dir_leaves_the_default_cli_link_alone() {
     let (d, _) = start_without_link_env(&desk).await;
     // Publication follows the listener closely (#2039); give it ample time to (wrongly) happen.
     tokio::time::sleep(Duration::from_secs(2)).await;
-    let link: Value = serde_json::from_str(&std::fs::read_to_string(default_dir.join("cli-link.json")).unwrap()).unwrap();
+    let link: Value =
+        serde_json::from_str(&std::fs::read_to_string(default_dir.join("cli-link.json")).unwrap()).unwrap();
     assert_eq!(link, apps, "the real app's link was replaced");
     quit(d);
-    let link: Value = serde_json::from_str(&std::fs::read_to_string(default_dir.join("cli-link.json")).unwrap()).unwrap();
+    let link: Value =
+        serde_json::from_str(&std::fs::read_to_string(default_dir.join("cli-link.json")).unwrap()).unwrap();
     assert_eq!(link, apps, "shutting down replaced the real app's link");
 }
 
