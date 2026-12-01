@@ -5,6 +5,8 @@ import { ChatCodeRun } from '../ChatCodeRun.js';
 import { HighlightedCode } from '../HighlightedCode.js';
 import { ExternalIcon } from '../../icons.js';
 import { useStore } from '../../store.js';
+import { readTheme } from '../TerminalPane.js';
+import { StatusIcon } from '../WorkspaceCard.js';
 import { terminalText, sharedOutputMessage } from '../../suggestedCommands.js';
 import { LeadDots } from './ActivityGroup.js';
 
@@ -44,6 +46,8 @@ export const ToolShellCard = memo(function ToolShellCard({ call, result, live, f
   const termHostRef = useRef<HTMLDivElement>(null);
   const writtenRef = useRef(0);
   const termRef = useRef<{ write(d: string): void; dispose(): void } | null>(null);
+  const chunksRef = useRef(chunks);
+  chunksRef.current = chunks;
 
   const command = typeof call.input.command === 'string' ? call.input.command : JSON.stringify(call.input);
   const isPS = /powershell$/i.test(call.name);
@@ -85,8 +89,6 @@ export const ToolShellCard = memo(function ToolShellCard({ call, result, live, f
       ]);
       if (disposed) return;
 
-      const cs = getComputedStyle(document.documentElement);
-      const v = (name: string, fb: string) => cs.getPropertyValue(name).trim() || fb;
       const term = new Terminal({
         fontFamily: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace',
         fontSize: 12,
@@ -95,11 +97,8 @@ export const ToolShellCard = memo(function ToolShellCard({ call, result, live, f
         cursorBlink: false,
         scrollback: 1000,
         allowProposedApi: true,
-        theme: {
-          background: v('--surface-2', '#f2f2f7'),
-          foreground: v('--ink', '#17171d'),
-          cursor: v('--accent', '#5a2352'),
-        },
+        // The same theme as every other terminal, from the app's tokens.
+        theme: readTheme(),
       });
       const fit = new FitAddon();
       term.loadAddon(fit);
@@ -108,11 +107,13 @@ export const ToolShellCard = memo(function ToolShellCard({ call, result, live, f
 
       termRef.current = term;
 
-      while (writtenRef.current < chunks.length) {
-        term.write(chunks[writtenRef.current]);
+      // Whatever arrived while xterm loaded (the ref, not this effect's first render).
+      const arrived = chunksRef.current;
+      while (writtenRef.current < arrived.length) {
+        term.write(arrived[writtenRef.current]);
         writtenRef.current++;
       }
-    });
+    })();
 
     return () => {
       disposed = true;
@@ -125,7 +126,9 @@ export const ToolShellCard = memo(function ToolShellCard({ call, result, live, f
   }, [live]);
 
   const rawOutput = chunks.length > 0 ? chunks.join('') : (result?.output ?? '');
-  const staticOutput = rawOutput.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').replace(/\x1b\][^\x07]*\x07/g, '').trim();
+  const staticOutput = rawOutput.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').replace(/\x1b\][^\x07]*\x07/g, '')
+    // Blank lines around it go; the first line's indent stays, as the command printed it.
+    .replace(/^(?:[ \t]*\r?\n)+/, '').trimEnd();
 
   const shareOutput = () => {
     if (!rawOutput) return;
@@ -148,25 +151,21 @@ export const ToolShellCard = memo(function ToolShellCard({ call, result, live, f
     if (sessionId && taskId) void window.nekko.backgroundTask(sessionId, call.id);
   };
 
+  // The chat's agent command log, where every command it ran keeps its output.
   const openTerminalPanel = () => {
-    const terminals = useStore.getState().terminals;
-    const agentTerm = terminals.find((t) => t.sessionId === sessionId && t.id.startsWith('agent_'));
-    if (agentTerm) useStore.getState().openTerminalPane(agentTerm.id);
+    if (sessionId) useStore.getState().openTerminalPane(`agent_${sessionId}`);
   };
 
   const isFailed = failed || result?.isError;
   const isDone = !live && result !== undefined;
-  const statusGlyph = isFailed ? '✗' : isDone ? '✓' : null;
-  const statusColour = isFailed ? 'text-danger' : 'text-status-ok';
 
   return (
     <div
+      // Raised while the command runs (the live card), flat once it settles.
       className={[
-        'mt-0.5 overflow-hidden rounded border text-xs',
-        'motion-safe:transition-all',
-        live
-          ? 'border-accent/30 bg-surface-2 shadow-md ring-1 ring-accent/15'
-          : 'border-line bg-transparent',
+        'mt-0.5 overflow-hidden rounded-lg text-xs',
+        'motion-safe:transition-[background-color,box-shadow] motion-safe:duration-200',
+        live ? 'bg-surface-2 shadow-(--shadow-md)' : 'bg-transparent',
       ].join(' ')}
       data-tool-shell-card
       data-call-id={call.id}
@@ -175,9 +174,7 @@ export const ToolShellCard = memo(function ToolShellCard({ call, result, live, f
       {/* Command header */}
       <div className="flex min-w-0 items-center gap-2 px-2 py-1">
         {live && <LeadDots />}
-        {!live && statusGlyph && (
-          <span className={`shrink-0 font-medium ${statusColour}`}>{statusGlyph}</span>
-        )}
+        {isDone && <StatusIcon status={isFailed ? 'error' : 'done'} />}
         <div className="min-w-0 flex-1 overflow-hidden">
           <HighlightedCode language={isPS ? 'powershell' : 'bash'} text={command} />
         </div>
@@ -192,7 +189,7 @@ export const ToolShellCard = memo(function ToolShellCard({ call, result, live, f
               Background
             </button>
           )}
-          {live && (
+          {live && sessionId && (
             <button
               type="button"
               className="quiet-tab code-action items-center! text-danger"
@@ -212,14 +209,15 @@ export const ToolShellCard = memo(function ToolShellCard({ call, result, live, f
               Share
             </button>
           )}
-          <button
+          {sessionId && <button
             type="button"
             className="quiet-tab code-action items-center!"
-            title="Open agent terminal in a panel"
+            title="Open the chat's command log in a panel"
+            aria-label="Open in a panel"
             onClick={openTerminalPanel}
           >
             <ExternalIcon className="h-3 w-3" />
-          </button>
+          </button>}
         </span>
       </div>
 
@@ -227,15 +225,15 @@ export const ToolShellCard = memo(function ToolShellCard({ call, result, live, f
       {live && (
         <div
           ref={termHostRef}
-          className="border-t border-line"
-          style={{ height: 160 }}
+          className="px-2 pb-2"
+          style={{ height: 176 }}
           data-shell-xterm
         />
       )}
 
       {/* Static output view (after done) */}
       {!live && staticOutput && (
-        <pre className="max-h-60 overflow-auto border-t border-line px-2 py-1 text-xs leading-relaxed text-ink-faint whitespace-pre-wrap [overflow-wrap:anywhere]">
+        <pre className="max-h-60 overflow-auto px-2 py-1 text-xs leading-relaxed text-ink-faint whitespace-pre-wrap [overflow-wrap:anywhere]">
           {staticOutput}
         </pre>
       )}

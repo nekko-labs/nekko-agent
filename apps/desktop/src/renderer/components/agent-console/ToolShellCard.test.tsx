@@ -73,20 +73,19 @@ describe('settled card', () => {
     expect(html).toContain('<pre');
   });
 
-  it('renders checkmark glyph on success', () => {
+  it('shows our done glyph on success', () => {
     const html = renderToStaticMarkup(
       <ToolShellCard call={call()} result={result('ok')} live={false} />,
     );
-    // Unicode checkmark
-    expect(html).toContain('✓');
-    expect(html).not.toContain('✗');
+    expect(html).toContain('aria-label="Done"');
+    expect(html).not.toContain('Stopped on an error');
   });
 
-  it('renders cross glyph on failure', () => {
+  it('shows our error glyph on failure', () => {
     const html = renderToStaticMarkup(
       <ToolShellCard call={call()} result={result('exit 1', true)} live={false} failed />,
     );
-    expect(html).toContain('✗');
+    expect(html).toContain('aria-label="Stopped on an error"');
   });
 
   it('does not show xterm while settled', () => {
