@@ -41,7 +41,7 @@ A chat's folders are its **environment**: the local folders and the git reposito
 
 ## Not yet
 
-- iPhone and Android: the phones show actioned options as plain answers and have no repository list. Folder adding on phones already exists (`workspace:addByPath`); the repository list, and with it the one-time repositories folder offer, is to follow in #2415 (see the gaps row in [iOS and Android stay in step](../phone/ios-and-android-stay-in-step.md)).
+- iPhone and Android: the phones show actioned options as plain answers and have no repository list. Folder adding on phones already exists (`workspace:addByPath`), and since 2026-12-01 the phone gate allows `repos:list` (read) and `repos:clone` (change, proof per call; [decision 0133](../../docs/decisions/0133-phones-list-and-clone-repositories-on-the-computer.md)). The phones' repository list and question actions are to follow in #2415; the repositories folder is still chosen on the computer (see the gaps row in [iOS and Android stay in step](../phone/ios-and-android-stay-in-step.md)).
 - A chat on another connected computer runs options as plain answers (the folder picker would open on this computer, not that one).
 - A clone outside the searched folders is not found until it is added with Add folder. No private-repository clone over SSH; clones of very large repositories are capped at 15 minutes.
 - In Workspace Jail mode a folder added mid-turn may only become reachable on the next turn.

@@ -183,6 +183,8 @@
  "remote:setRoute",
  "remote:status",
  "remote:stop",
+ "repos:clone",
+ "repos:list",
  "resource:queue",
  "runner:approveNetwork",
  "runner:connect",
