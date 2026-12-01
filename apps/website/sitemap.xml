@@ -138,6 +138,11 @@
     <priority>0.7</priority>
   </url>
   <url>
+    <loc>https://nekkoagent.com/docs/agent-apps</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
     <loc>https://nekkoagent.com/docs/fusion-routing</loc>
     <changefreq>weekly</changefreq>
     <priority>0.7</priority>

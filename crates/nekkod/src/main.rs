@@ -11,6 +11,7 @@
 mod accounts;
 mod activity;
 mod admission;
+mod agent_apps;
 mod agent_logs;
 mod api_server;
 mod app_config;

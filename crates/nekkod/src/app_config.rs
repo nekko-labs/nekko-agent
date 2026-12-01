@@ -12,7 +12,10 @@
 
 use crate::library::engine_settings;
 use crate::routes::Ctx;
-use nekko_appconfig::{Adapter, Env, openclaw::OpenClaw};
+use nekko_appconfig::{
+    Adapter, Env, codex::Codex, droid::Droid, hermes::Hermes, omp::OhMyPi, openclaw::OpenClaw, opencode::OpenCode,
+    pi::Pi, qwen::Qwen,
+};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
@@ -25,6 +28,13 @@ pub const CHANNELS: &[&str] = &["appconfig:status", "appconfig:plan", "appconfig
 pub fn adapter(app: &str) -> Option<&'static dyn Adapter> {
     match app {
         "openclaw" => Some(&OpenClaw),
+        "codex" => Some(&Codex),
+        "opencode" => Some(&OpenCode),
+        "hermes" => Some(&Hermes),
+        "droid" => Some(&Droid),
+        "pi" => Some(&Pi),
+        "oh-my-pi" => Some(&OhMyPi),
+        "qwen-code" => Some(&Qwen),
         _ => None,
     }
 }
@@ -34,13 +44,13 @@ fn text(args: &[Value], i: usize) -> String {
 }
 
 /// What the Model Server offers an app: its address, key and chat models.
-struct ModelServerView {
-    request: Value,
-    running: bool,
-    models: usize,
+pub(crate) struct ModelServerView {
+    pub(crate) request: Value,
+    pub(crate) running: bool,
+    pub(crate) models: usize,
 }
 
-async fn model_server_view(ctx: &Ctx, options: &Value) -> ModelServerView {
+pub(crate) async fn model_server_view(ctx: &Ctx, options: &Value) -> ModelServerView {
     let settings = engine_settings(&crate::settings::current(ctx).await);
     let port = settings.get("port").and_then(Value::as_u64).unwrap_or(DEFAULT_PORT);
     let key = settings.get("apiKey").and_then(Value::as_str).map(str::trim).filter(|k| !k.is_empty());
@@ -82,14 +92,20 @@ async fn model_server_view(ctx: &Ctx, options: &Value) -> ModelServerView {
 /// The request an adapter's action takes, and plain notes for the dialog.
 async fn request_for(ctx: &Ctx, app: &str, action: &str, options: &Value) -> Result<(Value, Vec<String>), String> {
     match (app, action) {
-        ("openclaw", "use-nekko") => {
+        // Every app's `use-nekko` takes the Model Server's address, key and chat models.
+        (app, "use-nekko") if adapter(app).is_some() => {
+            let label = adapter(app).map_or("the app", |a| a.label());
             let view = model_server_view(ctx, options).await;
             let mut notes = Vec::new();
             if view.models == 0 {
-                return Err("Nekko's Model Server has no models yet, so OpenClaw would have nothing to use. Download or load a model first.".into());
+                return Err(format!(
+                    "Nekko's Model Server has no models yet, so {label} would have nothing to use. Download or load a model first."
+                ));
             }
             if !view.running {
-                notes.push("The Model Server is not running right now. OpenClaw will get connection errors until you start it.".to_string());
+                notes.push(format!(
+                    "The Model Server is not running right now. {label} will get connection errors until you start it."
+                ));
             }
             Ok((view.request, notes))
         }

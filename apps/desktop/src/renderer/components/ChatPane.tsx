@@ -2956,6 +2956,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       windowReported={!!selectedModelInfo?.contextLength}
       reported={reportedCtx}
       ringOnly={!expertMode}
+      alignRight={wallWindow}
     />
   ) : null;
   // Privacy Shield is what the strip above the box is for; without it Simple drops it. The Mode button sits under the box.
@@ -3094,9 +3095,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     </div>
   );
 
-  // Suggestions share the Mode row, anchored at its far right.
+  // On the wall, Suggestions sit just before the right-aligned context gauge.
   const showReuseTip = !!reuseOffer && paneShown && canSavePrompt && !streaming && !slashMenuOpen && !attachMenuOpen && !savePrompt;
-  const promptSuggestions = !imageMode && ((expertMode && showSuggest) || showReuseTip) && <div className="composer-suggestions ml-auto flex shrink-0 items-center gap-2 empty:hidden" data-composer-suggestions>
+  const promptSuggestions = !imageMode && ((expertMode && showSuggest) || showReuseTip) && <div className={`composer-suggestions ${wallWindow ? '' : 'ml-auto shrink-0'} flex items-center gap-2 empty:hidden`} data-composer-suggestions>
     {showReuseTip && <PromptReuseTip
       onDismiss={() => { setReuseOffer(null); composerRef.current?.focus(); }}
       onSave={() => { beginSavePrompt('prompt', reuseOffer); setReuseOffer(null); }}
@@ -4011,13 +4012,16 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                     </button>
                 </div>
               </div>
-                {/* The box's bottom row: the chat's folder, then Mode, with suggestions at the right. */}
+                {/* The box's bottom row: folder and Mode on the left, Suggestions and wall context on the right. */}
                 {!imageMode && <div className="composer-foot-row flex min-w-0 items-center gap-2 border-t border-line px-2 py-1 empty:hidden" data-composer-mode-row>
                   <div className="composer-folders min-w-0">
                     <FolderPicker sessionId={sessionId} session={session} disabled={hasLive} onChange={setSession} selectedSummary />
                   </div>
                   {showMode && <ChatControls session={session} isCloudModel={isCloudModel} modelId={modelId ?? undefined} providerId={providerId} onChange={setSession} toolsInWindow only="mode" />}
-                  {promptSuggestions}
+                  {wallWindow ? <div className="ml-auto flex min-w-0 items-center gap-2 empty:hidden">
+                    {promptSuggestions}
+                    {usageGauge}
+                  </div> : promptSuggestions}
                 </div>}
                 {/* The chat's details: a panel of the composer itself, open or
                     shrunk to the model alone. Simple mode leaves out the

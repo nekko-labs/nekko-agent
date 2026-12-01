@@ -147,6 +147,8 @@ export const IpcChannels = {
   appConfigPlan: 'appconfig:plan',
   /** Write a reviewed change (backup first), or `undo:<action>` to put it back. */
   appConfigApply: 'appconfig:apply',
+  /** Which agent apps are installed, and their versions (the Agent apps page, #3775). Never installs. */
+  agentAppsDetect: 'agentapps:detect',
   gpuStats: 'gpu:stats',
   /** Whether someone is using this computer (input, a chat they started), for background work and New chat's machine pick. */
   activityState: 'activity:state',
@@ -185,6 +187,8 @@ export const IpcChannels = {
   /** A phone opening one photo a user attached, full size (`session:photo`, served by the daemon). */
   sessionPhoto: 'session:photo',
   chatAbort: 'chat:abort',
+  taskStop: 'chat:task-stop',
+  taskBackground: 'chat:task-background',
   chatCompact: 'chat:compact',
   chatCancelCompaction: 'chat:cancelCompaction',
   chatQueue: 'chat:queue',
@@ -1029,6 +1033,8 @@ export interface NekkoApi {
   /** The newest pictures an image chat made, newest last, keyed by message id. */
   sessionImages(sessionId: string, limit: number): Promise<Array<{ messageId: string; src: string }>>;
   abortChat(sessionId: string): Promise<void>;
+  stopTask(sessionId: string, toolUseId: string): Promise<void>;
+  backgroundTask(sessionId: string, toolUseId: string): Promise<void>;
   compactSession(sessionId: string, opts?: { newChat?: boolean }): Promise<Session>;
   cancelSessionCompaction(sessionId: string): Promise<void>;
   /** Append a prompt to a chat's run-queue (runs when the current turn ends). */
@@ -1092,7 +1098,9 @@ export interface NekkoApi {
   listShells(): Promise<ShellOption[]>;
   /** Spawn a PTY-backed shell, optionally scoped to a project / cwd / shell. */
   /** `claudeAccount`: run `claude` there on that Claude Code account (sets `CLAUDE_CONFIG_DIR`; a checked name, never a path). */
-  createTerminal(opts?: { workspaceId?: string; sessionId?: string; cwd?: string; title?: string; shell?: string; cols?: number; rows?: number; claudeAccount?: string }): Promise<TerminalInfo>;
+  createTerminal(opts?: { workspaceId?: string; sessionId?: string; cwd?: string; title?: string; shell?: string; cols?: number; rows?: number; claudeAccount?: string;
+    /** An agent app opened on Nekko's models: the catalog's env templates, filled by the daemon from the Model Server and set on this terminal only (#3775). */
+    agentEnv?: { vars: Record<string, string>; model?: string } }): Promise<TerminalInfo>;
   /** Fetch current info + retained raw scrollback (for reattaching a renderer); `maxBytes` keeps only the tail. */
   terminalSnapshot(id: string, opts?: { maxBytes?: number }): Promise<TerminalSnapshot | null>;
   /** Host aliases from the computer's ~/.ssh/config (display fields only). */
@@ -1360,6 +1368,8 @@ export interface NekkoApi {
   appConfigStatus(app: string): Promise<import('./app-config.js').AppConfigStatus>;
   appConfigPlan(app: string, action: import('./app-config.js').AppConfigAction, options?: import('./app-config.js').UseNekkoOptions): Promise<import('./app-config.js').AppConfigPlan>;
   appConfigApply(app: string, action: import('./app-config.js').AppConfigAction, options?: import('./app-config.js').UseNekkoOptions, fingerprint?: string): Promise<import('./app-config.js').AppConfigApplied>;
+  /** Whether each agent app's binary is installed, with its version (the Agent apps page, #3775). */
+  detectAgentApps(apps: { id: string; bin: string }[]): Promise<import('./agent-apps.js').AgentAppDetection[]>;
   installSkill(
     skillId: string,
     target: import('./skills-market.js').InstallTarget,

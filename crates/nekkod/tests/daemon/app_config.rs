@@ -82,3 +82,63 @@ async fn sets_up_openclaw_from_the_model_server_and_undoes_it() {
     drop(d);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// The other apps' writers go through the same channels, in their own formats:
+/// Codex's TOML and Hermes's YAML, each in a scratch folder named by the app's own variable.
+#[tokio::test(flavor = "multi_thread")]
+async fn sets_up_codex_and_hermes_in_their_own_formats_and_undoes_both() {
+    let root = std::env::temp_dir().join(format!("nekkod-appconfig-others-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let (data, home) = (root.join("data"), root.join("home"));
+    let (codex_dir, hermes_dir) = (root.join("codex"), root.join("hermes"));
+    for d in [&data, &home, &codex_dir, &hermes_dir] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let codex = codex_dir.join("config.toml");
+    let hermes = hermes_dir.join("config.yaml");
+    let codex_before = "# mine\nmodel = \"gpt-5\"\n";
+    let hermes_before = "# mine\nmodel:\n  default: claude\n  provider: anthropic\n";
+    std::fs::write(&codex, codex_before).unwrap();
+    std::fs::write(&hermes, hermes_before).unwrap();
+    let key = "nekko-server-key-0123456789";
+    std::fs::write(data.join("settings.json"), json!({ "engine": { "apiKey": key } }).to_string()).unwrap();
+    let model = data.join("models/chat/acme_tiny-gguf/tiny-q4_k_m.gguf");
+    std::fs::create_dir_all(model.parent().unwrap()).unwrap();
+    std::fs::write(&model, tiny_gguf("llama", "Tiny")).unwrap();
+    let (h, c, y) = (
+        home.to_string_lossy().to_string(),
+        codex_dir.to_string_lossy().to_string(),
+        hermes_dir.to_string_lossy().to_string(),
+    );
+    let env = [
+        ("HOME", Some(h.as_str())),
+        ("USERPROFILE", Some(h.as_str())),
+        ("CODEX_HOME", Some(c.as_str())),
+        ("HERMES_HOME", Some(y.as_str())),
+    ];
+    let d = start_with_env(&data, json!({}), &env);
+
+    for (app, file, before) in [("codex", &codex, codex_before), ("hermes", &hermes, hermes_before)] {
+        let (_, status) = post(d.port, "appconfig:status", json!([app]), Some(TOKEN)).await;
+        assert_eq!(status["file"], json!(file.to_string_lossy()), "{app}");
+
+        let (code, plan) = post(d.port, "appconfig:plan", json!([app, "use-nekko", {}]), Some(TOKEN)).await;
+        assert_eq!(code, 200, "{app}: {plan}");
+        assert!(!plan.to_string().contains(key), "{app}: the plan must not carry the key");
+        assert_eq!(std::fs::read_to_string(file).unwrap(), before, "planning writes nothing");
+
+        let args = json!([app, "use-nekko", {}, plan["fingerprint"]]);
+        let (code, done) = post(d.port, "appconfig:apply", args, Some(TOKEN)).await;
+        assert_eq!(code, 200, "{app}: {done}");
+        assert_eq!(std::fs::read_to_string(done["backup"].as_str().unwrap()).unwrap(), before);
+        let written = std::fs::read_to_string(file).unwrap();
+        assert!(written.contains("# mine") && written.contains("http://127.0.0.1:11500/v1"), "{app}: {written}");
+
+        let (_, undone) = post(d.port, "appconfig:apply", json!([app, "undo:use-nekko"]), Some(TOKEN)).await;
+        assert_eq!(undone["changed"], true, "{app}: {undone}");
+        assert_eq!(std::fs::read_to_string(file).unwrap(), before, "{app}: undo gives back the same file");
+    }
+    assert!(!home.join(".codex").exists() && !home.join(".hermes").exists(), "the real config folders are never used");
+    drop(d);
+    let _ = std::fs::remove_dir_all(&root);
+}
