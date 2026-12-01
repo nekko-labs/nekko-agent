@@ -27,7 +27,7 @@ import { ArchiveIcon, CheckIcon, CopyIcon, PlusIcon, SearchIcon, SlidersIcon, Te
 import { FolderOpenIcon, GfBotsIcon, GfImageIcon, GfTerminalIcon } from '../gentleface-icons.js';
 import { SlideToggle, type SlideOption } from '../components/library/SlideToggle.js';
 import { SHORTCUTS } from '../shortcuts.js';
-import { ARCHIVE_ROW_ATTR, archiveWithExit, findArchiveRow } from '../archiveExit.js';
+import { ARCHIVE_ROW_ATTR, LEAVES_WHEN_EMPTY_ATTR, archiveWithExit, findArchiveRow } from '../archiveExit.js';
 import { ContextMenu, ContextAction } from '../components/ContextMenu.js';
 import { ModelPicker } from '../components/agent-console/ModelPicker.js';
 import { selectWorkspaceRows } from './workspaceSelection.js';
@@ -712,6 +712,16 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
       ...archivedGroups,
     ];
   };
+  /**
+   * Whether a group leaves the panel when its last active card goes (#2187), so
+   * archiving that card folds the group with it. A project keeps its heading (its
+   * archived chats fold under it), and so do the panel's fixed groups.
+   */
+  const leavesWhenEmpty = (g: PanelGroup) => {
+    if (g.bare || g.key === ARCHIVED_GROUP || view.groupBy === 'project' || view.groupBy === 'none') return false;
+    if (view.groupBy === 'computer' && computersShown) return g.key.startsWith('computer:cloud:') && !view.showEmptyGroups;
+    return !view.showEmptyGroups || g.key === DRAFT_GROUP || g.key === NEEDS_INPUT_GROUP;
+  };
   const groups: PanelGroup[] = shows === 'terminals' ? utilityGroup('terminal', '__terminals', 'Terminals')
     : shows === 'media' ? utilityGroup('media', '__media', 'Photos and videos')
       : shows === 'agents' ? agentGroups()
@@ -1048,6 +1058,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
               key={b.key}
               className={`agent-panel-group mb-1 rounded-lg ${bucketActive && drag?.kind === 'workspace' ? 'bg-accent-soft ring-1 ring-accent/40' : ''}`}
               data-agent-group={b.key}
+              {...(shows === 'agents' && leavesWhenEmpty(b) ? { [LEAVES_WHEN_EMPTY_ATTR]: '' } : {})}
               data-group-gap={groupGap || undefined}
               onDragOver={byProject ? (e) => overTarget(e, 'bucket:' + b.key, (d) => d.kind === 'project' || reorderable) : undefined}
               onDragLeave={byProject ? (e) => { if (leftGroup(e.currentTarget, e.relatedTarget) && dropTarget === 'bucket:' + b.key) setDropTarget(null); } : undefined}

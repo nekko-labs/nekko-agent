@@ -1,4 +1,4 @@
-//! Repositories from a phone (decision 0133): `repos:list` and `repos:clone`,
+//! Repositories from a phone (decision 0134): `repos:list` and `repos:clone`,
 //! screened as `phoneRepo` in packages/shared/src/phone-access.ts. Limits and
 //! keys come from `phone-access.json` (`repo`), never from a phone's request.
 //!

@@ -74,6 +74,8 @@ Full docs in one file: https://nekkoagent.com/llms-full.txt. Each page is also a
 - [Code mode](https://nekkoagent.com/docs/code-mode.md): Let the model write code that calls your tools in a sandbox, so long tool lists and big results cost far fewer tokens.
 - [Running models locally](https://nekkoagent.com/docs/local-models.md): Run models with the built-in engine or a server you already have (Ollama, LM Studio, vLLM).
 - [Engines](https://nekkoagent.com/docs/engines.md): Compare the engines Nekko Agent manages for local models: llama.cpp, MLX-LM and AirLLM, what each runs, where, and the tradeoffs.
+- [Use Nekko with OpenClaw](https://nekkoagent.com/docs/openclaw.md): Run OpenClaw on the models in Nekko's Model Server, or add your OpenClaw gateway to Nekko as a provider. Shows the config change first, backs it up and can undo it.
+- [Agent apps](https://nekkoagent.com/docs/agent-apps.md): Find, install and open Claude Code, Codex, OpenClaw, OpenCode, Hermes and other coding agents from Nekko Agent, and point them at Nekko's local models.
 - [Fusion routing and model tiers](https://nekkoagent.com/docs/fusion-routing.md): Keep Auto on one provider, opt into Fusion strategies, classify model capabilities and target Small or Medium local subagents.
 - [Subscription sign-in](https://nekkoagent.com/docs/subscriptions.md): Use your ChatGPT subscription instead of a metered API key, and how Claude works in Nekko Agent.
 - [Accounts and switching](https://nekkoagent.com/docs/accounts.md): Several accounts for any provider in one window, switching a chat between them, and what Anthropic allows with several Claude accounts.

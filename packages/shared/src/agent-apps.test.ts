@@ -60,6 +60,15 @@ describe('agent apps catalog', () => {
     expect(modelServerCanBack(getAgentApp('terminal')!)).toBe(false);
   });
 
+  it('templates only the variables the vendors document for an env-based app', () => {
+    const claude = getAgentApp('claude-code')!.models;
+    const copilot = getAgentApp('copilot')!.models;
+    if (claude.kind !== 'env' || copilot.kind !== 'env') throw new Error('unreachable');
+    // Claude Code wants the address without /v1; Copilot wants it with.
+    expect(claude.vars).toEqual({ ANTHROPIC_BASE_URL: '{baseUrlRoot}', ANTHROPIC_AUTH_TOKEN: '{apiKey}', ANTHROPIC_MODEL: '{model}' });
+    expect(copilot.vars).toEqual({ COPILOT_PROVIDER_BASE_URL: '{baseUrl}', COPILOT_PROVIDER_API_KEY: '{apiKey}' });
+  });
+
   it('lists the apps that can serve Nekko as a provider', () => {
     expect(servingAgentApps().map((a) => a.id)).toEqual(['openclaw', 'hermes']);
     expect(getAgentApp('openclaw')!.serves!.baseUrl).toBe('http://127.0.0.1:18789/v1');

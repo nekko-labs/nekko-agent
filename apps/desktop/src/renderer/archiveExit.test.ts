@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { archiveWithExit, scatterStardust, STARDUST_MS } from './archiveExit.js';
+import { archiveWithExit, GROUP_SETTLE_MS, leavingGroup, scatterStardust, STARDUST_MS } from './archiveExit.js';
 
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
@@ -45,13 +45,13 @@ describe('archive exit', () => {
     expect(append).not.toHaveBeenCalled();
   });
 
-  it('starts archiving straight away, then closes the row to the left and collapses its height', async () => {
+  it('closes the row to the left and collapses its height, then archives (#2187)', async () => {
     const { append } = stubPage(false);
     const { row, animations } = makeRow();
     const archive = vi.fn(async () => {
-      // Engine work starts in parallel with the exit so the close feels snappy.
-      expect(animations).toHaveLength(0);
-      expect(append).not.toHaveBeenCalled();
+      // The exit has played first, so a quick engine cannot pull the row (or its group) mid-exit.
+      expect(animations).toHaveLength(2);
+      expect(append).toHaveBeenCalledOnce();
       return true;
     });
     await archiveWithExit(row as unknown as HTMLElement, archive);
@@ -115,5 +115,70 @@ describe('archive exit', () => {
     expect(dust.remove).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
     expect(dust.remove).toHaveBeenCalledOnce();
+  });
+});
+
+describe('archiving the last card of a group (#2187)', () => {
+  type Fake = { dataset: Record<string, string>; contains: (n: unknown) => boolean; closest: (sel: string) => unknown };
+  function groupWith(cards: number, opts: { leaves?: boolean } = {}) {
+    const animations: { keyframes: Keyframe[]; cancel: ReturnType<typeof vi.fn> }[] = [];
+    const animate = vi.fn((keyframes: Keyframe[]) => {
+      const a = { keyframes, cancel: vi.fn(), finished: Promise.resolve() };
+      animations.push(a);
+      return a;
+    });
+    const group = {
+      dataset: {} as Record<string, string>,
+      isConnected: true,
+      getBoundingClientRect: () => ({ left: 0, top: 80, width: 240, height: 96 }),
+      animate,
+      querySelectorAll: () => list,
+    };
+    const list: Fake[] = Array.from({ length: cards }, () => ({ dataset: {}, contains: () => false, closest: () => null }));
+    const row = {
+      ...list[0],
+      style: { pointerEvents: '' },
+      getBoundingClientRect: () => ({ left: 10, top: 100, width: 200, height: 40 }),
+      animate,
+      closest: (sel: string) => (opts.leaves !== false && sel.includes('data-leaves-when-empty') ? group : null),
+    };
+    list[0] = row as unknown as Fake;
+    return { group, row, animations, list };
+  }
+
+  it('folds a group that leaves when empty, heading and all, when its only card goes', async () => {
+    stubPage(false);
+    const { group, row, animations } = groupWith(1);
+    expect(leavingGroup(row as unknown as HTMLElement)).toBe(group);
+    await archiveWithExit(row as unknown as HTMLElement, async () => true);
+    expect(animations[1].keyframes[0].height).toBe('96px');
+    expect(animations[1].keyframes.at(-1)?.height).toBe('0px');
+    expect(group.dataset.leaving).toBe('true');
+  });
+
+  it('folds only the row while another card stays, or when the group keeps its heading', () => {
+    stubPage(false);
+    expect(leavingGroup(groupWith(2).row as unknown as HTMLElement)).toBeNull();
+    expect(leavingGroup(groupWith(1, { leaves: false }).row as unknown as HTMLElement)).toBeNull();
+    const both = groupWith(2);
+    both.list[1].dataset.archiving = 'true';
+    // Archiving every card of the group at once folds the group too.
+    expect(leavingGroup(both.row as unknown as HTMLElement)).toBe(both.group);
+  });
+
+  it('opens the group again when archiving fails, or when the panel keeps it', async () => {
+    stubPage(false);
+    const failed = groupWith(1);
+    await archiveWithExit(failed.row as unknown as HTMLElement, async () => false);
+    expect(failed.animations[1].cancel).toHaveBeenCalledOnce();
+    expect(failed.group.dataset.leaving).toBeUndefined();
+
+    vi.useFakeTimers();
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: false }), setTimeout });
+    const kept = groupWith(1);
+    await archiveWithExit(kept.row as unknown as HTMLElement, async () => true);
+    vi.advanceTimersByTime(GROUP_SETTLE_MS);
+    expect(kept.animations[1].cancel).toHaveBeenCalledOnce();
+    expect(kept.group.dataset.leaving).toBeUndefined();
   });
 });

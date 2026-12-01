@@ -68,7 +68,7 @@ The computer decides; neither phone app is trusted to class its own calls. The c
 
 ## Repositories from a phone
 
-`[gate implemented 2026-12-01, #2415, decision 0133; shared and Rust unit-tested; phone UI not built yet]` User intent: from a paired phone, add a GitHub or GitLab repository to a chat's environment, as the desktop's **Add repository…** and the agent's **connectRepo** question option do.
+`[gate implemented 2026-12-01, #2415, decision 0134; shared and Rust unit-tested; phone UI not built yet]` User intent: from a paired phone, add a GitHub or GitLab repository to a chat's environment, as the desktop's **Add repository…** and the agent's **connectRepo** question option do.
 
 - `repos:list [search?]` is read-class: an optional search of up to 200 characters without NUL. The reply is the daemon's (`repos`, `providers` with any error), and never a token.
 - `repos:clone [repo, { sessionId }?]` is change-class: Change on, a fresh signed proof per call, logged. `repo` may carry only `repos:list`'s fields: `provider` `github` or `gitlab`, `fullName` of two or more plain segments (no `.`, `..`, whitespace or backslash), an `https://` `cloneUrl` of up to 2,048 characters, bounded string `id`, `webUrl`, `defaultBranch`, `description` and `updatedAt`, and a boolean `private`. The options object may carry only `sessionId`. Anything else is refused before dispatch (`option-denied` for an unknown key, `value-invalid` otherwise).

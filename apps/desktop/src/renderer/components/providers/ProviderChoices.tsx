@@ -5,7 +5,7 @@ import { providerSetupDefaults, type ProviderSetupKind } from './providerPresets
 
 // Claude is one choice: its setup offers the user's subscription (through their
 // own Claude Code) or an API account (Anthropic, Bedrock, Vertex, Foundry).
-const choices: { kind: ProviderSetupKind; description: string }[] = [
+const choices: { kind: ProviderSetupKind; description: string; agent?: boolean }[] = [
   { kind: 'chatgpt', description: 'Sign in with your ChatGPT plan' },
   { kind: 'anthropic', description: 'Your subscription or an API account' },
   { kind: 'openrouter', description: 'Many models · pay for what you use' },
@@ -13,15 +13,17 @@ const choices: { kind: ProviderSetupKind; description: string }[] = [
   { kind: 'gemini', description: 'Google AI Studio API key · Gemini models' },
   { kind: 'vertex', description: 'Claude on your Google Cloud project' },
   { kind: 'ollama-cloud', description: 'Hosted models · Ollama Cloud API key' },
+  { kind: 'openclaw', description: 'Your OpenClaw agent · gateway token', agent: true },
   { kind: 'ollama', description: 'Connect Ollama on your computer' },
   { kind: 'lmstudio', description: 'Connect your LM Studio server' },
   { kind: 'vllm', description: 'Connect an existing vLLM server' },
   { kind: 'openai-compat', description: 'Other services · custom connection' },
 ];
 
-export function ProviderChoices({ value, onPick, scope = 'all' }: { value?: ProviderSetupKind; onPick: (kind: ProviderSetupKind) => void; scope?: 'all' | 'cloud' | 'local' }) {
+/** `withAgents` adds the agent apps that serve models (OpenClaw's gateway). First-run setup leaves them out: they are for someone who already runs one. */
+export function ProviderChoices({ value, onPick, scope = 'all', withAgents = false }: { value?: ProviderSetupKind; onPick: (kind: ProviderSetupKind) => void; scope?: 'all' | 'cloud' | 'local'; withAgents?: boolean }) {
   return <div className="provider-choices" role="group" aria-label="Choose a model provider">
-    {choices.filter(({ kind }) => scope === 'all' || isLocalProvider(providerSetupDefaults(kind).kind) === (scope === 'local')).map(({ kind, description }) => <button key={kind} type="button" className="provider-choice" aria-pressed={value === kind} onClick={() => onPick(kind)}>
+    {choices.filter(({ agent }) => withAgents || !agent).filter(({ kind }) => scope === 'all' || isLocalProvider(providerSetupDefaults(kind).kind) === (scope === 'local')).map(({ kind, description }) => <button key={kind} type="button" className="provider-choice" aria-pressed={value === kind} onClick={() => onPick(kind)}>
       <ProviderMark kind={kind} tile />
       <span><strong>{kind === 'anthropic' ? 'Claude' : providerSetupDefaults(kind).label}</strong><small>{description}</small></span>
     </button>)}

@@ -5,7 +5,7 @@ area: agents
 
 # Agent apps: working with the coding agents people already use
 
-`[catalog shipped; OpenClaw (#3774), Agent apps page (#3775), ACP chats (#3776) and the Model Server APIs (#3777) planned]` Umbrella issue: #3773. Decision: [0132](../../docs/decisions/0132-agent-apps-run-through-acp.md).
+`[catalog and OpenClaw in both directions (#3774) implemented, real-OpenClaw run unverified; Agent apps page and the writers for seven apps (#3775) implemented, no real app run; ACP chats (#3776) and the Model Server APIs (#3777) planned]` Umbrella issue: #3773. Decision: [0132](../../docs/decisions/0132-agent-apps-run-through-acp.md).
 
 ## User intent
 
@@ -47,13 +47,42 @@ Hermes Desktop is a desktop app with no CLI, so Nekko can only point it at the M
 3. Nekko shows the change it will make to `~/.openclaw/openclaw.json`: a `nekko` provider with the server's address, key and models, and optionally `nekko/<model>` as OpenClaw's default model. Nekko backs the file up, then writes only those keys.
 4. OpenClaw now answers with Nekko's models. **Undo** removes the provider and restores the old default.
 
+How it behaves:
+
+- The action sits beside the Model Server's address (Models > Model server). The Agent apps page's OpenClaw row (#3775) will open the same dialog.
+- The file is the one OpenClaw reads: `OPENCLAW_CONFIG_PATH`, then `OPENCLAW_STATE_DIR`, then the `OPENCLAW_PROFILE` folder, then `~/.openclaw/openclaw.json` under `OPENCLAW_HOME`. The dialog names the path.
+- Nekko writes `models.providers.nekko` as `baseUrl` (`http://127.0.0.1:<port>/v1`), `api: "openai-completions"`, `apiKey` (the Model Server's key) or `auth: "none"` when it has none, and `models` (the chat models the server lists). With the default switch on it also sets `agents.defaults.model.primary` to `nekko/<model>`.
+- Comments, quoting, indentation and every other key stay as they were: the edit is made in the file's own text. The key is masked in the diff.
+- A file that does not parse, or has no object at the top, is refused with its line number and nothing is written. A Model Server with no models is refused. A Model Server that is not running is written with a notice.
+- Undo restores each key from a journal kept in Nekko's data folder, applying twice still undoes to the file as it was before the first write, and a default the person changed since is left alone.
+
 ### 2. Use OpenClaw from Nekko (#3774)
 
 **Add provider > OpenClaw gateway** fills in `http://127.0.0.1:18789/v1` and model `openclaw/default`, and asks for the gateway token, which goes in the vault. If the gateway's chat endpoint is off, Nekko says so and offers to turn it on in the config.
 
+How it behaves:
+
+- The preset sits under **More** in the add-provider strip. It is an OpenAI-compatible provider that pins `openclaw/default` (`customModelId`), so that model is offered even when the gateway keeps `/v1/models` for its operator. Agents the gateway lists (`openclaw/<agentId>`) appear after it.
+- If OpenClaw's config sets `gateway.port`, the address uses it. The token is optional, for a gateway with no auth.
+- When the config says `gateway.http.endpoints.chatCompletions.enabled` is off, or the gateway answers 404, the preset says the endpoint is off and offers the same diff, backup and Undo to turn that one key on. When the config cannot be found it names the key instead. The gateway needs a restart afterwards.
+- The gateway's token is never read from OpenClaw's config.
+- The phones show no mark for any OpenAI-compatible preset (Gemini, Ollama Cloud, this one), and the gateway lives on the computer, so there is no phone UI and no parity gap.
+
 ### 3. Find, install and open an app (#3775)
 
 The **Agent apps** page lists every app with its mark, and shows whether it is installed and its version. A missing app shows its official install command, which Nekko runs in a Nekko terminal only when asked. **Open in terminal** starts the app in the chosen project folder. **Use Nekko's models** does for any app what journey 1 does for OpenClaw: it writes the app's own config after showing the diff and taking a backup, or sets env vars on that one terminal.
+
+How it behaves:
+
+- The page is the **Agent apps** section of Models (side menu entry, and **Go to Agent apps** in the command palette). It sits with the Model Server and the cloud providers because "use Nekko's models" and Claude's setup (**Claude setup** on its row opens Add provider's Claude setup) already live there.
+- Detection is the daemon's (`agentapps:detect`): the binary on PATH, then the folders the vendors' installers use (`~/.local/bin`, `~/.opencode/bin`, `~/.bun/bin`, npm's global folder, Homebrew), then `<bin> --version`. It never installs, updates or signs in. The answer is kept for 15 seconds and looked up again when the window regains focus.
+- A row shows only what applies: not installed gives the install command (behind **Install**, in full with **Copy** and **Install in terminal**) or a link to the vendor's page when none is documented for this system; installed gives **Open in terminal**, plus **Use Nekko's models** when the Model Server speaks the app's API. A preview app carries a *Preview* tag. An installed config-file app with no verified writer says *not available yet*.
+- Install and open run in a visible Nekko terminal, on a click only. Open uses the open project, or a folder chosen at the top of the page, else the home folder.
+- An env-based app (Claude Code, Copilot CLI) opens in a terminal whose environment holds the Model Server's address and key (`terminal:create` with `agentEnv`, filled by the daemon from the catalog's templates; only `ANTHROPIC_*` and `COPILOT_*` names are accepted). The key is never written to a file, a shell profile or the renderer.
+- Marks are Lobe Icons (MIT). Droid, Oh My Pi and DeepSeek Harness have none there, so they show the generic agent mark.
+- Use Nekko's models writes the app's own config for OpenClaw, Codex CLI (TOML), OpenCode (JSONC, V1 schema), Hermes Agent (YAML), Droid, Pi, Oh My Pi (YAML) and Qwen Code, each read from the vendor's docs on 2026-12-01 (`crates/nekko-appconfig`, one adapter per app, a `Document` per format). TOML and YAML are edited in place so comments and layout stay. What each adapter writes is in [Agent apps](../../docs/agent-apps.md); the catalog's `unverified` lists what is still open.
+- Not available yet, and why: DeepSeek Harness (its `cordis.patch.yml` is a list of plugin entries under a profile folder Nekko cannot name), Cline (no documented file for a custom endpoint; `cline auth -b` sets one from the command line). OpenCode V2 configs are refused (a different schema, and the docs name no way to tell the versions apart). Droid, Pi and Oh My Pi get the models but no default: the vendors' docs put the default somewhere Nekko does not write.
+- Phones: none. This is a desktop setup page (it opens terminals and edits files on the computer), and the phones have no equivalent, so there is no parity gap row.
 
 ### 4. Chat with any app inside Nekko (#3776)
 
@@ -80,4 +109,8 @@ The Model Server also serves the OpenAI Responses API (`/v1/responses`, for Code
 ## Status
 
 - Implemented: the catalog with its tests (#3773).
-- Planned: everything in the journeys.
+- Implemented, journeys 1 and 2 (#3774): the config writer (`crates/nekko-appconfig`: plan with diff, backup, in-place edit, journal, undo; unit tests for a fresh file, existing providers, updating `nekko`, `auth: "none"`, backup, undo, a malformed file) and its daemon channels `appconfig:status`, `appconfig:plan`, `appconfig:apply` (tested end to end in a scratch home); Use with OpenClaw in the Model Server section; the OpenClaw gateway preset with its mark, the `openclaw/default` pin and the endpoint notice; the docs page "Use Nekko with OpenClaw".
+- Unverified (journeys 1 and 2): a real OpenClaw reading the file Nekko wrote and answering with a Nekko model, and a real gateway answering the preset. OpenClaw 2026.11.12 is installed on the development machine, but its launcher ignored `OPENCLAW_CONFIG_PATH` there and read the real config, so it was not run against a written file. The written keys follow OpenClaw's documented custom-provider schema. The exact HTTP status of a disabled gateway endpoint (404 assumed) is from its docs, not observed.
+- Implemented, journey 3 (#3775): detection (`nekko-harness` `apps.rs`, tested with a fake PATH and home), the Agent apps section with install, open in terminal and env terminals, and the docs page "Agent apps". Not run against real installs of the apps.
+- Implemented, journey 3's writers (#3775): the seven adapters above with their tests (fresh file, the person's own settings and comments, update, Undo, a file that does not parse, a key never shown in the diff), the TOML and YAML editors, and a daemon test that sets up Codex and Hermes in their own formats in a scratch home. Not run against real installs of the apps.
+- Planned: journeys 4 and 5.

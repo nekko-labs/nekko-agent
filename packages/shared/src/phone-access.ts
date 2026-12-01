@@ -400,7 +400,7 @@ export const PHONE_CHAT_READ_CHANNELS: readonly string[] = [
   'pr:sessionList',
   'providers:list',
   'providers:sealKey',
-  // The connected GitHub or GitLab account's repositories, for a chat's environment (decision 0133).
+  // The connected GitHub or GitLab account's repositories, for a chat's environment (decision 0134).
   'repos:list',
   'session:get',
   'session:photo',
@@ -504,7 +504,7 @@ export const PHONE_CHANGE_CHANNELS: readonly string[] = [
   'session:setSupportingWorkspaces',
   'workspace:addByPath',
   'workspace:remove',
-  // Clone (or reuse) a repository on the computer and save it as a folder (decision 0133).
+  // Clone (or reuse) a repository on the computer and save it as a folder (decision 0134).
   'repos:clone',
   ...PHONE_PROVIDER_CHANGE_CHANNELS,
   ...PHONE_GIT_CHANGE_CHANNELS,
@@ -847,7 +847,7 @@ export const PHONE_TOOL_VIEW = ['description', 'name'] as const;
 export const PHONE_FLEET_COMPUTER_VIEW = ['deviceId', 'name', 'online', 'os', 'seenAt', 'you'] as const;
 
 /**
- * Repositories from a phone (decision 0133). `repos:list` takes an optional
+ * Repositories from a phone (decision 0134). `repos:list` takes an optional
  * search; `repos:clone` takes a repository as `repos:list` returned it, and
  * optionally the chat it is for (a sandbox chat keeps it in its sandbox). The
  * daemon still checks the clone address against the connected provider, so
