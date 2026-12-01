@@ -1,5 +1,6 @@
 import type { DownloadJob } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
+import { CheckIcon } from '../../icons.js';
 import { DownloadProgress } from './DownloadProgress.js';
 import { isActive, type DownloadGroup } from './downloadGroups.js';
 
@@ -22,10 +23,11 @@ export function EngineUpdateStatus({ download, onChanged }: { download: RuntimeT
     {runtimeJobs.map(job => <div key={job.id} className="text-xs text-ink-soft">
       <div className="flex flex-wrap items-center gap-x-2">
         <span>{job.label}</span>
-        {!isActive(job.state) && <span role="status" className={job.state === 'failed' ? 'text-danger-text' : 'text-ink-faint'}>
+        {!isActive(job.state) && <span role="status" className={`inline-flex items-center gap-1 ${job.state === 'failed' ? 'text-danger-text' : 'text-ink-faint'}`}>
+          {job.state === 'done' && <CheckIcon className="h-3.5 w-3.5 text-success" />}
           {job.state === 'done' ? 'Installed' : job.state === 'failed' ? 'Update failed' : 'Cancelled'}
         </span>}
-        <button type="button" className="btn btn-ghost text-xs" onClick={() => void change(job)} aria-label={`${isActive(job.state) ? 'Cancel' : 'Dismiss'} ${job.label}`}>
+        <button type="button" className="btn btn-ghost ml-2 text-xs font-semibold" onClick={() => void change(job)} aria-label={`${isActive(job.state) ? 'Cancel' : 'Dismiss'} ${job.label}`}>
           {isActive(job.state) ? 'Cancel' : 'Dismiss'}
         </button>
       </div>

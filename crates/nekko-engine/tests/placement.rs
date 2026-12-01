@@ -241,7 +241,7 @@ fn unknown_geometry_is_unknown_not_a_guess() {
 
 fn args(params: Value, help: &[&str]) -> Vec<String> {
     let model = json!({ "path": "/m.gguf", "id": "m", "layers": 48 });
-    build_args(&model, "9000", &params, &Companions::default(), &|f| help.contains(&f), false)
+    build_args(&model, "9000", &params, &Companions::default(), &|f| help.contains(&f), false, None)
 }
 
 fn has(args: &[String], pair: &[&str]) -> bool {

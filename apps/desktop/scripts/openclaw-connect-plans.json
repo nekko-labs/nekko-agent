@@ -1,0 +1,711 @@
+{
+  "useNekko": {
+    "app": "openclaw",
+    "label": "OpenClaw",
+    "action": "use-nekko",
+    "undo": false,
+    "file": "C:\\Users\\you\\.openclaw\\openclaw.json",
+    "exists": true,
+    "changed": true,
+    "summary": [
+      "Add or update the \"nekko\" provider (models.providers.nekko) pointing at http://127.0.0.1:11500/v1, with 2 models.",
+      "It uses the Model Server's API key.",
+      "Make nekko/qwen3-8b-q4_k_m OpenClaw's default model (it was anthropic/claude-sonnet-4-5).",
+      "Nothing else in the file changes."
+    ],
+    "backup": true,
+    "diff": {
+      "added": 19,
+      "removed": 1,
+      "hunks": [
+        {
+          "oldStart": 2,
+          "newStart": 2,
+          "lines": [
+            {
+              "t": "ctx",
+              "s": "  // My OpenClaw setup"
+            },
+            {
+              "t": "ctx",
+              "s": "  agents: {"
+            },
+            {
+              "t": "ctx",
+              "s": "    defaults: {"
+            },
+            {
+              "t": "del",
+              "s": "      model: { primary: \"anthropic/claude-sonnet-4-5\" },"
+            },
+            {
+              "t": "add",
+              "s": "      model: { primary: \"nekko/qwen3-8b-q4_k_m\" },"
+            },
+            {
+              "t": "ctx",
+              "s": "    },"
+            },
+            {
+              "t": "ctx",
+              "s": "  },"
+            },
+            {
+              "t": "ctx",
+              "s": "  models: {"
+            },
+            {
+              "t": "ctx",
+              "s": "    mode: \"merge\","
+            },
+            {
+              "t": "ctx",
+              "s": "    providers: {"
+            },
+            {
+              "t": "ctx",
+              "s": "      moonshot: { baseUrl: \"https://api.moonshot.ai/v1\", apiKey: \"${MOONSHOT_API_KEY}\" },"
+            },
+            {
+              "t": "add",
+              "s": "      \"nekko\": {"
+            },
+            {
+              "t": "add",
+              "s": "        \"baseUrl\": \"http://127.0.0.1:11500/v1\","
+            },
+            {
+              "t": "add",
+              "s": "        \"api\": \"openai-completions\","
+            },
+            {
+              "t": "add",
+              "s": "        \"apiKey\": \"••••••••\","
+            },
+            {
+              "t": "add",
+              "s": "        \"models\": ["
+            },
+            {
+              "t": "add",
+              "s": "          {"
+            },
+            {
+              "t": "add",
+              "s": "            \"id\": \"qwen3-8b-q4_k_m\","
+            },
+            {
+              "t": "add",
+              "s": "            \"name\": \"Qwen3 8B\","
+            },
+            {
+              "t": "add",
+              "s": "            \"contextWindow\": 32768"
+            },
+            {
+              "t": "add",
+              "s": "          },"
+            },
+            {
+              "t": "add",
+              "s": "          {"
+            },
+            {
+              "t": "add",
+              "s": "            \"id\": \"gemma-4-e4b\","
+            },
+            {
+              "t": "add",
+              "s": "            \"name\": \"Gemma 4 E4B\","
+            },
+            {
+              "t": "add",
+              "s": "            \"contextWindow\": 131072,"
+            },
+            {
+              "t": "add",
+              "s": "            \"input\": [\"text\", \"image\"]"
+            },
+            {
+              "t": "add",
+              "s": "          }"
+            },
+            {
+              "t": "add",
+              "s": "        ]"
+            },
+            {
+              "t": "add",
+              "s": "      },"
+            },
+            {
+              "t": "ctx",
+              "s": "    },"
+            },
+            {
+              "t": "ctx",
+              "s": "  },"
+            },
+            {
+              "t": "ctx",
+              "s": "  gateway: {"
+            }
+          ]
+        }
+      ]
+    },
+    "fingerprint": "8944e13bedf0274c"
+  },
+  "useNekkoKeepDefault": {
+    "app": "openclaw",
+    "label": "OpenClaw",
+    "action": "use-nekko",
+    "undo": false,
+    "file": "C:\\Users\\you\\.openclaw\\openclaw.json",
+    "exists": true,
+    "changed": true,
+    "summary": [
+      "Add or update the \"nekko\" provider (models.providers.nekko) pointing at http://127.0.0.1:11500/v1, with 2 models.",
+      "It uses the Model Server's API key.",
+      "Nothing else in the file changes."
+    ],
+    "backup": true,
+    "diff": {
+      "added": 18,
+      "removed": 0,
+      "hunks": [
+        {
+          "oldStart": 9,
+          "newStart": 9,
+          "lines": [
+            {
+              "t": "ctx",
+              "s": "    mode: \"merge\","
+            },
+            {
+              "t": "ctx",
+              "s": "    providers: {"
+            },
+            {
+              "t": "ctx",
+              "s": "      moonshot: { baseUrl: \"https://api.moonshot.ai/v1\", apiKey: \"${MOONSHOT_API_KEY}\" },"
+            },
+            {
+              "t": "add",
+              "s": "      \"nekko\": {"
+            },
+            {
+              "t": "add",
+              "s": "        \"baseUrl\": \"http://127.0.0.1:11500/v1\","
+            },
+            {
+              "t": "add",
+              "s": "        \"api\": \"openai-completions\","
+            },
+            {
+              "t": "add",
+              "s": "        \"apiKey\": \"••••••••\","
+            },
+            {
+              "t": "add",
+              "s": "        \"models\": ["
+            },
+            {
+              "t": "add",
+              "s": "          {"
+            },
+            {
+              "t": "add",
+              "s": "            \"id\": \"qwen3-8b-q4_k_m\","
+            },
+            {
+              "t": "add",
+              "s": "            \"name\": \"Qwen3 8B\","
+            },
+            {
+              "t": "add",
+              "s": "            \"contextWindow\": 32768"
+            },
+            {
+              "t": "add",
+              "s": "          },"
+            },
+            {
+              "t": "add",
+              "s": "          {"
+            },
+            {
+              "t": "add",
+              "s": "            \"id\": \"gemma-4-e4b\","
+            },
+            {
+              "t": "add",
+              "s": "            \"name\": \"Gemma 4 E4B\","
+            },
+            {
+              "t": "add",
+              "s": "            \"contextWindow\": 131072,"
+            },
+            {
+              "t": "add",
+              "s": "            \"input\": [\"text\", \"image\"]"
+            },
+            {
+              "t": "add",
+              "s": "          }"
+            },
+            {
+              "t": "add",
+              "s": "        ]"
+            },
+            {
+              "t": "add",
+              "s": "      },"
+            },
+            {
+              "t": "ctx",
+              "s": "    },"
+            },
+            {
+              "t": "ctx",
+              "s": "  },"
+            },
+            {
+              "t": "ctx",
+              "s": "  gateway: {"
+            }
+          ]
+        }
+      ]
+    },
+    "fingerprint": "3c5158fdd4da70fa"
+  },
+  "useNekkoNoKey": {
+    "app": "openclaw",
+    "label": "OpenClaw",
+    "action": "use-nekko",
+    "undo": false,
+    "file": "C:\\Users\\you\\.openclaw\\openclaw.json",
+    "exists": true,
+    "changed": true,
+    "summary": [
+      "Add or update the \"nekko\" provider (models.providers.nekko) pointing at http://127.0.0.1:11500/v1, with 2 models.",
+      "The Model Server has no key, so the provider is set to auth: \"none\".",
+      "Nothing else in the file changes."
+    ],
+    "backup": true,
+    "diff": {
+      "added": 18,
+      "removed": 0,
+      "hunks": [
+        {
+          "oldStart": 9,
+          "newStart": 9,
+          "lines": [
+            {
+              "t": "ctx",
+              "s": "    mode: \"merge\","
+            },
+            {
+              "t": "ctx",
+              "s": "    providers: {"
+            },
+            {
+              "t": "ctx",
+              "s": "      moonshot: { baseUrl: \"https://api.moonshot.ai/v1\", apiKey: \"${MOONSHOT_API_KEY}\" },"
+            },
+            {
+              "t": "add",
+              "s": "      \"nekko\": {"
+            },
+            {
+              "t": "add",
+              "s": "        \"baseUrl\": \"http://127.0.0.1:11500/v1\","
+            },
+            {
+              "t": "add",
+              "s": "        \"api\": \"openai-completions\","
+            },
+            {
+              "t": "add",
+              "s": "        \"auth\": \"none\","
+            },
+            {
+              "t": "add",
+              "s": "        \"models\": ["
+            },
+            {
+              "t": "add",
+              "s": "          {"
+            },
+            {
+              "t": "add",
+              "s": "            \"id\": \"qwen3-8b-q4_k_m\","
+            },
+            {
+              "t": "add",
+              "s": "            \"name\": \"Qwen3 8B\","
+            },
+            {
+              "t": "add",
+              "s": "            \"contextWindow\": 32768"
+            },
+            {
+              "t": "add",
+              "s": "          },"
+            },
+            {
+              "t": "add",
+              "s": "          {"
+            },
+            {
+              "t": "add",
+              "s": "            \"id\": \"gemma-4-e4b\","
+            },
+            {
+              "t": "add",
+              "s": "            \"name\": \"Gemma 4 E4B\","
+            },
+            {
+              "t": "add",
+              "s": "            \"contextWindow\": 131072,"
+            },
+            {
+              "t": "add",
+              "s": "            \"input\": [\"text\", \"image\"]"
+            },
+            {
+              "t": "add",
+              "s": "          }"
+            },
+            {
+              "t": "add",
+              "s": "        ]"
+            },
+            {
+              "t": "add",
+              "s": "      },"
+            },
+            {
+              "t": "ctx",
+              "s": "    },"
+            },
+            {
+              "t": "ctx",
+              "s": "  },"
+            },
+            {
+              "t": "ctx",
+              "s": "  gateway: {"
+            }
+          ]
+        }
+      ]
+    },
+    "fingerprint": "aba302fb76e6285a"
+  },
+  "undoUseNekko": {
+    "app": "openclaw",
+    "label": "OpenClaw",
+    "action": "undo:use-nekko",
+    "undo": true,
+    "file": "C:\\Users\\you\\.openclaw\\openclaw.json",
+    "exists": true,
+    "changed": true,
+    "summary": [
+      "Put agents.defaults.model.primary back to what it was.",
+      "Removed models.providers.nekko."
+    ],
+    "backup": true,
+    "diff": {
+      "added": 1,
+      "removed": 19,
+      "hunks": [
+        {
+          "oldStart": 2,
+          "newStart": 2,
+          "lines": [
+            {
+              "t": "ctx",
+              "s": "  // My OpenClaw setup"
+            },
+            {
+              "t": "ctx",
+              "s": "  agents: {"
+            },
+            {
+              "t": "ctx",
+              "s": "    defaults: {"
+            },
+            {
+              "t": "del",
+              "s": "      model: { primary: \"nekko/qwen3-8b-q4_k_m\" },"
+            },
+            {
+              "t": "add",
+              "s": "      model: { primary: \"anthropic/claude-sonnet-4-5\" },"
+            },
+            {
+              "t": "ctx",
+              "s": "    },"
+            },
+            {
+              "t": "ctx",
+              "s": "  },"
+            },
+            {
+              "t": "ctx",
+              "s": "  models: {"
+            },
+            {
+              "t": "ctx",
+              "s": "    mode: \"merge\","
+            },
+            {
+              "t": "ctx",
+              "s": "    providers: {"
+            },
+            {
+              "t": "ctx",
+              "s": "      moonshot: { baseUrl: \"https://api.moonshot.ai/v1\", apiKey: \"${MOONSHOT_API_KEY}\" },"
+            },
+            {
+              "t": "del",
+              "s": "      \"nekko\": {"
+            },
+            {
+              "t": "del",
+              "s": "        \"baseUrl\": \"http://127.0.0.1:11500/v1\","
+            },
+            {
+              "t": "del",
+              "s": "        \"api\": \"openai-completions\","
+            },
+            {
+              "t": "del",
+              "s": "        \"apiKey\": \"••••••••\","
+            },
+            {
+              "t": "del",
+              "s": "        \"models\": ["
+            },
+            {
+              "t": "del",
+              "s": "          {"
+            },
+            {
+              "t": "del",
+              "s": "            \"id\": \"qwen3-8b-q4_k_m\","
+            },
+            {
+              "t": "del",
+              "s": "            \"name\": \"Qwen3 8B\","
+            },
+            {
+              "t": "del",
+              "s": "            \"contextWindow\": 32768"
+            },
+            {
+              "t": "del",
+              "s": "          },"
+            },
+            {
+              "t": "del",
+              "s": "          {"
+            },
+            {
+              "t": "del",
+              "s": "            \"id\": \"gemma-4-e4b\","
+            },
+            {
+              "t": "del",
+              "s": "            \"name\": \"Gemma 4 E4B\","
+            },
+            {
+              "t": "del",
+              "s": "            \"contextWindow\": 131072,"
+            },
+            {
+              "t": "del",
+              "s": "            \"input\": [\"text\", \"image\"]"
+            },
+            {
+              "t": "del",
+              "s": "          }"
+            },
+            {
+              "t": "del",
+              "s": "        ]"
+            },
+            {
+              "t": "del",
+              "s": "      },"
+            },
+            {
+              "t": "ctx",
+              "s": "    },"
+            },
+            {
+              "t": "ctx",
+              "s": "  },"
+            },
+            {
+              "t": "ctx",
+              "s": "  gateway: {"
+            }
+          ]
+        }
+      ]
+    },
+    "fingerprint": "423a03a7c26e706d"
+  },
+  "enableGateway": {
+    "app": "openclaw",
+    "label": "OpenClaw",
+    "action": "enable-gateway",
+    "undo": false,
+    "file": "C:\\Users\\you\\.openclaw\\openclaw.json",
+    "exists": true,
+    "changed": true,
+    "summary": [
+      "Turn on the gateway's OpenAI-compatible chat endpoint (gateway.http.endpoints.chatCompletions.enabled).",
+      "Restart the OpenClaw gateway afterwards for it to take effect."
+    ],
+    "backup": true,
+    "diff": {
+      "added": 7,
+      "removed": 0,
+      "hunks": [
+        {
+          "oldStart": 14,
+          "newStart": 14,
+          "lines": [
+            {
+              "t": "ctx",
+              "s": "  gateway: {"
+            },
+            {
+              "t": "ctx",
+              "s": "    port: 18789,"
+            },
+            {
+              "t": "ctx",
+              "s": "    auth: { mode: \"token\" },"
+            },
+            {
+              "t": "add",
+              "s": "    \"http\": {"
+            },
+            {
+              "t": "add",
+              "s": "      \"endpoints\": {"
+            },
+            {
+              "t": "add",
+              "s": "        \"chatCompletions\": {"
+            },
+            {
+              "t": "add",
+              "s": "          \"enabled\": true"
+            },
+            {
+              "t": "add",
+              "s": "        }"
+            },
+            {
+              "t": "add",
+              "s": "      }"
+            },
+            {
+              "t": "add",
+              "s": "    },"
+            },
+            {
+              "t": "ctx",
+              "s": "  },"
+            },
+            {
+              "t": "ctx",
+              "s": "}"
+            }
+          ]
+        }
+      ]
+    },
+    "fingerprint": "89ff5f1475a984cd"
+  },
+  "undoEnableGateway": {
+    "app": "openclaw",
+    "label": "OpenClaw",
+    "action": "undo:enable-gateway",
+    "undo": true,
+    "file": "C:\\Users\\you\\.openclaw\\openclaw.json",
+    "exists": true,
+    "changed": true,
+    "summary": [
+      "Removed gateway.http."
+    ],
+    "backup": true,
+    "diff": {
+      "added": 0,
+      "removed": 7,
+      "hunks": [
+        {
+          "oldStart": 14,
+          "newStart": 14,
+          "lines": [
+            {
+              "t": "ctx",
+              "s": "  gateway: {"
+            },
+            {
+              "t": "ctx",
+              "s": "    port: 18789,"
+            },
+            {
+              "t": "ctx",
+              "s": "    auth: { mode: \"token\" },"
+            },
+            {
+              "t": "del",
+              "s": "    \"http\": {"
+            },
+            {
+              "t": "del",
+              "s": "      \"endpoints\": {"
+            },
+            {
+              "t": "del",
+              "s": "        \"chatCompletions\": {"
+            },
+            {
+              "t": "del",
+              "s": "          \"enabled\": true"
+            },
+            {
+              "t": "del",
+              "s": "        }"
+            },
+            {
+              "t": "del",
+              "s": "      }"
+            },
+            {
+              "t": "del",
+              "s": "    },"
+            },
+            {
+              "t": "ctx",
+              "s": "  },"
+            },
+            {
+              "t": "ctx",
+              "s": "}"
+            }
+          ]
+        }
+      ]
+    },
+    "fingerprint": "423a03a7c26e706d"
+  }
+}

@@ -91,9 +91,13 @@ const tSite = window.NekkoSiteLanguage?.t ?? ((text, values = {}) => text.replac
   const RELEASE = '/release.json';
 
   // Each build we publish, with the pattern that finds it in a release's assets.
-  // `pick` is what the primary button chooses for a detected os+arch.
+  // `pick` is what the primary button chooses for a detected os+arch: the
+  // first one the release actually has.
   const BUILDS = [
-    { os: 'win', label: 'Windows', fmt: '.exe', hint: 'x64 installer', arch: 'x64', match: /-x64\.exe$/i, pick: true },
+    // The one-click card (crates/nekko-setup), then the plain NSIS installer
+    // it wraps, which is all a release from before the card has.
+    { os: 'win', label: 'Windows', fmt: '.exe', hint: 'x64 installer', arch: 'x64', match: /^NekkoAgent-Setup-[\w.-]+-x64\.exe$/i, pick: true },
+    { os: 'win', label: 'Windows', fmt: '.exe', hint: 'x64 silent installer', arch: 'x64', match: /^NekkoAgent-\d[\w.-]*-x64\.exe$/i, pick: true },
     { os: 'win', label: 'Windows', fmt: '.msi', hint: 'x64 installer', arch: 'x64', match: /-x64\.msi$/i },
     { os: 'win', label: 'Windows', fmt: '.zip', hint: 'x64 portable', arch: 'x64', match: /-x64\.zip$/i },
     { os: 'mac', label: 'macOS', fmt: '.dmg', hint: 'Apple Silicon', arch: 'arm64', match: /-arm64\.dmg$/i, pick: true },
@@ -159,7 +163,7 @@ const tSite = window.NekkoSiteLanguage?.t ?? ((text, values = {}) => text.replac
 
   function chosen() {
     if (!os) return null;
-    const forOs = BUILDS.filter((b) => b.pick && b.os === os);
+    const forOs = BUILDS.filter((b) => b.pick && b.os === os && (!assets || urlFor(b)));
     return forOs.find((b) => b.arch === arch) || forOs[0] || null;
   }
 

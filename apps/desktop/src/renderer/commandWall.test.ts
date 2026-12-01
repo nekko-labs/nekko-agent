@@ -224,6 +224,20 @@ describe('reconcileWall', () => {
   });
   it('returns the same object when nothing changed', () => {
     expect(reconcileWall(seeded, [chat('a', { updatedAt: now }), chat('b', { createdAt: now + 1 })], [], now + 5)).toBe(seeded);
+  });  it('marks the zone an archived chat leaves as offering a new chat in its folders (#2187)', () => {
+    const next = reconcileWall(seeded, [chat('a', { archivedAt: 5, workspaceId: 'w1', supportingWorkspaceIds: ['w2', 'w1'] } as Partial<SessionSummary>)], [], now + 5);
+    expect(allPanes(next.root)[0].vacatedBy).toEqual({ chatId: 'a', workspaceIds: ['w1', 'w2'] });
+    // A chat that is simply gone (deleted) leaves a plain empty zone.
+    expect(allPanes(reconcileWall(seeded, [], [], now + 5).root)[0].vacatedBy).toBeUndefined();
+  });
+  it('lets only the latest freed zone offer a new chat, and forgets it once the zone is used or emptied another way', () => {
+    const wall = { ...seeded, root: startZones(['a', 'b']) };
+    const first = reconcileWall(wall, [chat('a', { archivedAt: 5 } as Partial<SessionSummary>), chat('b')], [], now);
+    const second = reconcileWall(first, [chat('a', { archivedAt: 5 } as Partial<SessionSummary>), chat('b', { archivedAt: 6 } as Partial<SessionSummary>)], [], now);
+    expect(allPanes(second.root).map((p) => p.vacatedBy?.chatId ?? null)).toEqual([null, 'b']);
+    const zone = allPanes(second.root)[1].id;
+    expect(allPanes(fillZone(second.root, zone, 'chat', 'c'))[1].vacatedBy).toBeUndefined();
+    expect(allPanes(clearZone(second.root, zone))[1].vacatedBy).toBeUndefined();
   });
 });
 

@@ -46,7 +46,39 @@ pub const ICON_FILES: &[&str] = &[
     "docs/logo.png",
     "favicon.svg",
     "favicon.png",
+    // Monorepos keep their icon in an app, not at the root.
+    "apps/web/public/favicon.svg",
+    "apps/web/public/icon.svg",
+    "apps/web/public/favicon.png",
+    "apps/site/public/favicon.svg",
+    "apps/website/favicon.svg",
+    "apps/desktop/build/icon.svg",
+    "apps/desktop/build/icon.png",
+    "web/public/favicon.svg",
 ];
+
+/// How long a project's icon answer is reused before the files are read again.
+const FRESH: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// [`project_icon`], answered from memory for a couple of minutes, so every
+/// chat in the same repository shares one read of its icon.
+pub fn cached_project_icon(root: &Path) -> Value {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    use std::time::Instant;
+    static CACHE: OnceLock<Mutex<HashMap<std::path::PathBuf, (Instant, Value)>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some((at, icon)) = cache.lock().ok().and_then(|c| c.get(root).cloned())
+        && at.elapsed() < FRESH
+    {
+        return icon;
+    }
+    let icon = project_icon(root);
+    if let Ok(mut c) = cache.lock() {
+        c.insert(root.to_path_buf(), (Instant::now(), icon.clone()));
+    }
+    icon
+}
 
 /// A raster icon above this is skipped: an avatar needs a few kilobytes.
 const MAX_RASTER: u64 = 1_000_000;
@@ -129,6 +161,14 @@ mod tests {
         let icon = project_icon(dir.path());
         assert_eq!(icon["file"], ".github/icon.png");
         assert!(icon["dataUrl"].as_str().unwrap().starts_with("data:image/png;base64,"));
+    }
+
+    #[test]
+    fn finds_a_monorepo_app_icon() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("apps/web/public")).unwrap();
+        std::fs::write(dir.path().join("apps/web/public/favicon.svg"), "<svg/>").unwrap();
+        assert_eq!(cached_project_icon(&dir.path().canonicalize().unwrap())["file"], "apps/web/public/favicon.svg");
     }
 
     #[test]

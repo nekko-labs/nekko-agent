@@ -3,6 +3,7 @@ import { EngineUpdateStatus } from './EngineUpdateStatus.js';
 import { engineNotice, engineUpdateText, modelsNeedingNewerEngine } from './engineNotice.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DownloadJob, EngineStatus, LocalModel } from '@nekko-agent/shared';
+import { setEngineBackend } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
 import { Toggle } from '../primitives/index.js';
 import { CheckIcon, ChevronIcon, CopyIcon } from '../../icons.js';
@@ -15,6 +16,7 @@ import { QuietTabs } from '../primitives/index.js';
 import { DownloadsPanel } from './DownloadsPanel.js';
 import { groupDownloads, isActive } from './downloadGroups.js';
 import { EngineServerSettings } from './EngineServerSettings.js';
+import { UseWithOpenClaw } from './UseWithOpenClaw.js';
 import { ModelFolders } from './ModelFolders.js';
 import { DiffusionInstallCard } from './DiffusionInstallCard.js';
 import { AirllmInstallCard, MlxInstallCard } from './MlxInstallCard.js';
@@ -90,7 +92,10 @@ export function EngineSection({
         return jobs;
       }),
     ]);
-    if (s.status === 'fulfilled') setStatus(s.value);
+    if (s.status === 'fulfilled') {
+      setEngineBackend(s.value.install?.backend);
+      setStatus(s.value);
+    }
     if (m.status === 'fulfilled') setModels(m.value);
     if (d.status === 'fulfilled') setJobs(d.value);
     const failure = [s, m, d].find((result) => result.status === 'rejected');
@@ -214,6 +219,7 @@ export function EngineSection({
         {!serverOpen && status.resident.length > 0 && <span className="text-xs text-ink-faint">{status.resident.length} loaded</span>}
         <div className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-2">
           {installed && running && <AddressPill address={address} />}
+          {installed && <UseWithOpenClaw />}
           <ServerPowerSwitch
             running={running}
             busy={busy !== null}

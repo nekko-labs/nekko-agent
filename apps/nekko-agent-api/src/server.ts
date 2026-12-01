@@ -192,8 +192,9 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
   });
 
   // Fly's health check, and what the page calls on load to wake a stopped
-  // machine before anyone presses Join.
-  app.get("/healthz", async () => ({ ok: true }));
+  // machine before anyone presses Join. The watchdog (watchdog.ts) asks it too,
+  // so it isn't logged: two probes every 30s would bury the request log.
+  app.get("/healthz", { logLevel: "silent" }, async () => ({ ok: true }));
 
   app.post("/v1/signups", async (req, reply) => {
     const origin = req.headers.origin;

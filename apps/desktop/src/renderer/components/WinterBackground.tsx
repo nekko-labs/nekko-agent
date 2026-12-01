@@ -98,16 +98,19 @@ export function WinterBackground({ now = defaultNow, random = Math.random }: { n
       {flakes.map(({ id, type, left, size, fall, delay, spin }) => {
         const { arm, center } = SNOWFLAKE_TYPES[type];
         return (
-          <svg key={id} className={`winter-flake${spin < 0 ? ' is-ccw' : ''}`} data-flake-type={type} viewBox="0 0 24 24" width={size} height={size}
+          // The div moves, not the svg: Chromium composites a div's transform, but restyles the page every frame for an animated inline svg.
+          <div key={id} className={`winter-flake${spin < 0 ? ' is-ccw' : ''}`} data-flake-type={type}
             style={{ left: `${left}%`, animationDelay: `${delay}s`, animationDuration: `${fall}s` }}
             onAnimationEnd={() => landed(id)}>
-            <g stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" fill="none">
-              {[0, 60, 120, 180, 240, 300].map((angle) => (
-                <path key={angle} d={arm} transform={angle ? `rotate(${angle} 12 12)` : undefined} />
-              ))}
-              {center && <path d={center} />}
-            </g>
-          </svg>
+            <svg viewBox="0 0 24 24" width={size} height={size}>
+              <g stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" fill="none">
+                {[0, 60, 120, 180, 240, 300].map((angle) => (
+                  <path key={angle} d={arm} transform={angle ? `rotate(${angle} 12 12)` : undefined} />
+                ))}
+                {center && <path d={center} />}
+              </g>
+            </svg>
+          </div>
         );
       })}
       <svg className="winter-drift" data-winter-egg="drift" viewBox="0 0 1200 60" preserveAspectRatio="none">

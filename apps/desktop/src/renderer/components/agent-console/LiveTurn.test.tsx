@@ -23,7 +23,8 @@ describe('voices in the reply being written', () => {
     live.run = run('Reading the test.', 'Should I fix signup too?', 'Still working');
     const html = renderToStaticMarkup(<LiveTurn sessionId="s" held={null} />);
     expect(voices(html)).toEqual(['working', 'attention', undefined]);
-    expect(html).toContain('data-turn-activity');
+    // The live status is the one line under the conversation, never repeated in the turn.
+    expect(html).not.toContain('data-turn-activity');
   });
 
   it('keeps lifecycle cards between live text and identical in the held handoff', () => {

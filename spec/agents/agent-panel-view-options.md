@@ -15,6 +15,10 @@ split-from: SPEC.md (2026-10-22)
 - Dragging cards into order works only when grouped by project in manual order, the one arrangement where that order is what the panel shows; projects can be dragged only when grouped by project. Group header **+** and terminal buttons appear only in project grouping.
 - The choice is a per-window preference in `localStorage` (`nekko.agentPanelView`), like the panel width; invalid saved values fall back field by field. No host calls, storage schema, permissions or network use change.
 
+## Pinned chats
+
+Implemented in the shared desktop and Local Web UI renderer: right-click an active chat card and choose **Pin chat** or **Unpin chat**. The same action applies to a multi-selection; when all selected chats are pinned it unpins them, otherwise it pins them. The **Pinned** section has a pushpin icon and appears above the regular agent groups only while it contains visible chats. Each pinned chat appears once, retains its project and chat group, and returns to the regular list on unpin. The section respects the panel's visibility filters and stays separate in every grouping, including None. Pinned cards can still be dragged to the wall, but cannot be reordered or refiled by sidebar drag from this section. Archived chats and the other panel tabs are not moved into Pinned. The existing per-chat `pinned` flag is saved through the existing session API; no new preferences or storage are added.
+
 ## Bounded agent groups
 
 Implemented for the shared desktop and Local Web UI renderer: every active group initially mounts up to **20 top-level rows**, after filtering and sorting. This includes Project, Activity, Date, Computer, None, Terminals and Photos and videos. **Show more (N)** mounts all remaining rows in that group in one click, not another page. Completed lists separately start at 20 when opened and expand fully in the same way. Expansion is local to the mounted panel, independent per list, and resets when the grouping changes.

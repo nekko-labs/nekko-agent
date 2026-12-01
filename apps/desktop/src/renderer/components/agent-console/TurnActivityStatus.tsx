@@ -1,7 +1,5 @@
-import { useEffect, useState } from 'react';
 import { shortLiveStatus } from '@nekko-agent/shared';
-import { lastHeardAt, type LiveRun } from '../../liveRuns.js';
-import { usePaneVisible } from '../../paneVisibility.js';
+import type { LiveRun } from '../../liveRuns.js';
 import { isRunningTool } from './toolProgress.js';
 import { fmtElapsed } from './ActivityGroup.js';
 import { NEKKO_WORKER, workingLine, type Worker } from './workingVerbs.js';
@@ -30,24 +28,4 @@ export function turnActivityLabel(run: LiveRun, pendingCallId?: string, backgrou
 export function quietFor(label: string, heardAt: number | undefined, now: number): string {
   const quiet = now - (heardAt ?? now);
   return quiet < 60_000 || /^(Running \d|Thinking|Paused|Waiting for your)/.test(label) ? '' : `Last activity ${fmtElapsed(quiet)} ago`;
-}
-
-/** Outside collapsible steps, and absent once the turn actually finishes. */
-export function TurnActivityStatus({ run, pendingCallId, backgroundTasks, who }: { run: LiveRun; pendingCallId?: string; backgroundTasks?: number; who?: Worker }) {
-  const visible = usePaneVisible();
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (!visible) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [visible, run.startedAt]);
-  const label = turnActivityLabel(run, pendingCallId, backgroundTasks, who);
-  const quiet = quietFor(label, lastHeardAt(run.sessionId), now);
-  return <div className="mt-2 flex flex-wrap items-center gap-x-2 text-xs text-ink-faint" data-turn-activity>
-    <span className="font-medium text-ink-soft">{label}</span>
-    <span className="tabular-nums">· Turn elapsed {fmtElapsed(Math.max(0, now - run.startedAt))}</span>
-    {quiet && <span className="tabular-nums" data-turn-quiet>· {quiet}</span>}
-    <span className="basis-full text-2xs">Tool times measure individual calls, not the whole reply.</span>
-  </div>;
 }

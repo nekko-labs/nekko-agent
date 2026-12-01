@@ -1,6 +1,6 @@
-import { useSyncExternalStore } from 'react';
+import { createContext, useContext, useSyncExternalStore } from 'react';
 import { useStore } from './store.js';
-import { localModelHost, localModelRunning, parseSimpleChoices, simpleShown, type SimpleChoices, type SimpleContext, type SimpleVisibility } from '@nekko-agent/shared';
+import { localModelHost, localModelRunning, parseSimpleChoices, parseWorkingSteps, simpleShown, stepsFolded, type SimpleChoices, type SimpleContext, type SimpleVisibility, type WorkingSteps } from '@nekko-agent/shared';
 
 /*
  * Simple and Expert (decision 0041, spec desktop/desktop-simple-and-expert-modes). Simple is
@@ -107,4 +107,34 @@ export function useShown(id: string, context?: SimpleContext): boolean {
   const [choices] = useSimpleChoices();
   const localModel = useLocalModelLoaded();
   return simpleShown(id, expert, choices, { localModel, ...context });
+}
+
+/*
+ * Working steps (spec chat/smart-working-steps): Smart, Always show or Always
+ * fold, kept on this computer beside the mode. A setting nobody has chosen is
+ * Smart.
+ */
+const STEPS_KEY = 'nekko.workingSteps';
+const readSteps = (): WorkingSteps => {
+  try { return parseWorkingSteps(window.localStorage.getItem(STEPS_KEY)); } catch { return parseWorkingSteps(null); }
+};
+
+/** The Working steps setting and its setter. */
+export function useWorkingSteps(): [WorkingSteps, (next: WorkingSteps) => void] {
+  // Static rendering in tests has no window: show every step, as before.
+  const steps = useSyncExternalStore(subscribe, readSteps, () => 'show' as const);
+  const set = (next: WorkingSteps) => {
+    try { window.localStorage.setItem(STEPS_KEY, next); } catch { /* best effort */ }
+    notify();
+  };
+  return [steps, set];
+}
+
+/** Whether the chat on screen is work on a project; ChatPane provides it. Outside a chat, steps show. */
+export const ProjectChatContext = createContext(true);
+
+/** Whether this chat's working steps start folded, with reasoning out of sight. */
+export function useStepsFolded(): boolean {
+  const [steps] = useWorkingSteps();
+  return stepsFolded(steps, useContext(ProjectChatContext));
 }

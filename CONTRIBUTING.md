@@ -4,7 +4,7 @@ Thanks for your interest! Nekko Agent is an open-source, local-first AI coding &
 
 ## Development setup
 
-Requires Node 22.12+ and a Rust toolchain ([rustup.rs](https://rustup.rs)): `npm run dev` and `npm run build` compile the engine daemon (`nekkod`). The project uses **npm workspaces** (not pnpm/yarn).
+Requires Node 22.12+ and a Rust toolchain ([rustup.rs](https://rustup.rs)): `npm run dev` and `npm run build` compile the engine daemon (`nekkod`). The project uses **npm workspaces** (not pnpm/yarn). Some dependencies ask for a newer Node patch line than that; when yours is older, `npm run dev` prints a yellow banner after npm's `EBADENGINE` warnings naming the version to update to. The build still runs.
 
 ```bash
 git clone https://github.com/nekko-labs/nekko-agent
