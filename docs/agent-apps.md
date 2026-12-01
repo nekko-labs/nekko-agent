@@ -33,7 +33,7 @@ When the vendor documents no install command for your system (Droid on Windows, 
 
 If you run local models in Nekko, the Model Server can serve them to your agent app. How depends on the app:
 
-- **Apps with a config file** (OpenClaw so far; the others follow as each format is checked against its vendor's docs). Choose **Use Nekko's models**. Nekko shows the exact change to the app's own config file, saves a backup beside it, then writes only its own entries. **Undo** puts the file back. [Use Nekko with OpenClaw](openclaw) describes the flow in detail, and it is the same for every app.
+- **Apps with a config file** (OpenClaw so far; the others follow as each format is checked against its vendor's docs). Choose **Use Nekko's models**. Nekko shows the exact change to the app's own config file, saves a backup beside it, then writes only its own entries. **Undo** puts the file back. [Use Nekko with OpenClaw](openclaw.md) describes the flow in detail, and it is the same for every app.
 - **Apps that read their endpoint from environment variables** (Claude Code, Copilot CLI). Choose **Open on Nekko's models**. Nekko opens a terminal whose environment holds the Model Server's address and key. Nothing is written to a file, a shell profile or the app's settings, and a terminal you open some other way is unchanged.
 
 An app only shows these when the Model Server speaks the API it needs. Where Nekko has not verified an app's config format against the vendor's docs, the row says *not available yet* rather than guess.
