@@ -4752,7 +4752,7 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
 .models-section { min-width: 0; }
 /* Cloud on top, Local below, on one page; the side menu jumps to each and to Local's own sections. */
 [data-models-section] { scroll-margin-top: 12px; }
-.models-section-local { margin-top: 80px; padding-top: 40px; border-top: 1px solid var(--line); }
+.models-section-local, .models-section-apps { margin-top: 80px; padding-top: 40px; border-top: 1px solid var(--line); }
 /* Local's own entries hang off a tree line under its icon, their labels in line
    with its label; the line lights beside the current one. Spaced like Settings. */
 .models-navigation .models-nav-sub { position: relative; margin-left: 15px; width: calc(100% - 15px); padding-left: 17px; border-radius: 0 var(--radius-lg) var(--radius-lg) 0; color: var(--ink-soft); }
@@ -4777,7 +4777,7 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
   .automations-layout { flex-direction: column; gap: 0; padding-inline: 16px; }
   .automations-rail { flex: none; max-height: 40%; padding: 12px 0; border-bottom: 1px solid var(--line); }
   .automations-content { padding-top: 16px; }
-  .models-section-local { margin-top: 60px; }
+  .models-section-local, .models-section-apps { margin-top: 60px; }
   .models-local-connections { margin-top: 40px; }
   .models-provider-bar { gap: 12px; }
 }
@@ -5425,3 +5425,9 @@ html[data-library-transition="list"]::view-transition-new(library-list) { animat
   .profile-icon-choice { transition: none; }
   .profile-icon-choice:hover, .profile-icon-choice:active { transform: none; }
 }
+
+/* Agent apps page (#3775): the mark beside a row, and an install command that opens under it. */
+.agent-app-mark { display: inline-flex; width: 24px; height: 24px; align-items: center; justify-content: center; color: var(--ink-soft); }
+.agent-app-mark .provider-mark-inline { width: 16px; height: 16px; }
+.agent-app-install { animation: fade var(--dur-med) var(--ease-out) both; }
+@media (prefers-reduced-motion: reduce) { .agent-app-install { animation: none; } }

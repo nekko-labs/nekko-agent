@@ -34,13 +34,13 @@ fn text(args: &[Value], i: usize) -> String {
 }
 
 /// What the Model Server offers an app: its address, key and chat models.
-struct ModelServerView {
-    request: Value,
-    running: bool,
-    models: usize,
+pub(crate) struct ModelServerView {
+    pub(crate) request: Value,
+    pub(crate) running: bool,
+    pub(crate) models: usize,
 }
 
-async fn model_server_view(ctx: &Ctx, options: &Value) -> ModelServerView {
+pub(crate) async fn model_server_view(ctx: &Ctx, options: &Value) -> ModelServerView {
     let settings = engine_settings(&crate::settings::current(ctx).await);
     let port = settings.get("port").and_then(Value::as_u64).unwrap_or(DEFAULT_PORT);
     let key = settings.get("apiKey").and_then(Value::as_str).map(str::trim).filter(|k| !k.is_empty());

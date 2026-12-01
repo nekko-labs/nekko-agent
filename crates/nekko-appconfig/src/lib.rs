@@ -449,7 +449,7 @@ pub fn plan(
         before: loaded.text,
         after,
         summary: proposal.summary,
-        secrets: secrets,
+        secrets,
         entries,
     })
 }
