@@ -213,3 +213,10 @@ export interface SearchHit {
   line: number;
   text: string;
 }
+
+/** A nested checkout detected from a chat's recorded local work. */
+export interface ChatProject {
+  name: string;
+  workspaceId: string | null;
+  icon: WorkspaceIcon | null;
+}

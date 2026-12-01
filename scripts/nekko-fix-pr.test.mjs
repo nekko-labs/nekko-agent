@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { pickBrief, promptFor, startedMarker } from './nekko-fix-pr.mjs';
+import { pickBrief, promptFor, resolveProvider, startedMarker } from './nekko-fix-pr.mjs';
 import { agentPrompt, marker } from './queue-repair.mjs';
 
 const HEAD = 'a'.repeat(40);
@@ -36,4 +36,16 @@ test('the prompt keeps the house rules and leaves pushing to the caller', () => 
   assert.match(p, /\.github\/workflows/);
   assert.match(p, /no AI attribution/);
   assert.doesNotMatch(p, /^Nekko: /m);
+});
+
+test('a provider kind resolves to the first enabled account of that kind', () => {
+  const providers = [
+    { id: 'nekko-engine', kind: 'llamacpp' },
+    { id: 'claude-code-off', kind: 'claude-code', enabled: false },
+    { id: 'claude-code-a', kind: 'claude-code', enabled: true },
+    { id: 'claude-code-b', kind: 'claude-code', enabled: true },
+  ];
+  assert.equal(resolveProvider('claude-code', providers), 'claude-code-a');
+  assert.equal(resolveProvider('claude-code-b', providers), 'claude-code-b');
+  assert.equal(resolveProvider('chatgpt', providers), null);
 });

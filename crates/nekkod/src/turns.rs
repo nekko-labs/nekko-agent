@@ -2262,7 +2262,9 @@ impl Turns {
         if changed {
             persist(store, session, incognito).await;
         }
-        if exit == TurnExit::Dead {
+        // A signed-out child keeps its old login in memory: after the user
+        // signs in again, Retry has to start a Claude Code that reads it.
+        if exit == TurnExit::Dead || mapper.signed_out() {
             slot.session = None;
         }
         slot.last_used = Some(std::time::Instant::now());

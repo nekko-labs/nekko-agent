@@ -6,8 +6,8 @@ import type { SeasonalHat } from '../seasonal.js';
 const PAWS_PEEK_MIN_MS = 25_000;
 const PAWS_PEEK_SPREAD_MS = 45_000;
 const PAWS_PEEK_HOLD_MS = 2_500;
-/** How long he keeps smiling once he is back from ducking: the pop takes 260ms of it. */
-const BACK_SMILE_MS = 1_400;
+/** The smile lasts the same time after a click or a return from ducking. */
+const SMILE_MS = 1_400;
 
 /**
  * Where he is while an approval comes and goes. `ducking` is the startled look
@@ -58,6 +58,8 @@ export function ChatMascot({
   const look = useComposerGaze(faceRef, { restOnComposer: true, deps: [enabled] });
   const [focused, setFocused] = useState(false);
   const [peeking, setPeeking] = useState(false);
+  const [smiling, setSmiling] = useState(false);
+  const smileTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [pose, setPose] = useState<Pose>(away ? 'away' : 'here');
 
   // Adjusted during render, so the alarmed face and the duck start on the
@@ -70,9 +72,17 @@ export function ChatMascot({
 
   useEffect(() => {
     if (pose !== 'popping') return;
-    const timer = setTimeout(() => setPose('here'), BACK_SMILE_MS);
+    const timer = setTimeout(() => setPose('here'), SMILE_MS);
     return () => clearTimeout(timer);
   }, [pose]);
+
+  useEffect(() => () => clearTimeout(smileTimer.current), []);
+
+  const smile = () => {
+    clearTimeout(smileTimer.current);
+    setSmiling(true);
+    smileTimer.current = setTimeout(() => setSmiling(false), SMILE_MS);
+  };
 
   useEffect(() => {
     if (!enabled) return;
@@ -107,8 +117,11 @@ export function ChatMascot({
   if (!enabled) return null;
   const down = pose === 'ducking' || pose === 'away';
   return (
-    <span className="chat-mascot" data-chat-mascot={working ? 'working' : 'idle'} data-chat-mascot-pose={pose === 'here' ? undefined : pose} aria-hidden="true">
-      <PeekNekkoArt ref={faceRef} className="chat-mascot-art" look={look} face={FACE[pose]} hat={hat} paws={!down && (focused || peeking || pose === 'popping')} />
+    <span className="chat-mascot" data-chat-mascot={working ? 'working' : 'idle'} data-chat-mascot-pose={pose === 'here' ? undefined : pose}>
+      <button type="button" className="chat-mascot-button" aria-label="Make Nekko smile" disabled={down}
+        onMouseDown={(event) => event.preventDefault()} onClick={smile}>
+        <PeekNekkoArt ref={faceRef} className="chat-mascot-art" look={look} face={smiling && !down ? 'smile' : FACE[pose]} hat={hat} paws={!down && (focused || peeking || pose === 'popping')} />
+      </button>
     </span>
   );
 }

@@ -33,6 +33,7 @@ pub const CHANNELS: &[&str] = &[
     "workspace:gitStatus",
     // A saved folder's own icon, for the project avatar on agent rows.
     "workspace:icon",
+    "workspace:chatProject",
     "pr:sessionList",
     "pr:sessionListMany",
     "pr:diff",
@@ -169,6 +170,91 @@ async fn session_meta(ctx: &Ctx, id: &str) -> Value {
     blocking(move || store.meta(&id).map(nekko_store::Meta::into_value).unwrap_or(Value::Null))
         .await
         .unwrap_or(Value::Null)
+}
+
+/// Use the latest completed shell call with an explicit cwd. A command's
+/// output and shell text are not paths, and unsuccessful calls are not evidence.
+fn chat_command_cwd(chat: &Value) -> Option<&str> {
+    let mut completed = std::collections::HashSet::new();
+    for message in chat.get("messages")?.as_array()?.iter().rev().take(128) {
+        if let Some(result) = message.get("toolResult")
+            && result["isError"].as_bool() != Some(true)
+            && let Some(id) = result["toolCallId"].as_str()
+        {
+            completed.insert(id);
+        }
+        for call in message["toolCalls"].as_array().into_iter().flatten().rev() {
+            if matches!(call["name"].as_str(), Some("bash" | "start_process"))
+                && call["id"].as_str().is_some_and(|id| completed.contains(id))
+                && let Some(cwd) = call["input"]["cwd"].as_str().filter(|p| !p.is_empty())
+            {
+                return Some(cwd);
+            }
+        }
+    }
+    None
+}
+
+/// A nested checkout a local chat actually used. Only the chat ID crosses the
+/// bridge; resolve the recorded path inside its saved primary folder here.
+async fn chat_project(ctx: &Ctx, sid: String) -> Option<Value> {
+    let meta = session_meta(ctx, &sid).await;
+    if !meta["sandbox"].is_null()
+        || !meta["home"].is_null()
+        || meta["sandboxRepos"].as_array().is_some_and(|repos| !repos.is_empty())
+    {
+        return None;
+    }
+    let saved = folders(ctx).await;
+    let scope = folder_path(&saved, meta["workspaceId"].as_str()?)?;
+    let store = ctx.sessions.clone();
+    let (scope, cwd) = blocking(move || {
+        let scope = PathBuf::from(scope).canonicalize().ok()?;
+        let chat = store.get_refs(&sid)?;
+        let cwd = scope.join(chat_command_cwd(&chat)?).canonicalize().ok()?;
+        (cwd != scope && cwd.starts_with(&scope) && cwd.is_dir()).then_some((scope, cwd))
+    })
+    .await
+    .ok()
+    .flatten()?;
+    let cwd_text = cwd.to_str()?;
+    let git = nekko_workspace::proc::run(
+        "git",
+        &["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"],
+        std::time::Duration::from_secs(2),
+        Some(cwd_text),
+        8192,
+    )
+    .await;
+    if !git.ok {
+        return None;
+    }
+    blocking(move || {
+        let mut lines = git.stdout.lines();
+        let checkout = PathBuf::from(lines.next()?).canonicalize().ok()?;
+        if checkout == scope || !checkout.starts_with(&scope) || !cwd.starts_with(&checkout) {
+            return None;
+        }
+        // Linked worktrees use the source repo's name and icon when its .git
+        // directory is also inside the saved folder. Never follow it outside.
+        let common = PathBuf::from(lines.next()?).canonicalize().ok()?;
+        let root = common
+            .parent()
+            .filter(|p| p.starts_with(&scope) && *p != scope)
+            .filter(|_| common.file_name().is_some_and(|name| name == ".git"))
+            .unwrap_or(&checkout);
+        let name = root.file_name()?.to_str()?;
+        let workspace_id = saved
+            .iter()
+            .find(|folder| {
+                folder["path"].as_str().and_then(|p| PathBuf::from(p).canonicalize().ok()).as_deref() == Some(root)
+            })
+            .and_then(|folder| folder["id"].as_str());
+        Some(json!({ "name": name, "workspaceId": workspace_id, "icon": nekko_workspace::icon::project_icon(root) }))
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 /// The most chats one `pr:sessionListMany` answers for.
@@ -404,6 +490,7 @@ async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, 
             let Some(root) = folder_path(&folders(ctx).await, &text(&args, 0)) else { return Ok(Value::Null) };
             blocking(move || nekko_workspace::icon::project_icon(std::path::Path::new(&root))).await
         }
+        "workspace:chatProject" => Ok(chat_project(ctx, text(&args, 0)).await.unwrap_or(Value::Null)),
         "pr:sessionList" => {
             let id = text(&args, 0);
             let urls = session_pr_urls(ctx, &id).await;

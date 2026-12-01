@@ -1,0 +1,413 @@
+/**
+ * Agent apps: the coding-agent apps people already use, and how Nekko works
+ * with each one (spec: `spec/agents/agent-apps.md`, decision 0132, #3773).
+ *
+ * This is data only. Every surface reads it: the Agent apps page (detect,
+ * install, open in a terminal, point at Nekko's models, #3775), the ACP
+ * integration that runs an app inside a Nekko chat (#3776), and the OpenClaw
+ * connection in both directions (#3774).
+ *
+ * Nekko never bundles or redistributes these apps. It drives the copy the user
+ * installed, with the user's own sign-in, one message at a time. Facts below were
+ * read from each app's docs on 2026-12-01; `unverified` lists what was not.
+ */
+
+export type AgentAppId =
+  | 'claude-code'
+  | 'codex'
+  | 'openclaw'
+  | 'opencode'
+  | 'hermes'
+  | 'droid'
+  | 'pi'
+  | 'oh-my-pi'
+  | 'cline'
+  | 'copilot'
+  | 'dsh'
+  | 'qwen-code'
+  | 'terminal';
+
+/** The wire format an app speaks when it calls a model server. */
+export type ModelApi = 'openai-chat' | 'openai-responses' | 'anthropic-messages';
+
+/** How Nekko runs the app inside a chat. */
+export type AgentAppChat =
+  /** The existing Claude Code harness (`claude -p` stream-json). */
+  | { kind: 'claude-code' }
+  /** ACP over stdio. `command` is argv; `adapter` names a separate package when the app has no native ACP. */
+  | { kind: 'acp'; command: readonly string[]; adapter?: { package: string; license: string } }
+  /** Terminal only: no structured mode Nekko can drive. */
+  | { kind: 'none' };
+
+/** How the app can be pointed at Nekko's Model Server. */
+export type AgentAppModels =
+  | {
+      kind: 'config-file';
+      api: ModelApi;
+      /** Path with `~` for the home folder; `$VAR` for an env-overridable root. */
+      path: string;
+      format: 'json' | 'json5' | 'jsonc' | 'yaml' | 'toml';
+      /** Where in the file the provider entry goes, for the UI and the writer. */
+      key: string;
+    }
+  | { kind: 'env'; api: ModelApi; vars: Readonly<Record<string, string>> }
+  | { kind: 'none' };
+
+/** The app can serve models (or itself, as an agent) to other apps, Nekko included. */
+export interface AgentAppServes {
+  /** OpenAI-compatible base URL on this machine, with its default port. */
+  baseUrl: string;
+  api: ModelApi;
+  /** What the `model` field names: an agent, not a raw model, for OpenClaw. */
+  defaultModel: string;
+  /** How the user turns it on, in plain words. */
+  enable: string;
+}
+
+export interface AgentAppInstall {
+  /** One-liner for Windows PowerShell. */
+  windows?: string;
+  /** One-liner for macOS and Linux shells. */
+  unix?: string;
+  /** Cross-platform npm (or bun) command, when there is one. */
+  npm?: string;
+}
+
+export interface AgentAppDef {
+  id: AgentAppId;
+  name: string;
+  vendor: string;
+  /** Executable name looked up on PATH. Empty for the plain terminal. */
+  bin: string;
+  homepage: string;
+  /** SPDX id, or `proprietary`. */
+  license: string;
+  install: AgentAppInstall;
+  /** Arguments that print the version without side effects. */
+  versionArgs: readonly string[];
+  chat: AgentAppChat;
+  models: AgentAppModels;
+  serves?: AgentAppServes;
+  /** Platforms the vendor supports. Absent means all three. */
+  platforms?: readonly ('win32' | 'darwin' | 'linux')[];
+  /** The vendor calls it a preview, or its ACP mode is not documented well enough to rely on. */
+  preview?: boolean;
+  /** Icon in `public/agent-apps/<mark>.svg`; absent uses the generic agent mark. */
+  mark?: string;
+  /** Facts we could not confirm from the vendor's docs on the date above. */
+  unverified?: readonly string[];
+}
+
+export const AGENT_APPS: readonly AgentAppDef[] = [
+  {
+    id: 'claude-code',
+    name: 'Claude Code',
+    vendor: 'Anthropic',
+    bin: 'claude',
+    homepage: 'https://claude.com/product/claude-code',
+    license: 'proprietary',
+    install: {
+      windows: 'irm https://claude.ai/install.ps1 | iex',
+      unix: 'curl -fsSL https://claude.ai/install.sh | bash',
+    },
+    versionArgs: ['--version'],
+    chat: { kind: 'claude-code' },
+    models: {
+      kind: 'env',
+      api: 'anthropic-messages',
+      vars: { ANTHROPIC_BASE_URL: '{baseUrlRoot}', ANTHROPIC_AUTH_TOKEN: '{apiKey}' },
+    },
+    mark: 'claude',
+  },
+  {
+    id: 'codex',
+    name: 'Codex CLI',
+    vendor: 'OpenAI',
+    bin: 'codex',
+    homepage: 'https://developers.openai.com/codex/cli',
+    license: 'Apache-2.0',
+    install: { npm: 'npm i -g @openai/codex' },
+    versionArgs: ['--version'],
+    chat: {
+      kind: 'acp',
+      command: ['npx', '-y', '@agentclientprotocol/codex-acp'],
+      adapter: { package: '@agentclientprotocol/codex-acp', license: 'Apache-2.0' },
+    },
+    models: {
+      kind: 'config-file',
+      api: 'openai-responses',
+      path: '~/.codex/config.toml',
+      format: 'toml',
+      key: 'model_providers.nekko',
+    },
+    mark: 'codex',
+    unverified: ['codex-acp install command'],
+  },
+  {
+    id: 'openclaw',
+    name: 'OpenClaw',
+    vendor: 'OpenClaw',
+    bin: 'openclaw',
+    homepage: 'https://openclaw.ai',
+    license: 'MIT',
+    install: {
+      unix: 'curl -fsSL https://openclaw.ai/install.sh | bash',
+      npm: 'npm i -g openclaw@latest',
+    },
+    versionArgs: ['--version'],
+    chat: { kind: 'acp', command: ['openclaw', 'acp'] },
+    models: {
+      kind: 'config-file',
+      api: 'openai-chat',
+      path: '~/.openclaw/openclaw.json',
+      format: 'json5',
+      key: 'models.providers.nekko',
+    },
+    serves: {
+      baseUrl: 'http://127.0.0.1:18789/v1',
+      api: 'openai-chat',
+      defaultModel: 'openclaw/default',
+      enable: 'Set gateway.http.endpoints.chatCompletions.enabled to true in ~/.openclaw/openclaw.json and use the gateway token as the key.',
+    },
+    mark: 'openclaw',
+    unverified: ['Windows PowerShell installer URL (npm is shown instead)'],
+  },
+  {
+    id: 'opencode',
+    name: 'OpenCode',
+    vendor: 'Anomaly',
+    bin: 'opencode',
+    homepage: 'https://opencode.ai',
+    license: 'MIT',
+    install: { unix: 'curl -fsSL https://opencode.ai/install | bash', npm: 'npm i -g opencode-ai' },
+    versionArgs: ['--version'],
+    chat: { kind: 'acp', command: ['opencode', 'acp'] },
+    models: {
+      kind: 'config-file',
+      api: 'openai-chat',
+      path: '~/.config/opencode/opencode.json',
+      format: 'jsonc',
+      key: 'provider.nekko',
+    },
+    mark: 'opencode',
+    unverified: ['npm package name', 'config schema differs between OpenCode V1 and V2'],
+  },
+  {
+    id: 'hermes',
+    name: 'Hermes Agent',
+    vendor: 'Nous Research',
+    bin: 'hermes',
+    homepage: 'https://hermes-agent.nousresearch.com',
+    license: 'MIT',
+    install: {
+      windows: 'iex (irm https://hermes-agent.nousresearch.com/install.ps1)',
+      unix: 'curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash',
+    },
+    versionArgs: ['--version'],
+    chat: { kind: 'acp', command: ['hermes', 'acp'] },
+    models: {
+      kind: 'config-file',
+      api: 'openai-chat',
+      path: '~/.hermes/config.yaml',
+      format: 'yaml',
+      key: 'model',
+    },
+    serves: {
+      baseUrl: 'http://127.0.0.1:8642/v1',
+      api: 'openai-chat',
+      defaultModel: 'hermes',
+      enable: 'Set API_SERVER_ENABLED=true and API_SERVER_KEY for Hermes, then use that key here.',
+    },
+    mark: 'hermes',
+    unverified: ['hermes acp needs the optional acp extra installed'],
+  },
+  {
+    id: 'droid',
+    name: 'Droid',
+    vendor: 'Factory',
+    bin: 'droid',
+    homepage: 'https://factory.ai',
+    license: 'proprietary',
+    install: { unix: 'curl -fsSL https://app.factory.ai/cli | sh' },
+    versionArgs: ['--version'],
+    chat: { kind: 'acp', command: ['droid', 'exec', '--output-format', 'acp'] },
+    models: {
+      kind: 'config-file',
+      api: 'openai-chat',
+      path: '~/.factory/settings.json',
+      format: 'json',
+      key: 'customModels[]',
+    },
+    preview: true,
+    unverified: ['Windows install', 'ACP mode beyond the launch flag', 'license'],
+  },
+  {
+    id: 'pi',
+    name: 'Pi',
+    vendor: 'Earendil',
+    bin: 'pi',
+    homepage: 'https://pi.dev',
+    license: 'MIT',
+    install: { npm: 'npm i -g @earendil-works/pi-coding-agent' },
+    versionArgs: ['--version'],
+    chat: {
+      kind: 'acp',
+      command: ['npx', '-y', 'pi-acp'],
+      adapter: { package: 'pi-acp', license: 'MIT' },
+    },
+    models: {
+      kind: 'config-file',
+      api: 'openai-chat',
+      path: '~/.pi/agent/models.json',
+      format: 'json',
+      key: 'providers.nekko',
+    },
+    mark: 'pi',
+  },
+  {
+    id: 'oh-my-pi',
+    name: 'Oh My Pi',
+    vendor: 'can1357',
+    bin: 'omp',
+    homepage: 'https://omp.sh',
+    license: 'MIT',
+    install: {
+      unix: 'curl -fsSL https://omp.sh/install | sh',
+      npm: 'bun i -g @oh-my-pi/pi-coding-agent',
+    },
+    versionArgs: ['--version'],
+    chat: { kind: 'acp', command: ['omp', 'acp'] },
+    models: {
+      kind: 'config-file',
+      api: 'openai-chat',
+      path: '~/.omp/agent/models.yml',
+      format: 'yaml',
+      key: 'providers.nekko',
+    },
+  },
+  {
+    id: 'cline',
+    name: 'Cline',
+    vendor: 'Cline',
+    bin: 'cline',
+    homepage: 'https://cline.bot',
+    license: 'Apache-2.0',
+    install: { npm: 'npm i -g cline' },
+    versionArgs: ['--version'],
+    chat: { kind: 'acp', command: ['cline', '--acp'] },
+    models: { kind: 'none' },
+    mark: 'cline',
+    unverified: ['provider id and config file for a custom OpenAI-compatible endpoint'],
+  },
+  {
+    id: 'copilot',
+    name: 'Copilot CLI',
+    vendor: 'GitHub',
+    bin: 'copilot',
+    homepage: 'https://github.com/features/copilot/cli',
+    license: 'proprietary',
+    install: {
+      windows: 'winget install GitHub.Copilot',
+      unix: 'curl -fsSL https://gh.io/copilot-install | bash',
+      npm: 'npm i -g @github/copilot',
+    },
+    versionArgs: ['--version'],
+    chat: { kind: 'acp', command: ['copilot', '--acp'] },
+    models: {
+      kind: 'env',
+      api: 'openai-chat',
+      vars: {
+        COPILOT_PROVIDER_TYPE: 'openai',
+        COPILOT_PROVIDER_BASE_URL: '{baseUrl}',
+        COPILOT_PROVIDER_API_KEY: '{apiKey}',
+        COPILOT_MODEL: '{model}',
+      },
+    },
+    preview: true,
+    mark: 'copilot',
+    unverified: ['COPILOT_MODEL vs COPILOT_PROVIDER_MODEL_ID'],
+  },
+  {
+    id: 'dsh',
+    name: 'DeepSeek Harness',
+    vendor: 'DeepSeek',
+    bin: 'dsh',
+    homepage: 'https://github.com/deepseek-ai/deepseek-harness',
+    license: 'MIT',
+    install: { npm: 'npm i -g @deepseek-ai/dsh' },
+    versionArgs: ['--version'],
+    chat: { kind: 'acp', command: ['dsh', 'acp'] },
+    models: {
+      kind: 'config-file',
+      api: 'openai-chat',
+      path: '$DSH_HOME/profiles/default/cordis.patch.yml',
+      format: 'yaml',
+      key: 'llm-pi-ai.config.providers.nekko',
+    },
+    preview: true,
+    unverified: ['native Windows support', 'default DSH_HOME'],
+  },
+  {
+    id: 'qwen-code',
+    name: 'Qwen Code',
+    vendor: 'Qwen',
+    bin: 'qwen',
+    homepage: 'https://github.com/QwenLM/qwen-code',
+    license: 'Apache-2.0',
+    install: { npm: 'npm i -g @qwen-code/qwen-code@latest' },
+    versionArgs: ['--version'],
+    chat: { kind: 'acp', command: ['qwen', '--acp'] },
+    models: {
+      kind: 'config-file',
+      api: 'openai-chat',
+      path: '~/.qwen/settings.json',
+      format: 'json',
+      key: 'modelProviders.nekko',
+    },
+    mark: 'qwen',
+  },
+  {
+    id: 'terminal',
+    name: 'Terminal',
+    vendor: '',
+    bin: '',
+    homepage: '',
+    license: '',
+    install: {},
+    versionArgs: [],
+    chat: { kind: 'none' },
+    models: { kind: 'none' },
+  },
+];
+
+export function getAgentApp(id: string): AgentAppDef | undefined {
+  return AGENT_APPS.find((app) => app.id === id);
+}
+
+/** Apps Nekko can run inside a chat over ACP. */
+export function acpAgentApps(): AgentAppDef[] {
+  return AGENT_APPS.filter((app) => app.chat.kind === 'acp');
+}
+
+/** Apps that can serve models to Nekko (shown as provider presets). */
+export function servingAgentApps(): AgentAppDef[] {
+  return AGENT_APPS.filter((app) => app.serves);
+}
+
+/**
+ * The install command to show on this platform, preferring the vendor's own
+ * script over npm. Undefined when the vendor publishes nothing for it.
+ */
+export function agentAppInstallCommand(app: AgentAppDef, platform: string): string | undefined {
+  if (app.platforms && !app.platforms.includes(platform as 'win32' | 'darwin' | 'linux')) return undefined;
+  const native = /^win/i.test(platform) ? app.install.windows : app.install.unix;
+  return native ?? app.install.npm;
+}
+
+/**
+ * Whether Nekko's Model Server can back this app today. It speaks OpenAI chat
+ * completions; the Responses and Messages APIs arrive with #3777.
+ */
+export function modelServerCanBack(app: AgentAppDef, served: readonly ModelApi[] = ['openai-chat']): boolean {
+  return app.models.kind !== 'none' && served.includes(app.models.api);
+}

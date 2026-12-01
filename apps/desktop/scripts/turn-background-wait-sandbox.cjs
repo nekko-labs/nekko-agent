@@ -37,7 +37,7 @@ app.whenReady().then(async () => {
     await sleep(700);
     await run(`document.getAnimations().forEach(a => { try { a.finish(); } catch {} })`);
     await sleep(400);
-    const starting = await run(`document.querySelector('[data-turn-activity]')?.textContent || ''`);
+    const starting = await run(`document.querySelector('[data-reply-status]')?.textContent || ''`);
     fs.writeFileSync(path.join(out, 'starting.png'), (await win.capturePage(undefined, { stayHidden: true, stayAwake: false })).toPNG());
     if (process.env.NEKKO_EXPECT_BACKGROUND_WAIT === '1') check('names the quiet start', starting.includes('Running session hooks'));
     // The answer is written, the turn not yet reported done.
@@ -49,7 +49,7 @@ app.whenReady().then(async () => {
     await sleep(700);
     await run(`document.getAnimations().forEach(a => { try { a.finish(); } catch {} })`);
     await sleep(400);
-    const finishing = await run(`document.querySelector('[data-turn-activity]')?.parentElement?.parentElement?.textContent || ''`);
+    const finishing = await run(`document.querySelector('[data-reply-status]')?.textContent || ''`);
     fs.writeFileSync(path.join(out, 'finishing.png'), (await win.capturePage(undefined, { stayHidden: true, stayAwake: false })).toPNG());
     if (process.env.NEKKO_EXPECT_BACKGROUND_WAIT === '1') check('names the wait after the answer', finishing.includes('Finishing up') && !finishing.includes('Writing reply'));
     await run(`(() => {
@@ -59,18 +59,17 @@ app.whenReady().then(async () => {
       f.emitAgent({ type: 'usage', sessionId, inputTokens: 1200, outputTokens: 18, outputMs: 900 });
     })()`);
     await sleep(700);
-    await run(`document.querySelector('[data-turn-activity]')?.scrollIntoView({block:'center'})`);
+    await run(`document.querySelector('[data-reply-status]')?.scrollIntoView({block:'center'})`);
     await sleep(600);
     // A hidden window can leave the pane's entrance animation unfinished, which paints the transcript blank.
     await run(`document.getAnimations().forEach(a => { try { a.finish(); } catch {} })`);
     await sleep(400);
-    const status = await run(`document.querySelector('[data-turn-activity]')?.textContent || ''`);
+    const status = await run(`document.querySelector('[data-reply-status]')?.textContent || ''`);
+    const turnRowLeft = await run(`!!document.querySelector('[data-turn-activity]')`);
     report.status = status;
     fs.writeFileSync(path.join(out, 'background-wait.png'), (await win.capturePage(undefined, { stayHidden: true, stayAwake: false })).toPNG());
-    check('the turn status line is shown', status.includes('Turn elapsed'));
+    check('the one status line is shown with the turn clock', /\d+s/.test(status) && !turnRowLeft);
     if (process.env.NEKKO_EXPECT_BACKGROUND_WAIT === '1') check('names the background tasks', status.includes('Waiting on 2 background tasks'));
-    const reply = await run(`document.querySelector('[data-turn-activity]')?.parentElement?.parentElement?.textContent || ''`);
-    if (process.env.NEKKO_EXPECT_BACKGROUND_WAIT === '1') check('the reply line agrees', reply.includes('Waiting on background tasks') && !reply.includes('Writing reply'));
     if (process.env.NEKKO_EXPECT_BACKGROUND_WAIT === '1') check('lists the background commands by name', (await run(`document.querySelector('[data-background-names]')?.textContent || ''`)).includes('iOS 27 simulator suite'));
     check('no horizontal overflow', await run(`document.documentElement.scrollWidth <= innerWidth`));
   } catch (e) { report.errors.push(String(e.stack || e)); }

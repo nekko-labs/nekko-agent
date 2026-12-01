@@ -102,7 +102,10 @@ final class ServiceManagementTests: XCTestCase {
                                            key: "00112233445566778899aabbccddeeff", hostKey: testHostKey, pair: "ABCD2345"))
         store.changeSigner = SoftwareChangeSigner()
         computer.online()
-        for _ in 0..<20 { await Task.yield() }
+        // The status reaches the store on the main actor. A fixed 20 yields was not always
+        // enough on a loaded runner, leaving it "connecting" (#3695): wait for it, up to 5 s.
+        let deadline = Date().addingTimeInterval(5)
+        while store.conn != .online, Date() < deadline { try? await Task.sleep(nanoseconds: 1_000_000) }
         XCTAssertEqual(store.conn, .online)
         let id = try XCTUnwrap(store.activeId)
         return (store, ServiceManagementModel(computerId: id, store: store))
