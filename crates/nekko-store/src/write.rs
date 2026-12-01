@@ -195,6 +195,7 @@ pub(crate) const USER_FIELDS: &[&str] = &[
     "allowedMcpTools",
     "knownRecipients",
     "profileId",
+    "chatProject",
 ];
 
 /// A queued prompt's text, when text is all it is.
@@ -1111,6 +1112,23 @@ impl SessionStore {
         self.patch(id, |s| {
             s.insert("gitWorktrees".into(), worktrees.clone());
             true
+        })
+    }
+
+    /// The repository the chat was found to work in (`workspace:chatProject`),
+    /// kept on the chat without moving its `updatedAt`: finding it is not a
+    /// change the user made, so the chat keeps its place in every list.
+    pub fn set_chat_project(&self, id: &str, project: &Value) -> Result<(), String> {
+        self.with_chat(id, || {
+            let Some(Value::Object(mut s)) = self.get_raw(id) else { return Ok(()) };
+            if project.is_null() {
+                s.remove("chatProject");
+            } else {
+                s.insert("chatProject".into(), project.clone());
+            }
+            self.write_text(id, &chat_text(&self.dir, &s, None)?)?;
+            self.note_meta_fields(&s);
+            Ok(())
         })
     }
 
