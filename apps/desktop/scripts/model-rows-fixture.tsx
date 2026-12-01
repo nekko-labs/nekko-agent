@@ -2,6 +2,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { useStore } from '../src/renderer/store';
 import { ModelsWorkspace } from '../src/renderer/views/ModelsWorkspace';
+import { Toasts } from '../src/renderer/components/Toasts';
 import type { AppSettings, GpuFit, LocalModel } from '@nekko-agent/shared';
 import '@fontsource-variable/geist';
 import '@fontsource-variable/geist-mono';
@@ -35,6 +36,6 @@ const bridge = {
 };
 Object.assign(window, { nekko: new Proxy(bridge, { get(t, k: string) { if (k in t) return Reflect.get(t, k); if (k.startsWith('on')) return () => () => {}; return () => Promise.resolve(null); } }) });
 const root = createRoot(document.getElementById('root')!);
-const mount = (empty = false) => { if (empty) models = []; useStore.setState({ settings: { ...saved }, view: 'models', activeModelId: 'cloud-fixture' }); root.render(<ModelsWorkspace key={String(empty)}/>); };
+const mount = (empty = false) => { if (empty) models = []; useStore.setState({ settings: { ...saved }, view: 'models', activeModelId: 'cloud-fixture' }); root.render(<><ModelsWorkspace key={String(empty)}/><Toasts/></>); };
 Object.assign(window, { fixture: { mount, deleted, confirmations, loaded, skipDeletePrompt: () => { useStore.setState({ settings: { ...saved, skipDeleteConfirmation: true } }); }, autoload: () => [...autoload], saved: () => saved, theme: (theme: 'dark' | 'light') => { useStore.setState(state => ({ settings: { ...state.settings!, theme, themePreset: theme === 'dark' ? 'x-plum-dark' : 'x-plum-white' } })); useStore.getState().applyTheme(); } } });
 mount();
