@@ -62,7 +62,8 @@ app.whenReady().then(async () => {
     ok(await run(`!!${row('droid')}.querySelector('[data-agent-preview]')`), 'A preview app carries the Preview tag');
     ok(await run(`${row('oh-my-pi')}.querySelector('[data-agent-mark=generic]') !== null`), 'An app with no logo shows the generic agent mark');
     ok(await run(`${row('claude-code')}.querySelector('[data-agent-mark=claude]') !== null`), 'Claude Code shows its mark');
-    ok((await rowText('opencode')).includes('not available yet'), 'An installed config-file app with no verified writer says so');
+    ok((await rowText('dsh')).includes('not available yet') && !(await rowText('dsh')).includes("Use Nekko's models"), 'An installed config-file app with no verified writer says so');
+    for (const id of ['openclaw', 'opencode', 'pi', 'oh-my-pi', 'qwen-code']) ok((await rowText(id)).includes("Use Nekko's models"), `${id} offers Use Nekko's models`);
     ok((await rowText('claude-code')).includes('Claude setup'), "Claude Code's row links to its setup");
     ok(!(await rowText('codex')).includes('Open in terminal'), 'A missing app offers no Open in terminal');
     ok(!(await run('document.body.innerHTML.includes("sk-")')), 'No key on the page');
@@ -119,6 +120,26 @@ app.whenReady().then(async () => {
     const env = c.find((x) => x.createTerminal && x.createTerminal.agentEnv).createTerminal.agentEnv;
     ok(env.vars.COPILOT_PROVIDER_BASE_URL === '{baseUrl}' && env.vars.COPILOT_PROVIDER_API_KEY === '{apiKey}', 'The page sends templates, never the key');
 
+    // Every writer's dialog, from the real writer over a scratch config: the file, the diff, the key hidden.
+    for (const id of await run('fixture.apps')) {
+      await run(`fixture.mountDialog(${js(id)})`);
+      await wait("!!document.querySelector('[role=dialog] [data-app-config-diff]')", `the ${id} diff`);
+      const text = await run("document.querySelector('[role=dialog]').innerText");
+      ok(text.includes('C:\\Users\\you\\') && text.includes('A copy of the file is saved beside it first'), `${id}: the dialog names the file and says a backup comes first`);
+      ok(!text.includes('nekko-sk-7f3a9c1e5d2b4a68') && text.includes('••••••••'), `${id}: the key is hidden in the diff`);
+      ok(await run("document.querySelectorAll('[data-diff-line=add]').length > 3"), `${id}: the diff adds its entries`);
+      await shot(`dialog-${id}-dark-1100`, '[role=dialog]');
+    }
+    await run("fixture.theme('light')");
+    for (const id of ['codex', 'hermes']) {
+      await run(`fixture.mountDialog(${js(id)})`);
+      await wait("!!document.querySelector('[role=dialog] [data-app-config-diff]')");
+      await sleep(300);
+      await shot(`dialog-${id}-light-1100`, '[role=dialog]');
+    }
+    await run("fixture.theme('dark')");
+    await run('fixture.mount()');
+    await wait("document.querySelector('[data-agent-app=openclaw]')?.dataset.state === 'installed'");
     // Use Nekko's models: the real writer's diff for OpenClaw, then Update and Undo.
     await run("fixture.fx.openclawApplied = false");
     await pressIn('openclaw', "Use Nekko's models");

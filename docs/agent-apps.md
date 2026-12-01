@@ -33,10 +33,28 @@ When the vendor documents no install command for your system (Droid on Windows, 
 
 If you run local models in Nekko, the Model Server can serve them to your agent app. How depends on the app:
 
-- **Apps with a config file** (OpenClaw so far; the others follow as each format is checked against its vendor's docs). Choose **Use Nekko's models**. Nekko shows the exact change to the app's own config file, saves a backup beside it, then writes only its own entries. **Undo** puts the file back. [Use Nekko with OpenClaw](openclaw.md) describes the flow in detail, and it is the same for every app.
+- **Apps with a config file** (OpenClaw, Codex CLI, OpenCode, Hermes Agent, Droid, Pi, Oh My Pi and Qwen Code). Choose **Use Nekko's models**. Nekko shows the exact change to the app's own config file, saves a backup beside it, then writes only its own entries. **Undo** puts the file back. [Use Nekko with OpenClaw](openclaw.md) describes the flow in detail, and it is the same for every app.
 - **Apps that read their endpoint from environment variables** (Claude Code, Copilot CLI). Choose **Open on Nekko's models**. Nekko opens a terminal whose environment holds the Model Server's address and key. Nothing is written to a file, a shell profile or the app's settings, and a terminal you open some other way is unchanged.
 
 An app only shows these when the Model Server speaks the API it needs. Where Nekko has not verified an app's config format against the vendor's docs, the row says *not available yet* rather than guess.
+
+### What Nekko writes
+
+Nekko reads each vendor's own documentation for these, and only writes a format it could confirm there. The file is the one the app reads, and the dialog shows its exact path.
+
+| App | File | What changes |
+| --- | --- | --- |
+| Codex CLI | `~/.codex/config.toml` (`CODEX_HOME`) | A `[model_providers.nekko]` table (`base_url` with `/v1`, `wire_api = "responses"`, the server's key as the table's bearer token when it has one). Turn on the default switch to also set `model_provider` and `model`. Codex needs the Model Server to serve the Responses API. |
+| OpenCode | `~/.config/opencode/opencode.json` or `.jsonc` (`OPENCODE_CONFIG`) | A `provider.nekko` entry using OpenCode's OpenAI-compatible package, with the models. The default switch sets `model`. Only OpenCode V1's `provider` schema, see below. |
+| Hermes Agent | `~/.hermes/config.yaml` (`HERMES_HOME`; `%LOCALAPPDATA%\hermes` on Windows) | The `model:` block becomes `provider: custom` with the first model, the server's address and key. Undo restores the block as it was. |
+| Droid | `~/.factory/settings.json` | Entries named `Nekko: <model>` in `customModels`. Your own entries and your default model are left alone. |
+| Pi | `~/.pi/agent/models.json` (`PI_CODING_AGENT_DIR`) | A `providers.nekko` entry with the models. Pick one with `/model`. |
+| Oh My Pi | `~/.omp/agent/models.yml` (`PI_CODING_AGENT_DIR`) | A `providers.nekko` entry with the models. |
+| Qwen Code | `~/.qwen/settings.json` | Entries in `modelProviders.openai`, and the server's key as `env.NEKKO_API_KEY` in the same file. The default switch sets the selected model. |
+
+Your comments, quoting and layout are kept in every format, including TOML and YAML. A file that does not parse, or that Nekko cannot edit safely (YAML written in flow style on the path it needs, for example), is refused with the reason, and nothing is written.
+
+**Not available yet.** DeepSeek Harness keeps its providers in a profile patch file whose shape Nekko could not confirm, and Cline has no documented file for a custom endpoint, so DeepSeek Harness's row says so and Cline's offers nothing, instead of guessing. OpenCode V2 renamed the key to `providers` and reshaped its entries, so a config that already uses it is refused until Nekko can tell the versions apart.
 
 Nekko never copies an app's own credentials. If the Model Server has a key, it goes only into that app's config file, or into that one terminal's environment.
 
