@@ -111,7 +111,7 @@ const LINE_TONE ={ danger: 'text-danger-text', warning: 'text-warning-text', fai
 export function ModelsHome({
   providerId,
   mode,
-  models,
+  models: allModels,
   canLoad,
   memory,
   resident,
@@ -152,6 +152,9 @@ export function ModelsHome({
   const [sortBy, setSortBy] = useState<ModelSort>('recent');
   const detailId = useId();
   const listRef = useRef<HTMLDivElement>(null);
+  const actions = useModelRowActions(providerId, onChanged);
+  // A model being deleted leaves the lists at once; Undo brings it back (#2406).
+  const models = useMemo(() => actions.removing.size ? allModels.filter(m => !actions.removing.has(m.id)) : allModels, [allModels, actions.removing]);
 
   // Each half keeps nothing of the other's search: a filter of the library is not a web search.
   useEffect(() => { setQuery(''); setSelectedKey(null); setShowMore(false); }, [mode]);
@@ -227,7 +230,6 @@ export function ModelsHome({
   const selectedRepo = repositories.includes(repoId ?? '') ? repoId! : repositories[0];
   const residentById = useMemo(() => new Map(resident.map(r => [r.id, r])), [resident]);
 
-  const actions = useModelRowActions(providerId, onChanged);
   const row = (f: ModelFamily) => {
     const setUp = setUpModelOf(f, picks);
     const line = familyLine(f, mode, memory, setUp);

@@ -116,13 +116,19 @@ app.whenReady().then(async () => {
         await GifUtil.write(file, frames);
         report.recording = file;
       }
+      // A model Nekko downloaded: no dialog; it leaves the list at once and a toast offers Undo (#2406).
+      const undoToast = `[...document.querySelectorAll('[data-toast-action]')].find((b) => b.textContent === 'Undo' && b.closest('[data-toast]').innerText.includes('Deleted Gemma-4-E4B'))`;
       await click('Delete Gemma-4-E4B');
-      await check('Delete waits for a decision', `!!document.querySelector('[role=dialog]') && fixture.deleted.length===0 && ${toggle('gemma')}.getAttribute('aria-expanded')==='false'`);
-      await click('Cancel');
-      await check('Cancel preserves the file', `!document.querySelector('[role=dialog]') && fixture.deleted.length===0`);
+      await check('Delete of a downloaded model asks nothing and hides its row', `!document.querySelector('[role=dialog]') && !document.querySelector('[data-model-family=gemma4e4b]') && fixture.deleted.length===0`);
+      await check('A toast offers Undo', `!!(${undoToast})`);
+      await sleep(250);
+      fs.writeFileSync(path.join(out, 'models-delete-undo-toast.png'), (await win.capturePage(undefined, { stayHidden: true })).toPNG());
+      await run(`(${undoToast}).click()`);
+      await sleep(250);
+      await check('Undo brings the row back and deletes nothing', `!!document.querySelector('[data-model-family=gemma4e4b]') && fixture.deleted.length===0`);
       await click('Delete Gemma-4-E4B');
-      await click('Delete');
-      await check('Confirm deletes only the selected model and refreshes the library', `fixture.deleted.join(',')==='gemma' && !document.querySelector('[data-model-family=gemma4e4b]')`);
+      await sleep(5600);
+      await check('Without Undo, it is deleted once the toast leaves, only that model, and the library refreshes', `fixture.deleted.join(',')==='gemma' && fixture.confirmations.at(-1)===undefined && !document.querySelector('[data-model-family=gemma4e4b]')`);
       await check('Deletion resets only the removed model’s favorite and default', `fixture.saved().favoriteModels.join(',')==='cloud::other' && fixture.saved().defaultModelId!=='gemma'`);
       await check('Non-chat models cannot be chat defaults', `!document.querySelector('[aria-label="Set BGE-Small as default"]')`);
       await run('fixture.skipDeletePrompt()');
