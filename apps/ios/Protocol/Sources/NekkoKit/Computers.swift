@@ -1361,6 +1361,40 @@ public final class ComputersStore {
         try await changeWorkspace(Channels.workspaceAddByPath, path)
     }
 
+    /// The repositories the computer's connected GitHub or GitLab account can reach, optionally
+    /// narrowed by a search (`repos:list`, a Read). Phones cannot connect a provider.
+    public func listRepos(search: String? = nil) async throws -> RepoList {
+        guard conn == .online else { throw RelayError("Connect to the computer to see its repositories.") }
+        let query = search?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let reply = try await call(read: Channels.reposList, query.isEmpty ? [] : [.string(String(query.prefix(200)))])
+        return RepoList.from(reply)
+    }
+
+    /// Clones a listed repository onto the computer, or reuses its copy there, for a chat
+    /// (`repos:clone`, a Change: Face ID or the passcode). The saved folders it returns replace ours.
+    public func cloneRepo(_ repo: RemoteRepo, sessionId: String) async throws -> RepoCloneResult {
+        guard conn == .online else { throw RelayError("Connect to the computer to add a repository.") }
+        let c = try remote()
+        let reply = try await call(change: Channels.reposClone, [repo.cloneArgument, .object(["sessionId": .string(sessionId)])],
+                                   timeout: Self.cloneTimeout)
+        guard let result = RepoCloneResult.from(reply) else { throw RelayError("The computer’s answer wasn’t what was expected.") }
+        if case .cloned(let folders, _, _, _) = result, client === c, !folders.isEmpty {
+            workspaces = folders
+            saveList()
+        }
+        return result
+    }
+
+    /// A clone can take minutes; the computer stops it at 15.
+    static let cloneTimeout: TimeInterval = 16 * 60
+
+    /// Adds a folder by path and returns it as saved (the one at that path), or nil when the
+    /// computer did not list one (`workspace:addByPath` is a Change).
+    public func addWorkspaceFolder(path: String) async throws -> WorkspaceFolder? {
+        try await addWorkspace(path: path)
+        return workspaces.first { f in f.path.map { ChatEnvironment.samePath($0, path) } == true }
+    }
+
     /// Removes only the saved entry. The computer never deletes the folder on disk.
     public func removeWorkspace(_ id: String) async throws {
         try await changeWorkspace(Channels.workspaceRemove, id, refreshSummaries: true)
