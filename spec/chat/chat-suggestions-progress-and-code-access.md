@@ -12,6 +12,10 @@ Nekko gives a concise progress message before starting tool work and between mea
 
 File tools work within the chat's project by default. Searches can target a single file or directory, missing paths produce an explicit error, and large source files can be read by inclusive line ranges instead of becoming inaccessible after a character cutoff. Shell guidance names the platform's actual shell. ChatGPT conversations preserve assistant commentary/final-answer phases so a progress-only response continues the task rather than prematurely ending it.
 
+## Compact code blocks
+
+Implemented in the shared desktop and Local Web UI chat renderer (#3818). Fenced snippets show only as many rows as they need, ignoring blank lines at their edges. Longer snippets start at ten visible lines, with a scrollbar inside the block and a bottom-center **Expand** button. **Collapse** returns to the preview. The scroll region and button are keyboard accessible. Internal blank lines and indentation stay visible; Copy and Run still use the original snippet. Document previews and finished Mermaid diagrams are unchanged. No new host calls, permissions, or persisted state.
+
 ## User-started PR continuation (implemented)
 
 After a settled assistant reply, a chat with a known open PR offers **Watch CI and
