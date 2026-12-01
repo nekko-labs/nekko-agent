@@ -40,9 +40,8 @@ export function WallViewOptions({ wall, setWall, onPickMultiAgent, onCustomize }
             onChange={() => setWall(w => ({ ...w, layout: { ...w.layout, mode } }))}
             onClick={mode === 'grid' ? onPickMultiAgent : undefined} />
           <AgentLayoutIcon mode={mode} preview />
-          <strong>{LAYOUT_LABEL[mode]}</strong>
-          <span className="wall-view-choice__hint">{mode === 'focus' ? 'One chat at a time' : 'Chats side by side'}</span>
-          <kbd>{mac ? '⌘' : 'Ctrl'}+Shift+{i + 1}</kbd>
+          {/* The illustration already says one pane or several; the shortcut rides the label's line (#2355). */}
+          <span className="wall-view-choice__label"><strong>{LAYOUT_LABEL[mode]}</strong><kbd>{mac ? '⌘' : 'Ctrl'}+Shift+{i + 1}</kbd></span>
         </label>)}
       </div>
     </fieldset>

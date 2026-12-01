@@ -69,6 +69,7 @@ describe('Per-chat Nekko', () => {
     const markup = renderToStaticMarkup(<ChatMascot enabled working={false} hat="wizard" />);
     expect(markup).toContain('class="chat-mascot"');
     expect(markup).toContain('data-chat-mascot="idle"');
+    expect(markup).toContain('<button type="button" class="chat-mascot-button" aria-label="Make Nekko smile">');
     expect(markup).toContain('data-part="peek-paws"');
     // Paws stay down until the composer has focus or a random peek.
     expect(markup).toContain('class="peek-paws-slot"><g');
@@ -106,6 +107,7 @@ describe('Per-chat Nekko', () => {
     const { ChatMascot } = await import('./ChatMascot.js');
     const markup = renderToStaticMarkup(<ChatMascot enabled working={false} away />);
     expect(markup).toContain('data-chat-mascot-pose="away"');
+    expect(markup).toContain('aria-label="Make Nekko smile" disabled=""');
     expect(markup).toContain('data-nekko-face="alert"');
     expect(markup).toContain('fill="var(--warning)"');
     expect(markup).not.toContain('data-nekko-look');

@@ -124,3 +124,65 @@ async fn reads_a_saved_folders_own_icon() {
     assert_eq!(unknown, json!(null));
     let _ = std::fs::remove_dir_all(&data);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn chat_badge_uses_the_nested_checkout_from_completed_commands() {
+    let data = tempfile::tempdir().unwrap();
+    let scope = data.path().join("code");
+    let repo = scope.join("nekko-agent");
+    let plain = scope.join("notes");
+    let outside = data.path().join("outside");
+    for path in [&repo, &plain, &outside] {
+        std::fs::create_dir_all(path).unwrap();
+    }
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&outside, &["init", "-q"]);
+    git(
+        &repo,
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "--allow-empty",
+            "-qm",
+            "first",
+        ],
+    );
+    git(&repo, &["worktree", "add", "-qb", "branch", "../branch-checkout"]);
+    std::fs::write(repo.join("icon.svg"), "<svg xmlns='http://www.w3.org/2000/svg'/>").unwrap();
+    let d = start_with(data.path());
+    let (_, added) = post(d.port, "workspace:addByPath", json!([scope]), Some(TOKEN)).await;
+    let id = &added[0]["id"];
+    std::fs::create_dir_all(data.path().join("sessions")).unwrap();
+
+    for (sid, cwd, expected) in [
+        ("s_repo", repo.to_str().unwrap(), Some("nekko-agent")),
+        ("s_worktree", "branch-checkout", Some("nekko-agent")),
+        ("s_plain", "notes", None),
+        ("s_outside", outside.to_str().unwrap(), None),
+        ("s_no_cwd", "", None),
+    ] {
+        let chat = json!({ "id": sid, "title": "Chat", "workspaceId": id, "createdAt": 1, "updatedAt": 2, "messages": [
+            { "id": "a", "role": "assistant", "content": "", "createdAt": 1, "toolCalls": [
+                { "id": "actual", "name": "bash", "input": { "cwd": cwd, "command": "git status" } },
+                { "id": "failed", "name": "bash", "input": { "cwd": "notes", "command": "false" } },
+            ] },
+            { "id": "r1", "role": "tool", "content": "", "createdAt": 2, "toolResult": { "toolCallId": "actual", "output": "ok" } },
+            { "id": "r2", "role": "tool", "content": "", "createdAt": 2, "toolResult": { "toolCallId": "failed", "isError": true } },
+        ] });
+        std::fs::write(data.path().join("sessions").join(format!("{sid}.json")), chat.to_string()).unwrap();
+        let (status, project) = post(d.port, "workspace:chatProject", json!([sid]), Some(TOKEN)).await;
+        assert_eq!(status, 200, "{project}");
+        assert_eq!(project["name"].as_str(), expected, "{sid}: {project}");
+        if expected.is_some() {
+            assert_eq!(project["icon"]["file"], "icon.svg");
+            assert!(project["workspaceId"].is_null());
+        }
+    }
+    let (_, unknown) = post(d.port, "workspace:chatProject", json!(["../code/nekko-agent"]), Some(TOKEN)).await;
+    assert_eq!(unknown, json!(null));
+}

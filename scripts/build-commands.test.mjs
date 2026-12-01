@@ -18,7 +18,8 @@ test('dev builds before starting the desktop development server', () => {
   // the lockfile never launches against missing or stale modules. --no-save
   // keeps that install from rewriting package-lock.json: npm versions disagree
   // on its metadata, so every launch left a diff. Change the lock deliberately.
-  assert.equal(pkg.scripts.dev, 'npm install --no-save --no-audit --no-fund && npm run build:dev && npm run dev -w @nekko-agent/desktop');
+  // check-node-engines then explains any EBADENGINE warnings that install printed.
+  assert.equal(pkg.scripts.dev, 'npm install --no-save --no-audit --no-fund && node scripts/check-node-engines.mjs && npm run build:dev && npm run dev -w @nekko-agent/desktop');
   // The daemon and every workspace the app imports are rebuilt, so dev never
   // runs stale output; the daemon uses the fast dev-daemon profile.
   assert.match(pkg.scripts['build:dev'], /^node apps\/desktop\/scripts\/stage-daemon\.mjs --dev && /);

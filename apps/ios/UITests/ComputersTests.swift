@@ -32,7 +32,7 @@ final class ComputersTests: XCTestCase {
         confirmForget(app)
         // Forgetting the only computer leaves the app with nothing paired: the
         // page either says so or the stack unwinds to the pairing invitation.
-        let gone = app.buttons["Pair with your computer"].waitForExistence(timeout: 10)
+        let gone = app.buttons["welcome.tailscale"].waitForExistence(timeout: 10)
             || app.staticTexts["This computer was forgotten"].exists
         XCTAssertTrue(gone, "Forget from the computer page removed the only computer")
 
@@ -50,9 +50,9 @@ final class ComputersTests: XCTestCase {
     }
 
     private func pair(_ app: XCUIApplication) {
-        let start = app.buttons["Pair with your computer"]
+        let start = app.buttons["welcome.tailscale"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
-        start.tap()
+        openWelcomePairing(app, choice: start)
         let field = app.input("nekko-agent-pair:?relay=…")
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()

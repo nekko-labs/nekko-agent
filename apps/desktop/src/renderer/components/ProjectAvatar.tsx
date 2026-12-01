@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
-import type { WorkspaceFolder } from '@nekko-agent/shared';
+import type { WorkspaceFolder, WorkspaceIcon } from '@nekko-agent/shared';
 import { useStore } from '../store.js';
 import { useProjectIcon } from '../useProjectIcon.js';
 import { FIRST_ICON_FILES, projectIconPrompt, projectInitial, projectSeed, type ProjectMatch } from '../projectOfChat.js';
@@ -28,8 +28,9 @@ function Pattern({ kind, color }: { kind: number; color: string }) {
   }
 }
 
-export function ProjectGlyph({ project, size = 14 }: { project: Pick<WorkspaceFolder, 'id' | 'name'>; size?: number }) {
-  const icon = useProjectIcon(project.id);
+export function ProjectGlyph({ project, size = 14, checkoutIcon }: { project: Pick<WorkspaceFolder, 'id' | 'name'>; size?: number; checkoutIcon?: WorkspaceIcon | null }) {
+  const savedIcon = useProjectIcon(checkoutIcon === undefined ? project.id : undefined);
+  const icon = checkoutIcon === undefined ? savedIcon : checkoutIcon;
   const radius = Math.max(3, Math.round(size * 0.3));
   if (icon) {
     return <img src={icon.dataUrl} alt="" width={size} height={size} className="shrink-0 object-contain" style={{ borderRadius: radius }} data-project-icon={icon.file} draggable={false} />;
@@ -45,11 +46,12 @@ export function ProjectGlyph({ project, size = 14 }: { project: Pick<WorkspaceFo
 }
 
 function ProjectTip({ match, onStart }: { match: ProjectMatch; onStart: () => void }) {
-  const icon = useProjectIcon(match.project.id);
+  const savedIcon = useProjectIcon(match.checkoutIcon === undefined ? match.project.id : undefined);
+  const icon = match.checkoutIcon === undefined ? savedIcon : match.checkoutIcon;
   return (
     <div className="flex max-w-[300px] flex-col gap-2 text-left text-xs leading-4" data-project-tip>
       <div className="flex items-center gap-2">
-        <ProjectGlyph project={match.project} size={20} />
+        <ProjectGlyph project={match.project} size={20} checkoutIcon={match.checkoutIcon} />
         <span className="min-w-0 truncate font-medium text-ink" dir="auto">{match.project.name}</span>
       </div>
       <p className="text-ink-soft">{match.how}.{match.project.repo && !match.how.includes(match.project.repo.fullName) ? ` Repo: ${match.project.repo.fullName}.` : ''}</p>
@@ -58,9 +60,9 @@ function ProjectTip({ match, onStart }: { match: ProjectMatch; onStart: () => vo
           ? <>The icon is <code className="font-mono">{icon.file}</code> in the project's repo. To change it, update that file.</>
           : <>No icon in the project's repo yet, so it gets a pattern and its first letter. The avatar is pulled from the repo: add an icon there (such as <code className="font-mono">{FIRST_ICON_FILES[0]}</code>) to change it.</>}
       </p>
-      <button type="button" className="btn btn-outline self-start" data-project-icon-prompt onClick={(e) => { e.stopPropagation(); onStart(); }}>
+      {match.canStart !== false && <button type="button" className="btn btn-outline self-start" data-project-icon-prompt onClick={(e) => { e.stopPropagation(); onStart(); }}>
         {icon ? 'Create a prompt to change it' : 'Create a prompt to add one'}
-      </button>
+      </button>}
     </div>
   );
 }
@@ -110,7 +112,7 @@ export function ProjectAvatar({ match, size = 14 }: { match: ProjectMatch; size?
       onClick={(e) => { e.stopPropagation(); clearTimeout(timer.current); setOpen((o) => !o); }}
       onKeyDown={(e) => e.stopPropagation()}
     >
-      <ProjectGlyph project={match.project} size={size} />
+      <ProjectGlyph project={match.project} size={size} checkoutIcon={match.checkoutIcon} />
     </button>
     {open && (
       <TipBubble id={id} anchor={box} side="right" className="hover-tip-rich" interactive role="dialog" label={`Project ${match.project.name}`}

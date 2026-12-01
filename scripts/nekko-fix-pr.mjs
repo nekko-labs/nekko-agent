@@ -25,7 +25,9 @@
  *   node scripts/nekko-fix-pr.mjs --dry-run       # claim, run and push nothing
  *
  * Env: GH_TOKEN (reads, comments, labels), GITHUB_REPOSITORY (default
- * nekko-labs/nekko-agent), NEKKO_FIX_PROVIDER (default claude-code),
+ * nekko-labs/nekko-agent), NEKKO_FIX_PROVIDER (a provider id, or a kind such as
+ * claude-code that resolves to the first enabled provider of that kind; default
+ * claude-code),
  * NEKKO_FIX_MODEL (default claude-sonnet-5-5), NEKKO_AGENT_BIN (default the
  * checkout's node_modules/.bin/nekko-agent), NEKKO_FIX_TIMEOUT (seconds, 3600).
  */
@@ -39,6 +41,17 @@ export const NEEDS_AGENT = 'needs-agent';
 export const NEEDS_HUMAN = 'needs-human';
 const AGENT_MARKER = /<!-- queue-repair:agent-([\w-]+):([0-9a-f]{7,40}) -->/;
 export const startedMarker = (sha) => `<!-- nekko-fix:started:${sha} -->`;
+
+/**
+ * Provider ids are per account (`claude-code-mw4pjiwm`), so a kind like
+ * `claude-code` is resolved against the configured providers. An exact id
+ * wins; otherwise the first enabled provider of that kind; otherwise null.
+ *   providers: [{ id, kind, enabled }]
+ */
+export function resolveProvider(wanted, providers) {
+  if (providers.some((p) => p.id === wanted)) return wanted;
+  return providers.find((p) => p.kind === wanted && p.enabled !== false)?.id ?? null;
+}
 
 /**
  * The hand-off for this head, or why there is none.
@@ -91,6 +104,23 @@ function run(cmd, args, { cwd = ROOT, input, allowFail = false, timeout } = {}) 
 const gh = (args, opts) => run('gh', args, opts);
 const git = (args, opts) => run('git', args, opts);
 
+/** The providers in this machine's Nekko settings (ids, kinds and whether enabled; never keys). */
+function configuredProviders() {
+  const home = os.homedir();
+  const roots = [env.NEKKO_DATA_DIR, path.join(home, '.nekko'), path.join(home, '.nekko-agent')].filter(Boolean);
+  for (const root of roots) {
+    for (const file of [path.join(root, 'nekko-agent', 'settings.json'), path.join(root, 'settings.json')]) {
+      try {
+        const list = JSON.parse(fs.readFileSync(file, 'utf8')).providers;
+        if (Array.isArray(list)) return list.map(({ id, kind, enabled }) => ({ id, kind, enabled }));
+      } catch {
+        // not this one
+      }
+    }
+  }
+  return [];
+}
+
 function nekkoBin() {
   if (env.NEKKO_AGENT_BIN) return env.NEKKO_AGENT_BIN;
   const local = path.join(ROOT, 'node_modules', '.bin', 'nekko-agent');
@@ -123,6 +153,8 @@ function label(number, { add, remove }, dryRun) {
 /** One chat in `dir`; returns the agent's final text (or the failure). */
 function runAgent(dir, prompt) {
   const bin = nekkoBin();
+  const provider = resolveProvider(env.NEKKO_FIX_PROVIDER || 'claude-code', configuredProviders());
+  if (!provider) return { ok: false, text: `no enabled Nekko provider matches ${env.NEKKO_FIX_PROVIDER || 'claude-code'}` };
   // `workspace add` answers with every workspace; ours is the one at `dir`.
   const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
   const list = [JSON.parse(run(bin, ['workspace', 'add', dir, '--json']))].flat();
@@ -134,7 +166,7 @@ function runAgent(dir, prompt) {
     const timeout = Number(env.NEKKO_FIX_TIMEOUT || 3600);
     const out = run(bin, [
       'chat', '--new', '--workspace', workspaceId,
-      '--provider', env.NEKKO_FIX_PROVIDER || 'claude-code',
+      '--provider', provider,
       '--model', env.NEKKO_FIX_MODEL || 'claude-sonnet-5-5',
       '--approve', 'yolo', '--file', promptFile, '--timeout', String(timeout), '--quiet', '--json',
     ], { cwd: dir, timeout: (timeout + 120) * 1000, allowFail: true });
