@@ -3,7 +3,7 @@ import XCTest
 @testable import NekkoKit
 @testable import NekkoProtocol
 
-/// Repositories and folders in a chat's environment from the phone (#2415, decision 0134).
+/// Repositories and folders in a chat's environment from the phone (#2415, decision 0136).
 @MainActor
 final class ChatRepositoriesTests: XCTestCase {
     final class Box: @unchecked Sendable { var session: JSONValue = [:] }

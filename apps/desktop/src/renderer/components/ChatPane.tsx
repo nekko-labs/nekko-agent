@@ -771,10 +771,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const [reuseOffer, setReuseOffer] = useState<string | null>(null);
   const [savePrompt, setSavePrompt] = useState<{ kind: PromptSaveKind; body: string } | null>(null);
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
-  // The + menu's Skill row expands its skills as a side flyout on hover (no
-  // click needed); a short close-delay lets the pointer cross the seam.
-  const [skillsHover, setSkillsHover] = useState(false);
-  const skillsFlyTimer = useRef<number | null>(null);
+  const [attachSection, setAttachSection] = useState<'prompts' | 'skills' | null>(null);
+  const [attachInline, setAttachInline] = useState(false);
+  const attachFlyTimer = useRef<number | null>(null);
   const [pendingImages, setPendingImages] = useState<string[]>(() => loadDraft(sessionId)?.images ?? []);
   const [pendingVideos, setPendingVideos] = useState<string[]>(() => loadDraft(sessionId)?.videos ?? []);
   // Files pasted or picked whose bytes the model will not read (a PDF, a photo
@@ -980,6 +979,27 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const photoInputRef = useRef<HTMLInputElement>(null);
   const attachMenuRef = useRef<HTMLDivElement>(null);
   const attachButtonRef = useRef<HTMLButtonElement>(null);
+  const attachPanelRef = useRef<HTMLDivElement>(null);
+  const attachSectionRowRef = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (!attachMenuOpen) return;
+    const place = () => {
+      const panel = attachPanelRef.current;
+      if (!panel) return;
+      const { right, bottom } = panel.getBoundingClientRect();
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      // Flyout width (18rem), plus an edge gutter. Inside narrow windows,
+      // expand inline instead of putting options off screen.
+      setAttachInline(right + 19 * rem > window.innerWidth);
+      panel.style.setProperty('--attach-space-above', `${Math.max(0, bottom - 8)}px`);
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [attachMenuOpen]);
+  useEffect(() => () => {
+    if (attachFlyTimer.current !== null) clearTimeout(attachFlyTimer.current);
+  }, []);
   const turnStart = useRef(0);
   // Milliseconds the model actually spent generating this turn's tokens, summed
   // over the reply's steps. Separate from `turnStart`, which is wall clock and
@@ -1154,12 +1174,16 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // A Claude Agent chat's gauge and card read Claude Code's own figures once
   // it has reported them for the picked model (see reportedClaudeCodeContext).
   const claudeCodeChat = providers.find((p) => p.id === providerId)?.kind === CLAUDE_CODE_PROVIDER_KIND;
+  // An agent app (OpenCode, Hermes, ...) runs the chat over ACP: it keeps its own context and tools like Claude Code does.
+  const agentAppProvider = providers.find((p) => p.id === providerId && p.kind === 'acp-agent');
+  const workerName = claudeCodeChat ? 'Claude Code' : agentAppProvider?.label;
   // Code mode never applies on Claude Code: a chat that is on it, or moves to it, goes back to the tool list.
   useDropCodeModeOnClaudeAgent(useChatEngine(providerId), session, setSession, !readOnly);
   const claudeCodeContext = claudeCodeChat ? session?.claudeCodeContext : undefined;
+  const agentAppContext = agentAppProvider ? session?.acpContext : undefined;
   const reportedCtx = useMemo(
-    () => reportedClaudeCodeContext({ claudeCodeContext }, modelId ?? undefined),
-    [claudeCodeContext, modelId],
+    () => reportedClaudeCodeContext({ claudeCodeContext: claudeCodeContext ?? agentAppContext }, modelId ?? undefined),
+    [claudeCodeContext, agentAppContext, modelId],
   );
   // Claude Code's `system/init` reports the specific version it resolved the
   // alias to. The chip prefers that over the generic alias so a plan chat
@@ -2307,8 +2331,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     requestAnimationFrame(() => el?.setSelectionRange(edit.caret, edit.caret));
   };
   const slashQuery = slashTrigger(draft, caretAt)?.query.toLowerCase() ?? null;
-  const slashMatches =
-    slashQuery !== null ? (settings?.prompts ?? []).filter((p) => p.name.toLowerCase().includes(slashQuery)) : [];
+  const savedPrompts = settings?.prompts ?? [];
+  const slashMatches = slashQuery !== null ? savedPrompts.filter((p) => p.name.toLowerCase().includes(slashQuery)) : [];
   // Skills (standard agent skills + installed marketplace skills) show in the
   // `/` menu until the user types args.
   const installedSkillDefs = useStore((s) => s.installedSkillDefs);
@@ -2356,23 +2380,32 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [atQuery, session?.workspaceId]);
 
-  /** Close the + menu (and its skills flyout). */
+  const cancelAttachFlyClose = () => {
+    if (attachFlyTimer.current !== null) clearTimeout(attachFlyTimer.current);
+    attachFlyTimer.current = null;
+  };
   const closeAttachMenu = (refocus = false) => {
+    cancelAttachFlyClose();
     setAttachMenuOpen(false);
-    setSkillsHover(false);
-    if (skillsFlyTimer.current) { clearTimeout(skillsFlyTimer.current); skillsFlyTimer.current = null; }
+    setAttachSection(null);
     if (refocus) attachButtonRef.current?.focus();
   };
-
-  // Hover-intent for the Skill flyout: open immediately, close on a short delay
-  // so the pointer can travel from the row to the flyout without it collapsing.
-  const openSkillsFly = () => {
-    if (skillsFlyTimer.current) { clearTimeout(skillsFlyTimer.current); skillsFlyTimer.current = null; }
-    setSkillsHover(true);
+  const leaveAttachSection = (section: 'prompts' | 'skills', element: HTMLElement) => {
+    if (attachInline || element.contains(document.activeElement)) return;
+    cancelAttachFlyClose();
+    // Leave time to cross the seam into the side panel.
+    attachFlyTimer.current = window.setTimeout(() => setAttachSection((open) => open === section ? null : open), 140);
   };
-  const closeSkillsFly = () => {
-    if (skillsFlyTimer.current) clearTimeout(skillsFlyTimer.current);
-    skillsFlyTimer.current = window.setTimeout(() => setSkillsHover(false), 140);
+  const dismissAttachFly = () => {
+    if (attachInline || attachPanelRef.current?.querySelector('[data-attach-section] :focus-visible')) return;
+    cancelAttachFlyClose();
+    setAttachSection(null);
+  };
+  const insertSavedPrompt = (body: string) => {
+    closeAttachMenu();
+    setMenuClosed(true);
+    const text = draft + (draft && !/\s$/.test(draft) ? '\n' : '') + body;
+    applyComposerEdit({ text, caret: text.length });
   };
 
   const armSkill = (sk: SkillDef, at = draft.length) => {
@@ -2682,7 +2715,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     if (Object.keys(crossModels).length) return crossModels;
     const entries = await Promise.all(
       providers
-        .filter((p) => p.enabled && p.id !== providerId && p.kind !== CLAUDE_CODE_PROVIDER_KIND && (!session?.cloudOnly || cloudProviderAllowed(p)))
+        .filter((p) => p.enabled && p.id !== providerId && p.kind !== CLAUDE_CODE_PROVIDER_KIND && p.kind !== 'acp-agent' && (!session?.cloudOnly || cloudProviderAllowed(p)))
         .map((p) =>
           window.nekko
             .listModels(p.id)
@@ -2707,7 +2740,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       // A cloud-only chat's Auto never moves a turn onto this machine, and no
       // turn ever overflows onto a Claude Agent: rotating onto a Claude plan
       // when another account is spent is what Anthropic's terms rule out.
-      .filter((p) => p.enabled && p.id !== providerId && p.kind !== CLAUDE_CODE_PROVIDER_KIND && (!session?.cloudOnly || cloudProviderAllowed(p)))
+      .filter((p) => p.enabled && p.id !== providerId && p.kind !== CLAUDE_CODE_PROVIDER_KIND && p.kind !== 'acp-agent' && (!session?.cloudOnly || cloudProviderAllowed(p)))
       .map((p) => {
         const key = limitsKeyFor(p);
         return {
@@ -3240,11 +3273,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                 {/* The reply being written: repaints once a frame on its own. */}
                 {imageMode
                   ? <ImageLiveTurn sessionId={sessionId} streaming={streaming} />
-                  : <LiveTurn sessionId={sessionId} held={held} prs={prs} priorPrUrls={priorPrUrls} onImageClick={setLightbox} pendingCallId={approval?.call.id} worker={claudeCodeChat ? 'Claude Code' : undefined} />}
+                  : <LiveTurn sessionId={sessionId} held={held} prs={prs} priorPrUrls={priorPrUrls} onImageClick={setLightbox} pendingCallId={approval?.call.id} worker={workerName} />}
                 <LiveReplyStatus
                   sessionId={sessionId}
                   backgroundTasks={claudeBackground}
-                  worker={claudeCodeChat ? 'Claude Code' : undefined}
+                  worker={workerName}
                   startedAt={turnStart.current}
                   streaming={streaming}
                   tps={tps}
@@ -3365,9 +3398,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   </div>
                   );
                 })()}
-                {/* Claude Code keeps and compacts a Claude Agent chat's context
+                {/* Claude Code (and any other agent app) keeps and compacts its chat's context
                     itself, so Nekko neither warns nor compacts it. */}
-                {activeProvider?.kind !== CLAUDE_CODE_PROVIDER_KIND && (
+                {activeProvider?.kind !== CLAUDE_CODE_PROVIDER_KIND && activeProvider?.kind !== 'acp-agent' && (
                   <LiveContextWarning
                     sessionId={sessionId}
                     marks={marks}
@@ -3797,9 +3830,12 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                     onKeyDown={(e) => {
                       if (e.key !== 'Escape' || !attachMenuOpen) return;
                       e.stopPropagation();
-                      // Escape closes the skills flyout first, then the menu.
-                      if (skillsHover) { setSkillsHover(false); }
-                      else closeAttachMenu(true);
+                      // Escape closes the active flyout first, then the menu.
+                      if (attachSection) {
+                        cancelAttachFlyClose();
+                        setAttachSection(null);
+                        attachSectionRowRef.current?.focus();
+                      } else closeAttachMenu(true);
                     }}
                   >
                     <button
@@ -3814,7 +3850,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                       <PlusIcon className="h-4 w-4" />
                     </button>
                     {attachMenuOpen && (
-                      <div className="card absolute bottom-full left-0 z-40 mb-2 w-60 p-2 shadow-(--shadow-float)" role="menu">
+                      <div ref={attachPanelRef} className={`card absolute bottom-full left-0 z-40 mb-2 w-60 p-2 shadow-(--shadow-float) ${attachInline ? 'max-h-(--attach-space-above) overflow-y-auto overscroll-contain' : ''}`} role="menu">
                         {/* Photo / Video follows the picked model: a text-only
                             model greys the row and says why, instead of taking
                             a picture it will never see. */}
@@ -3822,7 +3858,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                           role="menuitem"
                           className={`flex w-full items-center gap-2 rounded-lg px-3 py-1 text-left text-xs ${mediaDisabled ? 'cursor-not-allowed text-ink-faint' : 'hover:bg-surface-2'}`}
                           onClick={() => { if (mediaDisabled) return; closeAttachMenu(); imageInputRef.current?.click(); }}
-                          onMouseEnter={closeSkillsFly}
+                          onMouseEnter={dismissAttachFly}
                           aria-disabled={mediaDisabled}
                           title={mediaDisabled ? photoNotice ?? undefined : videoNotice ?? undefined}
                           data-composer-media
@@ -3840,7 +3876,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                           role="menuitem"
                           className="flex w-full items-center gap-2 rounded-lg px-3 py-1 text-left text-xs hover:bg-surface-2"
                           onClick={() => { closeAttachMenu(); void addFiles(); }}
-                          onMouseEnter={closeSkillsFly}
+                          onMouseEnter={dismissAttachFly}
                         >
                           <FileIcon className="h-3.5 w-3.5 shrink-0" />
                           <span className="flex-1">File</span>
@@ -3855,7 +3891,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                               .then((s) => { if (s) setSession(s); })
                               .catch((e) => useStore.getState().pushToast('error', String(e)));
                           }}
-                          onMouseEnter={closeSkillsFly}
+                          onMouseEnter={dismissAttachFly}
                         >
                           <FolderIcon className="h-3.5 w-3.5 shrink-0" />
                           <span className="flex-1">Folder</span>
@@ -3864,7 +3900,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                           role="menuitem"
                           className="flex w-full items-center gap-2 rounded-lg px-3 py-1 text-left text-xs hover:bg-surface-2"
                           onClick={() => { closeAttachMenu(); openRepoBrowser(sessionId); }}
-                          onMouseEnter={closeSkillsFly}
+                          onMouseEnter={dismissAttachFly}
                         >
                           <BranchIcon className="h-3.5 w-3.5 shrink-0" />
                           <span className="flex-1">Repository</span>
@@ -3872,7 +3908,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                         {canSavePrompt && PROMPT_SAVE_ACTIONS.map(({ kind, label }) => (
                           <button key={kind} type="button" role="menuitem"
                             className="flex w-full items-center gap-2 rounded-lg px-3 py-1 text-left text-xs hover:bg-surface-2"
-                            onClick={() => beginSavePrompt(kind, draft)} onMouseEnter={closeSkillsFly}>
+                            onClick={() => beginSavePrompt(kind, draft)} onMouseEnter={dismissAttachFly}>
                             {kind === 'skill' ? <WandIcon className="h-3.5 w-3.5 shrink-0" /> : <FileIcon className="h-3.5 w-3.5 shrink-0" />}
                             {label}
                           </button>
@@ -3885,7 +3921,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                             aria-checked={!!session.incognito}
                             className="flex w-full items-center gap-2 rounded-lg px-3 py-1 text-left text-xs hover:bg-surface-2"
                             onClick={() => { closeAttachMenu(); toggleIncognito(); }}
-                            onMouseEnter={closeSkillsFly}
+                            onMouseEnter={dismissAttachFly}
                             title={session.incognito ? INCOGNITO_ON_HINT : INCOGNITO_OFF_HINT}
                             data-plus-incognito
                           >
@@ -3898,73 +3934,88 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                           role="menuitem"
                           className="flex w-full items-center gap-2 rounded-lg px-3 py-1 text-left text-xs hover:bg-surface-2"
                           onClick={() => { closeAttachMenu(); setScheduleOpen(true); }}
-                          onMouseEnter={closeSkillsFly}
+                          onMouseEnter={dismissAttachFly}
                           title="Automate: schedule, repeat, or run in the background"
                           data-plus-automate
                         >
                           <span className="shrink-0" style={{ color: 'var(--warning)' }}><BoltIcon className="h-3.5 w-3.5" /></span>
                           <span className="flex-1">Automate</span>
                         </button>
-                        {/* Skills expand as a side flyout on hover, so someone new
-                            finds them without knowing to type `/` or to click. */}
                         <div className="my-1 border-t border-line" />
-                        <div className="relative" onMouseEnter={openSkillsFly} onMouseLeave={closeSkillsFly}>
-                          <button
-                            role="menuitem"
-                            className={`flex w-full items-center gap-2 rounded-lg px-3 py-1 text-left text-xs ${skillsHover ? 'bg-surface-2' : 'hover:bg-surface-2'}`}
-                            onClick={() => setSkillsHover((v) => !v)}
-                            onFocus={openSkillsFly}
-                            aria-haspopup="menu"
-                            aria-expanded={skillsHover}
-                          >
-                            <WandIcon className="h-3.5 w-3.5 shrink-0" />
-                            <span className="flex-1">Skill</span>
-                            {allSkills.length > 0 && (
-                              <span className="tabular-nums text-2xs text-ink-faint">{allSkills.length}</span>
-                            )}
-                            <span className="text-2xs text-ink-faint">&#9656;</span>
-                          </button>
-                          {skillsHover && (
-                            <div
-                              className="card absolute bottom-0 left-full z-50 ml-2 w-72 p-2 shadow-(--shadow-float)"
-                              role="menu"
-                              aria-label="Skills"
-                              onMouseEnter={openSkillsFly}
-                              onMouseLeave={closeSkillsFly}
-                            >
-                              <div className="px-1 pb-1 text-xs text-ink-soft">Skills</div>
-                              <div className="max-h-64 overflow-y-auto">
-                                {allSkills.length === 0 && (
-                                  <p className="px-3 py-2 text-2xs text-ink-faint">
-                                    No skills registered yet. Add one to run it from any chat.
-                                  </p>
-                                )}
-                                {allSkills.map((sk) => (
-                                  <button
-                                    key={sk.id}
-                                    role="menuitem"
-                                    className="flex w-full items-center gap-2 rounded-lg px-3 py-1 text-left hover:bg-surface-2"
-                                    onClick={() => { closeAttachMenu(); armSkill(sk); }}
-                                    title={sk.description}
-                                  >
-                                    {sk.highlighted && <span className="shrink-0 text-xs text-accent">&#9733;</span>}
-                                    <span className="shrink-0 font-mono text-xs text-accent">/{sk.name}</span>
-                                    <span className="min-w-0 flex-1 truncate text-2xs text-ink-faint">{sk.description}</span>
-                                  </button>
-                                ))}
-                              </div>
-                              <div className="mt-1 border-t border-line pt-1">
-                                <button
-                                  role="menuitem"
-                                  className="flex w-full items-center gap-2 rounded-lg px-3 py-1 text-left text-xs text-accent hover:bg-surface-2"
-                                  onClick={() => { closeAttachMenu(); useStore.getState().setView('skills'); }}
-                                >
-                                  <PlusIcon className="h-3.5 w-3.5" /> Add skill
-                                </button>
-                              </div>
+                        {(['prompts', 'skills'] as const).map((section) => {
+                          const isSkills = section === 'skills';
+                          const label = isSkills ? 'Skills' : 'Saved prompts';
+                          const count = isSkills ? allSkills.length : savedPrompts.length;
+                          const open = attachSection === section;
+                          const submenuId = `attach-${section}-${sessionId}`;
+                          return (
+                            <div key={section} data-attach-section={section}
+                              onPointerEnter={(e) => {
+                                if (attachInline || e.pointerType !== 'mouse') return;
+                                cancelAttachFlyClose();
+                                setAttachSection(section);
+                              }}
+                              onPointerLeave={(e) => { if (e.pointerType === 'mouse') leaveAttachSection(section, e.currentTarget); }}>
+                              <button
+                                ref={open ? attachSectionRowRef : undefined}
+                                type="button"
+                                role="menuitem"
+                                className={`flex w-full items-center gap-2 rounded-lg px-3 py-1 text-left text-xs ${open ? 'bg-surface-2' : 'hover:bg-surface-2'}`}
+                                onClick={(e) => {
+                                  cancelAttachFlyClose();
+                                  const mouseClick = e.nativeEvent instanceof PointerEvent && e.nativeEvent.pointerType === 'mouse';
+                                  setAttachSection(open && (attachInline || !mouseClick) ? null : section);
+                                }}
+                                aria-label={label}
+                                aria-haspopup="menu"
+                                aria-expanded={open}
+                                aria-controls={open ? submenuId : undefined}
+                              >
+                                {isSkills ? <WandIcon className="h-3.5 w-3.5 shrink-0" /> : <FileIcon className="h-3.5 w-3.5 shrink-0" />}
+                                <span className="flex-1">{label}</span>
+                                {count > 0 && <span className="tabular-nums text-2xs text-ink-faint">{count}</span>}
+                                <span aria-hidden="true" className="text-2xs text-ink-faint">{attachInline && open ? '▾' : '▸'}</span>
+                              </button>
+                              {open && (
+                                <div id={submenuId} className={attachInline ? 'py-1 pl-3' : 'card create-menu motion-reduce:animate-none absolute bottom-0 left-full z-50 ml-2 w-72 p-2 shadow-(--shadow-float)'} role="menu" aria-label={label}>
+                                  {!attachInline && <div className="px-1 pb-1 text-xs text-ink-soft">{label}</div>}
+                                  <div className={`overflow-y-auto overscroll-contain ${attachInline ? 'max-h-[min(20rem,45dvh)]' : 'max-h-[min(20rem,max(2rem,calc(var(--attach-space-above)-5rem)))]'}`}>
+                                    {count === 0 && (
+                                      <p className="px-3 py-2 text-2xs text-ink-faint">
+                                        {isSkills ? 'No skills registered yet. Add one to run it from any chat.' : canSavePrompt ? 'No saved prompts yet. Use Save prompt to add one.' : 'No saved prompts yet.'}
+                                      </p>
+                                    )}
+                                    {isSkills ? allSkills.map((sk) => (
+                                      <button key={sk.id} type="button" role="menuitem"
+                                        className="flex w-full items-center gap-2 rounded-lg px-3 py-1 text-left hover:bg-surface-2"
+                                        onClick={() => { closeAttachMenu(); armSkill(sk); }} title={sk.description}>
+                                        {sk.highlighted && <span className="shrink-0 text-xs text-accent">&#9733;</span>}
+                                        <span className="shrink-0 font-mono text-xs text-accent">/{sk.name}</span>
+                                        <span className="min-w-0 flex-1 truncate text-2xs text-ink-faint">{sk.description}</span>
+                                      </button>
+                                    )) : savedPrompts.map((prompt) => (
+                                      <button key={prompt.id} type="button" role="menuitem"
+                                        className="flex w-full items-center gap-2 rounded-lg px-3 py-1 text-left hover:bg-surface-2"
+                                        onClick={() => insertSavedPrompt(prompt.body)} title={prompt.name}>
+                                        <span className="min-w-0 max-w-1/2 truncate text-xs text-ink">{prompt.name}</span>
+                                        <span className="min-w-0 flex-1 truncate text-2xs text-ink-faint" aria-hidden="true">{prompt.body}</span>
+                                      </button>
+                                    ))}
+                                  </div>
+                                  {isSkills && (
+                                    <div className="mt-1 border-t border-line pt-1">
+                                      <button type="button" role="menuitem"
+                                        className="flex w-full items-center gap-2 rounded-lg px-3 py-1 text-left text-xs text-accent hover:bg-surface-2"
+                                        onClick={() => { closeAttachMenu(); useStore.getState().setView('skills'); }}>
+                                        <PlusIcon className="h-3.5 w-3.5" /> Add skill
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              )}
                             </div>
-                          )}
-                        </div>
+                          );
+                        })}
                       </div>
                     )}
                     <input

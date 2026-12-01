@@ -43,6 +43,8 @@ pub struct EngineInUse {
     pub source: Source,
     /// The release tag the install recorded, or what `--version` printed.
     pub version: Option<String>,
+    /// The build's backend (`cuda`, `metal`, ...) when the install recorded one.
+    pub backend: Option<String>,
 }
 
 impl EngineInUse {
@@ -55,7 +57,8 @@ impl EngineInUse {
                 (Some(_), _) => Source::Managed,
             };
         let version = install.get("version").and_then(Value::as_str).filter(|v| !v.is_empty()).map(str::to_string);
-        Self { source, version }
+        let backend = install.get("backend").and_then(Value::as_str).filter(|b| !b.is_empty()).map(str::to_string);
+        Self { source, version, backend }
     }
 
     /// The build number when the version is exactly a llama.cpp tag (`b11224`).

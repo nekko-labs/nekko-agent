@@ -195,6 +195,8 @@ Claude Code users can opt into explicit tool/permission/completion signals using
 
 ### Run a command the agent suggests
 
+Long code blocks in desktop and the Local Web UI show ten lines by default. Scroll inside the block to read more, or select **Expand** at the bottom to see it all inline. **Copy** always copies the full snippet.
+
 When a reply suggests commands for you to run, its shell code blocks (`bash`, `sh`, `zsh`, `powershell`, `console` and the like) show **Run** beside **Copy**. Run opens the chat's own terminal, in the chat's folder, and types the commands there; the terminal appears under the block, live, so you can answer a password prompt or a `y/N`. Run on another block reuses the same terminal and moves it under that block. **Share output** puts the terminal's recent output in your message so the agent can read it once you send; **Open in a panel** shows the terminal in its own window, and **Hide** (×) closes the view while the shell keeps running.
 
 Only your click runs anything: the agent cannot press Run. In a `console` block only the lines that start with a prompt (`$ `, `PS> `) run, without the prompt; output and `#` notes never do. Run is not offered in Sandbox chats, whose work never runs on this computer's shell. The terminal uses your default shell, whatever language the block names.
@@ -260,6 +262,8 @@ The selected agent has a tinted background across its row, so you can spot the c
 By default the panel follows each working agent around its loop: **Draft** (nothing sent yet, shown only when there is one), **Exploring** (reading the code and the web), **Building** (editing files) and **Verifying** (tests, builds and checks, and committing, pushing and opening pull requests). An agent can move back: an edit after a failed test puts it in Building again. Reading only moves it back to Exploring when you send something new. An agent that has stopped goes to **Watching** while it has a watch armed or is watching something you asked it to, and to **Done** otherwise. The icon on each card shows what it is doing right now, including an orange **?** when it is waiting on you. A card whose agent opened a pull request shows it as a chip at its bottom right, with the PR icon in the colour of its state: green when open, gray for a draft, purple when merged, red when closed. With several PRs it shows the most current one and **+N**; hover the count to see them all, and click a PR to open it. Use the sliders button to group by project, date or computer instead.
 
 The group heading stays at the top of the list while you scroll its agents, then yields to the next group.
+
+Right-click an active chat and choose **Pin chat** to keep it in **Pinned**, above the regular agent groups. Right-click it again and choose **Unpin chat** to return it to its usual group. The Pinned section disappears when there are no pins to show.
 
 ### Project avatars and profile marks
 

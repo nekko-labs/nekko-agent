@@ -49,7 +49,7 @@ public enum Channels {
     public static let workspaceList = "workspace:list"
     public static let workspaceAddByPath = "workspace:addByPath"
     public static let workspaceRemove = "workspace:remove"
-    /// The connected GitHub / GitLab repositories (a Read, optional search), and cloning one (a Change, decision 0134).
+    /// The connected GitHub / GitLab repositories (a Read, optional search), and cloning one (a Change, decision 0136).
     public static let reposList = "repos:list"
     public static let reposClone = "repos:clone"
     public static let appInfo = "app:info"

@@ -66,6 +66,8 @@ app.whenReady().then(async () => {
   const scenes = {
     'first-visit': async () => {},
     running: async () => {},
+    'job-name-from-console': async () => {},
+    'job-not-found': async () => {},
     'recent-job-open': async () => { await click(`document.querySelector('[data-recent-job] button')`); await sleep(400); },
     'jobs-live-log': async () => { await click(byText('[data-running-job] button', 'Live log')); await sleep(600); },
     'jobs-cancel-confirm': async () => { await click(byText('[data-running-job] button', 'Cancel')); await sleep(300); },
@@ -167,6 +169,8 @@ app.whenReady().then(async () => {
       ['the groups read queued, in progress, completed', "(()=>{const h=[...document.querySelectorAll('[data-runner-jobs] h4')].map(e=>e.textContent);return h.join('|')==='Queued · 2|In progress · 1|Completed'})()"],
       ['a waiting job offers Start now and Skip; a skipped one offers Undo', "(()=>{const q=[...document.querySelectorAll('[data-queued-job]')];const b=e=>[...e.querySelectorAll('button')].map(x=>x.textContent);return b(q[0]).join()==='Start now,Skip'&&b(q[1]).join()==='Undo'})()"]],
     'jobs-live-log': [['the live log shows the step output', "document.querySelector('[data-log=live]')?.textContent.includes('** BUILD SUCCEEDED **')"]],
+    'job-name-from-console': [['a job GitHub has not shown yet is named from the console', "(()=>{const r=document.querySelector('[data-running-job]');return r.innerText.includes('Working on protocol-and-build')&&!r.querySelector('[data-lookup-error]')})()"]],
+    'job-not-found': [['an unknown job reads as a sentence and says why', "(()=>{const r=document.querySelector('[data-running-job]');return r.innerText.includes('Working on a job')&&!r.innerText.includes('A job')&&r.querySelector('[data-lookup-error]')?.innerText.includes('rate limit')})()"]],
     'jobs-cancel-confirm': [['cancel asks first, naming the whole run', "(()=>{const r=document.querySelector('[data-running-job]');return r.innerText.includes('Cancel the whole workflow run on GitHub?')&&[...r.querySelectorAll('button')].some(b=>b.textContent==='Keep running')})()"]],
     'recent-job-open': [['the summary links the job and its PR', "(()=>{const r=document.querySelector('[data-recent-job]');const a=[...r.querySelectorAll('a')].map(e=>e.textContent);return r.innerText.includes('ios-native · iOS build · finished · 14 min')&&a.includes('PR #903')&&a.includes('Job')})()"],
       ['expanded: the VM steps and the end of the job log', "(()=>{const r=document.querySelector('[data-recent-job]');return r.innerText.includes('VM online, waiting for a job')&&r.innerText.includes('VM deleted')&&r.querySelector('[data-log=job]')?.textContent.includes('##[error]Process completed with exit code 65.')})()"],

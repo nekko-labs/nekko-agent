@@ -63,7 +63,13 @@ app.whenReady().then(async () => {
       f.bridge.getDiskSpace = async () => d.usage.disk;
       f.bridge.listRunnerImages = async () => d.images;
       f.bridge.previewIdleWorktrees = async () => d.preview;
-      f.bridge.removeWorktrees = async roots => { window.removed = roots; return { removed: roots, freed: 7 * 1e9, failed: [] }; };
+      // One root per call, slow enough to see the progress, as on a real disk.
+      f.bridge.removeWorktrees = async roots => {
+        await new Promise(r => setTimeout(r, 600));
+        window.removed = [...(window.removed || []), ...roots];
+        if (roots[0].endsWith('3467-compact-cloud-models')) return { removed: [], freed: 0, failed: [{ root: roots[0], error: 'It was used in the last 3 days.' }] };
+        return { removed: roots, freed: 1.7e9, failed: [] };
+      };
       f.bridge.removeRunnerImage = async name => { window.removedImage = name; return { freed: 76e9 }; };
       f.bridge.clearAppCaches = async () => { window.cachesCleared = true; };
       f.bridge.cloudStatus = async () => d.cloud;
@@ -90,8 +96,15 @@ app.whenReady().then(async () => {
     await run(`document.querySelector('[role=alertdialog]').scrollIntoView({ block: 'center' })`); await sleep(150);
     await shot('storage-remove-idle-worktrees');
     await check('nothing removed before confirming', '!window.removed');
-    await run(`${button('Remove 4 worktrees')}.click()`); await sleep(400);
-    await check('removes only the ticked four', 'window.removed?.length === 4 && !window.removed.some(r => r.endsWith("claude-usage-unified-windows"))');
+    await run(`${button('Remove 4 worktrees')}.click()`); await sleep(900);
+    await check('shows removal progress', `document.querySelector('[data-idle-worktrees="removing"]')?.textContent.includes('Removing 2 of 4…') && !!document.querySelector('[data-worktree-state="removed"]')`);
+    await run(`document.querySelector('[data-idle-worktrees]').scrollIntoView({ block: 'center' })`); await sleep(150);
+    await shot('storage-removing-worktrees');
+    for (let i = 0; i < 40 && !(await run(`!!document.querySelector('[data-idle-worktrees="done"]')`)); i++) await sleep(100);
+    await check('keeps the result on screen with what was kept', `document.querySelector('[data-idle-worktrees="done"]')?.textContent.includes('Removed 3 worktrees, freed 5.1 GB.') && document.querySelector('[data-idle-worktrees="done"]').textContent.includes('It was used in the last 3 days.')`);
+    await run(`document.querySelector('[data-idle-worktrees]').scrollIntoView({ block: 'center' })`); await sleep(150);
+    await shot('storage-removed-worktrees');
+    await check('removes only the ticked four','window.removed?.length === 4 && !window.removed.some(r => r.endsWith("claude-usage-unified-windows"))');
     await run(`${button('Review images…')}.click()`); await sleep(200);
     await run(`document.querySelector('[data-runner-image="old-image-tart-2026-10-29"] button').click()`); await sleep(200);
     await run(`document.querySelector('[data-runner-image="old-image-tart-2026-10-29"]').scrollIntoView({ block: 'center' })`); await sleep(150);

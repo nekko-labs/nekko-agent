@@ -143,6 +143,12 @@ final class AppModel {
         let cloudKeychain = KeychainStore(service: "dev.nekkolabs.nekkoagent.cloud")
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-uiTestReset") { cloudKeychain.wipe() }
+        if ProcessInfo.processInfo.arguments.contains("-uiTestCloudAccount") {
+            cloudKeychain.set("cloud.token", "fixture-token")
+            cloudKeychain.set("cloud.state", """
+            {"account":{"id":"fixture-account","email":"alex@example.com","plan":"pro","canSync":false},"keysAccount":"fixture-account","deviceId":null,"keyId":null,"recoveryPublic":null,"accountRecord":null,"cursor":0,"revisions":{},"waiting":false,"zReady":null,"zCatchup":null,"machines":false}
+            """)
+        }
         #endif
         let key = CloudDeviceKey(store: cloudKeychain)
         self.cloudKeychain = cloudKeychain

@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState, type ReactNode } f
 import { createPortal } from 'react-dom';
 import type { ChatMode, McpServerStatus, Session } from '@nekko-agent/shared';
 import { getExecutionMode, groupToolsByCategory, toolAllowedOffline } from '@nekko-agent/shared';
-import { useChatEngine } from './codeModeLock.js';
+import { isExternalEngine, useChatEngine } from './codeModeLock.js';
 import { ModePanel, modeButtonLabel, summaryPartIcon } from './ModePanel.js';
 import { SandboxSetup, SandboxReview } from './SandboxSetup.js';
 import { useStore } from '../store.js';
@@ -412,7 +412,7 @@ export function ChatControls({
   const settings = useStore((s) => s.settings);
   const syncOn = useSyncOn();
   // A Claude Agent chat runs Claude Code's tools, never code mode (see ModePanel).
-  const claudeAgent = useChatEngine(providerId ?? session?.providerId) === 'claude-agent';
+  const claudeAgent = isExternalEngine(useChatEngine(providerId ?? session?.providerId));
   const [modeOpen, setModeOpen] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
   const modeButton = useRef<HTMLButtonElement>(null);

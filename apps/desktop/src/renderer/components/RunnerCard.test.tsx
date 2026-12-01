@@ -124,6 +124,20 @@ describe('RunnerCard', () => {
     for (const b of ['>Live log<', '>Re-run<', '>Cancel<']) expect(html).toContain(b);
   });
 
+  it('a job not found yet reads as a sentence, takes the console name, and says why a lookup failed (#3830)', () => {
+    const unknown = (over = {}) => view({ slots: [{ state: 'running', vm: 'busy-mac', job: null, since: now - 60, drainEndsAt: null, ...over }] });
+    const plain = render(unknown());
+    expect(plain).toContain('Working on a job');
+    expect(plain).not.toContain('A job');
+    expect(plain).not.toContain('data-lookup-error');
+    // The panel has no prefix, so its placeholder stands alone.
+    expect(render(unknown(), null, undefined, true)).toContain('A job');
+    expect(render(unknown({ jobName: 'protocol-and-build' }))).toContain('Working on protocol-and-build');
+    const failed = render(unknown({ lookupError: 'GitHub refused the jobs (403: API rate limit exceeded)' }));
+    expect(failed).toContain('data-lookup-error');
+    expect(failed).toContain('look up this job: GitHub refused the jobs (403: API rate limit exceeded)');
+  });
+
   it('a running job without steps shows no made-up bar', () => {
     const html = render(view());
     expect(html).toContain('ios-native · PR #904');

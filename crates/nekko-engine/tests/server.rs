@@ -79,7 +79,8 @@ fn launches_models_as_the_host_does() {
         let model = denorm(&root, &c["model"]);
         let companions = companions_of(Some(&denorm(&root, c.get("companions").unwrap_or(&Value::Null))));
         let caching = c.get("caching").and_then(Value::as_bool).unwrap_or(true);
-        let out = launch::build_args(&model, "{port}", &c["params"], &companions, &|f| flags.contains(f), caching);
+        let out =
+            launch::build_args(&model, "{port}", &c["params"], &companions, &|f| flags.contains(f), caching, None);
         assert_eq!(norm(&root, &json!(out)), c["out"], "{c}");
     }
     for c in g["explained"].as_array().unwrap() {

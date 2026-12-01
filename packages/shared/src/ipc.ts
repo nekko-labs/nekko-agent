@@ -187,6 +187,8 @@ export const IpcChannels = {
   /** A phone opening one photo a user attached, full size (`session:photo`, served by the daemon). */
   sessionPhoto: 'session:photo',
   chatAbort: 'chat:abort',
+  taskStop: 'chat:task-stop',
+  taskBackground: 'chat:task-background',
   chatCompact: 'chat:compact',
   chatCancelCompaction: 'chat:cancelCompaction',
   chatQueue: 'chat:queue',
@@ -521,6 +523,8 @@ export const IpcChannels = {
   claudeCapability: 'claude:capability',
   claudePlanUsage: 'claude:planUsage',
   claudeBackgroundTasks: 'claude:backgroundTasks',
+  /** The agent apps that can run in a chat over ACP, and whether each is installed here. */
+  acpApps: 'acp:apps',
   claudeCodeStatus: 'claude:codeStatus',
   mcpStatus: 'mcp:status',
   mcpHypergate: 'mcp:hypergate',
@@ -1029,6 +1033,8 @@ export interface NekkoApi {
   /** The newest pictures an image chat made, newest last, keyed by message id. */
   sessionImages(sessionId: string, limit: number): Promise<Array<{ messageId: string; src: string }>>;
   abortChat(sessionId: string): Promise<void>;
+  stopTask(sessionId: string, toolUseId: string): Promise<void>;
+  backgroundTask(sessionId: string, toolUseId: string): Promise<void>;
   compactSession(sessionId: string, opts?: { newChat?: boolean }): Promise<Session>;
   cancelSessionCompaction(sessionId: string): Promise<void>;
   /** Append a prompt to a chat's run-queue (runs when the current turn ends). */
@@ -1621,6 +1627,8 @@ export interface NekkoApi {
   getClaudePlanUsage(providerId: string): Promise<import('./claude-policy.js').ClaudePlanUsageStatus>;
   /** How many background tasks each Claude Agent chat's Claude Code still runs, by chat id (chats with none are left out). */
   claudeBackgroundTasks(): Promise<Record<string, number>>;
+  /** The agent apps that can run in a chat over ACP, and whether each is installed on this computer. */
+  acpApps(): Promise<import('./agent-apps.js').AcpAppStatus[]>;
   /**
    * Whether the user's Claude Code is installed and signed in; records it for
    * `providerId`'s policy rows. Before a provider is saved, `account` names the

@@ -1,9 +1,18 @@
 import NekkoKit
 import SwiftUI
 import UIKit
+import UserNotifications
 
 final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        #if DEBUG
+        // CI only (#3696): on a hosted runner the first notification-permission request after a
+        // boot took 2 to 12 minutes to show its prompt. The pairing leg launches the app once with
+        // this flag while its stack starts, so the live journey's own request is answered at once.
+        if ProcessInfo.processInfo.arguments.contains("-uiTestWarmNotifications") {
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound]) { _, _ in }
+        }
+        #endif
         guard !NativeFixtureRoute.isolated else { return true }
         OutboxRefresh.register()
         // The folding-phone layout's hinge (none on today's iPhones; faked in the UI tests).

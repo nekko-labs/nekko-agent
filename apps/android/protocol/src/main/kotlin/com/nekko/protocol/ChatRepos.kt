@@ -95,7 +95,7 @@ sealed interface RepoCloneResult {
     /** Cloned, or already on the computer ([reused]); [folderId] is null when it could not be saved as a folder. */
     data class Cloned(val workspaces: List<WorkspaceFolder>, val folderId: String?, val path: String, val reused: Boolean) : RepoCloneResult
 
-    /** Nothing was cloned: no repositories folder is chosen on the computer yet (decision 0134: the phone cannot set it). */
+    /** Nothing was cloned: no repositories folder is chosen on the computer yet (decision 0136: the phone cannot set it). */
     data class NeedsFolder(val suggested: String) : RepoCloneResult
 
     /** A sandbox chat: recorded for its sandbox, cloned there when it is set up. */

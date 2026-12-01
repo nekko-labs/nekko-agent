@@ -3,6 +3,7 @@ import { EngineUpdateStatus } from './EngineUpdateStatus.js';
 import { engineNotice, engineUpdateText, modelsNeedingNewerEngine } from './engineNotice.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DownloadJob, EngineStatus, LocalModel } from '@nekko-agent/shared';
+import { setEngineBackend } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
 import { Toggle } from '../primitives/index.js';
 import { CheckIcon, ChevronIcon, CopyIcon } from '../../icons.js';
@@ -91,7 +92,10 @@ export function EngineSection({
         return jobs;
       }),
     ]);
-    if (s.status === 'fulfilled') setStatus(s.value);
+    if (s.status === 'fulfilled') {
+      setEngineBackend(s.value.install?.backend);
+      setStatus(s.value);
+    }
     if (m.status === 'fulfilled') setModels(m.value);
     if (d.status === 'fulfilled') setJobs(d.value);
     const failure = [s, m, d].find((result) => result.status === 'rejected');

@@ -213,7 +213,8 @@ function RunningJob({ slot, runnerId, now, compact = false }: { slot: SlotView; 
   const act = useJobAction(runnerId);
   const j = slot.job;
   const progress = stepText(j?.steps);
-  const name = j ? `${j.workflow} · ${j.job}` : 'A job';
+  // Until the job is found, the console's name, else a placeholder that reads on its own or after "Working on".
+  const name = j ? `${j.workflow} · ${j.job}` : slot.jobName ?? (compact ? 'A job' : 'a job');
   const finishing = slot.state === 'draining'
     ? (slot.drainEndsAt === null ? 'finishing' : `stops in ${Math.max(1, Math.ceil((slot.drainEndsAt - now) / 60))} min`)
     : null;
@@ -243,6 +244,9 @@ function RunningJob({ slot, runnerId, now, compact = false }: { slot: SlotView; 
         {j?.pr && <ExternalLink url={j.pr.url}>PR #{j.pr.number}</ExternalLink>}
         {!progress && actions}
       </div>
+      {!j && slot.lookupError && (
+        <p className="truncate pl-3.5 text-ink-faint" title={slot.lookupError} data-lookup-error>Couldn't look up this job: {slot.lookupError}</p>
+      )}
       {progress && (
         <div className="space-y-1 pl-3.5">
           <div className="flex min-w-0 items-center gap-2">

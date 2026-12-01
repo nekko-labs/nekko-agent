@@ -404,7 +404,7 @@ Implemented source now retains main’s image-chat options and desktop-order act
 
 ## Repositories in a chat's environment (#2415)
 
-Implemented in source; the Swift package tests and a simulator-destination build pass, with no device or simulator run yet. The iPhone has the desktop's repository list from [chat environment](../context/chat-environment-folders-and-repositories.md), on the computer's connected GitHub or GitLab account (decision 0134).
+Implemented in source; the Swift package tests and a simulator-destination build pass, with no device or simulator run yet. The iPhone has the desktop's repository list from [chat environment](../context/chat-environment-folders-and-repositories.md), on the computer's connected GitHub or GitLab account (decision 0136).
 
 - **Entry points.** The composer's **+** menu has **Add repository** (not in image chats, disabled offline and on a saved copy); an `ask_user` option with the `connectRepo` action opens the same list.
 - **The list.** **Repositories** shows `owner/name` with the GitHub or GitLab mark, a **Private** flag and the description, with a **Search repositories** field (`repos:list [query]`, a read; the search is sent after a short pause and cut to 200 characters). With no provider connected it says **Connect GitHub or GitLab in Connectors on your computer.**: a phone cannot connect one. A provider that failed to list shows its error.

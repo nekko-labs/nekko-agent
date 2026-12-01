@@ -615,3 +615,36 @@ pub fn gpu_first_preset(model: &Value, hw: Option<&Hardware>, overhead_floor: f6
     preset.insert("budgetFraction".into(), json!(0.9));
     Some(Value::Object(preset))
 }
+
+/// The planner's own keys in a [`gpu_first_preset`].
+const PLANNED_KEYS: [&str; 4] = ["contextTokens", "kvCacheDtype", "parallelSlots", "gpuLayers"];
+
+/// A download's first preset planned again for an engine that now defaults to
+/// an f16 KV cache (CUDA, #3825), or `None` to leave it.
+///
+/// Only a preset nobody has changed: [`gpu_first_preset`] alone saves
+/// `budgetFraction` (the load drawer saves its settings without it), and one
+/// written before the change names q8_0. It is replaced only when the planner
+/// now picks f16 for it, and only the planner's keys change, so anything else
+/// saved beside them (a draft model, thinking) is kept.
+pub fn replanned_preset(model: &Value, hw: Option<&Hardware>, overhead_floor: f64) -> Option<Value> {
+    if crate::capacity::engine_kv_default() != "f16" {
+        return None;
+    }
+    let preset = model.get("preset").and_then(Value::as_object)?;
+    if preset.get("budgetFraction").is_none() || preset.get("kvCacheDtype").and_then(Value::as_str) != Some("q8_0") {
+        return None;
+    }
+    let next = gpu_first_preset(model, hw, overhead_floor)?;
+    if next["kvCacheDtype"] != "f16" {
+        return None;
+    }
+    let mut merged = preset.clone();
+    for k in PLANNED_KEYS {
+        match next.get(k) {
+            Some(v) => merged.insert(k.into(), v.clone()),
+            None => merged.remove(k),
+        };
+    }
+    Some(Value::Object(merged))
+}

@@ -21,7 +21,7 @@ sealed interface RepoOutcome {
         val note: String get() = ActionNotes.repo(fullName, path)
     }
 
-    /** Nothing was cloned: choose where repositories sync on the computer first (decision 0134). */
+    /** Nothing was cloned: choose where repositories sync on the computer first (decision 0136). */
     data class NeedsFolder(val suggested: String) : RepoOutcome
 
     /** A sandbox chat: recorded for its sandbox. */
