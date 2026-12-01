@@ -112,20 +112,22 @@
   animation: winter-pile-up 3600s linear forwards;
 }
 @keyframes winter-pile-up { to { transform: scaleY(1); } }
+/* Twice the window's width, slid by transform: a background-position animation repaints the band every frame. */
 .winter-aurora {
   position: absolute;
-  inset: 0 0 auto;
+  top: 0;
+  left: 0;
+  width: 200%;
   height: 140px;
   opacity: 0.08;
   background: linear-gradient(100deg, transparent 5%, var(--accent-2) 25%, var(--accent) 45%, var(--accent-2) 65%, transparent 90%);
-  background-size: 200% 100%;
   -webkit-mask-image: linear-gradient(to bottom, #000, transparent);
   mask-image: linear-gradient(to bottom, #000, transparent);
   animation: winter-aurora 48s ease-in-out infinite alternate;
 }
 @keyframes winter-aurora {
-  from { background-position: 0% 0; opacity: 0.05; }
-  to { background-position: 100% 0; opacity: 0.1; }
+  from { transform: translate3d(0, 0, 0); opacity: 0.05; }
+  to { transform: translate3d(-50%, 0, 0); opacity: 0.1; }
 }
 @media (prefers-reduced-motion: reduce) {
   .winter-flake { animation: none; top: 22%; opacity: 0.08; }
