@@ -111,6 +111,21 @@ export interface Toast {
   count?: number;
   /** Dismissed and playing its exit; removed once that ends. */
   leaving?: boolean;
+  /** A button on the toast, such as Undo (#2406). Its handler is kept outside the state. */
+  action?: string;
+}
+
+/** Why a toast left: its action was used, it timed out, it was closed, or newer ones pushed it out. */
+export type ToastEnd = 'action' | 'timeout' | 'dismissed' | 'overflow';
+
+export interface ToastOptions {
+  /** A button on the toast. Pressing it runs `run`, then the toast leaves with reason `action`. */
+  action?: { label: string; run: () => void };
+  /**
+   * Called once when the toast leaves, with why. A removal that offers Undo does its real work
+   * here unless the reason is `action`, so Undo only has to cancel a wait.
+   */
+  onEnd?: (reason: ToastEnd) => void;
 }
 
 /**
@@ -181,6 +196,8 @@ const newWorkspaceId = () => `ws_${(++wsSeq).toString(36)}`;
 let toastSeq = 0;
 /** Pending auto-dismiss timers by toast id, so a repeated message can restart its own. */
 const toastTimers = new Map<string, ReturnType<typeof setTimeout>>();
+/** Each action toast's handlers, by id; they do not belong in the store's state. */
+const toastHandlers = new Map<string, ToastOptions>();
 
 interface UiState {
   archiveTipSessionId: string | null;
@@ -307,8 +324,11 @@ interface UiState {
   setSessionDraft: (sessionId: string, text: string) => void;
 
   setActiveProject: (id: string | null) => void;
-  pushToast: (kind: Toast['kind'], message: string) => void;
-  dismissToast: (id: string) => void;
+  /** Shows a toast and returns its id. A toast with an action never folds into another. */
+  pushToast: (kind: Toast['kind'], message: string, options?: ToastOptions) => string;
+  dismissToast: (id: string, reason?: ToastEnd) => void;
+  /** Runs a toast's action, then dismisses it with reason `action`. */
+  runToastAction: (id: string) => void;
   setPaletteOpen: (open: boolean) => void;
   chatFinderOpen: boolean;
   newChat: (workspaceId?: string) => Promise<void>;
@@ -733,26 +753,42 @@ export const useStore = create<UiState>((set, get) => ({
     try { localStorage.setItem(LAST_FOLDER_KEY, JSON.stringify(id)); } catch { /* private mode */ }
     set({ activeProjectId: id });
   },
-  pushToast: (kind, message) => {
+  pushToast: (kind, message, options) => {
     // The same message again folds into the one already showing: it moves to
-    // the newest spot with a count instead of stacking a copy.
-    const same = get().toasts.find((t) => t.kind === kind && t.message === message && !t.leaving);
+    // the newest spot with a count instead of stacking a copy. A toast with its
+    // own action or end handler stands alone: each one undoes its own change.
+    const own = !!(options?.action || options?.onEnd);
+    const same = own ? undefined : get().toasts.find((t) => t.kind === kind && t.message === message && !t.leaving && !toastHandlers.has(t.id));
     const id = same?.id ?? `t_${Date.now().toString(36)}_${(toastSeq++).toString(36)}`;
-    const toast: Toast = same ? { ...same, count: (same.count ?? 1) + 1 } : { id, kind, message };
+    const toast: Toast = same ? { ...same, count: (same.count ?? 1) + 1 } : { id, kind, message, ...(options?.action ? { action: options.action.label } : {}) };
+    if (own) toastHandlers.set(id, options!);
     set((s) => ({ toasts: [...s.toasts.filter((t) => t.id !== id), toast] }));
     // At most a few on screen: older ones leave as a new one arrives.
-    for (const old of overflowToasts(get().toasts)) get().dismissToast(old);
+    for (const old of overflowToasts(get().toasts)) get().dismissToast(old, 'overflow');
     if (autoDismisses(kind)) {
       // A repeat restarts the timeout, so it stays 5 s from the latest arrival.
       clearTimeout(toastTimers.get(id));
-      toastTimers.set(id, setTimeout(() => { toastTimers.delete(id); get().dismissToast(id); }, TOAST_MS));
+      toastTimers.set(id, setTimeout(() => { toastTimers.delete(id); get().dismissToast(id, 'timeout'); }, TOAST_MS));
     }
+    return id;
   },
-  dismissToast: (id) => {
+  dismissToast: (id, reason = 'dismissed') => {
     if (!get().toasts.some((t) => t.id === id && !t.leaving)) return;
+    clearTimeout(toastTimers.get(id));
+    toastTimers.delete(id);
     // Mark it leaving so it plays its exit, then drop it.
     set((s) => ({ toasts: s.toasts.map((t) => (t.id === id ? { ...t, leaving: true } : t)) }));
     setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), TOAST_EXIT_MS);
+    // Exactly once, whatever ended it.
+    const handlers = toastHandlers.get(id);
+    toastHandlers.delete(id);
+    handlers?.onEnd?.(reason);
+  },
+  runToastAction: (id) => {
+    const handlers = toastHandlers.get(id);
+    if (!handlers?.action || !get().toasts.some((t) => t.id === id && !t.leaving)) return;
+    handlers.action.run();
+    get().dismissToast(id, 'action');
   },
   setPaletteOpen: (open) => set({ paletteOpen: open }),
   monitorDockRect: null,
