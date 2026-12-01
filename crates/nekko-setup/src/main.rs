@@ -110,20 +110,10 @@ fn main() -> ExitCode {
     if headless {
         return headless_run(installer, open_after);
     }
-    match ui::run(installer, texts.clone()) {
-        Ok(true) => ExitCode::SUCCESS,
+    match ui::run(installer, texts) {
+        None => ExitCode::SUCCESS,
         // No display to draw on: install anyway, and open the app as the button would.
-        Ok(false) => match platform(&mut args) {
-            Ok((installer, _)) => headless_run(installer, true),
-            Err(_) => ExitCode::FAILURE,
-        },
-        Err(err) => {
-            log::write(&format!("window failed: {err:#}"));
-            match platform(&mut args) {
-                Ok((installer, _)) => headless_run(installer, true),
-                Err(_) => ExitCode::FAILURE,
-            }
-        }
+        Some(installer) => headless_run(installer, true),
     }
 }
 

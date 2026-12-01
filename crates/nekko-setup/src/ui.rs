@@ -70,23 +70,32 @@ struct App {
     done_at: Option<Instant>,
     last_tick: Instant,
     cursor: (f32, f32),
-    cmd: Sender<Cmd>,
+    /// The install, until the window is up: it starts only once there is a
+    /// card to show it, and goes back to the caller if no window can be made.
+    pending: Option<Box<dyn Installer>>,
+    proxy: EventLoopProxy<Msg>,
+    cmd: Option<Sender<Cmd>>,
     worker: Option<JoinHandle<()>>,
     failure: Option<Failure>,
-    /// Set when the window could not be made: main falls back to installing without one.
-    pub window_failed: bool,
+    window_failed: bool,
 }
 
 const REVEAL: Duration = Duration::from_millis(350);
 /// Hold a full bar this long before it folds into Open (design 01).
 const HOLD_FULL: Duration = Duration::from_millis(350);
 
-/// Shows the card and runs the install. Returns false if no window could be
-/// made (no display), so the caller can install without one.
-pub fn run(installer: Box<dyn Installer>, texts: Texts) -> anyhow::Result<bool> {
-    let event_loop = EventLoop::<Msg>::with_user_event().build()?;
+/// Shows the card and runs the install. Hands the installer back, unstarted,
+/// when no window can be made (no display), so the caller can install without one.
+pub fn run(installer: Box<dyn Installer>, texts: Texts) -> Option<Box<dyn Installer>> {
+    let event_loop = match EventLoop::<Msg>::with_user_event().build() {
+        Ok(l) => l,
+        Err(err) => {
+            crate::log::write(&format!("no event loop: {err}"));
+            return Some(installer);
+        }
+    };
     let version = installer.version();
-    let (cmd, worker) = spawn_worker(installer, event_loop.create_proxy());
+    let proxy = event_loop.create_proxy();
     let mut app = App {
         scene: Scene::new(Chrome::current()),
         frame: Frame {
@@ -111,13 +120,17 @@ pub fn run(installer: Box<dyn Installer>, texts: Texts) -> anyhow::Result<bool> 
         done_at: None,
         last_tick: Instant::now(),
         cursor: (-1.0, -1.0),
-        cmd,
-        worker: Some(worker),
+        pending: Some(installer),
+        proxy,
+        cmd: None,
+        worker: None,
         failure: None,
         window_failed: false,
     };
-    event_loop.run_app(&mut app)?;
-    Ok(!app.window_failed)
+    if let Err(err) = event_loop.run_app(&mut app) {
+        crate::log::write(&format!("event loop ended: {err}"));
+    }
+    if app.window_failed { app.pending.take() } else { None }
 }
 
 impl App {
@@ -146,7 +159,18 @@ impl App {
         self.redraw_now();
         window.set_visible(true);
         window.focus_window();
+        if let Some(installer) = self.pending.take() {
+            let (cmd, worker) = spawn_worker(installer, self.proxy.clone());
+            self.cmd = Some(cmd);
+            self.worker = Some(worker);
+        }
         Ok(())
+    }
+
+    fn send(&self, cmd: Cmd) {
+        if let Some(tx) = &self.cmd {
+            let _ = tx.send(cmd);
+        }
     }
 
     fn redraw_now(&mut self) {
@@ -304,15 +328,15 @@ impl App {
             Hit::Link => open_path(&crate::log::path()),
             Hit::Button => match self.state {
                 State::NeedsClose => {
-                    let _ = self.cmd.send(Cmd::CloseAndContinue);
+                    self.send(Cmd::CloseAndContinue);
                     self.back_to_installing();
                 }
                 State::Failed => {
-                    let _ = self.cmd.send(Cmd::Retry);
+                    self.send(Cmd::Retry);
                     self.back_to_installing();
                 }
                 State::Ready => {
-                    let _ = self.cmd.send(Cmd::Open);
+                    self.send(Cmd::Open);
                     if let Some(w) = &self.window {
                         w.set_visible(false);
                     }
@@ -332,7 +356,7 @@ impl App {
             event_loop.exit();
             return;
         }
-        let _ = self.cmd.send(Cmd::Quit);
+        self.send(Cmd::Quit);
         self.finish(event_loop);
     }
 
@@ -367,7 +391,7 @@ impl ApplicationHandler<Msg> for App {
         if let Err(err) = self.make_window(event_loop) {
             crate::log::write(&format!("no window: {err:#}"));
             self.window_failed = true;
-            let _ = self.cmd.send(Cmd::Quit);
+            self.send(Cmd::Quit);
             event_loop.exit();
         }
     }
