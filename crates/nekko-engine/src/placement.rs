@@ -13,9 +13,7 @@
 //!
 //! Like the rest of the planner it is pure: facts in, placement out.
 
-use crate::capacity::{
-    ENGINE_KV_CACHE_DTYPE, FitRequest, Hardware, ModelFacts, estimate_overhead_bytes, jmax, kv_cache_bytes,
-};
+use crate::capacity::{FitRequest, Hardware, ModelFacts, estimate_overhead_bytes, jmax, kv_cache_bytes};
 use crate::{js_round, num};
 use serde_json::{Map, Value, json};
 
@@ -76,7 +74,7 @@ impl Request {
             run_on: RunOn::Gpu,
             context_per_session: 8192.0,
             sessions: 1.0,
-            kv_cache_dtype: ENGINE_KV_CACHE_DTYPE.into(),
+            kv_cache_dtype: crate::capacity::engine_kv_default().into(),
             gpu_layers: layers,
             cpu_moe_layers: 0.0,
             cpu_ffn_layers: 0.0,
@@ -100,7 +98,11 @@ impl Request {
             },
             context_per_session: n("contextTokens", d.context_per_session).max(256.0),
             sessions: n("sessions", 1.0).clamp(1.0, 64.0).floor(),
-            kv_cache_dtype: v.get("kvCacheDtype").and_then(Value::as_str).unwrap_or(ENGINE_KV_CACHE_DTYPE).to_string(),
+            kv_cache_dtype: v
+                .get("kvCacheDtype")
+                .and_then(Value::as_str)
+                .unwrap_or(crate::capacity::engine_kv_default())
+                .to_string(),
             gpu_layers: n("gpuLayers", layers).clamp(0.0, layers.max(0.0)),
             cpu_moe_layers: n("cpuMoeLayers", 0.0).clamp(0.0, layers.max(0.0)),
             cpu_ffn_layers: n("cpuFfnLayers", 0.0).clamp(0.0, layers.max(0.0)),
@@ -458,19 +460,20 @@ pub fn solve(facts: &ModelFacts, hw: &Hardware, resident: f64, goal: Goal, base:
     for allow_disk in [false, true] {
         let found = match goal {
             Goal::Fill => lightest(facts, hw, resident, base, allow_disk),
-            Goal::Context => {
-                stops.iter().find_map(|&ctx| lightest(facts, hw, resident, &at(ctx, ENGINE_KV_CACHE_DTYPE), allow_disk))
-            }
+            Goal::Context => stops.iter().find_map(|&ctx| {
+                lightest(facts, hw, resident, &at(ctx, crate::capacity::engine_kv_default()), allow_disk)
+            }),
             Goal::Speed => {
                 // GPU only at the most context it allows is as fast as it gets.
                 let gpu_only = stops.iter().find_map(|&ctx| {
-                    lightest(facts, hw, resident, &at(ctx, ENGINE_KV_CACHE_DTYPE), allow_disk)
+                    lightest(facts, hw, resident, &at(ctx, crate::capacity::engine_kv_default()), allow_disk)
                         .filter(|(r, _)| r.run_on == RunOn::Gpu)
                 });
                 gpu_only.or_else(|| {
                     // Otherwise the split that keeps most on the GPU at a useful
                     // context, then grow the context while that split still fits.
-                    let split = lightest(facts, hw, resident, &at(floor, ENGINE_KV_CACHE_DTYPE), allow_disk)?;
+                    let split =
+                        lightest(facts, hw, resident, &at(floor, crate::capacity::engine_kv_default()), allow_disk)?;
                     stops.iter().filter(|c| **c >= floor).find_map(|&ctx| {
                         let r = Request { context_per_session: ctx, ..split.0.clone() };
                         let p = place(facts, &r, hw, resident);

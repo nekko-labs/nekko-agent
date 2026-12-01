@@ -118,6 +118,20 @@ fn the_hadamard_key_asks_for_llama_cpp_b11556() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+#[test]
+fn an_mtp_head_is_read_from_nextn_predict_layers() {
+    let dir = scratch("mtp");
+    let p = dir.join("m.gguf");
+    let arch = Kv::Str("general.architecture", "qwen35");
+    write(&p, gguf_bytes(&[arch, Kv::U32("qwen35.nextn_predict_layers", 1)], &[("a.weight", 0)]));
+    assert_eq!(gguf::read_metadata(&p.to_string_lossy()).unwrap().mtp_layers, Some(1.0));
+    // Zero layers is no head.
+    let arch = Kv::Str("general.architecture", "qwen35");
+    write(&p, gguf_bytes(&[arch, Kv::U32("qwen35.nextn_predict_layers", 0)], &[("a.weight", 0)]));
+    assert_eq!(gguf::read_metadata(&p.to_string_lossy()).unwrap().mtp_layers, None);
+    std::fs::remove_dir_all(dir).ok();
+}
+
 /// An LM Studio folder holding PrismML's 1-bit build (tensor type 143, hadamard keys), a build with
 /// known tensor types and hadamard keys, and an ordinary quant.
 fn prism_folder(name: &str) -> (PathBuf, LibraryConfig) {
@@ -204,7 +218,7 @@ fn rows_indexed_before_the_header_checks_get_them_once() {
     assert_eq!(q2["minEngineBuild"], 11556);
     assert!(q2.get("unknownWeightType").is_none());
     let on_disk: Value = serde_json::from_str(&std::fs::read_to_string(&index).unwrap()).unwrap();
-    assert!(on_disk["models"].as_object().unwrap().values().all(|m| m["headerChecks"] == 2), "{on_disk}");
+    assert!(on_disk["models"].as_object().unwrap().values().all(|m| m["headerChecks"] == 3), "{on_disk}");
 
     // Marked, so the next listing does not open the files again: a file that changed behind the index's back is
     // not noticed, and the index is not rewritten.
@@ -246,7 +260,7 @@ fn a_listing_carries_the_engines_verdict_and_drops_the_fit_it_makes_moot() {
     };
 
     // The managed engine here is b11224.
-    let managed = EngineInUse { source: Source::Managed, version: Some("b11224".into()) };
+    let managed = EngineInUse { source: Source::Managed, version: Some("b11224".into()), backend: None };
     let shown = list(&managed);
     let bonsai = row_ending(&shown, "PTQ1_0.gguf");
     assert_eq!(bonsai["loadCheck"]["level"], "blocked");
@@ -264,11 +278,11 @@ fn a_listing_carries_the_engines_verdict_and_drops_the_fit_it_makes_moot() {
     assert!(qwen.get("engineMeetsMinBuild").is_none());
 
     // The pinned engine meets it, and the row says so.
-    let current = list(&EngineInUse { source: Source::Managed, version: Some("b12436".into()) });
+    let current = list(&EngineInUse { source: Source::Managed, version: Some("b12436".into()), backend: None });
     assert_eq!(row_ending(&current, "PTQ1_0.gguf")["engineMeetsMinBuild"], true);
 
     // The same files under the user's own engine of unknown version: a warning each, and the fit stays.
-    let shown = list(&EngineInUse { source: Source::External, version: None });
+    let shown = list(&EngineInUse { source: Source::External, version: None, backend: None });
     for end in ["PTQ1_0.gguf", "Q2_0.gguf"] {
         let row = row_ending(&shown, end);
         assert_eq!(row["loadCheck"]["level"], "warning", "{end}");
@@ -280,7 +294,7 @@ fn a_listing_carries_the_engines_verdict_and_drops_the_fit_it_makes_moot() {
 #[test]
 fn an_image_or_mlx_row_gets_no_llama_cpp_verdict() {
     // The model server's load gate skips these, so the listing must not say "Can't run here" for them.
-    let engine = EngineInUse { source: Source::Managed, version: Some("b11224".into()) };
+    let engine = EngineInUse { source: Source::Managed, version: Some("b11224".into()), backend: None };
     let rows = vec![
         json!({ "id": "img", "name": "img", "path": "/img.gguf", "modality": "image", "unknownWeightType": 143, "minEngineBuild": 11556 }),
         json!({ "id": "mlx", "name": "mlx", "path": "/mlx", "format": "mlx", "unknownWeightType": 143, "minEngineBuild": 11556 }),

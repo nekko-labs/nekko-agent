@@ -20,6 +20,48 @@ const MIN_CONTEXT: f64 = 512.0;
 const CONTEXT_STOPS: [f64; 7] = [131072.0, 65536.0, 32768.0, 16384.0, 8192.0, 4096.0, 2048.0];
 /// llama.cpp's default `--ubatch-size`: a sliding-window layer holds its window plus one micro-batch.
 const UBATCH_TOKENS: f64 = 512.0;
+/// The `--ubatch-size` (and `--batch-size`) the built-in engine runs with on
+/// CUDA unless a load names one: prompt processing 12-20% faster than 512 on an
+/// RTX 5090 (Qwen3.8-27B and Gemma 4 E4B, b12658, #3825), for about 0.5 GB more compute
+/// buffer. Other backends keep llama.cpp's own defaults (unmeasured there).
+pub const CUDA_BATCH_TOKENS: f64 = 2048.0;
+
+/// The backend of the installed built-in engine (`cuda`, `metal`, `vulkan`,
+/// ...): one per machine, recorded when the install is read
+/// ([`set_engine_backend`]). The engine's launch defaults follow it.
+static ENGINE_BACKEND: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
+
+/// Record the installed engine's backend; `None` when there is none or it is
+/// one we did not install (an external `llama-server`), which keeps the
+/// backend-neutral defaults.
+pub fn set_engine_backend(backend: Option<&str>) {
+    if let Ok(mut b) = ENGINE_BACKEND.write() {
+        *b = backend.map(str::to_string);
+    }
+}
+
+/// The installed engine's backend, when known.
+pub fn engine_backend() -> Option<String> {
+    ENGINE_BACKEND.read().ok().and_then(|b| b.clone())
+}
+
+/// The KV cache the built-in engine uses on `backend` unless a load says
+/// otherwise: f16 on CUDA, where q8_0 cost up to 7% of decode speed on an RTX 5090
+/// (#3825), and [`ENGINE_KV_CACHE_DTYPE`] everywhere else, where it was
+/// measured on Metal.
+pub fn engine_kv_default_for(backend: Option<&str>) -> &'static str {
+    if backend == Some("cuda") { "f16" } else { ENGINE_KV_CACHE_DTYPE }
+}
+
+/// [`engine_kv_default_for`] the installed engine.
+pub fn engine_kv_default() -> &'static str {
+    engine_kv_default_for(engine_backend().as_deref())
+}
+
+/// The micro-batch the built-in engine runs with on `backend` (see [`CUDA_BATCH_TOKENS`]).
+pub fn engine_ubatch_for(backend: Option<&str>) -> f64 {
+    if backend == Some("cuda") { CUDA_BATCH_TOKENS } else { UBATCH_TOKENS }
+}
 /// `Math.max(a, b)`: `NaN` if either is.
 pub fn jmax(a: f64, b: f64) -> f64 {
     if a.is_nan() || b.is_nan() { f64::NAN } else { a.max(b) }
@@ -730,7 +772,7 @@ pub fn auto_fit(input: &AutoFitInput) -> Value {
     'outer: for &ctx in &stops {
         let dtypes: &[&str] = if facts.kv_f16_only {
             &["f16"]
-        } else if input.engine_kv {
+        } else if input.engine_kv && engine_kv_default() == ENGINE_KV_CACHE_DTYPE {
             &[ENGINE_KV_CACHE_DTYPE]
         } else {
             &["f16", "q8_0"]
@@ -754,7 +796,7 @@ pub fn auto_fit(input: &AutoFitInput) -> Value {
         }
     }
     if let Some((req, _)) = &best {
-        if req.kv_cache_dtype != "f16" && !input.engine_kv {
+        if req.kv_cache_dtype != "f16" && !(input.engine_kv && engine_kv_default() == ENGINE_KV_CACHE_DTYPE) {
             compromises.push("Used a smaller KV cache element (q8_0) to keep this much context.".into());
         }
         if !stops.is_empty() && req.context_tokens < stops[0] {
