@@ -163,3 +163,29 @@ async fn dotdot_escape_is_refused() {
         result.output
     );
 }
+
+// ---------------------------------------------------------------------------
+// The bash tool's cwd follows the same rule, and a missing cwd says so.
+
+#[tokio::test]
+async fn doubled_prefix_bash_cwd_runs_in_the_workspace() {
+    let ws_root = temp("bashcwd");
+    std::fs::write(ws_root.join("marker.txt"), "here").unwrap();
+    let name = ws_root.file_name().unwrap().to_string_lossy().into_owned();
+    let c = ctx(&ws_root);
+    let list = if cfg!(windows) { "dir /b" } else { "ls" };
+    let result = call(&c, "bash", json!({ "command": list, "cwd": name })).await;
+    assert!(!result.is_error, "expected success: {}", result.output);
+    assert!(result.output.contains("marker.txt"), "ran somewhere else: {}", result.output);
+    assert!(result.output.contains("Note: used"), "no note about the corrected cwd: {}", result.output);
+}
+
+#[tokio::test]
+async fn a_missing_bash_cwd_is_reported_as_a_missing_directory() {
+    let ws_root = temp("bashmissing");
+    let c = ctx(&ws_root);
+    let result = call(&c, "bash", json!({ "command": "echo hi", "cwd": "no-such-dir" })).await;
+    assert!(result.is_error, "expected an error: {}", result.output);
+    assert!(result.output.starts_with("Directory not found:"), "unclear error: {}", result.output);
+    assert!(!result.output.contains("ENOENT"), "{}", result.output);
+}

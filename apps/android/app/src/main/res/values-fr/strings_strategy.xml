@@ -10,4 +10,7 @@
     <string name="strategy_coordinator">Orchestration</string>
     <string name="strategy_worker">Agent exécutant</string>
     <string name="strategy_external">Claude Code gère ses propres outils.</string>
+    <string name="strategy_model">Modèle : %1$s</string>
+    <string name="strategy_subagent_model">Modèle prévu du sous-agent : %1$s</string>
+    <string name="strategy_deferred">Choisi lors de la délégation</string>
 </resources>

@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ActivityGroup } from './ActivityGroup.js';
+import { ActivityGroup, closesWhenSettled } from './ActivityGroup.js';
 import type { Activity } from './transcript.js';
 
 const mode = vi.hoisted(() => ({ thinking: false, folded: false }));
@@ -33,5 +33,14 @@ describe('Simple activity disclosure', () => {
     const html = renderToStaticMarkup(createElement(ActivityGroup, { items: [thought, tool], streaming: true, turnRunning: true }));
     expect(html).toContain('aria-expanded="false"');
     expect(html).not.toContain('Check the documentation first.');
+  });
+});
+
+describe('a command row that opened by itself', () => {
+  it('closes when its command ends', () => expect(closesWhenSettled(true, false, false)).toBe(true));
+  it('stays open when the user opened or closed it themselves', () => expect(closesWhenSettled(true, false, true)).toBe(false));
+  it('does nothing while the command runs or for a row that was never live', () => {
+    expect(closesWhenSettled(true, true, false)).toBe(false);
+    expect(closesWhenSettled(false, false, false)).toBe(false);
   });
 });

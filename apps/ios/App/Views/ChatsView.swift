@@ -29,13 +29,12 @@ struct ChatsView: View {
     @State private var renameText = ""
     @State private var confirmDelete: SessionSummary?
     @State private var actionError: String?
-    /// The computer's monitors: the pill's gauges, the Monitors row and the agent's details.
+    /// The computer's live hardware, shared by the bottom panel and Monitors row.
     @State private var monitor: HardwareMonitorModel?
-    @State private var showPanel = false
+    /// Usage from every computer and this iPhone, from the same model as Usage and limits.
+    @State private var usage: FleetUsageModel?
     /// The search field shows under the title.
     @State private var searching = false
-    /// The pill scrolled away.
-    @State private var pillHidden = false
     @Environment(Prefs.self) private var prefs
     /// Pull to refresh, played by the toolbar mascot.
     @State private var pull = PawPull()
@@ -55,12 +54,13 @@ struct ChatsView: View {
         .environment(\.defaultMinListRowHeight, 36)
         .animation(reduceMovement ? nil : .smooth(duration: 0.35), value: sections)
         .appBackground()
-        // Room for the floating pill under the large title, while it sits there.
-        .contentMargins(.top, searching ? 0 : AgentPillLayer.room(prefs.pillPlacement, gauges: gauges), for: .scrollContent)
-        .hidesPillOnScroll($pillHidden)
+        // The panel floats above the list; this room lets the last chat scroll clear of it.
+        .contentMargins(.bottom, prefs.usageHardwareCollapsed ? 0 : 224, for: .scrollContent)
         .pawRefreshable(pull) {
             await store.refresh()
             await store.refreshFleet()
+            await usage?.load()
+            await monitor?.refresh()
         }
         // The rows' PR states: looked up as chats name PRs or move on, and every few minutes.
         .task(id: rowPrsKey) { await store.loadRowPrs(listSummaries) }
@@ -84,9 +84,16 @@ struct ChatsView: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             if searching { SearchRow(query: $query) { query = ""; searching = false } }
         }
-        // The minimal monitor while the hardware shows, floating under the title.
-        .agentPill(gauges: gauges, monitor: monitor, hidden: searching || pillHidden, expanded: $showPanel)
-        .modifier(MonitorFollow(monitor: $monitor, ids: ["hardware", "ph-monitors"], panelOpen: showPanel))
+        // #3682: actual fleet usage and active-computer hardware in one bottom surface.
+        // The general menus stay unchanged; the panel's own buttons open the existing detail screens.
+        .floatingUsageHardwarePanel(snapshot: searching ? nil : usageHardwareSnapshot,
+                                    collapsed: Binding(get: { prefs.usageHardwareCollapsed }, set: { prefs.usageHardwareCollapsed = $0 }),
+                                    openUsage: { open(.usage) }, openHardware: { open(.monitors) })
+        .modifier(MonitorFollow(monitor: $monitor, ids: ["hardware", "ph-monitors"], panelOpen: !store.computers.isEmpty))
+        .task(id: usagePlacesKey) {
+            if usage == nil { usage = FleetUsageModel(store: store, phone: phone) }
+            await usage?.load()
+        }
         .overlay(alignment: .top) { if store.summariesLoading && listSummaries.isEmpty { ProgressView().padding(.top, 80) } }
         .modifier(dialogs)
         .sheet(isPresented: $reorderingGroups) {
@@ -95,9 +102,15 @@ struct ChatsView: View {
         .sheet(isPresented: $sendingFeedback) { FeedbackSheet() }
     }
 
-    /// The readings the floating pill shows, while the hardware shows; no pill otherwise.
-    private var gauges: HardwareMonitorModel? {
-        prefs.shows("hardware", localModelLoaded: monitor?.localModelLoaded ?? false) ? monitor : nil
+    private var usagePlacesKey: String {
+        (store.computers.map(\.id) + [phone.isSetUp || !phone.usage.isEmpty ? "phone" : ""]).joined(separator: "|")
+    }
+
+    private var usageHardwareSnapshot: UsageHardwareSnapshot? {
+        guard usage != nil else { return nil }
+        return UsageHardwareSnapshot(usage: usage, hardware: monitor,
+                                     computer: store.active?.name ?? String(localized: "This iPhone"),
+                                     online: store.active == nil || store.conn == .online)
     }
 
     private func open(_ r: Route) {

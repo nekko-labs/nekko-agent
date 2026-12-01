@@ -44,3 +44,17 @@ correct the doubled-prefix pattern:
 - A note appears in the tool result when the path was corrected.
 - Cargo tests in `crates/nekko-tools/tests/workspace_prefix.rs` cover all five
   cases.
+
+## The bash tool's cwd (2026-12-01)
+
+`[implemented, unit-tested]` The same rule applies to the `bash` tool's `cwd`
+argument: `bash { command: "node test.js", cwd: "ws-name" }` runs in the
+workspace root when `<root>/ws-name` does not exist, with the same one-line note
+in the result. The correction happens before the guardrail scope is computed,
+so approvals see the folder the command really runs in.
+
+A `cwd` that does not exist at all now fails as `Directory not found: <path>`.
+It used to surface as `Command failed: spawn <shell> ENOENT`, which models read
+as the shell or the program being missing (Gemma concluded `node` was not
+installed and stopped). The check runs only after the spawn fails, so a command
+in an existing folder pays nothing for it.

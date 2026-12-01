@@ -34,6 +34,12 @@ MODELS = {
         # selected variant, which load_lmstudio() checks is this file.
         "lmstudio_key": "qwen/qwen3.8-27b",
         "tokenizer": "Qwen/Qwen3.8-27B",
+        # vLLM cannot serve this GGUF (qwen35), so it runs the closest 4-bit
+        # safetensors build: AWQ INT4 of the same base model. Not the same bytes.
+        "vllm": "cyankiwi/Qwen3.8-27B-AWQ-INT4",
+        # vLLM's default 256 sequences need more hybrid-attention state than fits
+        # beside 64K of context on 32 GB; every test here sends one request at a time.
+        "vllm_args": ["--tool-call-parser", "qwen3_coder", "--reasoning-parser", "qwen3", "--max-num-seqs", "16"],
     },
     "gemma-4-e4b": {
         "file": HOME / ".lmstudio/models/lmstudio-community/gemma-4-E4B-it-GGUF/gemma-4-E4B-it-Q4_K_M.gguf",
@@ -41,11 +47,27 @@ MODELS = {
         "ollama": "bench-gemma4-e4b-q4km",
         "lmstudio_key": "google/gemma-4-e4b",
         "tokenizer": "unsloth/gemma-4-E4B-it",
+        # Google's own 4-bit QAT build (w4a16, compressed-tensors) of the same model.
+        "vllm": "google/gemma-4-E4B-it-qat-w4a16-ct",
+        "vllm_args": ["--tool-call-parser", "gemma4", "--reasoning-parser", "gemma4"],
     },
 }
 LMSTUDIO_PORT = 1338  # the port Nekko Agent's LM Studio provider is configured for
 LLAMA_SERVER_PORT = 8090
-NEKKO_ENGINE_DIR = Path(os.environ.get("NEKKO_ENGINE_DIR", HOME / ".nekko/nekko-agent/engine/win-x64-cuda"))
+VLLM_PORT = 8095
+VLLM_IMAGE = os.environ.get("VLLM_IMAGE", "vllm/vllm-openai:v0.34.0")
+# Weights live here on the host and are mounted read-only; the container never downloads.
+VLLM_HF_HOME = Path(os.environ.get("VLLM_HF_HOME", HOME / ".cache/vllm-bench/hf"))
+DOCKER = os.environ.get("DOCKER_EXE", r"C:\Program Files\Docker\Docker\resources\bin\docker.exe")
+VLLM_CONTAINER = "bench-vllm"
+DSH = os.environ.get("DSH_EXE", str(HOME / "AppData/Local/Programs/DeepSeek Harness/resources/runtime/cli/bin/dsh.cmd"))
+# The Nekko data directory the harness reads (usage log, machine profile) and
+# the engine port it measures. Point both at an isolated daemon with
+# NEKKO_BENCH_DATA_DIR, NEKKO_BENCH_ENDPOINT (its url/token JSON) and
+# NEKKO_ENGINE_PORT to measure a build other than the running app.
+NEKKO_DATA_DIR = Path(os.environ.get("NEKKO_BENCH_DATA_DIR", HOME / ".nekko/nekko-agent"))
+NEKKO_ENGINE_PORT = int(os.environ.get("NEKKO_ENGINE_PORT", "11500"))
+NEKKO_ENGINE_DIR = Path(os.environ.get("NEKKO_ENGINE_DIR", NEKKO_DATA_DIR / "engine/win-x64-cuda"))
 OLLAMA_EXE = os.environ.get("OLLAMA_EXE", str(HOME / "AppData/Local/Programs/Ollama/ollama.exe"))
 
 
@@ -112,7 +134,9 @@ def nekko_env() -> dict:
     target means a lost app fails loudly instead."""
     global _NEKKO_ENV
     if _NEKKO_ENV is None:
-        link = json.loads((HOME / ".nekko/nekko-agent/cli-link.json").read_text(encoding="utf-8"))
+        endpoint = os.environ.get("NEKKO_BENCH_ENDPOINT")
+        link_file = Path(endpoint) if endpoint else HOME / ".nekko/nekko-agent/cli-link.json"
+        link = json.loads(link_file.read_text(encoding="utf-8"))
         req = urllib.request.Request(f"{link['url']}/api/workspace:list", data=b'{"args":[]}',
                                      headers={"Content-Type": "application/json",
                                               "Authorization": f"Bearer {link['token']}"})
@@ -166,13 +190,14 @@ def unload_everything() -> None:
     ollama_unload_all()
     lmstudio_unload_all()
     llama_server_stop()
+    vllm_stop()
     time.sleep(3)
 
 
 def load_nekko(model: str) -> Endpoint:
     m = MODELS[model]
     nekko("local", "load", m["nekko"], "--ctx", str(CTX), "--ttl", "14400", timeout=900)
-    return Endpoint("nekko", "http://127.0.0.1:11500/v1", m["nekko"], "nekko-engine")
+    return Endpoint("nekko", f"http://127.0.0.1:{NEKKO_ENGINE_PORT}/v1", m["nekko"], "nekko-engine")
 
 
 def load_ollama(model: str) -> Endpoint:
@@ -226,8 +251,47 @@ def load_llama_server_mtp(model: str) -> Endpoint:
     return ep
 
 
+def vllm_stop() -> None:
+    gone = run([DOCKER, "rm", "-f", VLLM_CONTAINER], check=False, timeout=120)
+    if gone.returncode == 0 and VLLM_CONTAINER in gone.stdout:
+        # Docker Desktop's WSL VM keeps the weights it read as page cache (about
+        # 10 GB after Qwen3.8) and Windows does not get it back on its own, which
+        # made the next runtime's load trip the Nekko engine's RAM guard. Drop it.
+        run(["wsl", "-d", "docker-desktop", "-u", "root", "sh", "-c", "sync; echo 3 > /proc/sys/vm/drop_caches"],
+            check=False, timeout=120)
+        time.sleep(10)
+
+
+def load_vllm(model: str) -> Endpoint:
+    """vLLM in Docker Desktop (it has no Windows build), GPU passed through.
+    Every setting is vLLM's default except the context (same as the others) and
+    the tool-call and reasoning parsers, without which an agent cannot call
+    tools or see thinking split out. Note vLLM reserves 90% of the GPU up front
+    (--gpu-memory-utilization), so its VRAM figure is not comparable."""
+    m = MODELS[model]
+    vllm_stop()
+    hub = VLLM_HF_HOME / "hub" / ("models--" + m["vllm"].replace("/", "--"))
+    if not hub.exists():
+        raise RuntimeError(f"{m['vllm']} is not downloaded under {VLLM_HF_HOME}")
+    cmd = [DOCKER, "run", "-d", "--name", VLLM_CONTAINER, "--gpus", "all", "--ipc=host",
+           "-p", f"127.0.0.1:{VLLM_PORT}:8000", "-v", f"{VLLM_HF_HOME}:/root/.cache/huggingface:ro",
+           "-e", "HF_HUB_OFFLINE=1", VLLM_IMAGE, m["vllm"], "--served-model-name", m["ollama"],
+           "--max-model-len", str(CTX), "--enable-auto-tool-choice", *m["vllm_args"]]
+    run(cmd, timeout=300)
+    deadline = time.time() + 1500  # first start compiles CUDA graphs
+    while not up(f"http://127.0.0.1:{VLLM_PORT}/health"):
+        state = run([DOCKER, "inspect", "-f", "{{.State.Running}}", VLLM_CONTAINER], check=False).stdout.strip()
+        if state != "true":
+            logs = run([DOCKER, "logs", "--tail", "40", VLLM_CONTAINER], check=False)
+            raise RuntimeError(f"vLLM exited:\n{logs.stdout[-3000:]}{logs.stderr[-3000:]}")
+        if time.time() > deadline:
+            raise RuntimeError("vLLM did not become healthy")
+        time.sleep(5)
+    return Endpoint("vllm", f"http://127.0.0.1:{VLLM_PORT}/v1", m["ollama"], "")
+
+
 LOADERS = {"nekko": load_nekko, "ollama": load_ollama, "lmstudio": load_lmstudio, "llama-server": load_llama_server,
-           "llama-server-mtp": load_llama_server_mtp}
+           "llama-server-mtp": load_llama_server_mtp, "vllm": load_vllm}
 
 
 def exclusive(runtime: str, model: str) -> tuple[Endpoint, dict]:
@@ -249,8 +313,10 @@ def exclusive(runtime: str, model: str) -> tuple[Endpoint, dict]:
 def runtime_versions() -> dict:
     v: dict[str, str] = {}
     v["nekko-agent"] = run([which("nekko-agent"), "--version"], check=False).stdout.strip()
-    v["nekko-engine"] = "llama.cpp " + json.loads((HOME / ".nekko/nekko-agent/machine-profile.json").read_text())["engine"]["version"]
+    v["nekko-engine"] = "llama.cpp " + json.loads((NEKKO_ENGINE_DIR.parent / "engine.json").read_text())["version"]
     v["ollama"] = run([OLLAMA_EXE, "--version"], check=False).stdout.strip().splitlines()[-1] if Path(OLLAMA_EXE).exists() else ""
     v["lmstudio-lms"] = run([which("lms"), "version"], check=False).stdout.strip().splitlines()[0]
     v["openclaw"] = run([which("openclaw"), "--version"], check=False).stdout.strip()
+    v["vllm"] = VLLM_IMAGE
+    v["deepseek-harness"] = run([DSH, "--version"], check=False).stdout.strip() if Path(DSH).exists() else ""
     return v

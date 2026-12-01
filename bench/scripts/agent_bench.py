@@ -1,5 +1,7 @@
 """Tier 2 of the head-to-head: the same agentic coding tasks run end to end by
-Nekko Agent and by OpenClaw, on the same GGUF, served by each local runtime.
+Nekko Agent, OpenClaw and DeepSeek Harness, on the same GGUF, served by each
+local runtime (vLLM, which cannot read these GGUFs, serves the closest 4-bit
+safetensors build).
 
 Each run gets a fresh copy of a task fixture (bench/agents/tasks/<task>/fixture)
 and is judged by a verifier here, never by the agent's own claim. Recorded per
@@ -19,9 +21,11 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
+import tempfile
 import sys
 import time
 from datetime import datetime, timezone
@@ -140,9 +144,10 @@ def openclaw_config(path: Path, model: str) -> None:
                             "contextWindow": rt.CTX, "contextTokens": rt.CTX, "maxTokens": 8192,
                             "compat": {"supportsUsageInStreaming": True, "supportsTools": True}}]}
     cfg = {"models": {"providers": {
-        "bench-nekko": provider("http://127.0.0.1:11500/v1", m["nekko"]),
+        "bench-nekko": provider(f"http://127.0.0.1:{rt.NEKKO_ENGINE_PORT}/v1", m["nekko"]),
         "bench-ollama": provider("http://127.0.0.1:11434/v1", m["ollama"]),
         "bench-lmstudio": provider(f"http://127.0.0.1:{rt.LMSTUDIO_PORT}/v1", m["ollama"]),
+        "bench-vllm": provider(f"http://127.0.0.1:{rt.VLLM_PORT}/v1", m["ollama"]),
     }}}
     path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
 
@@ -177,6 +182,67 @@ def run_openclaw(ws: Path, prompt: str, ep: rt.Endpoint, cfg: Path, log: Path) -
         "tokens_out": u.get("output"),
         "final": (env.get("final") or "")[:400],
     })
+    return rec
+
+
+# DeepSeek Harness runs from its own home, never the user's, with its session
+# telemetry off; the overlay points its one provider at the runtime under test.
+DSH_HOME = Path(os.environ.get("DSH_BENCH_HOME", Path(tempfile.gettempdir()) / "nekko-bench-dsh-home"))
+DSH_PATCH = ROOT / "agents" / "dsh-bench-patch.yml"
+
+
+def dsh_tokens(session: str | None) -> dict:
+    """Token totals from DeepSeek Harness's session projection (its events carry none)."""
+    if not session:
+        return {}
+    p = DSH_HOME / "storages" / "session_projcache" / "sessions" / f"{session}.json"
+    try:
+        t = json.loads(p.read_text(encoding="utf-8"))["record"]["rows"]["tokenUsage"]["val"]["totals"]
+    except (OSError, KeyError, ValueError):
+        return {}
+    return {"tokens_in": (t.get("uncachedInputTokens") or 0) + (t.get("cacheReadTokens") or 0),
+            "tokens_in_uncached": t.get("uncachedInputTokens"), "tokens_out": t.get("outputTokens")}
+
+
+def run_dsh(ws: Path, prompt: str, ep: rt.Endpoint, log: Path) -> dict:
+    env = {**os.environ, "DSH_HOME": str(DSH_HOME), "DSH_TELEMETRY_MODE": "DISABLED",
+           "DSH_BENCH_BASE_URL": ep.base_url, "DSH_BENCH_MODEL": ep.model_id, "DSH_BENCH_API_KEY": "none"}
+    DSH_HOME.mkdir(parents=True, exist_ok=True)
+    # What dsh.cmd runs, without cmd.exe (it splits the install path at its space).
+    exe = Path(rt.DSH).parents[4] / "DeepSeek Harness.exe"
+    cli = Path(rt.DSH).parents[3] / "app.asar" / "dsh" / "node_modules" / "@deepseek-ai" / "dsh-desktop-host" / "lib" / "cli.js"
+    env["ELECTRON_RUN_AS_NODE"] = "1"
+    cmd = [str(exe), "--expose-internals", str(cli), "headless", "--patch", str(DSH_PATCH), "--json",
+           "--permission-mode", "workspace-write", "--approval-policy", "never", prompt]
+    t0 = time.perf_counter()
+    try:
+        p = subprocess.run(cmd, cwd=ws, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           timeout=TIMEOUT + 90, env=env)
+        out, err, code = p.stdout, p.stderr, p.returncode
+    except subprocess.TimeoutExpired as e:
+        out = e.stdout.decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
+        err, code = "harness timeout", 124
+    wall = time.perf_counter() - t0
+    log.write_text(f"$ {' '.join(cmd)}\n--- stdout ---\n{out}\n--- stderr ---\n{err}", encoding="utf-8")
+    events = []
+    for line in out.splitlines():
+        try:
+            events.append(json.loads(line))
+        except ValueError:
+            pass
+    calls = [e for e in events if e.get("type") == "tool_call"]
+    results = [e for e in events if e.get("type") == "tool_result"]
+    final = next((e for e in reversed(events) if e.get("type") == "final"), {})
+    session = next((e.get("sessionId") for e in events if e.get("type") == "session"), None)
+    rec = {"exit": code, "wall_s": round(wall, 2), "session": session,
+           "tool_calls": len(calls), "tool_failures": sum(1 for r in results if r.get("status") != "completed"),
+           "tools": sorted({c.get("tool") for c in calls if c.get("tool")}),
+           "model_calls": sum(1 for e in events if e.get("type") == "status" and e.get("phase") == "step_start"),
+           "stop": (final.get("reason") or {}).get("kind"),
+           "final": (final.get("text") or "")[:400]}
+    if not events:
+        rec["error"] = (err or out)[-300:]
+    rec.update(dsh_tokens(session))
     return rec
 
 
@@ -254,12 +320,14 @@ def main() -> None:
     openclaw_config(cfg, args.model)
 
     commit = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
-    manifest = {"kind": "agents", "started": stamp, "model": args.model, "weights": str(rt.MODELS[args.model]["file"]),
+    manifest = {"kind": "agents", "started": stamp, "model": args.model, "weights": str(rt.MODELS[args.model]["file"]), "vllm_weights": rt.MODELS[args.model].get("vllm"),
                 "ctx": rt.CTX, "cells": args.cells, "tasks": args.tasks, "reps": args.reps, "timeout_s": TIMEOUT,
                 "prompts": {t: spec["tasks"][t]["prompt"] + " " + spec["suffix"] for t in args.tasks},
                 "versions": rt.runtime_versions(), "scripts": {"commit": commit},
                 "settings": {"nekko": "chat --new --approve yolo, default thinking",
-                             "openclaw": "agent exec --config <pinned> --json, default thinking and tool mode"},
+                             "openclaw": "agent exec --config <pinned> --json, default thinking and tool mode",
+                             "dsh": "dsh headless --json --permission-mode workspace-write --approval-policy never, "
+                                    "bench overlay (agents/dsh-bench-patch.yml), own DSH_HOME, telemetry off"},
                 "runtimes": {}}
     raw = open(out / "raw.jsonl", "w", encoding="utf-8")
 
@@ -285,6 +353,8 @@ def main() -> None:
                     log = out / "logs" / f"{ws.name}.log"
                     if harness == "openclaw":
                         rec = run_openclaw(ws, prompt, ep, cfg, log)
+                    elif harness == "dsh":
+                        rec = run_dsh(ws, prompt, ep, log)
                     else:
                         rec = run_nekko(ws, prompt, ep, log)
                     try:
