@@ -1,88 +1,47 @@
-# Agent terminal card
+---
+title: "Commands an agent runs show as a live terminal card"
+area: chat
+---
 
-**Issue:** #3783
-**Status:** Implemented (2026-12-01)
+# Commands an agent runs show as a live terminal card (2026-12-01)
 
-## Problem
+Tracked by [#3783](https://github.com/nekko-labs/nekko-agent/issues/3783).
 
-When an agent runs a shell command the transcript shows a static code block: the
-command input, and after the tool result arrives the output. There is no live
-view, no ANSI colour rendering, and no way to interact (stop, copy, expand) while
-the command is running. Long-running builds or test suites read as frozen until
-they finish.
+**User intent (Philip, 2026-12-01):** "Let's have terminal commands that the agents run be in a terminal window in the chat with the live logs shown. Anytime an agent is running it, make it a smart box card while it's running. It should also be interactable."
 
-## Goal
+Before this, a shell command an agent ran was a working-step row whose detail showed the command's input while it ran and its output only once it ended. A long build or test run read as frozen, and nothing in the row could stop it.
 
-Each shell command an agent runs (Bash, PowerShell) renders in the transcript as
-a live terminal card:
+## What the user sees
 
-- **While running**: elevated card with the command header, a live xterm.js
-  terminal fed by streamed output chunks (ANSI-aware), elapsed timer (provided by
-  the existing StepRow/ToolElapsed), and action buttons.
-- **When done**: compact card with command, exit status (checkmark/cross), and
-  static scrollable output.
-- **Actions**: Stop turn / Stop task / Background (Claude Code tasks only),
-  Share output (into composer via ChatCodeRun context), open agent terminal panel.
+`[implemented in source on the desktop; unit-tested, daemon-tested against a fake Claude Code, and checked in a hidden synthetic fixture; not yet watched against a real Claude Code or a real long command in the packaged app]`
 
-## Non-goals
+- **A terminal card per command.** Every shell call (Nekko's `bash` and `start_process`, Claude Code's `Bash` and `PowerShell`) opens, in its working-step row, to a terminal card: the command, then its output.
+- **Live while it runs.** A running command's row opens by itself, and its card is raised (the surface colour and the token shadow) with a terminal that streams the output as it is written, colours and all. The row's elapsed time keeps counting.
+- **Settled when it ends.** The card goes flat, with our done or error glyph beside the command and the output as plain text (escape sequences removed). The row closes like any finished step, and opens again to the same card. When a command ends, the card shows whichever is fuller: the result (all of a foreground command's output) or what streamed (a backgrounded command, whose result only says it moved).
+- **Actions.**
+  - **Stop task** stops just that command, for a Claude Code command once Claude Code has named its task. Otherwise the button says **Stop turn** and stops the whole reply, which is the only way to stop Nekko's own foreground `bash` call.
+  - **Background** (Claude Code only) moves a running foreground command to the background, as Ctrl+B does in Claude Code's terminal. The call returns at once, the reply carries on, and the command shows in the chat's background-work list until it ends.
+  - **Share** puts the output's last 80 lines, escape sequences removed, into the composer under "Output from my terminal:". Nothing goes to the model until the user sends.
+  - **Open in a panel** opens the chat's command log, where every command it ran keeps its output.
+  - The text in the card can be selected and copied.
+- **Not typed into.** The card's terminal takes no input: see [decision 0133](../../docs/decisions/0133-terminal-cards-no-stdin.md).
 
-- Stdin: the terminal is read-only.
-- Rewriting the existing background tasks or note() machinery.
+## How output reaches a card
 
-## Architecture
+- **Nekko's own commands.** The `bash` tool already wrote each command's output to the chat's command log as it arrived. It now also publishes it as `tool_output_chunk { sessionId, toolCallId, chunk }`, keyed by the call, so each card gets only its own command's output.
+- **Claude Code's commands.** Claude Code runs its own Bash and PowerShell tools and reports their output only when they end. While one runs, Nekko asks for it: when Claude Code says a tool call started a shell task (`task_started` with the call's `tool_use_id`, not a sub-agent's task), Nekko publishes `tool_task_started { toolCallId, taskId }` and sends `get_task_output` for that task about once a second. Claude Code answers with the last 8 KiB of the output and the total size (`response.response: { output, total_bytes, truncated }`). Nekko publishes only the bytes past what it already published, counted by `total_bytes`, so nothing repeats when the 8 KiB window rolls; if more arrived than the window holds, the window is what shows. Polling stops when the task's `task_notification` or the call's `tool_result` arrives. Poll replies and the acknowledgements of Stop and Background never reach the turn.
+- **Stop and Background** go to the daemon (`chat:task-stop`, `chat:task-background`), which queues `stop_task { task_id }` or `background_tasks { tool_use_id }` for the chat's Claude Code, sent with the next poll.
 
-### Backend (PR 1/2)
+## Privacy and limits
 
-**Native bash output** (`tool_output_chunk` events):
-Each chunk is a raw terminal string (may contain ANSI escape codes). Published
-from `AgentLogs::append_for_call` -> called from `nekko-tools/exec.rs` whenever
-`ToolContext.tool_call_id` is set (stamped in `turns.rs` per bash/start_process call).
+- Output stays on this computer: it goes from Claude Code or the shell to the daemon to the chat's window, like the command log. Share only fills the composer.
+- A card opened after its command started (a chat opened mid-command, or a row scrolled out and back) shows output from then on, and the result once it ends; the command log keeps all of it.
+- Claude Code reads a running task's output only for shell and Monitor tasks of its own session.
 
-**Claude Code task output** (`get_task_output` polling):
-`Session` now polls running tasks once per second via `get_task_output` control
-requests. When a `task_started` event arrives, `poll_next` is set and `task_map`
-records `tool_use_id -> task_id`. On each tick `try_send_task_polls()` sends a
-`get_task_output` for tasks with no outstanding poll. `handle_poll_response()`
-diffs the returned output against the last tail and calls `task_output_cb` with
-only the new bytes; the callback publishes `tool_output_chunk` events keyed by
-`tool_use_id`. Polling stops on `task_notification`.
+## Verification
 
-`Session.pending_controls: Arc<Mutex<VecDeque<PendingControl>>>` lets the UI
-inject `stop_task` / `background_tasks` control requests. `Turns.stop_task()`
-and `Turns.background_task()` push into this queue; `Turns.control_queues`
-holds Weak references so dead children are pruned automatically.
-
-New routes: `chat:task-stop` and `chat:task-background`.
-
-New event types in `AgentEvent` (`shared/chat.ts`):
-- `tool_output_chunk` - live output chunk keyed by tool call id
-- `tool_task_started` - signals that this call is a Claude Code task (shows Background button)
-
-### Frontend (PR 2/2)
-
-**`ToolShellCard`** subscribes to `tool_output_chunk` (live xterm) and
-`tool_task_started` (switch from "Stop turn" to "Stop task" + "Background").
-Settles to a compact row with status glyph (checkmark/cross) and static pre.
-Share output uses `terminalText(raw, 80)` + `sharedOutputMessage(text)` via
-`ChatCodeRun.share`. Elevated card styling while running
-(`border-accent/30 shadow-md ring-1 ring-accent/15`); flat on done.
-
-**`ActivityGroup`** auto-opens shell tool steps while live, renders ToolShellCard
-in the detail section.
-
-## Verification status
-
-| Scenario | Status |
-|---|---|
-| Native bash chunks via `tool_output_chunk` | Verified by Rust test (`claude_code_shell_commands_reach_the_chats_command_log`) |
-| Claude Code `get_task_output` polling | Verified by new Rust test (`daemon_polls_task_output_and_emits_chunks`) |
-| UI rendering live/settled | Verified by Vitest (`ToolShellCard.test.tsx`) |
-| Stop task / Background task IPC | Implemented; not yet exercised by an e2e test |
-| get_task_output for foreground Bash tasks | Unverified against real Claude Code CLI - depends on CC version |
-
-## Constraints
-
-- No stdin (read-only xterm).
-- No xterm for the done state (plain `<pre>` avoids keeping xterm alive for every past call).
-- One xterm per live call; disposed on unmount or when `live` goes false.
-- `WatchSessionContext` provides sessionId without threading through ActivityGroup props.
+- `cargo test -p nekko-harness`: `new_output` publishes only new bytes, including after the window rolls and when a cut falls inside a character.
+- `cargo test -p nekkod --test daemon claude_code`: `daemon_polls_task_output_and_emits_chunks` runs a fake Claude Code that answers `get_task_output` in Claude Code 2.1.333's shape, with the third reply's window rolled, and checks the card gets each line exactly once, in order.
+- `ToolShellCard.test.tsx`: live and settled cards, glyphs, actions, chunks scoped to their call.
+- `apps/desktop/scripts/terminal-card-sandbox.cjs` with `terminal-card-fixture.tsx` (through `chat-search-integration.cjs`): real working-step rows in a hidden, off-screen, non-focusable window. A Claude Code `Bash` row fed synthetic chunks streams them into its terminal, offers Background and Stop task, and both reach the bridge for that call; finished and failed rows settle with the done and error glyphs and their output.
+- **Not yet verified:** a real Claude Code answering `get_task_output` for a foreground Bash task (the schema says shell tasks of the session, running or ended), a real long-running command end to end in the packaged app, the Local Web UI (its client sends Stop and Background over the same routes; not exercised), and the phones, which do not show the card.

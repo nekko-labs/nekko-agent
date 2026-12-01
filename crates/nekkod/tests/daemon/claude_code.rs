@@ -567,26 +567,31 @@ pub fn fake_claude() {
             // task_started tells the daemon to begin polling get_task_output.
             out(json!({ "type": "system", "subtype": "task_started", "task_id": task_id,
                 "tool_use_id": call_id, "description": "npm test", "session_id": session }));
-            // Respond to get_task_output polls with incremental output.
-            let mut accumulated = String::new();
-            let mut done = false;
+            // Respond to get_task_output polls as Claude Code 2.1.333 does: the
+            // payload under `response.response`, the last bytes of the output
+            // as `output` and the whole size as `total_bytes`. The third reply's
+            // window has rolled past "line 1" (a stand-in for the 8 KiB limit).
+            let mut written = String::new();
+            let mut polls = 0;
             for line in lines.by_ref() {
                 let Ok(m) = serde_json::from_str::<Value>(&line.unwrap_or_default()) else { continue };
-                if m["type"] != "control_request" { continue; }
+                if m["type"] != "control_request" {
+                    continue;
+                }
                 let subtype = m["request"]["subtype"].as_str().unwrap_or_default();
                 if subtype == "get_task_output" {
                     let req_id = m["request_id"].as_str().unwrap_or_default();
-                    if accumulated.is_empty() {
-                        accumulated.push_str("line 1\n");
-                    } else if !done {
-                        accumulated.push_str("line 2\n");
-                        done = true;
-                    }
+                    polls += 1;
+                    written.push_str(&format!("line {polls}\n"));
+                    let window = if polls == 3 { written["line 1\n".len()..].to_string() } else { written.clone() };
                     out(json!({
                         "type": "control_response",
-                        "response": { "subtype": "success", "request_id": req_id, "output": accumulated }
+                        "response": { "subtype": "success", "request_id": req_id, "response": {
+                            "output": window, "total_bytes": written.len(), "truncated": polls == 3 } }
                     }));
-                    if done { break; }
+                    if polls == 3 {
+                        break;
+                    }
                 } else {
                     // Any other control_request (stop, etc.): generic success.
                     out(json!({ "type": "control_response",
@@ -1869,8 +1874,7 @@ async fn daemon_polls_task_output_and_emits_chunks() {
     let call_ids: std::collections::HashSet<_> =
         chunks.iter().map(|e| e["toolCallId"].as_str().unwrap_or_default()).collect();
     assert_eq!(call_ids.len(), 1, "chunks mixed across calls: {call_ids:?}");
-    // The chunks should cover both polling responses.
+    // Every line once, in order: nothing repeated when the window rolled.
     let full: String = chunks.iter().filter_map(|e| e["chunk"].as_str()).collect();
-    assert!(full.contains("line 1"), "first chunk missing; got: {full:?}");
-    assert!(full.contains("line 2"), "second chunk missing; got: {full:?}");
+    assert_eq!(full, "line 1\nline 2\nline 3\n");
 }

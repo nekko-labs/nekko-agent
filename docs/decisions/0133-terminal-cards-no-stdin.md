@@ -5,39 +5,36 @@
 
 ## Context
 
-Issue #3783 adds a live terminal card to the transcript for each shell command an
-agent runs. A natural question: should the card allow the user to type into the
-agent's shell (stdin)?
+Issue #3783 shows each shell command an agent runs as a live terminal card in the
+transcript, and Philip asked for the card to be "interactable". Typing into the
+running command would be the most terminal-like way to do that.
 
 ## Decision
 
-The terminal card is **read-only**. `disableStdin: true` is passed to xterm.js.
-The user cannot type into the agent's shell process via the card.
+The card's terminal is **read-only** (`disableStdin`). Interacting with a running
+command means selecting and copying its output, **Stop task** or **Stop turn**,
+**Background** (Claude Code), **Share** into the composer, and **Open in a panel**
+(the chat's command log).
 
 ## Reasons
 
-1. **Safety.** The agent's shell runs with the agent's workspace permissions.
-   Injecting keystrokes from the UI would let a user (or a UI bug) interfere with
-   an in-flight tool call in unpredictable ways, potentially corrupting state.
-
-2. **Model coherence.** The model owns the tool call. It issued the command and
-   reads the result. If the user types into the shell mid-command, the model's
-   next action is based on what it asked for, not on the modified state - leading
-   to confusing divergence.
-
-3. **Complexity.** Forwarding stdin through the agent event bus to a live tool
-   call requires a new bidirectional channel (tool call is a one-shot request with
-   one result). The read-only viewer requires no new IPC at all beyond the
-   existing event bus.
-
-4. **User need is served by other means.** A user who wants to interact with a
-   shell can open the agent terminal panel (the Open action on the card), which
-   connects to the full pty.
+1. **Neither engine gives a running command an input.** Claude Code runs its own
+   Bash and PowerShell tools and offers no way to write to one; its control
+   protocol can read a task's output, stop it or move it to the background, which
+   the card uses. Nekko's own `bash` tool starts every command with stdin closed
+   (`Stdio::null()`, `crates/nekko-tools/src/bash.rs`) so a command that waits for
+   input fails instead of hanging the turn.
+2. **The model owns the call.** It issued the command and reads its result. Input
+   typed mid-command changes what the command does without the model knowing.
+3. **Safety.** Keystrokes into an agent's shell would act with the agent's
+   permissions, outside the approval flow every other action goes through.
 
 ## Alternatives considered
 
-- **Allow stdin via a separate IPC message.** Deferred. The session architecture
-  would need a `tool_stdin` control request routed into the running exec. Not
-  blocked by this decision.
-- **Show a "Paste as next message" button.** Rejected. The agent reads tool
-  results, not injected messages mid-call; the timing is wrong.
+- **Forward keystrokes for Nekko's own commands.** Would need an open stdin pipe
+  (the hang the closed stdin prevents) and a channel from the card to the running
+  exec. Not ruled out for later; it would need its own approval story.
+- **Run agent commands in a real pty the user shares.** A bigger change to how
+  tools run, and still impossible for Claude Code's own tools.
+- The user's own commands already run interactively in the chat's terminal (Run
+  on a suggested command, see `spec/chat/run-suggested-commands-in-a-terminal.md`).
