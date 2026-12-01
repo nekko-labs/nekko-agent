@@ -51,6 +51,8 @@ import { ContextAction, ContextMenu } from './ContextMenu.js';
 import { useStore, type Workspace } from '../store.js';
 import { foldWindow, growWindow, mostOverlapping, outerSide, slideWindow, type Box } from '../wallMotion.js';
 import { ChatPane } from './ChatPane.js';
+import { WallZoneNewChat } from './WallZoneNewChat.js';
+import { saveDraft } from '../composerDrafts.js';
 import { FilePane } from './FilePane.js';
 import { ExplorerPane } from './ExplorerPane.js';
 import { FocusIcon } from '../gentleface-icons.js';
@@ -630,6 +632,28 @@ export function CommandWall({
     if (kind === 'chat' || kind === 'terminal') onSelect(refId);
   };
 
+  /**
+   * The first keystroke in a zone freed by archiving (#2187): make the chat in
+   * those folders (the saved defaults when there were none), hand it what has
+   * been typed by then as its draft, open it in that zone and put the caret
+   * at the end of its message box, so typing carries on there.
+   */
+  const startInZone = async (zoneId: string, workspaceIds: string[], latest: () => string) => {
+    const refId = await onNewChat(workspaceIds.length ? { kind: 'chat', chatType: 'multimodal', workspaceIds } : undefined);
+    saveDraft(refId, { text: latest(), images: [] });
+    setState((s) => openWallPane({ ...s, activeZone: zoneId }, 'chat', refId));
+    onSelect(refId);
+    for (let i = 0; i < 60; i += 1) {
+      await new Promise((r) => requestAnimationFrame(r));
+      const box = wrapRef.current?.querySelector<HTMLElement>(`[data-wall-pane="${CSS.escape(zoneId)}"] .composer [contenteditable="true"], [data-wall-pane="${CSS.escape(zoneId)}"] .composer textarea`);
+      if (!box) continue;
+      box.focus();
+      const sel = window.getSelection();
+      if (sel && box.isContentEditable) { sel.selectAllChildren(box); sel.collapseToEnd(); }
+      return;
+    }
+  };
+
   // Clicking a zone, or anything in it, makes it the active zone.
   const activate = (paneId: string) => {
     setState((s) => (s.activeZone === paneId ? s : { ...s, activeZone: paneId }));
@@ -698,8 +722,8 @@ export function CommandWall({
 
   // What the windows' handlers need, read when they run: a window that skipped
   // a render (WallLeaf) still acts on the current wall.
-  const live = useRef({ state, aspect, setState, update, onSelect, onOpenChat, onOpenTerminal, focusWindow, addWindow, activate, dropAgent, renameZoneTo });
-  live.current = { state, aspect, setState, update, onSelect, onOpenChat, onOpenTerminal, focusWindow, addWindow, activate, dropAgent, renameZoneTo };
+  const live = useRef({ state, aspect, setState, update, onSelect, onOpenChat, onOpenTerminal, focusWindow, addWindow, activate, dropAgent, renameZoneTo, startInZone });
+  live.current = { state, aspect, setState, update, onSelect, onOpenChat, onOpenTerminal, focusWindow, addWindow, activate, dropAgent, renameZoneTo, startInZone };
   // The Focus heroes seen last keep their composer while parked, so going back
   // to one is a visibility flip; the rest park as transcripts.
   const warm = useRef<readonly string[]>([]);
@@ -937,10 +961,14 @@ export function CommandWall({
               onBlur={(e) => live.current.renameZoneTo(pane.id, e.currentTarget.value)} />
             : <span className="wall-zone-name">{pane.zone ?? 'Zone'}</span>}
         </div>}
-        {pane.kind === 'zone' ? <div className="wall-zone-empty" data-zone-empty>
-          <ZoneEmptyIllustration />
-          <p className="wall-zone-empty-title">Empty zone</p>
-          <p>Drag in an agent chat or start a new one below.</p>
+        {pane.kind === 'zone' ? <div className="wall-zone-empty" data-zone-empty data-zone-vacated={pane.vacatedBy ? '' : undefined}>
+          {pane.vacatedBy
+            ? <WallZoneNewChat key={pane.vacatedBy.chatId} workspaceIds={pane.vacatedBy.workspaceIds} onStart={(latest) => live.current.startInZone(pane.id, pane.vacatedBy!.workspaceIds, latest)} />
+            : <>
+              <ZoneEmptyIllustration />
+              <p className="wall-zone-empty-title">Empty zone</p>
+              <p>Drag in an agent chat or start a new one below.</p>
+            </>}
           <div className="wall-zone-create">
             {CREATE_OPTIONS.map(([kind, label, icon, shortcut]) => <button key={kind} type="button" className={`btn btn-ghost wall-zone-option${kind === 'chat' ? ' text-accent' : ''}`} data-zone-create={kind} aria-label={label} title={shortcut ? `${label} (${shortcut.label})` : label}
               onClick={() => { void live.current.addWindow(kind === 'terminal' ? 'terminal' : 'chat', undefined, pane.id, kind === 'image' || kind === 'video' ? kind : undefined); }}><PlusIcon className="wall-zone-plus h-3.5 w-3.5" />{icon}<span className="wall-zone-label">{label}</span>{shortcut && <kbd className="kbd wall-zone-kbd">{shortcut.label}</kbd>}</button>)}
