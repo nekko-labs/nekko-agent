@@ -35,7 +35,8 @@ impl Vault for MemVault {
 struct Fake {
     calls: Mutex<Vec<String>>,
     fail: Mutex<Vec<(String, String)>>,
-    vms: Mutex<VecDeque<u8>>,
+    /// One VM count per reading; `None` is a count that failed.
+    vms: Mutex<VecDeque<Option<u8>>>,
     proof: Mutex<Option<String>>,
     free_gb: Mutex<f64>,
     /// The Xcode copy fills the disk.
@@ -86,8 +87,10 @@ impl BuildHost for Fake {
         self.on("preflight")
     }
     async fn readings(&self) -> Readings {
+        let counted = self.vms.lock().unwrap().pop_front().unwrap_or(Some(0));
         Readings {
-            vms: self.vms.lock().unwrap().pop_front().unwrap_or(0),
+            vms: counted.unwrap_or(0),
+            vms_unknown: counted.is_none(),
             free_gb: *self.free_gb.lock().unwrap(),
             floor_gb: 25.0,
             ..Default::default()
@@ -774,7 +777,7 @@ async fn two_vms_wait_with_a_reason() {
     let rig = Rig::new();
     let fake = Fake::default();
     // Check and Download boot nothing and go ahead; Install waits.
-    fake.vms.lock().unwrap().extend([2, 2, 2, 2, 0]);
+    fake.vms.lock().unwrap().extend([2, 2, 2, 2, 0].map(Some));
     let job = rig.job(fake);
     job.build(request(Kind::Xcode)).unwrap();
     finish(&job).await;
@@ -785,13 +788,31 @@ async fn two_vms_wait_with_a_reason() {
     assert_eq!(job.status().state, ImageState::Ready);
 }
 
+/// A failed count is not zero VMs (#2385): a stage that boots a VM waits, says why, and
+/// goes on once a count reads again; stages that boot nothing are not held up.
+#[tokio::test]
+async fn an_unreadable_vm_count_waits_with_a_reason() {
+    let rig = Rig::new();
+    let fake = Fake::default();
+    // Check and Download boot nothing and go ahead on failed counts; Install waits for two.
+    fake.vms.lock().unwrap().extend([None, None, None, None, Some(0)]);
+    let job = rig.job(fake);
+    job.build(request(Kind::Xcode)).unwrap();
+    finish(&job).await;
+    let views = rig.views.lock().unwrap();
+    let waits: Vec<_> = views.iter().filter(|v| v.state == ImageState::Waiting).map(|v| v.stage).collect();
+    assert_eq!(waits, vec![Some(Stage::Install), Some(Stage::Install)]);
+    assert!(views.iter().any(|v| v.state == ImageState::Waiting && v.detail == "Cannot count this Mac's VMs"));
+    assert_eq!(job.status().state, ImageState::Ready);
+}
+
 #[tokio::test]
 async fn a_runner_vm_with_a_job_is_waited_for_by_name() {
     let rig = Rig::new();
     old_image(&rig);
     rig.slot.set_runner_vms(1);
     let fake = Fake::default();
-    fake.vms.lock().unwrap().extend([2, 2]);
+    fake.vms.lock().unwrap().extend([2, 2].map(Some));
     let job = rig.job(fake);
     job.build(request(Kind::Tools)).unwrap();
     while !rig.views.lock().unwrap().iter().any(|v| v.state == ImageState::Waiting) {
@@ -835,7 +856,7 @@ async fn the_build_holds_a_macos_place_from_its_first_vm_stage_to_its_end() {
 async fn waiting_does_not_hold_the_mac_awake() {
     let rig = Rig::new();
     let fake = Fake::default();
-    fake.vms.lock().unwrap().extend([0, 0, 0, 2, 0]);
+    fake.vms.lock().unwrap().extend([0, 0, 0, 2, 0].map(Some));
     let job = rig.job(fake);
     fail(&job, "send_xcode", "stop here");
     job.build(request(Kind::Xcode)).unwrap();
@@ -870,6 +891,10 @@ fn the_gates_wait_with_a_reason() {
     // Runner VMs still booting are not in the helper's count yet.
     let booting = Readings { vms: 0, runner_vms: 2, ..ok };
     assert!(waiting_reason(&booting, Stage::Tools).is_some());
+    // A failed count waits for a VM stage, even with our runner's VMs known to be none.
+    let unknown = Readings { vms_unknown: true, ..ok };
+    assert_eq!(waiting_reason(&unknown, Stage::Install).as_deref(), Some("Cannot count this Mac's VMs"));
+    assert_eq!(waiting_reason(&unknown, Stage::Download), None, "a download boots no VM");
     let one = Readings { vms: 1, runner_vms: 1, ..ok };
     assert_eq!(waiting_reason(&one, Stage::Tools), None, "one place is enough");
     let battery = Readings { on_battery: true, ..ok };
@@ -905,7 +930,7 @@ async fn cancel_removes_the_build_folder_and_the_password() {
     let rig = Rig::new();
     let fake = Fake::default();
     // Holds the job at a gate once Install has stored the password.
-    fake.vms.lock().unwrap().extend([0, 0, 0, 2, 2, 2, 2, 2]);
+    fake.vms.lock().unwrap().extend([0, 0, 0, 2, 2, 2, 2, 2].map(Some));
     let job = rig.job(fake);
     job.build(request(Kind::Xcode)).unwrap();
     while !job.host.called("first_boot") {
