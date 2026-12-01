@@ -27,7 +27,13 @@ describe('composer effort and suggestions', () => {
       expect(out.match(/data-composer-suggestions/g)).toHaveLength(1);
       const row = out.slice(out.indexOf('data-composer-mode-row'));
       expect(row.indexOf('data-chat-mode-button')).toBeLessThan(row.indexOf('data-composer-suggestions'));
-      expect(suggestionClasses(row)).toEqual(expect.arrayContaining(['composer-suggestions', 'ml-auto', 'shrink-0']));
+      if ('commandCenter' in props) {
+        expect(row).toMatch(/class="ml-auto [^"]*"><div class="composer-suggestions [^"]*" data-composer-suggestions=/);
+        expect(row.indexOf('class="context-bar')).toBeGreaterThan(row.indexOf('data-composer-suggestions'));
+        expect(out.match(/class="context-bar/g)).toHaveLength(1);
+      } else {
+        expect(suggestionClasses(row)).toEqual(expect.arrayContaining(['composer-suggestions', 'ml-auto', 'shrink-0']));
+      }
       // Approvals are one of Mode's options, so no separate approvals chip beside it.
       expect(out).not.toContain('data-asks-first');
       // The folder sits on this bottom row, before Mode, and no longer on the bar.
@@ -46,12 +52,14 @@ describe('composer effort and suggestions', () => {
     expect(out).not.toMatch(/<span>Effort<\/span>/);
     expect(out).not.toContain('data-composer-suggestions');
     expect(out).not.toContain('Prompt suggestions test control');
+    const row = out.slice(out.indexOf('data-composer-mode-row'));
+    expect(row.match(/class="context-bar/g)).toHaveLength(1);
   });
-  it('keeps new-chat suggestions at the right of Mode without repeating the control', () => {
+  it('keeps new-chat Suggestions between Mode and the context meter without repeating the control', () => {
     mode.expert = true;
     const out = composerBox(renderChatPane(chatSession({ messages: [] }), { commandCenter: true, cleanStart: true }));
     expect(out.match(/data-composer-suggestions/g)).toHaveLength(1);
-    expect(suggestionClasses(out)).toEqual(expect.arrayContaining(['composer-suggestions', 'ml-auto', 'shrink-0']));
+    expect(out.indexOf('class="context-bar')).toBeGreaterThan(out.indexOf('data-composer-suggestions'));
     expect(out.indexOf('data-composer-suggestions')).toBeGreaterThan(out.indexOf('data-composer-mode-row'));
     expect(out.indexOf('data-composer-suggestions')).toBeGreaterThan(out.indexOf('data-composer-action'));
   });
