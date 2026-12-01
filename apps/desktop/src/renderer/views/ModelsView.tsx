@@ -116,7 +116,7 @@ export function ModelsView({ localOnly = false }: { localOnly?: boolean }) {
   };
 
   const visible = providers.filter((p) => p.kind !== 'llamacpp' && isLocal(p.kind) === localOnly);
-  const openAdd = (kind?: ProviderSetupKind) => { setAddKind(kind); setAdding((open) => !(open && kind === addKind)); };
+  const openAdd = (kind?: ProviderSetupKind) => { setConnectedKind(undefined); setAddKind(kind); setAdding((open) => !(open && kind === addKind)); };
 
   if (firstSetup && !localOnly) return <div className="h-full overflow-y-auto"><FirstProviderSetup /></div>;
 
@@ -140,7 +140,7 @@ export function ModelsView({ localOnly = false }: { localOnly?: boolean }) {
         // Cloud providers read as families with their accounts and models (quiet surfaces).
         : <ProviderFamilies
           providers={visible}
-          onAdd={(kind) => { reveal.current = true; setAddKind(kind); setAdding(true); }}
+          onAdd={(kind) => { reveal.current = true; setConnectedKind(undefined); setAddKind(kind); setAdding(true); }}
           renderDetails={(p) => <ProviderCard provider={p} onChanged={refreshProviders} embedded />}
         />}
     </section>

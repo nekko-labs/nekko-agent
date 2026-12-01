@@ -147,7 +147,7 @@ describe('saved memory in an import (#2259)', () => {
 
 describe('who may import (#2259)', () => {
   it('keeps the import channels off a paired phone: an import reads a file on this computer', () => {
-    for (const channel of [IpcChannels.sessionsPreviewImport, IpcChannels.sessionsImport, IpcChannels.sessionsUndoImport]) {
+    for (const channel of [IpcChannels.sessionsPreviewImport, IpcChannels.sessionsImport, IpcChannels.sessionsUndoImport, IpcChannels.sessionsImportBatches]) {
       expect(phoneChannelClass(channel)).toBeNull();
     }
   });

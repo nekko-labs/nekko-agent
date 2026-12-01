@@ -73,7 +73,7 @@ export function ImportPreviewList({
             <span className="min-w-0 flex-1 truncate">{a.email ?? a.accountId}</span>
           </label>
         ))}
-        <input className="quiet-field mt-(--q-tight) w-full text-xs" data-import-account-name aria-label="Name the account" placeholder={connected.length ? 'Or name another account' : 'Name the account, e.g. Work'} maxLength={100} disabled={busy} value={pickedConnected ? '' : account} onChange={(e) => onAccount(e.target.value)} />
+        <input className="quiet-field mt-(--q-tight) w-full text-xs" data-import-account-name aria-label="Name the account" placeholder={connected.length ? 'Or name another account' : 'Name the account, e.g. Work'} maxLength={100 /* ACCOUNT_CHARS in crates/nekkod/src/import.rs */} disabled={busy} value={pickedConnected ? '' : account} onChange={(e) => onAccount(e.target.value)} />
       </fieldset>}
 
       <div className="mt-(--q-inline) flex gap-2">
@@ -189,7 +189,8 @@ export function ImportChats() {
     setFailure(out.failure);
     if (out.receipt) setFile(null);
     setBusy(false);
-    await Promise.all([refreshSessions(), loadBatches()]);
+    // The import is done either way; a list that can't refresh now catches up on its next load.
+    await Promise.all([refreshSessions(), loadBatches()]).catch(() => undefined);
   };
 
   const apply = () => {
@@ -241,13 +242,13 @@ export function ImportChats() {
 
 /** Once a provider is connected: offer to bring that assistant's chats in (Q5). Nothing for a
  *  provider with no export to bring. */
-export function ImportOffer({ kind }: { kind: string }) {
+export function ImportOffer({ kind, before }: { kind: string; before?: () => Promise<unknown> }) {
   const name = importOfferFor(kind);
   if (!name) return null;
 
   return (
     <p className="import-enter mt-(--q-inline) text-xs text-ink-soft">
-      <button type="button" className="btn btn-ghost py-1 text-xs" data-import-offer={kind} onClick={() => openSettingsGroup('import-chats')}>Import your {name} chats</button>
+      <button type="button" className="btn btn-ghost py-1 text-xs" data-import-offer={kind} onClick={() => { void (before?.() ?? Promise.resolve()).catch(() => undefined).then(() => openSettingsGroup('import-chats')); }}>Import your {name} chats</button>
     </p>
   );
 }

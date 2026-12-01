@@ -20,7 +20,7 @@ Left out and counted on the receipt: attachments and uploads, tool steps and rea
 
 Read and search it. An imported chat is read-only history: you can't reply in it. To carry on, choose **Continue in a new chat**, which copies it into a chat you can reply in. With a Claude Agent model the new chat doesn't yet see the earlier messages.
 
-Imported chats sync like your other chats. Your other computers and phones get them as read-only history.
+Imported chats sync like your other chats. Your other computers and phones get synced copies as read-only history. A phone connected straight to this computer still shows a reply box on an imported chat, and sending is refused.
 
 ## Can I undo an import?
 
