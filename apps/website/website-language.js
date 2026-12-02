@@ -117,7 +117,7 @@
     const toggle = doc.createElement('summary');
     toggle.setAttribute('aria-label', language);
     toggle.title = `${language}: ${name}`;
-    toggle.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>';
+    toggle.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65"><path stroke-linecap="round" stroke-linejoin="round" d="M2 5h12M7 2h1m2 3c0 5-3 8-7 10m2-7c1 3 3 5 6 6m1 8 5-11 5 11m-8.5-3h7"/></svg>';
 
     const options = doc.createElement('div');
     options.className = 'website-language-options';

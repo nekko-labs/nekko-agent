@@ -45,6 +45,7 @@ class FakeElement {
   getAttribute(name) { if (name === 'id') return this.id || null; if (name === 'class') return this.className || null; return this.attributes.get(name) ?? null; }
   addEventListener(name, fn) { this.listeners.set(name, fn); }
   focus() { this.focused = true; }
+  contains(node) { return node === this || this.children.some((child) => child.contains(node)); }
   closest(selector) {
     let node = this;
     while (node) {
@@ -153,31 +154,38 @@ test('all public pages use one consent controller and no Vercel Analytics loader
   for (const page of staticPages) {
     const html = read(`apps/website/${page}`);
     assert.match(html, /analytics-config\.js\?v=1/, page);
-    assert.match(html, /analytics\.js\?v=4/, page);
+    assert.match(html, /analytics\.js\?v=5/, page);
     assert.doesNotMatch(html, /_vercel\/insights|window\.vaq?\s*=/, page);
   }
   const generated = build();
   for (const [path, body] of generated) {
     if (!path.endsWith('.html')) continue;
     assert.match(String(body), /analytics-config\.js\?v=1/, path);
-    assert.match(String(body), /analytics\.js\?v=4/, path);
+    assert.match(String(body), /analytics\.js\?v=5/, path);
     assert.doesNotMatch(String(body), /_vercel\/insights|window\.vaq?\s*=/, path);
   }
   const design = read('scripts/design-system/page.html');
-  assert.match(design, /analytics\.js\?v=4/);
+  assert.match(design, /analytics\.js\?v=5/);
   assert.doesNotMatch(design, /_vercel\/insights|window\.vaq?\s*=/);
 });
 
-test('undecided visitors get equal reject and allow controls without loading PostHog', () => {
+test('undecided visitors get Keep off and an explicit primary opt-in without loading PostHog', () => {
   const page = runAnalytics();
   assert.equal(page.window.NekkoAnalytics.choice(), 'undecided');
   assert.equal(page.document.insertedScripts.length, 1, 'only the test anchor script exists');
-  assert.equal(page.root.querySelector('[data-privacy-copy]').textContent, 'We never sell or share this data for advertising.');
+  assert.match(page.root.querySelector('[data-privacy-copy]').textContent, /Optional analytics.*never sell or share this data for advertising/);
   assert.equal(page.root.querySelector('[data-privacy-note]').hidden, true);
   const actions = page.root.querySelector('[data-privacy-actions]');
-  assert.deepEqual(actions.children.map((button) => button.textContent), ['Reject analytics', 'Allow analytics']);
-  assert.ok(actions.children.every((button) => button.className === 'privacy-choice'));
+  assert.deepEqual(actions.children.map((button) => button.textContent), ['Keep off', 'Yes, enable analytics']);
+  assert.deepEqual(actions.children.map((button) => button.className), ['privacy-choice', 'privacy-choice privacy-choice-primary']);
   assert.equal(page.root.querySelector('.privacy-panel').hidden, false);
+  actions.children[0].listeners.get('click')();
+  assert.equal(page.window.NekkoAnalytics.choice(), 'rejected');
+  assert.equal(page.document.insertedScripts.length, 1);
+  page.window.NekkoAnalytics.open();
+  actions.children[1].listeners.get('click')();
+  assert.equal(page.window.NekkoAnalytics.choice(), 'accepted');
+  assert.equal(page.document.insertedScripts.length, 2);
 });
 
 test('acceptance initializes minimized sessions and vitals, marks consent, and drops revoked events', () => {
@@ -294,7 +302,13 @@ test('GPC and DNT override stored acceptance without loading the SDK', () => {
     assert.equal(page.window.NekkoAnalytics.choice(), 'signal');
     assert.equal(page.document.insertedScripts.length, 1);
     assert.equal(page.localStorage.getItem('ph_old_identity'), null);
-    assert.match(page.root.querySelector('[data-privacy-copy]').textContent, /keep analytics off/);
+    assert.equal(page.root.querySelector('[data-privacy-title]').textContent, 'Your privacy setting is respected');
+    assert.match(page.root.querySelector('[data-privacy-copy]').textContent, /kept them off/);
+    assert.deepEqual(page.root.querySelector('[data-privacy-actions]').children.map((button) => button.textContent), ['Got it']);
+    const undecided = runAnalytics(signal);
+    undecided.window.NekkoAnalytics.accept();
+    assert.equal(undecided.localStorage.getItem('nekko-website-analytics-consent-v1'), null);
+    assert.equal(undecided.document.insertedScripts.length, 1);
   }
 });
 
@@ -370,7 +384,7 @@ test('real PostHog SDK emits marked sanitized vitals and handles reacceptance pl
   );
   const testPage = '<!doctype html><html><head><meta charset="utf-8"><title>Analytics test</title></head><body>' +
     '<main><a href="/privacy" data-cta="privacy">Privacy</a></main>' +
-    '<script src="/analytics-config.js?v=1" defer></script><script src="/analytics.js?v=4" defer></script>' +
+    '<script src="/analytics-config.js?v=1" defer></script><script src="/analytics.js?v=5" defer></script>' +
     '</body></html>';
 
   async function routedContext({ gpc = false, accepted = false } = {}) {
@@ -433,7 +447,7 @@ test('real PostHog SDK emits marked sanitized vitals and handles reacceptance pl
   assert.equal(run.traffic.assets.length, 0, 'SDK is not requested before consent');
   assert.equal(run.traffic.ingest.length, 0, 'no ingestion request is made before consent');
 
-  await page.getByRole('button', { name: 'Allow analytics' }).click();
+  await page.getByRole('button', { name: 'Yes, enable analytics' }).click();
   try {
     await waitFor(() => eventsFrom(run.traffic).filter((event) => event.event === '$pageview').length >= 1, 'first real SDK pageview');
     await waitFor(() => run.traffic.assets.some((url) => /web-vitals[^/]*\.js/.test(new URL(url).pathname)), 'web-vitals SDK extension');
