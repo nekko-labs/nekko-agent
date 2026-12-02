@@ -122,7 +122,7 @@ def main() -> None:
     ap.add_argument("--skip-hash", action="store_true")
     ap.add_argument("--name", default="")
     ap.add_argument("--edit-extra", default="{}",
-                    help='JSON merged into the code-edit request, e.g. '{"reasoning_effort": "none"}' for Ollama')
+                    help="JSON merged into the code-edit request, e.g. {\"reasoning_effort\": \"none\"} for Ollama")
     args = ap.parse_args()
 
     m = rt.MODELS[args.model]
