@@ -27,6 +27,8 @@ import type { SubscriptionLimits } from './limits.js';
 export type ModelBlockReason =
   /** A provider usage window is spent; it comes back on its own. */
   | 'rate-limited'
+  /** The provider said this model needs usage credits the account lacks. */
+  | 'needs-credits'
   /** The signed-in plan (or key tier) doesn't include this model. */
   | 'plan'
   /** A local server knows the model but hasn't downloaded it. */
@@ -51,6 +53,7 @@ export const READY: ModelAvailability = { status: 'ready' };
 export function blockLabel(a: ModelAvailability): string {
   switch (a.reason) {
     case 'rate-limited': return 'Limit reached';
+    case 'needs-credits': return 'Needs usage credits';
     case 'plan': return 'Not in your plan';
     case 'not-installed': return 'Not downloaded';
     case 'signed-out': return 'Signed out';
@@ -112,6 +115,14 @@ export function resolveModelAvailability(input: {
       reason: 'rate-limited',
       resetAt: spent.resetAt || undefined,
       detail: `Your ${spent.label} limit is used up${when ? `, it resets ${when}` : ''}.`,
+    };
+  }
+
+  if (limits?.needsCredits?.some((n) => windowCoversModel({ scope: 'model', modelFamily: n.modelFamily }, model.id))) {
+    return {
+      status: 'blocked',
+      reason: 'needs-credits',
+      detail: 'Your account has no usage credits left for it.',
     };
   }
 
