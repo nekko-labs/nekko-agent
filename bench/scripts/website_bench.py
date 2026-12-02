@@ -112,7 +112,7 @@ def stream(ep: rt.Endpoint, prompt: str, max_tokens: int, power: Power) -> dict:
                                  headers={"Content-Type": "application/json"})
     t0 = time.perf_counter()
     first = last = None
-    chunks, usage, text = 0, None, ""
+    chunks, usage, text, finish = 0, None, "", None
     with urllib.request.urlopen(req, timeout=1800) as r:
         for raw in r:
             line = raw.decode("utf-8", "replace").strip()
@@ -124,6 +124,7 @@ def stream(ep: rt.Endpoint, prompt: str, max_tokens: int, power: Power) -> dict:
             ev = json.loads(payload)
             usage = ev.get("usage") or usage
             for ch in ev.get("choices") or []:
+                finish = ch.get("finish_reason") or finish
                 d = ch.get("delta") or {}
                 piece = d.get("content") or d.get("reasoning_content") or d.get("reasoning") or ""
                 if piece:
@@ -145,6 +146,8 @@ def stream(ep: rt.Endpoint, prompt: str, max_tokens: int, power: Power) -> dict:
         "starts_with_code": text.lstrip().startswith("```"),
         "html_closed": "</html>" in text.lower(),
         "chars": len(text),
+        "finish": finish,
+        "text": text,
     }
 
 
@@ -182,11 +185,15 @@ def main() -> None:
                 stream(ep, "Say hi.", 8, power)  # warmup, unlike any measured prompt
                 runs = []
                 for i, product in enumerate(PRODUCTS):
-                    r = stream(ep, website_prompt(product), 8192, power) | {"workload": "website", "i": i}
+                    # A full site runs about 12,000 tokens (Qwen3.8-27B, 2026-12-02); 8192 cut every one short.
+                    r = stream(ep, website_prompt(product), 20000, power) | {"workload": "website", "i": i}
                     runs.append(r)
                 for i, chat in enumerate(CHATS):
                     r = stream(ep, chat, 128, power) | {"workload": "chat", "i": i}
                     runs.append(r)
+                (out / f"replies-{name}.json").write_text(
+                    json.dumps([{"workload": r["workload"], "i": r["i"], "text": r.pop("text")} for r in runs], indent=1),
+                    encoding="utf-8")
                 for r in runs:
                     if r["joules"] is not None and rec["idle_w"]:
                         r["joules_above_idle"] = round(r["joules"] - rec["idle_w"] * r["wall_s"], 1)
