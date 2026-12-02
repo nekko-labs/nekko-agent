@@ -269,11 +269,9 @@
   .monitors-dock .monitors-dock__signin .btn-primary:hover:not(:disabled) { border: 0; border-radius: 10px; padding: 4px 16px; background: var(--accent); color: var(--on-accent); font-weight: 600; }
 }
 /* A long account email truncates rather than widening the panel. */
-/* Utilization: each provider leads with its logo tile, smaller than the Models page's. */
+/* Utilization: each provider leads with its bare logo in the text colour, no brand tile behind it. */
 .monitors-dock__provider-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.monitors-dock__provider-head .provider-mark-tile { width: 20px; height: 20px; border-radius: 6px; }
-.monitors-dock__provider-head .provider-mark img { width: 13px; height: 13px; }
-.monitors-dock__provider-head .provider-mark > span { font-size: var(--text-2xs); }
+.monitors-dock__provider-head .provider-mark-inline { width: 16px; height: 16px; }
 .monitors-dock__provider-name { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .monitors-dock__account { font-weight: 400; color: var(--ink-faint); }
 /* Local models: one compact row per model, its name left and its actions right; space, not rules, between rows. */
