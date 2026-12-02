@@ -21,6 +21,7 @@ use nekko_tools::path::native as path;
 use regress::Regex;
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, OnceLock};
 use std::time::SystemTime;
 
@@ -73,7 +74,8 @@ pub fn model_modality(
         ) {
             return "audio";
         }
-        if test(regex!(r"draft|eagle|medusa|lookahead|speculative"), arch) {
+        // A DFlash drafter's GGUF says `dflash`, with no "draft" in it.
+        if test(regex!(r"draft|dflash|eagle|medusa|lookahead|speculative"), arch) {
             return "draft";
         }
         if test(embedding_archs(), arch) {
@@ -209,6 +211,9 @@ pub struct LibraryConfig {
     pub folders: Vec<Value>,
     /// Whether MLX rows can run here (an Apple Silicon Mac).
     pub mlx_runnable: bool,
+    /// The platform (`darwin`, `linux`, `win32`) when AirLLM runs here; Hugging
+    /// Face safetensors folders are listed only then.
+    pub airllm: Option<String>,
     /// `Date.now()`, for new rows.
     pub now: f64,
 }
@@ -257,7 +262,9 @@ fn scan_folder(root: &Root) -> Vec<String> {
             }
             if entry.is_dir && depth < max {
                 walk(&full, depth + 1, max, out);
-            } else if entry.is_file && ends_gguf(&entry.name) {
+            } else if ends_gguf(&entry.name)
+                && (entry.is_file || (Path::new(&full).is_file() && hf_snapshot_repo(&full).is_some()))
+            {
                 out.push(full);
             }
         }
@@ -404,10 +411,39 @@ fn add_kv_layout(stored: &mut Map<String, Value>, p: &str) -> bool {
     changed
 }
 
+/// An index row may have been recorded during an incomplete download or by an
+/// older reader. Retry once per file version, without rereading unchanged bad
+/// headers on every poll. Successful recovery retains the existing row ID.
+fn recover_unreadable(root: &Root, p: &str, name: Option<&str>, row: &mut Map<String, Value>, now: f64) -> bool {
+    if row.get("readable") != Some(&Value::Bool(false)) {
+        return false;
+    }
+    type FileVersion = (u64, Option<SystemTime>);
+    static FAILED: LazyLock<Mutex<HashMap<String, FileVersion>>> = LazyLock::new(Default::default);
+    let Ok(meta) = std::fs::metadata(p) else { return false };
+    let version = (meta.len(), meta.modified().ok());
+    if FAILED.lock().is_ok_and(|failed| failed.get(p) == Some(&version)) {
+        return false;
+    }
+    let Some(meta) = gguf::read_metadata(p) else {
+        if let Ok(mut failed) = FAILED.lock() {
+            failed.insert(p.to_string(), version);
+        }
+        return false;
+    };
+    if let Ok(mut failed) = FAILED.lock() {
+        failed.remove(p);
+    }
+    let fresh = describe_with(root, p, name, Some(&meta), now);
+    row.extend(fresh.into_iter().filter(|(key, _)| !matches!(key.as_str(), "id" | "addedAt")));
+    true
+}
+
 /// Which header checks a stored row has been through. Bump it when a check is
-/// added (an unknown tensor type and a minimum engine build are the first):
+/// added (an unknown tensor type and a minimum engine build are the first, an
+/// MTP head the third):
 /// rows below it are read once more, and then carry the answer in the index.
-const HEADER_CHECKS: u64 = 1;
+const HEADER_CHECKS: u64 = 3;
 
 /// A row described before the header checks existed (or before the latest one)
 /// gets their answers once, from its header, and is marked so it is not read
@@ -443,7 +479,149 @@ fn refresh_header_checks(stored: &mut Map<String, Value>, p: &str) -> bool {
 fn put_header_checks(row: &mut Map<String, Value>, meta: &GgufMetadata) {
     assign(row, "unknownWeightType", meta.unknown_weight_type.map(|t| num(f64::from(t))));
     assign(row, "minEngineBuild", meta.min_engine_build.map(|b| num(f64::from(b))));
+    assign(row, "mtpLayers", meta.mtp_layers.map(num));
+    assign(row, "companion", meta.lora.then(|| lora_companion(meta.adapter_base_repo.as_deref())));
+    assign(row, "dependentWeights", (meta.dependent_adapter && !meta.lora).then_some(json!(true)));
+    assign(row, "loraBaseRepo", meta.source_repo.as_ref().filter(|_| !meta.dependent_adapter).map(|r| json!(r)));
     row.insert("headerChecks".into(), num(HEADER_CHECKS as f64));
+}
+
+fn lora_companion(base_repo: Option<&str>) -> Value {
+    match base_repo {
+        Some(repo) => json!({ "kind": "lora", "baseRepo": repo }),
+        None => json!({ "kind": "lora" }),
+    }
+}
+
+pub(crate) fn dependent_weights(model: &Value) -> bool {
+    model.get("companion").is_some_and(Value::is_object) || model["dependentWeights"] == true
+}
+
+/// A file may have changed since its index row was written. Do not turn
+/// adapter weights into a standalone launch just because the row is stale.
+pub(crate) fn gguf_is_dependent_now(model: &Value) -> bool {
+    model["path"]
+        .as_str()
+        .is_some_and(|p| Path::new(p).is_file() && gguf::read_metadata(p).is_some_and(|m| m.dependent_adapter))
+}
+
+pub(crate) fn validate_lora_pair(base: &Value, adapter: &Value) -> Result<String, String> {
+    let gguf = |m: &Value| m["format"].is_null() || m["format"] == "gguf";
+    if !gguf(base) || !gguf(adapter) {
+        return Err(
+            "LoRA pairing is supported only for GGUF with llama.cpp; MLX adapters cannot be loaded here.".into()
+        );
+    }
+    if dependent_weights(base)
+        || !matches!(base["modality"].as_str(), Some("chat" | "vision" | "embedding"))
+        || adapter.pointer("/companion/kind").and_then(Value::as_str) != Some("lora")
+    {
+        return Err("Choose a standalone GGUF base and a GGUF LoRA adapter from the library.".into());
+    }
+    let read = |m: &Value| {
+        let p = m["path"].as_str()?;
+        let file = Path::new(p);
+        if !file.is_absolute() || !ends_gguf(p) || !file.is_file() {
+            return None;
+        }
+        gguf::read_metadata(p).map(|meta| (p.to_string(), meta))
+    };
+    let Some((base_path, base_meta)) = read(base) else { return Err("The base GGUF is not readable.".into()) };
+    let Some((adapter_path, adapter_meta)) = read(adapter) else {
+        return Err("The adapter GGUF is not readable.".into());
+    };
+    if base_meta.dependent_adapter
+        || !adapter_meta.lora
+        || Path::new(&base_path).canonicalize().ok() == Path::new(&adapter_path).canonicalize().ok()
+        || test(regex!(r"-\d{5}-of-\d{5}\.gguf$"), &adapter_path)
+    {
+        return Err("A LoRA load requires one standalone base file and one distinct, unsplit LoRA adapter file.".into());
+    }
+    let expected = adapter_meta
+        .adapter_base_repo
+        .as_deref()
+        .filter(|repo| adapter.pointer("/companion/baseRepo").and_then(Value::as_str) == Some(*repo));
+    let actual = base_meta.source_repo.as_deref().or_else(|| {
+        (base["loraBaseRepoFromLayout"] == true)
+            .then(|| base["loraBaseRepo"].as_str().and_then(gguf::repo_id))
+            .flatten()
+    });
+    match (expected, actual) {
+        (Some(expected), Some(actual)) if expected == actual => {}
+        (Some(expected), Some(actual)) => {
+            return Err(format!("This adapter requires the exact base repository {expected}, not {actual}."));
+        }
+        _ => return Err("Cannot verify the exact base repository for this LoRA pair.".into()),
+    }
+    if base_meta.architecture.is_none() || base_meta.architecture != adapter_meta.architecture {
+        return Err("The GGUF LoRA adapter and base architectures do not match.".into());
+    }
+    if adapter_meta.unknown_weight_type.is_some() {
+        return Err("This LoRA adapter uses a weight type not supported by stock llama.cpp.".into());
+    }
+    Ok(adapter_path)
+}
+
+/// Managed downloads and HF snapshots encode the distribution repository, not
+/// a guess from the filename, model title or a third-party library's index.
+fn layout_repo(root: &Root, p: &str) -> Option<String> {
+    if root.is_ollama() {
+        return None;
+    }
+    let parts = rel_parts(&root.path, p);
+    let parts: Vec<_> = parts.iter().map(String::as_str).collect();
+    if let [kind, dir, _] = parts.as_slice()
+        && root.managed
+        && matches!(*kind, "chat" | "vision" | "embedding" | "image" | "audio" | "draft" | "unknown")
+    {
+        let (owner, repo) = dir.split_once('_')?;
+        // The managed folder scheme replaces the original slash with '_'.
+        // Do not reverse an encoding with more than one possible split.
+        if repo.contains('_')
+            || !Path::new(p)
+                .canonicalize()
+                .ok()?
+                .starts_with(Path::new(&root.path).join(kind).join(dir).canonicalize().ok()?)
+        {
+            return None;
+        }
+        let id = format!("{owner}/{repo}");
+        return gguf::repo_id(&id).map(str::to_string);
+    }
+    hf_snapshot_repo(p)
+}
+
+fn hf_snapshot_repo(p: &str) -> Option<String> {
+    let file = Path::new(p);
+    let snapshot = file.parent()?;
+    let snapshots = snapshot.parent()?;
+    let cache = snapshots.parent()?;
+    if snapshots.file_name()?.to_str()? != "snapshots" {
+        return None;
+    }
+    let revision = snapshot.file_name()?.to_str()?;
+    if revision.len() != 40 || !revision.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let resolved = file.canonicalize().ok()?;
+    if !resolved.starts_with(snapshot.canonicalize().ok()?) && !resolved.starts_with(cache.join("blobs")) {
+        return None;
+    }
+    let (owner, repo) = cache.file_name()?.to_str()?.strip_prefix("models--")?.split_once("--")?;
+    let id = format!("{owner}/{repo}");
+    gguf::repo_id(&id).map(str::to_string)
+}
+
+fn add_layout_repo(row: &mut Map<String, Value>, root: &Root, p: &str) {
+    if !row.contains_key("loraBaseRepo")
+        && row.get("readable") == Some(&json!(true))
+        && !row.contains_key("companion")
+        && !row.contains_key("dependentWeights")
+        && let Some(repo) = layout_repo(root, p)
+    {
+        row.insert("loraBaseRepo".into(), json!(repo));
+        row.insert("loraBaseRepoFromLayout".into(), json!(true));
+    }
 }
 
 /// Rows indexed when an unknown `general.file_type` was shown as `type 143`:
@@ -523,6 +701,7 @@ pub struct OllamaModel {
     pub name: String,
     pub path: String,
     pub size: f64,
+    manifest: String,
 }
 
 /// Every model in an Ollama store, read from its manifests (`listOllamaModels`).
@@ -565,7 +744,7 @@ pub fn list_ollama(root: &str) -> Vec<OllamaModel> {
         if size == 0.0 {
             continue;
         }
-        out.push(OllamaModel { name: ollama_name(&manifest_root, &file), path: blob, size });
+        out.push(OllamaModel { name: ollama_name(&manifest_root, &file), path: blob, size, manifest: file });
     }
     out.sort_by(|a, b| nekko_js::locale_compare(&a.name, &b.name));
     out
@@ -593,6 +772,12 @@ fn read_json(p: &str) -> Option<Value> {
     serde_json::from_str(&String::from_utf8_lossy(&bytes)).ok().map(nekko_js::js_order)
 }
 
+/// A model that is a folder of safetensors (MLX, or a Hugging Face checkpoint
+/// for AirLLM) rather than a GGUF file: none of the llama.cpp rules apply.
+pub fn folder_model(model: &Value) -> bool {
+    matches!(model.get("format").and_then(Value::as_str), Some("mlx" | "safetensors"))
+}
+
 /* ------------------------------------------------------------------- MLX */
 
 /// What an MLX model folder is (`MlxModelInfo`).
@@ -602,6 +787,12 @@ pub struct MlxInfo {
     pub max_context: Option<Value>,
     pub kv_bytes_per_token: Option<u64>,
     pub vision: bool,
+    pub dflash2: bool,
+    /// A plain Hugging Face transformers checkpoint (not MLX), for AirLLM.
+    pub transformers: bool,
+    pub layers: Option<Value>,
+    companion: Option<Value>,
+    dependent_weights: bool,
     pub size: f64,
 }
 
@@ -640,8 +831,9 @@ fn mlx_kv_bytes_per_token(config: &Value) -> Option<u64> {
 }
 
 /// Whether a directory is an MLX model, and what it is (`readMlxModel`): a
-/// `config.json` beside `.safetensors` weights, plus MLX's quantization block
-/// or `mlx` in the folder's or its publisher's name.
+/// `config.json` beside `.safetensors` weights, plus MLX's quantization block,
+/// `mlx` in the folder/publisher name, or the DFlash2 draft architecture that
+/// mlx-vlm can load directly.
 pub fn read_mlx_model(dir: &str) -> Option<MlxInfo> {
     let entries: Vec<String> = std::fs::read_dir(dir)
         .ok()?
@@ -649,6 +841,28 @@ pub fn read_mlx_model(dir: &str) -> Option<MlxInfo> {
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .collect();
     let weights: Vec<&String> = entries.iter().filter(|e| lower(e).ends_with(".safetensors")).collect();
+    let adapter_config = path::join(&[dir, "adapter_config.json"]);
+    let adapter_weights =
+        weights.iter().any(|w| matches!(lower(w).as_str(), "adapters.safetensors" | "adapter_model.safetensors"));
+    if adapter_weights || (!weights.is_empty() && Path::new(&adapter_config).is_file()) {
+        let config = read_json(&adapter_config).unwrap_or_default();
+        let kind = config["fine_tune_type"].as_str().or_else(|| config["peft_type"].as_str());
+        let lora = kind.map_or(adapter_weights, |k| k.eq_ignore_ascii_case("lora"));
+        let base_repo = config["base_model_name_or_path"].as_str().and_then(gguf::repo_id);
+        return Some(MlxInfo {
+            architecture: None,
+            quantization: None,
+            max_context: None,
+            kv_bytes_per_token: None,
+            vision: false,
+            dflash2: false,
+            transformers: false,
+            layers: None,
+            companion: lora.then(|| lora_companion(base_repo)),
+            dependent_weights: !lora,
+            size: weights.iter().map(|w| size_of(&path::join(&[dir, w]))).sum(),
+        });
+    }
     if !entries.iter().any(|e| e == "config.json") || weights.is_empty() {
         return None;
     }
@@ -665,7 +879,12 @@ pub fn read_mlx_model(dir: &str) -> Option<MlxInfo> {
     });
     let near: Vec<&str> = dir.split(['\\', '/']).filter(|s| !s.is_empty()).collect();
     let near = near[near.len().saturating_sub(2)..].join("/");
-    if !mlx_quant && !test(regex!("mlx"), &near) {
+    let dflash2 = is_dflash2_config(&config);
+    let mlx = dflash2 || mlx_quant || test(regex!("mlx"), &near);
+    let causal_lm = field(&config, "architectures")
+        .and_then(|a| a.as_array().cloned())
+        .is_some_and(|a| a.iter().any(|x| x.as_str().is_some_and(|x| x.ends_with("ForCausalLM"))));
+    if !mlx && !causal_lm {
         return None;
     }
     let size = weights.iter().map(|w| size_of(&path::join(&[dir, w]))).sum();
@@ -687,16 +906,84 @@ pub fn read_mlx_model(dir: &str) -> Option<MlxInfo> {
         max_context: max.filter(Value::is_number),
         kv_bytes_per_token: mlx_kv_bytes_per_token(&config),
         vision: nekko_js::truthy(field(&config, "vision_config").as_ref()),
+        dflash2,
+        transformers: !mlx,
+        layers: field(&config, "num_hidden_layers")
+            .filter(Value::is_number)
+            .or_else(|| field(&text, "num_hidden_layers").filter(Value::is_number)),
+        companion: None,
+        dependent_weights: false,
         size,
     })
+}
+
+fn is_dflash2_config(config: &Value) -> bool {
+    config.get("model_type").and_then(Value::as_str) == Some("dflash2")
+        || config
+            .get("architectures")
+            .and_then(Value::as_array)
+            .is_some_and(|a| a.iter().any(|v| v == "DFlash2DraftModel"))
+}
+
+/// Only the published stock Qwen3.8-27B pair is supported. The target shares
+/// its architecture with other Qwen releases, so require a stock checkpoint
+/// directory/repo name as well as the geometry specified by the head.
+pub(crate) fn validate_mlx_dflash2_pair(target: &str, draft: &str) -> bool {
+    let target_path = std::path::Path::new(target);
+    let stock = |name: &str| {
+        matches!(
+            name,
+            "Qwen3.8-27B" | "Qwen3.8-27B-4bit" | "Qwen3.8-27B-8bit" | "Qwen3.8-27B-MLX-8bit" | "Qwen3.8-27B-bf16"
+        )
+    };
+    let named_stock = target_path.file_name().and_then(|n| n.to_str()).is_some_and(|name| {
+        // Managed downloads use `<owner>_<repo>` instead of `<owner>/<repo>`.
+        stock(name.strip_prefix("mlx-community_").unwrap_or(name))
+    }) || target_path
+        .parent()
+        .filter(|p| p.ends_with("snapshots"))
+        .and_then(|p| p.parent())
+        .and_then(|p| p.file_name())
+        .and_then(|n| n.to_str())
+        .and_then(|n| n.strip_prefix("models--mlx-community--"))
+        .is_some_and(stock);
+    let (Some(target), Some(draft)) =
+        (read_json(&path::join(&[target, "config.json"])), read_json(&path::join(&[draft, "config.json"])))
+    else {
+        return false;
+    };
+    let text = &target["text_config"];
+    let head = &draft["dflash_config"];
+    named_stock
+        && target["model_type"] == "qwen3_5"
+        && target["vision_config"].is_object()
+        && text["hidden_size"] == 5120
+        && text["num_hidden_layers"] == 64
+        && text["vocab_size"] == 248320
+        && is_dflash2_config(&draft)
+        && draft["hidden_size"] == text["hidden_size"]
+        && draft["num_target_layers"] == text["num_hidden_layers"]
+        && draft["vocab_size"] == text["vocab_size"]
+        && head["target_layer_ids"] == json!([5, 19, 33, 47, 61])
+        && head["mask_token_id"] == 248070
+        && head["block_size"] == 8
+        && head["conv_kernel_size"] == 2
+        && head["conv_group_size"] == 16
+        && head["selector_rank"] == 256
+        && head["selector_top_k"] == 16
 }
 
 /// MLX model folders under one root; a folder that is a model is not descended into.
 fn scan_mlx_folder(root: &Root) -> Vec<(String, MlxInfo)> {
     fn walk(dir: &str, depth: u32, max: u32, out: &mut Vec<(String, MlxInfo)>) {
         let Ok(entries) = nodefs::read_dir(dir) else { return };
-        if entries.iter().any(|e| e.is_file && e.name == "config.json")
-            && let Some(info) = read_mlx_model(dir)
+        if entries.iter().any(|e| {
+            e.is_file
+                && matches!(
+                    e.name.as_str(),
+                    "config.json" | "adapter_config.json" | "adapters.safetensors" | "adapter_model.safetensors"
+                )
+        }) && let Some(info) = read_mlx_model(dir)
         {
             out.push((dir.to_string(), info));
             return;
@@ -781,6 +1068,24 @@ pub fn list(cfg: &LibraryConfig) -> Result<Vec<Value>, String> {
         }
     }
     let roots = cfg.roots();
+    let primary = &roots[0];
+    // File imports adopt the file in place. They have a primary index row
+    // but are not found by walking the managed models folder.
+    let mut imports: Vec<_> = by_file
+        .iter()
+        .filter(|(file, stored)| {
+            stored.get("folderId") == Some(&primary.id)
+                && ends_gguf(file)
+                && !later_shard(file)
+                && !is_projector(file)
+                && {
+                    let rel = path::relative(&primary.path, file);
+                    std::path::Path::new(&rel).is_absolute() || rel.split(SEP).next() == Some("..")
+                }
+        })
+        .map(|(file, _)| (file.clone(), None))
+        .collect();
+    imports.sort();
     let mut out: Vec<Map<String, Value>> = Vec::new();
     let mut seen_ids: HashSet<String> = HashSet::new();
     let mut seen_paths: HashSet<String> = HashSet::new();
@@ -814,11 +1119,14 @@ pub fn list(cfg: &LibraryConfig) -> Result<Vec<Value>, String> {
     }
 
     for root in &roots {
-        let files: Vec<(String, Option<String>)> = if root.is_ollama() {
+        let mut files: Vec<(String, Option<String>)> = if root.is_ollama() {
             list_ollama(&root.path).into_iter().map(|m| (m.path, Some(m.name))).collect()
         } else {
             scan_folder(root).into_iter().filter(|p| !later_shard(p) && !is_projector(p)).map(|p| (p, None)).collect()
         };
+        if root.managed {
+            files.append(&mut imports);
+        }
         for (p, name) in files {
             if seen_paths.contains(&lower(&p)) {
                 continue;
@@ -829,7 +1137,11 @@ pub fn list(cfg: &LibraryConfig) -> Result<Vec<Value>, String> {
             }
             seen_paths.insert(lower(&p));
             let mut stored = match by_file.get(&p) {
-                Some(s) if s.get("folderId") == Some(&root.id) => s.clone(),
+                Some(s) if s.get("folderId") == Some(&root.id) => {
+                    let mut cached = s.clone();
+                    dirty |= recover_unreadable(root, &p, name.as_deref(), &mut cached, cfg.now);
+                    cached
+                }
                 _ => {
                     dirty = true;
                     describe(root, &p, name.as_deref(), cfg.now)
@@ -844,6 +1156,7 @@ pub fn list(cfg: &LibraryConfig) -> Result<Vec<Value>, String> {
             let mut row = stored;
             // Index bookkeeping, not a fact about the model.
             row.shift_remove("headerChecks");
+            add_layout_repo(&mut row, root, &p);
             row.insert("path".into(), json!(p));
             row.insert("sizeBytes".into(), num(size));
             row.insert("managed".into(), json!(root.managed));
@@ -859,6 +1172,9 @@ pub fn list(cfg: &LibraryConfig) -> Result<Vec<Value>, String> {
             continue;
         }
         for (dir, info) in scan_mlx_folder(root) {
+            if info.transformers && cfg.airllm.is_none() {
+                continue;
+            }
             if !seen_paths.insert(lower(&dir)) {
                 continue;
             }
@@ -870,7 +1186,7 @@ pub fn list(cfg: &LibraryConfig) -> Result<Vec<Value>, String> {
                     m.insert("id".into(), json!(id_for(root, &dir)));
                     m.insert("name".into(), json!(path::basename(&dir)));
                     m.insert("file".into(), json!(dir));
-                    m.insert("format".into(), json!("mlx"));
+                    m.insert("format".into(), json!(if info.transformers { "safetensors" } else { "mlx" }));
                     m.insert("folderId".into(), root.id.clone());
                     put(&mut m, "folderProvider", root.provider.clone());
                     put(&mut m, "architecture", info.architecture.clone().map(Value::String));
@@ -889,9 +1205,28 @@ pub fn list(cfg: &LibraryConfig) -> Result<Vec<Value>, String> {
             row.insert("managed".into(), json!(root.managed));
             row.insert("folderId".into(), root.id.clone());
             assign(&mut row, "folderProvider", root.provider.clone());
-            row.insert("modality".into(), json!(if info.vision { "vision" } else { "chat" }));
-            row.insert("hasProjector".into(), json!(info.vision));
-            row.insert("mlxRunnable".into(), json!(cfg.mlx_runnable));
+            assign(&mut row, "companion", info.companion);
+            assign(&mut row, "dependentWeights", info.dependent_weights.then_some(json!(true)));
+            let modality = if row.contains_key("companion") || info.dependent_weights {
+                "unknown"
+            } else if info.dflash2 {
+                "draft"
+            } else if info.vision {
+                "vision"
+            } else {
+                "chat"
+            };
+            row.insert("modality".into(), json!(modality));
+            row.insert("hasProjector".into(), json!(info.vision && !info.dflash2));
+            if info.transformers {
+                let platform = cfg.airllm.as_deref().unwrap_or_default();
+                let runs = crate::airllm::runs_architecture(platform, info.architecture.as_deref());
+                row.insert("airllmRunnable".into(), json!(runs.is_ok()));
+                put(&mut row, "airllmNote", runs.err().map(Value::String));
+                put(&mut row, "layers", info.layers.clone());
+            } else {
+                row.insert("mlxRunnable".into(), json!(cfg.mlx_runnable));
+            }
             // Live metadata: existing index rows get this without a rescan/migration.
             put(&mut row, "mlxKvBytesPerToken", info.kv_bytes_per_token.map(|bytes| json!(bytes)));
             out.push(row);
@@ -901,7 +1236,7 @@ pub fn list(cfg: &LibraryConfig) -> Result<Vec<Value>, String> {
     // Live modality facts: what kind of model this is, and whether a vision
     // model's projector is actually there.
     for row in &mut out {
-        if row.get("format").and_then(Value::as_str) == Some("mlx") {
+        if matches!(row.get("format").and_then(Value::as_str), Some("mlx" | "safetensors")) {
             continue;
         }
         let id = row.get("id").map(nekko_js::display).unwrap_or_default();
@@ -909,7 +1244,11 @@ pub fn list(cfg: &LibraryConfig) -> Result<Vec<Value>, String> {
         let has = projector_dirs.contains(&lower(&path::dirname(p))) || companion_ids.contains(&companions_key(&id));
         row.insert("hasProjector".into(), json!(has));
         let name = format!("{id} {}", row.get("name").map(nekko_js::display).unwrap_or_default());
-        let modality = row_modality(row, &name);
+        let modality = if row.contains_key("companion") || row.contains_key("dependentWeights") {
+            "unknown"
+        } else {
+            row_modality(row, &name)
+        };
         row.insert("modality".into(), json!(modality));
     }
 
@@ -950,7 +1289,9 @@ fn reply(ok: bool, message: String) -> Value {
 
 /// Adopt a GGUF that lives somewhere else, without copying it (`importFile`).
 pub fn import_file(cfg: &LibraryConfig, p: &str) -> Result<Value, String> {
-    let size = std::fs::metadata(p).map_or(0.0, |m| m.len() as f64);
+    let p = path::resolve(&[p]);
+    let p = p.as_str();
+    let size = size_of(p);
     if size == 0.0 {
         return Ok(reply(false, "That file does not exist.".into()));
     }
@@ -962,12 +1303,24 @@ pub fn import_file(cfg: &LibraryConfig, p: &str) -> Result<Value, String> {
     };
     let mut index = Index::read(cfg);
     let primary = cfg.roots().remove(0);
-    let stored = describe_with(&primary, p, None, Some(&meta), cfg.now);
-    let id = stored.get("id").map(nekko_js::display).unwrap_or_default();
+    let mut stored = describe_with(&primary, p, None, Some(&meta), cfg.now);
+    let mut taken = HashSet::new();
+    for (id, row) in index.models().iter() {
+        if row.get("file").and_then(Value::as_str) == Some(p) && row.get("folderId") == Some(&primary.id) {
+            stored.insert("id".into(), json!(id));
+            if let Some(preset) = row.get("preset") {
+                stored.insert("preset".into(), preset.clone());
+            }
+        } else {
+            taken.insert(id.clone());
+        }
+    }
+    let id = claim(&mut stored, &mut taken);
     index.models().insert(id, Value::Object(stored.clone()));
     index.write(cfg)?;
     let mut model = stored.clone();
     model.shift_remove("headerChecks");
+    add_layout_repo(&mut model, &primary, p);
     model.insert("path".into(), json!(p));
     model.insert("sizeBytes".into(), num(size));
     model.insert("managed".into(), json!(true));
@@ -994,27 +1347,103 @@ fn in_use(e: &std::io::Error) -> bool {
     cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33))
 }
 
-/// Delete the file and its row; shards and projectors go with it (`remove`).
-pub fn remove(cfg: &LibraryConfig, id: &str) -> Result<Value, String> {
+/// Only unlink entries whose parent stays in the selected model root. A
+/// symlink to a weight can be unlinked without touching its shared target.
+fn checked_entry(root: &Path, entry: &Path) -> Result<PathBuf, String> {
+    let refused = || "Cannot safely delete these linked model files. Use the app that downloaded them.".to_string();
+    let rel = entry.strip_prefix(root).map_err(|_| refused())?;
+    let root = root.canonicalize().map_err(|e| e.to_string())?;
+    let parent = root.join(rel.parent().ok_or_else(refused)?);
+    if parent.canonicalize().map_err(|e| e.to_string())? != parent {
+        return Err(refused());
+    }
+    let entry = root.join(rel);
+    let metadata = std::fs::symlink_metadata(&entry).map_err(|e| e.to_string())?;
+    if !(metadata.is_file() || metadata.file_type().is_symlink()) {
+        return Err(refused());
+    }
+    Ok(entry)
+}
+
+/// A stale or missing confirmation may not unload or delete an external model.
+pub fn can_delete(model: &Value, confirmed_path: Option<&str>) -> bool {
+    (model.get("managed") != Some(&Value::Bool(false)) && !folder_model(model))
+        || confirmed_path.is_some_and(|p| model["path"].as_str() == Some(p))
+}
+
+/// Delete the selected model; do not mutate another app's shared sidecars.
+pub fn remove(cfg: &LibraryConfig, id: &str, confirmed_path: Option<&str>) -> Result<Value, String> {
     let Some(model) = find(cfg, id)? else {
         return Ok(reply(false, "That model is not in the library.".into()));
     };
     let name = model.get("name").map(nekko_js::display).unwrap_or_default();
-    if model.get("managed") == Some(&Value::Bool(false)) {
-        return Ok(reply(
-            false,
-            format!("{name} lives in a folder Nekko Agent only reads. Delete it in the app that downloaded it."),
-        ));
+    let model_path = model.get("path").and_then(Value::as_str).unwrap_or_default();
+    let external = model.get("managed") == Some(&Value::Bool(false));
+    let mlx = folder_model(&model);
+    if !can_delete(&model, confirmed_path) {
+        return Ok(reply(false, format!("Confirm the current location of {name} before deleting it.")));
     }
-    let model_path = model.get("path").and_then(Value::as_str).unwrap_or_default().to_string();
-    let primary = cfg.roots().remove(0);
-    let companions: Vec<String> =
-        scan_folder(&primary).into_iter().filter(|p| is_companion_of(p, &model_path)).collect();
-    for p in std::iter::once(&model_path).chain(&companions) {
+    let roots = cfg.roots();
+    let mut manifest_only = false;
+    let files = if external || mlx {
+        let location = Path::new(model_path);
+        let Some(root) =
+            roots.iter().find(|root| model.get("folderId") == Some(&root.id) && location.starts_with(&root.path))
+        else {
+            return Ok(reply(false, "The model folder has changed. Refresh the library and try again.".into()));
+        };
+        let dir = Path::new(&root.path);
+        if root.is_ollama() {
+            // An Ollama tag may share every blob with other tags.
+            let Some(entry) =
+                list_ollama(&root.path).into_iter().find(|entry| entry.path == model_path && entry.name == name)
+            else {
+                return Ok(reply(false, "The Ollama tag has changed. Refresh the library and try again.".into()));
+            };
+            manifest_only = true;
+            vec![checked_entry(dir, Path::new(&entry.manifest))?]
+        } else if mlx {
+            // The model is discoverable only with weights present. Leave the
+            // directory, non-weight files, and any shared blob targets alone.
+            let entries = std::fs::read_dir(location)
+                .and_then(Iterator::collect::<Result<Vec<_>, _>>)
+                .map_err(|e| e.to_string())?;
+            entries
+                .into_iter()
+                .map(|entry| entry.path())
+                .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("safetensors")))
+                .map(|p| checked_entry(dir, &p))
+                .collect::<Result<Vec<_>, _>>()?
+        } else {
+            let mut files = vec![checked_entry(dir, location)?];
+            if let Some(split) = regex!(r"-00001-of-\d{5}\.gguf$").find(model_path) {
+                let stem = &model_path[..split.start()];
+                let count = &model_path[split.start() + "-00001-of-".len()..model_path.len() - ".gguf".len()];
+                if let Ok(count) = count.parse::<u32>() {
+                    for i in 2..=count {
+                        let shard = format!("{stem}-{i:05}-of-{count:05}.gguf");
+                        match std::fs::symlink_metadata(&shard) {
+                            Ok(_) => files.push(checked_entry(dir, Path::new(&shard))?),
+                            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                            Err(e) => return Err(e.to_string()),
+                        }
+                    }
+                }
+            }
+            files
+        }
+    } else {
+        std::iter::once(model_path.to_string())
+            .chain(scan_folder(&roots[0]).into_iter().filter(|p| is_companion_of(p, model_path)))
+            .map(PathBuf::from)
+            .collect()
+    };
+    // Delete later shards first so a partial failure doesn't hide the row.
+    for p in files.iter().rev() {
         // `rm(p, { force: true })`: a missing file is fine, a directory is not.
         match std::fs::symlink_metadata(p) {
             Ok(m) if m.is_dir() => {
-                return Err(format!("Path is a directory: rm returned EISDIR (is a directory) {p}"));
+                return Err(format!("Path is a directory: rm returned EISDIR (is a directory) {}", p.display()));
             }
             Ok(_) => match std::fs::remove_file(p) {
                 Ok(()) => {}
@@ -1026,7 +1455,8 @@ pub fn remove(cfg: &LibraryConfig, id: &str) -> Result<Value, String> {
                 }
                 Err(e) => return Err(e.to_string()),
             },
-            Err(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.to_string()),
         }
     }
     let sidecars = companions_dir(&cfg.models_dir, id);
@@ -1036,7 +1466,14 @@ pub fn remove(cfg: &LibraryConfig, id: &str) -> Result<Value, String> {
     let mut index = Index::read(cfg);
     index.models().shift_remove(id);
     index.write(cfg)?;
-    Ok(reply(true, format!("Deleted {name}.")))
+    Ok(reply(
+        true,
+        if manifest_only {
+            format!("Removed {name} from Ollama. Shared downloads were kept.")
+        } else {
+            format!("Deleted {name}.")
+        },
+    ))
 }
 
 /// Save per-model load settings (`savePreset`); an unknown id is ignored.
@@ -1167,7 +1604,7 @@ pub fn model_facts_for(m: &Value) -> ModelFacts {
 /// `full`, `partial`, `cpu`, `wont` or `unknown`.
 pub fn gpu_fit_for(model: &Value, hw: &Hardware, overhead_floor: Option<f64>) -> &'static str {
     let Some(m) = model.as_object() else { return "unknown" };
-    if m.get("format").and_then(Value::as_str) == Some("mlx") {
+    if folder_model(model) {
         return "unknown";
     }
     let modality = match m.get("modality").and_then(Value::as_str) {
@@ -1237,8 +1674,7 @@ pub fn with_load_state(
             let id = row.get("id").map(nekko_js::display).unwrap_or_default();
             // The llama.cpp rules do not apply to an image or MLX model: the
             // server's load gate skips them too, so the row must not claim them.
-            let llama = row.get("modality").and_then(Value::as_str) != Some("image")
-                && row.get("format").and_then(Value::as_str) != Some("mlx");
+            let llama = row.get("modality").and_then(Value::as_str) != Some("image") && !folder_model(&row);
             let check = llama.then(|| load_check(&row, engine)).flatten();
             let meets_min = llama.then(|| engine_meets_min_build(&row, engine)).flatten();
             let blocked = check.as_ref().is_some_and(LoadCheck::blocked);

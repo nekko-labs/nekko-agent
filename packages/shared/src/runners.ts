@@ -32,6 +32,8 @@ export interface RunnerSettings {
   allowForkPrs: boolean;
   rerunLostJobs: boolean;
   trustedCache: boolean;
+  /** Tell Nekko Cloud this runner's label, repos and free VMs, so its picker can send jobs here (decision 0064). */
+  cloudPicker: boolean;
   trustedNetworks: string[];
 }
 
@@ -81,6 +83,10 @@ export interface SlotView {
   /** Started for a job the owner accepted now. */
   boosted?: boolean;
   job: JobRef | null;
+  /** The job's name from the runner's console, while `job` is not found yet. Absent from older daemons. */
+  jobName?: string;
+  /** Why the last lookup of the job failed, while `job` is not found yet. */
+  lookupError?: string;
   /** Unix seconds the slot entered `state`. */
   since: number;
   drainEndsAt: number | null;
@@ -165,6 +171,8 @@ export interface RunnerView {
   acceptWhy?: Reason[];
   /** `null` until the Mac has been read. */
   suggestedSize: SizeSuggestion | null;
+  /** Why Nekko Cloud refused this runner's picker presence, while `cloudPicker` is on. Absent from older daemons. */
+  cloudPickerError?: string | null;
 }
 export type ConnectRequest = GithubConnectRequest | GitlabConnectRequest;
 export interface GithubConnectRequest {
@@ -246,6 +254,7 @@ export const DEFAULT_RUNNER_SETTINGS: RunnerSettings = {
   allowForkPrs: false,
   rerunLostJobs: true,
   trustedCache: true,
+  cloudPicker: false,
   trustedNetworks: [],
 };
 export const DEFAULT_RUNNER_LABEL = 'nekko-cloud-mac';
@@ -617,10 +626,12 @@ export interface ImageView {
   doneStages: ImageStage[];
   /** What the stage is doing now, or why it waits. */
   detail: string;
-  /** Received and total bytes, during Download. */
+  /** Received and total bytes, during Download, the Xcode copy and the simulator download. */
   bytes: [number, number] | null;
   /** 0 to 1, during Install. */
   fraction: number | null;
+  /** Seconds left in the step with a bar, once its rate has settled. */
+  etaSecs?: number | null;
   /** The sentence to show when `state` is `failed`. */
   error: string | null;
   /** The end of the build log, for a failure. */
@@ -669,14 +680,20 @@ export interface StageRow { stage: ImageStage; label: string; mark: StageMark; n
 
 const gb = (bytes: number) => (bytes / 1e9).toFixed(1);
 
-/** The stage's own progress. A wait keeps the last stage's numbers, so they only count while building. */
+/** "1 min left" at the least, "1 h 5 min left" from an hour. */
+export function timeLeft(secs: number): string {
+  const min = Math.max(1, Math.round(secs / 60));
+  return min < 60 ? `${min} min left` : `${Math.floor(min / 60)} h ${min % 60} min left`;
+}
+
+/** The step, how far it got and the time left. A wait keeps the last stage's numbers, so they only count while building. */
 function stageNote(v: ImageView): string {
   if (v.state === 'failed') return 'Failed';
   if (v.state === 'waiting') return 'Waiting';
   if (v.state !== 'building') return 'Paused';
-  if (v.bytes) return `${gb(v.bytes[0])} of ${gb(v.bytes[1])} GB`;
-  if (v.fraction !== null) return `${Math.round(v.fraction * 100)}%`;
-  return v.detail;
+  const amount = v.bytes ? `${gb(v.bytes[0])} of ${gb(v.bytes[1])} GB` : v.fraction !== null ? `${Math.round(v.fraction * 100)}%` : '';
+  const left = amount && v.etaSecs ? timeLeft(v.etaSecs) : '';
+  return [v.detail, amount, left].filter(Boolean).join(' · ');
 }
 
 /**

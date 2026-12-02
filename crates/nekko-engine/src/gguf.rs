@@ -35,6 +35,10 @@ pub struct GgufMetadata {
     pub quantization: Option<String>,
     pub parameter_size: Option<String>,
     pub chat_template: Option<String>,
+    pub(crate) dependent_adapter: bool,
+    pub(crate) lora: bool,
+    pub(crate) adapter_base_repo: Option<String>,
+    pub(crate) source_repo: Option<String>,
     /// The KV cache layer by layer, when the tensor table was read.
     pub kv_layout: Option<KvLayout>,
     /// Expert, feed-forward and lookup-table shares, when the tensor table was read.
@@ -45,6 +49,9 @@ pub struct GgufMetadata {
     /// The oldest llama.cpp build ([`ENGINE_REQUIREMENTS`]) that reads this file
     /// as its maker meant, from header keys it carries.
     pub min_engine_build: Option<u32>,
+    /// Multi-token-prediction layers the model carries for drafting its own
+    /// tokens (`nextn_predict_layers`, Qwen3.8 and DeepSeek-style MTP heads).
+    pub mtp_layers: Option<f64>,
 }
 
 impl GgufMetadata {
@@ -121,7 +128,7 @@ fn file_type(n: f64) -> Option<&'static str> {
         36 => "TQ1_0",
         37 => "TQ2_0",
         38 => "MXFP4",
-        // `LLAMA_FTYPE_MOSTLY_*` in llama.h (b12436; unchanged at b12470, b12478 and b12499).
+        // `LLAMA_FTYPE_MOSTLY_*` in llama.h (b12436; unchanged at b12470, b12478, b12499, b12556 and b12670).
         39 => "NVFP4",
         40 => "Q1_0",
         41 => "Q2_0",
@@ -143,14 +150,14 @@ pub fn is_stock_quant(label: &str) -> bool {
 
 /// llama.cpp's `GGML_TYPE_COUNT`: it refuses a file with a tensor of any type
 /// at or past it ("invalid ggml type"). 44 in `ggml/include/ggml.h` at b12436
-/// and at b12464, b12470, b12478 and b12499, the release this app pins. Recheck it, and the sizes in [`ggml_block`],
+/// and at b12464, b12470, b12478, b12499, b12556 and b12670, the release this app pins. Recheck it, and the sizes in [`ggml_block`],
 /// whenever the pinned llama.cpp release changes (`builds::release_pin`).
 const GGML_TYPE_COUNT: u32 = 44;
 
 /// The llama.cpp release [`GGML_TYPE_COUNT`] and the sizes in [`ggml_block`] were
 /// last checked against. A test ties it to `builds::release_pin`, so the automated
 /// pin-bump PR fails until someone rechecks both at the new release and updates this.
-pub const GGML_TYPES_CHECKED_AT: &str = "b12499";
+pub const GGML_TYPES_CHECKED_AT: &str = "b12670";
 
 /// From this tensor type up, a type is a fork's own range and the managed engine
 /// refuses the file; between [`GGML_TYPE_COUNT`] and here it may only be a type
@@ -286,7 +293,8 @@ fn parse(buf: &[u8], last: bool) -> Parsed {
     let mut r = Reader { buf, at: 8 };
     let mut tensors = 0.0;
     let mut arrays: Vec<(String, Vec<f64>)> = Vec::new();
-    let read = |r: &mut Reader, tensors: &mut f64, arrays: &mut Vec<(String, Vec<f64>)>| {
+    let mut adapter_marker = false;
+    let mut read = |r: &mut Reader, tensors: &mut f64, arrays: &mut Vec<(String, Vec<f64>)>| {
         *tensors = r.u64()? as f64;
         let pairs = r.u64()? as f64;
         if pairs > MAX_SAFE || pairs > 100_000.0 {
@@ -297,6 +305,7 @@ fn parse(buf: &[u8], last: bool) -> Parsed {
         for _ in 0..pairs as u64 {
             let key = r.string()?;
             let tag = r.u32()?;
+            adapter_marker |= key.starts_with("adapter.");
             if tag == 9 {
                 if let Some(values) = r.array()? {
                     arrays.push((key, values));
@@ -330,6 +339,7 @@ fn parse(buf: &[u8], last: bool) -> Parsed {
         // no layout, but a tensor type past llama.cpp's own that was already read is still a fact about the file.
         Err(_) => meta.unknown_weight_type = bytes.foreign,
     }
+    meta.dependent_adapter |= adapter_marker || bytes.adapter_tensors;
     Parsed::Done(Some(Box::new(meta)))
 }
 
@@ -368,7 +378,7 @@ fn ggml_block(kind: u32) -> Option<(f64, f64)> {
         34 => (256.0, 54.0),
         35 => (256.0, 66.0),
         39 => (32.0, 17.0), // MXFP4
-        // Types 40-43, from ggml-org/llama.cpp b12436 (unchanged at b12470, b12478 and b12499): `blck_size` and `type_size` in
+        // Types 40-43, from ggml-org/llama.cpp b12436 (unchanged at b12470, b12478, b12499, b12556 and b12670): `blck_size` and `type_size` in
         // `type_traits` (ggml/src/ggml.c), with the structs in ggml/src/ggml-common.h
         // (`ggml_half` is 16 bits) and ggml/include/ggml.h (`ggml_fp8_e4m3_t` is one byte).
         40 => (64.0, 36.0),  // NVFP4: QK_NVFP4 64, block_nvfp4 = 4 scale bytes + 32 of 4-bit values
@@ -385,6 +395,7 @@ const LAZY_TABLE_BYTES: f64 = 4.0 * 1024.0 * 1024.0 * 1024.0;
 /// Tensor bytes by what they are for, summed over the table.
 #[derive(Default)]
 struct WeightBytes {
+    adapter_tensors: bool,
     total: f64,
     expert: f64,
     ffn: f64,
@@ -462,6 +473,7 @@ fn tensor_table(r: &mut Reader, count: f64, out: &mut Vec<AttnTensor>, bytes: &m
         }
         let kind = r.u32()?;
         r.u64()?; // offset
+        bytes.adapter_tensors |= name.ends_with(".lora_a") || name.ends_with(".lora_b");
         bytes.add(&name, &shape, kind);
         let Some(rest) = name.strip_prefix("blk.") else { continue };
         let Some((layer, tail)) = rest.split_once('.') else { continue };
@@ -558,6 +570,25 @@ fn kv_layout(
     Some(layout)
 }
 
+/// A canonical, case-sensitive Hugging Face model id. No local paths,
+/// revision selectors, URL aliases, or repository-name heuristics.
+pub(crate) fn repo_id(value: &str) -> Option<&str> {
+    let valid = |part: &str| {
+        !part.is_empty()
+            && part.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
+            && part.as_bytes().last().is_some_and(u8::is_ascii_alphanumeric)
+            && part.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+            && !part.contains("..")
+            && !part.contains("--")
+    };
+    let (owner, repo) = value.split_once('/')?;
+    (valid(owner) && valid(repo)).then_some(value)
+}
+
+fn hf_repo_url(value: &str) -> Option<&str> {
+    repo_id(value.strip_prefix("https://huggingface.co/")?.trim_end_matches('/'))
+}
+
 fn to_metadata(kv: &[(String, Val)]) -> GgufMetadata {
     let heads = num_of(kv, "attention.head_count");
     let embedding = num_of(kv, "embedding_length");
@@ -566,7 +597,26 @@ fn to_metadata(kv: &[(String, Val)]) -> GgufMetadata {
         _ => None,
     });
     let file_type_id = num_of(kv, "general.file_type");
+    let exact = |key: &str| kv.iter().find(|(k, _)| k == key).map(|(_, v)| v);
+    let string = |key: &str| match exact(key) {
+        Some(Val::Str(s)) => Some(s.as_str()),
+        _ => None,
+    };
+    let lora = string("general.type") == Some("adapter") && string("adapter.type") == Some("lora");
+    let single_base = matches!(exact("general.base_model.count"), None | Some(Val::Num(1.0)))
+        && !kv.iter().any(|(k, _)| {
+            k.strip_prefix("general.base_model.").and_then(|s| s.split_once('.')).is_some_and(|(i, _)| i != "0")
+        });
     GgufMetadata {
+        dependent_adapter: string("general.type") == Some("adapter"),
+        lora,
+        adapter_base_repo: (lora && single_base)
+            .then(|| string("general.base_model.0.repo_url").and_then(hf_repo_url).map(str::to_string))
+            .flatten(),
+        source_repo: exact("general.source.repo_url")
+            .map_or_else(|| string("general.repo_url"), |_| string("general.source.repo_url"))
+            .and_then(hf_repo_url)
+            .map(str::to_string),
         architecture: str_of(kv, "general.architecture"),
         name: str_of(kv, "general.name"),
         layers: num_of(kv, "block_count"),
@@ -580,6 +630,7 @@ fn to_metadata(kv: &[(String, Val)]) -> GgufMetadata {
         kv_layout: None,
         weight_layout: None,
         unknown_weight_type: None,
+        mtp_layers: num_of(kv, "nextn_predict_layers").filter(|n| *n >= 1.0),
         min_engine_build: ENGINE_REQUIREMENTS
             .iter()
             .filter(|(key, _)| kv.iter().any(|(k, _)| k == key))

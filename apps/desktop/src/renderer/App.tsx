@@ -2,6 +2,7 @@ import React, { Suspense, useEffect, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { navOrder, moveNav, sidebarViewVisible } from './nav-order.js';
 import { useStore, viewEnabled, type View } from './store.js';
+import { isScreenWindow } from './displays.js';
 import { useModelCatalogVersion } from './modelCatalog.js';
 import { startLiveRuns } from './liveRuns.js';
 import { startSessionSummaryRefresh } from './sessionSummaryRefresh.js';
@@ -34,6 +35,11 @@ import { CommandPalette } from './components/CommandPalette.js';
 import { UpdateBanner } from './components/UpdateBanner.js';
 import { AppNotices } from './components/AppNotices.js';
 import { RelayPairing } from './components/RelayPairing.js';
+import { MergedWorktreeNotice } from './components/StorageAudit.js';
+import { LowDiskNotice } from './components/LowDiskNotice.js';
+import { openSettingsPage } from './settingsPage.js';
+import { ProfileSwitcher } from './components/profiles/ProfileSwitcher.js';
+import { profilesEnabled } from './profiles.js';
 import { DeepLinkListener } from './components/DeepLink.js';
 import { CustomizeExperience } from './components/CustomizeExperience.js';
 import { CommandCenterView } from './views/CommandCenterView.js';
@@ -147,9 +153,14 @@ export function App() {
   // Waits for settings and the chat list so the user's choice is the one used.
   const sweepReady = useStore((s) => s.settingsLoaded && !!s.settings && s.sessions.length > 0);
   const autoArchiveSetting = useStore((s) => s.settings?.autoCompleteAfterDays);
+  const profilesOn = useStore((s) => profilesEnabled(s.settings));
   useEffect(() => {
     if (!sweepReady) return;
-    const sweep = () => void useStore.getState().autoArchiveIdle().catch(() => { /* retried next sweep */ });
+    const sweep = () => {
+      void useStore.getState().autoArchiveIdle().catch(() => { /* retried next sweep */ });
+      // Chats opened and never touched in an earlier run (a crash, a quit) are not kept.
+      if (!isScreenWindow) void useStore.getState().sweepEmptyChats({ staleOnly: true }).catch(() => { /* retried next sweep */ });
+    };
     sweep();
     const t = window.setInterval(sweep, 6 * 60 * 60 * 1000);
     return () => window.clearInterval(t);
@@ -332,6 +343,7 @@ export function App() {
             {/* Not a destination: it opens the Send feedback sheet over the current view,
                 so a divider sets it apart below the last destination. */}
             <div className="rail-divider" aria-hidden="true" />
+            {profilesOn && <ErrorBoundary label="Profiles"><ProfileSwitcher label={(name) => `Profile: ${name}. Switch or edit profiles`} /></ErrorBoundary>}
             <button className="nav-item rail-feedback" aria-label={t('nav.feedback')} title={t('nav.feedback')} onClick={() => openFeedback('rail')} data-testid="rail-feedback">
               <span className="grid h-10 w-10 shrink-0 place-items-center text-ink-faint"><FeedbackIcon className="h-[18px] w-[18px]" /></span>
               <span className="rail-label text-sm font-medium">{t('nav.feedback')}</span>
@@ -344,6 +356,8 @@ export function App() {
         {/* Main (bottom padding on phones so the tab bar never covers content,
             the home indicator's inset included) */}
         <main className="relative flex min-w-0 flex-1 flex-col pb-[calc(4rem+env(safe-area-inset-bottom,0px))] md:pb-0">
+          <ErrorBoundary label="Worktree reminder"><MergedWorktreeNotice /></ErrorBoundary>
+          <ErrorBoundary label="Low disk"><LowDiskNotice openStorage={() => openSettingsPage('storage')} /></ErrorBoundary>
           {providersLoaded && providers.length === 0 && view !== 'models' && view !== 'modelserver' && view !== 'settings' && (
             <button
               className="flex items-center justify-center gap-2 border-b border-line py-2 text-sm"

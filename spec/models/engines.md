@@ -9,14 +9,14 @@ area: models
 
 An engine is the program that runs a model. Until this, which engine ran a model was implied by the model's file and never shown, and the MLX and image runtimes were install cards under Model server > Configure. Faster engines now exist for particular hardware; a person should see every one, which their machine can use, which is fastest, and be able to switch.
 
-[Design canvas](../../nekko-designs/engines-design.html). Why "in use" is a preference: [decision 0121](../../docs/decisions/0121-the-engine-in-use-is-a-preference-not-a-switch.md).
+[Design canvas](../../nekko-designs/engines-design.html). Why "in use" is a preference: [decision 0138](../../docs/decisions/0138-the-engine-in-use-is-a-preference-not-a-switch.md).
 
 ## What a person sees
 
 **The Engines block** `[implemented 2026-11-26, #3493; unit and daemon end-to-end tested; verified in a hidden, network-blocked renderer fixture at 1280 and 390 px, dark and light, for a Mac, Linux and Windows with an RTX 5090, and a PC without one; not yet pressed in a packaged app; no Blackwell machine checked]`
 
 - **Models > Local model server > Engines** is a block above System models, folded until clicked or chosen in the side menu (**Engines**, above **System models**). Folded, its one line names the engine in use ("llama.cpp in use").
-- Open, it has a group per kind of model. **Chat models** lists llama.cpp, MLX, oMLX, Basalt and squid5090. **Photo and video models** lists stable-diffusion.cpp, where this machine has a build for it. Speech engines stay in System models, right below.
+- Open, it has a group per kind of model. **Chat models** lists llama.cpp, MLX, oMLX, Basalt, squid5090 and AirLLM (installable where it runs, never ranked Fastest or Most stable and never the engine in use: a safetensors checkpoint is loaded on it by its format, decision 0129). **Photo and video models** lists stable-diffusion.cpp, where this machine has a build for it. Speech engines stay in System models, right below.
 - **One engine in a group is in use**: its name is in the accent colour with a green dot and "In use". An installed engine that is not in use offers **Use**. An engine this machine can run and does not have offers **Install**, with its download size beside it; the fastest such engine above the one in use carries the one primary button. An engine Nekko installed can be **Uninstalled** (the action appears on hover or focus; models are kept; the model server has to be stopped). An engine found on your PATH or pointed at by you says "your own install" and is never removed here.
 - **An engine this machine cannot run stays in the list**, below the usable ones, its name faint, the reason in place of its description, and no button:
 

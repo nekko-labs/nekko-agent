@@ -10,7 +10,6 @@ import { isRecoveryNotice, RecoveryNotice } from './RecoveryNotice.js';
 import { isWatchWake } from '../../agentWatches.js';
 import { WatchWakeRow } from './WatchRow.js';
 import { DoneRow } from './TurnStatsLine.js';
-import { ClaudeCodeSpeaker, useClaudeCodeReply } from './ClaudeCodeResponse.js';
 import { missingPicture, PictureNotHere } from './PictureNotHere.js';
 
 /**
@@ -58,7 +57,6 @@ export const MessageBubble = memo(function MessageBubble({
   // out of the window and back.
   const [editing, setEditing] = useRowState('editing', false);
   const isUser = message.role === 'user';
-  const claudeCode = useClaudeCodeReply(message.turnStats);
   const displayText = isUser && message.skill ? message.skill.input : message.content;
   const [draft, setDraft] = useRowState('edit-draft', displayText);
   if (message.role === 'tool') return null;
@@ -110,13 +108,13 @@ export const MessageBubble = memo(function MessageBubble({
       parts.push(
         <div key="text" className={`group ${entering ? 'fade-in ' : ''}flex justify-start`}>
           <div className="msg-ai" data-voice={voice}>
-            {!entering && claudeCode && <ClaudeCodeSpeaker />}
             {voice === 'working' && <ThoughtIcon className="msg-voice-icon" />}
             <div data-chat-search-text><Markdown basePath={basePath} text={message.content} topics askTail={voice === 'reply' || voice === 'attention'} runnable /></div>
             {/* A note between steps is not the end of anything. */}
             {!entering && <DoneRow done={!message.interrupted && !message.toolCalls?.length && voice !== 'working' && voice !== 'attention'} stats={message.turnStats} />}
             {displayText && message.content && (
-              <div className="mt-1 flex gap-3 text-2xs text-ink-faint opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 touch:opacity-70">
+              // A note between steps floats its actions over its corner rather than holding an empty line open below it.
+              <div className={`${voice === 'working' ? 'absolute right-0 top-0 rounded bg-surface px-1.5 py-0.5 touch:static touch:mt-1 touch:bg-transparent touch:p-0' : 'mt-1'} flex gap-3 text-2xs text-ink-faint opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 touch:opacity-70`} data-message-actions>
                 <button onClick={copy} title="Copy message" className="inline-flex items-center gap-1 hover:text-ink">{copied ? <CheckIcon className="h-3 w-3" /> : <CopyIcon className="h-3 w-3" />}{copied ? 'Copied' : 'Copy'}</button>
                 {onRestart && (
                   <button onClick={() => onRestart(message.id)} title="Keep the chat up to this reply and delete everything after it" className="hover:text-ink" data-message-restart>
@@ -139,7 +137,6 @@ export const MessageBubble = memo(function MessageBubble({
   return (
     <div className={`group ${entering ? 'fade-in ' : ''}flex ${isUser ? 'justify-end' : 'justify-start'}`}>
       <div className={isUser ? 'msg-user' : 'msg-ai'}>
-        {!isUser && !entering && claudeCode && <ClaudeCodeSpeaker />}
         {isUser && message.skill && (
           <span className="skill-pill mb-2 inline-flex text-2xs">
             <span className="skill-pill-slash">/</span>{message.skill.name}

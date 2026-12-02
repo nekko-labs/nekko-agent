@@ -26,12 +26,24 @@ fn fake_model_server() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(async move {
         use axum::body::Body;
+        use axum::response::IntoResponse;
         use axum::routing::{get, post};
         let started = Instant::now();
+        let vlm = std::env::var("NEKKO_INFER_FAKE_VLM").ok();
+        let expects_local_model = vlm.is_some();
+        if vlm.as_deref() == Some("draft") {
+            tokio::spawn(async {
+                tokio::time::sleep(Duration::from_millis(800)).await;
+                eprintln!("Drafter ready; speculative decoding enabled.");
+            });
+        }
         let app = axum::Router::new()
             .route(
                 "/health",
                 get(move || async move {
+                    if expects_local_model {
+                        return axum::Json(json!({ "status": "healthy", "model_ready": started.elapsed() >= Duration::from_millis(400) }));
+                    }
                     if started.elapsed() < Duration::from_millis(600) {
                         axum::Json(json!({ "status": "loading model" }))
                     } else {
@@ -39,6 +51,7 @@ fn fake_model_server() {
                     }
                 }),
             )
+            .route("/v1/completions", post(|axum::Json(body): axum::Json<Value>| async move { axum::Json(body) }))
             .route(
                 "/v1/chat/completions",
                 post(|body: axum::Json<Value>| async move {
@@ -46,9 +59,52 @@ fn fake_model_server() {
                         std::process::exit(3);
                     }
                     let model = body.0["model"].as_str().unwrap_or_default().to_string();
+                    if model.starts_with("boom") {
+                        return (
+                            axum::http::StatusCode::BAD_REQUEST,
+                            axum::Json(json!({ "error": { "message": "context too long", "type": "exceed_context_size_error" } })),
+                        )
+                            .into_response();
+                    }
+                    let tools = model.starts_with("tools");
+                    let include_usage = body.0["stream_options"]["include_usage"] == true;
+                    // A whole reply, for the translated routes (they always say `stream`). A model
+                    // named `echo...` answers with the request it received, so a test can read
+                    // what the router sent upstream.
+                    if body.0["stream"] == false {
+                        let message = if tools {
+                            json!({ "role": "assistant", "content": null, "reasoning_content": "thinking",
+                                "tool_calls": [{ "id": "call_9", "type": "function", "function": { "name": "ls", "arguments": "{\"path\":\"/\"}" } }] })
+                        } else if model.starts_with("echo") {
+                            json!({ "role": "assistant", "content": body.0.to_string() })
+                        } else {
+                            json!({ "role": "assistant", "content": "t0t1t2t3t4" })
+                        };
+                        let finish = if tools { "tool_calls" } else { "stop" };
+                        return axum::Json(json!({ "choices": [{ "index": 0, "finish_reason": finish, "message": message }],
+                            "usage": { "prompt_tokens": 7, "completion_tokens": 5 } }))
+                        .into_response();
+                    }
                     let bench = model.starts_with("bench");
                     let (tx, rx) = tokio::sync::mpsc::channel::<Result<bytes::Bytes, std::io::Error>>(8);
                     tokio::spawn(async move {
+                        if tools {
+                            let chunks = [
+                                json!({ "choices": [{ "delta": { "reasoning_content": "thinking" } }] }),
+                                json!({ "choices": [{ "delta": { "tool_calls": [{ "index": 0, "id": "call_9", "type": "function", "function": { "name": "ls", "arguments": "" } }] } }] }),
+                                json!({ "choices": [{ "delta": { "tool_calls": [{ "index": 0, "function": { "arguments": "{\"path\":" } }] } }] }),
+                                json!({ "choices": [{ "delta": { "tool_calls": [{ "index": 0, "function": { "arguments": "\"/\"}" } }] } }] }),
+                                json!({ "choices": [{ "finish_reason": "tool_calls", "delta": {} }] }),
+                                json!({ "choices": [], "usage": { "prompt_tokens": 7, "completion_tokens": 5 } }),
+                            ];
+                            for c in chunks {
+                                if tx.send(Ok(format!("data: {c}\n\n").into())).await.is_err() {
+                                    return;
+                                }
+                            }
+                            let _ = tx.send(Ok("data: [DONE]\n\n".into())).await;
+                            return;
+                        }
                         for i in 0..(if bench { 4000 } else { 5 }) {
                             let chunk = format!(
                                 "data: {}\n\n",
@@ -66,6 +122,10 @@ fn fake_model_server() {
                                 "timings": { "prompt_n": 12, "prompt_ms": 30.0, "predicted_n": 5, "predicted_ms": 500.0 } });
                             let _ = tx.send(Ok(format!("data: {last}\n\n").into())).await;
                         }
+                        if include_usage {
+                            let usage = json!({ "choices": [], "usage": { "prompt_tokens": 7, "completion_tokens": 5 } });
+                            let _ = tx.send(Ok(format!("data: {usage}\n\n").into())).await;
+                        }
                         let _ = tx.send(Ok("data: [DONE]\n\n".into())).await;
                     });
                     let stream =
@@ -74,6 +134,7 @@ fn fake_model_server() {
                         .header("content-type", "text/event-stream")
                         .body(Body::from_stream(stream))
                         .unwrap()
+                        .into_response()
                 }),
             );
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.unwrap();
@@ -91,6 +152,8 @@ fn spec(model: &str) -> SpawnSpec {
         kind: Kind::Chat,
         health_path: "/health".into(),
         health_expect: Some("\"ok\"".into()),
+        health_ready_log: None,
+        upstream_model: None,
         budget_secs: Some(30),
     }
 }
@@ -106,7 +169,8 @@ impl Policy for Loader {
         self.loads.fetch_add(1, Ordering::SeqCst);
         let sup = self.sup.clone();
         Box::pin(async move {
-            if model == "unknown" {
+            // Like the daemon's policy, which has no model by the name of a hosted one.
+            if model == "unknown" || model.starts_with("claude-") || model.starts_with("gpt-") {
                 return Err((404, "No model named unknown.".into()));
             }
             match sup.spawn(spec(&model)).await {
@@ -136,6 +200,40 @@ async fn waits_for_ready_and_reports_the_process() {
     assert_eq!(list[0].model_id, "m1");
     assert!(sup.kill("m1"));
     assert!(sup.list().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mlx_dflash2_needs_http_readiness_and_a_loaded_draft_and_pins_requests() {
+    let sup = Arc::new(Supervisor::new());
+    let mut spec = spec("vlm");
+    spec.health_expect = Some("\"model_ready\":true".into());
+    spec.health_ready_log = Some("Drafter ready; speculative decoding enabled.".into());
+    spec.upstream_model = Some("/local models/Qwen3.8-27B-4bit".into());
+    spec.budget_secs = Some(2);
+    spec.env.insert("NEKKO_INFER_FAKE_VLM".into(), "fallback".into());
+    let SpawnOutcome::Failed { message, .. } = sup.spawn(spec.clone()).await else {
+        panic!("target-only was reported ready")
+    };
+    assert!(message.contains("did not confirm"), "{message}");
+    assert!(sup.is_empty());
+
+    spec.env.insert("NEKKO_INFER_FAKE_VLM".into(), "draft".into());
+    let started = Instant::now();
+    assert!(matches!(sup.spawn(spec).await, SpawnOutcome::Ready { .. }));
+    assert!(started.elapsed() >= Duration::from_millis(800));
+    let loader = Arc::new(Loader { sup: sup.clone(), loads: AtomicUsize::new(0) });
+    let router = EngineRouter::new(sup.clone(), loader.clone());
+    router.serve(ServeConfig { port: 0, host: "127.0.0.1".into(), api_key: None, cors_origins: vec![] }).await.unwrap();
+    let url = format!("http://127.0.0.1:{}/v1/completions", router.serving().unwrap().port);
+    let http = reqwest::Client::new();
+    for body in [json!({ "model": "vlm", "prompt": "hi" }), json!({ "prompt": "hi" })] {
+        let echoed: Value =
+            http.post(&url).json(&body).send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
+        assert_eq!(echoed, json!({ "model": "/local models/Qwen3.8-27B-4bit", "prompt": "hi" }));
+    }
+    let adapter = http.post(&url).json(&json!({ "model": "vlm", "adapter_path": "adapter" })).send().await.unwrap();
+    assert_eq!(adapter.status(), 400);
+    assert_eq!(loader.loads.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -435,4 +533,241 @@ async fn meter_cost() {
     metered.stop();
     sup_a.kill_all();
     sup_b.kill_all();
+}
+
+/// Reads server-sent events into `(event, data)`.
+fn events(text: &str) -> Vec<(String, Value)> {
+    text.split("\n\n")
+        .filter(|b| b.contains("data: "))
+        .map(|block| {
+            let event = block.lines().find_map(|l| l.strip_prefix("event: ")).unwrap_or_default().to_string();
+            let data = block.lines().find_map(|l| l.strip_prefix("data: ")).unwrap();
+            (event, serde_json::from_str(data).unwrap())
+        })
+        .collect()
+}
+
+async fn serve_compat(key: Option<&str>) -> (Arc<Supervisor>, EngineRouter, String) {
+    let sup = Arc::new(Supervisor::new());
+    let loader = Arc::new(Loader { sup: sup.clone(), loads: AtomicUsize::new(0) });
+    let router = EngineRouter::new(sup.clone(), loader);
+    router
+        .serve(ServeConfig { port: 0, host: "127.0.0.1".into(), api_key: key.map(Into::into), cors_origins: vec![] })
+        .await
+        .unwrap();
+    let base = format!("http://127.0.0.1:{}", router.serving().unwrap().port);
+    (sup, router, base)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn serves_the_anthropic_messages_api() {
+    let (sup, router, base) = serve_compat(Some("k")).await;
+    let http = reqwest::Client::new();
+    let url = format!("{base}/v1/messages");
+    let ask =
+        json!({ "model": "claude-sonnet-4", "max_tokens": 50, "messages": [{ "role": "user", "content": "hi" }] });
+
+    // Auth: Claude Code sends the key as x-api-key (ANTHROPIC_API_KEY) or a bearer token
+    // (ANTHROPIC_AUTH_TOKEN); a wrong one gets Anthropic's error shape.
+    let denied = http.post(&url).header("x-api-key", "nope").json(&ask).send().await.unwrap();
+    assert_eq!(denied.status(), 401);
+    let denied: Value = denied.json().await.unwrap();
+    assert_eq!(
+        (denied["type"].clone(), denied["error"]["type"].clone()),
+        (json!("error"), json!("authentication_error"))
+    );
+    assert_eq!(http.get(&url).bearer_auth("k").send().await.unwrap().status(), 405);
+
+    // Nothing is loaded and `claude-sonnet-4` is not a model here: say what to set.
+    let none = http.post(&url).bearer_auth("k").json(&ask).send().await.unwrap();
+    assert_eq!(none.status(), 404);
+    let none: Value = none.json().await.unwrap();
+    assert_eq!(none["error"]["type"], "not_found_error");
+    assert!(none["error"]["message"].as_str().unwrap().contains("ANTHROPIC_MODEL"), "{none}");
+
+    // A real model name loads it on demand; the unknown name then stands in for the loaded one.
+    let echo = json!({ "model": "echo-a", "max_tokens": 50, "system": "Be brief.", "temperature": 0.5,
+        "tools": [{ "name": "ls", "description": "List", "input_schema": { "type": "object" } }],
+        "messages": [{ "role": "user", "content": "hi" }] });
+    let res = http
+        .post(&url)
+        .header("x-api-key", "k")
+        .header("anthropic-version", "2023-06-01")
+        .json(&echo)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), 200);
+    let msg: Value = res.json().await.unwrap();
+    assert_eq!(
+        (msg["type"].clone(), msg["role"].clone(), msg["model"].clone(), msg["stop_reason"].clone()),
+        (json!("message"), json!("assistant"), json!("echo-a"), json!("end_turn"))
+    );
+    assert_eq!(msg["usage"], json!({ "input_tokens": 7, "output_tokens": 5 }));
+    let seen: Value = serde_json::from_str(msg["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(seen["model"], "echo-a");
+    assert_eq!(
+        seen["messages"],
+        json!([{ "role": "system", "content": "Be brief." }, { "role": "user", "content": "hi" }])
+    );
+    assert_eq!(seen["tools"][0]["function"]["name"], "ls");
+    assert_eq!(seen["temperature"], 0.5);
+    assert_eq!(seen["stream"], false);
+
+    let res = http.post(&url).bearer_auth("k").json(&ask).send().await.unwrap();
+    assert_eq!(res.status(), 200);
+    assert_eq!(res.headers()["x-nekko-model"], "echo-a");
+    let msg: Value = res.json().await.unwrap();
+    assert_eq!(msg["model"], "claude-sonnet-4");
+    assert_eq!(sup.list().len(), 1);
+
+    // Streaming: Anthropic's events, text first.
+    let mut streamed = ask.clone();
+    streamed["stream"] = json!(true);
+    let res = http.post(&url).bearer_auth("k").json(&streamed).send().await.unwrap();
+    assert!(res.headers()["content-type"].to_str().unwrap().starts_with("text/event-stream"));
+    let evs = events(&res.text().await.unwrap());
+    let names: Vec<&str> = evs.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names[..4], ["message_start", "ping", "content_block_start", "content_block_delta"]);
+    assert_eq!(names[names.len() - 3..], ["content_block_stop", "message_delta", "message_stop"]);
+    let text: String = evs.iter().filter_map(|(_, d)| d["delta"]["text"].as_str()).collect();
+    assert_eq!(text, "t0t1t2t3t4");
+    let delta = &evs[evs.len() - 2].1;
+    assert_eq!(delta["usage"], json!({ "input_tokens": 7, "output_tokens": 5 }));
+
+    // Tool use, whole and streamed.
+    let mut tools = json!({ "model": "tools-a", "max_tokens": 50, "messages": [{ "role": "user", "content": "ls" }],
+        "tools": [{ "name": "ls", "input_schema": { "type": "object" } }] });
+    let msg: Value = http.post(&url).bearer_auth("k").json(&tools).send().await.unwrap().json().await.unwrap();
+    assert_eq!(msg["stop_reason"], "tool_use");
+    assert_eq!(msg["content"][0]["type"], "thinking");
+    assert_eq!(
+        msg["content"][1],
+        json!({ "type": "tool_use", "id": "call_9", "name": "ls", "input": { "path": "/" } })
+    );
+    tools["stream"] = json!(true);
+    let evs = events(&http.post(&url).bearer_auth("k").json(&tools).send().await.unwrap().text().await.unwrap());
+    let json_parts: String = evs.iter().filter_map(|(_, d)| d["delta"]["partial_json"].as_str()).collect();
+    assert_eq!(json_parts, "{\"path\":\"/\"}");
+    assert_eq!(evs[evs.len() - 2].1["delta"]["stop_reason"], "tool_use");
+
+    // The model server's own error comes back in Anthropic's shape with its status.
+    let boom = http
+        .post(&url)
+        .bearer_auth("k")
+        .json(&json!({ "model": "boom-a", "messages": [{ "role": "user", "content": "x" }] }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(boom.status(), 400);
+    let boom: Value = boom.json().await.unwrap();
+    assert_eq!(
+        (boom["type"].clone(), boom["error"]["type"].clone(), boom["error"]["message"].clone()),
+        (json!("error"), json!("invalid_request_error"), json!("context too long"))
+    );
+    let bad = http.post(&url).bearer_auth("k").json(&json!({ "model": "echo-a" })).send().await.unwrap();
+    assert_eq!(bad.status(), 400);
+
+    // count_tokens needs the same key, loads nothing, and answers a number.
+    let count_url = format!("{base}/v1/messages/count_tokens");
+    assert_eq!(http.post(&count_url).json(&ask).send().await.unwrap().status(), 401);
+    let before = sup.list().len();
+    let n: Value = http.post(&count_url).bearer_auth("k").json(&ask).send().await.unwrap().json().await.unwrap();
+    assert!(n["input_tokens"].as_u64().unwrap() > 0, "{n}");
+    assert_eq!(sup.list().len(), before);
+    router.stop();
+    sup.kill_all();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn serves_the_openai_responses_api() {
+    let (sup, router, base) = serve_compat(Some("k")).await;
+    let http = reqwest::Client::new();
+    let url = format!("{base}/v1/responses");
+    let ask = json!({ "model": "gpt-5-codex", "instructions": "You are Codex.", "input": "hi", "stream": false });
+
+    let denied = http.post(&url).json(&ask).send().await.unwrap();
+    assert_eq!(denied.status(), 401);
+    let none = http.post(&url).bearer_auth("k").json(&ask).send().await.unwrap();
+    assert_eq!(none.status(), 404);
+    let none: Value = none.json().await.unwrap();
+    assert_eq!(none["error"]["type"], "not_found_error");
+    assert_eq!(http.get(&url).bearer_auth("k").send().await.unwrap().status(), 405);
+
+    let echo = json!({ "model": "echo-a", "instructions": "You are Codex.", "stream": false, "store": false,
+        "tools": [{ "type": "function", "name": "ls", "parameters": { "type": "object" } }],
+        "input": [
+            { "type": "message", "role": "user", "content": [{ "type": "input_text", "text": "list" }] },
+            { "type": "function_call", "call_id": "c1", "name": "ls", "arguments": "{}" },
+            { "type": "function_call_output", "call_id": "c1", "output": "a.txt" } ] });
+    let res = http.post(&url).bearer_auth("k").json(&echo).send().await.unwrap();
+    assert_eq!(res.status(), 200);
+    let r: Value = res.json().await.unwrap();
+    assert_eq!(
+        (r["object"].clone(), r["status"].clone(), r["model"].clone()),
+        (json!("response"), json!("completed"), json!("echo-a"))
+    );
+    assert_eq!(r["usage"]["total_tokens"], 12);
+    let seen: Value = serde_json::from_str(r["output"][0]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(seen["messages"][0], json!({ "role": "system", "content": "You are Codex." }));
+    assert_eq!(seen["messages"][2]["tool_calls"][0]["id"], "c1");
+    assert_eq!(seen["messages"][3], json!({ "role": "tool", "tool_call_id": "c1", "content": "a.txt" }));
+
+    // A model name this server does not have stands in for the loaded one.
+    let r: Value = http.post(&url).bearer_auth("k").json(&ask).send().await.unwrap().json().await.unwrap();
+    assert_eq!(r["model"], "gpt-5-codex");
+    let seen: Value = serde_json::from_str(r["output"][0]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(seen["model"], "echo-a");
+
+    // Streaming: the `response.*` events, ending in response.completed.
+    let mut streamed = ask.clone();
+    streamed["stream"] = json!(true);
+    let evs = events(&http.post(&url).bearer_auth("k").json(&streamed).send().await.unwrap().text().await.unwrap());
+    assert_eq!(evs[0].0, "response.created");
+    assert_eq!(evs.last().unwrap().0, "response.completed");
+    let text: String = evs
+        .iter()
+        .filter(|(n, _)| n == "response.output_text.delta")
+        .filter_map(|(_, d)| d["delta"].as_str())
+        .collect();
+    assert_eq!(text, "t0t1t2t3t4");
+    let done = &evs.last().unwrap().1["response"];
+    assert_eq!(done["output"][0]["content"][0]["text"], "t0t1t2t3t4");
+    assert_eq!(done["usage"]["output_tokens"], 5);
+
+    // Function calls, whole and streamed.
+    let mut tools = json!({ "model": "tools-a", "stream": false, "input": "ls",
+        "tools": [{ "type": "function", "name": "ls", "parameters": { "type": "object" } }] });
+    let r: Value = http.post(&url).bearer_auth("k").json(&tools).send().await.unwrap().json().await.unwrap();
+    assert_eq!(r["output"][0]["type"], "reasoning");
+    assert_eq!(
+        (r["output"][1]["type"].clone(), r["output"][1]["call_id"].clone(), r["output"][1]["arguments"].clone()),
+        (json!("function_call"), json!("call_9"), json!("{\"path\":\"/\"}"))
+    );
+    tools["stream"] = json!(true);
+    let evs = events(&http.post(&url).bearer_auth("k").json(&tools).send().await.unwrap().text().await.unwrap());
+    let args: String = evs
+        .iter()
+        .filter(|(n, _)| n == "response.function_call_arguments.delta")
+        .filter_map(|(_, d)| d["delta"].as_str())
+        .collect();
+    assert_eq!(args, "{\"path\":\"/\"}");
+    let last = &evs.last().unwrap().1["response"]["output"];
+    assert_eq!(last[1]["type"], "function_call");
+
+    // Errors: the model server's, and a request this server cannot take.
+    let boom = http.post(&url).bearer_auth("k").json(&json!({ "model": "boom-a", "input": "x" })).send().await.unwrap();
+    assert_eq!(boom.status(), 400);
+    let boom: Value = boom.json().await.unwrap();
+    assert_eq!(boom["error"]["message"], "context too long");
+    let chained = http
+        .post(&url)
+        .bearer_auth("k")
+        .json(&json!({ "model": "echo-a", "input": "x", "previous_response_id": "resp_1" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(chained.status(), 400);
+    router.stop();
+    sup.kill_all();
 }

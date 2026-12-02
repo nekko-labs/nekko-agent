@@ -191,6 +191,8 @@ impl Table {
             handler!(|ctx, channel, args| crate::claude_policy::plan_usage_route(ctx, &args).await),
         );
         t.add(&["claude:backgroundTasks"], handler!(|ctx, channel, args| Ok(ctx.turns.harness.background_tasks())));
+        // The agent apps this computer can run in a chat over ACP, and whether each is installed.
+        t.add(&["acp:apps"], handler!(|ctx, channel, args| Ok(crate::turns::agent_app::list_apps())));
         t.add(
             &["claude:codeStatus"],
             handler!(|ctx, channel, args| crate::claude_policy::code_status_route(ctx, &args).await),
@@ -438,6 +440,24 @@ impl Table {
                 .map_err(|e| e.to_string())?
             }),
         );
+        t.add(
+            &["chat:task-stop"],
+            handler!(|ctx, channel, args| {
+                let session_id = str_arg(&args, 0).unwrap_or_default().to_string();
+                let tool_use_id = str_arg(&args, 1).unwrap_or_default().to_string();
+                ctx.turns.stop_task(&session_id, &tool_use_id);
+                Ok(Value::Null)
+            }),
+        );
+        t.add(
+            &["chat:task-background"],
+            handler!(|ctx, channel, args| {
+                let session_id = str_arg(&args, 0).unwrap_or_default().to_string();
+                let tool_use_id = str_arg(&args, 1).unwrap_or_default().to_string();
+                ctx.turns.background_task(&session_id, &tool_use_id);
+                Ok(Value::Null)
+            }),
+        );
         // Stop the chat's turn, image turn and dev servers at once.
         t.add(
             &["chat:abort"],
@@ -616,6 +636,14 @@ impl Table {
             }),
         );
         t.add(
+            crate::storage_runners::CHANNELS,
+            handler!(|ctx, channel, args| crate::storage_runners::route(ctx, channel, &args).await),
+        );
+        t.add(
+            crate::storage::CHANNELS,
+            handler!(|ctx, channel, args| crate::storage::route(ctx, channel, &args).await),
+        );
+        t.add(
             crate::worktrees::CHANNELS,
             handler!(|ctx, channel, args| crate::worktrees::route(ctx, channel, &args).await),
         );
@@ -627,6 +655,14 @@ impl Table {
         t.add(
             crate::model_server::CHANNELS,
             handler!(|ctx, channel, args| ctx.server.clone().route(channel, &args).await),
+        );
+        t.add(
+            crate::agent_apps::CHANNELS,
+            handler!(|ctx, channel, args| crate::agent_apps::route(ctx, channel, &args).await),
+        );
+        t.add(
+            crate::app_config::CHANNELS,
+            handler!(|ctx, channel, args| crate::app_config::route(ctx, channel, &args).await),
         );
         t.add(
             crate::installs::CHANNELS,
@@ -643,16 +679,26 @@ impl Table {
                 // delete an open file (os error 32), so it is unloaded first.
                 if channel == "engine:deleteModel" {
                     let id = args.first().map(nekko_js::display).unwrap_or_default();
-                    if ctx.server.model.loaded_ids().contains(&id) {
+                    if ctx.server.model.loaded_ids().contains(&id)
+                        && let Ok(Some(model)) = ctx.library.find(&id).await
+                        && nekko_engine::library::can_delete(&model, args.get(1).and_then(Value::as_str))
+                    {
                         ctx.server.model.unload(&id).await;
                     }
                 }
-                ctx.library.clone().route(channel, &args).await
+                let id = args.first().map(nekko_js::display).unwrap_or_default();
+                let checkpoint = channel == "engine:deleteModel"
+                    && matches!(ctx.library.find(&id).await, Ok(Some(m)) if m["format"] == "safetensors");
+                let out = ctx.library.clone().route(channel, &args).await;
+                if checkpoint && matches!(&out, Ok(v) if v["ok"] == true) {
+                    ctx.installs.forget_airllm_layers(&id);
+                }
+                out
             }),
         );
         t.add(
             crate::catalog::CHANNELS,
-            handler!(|ctx, channel, args| crate::catalog::route(&ctx.catalog, channel, &args).await),
+            handler!(|ctx, channel, args| crate::catalog::route(&ctx.catalog, &ctx.library, channel, &args).await),
         );
         t.add(
             crate::catalog::CHECK_CHANNELS,
@@ -815,6 +861,7 @@ impl Table {
                     && let Some(id) = args.first().and_then(Value::as_str)
                 {
                     ctx.turns.harness.close(id).await;
+                    ctx.turns.agent_apps.close(id).await;
                     ctx.turns.secrets.forget(id);
                 }
                 let closing = channel == "session:delete"
@@ -1228,10 +1275,15 @@ async fn create_terminal(ctx: &Ctx, opts: &Value) -> Result<Value, String> {
     // `claudeAccount`: a terminal for signing in to a second Claude Code
     // account, so a `claude` typed there uses that account's folder. Only a
     // checked account name is accepted, never a path or other variables.
-    let env = match nekko_harness::account_config_dir(s("claudeAccount"))? {
+    let mut env = match nekko_harness::account_config_dir(s("claudeAccount"))? {
         Some(dir) => vec![("CLAUDE_CONFIG_DIR".to_string(), dir.to_string_lossy().into_owned())],
         None => Vec::new(),
     };
+    // `agentEnv`: an agent app opened on Nekko's models gets the Model Server's
+    // address and key as variables of this one terminal, never written to a file.
+    if let Some(wanted) = opts.get("agentEnv") {
+        env.extend(crate::agent_apps::terminal_env(ctx, wanted).await?);
+    }
     let spec = CreateSpec {
         title: s("title").map(str::to_string),
         workspace_id: s("workspaceId").map(str::to_string),
@@ -1268,16 +1320,21 @@ pub fn forward_terminal_events(ctx: &Ctx) {
     });
 }
 
+/// Most chats one `sessions:finderText` call answers for.
+const FINDER_TEXT_MAX: usize = 200;
+
 /// The channels `nekko-store` serves when the daemon knows the data dir.
 /// Running-turn checkpoints still stay with the TS host (PF14).
 const SESSION_CHANNELS: &[&str] = &[
     "sessions:summaries",
+    "sessions:finderText",
     "sessions:list",
     "sessions:clear",
     "sessions:clearHistory",
     "sessions:historyUsage",
     "sessions:purgeArchived",
     "session:get",
+    "session:blob",
     "session:page",
     "session:photo",
     "session:images",
@@ -1378,6 +1435,16 @@ async fn session_op(
                 }
                 Ok(Value::Array(sessions))
             }
+            // The chat finder's index: each asked chat's text without pictures,
+            // reasoning or tool output, kept per file version (nekko-store's finder).
+            "sessions:finderText" => {
+                let mut out = serde_json::Map::new();
+                for id in arg(&args, 0).as_array().into_iter().flatten().filter_map(Value::as_str).take(FINDER_TEXT_MAX)
+                {
+                    out.insert(id.to_string(), store.finder_text(id).map_or(Value::Null, |v| (*v).clone()));
+                }
+                Ok(Value::Object(out))
+            }
             "sessions:clear" => store.clear_with(id, delete_log).map(|n| json!(n)),
             "sessions:clearHistory" => store
                 .clear_history_with(id, |id| protected.as_ref().is_some_and(|protected| protected(id)), delete_log)
@@ -1387,7 +1454,18 @@ async fn session_op(
                 Ok(json!({ "bytes": bytes, "count": count }))
             }
             "sessions:purgeArchived" => store.purge_archived(delete_log).map(|n| json!(n)),
+            // `session:get(id, { pictures: 'refs' })`: the window's opt-in to keep
+            // `nekko-blob:` references where pictures are (decision 0072, `session:blob`).
+            // Every other caller, the phones, CLI and MCP included, gets data URLs as ever.
+            "session:get" if arg(&args, 1).get("pictures").and_then(Value::as_str) == Some("refs") => {
+                Ok(store.get_refs(id).unwrap_or(Value::Null))
+            }
             "session:get" => Ok(store.get(id).unwrap_or(Value::Null)),
+            // `session:blob(name)`: one picture a `pictures: 'refs'` chat named (the bare name or the
+            // `nekko-blob:` reference), as a data URL, or null when it is not on this computer.
+            "session:blob" => {
+                Ok(str_arg(&args, 0).and_then(|name| store.blob_data_url(name)).map_or(Value::Null, Value::String))
+            }
             "session:page" => Ok(nekko_remote::phone::message_page(
                 &store.get(id).unwrap_or(Value::Null),
                 arg(&args, 1).as_str(),

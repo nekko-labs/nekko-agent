@@ -1,5 +1,5 @@
 import { setChatOptionsAndDefaults, settingsPatchWithModeReset } from '../chatDefaults.js';
-import { AGENT_REPLAY, HTML_PREVIEW_CHANNELS, IpcChannels, IpcEvents, challengeIsGenuine, deriveKey, ephemeralKeys, publicKeyText, relayAuth, RELAY_PAIRING_VERSION, REMOTE_PROTOCOL_VERSION, helloProof, seal, sessionInfo, sessionKey, open, withApiServerDefaults, RELEASE_NOTES_URL, LOCAL_RELAY_PORT } from '@nekko-agent/shared';
+import { AGENT_REPLAY, HTML_PREVIEW_CHANNELS, IpcChannels, IpcEvents, sessionGetArgs, challengeIsGenuine, deriveKey, ephemeralKeys, publicKeyText, relayAuth, RELAY_PAIRING_VERSION, REMOTE_PROTOCOL_VERSION, helloProof, seal, sessionInfo, sessionKey, open, withApiServerDefaults, RELEASE_NOTES_URL, LOCAL_RELAY_PORT } from '@nekko-agent/shared';
 import type { AgentReplay, LocalRelayStatus, NetworkVisibilityStatus, AppSettings, AgentEvent, IndexStatus, NekkoApi, AppInfo, ClaudeCapabilityStatus, ClaudeCodeStatus, ClaudePlanUsageStatus, ClaudePolicyStatus, UpdateInfo, TerminalEvent, OAuthStatus, SubscriptionLimits } from '@nekko-agent/shared';
 import { readBrandKey } from './brandStorage.js';
 import { openTerminalSocket } from './terminal-socket.js';
@@ -458,6 +458,7 @@ function makeWebClient(): NekkoApi {
     fleetSetSharing: (orgId, on) => call(IpcChannels.fleetSetSharing, orgId, on),
     fleetList: (orgId) => call(IpcChannels.fleetList, orgId),
     fleetStatus: () => call(IpcChannels.fleetStatus),
+    fleetRunners: () => call(IpcChannels.fleetRunners),
     voiceStatus: () => call(IpcChannels.voiceStatus),
   voiceInstall: (engine) => call(IpcChannels.voiceInstall, engine),
   voiceCancelInstall: () => call(IpcChannels.voiceCancelInstall),
@@ -472,7 +473,7 @@ function makeWebClient(): NekkoApi {
     engineSettingsSave: (patch) => call(IpcChannels.engineSettingsSave, patch),
     engineModels: () => call(IpcChannels.engineModels),
     engineImportModel: (path) => call(IpcChannels.engineImportModel, path),
-    engineDeleteModel: (id) => call(IpcChannels.engineDeleteModel, id),
+    engineDeleteModel: (id, confirmedPath) => call(IpcChannels.engineDeleteModel, id, confirmedPath),
     engineSaveModelPreset: (id, preset) => call(IpcChannels.engineSaveModelPreset, id, preset),
     engineCatalog: (query, format) => call(IpcChannels.engineCatalog, query, format),
     engineCatalogModel: (id) => call(IpcChannels.engineCatalogModel, id),
@@ -480,7 +481,7 @@ function makeWebClient(): NekkoApi {
     engineCatalogChecks: (id, file) => call(IpcChannels.engineCatalogChecks, id, file),
     engineFolders: () => call(IpcChannels.engineFolders),
     engineFoldersSave: (folders) => call(IpcChannels.engineFoldersSave, folders),
-    engineDownloadModel: (modelId, quantLabel) => call(IpcChannels.engineDownloadModel, modelId, quantLabel),
+    engineDownloadModel: (modelId, quantLabel, choice) => call(IpcChannels.engineDownloadModel, modelId, quantLabel, choice),
     engineDownloadCompanions: (modelId) => call(IpcChannels.engineDownloadCompanions, modelId),
     engineImageCompanions: (modelId) => call(IpcChannels.engineImageCompanions, modelId),
     engineDownloadImageCompanions: (modelId) => call(IpcChannels.engineDownloadImageCompanions, modelId),
@@ -528,7 +529,9 @@ function makeWebClient(): NekkoApi {
     listAgentWatches: (sessionId) => call(IpcChannels.sessionWatches, sessionId),
     listSessionSummaries: () => call(IpcChannels.sessionsSummaries),
     createSession: (workspaceId) => call(IpcChannels.sessionCreate, workspaceId),
-    getSession: (id) => call(IpcChannels.sessionGet, id),
+    getSession: (id, opts) => call(IpcChannels.sessionGet, ...sessionGetArgs(id, opts)),
+    sessionPicture: (reference) => call(IpcChannels.sessionBlob, reference),
+    finderChatText: (ids) => call(IpcChannels.sessionsFinderText, ids),
     deleteSession: (id) => call(IpcChannels.sessionDelete, id),
     setSessionWorkspace: (sessionId, workspaceId) => call(IpcChannels.sessionSetWorkspace, sessionId, workspaceId),
     setSessionSupportingWorkspaces: (sessionId, workspaceIds) =>
@@ -538,6 +541,8 @@ function makeWebClient(): NekkoApi {
     generateImageTurn: (opts) => call(IpcChannels.chatGenerateImage, opts),
     sessionImages: (sessionId, limit) => call(IpcChannels.sessionImages, sessionId, limit),
     abortChat: (sessionId) => call(IpcChannels.chatAbort, sessionId),
+    stopTask: (sessionId, toolUseId) => call(IpcChannels.taskStop, sessionId, toolUseId),
+    backgroundTask: (sessionId, toolUseId) => call(IpcChannels.taskBackground, sessionId, toolUseId),
     compactSession: (sessionId, opts) => call(IpcChannels.chatCompact, sessionId, opts),
     cancelSessionCompaction: (sessionId) => call(IpcChannels.chatCancelCompaction, sessionId),
     queuePrompt: (sessionId, text) => call(IpcChannels.chatQueue, sessionId, text),
@@ -632,8 +637,17 @@ function makeWebClient(): NekkoApi {
     searchWorkspace: (id, query) => call(IpcChannels.workspaceSearch, id, query),
     listFiles: (id) => call(IpcChannels.workspaceFiles, id),
     getGitStatus: (id, force) => call(IpcChannels.workspaceGitStatus, id, force),
+    getWorkspaceIcon: (id) => call(IpcChannels.workspaceIcon, id),
+    getChatProject: (id) => call(IpcChannels.workspaceChatProject, id),
     listChatWorktrees: () => call(IpcChannels.chatWorktreesList),
     removeChatWorktree: (root) => call(IpcChannels.chatWorktreesRemove, root),
+    getStorageUsage: (refresh) => call(IpcChannels.storageUsage, { refresh: !!refresh }),
+    getDiskSpace: () => call(IpcChannels.storageDisk),
+    hasOldMergedWorktrees: () => call(IpcChannels.storageMergedReminder),
+    previewIdleWorktrees: () => call(IpcChannels.storageIdleWorktrees),
+    removeWorktrees: (roots) => call(IpcChannels.storageRemoveWorktrees, roots),
+    listRunnerImages: () => call(IpcChannels.storageRunnerImages),
+    removeRunnerImage: (name) => call(IpcChannels.storageRemoveRunnerImage, name),
 
     readFile: (path) => call(IpcChannels.fileRead, path),
     // The Local Web UI server serves pages on a port of its own, over plain
@@ -698,6 +712,10 @@ function makeWebClient(): NekkoApi {
     listInstalledSkills: () => call(IpcChannels.skillsInstalled),
         listExternalSkills: () => call(IpcChannels.skillsExternal),
     skillTargets: () => call(IpcChannels.skillsTargets),
+    detectAgentApps: (apps) => call(IpcChannels.agentAppsDetect, apps),
+    appConfigStatus: (app) => call(IpcChannels.appConfigStatus, app),
+    appConfigPlan: (app, action, options) => call(IpcChannels.appConfigPlan, app, action, options ?? {}),
+    appConfigApply: (app, action, options, fingerprint) => call(IpcChannels.appConfigApply, app, action, options ?? {}, fingerprint),
     installSkill: (skillId, target, payload) => call(IpcChannels.skillInstall, skillId, target, payload),
     uninstallSkill: (skillId, target) => call(IpcChannels.skillUninstall, skillId, target),
     vaizerCatalog: (refresh) => call(IpcChannels.vaizerCatalog, refresh),
@@ -743,6 +761,7 @@ function makeWebClient(): NekkoApi {
     listRunners: () => call(IpcChannels.runnerList),
     connectRunner: (req) => call(IpcChannels.runnerConnect, req),
     updateRunner: (id, settings) => call(IpcChannels.runnerUpdate, id, settings),
+    approveRunnerNetwork: (id, settings, networkId) => call(IpcChannels.runnerApproveNetwork, id, settings, networkId),
     removeRunner: (id) => call(IpcChannels.runnerRemove, id),
     setRunnerEnabled: (id, enabled) => call(IpcChannels.runnerSetEnabled, id, enabled),
     runnerJobLog: (id, jobId) => call(IpcChannels.runnerJobLog, id, jobId),
@@ -810,6 +829,12 @@ function makeWebClient(): NekkoApi {
     connectFleetComputer: () => Promise.reject(new Error('Connected computers are in the desktop app.')),
     computerCatalog: async () => null,
     onComputersUpdated: () => () => {},
+    nearbyComputers: async () => [],
+    openComputerLobby: () => Promise.reject(new Error('Connected computers are in the desktop app.')),
+    answerComputerLobby: async () => {},
+    closeComputerLobby: async () => {},
+    joinComputerLobby: () => Promise.reject(new Error('Connected computers are in the desktop app.')),
+    onComputerLobby: () => () => {},
     listRemoteDevices: () => call(IpcChannels.remoteDevices),
     revokeRemoteDevice: (deviceId) => call(IpcChannels.remoteRevoke, deviceId),
     renameRemoteDevice: (deviceId, name) => call(IpcChannels.remoteRename, deviceId, name),
@@ -817,6 +842,7 @@ function makeWebClient(): NekkoApi {
     setRemoteAccess: (deviceId, access) => call(IpcChannels.remoteSetAccess, deviceId, access),
     setRemoteRoute: (deviceId, route) => call(IpcChannels.remoteSetRoute, deviceId, route),
     setRemoteRelays: (urls) => call(IpcChannels.remoteSetRelays, urls),
+    setRemoteAccountDevices: (on) => call(IpcChannels.remoteSetAccountDevices, on),
     getRemoteActivity: (deviceId) => call(IpcChannels.remoteActivity, deviceId),
     // The web and self-hosted editions run on a server: the relay that ships beside
     // them is apps/relay-server itself, so there is nothing for this page to start.
@@ -855,6 +881,7 @@ function makeWebClient(): NekkoApi {
     getClaudeCapability: (providerId, capability) => call(IpcChannels.claudeCapability, providerId, capability) as Promise<ClaudeCapabilityStatus>,
     getClaudePlanUsage: (providerId) => call(IpcChannels.claudePlanUsage, providerId) as Promise<ClaudePlanUsageStatus>,
     claudeBackgroundTasks: () => call(IpcChannels.claudeBackgroundTasks) as Promise<Record<string, number>>,
+    acpApps: () => call(IpcChannels.acpApps) as Promise<import('@nekko-agent/shared').AcpAppStatus[]>,
     getClaudeCodeStatus: (providerId, account) => call(IpcChannels.claudeCodeStatus, providerId, account) as Promise<ClaudeCodeStatus>,
     getMcpStatus: () => call(IpcChannels.mcpStatus),
     detectHypergate: (port) => call(IpcChannels.mcpHypergate, port),

@@ -23,12 +23,17 @@ class MiscTest {
         val alt = "nekko-agent://pair?relay=wss://r.dev&room=abcdef12&key=0011223344556677"
         assertEquals(DeepLink.Pair(alt), DeepLink.from(alt, "nekko-agent", "pair", emptyList()))
         assertEquals(DeepLink.Chat("s1"), DeepLink.from("nekko-agent://chat/s1", "nekko-agent", "chat", listOf("s1")))
+        // A CI runner alert's tap opens that computer's page.
+        assertEquals(DeepLink.Computer("c1"), DeepLink.from("nekko-agent://computer/c1", "nekko-agent", "computer", listOf("c1")))
+        assertEquals(null, DeepLink.from("nekko-agent://computer", "nekko-agent", "computer", emptyList()))
         assertEquals(DeepLink.Chat("s1", alwaysAllow = "call_1"), DeepLink.from("nekko-agent://chat/s1?alwaysAllow=call_1", "nekko-agent", "chat", listOf("s1"), "call_1"))
         // An empty call id is a plain chat link.
         assertEquals(DeepLink.Chat("s1"), DeepLink.from("nekko-agent://chat/s1?alwaysAllow=", "nekko-agent", "chat", listOf("s1"), ""))
         assertEquals(DeepLink.NewChat, DeepLink.from("nekko-agent://new", "nekko-agent", "new", emptyList()))
         // ChatGPT's sign-in page sending the browser back (#3244): the code already came to the listener.
         assertEquals(DeepLink.ChatGptSignedIn, DeepLink.from("nekko-agent://chatgpt-signed-in", "nekko-agent", "chatgpt-signed-in", emptyList()))
+        // A Nekko Cloud browser sign-in coming back (#2835).
+        assertEquals(DeepLink.CloudCallback("nekko-agent://cloud-callback?code=c1"), DeepLink.from("nekko-agent://cloud-callback?code=c1", "nekko-agent", "cloud-callback", emptyList()))
         assertNull(DeepLink.from("https://example.com", "https", "example.com", emptyList()))
     }
 

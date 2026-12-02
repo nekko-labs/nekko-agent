@@ -121,7 +121,11 @@ impl Env for Surroundings {
     fn engine(&self, runtime: &'static str) -> BoxFuture<Option<Engine>> {
         let installs = self.installs.clone();
         Box::pin(async move {
-            let install = installs.detect(runtime).await;
+            let install = if runtime == "mlx-dflash2" {
+                json!({ "binPath": installs.mlx_dflash2_bin_path().await?, "source": "external" })
+            } else {
+                installs.detect(runtime).await
+            };
             let bin = install.get("binPath").and_then(Value::as_str)?.to_string();
             Some(Engine { bin, in_use: EngineInUse::from_install(&install) })
         })
@@ -151,6 +155,9 @@ impl Env for Surroundings {
             tokio::task::spawn_blocking(|| nekko_machine::memory::headroom() as f64).await.ok().filter(|b| *b > 0.0)
         })
     }
+    fn commit_bound(&self) -> BoxFuture<bool> {
+        Box::pin(async { tokio::task::spawn_blocking(nekko_machine::memory::commit_bound).await.unwrap_or(false) })
+    }
     fn flags(&self, bin: String) -> BoxFuture<Arc<HashSet<String>>> {
         // Read once per binary: the engine is installed once and kept. A build
         // we cannot ask knows none of the newer flags.
@@ -166,6 +173,13 @@ impl Env for Surroundings {
     }
     fn work_dir(&self) -> Option<String> {
         Some(path::join(&[&self.data_dir, "engine", "templates"]))
+    }
+    fn airllm_paths(&self) -> Option<(String, String)> {
+        self.installs.airllm_paths()
+    }
+    fn disk_free(&self, dir: &str) -> Option<f64> {
+        let _ = std::fs::create_dir_all(dir);
+        nekko_machine::probe::disk_free(std::path::Path::new(dir))
     }
     fn companions_dir(&self, model_id: &str) -> Option<String> {
         Some(folders::companions_dir(&self.library.models_dir(), model_id))
@@ -318,6 +332,7 @@ impl Server {
         let (total, _) = nekko_machine::probe::memory_now();
         let mut m = Map::new();
         let mlx = self.installs.detect("mlx").await;
+        let airllm = self.installs.detect("airllm").await;
         let settings = engine_settings(&self.library.settings());
         // The Engines block's rows: what this machine can run, and which is in use.
         let machine = nekko_engine::engines::Machine {
@@ -334,12 +349,13 @@ impl Server {
         };
         let engines = nekko_engine::engines::list(
             &machine,
-            &json!({ "llama": install, "mlx": mlx }),
+            &json!({ "llama": install, "mlx": mlx, "airllm": airllm }),
             settings.get("chatEngine").and_then(Value::as_str),
         );
         m.insert("install".into(), install);
         m.insert("diffusionInstall".into(), self.installs.detect("diffusion").await);
         m.insert("mlxInstall".into(), mlx);
+        m.insert("airllmInstall".into(), airllm);
         m.insert("engines".into(), engines);
         for k in ["running", "startedAt", "resident", "loading", "log", "port"] {
             if let Some(v) = state.get(k) {

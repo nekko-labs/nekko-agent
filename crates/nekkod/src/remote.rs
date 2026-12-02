@@ -113,6 +113,16 @@ impl Remote {
         self.svc.set_fleet_gate(gate);
     }
 
+    /// How a device of the account reaches this computer without pairing (decision 0128).
+    pub fn reach(&self) -> Option<(Vec<String>, String, String, String)> {
+        self.svc.reach()
+    }
+
+    /// Hold the room on Nekko Cloud Relay too while the account includes it (fleet.rs).
+    pub fn hold_cloud_relay(&self, included: bool) -> bool {
+        self.svc.hold_cloud_relay(included)
+    }
+
     /// Cut off fleet devices the account no longer allows (fleet.rs).
     pub fn recheck_fleet(&self) -> Vec<String> {
         self.svc.recheck_fleet()
@@ -341,6 +351,8 @@ mod tests {
         assert_eq!(ch, "agent:event");
         assert_eq!(payload["type"], "done");
         assert!(relayed(r#"{"channel":"downloads:updated","payload":[]}"#).is_none());
+        // A fleet runner alert reaches the relay agent, which pushes it (`runner_notify`).
+        assert!(relayed(r#"{"channel":"runners:fleetAlert","payload":{"id":"offline:o/d"}}"#).is_some());
         assert!(relayed(r#"{"channel":"limits:updated","payload":{"relayOnly":true}}"#).is_none());
         assert!(relayed("not json").is_none());
         // The window's changed fields are not sent to a phone.

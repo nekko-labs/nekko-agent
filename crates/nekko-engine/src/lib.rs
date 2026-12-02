@@ -2,6 +2,7 @@
 //! one at a time and held to the TS by golden sets the host writes.
 
 pub mod acquire;
+pub mod airllm;
 pub mod builds;
 pub mod capacity;
 pub mod catalog;
@@ -18,6 +19,7 @@ pub mod mlx;
 pub mod placement;
 pub mod runtimes;
 pub mod server;
+pub mod uv;
 
 use std::future::Future;
 use std::pin::Pin;

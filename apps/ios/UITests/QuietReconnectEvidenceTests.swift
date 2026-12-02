@@ -30,6 +30,20 @@ final class QuietReconnectEvidenceTests: XCTestCase {
         newChat.terminate()
     }
 
+    /// #2988: the reconnect title reaches accessibility as plain text with its label and
+    /// identifier, and New Chat in the reconnecting state passes the accessibility audit
+    /// (the custom element it was failed the hit-region check, 194×18.67 pt).
+    func testReconnectTitleIsTextAndNewChatPassesTheAudit() {
+        let app = launch(extra: ["-quietReconnectNewChat"])
+        XCTAssertTrue(app.descendants(matching: .any)["newChat.offlineNote"].firstMatch.waitForExistence(timeout: 15))
+        auditAccessibility(app, "reconnect-new-chat")
+        let title = app.staticTexts["reconnect.title"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5), "the title is static text")
+        if title.exists { XCTAssertTrue(title.label.hasSuffix(" is reconnecting..."), title.label) }
+        XCTAssertFalse(app.buttons["reconnect.title"].exists, "an inert title is never made a button")
+        app.terminate()
+    }
+
     private func launch(extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = [

@@ -30,8 +30,8 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::process::Command;
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::process::{Child, Command};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
@@ -261,10 +261,12 @@ pub struct ImageView {
     pub stage: Option<Stage>,
     pub done_stages: Vec<Stage>,
     pub detail: String,
-    /// (received, total) during Download.
+    /// (received, total) during Download, the Xcode copy and the simulator download.
     pub bytes: Option<(u64, u64)>,
     /// 0 to 1 during Install.
     pub fraction: Option<f64>,
+    /// Seconds left in the step with a bar, once its rate has settled.
+    pub eta_secs: Option<u64>,
     pub error: Option<String>,
     /// The end of the build log, for a failure.
     pub log: Option<String>,
@@ -324,6 +326,9 @@ impl BuildFile {
 pub struct Readings {
     /// macOS VMs on this Mac, any app's.
     pub vms: u8,
+    /// The helper could not count them (timeout, bad output, no helper): `vms` means nothing,
+    /// and a stage that boots a VM waits, as the supervisor starts nothing then (#2385).
+    pub vms_unknown: bool,
     /// Our runner's macOS VMs among them, booting ones included.
     pub runner_vms: u8,
     pub memory_critical: bool,
@@ -338,7 +343,9 @@ pub struct Readings {
 /// macOS place only for a stage that boots one. Idle runner VMs give theirs up
 /// at once, so a runner VM still holding one is running a job.
 fn waiting_reason(r: &Readings, stage: Stage) -> Option<String> {
-    if stage.boots_vm() && r.vms.max(r.runner_vms) >= MAX_MACOS_VMS {
+    if stage.boots_vm() && r.vms_unknown {
+        Some("Cannot count this Mac's VMs".into())
+    } else if stage.boots_vm() && r.vms.max(r.runner_vms) >= MAX_MACOS_VMS {
         Some(if r.runner_vms > 0 { "Waiting for a CI job to finish" } else { "Waiting for a free VM slot" }.into())
     } else if r.memory_critical {
         Some("Waiting for memory to free up".into())
@@ -357,12 +364,160 @@ fn no_room(free_gb: f64) -> String {
     format!("This Mac has {free_gb:.0} GB free. Free up {:.0} GB, then try again.", (NEEDS_GB - free_gb).ceil())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Progress {
     Bytes(u64, u64),
     Fraction(f64),
 }
 
+impl Progress {
+    /// 0 to 1, or None with no total.
+    fn fraction(self) -> Option<f64> {
+        match self {
+            Progress::Bytes(_, 0) => None,
+            Progress::Bytes(got, all) => Some(got as f64 / all as f64),
+            Progress::Fraction(f) => Some(f),
+        }
+    }
+}
+
 pub type Report<'a> = dyn Fn(Progress) + Send + Sync + 'a;
+
+/// A step's rate settles after this long, so no time left is shown before it.
+const TIME_LEFT_AFTER: Duration = Duration::from_secs(20);
+/// The byte pump tells the app at most this often: every update is pushed to it.
+const REPORT_EVERY: Duration = Duration::from_millis(500);
+
+/// Seconds left at the step's average rate: `from` is where it stood when timing began,
+/// so a resumed download is not counted as fast.
+fn time_left(elapsed: Duration, from: f64, now: f64) -> Option<u64> {
+    let gained = now - from;
+    if elapsed < TIME_LEFT_AFTER || gained < 0.01 || !(0.0..=1.0).contains(&now) {
+        return None;
+    }
+    Some((elapsed.as_secs_f64() * (1.0 - now) / gained).round() as u64)
+}
+
+/// The bytes in a `xcodebuild -downloadPlatform` update, from its last
+/// `(149.9 MB of 8.39 GB)`. Its sizes are decimal.
+fn download_bytes(line: &str) -> Option<(u64, u64)> {
+    let inner = line[line.rfind('(')? + 1..].strip_suffix(')')?;
+    let (got, all) = inner.split_once(" of ")?;
+    let (got, all) = (size_in_bytes(got)?, size_in_bytes(all)?);
+    (all > 0).then_some((got.min(all), all))
+}
+
+fn size_in_bytes(text: &str) -> Option<u64> {
+    let (n, unit) = text.trim().split_once(' ')?;
+    let scale = match unit {
+        "bytes" | "B" => 1e0,
+        "kB" | "KB" => 1e3,
+        "MB" => 1e6,
+        "GB" => 1e9,
+        "TB" => 1e12,
+        _ => return None,
+    };
+    // Digits only: no exponent, sign, `inf` or `nan` reaches the percent math.
+    if !n.chars().all(|c| c.is_ascii_digit() || c == '.' || c == ',') {
+        return None;
+    }
+    let n: f64 = n.replace(',', "").parse().ok()?;
+    Some((n * scale) as u64)
+}
+
+/// `xcodebuild -downloadPlatform` output, read as it arrives. Its updates are joined
+/// by `\r`, not newlines, and come twice a few seconds apart; the log keeps each line
+/// that is not an update and one update per whole percent, so a failure's log tail is
+/// not all progress.
+#[derive(Default)]
+struct DownloadLog {
+    buf: Vec<u8>,
+    logged_pct: Option<u64>,
+    /// The newest update not yet logged, written before the next other line and at the end.
+    held: Option<String>,
+    /// The last line logged, so a repeated one is not.
+    last: Option<String>,
+}
+
+impl DownloadLog {
+    /// A line with no end this long is logged as it is.
+    const MAX_LINE: usize = 64 * 1024;
+
+    /// The lines to log and the newest bytes, from the next chunk of output.
+    fn feed(&mut self, chunk: &[u8]) -> (Vec<String>, Option<(u64, u64)>) {
+        self.buf.extend_from_slice(chunk);
+        let (mut lines, mut bytes) = (Vec::new(), None);
+        loop {
+            let end = self.buf.iter().position(|b| *b == b'\r' || *b == b'\n');
+            let raw: Vec<u8> = match end {
+                Some(i) => self.buf.drain(..=i).take(i).collect(),
+                None if self.buf.len() > Self::MAX_LINE => std::mem::take(&mut self.buf),
+                None => break,
+            };
+            let text = String::from_utf8_lossy(&raw).trim().to_owned();
+            if text.is_empty() {
+                continue;
+            }
+            match download_bytes(&text) {
+                Some((got, all)) => {
+                    bytes = Some((got, all));
+                    let pct = got * 100 / all;
+                    if self.logged_pct == Some(pct) {
+                        self.held = Some(text);
+                    } else {
+                        self.logged_pct = Some(pct);
+                        self.held = None;
+                        self.push(&mut lines, text);
+                    }
+                }
+                None => {
+                    if let Some(held) = self.held.take() {
+                        self.push(&mut lines, held);
+                    }
+                    self.push(&mut lines, text);
+                }
+            }
+        }
+        (lines, bytes)
+    }
+
+    /// The rest: a last line with no end, and any update held back.
+    fn finish(&mut self) -> Vec<String> {
+        let (mut lines, _) = self.feed(b"\n");
+        if let Some(held) = self.held.take() {
+            self.push(&mut lines, held);
+        }
+        lines
+    }
+
+    fn push(&mut self, lines: &mut Vec<String>, text: String) {
+        if self.last.as_deref() != Some(text.as_str()) {
+            self.last = Some(text.clone());
+            lines.push(text);
+        }
+    }
+}
+
+/// What `tar -cf` writes for `root`: a 512-byte header per entry and each file padded
+/// to 512 bytes. Apparent sizes, since Xcode's files are compressed on disk and tar
+/// sends them whole: 3.9 GB on disk is 10.2 GB here. A hard link's data is sent once.
+/// Metadata entries are not counted, so the copy may run a little past it.
+fn tar_size(root: &Path) -> u64 {
+    use std::os::unix::fs::MetadataExt;
+    let (mut total, mut stack, mut linked) = (0, vec![root.to_path_buf()], std::collections::HashSet::new());
+    while let Some(path) = stack.pop() {
+        let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
+        total += 512;
+        if meta.is_dir() {
+            if let Ok(entries) = std::fs::read_dir(&path) {
+                stack.extend(entries.flatten().map(|e| e.path()));
+            }
+        } else if meta.is_file() && (meta.nlink() < 2 || linked.insert((meta.dev(), meta.ino()))) {
+            total += meta.len().div_ceil(512) * 512;
+        }
+    }
+    total
+}
 
 /// One command in the guest, with its limit: a hidden dialog once stalled a
 /// build for four hours, so nothing here waits without one.
@@ -372,11 +527,14 @@ pub struct Step {
     pub command: String,
     pub root: bool,
     pub limit: Duration,
+    /// Prints `xcodebuild -downloadPlatform` progress for the bar.
+    pub progress: bool,
 }
 
 /// What the Xcode stage runs in the guest, after any Xcode copy.
 fn xcode_steps(kind: Kind) -> Vec<Step> {
-    let step = |label, command: &str, root, limit| Step { label, command: command.to_owned(), root, limit };
+    let step =
+        |label, command: &str, root, limit| Step { label, command: command.to_owned(), root, limit, progress: false };
     let mut steps = Vec::new();
     if kind == Kind::Xcode {
         let as_user = format!("launchctl asuser \"$(id -u {GUEST_USER})\" sudo -u {GUEST_USER} -H");
@@ -389,12 +547,15 @@ fn xcode_steps(kind: Kind) -> Vec<Step> {
             ),
             step("Accepting the Xcode license", "xcodebuild -license accept", true, minutes(3)),
             step("Running Xcode's first launch", "xcodebuild -runFirstLaunch", true, minutes(20)),
-            step(
-                "Downloading the iOS simulator",
-                &format!("{as_user} xcodebuild -downloadPlatform iOS"),
-                true,
-                minutes(60),
-            ),
+            Step {
+                progress: true,
+                ..step(
+                    "Downloading the iOS simulator",
+                    &format!("{as_user} xcodebuild -downloadPlatform iOS"),
+                    true,
+                    minutes(60),
+                )
+            },
         ]);
     }
     let url = format!("https://raw.githubusercontent.com/Homebrew/install/{HOMEBREW_COMMIT}/install.sh");
@@ -468,8 +629,13 @@ pub trait BuildHost: Send + Sync + 'static {
     fn first_boot(&self, bundle: &Path, password: &str) -> impl Future<Output = Result<(), String>> + Send;
     /// Boots until SSH answers.
     fn boot(&self, bundle: &Path, password: &str) -> impl Future<Output = Result<(), String>> + Send;
-    fn guest(&self, password: &str, step: &Step) -> impl Future<Output = Result<(), String>> + Send;
-    fn send_xcode(&self, password: &str) -> impl Future<Output = Result<(), String>> + Send;
+    fn guest(
+        &self,
+        password: &str,
+        step: &Step,
+        report: &Report<'_>,
+    ) -> impl Future<Output = Result<(), String>> + Send;
+    fn send_xcode(&self, password: &str, report: &Report<'_>) -> impl Future<Output = Result<(), String>> + Send;
     fn shutdown(&self, password: &str) -> impl Future<Output = Result<(), String>> + Send;
     /// Kills any VM still up.
     fn halt(&self) -> impl Future<Output = ()> + Send;
@@ -587,6 +753,8 @@ pub struct ImageJob<H: BuildHost> {
     slot: Arc<BuildSlot>,
     publish: Box<dyn Fn(&ImageView) + Send + Sync>,
     view: Mutex<ImageView>,
+    /// When the step with a bar began reporting, and where it stood then.
+    clock: Mutex<Option<(Instant, f64)>>,
     task: Mutex<Option<JoinHandle<()>>>,
     /// How often a waiting job looks at the gates again.
     poll: Duration,
@@ -609,6 +777,7 @@ impl<H: BuildHost> ImageJob<H> {
             slot,
             publish,
             view: Mutex::default(),
+            clock: Mutex::default(),
             task: Mutex::default(),
             poll: Duration::from_secs(5),
         };
@@ -755,13 +924,13 @@ impl<H: BuildHost> ImageJob<H> {
         *b = b.clone().settled();
         while let Some(stage) = b.next() {
             self.wait_for_host(stage).await;
+            self.new_step();
             self.update(|v| {
                 v.state = ImageState::Building;
                 v.stage = Some(stage);
                 v.done_stages = b.done.clone();
                 v.detail = String::new();
-                v.bytes = None;
-                v.fraction = None;
+                clear_progress(v);
             });
             let began = Instant::now();
             self.run_stage(stage, b).await.map_err(|e| (stage, e))?;
@@ -798,9 +967,27 @@ impl<H: BuildHost> ImageJob<H> {
         }
     }
 
+    /// A new step: its bar, numbers and clock start again.
     fn detail(&self, text: &str) {
         self.log(text);
-        self.update(|v| v.detail = text.to_owned());
+        self.new_step();
+        self.update(|v| {
+            v.detail = text.to_owned();
+            clear_progress(v);
+        });
+    }
+
+    fn new_step(&self) {
+        if let Ok(mut clock) = self.clock.lock() {
+            *clock = None;
+        }
+    }
+
+    /// Seconds left at `now`, timed from this step's first report.
+    fn time_left_at(&self, now: f64) -> Option<u64> {
+        let mut clock = self.clock.lock().ok()?;
+        let (since, from) = *clock.get_or_insert((Instant::now(), now));
+        time_left(since.elapsed(), from, now)
     }
 
     fn log(&self, text: &str) {
@@ -828,9 +1015,13 @@ impl<H: BuildHost> ImageJob<H> {
         let dir = self.dir();
         let (ipsw, bundle, checkpoint) = (dir.join(IPSW), dir.join("bundle"), dir.join("checkpoint"));
         let report = |p: Progress| {
-            self.update(|v| match p {
-                Progress::Bytes(got, all) => v.bytes = Some((got, all)),
-                Progress::Fraction(f) => v.fraction = Some(f),
+            let eta = p.fraction().and_then(|f| self.time_left_at(f));
+            self.update(|v| {
+                match p {
+                    Progress::Bytes(got, all) => v.bytes = Some((got, all)),
+                    Progress::Fraction(f) => v.fraction = Some(f),
+                }
+                v.eta_secs = eta;
             })
         };
         match stage {
@@ -876,7 +1067,7 @@ impl<H: BuildHost> ImageJob<H> {
                 self.host.clone_bundle(&checkpoint, &bundle).await?;
                 self.detail("Starting the VM");
                 self.host.boot(&bundle, &password).await?;
-                self.add_tools(b.kind, &password).await?;
+                self.add_tools(b.kind, &password, &report).await?;
                 self.host.shutdown(&password).await
             }
             Stage::Lockdown => {
@@ -960,20 +1151,64 @@ impl<H: BuildHost> ImageJob<H> {
         }
     }
 
-    async fn add_tools(&self, kind: Kind, password: &str) -> Result<(), String> {
+    async fn add_tools(&self, kind: Kind, password: &str, report: &Report<'_>) -> Result<(), String> {
         if kind == Kind::Xcode {
             self.detail("Copying Xcode");
-            self.host.send_xcode(password).await?;
+            self.host.send_xcode(password, report).await?;
         }
         for step in xcode_steps(kind) {
             self.detail(step.label);
-            self.host.guest(password, &step).await?;
+            self.host.guest(password, &step, report).await?;
         }
         Ok(())
     }
 }
 
 /// 24 random bytes in hex.
+/// Copies `from` into `to` until `from` ends or `to` stops taking bytes. With `count`,
+/// reports the bytes sent against its total at most every [`REPORT_EVERY`], held under
+/// 99% because the total leaves out metadata: the caller reports the end.
+async fn pump(mut from: impl AsyncRead + Unpin, mut to: impl AsyncWrite + Unpin, count: Option<(&Report<'_>, u64)>) {
+    let (mut buf, mut sent, mut told) = (vec![0u8; 256 * 1024], 0u64, None::<Instant>);
+    loop {
+        let n = match from.read(&mut buf).await {
+            Ok(0) | Err(_) => break,
+            Ok(n) => n,
+        };
+        if to.write_all(&buf[..n]).await.is_err() {
+            break;
+        }
+        sent += n as u64;
+        if let Some((report, total)) = count
+            && told.is_none_or(|t| t.elapsed() >= REPORT_EVERY)
+        {
+            told = Some(Instant::now());
+            report(Progress::Bytes(sent.min(total / 100 * 99), total));
+        }
+    }
+    let _ = to.shutdown().await;
+}
+
+/// How a command in the guest ended, within its limit or not.
+fn remote_verdict(
+    done: Result<std::io::Result<std::process::ExitStatus>, tokio::time::error::Elapsed>,
+    limit: Duration,
+) -> Result<(), String> {
+    match done {
+        Err(_) => Err(format!("did not finish within {} min", limit.as_secs().div_ceil(60))),
+        Ok(Ok(s)) if s.success() => Ok(()),
+        Ok(Ok(s)) => Err(format!("failed ({s})")),
+        Ok(Err(e)) => Err(format!("cannot wait for ssh: {e}")),
+    }
+}
+
+/// A new step has no bar or numbers until it reports.
+fn clear_progress(v: &mut ImageView) {
+    v.bytes = None;
+    v.fraction = None;
+    v.eta_secs = None;
+}
+
 fn new_password() -> Result<String, String> {
     let mut raw = [0u8; 24];
     getrandom::fill(&mut raw).map_err(|e| format!("Cannot make a password: {e}"))?;
@@ -1105,9 +1340,28 @@ impl RealBuildHost {
         Ok(cmd)
     }
 
+    /// `ssh` running `command` in the guest. Root goes through `sudo -S`, which reads
+    /// the password from stdin, so it is never on a command line.
+    fn remote_command(&self, password: &str, command: &str, root: bool) -> Result<Command, String> {
+        let mut cmd = self.ssh(password)?;
+        if root {
+            cmd.arg(format!("sudo -S -p '' /bin/sh -c {}", quoted(command))).stdin(Stdio::piped());
+        } else {
+            cmd.arg(command).stdin(Stdio::null());
+        }
+        Ok(cmd)
+    }
+
+    async fn spawn_remote(mut cmd: Command, password: &str) -> Result<Child, String> {
+        let mut child = cmd.spawn().map_err(|e| format!("Cannot run ssh: {e}"))?;
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(format!("{password}\n").as_bytes()).await;
+        }
+        Ok(child)
+    }
+
     /// `command` in the guest within `limit`, its output going to `output` (the
-    /// log file, or nowhere). Root goes through `sudo -S`, which reads the
-    /// password from stdin, so it is never on a command line.
+    /// log file, or nowhere).
     async fn remote(
         &self,
         password: &str,
@@ -1116,12 +1370,7 @@ impl RealBuildHost {
         limit: Duration,
         output: Option<File>,
     ) -> Result<(), String> {
-        let mut cmd = self.ssh(password)?;
-        if root {
-            cmd.arg(format!("sudo -S -p '' /bin/sh -c {}", quoted(command))).stdin(Stdio::piped());
-        } else {
-            cmd.arg(command).stdin(Stdio::null());
-        }
+        let mut cmd = self.remote_command(password, command, root)?;
         match output {
             Some(f) => {
                 let err = f.try_clone().map_err(|e| e.to_string())?;
@@ -1131,26 +1380,59 @@ impl RealBuildHost {
                 cmd.stdout(Stdio::null()).stderr(Stdio::null());
             }
         }
-        let mut child = cmd.spawn().map_err(|e| format!("Cannot run ssh: {e}"))?;
-        if let Some(mut stdin) = child.stdin.take() {
-            let _ = stdin.write_all(format!("{password}\n").as_bytes()).await;
-        }
-        match timeout(limit, child.wait()).await {
-            Err(_) => Err(format!("did not finish within {} min", limit.as_secs().div_ceil(60))),
-            Ok(Ok(s)) if s.success() => Ok(()),
-            Ok(Ok(s)) => Err(format!("failed ({s})")),
-            Ok(Err(e)) => Err(format!("cannot wait for ssh: {e}")),
-        }
+        let mut child = Self::spawn_remote(cmd, password).await?;
+        remote_verdict(timeout(limit, child.wait()).await, limit)
+    }
+
+    /// [`Self::remote`] for `xcodebuild -downloadPlatform`, whose output is read as it
+    /// arrives for the bar and written to `log` sampled by [`DownloadLog`].
+    async fn remote_download(
+        &self,
+        password: &str,
+        command: &str,
+        root: bool,
+        limit: Duration,
+        mut log: File,
+        report: &Report<'_>,
+    ) -> Result<(), String> {
+        // Merged in the guest, so the updates reach the parser on whichever stream they use.
+        let mut cmd = self.remote_command(password, &format!("{command} 2>&1"), root)?;
+        cmd.stdout(Stdio::piped()).stderr(log.try_clone().map_err(|e| e.to_string())?);
+        let mut child = Self::spawn_remote(cmd, password).await?;
+        let mut out = child.stdout.take().ok_or("ssh has no output")?;
+        let read = async {
+            let (mut parse, mut buf) = (DownloadLog::default(), vec![0u8; 16 * 1024]);
+            loop {
+                let n = match out.read(&mut buf).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => n,
+                };
+                let (lines, bytes) = parse.feed(&buf[..n]);
+                for line in lines {
+                    let _ = writeln!(log, "{line}");
+                }
+                if let Some((got, all)) = bytes {
+                    report(Progress::Bytes(got, all));
+                }
+            }
+            for line in parse.finish() {
+                let _ = writeln!(log, "{line}");
+            }
+            child.wait().await
+        };
+        remote_verdict(timeout(limit, read).await, limit)
     }
 
     /// `tar <args>` on this Mac into `command` in the guest. Xcode's symlinks only
-    /// survive this way: `virtio-fs` dropped all 11,204 of them.
+    /// survive this way: `virtio-fs` dropped all 11,204 of them. With `count`, the
+    /// bytes pass through here and are reported against its total.
     async fn send_tar(
         &self,
         password: &str,
         args: Vec<OsString>,
         command: &str,
         limit: Duration,
+        count: Option<(&Report<'_>, u64)>,
     ) -> Result<(), String> {
         let log = self.log_file()?;
         let copy = |f: &File| f.try_clone().map_err(|e| e.to_string());
@@ -1162,19 +1444,27 @@ impl RealBuildHost {
             .kill_on_drop(true)
             .spawn()
             .map_err(|e| format!("Cannot run tar: {e}"))?;
-        let out: Stdio = tar.stdout.take().ok_or("tar has no output")?.try_into().map_err(|e| format!("tar: {e}"))?;
+        let from = tar.stdout.take().ok_or("tar has no output")?;
         let mut ssh = self
             .ssh(password)?
             .arg(command)
-            .stdin(out)
+            .stdin(Stdio::piped())
             .stdout(copy(&log)?)
             .stderr(log)
             .spawn()
             .map_err(|e| format!("Cannot run ssh: {e}"))?;
-        match timeout(limit, async { tokio::join!(tar.wait(), ssh.wait()) }).await {
+        let to = ssh.stdin.take().ok_or("ssh has no input")?;
+        // Dropping both ends when it stops stops the other side too.
+        let pump = pump(from, to, count);
+        match timeout(limit, async { tokio::join!(pump, tar.wait(), ssh.wait()) }).await {
             Err(_) => Err(format!("did not finish within {} min", limit.as_secs() / 60)),
-            Ok((Ok(t), Ok(s))) if t.success() && s.success() => Ok(()),
-            Ok((t, s)) => Err(format!("failed (tar: {t:?}, ssh: {s:?})")),
+            Ok(((), Ok(t), Ok(s))) if t.success() && s.success() => {
+                if let Some((report, total)) = count {
+                    report(Progress::Bytes(total, total));
+                }
+                Ok(())
+            }
+            Ok(((), t, s)) => Err(format!("failed (tar: {t:?}, ssh: {s:?})")),
         }
     }
 
@@ -1400,14 +1690,17 @@ impl BuildHost for RealBuildHost {
     }
 
     async fn readings(&self) -> Readings {
-        let vms = match &self.vm {
-            Ok(v) => v.count_macos_vms().await.unwrap_or(0),
-            Err(_) => 0,
+        // A count that fails is not a count of zero: other apps' macOS VMs could hold the places.
+        let counted = match &self.vm {
+            Ok(v) => v.count_macos_vms().await.ok(),
+            Err(_) => None,
         };
-        let Some(m) = self.mac() else { return Readings { vms, ..Default::default() } };
+        let (vms, vms_unknown) = (counted.unwrap_or(0), counted.is_none());
+        let Some(m) = self.mac() else { return Readings { vms, vms_unknown, ..Default::default() } };
         let host = m.host.as_ref();
         Readings {
             vms,
+            vms_unknown,
             // The job fills this in from the supervisor's count.
             runner_vms: 0,
             memory_critical: host.is_some_and(|h| h.memory == Pressure::Critical),
@@ -1518,13 +1811,17 @@ impl BuildHost for RealBuildHost {
         self.start_vm(bundle, password, false).await
     }
 
-    async fn guest(&self, password: &str, step: &Step) -> Result<(), String> {
+    async fn guest(&self, password: &str, step: &Step, report: &Report<'_>) -> Result<(), String> {
         let log = self.log_file()?;
-        let done = self.remote(password, &step.command, step.root, step.limit, Some(log)).await;
+        let done = if step.progress {
+            self.remote_download(password, &step.command, step.root, step.limit, log, report).await
+        } else {
+            self.remote(password, &step.command, step.root, step.limit, Some(log)).await
+        };
         done.map_err(|e| format!("{}: {e}", step.label))
     }
 
-    async fn send_xcode(&self, password: &str) -> Result<(), String> {
+    async fn send_xcode(&self, password: &str, report: &Report<'_>) -> Result<(), String> {
         let dev = super::signals::output("/usr/bin/xcode-select", &["-p"], Duration::from_secs(5)).await;
         let app = dev.as_deref().and_then(real_app).ok_or(NO_XCODE)?;
         let (Some(parent), Some(name)) = (app.parent(), app.file_name()) else { return Err(NO_XCODE.into()) };
@@ -1533,7 +1830,10 @@ impl BuildHost for RealBuildHost {
             args.extend(["-s".into(), rename.into()]);
         }
         args.extend(["-cf".into(), "-".into(), name.into()]);
-        let sent = self.send_tar(password, args, "tar -C /Applications -xpf -", XCODE_COPY_LIMIT).await;
+        let walk = app.clone();
+        let total = tokio::task::spawn_blocking(move || tar_size(&walk)).await.unwrap_or(0);
+        let count = (total > 0).then_some((report, total));
+        let sent = self.send_tar(password, args, "tar -C /Applications -xpf -", XCODE_COPY_LIMIT, count).await;
         sent.map_err(|e| format!("Copying Xcode: {e}"))
     }
 
@@ -1558,7 +1858,9 @@ impl BuildHost for RealBuildHost {
     async fn lockdown(&self, password: &str) -> Result<(), String> {
         let args = vec!["-C".into(), self.helper_dir()?.into(), "-cf".into(), "-".into(), "runner-image".into()];
         let upload = "rm -rf /tmp/runner-image && tar -C /tmp -xf -";
-        self.send_tar(password, args, upload, minutes(1)).await.map_err(|e| format!("Uploading the scripts: {e}"))?;
+        self.send_tar(password, args, upload, minutes(1), None)
+            .await
+            .map_err(|e| format!("Uploading the scripts: {e}"))?;
         self.remote(password, &lockdown_command(), true, minutes(1), Some(self.log_file()?))
             .await
             .map_err(|e| format!("Starting the lockdown: {e}"))?;

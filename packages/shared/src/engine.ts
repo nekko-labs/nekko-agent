@@ -104,7 +104,7 @@ export interface EngineInstall {
 }
 
 /** The engines that can run a chat model. */
-export type ChatEngineId = 'llama' | 'mlx' | 'omlx' | 'basalt' | 'squid5090';
+export type ChatEngineId = 'llama' | 'mlx' | 'omlx' | 'basalt' | 'squid5090' | 'airllm';
 
 /**
  * One row of the Models page's Engines block, as the daemon decides it for
@@ -126,7 +126,7 @@ export interface EngineOption {
   /** Among the usable engines; absent when there is only one to pick from. */
   labels?: Array<'fastest' | 'stable'>;
   /** The install channel's runtime id, when Nekko installs this engine itself. */
-  runtime?: 'llama' | 'mlx';
+  runtime?: 'llama' | 'mlx' | 'airllm';
   installed?: boolean;
   version?: string;
   source?: EngineSource;
@@ -134,8 +134,11 @@ export interface EngineOption {
   inUse?: boolean;
 }
 
+/** The managed runtimes the model server installs: llama.cpp, stable-diffusion.cpp, MLX and AirLLM. */
+export type EngineRuntime = 'llama' | 'diffusion' | 'mlx' | 'airllm';
+
 export interface EngineInstallPreview {
-  runtime: 'llama' | 'diffusion' | 'mlx';
+  runtime: EngineRuntime;
   version: string;
   build: EngineBuild;
   sizeBytes: number;
@@ -301,6 +304,8 @@ export interface EngineStatus {
   mlxInstall?: EngineInstall;
   /** The chat engines, for the Engines block. Absent from a daemon older than the block. */
   engines?: EngineOption[];
+  /** AirLLM (NVIDIA on Windows/Linux, or Apple Silicon); `available` is empty elsewhere. */
+  airllmInstall?: EngineInstall;
   running: boolean;
   startedAt?: number;
   resident: ResidentModel[];
@@ -349,7 +354,21 @@ export function downloadFitVerdict(
 /* ------------------------------------------------------------------ catalog */
 
 /** One quantization of one model: the thing actually downloaded. */
+export interface CatalogBaseArtifact {
+  repo: string;
+  quant: string;
+  file: string;
+  sizeBytes: number;
+}
+
 export interface CatalogQuant {
+  companion?: {
+    kind: 'draft' | 'lora' | 'unsupported';
+    baseRepo?: string;
+    base?: CatalogBaseArtifact;
+    installedBase?: { id: string; name: string };
+    reason?: string;
+  };
   /** e.g. `Q4_K_M`. */
   label: string;
   /** Repo-relative file name. */
@@ -376,13 +395,16 @@ export interface CatalogQuant {
   stock?: boolean;
   /**
    * `mlx`: the whole repo is one model folder (an MLX checkpoint), and
-   * `file` plus `extraFiles` are every file it needs. Absent means GGUF.
+   * `file` plus `extraFiles` are every file it needs. `safetensors`: the same,
+   * for a Hugging Face transformers folder (original weights, run by AirLLM).
+   * Absent means GGUF.
    */
-  format?: 'mlx';
+  format?: 'mlx' | 'safetensors';
 }
 
 /** A model as offered for download, before it exists on disk. */
 export interface CatalogModel {
+  dependent?: boolean;
   /** Stable id: `<owner>/<repo>` on Hugging Face. */
   id: string;
   name: string;
@@ -576,12 +598,18 @@ export function unsupportedLoadReason(model: {
   modality?: ModelModality;
   name?: string;
   readable?: boolean;
-  format?: 'gguf' | 'mlx';
+  format?: ModelFormat;
   mlxRunnable?: boolean;
+  airllmRunnable?: boolean;
+  airllmNote?: string;
 }): string | undefined {
   const name = model.name ?? 'This model';
   if (model.format === 'mlx') {
     return model.mlxRunnable ? undefined : `${name} is an MLX model, which runs on Apple Silicon Macs only.`;
+  }
+  if (model.format === 'safetensors') {
+    return model.airllmRunnable ? undefined
+      : model.airllmNote ?? `${name} needs AirLLM, which runs on an NVIDIA GPU (Windows or Linux) or an Apple Silicon Mac.`;
   }
   switch (model.modality ?? modelModality(model)) {
     case 'image':
@@ -627,17 +655,104 @@ export function cannotLoadReason(
   return unsupportedLoadReason(model) ?? (model.loadCheck?.level === 'blocked' ? model.loadCheck.reason : undefined);
 }
 
-/** A model on disk (a GGUF file, or an MLX model folder), with whatever it told us. */
+/* ------------------------------------------------------------- engines */
+
+/** AirLLM's layer compression: `none` keeps the original weights. 8-bit and 4-bit need an NVIDIA GPU. */
+export type AirllmCompression = 'none' | '8bit' | '4bit';
+
+/** The text-model engines a Load settings picker lists, in its order. */
+export type EngineId = 'llamacpp' | 'mlx' | 'airllm';
+
+/** One engine as the picker and its compare panel describe it, in plain words. */
+export interface EngineInfo {
+  id: EngineId;
+  name: string;
+  /** The files it runs, short: the compare panel's first line. */
+  files: string;
+  /** What it needs, as the picker's detail line ("Runs GGUF files"). */
+  runs: string;
+  where: string;
+  /** How it works in Nekko, one or two sentences. */
+  how: string;
+  bestFor: string;
+  speed: string;
+  memory: string;
+  disk: string;
+  setup: string;
+  docsUrl: string;
+}
+
+export const ENGINES: readonly EngineInfo[] = [
+  {
+    id: 'llamacpp',
+    name: 'llama.cpp',
+    files: 'GGUF quantized files',
+    runs: 'Runs GGUF files',
+    where: 'Every OS: CPU, NVIDIA (CUDA), Vulkan, Apple (Metal) and AMD (HIP)',
+    how: 'The engine Nekko installs and manages by default. When graphics memory is short it splits the layers between the GPU and the CPU.',
+    bestFor: 'Most models on most machines: the fastest general choice',
+    speed: 'Fast; fastest with the whole model on the GPU',
+    memory: 'The quantized file plus its context, split across GPU and RAM as needed',
+    disk: 'The GGUF file only',
+    setup: 'Installed for you',
+    docsUrl: 'https://nekkoagent.com/docs/engines#llamacpp',
+  },
+  {
+    id: 'mlx',
+    name: 'MLX-LM',
+    files: 'MLX folders',
+    runs: 'Runs MLX folders on Apple Silicon',
+    where: 'Apple Silicon Macs only',
+    how: 'Apple’s framework, installed with uv into its own Python. It uses the Mac’s unified memory, shared by the GPU and the CPU.',
+    bestFor: 'MLX models on a Mac',
+    speed: 'Fast on Apple Silicon',
+    memory: 'Unified memory; the context cache is f16 only',
+    disk: 'The MLX folder, plus its own Python',
+    setup: 'Optional install; no LoRA adapters here',
+    docsUrl: 'https://nekkoagent.com/docs/engines#mlx-lm',
+  },
+  {
+    id: 'airllm',
+    name: 'AirLLM',
+    files: 'Hugging Face safetensors (original weights)',
+    runs: 'Runs safetensors folders',
+    where: 'An NVIDIA GPU on Windows or Linux, or an Apple Silicon Mac (Llama and Mistral-style models only)',
+    how: 'Streams one layer at a time from disk, so a 70B model fits in about 4 GB of graphics memory. Every token re-reads the whole model from disk.',
+    bestFor: 'Background and batch work with models too big for this machine, not live chat',
+    speed: 'Slow: seconds to minutes per token',
+    memory: 'One layer at a time: a 70B model in about 4 GB of graphics memory',
+    disk: 'A one-time layer split per model needs up to the model’s size again (less with 4-bit or 8-bit compression, NVIDIA only)',
+    setup: 'Optional install, about 2.6 GB with PyTorch (600 MB on a Mac)',
+    docsUrl: 'https://nekkoagent.com/docs/engines#airllm',
+  },
+];
+
+/** The engine that runs a model's file: the engine follows the format. */
+export function engineForFormat(format: ModelFormat | undefined): EngineId {
+  return format === 'mlx' ? 'mlx' : format === 'safetensors' ? 'airllm' : 'llamacpp';
+}
+
+/** What a model on disk is: a GGUF file, an MLX folder, or a Hugging Face safetensors folder. */
+export type ModelFormat = 'gguf' | 'mlx' | 'safetensors';
+
+/** A model on disk (a GGUF file, or an MLX or safetensors model folder), with whatever it told us. */
 export interface LocalModel {
+  companion?: { kind: 'lora'; baseRepo?: string };
+  dependentWeights?: boolean;
+  loraBaseRepo?: string;
   /** `<owner>/<repo>/<file>` for a downloaded model; the file name for an imported one. */
   id: string;
   name: string;
-  /** The GGUF file, or for an MLX model its folder. */
+  /** The GGUF file, or for an MLX or safetensors model its folder. */
   path: string;
   /** Absent means GGUF, which every row was before MLX. */
-  format?: 'gguf' | 'mlx';
+  format?: ModelFormat;
   /** For an MLX model: whether this machine can run it (Apple Silicon). */
   mlxRunnable?: boolean;
+  /** For a safetensors model: whether this machine can run it with AirLLM. */
+  airllmRunnable?: boolean;
+  /** For a safetensors model AirLLM cannot run here: why, in a sentence. */
+  airllmNote?: string;
   /** Cache payload per token for a supported dense MLX config, not total runtime memory. */
   mlxKvBytesPerToken?: number;
   sizeBytes: number;
@@ -691,7 +806,7 @@ export interface LocalModel {
   folderId?: string;
   /** The app whose layout that folder belongs to, when we recognised one. */
   folderProvider?: ModelFolderProviderId;
-  /** False for a folder we only read: deleting there would break another app. */
+  /** False for a folder owned by another app or added by the user. */
   managed?: boolean;
   addedAt: number;
   /** Per-model saved load settings, applied when it is loaded. */
@@ -722,6 +837,7 @@ export interface EngineLoadPreset {
   seed?: number;
   speculative?: boolean;
   draftModelId?: string;
+  adapterModelId?: string;
   ttlSeconds?: number;
   cpuMoeLayers?: number;
   cpuFfnLayers?: number;
@@ -729,6 +845,8 @@ export interface EngineLoadPreset {
   kvOnGpu?: boolean;
   lazyTables?: boolean;
   threadsBatch?: number;
+  /** AirLLM only: how the one-time layer split stores the weights. 8-bit and 4-bit need an NVIDIA GPU. */
+  airllmCompression?: AirllmCompression;
   /** Which Hybrid preset produced these settings, so the drawer reopens on it. */
   splitPreset?: SplitPreset;
   /** The old simple slider's position. Read for presets saved before the meter. */

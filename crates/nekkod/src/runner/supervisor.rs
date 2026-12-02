@@ -22,6 +22,7 @@ use nekko_runner::{
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
+use std::io::Read as _;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -125,6 +126,12 @@ pub struct SlotView {
     /// Started for a job the owner accepted now.
     pub boosted: bool,
     pub job: Option<JobRef>,
+    /// The job's name from the runner's own console, while `job` is not found yet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub job_name: Option<String>,
+    /// Why the last lookup of the job failed, while `job` is not found yet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lookup_error: Option<String>,
     pub since: u64,
     pub drain_ends_at: Option<u64>,
 }
@@ -158,6 +165,8 @@ pub struct RunnerView {
     pub accept_why: Vec<Reason>,
     /// The VM size that fits its last jobs; `None` until the Mac has been read.
     pub suggested_size: Option<SizeSuggestion>,
+    /// Why Nekko Cloud refused this runner's picker presence, while `cloudPicker` is on.
+    pub cloud_picker_error: Option<String>,
 }
 
 /// The Mac's facts as one runner sees them, for the settings sheet.
@@ -207,6 +216,25 @@ struct Stop {
     killed: bool,
 }
 
+/// How much of a console log is read for the job's name: it comes right after boot.
+const CONSOLE_JOB_SCAN: u64 = 256 * 1024;
+/// The longest job name taken from a console.
+const CONSOLE_JOB_NAME_MAX: usize = 200;
+
+/// The name in GitHub's runner line `<time>: Running job: <name>`. Only the first
+/// complete such line counts: the job's own output comes after it and could print another.
+fn console_job_name(path: &Path) -> Option<String> {
+    let mut head = Vec::new();
+    std::fs::File::open(path).ok()?.take(CONSOLE_JOB_SCAN).read_to_end(&mut head).ok()?;
+    let text = String::from_utf8_lossy(&head);
+    // The last piece may be a line still being written.
+    let (complete, _) = text.rsplit_once('\n')?;
+    let line = complete.split('\n').find(|l| l.contains(": Running job: "))?;
+    let (_, name) = line.split_once(": Running job: ")?;
+    let name: String = name.trim().chars().filter(|c| !c.is_control()).take(CONSOLE_JOB_NAME_MAX).collect();
+    (!name.is_empty()).then_some(name)
+}
+
 struct Slot {
     /// The runner name, also the folder under `vms/`.
     name: String,
@@ -224,6 +252,10 @@ struct Slot {
     busy_since: Option<f64>,
     idle_since: Option<f64>,
     job: Option<JobRef>,
+    /// The name the runner printed on the console, until the provider finds `job`.
+    job_name: Option<String>,
+    /// Why the last job lookup failed (auth errors go on the runner instead).
+    lookup_error: Option<String>,
     drain_ends_at: Option<f64>,
     stop: Option<Stop>,
     events: Vec<SlotEvent>,
@@ -232,6 +264,34 @@ struct Slot {
 }
 
 impl Slot {
+    /// Keeps what a job lookup found; returns an auth error for the runner.
+    /// Until the provider finds the job, the runner's console may name it.
+    fn take_lookup(
+        &mut self,
+        found: Result<Option<JobRef>, ProviderError>,
+        vms: &Path,
+        runner_id: &str,
+    ) -> Option<String> {
+        let mut auth = None;
+        match found {
+            Ok(job) => {
+                if job.is_some() {
+                    self.job = job;
+                }
+                self.lookup_error = None;
+            }
+            Err(ProviderError::Auth(e)) => auth = Some(e),
+            Err(e) => {
+                eprintln!("runner {runner_id}: {e}");
+                self.lookup_error = Some(e.to_string());
+            }
+        }
+        if self.job.is_none() && self.job_name.is_none() {
+            self.job_name = console_job_name(&vms.join(&self.name).join(CONSOLE_LOG));
+        }
+        auth
+    }
+
     fn set_state(&mut self, state: SlotState, now: f64) {
         if self.state != state {
             self.state = state;
@@ -882,6 +942,8 @@ impl<S: Sense, V: Vm, P: Provider> Supervisor<S, V, P> {
                         vm: s.name.clone(),
                         boosted: s.boosted,
                         job: s.job.clone(),
+                        job_name: s.job.is_none().then(|| s.job_name.clone()).flatten(),
+                        lookup_error: s.job.is_none().then(|| s.lookup_error.clone()).flatten(),
                         since: s.since as u64,
                         drain_ends_at: s.drain_ends_at.map(|t| t as u64),
                     })
@@ -909,6 +971,7 @@ impl<S: Sense, V: Vm, P: Provider> Supervisor<S, V, P> {
                     })
                     .collect(),
                 accept_why: r.boost_why.clone(),
+                cloud_picker_error: None,
                 suggested_size: self.mac.as_ref().map(|m| {
                     let host = HostFacts {
                         ram_mb: m.ram_mb,
@@ -1206,6 +1269,7 @@ impl<S: Sense, V: Vm, P: Provider> Supervisor<S, V, P> {
         }
 
         // 5. Follow booting and ready VMs.
+        let vms = self.vms_dir();
         for r in &mut self.runners {
             let mut excess_mac = r.live(Guest::Macos).saturating_sub(usize::from(r.wanted));
             let mut excess_linux = r.live(Guest::Linux).saturating_sub(usize::from(r.linux.wanted));
@@ -1215,11 +1279,12 @@ impl<S: Sense, V: Vm, P: Provider> Supervisor<S, V, P> {
                 if slot.stop.is_none() && slot.busy_since.is_some() && now - slot.polled_at >= STATUS_POLL.as_secs_f64()
                 {
                     slot.polled_at = now;
-                    match call(self.provider.job(&r.record, slot.runner_id, &slot.name)).await {
-                        Ok(Some(job)) => slot.job = Some(job),
-                        Ok(None) => {}
-                        Err(ProviderError::Auth(e)) => r.error = Some(e),
-                        Err(e) => eprintln!("runner {}: {e}", r.record.config.id),
+                    let found = match &slot.job {
+                        Some(known) => call(self.provider.refresh(&r.record, slot.runner_id, &slot.name, known)).await,
+                        None => call(self.provider.job(&r.record, slot.runner_id, &slot.name)).await,
+                    };
+                    if let Some(e) = slot.take_lookup(found, &vms, &r.record.config.id) {
+                        r.error = Some(e);
                     }
                 }
                 if slot.stop.is_some() || slot.busy_since.is_some() {
@@ -1233,10 +1298,9 @@ impl<S: Sense, V: Vm, P: Provider> Supervisor<S, V, P> {
                             slot.busy_since = Some(now);
                             slot.idle_since = None;
                             slot.set_state(SlotState::Running, now);
-                            match call(self.provider.job(&r.record, slot.runner_id, &slot.name)).await {
-                                Ok(job) => slot.job = job,
-                                Err(ProviderError::Auth(e)) => r.error = Some(e),
-                                Err(e) => eprintln!("runner {}: {e}", r.record.config.id),
+                            let found = call(self.provider.job(&r.record, slot.runner_id, &slot.name)).await;
+                            if let Some(e) = slot.take_lookup(found, &vms, &r.record.config.id) {
+                                r.error = Some(e);
                             }
                             continue;
                         }
@@ -1388,6 +1452,8 @@ impl<S: Sense, V: Vm, P: Provider> Supervisor<S, V, P> {
                     busy_since: None,
                     idle_since: None,
                     job: None,
+                    job_name: None,
+                    lookup_error: None,
                     drain_ends_at: None,
                     stop: None,
                     events: vec![SlotEvent { ts: now as u64, state: SlotState::Starting }],

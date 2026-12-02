@@ -4,6 +4,12 @@ Drive the Nekko Agent running on your computer from your phone: start and manage
 training runs and goals, approve risky commands, and get a push when a long run finishes. Inference
 and tools always execute on **your** machine, under its guardrails; the phone is a thin client.
 
+## Choose how your iPhone connects
+
+- **Nekko Cloud** is the recommended option for secure access from anywhere. Sign in with the same account you use on the computer. Eligible computers with Remote access and account devices enabled appear without a pairing code.
+- **Tailscale** uses your private tailnet. Sign in on both devices, turn on Remote access through Tailscale on the computer, then choose **Pair a device**. Scan the QR code or paste the link on your iPhone.
+- **Direct Connect** works without internet once a LAN relay is running. Keep both devices on the same trusted local network. On the computer, use **Settings → Remote access → Use your own relay** and enter the relay's private address. Choose **Pair a device**, then scan or paste the link. Use a link whose addresses are all local. This doesn’t use the desktop’s Tailscale relay or Nekko Cloud.
+
 ## Permissions on iPhone and iPad
 
 After pairing your first computer, the permissions checklist explains what Nekko uses and why. Tap an item to allow it, or **Continue** and decide later. Existing users can open **Settings → Device access → Permissions** without repeating onboarding.
@@ -44,6 +50,8 @@ Inside a conversation, related tool calls fold under a purpose heading with an i
 
 A desktop can connect to another computer the same way a phone does (Settings, Computers). It uses the same sealed relay, the same Read and Change switches, the same activity list and the same revocation, and it can do more: read tool output whole, compact a chat and accept changes.
 
+**Without pasting a link.** On the computer you want to reach, make a link (Settings, Computers, *Make a link*). For the ten minutes it works, a computer on the same Wi-Fi finds it under *Add a computer*, *On this network*. Click **Connect** there and both screens show the same six digits. If they match, tap **Pair** on the first computer; if they don't, tap **Don't pair**, because something between the two swapped keys. Nothing is shared before **Pair**. This uses the local network, so on Tailscale alone paste the link instead.
+
 **Treat a connected computer like sitting at this one.** A phone asks for Face ID or the passcode before a change. A computer does not: the check is its own screen lock. It can start a chat in No restrictions mode, and an agent in No restrictions mode can do anything your account can on this computer, including reading files and keys. So a stolen, unlocked laptop can act on your other computers until you revoke it under *Paired devices*. What the computer can't do directly is call the app's own settings for provider keys, sign-ins and remote access, open a terminal, or attach a file from this computer to a chat.
 
 If you turn on step-up (Settings, Security), raising a chat's mode from a computer is refused until you confirm it on this computer.
@@ -83,6 +91,8 @@ If you turn on step-up (Settings, Security), raising a chat's mode from a comput
   10 minutes**, and your computer answers each device individually (never broadcast).
 
 ## Pairing a phone
+
+**With Nekko Cloud you don't need to pair.** Sign in to the same Nekko Cloud account on the computer and on the phone (Pro or Team, with sync turned on), and turn on remote access on the computer. The phone finds the computer and connects through Nekko Cloud Relay, end-to-end encrypted. A phone you paired before also picks up the relay this way, with no new code. To require pairing for every device, turn off **Devices on your Nekko Cloud account connect without pairing** in Remote access. Pairing, below, is for Tailscale without Nekko Cloud and for a phone that isn't signed in. (Needs the iPhone and Android app versions that read your account's computers; see [the spec](../spec/platform/nekko-cloud-relay.md).)
 
 1. On your computer: **Settings → Phone pairing** (second in the left-hand list), then in **Remote access**
    tick how phones connect under **Phones connect through**: **Tailscale** (free, needs the Tailscale
@@ -155,8 +165,13 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 > `apps/android` (pairing, chats, live replies, approvals and questions; direct cloud text chats in progress for #2414, not released) and
 > SwiftUI in `apps/ios`. The Expo app described below stays as the reference until they reach parity.
 >
-> **Chats on this phone (Android, in progress for [#2414](https://github.com/nekko-labs/nekko-agent/issues/2414)).**
-> From Chats, choose **This phone**, even with no paired computer or provider. Add a provider there:
+> **Chats on this phone (beta, iPhone and Android).** Off until you turn it on: **Settings → Beta →
+> Cloud models on This iPhone** (**This phone** on Android). With no computer paired, the iPhone's
+> welcome screen offers **Or try a model provider on this iPhone (beta)**, which turns it on. Turning
+> it off hides This phone in Chats and Run on and the **Models on This phone** page, and stops a reply
+> that is coming in; your providers, keys and chats stay for when you turn it back on. A phone that
+> already had a provider or a chat before the setting existed starts with it on.
+> Then, from Chats, choose **This phone**, even with no paired computer or provider. Add a provider there:
 > Claude API, OpenAI, OpenRouter, Google Gemini, Ollama Cloud, Claude in Amazon Bedrock (Mantle
 > Messages), Claude in Microsoft Foundry, Claude on Vertex AI, or an HTTPS OpenAI-compatible API.
 > OpenRouter is one tap: **Sign in with OpenRouter**, approve in the browser, done. For the Claude
@@ -175,10 +190,9 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 > Expanded/book layouts show list and chat around a reported hinge; tabletop separates transcript
 > and composer. Physical posture transitions and OEM keyboards remain untested. Forms are English-only.
 > Foundry requires a deployment matching an offered model ID; Vertex tokens need manual renewal.
-> Android implementation and synthetic tests do not establish live provider entitlement or visual
-> approval. Captured screenshots/video await inspection. The iPhone counterpart is separate,
-> unshipped [draft PR #2462](https://github.com/nekko-labs/nekko-agent/pull/2462); #2414 stays open
-> until both platform PRs land. See the [Android specification](../spec/phone/android-direct-cloud-chats.md).
+> Synthetic tests do not establish live provider entitlement. See the
+> [Android specification](../spec/phone/android-direct-cloud-chats.md) and the
+> [beta setting](../spec/phone/phone-cloud-models-beta-setting.md).
 >
 
 > The Android app's look is chosen on the phone: **Settings → Appearance → Theme** offers
@@ -889,10 +903,10 @@ The app calls this **Nekko Cloud** and never shows the URL. Self-hosting stays f
 
 **Nekko Cloud Relay is part of Nekko Cloud Pro and Team** (in progress, behind a switch until launch; [the spec](../spec/platform/nekko-cloud-relay.md)):
 
-- Sign in to Nekko Cloud on the computer. On Pro or Team, tick **Nekko Cloud Relay** under *Phones connect through*; on Free the row offers **Upgrade to Pro**.
+- Sign in to Nekko Cloud on the computer. On Pro or Team, **Nekko Cloud Relay** is ticked for you under *Phones connect through* while remote access is on (untick it and it stays off); on Free the row offers **Upgrade to Pro**.
 - Tick both **Tailscale** and **Nekko Cloud Relay** and the computer is reachable both ways at once: phones with Tailscale go direct, phones without it (or away from it) come in through the relay. Untick Tailscale to use the relay alone.
 - With both ticked, **Pair a device** shows which ways the next device may use, and each paired device has its own **Connects through** ticks (Tailscale, Nekko Cloud Relay, at least one). The computer enforces them: a phone allowed only Tailscale is turned away if it tries the relay.
-- On the phone, each computer's page has **Connect through** with the same two ticks, limited to the ways its pairing code carried. A phone paired before Nekko Cloud Relay was ticked needs a fresh code to gain it.
+- On the phone, each computer's page has **Connect through** with the same two ticks. A phone signed in to the same Nekko Cloud account learns every way the computer is reachable from your account, so it needs no fresh code; a phone that isn't signed in has only the ways its pairing code carried.
 - Everything stays end-to-end encrypted. The relay checks a short-lived ticket your computer gets from Nekko Cloud, so it knows your plan, not who you are.
 - Signed-in computers on Pro also tell each other through the relay when they come online and when they've synced something, so another computer pulls new chats at once instead of within the minute.
 

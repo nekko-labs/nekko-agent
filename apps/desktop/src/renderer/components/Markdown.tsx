@@ -6,14 +6,16 @@ import { localImagePath } from '../localImages.js';
 import { fileUrlPath, namedOutputPath } from '../chatArtifacts.js';
 import { FILE_REF, ISSUE_REF_EXACT, parseFileRef } from '../replyRefs.js';
 import { FileRefChip, IssueRefChip } from './ReplyRefChips.js';
-import { remoteImageUrl } from '../remoteImages.js';
+import { PreviewImageAutoload, remoteImageUrl } from '../remoteImages.js';
 import { RemoteImageCard, RemoteImageGallery } from './RemoteImageCard.js';
+import { HighlightedCode } from './HighlightedCode.js';
 import { MermaidDiagram } from './ArtifactPreview.js';
 
 import { ContextAction, ContextMenu } from './ContextMenu.js';
 import { IssueLinkChip, isIssueUrl, isPrUrl, PrLinkChip } from './PrLinkChip.js';
 import { useStore } from '../store.js';
 import { BranchIcon, CheckIcon, CompassIcon, CopyIcon, ListIcon, QuestionIcon, TerminalIcon } from '../icons.js';
+import { GfGlobeIcon } from '../gentleface-icons.js';
 import { commandToRun } from '../suggestedCommands.js';
 import { ChatCodeRun, InlineChatTerminal, RunCommandButton, useInlineTerminals } from './ChatCodeRun.js';
 import { endsOnUnlabelledQuestion, topicLine, type Topic } from '../replyTopics.js';
@@ -50,8 +52,13 @@ export const MarkdownSession = React.createContext<string | undefined>(undefined
 
 export const MarkdownSandbox = React.createContext(false);
 
-export function Markdown({ text, doc = false, basePath, topics, askTail, runnable }: MarkdownProps) {
-  if (doc) return <DocMarkdown text={text} basePath={basePath} />;
+export function Markdown({ text, doc = false, basePath, topics, askTail, runnable, autoLoadImages }: MarkdownProps) {
+  const sandbox = React.useContext(MarkdownSandbox);
+  if (doc) return (
+    <PreviewImageAutoload.Provider value={!sandbox && autoLoadImages === true}>
+      <DocMarkdown text={text} basePath={basePath} />
+    </PreviewImageAutoload.Provider>
+  );
   return <ChatMarkdown text={text} basePath={basePath} topics={topics} askTail={askTail} runnable={runnable} />;
 }
 
@@ -77,7 +84,7 @@ function ChatMarkdown({ text, basePath, topics, askTail, runnable }: { text: str
     <div className="space-y-1 text-sm leading-[1.6]">
       {segments.map((s) =>
         s.kind === 'code'
-          ? <MemoCodeBlock key={s.key} lang={s.lang} code={s.code} runnable={runnable && s !== open} streaming={s === open} />
+          ? <MemoCodeBlock key={s.key} compact lang={s.lang} code={s.code} runnable={runnable && s !== open} streaming={s === open} />
           : (
             <React.Fragment key={s.key}>
               {s === question && <TopicHeader topic="question" label="Question" />}
@@ -131,7 +138,7 @@ export function renderWhole(text: string, ctx: Ctx): React.ReactNode[] {
   source.split(/```/).forEach((part, i) => {
     if (i % 2 === 1) {
       const { lang, code } = fence(part);
-      blocks.push(<CodeBlock key={`code-${i}`} lang={lang} code={code} />);
+      blocks.push(<CodeBlock key={`code-${i}`} compact={!ctx.doc} lang={lang} code={code} />);
     } else {
       blocks.push(...renderBlocks(part, `b${i}`, ctx));
     }
@@ -187,6 +194,8 @@ export function markdownSegments(text: string): MarkdownSegment[] {
 }
 
 export interface MarkdownProps {
+  /** Allow the file preview to auto-load external images. Does not apply to chat. */
+  autoLoadImages?: boolean;
   text: string;
   /** Render as a document (heading scale, reflowed paragraphs, HTML stripped). */
   doc?: boolean;
@@ -215,13 +224,26 @@ export interface Ctx {
   sandbox?: boolean;
 }
 
+/** Hide only blank edge rows; keep indentation, interior gaps and the original Copy/Run payload. */
+function trimCodeEdges(code: string): string {
+  const first = code.search(/\S/);
+  if (first === -1) return '';
+  const end = code.indexOf('\n', code.trimEnd().length);
+  return code.slice(code.lastIndexOf('\n', first) + 1, end === -1 ? undefined : end);
+}
+
 /**
  * A fenced block. In an agent's reply in a chat that may run commands
  * (`runnable` and a `ChatCodeRun` target), a shell block also offers Run,
  * and shows the chat's terminal under it once run (#2595).
  */
-function CodeBlock({ lang, code, runnable = false, streaming = false }: { lang: string; code: string; runnable?: boolean; streaming?: boolean }) {
+function CodeBlock({ lang, code, compact = false, runnable = false, streaming = false }: { lang: string; code: string; compact?: boolean; runnable?: boolean; streaming?: boolean }) {
   const [copied, setCopied] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const codeId = React.useId();
+  const visibleCode = compact ? trimCodeEdges(code) : code;
+  const canExpand = compact && visibleCode.split('\n', 11).length > 10;
+  const collapsed = canExpand && !expanded;
   const target = React.useContext(ChatCodeRun);
   const sandbox = React.useContext(MarkdownSandbox);
   const command = runnable && target && !sandbox ? commandToRun(lang, code) : null;
@@ -254,9 +276,22 @@ function CodeBlock({ lang, code, runnable = false, streaming = false }: { lang: 
       ) : (
         <span className="code-copy-float">{copyButton}</span>
       )}
-      <pre className={`overflow-x-auto px-3 pb-3 font-mono text-sm leading-relaxed ${lang ? 'pt-1' : 'pt-3'}`}>
-        <code>{code}</code>
-      </pre>
+      <div className={`relative ${lang ? 'pt-1' : 'pt-3'} ${canExpand ? 'code-preview-disclosure' : 'pb-3'}`}>
+        <pre
+          id={canExpand ? codeId : undefined}
+          className={`overflow-x-auto px-3 font-mono text-sm leading-relaxed ${collapsed ? 'code-preview-scroll' : ''}`}
+          tabIndex={collapsed ? 0 : undefined}
+          role={collapsed ? 'region' : undefined}
+          aria-label={collapsed ? 'Scrollable code preview' : undefined}
+        >
+          <HighlightedCode text={visibleCode} language={streaming ? '' : lang} />
+        </pre>
+        {canExpand && (
+          <button type="button" className="btn code-action code-preview-toggle" aria-expanded={expanded} aria-controls={codeId} onClick={() => setExpanded((value) => !value)}>
+            {expanded ? 'Collapse' : 'Expand'}
+          </button>
+        )}
+      </div>
       {target && inline?.block === block && <InlineChatTerminal target={target} terminalId={inline.terminalId} />}
     </div>
   );
@@ -698,7 +733,7 @@ function ImageRef({ alt, src, basePath }: { alt: string; src: string; basePath?:
   const label = alt || src.split(/[\\/]/).pop() || 'image';
   if (localImagePath(src, basePath)) return <LocalImageCard src={src} title={label} basePath={basePath} />;
   const remote = remoteImageUrl(src);
-  if (remote) return <RemoteImageCard url={remote} alt={alt} />;
+  if (remote) return <RemoteImageCard key={remote} url={remote} alt={alt} />;
   return <span className="text-xs text-ink-soft">{label} (preview unavailable)</span>;
 }
 
@@ -767,15 +802,31 @@ function Link({ href, doc, children }: { href: string; doc?: boolean; children: 
   // A PR or issue reads as its live state, so it needs no site preview.
   if (web && !doc && isPrUrl(safe)) return <><PrLinkChip href={safe} label={children === href ? undefined : children} onContextMenu={openMenu} />{menuNode}</>;
   if (web && !doc && isIssueUrl(safe)) return <><IssueLinkChip href={safe} label={children === href ? undefined : children} onContextMenu={openMenu} />{menuNode}</>;
+  if (!web || doc) return <>
+    <a href={safe} target="_blank" rel="noreferrer" className="wrap-break-word cursor-pointer underline text-accent" onContextMenu={openMenu}>{children}</a>
+    {menuNode}
+  </>;
+
+  // The default card uses only text already in the reply or its URL. The
+  // live frame (and its network request) still requires an explicit click.
+  const host = new URL(safe).host;
+  const displayHost = host.replace(/^www\./, '');
+  const showHost = children !== href && children !== host && children !== displayHost;
+  const previewLabel = `${preview ? 'Close' : 'Show'} live preview of ${safe}`;
   return (
     <>
-      <a href={safe} target="_blank" rel="noreferrer" className="wrap-break-word cursor-pointer underline" style={{ color: 'var(--accent)' }} onContextMenu={openMenu}>
-        {children}
-      </a>
-      {web && !doc && <button type="button" className="ml-1 rounded border border-line px-1.5 py-0.5 text-2xs text-ink-soft hover:text-ink focus-visible:outline focus-visible:outline-accent" aria-expanded={preview} onClick={() => setPreview(!preview)}>{preview ? 'Close preview' : 'Preview'}</button>}
-      {web && !doc && preview && <span className="my-2 block overflow-hidden rounded-lg border border-line" style={{ background: 'var(--surface-2)' }}>
+      <span className="md-link-card" onContextMenu={openMenu}>
+        <a href={safe} target="_blank" rel="noreferrer" title={safe} className="cursor-pointer" dir="auto">
+          <span className="min-w-0 truncate">{children}</span>
+          {showHost && <bdi className="md-link-card-host">{displayHost}</bdi>}
+        </a>
+        <button type="button" aria-expanded={preview} aria-label={previewLabel} title={previewLabel} onClick={() => setPreview(!preview)}>
+          <GfGlobeIcon className="h-4 w-4" />
+        </button>
+      </span>
+      {preview && <span className="my-2 block overflow-hidden rounded-lg border border-line" style={{ background: 'var(--surface-2)' }}>
         <span className="flex items-center justify-between gap-2 border-b border-line px-2 py-1 text-xs text-ink-soft">
-          <span className="min-w-0 truncate">Live site · {new URL(safe).host}</span>
+          <span className="min-w-0 truncate">Live site · {host}</span>
           <button type="button" className="shrink-0 underline hover:text-ink" onClick={() => useStore.getState().openBrowserPane(safe)}>Open in browser pane</button>
         </span>
         <iframe src={safe} title={`Preview of ${safe}`} className="block h-64 w-full bg-white" sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer" />

@@ -12,6 +12,10 @@ Nekko gives a concise progress message before starting tool work and between mea
 
 File tools work within the chat's project by default. Searches can target a single file or directory, missing paths produce an explicit error, and large source files can be read by inclusive line ranges instead of becoming inaccessible after a character cutoff. Shell guidance names the platform's actual shell. ChatGPT conversations preserve assistant commentary/final-answer phases so a progress-only response continues the task rather than prematurely ending it.
 
+## Compact code blocks
+
+Implemented in the shared desktop and Local Web UI chat renderer (#3818). Fenced snippets show only as many rows as they need, ignoring blank lines at their edges. Longer snippets start at ten visible lines, with a scrollbar inside the block and a bottom-center **Expand** button. **Collapse** returns to the preview. The scroll region and button are keyboard accessible. Internal blank lines and indentation stay visible; Copy and Run still use the original snippet. Document previews and finished Mermaid diagrams are unchanged. No new host calls, permissions, or persisted state.
+
 ## User-started PR continuation (implemented)
 
 After a settled assistant reply, a chat with a known open PR offers **Watch CI and
@@ -52,3 +56,13 @@ A primary mouse or touch drag left holds the reveal even while stationary and st
 The gesture writes the transform straight onto the transcript list (React never sets that property, so rendering new content cannot overwrite it) and shows the times with one class at half the reveal. No horizontal scroll is introduced. Renderer-only: no new data, settings, native permissions or host calls. `[implemented in the shared desktop/Local Web UI renderer; 13 focused gesture tests and desktop typecheck pass; 19 isolated macOS Electron interaction checks pass at 1100px and 430px, with matching right-swipe, left-pull, release screenshots and recorded motion frames captured and inspected; physical trackpad momentum, touch hardware and packaged apps unverified]`
 
 User intent (2026-11-04): text in a chat can be highlighted and copied without the swipe getting in the way. Right-clicking in a chat with text selected in it adds **Copy** above Copy chat and Export as Markdown, which copies exactly the selected text; with nothing selected the menu is unchanged. Right-clicking a link keeps the link menu. `[implemented on the desktop; 3 focused gesture tests and a hidden Electron run with real mouse input pass at 1100px and at 100%, 125% and 150% text scale, with the same run failing on the previous build; touch hardware unverified]`
+
+## Save and reuse prompts in the composer
+
+User intent (#3716): make a draft easy to reuse, and offer to save plain text the user keeps sending.
+
+- In desktop and Local Web UI, `/` lists skills and saved prompts in separate columns. Picking a saved prompt replaces only the slash query with editable text. A skill uses the existing skill chip. **Save prompt** and **Save as skill** in `/` and `+` open a form to name and edit the current draft, without sending it. In `/`, each action stays at the foot of its own column while the results scroll: **Save prompt** under Saved prompts and **Save as skill** under Skills (#3883). Arrow keys follow that column order. The layout changes no storage or sync behavior.
+- In desktop and Local Web UI, `+` also lists **Saved prompts** and **Skills**. The sections open as side flyouts where there is room and expand inline in narrower windows. Picking a saved prompt appends editable text, preserves the existing draft, and does not send. The Skills flyout shows about 25% more rows at full height (320px instead of 256px) and scrolls when space is limited. This reuses the existing saved-prompt list and does not write settings or change Incognito’s save restrictions.
+- After the third admitted send of similar plain text in one renderer, Suggestions offers **No thanks** or **Save prompt**. Matching ignores case, spacing, terminal punctuation, and a small typo in longer text. It uses bounded in-memory history and no model call. It excludes Incognito, already saved prompts, skills, and sends with attachments. Declining suppresses further offers for that prompt while its entry remains in recent history. Nothing new is persisted until the user confirms a save.
+
+Implemented in the shared renderer. Verified with focused tests and an isolated macOS Electron fixture at 960px and 390px. Saving and reusing both types was checked with a stub bridge; live-host persistence and native mobile are not verified.

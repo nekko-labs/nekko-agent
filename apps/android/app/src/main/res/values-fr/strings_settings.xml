@@ -52,6 +52,8 @@
     <string name="settings_notify_finished_detail">Une réponse sur votre ordinateur est prête</string>
     <string name="settings_notify_failed">Réponses échouées</string>
     <string name="settings_notify_failed_detail">Une réponse s’est terminée par une erreur</string>
+    <string name="settings_notify_runners">Runners CI</string>
+    <string name="settings_notify_runners_detail">Un Mac de votre organisation s’est déconnecté en plein job ou un runner demande votre attention</string>
     <string name="settings_test_shown">Affichée par l’app. Tant que Nekko Agent ne peut pas envoyer de push vers Android, les notifications arrivent quand l’app est ouverte ou en arrière-plan.</string>
     <string name="settings_test_off">Les notifications de Nekko sont désactivées sur ce téléphone. Autorisez-les ci-dessous.</string>
     <string name="settings_send_test">Envoyer une notification de test</string>
@@ -420,6 +422,10 @@
     <string name="customize_skills_none">Aucun skill disponible. Installez des skills dans Personnaliser sur votre ordinateur.</string>
     <!-- Nekko Agent's service from the phone (#2059), the iPhone's. -->
     <string name="service_title">Service Nekko Agent</string>
+    <string name="fleet_runners_title">Exécuteurs CI</string>
+    <string name="fleet_runners_you">%1$s (cet ordinateur)</string>
+    <string name="fleet_runners_offline">Hors ligne</string>
+    <string name="fleet_runners_footer">Les Mac partagés par vos organisations, tels que %1$s les voit.</string>
     <string name="service_footer">Ces commandes gèrent Nekko Agent, pas le système d’exploitation. Un redémarrage ou une installation peut interrompre les chats. Une demande acceptée ne prouve pas qu’elle est terminée.</string>
     <string name="service_offline">Connectez-vous à cet ordinateur pour voir l’état du service et gérer les mises à jour.</string>
     <string name="service_reading">Lecture de l’état du service</string>

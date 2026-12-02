@@ -3,6 +3,7 @@ import { useStore } from '../store.js';
 import { saveSettings, openSettingsGroup } from '../settingsIndex.js';
 import { Modal } from './primitives/Modal.js';
 import { AgentOutputDetail } from './AgentOutputDetail.js';
+import { WorkingStepsChoice } from './WorkingStepsSetting.js';
 import { ThemePresetPicker } from './ThemePresetPicker.js';
 import { SimpleModeSettings } from './SimpleModeSettings.js';
 import { CloseIcon } from '../icons.js';
@@ -61,6 +62,9 @@ export function ExperienceControls({ onSettings }: { onSettings: (group: string)
       <h3>Agent output detail</h3>
       <p>Choose how much working detail your agents show. Same answer, three ways, just like in the introduction. This changes the view, not permissions or answer length.</p>
       <AgentOutputDetail />
+      <h3 className="mt-(--q-section)">Working steps</h3>
+      <p>Smart shows the steps when the agent works on a project and folds them in conversations.</p>
+      <WorkingStepsChoice />
     </section>
     <section className="customize-section">
       <h3>Tone</h3>

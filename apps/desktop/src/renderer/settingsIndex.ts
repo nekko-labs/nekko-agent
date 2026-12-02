@@ -1,6 +1,7 @@
 import { AUTO_ARCHIVE_CHOICES, autoArchiveDays, promptCachingEnabled, telemetryChoice, type AppSettings } from '@nekko-agent/shared';
 import { LANGUAGES, languagePatch, supportedLanguage } from './i18n.js';
 import { textScaleOf, useStore } from './store.js';
+import { PLAN_DISPLAYS, type PlanDisplay } from './planDisplay.js';
 import { TEXT_SCALES } from './textScale.js';
 
 /** Save a settings patch the way the Settings page does: store, theme, a toast on failure. */
@@ -17,6 +18,7 @@ export const EXPERIMENTAL_FLAGS = [
   { key: 'resourceQueue', label: 'Developer resource queue', desc: 'Experimental outbound coordinator: register this machine and manually claim prompt jobs in Model Server. No automatic pickup.' },
   { key: 'training', label: 'Model training', desc: 'Show the Training tab: launch and watch data-scientist agent runs.' },
   { key: 'design', label: 'Design board', desc: 'Show the Design tab: sketch or describe a UI and generate live prototypes.' },
+  { key: 'profiles', label: 'Profiles', desc: 'Keep Personal, Work and other profiles, each with its own icon and colour, and switch from the sidebar. Chats are sorted by profile, but not isolated yet: models in one profile can still reach the others.' },
   { key: 'memory', label: 'Memory', desc: 'Show the Memory tab: browse and edit global and per-project memory.' },
   { key: 'workflowLoopbackListener', label: 'Scheduled task loopback listener', desc: 'Listen on 127.0.0.1:1441 for inbound scheduled task webhooks (desktop only).' },
 ] as const;
@@ -60,6 +62,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   { id: 'mascot', label: 'Show Nekko mascot', group: 'customize', keywords: 'fun cat', control: toggle((s) => s.mascotEnabled === true, (v) => ({ mascotEnabled: v })) },
   { id: 'tray-farewell', label: 'Tray farewell', group: 'customize', keywords: 'fun goodbye', control: toggle((s) => s.trayFarewellEnabled !== false, (v) => ({ trayFarewellEnabled: v })) },
   { id: 'desktop-notifications', label: 'Desktop notifications', group: 'general', keywords: 'alerts system', control: toggle((s) => s.desktopNotifications !== false, (v) => ({ desktopNotifications: v })) },
+  { id: 'plan-display', label: 'Plan display', group: 'customize', keywords: 'composer hidden restore full balanced rows completed timeline dots', control: { kind: 'select', options: PLAN_DISPLAYS, get: s => s.planDisplay ?? 'balanced', set: v => ({ planDisplay: v as PlanDisplay }) } },
   { id: 'text-size', label: 'Text size', group: 'customize', keywords: 'font scale zoom accessibility bigger larger smaller preview', control: { kind: 'select', options: TEXT_SCALES.map((n) => ({ value: String(n), label: `${n}%` })), get: (s) => String(textScaleOf(s.textScale)), set: (v) => ({ textScale: Number(v) }) } },
   { id: 'internet-recovery', label: 'Automatically resume after internet restoration', group: 'agents', keywords: 'offline reconnect retry', control: toggle((s) => s.autoResumeOnInternetRestore === true, (v) => ({ autoResumeOnInternetRestore: v })) },
   { id: 'prompt-caching', label: 'Prompt caching', group: 'agents', keywords: 'cache kv', control: toggle((s) => promptCachingEnabled(s), (v) => ({ promptCaching: v })) },
@@ -79,7 +82,7 @@ export const SETTINGS_PAGES: Array<{ group: string; label: string; keywords: str
   { group: 'support', label: 'Help out the Nekko Team', keywords: 'support star starred github improve usage crash reports telemetry privacy' },
   { group: 'cloud', label: 'Nekko Cloud', keywords: 'account sign in sign out plan billing sync chats library devices recovery key fleet management organization team share computers delete account' },
   { group: 'general', label: 'General', keywords: 'voice dictation notifications chat history chats archive complete idle delete confirm desktop behavior close window tray low memory language tips setup wizard' },
-    { group: 'customize', label: 'Appearance', keywords: 'customize view theme agents wall fun style fonts text size accessibility bigger larger smaller motion animation animations reduce simple mode expert detailed controls hide show developer screens desktops monitors new agents placement balanced main screen' },
+    { group: 'customize', label: 'Appearance', keywords: 'customize view theme agents wall fun style fonts text size accessibility bigger larger smaller motion animation animations reduce simple mode expert detailed controls working steps smart tool calls fold reasoning hide show developer screens desktops monitors new agents placement balanced main screen' },
   { group: 'agents', label: 'Agents', keywords: 'agent loop system prompt wrapper customization prompt size profiles hooks spec-driven development orchestration delegation routes automations' },
   { group: 'safety', label: 'Safety', keywords: 'chat modes default mode no restrictions yolo ask security step-up sandbox guardrails permissions' },
   { group: 'connections', label: 'Connections', keywords: 'network activity log all connections off' },

@@ -64,6 +64,8 @@ macro_rules! regex {
     }};
 }
 
+mod dependent;
+
 fn test(r: &Regex, s: &str) -> bool {
     r.find(s).is_some()
 }
@@ -140,6 +142,8 @@ pub struct Catalog {
     fetch: Arc<dyn Fetch>,
     token: Box<dyn Fn() -> Option<String> + Send + Sync>,
     mlx: Box<dyn Fn() -> bool + Send + Sync>,
+    /// Whether AirLLM runs here, so Hugging Face checkpoints are offered.
+    airllm: bool,
     cache: Mutex<HashMap<String, (Instant, Value)>>,
     /// Each repo's GGUF files and the hash Hugging Face lists for them, as the last tree read had it.
     oids: Mutex<HashMap<String, HashMap<String, String>>>,
@@ -148,7 +152,7 @@ pub struct Catalog {
 }
 
 /// Bump when the header reader learns something new, so facts kept by an older one are read again.
-const HEADER_FACTS_VERSION: u64 = 1;
+const HEADER_FACTS_VERSION: u64 = 2;
 
 /// `encodeURIComponent`.
 pub fn encode_uri_component(s: &str) -> String {
@@ -274,10 +278,11 @@ fn natural(a: &str, b: &str) -> std::cmp::Ordering {
 /// the catalog's own output (and its goldens) stay as they were. A repo with
 /// several releases labels a build `v2.1 Q8_0`; its `quant` is the format alone.
 pub fn with_stock(mut model: Value) -> Value {
+    let dependent = model["dependent"] == true;
     for q in model.get_mut("quants").and_then(Value::as_array_mut).into_iter().flatten() {
         let mlx = q.get("format").and_then(Value::as_str) == Some("mlx");
         let format = q.get("quant").or_else(|| q.get("label")).and_then(Value::as_str).unwrap_or_default();
-        let stock = !mlx && crate::gguf::is_stock_quant(format);
+        let stock = !dependent && q["dependent"] != true && !mlx && crate::gguf::is_stock_quant(format);
         if let Some(o) = q.as_object_mut() {
             o.insert("stock".into(), json!(stock));
         }
@@ -405,28 +410,58 @@ fn companions_of(tree: &[TreeFile]) -> (Option<String>, Vec<String>) {
     (projector, sidecars)
 }
 
-/// `mlxQuant`: an MLX repo as one download, the whole folder.
-pub fn mlx_quant(id: &str, tree: &Value, tagged_mlx: bool) -> Option<Value> {
-    let mlx_file = regex!(
+/// The files that make a Hugging Face model folder (weights, config,
+/// tokenizer, templates) at a repo's root, and its weights largest first.
+fn folder_files(tree: &Value) -> Option<(Vec<TreeFile>, String)> {
+    let folder_file = regex!(
         r"(^|\/)(config\.json|generation_config\.json|.*\.safetensors|model\.safetensors\.index\.json|tokenizer[^/]*|special_tokens_map\.json|vocab\.(json|txt)|merges\.txt|[^/]*\.tiktoken|chat_template\.(json|jinja)|preprocessor_config\.json|processor_config\.json)$",
         "i"
     );
     let files: Vec<TreeFile> = tree_files(tree)
         .into_iter()
         .filter(|f| {
-            !f.is_dir && f.path.as_deref().is_some_and(|p| !p.is_empty() && !p.contains('/') && test(mlx_file, p))
+            !f.is_dir && f.path.as_deref().is_some_and(|p| !p.is_empty() && !p.contains('/') && test(folder_file, p))
         })
         .collect();
     let mut weights: Vec<&TreeFile> =
         files.iter().filter(|f| f.path.as_deref().unwrap_or("").to_lowercase().ends_with(".safetensors")).collect();
     weights.sort_by(|a, b| b.size.partial_cmp(&a.size).unwrap_or(std::cmp::Ordering::Equal));
-    if !files.iter().any(|f| f.path.as_deref() == Some("config.json"))
-        || weights.is_empty()
-        || !(tagged_mlx || test(regex!("mlx", "i"), id))
-    {
+    if !files.iter().any(|f| f.path.as_deref() == Some("config.json")) || weights.is_empty() {
         return None;
     }
     let main = weights[0].path.clone().unwrap_or_default();
+    Some((files, main))
+}
+
+/// The whole folder as one download: the main weights file, the rest as extras.
+fn folder_quant(files: &[TreeFile], main: String, label: String, note: &str, format: &str) -> Value {
+    let mut extra: Vec<String> = files.iter().filter_map(|f| f.path.clone()).filter(|p| *p != main).collect();
+    extra.sort_by(|a, b| by_units(a, b));
+    json!({
+        "label": label,
+        "file": main,
+        "sizeBytes": crate::num(files.iter().fold(0.0, |n, f| n + f.size)),
+        "extraFiles": extra,
+        "note": note,
+        "format": format,
+    })
+}
+
+/// A Hugging Face checkpoint (not MLX) as one download, for AirLLM.
+pub fn safetensors_quant(id: &str, tree: &Value) -> Option<Value> {
+    let (files, main) = folder_files(tree)?;
+    if test(regex!("mlx", "i"), id) {
+        return None;
+    }
+    Some(folder_quant(&files, main, "Safetensors".into(), "Original weights, for AirLLM", "safetensors"))
+}
+
+/// `mlxQuant`: an MLX repo as one download, the whole folder.
+pub fn mlx_quant(id: &str, tree: &Value, tagged_mlx: bool) -> Option<Value> {
+    let (files, main) = folder_files(tree)?;
+    if !(tagged_mlx || test(regex!("mlx", "i"), id) || id == "incoai/Qwen3.8-27B-DFlash2") {
+        return None;
+    }
     let name = nekko_js::slice16(id, 200);
     let bits =
         regex!(r"(?:^|\D)(\d{1,3})[-_]?bit", "i").find(name).and_then(|m| m.group(1)).map(|g| name[g].to_string());
@@ -436,16 +471,7 @@ pub fn mlx_quant(id: &str, tree: &Value, tagged_mlx: bool) -> Option<Value> {
         None if test(regex!("fp16|f16", "i"), name) => "FP16".into(),
         None => "MLX".into(),
     };
-    let mut extra: Vec<String> = files.iter().filter_map(|f| f.path.clone()).filter(|p| *p != main).collect();
-    extra.sort_by(|a, b| by_units(a, b));
-    Some(json!({
-        "label": label,
-        "file": main,
-        "sizeBytes": crate::num(files.iter().fold(0.0, |n, f| n + f.size)),
-        "extraFiles": extra,
-        "note": "MLX, for Apple Silicon",
-        "format": "mlx",
-    }))
+    Some(folder_quant(&files, main, label, "MLX, for Apple Silicon", "mlx"))
 }
 
 /// Copy `from[key]` into `o` as `name` when present (a JSON `null` stays, as in JS).
@@ -461,7 +487,7 @@ impl Catalog {
         token: Box<dyn Fn() -> Option<String> + Send + Sync>,
         mlx: Box<dyn Fn() -> bool + Send + Sync>,
     ) -> Self {
-        Self { fetch, token, mlx, cache: Mutex::default(), oids: Mutex::default(), header_cache: None }
+        Self { fetch, token, mlx, airllm: false, cache: Mutex::default(), oids: Mutex::default(), header_cache: None }
     }
 
     /// Keep what a build's header says in `dir`, one file per Hugging Face file hash (the LFS
@@ -516,6 +542,10 @@ impl Catalog {
         headers.push(("range", format!("bytes={from}-{}", to - 1)));
         let (status, body) = self.fetch.get_bytes(hf_file_url(id, file), headers, to - from).await.ok()?;
         (status == 206 || (status == 200 && from == 0)).then_some(body)
+    }
+
+    pub fn facts_are_dependent(facts: &Value) -> bool {
+        facts["adapter"] == true || facts["architecture"].as_str().is_some_and(dependent::draft_arch)
     }
 
     /// What a repo file's header says that decides whether an engine can run it
@@ -579,6 +609,21 @@ impl Catalog {
         if let Some(b) = meta.min_engine_build {
             facts.insert("minEngineBuild".into(), json!(b));
         }
+        for (k, v) in [
+            ("architecture", meta.architecture),
+            ("adapterBaseRepo", meta.adapter_base_repo),
+            ("sourceRepo", meta.source_repo),
+        ] {
+            if let Some(v) = v {
+                facts.insert(k.into(), json!(v));
+            }
+        }
+        if meta.dependent_adapter {
+            facts.insert("adapter".into(), json!(true));
+        }
+        if meta.lora {
+            facts.insert("lora".into(), json!(true));
+        }
         Some(Value::Object(facts))
     }
 
@@ -634,6 +679,18 @@ impl Catalog {
 
     /// A repo's GGUF files as quantization options (`quantsFor`).
     pub async fn quants_for(&self, id: &str, tags: Option<&[String]>, mlx_format: bool) -> Vec<Value> {
+        self.quants_as(id, tags, if mlx_format { "mlx" } else { "gguf" }).await
+    }
+
+    /// Offer Hugging Face checkpoints (`format: safetensors`) for AirLLM.
+    pub fn with_airllm(mut self, on: bool) -> Self {
+        self.airllm = on;
+        self
+    }
+
+    /// A repo's builds of one kind: `gguf` (falling back to MLX, then a
+    /// checkpoint), `mlx`, or `safetensors`.
+    async fn quants_as(&self, id: &str, tags: Option<&[String]>, kind: &str) -> Vec<Value> {
         let Some(tree_value) = self.tree_for(id).await else { return Vec::new() };
         let tree = tree_files(&tree_value);
         let ggufs: Vec<&TreeFile> = tree
@@ -648,15 +705,18 @@ impl Catalog {
         } else {
             None
         };
-        if mlx_format || ggufs.is_empty() {
-            return mlx.into_iter().collect();
+        let checkpoint = || self.airllm.then(|| safetensors_quant(id, &tree_value)).flatten();
+        if kind == "safetensors" {
+            return checkpoint().into_iter().collect();
+        }
+        if kind == "mlx" || ggufs.is_empty() {
+            return mlx.or_else(|| if kind == "mlx" { None } else { checkpoint() }).into_iter().collect();
         }
         let mut groups: Vec<(String, Vec<(String, f64)>)> = Vec::new();
         for f in ggufs {
             let path = f.path.clone().unwrap_or_default();
-            // A projector rides along with a build; a LoRA adapter is not a
-            // model at all and cannot be run on its own.
-            if test(regex!("mmproj", "i"), &path) || test(regex!(r"(^|[-_./])lora([-_.]|$)", "i"), &path) {
+            // The projector rides alongside the main model; adapters have their own choices.
+            if test(regex!("mmproj", "i"), &path) {
                 continue;
             }
             let group = regex_replace(regex!(r"-\d{5}-of-\d{5}\.gguf$", "i"), &path, ".gguf");
@@ -672,8 +732,11 @@ impl Catalog {
             parts.sort_by(|a, b| by_locale(&a.0, &b.0));
             let quant = quant_label(&group);
             let mut extra: Vec<String> = parts[1..].iter().map(|p| p.0.clone()).collect();
-            extra.extend(projector.clone());
-            extra.extend(sidecars.iter().cloned());
+            let dependent = dependent::hint(&parts[0].0);
+            if !dependent {
+                extra.extend(projector.clone());
+                extra.extend(sidecars.iter().cloned());
+            }
             let mut o = Map::new();
             // The label is how a build is asked for (and its download job
             // named), so two builds never share one.
@@ -685,6 +748,9 @@ impl Catalog {
             o.insert("file".into(), json!(parts[0].0));
             o.insert("sizeBytes".into(), crate::num(parts.iter().fold(0.0, |n, p| n + p.1)));
             o.insert("extraFiles".into(), json!(extra));
+            if dependent {
+                o.insert("dependent".into(), json!(true));
+            }
             if let Some(note) = quant_note(&quant) {
                 o.insert("note".into(), json!(note));
             }
@@ -720,21 +786,41 @@ impl Catalog {
 
     /// Free-text search over Hugging Face: GGUF repos, or MLX checkpoints.
     pub async fn search(&self, query: &str, limit: usize, mlx_format: bool) -> Vec<Value> {
+        self.search_as(query, limit, if mlx_format { "mlx" } else { "gguf" }).await
+    }
+
+    async fn search_as(&self, query: &str, limit: usize, kind: &str) -> Vec<Value> {
         let q = nekko_js::trim(query);
-        if q.is_empty() && !mlx_format {
+        if q.is_empty() && kind == "gguf" {
             return self.curated().await;
         }
-        let filter = if mlx_format { "filter=mlx&pipeline_tag=text-generation" } else { "filter=gguf" };
+        let mlx_format = kind == "mlx";
+        let filter = match kind {
+            "mlx" => "filter=mlx&pipeline_tag=text-generation",
+            "safetensors" => "filter=safetensors&pipeline_tag=text-generation",
+            _ => "filter=gguf",
+        };
         let url = format!(
             "{HF_API}/models?{filter}&search={}&sort=downloads&direction=-1&limit={limit}&full=true",
             encode_uri_component(q)
         );
-        let Some(Value::Array(rows)) = self.get_json(url).await else { return Vec::new() };
+        let Some(Value::Array(mut rows)) = self.get_json(url).await else { return Vec::new() };
+        // The known MLX head is usable by mlx-vlm but is not tagged `mlx` upstream.
+        let head = "incoai/Qwen3.8-27B-DFlash2";
+        if mlx_format
+            && !q.is_empty()
+            && head.to_ascii_lowercase().contains(&q.to_ascii_lowercase())
+            && !rows.iter().any(|r| r["id"] == head || r["modelId"] == head)
+            && let Some(mut row) = self.get_json(format!("{HF_API}/models/{head}")).await
+        {
+            row["id"] = json!(head);
+            rows.insert(0, row);
+        }
         let found = futures_util::future::join_all(rows.iter().take(limit).map(|row| async move {
             let id = nekko_js::coalesce(row.get("id"), row.get("modelId")).filter(|v| nekko_js::truthy(Some(v)))?;
             let id = nekko_js::display(id);
             let tags = row.get("tags").filter(|t| !t.is_null()).map(|_| tags_of(row.get("tags")));
-            let quants = self.quants_for(&id, tags.as_deref(), mlx_format).await;
+            let quants = self.quants_as(&id, tags.as_deref(), kind).await;
             if quants.is_empty() {
                 return None;
             }
@@ -748,6 +834,9 @@ impl Catalog {
                 o.insert("parameterSize".into(), json!(p));
             }
             o.insert("tags".into(), json!(capability_tags(&all_tags, repo.unwrap_or(""))));
+            if dependent::dependent_hint(&id, &all_tags, &quants) {
+                o.insert("dependent".into(), json!(true));
+            }
             o.insert("quants".into(), json!(quants));
             copy(&mut o, "downloads", row.get("downloads"));
             copy(&mut o, "likes", row.get("likes"));
@@ -789,6 +878,9 @@ impl Catalog {
             }
             copy(&mut o, "summary", card("summary"));
             o.insert("tags".into(), json!(capability_tags(&tags, repo.unwrap_or(""))));
+            if dependent::dependent_hint(id, &tags, &quants) {
+                o.insert("dependent".into(), json!(true));
+            }
             o.insert("quants".into(), json!(quants));
             copy(&mut o, "downloads", field("downloads"));
             copy(&mut o, "likes", field("likes"));
@@ -851,9 +943,9 @@ impl Catalog {
 
     /// `engine:catalog(query, format)`, as the host picks the call.
     pub async fn catalog(&self, query: &Value, format: &Value) -> Vec<Value> {
-        if format == "mlx" {
+        if format == "mlx" || (format == "safetensors" && self.airllm) {
             let q = if query.is_null() { String::new() } else { nekko_js::display(query) };
-            return self.search(&q, 20, true).await;
+            return self.search_as(&q, 20, if format == "mlx" { "mlx" } else { "safetensors" }).await;
         }
         if nekko_js::truthy(Some(query)) {
             self.search(&nekko_js::display(query), 20, false).await

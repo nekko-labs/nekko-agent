@@ -84,6 +84,12 @@ class ConnectionKeeper(
                 onEvent(e.sessionId, PhoneEvent.of(e) ?: return@collect, (e as? AgentEvent.ApprovalRequired)?.approval?.call?.id)
             }
         }
+        // Out of sight only, like a finished reply: the computer's page shows its runners.
+        scope.launch {
+            repo.runnerAlerts.collect { (computerId, alert) ->
+                if (!foreground.value && prefs.get(Notices.RUNNERS)) notices.postRunner(computerId, alert, lock.enabled.value)
+            }
+        }
         // A minute tick so a run that went silent stops the service after IDLE_LIMIT_MS.
         val tick = flow { while (true) { emit(Unit); delay(60_000) } }
         scope.launch {

@@ -54,12 +54,12 @@ final class LiveRelayTests: XCTestCase {
         // On a freshly made simulator the first tap after install can land while
         // the screen is still settling (the light pass, #831): tap Continue again
         // while the intro is still showing.
-        let start = app.buttons["Pair with your computer"]
+        let start = app.buttons["welcome.tailscale"]
         var taps = 1
         while !start.waitForExistence(timeout: 5), taps < 4, intro.exists { intro.tap(); taps += 1 }
         XCTAssertTrue(start.exists, "pairing follows the intro")
         attach(app, "\(theme)-0-welcome")
-        start.tap()
+        openWelcomePairing(app, choice: start)
         let field = app.input("nekko-agent-pair:?relay=…")
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
@@ -340,9 +340,9 @@ final class LiveRelayTests: XCTestCase {
         app.launchArguments = ["-splash", "NO", "-appLock", "NO", "-theme", "light", "-onboarded", "YES", "-uiTestReset", "YES"]
         app.launch()
         allowSystemAlerts()
-        let start = app.buttons["Pair with your computer"]
+        let start = app.buttons["welcome.tailscale"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
-        start.tap()
+        openWelcomePairing(app, choice: start)
         let field = app.input("nekko-agent-pair:?relay=…")
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
@@ -419,9 +419,9 @@ final class LiveRelayTests: XCTestCase {
         app.launchArguments = ["-splash", "NO", "-appLock", "NO", "-theme", "light", "-onboarded", "YES", "-uiTestReset", "YES"]
         app.launch()
         allowSystemAlerts()
-        let start = app.buttons["Pair with your computer"]
+        let start = app.buttons["welcome.tailscale"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
-        start.tap()
+        openWelcomePairing(app, choice: start)
         let field = app.input("nekko-agent-pair:?relay=…")
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
@@ -539,6 +539,10 @@ final class LiveRelayTests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(waitForFrame(menu, in: app, 10))
         menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        // Usage and limits sits under the account disclosure (#3681).
+        let account = app.buttons["chats.menu.account"]
+        XCTAssertTrue(account.waitForExistence(timeout: 10), "the menu has the account row")
+        account.tap()
         XCTAssertTrue(app.buttons["Usage and limits"].firstMatch.tapUntil { app.navigationBars["Usage and limits"].exists }, "the menu opens Usage and limits")
         XCTAssertTrue(app.navigationBars["Usage and limits"].waitForExistence(timeout: 10))
         sleep(2)
@@ -570,9 +574,9 @@ final class LiveRelayTests: XCTestCase {
         app.launchArguments = ["-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-theme", "light", "-expertMode", "NO", "-uiTestReset", "YES"]
         app.launch()
         allowSystemAlerts()
-        let start = app.buttons["Pair with your computer"]
+        let start = app.buttons["welcome.tailscale"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
-        start.tap()
+        openWelcomePairing(app, choice: start)
         let field = app.input("nekko-agent-pair:?relay=…")
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
@@ -587,7 +591,7 @@ final class LiveRelayTests: XCTestCase {
         XCTAssertTrue(waitForFrame(menu, in: app, 10))
         menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let search = app.textFields["chats.search"]
-        XCTAssertTrue(app.buttons["chats.menu.search"].firstMatch.tapUntil { search.exists }, "the menu opens the search")
+        XCTAssertTrue(app.buttons["Search"].firstMatch.tapUntil { search.exists }, "the menu opens the search")
         attach(app, "modes-0-search")
         app.buttons["chats.search.cancel"].tap()
         XCTAssertTrue(waitGone(search, 5), "Cancel closes the search")
@@ -716,9 +720,9 @@ final class LiveRelayTests: XCTestCase {
         app.launchArguments = ["-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-theme", "light", "-uiTestReset", "YES"]
         app.launch()
         allowSystemAlerts()
-        let start = app.buttons["Pair with your computer"]
+        let start = app.buttons["welcome.tailscale"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
-        start.tap()
+        openWelcomePairing(app, choice: start)
         let field = app.input("nekko-agent-pair:?relay=…")
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
@@ -749,6 +753,7 @@ final class LiveRelayTests: XCTestCase {
         XCTAssertTrue(app.buttons["chat.planOpen"].waitForExistence(timeout: 10), "tapping it opens the whole plan")
         XCTAssertTrue(app.staticTexts["Open a pull request"].exists, "every step shows")
         XCTAssertTrue(app.staticTexts["Tucked behind the composer"].exists, "the step being worked shows its note")
+        app.descendants(matching: .any)["chat.planCompleted"].firstMatch.tap()
         // The finished first step has no results for the user (a task link says what the work is for),
         // so it starts squeezed to its title; a tap opens its note and task link.
         XCTAssertFalse(app.staticTexts["Found the message box"].exists, "a finished step without results is squeezed")
@@ -782,9 +787,9 @@ final class LiveRelayTests: XCTestCase {
         app.launchArguments = ["-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-theme", "light", "-uiTestReset", "YES"]
         app.launch()
         allowSystemAlerts()
-        let start = app.buttons["Pair with your computer"]
+        let start = app.buttons["welcome.tailscale"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
-        start.tap()
+        openWelcomePairing(app, choice: start)
         let field = app.input("nekko-agent-pair:?relay=…")
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
@@ -835,7 +840,7 @@ final class LiveRelayTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-uiTestReset", "YES"]
         app.launch()
-        XCTAssertTrue(app.buttons["Pair with your computer"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["welcome.tailscale"].waitForExistence(timeout: 10))
 
         XCUIDevice.shared.system.open(link)
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
@@ -869,7 +874,7 @@ final class LiveRelayTests: XCTestCase {
         }
         let app = XCUIApplication()
         app.launchArguments = ["-splash", "NO", "-appLock", "NO", "-theme", "light", "-onboarded", "YES", "-uiTestReset", "YES",
-                               "-uiTestPhoneProvider", "-AppleLanguages", "(en)"]
+                               "-uiTestPhoneProvider", "-phoneCloudBeta", "YES", "-AppleLanguages", "(en)"]
         app.launch()
         allowSystemAlerts()
 

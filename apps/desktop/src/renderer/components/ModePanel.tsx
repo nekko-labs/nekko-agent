@@ -8,7 +8,7 @@ import {
   modePatchSkips, savedModeSummary, savedModeSummaryParts, savedModes, sessionModeOptions, sessionPatchForMode,
 } from '@nekko-agent/shared';
 import { useStore } from '../store.js';
-import { useChatEngine, type ChatEngine } from './codeModeLock.js';
+import { isExternalEngine, useChatEngine, type ChatEngine } from './codeModeLock.js';
 import { ToolsList, toolCounts, useChatTools } from './ChatControls.js';
 import {
   BoltIcon, CapIcon, CheckIcon, CodeIcon, ChevronIcon, CloseIcon, CloudIcon, CompassIcon, CubeIcon, DialIcon, DocTextIcon,
@@ -243,7 +243,7 @@ export function ModePanel({
   const panel = useRef<HTMLDivElement | null>(null);
   const flyRef = useRef<HTMLDivElement | null>(null);
   const engine = useChatEngine(providerId ?? session.providerId);
-  const claudeAgent = engine === 'claude-agent';
+  const claudeAgent = isExternalEngine(engine);
   const actions = modePanelActions({ session, isCloudModel, claudeAgent, onChange, onSandboxSetup });
   const { modes, current, active, edited } = chatModeState(session, settings, { claudeAgent });
   const defaultId = defaultSavedMode(settings)?.id;
@@ -477,7 +477,7 @@ export function ModePanel({
             <p className="mode-sec"><CompassIcon /> Approach</p>
             <div className="mode-row">
               <span className="mode-ic"><RouteIcon /></span>
-              <span className="min-w-0 flex-1">{title('Orchestrate', 'Have this chat coordinate work across agents and review their results. Tool style and approvals stay the same.')}</span>
+              <span className="min-w-0 flex-1">{title('Orchestrate', 'Coordinate when you request delegation or list independent work. Ordinary turns stay direct. Tool style and approvals stay the same.')}</span>
               {sw(orchestrate, () => void actions.setOrchestrate(!orchestrate), 'Orchestrate')}
             </div>
             {flyRow('skills', <SparkleIcon />, 'Skills', workMode.label, workMode.id === 'default' ? 'No extra skills. Pick a work mode to bring its skills along.' : `${workMode.description} Applies ${WORK_MODES.find((m) => m.id === workMode.id)!.skills.map((n) => `/${n}`).join(', ')}.`)}
@@ -514,24 +514,26 @@ export function ModePanel({
   </>);
 }
 
-/** Why a chat cannot use code mode: its tools run in a sandbox, or Claude Code runs them. */
-export type ToolApproachLock = 'sandbox' | 'claude-agent' | 'unknown' | null;
+/** Why a chat cannot use code mode: its tools run in a sandbox, or Claude Code or another agent app runs them. */
+export type ToolApproachLock = 'sandbox' | 'claude-agent' | 'agent-app' | 'unknown' | null;
 
 const LOCK_NOTE: Record<NonNullable<ToolApproachLock>, string> = {
   sandbox: 'Sandbox chats use the tool list: their few tools run in the container.',
   'claude-agent': "Claude Agent chats run Claude Code's own tools, so code mode doesn't apply and saves nothing. Pick a model other than Claude Code to use it.",
-  unknown: 'Checking which model runs this chat. Code mode is not offered on Claude Code.',
+  'agent-app': "Agent app chats run the app's own tools, so code mode doesn't apply and saves nothing. Pick a model to use it.",
+  unknown: 'Checking which model runs this chat. Code mode is not offered on Claude Code or other agent apps.',
 };
 
 /** Why the chat cannot pick code mode, if it cannot. Claude Code is locked from the moment it is known, and held until the provider list says. */
 export function toolApproachLock(sandbox: boolean, engine: ChatEngine): ToolApproachLock {
-  return sandbox ? 'sandbox' : engine === 'claude-agent' ? 'claude-agent' : engine === 'unknown' ? 'unknown' : null;
+  return sandbox ? 'sandbox' : engine === 'claude-agent' ? 'claude-agent' : engine === 'agent-app' ? 'agent-app' : engine === 'unknown' ? 'unknown' : null;
 }
 
 /** The short why, shown on hovering a locked option. */
 const LOCK_HINT: Record<NonNullable<ToolApproachLock>, string> = {
   sandbox: 'Sandbox chats always use the tool list.',
   'claude-agent': "Claude Agent uses Claude Code's own tools. Pick a model other than Claude Code to choose.",
+  'agent-app': "An agent app uses its own tools. Pick a model to choose.",
   unknown: 'Checking which model runs this chat.',
 };
 

@@ -12,6 +12,7 @@ struct CloudView: View {
     @State private var error: String?
     @State private var busy = false
     @State private var approving: CloudSync.Device?
+    @State private var confirmingSignOut = false
     @State private var approveCode = ""
     @State private var recoveryText = ""
 
@@ -36,7 +37,8 @@ struct CloudView: View {
                         if let a = cloud.account {
                             LabeledContent(a.email, value: a.plan == "team" ? "Enterprise" : a.plan == "pro" ? "Pro" : "Free")
                         }
-                        Button("Sign out", role: .destructive) { Task { await cloud.signOut() } }
+                        Button("Sign out", role: .destructive) { confirmingSignOut = true }
+                            .accessibilityIdentifier("cloud.signOut")
                     } header: { SectionHeader("Account") } footer: {
                         Text("Signing out keeps the synced chats on this iPhone until you forget everything in Settings.").foregroundStyle(palette.inkSoft)
                     }
@@ -48,6 +50,12 @@ struct CloudView: View {
         .navigationTitle("Nekko Cloud")
         .navigationBarTitleDisplayMode(.inline)
         .task { if cloud.signedIn { await run { try await cloud.sync() } } }
+        .confirmationDialog("Sign out of Nekko Cloud?", isPresented: $confirmingSignOut, titleVisibility: .visible) {
+            Button("Sign out", role: .destructive) { Task { await cloud.signOut() } }
+                .accessibilityIdentifier("cloud.signOut.confirm")
+        } message: {
+            Text("Synced chats stay on this iPhone until you forget everything in Settings.")
+        }
         // Approving types the join code the computer shows: it checks the computer's key here, and this iPhone there.
         .alert(approving.map { "Approve \($0.label)?" } ?? "", isPresented: Binding(get: { approving != nil }, set: { if !$0 { approving = nil } }),
                presenting: approving) { d in

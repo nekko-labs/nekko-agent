@@ -56,7 +56,12 @@ fn join(parts: &[&str]) -> String {
 
 fn companions_of(v: Option<&Value>) -> Companions {
     let s = |k: &str| v.and_then(|v| v.get(k)).and_then(Value::as_str).map(str::to_string);
-    Companions { mmproj: s("mmproj"), chat_template_file: s("chatTemplateFile"), draft_model: s("draftModel") }
+    Companions {
+        mmproj: s("mmproj"),
+        chat_template_file: s("chatTemplateFile"),
+        draft_model: s("draftModel"),
+        draft_arch: None,
+    }
 }
 
 #[test]
@@ -74,7 +79,8 @@ fn launches_models_as_the_host_does() {
         let model = denorm(&root, &c["model"]);
         let companions = companions_of(Some(&denorm(&root, c.get("companions").unwrap_or(&Value::Null))));
         let caching = c.get("caching").and_then(Value::as_bool).unwrap_or(true);
-        let out = launch::build_args(&model, "{port}", &c["params"], &companions, &|f| flags.contains(f), caching);
+        let out =
+            launch::build_args(&model, "{port}", &c["params"], &companions, &|f| flags.contains(f), caching, None);
         assert_eq!(norm(&root, &json!(out)), c["out"], "{c}");
     }
     for c in g["explained"].as_array().unwrap() {
@@ -251,6 +257,8 @@ impl Env for Fake {
         let file = match runtime {
             "diffusion" => "sd-server.exe",
             "mlx" => "mlx_lm.server",
+            "mlx-dflash2" => "mlx_vlm.server",
+            "airllm" => "python",
             _ => "llama-server.exe",
         };
         let on = self.case.get("bins").and_then(|b| b.get(runtime)) == Some(&Value::Bool(true));
@@ -289,6 +297,13 @@ impl Env for Fake {
     }
     fn work_dir(&self) -> Option<String> {
         Some(join(&[&self.root, "engine", "templates"]))
+    }
+    fn airllm_paths(&self) -> Option<(String, String)> {
+        let dir = join(&[&self.root, "engine", "airllm"]);
+        (self.case["bins"]["airllm"] == true).then(|| (join(&[&dir, "server.py"]), join(&[&dir, "layers"])))
+    }
+    fn disk_free(&self, _: &str) -> Option<f64> {
+        self.case.get("diskFree").and_then(Value::as_f64)
     }
     fn companions_dir(&self, id: &str) -> Option<String> {
         let key: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' }).collect();
@@ -654,6 +669,10 @@ async fn unloading_all_shuts_down_every_model_even_one_kept_resident() {
 
 /// A scripted engine of this kind (`{ source, version }`, as `detect` reports it) and these models.
 fn engine_rig(name: &str, engine: Value, models: Value) -> (Arc<Fake>, Arc<ModelServer>) {
+    engine_rig_with_flags(name, engine, models, &[])
+}
+
+fn engine_rig_with_flags(name: &str, engine: Value, models: Value, flags: &[&str]) -> (Arc<Fake>, Arc<ModelServer>) {
     let g = golden();
     let root = scratch(name);
     write_files(&root, &g["files"]);
@@ -666,7 +685,7 @@ fn engine_rig(name: &str, engine: Value, models: Value) -> (Arc<Fake>, Arc<Model
             json!({ "port": 11500, "bind": "local", "autoStart": false, "jitLoad": true, "idleTtlSeconds": 900, "maxLoaded": 2 }),
         ),
         models: denorm(&root, &models).as_array().unwrap().clone(),
-        flags: Arc::new(HashSet::new()),
+        flags: Arc::new(flags.iter().map(|f| (*f).to_string()).collect()),
         serving: Mutex::new(true),
         children: Mutex::default(),
         calls: Mutex::default(),
@@ -679,6 +698,61 @@ fn engine_rig(name: &str, engine: Value, models: Value) -> (Arc<Fake>, Arc<Model
 
 fn spawned(fake: &Fake) -> usize {
     fake.calls.lock().unwrap().iter().filter(|c| c.get("spawn").is_some()).count()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn gguf_dflash_head_uses_the_verified_llama_args_only_when_selected() {
+    let models = json!([
+        { "id": "target", "path": "<root>/target.gguf", "architecture": "qwen35" },
+        { "id": "head", "path": "<root>/renamed.gguf", "architecture": "dflash" },
+        { "id": "small", "path": "<root>/small.gguf", "architecture": "qwen35" },
+    ]);
+    let flags = ["--spec-default", "--spec-draft-model", "--spec-draft-ngl", "--spec-type", "--spec-draft-n-max"];
+    let (fake, server) =
+        engine_rig_with_flags("gguf-dflash", json!({ "source": "managed", "version": "b12503" }), models, &flags);
+    let standalone = server.load("head", json!({})).await;
+    assert_eq!(standalone["ok"], false, "{standalone}");
+    assert!(standalone["message"].as_str().unwrap().contains("not on its own"), "{standalone}");
+    assert_eq!(spawned(&fake), 0);
+
+    for (params, expected) in [
+        (json!({}), vec!["--spec-default"]),
+        (
+            json!({ "draftModelId": "head" }),
+            vec![
+                "--spec-default",
+                "--spec-draft-model",
+                "<root>/renamed.gguf",
+                "--spec-draft-ngl",
+                "all",
+                "--spec-type",
+                "draft-dflash",
+                "--spec-draft-n-max",
+                "7",
+            ],
+        ),
+        (
+            json!({ "draftModelId": "small" }),
+            vec![
+                "--spec-default",
+                "--spec-draft-model",
+                "<root>/small.gguf",
+                "--spec-draft-ngl",
+                "all",
+                "--spec-type",
+                "draft-simple",
+            ],
+        ),
+        (json!({ "draftModelId": "head", "speculative": false }), vec![]),
+    ] {
+        let loaded = server.load("target", params.clone()).await;
+        assert_eq!(loaded["ok"], true, "{loaded}");
+        let calls = fake.calls.lock().unwrap();
+        let spawn = calls.iter().rev().find_map(|c| c.get("spawn")).unwrap();
+        let args: Vec<_> = spawn["args"].as_array().unwrap().iter().map(|arg| arg.as_str().unwrap()).collect();
+        let first = args.iter().position(|a| a.starts_with("--spec-")).unwrap_or(args.len());
+        assert_eq!(&args[first..], expected, "{params}");
+    }
 }
 
 /// PrismML's 1-bit build (tensor type 143, hadamard header) and a build of known types with the hadamard header.
@@ -805,4 +879,284 @@ async fn a_failure_the_cache_does_not_cause_is_not_retried() {
     let r = server.load("m", json!({ "kvCacheDtype": "f16" })).await;
     assert_eq!(r["ok"], false, "{r}");
     assert_eq!(spawn_args(&fake).len(), 2, "one more spawn, no retry");
+}
+
+fn mlx_dflash2_rig(name: &str, external: bool, target_dir: &str) -> (Arc<Fake>, Arc<ModelServer>) {
+    let (mut fake, server) = engine_rig(
+        name,
+        json!({ "source": "external" }),
+        json!([
+            { "id": "target", "name": "Target", "path": format!("<root>/{target_dir}"), "format": "mlx", "mlxRunnable": true, "modality": "vision" },
+            { "id": "head", "name": "Head", "path": "<root>/head", "format": "mlx", "mlxRunnable": true, "modality": "draft" },
+            { "id": "ordinary", "name": "Ordinary", "path": "<root>/ordinary", "format": "mlx", "mlxRunnable": true },
+        ]),
+    );
+    drop(server);
+    Arc::get_mut(&mut fake).unwrap().case["bins"] = json!({ "mlx": true, "mlx-dflash2": external });
+    write_files(
+        &fake.root,
+        &json!({
+            format!("{target_dir}/config.json"): json!({
+                "model_type": "qwen3_5", "vision_config": {}, "text_config": {
+                    "hidden_size": 5120, "num_hidden_layers": 64, "vocab_size": 248320
+                }
+            }).to_string(),
+            "head/config.json": json!({
+                "model_type": "qwen3", "architectures": ["DFlash2DraftModel"],
+                "hidden_size": 5120, "num_target_layers": 64, "vocab_size": 248320,
+                "dflash_config": { "block_size": 8, "conv_group_size": 16, "conv_kernel_size": 2,
+                    "mask_token_id": 248070, "selector_rank": 256, "selector_top_k": 16,
+                    "target_layer_ids": [5, 19, 33, 47, 61] }
+            }).to_string(),
+        }),
+    );
+    let server = ModelServer::new(fake.clone(), fake.clone(), false);
+    (fake, server)
+}
+
+#[tokio::test]
+async fn mlx_dflash2_requires_explicit_selection_and_uses_the_vlm_contract() {
+    let (fake, server) = mlx_dflash2_rig("dflash2-pair", true, "mlx-community_Qwen3.8-27B-4bit");
+    for params in [
+        json!({}),
+        json!({"draftModelId":"head","speculative":false}),
+        json!({"draftModelId":"ordinary"}),
+        json!({"draftModelId":"head"}),
+    ] {
+        let result = server.load("target", params).await;
+        assert_eq!(result["ok"], true, "{result}");
+    }
+    let calls = fake.calls.lock().unwrap();
+    let specs: Vec<_> = calls.iter().filter_map(|c| c.get("spawn")).collect();
+    assert_eq!(specs.len(), 4);
+    for spec in &specs[..3] {
+        assert_eq!(spec["bin"], "<root>/engine/mlx_lm.server");
+        assert_eq!(spec["healthExpect"], "\"ok\"");
+        assert_eq!(spec["upstreamModel"], "default_model");
+    }
+    assert_eq!(specs[0]["args"], specs[1]["args"]);
+    assert_eq!(
+        &specs[2]["args"].as_array().unwrap()[8..],
+        &[json!("--draft-model"), json!("<root>/ordinary"), json!("--num-draft-tokens"), json!("3")]
+    );
+    assert_eq!(specs[3]["bin"], "<root>/engine/mlx_vlm.server");
+    assert_eq!(
+        specs[3]["args"],
+        json!([
+            "--model",
+            "<root>/mlx-community_Qwen3.8-27B-4bit",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "{port}",
+            "--draft-model",
+            "<root>/head",
+            "--draft-kind",
+            "dflash",
+            "--max-tokens",
+            "131072"
+        ])
+    );
+    assert_eq!(specs[3]["upstreamModel"], "<root>/mlx-community_Qwen3.8-27B-4bit");
+    assert_eq!(specs[3]["healthPath"], "/health");
+    assert_eq!(specs[3]["healthExpect"], "\"model_ready\":true");
+    assert_eq!(specs[3]["healthReadyLog"], "Drafter ready; speculative decoding enabled.");
+}
+
+#[tokio::test]
+async fn mlx_dflash2_fails_closed_without_a_runtime_or_matching_config() {
+    for (name, runtime, target_dir, reason) in [
+        ("dflash2-no-runtime", false, "Qwen3.8-27B-MLX-8bit", "mlx_vlm.server"),
+        ("dflash2-wrong-target", true, "Qwen3.5-27B-4bit", "matching stock Qwen3.8-27B"),
+        ("dflash2-wrong-shape", true, "Qwen3.8-27B-4bit", "matching stock Qwen3.8-27B"),
+    ] {
+        let (fake, server) = mlx_dflash2_rig(name, runtime, target_dir);
+        if name == "dflash2-wrong-shape" {
+            let path = join(&[&fake.root, "head", "config.json"]);
+            let mut config: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            config["num_target_layers"] = json!(32);
+            std::fs::write(path, config.to_string()).unwrap();
+        }
+        let result = server.load("target", json!({ "draftModelId": "head" })).await;
+        assert_eq!(result["ok"], false, "{result}");
+        assert!(result["message"].as_str().unwrap().contains(reason), "{result}");
+        let standalone = server.load("head", json!({})).await;
+        assert_eq!(standalone["ok"], false, "{standalone}");
+        assert!(standalone["message"].as_str().unwrap().contains("not on its own"), "{standalone}");
+        assert_eq!(spawned(&fake), 0);
+    }
+}
+
+/// Synthetic GGUF headers exercise real library discovery and load validation
+/// without downloading model weights or running an inference process.
+fn write_lora_fixture(dir: &Path, name: &str, fields: &[(&str, &str)]) {
+    let mut data = b"GGUF".to_vec();
+    data.extend(3u32.to_le_bytes());
+    data.extend(0u64.to_le_bytes());
+    data.extend((fields.len() as u64).to_le_bytes());
+    for (key, value) in fields {
+        data.extend((key.len() as u64).to_le_bytes());
+        data.extend(key.as_bytes());
+        data.extend(8u32.to_le_bytes());
+        data.extend((value.len() as u64).to_le_bytes());
+        data.extend(value.as_bytes());
+    }
+    std::fs::write(dir.join(name), data).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lora_selection_loads_the_base_and_never_silently_falls_back() {
+    let dir = scratch("lora-files");
+    let p = Path::new(&dir);
+    let arch = ("general.architecture", "llama");
+    let source = ("general.source.repo_url", "https://huggingface.co/Owner/Base");
+    let dependency = ("general.base_model.0.repo_url", "https://huggingface.co/Owner/Base");
+    let adapter = [("general.type", "adapter"), ("adapter.type", "lora"), arch, dependency];
+    write_lora_fixture(p, "base.gguf", &[arch, source]);
+    write_lora_fixture(p, "other.gguf", &[arch, (source.0, "https://huggingface.co/Owner/Base-Chat")]);
+    write_lora_fixture(p, "unproven.gguf", &[arch, ("general.name", "Owner/Base")]);
+    write_lora_fixture(p, "a space.gguf", &adapter);
+    write_lora_fixture(p, "comma,part.gguf", &adapter);
+    write_lora_fixture(p, "unknown.gguf", &adapter[..3]);
+    let mut wrong_arch = adapter;
+    wrong_arch[2].1 = "qwen3";
+    write_lora_fixture(p, "wrong-arch.gguf", &wrong_arch);
+    let mlx = p.join("mlx-adapter");
+    std::fs::create_dir(&mlx).unwrap();
+    std::fs::write(mlx.join("adapters.safetensors"), b"fixture").unwrap();
+    std::fs::write(
+        mlx.join("adapter_config.json"),
+        r#"{"fine_tune_type":"lora","base_model_name_or_path":"Owner/Base"}"#,
+    )
+    .unwrap();
+    let cfg = nekko_engine::library::LibraryConfig {
+        models_dir: dir.clone(),
+        folders: vec![],
+        mlx_runnable: true,
+        airllm: None,
+        now: 1.0,
+    };
+    let models = json!(nekko_engine::library::list(&cfg).unwrap());
+    assert_eq!(
+        models.as_array().unwrap().iter().find(|m| m["id"] == "a space").unwrap()["companion"],
+        json!({"kind":"lora", "baseRepo":"Owner/Base"})
+    );
+    let engine = json!({ "source": "managed", "version": "b12556" });
+    let (unsupported, no_lora) = engine_rig("lora-no-flag", engine.clone(), models.clone());
+    let picked = json!({ "adapterModelId": "a space", "kvCacheDtype": "f16" });
+    let result = no_lora.load("base", picked.clone()).await;
+    assert_eq!(result["ok"], false, "{result}");
+    assert!(result["message"].as_str().unwrap().contains("does not support --lora"));
+    assert_eq!(spawned(&unsupported), 0);
+
+    let (fake, server) = engine_rig_with_flags("lora-load", engine, models, &["--lora", "--spec-default"]);
+    assert_eq!(server.router_load("a space", false).await["status"], 400);
+    assert!(server.router_models().await["data"].as_array().unwrap().iter().all(|m| m["id"] != "a space"));
+    for (base, params, expected) in [
+        ("a space", json!({}), "cannot run on its own"),
+        ("mlx-adapter", json!({}), "cannot run on its own"),
+        ("base", json!({"adapterModelId": "mlx-adapter"}), "only for GGUF"),
+        ("base", json!({"adapterModelId": 1}), "library ID"),
+        ("base", json!({"adapterModelId": "base"}), "library ID"),
+        ("base", json!({"adapterModelId": "missing"}), "not in the library"),
+        ("base", json!({"adapterModelId": "unknown"}), "Cannot verify"),
+        ("base", json!({"adapterModelId": "wrong-arch"}), "architectures do not match"),
+        ("base", json!({"adapterModelId": "comma,part"}), "cannot be passed safely"),
+        ("base", json!({"draftModelId": "a space"}), "cannot be used as a speculative draft"),
+        ("base", json!({"adapterModelId": "a space", "draftModelId": "other"}), "cannot be combined"),
+        ("unproven", picked.clone(), "Cannot verify"),
+        ("other", picked.clone(), "exact base repository"),
+    ] {
+        let result = server.load(base, params).await;
+        assert_eq!(result["ok"], false, "{result}");
+        assert!(result["message"].as_str().unwrap().contains(expected), "{result}");
+    }
+    assert_eq!(spawned(&fake), 0);
+    assert_eq!(server.load("base", json!({})).await["ok"], true);
+    assert_eq!(server.load("base", json!({"adapterModelId":"missing"})).await["ok"], false);
+    assert_eq!(server.loaded_ids(), ["base"]);
+    assert_eq!(spawned(&fake), 1);
+    assert_eq!(server.load("base", picked.clone()).await["ok"], true);
+    assert_eq!(server.load("base", picked.clone()).await["ok"], true);
+    assert_eq!(spawned(&fake), 2);
+    assert_eq!(server.resident()[0]["params"], picked);
+    {
+        let calls = fake.calls.lock().unwrap();
+        let spawn = calls.iter().rev().find_map(|c| c.get("spawn")).unwrap();
+        let args = spawn["args"].as_array().unwrap();
+        let normalized = |flag| -> String {
+            let i = args.iter().position(|a| a == flag).unwrap();
+            args[i + 1].as_str().unwrap().replace('\\', "/")
+        };
+        assert!(normalized("--model").ends_with("/base.gguf"));
+        assert!(normalized("--lora").ends_with("/a space.gguf"));
+        assert!(!args.contains(&json!("--spec-default")));
+        assert_eq!(spawn["modelId"], "base");
+    }
+    assert_eq!(server.load("base", json!({"adapterModelId":null})).await["ok"], true);
+    assert_eq!(spawned(&fake), 3);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+fn airllm_rig(name: &str, disk_free: f64) -> (Arc<Fake>, Arc<ModelServer>) {
+    let (mut fake, server) = engine_rig(
+        name,
+        json!({ "source": "managed" }),
+        json!([
+            { "id": "llama70", "name": "Llama 70B", "path": "<root>/meta-llama_Llama-3.1-70B", "format": "safetensors",
+              "airllmRunnable": true, "modality": "chat", "sizeBytes": 140.0e9, "maxContext": 131072, "layers": 80 },
+            { "id": "qwen", "name": "Qwen", "path": "<root>/qwen", "format": "safetensors", "airllmRunnable": false,
+              "airllmNote": "AirLLM on a Mac runs Llama and Mistral-style models only.", "modality": "chat" },
+        ]),
+    );
+    drop(server);
+    Arc::get_mut(&mut fake).unwrap().case["bins"] = json!({ "airllm": true });
+    Arc::get_mut(&mut fake).unwrap().case["diskFree"] = json!(disk_free);
+    let server = ModelServer::new(fake.clone(), fake.clone(), false);
+    (fake, server)
+}
+
+#[tokio::test]
+async fn airllm_loads_run_the_script_with_a_layer_folder_of_their_own() {
+    let (fake, server) = airllm_rig("airllm-load", 500.0e9);
+    let result = server.load("llama70", json!({ "airllmCompression": "4bit" })).await;
+    assert_eq!(result["ok"], true, "{result}");
+    let calls = fake.calls.lock().unwrap();
+    let spec = calls.iter().find_map(|c| c.get("spawn")).unwrap();
+    assert_eq!(spec["bin"], "<root>/engine/python");
+    assert_eq!(
+        spec["args"],
+        json!([
+            "<root>/engine/airllm/server.py",
+            "--model",
+            "<root>/meta-llama_Llama-3.1-70B",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "{port}",
+            "--layers",
+            "<root>/engine/airllm/layers/llama70",
+            "--compression",
+            "4bit",
+            "--context",
+            "8192"
+        ])
+    );
+    assert_eq!(spec["upstreamModel"], "default_model");
+    assert_eq!(spec["healthExpect"], "\"ok\"");
+    assert_eq!(spec["env"]["HF_HUB_OFFLINE"], "1");
+    assert!(spec["budgetSecs"].as_u64().unwrap() > 600, "a first split outlasts the usual load budget");
+}
+
+#[tokio::test]
+async fn airllm_refuses_a_split_the_disk_cannot_hold_and_a_model_it_cannot_run() {
+    let (fake, server) = airllm_rig("airllm-refusals", 40.0e9);
+    let full = server.load("llama70", json!({})).await;
+    assert_eq!(full["ok"], false);
+    assert!(full["message"].as_str().unwrap().contains("needs about"), "{full}");
+    // 4-bit layers need about a third of the disk.
+    assert_eq!(server.load("llama70", json!({ "airllmCompression": "4bit" })).await["ok"], false);
+    let wrong = server.load("qwen", json!({})).await;
+    assert_eq!(wrong["message"], "AirLLM on a Mac runs Llama and Mistral-style models only.");
+    assert_eq!(spawned(&fake), 0);
 }

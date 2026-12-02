@@ -191,6 +191,8 @@
     <string name="chat_change_failed">无法更改。</string>
     <string name="chat_unload_failed">无法卸载。</string>
     <string name="chat_notice_deny">拒绝</string>
+    <string name="chat_notice_runner_title">CI 运行器提醒</string>
+    <string name="chat_notice_runner_text">你组织中的一台 Mac 需要查看。</string>
     <string name="chat_notice_test_title">来自 Nekko Agent 的测试</string>
     <string name="chat_notice_test_text">来自 %1$s 的通知将显示为这样。</string>
     <string name="chat_notice_staying_connected">保持连接中</string>

@@ -14,6 +14,21 @@ final class ComputerSettingsEvidenceUITests: XCTestCase {
         attach(app, "computer-list")
     }
 
+    func testGeneralMenuKeepsExitActionsInSettings() {
+        let app = launch(["-uiTestGeneralMenuEvidence"])
+        let menu = app.buttons["chats.menu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 10))
+        menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(app.buttons["Computers"].waitForExistence(timeout: 5))
+        if baseline {
+            XCTAssertTrue(app.buttons["chats.menu.safety"].exists)
+        } else {
+            XCTAssertFalse(app.buttons["chats.menu.safety"].exists)
+            XCTAssertFalse(app.buttons["Sign out or disconnect"].exists)
+        }
+        attach(app, "general-computer-menu")
+    }
+
     func testModelsEvidenceAndFilters() {
         let app = launch()
         openComputer(app)
@@ -66,6 +81,31 @@ final class ComputerSettingsEvidenceUITests: XCTestCase {
         attach(app, "computer-disconnected")
     }
 
+    func testComputerSignOutStaysOnItsPageAndConfirms() {
+        let app = launch()
+        openComputer(app)
+        let signOut = app.buttons["safety.signOut"]
+        scrollTo(signOut, in: app.collectionViews.firstMatch)
+        XCTAssertTrue(signOut.waitForExistence(timeout: 10), "the computer page keeps its sign-out action")
+        signOut.tap()
+        XCTAssertTrue(app.buttons["Sign out this phone"].waitForExistence(timeout: 5), "the destructive confirmation appears")
+        attach(app, "computer-sign-out-confirmation")
+    }
+
+    func testCloudProfileSignOutConfirms() throws {
+        if baseline { throw XCTSkip("The confirmation is a new surface") }
+        let app = XCUIApplication()
+        app.launchArguments = ["-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-uiTestReset", "YES",
+                               "-theme", "computer", "-AppleLanguages", "(en)", "-uiTestCloudProfileEvidence"]
+        app.launch()
+        let signOut = app.buttons["cloud.signOut"]
+        XCTAssertTrue(signOut.waitForExistence(timeout: 10), "Profile keeps the account sign-out action")
+        signOut.tap()
+        XCTAssertTrue(app.staticTexts["Sign out of Nekko Cloud?"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["cloud.signOut.confirm"].exists)
+        attach(app, "cloud-profile-sign-out-confirmation")
+    }
+
     func testServiceOptInAndRestartConfirmation() throws {
         if baseline { throw XCTSkip("Service controls are new") }
         let app = launch()
@@ -88,6 +128,27 @@ final class ComputerSettingsEvidenceUITests: XCTestCase {
         XCTAssertTrue(enabled.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "not the computer")).firstMatch.exists)
         attach(enabled, "computer-service-restart-confirmation")
         enabled.buttons["Cancel"].tap()
+    }
+
+    func testFleetRunners() {
+        // Without runners in the organizations (the default fixture), the section is absent.
+        let plain = launch()
+        openComputer(plain)
+        let list = plain.collectionViews.firstMatch
+        let service = plain.staticTexts["service.optInInstructions"]
+        scrollTo(service, in: list)
+        XCTAssertTrue(service.waitForExistence(timeout: 10))
+        XCTAssertFalse(plain.staticTexts["CI runners"].exists)
+        attach(plain, "computer-fleet-runners-none")
+        plain.terminate()
+        let app = launch(["-uiTestFleetRunners"])
+        openComputer(app)
+        let row = app.descendants(matching: .any)["fleetRunners.computer"].firstMatch
+        scrollTo(row, in: app.collectionViews.firstMatch)
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "running a job (1 of 2 VMs)")).firstMatch.exists)
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Travel laptop, Offline")).firstMatch.exists)
+        attach(app, "computer-fleet-runners")
     }
 
     private func launch(_ extra: [String] = []) -> XCUIApplication {

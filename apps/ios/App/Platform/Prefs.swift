@@ -3,6 +3,19 @@ import NekkoKit
 import NekkoProtocol
 import Observation
 
+enum PlanDisplay: String, CaseIterable, Identifiable {
+    case full, balanced, one, hidden
+    var id: Self { self }
+    var label: String {
+        switch self {
+        case .full: String(localized: "Show full plan")
+        case .balanced: String(localized: "Balanced · 3 rows (default)")
+        case .one: String(localized: "Show 1 row")
+        case .hidden: String(localized: "Hide entirely")
+        }
+    }
+}
+
 /// Phone-only, non-secret preferences (UserDefaults). Each is a plain stored
 /// property so SwiftUI observes it; writes persist immediately.
 @MainActor
@@ -19,6 +32,7 @@ final class Prefs {
     private let d: UserDefaults
 
     /// `matchComputer` or a desktop preset id (`system` follows this iPhone).
+    var planDisplay: PlanDisplay { didSet { d.set(planDisplay.rawValue, forKey: "planDisplay") } }
     var theme: String { didSet { d.set(theme, forKey: "theme") } }
     /// Face ID / passcode on every open and every return. On by default.
     var appLock: Bool { didSet { d.set(appLock, forKey: "appLock") } }
@@ -31,6 +45,8 @@ final class Prefs {
     var notifyNeedsYou: Bool { didSet { d.set(notifyNeedsYou, forKey: "notifyNeedsYou") } }
     var notifyFinished: Bool { didSet { d.set(notifyFinished, forKey: "notifyFinished") } }
     var notifyFailed: Bool { didSet { d.set(notifyFailed, forKey: "notifyFailed") } }
+    /// A Mac in your organization went offline mid-job or a CI runner went into Error (decision 0064).
+    var notifyRunners: Bool { didSet { d.set(notifyRunners, forKey: "notifyRunners") } }
     /// What the Live Activity card shows on the Lock Screen and in the Dynamic Island (None starts none).
     var liveActivityLevel: LiveLevel { didSet { d.set(liveActivityLevel.rawValue, forKey: "liveActivityLevel") } }
     /// The computer to connect to at launch; nil = the one used last.
@@ -70,6 +86,9 @@ final class Prefs {
     /// Where the floating pill sits: across the top (the default) or wherever it was
     /// dragged, or docked at a side. Saved on this device only.
     var pillPlacement: PillPlacement { didSet { d.set(pillPlacement.encoded, forKey: "pillPlacement") } }
+    /// Chats' floating usage and hardware panel, collapsed into its left-edge tab.
+    /// This is presentation only and never changes what usage or monitor data is read.
+    var usageHardwareCollapsed: Bool { didSet { d.set(usageHardwareCollapsed, forKey: "usageHardwareCollapsed") } }
     /// Chats whose "getting long" note was closed in Simple, newest last (at most 200).
     var longChatDismissed: [String] { didSet { d.set(longChatDismissed, forKey: "longChatDismissed") } }
     /// Per computer, the last model chosen for a new chat: `providerId::modelId`.
@@ -95,9 +114,13 @@ final class Prefs {
     /// "Don't warn me again" on the YOLO warning (decision 0054). On this device
     /// only, not the computer's setting; Settings > Warn before YOLO turns it back off.
     var skipYoloWarning: Bool { didSet { d.set(skipYoloWarning, forKey: YoloWarning.skipKey) } }
+    /// Settings → Beta → chats on this iPhone's own cloud providers: the user's choice, nil
+    /// until one is made (`PhoneProviders.betaOn` decides the first value). This device only.
+    var phoneCloudBeta: Bool? { didSet { d.set(phoneCloudBeta, forKey: PhoneProviders.betaKey) } }
 
     init(defaults: UserDefaults = .standard) {
         d = defaults
+        planDisplay = defaults.string(forKey: "planDisplay").flatMap(PlanDisplay.init(rawValue:)) ?? .balanced
         // bool(forKey:) also reads `-key YES|NO` launch arguments (UI tests).
         func flag(_ k: String, _ fallback: Bool) -> Bool { defaults.object(forKey: k) == nil ? fallback : defaults.bool(forKey: k) }
         theme = d.string(forKey: "theme").flatMap { $0 == Self.matchComputer || ThemePreset.find($0) != nil ? $0 : nil } ?? Self.matchComputer
@@ -109,6 +132,7 @@ final class Prefs {
         notifyNeedsYou = flag("notifyNeedsYou", notify)
         notifyFinished = flag("notifyFinished", notify)
         notifyFailed = flag("notifyFailed", notify)
+        notifyRunners = flag("notifyRunners", notify)
         // Before levels there was one switch, and app lock kept chat text off the Lock Screen.
         // The first level is stored, so turning app lock off later doesn't change it.
         if let level = defaults.string(forKey: "liveActivityLevel").flatMap(LiveLevel.init(rawValue:)) {
@@ -139,6 +163,7 @@ final class Prefs {
         expertMode = flag("expertMode", false)
         simpleChoices = SimpleMode.parse(d.string(forKey: "simpleChoices"))
         pillPlacement = PillPlacement.parse(d.string(forKey: "pillPlacement"))
+        usageHardwareCollapsed = flag("usageHardwareCollapsed", false)
         longChatDismissed = d.stringArray(forKey: "longChatDismissed") ?? []
         lastModel = d.dictionary(forKey: "lastModel") as? [String: String] ?? [:]
         lastEffort = d.dictionary(forKey: "lastEffort") as? [String: String] ?? [:]
@@ -151,6 +176,8 @@ final class Prefs {
         paneTipShown = flag("paneTipShown", false)
         foldNoteDismissed = flag("foldNoteDismissed", false)
         skipYoloWarning = flag(YoloWarning.skipKey, false)
+        // Also read from `-phoneCloudBeta YES|NO` launch arguments (UI tests).
+        phoneCloudBeta = defaults.object(forKey: PhoneProviders.betaKey) == nil ? nil : defaults.bool(forKey: PhoneProviders.betaKey)
         // On unless the user turned them off: an install that never touched a switch has nothing stored.
         func choice(_ k: String) -> Bool? { defaults.object(forKey: k) == nil ? nil : defaults.bool(forKey: k) }
         keepChatList = OfflineSetting.isOn(stored: choice("keepChatList"))
@@ -200,6 +227,7 @@ final class Prefs {
         case .needsYou: return notifyNeedsYou
         case .finished: return notifyFinished
         case .failed: return notifyFailed
+        case .runner: return notifyRunners
         case .test: return true
         }
     }

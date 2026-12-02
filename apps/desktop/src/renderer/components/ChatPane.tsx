@@ -1,3 +1,7 @@
+import { PROMPT_SAVE_ACTIONS, recordPromptRun, type PromptSaveKind } from '../promptReuse.js';
+import { SavePromptDialog } from './SavePromptDialog.js';
+import { PromptReuseTip } from './PromptReuseTip.js';
+import { TurnStrategyRow } from './agent-console/TurnStrategyRow';
 import { fusionEnabled, fusionStrategy } from '@nekko-agent/shared';
 import { useChatEngine, useDropCodeModeOnClaudeAgent } from './codeModeLock.js';
 import { ContextChangeNotice, showContextChangeNotice } from './ContextChangeNotice.js';
@@ -33,18 +37,19 @@ import { DictationButton } from './DictationButton.js';
 import { voiceComposer } from '../voiceActions.js';
 import { decideApproval, type ApprovalScope } from './agent-console/approval-decision.js';
 import type { AgentEvent, ChatMessage, SessionSummary, AskAnswer, AskRequest, SecretRequest, AutoQuality, Session, ContextBundle, IndexedFile, ModelInfo, ProviderConfig, SkillDef, PrInfo, QueuePayload, QueuedPrompt } from '@nekko-agent/shared';
-import { CHAT_MODE_LABEL, chatCodeModeSavings, privacyMode, CLAUDE_CODE_PROVIDER_KIND, canOfferSubagent, subagentModelChoice, reportedClaudeCodeContext, DEFAULT_IMAGE_CHAT_PARAMS, pickAutoModel, AUTO_MODEL_ID, matchSkills, modelMediaSupport, mediaSupportNotice, mediaKindOf, estimateTokens, estimateTranscriptTokens, getSessionWorkspaceIds, extractPrUrls, collectSessionPrUrls, detectSessionWorkspace, decodeRate, accumulateDecodeMs, hasResumableProgress, isLocalProvider, cloudProviderAllowed, resolveModelAvailability, claudePlanUsageNotice, estimateCostUSD, getModelPrice, shortLiveStatus, pickAcrossProviders, limitsKeyFor, queueItemPayload, queueItemText, planProgress, usageLimitResetAt } from '@nekko-agent/shared';
+import { CHAT_MODE_LABEL, chatCodeModeSavings, privacyMode, CLAUDE_CODE_PROVIDER_KIND, canOfferSubagent, subagentModelChoice, reportedClaudeCodeContext, DEFAULT_IMAGE_CHAT_PARAMS, pickAutoModel, AUTO_MODEL_ID, matchSkills, modelMediaSupport, mediaSupportNotice, mediaKindOf, estimateTokens, estimateTranscriptTokens, getSessionWorkspaceIds, extractPrUrls, collectSessionPrUrls, detectSessionWorkspace, decodeRate, accumulateDecodeMs, hasResumableProgress, isLocalProvider, cloudProviderAllowed, resolveModelAvailability, claudePlanUsageNotice, estimateCostUSD, getModelPrice, isProjectChat, pickAcrossProviders, limitsKeyFor, queueItemPayload, queueItemText, planProgress, usageLimitResetAt } from '@nekko-agent/shared';
 import type { AutoProviderPick, BootedSimulator, ProviderPool } from '@nekko-agent/shared';
 import { useShallow } from 'zustand/react/shallow';
 import { approvalAfterResult } from './ChatPane.approval.js';
-import { useStore } from '../store.js';
+import { addCreatedSession, useStore } from '../store.js';
 import { useModelCatalogVersion } from '../modelCatalog.js';
 import { SubagentBanner } from './SubagentBanner.js';
 import { useGitStatus } from '../useGitStatus.js';
-import { anchorLiveRun, beginResumedRun, clearLiveRun, engineLost, getLiveRun, onRunOrphaned, takeFinishedRun, useLiveRun, type LiveRun } from '../liveRuns.js';
+import { anchorLiveRun, beginResumedRun, clearLiveRun, engineLost, getLiveRun, lastHeardAt, onRunOrphaned, takeFinishedRun, useLiveRun, type LiveRun } from '../liveRuns.js';
 import { getCachedSession, holdTranscript, loadSession, putCachedSession, withSummaryFields } from '../sessionCache.js';
 import { retryUntilAnswered } from '../retryUntilAnswered.js';
 import { usePaneVisible } from '../paneVisibility.js';
+import { useParkedAnimations } from '../parkedAnimations.js';
 import { useVisibleInterval } from '../visibleInterval.js';
 import { watchEventFilter } from '../agentWatches.js';
 import { reportAgentWorking } from '../workingAgents.js';
@@ -65,7 +70,8 @@ import type { PendingApproval } from './agent-console/index.js';
 import { SubagentModelControl } from './SubagentModelControl.js';
 import { replyIconState } from './agent-console/ReplyStatus.js';
 import { LiveTurn, producedTokens, useProducedTokens } from './agent-console/LiveTurn.js';
-import { turnActivityLabel } from './agent-console/TurnActivityStatus.js';
+import { quietFor, turnActivityLabel } from './agent-console/TurnActivityStatus.js';
+import { NEKKO_WORKER, useWorkingVerb } from './agent-console/workingVerbs.js';
 import { liveTokenRate } from './agent-console/liveTokenRate.js';
 import { MediaAgentWelcome } from './MediaAgentIntro.js';
 import { ImageModeControls } from './agent-console/ImageModeControls.js';
@@ -89,6 +95,7 @@ import { promptHistory, recallPrompt, type HistoryCursor } from './agent-console
 import { PERSISTED_INTERRUPTION, shouldShowPersistedInterruption, reconcileInterruptionNotice, describeInterruption, savedTurnFailure, subagentResumeRequest } from './agent-console/interruption.js';
 import { ContinueAtReset } from './agent-console/ContinueAtReset.js';
 import { DockSignIn } from './MonitorsDock.js';
+import { ClaudeSignInAgain } from './claude/ClaudeSignInAgain.js';
 import { SUBSCRIPTION_KINDS } from './providers/AddProvider.js';
 import { cutPrompt, messageCuts, type MessageCuts } from './agent-console/messageCut.js';
 
@@ -120,6 +127,7 @@ import { NekkoAvatar } from './Mascot.js';
 import { ChatMascot } from './ChatMascot.js';
 import { PixelWaveBackground, pixelWaveFor, showEmptyAgentWave } from './PixelWaveBackground.js';
 import { WorktreeChip } from './WorktreeChip.js';
+import { ChatGroupTagButton } from './ChatGroupTagControls.js';
 import { FolderPicker, openRepoBrowser } from './FolderPicker.js';
 import { environmentActions } from '../environmentActions.js';
 import { summarizeChanges } from '../changeSummary.js';
@@ -133,6 +141,7 @@ import { ShieldCheckIcon } from '../icons.js';
 import { PanelIcon, DownloadIcon, PlusIcon, SearchIcon, CloseIcon, BoltIcon, IncognitoIcon, ThoughtIcon, ListIcon, TerminalIcon, WorktreeIcon, CheckIcon, TrashIcon, UndoIcon } from '../icons.js';
 import { GfSendIcon, GfStopIcon } from '../gentleface-icons.js';
 import { SimulatorStatus, useSimulatorAutoOpen } from './Simulators.js';
+import { ProjectChatContext } from '../simpleMode.js';
 
 /** The wake time is read on watch events; this slow poll only covers a watch the host arms by itself. */
 const WATCH_FALLBACK_POLL_MS = 60_000;
@@ -481,6 +490,7 @@ const TranscriptRowView = memo(function TranscriptRowView({
   /** Photo chats: attach a generated picture to the composer to change it. */
   onEditImage?: (src: string) => void;
 }) {
+  if (row.kind === 'strategy') return <TurnStrategyRow strategy={row.strategy} />;
   if (row.kind === 'activity') return <ActivityGroup items={row.items} />;
   if (row.kind === 'compaction') return <CompactionSummary message={row.message} latest={row.latest} />;
   if (row.kind === 'stats') return <div className="msg-ai"><ReplyStatsRow stats={row.stats} /></div>;
@@ -573,13 +583,13 @@ const LiveUsageChip = memo(function LiveUsageChip({
 });
 
 /**
- * The line under the conversation: what the reply is doing, read off the
- * app-wide fold (so it says the same as the chat's Agent board card), and
- * how long it has been at it.
+ * The line under the conversation, and the reply's only live status: what it
+ * is doing (the observed state `turnActivityLabel` reads off the live run),
+ * how long the turn has run, and how long a wait has been quiet.
  */
 const LiveReplyStatus = memo(function LiveReplyStatus({
-  sessionId, startedAt, backgroundTasks = 0, ...status
-}: Omit<React.ComponentProps<typeof ReplyStatus>, 'status' | 'elapsed'> & { sessionId: string; startedAt: number; backgroundTasks?: number }) {
+  sessionId, startedAt, backgroundTasks = 0, worker, ...status
+}: Omit<React.ComponentProps<typeof ReplyStatus>, 'status' | 'elapsed' | 'quiet'> & { sessionId: string; startedAt: number; backgroundTasks?: number; worker?: string }) {
   const run = useLiveRun(sessionId, !usePaneVisible());
   const [elapsed, setElapsed] = useState(0);
   const [nextWakeAt, setNextWakeAt] = useState<number | null>(null);
@@ -600,16 +610,21 @@ const LiveReplyStatus = memo(function LiveReplyStatus({
     });
     return () => { live = false; off(); };
   }, [sessionId]);
+  // A live run counts before the pane hears its first event (Claude Code's quiet start).
+  const streaming = status.streaming || !!run;
+  const since = startedAt || run?.startedAt || 0;
   useEffect(() => {
-    if (status.streaming && startedAt) setElapsed(Math.round((Date.now() - startedAt) / 1000));
-  }, [status.streaming, startedAt]);
-  useVisibleInterval(() => { if (startedAt) setElapsed(Math.round((Date.now() - startedAt) / 1000)); }, status.streaming ? 500 : null);
-  const liveRate = status.streaming ? liveTokenRate(run) : null;
-  // Agrees with the turn status line: "Starting" or "Writing reply" for half an hour reads as hung or busy
-  // when Claude Code is only waiting on its own background work.
-  const waiting = !!run && turnActivityLabel(run, undefined, backgroundTasks).startsWith('Waiting on');
-  const label = !status.streaming ? '' : waiting ? 'Waiting on background tasks' : shortLiveStatus(run?.activity) || 'Working';
-  return <ReplyStatus {...status} tps={liveRate?.rate ?? status.tps} estimatedRate={!!liveRate} status={label} iconState={status.streaming ? replyIconState(run?.activity) : 'idle'} elapsed={status.streaming ? elapsed : 0} nextWakeAt={nextWakeAt} now={now} />;
+    if (streaming && since) setElapsed(Math.round((Date.now() - since) / 1000));
+  }, [streaming, since]);
+  useVisibleInterval(() => { if (since) setElapsed(Math.round((Date.now() - since) / 1000)); setNow(Date.now()); }, streaming ? 500 : null);
+  const liveRate = streaming ? liveTokenRate(run) : null;
+  const verb = useWorkingVerb(run?.startedAt, streaming);
+  // The reply's one status line (the transcript repeats none of it): the same
+  // observed state the steps report, never a guess that a quiet provider hung.
+  const label = streaming && run ? turnActivityLabel(run, undefined, backgroundTasks, { worker: worker ?? NEKKO_WORKER, verb }) : '';
+  const quiet = streaming ? quietFor(label, lastHeardAt(sessionId), now) : '';
+  const iconState = !streaming ? 'idle' : label === 'Thinking' ? 'thinking' : replyIconState(run?.activity);
+  return <ReplyStatus {...status} streaming={streaming} tps={liveRate?.rate ?? status.tps} estimatedRate={!!liveRate} status={label} iconState={iconState} quiet={quiet} elapsed={streaming ? elapsed : 0} nextWakeAt={nextWakeAt} now={now} />;
 });
 
 function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCenter = false, surface = 'full', status, selected, header, cleanStart: cleanStartWanted = false }: {
@@ -753,11 +768,12 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const [cost, setCost] = useState(0);
   const [avoidedCosts, setAvoidedCosts] = useState<import('@nekko-agent/shared').AvoidedCosts>();
   const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [reuseOffer, setReuseOffer] = useState<string | null>(null);
+  const [savePrompt, setSavePrompt] = useState<{ kind: PromptSaveKind; body: string } | null>(null);
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
-  // The + menu's Skill row expands its skills as a side flyout on hover (no
-  // click needed); a short close-delay lets the pointer cross the seam.
-  const [skillsHover, setSkillsHover] = useState(false);
-  const skillsFlyTimer = useRef<number | null>(null);
+  const [attachSection, setAttachSection] = useState<'prompts' | 'skills' | null>(null);
+  const [attachInline, setAttachInline] = useState(false);
+  const attachFlyTimer = useRef<number | null>(null);
   const [pendingImages, setPendingImages] = useState<string[]>(() => loadDraft(sessionId)?.images ?? []);
   const [pendingVideos, setPendingVideos] = useState<string[]>(() => loadDraft(sessionId)?.videos ?? []);
   // Files pasted or picked whose bytes the model will not read (a PDF, a photo
@@ -832,6 +848,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // A failed reply stays in the transcript with a retry, instead of vanishing
   // with the toast.
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
+  // Who Claude Code signed in as from a Sign-in expired notice's Sign in again,
+  // for the notice it was fixed on; a newer notice starts over (#3782).
+  const [signedInAgain, setSignedInAgain] = useState<{ notice: string; who: string } | null>(null);
   // Seeded from the cached transcript when there is one, so a warm chat opens
   // with its model already chosen instead of settling a render later.
   // (A chat that is not cached waits for its own record, as it always has.)
@@ -863,10 +882,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // open the very picker it points at.
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const contextChangeNoticeEnabled = useStore(s => showContextChangeNotice(s.settings));
-  const [contextChangeNotice, setContextChangeNotice] = useState(false);
+  const [contextChangeNotice, setContextChangeNotice] = useState<'model' | 'effort' | null>(null);
   const contextNoticeTrigger = useRef<HTMLElement | null>(null);
   const closeContextNotice = () => {
-    setContextChangeNotice(false);
+    setContextChangeNotice(null);
     requestAnimationFrame(() => contextNoticeTrigger.current?.focus());
   };
   // The "choose a model" tooltip is a one-shot nudge: opening the picker means
@@ -878,6 +897,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const [unavailableModel, setUnavailableModel] = useState<string | null>(null);
   const sessionList = useStore((s) => s.sessions);
   const recentModels = useMemo(() => recentModelKeys(sessionList), [sessionList]);
+  // Work on a project shows its steps; a conversation folds them (Settings > Working steps).
+  const workspaceId = session?.workspaceId;
+  const folderChats = useMemo(() => (workspaceId ? sessionList.filter((s) => s.workspaceId === workspaceId).length : 0), [sessionList, workspaceId]);
+  const projectChat = isProjectChat({ repo: git?.repo, changedFiles: changeSummary.files, prs: prs.length, sandboxRepos: session?.sandboxRepos?.length, folderChats });
   // Live telemetry for the subtext under the chat: output tokens, elapsed
   // seconds, and a summary of the last completed reply.
   const [turnOut, setTurnOut] = useState(0);
@@ -956,6 +979,27 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const photoInputRef = useRef<HTMLInputElement>(null);
   const attachMenuRef = useRef<HTMLDivElement>(null);
   const attachButtonRef = useRef<HTMLButtonElement>(null);
+  const attachPanelRef = useRef<HTMLDivElement>(null);
+  const attachSectionRowRef = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (!attachMenuOpen) return;
+    const place = () => {
+      const panel = attachPanelRef.current;
+      if (!panel) return;
+      const { right, bottom } = panel.getBoundingClientRect();
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      // Flyout width (18rem), plus an edge gutter. Inside narrow windows,
+      // expand inline instead of putting options off screen.
+      setAttachInline(right + 19 * rem > window.innerWidth);
+      panel.style.setProperty('--attach-space-above', `${Math.max(0, bottom - 8)}px`);
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [attachMenuOpen]);
+  useEffect(() => () => {
+    if (attachFlyTimer.current !== null) clearTimeout(attachFlyTimer.current);
+  }, []);
   const turnStart = useRef(0);
   // Milliseconds the model actually spent generating this turn's tokens, summed
   // over the reply's steps. Separate from `turnStart`, which is wall clock and
@@ -1130,12 +1174,16 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // A Claude Agent chat's gauge and card read Claude Code's own figures once
   // it has reported them for the picked model (see reportedClaudeCodeContext).
   const claudeCodeChat = providers.find((p) => p.id === providerId)?.kind === CLAUDE_CODE_PROVIDER_KIND;
+  // An agent app (OpenCode, Hermes, ...) runs the chat over ACP: it keeps its own context and tools like Claude Code does.
+  const agentAppProvider = providers.find((p) => p.id === providerId && p.kind === 'acp-agent');
+  const workerName = claudeCodeChat ? 'Claude Code' : agentAppProvider?.label;
   // Code mode never applies on Claude Code: a chat that is on it, or moves to it, goes back to the tool list.
   useDropCodeModeOnClaudeAgent(useChatEngine(providerId), session, setSession, !readOnly);
   const claudeCodeContext = claudeCodeChat ? session?.claudeCodeContext : undefined;
+  const agentAppContext = agentAppProvider ? session?.acpContext : undefined;
   const reportedCtx = useMemo(
-    () => reportedClaudeCodeContext({ claudeCodeContext }, modelId ?? undefined),
-    [claudeCodeContext, modelId],
+    () => reportedClaudeCodeContext({ claudeCodeContext: claudeCodeContext ?? agentAppContext }, modelId ?? undefined),
+    [claudeCodeContext, agentAppContext, modelId],
   );
   // Claude Code's `system/init` reports the specific version it resolved the
   // alias to. The chip prefers that over the generic alias so a plan chat
@@ -1457,6 +1505,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // windows are all full chats, so surface alone cannot choose one. A legacy
   // composer-only pane hands Ctrl+F to the transcript window it drives.
   const paneShown = usePaneVisible();
+  // A parked pane holds its animations; data-pane-hidden below is for the decor clock only (#712).
+  useParkedAnimations(paneRef, paneShown);
   const searchTargetRef = useRef({ surface, selected, paneShown });
   searchTargetRef.current = { surface, selected, paneShown };
   useEffect(() => {
@@ -1929,6 +1979,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     }
     if (override === undefined) { setDraft(''); setPendingImages([]); setPendingVideos([]); setAttachmentNotes({}); setFreshPaths([]); clearDraft(sessionId); }
     setActiveSkill(null);
+    setReuseOffer(null);
     beginTurn(true);
     const sent: ChatMessage = {
       id: 'tmp',
@@ -1951,10 +2002,24 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         ...(images.length ? { images } : {}),
         ...(videos.length ? { videos } : {}),
         ...(skill ? { skill: { name: skill.name, input } } : {}),
+        ...(pick ? { route: {
+          quality: autoQuality,
+          ...(autoSwitch ? { fusion: fusionStrategy(settings?.fusion) } : {}),
+          complex: pick.complex,
+          ...(pick.switched ? { switched: true } : {}),
+          reason: pick.reason,
+        } } : {}),
       });
     } finally {
       // The turn is over (or was refused): its prompt is saved or was never taken.
       setSentPrompt((p) => (p === sent ? null : p));
+    }
+
+    const currentSettings = useStore.getState().settings;
+    if (session && !session.incognito && override === undefined && !skill && !images.length && !videos.length
+      && !sendablePaths.length && currentSettings && input.trim() && text === typed
+      && recordPromptRun(typed, (currentSettings.prompts ?? []).map(p => p.body))) {
+      setReuseOffer(typed);
     }
 
     // Auto-file a project-less chat under the project it's about, inferred from
@@ -2273,8 +2338,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     requestAnimationFrame(() => el?.setSelectionRange(edit.caret, edit.caret));
   };
   const slashQuery = slashTrigger(draft, caretAt)?.query.toLowerCase() ?? null;
-  const slashMatches =
-    slashQuery !== null ? (settings?.prompts ?? []).filter((p) => p.name.toLowerCase().includes(slashQuery)) : [];
+  const savedPrompts = settings?.prompts ?? [];
+  const slashMatches = slashQuery !== null ? savedPrompts.filter((p) => p.name.toLowerCase().includes(slashQuery)) : [];
   // Skills (standard agent skills + installed marketplace skills) show in the
   // `/` menu until the user types args.
   const installedSkillDefs = useStore((s) => s.installedSkillDefs);
@@ -2288,7 +2353,26 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // Every skill this chat can run, in the same order `/` offers them (built-ins
   // plus installed, highlighted first). The + menu lists these.
   const allSkills = useMemo(() => matchSkills('', installedSkillDefs), [installedSkillDefs]);
-  const slashMenuOpen = !menuClosed && (skillMatches.length > 0 || slashMatches.length > 0);
+  const canSavePrompt = !!settings && !session?.incognito && !imageMode;
+  const saveMatches = canSavePrompt && slashQuery !== null
+    ? PROMPT_SAVE_ACTIONS.filter(action => action.label.toLowerCase().includes(slashQuery)) : [];
+  const saveSkillAction = saveMatches.find(action => action.kind === 'skill');
+  const savePromptAction = saveMatches.find(action => action.kind === 'prompt');
+  const promptStart = skillMatches.length + Number(!!saveSkillAction);
+  const slashMenuOpen = !attachMenuOpen && !menuClosed && (skillMatches.length > 0 || slashMatches.length > 0 || saveMatches.length > 0);
+  const beginSavePrompt = (kind: PromptSaveKind, body: string) => {
+    setMenuClosed(true);
+    closeAttachMenu();
+    composerRef.current?.focus();
+    setSavePrompt({ kind, body });
+  };
+
+  const slashCount = skillMatches.length + slashMatches.length + saveMatches.length;
+  const slashSelected = Math.min(menuSel, slashCount - 1);
+  const slashOptionId = (index: number) => `slash-option-${sessionId}-${index}`;
+  useEffect(() => {
+    if (slashMenuOpen) document.getElementById(`slash-option-${sessionId}-${slashSelected}`)?.scrollIntoView({ block: 'nearest' });
+  }, [sessionId, slashMenuOpen, slashSelected]);
 
   const atQuery = atTrigger(draft, caretAt)?.query ?? null;
   const atMatches =
@@ -2306,23 +2390,32 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [atQuery, session?.workspaceId]);
 
-  /** Close the + menu (and its skills flyout). */
+  const cancelAttachFlyClose = () => {
+    if (attachFlyTimer.current !== null) clearTimeout(attachFlyTimer.current);
+    attachFlyTimer.current = null;
+  };
   const closeAttachMenu = (refocus = false) => {
+    cancelAttachFlyClose();
     setAttachMenuOpen(false);
-    setSkillsHover(false);
-    if (skillsFlyTimer.current) { clearTimeout(skillsFlyTimer.current); skillsFlyTimer.current = null; }
+    setAttachSection(null);
     if (refocus) attachButtonRef.current?.focus();
   };
-
-  // Hover-intent for the Skill flyout: open immediately, close on a short delay
-  // so the pointer can travel from the row to the flyout without it collapsing.
-  const openSkillsFly = () => {
-    if (skillsFlyTimer.current) { clearTimeout(skillsFlyTimer.current); skillsFlyTimer.current = null; }
-    setSkillsHover(true);
+  const leaveAttachSection = (section: 'prompts' | 'skills', element: HTMLElement) => {
+    if (attachInline || element.contains(document.activeElement)) return;
+    cancelAttachFlyClose();
+    // Leave time to cross the seam into the side panel.
+    attachFlyTimer.current = window.setTimeout(() => setAttachSection((open) => open === section ? null : open), 140);
   };
-  const closeSkillsFly = () => {
-    if (skillsFlyTimer.current) clearTimeout(skillsFlyTimer.current);
-    skillsFlyTimer.current = window.setTimeout(() => setSkillsHover(false), 140);
+  const dismissAttachFly = () => {
+    if (attachInline || attachPanelRef.current?.querySelector('[data-attach-section] :focus-visible')) return;
+    cancelAttachFlyClose();
+    setAttachSection(null);
+  };
+  const insertSavedPrompt = (body: string) => {
+    closeAttachMenu();
+    setMenuClosed(true);
+    const text = draft + (draft && !/\s$/.test(draft) ? '\n' : '') + body;
+    applyComposerEdit({ text, caret: text.length });
   };
 
   const armSkill = (sk: SkillDef, at = draft.length) => {
@@ -2330,15 +2423,27 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     applyComposerEdit(skillSelectionEdit(draft, sk, at));
   };
 
-  // Pick a slash-menu row by its combined index (skills first, then prompts).
+  // Walk each column in visual order, including its own save action.
   const pickSlashIndex = (i: number) => {
     if (i < skillMatches.length) {
       armSkill(skillMatches[i], caretAt);
       return;
     }
-    const p = slashMatches[i - skillMatches.length];
-    if (p) applyComposerEdit(promptSelectionEdit(draft, p.body, caretAt));
+    const p = slashMatches[i - promptStart];
+    if (p) {
+      applyComposerEdit(promptSelectionEdit(draft, p.body, caretAt));
+      return;
+    }
+    const action = i < promptStart ? saveSkillAction : savePromptAction;
+    if (action) beginSavePrompt(action.kind, promptSelectionEdit(draft, '', caretAt).text.trim());
   };
+  const slashSaveRow = (action: (typeof PROMPT_SAVE_ACTIONS)[number] | undefined, idx: number) => action && (
+    <button type="button" role="option" tabIndex={-1} id={slashOptionId(idx)} aria-selected={idx === slashSelected}
+      className={`btn btn-ghost w-full shrink-0 justify-start px-2 text-left ${idx === slashSelected ? 'bg-surface-2' : ''}`}
+      onClick={() => pickSlashIndex(idx)} onMouseEnter={() => setMenuSel(idx)}>
+      <span className="truncate">{action.label}</span>
+    </button>
+  );
 
   const pickFile = async (f: IndexedFile) => {
     if (!session) return;
@@ -2389,7 +2494,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
 
   const onComposerKeyDown = (e: React.KeyboardEvent<MarkdownEditorElement>) => {
     if (e.nativeEvent.isComposing) return;
-    const menuCount = slashMenuOpen ? skillMatches.length + slashMatches.length : atMenuOpen ? atMatches.length : 0;
+    const menuCount = slashMenuOpen ? slashCount : atMenuOpen ? atMatches.length : 0;
     if (slashMenuOpen || atMenuOpen) {
       // Escape closes the menu and keeps the draft; typing re-opens it.
       if (e.key === 'Escape') {
@@ -2398,8 +2503,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         return;
       }
       if (menuCount > 0) {
-        if (e.key === 'ArrowDown') { e.preventDefault(); setMenuSel((s) => (s + 1) % menuCount); return; }
-        if (e.key === 'ArrowUp') { e.preventDefault(); setMenuSel((s) => (s - 1 + menuCount) % menuCount); return; }
+        if (e.key === 'ArrowDown') { e.preventDefault(); setMenuSel((s) => (Math.min(s, menuCount - 1) + 1) % menuCount); return; }
+        if (e.key === 'ArrowUp') { e.preventDefault(); setMenuSel((s) => (Math.min(s, menuCount - 1) - 1 + menuCount) % menuCount); return; }
         if (e.key === 'Enter' && !e.shiftKey) {
           e.preventDefault();
           const i = Math.min(menuSel, menuCount - 1);
@@ -2627,7 +2732,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     if (Object.keys(crossModels).length) return crossModels;
     const entries = await Promise.all(
       providers
-        .filter((p) => p.enabled && p.id !== providerId && p.kind !== CLAUDE_CODE_PROVIDER_KIND && (!session?.cloudOnly || cloudProviderAllowed(p)))
+        .filter((p) => p.enabled && p.id !== providerId && p.kind !== CLAUDE_CODE_PROVIDER_KIND && p.kind !== 'acp-agent' && (!session?.cloudOnly || cloudProviderAllowed(p)))
         .map((p) =>
           window.nekko
             .listModels(p.id)
@@ -2652,7 +2757,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       // A cloud-only chat's Auto never moves a turn onto this machine, and no
       // turn ever overflows onto a Claude Agent: rotating onto a Claude plan
       // when another account is spent is what Anthropic's terms rule out.
-      .filter((p) => p.enabled && p.id !== providerId && p.kind !== CLAUDE_CODE_PROVIDER_KIND && (!session?.cloudOnly || cloudProviderAllowed(p)))
+      .filter((p) => p.enabled && p.id !== providerId && p.kind !== CLAUDE_CODE_PROVIDER_KIND && p.kind !== 'acp-agent' && (!session?.cloudOnly || cloudProviderAllowed(p)))
       .map((p) => {
         const key = limitsKeyFor(p);
         return {
@@ -2897,6 +3002,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       windowReported={!!selectedModelInfo?.contextLength}
       reported={reportedCtx}
       ringOnly={!expertMode}
+      alignRight={wallWindow}
     />
   ) : null;
   // Privacy Shield is what the strip above the box is for; without it Simple drops it. The Mode button sits under the box.
@@ -2911,7 +3017,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const effortProps = {
     metadata: selectedModelInfo?.effort,
     session, onSessionChange: setSession, modelId: autoPick?.modelId ?? (modelId === AUTO_MODEL_ID ? undefined : modelId ?? undefined),
-    onChanged: () => { if (session?.messages.length && contextChangeNoticeEnabled) { contextNoticeTrigger.current = document.activeElement as HTMLElement; setContextChangeNotice(true); } },
+    onChanged: () => { if (session?.messages.length && contextChangeNoticeEnabled) { contextNoticeTrigger.current = document.activeElement as HTMLElement; setContextChangeNotice('effort'); } },
   };
   const autoQualityControl = modelId === AUTO_MODEL_ID ? (
     <AutoQualityMenu
@@ -2933,6 +3039,50 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       }}
     />
   ) : null;
+  const movePromptToNewChat = async () => {
+    if (!session) throw new Error('Missing source chat');
+    const created = await window.nekko.createSession(session.workspaceId);
+    let next: Session;
+    try {
+      const saved = await window.nekko.setSessionOptions(created.id, {
+        ...(providerId ? { providerId } : {}),
+        ...(modelId && modelId !== AUTO_MODEL_ID ? { modelId } : {}),
+        autoModel: modelId === AUTO_MODEL_ID,
+        autoProviderSwitch: modelId === AUTO_MODEL_ID && autoSwitch,
+        autoQuality,
+        effort: session.effort,
+        offline: session.offline ?? false,
+        cloudOnly: session.cloudOnly ?? false,
+        incognito: session.incognito ?? false,
+        syncOff: session.syncOff ?? false,
+        ...(session.privacy ? { privacy: session.privacy } : {}),
+        executionMode: session.executionMode ?? 'unified',
+        mode: session.mode,
+        disabledTools: session.disabledTools ?? [],
+        disabledMcpServers: session.disabledMcpServers ?? [],
+        disabledConnectors: session.disabledConnectors ?? [],
+        ...(session.chatType === 'image' ? { chatType: 'image', imageParams: session.imageParams } : {}),
+      }, { chatOnly: true });
+      if (!saved) throw new Error('Could not configure new chat');
+      next = saved;
+    } catch (error) {
+      await window.nekko.deleteSession(created.id).catch(() => {});
+      throw error;
+    }
+    // Transfer only unsent text. Attachments are tied to the original chat.
+    // Update the flush snapshot before navigation can unmount this composer.
+    const text = voiceDraft.current;
+    const store = useStore.getState();
+    putCachedSession(next);
+    addCreatedSession(next);
+    if (text.trim()) {
+      store.seedComposer(next.id, text, []);
+      latestDraft.current = { ...latestDraft.current, text: '' };
+      setVoiceDraft('');
+    }
+    setContextChangeNotice(null);
+    store.showNewChat(next.id);
+  };
   const modelControls = (
     <div className="flex min-w-0 shrink items-center gap-2 rounded-lg">
     {(showModel || needsModel) && <ModelPicker
@@ -2963,7 +3113,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       onModel={(pid, v) => {
         if (session?.messages.length && contextChangeNoticeEnabled && (pid !== providerId || v !== modelId)) {
           contextNoticeTrigger.current = paneRef.current?.querySelector('button[aria-haspopup="listbox"]') ?? null;
-          setContextChangeNotice(true);
+          setContextChangeNotice('model');
         }
         if (pid) setProviderId(pid);
         pickedModel.current = pid ? { sessionId, providerId: pid, modelId: v } : null;
@@ -2987,26 +3137,28 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     />}
     {/* Simple mode can hide the model and keep effort: then the gauge stands alone. */}
     {!(showModel || needsModel) && showEffort && <EffortSlider {...effortProps} />}
+    <ChatGroupTagButton sessionId={sessionId} />
     </div>
   );
 
-  // Suggestions share the Mode row, anchored at its far right.
-  const promptSuggestions = !imageMode && expertMode && showSuggest && <div className="composer-suggestions ml-auto shrink-0 empty:hidden" data-composer-suggestions>
-    <PromptAnalyzer
-      variant="chip"
+  // On the wall, Suggestions sit just before the right-aligned context gauge.
+  const showReuseTip = !!reuseOffer && paneShown && canSavePrompt && !streaming && !slashMenuOpen && !attachMenuOpen && !savePrompt;
+  const promptSuggestions = !imageMode && ((expertMode && showSuggest) || showReuseTip) && <div className={`composer-suggestions ${wallWindow ? '' : 'ml-auto shrink-0'} flex items-center gap-2 empty:hidden`} data-composer-suggestions>
+    {showReuseTip && <PromptReuseTip
+      onDismiss={() => { setReuseOffer(null); composerRef.current?.focus(); }}
+      onSave={() => { beginSavePrompt('prompt', reuseOffer); setReuseOffer(null); }}
+    />}
+    {expertMode && showSuggest && <PromptAnalyzer
       text={deferredDraft}
       sessionId={sessionId}
-      canModelFill={hasProvider}
       workspaces={settings?.workspaces ?? []}
       contextItems={ctx?.items ?? []}
       activeWorkspaceIds={session ? getSessionWorkspaceIds(session) : []}
-      onFill={({ snippet, placement }) => {
-        setDraft((d) =>
-          placement === 'start' ? `${snippet}\n\n${d.replace(/^\s+/, '')}` : `${d.replace(/\s+$/, '')}\n\n${snippet}`,
-        );
+      onFill={(snippet) => {
+        setDraft((d) => `${d.trimEnd()}\n\n${snippet}`);
         composerRef.current?.focus();
       }}
-    />
+    />}
   </div>;
 
   return (
@@ -3016,7 +3168,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     <ChatImages.Provider value={chatImages}>
     {/* Portaled popups (the Mode panel and its lists) bubble here through React but are not part of the chat. */}
     <div ref={paneRef} onContextMenu={(e) => { if (surface === 'composer' || e.defaultPrevented || !e.currentTarget.contains(e.target as Node) || (e.target as HTMLElement).closest('a, img, textarea, [contenteditable], [data-agent-logs]')) return; e.preventDefault(); const picked = window.getSelection(); setChatMenu({ x: e.clientX, y: e.clientY, selection: picked && e.currentTarget.contains(picked.anchorNode) ? picked.toString() : '' }); }} data-session-id={sessionId} data-pane-hidden={paneShown ? undefined : ''} data-chat-surface={surface} data-clean-start={cleanStart || undefined} data-chat-expanding={expanding || undefined} onAnimationEnd={expanding ? (e) => { if (e.animationName === 'composer-expand-in') setExpanding(false); } : undefined} className="relative flex h-full min-h-0 min-w-0 overflow-hidden">
-      {contextChangeNotice && <ContextChangeNotice tokens={ctx ? ctxUsed : undefined} onClose={closeContextNotice} />}
+      {savePrompt && canSavePrompt && <SavePromptDialog kind={savePrompt.kind} initialBody={savePrompt.body} onClose={() => setSavePrompt(null)} />}
+      {contextChangeNotice && <ContextChangeNotice tokens={ctx ? ctxUsed : undefined} change={contextChangeNotice} hasAttachments={pendingImages.length + pendingVideos.length + freshPaths.length > 0} onClose={closeContextNotice} onMove={movePromptToNewChat} />}
       {chatMenu && <ContextMenu x={chatMenu.x} y={chatMenu.y} onClose={() => setChatMenu(null)}>
         {chatMenu.selection && <ContextAction onClick={() => { void navigator.clipboard.writeText(chatMenu.selection).catch(() => useStore.getState().pushToast('error', "Couldn't copy text.")); setChatMenu(null); }}><CopyIcon className="mr-2 inline h-3.5 w-3.5" />Copy</ContextAction>}
         <ContextAction onClick={() => { void navigator.clipboard.writeText(chatMarkdown()).catch(() => useStore.getState().pushToast('error', "Couldn't copy chat.")); setChatMenu(null); }}><CopyIcon className="mr-2 inline h-3.5 w-3.5" />Copy chat</ContextAction>
@@ -3084,13 +3237,13 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
 
         {surface !== 'composer' && !cleanStart && (
         <div className="relative flex min-h-0 w-full flex-1">
-          <FoldThoughtsContext.Provider value={!isCloudModel || !showThinking}><SubagentParentContext.Provider value={subagentChildren}><SubagentInheritedModelContext.Provider value={delegationDefaultModel ?? (subagentsInherit && modelId && modelId !== AUTO_MODEL_ID ? modelId : undefined)}><WatchSessionContext.Provider value={sessionId}><VirtualTranscript
+          <ProjectChatContext.Provider value={projectChat}><FoldThoughtsContext.Provider value={!isCloudModel || !showThinking}><SubagentParentContext.Provider value={subagentChildren}><SubagentInheritedModelContext.Provider value={delegationDefaultModel ?? (subagentsInherit && modelId && modelId !== AUTO_MODEL_ID ? modelId : undefined)}><WatchSessionContext.Provider value={sessionId}><VirtualTranscript
             ref={transcriptRef}
             rows={rows}
             renderRow={renderRow}
             estimate={estimate}
             cacheKey={sessionId}
-            className={`${contentWidth} space-y-5`}
+            className={`${contentWidth} transcript-column space-y-5`}
             onPinnedChange={onPinnedChange}
             onGrowWhileUnpinned={onGrowWhileUnpinned}
             stampOf={transcriptRowStamp}
@@ -3137,10 +3290,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                 {/* The reply being written: repaints once a frame on its own. */}
                 {imageMode
                   ? <ImageLiveTurn sessionId={sessionId} streaming={streaming} />
-                  : <LiveTurn sessionId={sessionId} held={held} prs={prs} priorPrUrls={priorPrUrls} onImageClick={setLightbox} pendingCallId={approval?.call.id} backgroundTasks={claudeBackground} />}
+                  : <LiveTurn sessionId={sessionId} held={held} prs={prs} priorPrUrls={priorPrUrls} onImageClick={setLightbox} pendingCallId={approval?.call.id} worker={workerName} />}
                 <LiveReplyStatus
                   sessionId={sessionId}
                   backgroundTasks={claudeBackground}
+                  worker={workerName}
                   startedAt={turnStart.current}
                   streaming={streaming}
                   tps={tps}
@@ -3150,7 +3304,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   persisted={!streaming && !![...(session?.messages ?? [])].reverse().find((m) => m.role === 'assistant')?.turnStats}
                   blocked={errorNotice ? 'Needs attention' : approval ? 'Waiting for approval' : question ? 'Waiting for your answer' : secretAsk ? `Waiting for ${secretAsk.name}` : null}
                 />
-                {!streaming && <ChatBackgroundWork tasks={claudeBackground} subAgents={subagentChildren} />}
+                <ChatBackgroundWork tasks={claudeBackground} subAgents={subagentChildren} sessionId={sessionId} live={streaming} />
                 <ConnectivityNotices notices={mergeConnectivityNotices(session?.connectivityNotices, liveConnectivity)} />
                 {remoteBlock && <div role="status" data-computer-block={syncedHome ? 'synced' : ''} className="mx-auto mb-1 flex w-full max-w-3xl items-center gap-3 rounded-lg border px-3 py-1.5 text-xs text-ink-soft" style={{ borderColor: 'var(--line)', background: 'var(--surface-2)' }}>
                   <span className="min-w-0 flex-1">{remoteBlock}</span>
@@ -3176,8 +3330,12 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   // left something behind: the steps it finished are on disk, so
                   // Resume carries on rather than starting the work again.
                   const canResume = canContinueReply;
-                  const interruption = describeInterruption(errorNotice, canResume);
-                  const tone = interruption.paused ? 'var(--warning)' : 'var(--danger)';
+                  const claudeCode = activeProvider?.kind === CLAUDE_CODE_PROVIDER_KIND;
+                  const interruption = describeInterruption(errorNotice, canResume, claudeCode ? 'Claude Code' : activeProvider?.label);
+                  // Signed in again from this notice: what is left is to send the message again.
+                  const signedIn = interruption.signInExpired && signedInAgain?.notice === errorNotice ? signedInAgain : null;
+                  // Signed in again is fixed, not failed: it stops wearing the failure colour.
+                  const tone = signedIn ? 'var(--success)' : interruption.paused ? 'var(--warning)' : 'var(--danger)';
                   // A used-up usage limit with a known reset can carry on by itself then.
                   const now = Date.now();
                   // Only the parent can wake a Claude Code subagent, so its chat asks the parent instead of retrying.
@@ -3204,9 +3362,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                         message the buttons wrapped into a ragged column. */}
                     <div className="flex items-start gap-3">
                       <span className="min-w-0 flex-1 text-ink-soft [overflow-wrap:anywhere]">
-                        <span className="mr-2 font-medium" style={{ color: tone }}>{subagent ? 'Subagent stopped' : interruption.title}</span>
+                        <span className="mr-2 font-medium" style={{ color: tone }}>{subagent ? 'Subagent stopped' : signedIn ? 'Signed in' : interruption.title}</span>
                         {subagent
                           ? `${interruption.reason} Its work so far is saved; its parent chat can resume it.`
+                          : signedIn
+                            ? <span data-notice-signed-in>{signedIn.who ? `Claude Code is signed in as ${signedIn.who}.` : 'Claude Code is signed in.'} Retry sends your message again, approximately {ctx ? ctxUsed.toLocaleString() : 'an unavailable number of'} input context tokens.</span>
                           : <>{interruption.detail} Retrying sends approximately {ctx ? ctxUsed.toLocaleString() : 'an unavailable number of'} input context tokens. Provider caching and billing vary.</>}
                       </span>
                       <button className="shrink-0 rounded-sm p-0.5 text-ink-faint hover:text-ink" title="Dismiss" onClick={() => {
@@ -3221,7 +3381,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                     {/* Retry only fails again until the sign-in is fixed, so the
                         fix sits here: the provider's own sign-in when it has one,
                         otherwise its card in Models (a key or a Claude account). */}
-                    {interruption.signInExpired && activeProvider && !readOnly && (activeProvider.auth === 'subscription' && SUBSCRIPTION_KINDS[activeProvider.kind]
+                    {interruption.signInExpired && !signedIn && activeProvider && !readOnly && (claudeCode
+                      ? <ClaudeSignInAgain provider={activeProvider} onSignedIn={(who) => setSignedInAgain({ notice: errorNotice, who })} />
+                      : activeProvider.auth === 'subscription' && SUBSCRIPTION_KINDS[activeProvider.kind]
                       ? <DockSignIn provider={activeProvider} onSignedIn={() => {}} />
                       : <button className="btn btn-outline shrink-0 px-3 py-0.5 text-2xs" data-notice-fix-sign-in
                           title={`Fix the ${activeProvider.label} sign-in or key in Models`}
@@ -3229,7 +3391,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                           Fix in Models
                         </button>)}
                     {hasPrompt && (
-                      <button className={`btn ${interruption.signInExpired ? 'btn-outline' : 'btn-primary'} shrink-0 px-3 py-0.5 text-2xs`}
+                      <button className={`btn ${interruption.signInExpired && !signedIn ? 'btn-outline' : 'btn-primary'} shrink-0 px-3 py-0.5 text-2xs`}
                         title="Retry using the saved conversation and work" onClick={() => void resumeRun()}>
                         Retry
                       </button>
@@ -3253,9 +3415,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   </div>
                   );
                 })()}
-                {/* Claude Code keeps and compacts a Claude Agent chat's context
+                {/* Claude Code (and any other agent app) keeps and compacts its chat's context
                     itself, so Nekko neither warns nor compacts it. */}
-                {activeProvider?.kind !== CLAUDE_CODE_PROVIDER_KIND && (
+                {activeProvider?.kind !== CLAUDE_CODE_PROVIDER_KIND && activeProvider?.kind !== 'acp-agent' && (
                   <LiveContextWarning
                     sessionId={sessionId}
                     marks={marks}
@@ -3269,7 +3431,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
 
               </>
             }
-          /></WatchSessionContext.Provider></SubagentInheritedModelContext.Provider></SubagentParentContext.Provider></FoldThoughtsContext.Provider>
+          /></WatchSessionContext.Provider></SubagentInheritedModelContext.Provider></SubagentParentContext.Provider></FoldThoughtsContext.Provider></ProjectChatContext.Provider>
           {searchOpen && (
             <ChatSearchBar
               key={searchEpoch}
@@ -3479,52 +3641,46 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
               )}
               {slashMenuOpen && (
                 <div
-                  className="card absolute bottom-full left-0 z-40 mb-2 max-h-80 w-full max-w-md overflow-y-auto p-2 shadow-(--shadow-float)"
+                  className="card absolute bottom-full left-0 z-40 mb-2 flex max-h-80 w-full max-w-lg flex-col p-2 shadow-(--shadow-float)"
                   id={`slash-menu-${sessionId}`}
                   role="listbox"
-                  aria-label="Skills and prompts"
+                  aria-label="Skills and saved prompts"
                 >
-                  {skillMatches.length > 0 && (
-                    <>
-                      <div className="px-2 py-1 text-xs text-ink-soft">Skills</div>
-                      {skillMatches.map((sk, i) => (
-                        <button
-                          key={sk.id}
-                          role="option"
-                          aria-selected={i === menuSel}
-                          className={`flex w-full items-center gap-2 rounded-lg px-3 py-1 text-left hover:bg-surface-2 ${i === menuSel ? 'bg-surface-2' : ''}`}
-                          onClick={() => armSkill(sk, caretAt)}
-                          onMouseEnter={() => setMenuSel(i)}
-                          title={sk.description}
-                        >
-                          {sk.highlighted && <span className="text-xs text-accent">★</span>}
-                          <span className="font-mono text-sm text-accent">/{sk.name}</span>
-                          <span className="min-w-0 flex-1 truncate text-2xs text-ink-faint">{sk.description}</span>
-                        </button>
-                      ))}
-                    </>
-                  )}
-                  {slashMatches.length > 0 && (
-                    <>
-                      <div className="px-2 py-1 text-xs text-ink-soft">Prompts</div>
-                      {slashMatches.map((p, i) => {
-                        const idx = skillMatches.length + i;
-                        return (
-                          <button
-                            key={p.id}
-                            role="option"
-                            aria-selected={idx === menuSel}
-                            className={`flex w-full flex-col rounded-lg px-3 py-1 text-left hover:bg-surface-2 ${idx === menuSel ? 'bg-surface-2' : ''}`}
-                            onClick={() => { setDraft(p.body); composerRef.current?.focus(); }}
-                            onMouseEnter={() => setMenuSel(idx)}
-                          >
-                            <span className="font-mono text-sm text-accent">/{p.name}</span>
-                            <span className="truncate text-2xs text-ink-faint">{p.body}</span>
+                  <div className="grid min-h-0 grid-cols-2 gap-2">
+                    <div role="group" aria-label="Skills" className="flex min-h-0 min-w-0 flex-col">
+                      <div aria-hidden="true" className="shrink-0 px-2 py-1 text-xs text-ink-soft">Skills</div>
+                      <div className="min-h-0 flex-1 overflow-y-auto">
+                        {skillMatches.map((sk, i) => (
+                          <button key={sk.id} type="button" role="option" tabIndex={-1}
+                            id={slashOptionId(i)} aria-selected={i === slashSelected}
+                            className={`flex w-full flex-col rounded-lg px-2 py-1 text-left hover:bg-surface-2 ${i === slashSelected ? 'bg-surface-2' : ''}`}
+                            onClick={() => pickSlashIndex(i)} onMouseEnter={() => setMenuSel(i)} title={sk.description}>
+                            <span className="w-full truncate font-mono text-xs text-ink">{sk.highlighted && <span className="mr-1 text-accent">★</span>}/{sk.name}</span>
+                            <span className="w-full truncate text-2xs text-ink-faint">{sk.description}</span>
                           </button>
-                        );
-                      })}
-                    </>
-                  )}
+                        ))}
+                        {!skillMatches.length && <p className="px-2 py-1 text-xs text-ink-faint">No matching skills</p>}
+                      </div>
+                      {slashSaveRow(saveSkillAction, skillMatches.length)}
+                    </div>
+                    <div role="group" aria-label="Saved prompts" className="flex min-h-0 min-w-0 flex-col">
+                      <div aria-hidden="true" className="shrink-0 px-2 py-1 text-xs text-ink-soft">Saved prompts</div>
+                      <div className="min-h-0 flex-1 overflow-y-auto">
+                        {slashMatches.map((p, i) => {
+                          const idx = promptStart + i;
+                          return <button key={p.id} type="button" role="option" tabIndex={-1}
+                            id={slashOptionId(idx)} aria-selected={idx === slashSelected}
+                            className={`flex w-full flex-col rounded-lg px-2 py-1 text-left hover:bg-surface-2 ${idx === slashSelected ? 'bg-surface-2' : ''}`}
+                            onClick={() => pickSlashIndex(idx)} onMouseEnter={() => setMenuSel(idx)}>
+                            <span className="w-full truncate font-mono text-xs text-ink">/{p.name}</span>
+                            <span className="w-full truncate text-2xs text-ink-faint">{p.body}</span>
+                          </button>;
+                        })}
+                        {!slashMatches.length && <p className="px-2 py-1 text-xs text-ink-faint">No matching prompts</p>}
+                      </div>
+                      {slashSaveRow(savePromptAction, promptStart + slashMatches.length)}
+                    </div>
+                  </div>
                 </div>
               )}
                  <SimulatorStatus sessionId={sessionId} onOpen={showSimulator} />
@@ -3632,10 +3788,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   onDrop={onDropFiles}
                 >
                   {/* The → badge announces the ghost-accept key, top-right in the
-                      textarea's padding so it never overlaps the text. */}
+                      editor's padding so it never overlaps the text. */}
                   {ghostSuggestion && (
                     <span
-                      className="pointer-events-none absolute right-3 top-5 z-10 select-none rounded-md border border-line bg-surface-2 px-2 py-0.5 font-mono text-2xs leading-none text-ink-faint"
+                      className="pointer-events-none absolute right-3 top-3 z-10 select-none rounded-md border border-line bg-surface-2 px-2 py-0.5 font-mono text-2xs leading-none text-ink-faint"
                       aria-hidden
                     >
                       →
@@ -3643,10 +3799,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   )}
                   <MarkdownEditor
                     ref={composerRef}
-                    className={`relative ${compact ? 'min-h-[44px]' : 'min-h-[64px]'} w-full overflow-y-auto whitespace-pre-wrap break-words bg-transparent px-5 pb-2 pt-4 text-sm text-ink caret-ink outline-hidden [scrollbar-gutter:stable] empty:before:content-[attr(data-placeholder)] empty:before:text-ink-faint`}
+                    className="relative min-h-[36px] w-full overflow-y-auto whitespace-pre-wrap break-words bg-transparent px-5 pb-1 pt-3 text-sm leading-[20px] text-ink caret-ink outline-hidden [scrollbar-gutter:stable] empty:before:block empty:before:truncate empty:before:content-[attr(data-placeholder)] empty:before:text-ink-faint"
                     placeholder={remoteBlock ? remoteBlock : imageMode ? 'Describe your picture: who or what, where, the light, the style…' : streaming ? 'Add a message for the agent…' : ghostSuggestion ?? (setupNeeded ? 'Add a model provider in Models first' : 'Message Nekko Agent…  (/ for prompts, @ to attach files)')}
                     value={draft}
                     aria-expanded={slashMenuOpen || atMenuOpen}
+                    aria-activedescendant={slashMenuOpen ? slashOptionId(slashSelected) : undefined}
                     aria-controls={slashMenuOpen ? `slash-menu-${sessionId}` : atMenuOpen ? `at-menu-${sessionId}` : undefined}
                     onChange={(text) => { setDraft(text); setCaret(composerCaret()); setMenuClosed(false); }}
                     onPaste={imageMode ? onPhotoPaste : onPaste}
@@ -3688,9 +3845,12 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                     onKeyDown={(e) => {
                       if (e.key !== 'Escape' || !attachMenuOpen) return;
                       e.stopPropagation();
-                      // Escape closes the skills flyout first, then the menu.
-                      if (skillsHover) { setSkillsHover(false); }
-                      else closeAttachMenu(true);
+                      // Escape closes the active flyout first, then the menu.
+                      if (attachSection) {
+                        cancelAttachFlyClose();
+                        setAttachSection(null);
+                        attachSectionRowRef.current?.focus();
+                      } else closeAttachMenu(true);
                     }}
                   >
                     <button
@@ -3705,7 +3865,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                       <PlusIcon className="h-4 w-4" />
                     </button>
                     {attachMenuOpen && (
-                      <div className="card absolute bottom-full left-0 z-40 mb-2 w-60 p-2 shadow-(--shadow-float)" role="menu">
+                      <div ref={attachPanelRef} className={`card absolute bottom-full left-0 z-40 mb-2 w-60 p-2 shadow-(--shadow-float) ${attachInline ? 'max-h-(--attach-space-above) overflow-y-auto overscroll-contain' : ''}`} role="menu">
                         {/* Photo / Video follows the picked model: a text-only
                             model greys the row and says why, instead of taking
                             a picture it will never see. */}
@@ -3713,7 +3873,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                           role="menuitem"
                           className={`flex w-full items-center gap-2 rounded-lg px-3 py-1 text-left text-xs ${mediaDisabled ? 'cursor-not-allowed text-ink-faint' : 'hover:bg-surface-2'}`}
                           onClick={() => { if (mediaDisabled) return; closeAttachMenu(); imageInputRef.current?.click(); }}
-                          onMouseEnter={closeSkillsFly}
+                          onMouseEnter={dismissAttachFly}
                           aria-disabled={mediaDisabled}
                           title={mediaDisabled ? photoNotice ?? undefined : videoNotice ?? undefined}
                           data-composer-media
@@ -3731,7 +3891,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                           role="menuitem"
                           className="flex w-full items-center gap-2 rounded-lg px-3 py-1 text-left text-xs hover:bg-surface-2"
                           onClick={() => { closeAttachMenu(); void addFiles(); }}
-                          onMouseEnter={closeSkillsFly}
+                          onMouseEnter={dismissAttachFly}
                         >
                           <FileIcon className="h-3.5 w-3.5 shrink-0" />
                           <span className="flex-1">File</span>
@@ -3746,7 +3906,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                               .then((s) => { if (s) setSession(s); })
                               .catch((e) => useStore.getState().pushToast('error', String(e)));
                           }}
-                          onMouseEnter={closeSkillsFly}
+                          onMouseEnter={dismissAttachFly}
                         >
                           <FolderIcon className="h-3.5 w-3.5 shrink-0" />
                           <span className="flex-1">Folder</span>
@@ -3755,11 +3915,19 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                           role="menuitem"
                           className="flex w-full items-center gap-2 rounded-lg px-3 py-1 text-left text-xs hover:bg-surface-2"
                           onClick={() => { closeAttachMenu(); openRepoBrowser(sessionId); }}
-                          onMouseEnter={closeSkillsFly}
+                          onMouseEnter={dismissAttachFly}
                         >
                           <BranchIcon className="h-3.5 w-3.5 shrink-0" />
                           <span className="flex-1">Repository</span>
                         </button>
+                        {canSavePrompt && PROMPT_SAVE_ACTIONS.map(({ kind, label }) => (
+                          <button key={kind} type="button" role="menuitem"
+                            className="flex w-full items-center gap-2 rounded-lg px-3 py-1 text-left text-xs hover:bg-surface-2"
+                            onClick={() => beginSavePrompt(kind, draft)} onMouseEnter={dismissAttachFly}>
+                            {kind === 'skill' ? <WandIcon className="h-3.5 w-3.5 shrink-0" /> : <FileIcon className="h-3.5 w-3.5 shrink-0" />}
+                            {label}
+                          </button>
+                        ))}
                         {/* Simple has no strip above the box: its two switches live here. */}
                         {plusCarries && session && <>
                           <div className="my-1 border-t border-line" />
@@ -3768,7 +3936,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                             aria-checked={!!session.incognito}
                             className="flex w-full items-center gap-2 rounded-lg px-3 py-1 text-left text-xs hover:bg-surface-2"
                             onClick={() => { closeAttachMenu(); toggleIncognito(); }}
-                            onMouseEnter={closeSkillsFly}
+                            onMouseEnter={dismissAttachFly}
                             title={session.incognito ? INCOGNITO_ON_HINT : INCOGNITO_OFF_HINT}
                             data-plus-incognito
                           >
@@ -3781,73 +3949,88 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                           role="menuitem"
                           className="flex w-full items-center gap-2 rounded-lg px-3 py-1 text-left text-xs hover:bg-surface-2"
                           onClick={() => { closeAttachMenu(); setScheduleOpen(true); }}
-                          onMouseEnter={closeSkillsFly}
+                          onMouseEnter={dismissAttachFly}
                           title="Automate: schedule, repeat, or run in the background"
                           data-plus-automate
                         >
                           <span className="shrink-0" style={{ color: 'var(--warning)' }}><BoltIcon className="h-3.5 w-3.5" /></span>
                           <span className="flex-1">Automate</span>
                         </button>
-                        {/* Skills expand as a side flyout on hover, so someone new
-                            finds them without knowing to type `/` or to click. */}
                         <div className="my-1 border-t border-line" />
-                        <div className="relative" onMouseEnter={openSkillsFly} onMouseLeave={closeSkillsFly}>
-                          <button
-                            role="menuitem"
-                            className={`flex w-full items-center gap-2 rounded-lg px-3 py-1 text-left text-xs ${skillsHover ? 'bg-surface-2' : 'hover:bg-surface-2'}`}
-                            onClick={() => setSkillsHover((v) => !v)}
-                            onFocus={openSkillsFly}
-                            aria-haspopup="menu"
-                            aria-expanded={skillsHover}
-                          >
-                            <WandIcon className="h-3.5 w-3.5 shrink-0" />
-                            <span className="flex-1">Skill</span>
-                            {allSkills.length > 0 && (
-                              <span className="tabular-nums text-2xs text-ink-faint">{allSkills.length}</span>
-                            )}
-                            <span className="text-2xs text-ink-faint">&#9656;</span>
-                          </button>
-                          {skillsHover && (
-                            <div
-                              className="card absolute bottom-0 left-full z-50 ml-2 w-72 p-2 shadow-(--shadow-float)"
-                              role="menu"
-                              aria-label="Skills"
-                              onMouseEnter={openSkillsFly}
-                              onMouseLeave={closeSkillsFly}
-                            >
-                              <div className="px-1 pb-1 text-xs text-ink-soft">Skills</div>
-                              <div className="max-h-64 overflow-y-auto">
-                                {allSkills.length === 0 && (
-                                  <p className="px-3 py-2 text-2xs text-ink-faint">
-                                    No skills registered yet. Add one to run it from any chat.
-                                  </p>
-                                )}
-                                {allSkills.map((sk) => (
-                                  <button
-                                    key={sk.id}
-                                    role="menuitem"
-                                    className="flex w-full items-center gap-2 rounded-lg px-3 py-1 text-left hover:bg-surface-2"
-                                    onClick={() => { closeAttachMenu(); armSkill(sk); }}
-                                    title={sk.description}
-                                  >
-                                    {sk.highlighted && <span className="shrink-0 text-xs text-accent">&#9733;</span>}
-                                    <span className="shrink-0 font-mono text-xs text-accent">/{sk.name}</span>
-                                    <span className="min-w-0 flex-1 truncate text-2xs text-ink-faint">{sk.description}</span>
-                                  </button>
-                                ))}
-                              </div>
-                              <div className="mt-1 border-t border-line pt-1">
-                                <button
-                                  role="menuitem"
-                                  className="flex w-full items-center gap-2 rounded-lg px-3 py-1 text-left text-xs text-accent hover:bg-surface-2"
-                                  onClick={() => { closeAttachMenu(); useStore.getState().setView('skills'); }}
-                                >
-                                  <PlusIcon className="h-3.5 w-3.5" /> Add skill
-                                </button>
-                              </div>
+                        {(['prompts', 'skills'] as const).map((section) => {
+                          const isSkills = section === 'skills';
+                          const label = isSkills ? 'Skills' : 'Saved prompts';
+                          const count = isSkills ? allSkills.length : savedPrompts.length;
+                          const open = attachSection === section;
+                          const submenuId = `attach-${section}-${sessionId}`;
+                          return (
+                            <div key={section} data-attach-section={section}
+                              onPointerEnter={(e) => {
+                                if (attachInline || e.pointerType !== 'mouse') return;
+                                cancelAttachFlyClose();
+                                setAttachSection(section);
+                              }}
+                              onPointerLeave={(e) => { if (e.pointerType === 'mouse') leaveAttachSection(section, e.currentTarget); }}>
+                              <button
+                                ref={open ? attachSectionRowRef : undefined}
+                                type="button"
+                                role="menuitem"
+                                className={`flex w-full items-center gap-2 rounded-lg px-3 py-1 text-left text-xs ${open ? 'bg-surface-2' : 'hover:bg-surface-2'}`}
+                                onClick={(e) => {
+                                  cancelAttachFlyClose();
+                                  const mouseClick = e.nativeEvent instanceof PointerEvent && e.nativeEvent.pointerType === 'mouse';
+                                  setAttachSection(open && (attachInline || !mouseClick) ? null : section);
+                                }}
+                                aria-label={label}
+                                aria-haspopup="menu"
+                                aria-expanded={open}
+                                aria-controls={open ? submenuId : undefined}
+                              >
+                                {isSkills ? <WandIcon className="h-3.5 w-3.5 shrink-0" /> : <FileIcon className="h-3.5 w-3.5 shrink-0" />}
+                                <span className="flex-1">{label}</span>
+                                {count > 0 && <span className="tabular-nums text-2xs text-ink-faint">{count}</span>}
+                                <span aria-hidden="true" className="text-2xs text-ink-faint">{attachInline && open ? '▾' : '▸'}</span>
+                              </button>
+                              {open && (
+                                <div id={submenuId} className={attachInline ? 'py-1 pl-3' : 'card create-menu motion-reduce:animate-none absolute bottom-0 left-full z-50 ml-2 w-72 p-2 shadow-(--shadow-float)'} role="menu" aria-label={label}>
+                                  {!attachInline && <div className="px-1 pb-1 text-xs text-ink-soft">{label}</div>}
+                                  <div className={`overflow-y-auto overscroll-contain ${attachInline ? 'max-h-[min(20rem,45dvh)]' : 'max-h-[min(20rem,max(2rem,calc(var(--attach-space-above)-5rem)))]'}`}>
+                                    {count === 0 && (
+                                      <p className="px-3 py-2 text-2xs text-ink-faint">
+                                        {isSkills ? 'No skills registered yet. Add one to run it from any chat.' : canSavePrompt ? 'No saved prompts yet. Use Save prompt to add one.' : 'No saved prompts yet.'}
+                                      </p>
+                                    )}
+                                    {isSkills ? allSkills.map((sk) => (
+                                      <button key={sk.id} type="button" role="menuitem"
+                                        className="flex w-full items-center gap-2 rounded-lg px-3 py-1 text-left hover:bg-surface-2"
+                                        onClick={() => { closeAttachMenu(); armSkill(sk); }} title={sk.description}>
+                                        {sk.highlighted && <span className="shrink-0 text-xs text-accent">&#9733;</span>}
+                                        <span className="shrink-0 font-mono text-xs text-accent">/{sk.name}</span>
+                                        <span className="min-w-0 flex-1 truncate text-2xs text-ink-faint">{sk.description}</span>
+                                      </button>
+                                    )) : savedPrompts.map((prompt) => (
+                                      <button key={prompt.id} type="button" role="menuitem"
+                                        className="flex w-full items-center gap-2 rounded-lg px-3 py-1 text-left hover:bg-surface-2"
+                                        onClick={() => insertSavedPrompt(prompt.body)} title={prompt.name}>
+                                        <span className="min-w-0 max-w-1/2 truncate text-xs text-ink">{prompt.name}</span>
+                                        <span className="min-w-0 flex-1 truncate text-2xs text-ink-faint" aria-hidden="true">{prompt.body}</span>
+                                      </button>
+                                    ))}
+                                  </div>
+                                  {isSkills && (
+                                    <div className="mt-1 border-t border-line pt-1">
+                                      <button type="button" role="menuitem"
+                                        className="flex w-full items-center gap-2 rounded-lg px-3 py-1 text-left text-xs text-accent hover:bg-surface-2"
+                                        onClick={() => { closeAttachMenu(); useStore.getState().setView('skills'); }}>
+                                        <PlusIcon className="h-3.5 w-3.5" /> Add skill
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              )}
                             </div>
-                          )}
-                        </div>
+                          );
+                        })}
                       </div>
                     )}
                     <input
@@ -3891,13 +4074,16 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                     </button>
                 </div>
               </div>
-                {/* The box's bottom row: the chat's folder, then Mode, with suggestions at the right. */}
+                {/* The box's bottom row: folder and Mode on the left, Suggestions and wall context on the right. */}
                 {!imageMode && <div className="composer-foot-row flex min-w-0 items-center gap-2 border-t border-line px-2 py-1 empty:hidden" data-composer-mode-row>
                   <div className="composer-folders min-w-0">
                     <FolderPicker sessionId={sessionId} session={session} disabled={hasLive} onChange={setSession} selectedSummary />
                   </div>
                   {showMode && <ChatControls session={session} isCloudModel={isCloudModel} modelId={modelId ?? undefined} providerId={providerId} onChange={setSession} toolsInWindow only="mode" />}
-                  {promptSuggestions}
+                  {wallWindow ? <div className="ml-auto flex min-w-0 items-center gap-2 empty:hidden">
+                    {promptSuggestions}
+                    {usageGauge}
+                  </div> : promptSuggestions}
                 </div>}
                 {/* The chat's details: a panel of the composer itself, open or
                     shrunk to the model alone. Simple mode leaves out the

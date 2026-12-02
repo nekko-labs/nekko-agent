@@ -11,6 +11,7 @@
 
 use crate::context::{ChatMode, SandboxMode, ToolContext};
 use crate::js;
+use crate::nodefs;
 use crate::path::{self, native};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -130,4 +131,104 @@ pub fn assert_writable(target: &str, ctx: &ToolContext) -> Result<(), String> {
         return Err(format!("Read-only: {target} is in a folder this chat may read but not change."));
     }
     assert_in_jail(target, ctx)
+}
+
+/// When a model provides a relative path whose first segment repeats the
+/// workspace folder's own name, resolve it to the stripped path instead.
+///
+/// Small models (issue #3829) often prefix a relative path with the workspace
+/// folder name: workspace `…/agent-bench`, model calls
+/// `read_file { path: "agent-bench/test.js" }`, which resolves to
+/// `…/agent-bench/agent-bench/test.js` and fails. This function detects that
+/// pattern and silently corrects it.
+///
+/// Returns `Some((stripped_path, note_line))` when the correction applies, or
+/// `None` when the path is used as-is. The `note_line` is a short
+/// human-readable string the tool handler should prepend to its result so the
+/// model learns which path was actually used.
+///
+/// Safety invariants:
+/// - `original` being absolute bypasses the correction; only relative inputs
+///   from the model are rerouted.
+/// - The literal doubled path always wins when it exists on disk: a real
+///   nested folder with the same name as its parent is never rerouted.
+/// - The stripped path is always a child of the workspace root, so no jail
+///   escape is possible. Callers still run `assert_readable` / `assert_writable`
+///   on the returned path for defence in depth.
+/// - `for_write` = true means creating a new file is acceptable: the stripped
+///   path's parent must exist (or the path itself, for overwrites). `false`
+///   means the stripped path itself must already exist (reads and edits).
+pub fn strip_doubled_workspace_prefix(
+    resolved: &str,
+    original: &str,
+    ctx: &ToolContext,
+    for_write: bool,
+) -> Option<(String, String)> {
+    // Only relative inputs from the model are candidates.
+    if native::is_absolute(original) {
+        return None;
+    }
+
+    // Need a workspace root to compare against.
+    let root_raw = ctx.default_cwd.as_deref().or_else(|| first_workspace(ctx))?;
+    let root = native::resolve(&[root_raw]);
+
+    // The root's leaf name, e.g. "agent-bench" or "nekko-nekko-fix-bug-r1".
+    let root_name = native::basename(&root);
+    if root_name.is_empty() {
+        return None;
+    }
+
+    // Relative path from the workspace root to the resolved path.
+    // Must be a non-empty path that stays inside the workspace.
+    let rel = native::relative(&root, resolved);
+    if rel.is_empty() || rel.starts_with("..") || native::is_absolute(&rel) {
+        return None;
+    }
+
+    // Extract the first path segment from the relative string.
+    let first_seg = Path::new(&rel).components().next().and_then(|c| c.as_os_str().to_str())?.to_owned();
+
+    // Windows paths are case-insensitive.
+    #[cfg(windows)]
+    let name_matches = first_seg.eq_ignore_ascii_case(&root_name);
+    #[cfg(not(windows))]
+    let name_matches = first_seg == root_name;
+
+    if !name_matches {
+        return None;
+    }
+
+    // Build the stripped path: workspace root + everything after the doubled name.
+    // When rest is empty the model addressed the workspace root itself via
+    // "workspace-name/workspace-name", which strips back to the workspace root.
+    let rel_path = Path::new(&rel);
+    let mut comps = rel_path.components();
+    comps.next(); // consume the doubled first segment
+    let rest: PathBuf = comps.collect();
+
+    let stripped = if rest.as_os_str().is_empty() {
+        root.clone()
+    } else {
+        native::resolve(&[&Path::new(&root).join(&rest).to_string_lossy()])
+    };
+
+    // If the literal doubled path already exists on disk, leave it alone.
+    if nodefs::exists(resolved) {
+        return None;
+    }
+
+    // The stripped path must be accessible for the intended operation.
+    let accessible = if for_write {
+        nodefs::exists(&stripped)
+            || Path::new(&stripped).parent().is_some_and(|par| nodefs::exists(&par.to_string_lossy()))
+    } else {
+        nodefs::exists(&stripped)
+    };
+
+    if !accessible {
+        return None;
+    }
+
+    Some((stripped.clone(), format!("(Note: used {stripped} in place of {resolved})\n")))
 }

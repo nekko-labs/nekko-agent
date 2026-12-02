@@ -21,6 +21,7 @@ pub(crate) const OPTION_KEYS: &[&str] = &[
     "turnFailure",
     "pinned",
     "tags",
+    "chatGroup",
     "order",
     "mode",
     "disabledTools",
@@ -51,6 +52,7 @@ pub(crate) const OPTION_KEYS: &[&str] = &[
     "privacy",
     "allowedMcpTools",
     "knownRecipients",
+    "profileId",
 ];
 
 /// `STARTER_MODES` (packages/shared/src/saved-modes.ts): the saved modes until
@@ -157,6 +159,7 @@ fn apply_mode(s: &mut JsObject, options: &Value) {
 pub(crate) const USER_FIELDS: &[&str] = &[
     "pinned",
     "tags",
+    "chatGroup",
     "order",
     "mode",
     "disabledTools",
@@ -191,6 +194,8 @@ pub(crate) const USER_FIELDS: &[&str] = &[
     "connectivityNotices",
     "allowedMcpTools",
     "knownRecipients",
+    "profileId",
+    "chatProject",
 ];
 
 /// A queued prompt's text, when text is all it is.
@@ -575,6 +580,12 @@ impl SessionStore {
         );
         s.set("supportingWorkspaceIds", supporting.filter(|v| v.as_array().is_some_and(|a| !a.is_empty())).cloned());
         s.set("parentSessionId", parent_id.map(|p| json!(p)));
+        // A chat belongs to one profile for life: a sub-agent takes its parent's, a top-level chat the active one.
+        let profile = match parent_id {
+            Some(_) => parent.as_ref().and_then(|p| p.get("profileId")).filter(|v| v.is_string()).cloned(),
+            None => settings.get("activeProfileId").filter(|v| v.as_str().is_some_and(|s| !s.is_empty())).cloned(),
+        };
+        s.set("profileId", profile);
         s.set("messages", Some(json!([])));
         s.set("createdAt", Some(json!(now)));
         s.set("updatedAt", Some(json!(now)));
@@ -1017,6 +1028,7 @@ impl SessionStore {
             "privacy",
             "incognito",
             "syncOff",
+            "profileId",
         ] {
             if let Some(v) = src.get(key) {
                 s.insert(key.into(), v.clone());
@@ -1100,6 +1112,23 @@ impl SessionStore {
         self.patch(id, |s| {
             s.insert("gitWorktrees".into(), worktrees.clone());
             true
+        })
+    }
+
+    /// The repository the chat was found to work in (`workspace:chatProject`),
+    /// kept on the chat without moving its `updatedAt`: finding it is not a
+    /// change the user made, so the chat keeps its place in every list.
+    pub fn set_chat_project(&self, id: &str, project: &Value) -> Result<(), String> {
+        self.with_chat(id, || {
+            let Some(Value::Object(mut s)) = self.get_raw(id) else { return Ok(()) };
+            if project.is_null() {
+                s.remove("chatProject");
+            } else {
+                s.insert("chatProject".into(), project.clone());
+            }
+            self.write_text(id, &chat_text(&self.dir, &s, None)?)?;
+            self.note_meta_fields(&s);
+            Ok(())
         })
     }
 

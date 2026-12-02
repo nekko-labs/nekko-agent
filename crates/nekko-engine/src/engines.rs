@@ -35,7 +35,7 @@ struct Entry {
 }
 
 /// Every engine, in the order the ones this machine cannot run are listed.
-const CATALOG: [Entry; 5] = [
+const CATALOG: [Entry; 6] = [
     Entry {
         id: "llama",
         name: "llama.cpp",
@@ -65,6 +65,13 @@ const CATALOG: [Entry; 5] = [
         built: false,
     },
     Entry {
+        id: "airllm",
+        name: "AirLLM",
+        detail: "Reads a model too big for this computer one layer at a time. Slow, for background work.",
+        runtime: Some("airllm"),
+        built: true,
+    },
+    Entry {
         id: "squid5090",
         name: "squid5090",
         detail: "Built for one RTX 5090. Runs Inkling 2 Mini.",
@@ -87,6 +94,13 @@ pub const SPEED: [&str; 5] = ["squid5090", "basalt", "llama", "omlx", "mlx"];
 /// Most stable first: the two that have run the most models for the longest,
 /// then the newer ones in the order they have settled.
 pub const STABILITY: [&str; 5] = ["mlx", "llama", "omlx", "basalt", "squid5090"];
+
+/// Engines that are installed and run models on request but are never picked
+/// for speed or stability, and never the engine in use: AirLLM streams layers
+/// from disk, so a model only it can run is loaded on it by its format.
+fn is_ranked(id: &str) -> bool {
+    SPEED.contains(&id)
+}
 
 /// What a listed engine says until this version of Nekko can start it.
 pub const NOT_BUILT: &str = "Not in this version of Nekko yet";
@@ -127,6 +141,7 @@ pub fn unsupported_reason(id: &str, m: &Machine) -> Option<&'static str> {
                 None
             }
         }
+        "airllm" => (!crate::airllm::supported(&m.platform, &m.arch)).then_some("Windows, Linux or Apple Silicon only"),
         // Linux and Windows builds exist; the card is what decides.
         "basalt" => (mac || !m.gpus.iter().any(|g| is_blackwell(g))).then_some("NVIDIA RTX 50 series only"),
         "squid5090" => {
@@ -159,7 +174,7 @@ fn usable(e: &Entry, m: &Machine) -> bool {
 /// computer's settings) waits rather than leaving nothing in use.
 pub fn in_use(m: &Machine, installs: &Value, chosen: Option<&str>) -> &'static str {
     let ranked = || SPEED.iter().filter_map(|id| entry(id)).filter(|e| usable(e, m));
-    if let Some(e) = chosen.and_then(entry)
+    if let Some(e) = chosen.and_then(entry).filter(|e| is_ranked(e.id))
         && usable(e, m)
         && install_of(e, installs).is_some()
     {
@@ -236,6 +251,8 @@ pub fn list(m: &Machine, installs: &Value, chosen: Option<&str>) -> Value {
         }
     };
     let mut rows: Vec<&Entry> = can.clone();
+    // Usable but never ranked (AirLLM): listed right after the ranked ones.
+    rows.extend(CATALOG.iter().filter(|e| !is_ranked(e.id) && usable(e, m)));
     for rank in [1, 2] {
         rows.extend(CATALOG.iter().filter(|e| state(e) == rank));
     }
@@ -269,7 +286,10 @@ mod tests {
     fn an_apple_silicon_mac_runs_mlx_and_llama_and_says_why_not_the_nvidia_engines() {
         let m = machine("darwin", "arm64", &["Apple M1 Max"]);
         let rows = list(&m, &both(), None);
-        assert_eq!(ids(&rows), ["llama", "mlx", "omlx", "basalt", "squid5090"]);
+        assert_eq!(ids(&rows), ["llama", "mlx", "airllm", "omlx", "basalt", "squid5090"]);
+        assert!(by_id(&rows, "airllm").get("labels").is_none());
+        assert!(by_id(&rows, "airllm").get("inUse").is_none());
+        assert_eq!(by_id(&rows, "airllm")["runtime"], "airllm");
         assert_eq!(by_id(&rows, "llama")["labels"], json!(["fastest"]));
         assert_eq!(by_id(&rows, "llama")["inUse"], json!(true));
         assert_eq!(by_id(&rows, "mlx")["labels"], json!(["stable"]));
@@ -322,7 +342,7 @@ mod tests {
     fn one_usable_engine_gets_no_label() {
         let m = machine("win32", "x64", &["NVIDIA GeForce RTX 4070"]);
         let rows = list(&m, &json!({ "llama": { "binPath": "C:/e/llama-server.exe", "version": "b12532" } }), None);
-        assert_eq!(ids(&rows), ["llama", "mlx", "omlx", "basalt", "squid5090"]);
+        assert_eq!(ids(&rows), ["llama", "airllm", "mlx", "omlx", "basalt", "squid5090"]);
         assert!(by_id(&rows, "llama").get("labels").is_none());
         assert_eq!(by_id(&rows, "llama")["inUse"], json!(true));
         assert_eq!(by_id(&rows, "mlx")["reason"], "macOS only");
@@ -344,6 +364,9 @@ mod tests {
         assert_eq!(in_use(&m, &both(), Some("basalt")), "llama");
         assert_eq!(in_use(&m, &both(), Some("omlx")), "llama");
         assert_eq!(in_use(&m, &both(), Some("nonsense")), "llama");
+        // AirLLM is never the engine in use, even chosen and installed.
+        let with_airllm = json!({ "llama": { "binPath": "/e/llama-server" }, "airllm": { "binPath": "/e/airllm/venv/bin/python" } });
+        assert_eq!(in_use(&m, &with_airllm, Some("airllm")), "llama");
     }
 
     #[test]

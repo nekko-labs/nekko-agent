@@ -27,6 +27,12 @@
           "title": "What's new",
           "source": "docs/hub/whats-new.md",
           "description": "Where to find the highlights of each Nekko Agent release and the full release notes."
+        },
+        {
+          "slug": "brand",
+          "title": "Brand and press kit",
+          "source": "docs/hub/brand.md",
+          "description": "Download the Nekko Agent logo, app icon and mascot, and how to use them in articles, talks and projects."
         }
       ]
     },
@@ -88,6 +94,12 @@
           "description": "Opt in to anonymous usage and crash reports, what they contain, and how to see each send."
         },
         {
+          "slug": "storage",
+          "title": "Storage",
+          "source": "docs/storage.md",
+          "description": "See where Nekko Agent's disk space goes on your computer and in Nekko Cloud, and free it safely: idle worktrees, old CI runner images, caches and chat history."
+        },
+        {
           "slug": "voice",
           "title": "Voice",
           "source": "docs/voice.md",
@@ -112,10 +124,34 @@
           "description": "Run models with the built-in engine or a server you already have (Ollama, LM Studio, vLLM)."
         },
         {
+          "slug": "engines",
+          "title": "Engines",
+          "source": "docs/engines.md",
+          "description": "Compare the engines Nekko Agent manages for local models: llama.cpp, MLX-LM and AirLLM, what each runs, where, and the tradeoffs."
+        },
+        {
+          "slug": "openclaw",
+          "title": "Use Nekko with OpenClaw",
+          "source": "docs/openclaw.md",
+          "description": "Run OpenClaw on the models in Nekko's Model Server, or add your OpenClaw gateway to Nekko as a provider. Shows the config change first, backs it up and can undo it."
+        },
+        {
+          "slug": "agent-apps",
+          "title": "Agent apps",
+          "source": "docs/agent-apps.md",
+          "description": "Find, install and open Claude Code, Codex, OpenClaw, OpenCode, Hermes and other coding agents from Nekko Agent, and point them at Nekko's local models."
+        },
+        {
           "slug": "fusion-routing",
           "title": "Fusion routing and model tiers",
           "source": "docs/fusion-routing.md",
           "description": "Keep Auto on one provider, opt into Fusion strategies, classify model capabilities and target Small or Medium local subagents."
+        },
+        {
+          "slug": "agent-app-chats",
+          "title": "Chat with other agent apps",
+          "source": "docs/agent-app-chats.md",
+          "description": "Run OpenCode, Hermes, Qwen Code, Codex CLI and other ACP agent apps inside a Nekko chat, with approvals, plan sheet, Stop and resume. What it shows and what it does not."
         },
         {
           "slug": "subscriptions",
@@ -253,6 +289,12 @@
           "title": "Credits",
           "source": "ASSETS.md",
           "description": "The projects, assets and runtimes Nekko Agent is built on, and their licenses."
+        },
+        {
+          "slug": "trademarks",
+          "title": "Trademarks and brand assets",
+          "source": "TRADEMARKS.md",
+          "description": "What our MIT license covers and what it doesn't: using the Nekko Agent names, logo and mascot, and what forks must change."
         },
         {
           "slug": "architecture",

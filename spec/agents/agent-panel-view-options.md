@@ -10,10 +10,14 @@ split-from: SPEC.md (2026-10-22)
 
 - **Group by:** Activity (default since 2026-10-26; the agent loop since 2026-11-03: Draft, Exploring, Building, Verifying, Shipping; called Status before), Project (the default until then), Date (Today, Yesterday, Previous 7 days, Previous 30 days, Older, by last update or by creation when sorting by creation), or None (one plain list with no headers). Outside Project grouping, archived chats gather in one **Completed** group at the bottom, folded until opened.
 - **Sort by:** Manual (default: the order cards were dragged into, newest first for the rest), Last updated, Date created or Name, with Descending / Ascending. Picking Name starts A to Z and a date starts newest first. Manual has no direction. In any grouping but Project, the order runs across projects: General (where chats synced from another computer file) never sits ahead of a project's newer chats, so a group's first 20 cards are the newest ones.
-- **Show:** **Metadata** (the model, context, git and sub-agent lines under each card's title; off leaves the title row alone), **Model provider** `[added 2026-10-23, removed 2026-11-06]`, **Automations** (chats an automation started) and **Empty groups** (projects or buckets with no active agents; the General bucket still hides when empty).
+- **Show:** **Metadata** (the model, context, git and sub-agent lines under each card's title; off leaves the title row alone), **Model provider** `[added 2026-10-23, removed 2026-11-06]`, **Automations** (chats an automation started) and **Empty groups** (projects or buckets with no active agents; the General bucket still hides when empty). While a chat card is being dragged in manual project order, every group shows, empty ones and General included, so a chat can be dropped out of its project into General or into an empty project; they hide again when the drag ends.
 - **Reset to defaults** restores the original panel and is disabled when nothing differs.
 - Dragging cards into order works only when grouped by project in manual order, the one arrangement where that order is what the panel shows; projects can be dragged only when grouped by project. Group header **+** and terminal buttons appear only in project grouping.
 - The choice is a per-window preference in `localStorage` (`nekko.agentPanelView`), like the panel width; invalid saved values fall back field by field. No host calls, storage schema, permissions or network use change.
+
+## Pinned chats
+
+Implemented in the shared desktop and Local Web UI renderer: right-click an active chat card and choose **Pin chat** or **Unpin chat**. The same action applies to a multi-selection; when all selected chats are pinned it unpins them, otherwise it pins them. The **Pinned** section has a pushpin icon and appears above the regular agent groups only while it contains visible chats. Each pinned chat appears once, retains its project and chat group, and returns to the regular list on unpin. The section respects the panel's visibility filters and stays separate in every grouping, including None. Pinned cards can still be dragged to the wall, but cannot be reordered or refiled by sidebar drag from this section. Archived chats and the other panel tabs are not moved into Pinned. The existing per-chat `pinned` flag is saved through the existing session API; no new preferences or storage are added.
 
 ## Bounded agent groups
 
@@ -157,3 +161,9 @@ Implemented for desktop and Local Web UI. **Show** combines panel visibility set
 At 520px and below, Show stacks its sections; the viewport-bounded submenu scrolls on short windows. Its toggles retain menuitemcheckbox semantics and keyboard navigation. Escape backs out of Show, then closes the parent without updating the sidebar during a React state updater. Simple/Detailed and Customize were removed from this panel menu and moved to the app-wide View menu.
 
 Verification: focused static-render tests and isolated real-renderer interaction checks cover the seven toggles, metadata restoration, reopening, and viewport bounds. Wide and 320px captures inspected on Windows. Native iOS/Android card menus are unchanged.
+
+### The sample card looks like a real agent card (2026-11-27)
+
+The sample is laid out as an agent card in the panel is, not as a list of boxes: the status glyph, title and reply time on the first line; the model (with its provider's logo) and context fill on the second; the branch on the third; sub-agents and windows on the fourth, with the PR chip at the end of that line. Each detail keeps its real card's colour and sits in its own dotted box in its real position, so the box you click is the place on the card it changes. A hidden detail keeps its box in place as "+ label"; lines wrap when hidden labels are longer than the values they replace.
+
+Verification: static-render test covers the card-order layout; hidden off-screen Electron captures (dark theme, all details on and three off) inspected on macOS. Implemented for desktop; native phone menus are unchanged.

@@ -7,7 +7,7 @@ import { usePaneVisible } from '../../paneVisibility.js';
 import { ActivityGroup } from './ActivityGroup.js';
 import { MessageBubble } from './MessageBubble.js';
 import { midTurnVoice } from './transcript.js';
-import { TurnActivityStatus } from './TurnActivityStatus.js';
+import { NEKKO_WORKER, useWorkingVerb } from './workingVerbs.js';
 
 /**
  * The reply being written right now: its working steps and its text, read
@@ -26,7 +26,7 @@ export const LiveTurn = memo(function LiveTurn({
   held,
   onImageClick,
   pendingCallId,
-  backgroundTasks,
+  worker = NEKKO_WORKER,
   prs = EMPTY_PRS,
   priorPrUrls = EMPTY_URLS,
 }: {
@@ -35,14 +35,16 @@ export const LiveTurn = memo(function LiveTurn({
   onImageClick?: (src: string) => void;
   /** The call waiting for approval, which stays out of the purpose groups. */
   pendingCallId?: string;
-  /** Background tasks Claude Code still runs, which a quiet turn may be waiting on. */
-  backgroundTasks?: number;
+  /** Who answers in this chat: "Nekko", or "Claude Code" for a Claude Code chat. */
+  worker?: string;
   prs?: PrInfo[];
   priorPrUrls?: string[];
 }) {
   // A hidden pane stops repainting the reply until it is shown again.
   const live = useLiveRun(sessionId, !usePaneVisible());
   const run = live ?? held ?? undefined;
+  const verb = useWorkingVerb(run?.startedAt, !!live);
+  const who = useMemo(() => ({ worker, verb }), [worker, verb]);
   const interactions = useMemo(() => collectSessionPrInteractions(run?.prMessages ?? [], [...priorPrUrls, ...prs.map((pr) => pr.url)]), [run?.prMessages, priorPrUrls, prs]);
   const cards = useMemo(() => {
     const seen = new Set(priorPrUrls);
@@ -65,11 +67,10 @@ export const LiveTurn = memo(function LiveTurn({
           {block.kind === 'ask-reply'
             ? <MessageBubble message={block.message} chronological />
             : block.kind === 'activity'
-            ? <ActivityGroup items={block.items} streaming={!!live && i === run.blocks.length - 1} turnRunning={!!live} toolActivity={live?.activity} pendingCallId={pendingCallId} />
+            ? <ActivityGroup items={block.items} streaming={!!live && i === run.blocks.length - 1} turnRunning={!!live} toolActivity={live?.activity} pendingCallId={pendingCallId} who={who} />
             : <MessageBubble message={{ id: `live_${i}`, role: 'assistant', content: block.text, createdAt: 0 }} voice={i < last ? midTurnVoice(block.text) : !live && run.tools.length ? 'reply' : undefined} onImageClick={onImageClick} chronological />}
         </Fragment>
       ))}
-      {live && <TurnActivityStatus run={live} pendingCallId={pendingCallId} backgroundTasks={backgroundTasks} />}
     </>
   );
 });

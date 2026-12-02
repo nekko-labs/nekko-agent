@@ -142,6 +142,11 @@ export function saveDraft(sessionId: string, draft: { text: string; images: stri
   writeAll(map, sessionId);
 }
 
+/** The chats that have something parked in their composer. */
+export function draftSessionIds(): Set<string> {
+  return new Set(Object.keys(readAll()));
+}
+
 /** Forget a chat's draft (it was sent, queued, or the chat is gone). */
 export function clearDraft(sessionId: string): void {
   saveDraft(sessionId, { text: '', images: [], videos: [] });

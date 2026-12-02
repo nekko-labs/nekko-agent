@@ -1,11 +1,12 @@
 //! The model server's runtimes, installed from the daemon
-//! (`nekko-engine::install` and `mlx`): `engine:install`,
+//! (`nekko-engine::install`, `mlx` and `airllm`): `engine:install`,
 //! `engine:uninstall`, `engine:installPreview`, `engine:detect` and
 //! `engine:installedBin`. The daemon writes `<data>/engine`; the install
 //! jobs run in the same queue as the model downloads. The model server is
 //! stopped before its files are replaced, and a runtime is not uninstalled
 //! under it.
 
+use nekko_engine::airllm::AirLlmRuntime;
 use nekko_engine::download::Downloads;
 use nekko_engine::install::{InstallIo, Installer, SystemIo, VcOptions};
 use nekko_engine::mlx::MlxRuntime;
@@ -20,6 +21,7 @@ pub struct Installs {
     pub llama: Arc<Installer>,
     diffusion: Arc<Installer>,
     mlx: Arc<MlxRuntime>,
+    airllm: Arc<AirLlmRuntime>,
     queue: Downloads,
     engine: Arc<crate::engine::Engine>,
 }
@@ -36,6 +38,11 @@ pub(crate) fn platform() -> &'static str {
 
 pub(crate) fn arch() -> &'static str {
     if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" }
+}
+
+/// This machine's platform when AirLLM runs on it.
+pub fn airllm_platform() -> Option<&'static str> {
+    nekko_engine::airllm::supported(platform(), arch()).then(platform)
 }
 
 /// Whether the model server is running. Before the server is set, the
@@ -115,18 +122,50 @@ impl Installs {
             };
         let llama = installer("llama", engine_dir.clone(), external);
         let diffusion = installer("diffusion", path::join(&[&engine_dir, "diffusion"]), Arc::new(|| None));
-        let mlx =
-            MlxRuntime::new(path::join(&[&engine_dir, "mlx"]), platform().into(), arch().into(), io, queue.clone());
-        Arc::new(Self { llama, diffusion, mlx, queue, engine })
+        let mlx = MlxRuntime::new(
+            path::join(&[&engine_dir, "mlx"]),
+            platform().into(),
+            arch().into(),
+            io.clone(),
+            queue.clone(),
+        );
+        let airllm = AirLlmRuntime::new(
+            path::join(&[&engine_dir, "airllm"]),
+            platform().into(),
+            arch().into(),
+            io,
+            queue.clone(),
+        );
+        Arc::new(Self { llama, diffusion, mlx, airllm, queue, engine })
     }
 
     fn installer(&self, runtime: &str) -> &Arc<Installer> {
         if runtime == "diffusion" { &self.diffusion } else { &self.llama }
     }
 
+    pub async fn mlx_dflash2_bin_path(&self) -> Option<String> {
+        self.mlx.dflash2_bin_path().await
+    }
+
+    /// AirLLM's server script and its layers folder, once it is installed.
+    pub fn airllm_paths(&self) -> Option<(String, String)> {
+        self.airllm.bin_path()?;
+        Some((self.airllm.script_path().ok()?, self.airllm.layers_dir()))
+    }
+
+    /// Drop a deleted model's split layers: they can be as big as the model.
+    pub fn forget_airllm_layers(&self, model_id: &str) {
+        let dir = path::join(&[&self.airllm.layers_dir(), &nekko_engine::airllm::layer_key(model_id)]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     /// One runtime's install state (`detect`).
     pub async fn detect(&self, runtime: &str) -> Value {
-        if runtime == "mlx" { self.mlx.detect().await } else { self.installer(runtime).detect().await }
+        match runtime {
+            "mlx" => self.mlx.detect().await,
+            "airllm" => self.airllm.detect(),
+            _ => self.installer(runtime).detect().await,
+        }
     }
 
     pub async fn route(&self, channel: &str, args: &[Value]) -> Result<Value, String> {
@@ -135,11 +174,19 @@ impl Installs {
         Ok(match channel {
             "engine:install" => {
                 let (build, runtime) = (text(0), text(1).unwrap_or("llama"));
-                if runtime == "mlx" { self.mlx.install().await } else { self.installer(runtime).install(build).await }
+                match runtime {
+                    "mlx" => self.mlx.install().await,
+                    "airllm" => self.airllm.install().await,
+                    _ => self.installer(runtime).install(build).await,
+                }
             }
             "engine:installPreview" => {
                 let (runtime, build) = (text(0).unwrap_or("llama"), text(1));
-                if runtime == "mlx" { self.mlx.preview() } else { self.installer(runtime).preview(build).await }
+                match runtime {
+                    "mlx" => self.mlx.preview(),
+                    "airllm" => self.airllm.preview(),
+                    _ => self.installer(runtime).preview(build).await,
+                }
             }
             "engine:uninstall" => {
                 let runtime = text(0).unwrap_or("llama");
@@ -161,12 +208,17 @@ impl Installs {
                         "message": "Wait for the runtime installation to finish or cancel it before uninstalling.",
                     }));
                 }
-                if runtime == "mlx" { self.mlx.uninstall() } else { self.installer(runtime).uninstall() }
+                match runtime {
+                    "mlx" => self.mlx.uninstall(),
+                    "airllm" => self.airllm.uninstall(),
+                    _ => self.installer(runtime).uninstall(),
+                }
             }
             "engine:detect" => self.detect(text(0).unwrap_or("llama")).await,
             // Without the GPU probe, so the tray can ask every few seconds.
             "engine:installedBin" => match text(0).unwrap_or("llama") {
                 "mlx" => json!(self.mlx.bin_path().await),
+                "airllm" => json!(self.airllm.bin_path()),
                 runtime => json!(self.installer(runtime).installed_bin().await),
             },
             other => return Err(format!("{other} is not an install channel")),

@@ -14,7 +14,7 @@ const now = Date.now();
 const provider = { id: 'fixture', kind: 'openai', enabled: true, label: 'ChatGPT (subscription)', auth: 'subscription', tokenKey: 'fixture' };
 const session = (id: string, title: string, workspaceId?: string) => ({ id, title, createdAt: now, updatedAt: now - 3600e3, providerId: 'fixture', modelId: 'gpt-fixture', mode: 'agent', chatType: 'multimodal', workspaceId, messages: [], attachments: [], queuedPrompts: [] });
 const records = [session('a', 'Persist quota history'), session('b', 'Diagnose failed build'), session('c', 'Audit sandbox policy'), session('d', 'New chat')];
-const settings = { providers: [provider], workspaceFolders: [], workspaces: [], theme: 'dark', experimental: {}, agent: {}, ui: { onboarded: true }, onboarded: true, firstPromptIntroSeen: true, showTips: false, commandWall: { zonesIntro: true } };
+const settings = { providers: [provider], workspaceFolders: [], workspaces: [], theme: 'dark', experimental: {}, agent: {}, ui: { onboarded: true }, onboarded: true, firstPromptIntroSeen: true, showTips: false, commandWall: JSON.parse(localStorage.getItem('fixture.commandWall') ?? 'null') ?? { zonesIntro: true } };
 const agentListeners = new Set<(event: any) => void>();
 const emitAgent = (event: any) => { for (const listener of agentListeners) listener(event); };
 const bridge: any = {
@@ -31,7 +31,8 @@ const bridge: any = {
   listSkillSources: async () => [], skillTargets: async () => [],
   listConnectors: async () => [], getMessagingStatus: async () => ({}),
   // A sandbox can seed agent states (localStorage 'fixture.pending' / 'fixture.running') before a reload.
-  pendingInput: async () => JSON.parse(localStorage.getItem('fixture.pending') ?? '{}'), runningSessions: async () => JSON.parse(localStorage.getItem('fixture.running') ?? '[]'), listTasks: async () => [],
+  hasOldMergedWorktrees: async () => localStorage.getItem('fixture.merged') === 'true',
+  pendingInput: async () => JSON.parse(localStorage.getItem('fixture.pending') ?? '{}'), getDiskSpace: async () => JSON.parse(localStorage.getItem('fixture.disk') ?? 'null'), runningSessions: async () => JSON.parse(localStorage.getItem('fixture.running') ?? '[]'), listTasks: async () => [],
   listInstalledSkills: async () => [], listExternalSkills: async () => [], listTools: async () => [], getMcpStatus: async () => [], listSkills: async () => [], listShells: async () => [], listChanges: async () => [], listFiles: async () => [], getUsageSummary: async () => null,
   previewContext: async () => ({ items: [], totalTokens: 0, budget: 128000 }), getGitStatus: async () => ({ repo: false }),
 };
@@ -67,6 +68,23 @@ import('@nekko-agent/shared').then(async ({ summarizeSession }) => {
     const { ThemeStep } = await import('../src/renderer/components/onboarding/ThemeStep');
     root.render(React.createElement('main', { style: { padding: 24, minHeight: '100vh', background: 'var(--paper)', color: 'var(--ink)' } },
       React.createElement('div', { style: { maxWidth: 640, margin: 'auto' } }, React.createElement(ThemeStep))));
+  }, showStrategy: async () => {
+    const { ChatPane } = await import('../src/renderer/components/ChatPane');
+    const record = records[0] as any;
+    const direct = { tools: 'list', orchestration: 'direct', reason: 'not-needed', modelId: 'gpt-fixture' };
+    record.messages = [
+      { id: 'u1', role: 'user', content: 'Read the project brief.', createdAt: now - 6000, turnStrategy: direct },
+      { id: 'a1', role: 'assistant', content: 'The brief calls for checking both ledgers before the audit.', createdAt: now - 5000 },
+      { id: 'u2', role: 'user', content: 'What is the current review cycle?', createdAt: now - 4000, turnStrategy: direct },
+      { id: 'a2', role: 'assistant', content: 'The current review cycle is 17 days.', createdAt: now - 3000 },
+      { id: 'u3', role: 'user', content: 'Delegate the ledger review and summarize the findings.', createdAt: now - 2000, turnStrategy: { tools: 'code', orchestration: 'coordinator', reason: 'requested', modelId: 'gpt-fixture', subagentModelId: 'gpt-fixture-mini', providerId: 'fixture', effort: 'high', toolCount: 4, codeTools: 38, execution: 'worktree', route: { quality: 'normal', fusion: 'local-first', complex: true, switched: true, reason: 'Complex work, and no local model was ready.' } } },
+      { id: 'a3', role: 'assistant', content: 'The two ledgers agree with the audit totals.', createdAt: now - 1000 },
+      { id: 'u4', role: 'user', content: 'Ship the fix.', createdAt: now - 800, turnStrategy: { tools: 'claude-code', orchestration: 'external', modelId: 'claude-opus-5-5', subagentModelId: 'sonnet' } },
+      { id: 'a4', role: 'assistant', content: 'Pushed and opened the pull request.', createdAt: now - 600 },
+    ];
+    putCachedSession(record);
+    useStore.setState({ providers: [provider], models: [{ id: 'gpt-fixture', providerId: 'fixture', name: 'GPT fixture', contextWindow: 500000 }], settings, activeSessionId: 'a' } as any);
+    root.render(React.createElement('div', { style: { height: '100vh' } }, React.createElement(ChatPane, { sessionId: 'a' })));
   }, showRetry: async () => {
     const { ChatPane } = await import('../src/renderer/components/ChatPane');
     const record = records[0] as any;

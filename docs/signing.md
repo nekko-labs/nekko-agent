@@ -512,21 +512,38 @@ every short-lived certificate.
 
 ### The installer itself
 
-The NSIS installer is **one click**: double-clicking it shows a short branded
-progress window, installs per user into `%LOCALAPPDATA%\Programs`, adds Start
-Menu and desktop shortcuts and the Add/Remove Programs entry, and opens the
-app. There is no UAC prompt and no wizard page. Uninstalling still asks whether
+People download `NekkoAgent-Setup-<version>-x64.exe`, the **installer card**
+(`crates/nekko-setup`, [decision 0135](decisions/0135-one-click-installer-card-wraps-each-platforms-installer.md)):
+nekko-setup with the NSIS installer appended. It runs NSIS silently, draws the
+progress, and offers Open. `scripts/setup-card.cjs` builds it after NSIS (the
+artifactBuildCompleted hook), signs it with the same `signIf` electron-builder
+signs everything else with, and publishes it with the release; the `Verify the
+signed installer` step checks it with the other `.exe` files. `nekko-setup
+inspect <file>` prints what a setup file carries.
+
+The NSIS installer inside is **one click**: it installs per user into
+`%LOCALAPPDATA%\Programs`, adds Start Menu and desktop shortcuts and the
+Add/Remove Programs entry. There is no UAC prompt and no wizard page. It still
+ships on its own beside the card, because electron-updater runs it for
+updates. Uninstalling still asks whether
 to remove chats and settings (`build/installer.nsh`); a silent uninstall,
 including the one electron-updater runs, keeps them.
 
 Certificates expire (Developer ID is 5 years). When it rolls, re-export and
 re-run the two `MACOS_*` commands; nothing in this repo changes.
 
-## The macOS drag-to-install window
+## The macOS disk image window
 
-The `.dmg` opens to a Finder window with the app on the left, the Applications
-folder on the right, and a pixel Nekko leaping between them under "Drag the cat
-into Applications". The art is generated, not drawn by hand:
+The `.dmg` opens to a Finder window with one icon, **Install Nekko Agent**,
+under "Double-click to install", and the app itself in an `install` folder for
+anyone who would rather drag. The installer app is nekko-setup in a bundle
+(`scripts/setup-card.cjs`): it copies the app into Applications, drops the
+quarantine flag on the copy, ejects the image and opens the app. It is staged
+in `release/dmg/stage` by the afterSign hook (afterPack on an unsigned build,
+since electron-builder skips afterSign then), signed with the same Developer ID
+and the hardened runtime, and notarized and stapled on its own: a quarantined
+disk image only opens a notarized installer. The release's `Verify the signed
+installer app` step checks it. The art is generated, not drawn by hand:
 
 ```bash
 node apps/desktop/scripts/gen-dmg-art.mjs
@@ -534,16 +551,18 @@ node apps/desktop/scripts/gen-dmg-art.mjs
 
 writes `build/background.png` (640x400) and `build/background@2x.png`, which
 dmg-builder merges into a HiDPI `.background.tiff`. The icon positions in the
-`dmg` section of `electron-builder.yml` must match `APP_X` / `APPS_X` / `ICON_Y`
-in the script. Two Finder facts shaped the layout: icon labels are drawn
-**black** even in dark mode, so they sit on light sage ledges, and a user who
-shows Finder's path and status bars loses the bottom ~50px of the window, so
-the copy is at the top.
+`dmg` section of `electron-builder.yml` must match `INSTALLER_X/Y` and
+`FOLDER_X/Y` in the script. Two Finder facts shaped the layout: icon labels are
+drawn **black** even in dark mode, so they sit on light plum ledges, and a user
+who shows Finder's path and status bars loses the bottom ~50px of the window,
+so the copy is at the top.
 
 The `Installers` workflow (`.github/workflows/installers.yml`) builds both
 installers unsigned on any PR that touches their config, installs and
-uninstalls the Windows one silently, and checks the disk image has its
-background, layout and Applications link.
+uninstalls the Windows one silently and then again through the setup card,
+checks the disk image has its background, layout, installer app and install
+folder, and installs through the card into a scratch folder. The nightly also
+installs the Linux AppImage through the card it carries.
 
 ## npm publishing
 
@@ -598,18 +617,37 @@ secret. The release job will continue using OIDC after the token is removed.
 same packages, so both jobs need the scope. v0.8.1 failed here with
 `404 Not Found - PUT .../@nekko-agent%2fnekkod-darwin-arm64`: npm answers 404,
 not 403, when the scope's organization does not exist or the token cannot
-write to it.
+write to it. Every tag from v0.8.1 to v0.10.1017 failed the same way (#2277),
+because the organization was never created: the registry answers
+`https://registry.npmjs.org/-/org/nekko-agent/package` with 404 "Scope not
+found". `publish-web` now checks that endpoint first and names the cause.
+`nekko-agent` on npm stays at 0.8.0 until this is done, since `publish-cli`
+waits for the engine packages it pins.
 
 One-time setup, on npmjs.com, signed in as the account that owns
 `nekko-agent`:
 
 1. Create the free organization `nekko-agent` (this is the `@nekko-agent` scope).
-2. Create a granular access token with **Read and write** on packages and on
-   the `@nekko-agent` scope (a token limited to selected packages cannot
-   create new ones), and store it as the repository secret `NPM_TOKEN`.
-3. After the first tagged release publishes them, add the same trusted
-   publisher as above to each `@nekko-agent/nekkod-*` package and to
-   `nekko-agent-local-web-ui`, then harden and revoke the token as above.
+2. Create a granular access token with **Read and write** on **All
+   packages**: `nekko-agent-local-web-ui` is a new unscoped package, and a
+   token limited to selected packages and scopes cannot create one. Replace
+   the existing `NPM_TOKEN` rather than trusting its old scopes: it has
+   never published to `@nekko-agent`. Store the new token as the
+   repository secret `NPM_TOKEN`. If the account or packages require 2FA,
+   tick **Bypass two-factor authentication**, or CI cannot publish with it.
+3. Re-run the failed jobs of the latest tagged release run. It publishes the
+   four `@nekko-agent/nekkod-*` packages, `nekko-agent-local-web-ui` and then
+   the CLI.
+4. Add the same trusted publisher as above to each `@nekko-agent/nekkod-*`
+   package and to `nekko-agent-local-web-ui` (and to `nekko-agent` if it has
+   none), then harden and revoke the token as above. A trusted publisher can
+   only be added once the package exists, and a new one must see a successful
+   publish within 2 days or it expires, so add them shortly before the next
+   tag.
+
+Do step 4 before January 2027: npm then removes direct publishing with
+granular access tokens, so after that date the token path can only stage a
+publish and only OIDC can publish from CI.
 
 Re-running a failed release is safe: each publish skips a version that is
 already on npm.
@@ -623,7 +661,7 @@ installation story:
 
 | Platform | Artifact | `electron-updater` support |
 | --- | --- | --- |
-| Windows | NSIS `.exe` | ✅ automatic updates |
+| Windows | `NekkoAgent-Setup-*.exe` (the card people download) and the NSIS `.exe` | ✅ automatic updates, through the NSIS `.exe` |
 | macOS | `.dmg` plus required `.zip` metadata artifact | ✅ automatic updates |
 | Linux | AppImage | ✅ automatic updates |
 | Linux | `.deb` | ✅ supported by current electron-builder updater docs |

@@ -1,5 +1,5 @@
-/** Two text rows plus the editor's vertical padding. */
-export const WALL_EDITOR_MIN_HEIGHT = 64;
+/** One 20px text row plus the editor's 12px top and 4px bottom padding. */
+export const WALL_EDITOR_MIN_HEIGHT = 36;
 
 /** Saved shell height is a preference, not a ceiling on the draft. */
 export function wallEditorHeight({ content, chrome, extra, preferred, viewport }: {

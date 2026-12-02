@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Nekko Cloud on the phone (#2835): sign-in, sync, and the welcome's two ways in (decision 0128). -->
+<resources>
+    <string name="cloud_title">Nekko Cloud</string>
+    <string name="cloud_settings_signed_out">Sign in to reach every computer on your account</string>
+    <string name="cloud_sign_in_title">Sign in to Nekko Cloud</string>
+    <string name="cloud_sign_in_body">Keep your chats on every device, end-to-end encrypted. Nekko Labs can\'t read them.</string>
+    <string name="cloud_check_email">Check your email</string>
+    <string name="cloud_code_sent">We sent a 6-digit code to %1$s.</string>
+    <string name="cloud_code_label">Sign-in code</string>
+    <string name="cloud_sign_in">Sign in</string>
+    <string name="cloud_signing_in">Signing in…</string>
+    <string name="cloud_different_email">Use a different email</string>
+    <string name="cloud_continue_apple">Continue with Apple</string>
+    <string name="cloud_continue_github">Continue with GitHub</string>
+    <string name="cloud_continue_google">Continue with Google</string>
+    <string name="cloud_or">OR</string>
+    <string name="cloud_email">Email</string>
+    <string name="cloud_send_code">Email me a sign-in code</string>
+    <string name="cloud_sending">Sending…</string>
+    <string name="cloud_privacy">Your chats are encrypted on your devices before they\'re uploaded. Signing in only tells Nekko Cloud who you are.</string>
+    <string name="cloud_no_browser">No browser on this phone could open the sign-in.</string>
+    <string name="cloud_failed">Something went wrong. Try again.</string>
+
+    <string name="cloud_phase_needs_plan">Sync isn\'t included</string>
+    <string name="cloud_phase_not_set_up">Turn sync on on your computer</string>
+    <string name="cloud_phase_needs_join">Add this phone</string>
+    <string name="cloud_phase_awaiting">Waiting for approval</string>
+    <string name="cloud_phase_syncing">Syncing…</string>
+    <string name="cloud_phase_idle">Up to date</string>
+    <string name="cloud_phase_error">Needs attention</string>
+    <string name="cloud_sub_needs_plan">Sync is part of Nekko Cloud Pro and Enterprise.</string>
+    <string name="cloud_sub_not_set_up">Open Settings → Sync on your computer and turn it on first.</string>
+    <string name="cloud_sub_needs_join">Use your recovery key, or approve this phone on a computer.</string>
+    <string name="cloud_sub_awaiting">Type this phone\'s code in Settings → Sync on a computer.</string>
+    <string name="cloud_sub_chats_one">%1$d chat, end-to-end encrypted</string>
+    <string name="cloud_sub_chats_other">%1$d chats, end-to-end encrypted</string>
+    <string name="cloud_synced_ago">synced %1$s ago</string>
+
+    <string name="cloud_recovery_header">Use my recovery key</string>
+    <string name="cloud_recovery_label">Recovery key</string>
+    <string name="cloud_recovery_unlock">Unlock with the recovery key</string>
+    <string name="cloud_recovery_footer">The 55-character key you saved when sync was turned on, or the QR code in your recovery kit.</string>
+    <string name="cloud_join_header">Or approve it on a computer</string>
+    <string name="cloud_join_ask">Ask to join</string>
+    <string name="cloud_join_footer">This phone shows a one-time code; type it on a computer that already syncs.</string>
+    <string name="cloud_code_header">This phone\'s code</string>
+    <string name="cloud_check_now">Check now</string>
+    <string name="cloud_code_footer">On your computer: Settings → Sync → Devices → Approve, then type this code. It proves to each device that the other is yours; don\'t share it with anyone else.</string>
+
+    <string name="cloud_chats_header">Synced chats</string>
+    <string name="cloud_chats_empty">Nothing synced yet.</string>
+    <string name="cloud_chats_footer">Read-only copies, decrypted on this phone. They stay readable with no computer online.</string>
+    <string name="cloud_chat_read_only">Synced copy · read only</string>
+    <string name="cloud_close">Close</string>
+    <string name="cloud_devices_header">Devices</string>
+    <string name="cloud_this_phone">%1$s · this phone</string>
+    <string name="cloud_approve">Approve</string>
+    <string name="cloud_approve_title">Approve %1$s?</string>
+    <string name="cloud_approve_text">Type the code %1$s shows. Only approve it if it\'s yours: it will be able to read everything you sync.</string>
+    <string name="cloud_devices_footer">Remove a device on a computer: Settings → Sync.</string>
+
+    <string name="cloud_account_header">Account</string>
+    <string name="cloud_plan_free">Free</string>
+    <string name="cloud_sign_out">Sign out</string>
+    <string name="cloud_account_footer">Signing out keeps the synced chats on this phone.</string>
+
+    <string name="welcome_cloud_title">Connect with Nekko Cloud</string>
+    <string name="welcome_cloud_body">Sign in with the account you use on your computer. Every computer on it shows up here, from anywhere, with nothing to pair or install.</string>
+    <string name="welcome_cloud_open">Open Nekko Cloud</string>
+    <string name="welcome_tailscale_title">Or pair over Tailscale</string>
+    <string name="welcome_tailscale_body">Install Tailscale on your computer and this phone, signed in to the same tailnet. Then turn Remote access on in Nekko Agent on the computer and choose Pair a phone.</string>
+</resources>

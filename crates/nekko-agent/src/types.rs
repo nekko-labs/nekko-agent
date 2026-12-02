@@ -35,6 +35,24 @@ pub enum ProviderKind {
     /// Claude Agent: the user's own Claude Code runs the chat (nekkod drives it
     /// through `nekko-harness`). No base URL, no key.
     ClaudeCode,
+    /// Another agent app (OpenCode, Hermes, Qwen Code, ...) runs the chat over
+    /// ACP (nekkod drives it through `nekko-acp`). The provider's `acpAgent.appId`
+    /// names the app. No base URL, no key.
+    AcpAgent,
+}
+
+impl ProviderKind {
+    /// An external agent app runs the turn and its own tools: Nekko is the
+    /// cockpit around it, so no Nekko model call, tool, MCP server or
+    /// compaction applies.
+    pub fn is_external_agent(self) -> bool {
+        matches!(self, Self::ClaudeCode | Self::AcpAgent)
+    }
+}
+
+/// [`ProviderKind::is_external_agent`] for the kind as a provider's JSON writes it.
+pub fn is_external_agent_kind(kind: &str) -> bool {
+    matches!(kind, "claude-code" | "acp-agent")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

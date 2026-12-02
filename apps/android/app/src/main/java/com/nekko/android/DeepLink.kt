@@ -17,6 +17,9 @@ sealed interface DeepLink {
     /** Text shared from another app (the text itself waits in ShareInbox): open New chat. */
     data object Share : DeepLink
 
+    /** `nekko-agent://computer/<id>`: that paired computer's page (a CI runner alert's tap). */
+    data class Computer(val id: String) : DeepLink
+
     /** `nekko-agent://new`: open New chat (the launcher's "New chat" shortcut). */
     data object NewChat : DeepLink
 
@@ -26,6 +29,9 @@ sealed interface DeepLink {
     /** `nekko-agent://chatgpt-signed-in`: ChatGPT's sign-in page sending the browser back (#3244). The code already came to the app's listener. */
     data object ChatGptSignedIn : DeepLink
 
+    /** `nekko-agent://cloud-callback?code=…`: the browser coming back from a Nekko Cloud sign-in (Apple, GitHub, Google). */
+    data class CloudCallback(val raw: String) : DeepLink
+
     companion object {
         /** Pure so it can be unit-tested; MainActivity feeds it the parts of an android.net.Uri. */
         fun from(raw: String, scheme: String?, host: String?, path: List<String>, alwaysAllow: String? = null): DeepLink? {
@@ -34,9 +40,11 @@ sealed interface DeepLink {
                 s == "nekko-agent-pair" -> Pair(raw)
                 s == "nekko-agent" && raw.contains("relay=") -> Pair(raw)
                 s == "nekko-agent" && host == "chat" && path.isNotEmpty() -> Chat(path.first(), alwaysAllow?.takeIf { it.isNotEmpty() })
+                s == "nekko-agent" && host == "computer" && path.isNotEmpty() -> Computer(path.first())
                 s == "nekko-agent" && host == "new" -> NewChat
                 s == "nekko-agent" && host == "openrouter-key" -> OpenRouterKey(raw)
                 s == "nekko-agent" && host == "chatgpt-signed-in" -> ChatGptSignedIn
+                s == "nekko-agent" && host == "cloud-callback" -> CloudCallback(raw)
                 else -> null
             }
         }

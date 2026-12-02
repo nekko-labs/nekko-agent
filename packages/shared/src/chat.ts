@@ -1,6 +1,8 @@
 /** Chat / agent conversation types. */
 
 import type { EffortLevel } from './settings.js';
+import type { AutoQuality } from './model-select.js';
+import type { FusionStrategy } from './fusion.js';
 
 export type Role = 'system' | 'user' | 'assistant' | 'tool';
 
@@ -8,8 +10,11 @@ export interface ToolCall {
   id: string;
   name: string;
   input: Record<string, unknown>;
-  /** Set when Claude Code ran the call (a Claude Agent chat): shown, never run by Nekko. */
-  executedBy?: 'claude-code';
+  /**
+   * Set when an agent app ran the call (`claude-code`, or the catalog id of an
+   * ACP app such as `opencode`): shown, never run by Nekko.
+   */
+  executedBy?: string;
 }
 
 export interface ToolResult {
@@ -57,7 +62,42 @@ export interface AgentWatchView {
   clipStage?: string;
 }
 
+/** The daemon's admitted strategy, not a claim that any tool or worker ran. */
+export interface TurnStrategy {
+  tools: 'code' | 'list' | 'none' | 'claude-code' | 'acp-agent';
+  orchestration: 'direct' | 'coordinator' | 'worker' | 'external';
+  reason?: 'not-needed' | 'requested' | 'separable' | 'unavailable' | 'off';
+  modelId?: string;
+  subagentModelId?: string;
+  subagentsDeferred?: boolean;
+  providerId?: string;
+  /** The effort the turn was admitted with, when one was set. */
+  effort?: EffortLevel;
+  /** Tools offered to the model (code mode's `search_tools`/`run_code` count as theirs). */
+  toolCount?: number;
+  /** Tools code mode put behind `run_code` instead of offering them. */
+  codeTools?: number;
+  /** Where the turn's tools ran. Absent on an external harness. */
+  execution?: ExecutionMode;
+  /** How Auto or Fusion picked the model, when one of them did. */
+  route?: TurnRoute;
+}
+
+/** Auto's pick for one turn, as the sender resolved it (`SendOptions.route`). */
+export interface TurnRoute {
+  quality: AutoQuality;
+  /** Set when Fusion could switch providers for this turn. */
+  fusion?: FusionStrategy;
+  /** The prompt read as complex work. */
+  complex: boolean;
+  /** The pick moved the turn off the chat's own provider. */
+  switched?: boolean;
+  /** Auto's one-sentence reason, for the tooltip. */
+  reason?: string;
+}
+
 export interface ChatMessage {
+  turnStrategy?: TurnStrategy;
   id: string;
   role: Role;
   content: string;
@@ -297,6 +337,8 @@ export interface Session {
   /** Explicit dependent work, pinned when Continue as stacked PR is selected. */
   gitStackParent?: { workspaceId: string; url: string; branch: string; sha: string };
   gitWorktrees?: Record<string, { sourceRoot: string; root: string; path: string; branch: string; notice: string }>;
+  /** The repository nekkod found this chat working in (`workspace:chatProject`), kept so lists and synced copies can draw it without asking. */
+  chatProject?: import('./workspace.js').ChatProject;
   /** Additional context folders for this chat; workspaceId remains primary. */
   supportingWorkspaceIds?: string[];
   /**
@@ -338,6 +380,18 @@ export interface Session {
    */
   claudeCodeSessionId?: string;
   /**
+   * An agent-app chat's ACP session, with the app (`acpApp`, a catalog id) and
+   * folder (`acpCwd`) it belongs to, so the next turn after an idle reap or a
+   * restart asks the app to bring it back. Set by nekkod.
+   */
+  acpSessionId?: string;
+  acpApp?: string;
+  acpCwd?: string;
+  /** What the app reported when its session started (nekkod): its name and version, and the modes and models it offers. */
+  acpInfo?: { app: string; agent?: { name?: string; version?: string }; modes?: unknown; models?: unknown };
+  /** The agent app's own context figures after its last turn (`used` of `window` tokens), for the gauge. Trusted only while `modelId` matches the chat's. */
+  acpContext?: { used?: number; window?: number; modelId?: string };
+  /**
    * A Claude Agent chat's context as Claude Code reported it after its last
    * turn, set by nekkod. `used` is what its last main-thread model call sent
    * (input plus cache reads and writes: Claude Code's own system prompt and
@@ -360,6 +414,12 @@ export interface Session {
   specLinked?: boolean;
   /** Spec-driven methodology id for this chat (see SPEC_METHODOLOGIES). */
   specMethodology?: string;
+  /**
+   * The profile this chat belongs to (spec/platform/profiles.md). Set when it is
+   * made: the active profile, or a sub-agent's or fork's parent's. Unset means
+   * the first profile.
+   */
+  profileId?: string;
   /** When set, the chat picks the best model per turn (model auto-mode). */
   autoModel?: boolean;
   /**
@@ -461,6 +521,8 @@ export interface Session {
   pinned?: boolean;
   /** Free-form tags for organizing/filtering chats. */
   tags?: string[];
+  /** The user's own group for this chat ("Frontend fixes"): one name, trimmed, at most 40 characters. Unset or null means none. */
+  chatGroup?: string | null;
   /** Queued prompts to run one after another when the current turn finishes. */
   queue?: QueuedPrompt[];
   /**
@@ -542,6 +604,16 @@ export interface CompactionProgress {
   target: 'here' | 'new';
   newSessionId?: string;
   error?: string;
+}
+
+export type BackgroundItemKind = 'agent' | 'command' | 'watch' | 'workflow' | 'task';
+export interface BackgroundItem {
+  id: string;
+  kind: BackgroundItemKind;
+  name: string;
+  status?: 'pending' | 'running' | 'paused' | 'completed' | 'failed' | 'killed' | 'stopped';
+  detail?: string;
+  duration_ms?: number;
 }
 
 export type AgentEvent =
@@ -634,7 +706,13 @@ export type AgentEvent =
    * commands, sub-agents). It keeps working after the turn's `done` and wakes
    * on its own when one finishes, so the chat says so meanwhile.
    */
-  | { type: 'claude_code_background'; sessionId: string; tasks: number }
+  | { type: 'claude_code_background'; sessionId: string; tasks: number; names?: string[]; items?: BackgroundItem[] }
+  /**
+   * What a Claude Agent chat's Claude Code is doing while it prints nothing:
+   * starting up, running its session hooks, calling the model, thinking. Sent
+   * once per change, so the chat can name a quiet wait.
+   */
+  | { type: 'claude_code_phase'; sessionId: string; phase: 'launching' | 'hooks' | 'requesting' | 'thinking' | 'finishing' }
   /**
    * Claude Code is compacting a Claude Agent chat's context (on its own near
    * the window, or for a typed `/compact`): `running` while it summarizes,
@@ -646,7 +724,15 @@ export type AgentEvent =
    * it as the user asked (`turnFailure.continueAt`). The desktop shows it as a
    * reminder.
    */
-  | { type: 'limit_reset'; sessionId: string; continuing: boolean };
+  | { type: 'limit_reset'; sessionId: string; continuing: boolean }
+  /**
+   * A chunk of output from a native Nekko bash call, attributed to its tool
+   * call id. Emitted by the daemon while the command runs, so the transcript
+   * card can stream it live. Claude Code commands emit their output once at
+   * the end via `tool_result`; this event is not emitted for them.
+   */
+  | { type: 'tool_output_chunk'; sessionId: string; toolCallId: string; chunk: string }
+  | { type: 'tool_task_started'; sessionId: string; toolCallId: string; taskId: string };
 
 /**
  * What a session is waiting on a person for, right now.
@@ -844,6 +930,8 @@ export interface SendOptions {
    * `unattended_runs` policy row for its auth (claude-policy.ts).
    */
   unattended?: boolean;
+  /** How Auto picked `modelId`, saved on the turn's strategy. Only when Auto picked it. */
+  route?: TurnRoute;
 }
 
 /**

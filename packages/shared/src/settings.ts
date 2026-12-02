@@ -51,6 +51,25 @@ export interface ExperimentalFlags {
   /** Listen on 127.0.0.1 for inbound workflow webhooks. */
   workflowLoopbackListener?: boolean;
   resourceQueue?: boolean;
+  /** Profiles (spec/platform/profiles.md): the rail switcher and chats tagged by profile. */
+  profiles?: boolean;
+}
+
+/** A built-in profile icon: one of the bundled cat faces, by id. */
+export interface ProfileCatIcon { kind: 'cat'; id: string }
+/** A picture the user uploaded: a square WebP data URL, 160 px. */
+export interface ProfileImageIcon { kind: 'image'; dataUrl: string }
+
+/**
+ * A profile (spec/platform/profiles.md, decision 0131): Personal, Work, a client.
+ * `color` is a chat-group colour, a preset index or `#rrggbb`.
+ */
+export interface Profile {
+  id: string;
+  name: string;
+  color: number | string;
+  icon: ProfileCatIcon | ProfileImageIcon;
+  createdAt: number;
 }
 
 /**
@@ -276,6 +295,8 @@ export interface AppSettings {
   themePreset?: string;
   /** Settings > Style: the interface font family; unset is Geist (docs/design-system.md). */
   fontSans?: string;
+  /** How much of the composer plan to show. Unset defaults to balanced. */
+  planDisplay?: 'full' | 'balanced' | 'one' | 'hidden';
   /** Settings > Style: the code font family; unset is Geist Mono. */
   fontMono?: string;
   /** Settings > Style: interface scale in percent; unset is 100. */
@@ -478,6 +499,13 @@ export interface AppSettings {
   engineBinPath?: string;
   /** Experimental feature toggles (Settings → Experimental). Off = surface hidden. */
   experimental?: ExperimentalFlags;
+  /**
+   * The profiles, in the switcher's order. Empty or unset: one implicit profile.
+   * shortcut: kept in settings.json until profiles are isolated (#3739), which moves them to profiles.json.
+   */
+  profiles?: Profile[];
+  /** The profile new chats are made in; unset or unknown means the first. */
+  activeProfileId?: string;
   /** Developer controls; each preference documents its own default. */
   developer?: {
     /** Desktop server controls, off by default. */
@@ -491,6 +519,12 @@ export interface AppSettings {
   userName?: string;
   /** The optional email given in setup for product updates; also joined to Nekko Cloud's `app` list then. */
   userEmail?: string;
+  /**
+   * `userEmail` while it has yet to reach Nekko Cloud (offline, Nekko Cloud
+   * down, or the connection switched off). Written by the engine, which sends
+   * it again later; null once sent, refused, or the email changes.
+   */
+  userEmailPending?: string | null;
   /** The closest of setup's "What do you mostly do?" cards; it only seeded the detail level. */
   workProfile?: WorkProfile;
   /**

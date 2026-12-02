@@ -7,7 +7,8 @@ import { loadCatalogDetail } from './catalogDetails.js';
 import { downloadRefusal, openBuild } from './buildChecks.js';
 import { useStore } from '../../store.js';
 import { Badge, Group } from '../primitives/index.js';
-import { CheckIcon, ChevronIcon, ExternalIcon } from '../../icons.js';
+import { CheckIcon, ChevronIcon, ExternalIcon, HelpIcon } from '../../icons.js';
+import { HoverTip } from '../HoverTip.js';
 import { formatBytes, formatCount } from '../runtimes/verdict.js';
 import { gpuGuidance, type LibraryModel } from './modelFamilies.js';
 
@@ -96,7 +97,7 @@ export function ModelDetail({
     return next[file];
   };
 
-  const recommended = useMemo(() => (model ? recommendedBuild(model.quants, memory, checks) : null), [model, memory, checks]);
+  const picks = useMemo(() => (model ? recommendedBuilds(model.quants.filter(q => !q.companion && !model.dependent), memory, checks) : { balanced: null, best: null }), [model, memory, checks]);
 
   const prepareDownload = async (quant: CatalogQuant) => {
     if (preparing.current) return false;
@@ -139,7 +140,8 @@ export function ModelDetail({
           <header className="mt-4">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-2xl font-semibold">{model.name}</h1>
-              {model.parameterSize && <span className="chip">{model.parameterSize}</span>}
+              {model.dependent && <Badge tone="neutral" variant="soft">Requires a base model</Badge>}
+              {!model.dependent && model.parameterSize && <span className="chip">{model.parameterSize}</span>}
               {installed.length > 0 && (
                 <Badge tone="success" variant="soft" title="Already in your library">
                   <CheckIcon className="h-3 w-3" /> downloaded
@@ -172,11 +174,15 @@ export function ModelDetail({
 
           <section className="mt-5">
             <h2 className="text-base font-semibold">Variants</h2>
-            <p className="mt-0.5 text-xs text-ink-faint">
+            {model.dependent ? <p className="mt-0.5 text-xs text-ink-faint">These weights cannot run on their own.</p> : <p className="mt-0.5 text-xs text-ink-faint">
               Same model, compressed differently. Lower numbers are smaller files that need less memory and answer a
-              little worse; higher numbers keep more of the model and cost disk and RAM. <strong>Q4_K_M</strong> is the
-              usual choice{recommended ? ', marked below' : ''}.
-            </p>
+              little worse; higher numbers keep more of the model and cost disk and RAM.{' '}
+              {picks.balanced && picks.best && picks.balanced !== picks.best
+                ? <>Two are marked below: <strong>{quantOf(picks.balanced)}</strong>, balanced for speed, and <strong>{quantOf(picks.best)}</strong>, the best quality this machine holds.</>
+                : picks.best
+                  ? <><strong>{quantOf(picks.best)}</strong> is our pick for this machine, marked below.</>
+                  : <><strong>Q4_K_M</strong> is the usual choice{picks.balanced ? ', marked below' : ''}.</>}
+            </p>}
             {releasesOf(model.quants).map(({ variant, quants }) => (
             <Group
               key={variant ?? ''}
@@ -187,9 +193,13 @@ export function ModelDetail({
             >
               {quants.map((q) => {
                 const have = installed.find((m) => isInstalledBuild(m, q, variant !== undefined));
+                if (q.companion || model.dependent) return <CompanionBuild key={q.file} quant={q} modelId={modelId} have={have}
+                  onResult={res => { pushToast(res.ok ? 'info' : 'error', res.message); if (res.ok) onQueued(); }} />;
                 const fit = memory ? downloadFitVerdict(q.sizeBytes, memory.budgetBytes) : 'unknown';
                 const check = checks[q.file];
-                const isPick = recommended?.label === q.label;
+                const pick = picks.best && picks.balanced !== picks.best
+                  ? (q === picks.balanced ? 'balanced' : q === picks.best ? 'best quality' : null)
+                  : q === picks.balanced ? 'our pick' : null;
                 return (
                   <div key={q.label} className="flex flex-wrap items-center gap-2 py-2 text-xs" onClick={() => { if (!have) void readBuild(q.file); }} title={have ? undefined : 'Click to check that this build runs on your engine'}>
                     <span className="w-24 shrink-0 font-mono font-medium" title={q.file}>{quantOf(q)}</span>
@@ -197,13 +207,12 @@ export function ModelDetail({
                       {q.sizeBytes ? formatBytes(q.sizeBytes) : 'size unknown'}
                     </span>
                     <span className="min-w-0 flex-1 truncate text-xs text-ink-faint">{q.note ?? ''}</span>
-                    {isPick && (
-                      <span
-                        className="shrink-0 rounded-full px-2 py-0.5 text-2xs"
-                        style={{ background: 'color-mix(in srgb, var(--accent) 16%, transparent)', color: 'var(--accent)' }}
-                        title="The build we suggest for most people"
-                      >
-                        our pick
+                    {pick && (
+                      <span className="inline-flex shrink-0 items-center gap-1">
+                        <PickChip label={pick} />
+                        {pick !== 'best quality' && <HoverTip label={PICK_TIP} multiline side="top">
+                          <span role="button" tabIndex={0} className="mode-info" aria-label="How speed and quality trade off" onClick={(e) => e.stopPropagation()}><HelpIcon /></span>
+                        </HoverTip>}
                       </span>
                     )}
                     {check && !have && (
@@ -257,7 +266,7 @@ export function ModelDetail({
               <Row label="Published by" value={model.owner} />
               <Row label="License" value={model.license ?? 'not declared'} />
               <Row label="Task" value={model.pipelineTag ?? '—'} />
-              <Row label="Converted from" value={model.baseModel ?? '—'} mono />
+              <Row label={model.dependent ? "Publisher’s base model" : "Converted from"} value={model.baseModel ?? '—'} mono />
               <Row label="First published" value={model.createdAt ? new Date(model.createdAt).toLocaleDateString() : '—'} />
               <Row
                 label="Last updated"
@@ -587,6 +596,42 @@ export function releasesOf(quants: CatalogQuant[]): { variant?: string; quants: 
  * Whether a library model is this build. In a repo of several releases the
  * builds share quantizations, so they are told apart by file name.
  */
+/** These actions acquire files only. The base's load settings are not changed. */
+function CompanionBuild({ quant, modelId, have, onResult }: {
+  quant: CatalogQuant; modelId: string; have?: LocalModel;
+  onResult: (res: { ok: boolean; message: string }) => void;
+}) {
+  const companion = quant.companion;
+  const installed = companion?.installedBase;
+  const base = companion?.base;
+  const canDownload = !!companion && !companion.reason && !!(installed || base);
+  const size = quant.sizeBytes ? formatBytes(quant.sizeBytes) : 'Size unknown';
+  const kind = companion?.kind === 'lora' ? 'LoRA adapter' : companion?.kind === 'draft' ? 'DFlash2 draft' : 'Companion weights';
+  return <div className="grid min-w-0 gap-2 py-2 text-xs" data-companion-build={companion?.kind ?? 'unsupported'}>
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <span className="font-medium">{kind}</span>
+      <span className="font-mono text-ink-soft">{quantOf(quant)}</span>
+      <span className="tabular-nums text-ink-faint">{size}</span>
+      {have && <Badge tone="success" variant="soft" title={have.path}><CheckIcon className="h-3 w-3" /> in your library</Badge>}
+    </div>
+    <div className="min-w-0 space-y-1 break-words text-ink-soft">
+      {installed ? <p>Uses your installed base: <strong>{installed.name}</strong>.</p>
+        : base ? <p>Compatible base: <strong>{base.repo}</strong> · {base.quant} · {formatBytes(base.sizeBytes)} download.</p>
+        : companion?.baseRepo ? <p>Required checkpoint: <strong>{companion.baseRepo}</strong>.</p> : null}
+      {companion?.kind === 'draft' && <p>{quant.format === 'mlx' ? 'Requires mlx-vlm 0.8.1 on Apple Silicon.' : 'Requires a DFlash2-capable llama.cpp runtime (b12556 or newer).'} Load the draft from its row under the installed base.</p>}
+      {companion?.kind === 'lora' && canDownload && <p>Load the adapter from its row under the installed base.</p>}
+      {!canDownload && <p>{companion?.reason ?? 'No compatible base could be verified.'}</p>}
+    </div>
+    {!have && canDownload && <div className="flex flex-wrap items-start gap-2">
+      <ModelDownloadButton modelId={modelId} quant={quant.label} variant="quiet"
+        label={companion.kind === 'draft' ? 'Download draft only' : 'Download adapter only'} choice={{ file: quant.file }} onResult={onResult} />
+      {!installed && base && <ModelDownloadButton modelId={modelId} quant={quant.label} variant="quiet"
+        label={quant.sizeBytes ? `Download both (${formatBytes(quant.sizeBytes + base.sizeBytes)})` : 'Download both'}
+        choice={{ file: quant.file, base }} onResult={onResult} />}
+    </div>}
+  </div>;
+}
+
 export function isInstalledBuild(m: LocalModel, q: CatalogQuant, releases: boolean): boolean {
   if (releases) {
     const file = q.file.split('/').pop() ?? q.file;
@@ -595,19 +640,39 @@ export function isInstalledBuild(m: LocalModel, q: CatalogQuant, releases: boole
   return m.quantization?.toUpperCase() === q.label.toUpperCase();
 }
 
+const PICK_TIP = 'Bigger builds answer a little better, but load and reply more slowly and take more memory. '
+  + 'Balanced (usually Q4_K_M) keeps most of the quality at a fraction of the size, so replies come fast. '
+  + 'Best quality is the largest build this machine holds with room to spare: the best answers, a bit slower.';
+
+function PickChip({ label }: { label: string }) {
+  return (
+    <span className="rounded-full px-2 py-0.5 text-2xs" style={{ background: 'color-mix(in srgb, var(--accent) 16%, transparent)', color: 'var(--accent)' }}>
+      {label}
+    </span>
+  );
+}
+
 /**
- * The one build to point at when the question is "which of these": Q4_K_M when the
- * repo publishes it (releases come newest first, so the newest release's), otherwise
- * the lightest build this machine can hold, otherwise the lightest build at all. A
- * build whose format the engine cannot run (`checks`) is never the pick; one that only
- * needs a newer engine still is, since Update fixes that.
+ * The builds to point at when the question is "which of these", from the newest
+ * release (releases come newest first). `best` is the largest build this machine
+ * holds with room to spare; unquantized builds (F16, BF16, F32) rank last, since
+ * Q8_0 gives effectively the same answers at half the size. `balanced` is Q4_K_M
+ * when it fits (or nothing does, or memory is unknown), otherwise `best`; without
+ * a Q4_K_M it is `best`, or the lightest build when memory is unknown. They are the
+ * same build when nothing bigger fits. A build whose format the engine cannot run
+ * (`checks`) is never a pick; one that only needs a newer engine still is, since
+ * Update fixes that.
  */
-export function recommendedBuild(quants: CatalogQuant[], memory: EngineMemory | undefined, checks: Record<string, ModelLoadCheck>): CatalogQuant | null {
-  const runnable = quants.filter((q) => !(checks[q.file]?.level === 'blocked' && checks[q.file]?.cause !== 'engineAge'));
+export function recommendedBuilds(quants: CatalogQuant[], memory: EngineMemory | undefined, checks: Record<string, ModelLoadCheck>): { balanced: CatalogQuant | null; best: CatalogQuant | null } {
+  const allowed = quants.filter((q) => !(checks[q.file]?.level === 'blocked' && checks[q.file]?.cause !== 'engineAge'));
+  const runnable = allowed.filter((q) => q.variant === allowed[0]?.variant);
+  const fits = (q: CatalogQuant) => !!memory && downloadFitVerdict(q.sizeBytes, memory.budgetBytes) === 'fits';
+  const full = (q: CatalogQuant) => /^(BF16|FP?16|FP?32)/.test(quantOf(q).toUpperCase());
+  const best = runnable.filter(fits).sort((a, b) => Number(full(a)) - Number(full(b)) || (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0))[0] ?? null;
   const q4 = runnable.find((q) => quantOf(q).toUpperCase().startsWith('Q4_K_M'));
-  if (q4) return q4;
-  const fitting = memory ? runnable.filter((q) => downloadFitVerdict(q.sizeBytes, memory.budgetBytes) === 'fits') : runnable;
-  return fitting.filter((q) => q.sizeBytes).sort((a, b) => (a.sizeBytes ?? 0) - (b.sizeBytes ?? 0))[0] ?? null;
+  const lightest = runnable.filter((q) => q.sizeBytes).sort((a, b) => (a.sizeBytes ?? 0) - (b.sizeBytes ?? 0))[0] ?? null;
+  const balanced = q4 && (!best || fits(q4)) ? q4 : best ?? (memory ? null : lightest);
+  return { balanced, best };
 }
 
 /** A build's chip when the engine has a word about it, in the library rows' own words. */

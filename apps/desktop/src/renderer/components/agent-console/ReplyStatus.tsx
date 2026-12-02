@@ -52,6 +52,14 @@ export function ReplyActivityIcon({ state, size = 16, stationary = false }: { st
   );
 }
 
+/** A turn's elapsed time in whole seconds: "48s", "9m 32s", "1h 4m". */
+export function fmtTurnElapsed(secs: number): string {
+  const s = Math.max(0, Math.round(secs));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  return m < 60 ? `${m}m ${s % 60}s` : `${Math.floor(m / 60)}h ${m % 60}m`;
+}
+
 /** The watch deadline is an upper bound: PR changes may wake the chat sooner. */
 export function sleepingLabel(nextWakeAt: number, now: number): string {
   const minutes = Math.max(1, Math.ceil((nextWakeAt - now) / 60_000));
@@ -65,7 +73,7 @@ export function sleepingLabel(nextWakeAt: number, now: number): string {
  * (TurnStatsLine), so once `persisted` is set this row only says what the chat
  * is doing (sleeping, blocked) and repeats no measurements.
  */
-export function ReplyStatus({ streaming, status, elapsed, tps, out, last, done, nextWakeAt, now = Date.now(), blocked, estimatedRate = false, persisted = false, iconState = 'idle' }: {
+export function ReplyStatus({ streaming, status, elapsed, tps, out, last, done, nextWakeAt, now = Date.now(), blocked, estimatedRate = false, persisted = false, iconState = 'idle', quiet = '' }: {
   streaming: boolean; status: string; elapsed: number; tps: number; out: number;
   last: { out: number; tps: number; secs: number } | null;
   done?: string | null;
@@ -77,6 +85,8 @@ export function ReplyStatus({ streaming, status, elapsed, tps, out, last, done, 
   persisted?: boolean;
   /** What the live run is doing, for the icon; see `replyIconState`. */
   iconState?: ReplyIconState;
+  /** "Last activity 4m ago" once a live wait has gone quiet; see `quietFor`. */
+  quiet?: string;
 }) {
   const measured = streaming ? { out, tps, secs: elapsed } : last;
   const sleeping = !streaming && !blocked && nextWakeAt != null;
@@ -93,7 +103,7 @@ export function ReplyStatus({ streaming, status, elapsed, tps, out, last, done, 
       title: estimatedRate ? 'Estimated tokens per second from streamed text and reasoning; replaced by provider usage when available' : 'Output tokens per second while the model was generating',
     }] : []),
     ...(measured.out > 0 ? [{ text: `${fmtTok(measured.out)} total tokens` }] : []),
-    { text: `${measured.secs}s` },
+    { text: fmtTurnElapsed(measured.secs), title: streaming ? 'Time since this reply started' : 'How long the reply took' },
   ] : [];
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-xs text-ink-faint" role="status" data-reply-status>
@@ -107,7 +117,8 @@ export function ReplyStatus({ streaming, status, elapsed, tps, out, last, done, 
       ) : showDone ? (
         <span className="flex items-center gap-1" title={done ?? undefined}><CheckIcon className="h-3 w-3" />Done.</span>
       ) : null}
-      {numbers.map((n, i) => <span key={i} title={n.title}>{i > 0 ? '· ' : lead}{n.text}</span>)}
+      {numbers.map((n, i) => <span key={i} className="tabular-nums" title={n.title}>{i > 0 ? '· ' : lead}{n.text}</span>)}
+      {streaming && quiet && <span className="tabular-nums" data-reply-quiet>· {quiet}</span>}
     </div>
   );
 }

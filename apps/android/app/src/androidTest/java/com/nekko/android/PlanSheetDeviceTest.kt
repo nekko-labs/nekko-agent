@@ -74,9 +74,13 @@ class PlanSheetDeviceTest {
         if (revision != "after") return
         compose.onNode(hasTestTag("chat.planFolded")).performClick()
         compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("chat.planOpen")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasTestTag("chat.planStep.step_2")).assertDoesNotExist()
+        compose.onNode(hasTestTag("chat.planCompleted")).performClick()
         compose.onNode(hasTestTag("chat.planStep.step_2")).assertExists()
         settle()
         shot("2-open")
+        // No Build/Verify/Ship words before the titles, as on the desktop (#2843).
+        assertEquals(0, compose.onAllNodes(hasText("Verify"), useUnmergedTree = true).fetchSemanticsNodes().size)
     }
 
     private fun repo(): ComputersRepository {

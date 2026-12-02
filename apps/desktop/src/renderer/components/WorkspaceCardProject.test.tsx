@@ -1,0 +1,67 @@
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+import type { SessionSummary, WorkspaceFolder } from '@nekko-agent/shared';
+
+const state: Record<string, unknown> = {
+  providers: [], models: [], prsBySession: {}, sessionCtxEstimate: {}, computers: [] as unknown[], computerCatalogs: {}, sessions: [], settings: null,
+};
+vi.mock('../store.js', () => ({ useStore: Object.assign((pick: (s: typeof state) => unknown) => pick(state), { getState: () => state }) }));
+vi.mock('../useGitStatus.js', () => ({ useGitStatus: () => null }));
+vi.mock('../compactionStatus.js', () => ({ useCompactionStore: () => false }));
+const icon: { current: unknown } = { current: null };
+vi.mock('../useProjectIcon.js', () => ({ useProjectIcon: () => icon.current }));
+import { WorkspaceCard } from './WorkspaceCard.js';
+
+const project: WorkspaceFolder = { id: 'w1', name: 'getsu', path: '/code/getsu', addedAt: 0 };
+const base = { id: 's1', title: 'Chat', modelId: 'm', providerId: 'p', transcriptTokens: 0, messageCount: 2, exchangeCount: 1, stalled: false, recentTurns: [], prUrls: [], imageCount: 0, createdAt: 0, workspaceId: 'w1' };
+const render = (patch: Partial<SessionSummary> = {}, props: Partial<React.ComponentProps<typeof WorkspaceCard>> = {}) => renderToStaticMarkup(
+  <WorkspaceCard workspace={null} session={{ ...base, ...patch } as unknown as SessionSummary} terminal={null} status="done" isActive={false} now={0} projects={[project]} onOpen={() => {}} onClose={() => {}} {...props} />,
+);
+
+describe('the project avatar on an agent row', () => {
+  it('draws a pattern and the first letter before the title when the repo has no icon', () => {
+    icon.current = null;
+    const html = render();
+    expect(html).toContain('aria-label="Project: getsu"');
+    expect(html).toMatch(/data-project-pattern="\d"/);
+    expect(html).toContain('>G</text>');
+    expect(html.indexOf('data-project-avatar')).toBeLessThan(html.indexOf('>Chat<'));
+  });
+  it('shows the repo\'s own icon when it has one', () => {
+    icon.current = { dataUrl: 'data:image/png;base64,AAAA', file: 'public/favicon.png' };
+    const html = render();
+    expect(html).toContain('data-project-icon="public/favicon.png"');
+    expect(html).not.toContain('data-project-pattern');
+    icon.current = null;
+  });
+  it('draws the repository a chat keeps, even one synced from another computer', () => {
+    const chatProject = { name: 'hypergate', workspaceId: 'ws_elsewhere', icon: { dataUrl: 'data:image/svg+xml;base64,AAAA', file: 'apps/web/public/favicon.svg' }, fromTitle: true };
+    const html = render({ workspaceId: 'ws_elsewhere', home: { deviceId: 'd', device: 'gomi' }, chatProject } as Partial<SessionSummary>);
+    expect(html).toContain('aria-label="Project: hypergate"');
+    expect(html).toContain('data-project-icon="apps/web/public/favicon.svg"');
+  });
+  it('is left out where the group heading names the project, and when no project is found', () => {
+    expect(render({}, { showProjectAvatar: false })).not.toContain('data-project-avatar');
+    expect(render({ workspaceId: undefined })).not.toContain('data-project-avatar');
+  });
+});
+
+describe('the profile mark on an agent row', () => {
+  const profiles = [
+    { id: 'p_personal', name: 'Personal', color: 0, icon: { kind: 'cat', id: 'x' }, createdAt: 0 },
+    { id: 'p_work', name: 'Work', color: 2, icon: { kind: 'cat', id: 'x' }, createdAt: 1 },
+  ];
+  it('leads the second line, before the computer and model, once profiles are on', () => {
+    state.settings = { experimental: { profiles: true }, profiles };
+    try {
+      const html = render({ profileId: 'p_work' });
+      const second = html.split('<div ').slice(2)[1];
+      expect(second).toContain('data-profile-mark="p_work"');
+      expect(second.indexOf('data-profile-mark')).toBeLessThan(second.indexOf('>m<'));
+    } finally { state.settings = null; }
+  });
+  it('is absent with profiles off', () => {
+    expect(render({ profileId: 'p_work' })).not.toContain('data-profile-mark');
+  });
+});

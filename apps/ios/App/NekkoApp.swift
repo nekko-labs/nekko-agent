@@ -1,9 +1,18 @@
 import NekkoKit
 import SwiftUI
 import UIKit
+import UserNotifications
 
 final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        #if DEBUG
+        // CI only (#3696): on a hosted runner the first notification-permission request after a
+        // boot took 2 to 12 minutes to show its prompt. The pairing leg launches the app once with
+        // this flag while its stack starts, so the live journey's own request is answered at once.
+        if ProcessInfo.processInfo.arguments.contains("-uiTestWarmNotifications") {
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound]) { _, _ in }
+        }
+        #endif
         guard !NativeFixtureRoute.isolated else { return true }
         OutboxRefresh.register()
         // The folding-phone layout's hinge (none on today's iPhones; faked in the UI tests).
@@ -96,10 +105,11 @@ struct NekkoApp: App {
 enum NativeFixtureRoute {
     static var isolated: Bool {
         #if DEBUG
-        let flags = ["-uiTestPermissionsSettings", "-uiTestNotificationStep", "-uiTestComputerSettingsEvidence", "-uiTestChatRefresh", "-uiTestNewChat", "-uiTestMarkdownLab", "-uiTestChatStatus",
+        let flags = ["-uiTestPermissionsSettings", "-uiTestNotificationStep", "-uiTestComputerSettingsEvidence", "-uiTestCloudProfileEvidence", "-uiTestChatRefresh", "-uiTestNewChat", "-uiTestMarkdownLab", "-uiTestChatStatus",
                      "-uiTestPreviews", "-uiTestPurposeGroups", "-uiTestReplyVoices", "-uiTestModelTabs",
                      "-uiTestTurnDetails", "-uiTestAttentionNotifications", "-uiTestSystemAttentionNotifications",
-                     "-uiTestSecurityEvidence", "-uiTestRunSettings", "-uiTestStarAsk", "-uiTestQuietReconnectEvidence"]
+                     "-uiTestSecurityEvidence", "-uiTestRunSettings", "-uiTestStarAsk", "-uiTestQuietReconnectEvidence",
+                     "-uiTestUsageHardware", "-uiTestUsageHardwareBaseline"]
         return flags.contains { ProcessInfo.processInfo.arguments.contains($0) }
         #else
         return false
@@ -125,10 +135,14 @@ private struct NativeAppContent: View {
     @ViewBuilder private var root: some View {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-uiTestPermissionsSettings") { NavigationStack { SettingsView() } } else
+        if ProcessInfo.processInfo.arguments.contains("-uiTestUsageHardwareBaseline") { BaselineHardwarePillFixture() } else
+        if ProcessInfo.processInfo.arguments.contains("-uiTestUsageHardware") { FloatingUsageHardwareFixture() } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestComputerSettingsEvidence") { ComputerSettingsEvidenceFixture() } else
+        if ProcessInfo.processInfo.arguments.contains("-uiTestCloudProfileEvidence") { CloudProfileEvidenceFixture() } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestVoiceConversation") { VoiceConversationFixture() } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestPhoneComposer") { PhoneComposerFixture() } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestPhoneParity") { PhoneParityFixture() } else
+        if ProcessInfo.processInfo.arguments.contains("-uiTestChatSearch") { ChatSearchFixture() } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestModelServer") { ModelServerFixture() } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestRunSettings") { RunSettingsFixture() } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestPhotoPreviews") {
@@ -181,7 +195,7 @@ private struct NativeAppContent: View {
                 guard !NativeFixtureRoute.isolated else { return }
                 #if DEBUG
                 // These fixtures skip the transports but keep the rest of the lifecycle, as on main.
-                if ["-uiTestVoiceConversation", "-uiTestPhoneParity", "-uiTestPhoneComposer", "-uiTestPhotoPreviews"]
+                if ["-uiTestVoiceConversation", "-uiTestPhoneParity", "-uiTestChatSearch", "-uiTestPhoneComposer", "-uiTestPhotoPreviews"]
                     .contains(where: ProcessInfo.processInfo.arguments.contains) { return }
                 #endif
                 app.start()

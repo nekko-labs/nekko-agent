@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cannotLoadReason, modelModality, needsNewerEngine, unsupportedLoadReason } from './engine.js';
+import { ENGINES, cannotLoadReason, engineForFormat, modelModality, needsNewerEngine, unsupportedLoadReason, type ModelFormat } from './engine.js';
 
 /**
  * What a GGUF is for, before anyone tries to serve it.
@@ -80,6 +80,21 @@ describe('unsupportedLoadReason', () => {
       /image-generation/,
     );
     expect(unsupportedLoadReason({ name: 'Qwen3' })).toBeUndefined();
+  });
+
+  it('sends a safetensors folder to AirLLM, with its own reason when it cannot run here', () => {
+    expect(unsupportedLoadReason({ format: 'safetensors', name: 'Llama 3', airllmRunnable: true })).toBeUndefined();
+    expect(unsupportedLoadReason({ format: 'safetensors', name: 'Qwen3', airllmRunnable: false, airllmNote: 'AirLLM on a Mac runs Llama and Mistral-style models only.' }))
+      .toBe('AirLLM on a Mac runs Llama and Mistral-style models only.');
+    expect(unsupportedLoadReason({ format: 'safetensors', name: 'Llama 3' }))
+      .toBe('Llama 3 needs AirLLM, which runs on an NVIDIA GPU (Windows or Linux) or an Apple Silicon Mac.');
+  });
+});
+
+describe('engineForFormat', () => {
+  it('follows the file, and every engine has its docs anchor', () => {
+    expect([undefined, 'gguf', 'mlx', 'safetensors'].map((f) => engineForFormat(f as ModelFormat | undefined))).toEqual(['llamacpp', 'llamacpp', 'mlx', 'airllm']);
+    expect(ENGINES.map((e) => e.docsUrl.split('#')[1])).toEqual(['llamacpp', 'mlx-lm', 'airllm']);
   });
 });
 

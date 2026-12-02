@@ -1,7 +1,7 @@
 import type { ChatEngineId, EngineInstall, EngineOption, EngineStatus } from '@nekko-agent/shared';
 
 /** What a row's install, uninstall and download progress go through. */
-export type EngineRuntime = 'llama' | 'mlx' | 'diffusion';
+export type EngineRuntime = 'llama' | 'mlx' | 'airllm' | 'diffusion';
 
 /** One engine in the Engines block, and the one thing its row offers. */
 export interface EngineRow {
@@ -58,7 +58,7 @@ function chatRows(engines: EngineOption[]): EngineRow[] {
       installed,
       meta: meta(installed, e.version, e.source),
       runtime: usable ? e.runtime : undefined,
-      action: !usable ? null : installed ? (e.inUse ? null : 'use') : e.runtime ? 'install' : null,
+      action: !usable ? null : installed ? (e.inUse || e.id === 'airllm' ? null : 'use') : e.runtime ? 'install' : null,
       primary: i === next && e.id !== 'llama',
       removable: installed && e.source === 'managed',
     };

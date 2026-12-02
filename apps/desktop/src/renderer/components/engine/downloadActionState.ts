@@ -1,8 +1,8 @@
 import { createStore } from 'zustand/vanilla';
-import type { DownloadJob } from '@nekko-agent/shared';
+import type { DownloadJob, EngineRuntime } from '@nekko-agent/shared';
 import { groupDownloads, isActive } from './downloadGroups.js';
 
-export type DownloadTarget = { model: string; quant: string } | { group: string } | { runtime: 'llama' | 'diffusion' | 'mlx' };
+export type DownloadTarget = { model: string; quant: string } | { group: string } | { runtime: EngineRuntime };
 export const downloadKey = (target: DownloadTarget) => 'runtime' in target ? `engine:${target.runtime}` : 'group' in target ? target.group : `model:${target.model}:${target.quant}`;
 
 export function matchesDownload(target: DownloadTarget, job: DownloadJob): boolean {

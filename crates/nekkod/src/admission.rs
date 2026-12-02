@@ -222,11 +222,11 @@ pub(crate) const CLOUD_ONLY_REFUSAL: &str =
 /// `providerEndpoint` and `offlineProviderAllowed`, shared with the workflow engine (nekko-turn).
 pub(crate) use nekko_turn::providers::{cloud_provider_allowed, offline_provider_allowed, provider_endpoint};
 
-/// Whether a turn may run on this provider: one with a valid endpoint, or
-/// Claude Agent (`claude-code`), which runs the user's own Claude Code and has
-/// no URL at all.
+/// Whether a turn may run on this provider: one with a valid endpoint, or an
+/// external agent (Claude Agent, an agent app over ACP), which runs the user's
+/// own copy of the app and has no URL at all.
 pub(crate) fn turn_provider_allowed(provider: &Value) -> bool {
-    s(provider, "kind") == "claude-code" || provider_endpoint(provider).is_some()
+    nekko_agent::is_external_agent_kind(s(provider, "kind")) || provider_endpoint(provider).is_some()
 }
 
 /// `clampMaxOutputTokens`: no limit unless the user set one (unset, 0 or not
@@ -538,6 +538,10 @@ async fn admit(
     if let Err(refusal) = ctx.claude_policy.gate_turn(&provider, &opts) {
         return ended(ctx, &session_id, refusal.message).await;
     }
+    // The same for an agent app: its policy row decides whether it may run unattended.
+    if let Err(message) = crate::turns::agent_app::gate_turn(&provider, &opts) {
+        return ended(ctx, &session_id, &message).await;
+    }
     let Some(mut session) = session else { return ended(ctx, &session_id, "Session not found.").await };
     if nekko_js::truthy(session.get("claudeCodeSubagent")) {
         return ended(ctx, &session_id, SUBAGENT_READ_ONLY).await;
@@ -749,6 +753,13 @@ async fn admit(
     }
     facts.insert("spawn".into(), json!(!sandbox));
     let mut account = pick(&provider, &["auth", "kind", "tokenKey"]);
+    // Claude Code authenticates inside its own process. Record that billing
+    // route now so reconfiguring the login can't rewrite the turn's cost later.
+    if kind == "claude-code"
+        && let Some(auth) = ctx.claude_policy.auth_for(&provider)
+    {
+        account["auth"] = json!(auth.as_str());
+    }
     account["incognito"] = json!(incognito);
     facts.insert("account".into(), account);
 
@@ -778,6 +789,10 @@ async fn admit(
         && let Some(text) = crate::prompt_profile::model_instructions(&settings, s(&provider, "id"), kind, model_id)
     {
         spec_settings["modelSystemInstructions"] = json!(text);
+    }
+    // Carry only the routing decision, never the gateway URL or bearer token in the prompt.
+    if !sandbox && crate::hypergate::enabled(&settings) {
+        spec_settings["hypergateEnabled"] = json!(true);
     }
     spec_settings["providers"] = Value::Array(providers);
     let mut spec = json!({
@@ -976,6 +991,8 @@ mod tests {
         assert!(provider_endpoint(&p("mystery", "http://x")).is_none());
         assert!(provider_endpoint(&p("claude-code", "")).is_none());
         assert!(turn_provider_allowed(&p("claude-code", "")));
+        assert!(provider_endpoint(&p("acp-agent", "")).is_none());
+        assert!(turn_provider_allowed(&p("acp-agent", "")));
         assert!(!turn_provider_allowed(&p("mystery", "http://x")));
         assert!(turn_provider_allowed(&p("openai", "https://api.openai.com/v1")));
     }
