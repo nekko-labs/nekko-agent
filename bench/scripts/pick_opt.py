@@ -5,7 +5,7 @@ geometric mean of its three decode speeds (code edit, chat, llama-benchy
 prose), among settings that:
 - ran without error,
 - returned every code edit correctly (see edits_ok),
-- keep prompt processing within 5% of the best setting's.
+- keep prompt processing within 10% of the best f16 setting's (drafting does not touch prompt reading, and runs of the same batch settings vary by about that much).
 q8_0-cache settings are left out: they change the numbers, not just the speed.
 
 Writes bench/runs/opt.json: per model the winning build, setting, flags, and
@@ -67,7 +67,7 @@ def main() -> None:
             if not all(speeds):
                 continue
             score = math.exp(sum(math.log(s) for s in speeds) / 3)
-            ok = ("q8" not in name and edits_ok(c, plain_sha) and c["benchy"]["pp_tps"] >= 0.95 * top_pp)
+            ok = ("q8" not in name and edits_ok(c, plain_sha) and c["benchy"]["pp_tps"] >= 0.90 * top_pp)
             row = {"build": m["build"], "config": name, "score": round(score, 1), "edit": speeds[0],
                    "chat": speeds[1], "prose": speeds[2], "pp": c["benchy"]["pp_tps"], "eligible": ok,
                    "flags": c["flags"], "preset": PRESETS.get(name), "sweep": m["_dir"]}
