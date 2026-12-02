@@ -1,5 +1,5 @@
 import { setChatOptionsAndDefaults, settingsPatchWithModeReset } from '../chatDefaults.js';
-import { AGENT_REPLAY, HTML_PREVIEW_CHANNELS, IpcChannels, IpcEvents, sessionGetArgs, challengeIsGenuine, deriveKey, ephemeralKeys, publicKeyText, relayAuth, RELAY_PAIRING_VERSION, REMOTE_PROTOCOL_VERSION, helloProof, seal, sessionInfo, sessionKey, open, withApiServerDefaults, RELEASE_NOTES_URL, LOCAL_RELAY_PORT } from '@nekko-agent/shared';
+import { AGENT_REPLAY, ENGINE_LAGGED, HTML_PREVIEW_CHANNELS, IpcChannels, IpcEvents, sessionGetArgs, challengeIsGenuine, deriveKey, ephemeralKeys, publicKeyText, relayAuth, RELAY_PAIRING_VERSION, REMOTE_PROTOCOL_VERSION, helloProof, seal, sessionInfo, sessionKey, open, withApiServerDefaults, RELEASE_NOTES_URL, LOCAL_RELAY_PORT } from '@nekko-agent/shared';
 import type { AgentReplay, LocalRelayStatus, NetworkVisibilityStatus, AppSettings, AgentEvent, IndexStatus, NekkoApi, AppInfo, ClaudeCapabilityStatus, ClaudeCodeStatus, ClaudePlanUsageStatus, ClaudePolicyStatus, UpdateInfo, TerminalEvent, OAuthStatus, SubscriptionLimits } from '@nekko-agent/shared';
 import { readBrandKey } from './brandStorage.js';
 import { openTerminalSocket } from './terminal-socket.js';
@@ -68,6 +68,7 @@ function makeWebClient(): NekkoApi {
   const simulatorsCbs = new Set<(e: import('@nekko-agent/shared').SimulatorsUpdated) => void>();
   const skillsUpdatedCbs = new Set<(catalog: import('@nekko-agent/shared').VaizerCatalog) => void>();
   const replayCbs = new Set<(r: AgentReplay) => void>();
+  const lagCbs = new Set<() => void>();
   // Narrowing the agent event stream: only over the server's own socket to nekkod.
   let subscribe: (ids: string[] | null) => void = () => {};
   // Server build version captured when this tab loaded (for refresh detection).
@@ -357,6 +358,7 @@ function makeWebClient(): NekkoApi {
         try {
           const { channel, payload } = JSON.parse(ev.data);
           if (channel === AGENT_REPLAY) replayCbs.forEach((cb) => cb(payload));
+          else if (channel === ENGINE_LAGGED) lagCbs.forEach((cb) => cb());
           else dispatchEvent(channel, payload);
         } catch {
           /* ignore malformed frames */
@@ -916,6 +918,10 @@ function makeWebClient(): NekkoApi {
     onAgentReplay: (cb) => {
       replayCbs.add(cb);
       return () => replayCbs.delete(cb);
+    },
+    onEngineLagged: (cb) => {
+      lagCbs.add(cb);
+      return () => lagCbs.delete(cb);
     },
     onCloudStatus: (cb) => {
       cloudStatusCbs.add(cb);

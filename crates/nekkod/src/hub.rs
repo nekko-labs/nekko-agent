@@ -84,7 +84,7 @@ const QUIET: Duration = Duration::from_secs(30);
 /// The most running chats kept for one other computer.
 const MAX_REMOTE_TURNS: usize = 256;
 /// Frames each hub ring holds for its slowest socket.
-const HUB_FRAMES: usize = 4 * 1024;
+pub(crate) const HUB_FRAMES: usize = 4 * 1024;
 
 #[derive(Default)]
 struct Sessions {
@@ -324,6 +324,11 @@ impl Hub {
     /// not show, as its first event, so it marks the chat running without
     /// that chat's stream. A wait is not resent (it would notify again); the
     /// window reads waits from `chat:pending`, as it always has at start.
+    /// The chats with a turn running now.
+    pub fn running(&self) -> Vec<Arc<str>> {
+        self.lock().turns.keys().cloned().collect()
+    }
+
     pub fn status(&self, except: &dyn Fn(&str) -> bool) -> Vec<Utf8Bytes> {
         self.lock().turns.iter().filter(|(id, _)| !except(id)).filter_map(|(_, t)| t.first.clone()).collect()
     }
