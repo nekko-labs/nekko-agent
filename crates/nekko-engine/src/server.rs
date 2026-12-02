@@ -80,6 +80,11 @@ pub trait Env: Send + Sync {
     fn ram_headroom(&self) -> BoxFuture<Option<f64>> {
         Box::pin(async { None })
     }
+    /// Whether that headroom is Windows' commit limit (RAM plus page file)
+    /// rather than physical memory running out.
+    fn commit_bound(&self) -> BoxFuture<bool> {
+        Box::pin(async { false })
+    }
     /// The flags a `llama-server` binary accepts.
     fn flags(&self, bin: String) -> BoxFuture<Arc<HashSet<String>>>;
     fn work_dir(&self) -> Option<String>;
@@ -238,6 +243,8 @@ pub fn overloaded(reserve: f64, before: Option<f64>, now: Option<f64>) -> bool {
 pub enum Overload {
     Graphics,
     System,
+    /// Windows' commit limit (RAM plus page file) ran short, with RAM to spare.
+    Commit,
 }
 
 /// The sentence a load stopped by overload protection ends with.
@@ -245,6 +252,13 @@ pub fn overload_message(name: &str, what: Overload, reserve: f64) -> String {
     let memory = match what {
         Overload::Graphics => "graphics memory",
         Overload::System => "system memory",
+        // Fewer GPU layers would not help: on Windows graphics memory counts against commit too.
+        Overload::Commit => {
+            return format!(
+                "Stopped loading {name}: Windows was about to run out of memory it can promise (RAM plus page file), with {} left. Graphics memory counts against it on Windows, so a model on the GPU uses it too. Close some apps or make the page file larger (Settings > System > About > Advanced system settings > Performance > Virtual memory), or turn off overload protection in the model server settings.",
+                mb(reserve)
+            );
+        }
     };
     format!(
         "Stopped loading {name} to keep {} of {memory} free. Try a shorter context or fewer GPU layers, or turn off overload protection in the model server settings.",
@@ -1322,7 +1336,7 @@ impl ModelServer {
                     return Overload::Graphics;
                 }
                 if ram_before.is_some() && overloaded(reserve, ram_before, self.env.ram_headroom().await) {
-                    return Overload::System;
+                    return if self.env.commit_bound().await { Overload::Commit } else { Overload::System };
                 }
             }
         }
@@ -1631,6 +1645,9 @@ mod tests {
             "Stopped loading Qwen3 8B to keep 500 MB of graphics memory free. Try a shorter context or fewer GPU layers, or turn off overload protection in the model server settings."
         );
         assert!(overload_message("M", Overload::System, 1536.0 * MIB).contains("1.5 GB of system memory"));
+        let commit = overload_message("M", Overload::Commit, 500.0 * MIB);
+        assert!(commit.contains("page file") && commit.contains("500 MB left"), "{commit}");
+        assert!(!commit.contains("fewer GPU layers"), "{commit}");
     }
 
     #[test]
