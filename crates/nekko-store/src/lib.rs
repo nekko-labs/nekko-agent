@@ -40,6 +40,31 @@ use std::time::{Duration, Instant, SystemTime};
 /// and renames never wait for it: they mark their chat to be read again.
 pub const RESCAN_EVERY: Duration = Duration::from_secs(30);
 
+/// `root` first, then every chat below it by `parentSessionId`, at any depth.
+pub fn chat_and_descendants(root: &str, chats: &[Value]) -> Vec<String> {
+    let mut children: HashMap<&str, Vec<&str>> = HashMap::new();
+    for chat in chats {
+        if let (Some(parent), Some(id)) =
+            (chat.get("parentSessionId").and_then(Value::as_str), chat.get("id").and_then(Value::as_str))
+        {
+            children.entry(parent).or_default().push(id);
+        }
+    }
+    let mut ids = vec![root.to_string()];
+    let mut seen: HashSet<String> = ids.iter().cloned().collect();
+    let mut next = 0;
+    while next < ids.len() {
+        let below = children.get(ids[next].as_str()).cloned().unwrap_or_default();
+        for id in below {
+            if seen.insert(id.to_string()) {
+                ids.push(id.to_string());
+            }
+        }
+        next += 1;
+    }
+    ids
+}
+
 /// One chat file as the list last saw it.
 struct Entry {
     mtime: SystemTime,
