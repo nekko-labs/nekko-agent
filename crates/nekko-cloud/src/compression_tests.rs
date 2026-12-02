@@ -10,6 +10,7 @@ use records::{AccountRecord, CAP_DEFLATE, TrustedDevice};
 struct Seen {
     pulls: Vec<String>,
     pushes: Vec<Value>,
+    groups: Vec<Value>,
 }
 
 struct Stub {
@@ -26,19 +27,33 @@ async fn stub(account_object: Value) -> Stub {
     let app = axum::Router::new().fallback(move |req: axum::extract::Request| {
         let (log, account_object) = (log.clone(), account_object.clone());
         async move {
+            let device = if req.headers().get("authorization").and_then(|v| v.to_str().ok()) == Some("Bearer nk_test_2") { "dev-2" } else { "dev-1" };
             let path = req.uri().path().to_string();
             let query = req.uri().query().unwrap_or("").to_string();
             let body = axum::body::to_bytes(req.into_body(), 1 << 20).await.unwrap_or_default();
             let answer = match path.as_str() {
                 "/v1/auth/me" => json!({ "account": { "id": "u1", "email": "a@b.c", "plan": "pro", "canSync": true } }),
-                "/v1/sync/state" => json!({ "currentKeyId": 1, "device": "dev-1", "devices": [] }),
+                "/v1/sync/state" => json!({ "currentKeyId": 1, "device": device, "devices": [] }),
                 "/v1/sync/pull" => {
-                    lock(&log).pulls.push(query);
-                    json!({ "objects": [], "next": 0, "more": false })
+                    let since = query.split('&').find_map(|part| part.strip_prefix("since="))
+                        .and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
+                    let mut log = lock(&log);
+                    log.pulls.push(query);
+                    json!({ "objects": log.groups.get(since..).unwrap_or_default(), "next": log.groups.len(), "more": false })
                 }
                 "/v1/sync/push" => {
-                    lock(&log).pushes.push(serde_json::from_slice(&body).unwrap_or_default());
-                    json!({ "results": [{ "status": "ok" }] })
+                    let body = serde_json::from_slice::<Value>(&body).unwrap_or_default();
+                    let mut log = lock(&log);
+                    let mut results = Vec::new();
+                    for mut o in body["objects"].as_array().into_iter().flatten().cloned() {
+                        if o["collection"] == crate::chat_groups::COLLECTION {
+                            o["cursor"] = json!(log.groups.len() + 1);
+                            log.groups.push(o);
+                        }
+                        results.push(json!({ "status": "ok" }));
+                    }
+                    log.pushes.push(body);
+                    json!({ "results": results })
                 }
                 p if p.starts_with("/v1/sync/objects/account/") => account_object,
                 _ => json!({}),
@@ -102,6 +117,40 @@ fn served(ring: &Keyring, rec: &AccountRecord, revision: u64) -> Value {
     let oid = Cloud::account_oid(ring, 1).unwrap();
     let blob = nekko_sync::seal_record(ring, "u1", 1, records::ACCOUNT, &oid, revision, &rec.to_bytes()).unwrap();
     json!({ "collection": "account", "objectId": oid, "revision": revision, "keyId": 1, "blob": blob })
+}
+
+#[tokio::test]
+async fn two_computers_keep_the_same_group_names_without_syncing_chat_records() {
+    let ring = Keyring::generate();
+    let rec = record(vec![device("dev-1", &[CAP_DEFLATE]), device("dev-2", &[CAP_DEFLATE])], false);
+    let server = stub(served(&ring, &rec, 1)).await;
+    let alice_dir = tempfile::tempdir().unwrap();
+    let bob_dir = tempfile::tempdir().unwrap();
+    let alice = computer(alice_dir.path(), server.url.clone(), &ring, &rec, 0, true);
+    let bob = computer(bob_dir.path(), server.url.clone(), &ring, &rec, 7, true);
+    bob.edit(|s| s.device_id = Some("dev-2".into())).unwrap();
+    bob.vault.set("token", "nk_test_2").unwrap();
+    let id = "g_abcdefghij";
+    let old = json!({"id":id,"name":"Project","color":2});
+    let new = json!({"id":id,"name":"Release","color":"#012abc"});
+    alice.route("chatGroups:change", &[json!({"import":[old.clone()]})]).await.unwrap();
+    alice.sync_once().await.unwrap();
+    bob.sync_once().await.unwrap();
+    assert_eq!(bob.route("chatGroups:list", &[]).await.unwrap(), json!([old.clone()]));
+    bob.route("chatGroups:change", &[json!({"upsert":[new.clone()]})]).await.unwrap();
+    bob.sync_once().await.unwrap();
+    alice.sync_once().await.unwrap();
+    assert_eq!(alice.route("chatGroups:list", &[]).await.unwrap(), json!([new]));
+    alice.route("chatGroups:change", &[json!({"remove":[id]})]).await.unwrap();
+    alice.sync_once().await.unwrap();
+    bob.sync_once().await.unwrap();
+    assert_eq!(bob.route("chatGroups:change", &[json!({"import":[old]})]).await.unwrap(), json!([]));
+    let seen = lock(&server.seen);
+    assert_eq!(seen.groups.len(), 3);
+    assert!(seen.pushes.iter().flat_map(|p| p["objects"].as_array().unwrap()).all(|o| o["collection"] != "chat"));
+    assert_eq!(seen.groups[1]["revision"], 2);
+    assert_ne!(seen.groups[1]["objectId"], id);
+    assert!(!seen.groups[1].to_string().contains("Release"));
 }
 
 fn pushed_account(ring: &Keyring, push: &Value) -> AccountRecord {
