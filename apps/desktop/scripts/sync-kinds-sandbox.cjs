@@ -44,10 +44,20 @@ app.whenReady().then(async () => {
   win.webContents.on('console-message', (e) => { if (e.level === 'error') console.error(e.message.slice(0, 500)); });
   const run = (s) => win.webContents.executeJavaScript(s, true);
   // A hidden window can hand back its last paint: a one-pixel resize and invalidate() make each shot fresh.
-  const shot = async (name) => { win.setContentSize(1280, 901); await sleep(150); win.setContentSize(1280, 900); win.webContents.invalidate(); await sleep(600); const f = path.join(out, `${name}.png`); fs.writeFileSync(f, (await win.capturePage(undefined, { stayHidden: true })).toPNG()); report.captures.push(f); };
+  const shot = async (name) => {
+    win.setContentSize(1280, 901); await sleep(150); win.setContentSize(1280, 900);
+    win.webContents.invalidate(); await sleep(600);
+    if (name.startsWith('05-') || name.startsWith('06-')) {
+      const visible = await run(`(() => { const e = document.querySelector('[data-sync-kind=reusable]'); const b = e.getBoundingClientRect(); return b.height > 0 && document.elementFromPoint(b.left + 5, b.top + (b.height / 2))?.closest('[data-sync-kind=reusable]') === e; })()`);
+      if (!visible) throw Error('Sync switch not visible in screenshot');
+    }
+    const f = path.join(out, `${name}.png`);
+    const image = await win.webContents.capturePage(undefined, { stayHidden: true });
+    fs.writeFileSync(f, image.toPNG()); report.captures.push(f);
+  };
   // Recorded, not thrown: the "before" run on main is expected to fail the new layout's checks.
   const check = async (name, expression) => report.checks.push({ name, ok: !!(await run(expression)) });
-  const scrollOnce = (selector) => run(`(() => { const t = document.querySelector(${js(selector)}), s = t?.closest('.settings-content'); if (!s || !t) return false; s.scrollTop += t.getBoundingClientRect().top - s.getBoundingClientRect().top - 8; return true; })()`);
+  const scrollOnce = (selector) => run(`(() => { const t = document.querySelector(${js(selector)}); if (!t) return false; t.scrollIntoView({ block: 'center', behavior: 'instant' }); return true; })()`);
   // Twice: the page can still be settling (lists loading) after the first jump.
   const scrollTo = async (selector) => { await scrollOnce(selector); await sleep(600); return scrollOnce(selector); };
   const open = async (status) => {
@@ -60,7 +70,10 @@ app.whenReady().then(async () => {
       f.store.setState({ view: 'chat' }); })()`);
     await sleep(300);
     await run("layoutFixture.store.setState({ view: 'settings' })");
-    await sleep(1500);
+    await sleep(350);
+    const opened = await run(`[...document.querySelectorAll('.settings-nav-item')].find(b => b.textContent.trim() === 'Nekko Cloud')?.click(); document.querySelector('[data-testid=sync-settings]') !== null`);
+    if (!opened) throw Error('Nekko Cloud settings did not open');
+    await sleep(1100);
   };
   const withSync = (over, libraryCloud = true) => ({ ...signedIn,
     account: { ...signedIn.account, features: { billing: false, libraryCloud } },
