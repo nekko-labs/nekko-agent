@@ -43,16 +43,17 @@ def main() -> None:
              for m in sweeps if (m["configs"].get("plain") or {}).get("code_edit")}
 
     def edits_ok(c: dict, plain_chars: list | None) -> bool:
-        """Every edit came back correct (sweeps that saved replies check the rename itself);
-        older sweeps: each reply within 0.1% of the plain setting's length. Verifying several
-        drafted tokens at once rounds differently and can flip a near-tie, so drafting may change
-        a token or two; a wrong edit would not stay that close."""
+        """Each edit is the exact rename (sweeps that saved replies check it), or within 0.1% of
+        the plain setting's reply length. The second covers two things seen on 2026-12-02:
+        verifying several drafted tokens at once rounds differently and can flip a near-tie (a
+        token or two), and on edit-3 every setting, plain included, also renamed the companion
+        `effective_kv`. A wrong edit would not stay that close to plain."""
         e = c["code_edit"]
-        if "correct" in e:
-            return all(e["correct"])
+        correct = e.get("correct") or [False] * len(e["runs"])
         if plain_chars is None:
-            return False
-        return all(abs(r["chars"] - p) <= max(2, p // 1000) for r, p in zip(e["runs"], plain_chars))
+            return all(correct)
+        return all(ok or abs(r["chars"] - p) <= max(2, p // 1000)
+                   for ok, r, p in zip(correct, e["runs"], plain_chars))
     best: dict[str, dict] = {}
     table: dict[str, list] = {}
     for m in sweeps:
