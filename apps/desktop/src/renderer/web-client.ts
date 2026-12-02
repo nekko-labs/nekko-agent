@@ -385,7 +385,7 @@ function makeWebClient(): NekkoApi {
 
   return {
     getSettings: () => call(IpcChannels.settingsGet),
-    updateSettings: (patch) => call(IpcChannels.settingsUpdate, settingsPatchWithModeReset(patch)),
+    updateSettings: (patch, expectedPrompts) => call(IpcChannels.settingsUpdate, settingsPatchWithModeReset(patch), ...(expectedPrompts ? [expectedPrompts] : [])),
 
     listProviders: () => call(IpcChannels.providersList),
     saveProvider: (p) => call(IpcChannels.providersSave, p),

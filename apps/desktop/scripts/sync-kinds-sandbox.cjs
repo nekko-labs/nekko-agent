@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const out = process.env.NEKKO_INTEGRATION_OUT;
 if (!out) throw Error('Launch through layout-evidence-integration.cjs');
+app.commandLine.appendSwitch('force-device-scale-factor', '1');
 app.setPath('userData', path.join(out, 'profile'));
 const unsafe = new RegExp('[<>/' + String.fromCharCode(0x2028, 0x2029) + ']', 'g');
 const js = (v) => JSON.stringify(v).replace(unsafe, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
@@ -38,7 +39,7 @@ const fleet = { orgId: 'org1', orgKeyId: 1, computers: [
 app.whenReady().then(async () => {
   session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:|devtools:)/.test(d.url) }));
   session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
-  const win = new BrowserWindow({ width: 1280, height: 900, useContentSize: true, show: false, focusable: false, skipTaskbar: true, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
+  const win = new BrowserWindow({ width: 1280, height: 900, useContentSize: true, x: -10000, y: -10000, show: false, focusable: false, skipTaskbar: true, webPreferences: { offscreen: true, sandbox: true, contextIsolation: true, backgroundThrottling: false } });
   win.on('focus', () => report.errors.push('took focus'));
   win.webContents.on('console-message', (e) => { if (e.level === 'error') console.error(e.message.slice(0, 500)); });
   const run = (s) => win.webContents.executeJavaScript(s, true);
@@ -76,6 +77,22 @@ app.whenReady().then(async () => {
       "(() => { const rows = [...document.querySelectorAll('[data-sync-kind]')].map((r) => r.dataset.syncKind); return JSON.stringify(rows) === JSON.stringify(['chats', 'library']) && [...document.querySelectorAll('[data-sync-kind] [role=switch]')].every((t) => t.getAttribute('aria-checked') === 'true'); })()");
     await check('What syncs sits between the Sync row and Devices',
       "(() => { const k = document.querySelector('[data-testid=sync-kinds]'), now = document.querySelector('[data-testid=sync-now]'), dev = document.querySelector('[data-testid=sync-devices]'); return !!k && !!now && !!dev && !!(now.compareDocumentPosition(k) & Node.DOCUMENT_POSITION_FOLLOWING) && !!(k.compareDocumentPosition(dev) & Node.DOCUMENT_POSITION_FOLLOWING); })()");
+
+    if (process.env.NEKKO_REUSABLE_SYNC_EVIDENCE === '1') {
+      const reusable = '[data-sync-kind=reusable]';
+      await open(withSync({ kinds: { chats: true, library: true, reusable: false } }));
+      await scrollTo('[data-testid=sync-kinds]');
+      await shot('05-reusable-off');
+      await check('Reusable sync is available but unchecked by default', `document.querySelector('${reusable} [role=switch]')?.getAttribute('aria-checked') === 'false'`);
+      await open(withSync({ kinds: { chats: true, library: true, reusable: true } }));
+      await scrollTo('[data-testid=sync-kinds]');
+      await shot('06-reusable-on');
+      await check('Reusable sync is checked and explains what stays local', `document.querySelector('${reusable} [role=switch]')?.getAttribute('aria-checked') === 'true' && document.querySelector('${reusable}').textContent.includes('workspace skills stay here')`);
+      await open(withSync({ kinds: { chats: true, library: true, reusable: true }, enabled: false, phase: 'paused' }));
+      await scrollTo('[data-testid=sync-kinds]');
+      await check('Pausing sync disables the reusable switch', `document.querySelector('${reusable} [role=switch]')?.disabled === true`);
+      if (report.checks.some(c => !c.ok)) throw Error(JSON.stringify(report.checks));
+    }
 
     await open(withSync({ kinds: { chats: false, library: true } }));
     await scrollTo('[data-testid=sync-kinds], [data-testid=sync-now]');
