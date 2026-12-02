@@ -31,22 +31,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import runtimes as rt  # noqa: E402
+import promptsets as ps  # noqa: E402
 from workloads import CHATS, NO_THINK  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
-PRODUCTS = [
-    "a neighborhood coffee roaster that sells beans online",
-    "an indie habit-tracking mobile app",
-    "a weekend coding bootcamp for beginners",
-]
-
-
-def website_prompt(product: str) -> str:
-    return (f"Build a complete single-page website for {product}. One HTML file with embedded CSS and "
-            "JavaScript: a hero section with a call to action, three feature cards, a pricing table with three "
-            "tiers, an FAQ accordion that opens and closes, a contact form with client-side validation, and a "
-            "footer. Make it responsive. Reply with only the HTML file in one ```html code block.")
+# The prompts are data: bench/prompts/website-landing.json (see bench/README.md).
+WEBSITE_PROMPTS = [p.text for p in ps.expand_group(ps.load_prompts("website-landing").data["groups"]["website"])]
 
 
 class Power:
@@ -105,9 +96,11 @@ def wait_idle() -> None:
         time.sleep(5)
 
 
-def stream(ep: rt.Endpoint, prompt: str, max_tokens: int, power: Power) -> dict:
+def stream(ep: rt.Endpoint, prompt: str, max_tokens: int, power: Power, temperature: float = 0, seed: int = 1,
+           extra: dict | None = None) -> dict:
     body = {"model": ep.model_id, "messages": [{"role": "user", "content": prompt}], "max_tokens": max_tokens,
-            "temperature": 0, "seed": 1, "stream": True, "stream_options": {"include_usage": True}, **NO_THINK}
+            "temperature": temperature, "seed": seed, "stream": True, "stream_options": {"include_usage": True},
+            **(NO_THINK if extra is None else extra)}
     req = urllib.request.Request(f"{ep.base_url}/chat/completions", data=json.dumps(body).encode(),
                                  headers={"Content-Type": "application/json"})
     t0 = time.perf_counter()
@@ -163,7 +156,7 @@ def main() -> None:
     out.mkdir(parents=True)
     commit = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     manifest = {"kind": "website", "started": stamp, "model": args.model, "weights": str(rt.MODELS[args.model]["file"]),
-                "ctx": rt.CTX, "prompts": [website_prompt(p) for p in PRODUCTS], "chats": CHATS,
+                "ctx": rt.CTX, "prompts": WEBSITE_PROMPTS, "chats": CHATS,
                 "power": "GPU board power (nvidia-smi power.draw, 100 ms); CPU and system not measured",
                 "gpu": rt.run(["nvidia-smi", "--query-gpu=name,driver_version,power.limit",
                                "--format=csv,noheader"], check=False).stdout.strip(),
@@ -184,9 +177,9 @@ def main() -> None:
                 rec.update({"endpoint": ep.__dict__, "state": state})
                 stream(ep, "Say hi.", 8, power)  # warmup, unlike any measured prompt
                 runs = []
-                for i, product in enumerate(PRODUCTS):
+                for i, prompt in enumerate(WEBSITE_PROMPTS):
                     # A full site runs about 12,000 tokens (Qwen3.8-27B, 2026-12-02); 8192 cut every one short.
-                    r = stream(ep, website_prompt(product), 20000, power) | {"workload": "website", "i": i}
+                    r = stream(ep, prompt, 20000, power) | {"workload": "website", "i": i}
                     runs.append(r)
                 for i, chat in enumerate(CHATS):
                     r = stream(ep, chat, 128, power) | {"workload": "chat", "i": i}

@@ -1,0 +1,29 @@
+{
+  "schema": "nekko-bench/prompts/1",
+  "name": "code-edit-rust",
+  "author": "Nekko",
+  "description": "Rename one function in a Rust file of about 12.5 KB and return the whole file. Nekko's own prompts; the files are bench/scripts/sweep/edit-*.rs. The reply is correct when it is the input with the rename applied.",
+  "groups": {
+    "code-edit": {
+      "kind": "rename",
+      "template": "Rename the function `{from}` to `{to}` everywhere in this Rust file. Reply with the complete updated file only, in one ```rust code block, with nothing before or after it.\n\n{source}",
+      "items": [
+        {
+          "file": "edit-1.rs",
+          "from": "is_network_error",
+          "to": "is_connection_error"
+        },
+        {
+          "file": "edit-2.rs",
+          "from": "set_note",
+          "to": "write_note"
+        },
+        {
+          "file": "edit-3.rs",
+          "from": "effective_kv_for",
+          "to": "kv_cache_type_for"
+        }
+      ]
+    }
+  }
+}
