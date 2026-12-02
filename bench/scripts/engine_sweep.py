@@ -93,8 +93,8 @@ def configs(model: str) -> dict[str, list[str]]:
         short = kind.removeprefix("draft-")
         for n in rt.MODELS[model].get("draft_ns", (3, 7)):
             c[f"{short}-n{n}"] = NEKKO_BASE + B2048 + d + ["--spec-type", kind, "--spec-draft-n-max", str(n)]
-        n = rt.MODELS[model].get("draft_ns", (3, 7))[-1]
-        c[f"{short}-ng-n{n}"] = NEKKO_BASE + B2048 + d + ["--spec-type", f"{kind},ngram-mod", "--spec-draft-n-max", str(n)]
+        for n in rt.MODELS[model].get("draft_ns", (3, 7)):
+            c[f"{short}-ng-n{n}"] = NEKKO_BASE + B2048 + d + ["--spec-type", f"{kind},ngram-mod", "--spec-draft-n-max", str(n)]
     return c
 
 
