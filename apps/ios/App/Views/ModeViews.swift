@@ -992,11 +992,13 @@ struct MonitorFollow: ViewModifier {
     /// The items that read the monitor; `hardware` decides the full reading.
     var ids: [String] = ["hardware"]
     var panelOpen = false
+    /// Off screen (a page pushed over it): read nothing, so a hidden list never re-renders under the page in front.
+    var paused = false
     @Environment(Prefs.self) private var prefs
     @Environment(ComputersStore.self) private var store
 
     func body(content: Content) -> some View {
-        let wanted = panelOpen || ids.contains { SimpleMode.visibility($0, prefs.simpleChoices) != .hide }
+        let wanted = !paused && (panelOpen || ids.contains { SimpleMode.visibility($0, prefs.simpleChoices) != .hide })
         let full = panelOpen || prefs.shows("hardware", localModelLoaded: monitor?.localModelLoaded ?? false)
         let mode = !wanted ? 0 : full ? 2 : 1
         content.task(id: "\(mode) \(store.activeId ?? "")") {

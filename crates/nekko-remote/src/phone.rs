@@ -34,6 +34,8 @@ pub struct Policy {
     pub settings_keys: Vec<String>,
     pub settings_view: Vec<String>,
     pub provider_view: Vec<String>,
+    /// `sessions:summaries`: the per-chat fields a phone never reads, dropped so a long history fits a frame (`PHONE_SUMMARY_OMIT`).
+    pub summary_omit: Vec<String>,
     /// `session:watches`: the fields of a watch a phone receives (`PHONE_WATCH_VIEW`).
     pub watch_view: Vec<String>,
     /// `machine:summary`: its top-level keys and the resident model fields (`PHONE_MACHINE_VIEW`).
@@ -165,6 +167,7 @@ pub fn policy() -> &'static Policy {
             settings_keys: strings(&v["settingsKeys"]),
             settings_view: strings(&v["settingsView"]),
             provider_view: strings(&v["providerView"]),
+            summary_omit: strings(&v["summaryOmit"]),
             watch_view: strings(&v["watchView"]),
             machine_view: strings(&v["machineView"]),
             machine_resident_view: strings(&v["machineResidentView"]),
@@ -757,6 +760,17 @@ pub fn redact(channel: &str, result: Value) -> Value {
         }
         "engine:models" => crate::phone_image::models(&result),
         "chat:generateImage" => Value::Null,
+        "sessions:summaries" => match result {
+            Value::Array(mut list) => {
+                for s in list.iter_mut().filter_map(Value::as_object_mut) {
+                    for k in &policy().summary_omit {
+                        s.remove(k);
+                    }
+                }
+                Value::Array(list)
+            }
+            other => other,
+        },
         "providers:list" => match result {
             Value::Array(list) => Value::Array(list.iter().map(|p| pick(p, &policy().provider_view)).collect()),
             _ => json!([]),
@@ -1876,6 +1890,19 @@ mod tests {
         for c in ["providers:save", "providers:remove", "providers:importCliAuth"] {
             assert!(!channel_allowed(c), "{c}");
         }
+    }
+
+    /// #3913: the chat list keeps every field but the two no phone reads, which made a long history too large to send.
+    #[test]
+    fn a_phones_chat_list_drops_recent_turns_and_the_plan() {
+        let raw = json!([
+            { "id": "s1", "title": "Fix login", "lastReplyText": "Done.", "recentTurns": [{ "text": "x" }], "agentPlan": [{ "step": "a" }] },
+            { "id": "s2", "title": "Docs" },
+        ]);
+        assert_eq!(
+            redact("sessions:summaries", raw),
+            json!([{ "id": "s1", "title": "Fix login", "lastReplyText": "Done." }, { "id": "s2", "title": "Docs" }])
+        );
     }
 
     /// `machine:summary` (2026-10-24): no arguments; the view pins the top-level

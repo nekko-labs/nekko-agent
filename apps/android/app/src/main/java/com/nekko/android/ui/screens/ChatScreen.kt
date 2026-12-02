@@ -784,7 +784,10 @@ private fun ChatScreenContent(
                         refusal?.let { RefusalNote(it, onDismiss = vm::dismissRefusal) }
                         // Always there while the provider reports limits, quiet until they near (#2950, the iPhone's #2923).
                         if (chat.chatType != "image" && chat.savedAt == null) {
-                            com.nekko.android.ui.chat.ComputerLimitLine(vm.repo, chat.providerId, computers.activeId, online, Modifier.padding(horizontal = 4.dp)) { showModelEffort = true }
+                            com.nekko.android.ui.chat.ComputerLimitLine(
+                                vm.repo, chat.providerId, computers.activeId, online, Modifier.padding(horizontal = 4.dp),
+                                provider = computers.providers.firstOrNull { it.id == chat.providerId }, modelId = chat.modelId,
+                            ) { showModelEffort = true }
                         }
                     }
                     // The agent's plan, right on the composer's top edge (#2115).

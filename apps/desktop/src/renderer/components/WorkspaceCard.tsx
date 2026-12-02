@@ -4,12 +4,12 @@ import { syncedComputer, syncedHomes } from '../syncedComputers.js';
 import React, { memo, useMemo, useRef, useState } from 'react';
 import type { BlockedReason, PrInfo, SessionLane, SessionSummary, TerminalInfo, WorkspaceFolder } from '@nekko-agent/shared';
 import { getSessionWorkspaceIds, guessContextWindow, reportedClaudeCodeContext, shortModelName } from '@nekko-agent/shared';
-import { useStore, type Workspace } from '../store.js';
+import { isDraftChat, useStore, type Workspace } from '../store.js';
 import { useShown } from '../simpleMode.js';
 import { allPanes } from '../layout.js';
 import { useGitStatus } from '../useGitStatus.js';
 import {
-  ArchiveIcon, BranchIcon, CheckIcon, CloseIcon, CompactIcon, PencilIcon, QuestionIcon, RobotIcon, RocketIcon, SleepIcon, TerminalIcon,
+  ArchiveIcon, BranchIcon, CheckIcon, CloseIcon, CompactIcon, PencilIcon, QuestionIcon, RobotIcon, RocketIcon, SleepIcon, TerminalIcon, TrashIcon,
   WarningIcon, WorktreeIcon,
 } from '../icons.js';
 import { ARCHIVE_ROW_ATTR, archiveWithExit } from '../archiveExit.js';
@@ -327,6 +327,7 @@ function WorkspaceCardImpl({
   // A title cut from the first message says so, and the hover shows the whole message.
   const cut = session ? cutTitle(title, session.firstUserText) : null;
   const isChat = !!session;
+  const draft = !!session && isDraftChat([session], session.id);
   // Claude Code picks the version from the plan: when its `system/init` reports
   // a specific id for the alias we sent ("claude-opus-4-7" against our "opus"),
   // the card says that so a plan chat reads "Opus 4.7" rather than generic "opus".
@@ -427,20 +428,22 @@ function WorkspaceCardImpl({
         {/* A chat card archives rather than closes: closing used to look like
             deleting and then the chat was nowhere to be found. Archived chats
             stay readable until explicitly deleted. A shell has nothing to keep, so it closes. */}
+        {/* A draft (nothing sent yet) has nothing to keep, so it deletes; the store's archive does the same. */}
         <button
           className="flex shrink-0 items-center rounded-sm p-0.5 text-ink-faint hover:text-ink"
-          title={isChat ? 'Archive this chat (kept until you delete it)' : 'Close this agent'}
-          aria-label={isChat ? `Archive ${title}` : `Close ${title}`}
+          title={draft ? 'Delete draft' : isChat ? 'Archive this chat (kept until you delete it)' : 'Close this agent'}
+          aria-label={draft ? `Delete ${title}` : isChat ? `Archive ${title}` : `Close ${title}`}
           onClick={async (e) => {
             e.stopPropagation();
             if (!session) return void onClose();
             await archiveWithExit(e.currentTarget.closest<HTMLElement>(`[${ARCHIVE_ROW_ATTR}]`), async () => {
               await onClose();
-              return useStore.getState().sessions.some((s) => s.id === session.id && s.archivedAt);
+              // Archived, or deleted outright as a draft is.
+              return !useStore.getState().sessions.some((s) => s.id === session.id && !s.archivedAt);
             });
           }}
         >
-          {isChat ? <ArchiveIcon className="h-3.5 w-3.5" /> : <CloseIcon className="h-3 w-3" />}
+          {draft ? <TrashIcon className="h-3 w-3" /> : isChat ? <ArchiveIcon className="h-3.5 w-3.5" /> : <CloseIcon className="h-3 w-3" />}
         </button>
         </span>
       </div>

@@ -1,7 +1,11 @@
-"""Inline-SVG bar charts for the head-to-head article, built from run folders
-(never from typed numbers). Single-series horizontal bars in the page's own
-tokens (var(--accent) marks, var(--fg)/var(--muted) text), a <title> per bar
-for hover, values printed at the bar ends. Prints MDX to stdout.
+"""Bar charts for the head-to-head article, built from run folders (never from
+typed numbers). Single-series horizontal bars styled by the site's .chart-*
+CSS, a title per row for hover, values printed at the bar ends. Prints MDX to
+stdout.
+
+Only string attributes: the site compiles MDX without JavaScript expressions,
+so style={{...}} would be dropped. Each bar is a one-rect SVG stretched across
+its track, its length a plain width attribute.
 
 python bench/scripts/article_charts.py tier1 <run> tg128|pp2048 "<caption>"
 python bench/scripts/article_charts.py tier2 <run> [<run> ...] median|pass "<caption>"
@@ -17,34 +21,21 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from head_to_head_report import HARNESS_LABEL, RUNTIME_LABEL  # noqa: E402
 
-W, LABEL_W, ROW, PAD, BAR_H = 680, 260, 34, 8, 18
-
 
 def bars(rows: list[tuple[str, float, str]], unit: str, caption: str) -> str:
     top = max(v for _, v, _ in rows) or 1
-    span = W - LABEL_W - 90
-    h = PAD * 2 + ROW * len(rows)
-    out = [f'<figure className="chart">',
-           f'<svg viewBox="0 0 {W} {h}" role="img" aria-label="{escape(caption)}" '
-           f'style={{{{width: "100%", height: "auto", fontFamily: "inherit"}}}}>']
-    for i, (label, v, shown) in enumerate(rows):
-        y = PAD + i * ROW
-        bw = round(max(2.0, span * v / top), 1)
-        cy = y + ROW / 2
-        x0 = LABEL_W
-        # 4px rounded data end, square at the baseline
-        r = min(4, bw / 2)
-        path = (f"M{x0},{cy - BAR_H / 2} H{x0 + bw - r} Q{x0 + bw},{cy - BAR_H / 2} {x0 + bw},{cy - BAR_H / 2 + r} "
-                f"V{cy + BAR_H / 2 - r} Q{x0 + bw},{cy + BAR_H / 2} {x0 + bw - r},{cy + BAR_H / 2} H{x0} Z")
+    out = ['<figure className="chart">', f'<div className="chart-rows" role="img" aria-label="{escape(caption)}">']
+    for label, v, shown in rows:
+        pct = max(0.5, round(100 * v / top, 1))
         out += [
-            f'<text x="{LABEL_W - 12}" y="{cy}" textAnchor="end" dominantBaseline="middle" '
-            f'style={{{{fill: "var(--fg)", fontSize: "13px"}}}}>{escape(label)}</text>',
-            f'<path d="{path}" style={{{{fill: "var(--accent)"}}}}><title>{escape(label)}: {escape(shown)} {escape(unit)}</title></path>',
-            f'<text x="{x0 + bw + 8}" y="{cy}" dominantBaseline="middle" '
-            f'style={{{{fill: "var(--muted)", fontSize: "13px", fontVariantNumeric: "tabular-nums"}}}}>{escape(shown)}</text>',
+            f'<div className="chart-row" title="{escape(label)}: {escape(shown)} {escape(unit)}">',
+            f'<span className="chart-label">{escape(label)}</span>',
+            '<span className="chart-track"><svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true">'
+            f'<rect width="{pct}" height="10" /></svg></span>',
+            f'<span className="chart-value">{escape(shown)}</span>',
+            "</div>",
         ]
-    out += [f'<line x1="{LABEL_W}" y1="{PAD}" x2="{LABEL_W}" y2="{h - PAD}" style={{{{stroke: "var(--border)"}}}} />',
-            "</svg>", f"<figcaption>{escape(caption)}</figcaption>", "</figure>"]
+    out += ["</div>", f"<figcaption>{escape(caption)}</figcaption>", "</figure>"]
     return "\n".join(out)
 
 

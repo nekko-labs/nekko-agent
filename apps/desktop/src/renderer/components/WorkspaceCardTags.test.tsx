@@ -6,7 +6,7 @@ import type { SessionSummary } from '@nekko-agent/shared';
 const state: Record<string, unknown> = {
   providers: [], models: [], prsBySession: {}, sessionCtxEstimate: {}, computers: [] as unknown[], computerCatalogs: {},
 };
-vi.mock('../store.js', () => ({ useStore: (pick: (s: typeof state) => unknown) => pick(state) }));
+vi.mock('../store.js', () => ({ useStore: (pick: (s: typeof state) => unknown) => pick(state), isDraftChat: () => false }));
 const gitStatus: { current: unknown } = { current: null };
 vi.mock('../useGitStatus.js', () => ({ useGitStatus: () => gitStatus.current }));
 vi.mock('../compactionStatus.js', () => ({ useCompactionStore: () => false }));
