@@ -16,6 +16,7 @@ const nestedIcon = nested ? fs.readFileSync(path.join(__dirname, '../../../.gith
 if (!out) throw Error('Launch through layout-evidence-integration.cjs');
 app.setPath('userData', path.join(out, 'profile'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const js = (v) => JSON.stringify(v).replace(/[<>/\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 const report = { captures: [], checks: [], errors: [] };
 app.whenReady().then(async () => {
   session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:|devtools:)/.test(d.url) }));
@@ -169,7 +170,7 @@ app.whenReady().then(async () => {
 
 async function verifyIconChoice({ win, run, check, shot, report }) {
   const avatar = `[...document.querySelectorAll('.agent-chip-chat')].find(row => row.title === 'Persist quota history').querySelector('[data-project-avatar]')`;
-  const button = (label) => `[...document.querySelectorAll('[data-project-tip] button')].find(b => b.textContent === ${JSON.stringify(label)})`;
+  const button = (label) => `[...document.querySelectorAll('[data-project-tip] button')].find(b => b.textContent === ${js(label)})`;
   const crop = { x: 0, y: 0, width: 720, height: 420 };
   const paused = async (source) => { await run(source); await sleep(280); };
   const click = (label) => paused(`${button(label)}.click()`);
