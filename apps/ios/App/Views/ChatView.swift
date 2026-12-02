@@ -1323,8 +1323,13 @@ struct Composer: View {
                 // "Hide keyboard" action is on the text view itself.
                 MarkdownComposerField(text: $text, focused: $focused,
                                       placeholder: chat.isImageChat ? (images.isEmpty ? "Describe an image to generate" : "Describe the change") : chat.running ? "Queue a follow-up" : "Message",
-                                      onPasteImages: pasteImages, boxed: false)
+                                      onPasteImages: pasteImages, boxed: false, privacyMarks: chat.privacyMarks)
                     .padding(.horizontal, 12).padding(.top, 10)
+                    // Privacy Shield's marks, asked of the computer once typing pauses (decision 0137).
+                    .task(id: text) {
+                        guard (try? await Task.sleep(for: .milliseconds(500))) != nil else { return }
+                        await chat.previewPrivacy(text)
+                    }
                 HStack(alignment: .center, spacing: 4) {
                     Menu {
                         // As on the desktop: another agent or a terminal beside this one, or a photo for this message.

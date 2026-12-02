@@ -351,6 +351,40 @@ public final class ChatModel {
     }
     private var readingContext = false
 
+    /// Privacy Shield's marks for the draft (decision 0137, #2600): the values the
+    /// computer will replace before a cloud model reads them. Empty while the shield is
+    /// off, the model is local, or the computer is too old to answer.
+    public private(set) var privacyMarks: [PrivacyMark] = []
+    /// Whether the shield covers this chat, asked with an empty draft, for the model and
+    /// shield setting in `key`: a draft leaves the phone only when it would be shielded.
+    private var shieldProbe: (key: String, shields: Bool)?
+
+    /// Called a moment after the draft stops changing (the composer waits).
+    public func previewPrivacy(_ draft: String) async {
+        guard !isImageChat, !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              (draft as NSString).length <= PrivacyChannels.draftChars, let r = try? store.remote() else {
+            if !privacyMarks.isEmpty { privacyMarks = [] }
+            return
+        }
+        let key = "\(providerId ?? "")|\(modelId ?? "")|\(runOptions["privacy"].map { "\($0)" } ?? "")"
+        if shieldProbe?.key != key {
+            let probe = try? await r.call(PrivacyChannels.preview, [.string(sessionId), .string("")])
+            shieldProbe = (key, PrivacyPreview.from(probe)?.shields == true)
+        }
+        guard shieldProbe?.shields == true else {
+            if !privacyMarks.isEmpty { privacyMarks = [] }
+            return
+        }
+        guard let raw = try? await r.call(PrivacyChannels.preview, [.string(sessionId), .string(draft)]),
+              let preview = PrivacyPreview.from(raw) else { return }
+        if preview.marks != privacyMarks { privacyMarks = preview.marks }
+    }
+
+    /// The draft was sent or cleared: no marks until the next one.
+    public func clearPrivacyMarks() {
+        if !privacyMarks.isEmpty { privacyMarks = [] }
+    }
+
     private func loadContext(unless running: Bool) async {
         if !running { await loadContext() }
     }
