@@ -271,7 +271,7 @@ def nekko_api(channel: str, *args) -> object:
     req = urllib.request.Request(f"{env['NEKKO_URL']}/api/{channel}", data=json.dumps({"args": list(args)}).encode(),
                                  headers={"Content-Type": "application/json",
                                           "Authorization": f"Bearer {env['NEKKO_TOKEN']}"})
-    with urllib.request.urlopen(req, timeout=60) as r:
+    with urllib.request.urlopen(req, timeout=900) as r:
         return json.loads(r.read() or b"null")
 
 
@@ -296,7 +296,11 @@ def load_nekko(model: str, variant: str = "nekko") -> Endpoint:
             return ep
         preset = choice["preset"]
     nekko_api("engine:saveModelPreset", m["nekko"], preset)
-    nekko("local", "load", m["nekko"], "--ctx", str(CTX), "--ttl", "14400", timeout=900)
+    # `nekko-agent local load` sends only its own flags (context, ttl), not the saved
+    # preset, so load through the API with the preset's settings in the same request.
+    res = nekko_api("engine:load", m["nekko"], {**preset, "contextTokens": CTX, "ttlSeconds": 14400})
+    if isinstance(res, dict) and res.get("ok") is False:
+        raise RuntimeError(f"Nekko could not load {m['nekko']}: {res.get('message')}")
     return Endpoint(variant, f"http://127.0.0.1:{NEKKO_ENGINE_PORT}/v1", m["nekko"], "nekko-engine")
 
 
