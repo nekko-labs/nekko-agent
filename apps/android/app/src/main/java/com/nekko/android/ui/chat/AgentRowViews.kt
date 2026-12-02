@@ -102,7 +102,7 @@ private val ROW = 36.dp
 
 /** The desktop's running dots: three dots in a fixed box, so the text beside them never moves. */
 @Composable
-fun RunningDots(color: Color = Nekko.palette.running) {
+fun RunningDots(color: Color = Nekko.palette.success) {
     val t = rememberInfiniteTransition(label = "dots")
     Row(Modifier.size(MARK).clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
         repeat(3) { i ->

@@ -111,20 +111,34 @@ final class PaletteTests: XCTestCase {
             return ch(16) | ch(8) | ch(0)
         }
         let light = [0xFBFBFD, 0xFFFFFF, 0xF2F2F7, wash(0xFBFBFD, 0x5A2352, AppBackdrop.lightWash)]
-        let dark = [0x0C0C11, 0x16161C, 0x20202A, wash(0x0C0C11, 0xC084B5, AppBackdrop.darkWash)]
+        let dark = [0x0B0C14, 0x14151F, 0x1D1F2C, wash(0x0B0C14, 0xC084B5, AppBackdrop.darkWash)]
         for bg in light {
-            for ink in [0x17171D, 0x52525E, 0x5E5E6A, 0x5A2352, 0xB42318, 0x875709, 0x1D4ED8, 0x1A7043] {
+            for ink in [0x17171D, 0x52525E, 0x5E5E6A, 0x5A2352, 0xB23A2D, 0x8A5A0C, 0xA84C0A, 0x1F6680, 0x226F49] {
                 XCTAssertGreaterThanOrEqual(Palette.contrast(ink, bg), 4.5, String(format: "%06X on %06X", ink, bg))
             }
         }
         for bg in dark {
-            for ink in [0xECEAF3, 0xA3A1B0, 0x8E8E9B, 0xC084B5, 0xEF6A5B, 0xE3A446, 0x60A5FA, 0x4CC38A] {
+            for ink in [0xEAEAF4, 0xA3A4B6, 0x87899B, 0xC084B5, 0xEF6A5D, 0xE0A44A, 0xF58A3A, 0x6BB8D4, 0x4EC98A] {
                 XCTAssertGreaterThanOrEqual(Palette.contrast(ink, bg), 4.5, String(format: "%06X on %06X", ink, bg))
             }
         }
         // Button labels on the default accents.
         XCTAssertGreaterThanOrEqual(Palette.contrast(0xFFFFFF, 0x5A2352), 4.5)
         XCTAssertGreaterThanOrEqual(Palette.contrast(0x0C0C11, 0xC084B5), 4.5)
+    }
+
+    func testDarkIsDuskWithPetrolInfo() {
+        // docs/design-system.md: the base Dark look is Dusk, info is Petrol, watching is neutral.
+        func hex(_ c: Color) -> Int {
+            let r = UIColor(c).cgColor.components ?? []
+            return Int((r[0] * 255).rounded()) << 16 | Int((r[1] * 255).rounded()) << 8 | Int((r[2] * 255).rounded())
+        }
+        let dark = Palette.make(dark: true, accent: nil, preset: ThemePreset.find("dark"))
+        XCTAssertEqual([dark.paper, dark.surface2, dark.line].map(hex), [0x0B0C14, 0x1D1F2C, 0x252735])
+        XCTAssertEqual(hex(dark.info), 0x6BB8D4)
+        XCTAssertEqual(hex(Palette.make(dark: false, accent: nil).info), 0x1F6680)
+        XCTAssertEqual(hex(dark.neutral), 0x8A8F98)
+        XCTAssertEqual(hex(dark.attention), 0xF58A3A)
     }
 }
 

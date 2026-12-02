@@ -88,7 +88,7 @@ struct ComputersView: View {
     private func dot(_ state: RelayState) -> Color {
         switch state {
         case .online: return palette.success
-        case .connecting: return palette.running
+        case .connecting: return palette.info
         case .offline: return palette.warning
         case .denied: return palette.danger
         case .idle: return palette.inkFaint
@@ -192,7 +192,7 @@ struct ComputerAvatarRow: View {
     private func dot(_ state: RelayState) -> Color {
         switch state {
         case .online: return palette.success
-        case .connecting: return palette.running
+        case .connecting: return palette.info
         case .offline: return palette.warning
         case .denied: return palette.danger
         case .idle: return palette.inkFaint
