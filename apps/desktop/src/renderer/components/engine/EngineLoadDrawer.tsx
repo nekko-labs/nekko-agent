@@ -201,6 +201,7 @@ export function EngineLoadDrawer({
   const sessions = sessionsOf(params);
   const ctxIndex = Math.max(0, stops.indexOf(nearest(stops, perSession)));
   const recommendedIndex = recommendedContext === undefined ? -1 : stops.indexOf(recommendedContext);
+  const showRecommendationTick = recommendedIndex >= 0 && recommendedIndex !== ctxIndex;
   const stopPosition = (index: number) => `${100 * index / Math.max(1, stops.length - 1)}%`;
   const setContext = (perSessionTokens: number) => {
     patch({ contextTokens: perSessionTokens * sessions }, split === 'coding' ? 'custom' : split);
@@ -270,9 +271,9 @@ export function EngineLoadDrawer({
           </div>
         </div>
         <div className="model-context-range" style={{ '--context-stop': stopPosition(ctxIndex),
-          '--context-recommended': recommendedIndex >= 0 ? stopPosition(recommendedIndex) : undefined } as CSSProperties}>
+          '--context-recommended': showRecommendationTick ? stopPosition(recommendedIndex) : undefined } as CSSProperties}>
           <div className="model-context-range__track" aria-hidden="true"><i /><i /><i />
-            {recommendedIndex >= 0 && <span className="model-context-range__marker" />}
+            {showRecommendationTick && <span className="model-context-range__marker" />}
           </div>
           <input id={contextId} type="range" min={0} max={stops.length - 1} step={1} value={ctxIndex}
             disabled={stops.length === 1} aria-valuetext={`${formatTokens(perSession)} tokens per session`}
@@ -282,7 +283,7 @@ export function EngineLoadDrawer({
         <div className="flex flex-wrap justify-between gap-x-2 gap-y-1 text-2xs text-ink-faint">
           <span>{formatTokens(stops[0])}</span>
           {recommendedIndex >= 0 && <span id={`${contextId}-recommendation`} data-context-recommendation className="text-accent">
-            <span aria-hidden="true">◆ </span>Recommended: {formatTokens(recommendedContext!)}
+            Recommended: {formatTokens(recommendedContext!)}
           </span>}
           <span>{formatTokens(stops[stops.length - 1])}{model.maxContext ? ' (model max)' : ''}</span>
         </div>
