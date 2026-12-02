@@ -50,7 +50,20 @@ app.whenReady().then(async () => {
     win.setContentSize(1200, 900); await run("document.documentElement.dataset.theme='light'");
     await type('/');
     await check('empty draft opens the menu', `!!document.querySelector('${MENU}')`);
+    const arrow = async keyCode => {
+      for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode });
+      await sleep(120);
+    };
+    const selectedGroup = `document.querySelector('${MENU} [aria-selected=true]')?.closest('[role=group]')?.getAttribute('aria-label')`;
+    await check('slash starts in Skills', `${selectedGroup} === 'Skills'`);
+    await arrow('Right');
+    await capture('right-light-1200');
     if (version === 'after') {
+      await check('Right selects Saved prompts', `${selectedGroup} === 'Saved prompts'`);
+      await arrow('Left');
+      await check('Left returns to Skills', `${selectedGroup} === 'Skills'`);
+      await arrow('Left');
+      await check('Left exits to the unchanged editor', `!document.querySelector('${MENU}') && document.activeElement.matches('${EDITOR}') && document.activeElement.value === '/' && document.activeElement.selectionStart === 1`);
       await type('Help me with this /');
       await check('slash after text opens the menu', `!!document.querySelector('${MENU}')`);
       await win.webContents.insertText('pl'); await sleep(300);
