@@ -8,6 +8,9 @@ const noop = () => () => {};
 const query = new URLSearchParams(location.search);
 const light = query.get('theme') === 'light';
 const plain = query.has('plain');
+const receiving = query.has('receiving');
+const legacyWindow = query.has('legacy');
+const updates = new Set<() => void>();
 const view = query.get('view') ?? 'panel';
 const WORKING = ['b1', 'b2', 'b3', 'k2'];
 const NO_GIT = new Set(['d4', 'w2']);
@@ -25,11 +28,30 @@ localStorage.setItem('nekko.agentPanelView', JSON.stringify({ groupBy: 'status',
 localStorage.setItem('nekko.wsSidebarWidth', '380');
 // Group ids, so a chat stores the id and a rename changes nothing else.
 const FRONT = 'g_frontend01', API = 'g_apiteam001', DOCS = 'g_docsgroup1', REVIEW = 'g_review0001', DOT = 'g_unnamed001', RELEASE = 'g_release001';
-if (!plain) {
-  localStorage.setItem('nekko.chatGroups', JSON.stringify([
-    { id: DOCS, name: 'Docs', color: 0 }, { id: REVIEW, name: 'Design review', color: '#b84fd6' }, { id: FRONT, name: 'Frontend fixes', color: 3 },
-    { id: API, name: 'API', color: 1 }, { id: DOT, color: 4 }, ...(view === 'composer' ? [{ id: RELEASE, name: 'Release prep', color: 5 }] : []),
-  ]));
+type Definition = { id: string; name?: string; color: number | string };
+const definitions: Definition[] = [
+  { id: DOCS, name: 'Docs', color: 0 }, { id: REVIEW, name: 'Design review', color: '#b84fd6' }, { id: FRONT, name: 'Frontend fixes', color: 3 },
+  { id: API, name: 'API', color: 1 }, { id: DOT, color: 4 }, ...(view === 'composer' ? [{ id: RELEASE, name: 'Release prep', color: 5 }] : []),
+];
+const cloud = new Map((receiving ? definitions : []).map(d => [d.id, d]));
+const mock = window.nekko as any;
+mock.chatGroupsList = async () => [...cloud.values()];
+mock.chatGroupsChange = async (change: { import?: Definition[]; upsert?: Definition[]; remove?: string[] }) => {
+  (window as any).groupCatalogChanges.push(change);
+  for (const group of change.import ?? []) if (!cloud.has(group.id)) cloud.set(group.id, group);
+  for (const group of change.upsert ?? []) cloud.set(group.id, group);
+  for (const id of change.remove ?? []) cloud.delete(id);
+  return [...cloud.values()];
+};
+mock.onCloudStatus = (callback: () => void) => { updates.add(callback); return () => updates.delete(callback); };
+(window as any).groupCatalogChanges = [];
+(window as any).renameGroupFromCloud = () => {
+  cloud.set(FRONT, { id: FRONT, name: 'Frontend maintenance', color: '#744cbb' });
+  updates.forEach(callback => callback());
+};
+localStorage.removeItem('nekko.chatGroupsImported');
+if (!plain && !receiving) {
+  localStorage.setItem('nekko.chatGroups', JSON.stringify(definitions));
   localStorage.setItem('nekko.chatGroupColors', JSON.stringify(['#b84fd6', '#2f9bbf', '#d4a017']));
   localStorage.setItem('nekko.chatTags', JSON.stringify(['frontend', 'urgent', 'ui', 'release']));
 } else {
@@ -37,6 +59,7 @@ if (!plain) {
   localStorage.removeItem('nekko.chatGroupColors');
   localStorage.removeItem('nekko.chatTags');
 }
+if (legacyWindow) localStorage.setItem('nekko.chatGroups', JSON.stringify(definitions.map(group => group.id === FRONT ? { ...group, name: 'Old name' } : group)));
 Promise.all([import('react'), import('react-dom/client'), import('../src/renderer/store'), import('../src/renderer/views/WorkspacesView'), import('../src/renderer/components/ChatBreadcrumb'), import('../src/renderer/components/ChatGroupTagControls')]).then(async ([React, { createRoot }, { useStore }, { AgentSidebar }, { ChatBreadcrumb }, { ChatGroupTagButton }]) => {
   await import('@fontsource-variable/geist');
   await import('@fontsource-variable/geist-mono');

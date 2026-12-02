@@ -62,6 +62,8 @@ export interface AskRequest {
   questions: AskQuestion[];
   /** When the agent asked, for "waiting 4m" on a board card. */
   askedAt: number;
+  /** Why a photo would help with the first question. Never required. */
+  photoReason?: string;
   /**
    * A paid cloud clip's choice (#2973): the questions are its length, audio and
    * resolution, and `prices` holds every combination's total, keyed
@@ -80,9 +82,12 @@ export interface AskAnswer {
   labels: string[];
   /** Anything typed instead of, or alongside, the options. */
   note?: string;
+  /** An explicitly submitted PNG or JPEG data URL, for the first question only. */
+  image?: string;
 }
 
 /** Bounds. More than this is an interrogation, not a clarification. */
+export const ASK_PHOTO_MAX_BYTES = 2 * 1024 * 1024; // encoded data URL
 export const ASK_MAX_QUESTIONS = 4;
 export const ASK_MAX_OPTIONS = 5;
 
@@ -128,7 +133,8 @@ export function parseAskRequest(
     });
   }
 
-  return { request: { callId, questions, askedAt: now } };
+  const photoReason = typeof raw.photoReason === 'string' ? raw.photoReason.trim().slice(0, 240) : '';
+  return { request: { callId, questions, askedAt: now, ...(photoReason ? { photoReason } : {}) } };
 }
 
 /** Options as written, as plain strings, or as objects missing a label. */
@@ -190,6 +196,6 @@ export function isAskComplete(request: AskRequest, answers: AskAnswer[]): boolea
   const byId = new Map(answers.map((a) => [a.questionId, a]));
   return request.questions.every((q) => {
     const a = byId.get(q.id);
-    return !!a && (a.labels.length > 0 || !!a.note?.trim());
+    return !!a && (a.labels.length > 0 || !!a.note?.trim() || (q === request.questions[0] && !!request.photoReason && !!a.image));
   });
 }
