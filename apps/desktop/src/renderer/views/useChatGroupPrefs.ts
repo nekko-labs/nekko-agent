@@ -11,6 +11,7 @@ let sharedGroups: DefinedChatGroup[] | undefined;
 const listeners = new Set<(next: DefinedChatGroup[]) => void>();
 
 function publish(groups: DefinedChatGroup[]) {
+  if (!Array.isArray(groups)) throw new Error('Invalid chat group catalog');
   sharedGroups = groups;
   listeners.forEach((listener) => listener(groups));
 }
@@ -32,9 +33,9 @@ async function readCatalog() {
   const legacy = readLegacyGroups();
   if (legacy.length) {
     const groups = await window.nekko.chatGroupsChange({ import: legacy.map(syncDefinition) });
+    publish(groups);
     // Set only after the daemon acknowledged the import. Never copy remote definitions to this key.
     try { localStorage.setItem(IMPORTED, '1'); } catch { /* importing again is safe */ }
-    publish(groups);
   } else {
     publish(await window.nekko.chatGroupsList());
   }
