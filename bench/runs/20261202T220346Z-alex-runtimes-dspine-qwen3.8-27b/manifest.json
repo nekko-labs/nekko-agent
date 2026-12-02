@@ -1,0 +1,1141 @@
+{
+  "kind": "alex-runtimes",
+  "started": "20261202T220346Z",
+  "model": "qwen3.8-27b",
+  "weights": {
+    "file": "C:\\Users\\phili\\.lmstudio\\models\\lmstudio-community\\Qwen3.8-27B-GGUF\\Qwen3.8-27B-Q4_K_M.gguf",
+    "sha256": "e00082f779fa385cee8c68a3ec8833a75778cc87272240b942f74e0b8243e520"
+  },
+  "ctx": 65536,
+  "machine": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "cpu": "AMD64 Family 26 Model 68 Stepping 0, AuthenticAMD",
+    "gpu": "NVIDIA GeForce RTX 5090, 621.40, 32607 MiB"
+  },
+  "versions": {
+    "nekko-agent": "0.10.1004",
+    "nekko-engine": "llama.cpp b12722",
+    "ollama": "ollama version is 0.40.19",
+    "lmstudio-lms": "\u001b[38;5;166m   __   __  ___  ______          ___        _______   ____\u001b[0m",
+    "openclaw": "OpenClaw 2026.11.12 (d8f98b6)",
+    "vllm": "vllm/vllm-openai:v0.34.0",
+    "deepseek-harness": "0.2.2-rc.5"
+  },
+  "scripts": {
+    "commit": "6a4c0b2bdbec0799231bfad5d64296041ff48ab8",
+    "dirty": false
+  },
+  "llama_benchy": {
+    "source": "git+https://github.com/alexziskind1/llama-benchy@ba30ceebde4a51be48020f6aaa28f245c558376a",
+    "book_url": "https://gutenberg.pglaf.org/1/6/6/1661/1661-0.txt",
+    "pp": [
+      2048
+    ],
+    "tg": [
+      32,
+      128
+    ],
+    "runs": 5,
+    "latency_mode": "generation"
+  },
+  "fixed_prompt": {
+    "prompt": "Write a short paragraph about why concurrency helps throughput.",
+    "max_tokens": 128,
+    "temperature": 0.2,
+    "runs": 5,
+    "warmup": 1
+  },
+  "runtimes": {
+    "nekko": {
+      "endpoint": {
+        "runtime": "nekko",
+        "base_url": "http://127.0.0.1:11600/v1",
+        "model_id": "lmstudio/lmstudio-community/Qwen3.8-27B-GGUF/Qwen3.8-27B-Q4_K_M",
+        "nekko_provider": "nekko-engine"
+      },
+      "state": {
+        "gpu_used_mib_before_load": 2347,
+        "gpu_used_mib_after_load": 25079,
+        "gpu_processes": [
+          "2996, C:\\Windows\\System32\\dwm.exe, [N/A]",
+          "14284, C:\\Program Files\\Lian-Li\\L-Connect 3\\CefSharp.BrowserSubprocess.exe, [N/A]",
+          "15968, C:\\Windows\\SystemApps\\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\\CrossDeviceResume.exe, [N/A]",
+          "15608, C:\\Windows\\explorer.exe, [N/A]",
+          "16860, C:\\Windows\\SystemApps\\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\\StartMenuExperienceHost.exe, [N/A]",
+          "16836, C:\\Windows\\SystemApps\\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\\SearchHost.exe, [N/A]",
+          "20200, C:\\Program Files (x86)\\Microsoft\\EdgeWebView\\Application\\158.0.4370.45\\msedgewebview2.exe, [N/A]",
+          "22144, C:\\Program Files\\NVIDIA Corporation\\NVIDIA App\\CEF\\NVIDIA Overlay.exe, [N/A]",
+          "16108, C:\\Program Files\\Lian-Li\\L-Connect 3\\CefSharp.BrowserSubprocess.exe, [N/A]",
+          "24680, C:\\Users\\phili\\AppData\\Local\\Discord\\app-1.0.9270\\Discord.exe, [N/A]",
+          "26284, C:\\Windows\\SystemApps\\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\\TextInputHost.exe, [N/A]",
+          "29272, C:\\Program Files\\WindowsApps\\Microsoft.YourPhone_1.26101.118.0_x64__8wekyb3d8bbwe\\PhoneExperienceHost.exe, [N/A]",
+          "25124, C:\\Program Files\\GamingIntelligence\\OSDPopupHandler.exe, [N/A]",
+          "15000, C:\\Program Files\\Lian-Li\\L-Connect 3\\L-Connect 3.exe, [N/A]",
+          "15680, C:\\Program Files\\GamingIntelligence\\GamingIntelligence.exe, [N/A]",
+          "14868, C:\\Program Files\\Okta\\Okta Verify\\OktaVerify.exe, [N/A]",
+          "30492, C:\\Program Files\\KANALI\\KANALI.exe, [N/A]",
+          "13140, C:\\Program Files (x86)\\Steam\\bin\\cef\\cef.win64\\steamwebhelper.exe, [N/A]",
+          "26148, C:\\Program Files (x86)\\Steam\\steam.exe, [N/A]",
+          "30824, C:\\Program Files\\NordVPN\\NordVPN.exe, [N/A]",
+          "10780, C:\\Program Files\\Docker\\Docker\\frontend\\Docker Desktop.exe, [N/A]",
+          "37768, C:\\Program Files\\Cryptomator\\Cryptomator.exe, [N/A]",
+          "3052, C:\\Program Files\\WindowsApps\\Microsoft.WindowsTerminal_1.25.3131.0_x64__8wekyb3d8bbwe\\WindowsTerminal.exe, [N/A]",
+          "19104, C:\\Windows\\SystemApps\\ShellExperienceHost_cw5n1h2txyewy\\ShellExperienceHost.exe, [N/A]",
+          "17392, C:\\Program Files\\WindowsApps\\Microsoft.ScreenSketch_11.2609.15.0_x64__8wekyb3d8bbwe\\SnippingTool\\SnippingTool.exe, [N/A]",
+          "19436, C:\\Users\\phili\\AppData\\Local\\Programs\\LM Studio\\LM Studio.exe, [N/A]",
+          "39368, C:\\Program Files\\Common Files\\Adobe\\Adobe OS Extension\\AdobeNotificationClient.exe, [N/A]",
+          "38396, C:\\Windows\\System32\\ApplicationFrameHost.exe, [N/A]",
+          "13148, C:\\Windows\\ImmersiveControlPanel\\SystemSettings.exe, [N/A]",
+          "31644, C:\\Windows\\System32\\ShellHost.exe, [N/A]",
+          "41844, C:\\Program Files\\WindowsApps\\Microsoft.ScreenSketch_11.2609.15.0_x64__8wekyb3d8bbwe\\SnippingTool\\SnippingTool.exe, [N/A]",
+          "37988, C:\\Users\\phili\\code\\nekko-agent\\apps\\desktop\\.dev-runtime\\45.0.0-win\\Nekko Agent.exe, [N/A]",
+          "47648, C:\\Program Files (x86)\\Microsoft\\EdgeWebView\\Application\\158.0.4370.45\\msedgewebview2.exe, [N/A]",
+          "42252, C:\\Program Files\\WindowsApps\\Microsoft.MicrosoftStickyNotes_6.1.4.0_x64__8wekyb3d8bbwe\\Microsoft.Notes.exe, [N/A]",
+          "14884, C:\\Program Files\\NVIDIA Corporation\\NVIDIA App\\CEF\\NVIDIA Overlay.exe, [N/A]",
+          "33712, C:\\Program Files (x86)\\Microsoft\\EdgeWebView\\Application\\158.0.4370.45\\msedgewebview2.exe, [N/A]",
+          "8656, C:\\Users\\phili\\code\\nekko-agent\\.scratch\\bench-daemon\\data\\engine\\win-x64-cuda\\llama-server.exe, [N/A]"
+        ],
+        "load_seconds": 7.6,
+        "gpu_used_mib_end": 25415
+      },
+      "llama_benchy_exit": 0,
+      "llama_benchy": [
+        {
+          "pp": 2048,
+          "tg": 32,
+          "pp_tps": 3635.5835744641577,
+          "pp_tps_std": 63.337053618946115,
+          "tg_tps": 123.60877289064044,
+          "tg_tps_std": 6.725400210051427,
+          "ttft_ms": 678.5209800000302
+        },
+        {
+          "pp": 2048,
+          "tg": 128,
+          "pp_tps": 3205.328779301376,
+          "pp_tps_std": 996.5177472735422,
+          "tg_tps": 118.66226155998235,
+          "tg_tps_std": 8.196618043157658,
+          "ttft_ms": 893.5864600003697
+        }
+      ],
+      "chat": {
+        "ttft_ms": {
+          "mean": 162.9,
+          "std": 14.94,
+          "min": 144.8,
+          "max": 181.4,
+          "n": 3
+        },
+        "decode_tps": {
+          "mean": 143.61,
+          "std": 4.53,
+          "min": 138.06,
+          "max": 149.16,
+          "n": 3
+        },
+        "e2e_s": {
+          "mean": 0.99,
+          "std": 0.05,
+          "min": 0.93,
+          "max": 1.05,
+          "n": 3
+        }
+      },
+      "fixed_prompt": {
+        "ttft_ms": {
+          "mean": 126.28,
+          "std": 24.58,
+          "min": 103.7,
+          "max": 173.9,
+          "n": 5
+        },
+        "decode_tps": {
+          "mean": 149.0,
+          "std": 35.24,
+          "min": 109.08,
+          "max": 208.34,
+          "n": 5
+        },
+        "e2e_s": {
+          "mean": 0.93,
+          "std": 0.15,
+          "min": 0.72,
+          "max": 1.18,
+          "n": 5
+        },
+        "decode_tps_cold": 208.34
+      },
+      "code_edit": {
+        "ttft_ms": {
+          "mean": 1136.03,
+          "std": 96.35,
+          "min": 1006.4,
+          "max": 1237.2,
+          "n": 3
+        },
+        "decode_tps": {
+          "mean": 722.77,
+          "std": 95.67,
+          "min": 596.2,
+          "max": 827.45,
+          "n": 3
+        },
+        "e2e_s": {
+          "mean": 6.11,
+          "std": 0.47,
+          "min": 5.47,
+          "max": 6.59,
+          "n": 3
+        },
+        "completion_tokens": {
+          "mean": 3531.33,
+          "std": 166.24,
+          "min": 3313,
+          "max": 3716,
+          "n": 3
+        },
+        "shas": [
+          "94ce912a4f1392ac",
+          "e3a022fee515f2f3",
+          "cec8fd953184c63e"
+        ]
+      }
+    },
+    "nekko-dflash2": {
+      "endpoint": {
+        "runtime": "nekko-dflash2",
+        "base_url": "http://127.0.0.1:11600/v1",
+        "model_id": "lmstudio/lmstudio-community/Qwen3.8-27B-GGUF/Qwen3.8-27B-Q4_K_M",
+        "nekko_provider": "nekko-engine"
+      },
+      "state": {
+        "gpu_used_mib_before_load": 2327,
+        "gpu_used_mib_after_load": 27917,
+        "gpu_processes": [
+          "2996, C:\\Windows\\System32\\dwm.exe, [N/A]",
+          "14284, C:\\Program Files\\Lian-Li\\L-Connect 3\\CefSharp.BrowserSubprocess.exe, [N/A]",
+          "15968, C:\\Windows\\SystemApps\\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\\CrossDeviceResume.exe, [N/A]",
+          "15608, C:\\Windows\\explorer.exe, [N/A]",
+          "16860, C:\\Windows\\SystemApps\\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\\StartMenuExperienceHost.exe, [N/A]",
+          "16836, C:\\Windows\\SystemApps\\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\\SearchHost.exe, [N/A]",
+          "20200, C:\\Program Files (x86)\\Microsoft\\EdgeWebView\\Application\\158.0.4370.45\\msedgewebview2.exe, [N/A]",
+          "22144, C:\\Program Files\\NVIDIA Corporation\\NVIDIA App\\CEF\\NVIDIA Overlay.exe, [N/A]",
+          "16108, C:\\Program Files\\Lian-Li\\L-Connect 3\\CefSharp.BrowserSubprocess.exe, [N/A]",
+          "24680, C:\\Users\\phili\\AppData\\Local\\Discord\\app-1.0.9270\\Discord.exe, [N/A]",
+          "26284, C:\\Windows\\SystemApps\\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\\TextInputHost.exe, [N/A]",
+          "29272, C:\\Program Files\\WindowsApps\\Microsoft.YourPhone_1.26101.118.0_x64__8wekyb3d8bbwe\\PhoneExperienceHost.exe, [N/A]",
+          "25124, C:\\Program Files\\GamingIntelligence\\OSDPopupHandler.exe, [N/A]",
+          "15000, C:\\Program Files\\Lian-Li\\L-Connect 3\\L-Connect 3.exe, [N/A]",
+          "15680, C:\\Program Files\\GamingIntelligence\\GamingIntelligence.exe, [N/A]",
+          "14868, C:\\Program Files\\Okta\\Okta Verify\\OktaVerify.exe, [N/A]",
+          "30492, C:\\Program Files\\KANALI\\KANALI.exe, [N/A]",
+          "13140, C:\\Program Files (x86)\\Steam\\bin\\cef\\cef.win64\\steamwebhelper.exe, [N/A]",
+          "26148, C:\\Program Files (x86)\\Steam\\steam.exe, [N/A]",
+          "30824, C:\\Program Files\\NordVPN\\NordVPN.exe, [N/A]",
+          "10780, C:\\Program Files\\Docker\\Docker\\frontend\\Docker Desktop.exe, [N/A]",
+          "37768, C:\\Program Files\\Cryptomator\\Cryptomator.exe, [N/A]",
+          "3052, C:\\Program Files\\WindowsApps\\Microsoft.WindowsTerminal_1.25.3131.0_x64__8wekyb3d8bbwe\\WindowsTerminal.exe, [N/A]",
+          "19104, C:\\Windows\\SystemApps\\ShellExperienceHost_cw5n1h2txyewy\\ShellExperienceHost.exe, [N/A]",
+          "17392, C:\\Program Files\\WindowsApps\\Microsoft.ScreenSketch_11.2609.15.0_x64__8wekyb3d8bbwe\\SnippingTool\\SnippingTool.exe, [N/A]",
+          "19436, C:\\Users\\phili\\AppData\\Local\\Programs\\LM Studio\\LM Studio.exe, [N/A]",
+          "39368, C:\\Program Files\\Common Files\\Adobe\\Adobe OS Extension\\AdobeNotificationClient.exe, [N/A]",
+          "38396, C:\\Windows\\System32\\ApplicationFrameHost.exe, [N/A]",
+          "13148, C:\\Windows\\ImmersiveControlPanel\\SystemSettings.exe, [N/A]",
+          "31644, C:\\Windows\\System32\\ShellHost.exe, [N/A]",
+          "41844, C:\\Program Files\\WindowsApps\\Microsoft.ScreenSketch_11.2609.15.0_x64__8wekyb3d8bbwe\\SnippingTool\\SnippingTool.exe, [N/A]",
+          "37988, C:\\Users\\phili\\code\\nekko-agent\\apps\\desktop\\.dev-runtime\\45.0.0-win\\Nekko Agent.exe, [N/A]",
+          "47648, C:\\Program Files (x86)\\Microsoft\\EdgeWebView\\Application\\158.0.4370.45\\msedgewebview2.exe, [N/A]",
+          "42252, C:\\Program Files\\WindowsApps\\Microsoft.MicrosoftStickyNotes_6.1.4.0_x64__8wekyb3d8bbwe\\Microsoft.Notes.exe, [N/A]",
+          "14884, C:\\Program Files\\NVIDIA Corporation\\NVIDIA App\\CEF\\NVIDIA Overlay.exe, [N/A]",
+          "33712, C:\\Program Files (x86)\\Microsoft\\EdgeWebView\\Application\\158.0.4370.45\\msedgewebview2.exe, [N/A]",
+          "46972, C:\\Users\\phili\\code\\nekko-agent\\.scratch\\bench-daemon\\data\\engine\\win-x64-cuda\\llama-server.exe, [N/A]"
+        ],
+        "load_seconds": 6.4,
+        "gpu_used_mib_end": 27914
+      },
+      "llama_benchy_exit": 0,
+      "llama_benchy": [
+        {
+          "pp": 2048,
+          "tg": 32,
+          "pp_tps": 3257.3558412168195,
+          "pp_tps_std": 221.4085165452611,
+          "tg_tps": 125.59522713584242,
+          "tg_tps_std": 11.830184487573417,
+          "ttft_ms": 721.502520001377
+        },
+        {
+          "pp": 2048,
+          "tg": 128,
+          "pp_tps": 3175.1699589738996,
+          "pp_tps_std": 145.4938338986468,
+          "tg_tps": 123.5966003224568,
+          "tg_tps_std": 9.37252712895585,
+          "ttft_ms": 736.1327000005986
+        }
+      ],
+      "chat": {
+        "ttft_ms": {
+          "mean": 183.6,
+          "std": 2.91,
+          "min": 179.5,
+          "max": 185.9,
+          "n": 3
+        },
+        "decode_tps": {
+          "mean": 154.34,
+          "std": 9.69,
+          "min": 144.54,
+          "max": 167.54,
+          "n": 3
+        },
+        "e2e_s": {
+          "mean": 0.95,
+          "std": 0.02,
+          "min": 0.93,
+          "max": 0.97,
+          "n": 3
+        }
+      },
+      "fixed_prompt": {
+        "ttft_ms": {
+          "mean": 155.2,
+          "std": 41.58,
+          "min": 105.7,
+          "max": 213.7,
+          "n": 5
+        },
+        "decode_tps": {
+          "mean": 271.18,
+          "std": 114.77,
+          "min": 193.44,
+          "max": 499.7,
+          "n": 5
+        },
+        "e2e_s": {
+          "mean": 0.63,
+          "std": 0.16,
+          "min": 0.33,
+          "max": 0.8,
+          "n": 5
+        },
+        "decode_tps_cold": 222.6
+      },
+      "code_edit": {
+        "ttft_ms": {
+          "mean": 1135.73,
+          "std": 87.26,
+          "min": 1016.8,
+          "max": 1223.7,
+          "n": 3
+        },
+        "decode_tps": {
+          "mean": 788.18,
+          "std": 101.24,
+          "min": 652.5,
+          "max": 895.63,
+          "n": 3
+        },
+        "e2e_s": {
+          "mean": 5.69,
+          "std": 0.41,
+          "min": 5.15,
+          "max": 6.12,
+          "n": 3
+        },
+        "completion_tokens": {
+          "mean": 3531.33,
+          "std": 166.24,
+          "min": 3313,
+          "max": 3716,
+          "n": 3
+        },
+        "shas": [
+          "94ce912a4f1392ac",
+          "e3a022fee515f2f3",
+          "cec8fd953184c63e"
+        ]
+      }
+    },
+    "nekko-opt": {
+      "endpoint": {
+        "runtime": "nekko-opt",
+        "base_url": "http://127.0.0.1:8090/v1",
+        "model_id": "bench-qwen3.8-27b-q4km",
+        "nekko_provider": "bench-llama-server"
+      },
+      "state": {
+        "gpu_used_mib_before_load": 2159,
+        "gpu_used_mib_after_load": 28543,
+        "gpu_processes": [
+          "2996, C:\\Windows\\System32\\dwm.exe, [N/A]",
+          "14284, C:\\Program Files\\Lian-Li\\L-Connect 3\\CefSharp.BrowserSubprocess.exe, [N/A]",
+          "15968, C:\\Windows\\SystemApps\\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\\CrossDeviceResume.exe, [N/A]",
+          "15608, C:\\Windows\\explorer.exe, [N/A]",
+          "16860, C:\\Windows\\SystemApps\\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\\StartMenuExperienceHost.exe, [N/A]",
+          "16836, C:\\Windows\\SystemApps\\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\\SearchHost.exe, [N/A]",
+          "20200, C:\\Program Files (x86)\\Microsoft\\EdgeWebView\\Application\\158.0.4370.45\\msedgewebview2.exe, [N/A]",
+          "22144, C:\\Program Files\\NVIDIA Corporation\\NVIDIA App\\CEF\\NVIDIA Overlay.exe, [N/A]",
+          "16108, C:\\Program Files\\Lian-Li\\L-Connect 3\\CefSharp.BrowserSubprocess.exe, [N/A]",
+          "24680, C:\\Users\\phili\\AppData\\Local\\Discord\\app-1.0.9270\\Discord.exe, [N/A]",
+          "26284, C:\\Windows\\SystemApps\\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\\TextInputHost.exe, [N/A]",
+          "29272, C:\\Program Files\\WindowsApps\\Microsoft.YourPhone_1.26101.118.0_x64__8wekyb3d8bbwe\\PhoneExperienceHost.exe, [N/A]",
+          "25124, C:\\Program Files\\GamingIntelligence\\OSDPopupHandler.exe, [N/A]",
+          "15000, C:\\Program Files\\Lian-Li\\L-Connect 3\\L-Connect 3.exe, [N/A]",
+          "15680, C:\\Program Files\\GamingIntelligence\\GamingIntelligence.exe, [N/A]",
+          "14868, C:\\Program Files\\Okta\\Okta Verify\\OktaVerify.exe, [N/A]",
+          "30492, C:\\Program Files\\KANALI\\KANALI.exe, [N/A]",
+          "13140, C:\\Program Files (x86)\\Steam\\bin\\cef\\cef.win64\\steamwebhelper.exe, [N/A]",
+          "26148, C:\\Program Files (x86)\\Steam\\steam.exe, [N/A]",
+          "30824, C:\\Program Files\\NordVPN\\NordVPN.exe, [N/A]",
+          "10780, C:\\Program Files\\Docker\\Docker\\frontend\\Docker Desktop.exe, [N/A]",
+          "37768, C:\\Program Files\\Cryptomator\\Cryptomator.exe, [N/A]",
+          "3052, C:\\Program Files\\WindowsApps\\Microsoft.WindowsTerminal_1.25.3131.0_x64__8wekyb3d8bbwe\\WindowsTerminal.exe, [N/A]",
+          "19104, C:\\Windows\\SystemApps\\ShellExperienceHost_cw5n1h2txyewy\\ShellExperienceHost.exe, [N/A]",
+          "17392, C:\\Program Files\\WindowsApps\\Microsoft.ScreenSketch_11.2609.15.0_x64__8wekyb3d8bbwe\\SnippingTool\\SnippingTool.exe, [N/A]",
+          "19436, C:\\Users\\phili\\AppData\\Local\\Programs\\LM Studio\\LM Studio.exe, [N/A]",
+          "39368, C:\\Program Files\\Common Files\\Adobe\\Adobe OS Extension\\AdobeNotificationClient.exe, [N/A]",
+          "38396, C:\\Windows\\System32\\ApplicationFrameHost.exe, [N/A]",
+          "13148, C:\\Windows\\ImmersiveControlPanel\\SystemSettings.exe, [N/A]",
+          "31644, C:\\Windows\\System32\\ShellHost.exe, [N/A]",
+          "41844, C:\\Program Files\\WindowsApps\\Microsoft.ScreenSketch_11.2609.15.0_x64__8wekyb3d8bbwe\\SnippingTool\\SnippingTool.exe, [N/A]",
+          "37988, C:\\Users\\phili\\code\\nekko-agent\\apps\\desktop\\.dev-runtime\\45.0.0-win\\Nekko Agent.exe, [N/A]",
+          "47648, C:\\Program Files (x86)\\Microsoft\\EdgeWebView\\Application\\158.0.4370.45\\msedgewebview2.exe, [N/A]",
+          "42252, C:\\Program Files\\WindowsApps\\Microsoft.MicrosoftStickyNotes_6.1.4.0_x64__8wekyb3d8bbwe\\Microsoft.Notes.exe, [N/A]",
+          "14884, C:\\Program Files\\NVIDIA Corporation\\NVIDIA App\\CEF\\NVIDIA Overlay.exe, [N/A]",
+          "33712, C:\\Program Files (x86)\\Microsoft\\EdgeWebView\\Application\\158.0.4370.45\\msedgewebview2.exe, [N/A]",
+          "18588, C:\\Users\\phili\\code\\nekko-agent\\.scratch\\bench-daemon\\data\\engine\\win-x64-cuda-b12658\\llama-server.exe, [N/A]"
+        ],
+        "load_seconds": 7.6,
+        "gpu_used_mib_end": 28548
+      },
+      "llama_benchy_exit": 0,
+      "llama_benchy": [
+        {
+          "pp": 2048,
+          "tg": 32,
+          "pp_tps": 3141.5877345971103,
+          "pp_tps_std": 958.5551435074162,
+          "tg_tps": 142.34953154668946,
+          "tg_tps_std": 36.29200237035595,
+          "ttft_ms": 857.7402599999914
+        },
+        {
+          "pp": 2048,
+          "tg": 128,
+          "pp_tps": 3641.043530946513,
+          "pp_tps_std": 82.9013196943647,
+          "tg_tps": 131.5548269546768,
+          "tg_tps_std": 17.761209253635855,
+          "ttft_ms": 642.3876599990763
+        }
+      ],
+      "chat": {
+        "ttft_ms": {
+          "mean": 149.23,
+          "std": 12.07,
+          "min": 140.7,
+          "max": 166.3,
+          "n": 3
+        },
+        "decode_tps": {
+          "mean": 160.57,
+          "std": 13.63,
+          "min": 147.77,
+          "max": 179.45,
+          "n": 3
+        },
+        "e2e_s": {
+          "mean": 0.84,
+          "std": 0.06,
+          "min": 0.75,
+          "max": 0.89,
+          "n": 3
+        }
+      },
+      "fixed_prompt": {
+        "ttft_ms": {
+          "mean": 118.82,
+          "std": 23.06,
+          "min": 102.0,
+          "max": 164.5,
+          "n": 5
+        },
+        "decode_tps": {
+          "mean": 188.74,
+          "std": 27.79,
+          "min": 140.87,
+          "max": 219.33,
+          "n": 5
+        },
+        "e2e_s": {
+          "mean": 0.75,
+          "std": 0.11,
+          "min": 0.65,
+          "max": 0.93,
+          "n": 5
+        },
+        "decode_tps_cold": 212.05
+      },
+      "code_edit": {
+        "ttft_ms": {
+          "mean": 1061.03,
+          "std": 76.28,
+          "min": 956.3,
+          "max": 1135.8,
+          "n": 3
+        },
+        "decode_tps": {
+          "mean": 827.83,
+          "std": 105.32,
+          "min": 685.71,
+          "max": 937.49,
+          "n": 3
+        },
+        "e2e_s": {
+          "mean": 5.4,
+          "std": 0.38,
+          "min": 4.89,
+          "max": 5.81,
+          "n": 3
+        },
+        "completion_tokens": {
+          "mean": 3531.33,
+          "std": 166.24,
+          "min": 3313,
+          "max": 3716,
+          "n": 3
+        },
+        "shas": [
+          "94ce912a4f1392ac",
+          "e3a022fee515f2f3",
+          "cec8fd953184c63e"
+        ]
+      }
+    },
+    "ollama": {
+      "endpoint": {
+        "runtime": "ollama",
+        "base_url": "http://127.0.0.1:11434/v1",
+        "model_id": "bench-qwen3.8-27b-q4km",
+        "nekko_provider": "ollama-local"
+      },
+      "state": {
+        "gpu_used_mib_before_load": 2261,
+        "gpu_used_mib_after_load": 22230,
+        "gpu_processes": [
+          "2996, C:\\Windows\\System32\\dwm.exe, [N/A]",
+          "14284, C:\\Program Files\\Lian-Li\\L-Connect 3\\CefSharp.BrowserSubprocess.exe, [N/A]",
+          "15968, C:\\Windows\\SystemApps\\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\\CrossDeviceResume.exe, [N/A]",
+          "15608, C:\\Windows\\explorer.exe, [N/A]",
+          "16860, C:\\Windows\\SystemApps\\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\\StartMenuExperienceHost.exe, [N/A]",
+          "16836, C:\\Windows\\SystemApps\\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\\SearchHost.exe, [N/A]",
+          "20200, C:\\Program Files (x86)\\Microsoft\\EdgeWebView\\Application\\158.0.4370.45\\msedgewebview2.exe, [N/A]",
+          "22144, C:\\Program Files\\NVIDIA Corporation\\NVIDIA App\\CEF\\NVIDIA Overlay.exe, [N/A]",
+          "16108, C:\\Program Files\\Lian-Li\\L-Connect 3\\CefSharp.BrowserSubprocess.exe, [N/A]",
+          "24680, C:\\Users\\phili\\AppData\\Local\\Discord\\app-1.0.9270\\Discord.exe, [N/A]",
+          "26284, C:\\Windows\\SystemApps\\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\\TextInputHost.exe, [N/A]",
+          "29272, C:\\Program Files\\WindowsApps\\Microsoft.YourPhone_1.26101.118.0_x64__8wekyb3d8bbwe\\PhoneExperienceHost.exe, [N/A]",
+          "25124, C:\\Program Files\\GamingIntelligence\\OSDPopupHandler.exe, [N/A]",
+          "15000, C:\\Program Files\\Lian-Li\\L-Connect 3\\L-Connect 3.exe, [N/A]",
+          "15680, C:\\Program Files\\GamingIntelligence\\GamingIntelligence.exe, [N/A]",
+          "14868, C:\\Program Files\\Okta\\Okta Verify\\OktaVerify.exe, [N/A]",
+          "30492, C:\\Program Files\\KANALI\\KANALI.exe, [N/A]",
+          "13140, C:\\Program Files (x86)\\Steam\\bin\\cef\\cef.win64\\steamwebhelper.exe, [N/A]",
+          "26148, C:\\Program Files (x86)\\Steam\\steam.exe, [N/A]",
+          "30824, C:\\Program Files\\NordVPN\\NordVPN.exe, [N/A]",
+          "10780, C:\\Program Files\\Docker\\Docker\\frontend\\Docker Desktop.exe, [N/A]",
+          "37768, C:\\Program Files\\Cryptomator\\Cryptomator.exe, [N/A]",
+          "3052, C:\\Program Files\\WindowsApps\\Microsoft.WindowsTerminal_1.25.3131.0_x64__8wekyb3d8bbwe\\WindowsTerminal.exe, [N/A]",
+          "19104, C:\\Windows\\SystemApps\\ShellExperienceHost_cw5n1h2txyewy\\ShellExperienceHost.exe, [N/A]",
+          "17392, C:\\Program Files\\WindowsApps\\Microsoft.ScreenSketch_11.2609.15.0_x64__8wekyb3d8bbwe\\SnippingTool\\SnippingTool.exe, [N/A]",
+          "19436, C:\\Users\\phili\\AppData\\Local\\Programs\\LM Studio\\LM Studio.exe, [N/A]",
+          "39368, C:\\Program Files\\Common Files\\Adobe\\Adobe OS Extension\\AdobeNotificationClient.exe, [N/A]",
+          "38396, C:\\Windows\\System32\\ApplicationFrameHost.exe, [N/A]",
+          "13148, C:\\Windows\\ImmersiveControlPanel\\SystemSettings.exe, [N/A]",
+          "31644, C:\\Windows\\System32\\ShellHost.exe, [N/A]",
+          "41844, C:\\Program Files\\WindowsApps\\Microsoft.ScreenSketch_11.2609.15.0_x64__8wekyb3d8bbwe\\SnippingTool\\SnippingTool.exe, [N/A]",
+          "37988, C:\\Users\\phili\\code\\nekko-agent\\apps\\desktop\\.dev-runtime\\45.0.0-win\\Nekko Agent.exe, [N/A]",
+          "47648, C:\\Program Files (x86)\\Microsoft\\EdgeWebView\\Application\\158.0.4370.45\\msedgewebview2.exe, [N/A]",
+          "42252, C:\\Program Files\\WindowsApps\\Microsoft.MicrosoftStickyNotes_6.1.4.0_x64__8wekyb3d8bbwe\\Microsoft.Notes.exe, [N/A]",
+          "14884, C:\\Program Files\\NVIDIA Corporation\\NVIDIA App\\CEF\\NVIDIA Overlay.exe, [N/A]",
+          "33712, C:\\Program Files (x86)\\Microsoft\\EdgeWebView\\Application\\158.0.4370.45\\msedgewebview2.exe, [N/A]",
+          "34896, C:\\Users\\phili\\AppData\\Local\\Programs\\Ollama\\lib\\ollama\\llama-server.exe, [N/A]"
+        ],
+        "load_seconds": 7.1,
+        "gpu_used_mib_end": 22218
+      },
+      "llama_benchy_exit": 0,
+      "llama_benchy": [
+        {
+          "pp": 2048,
+          "tg": 32,
+          "pp_tps": 3343.103123837551,
+          "pp_tps_std": 58.93171238747128,
+          "tg_tps": 72.81718288963218,
+          "tg_tps_std": 0.7625174923912812,
+          "ttft_ms": 723.3830800003489
+        },
+        {
+          "pp": 2048,
+          "tg": 128,
+          "pp_tps": 3328.1692703731264,
+          "pp_tps_std": 76.11702508169063,
+          "tg_tps": 74.07980317215547,
+          "tg_tps_std": 0.27492387735628027,
+          "ttft_ms": 726.2700200008112
+        }
+      ],
+      "chat": {
+        "ttft_ms": {
+          "mean": 191.3,
+          "std": 44.36,
+          "min": 129.7,
+          "max": 232.4,
+          "n": 3
+        },
+        "decode_tps": {
+          "mean": 74.82,
+          "std": 0.52,
+          "min": 74.24,
+          "max": 75.51,
+          "n": 3
+        },
+        "e2e_s": {
+          "mean": 1.84,
+          "std": 0.09,
+          "min": 1.72,
+          "max": 1.91,
+          "n": 3
+        }
+      },
+      "fixed_prompt": {
+        "ttft_ms": {
+          "mean": 134.44,
+          "std": 26.86,
+          "min": 94.4,
+          "max": 171.6,
+          "n": 5
+        },
+        "decode_tps": {
+          "mean": 75.24,
+          "std": 0.42,
+          "min": 74.54,
+          "max": 75.85,
+          "n": 5
+        },
+        "e2e_s": {
+          "mean": 1.67,
+          "std": 0.03,
+          "min": 1.64,
+          "max": 1.71,
+          "n": 5
+        },
+        "decode_tps_cold": 74.54
+      },
+      "code_edit": {
+        "ttft_ms": {
+          "mean": 1220.17,
+          "std": 175.75,
+          "min": 974.7,
+          "max": 1376.7,
+          "n": 3
+        },
+        "decode_tps": {
+          "mean": 73.13,
+          "std": 0.05,
+          "min": 73.06,
+          "max": 73.19,
+          "n": 3
+        },
+        "e2e_s": {
+          "mean": 111.87,
+          "std": 2.11,
+          "min": 108.89,
+          "max": 113.49,
+          "n": 3
+        },
+        "completion_tokens": {
+          "mean": 8092.33,
+          "std": 140.95,
+          "min": 7893,
+          "max": 8192,
+          "n": 3
+        },
+        "shas": [
+          "3be687b669ac499b",
+          "9a92f2a4dff05a7f",
+          "2dd9976e2afe104b"
+        ]
+      }
+    },
+    "lmstudio": {
+      "endpoint": {
+        "runtime": "lmstudio",
+        "base_url": "http://127.0.0.1:1338/v1",
+        "model_id": "bench-qwen3.8-27b-q4km",
+        "nekko_provider": "lmstudio-x"
+      },
+      "state": {
+        "gpu_used_mib_before_load": 2175,
+        "gpu_used_mib_after_load": 24065,
+        "gpu_processes": [
+          "2996, C:\\Windows\\System32\\dwm.exe, [N/A]",
+          "14284, C:\\Program Files\\Lian-Li\\L-Connect 3\\CefSharp.BrowserSubprocess.exe, [N/A]",
+          "15968, C:\\Windows\\SystemApps\\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\\CrossDeviceResume.exe, [N/A]",
+          "15608, C:\\Windows\\explorer.exe, [N/A]",
+          "16860, C:\\Windows\\SystemApps\\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\\StartMenuExperienceHost.exe, [N/A]",
+          "16836, C:\\Windows\\SystemApps\\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\\SearchHost.exe, [N/A]",
+          "20200, C:\\Program Files (x86)\\Microsoft\\EdgeWebView\\Application\\158.0.4370.45\\msedgewebview2.exe, [N/A]",
+          "22144, C:\\Program Files\\NVIDIA Corporation\\NVIDIA App\\CEF\\NVIDIA Overlay.exe, [N/A]",
+          "16108, C:\\Program Files\\Lian-Li\\L-Connect 3\\CefSharp.BrowserSubprocess.exe, [N/A]",
+          "24680, C:\\Users\\phili\\AppData\\Local\\Discord\\app-1.0.9270\\Discord.exe, [N/A]",
+          "26284, C:\\Windows\\SystemApps\\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\\TextInputHost.exe, [N/A]",
+          "29272, C:\\Program Files\\WindowsApps\\Microsoft.YourPhone_1.26101.118.0_x64__8wekyb3d8bbwe\\PhoneExperienceHost.exe, [N/A]",
+          "25124, C:\\Program Files\\GamingIntelligence\\OSDPopupHandler.exe, [N/A]",
+          "15000, C:\\Program Files\\Lian-Li\\L-Connect 3\\L-Connect 3.exe, [N/A]",
+          "15680, C:\\Program Files\\GamingIntelligence\\GamingIntelligence.exe, [N/A]",
+          "14868, C:\\Program Files\\Okta\\Okta Verify\\OktaVerify.exe, [N/A]",
+          "30492, C:\\Program Files\\KANALI\\KANALI.exe, [N/A]",
+          "13140, C:\\Program Files (x86)\\Steam\\bin\\cef\\cef.win64\\steamwebhelper.exe, [N/A]",
+          "26148, C:\\Program Files (x86)\\Steam\\steam.exe, [N/A]",
+          "30824, C:\\Program Files\\NordVPN\\NordVPN.exe, [N/A]",
+          "10780, C:\\Program Files\\Docker\\Docker\\frontend\\Docker Desktop.exe, [N/A]",
+          "37768, C:\\Program Files\\Cryptomator\\Cryptomator.exe, [N/A]",
+          "3052, C:\\Program Files\\WindowsApps\\Microsoft.WindowsTerminal_1.25.3131.0_x64__8wekyb3d8bbwe\\WindowsTerminal.exe, [N/A]",
+          "19104, C:\\Windows\\SystemApps\\ShellExperienceHost_cw5n1h2txyewy\\ShellExperienceHost.exe, [N/A]",
+          "17392, C:\\Program Files\\WindowsApps\\Microsoft.ScreenSketch_11.2609.15.0_x64__8wekyb3d8bbwe\\SnippingTool\\SnippingTool.exe, [N/A]",
+          "19436, C:\\Users\\phili\\AppData\\Local\\Programs\\LM Studio\\LM Studio.exe, [N/A]",
+          "39368, C:\\Program Files\\Common Files\\Adobe\\Adobe OS Extension\\AdobeNotificationClient.exe, [N/A]",
+          "38396, C:\\Windows\\System32\\ApplicationFrameHost.exe, [N/A]",
+          "13148, C:\\Windows\\ImmersiveControlPanel\\SystemSettings.exe, [N/A]",
+          "31644, C:\\Windows\\System32\\ShellHost.exe, [N/A]",
+          "41844, C:\\Program Files\\WindowsApps\\Microsoft.ScreenSketch_11.2609.15.0_x64__8wekyb3d8bbwe\\SnippingTool\\SnippingTool.exe, [N/A]",
+          "37988, C:\\Users\\phili\\code\\nekko-agent\\apps\\desktop\\.dev-runtime\\45.0.0-win\\Nekko Agent.exe, [N/A]",
+          "47648, C:\\Program Files (x86)\\Microsoft\\EdgeWebView\\Application\\158.0.4370.45\\msedgewebview2.exe, [N/A]",
+          "42252, C:\\Program Files\\WindowsApps\\Microsoft.MicrosoftStickyNotes_6.1.4.0_x64__8wekyb3d8bbwe\\Microsoft.Notes.exe, [N/A]",
+          "14884, C:\\Program Files\\NVIDIA Corporation\\NVIDIA App\\CEF\\NVIDIA Overlay.exe, [N/A]",
+          "33712, C:\\Program Files (x86)\\Microsoft\\EdgeWebView\\Application\\158.0.4370.45\\msedgewebview2.exe, [N/A]",
+          "31932, C:\\Users\\phili\\.lmstudio\\extensions\\backends\\llama.cpp-win-x86_64-nvidia-cuda12-avx2-2.84.0\\llama-server.exe, [N/A]"
+        ],
+        "load_seconds": 30.0,
+        "gpu_used_mib_end": 24020
+      },
+      "llama_benchy_exit": 0,
+      "llama_benchy": [
+        {
+          "pp": 2048,
+          "tg": 32,
+          "pp_tps": 3190.745802547086,
+          "pp_tps_std": 71.43018076489685,
+          "tg_tps": 107.17592500193777,
+          "tg_tps_std": 12.529030511833856,
+          "ttft_ms": 763.1679600017378
+        },
+        {
+          "pp": 2048,
+          "tg": 128,
+          "pp_tps": 2981.4876044455627,
+          "pp_tps_std": 178.73608339607168,
+          "tg_tps": 110.3258146942517,
+          "tg_tps_std": 3.883522579293096,
+          "ttft_ms": 810.3468000001158
+        }
+      ],
+      "chat": {
+        "ttft_ms": {
+          "mean": 196.1,
+          "std": 43.98,
+          "min": 164.8,
+          "max": 258.3,
+          "n": 3
+        },
+        "decode_tps": {
+          "mean": 147.52,
+          "std": 12.59,
+          "min": 130.17,
+          "max": 159.67,
+          "n": 3
+        },
+        "e2e_s": {
+          "mean": 1.01,
+          "std": 0.07,
+          "min": 0.91,
+          "max": 1.06,
+          "n": 3
+        }
+      },
+      "fixed_prompt": {
+        "ttft_ms": {
+          "mean": 168.3,
+          "std": 49.19,
+          "min": 108.1,
+          "max": 229.9,
+          "n": 5
+        },
+        "decode_tps": {
+          "mean": 129.01,
+          "std": 4.69,
+          "min": 120.35,
+          "max": 134.52,
+          "n": 5
+        },
+        "e2e_s": {
+          "mean": 1.06,
+          "std": 0.05,
+          "min": 1.0,
+          "max": 1.11,
+          "n": 5
+        },
+        "decode_tps_cold": 134.52
+      },
+      "code_edit": {
+        "ttft_ms": {
+          "mean": 1296.73,
+          "std": 87.19,
+          "min": 1179.2,
+          "max": 1387.8,
+          "n": 3
+        },
+        "decode_tps": {
+          "mean": 164.52,
+          "std": 9.24,
+          "min": 154.26,
+          "max": 176.65,
+          "n": 3
+        },
+        "e2e_s": {
+          "mean": 46.51,
+          "std": 4.7,
+          "min": 40.24,
+          "max": 51.55,
+          "n": 3
+        },
+        "completion_tokens": {
+          "mean": 7462.67,
+          "std": 1031.43,
+          "min": 6004,
+          "max": 8192,
+          "n": 3
+        },
+        "shas": [
+          "06781850d3d5328d",
+          "38dafbf527e90b59",
+          "7421117d12cbdbf2"
+        ]
+      }
+    },
+    "llama-server": {
+      "endpoint": {
+        "runtime": "llama-server",
+        "base_url": "http://127.0.0.1:8090/v1",
+        "model_id": "bench-qwen3.8-27b-q4km",
+        "nekko_provider": "bench-llama-server"
+      },
+      "state": {
+        "gpu_used_mib_before_load": 2091,
+        "gpu_used_mib_after_load": 22144,
+        "gpu_processes": [
+          "2996, C:\\Windows\\System32\\dwm.exe, [N/A]",
+          "14284, C:\\Program Files\\Lian-Li\\L-Connect 3\\CefSharp.BrowserSubprocess.exe, [N/A]",
+          "15968, C:\\Windows\\SystemApps\\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\\CrossDeviceResume.exe, [N/A]",
+          "15608, C:\\Windows\\explorer.exe, [N/A]",
+          "16860, C:\\Windows\\SystemApps\\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\\StartMenuExperienceHost.exe, [N/A]",
+          "16836, C:\\Windows\\SystemApps\\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\\SearchHost.exe, [N/A]",
+          "20200, C:\\Program Files (x86)\\Microsoft\\EdgeWebView\\Application\\158.0.4370.45\\msedgewebview2.exe, [N/A]",
+          "22144, C:\\Program Files\\NVIDIA Corporation\\NVIDIA App\\CEF\\NVIDIA Overlay.exe, [N/A]",
+          "16108, C:\\Program Files\\Lian-Li\\L-Connect 3\\CefSharp.BrowserSubprocess.exe, [N/A]",
+          "24680, C:\\Users\\phili\\AppData\\Local\\Discord\\app-1.0.9270\\Discord.exe, [N/A]",
+          "26284, C:\\Windows\\SystemApps\\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\\TextInputHost.exe, [N/A]",
+          "29272, C:\\Program Files\\WindowsApps\\Microsoft.YourPhone_1.26101.118.0_x64__8wekyb3d8bbwe\\PhoneExperienceHost.exe, [N/A]",
+          "25124, C:\\Program Files\\GamingIntelligence\\OSDPopupHandler.exe, [N/A]",
+          "15000, C:\\Program Files\\Lian-Li\\L-Connect 3\\L-Connect 3.exe, [N/A]",
+          "15680, C:\\Program Files\\GamingIntelligence\\GamingIntelligence.exe, [N/A]",
+          "14868, C:\\Program Files\\Okta\\Okta Verify\\OktaVerify.exe, [N/A]",
+          "30492, C:\\Program Files\\KANALI\\KANALI.exe, [N/A]",
+          "13140, C:\\Program Files (x86)\\Steam\\bin\\cef\\cef.win64\\steamwebhelper.exe, [N/A]",
+          "26148, C:\\Program Files (x86)\\Steam\\steam.exe, [N/A]",
+          "30824, C:\\Program Files\\NordVPN\\NordVPN.exe, [N/A]",
+          "10780, C:\\Program Files\\Docker\\Docker\\frontend\\Docker Desktop.exe, [N/A]",
+          "37768, C:\\Program Files\\Cryptomator\\Cryptomator.exe, [N/A]",
+          "3052, C:\\Program Files\\WindowsApps\\Microsoft.WindowsTerminal_1.25.3131.0_x64__8wekyb3d8bbwe\\WindowsTerminal.exe, [N/A]",
+          "19104, C:\\Windows\\SystemApps\\ShellExperienceHost_cw5n1h2txyewy\\ShellExperienceHost.exe, [N/A]",
+          "17392, C:\\Program Files\\WindowsApps\\Microsoft.ScreenSketch_11.2609.15.0_x64__8wekyb3d8bbwe\\SnippingTool\\SnippingTool.exe, [N/A]",
+          "19436, C:\\Users\\phili\\AppData\\Local\\Programs\\LM Studio\\LM Studio.exe, [N/A]",
+          "39368, C:\\Program Files\\Common Files\\Adobe\\Adobe OS Extension\\AdobeNotificationClient.exe, [N/A]",
+          "38396, C:\\Windows\\System32\\ApplicationFrameHost.exe, [N/A]",
+          "13148, C:\\Windows\\ImmersiveControlPanel\\SystemSettings.exe, [N/A]",
+          "31644, C:\\Windows\\System32\\ShellHost.exe, [N/A]",
+          "41844, C:\\Program Files\\WindowsApps\\Microsoft.ScreenSketch_11.2609.15.0_x64__8wekyb3d8bbwe\\SnippingTool\\SnippingTool.exe, [N/A]",
+          "37988, C:\\Users\\phili\\code\\nekko-agent\\apps\\desktop\\.dev-runtime\\45.0.0-win\\Nekko Agent.exe, [N/A]",
+          "47648, C:\\Program Files (x86)\\Microsoft\\EdgeWebView\\Application\\158.0.4370.45\\msedgewebview2.exe, [N/A]",
+          "42252, C:\\Program Files\\WindowsApps\\Microsoft.MicrosoftStickyNotes_6.1.4.0_x64__8wekyb3d8bbwe\\Microsoft.Notes.exe, [N/A]",
+          "14884, C:\\Program Files\\NVIDIA Corporation\\NVIDIA App\\CEF\\NVIDIA Overlay.exe, [N/A]",
+          "33712, C:\\Program Files (x86)\\Microsoft\\EdgeWebView\\Application\\158.0.4370.45\\msedgewebview2.exe, [N/A]",
+          "16900, C:\\Users\\phili\\code\\nekko-agent\\.scratch\\bench-daemon\\data\\engine\\win-x64-cuda\\llama-server.exe, [N/A]"
+        ],
+        "load_seconds": 7.6,
+        "gpu_used_mib_end": 22147
+      },
+      "llama_benchy_exit": 0,
+      "llama_benchy": [
+        {
+          "pp": 2048,
+          "tg": 32,
+          "pp_tps": 3315.217977328202,
+          "pp_tps_std": 198.04286402274897,
+          "tg_tps": 72.9351972753557,
+          "tg_tps_std": 0.2048028135502498,
+          "ttft_ms": 691.7348600007244
+        },
+        {
+          "pp": 2048,
+          "tg": 128,
+          "pp_tps": 3169.659334470325,
+          "pp_tps_std": 55.05637196480498,
+          "tg_tps": 73.90578269715824,
+          "tg_tps_std": 0.62741972615363,
+          "ttft_ms": 718.2137600000715
+        }
+      ],
+      "chat": {
+        "ttft_ms": {
+          "mean": 158.37,
+          "std": 10.54,
+          "min": 144.6,
+          "max": 170.2,
+          "n": 3
+        },
+        "decode_tps": {
+          "mean": 74.92,
+          "std": 0.09,
+          "min": 74.83,
+          "max": 75.05,
+          "n": 3
+        },
+        "e2e_s": {
+          "mean": 1.72,
+          "std": 0.07,
+          "min": 1.64,
+          "max": 1.81,
+          "n": 3
+        }
+      },
+      "fixed_prompt": {
+        "ttft_ms": {
+          "mean": 135.52,
+          "std": 33.57,
+          "min": 96.1,
+          "max": 184.3,
+          "n": 5
+        },
+        "decode_tps": {
+          "mean": 74.72,
+          "std": 0.43,
+          "min": 74.11,
+          "max": 75.14,
+          "n": 5
+        },
+        "e2e_s": {
+          "mean": 1.67,
+          "std": 0.08,
+          "min": 1.57,
+          "max": 1.8,
+          "n": 5
+        },
+        "decode_tps_cold": 75.0
+      },
+      "code_edit": {
+        "ttft_ms": {
+          "mean": 1120.67,
+          "std": 81.97,
+          "min": 1005.2,
+          "max": 1187.3,
+          "n": 3
+        },
+        "decode_tps": {
+          "mean": 73.16,
+          "std": 0.11,
+          "min": 73.06,
+          "max": 73.32,
+          "n": 3
+        },
+        "e2e_s": {
+          "mean": 49.39,
+          "std": 2.42,
+          "min": 46.2,
+          "max": 52.05,
+          "n": 3
+        },
+        "completion_tokens": {
+          "mean": 3531.33,
+          "std": 166.24,
+          "min": 3313,
+          "max": 3716,
+          "n": 3
+        },
+        "shas": [
+          "94ce912a4f1392ac",
+          "e3a022fee515f2f3",
+          "cec8fd953184c63e"
+        ]
+      }
+    },
+    "vllm": {
+      "endpoint": {
+        "runtime": "vllm",
+        "base_url": "http://127.0.0.1:8095/v1",
+        "model_id": "bench-qwen3.8-27b-q4km",
+        "nekko_provider": "bench-vllm"
+      },
+      "state": {
+        "gpu_used_mib_before_load": 2082,
+        "gpu_used_mib_after_load": 30342,
+        "gpu_processes": [
+          "2996, C:\\Windows\\System32\\dwm.exe, [N/A]",
+          "14284, C:\\Program Files\\Lian-Li\\L-Connect 3\\CefSharp.BrowserSubprocess.exe, [N/A]",
+          "15968, C:\\Windows\\SystemApps\\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\\CrossDeviceResume.exe, [N/A]",
+          "15608, C:\\Windows\\explorer.exe, [N/A]",
+          "16860, C:\\Windows\\SystemApps\\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\\StartMenuExperienceHost.exe, [N/A]",
+          "16836, C:\\Windows\\SystemApps\\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\\SearchHost.exe, [N/A]",
+          "20200, C:\\Program Files (x86)\\Microsoft\\EdgeWebView\\Application\\158.0.4370.45\\msedgewebview2.exe, [N/A]",
+          "22144, C:\\Program Files\\NVIDIA Corporation\\NVIDIA App\\CEF\\NVIDIA Overlay.exe, [N/A]",
+          "16108, C:\\Program Files\\Lian-Li\\L-Connect 3\\CefSharp.BrowserSubprocess.exe, [N/A]",
+          "24680, C:\\Users\\phili\\AppData\\Local\\Discord\\app-1.0.9270\\Discord.exe, [N/A]",
+          "26284, C:\\Windows\\SystemApps\\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\\TextInputHost.exe, [N/A]",
+          "29272, C:\\Program Files\\WindowsApps\\Microsoft.YourPhone_1.26101.118.0_x64__8wekyb3d8bbwe\\PhoneExperienceHost.exe, [N/A]",
+          "25124, C:\\Program Files\\GamingIntelligence\\OSDPopupHandler.exe, [N/A]",
+          "15000, C:\\Program Files\\Lian-Li\\L-Connect 3\\L-Connect 3.exe, [N/A]",
+          "15680, C:\\Program Files\\GamingIntelligence\\GamingIntelligence.exe, [N/A]",
+          "14868, C:\\Program Files\\Okta\\Okta Verify\\OktaVerify.exe, [N/A]",
+          "30492, C:\\Program Files\\KANALI\\KANALI.exe, [N/A]",
+          "13140, C:\\Program Files (x86)\\Steam\\bin\\cef\\cef.win64\\steamwebhelper.exe, [N/A]",
+          "26148, C:\\Program Files (x86)\\Steam\\steam.exe, [N/A]",
+          "30824, C:\\Program Files\\NordVPN\\NordVPN.exe, [N/A]",
+          "10780, C:\\Program Files\\Docker\\Docker\\frontend\\Docker Desktop.exe, [N/A]",
+          "37768, C:\\Program Files\\Cryptomator\\Cryptomator.exe, [N/A]",
+          "3052, C:\\Program Files\\WindowsApps\\Microsoft.WindowsTerminal_1.25.3131.0_x64__8wekyb3d8bbwe\\WindowsTerminal.exe, [N/A]",
+          "19104, C:\\Windows\\SystemApps\\ShellExperienceHost_cw5n1h2txyewy\\ShellExperienceHost.exe, [N/A]",
+          "17392, C:\\Program Files\\WindowsApps\\Microsoft.ScreenSketch_11.2609.15.0_x64__8wekyb3d8bbwe\\SnippingTool\\SnippingTool.exe, [N/A]",
+          "19436, C:\\Users\\phili\\AppData\\Local\\Programs\\LM Studio\\LM Studio.exe, [N/A]",
+          "39368, C:\\Program Files\\Common Files\\Adobe\\Adobe OS Extension\\AdobeNotificationClient.exe, [N/A]",
+          "38396, C:\\Windows\\System32\\ApplicationFrameHost.exe, [N/A]",
+          "13148, C:\\Windows\\ImmersiveControlPanel\\SystemSettings.exe, [N/A]",
+          "31644, C:\\Windows\\System32\\ShellHost.exe, [N/A]",
+          "41844, C:\\Program Files\\WindowsApps\\Microsoft.ScreenSketch_11.2609.15.0_x64__8wekyb3d8bbwe\\SnippingTool\\SnippingTool.exe, [N/A]",
+          "37988, C:\\Users\\phili\\code\\nekko-agent\\apps\\desktop\\.dev-runtime\\45.0.0-win\\Nekko Agent.exe, [N/A]",
+          "47648, C:\\Program Files (x86)\\Microsoft\\EdgeWebView\\Application\\158.0.4370.45\\msedgewebview2.exe, [N/A]",
+          "42252, C:\\Program Files\\WindowsApps\\Microsoft.MicrosoftStickyNotes_6.1.4.0_x64__8wekyb3d8bbwe\\Microsoft.Notes.exe, [N/A]",
+          "14884, C:\\Program Files\\NVIDIA Corporation\\NVIDIA App\\CEF\\NVIDIA Overlay.exe, [N/A]",
+          "33712, C:\\Program Files (x86)\\Microsoft\\EdgeWebView\\Application\\158.0.4370.45\\msedgewebview2.exe, [N/A]"
+        ],
+        "load_seconds": 314.5,
+        "gpu_used_mib_end": 30846
+      },
+      "llama_benchy_exit": 0,
+      "llama_benchy": [
+        {
+          "pp": 2048,
+          "tg": 32,
+          "pp_tps": 4114.197020101207,
+          "pp_tps_std": 70.72918185987815,
+          "tg_tps": 71.2465473522468,
+          "tg_tps_std": 1.1073428999038692,
+          "ttft_ms": 551.7382200006978
+        },
+        {
+          "pp": 2048,
+          "tg": 128,
+          "pp_tps": 4087.365588965668,
+          "pp_tps_std": 6.766282088387201,
+          "tg_tps": 71.69479994998736,
+          "tg_tps_std": 0.3881640523491166,
+          "ttft_ms": 554.9607399996603
+        }
+      ],
+      "chat": {
+        "ttft_ms": {
+          "mean": 60.97,
+          "std": 11.97,
+          "min": 52.3,
+          "max": 77.9,
+          "n": 3
+        },
+        "decode_tps": {
+          "mean": 72.88,
+          "std": 0.31,
+          "min": 72.65,
+          "max": 73.32,
+          "n": 3
+        },
+        "e2e_s": {
+          "mean": 1.67,
+          "std": 0.14,
+          "min": 1.49,
+          "max": 1.84,
+          "n": 3
+        }
+      },
+      "fixed_prompt": {
+        "ttft_ms": {
+          "mean": 67.06,
+          "std": 4.68,
+          "min": 60.1,
+          "max": 74.4,
+          "n": 5
+        },
+        "decode_tps": {
+          "mean": 72.62,
+          "std": 0.48,
+          "min": 71.67,
+          "max": 72.99,
+          "n": 5
+        },
+        "e2e_s": {
+          "mean": 1.49,
+          "std": 0.05,
+          "min": 1.4,
+          "max": 1.54,
+          "n": 5
+        },
+        "decode_tps_cold": 72.8
+      },
+      "code_edit": {
+        "ttft_ms": {
+          "mean": 961.53,
+          "std": 47.59,
+          "min": 910.2,
+          "max": 1024.9,
+          "n": 3
+        },
+        "decode_tps": {
+          "mean": 71.5,
+          "std": 0.06,
+          "min": 71.45,
+          "max": 71.58,
+          "n": 3
+        },
+        "e2e_s": {
+          "mean": 50.36,
+          "std": 2.4,
+          "min": 47.2,
+          "max": 53.02,
+          "n": 3
+        },
+        "completion_tokens": {
+          "mean": 3531.33,
+          "std": 166.24,
+          "min": 3313,
+          "max": 3716,
+          "n": 3
+        },
+        "shas": [
+          "94ce912a4f1392ac",
+          "e3a022fee515f2f3",
+          "cec8fd953184c63e"
+        ]
+      }
+    }
+  }
+}

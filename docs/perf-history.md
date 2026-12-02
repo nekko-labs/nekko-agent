@@ -39,6 +39,24 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #3976 DSpine (through flyx) against the Nekko engine (2026-12-03)
+Area: local inference
+Result: no effect (a measurement: nothing in Nekko changed)
+Conditions: RTX 5090 32 GB, Windows 11 26300, driver 621.40; Qwen3.8-27B Q4_K_M GGUF, 64K context, one session, thinking off, temperature 0; the `website` approach (three landing pages of about 14k tokens each, then three 128-token chats) and the `code-edit` approach (three whole-file Rust renames), one run each, every engine loaded alone. Nekko is nekkod at 34b0cd2 on llama.cpp b12722. flyx is enwove/flyx v0.2.3 serving the same GGUF; DSpine is `tencent/Qwen3.8-27B-DSpine-b16`, DFlash 2 the same z-lab file Nekko uses.
+
+| Engine | Website decode (tok/s) | Website kJ / 10k tok | Chat decode (tok/s) | Code edit decode (tok/s) |
+|---|---|---|---|---|
+| llama.cpp plain | 73 | 68.3 | 75 | 73 |
+| Nekko default | 182 | 23.4 | 143 | 755 |
+| Nekko + DFlash 2 | 251 | 16.2 | 129 | 765 |
+| Nekko optimized (DFlash + ngram, n12, b12658) | 245 | 16.8 | 123 | crashed |
+| Basalt (NVFP4 pack) | 353 | 14.9 | 183 | 952 |
+| flyx (MTP default) | 319 | 15.7 | 182 | 844 |
+| flyx + DFlash 2 | 308 | 18.1 | 151 | 835 |
+| flyx + DSpine | 397 | 13.6 | 124 | 841 |
+
+Why: DSpine drafts 16-token blocks, which pays on long structured replies: on the same engine and GGUF it decodes the websites 29% faster than DFlash 2 (397 against 308) and uses the least energy per token of any engine. It does not help short chats (slowest flyx drafter there) or copy-heavy code edits, where prompt lookup does the work and all three flyx drafters land within 1%. Every engine passed 2 of 3 code edits, plain llama.cpp included, so the miss is the model's. Nekko optimized threw `bad allocation` and then `GGML_ASSERT(batch.slot_batched || batch.size() == 0)` on the first code edit (3,607 prompt tokens) with RAM to spare; it finished the websites. llama.cpp has no DSpine yet (ggml-org/llama.cpp#31941 is open), so Nekko cannot ship it without that. The engines also measured on 2026-12-02 moved by 3% or less in tok/s. Source: #3976, `bench/runs/20261202T162203Z-website-dspine-qwen3.8-27b`, `bench/runs/20261202T165735Z-code-edit-dspine-qwen3.8-27b`.
+
 ### #3897 Google's Gemma 4 drafter runs as MTP instead of crashing (2026-12-02)
 Area: local inference
 Result: improvement
