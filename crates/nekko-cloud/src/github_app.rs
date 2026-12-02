@@ -46,7 +46,8 @@ struct CachedToken {
     evict_at: Instant,
 }
 
-/// Per-repo GitHub App token cache.
+/// GitHub App token cache, per repo and per GitHub identity: a token minted
+/// after one account's write-access check is never handed to another.
 #[derive(Clone, Default)]
 pub struct AppTokenCache(Arc<Mutex<HashMap<String, CachedToken>>>);
 
@@ -70,6 +71,15 @@ impl AppTokenCache {
 
 pub fn new_cache() -> AppTokenCache {
     AppTokenCache::default()
+}
+
+/// The cache key: the repo and a digest of the GitHub token that proved who
+/// asked (the token itself is never kept).
+fn cache_key(repo: &str, github_token: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(github_token.as_bytes());
+    let hex: String = digest.iter().take(16).map(|b| format!("{b:02x}")).collect();
+    format!("{repo} {hex}")
 }
 
 fn map_err(err: HttpError) -> BrokerError {
@@ -109,7 +119,8 @@ pub(crate) async fn broker_token(
     repo: &str,
     github_token: &str,
 ) -> Result<String, BrokerError> {
-    if let Some(cached) = cache.get(repo) {
+    let key = cache_key(repo, github_token);
+    if let Some(cached) = cache.get(&key) {
         return Ok(cached);
     }
 
@@ -119,6 +130,29 @@ pub(crate) async fn broker_token(
 
     let token = res["token"].as_str().ok_or(BrokerError::GitHubError)?.to_string();
     let evict_at = parse_evict_at(res["expiresAt"].as_str().unwrap_or(""));
-    cache.put(repo, token.clone(), evict_at);
+    cache.put(&key, token.clone(), evict_at);
     Ok(token)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cached_token_is_only_reused_for_the_same_identity() {
+        let cache = new_cache();
+        let later = Instant::now() + Duration::from_secs(600);
+        cache.put(&cache_key("o/r", "alice-token"), "bot-1".into(), later);
+        assert_eq!(cache.get(&cache_key("o/r", "alice-token")).as_deref(), Some("bot-1"));
+        assert_eq!(cache.get(&cache_key("o/r", "bob-token")), None);
+        assert_eq!(cache.get(&cache_key("o/other", "alice-token")), None);
+        assert!(!cache_key("o/r", "alice-token").contains("alice-token"));
+    }
+
+    #[test]
+    fn an_expired_token_is_dropped() {
+        let cache = new_cache();
+        cache.put("k", "bot".into(), Instant::now());
+        assert_eq!(cache.get("k"), None);
+    }
 }

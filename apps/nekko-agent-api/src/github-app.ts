@@ -9,7 +9,7 @@
  * only to identify the user (GET /user). It is never stored, never logged, and
  * never forwarded anywhere else.
  */
-import { createSign } from "node:crypto";
+import { createHash, createSign } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import rateLimit from "@fastify/rate-limit";
 import { authenticate } from "./auth.js";
@@ -19,6 +19,12 @@ import { type Features, featuresFor } from "./features.js";
 const GITHUB_API = "https://api.github.com";
 /** owner/name, each part up to 100 characters of the GitHub-allowed set. */
 const REPO_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
+
+/** A repo GitHub could have: owner/name, neither part `.` or `..` (which would walk the API path). */
+export function validRepo(repo: string): boolean {
+  if (!REPO_RE.test(repo)) return false;
+  return repo.split("/").every((part) => part !== "." && part !== "..");
+}
 
 export interface GitHubAppConfig {
   /** The App's client ID, used as JWT `iss`. GitHub accepts this for App JWTs. */
@@ -186,7 +192,7 @@ export async function mintAppToken(
   // Step 4: check write access.
   const permRes = await ghGet(
     fetcher,
-    `/repos/${owner}/${repoName}/collaborators/${userLogin}/permission`,
+    `/repos/${owner}/${repoName}/collaborators/${encodeURIComponent(userLogin)}/permission`,
     metaToken,
   );
   if (!permRes.ok) return { ok: false, error: "no-write-access" };
@@ -229,13 +235,16 @@ export function registerGitHubApp(
   fetcher: FetchFn = fetch,
 ): void {
   app.register(async (scope) => {
-    // Per-route limit: 60 mints per minute globally. A per-user limit would
-    // need a user id before auth; the global bucket is enough to protect the
-    // GitHub API rate limit on the App JWT (5000 req/h).
+    // Per caller (a digest of their bearer token, else their address), so one
+    // device cannot use up everyone's mints. Devices cache a token for most of
+    // its hour, so a working computer asks a few times an hour per repo.
     await scope.register(rateLimit, {
-      max: 60,
+      max: 30,
       timeWindow: "1 minute",
-      keyGenerator: () => "github-app-token",
+      keyGenerator: (req) => {
+        const auth = req.headers.authorization;
+        return typeof auth === "string" && auth ? `t:${createHash("sha256").update(auth).digest("hex")}` : `ip:${req.ip}`;
+      },
     });
 
     scope.post("/v1/github/app-token", async (req, reply) => {
@@ -248,7 +257,7 @@ export function registerGitHubApp(
       if (!feats["nekko-app"]) return reply.code(404).send({ error: "not-found" });
 
       const body = req.body as { repo?: unknown; githubToken?: unknown } | undefined;
-      if (typeof body?.repo !== "string" || !REPO_RE.test(body.repo)) {
+      if (typeof body?.repo !== "string" || !validRepo(body.repo)) {
         return reply.code(400).send({ error: "bad-repo", detail: "repo must be owner/name" });
       }
       const rawGithubToken = body.githubToken;

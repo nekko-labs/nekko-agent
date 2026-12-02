@@ -3,7 +3,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { issueToken } from "./auth.js";
 import type { Db } from "./db.js";
-import { type GitHubAppConfig, mintAppToken, registerGitHubApp } from "./github-app.js";
+import { type GitHubAppConfig, mintAppToken, registerGitHubApp, validRepo } from "./github-app.js";
 import { migrate } from "./migrate.js";
 import { buildServer } from "./server.js";
 import { pgliteDb } from "./test-db.js";
@@ -222,5 +222,17 @@ describe("POST /v1/github/app-token route", () => {
     const r2 = await noApp.inject({ method: "POST", url: "/v1/github/app-token", headers: { authorization: `Bearer ${user.token}` }, payload: { repo: "owner/repo", githubToken: "ghp_usertoken" } });
     expect(r2.statusCode).toBe(404);
     await noApp.close();
+  });
+});
+
+describe("validRepo", () => {
+  it("takes owner/name and refuses dot parts that would walk the API path", () => {
+    expect(validRepo("nekko-labs/nekko-agent")).toBe(true);
+    expect(validRepo("o/r.js")).toBe(true);
+    expect(validRepo("../x")).toBe(false);
+    expect(validRepo("o/..")).toBe(false);
+    expect(validRepo("./r")).toBe(false);
+    expect(validRepo("o/r/x")).toBe(false);
+    expect(validRepo("o")).toBe(false);
   });
 });
