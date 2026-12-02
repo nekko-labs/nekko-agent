@@ -16,7 +16,7 @@ struct ChatStatusIcon: View {
             if activity == .running {
                 glyph(RocketGlyph(), palette.success)
             } else if activity == .needsYou {
-                glyph(QuestionGlyph(), palette.warning)
+                glyph(QuestionGlyph(), palette.attention)
             } else if activity == .failed {
                 glyph(WarningGlyph(), palette.danger)
             } else if waiting {
@@ -30,7 +30,7 @@ struct ChatStatusIcon: View {
                     glyph(CheckGlyph(), palette.inkFaint)
                 }
             } else {
-                glyph(SleepGlyph(), palette.inkFaint)
+                glyph(SleepGlyph(), palette.neutral)
             }
         }
         .accessibilityElement()

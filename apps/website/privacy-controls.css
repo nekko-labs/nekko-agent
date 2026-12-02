@@ -1,5 +1,5 @@
-/* Shared consent controls for every public website surface. Both initial
-   choices deliberately have identical size, weight, colour and order treatment. */
+/* Shared consent controls for every public website surface. Keep both choices
+   direct, readable and equally easy to reach. */
 .privacy-controls {
   --privacy-paper: #ffffff;
   --privacy-ink: #16161c;
@@ -7,6 +7,9 @@
   --privacy-line: rgba(22, 22, 28, 0.18);
   --privacy-wash: #f3e8ee;
   --privacy-focus: #854f6c;
+  --privacy-primary: #783f61;
+  --privacy-on-primary: #fff;
+  --privacy-primary-hover: #63334f;
   position: fixed;
   z-index: 2147483000;
   right: 20px;
@@ -24,6 +27,9 @@ html[data-theme='dark'] .privacy-controls {
   --privacy-line: rgba(255, 255, 255, 0.22);
   --privacy-wash: #33242d;
   --privacy-focus: #e6d0dc;
+  --privacy-primary: #e9b6d1;
+  --privacy-on-primary: #331e2b;
+  --privacy-primary-hover: #f6cee4;
 }
 
 .privacy-panel {
@@ -47,13 +53,15 @@ html[data-theme='dark'] .privacy-controls {
 }
 
 .privacy-panel h2 {
-  margin: 0 36px 8px 0;
+  margin: 0 0 8px;
   color: var(--privacy-ink);
   font-size: 20px;
   font-weight: 700;
   line-height: 1.25;
   letter-spacing: -0.01em;
 }
+
+.privacy-panel:has(.privacy-close:not([hidden])) h2 { margin-inline-end: 36px; }
 
 .privacy-panel p {
   margin: 0;
@@ -68,8 +76,10 @@ html[data-theme='dark'] .privacy-controls {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
-  margin-top: 20px;
+  margin-top: 16px;
 }
+
+.privacy-actions .privacy-choice:only-child { grid-column: 2; }
 
 .privacy-choice,
 .privacy-manage,
@@ -88,6 +98,11 @@ html[data-theme='dark'] .privacy-controls {
   padding: 10px 14px;
   border-radius: 10px;
   font-size: 14px;
+}
+
+.privacy-choice-primary {
+  color: var(--privacy-on-primary);
+  background: var(--privacy-primary);
 }
 
 .privacy-manage {
@@ -125,6 +140,7 @@ html[data-theme='dark'] .privacy-controls {
   .privacy-choice:hover,
   .privacy-manage:hover,
   .privacy-close:hover { background: var(--privacy-line); }
+  .privacy-choice-primary:hover { background: var(--privacy-primary-hover); }
 }
 
 .privacy-choice:active,
@@ -152,6 +168,5 @@ html[data-theme='dark'] .privacy-controls {
     max-width: calc(100vw - 24px);
   }
   .privacy-panel { padding: 20px 16px 16px; }
-  .privacy-actions { grid-template-columns: 1fr; }
-  .privacy-choice { width: 100%; }
+  .privacy-choice { width: 100%; padding-inline: 8px; }
 }

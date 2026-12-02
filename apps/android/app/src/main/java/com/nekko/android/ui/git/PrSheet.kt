@@ -65,7 +65,7 @@ fun PrChip(pr: PullRequest, onClick: () -> Unit) {
         pr.state == PullRequest.State.MERGED -> p.accent
         pr.state == PullRequest.State.CLOSED -> p.inkSoft
         pr.checks == PullRequest.Checks.FAILING -> p.danger
-        pr.checks == PullRequest.Checks.PENDING -> p.running
+        pr.checks == PullRequest.Checks.PENDING -> p.info
         else -> p.success
     }
     Row(

@@ -18,7 +18,7 @@ struct RunningDots: View {
     var body: some View {
         HStack(spacing: 2) {
             ForEach(0..<3, id: \.self) { i in
-                Circle().fill(palette.running).frame(width: 3.5, height: 3.5)
+                Circle().fill(palette.success).frame(width: 3.5, height: 3.5)
                     .opacity(reduceMotion ? 0.8 : (on ? 1 : 0.25))
                     .animation(reduceMotion ? nil : .easeInOut(duration: 0.6).repeatForever(autoreverses: true).delay(Double(i) * 0.2), value: on)
             }

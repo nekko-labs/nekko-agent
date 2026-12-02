@@ -910,7 +910,7 @@ private fun PrChecksPage(git: GitController, url: String, onBack: () -> Unit) {
                         val (icon, tint) = when (c.state) {
                             PrCheck.State.PASS -> Icons.Filled.CheckCircle to p.success
                             PrCheck.State.FAIL -> Icons.Filled.Cancel to p.danger
-                            PrCheck.State.PENDING -> Icons.Outlined.Schedule to p.running
+                            PrCheck.State.PENDING -> Icons.Outlined.Schedule to p.info
                             else -> Icons.Outlined.RemoveCircleOutline to p.inkFaint
                         }
                         Row(
