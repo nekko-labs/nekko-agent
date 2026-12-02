@@ -603,7 +603,7 @@ struct PrChip: View {
         case (.merged, _): return palette.accent
         case (.closed, _): return palette.inkSoft
         case (_, .failing): return palette.danger
-        case (_, .pending): return palette.running
+        case (_, .pending): return palette.info
         default: return palette.success
         }
     }

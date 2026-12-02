@@ -289,7 +289,7 @@ private fun LockedSvg(svg: String, dark: Boolean, modifier: Modifier = Modifier)
         """<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
 <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=0.25, maximum-scale=8, user-scalable=yes">
-<style>html,body{margin:0;background:${if (dark) "#0C0C11" else "#FFFFFF"}}body{display:flex;justify-content:center;padding:16px}svg{max-width:100%;height:auto}</style>
+<style>html,body{margin:0;background:${if (dark) "#0B0C14" else "#FFFFFF"}}body{display:flex;justify-content:center;padding:16px}svg{max-width:100%;height:auto}</style>
 </head><body>$svg</body></html>"""
     }
     AndroidView(
