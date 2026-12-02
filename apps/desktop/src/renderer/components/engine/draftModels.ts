@@ -43,6 +43,8 @@ export function draftModelCandidates(target: LocalModel, models: LocalModel[]): 
     if (/dflash/i.test(draft.architecture ?? '') || (format === 'mlx' && draft.modality === 'draft')) {
       return stock && !!dflash2DraftName(draft);
     }
+    // Google's Gemma 4 drafter names its target's architecture (`gemma4-assistant`).
+    if (target.architecture && draft.architecture === `${target.architecture}-assistant`) return true;
     // Ordinary drafts keep the same architecture, type and quarter-size rule.
     return !!target.architecture && draft.architecture === target.architecture &&
       (draft.modality === 'draft' || draft.modality === 'chat' || !draft.modality) && draft.sizeBytes <= target.sizeBytes / 4;

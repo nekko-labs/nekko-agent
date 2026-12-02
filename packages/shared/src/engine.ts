@@ -487,9 +487,10 @@ const AUDIO_ARCHS = /^(whisper.*|parakeet.*|moonshine.*|sense-?voice.*|wav2vec.*
 
 /**
  * Speculative-decoding draft heads. They only run attached to a full model
- * (`--model-draft`), never as the served model itself.
+ * (`--model-draft`), never as the served model itself. Google's Gemma 4
+ * drafters say `gemma4-assistant`.
  */
-const DRAFT_ARCHS = /draft|eagle|medusa|lookahead|speculative/i;
+const DRAFT_ARCHS = /draft|dflash|eagle|medusa|lookahead|speculative|-assistant$/i;
 
 /** Embedding encoders. Loadable (`--embedding`), but they answer /v1/embeddings, not chat. */
 const EMBEDDING_ARCHS = /bert|embed|bge|gte-?|roberta|xlm-?roberta|nomic|jina-?v\d/i;

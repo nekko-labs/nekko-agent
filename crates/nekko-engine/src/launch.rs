@@ -64,9 +64,23 @@ pub struct Companions {
 
 /// llama.cpp's `--spec-type` for a draft file of this architecture. DFlash and
 /// DFlash 2 share `draft-dflash`: the server tells them apart from the file.
+/// Google's Gemma 4 drafter (`gemma4-assistant`) reads the target's own state,
+/// so it runs only as `draft-mtp`: as `draft-simple` llama.cpp aborts on load
+/// ("this graph requires a state embedding", b12658 and b12900).
 pub fn draft_spec_type(arch: Option<&str>) -> &'static str {
-    if arch.is_some_and(|a| a.to_lowercase().contains("dflash")) { "draft-dflash" } else { "draft-simple" }
+    let arch = arch.unwrap_or_default().to_lowercase();
+    if arch.contains("dflash") {
+        "draft-dflash"
+    } else if arch.ends_with("-assistant") {
+        "draft-mtp"
+    } else {
+        "draft-simple"
+    }
 }
+
+/// How many tokens a Gemma 4 assistant drafter drafts per step: 3 beat 6 on
+/// prose and chat for Gemma 4 E4B QAT (RTX 5090, b12658, `bench/runs/opt.json`).
+pub const MTP_DRAFT_TOKENS: &str = "3";
 
 /// How many tokens a DFlash drafter drafts per step, as its authors run it
 /// (the model card's example); llama.cpp's own default of 3 suits small
@@ -371,14 +385,34 @@ pub fn build_args(
         && companions.draft_model.is_none()
         && supports("--spec-type=draft-mtp")
         && supports("--spec-type=ngram-mod");
+    let draft_kind = draft_spec_type(companions.draft_arch.as_deref());
     if p.get("speculative") != Some(&Value::Bool(false)) && mtp {
         push(&mut args, "--spec-type", "draft-mtp,ngram-mod".into());
+    } else if p.get("speculative") != Some(&Value::Bool(false))
+        && draft_kind == "draft-mtp"
+        && let Some(draft) = &companions.draft_model
+        && supports("--spec-draft-model")
+        && supports("--spec-type=draft-mtp")
+    {
+        // A drafter that reads the target's state, with the n-gram drafter
+        // beside it on CUDA: Gemma 4 E4B QAT +45% prose, +23% chat, +26% code
+        // edit over the plain n-gram default (RTX 5090, b12658).
+        let kinds = if cuda && supports("--spec-type=ngram-mod") { "draft-mtp,ngram-mod" } else { "draft-mtp" };
+        for a in ["--spec-draft-model", draft, "--spec-draft-ngl", "all", "--spec-type", kinds] {
+            args.push(a.into());
+        }
+        if supports("--spec-draft-n-max") {
+            push(&mut args, "--spec-draft-n-max", MTP_DRAFT_TOKENS.into());
+        }
     } else if p.get("speculative") != Some(&Value::Bool(false)) && supports("--spec-default") {
         args.push("--spec-default".into());
+        // A state-reading drafter this build cannot run as one is left off:
+        // as `draft-simple` it would crash the engine.
         if let Some(draft) = &companions.draft_model
             && supports("--spec-draft-model")
+            && draft_kind != "draft-mtp"
         {
-            let kind = draft_spec_type(companions.draft_arch.as_deref());
+            let kind = draft_kind;
             for a in ["--spec-draft-model", draft, "--spec-draft-ngl", "all", "--spec-type", kind] {
                 args.push(a.into());
             }

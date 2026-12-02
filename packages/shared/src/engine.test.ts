@@ -27,6 +27,9 @@ describe('modelModality', () => {
   it('reads speculative-decoding heads as drafts', () => {
     expect(modelModality({ architecture: 'dflash-draft' })).toBe('draft');
     expect(modelModality({ architecture: 'eagle' })).toBe('draft');
+    expect(modelModality({ architecture: 'dflash' })).toBe('draft');
+    // Google's Gemma 4 drafter, not a Gemma 4 vision model.
+    expect(modelModality({ architecture: 'gemma4-assistant' })).toBe('draft');
   });
 
   it('reads encoders as embedding models', () => {
