@@ -14,13 +14,6 @@ name: Queue sweeper
 #   - re-runs the failed jobs of a red `gate` once (attempt 1 only), so a
 #     flake heals itself and a real failure stays red for the author.
 #
-# A head can carry more than one `gate`: two CI runs on the same commit (a
-# label, a reopen), the older one cancelled by the newer. Every `gate` on the
-# head must pass, so this looks at all of them, not the last: it waits while
-# any is still running (re-running the older run then would cancel the newer
-# one, and the two went on cancelling each other), and re-runs a red one even
-# when another is green (#2470).
-#
 # It also closes the still-open linked issues of every PR merged into main in
 # the last 24 hours. GitHub skips closing keywords on merges made with
 # GITHUB_TOKEN, and auto-merge.yml stops waiting for the merge after 40
@@ -93,11 +86,7 @@ jobs:
                 | select(.isDraft | not)
                 | select([.labels.nodes[].name] | index("hold") | not)
                 | {id, number, head: .headRefOid, mergeable, armed: (.autoMergeRequest != null),
-                   gates: [.commits.nodes[0].commit.statusCheckRollup.contexts.nodes[]? | select(.name == "gate")]}
-                | .running = ([.gates[] | select(.status != "COMPLETED")] | length > 0)
-                | .red = ([.gates[] | select(.status == "COMPLETED" and ((.conclusion // "") | IN("SUCCESS", "SKIPPED", "NEUTRAL") | not))] | last)
-                | .gate = (if .running then {conclusion: "PENDING"} elif .red then .red elif (.gates | length) > 0 then {conclusion: "SUCCESS"} else null end)
-                | del(.gates, .red)
+                   gate: ([.commits.nodes[0].commit.statusCheckRollup.contexts.nodes[]? | select(.name == "gate")] | last)}
                 | @json')
 
           while IFS= read -r pr; do
@@ -122,11 +111,6 @@ jobs:
                 [ -n "$run" ] || { echo "#$n: gate is $gate with no run to re-run."; continue; }
                 info=$(GH_TOKEN="$ACTIONS_TOKEN" gh run view "$run" --json attempt,status,headSha) || continue
                 if [ "$(jq -r .headSha <<<"$info")" != "$head" ] || [ "$(jq -r .status <<<"$info")" != completed ]; then continue; fi
-                # Another CI run on this head still going (its `gate` may not exist yet): re-running
-                # this one now would cancel it. The next sweep looks again (#2470).
-                busy=$(GH_TOKEN="$ACTIONS_TOKEN" gh run list --workflow ci.yml --commit "$head" --limit 20 --json status \
-                  -q '[.[] | select(.status != "completed")] | length') || continue
-                if [ "${busy:-0}" != 0 ]; then echo "#$n: gate is $gate, but another CI run on this head is still going; waiting."; continue; fi
                 if [ "$(jq -r .attempt <<<"$info")" = 1 ]; then
                   echo "#$n: gate is $gate on the first attempt; re-running the failed jobs once."
                   GH_TOKEN="$ACTIONS_TOKEN" gh run rerun "$run" --failed || echo "::warning::Could not re-run $run for #$n."

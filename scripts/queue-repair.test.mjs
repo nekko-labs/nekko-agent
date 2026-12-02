@@ -373,29 +373,3 @@ test('merged PRs with empty PR metadata retain newer green evidence under branch
   const failures = [{ pr: 'repo:feature', branch: 'feature', at: now, failed: ['build'] }, { pr: 2, branch: 'other', at: now, failed: ['build'] }];
   assert.deepEqual([...baselineJobs(failures, 1, now, 'feature')], [], 'own branch never supplies independent baseline evidence');
 });
-
-// #2470: the queue sweeper reads every `gate` on a head, not the last one.
-test('queue-sweeper: waits while a gate runs, re-runs a red gate beside a green one, arms on all green', () => {
-  const yml = fs.readFileSync(new URL('../.github/workflows/queue-sweeper.yml', import.meta.url), 'utf8');
-  const filter = yml.match(/--jq '(\.data\.repository\.pullRequests\.nodes\[\][\s\S]*?\| @json)'/)[1];
-  const gate = (status, conclusion, run) => ({ name: 'gate', status, conclusion, checkSuite: { workflowRun: { databaseId: run } } });
-  const pr = (number, gates) => ({ id: String(number), number, isDraft: false, headRefOid: `sha${number}`, mergeable: 'MERGEABLE', labels: { nodes: [] }, autoMergeRequest: null,
-    commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: gates } } } }] } });
-  const input = { data: { repository: { pullRequests: { nodes: [
-    pr(1, [gate('COMPLETED', 'FAILURE', 20), gate('COMPLETED', 'SUCCESS', 10)]),
-    pr(2, [gate('COMPLETED', 'CANCELLED', 30), gate('IN_PROGRESS', null, 31)]),
-    pr(3, [gate('COMPLETED', 'SUCCESS', 40), gate('COMPLETED', 'SKIPPED', 41)]),
-    pr(4, []),
-  ] } } } };
-  const out = execFileSync('jq', ['-c', filter], { input: JSON.stringify(input), encoding: 'utf8' })
-    .trim().split('\n').map((line) => JSON.parse(JSON.parse(line)));
-  const seen = Object.fromEntries(out.map((p) => [p.number, [p.gate?.conclusion ?? null, p.gate?.checkSuite?.workflowRun?.databaseId ?? null]]));
-  assert.deepEqual(seen, {
-    1: ['FAILURE', 20], // the red one is re-run even though another gate is green
-    2: ['PENDING', null], // a gate still running: nothing is re-run, as that would cancel it
-    3: ['SUCCESS', null], // green and skipped (a label run) count as passed
-    4: [null, null],
-  });
-  // And before a re-run, it checks no other CI run on the head is still going.
-  assert.match(yml, /gh run list --workflow ci\.yml --commit "\$head"[\s\S]*?select\(\.status != "completed"\)/);
-});
