@@ -34,24 +34,27 @@ const LAYOUT = `(() => {
 // are captured only after.
 const SCENES = [
   { name: 'empty', data: 'empty', steps: [] },
-  { name: 'gallery', data: 'empty', steps: [clickText('main button', 'New workflow')] },
-  { name: 'setup', data: 'empty', steps: [clickText('main button', 'New workflow'), `(() => { const b = document.querySelector('[role=dialog] [data-template="nightly-dependency-check"]'); if (!b) return false; b.click(); return true; })()`] },
+  { name: 'gallery', data: 'empty', steps: [clickText('main button', 'New scheduled task')] },
+  { name: 'setup', data: 'empty', steps: [clickText('main button', 'New scheduled task'), `(() => { const b = document.querySelector('[role=dialog] [data-template="nightly-dependency-check"]'); if (!b) return false; b.click(); return true; })()`] },
   { name: 'run-failed', data: 'list', steps: [EXPAND('Review every PR I open')] },
   { name: 'run-result', data: 'list', steps: [EXPAND('Nightly dependency check')] },
   { name: 'paused', data: 'paused', steps: [] },
   { name: 'editor', data: 'list', steps: [`(() => { const row = [...document.querySelectorAll('main .card')].find((x) => x.textContent.includes('Nightly dependency check')); const b = row && [...row.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Edit'); if (!b) return false; b.click(); return true; })()`] },
-  { name: 'setup-review', data: 'empty', steps: [clickText('main button', 'New workflow'), `(() => { const b = document.querySelector('[role=dialog] [data-template="review-my-prs"]'); if (!b) return false; b.click(); return true; })()`] },
+  { name: 'setup-review', data: 'empty', steps: [clickText('main button', 'New scheduled task'), `(() => { const b = document.querySelector('[role=dialog] [data-template="review-my-prs"]'); if (!b) return false; b.click(); return true; })()`] },
   { name: 'editor-notools', data: 'list', steps: [`(() => { const row = [...document.querySelectorAll('main .card')].find((x) => x.textContent.includes('Nightly dependency check')); const b = row && [...row.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Edit'); if (!b) return false; b.click(); return true; })()`, `(() => { const t = [...document.querySelectorAll('[role=dialog] span')].find((x) => x.textContent.startsWith('No tools')); if (!t) return false; t.scrollIntoView({ block: 'center' }); return true; })()`] },
-  { name: 'setup-ci', fresh: true, data: 'empty', steps: [clickText('main button', 'New workflow'), `(() => { const b = document.querySelector('[role=dialog] [data-template="diagnose-failed-ci"]'); if (!b) return false; b.click(); return true; })()`] },
-  { name: 'setup-ci-local', fresh: true, data: 'local', steps: [clickText('main button', 'New workflow'), `(() => { const b = document.querySelector('[role=dialog] [data-template="diagnose-failed-ci"]'); if (!b) return false; b.click(); return true; })()`] },
+  { name: 'setup-ci', fresh: true, data: 'empty', steps: [clickText('main button', 'New scheduled task'), `(() => { const b = document.querySelector('[role=dialog] [data-template="diagnose-failed-ci"]'); if (!b) return false; b.click(); return true; })()`] },
+  { name: 'setup-ci-local', fresh: true, data: 'local', steps: [clickText('main button', 'New scheduled task'), `(() => { const b = document.querySelector('[role=dialog] [data-template="diagnose-failed-ci"]'); if (!b) return false; b.click(); return true; })()`] },
   { name: 'run-ci', fresh: true, data: 'list', steps: [EXPAND('Diagnose failed CI')] },
   { name: 'editor-ci', fresh: true, data: 'list', steps: [`(() => { const row = [...document.querySelectorAll('main .card')].find((x) => x.textContent.includes('Diagnose failed CI')); const b = row && [...row.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Edit'); if (!b) return false; b.click(); return true; })()`] },
-  { name: 'setup-skill', fresh: true, data: 'local', steps: [clickText('main button', 'New workflow'), `(() => { const b = document.querySelector('[role=dialog] [data-template="review-prs-with-skill"]'); if (!b) return false; b.click(); return true; })()`] },
+  { name: 'setup-skill', fresh: true, data: 'local', steps: [clickText('main button', 'New scheduled task'), `(() => { const b = document.querySelector('[role=dialog] [data-template="review-prs-with-skill"]'); if (!b) return false; b.click(); return true; })()`] },
   { name: 'run-skill', fresh: true, data: 'list', steps: [EXPAND('Review new PRs with a skill')] },
   // The picker opened as a list, so its groups show in a still frame.
   { name: 'editor-skill', fresh: true, data: 'list', steps: [`(() => { const row = [...document.querySelectorAll('main .card')].find((x) => x.textContent.includes('Review new PRs with a skill')); const b = row && [...row.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Edit'); if (!b) return false; b.click(); return true; })()`, `(() => { const s = document.querySelector('[role=dialog] [data-step-skill] select'); if (!s) return false; s.size = 13; s.closest('[data-step-skill]').scrollIntoView({ block: 'start' }); return true; })()`] },
   { name: 'editor-skill-tools', fresh: true, data: 'list', steps: [`(() => { const row = [...document.querySelectorAll('main .card')].find((x) => x.textContent.includes('Review new PRs with a skill')); const b = row && [...row.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Edit'); if (!b) return false; b.click(); return true; })()`, `(() => { const t = document.querySelector('[role=dialog] [data-step-allowed-tools]'); if (!t) return false; t.scrollIntoView({ block: 'center' }); return true; })()`] },
   { name: 'editor-runs', fresh: true, data: 'list', steps: [`(() => { const row = [...document.querySelectorAll('main .card')].find((x) => x.textContent.includes('Review new PRs with a skill')); const b = row && [...row.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Edit'); if (!b) return false; b.click(); return true; })()`, `(() => { const t = document.querySelector('[role=dialog] [data-wf-pr-checkout]'); if (!t) return false; t.scrollIntoView({ block: 'center' }); return true; })()`] },
+  // The gallery opens from New scheduled task once a task exists; with none, the first-run wizard shows instead.
+  { name: 'gallery-list', data: 'list', steps: [clickText('main button', 'New scheduled task')] },
+  { name: 'setup-mentions', fresh: true, data: 'list', steps: [clickText('main button', 'New scheduled task'), `(() => { const b = document.querySelector('[role=dialog] [data-template="answer-nekko-agent-mentions"]'); if (!b) return false; b.click(); return true; })()`] },
   { name: 'editor-review', data: 'list', steps: [`(() => { const row = [...document.querySelectorAll('main .card')].find((x) => x.textContent.includes('Review every PR I open')); const b = row && [...row.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Edit'); if (!b) return false; b.click(); return true; })()`, `(() => { const t = [...document.querySelectorAll('[role=dialog] span')].find((x) => x.textContent.trim() === 'Only by'); if (!t) return false; t.scrollIntoView({ block: 'center' }); return true; })()`] },
 ];
 
@@ -64,8 +67,11 @@ app.whenReady().then(async () => {
   const run = (s) => win.webContents.executeJavaScript(s, true);
   try {
     win.showInactive();
-    for (const theme of ['dark', 'light']) {
+    // NEKKO_EVIDENCE_THEMES=dark captures one theme.
+    for (const theme of (process.env.NEKKO_EVIDENCE_THEMES || 'dark,light').split(',')) {
+      const only = (process.env.NEKKO_EVIDENCE_SCENES || '').split(',').filter(Boolean);
       for (const [i, scene] of SCENES.entries()) {
+        if (only.length && !only.includes(scene.name)) continue;
         // A new surface has no before: the base has nothing to show.
         if (scene.fresh && kind === 'before') continue;
         // A fresh page per scene: the query differs every time, so nothing carries over.
