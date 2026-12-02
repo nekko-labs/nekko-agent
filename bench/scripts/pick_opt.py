@@ -35,15 +35,17 @@ PRESETS = {
 
 
 def main() -> None:
-    sweeps = sorted(ROOT.glob("runs/*-sweep-*/manifest.json"))
+    sweeps = [json.loads(p.read_text(encoding="utf-8")) | {"_dir": p.parent.name}
+              for p in sorted(ROOT.glob("runs/*-sweep-*/manifest.json"))]
+    sweeps = [m for m in sweeps if m.get("kind") == "engine-sweep"]
+    # The plain setting's edit output per model and build, from whichever sweep ran it.
+    plain = {(m["model"], m["build"]): m["configs"]["plain"]["code_edit"]["shas"]
+             for m in sweeps if (m["configs"].get("plain") or {}).get("code_edit")}
     best: dict[str, dict] = {}
     table: dict[str, list] = {}
-    for path in sweeps:
-        m = json.loads(path.read_text(encoding="utf-8"))
-        if m.get("kind") != "engine-sweep":
-            continue
+    for m in sweeps:
         cfgs = m["configs"]
-        plain_sha = (cfgs.get("plain") or {}).get("code_edit", {}).get("shas")
+        plain_sha = plain.get((m["model"], m["build"]))
         pps = [c["benchy"]["pp_tps"] for c in cfgs.values() if c.get("benchy")]
         top_pp = max(pps) if pps else 0
         for name, c in cfgs.items():
@@ -53,11 +55,11 @@ def main() -> None:
             if not all(speeds):
                 continue
             score = math.exp(sum(math.log(s) for s in speeds) / 3)
-            ok = ("q8" not in name and (plain_sha is None or c["code_edit"]["shas"] == plain_sha)
+            ok = ("q8" not in name and plain_sha is not None and c["code_edit"]["shas"] == plain_sha
                   and c["benchy"]["pp_tps"] >= 0.95 * top_pp)
             row = {"build": m["build"], "config": name, "score": round(score, 1), "edit": speeds[0],
                    "chat": speeds[1], "prose": speeds[2], "pp": c["benchy"]["pp_tps"], "eligible": ok,
-                   "flags": c["flags"], "preset": PRESETS.get(name), "sweep": path.parent.name}
+                   "flags": c["flags"], "preset": PRESETS.get(name), "sweep": m["_dir"]}
             table.setdefault(m["model"], []).append(row)
             if ok and score > best.get(m["model"], {}).get("score", 0):
                 best[m["model"]] = row
