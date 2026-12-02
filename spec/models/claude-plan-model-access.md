@@ -22,6 +22,11 @@ area: models
   - **On credits**: the Fable window is spent and the account has usage credits, or the plan never includes Fable (Pro after the offer). The line says that from here, or for every message, Fable uses usage credits.
   - A spent window with no credits shows no line: the picker already marks the model "Limit reached".
 - **Spent but on credits is not blocked.** A Fable row whose model window is spent, on an account that reports usable credits, stays selectable and reads "Uses usage credits" instead of "Limit reached". The shared `resolveModelAvailability`, and Auto with it, is unchanged, so Auto never moves a turn onto credits.
+- **Refused for want of credits blocks only that family.** `[implemented 2026-12-02, unit-tested; seen live on a Team standard seat]` When Claude Code refuses a message because the model needs usage credits the account lacks, every Fable row reads "Needs usage credits · Your account has no usage credits left for it." and cannot be picked. The refusal is a `rate_limit_event` with `errorCode: "credits_required"` and no `rateLimitType`, utilization or reset (Claude Code 2.1.332, 2026-12-02). Opus, Sonnet and Haiku stay selectable, and the plan's session and weekly meters are unchanged.
+  - Before this, the parser read the refusal as the session window at 100% with no reset time. Every Claude model then showed "Limit reached" until another report replaced the window. Davide hit this on 2026-12-02 with the week at 79%.
+  - It is not a usage window: the snapshot carries `needsCredits: [{ modelFamily, at }]`, which `parse_claude_code_usage` fills from the chat's model. Meters and the **Continue at** time never see it.
+  - The mark lifts when a chat on that family gets an answer, when a reply is paid from credits (`isUsingOverage`), or when `/usage` reports credits to spend. Otherwise it lapses after 30 minutes (`NEEDS_CREDITS_MS`), because adding credits on claude.ai reports nothing to Nekko. The next message then asks Claude Code again.
+  - This is Claude Code's own answer, not the catalog's, so it does not break "nothing is blocked on the catalog's word".
 
 ## Sources and how they change
 
@@ -43,9 +48,10 @@ area: models
 - Fable 5.2 on Pro reads "Included until …" before the offer ends and "Uses usage credits" from `2026-11-17T07:59:59Z`, with no release.
 - Max shows "Up to 50% of weekly usage". A Fable `warning` window shows the near-limit line. A spent Fable window with credits shows the on-credits line and keeps the row selectable.
 - Opus, Sonnet and Haiku rows, API logins and unread plans show nothing new.
+- After a `credits_required` refusal on Fable, only the Fable rows read "Needs usage credits"; the session and weekly meters keep their reported values.
 
 ## Not yet
 
-- iPhone and Android pickers and composers ([#2465](https://github.com/nekko-labs/nekko-agent/issues/2465)).
+- iPhone and Android pickers and composers ([#2465](https://github.com/nekko-labs/nekko-agent/issues/2465)), including the "Needs usage credits" block: the phone limits view does not carry `needsCredits` yet.
 - A live check with a real Pro and a real Max sign-in. The Claude Code window names (`Fable` as the model scope) are assumed from the documented `/usage` shape.
 - `claude-fable-5-2` is added to the Claude API and Claude Code lists only. Bedrock, Vertex and Foundry wait until Anthropic's platform pages confirm it there.
