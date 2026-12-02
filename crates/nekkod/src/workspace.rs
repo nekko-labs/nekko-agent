@@ -369,7 +369,7 @@ async fn chat_project(ctx: &Ctx, sid: String) -> Option<Value> {
     let mut found = resolve_chat_project(ctx, &meta, sid.clone()).await;
     if found.is_none()
         && meta["sandbox"].is_null()
-        && !meta["sandboxRepos"].as_array().is_some_and(|repos| !repos.is_empty())
+        && meta["sandboxRepos"].as_array().is_none_or(|repos| repos.is_empty())
         && let Some(id) = meta["workspaceId"].as_str()
         && let Some(folder) = folders(ctx).await.into_iter().find(|f| f["id"].as_str() == Some(id))
     {
