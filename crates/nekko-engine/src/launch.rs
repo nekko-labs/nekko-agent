@@ -391,6 +391,23 @@ pub fn build_args(
     args
 }
 
+/// The most a reply may run when a request names no limit, for servers whose
+/// own default would cut replies short (`mlx_lm.server` 512 tokens,
+/// `mlx_vlm.server` 2048): the load's context, else the model's, else 128K.
+/// No reply outgrows its context, so in practice this is no limit (llama.cpp's
+/// own default is none).
+pub fn output_ceiling(model: &Value, params: &Value) -> u64 {
+    params
+        .get("contextTokens")
+        .and_then(Value::as_f64)
+        .or_else(|| model.get("maxContext").and_then(Value::as_f64))
+        .filter(|n| n.is_finite() && *n >= 1.0)
+        .map_or(DEFAULT_OUTPUT_CEILING, |n| n as u64)
+}
+
+/// [`output_ceiling`] when neither the load nor the model names a context.
+const DEFAULT_OUTPUT_CEILING: u64 = 131_072;
+
 /// `mlx_lm.server`'s arguments for one load (`mlxArgs`).
 pub fn mlx_args(model: &Value, port: &str, params: &Value, draft: Option<&str>) -> Vec<String> {
     let mut args = vec![
@@ -400,6 +417,8 @@ pub fn mlx_args(model: &Value, port: &str, params: &Value, draft: Option<&str>) 
         "127.0.0.1".into(),
         "--port".into(),
         port.to_string(),
+        "--max-tokens".into(),
+        output_ceiling(model, params).to_string(),
     ];
     if let Some(d) = draft.filter(|d| !d.is_empty())
         && params.get("speculative") != Some(&Value::Bool(false))
@@ -441,10 +460,11 @@ pub fn airllm_compression(params: &Value) -> &'static str {
 
 /// `mlx_vlm.server` (mlx-vlm 0.8.1): DFlash2 uses the DFlash round loop,
 /// and the draft config supplies the block size (not MLX-LM's token count).
-pub(crate) fn mlx_dflash2_args(target: &str, port: &str, draft: &str) -> Vec<String> {
+pub(crate) fn mlx_dflash2_args(target: &str, port: &str, draft: &str, max_tokens: u64) -> Vec<String> {
     ["--model", target, "--host", "127.0.0.1", "--port", port, "--draft-model", draft, "--draft-kind", "dflash"]
         .into_iter()
         .map(str::to_string)
+        .chain(["--max-tokens".into(), max_tokens.to_string()])
         .collect()
 }
 
