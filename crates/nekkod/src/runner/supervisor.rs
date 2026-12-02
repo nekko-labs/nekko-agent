@@ -26,7 +26,7 @@ use std::io::Read as _;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::time::Duration;
 use tokio::sync::oneshot::error::TryRecvError;
 
@@ -65,6 +65,12 @@ pub struct BuildSlot {
     pub build_vms: Arc<AtomicU8>,
     /// Our macOS runner VMs as of the last tick, for the build's waiting reason.
     runner_vms: AtomicU8,
+    /// Supervisor ticks begun, and the number of the last one finished.
+    ticks_begun: AtomicU64,
+    ticks_done: AtomicU64,
+    /// `ticks_begun` when the build asked for its place. A tick already under way then may
+    /// still be starting a runner VM that no count shows yet (#2384).
+    asked_at: AtomicU64,
 }
 
 impl BuildSlot {
@@ -73,7 +79,27 @@ impl BuildSlot {
     }
 
     pub fn want(&self, on: bool) {
-        self.wants.store(on, Ordering::SeqCst);
+        // `wants` first: any tick that begins after `asked_at` is read sees it and starts nothing.
+        let was = self.wants.swap(on, Ordering::SeqCst);
+        if on && !was {
+            self.asked_at.store(self.ticks_begun.load(Ordering::SeqCst), Ordering::SeqCst);
+        }
+    }
+
+    /// Whether a tick that began after the build asked has finished, so its starts are in
+    /// `runner_vms` and no other start is under way. With no supervisor ticking, nothing can
+    /// be starting, and the build does not wait for it.
+    pub fn settled(&self) -> bool {
+        self.ticks_begun.load(Ordering::SeqCst) == 0
+            || self.ticks_done.load(Ordering::SeqCst) > self.asked_at.load(Ordering::SeqCst)
+    }
+
+    pub(super) fn begin_tick(&self) -> u64 {
+        self.ticks_begun.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    pub(super) fn end_tick(&self, n: u64) {
+        self.ticks_done.store(n, Ordering::SeqCst);
     }
 
     pub fn wants(&self) -> bool {
@@ -1012,6 +1038,15 @@ impl<S: Sense, V: Vm, P: Provider> Supervisor<S, V, P> {
     }
 
     pub async fn tick(&mut self) {
+        let n = self.build_slot.begin_tick();
+        self.tick_once().await;
+        // After this tick's starts and clean-ups, and with no runner left too, so the build never reads a stale count.
+        let our_mac = self.runners.iter().map(|r| r.of(Guest::Macos)).sum::<usize>();
+        self.build_slot.set_runner_vms(u8::try_from(our_mac).unwrap_or(u8::MAX));
+        self.build_slot.end_tick(n);
+    }
+
+    async fn tick_once(&mut self) {
         // 1. Read the Mac.
         let m = self.sense.sample().await;
         self.mac = Some(m.clone());
@@ -1051,9 +1086,6 @@ impl<S: Sense, V: Vm, P: Provider> Supervisor<S, V, P> {
         self.retry_removals(now).await;
         self.write_journals();
         self.adopt_recovered(now);
-        // After this tick's starts and clean-ups, and with no runner left too, so the build never reads a stale count.
-        let our_mac = self.runners.iter().map(|r| r.of(Guest::Macos)).sum::<usize>();
-        self.build_slot.set_runner_vms(u8::try_from(our_mac).unwrap_or(u8::MAX));
         // 7. Keep awake.
         let mut hold = false;
         for r in self.runners.iter_mut().filter(|r| !r.dropped) {
