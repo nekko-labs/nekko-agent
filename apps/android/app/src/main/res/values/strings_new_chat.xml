@@ -51,4 +51,15 @@
     <string name="plan_detail_credits">On the %1$s plan this model runs on usage credits, not on the plan\'s included usage.</string>
     <string name="plan_detail_not_in_plan">The %1$s plan does not include this model.</string>
     <string name="plan_detail_seat">Premium seats include this model up to %1$d%% of weekly usage; standard seats run it on usage credits.</string>
+    <string name="context_new_chat_folder">The folder\'s guidelines count once the chat starts.</string>
+    <string name="newchat_q_work_on">What should we work on?</string>
+    <string name="newchat_q_make">What would you like to make?</string>
+    <string name="newchat_q_figure_out">What can we figure out together?</string>
+    <string name="newchat_q_mind">What’s on your mind?</string>
+    <string name="newchat_q_fresh_eyes">What could use a fresh pair of eyes?</string>
+    <string name="newchat_q_explore">What would you like to explore?</string>
+    <string name="newchat_q_simpler">What can we make simpler?</string>
+    <string name="newchat_q_idea">What idea should we bring to life?</string>
+    <string name="newchat_q_start">Where should we start?</string>
+    <string name="newchat_q_hand">What would you like a hand with?</string>
 </resources>

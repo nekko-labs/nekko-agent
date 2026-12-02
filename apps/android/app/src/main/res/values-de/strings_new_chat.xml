@@ -50,4 +50,15 @@
     <string name="plan_detail_credits">Im %1$s-Plan läuft dieses Modell über Nutzungsguthaben, nicht über die im Plan enthaltene Nutzung.</string>
     <string name="plan_detail_not_in_plan">Der %1$s-Plan enthält dieses Modell nicht.</string>
     <string name="plan_detail_seat">Premium-Plätze enthalten dieses Modell bis zu %1$d %% der Wochennutzung; Standardplätze nutzen dafür Nutzungsguthaben.</string>
+    <string name="newchat_q_work_on">Woran arbeiten wir?</string>
+    <string name="newchat_q_make">Was möchtest du erschaffen?</string>
+    <string name="newchat_q_figure_out">Was finden wir gemeinsam heraus?</string>
+    <string name="newchat_q_mind">Was beschäftigt dich?</string>
+    <string name="newchat_q_fresh_eyes">Was braucht einen frischen Blick?</string>
+    <string name="newchat_q_explore">Was möchtest du erkunden?</string>
+    <string name="newchat_q_simpler">Was können wir einfacher machen?</string>
+    <string name="newchat_q_idea">Welche Idee erwecken wir zum Leben?</string>
+    <string name="newchat_q_start">Wo fangen wir an?</string>
+    <string name="newchat_q_hand">Wobei kann ich helfen?</string>
+    <string name="context_new_chat_folder">Die Richtlinien des Ordners zählen, sobald der Chat beginnt.</string>
 </resources>

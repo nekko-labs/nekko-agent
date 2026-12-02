@@ -16,7 +16,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,11 +45,11 @@ import com.nekko.protocol.PcSettings.ChatMode
  * A phone can't change a chat's folder, so its menu opens the chat's files.
  */
 @Composable
-fun ComposerFolderChip(name: String, enabled: Boolean, onOpenFiles: () -> Unit) {
+fun ComposerFolderChip(name: String, enabled: Boolean, onOpenFiles: () -> Unit, modifier: Modifier = Modifier) {
     val p = Nekko.palette
     var open by remember { mutableStateOf(false) }
     val label = stringResource(R.string.chats_folder)
-    Box {
+    Box(modifier) {
         Row(
             Modifier
                 .heightIn(min = 48.dp)
@@ -81,19 +80,32 @@ fun ComposerFolderChip(name: String, enabled: Boolean, onOpenFiles: () -> Unit) 
     }
 }
 
-/** Simple's tool policy as just its icon after the folder, as the desktop composer shows it (#2448). */
+/**
+ * The chat's tool policy as a chip after the folder, the desktop composer's mode control: its
+ * icon and name. The same in Simple and Expert, in New chat and in a chat.
+ */
 @Composable
-fun ComposerAsksIcon(mode: ChatMode, enabled: Boolean, onClick: () -> Unit) {
+fun ComposerAsksChip(mode: ChatMode, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val p = Nekko.palette
     val name = stringResource(asksTitleRes(mode))
     val label = stringResource(R.string.simple_hint_asks)
-    IconButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier.testTag("chat.asksFirst").semantics {
-            contentDescription = label
-            stateDescription = name
-        },
-    ) { PermissionIcon(mode) }
+    Row(
+        modifier
+            .heightIn(min = 48.dp)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 8.dp)
+            .testTag("chat.asksFirst")
+            .semantics(mergeDescendants = true) {
+                contentDescription = label
+                stateDescription = name
+            },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        PermissionIcon(mode)
+        Text(name, style = MaterialTheme.typography.labelLarge, color = if (enabled) p.ink else p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 140.dp))
+    }
 }
 
 /**

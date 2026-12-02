@@ -50,4 +50,15 @@
     <string name="plan_detail_credits">No plano %1$s, este modelo usa créditos de uso, não o uso incluído no plano.</string>
     <string name="plan_detail_not_in_plan">O plano %1$s não inclui este modelo.</string>
     <string name="plan_detail_seat">Assentos premium incluem este modelo até %1$d%% do uso semanal; assentos padrão usam créditos de uso.</string>
+    <string name="newchat_q_work_on">No que vamos trabalhar?</string>
+    <string name="newchat_q_make">O que você gostaria de criar?</string>
+    <string name="newchat_q_figure_out">O que podemos descobrir juntos?</string>
+    <string name="newchat_q_mind">No que você está pensando?</string>
+    <string name="newchat_q_fresh_eyes">O que precisa de um novo olhar?</string>
+    <string name="newchat_q_explore">O que você gostaria de explorar?</string>
+    <string name="newchat_q_simpler">O que podemos simplificar?</string>
+    <string name="newchat_q_idea">Que ideia vamos tirar do papel?</string>
+    <string name="newchat_q_start">Por onde começamos?</string>
+    <string name="newchat_q_hand">Com o que você quer uma mão?</string>
+    <string name="context_new_chat_folder">As diretrizes da pasta contam assim que o chat começa.</string>
 </resources>

@@ -28,7 +28,6 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.automirrored.outlined.Notes
 import androidx.compose.material.icons.outlined.Computer
-import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.QrCode2
@@ -478,6 +477,8 @@ fun NewChatScreen(
                                 DeviceItem(stringResource(R.string.chats_this_phone), null, false, Modifier.testTag("newChat.runOn.phone"), detail = stringResource(R.string.newchat_this_phone_detail), vector = Icons.Outlined.PhoneAndroid) { close(); phone() }
                             }
                         },
+                        modelId = pick?.modelId,
+                        catalogWindow = pick?.let { pk -> c.models[pk.providerId]?.firstOrNull { it.id == pk.modelId }?.contextLength },
                         limitLine = {
                             com.nekko.android.ui.chat.ComputerLimitLine(
                                 repo, pick?.providerId, c.activeId, online, Modifier.padding(horizontal = 4.dp),
@@ -1008,6 +1009,9 @@ private fun NewChatComposer(
     deviceIcon: String?,
     /** Run on's choices, in the device half's menu; each closes it with the lambda it gets. */
     deviceMenu: @Composable (close: () -> Unit) -> Unit,
+    /** The chosen model, and its window from the computer's model list when the provider gives one. */
+    modelId: String?,
+    catalogWindow: Long?,
     /** The chosen provider's limit line, under model ⟶ device. */
     limitLine: @Composable () -> Unit,
 ) {
@@ -1070,7 +1074,30 @@ private fun NewChatComposer(
         restore = photos::restore,
         clearError = photos::clearError,
     )
+    // The ring before the chat exists: what a chat starts with (the computer's base system prompt and
+    // core memory) plus the draft, against the chosen model's window.
+    var draft by remember { mutableStateOf(shared.orEmpty()) }
+    var base by remember { mutableStateOf<com.nekko.protocol.ContextUsage?>(null) }
+    LaunchedEffect(Unit) {
+        base = try {
+            // shortcut: `context:preview` takes a chat id, and for one the computer doesn't hold it counts a chat
+            // with no folder and no model yet; upgrade when it takes a new chat's folder and model.
+            com.nekko.protocol.ContextUsage.from(repo.caller.call(com.nekko.protocol.Channels.CONTEXT_PREVIEW, kotlinx.serialization.json.JsonPrimitive(NEW_CHAT_PREVIEW_ID)))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null // An older computer: the ring stays empty.
+        }
+    }
+    val gauge = base?.let { b ->
+        com.nekko.protocol.ContextGauge.of(
+            b.copy(contextWindow = catalogWindow ?: com.nekko.protocol.ChatCard.guessContextWindow(modelId)),
+            catalogWindow = catalogWindow,
+            draftTokens = com.nekko.protocol.ContextGauge.draftTokens(draft),
+        )
+    }
     Column(Modifier.testTag("newChat.composer")) {
+        com.nekko.android.ui.chat.NewChatGreeting(paused = draft.isNotEmpty())
         warning?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.warning, modifier = Modifier.padding(bottom = 6.dp)) }
         com.nekko.android.ui.chat.Composer(
             modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).border(1.dp, p.line, androidx.compose.foundation.shape.RoundedCornerShape(20.dp)),
@@ -1083,9 +1110,10 @@ private fun NewChatComposer(
             initialText = shared,
             attach = attach,
             mic = mic,
+            onDraftChange = { text, _ -> draft = text },
             leading = {
-                if (workspaces.isNotEmpty()) NewChatFolderChip(workspaces, workspaceId, onWorkspace)
-                if (!simple.expert && simple.shown("asks")) com.nekko.android.ui.chat.ComposerAsksIcon(mode, enabled = true, onClick = onMode)
+                if (workspaces.isNotEmpty()) NewChatFolderChip(workspaces, workspaceId, onWorkspace, Modifier.weight(1f, fill = false))
+                if (simple.shown("asks")) com.nekko.android.ui.chat.ComposerAsksChip(mode, enabled = true, onClick = onMode, modifier = Modifier.weight(1f, fill = false))
             },
             footer = {
                 // Model ⟶ device on one line (#2950, the iPhone's #2922). When it's tight the provider goes
@@ -1106,6 +1134,8 @@ private fun NewChatComposer(
                         onDeviceOpen = { deviceOpen = it },
                         deviceMenu = deviceMenu,
                         effort = if (showEffort) effortLevels.firstOrNull { it.wire == effort }?.let { effortLabel(it) } ?: stringResource(R.string.chats_computer_default) else null,
+                        effortLevel = effortLevels.indexOfFirst { it.wire == effort }.takeIf { it >= 0 },
+                        effortCount = effortLevels.size,
                         effortOpen = effortOpen,
                         onEffortOpen = { effortOpen = it },
                         effortMenu = { close ->
@@ -1114,7 +1144,16 @@ private fun NewChatComposer(
                         },
                     )
                 }
-                com.nekko.android.ui.chat.FirstThatFits(variants = PlaceFit.entries.map { fit -> { live -> line(fit, live) } })
+                // The desktop's details row: effort and model ⟶ computer, the context ring at the right.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    com.nekko.android.ui.chat.FirstThatFits(Modifier.weight(1f), variants = PlaceFit.entries.map { fit -> { live -> line(fit, live) } })
+                    if (simple.shown("context")) {
+                        com.nekko.android.ui.chat.ContextRing(
+                            gauge, ringOnly = !simple.expert,
+                            note = if (workspaceId != null) stringResource(R.string.context_new_chat_folder) else null,
+                        )
+                    }
+                }
             },
         )
         limitLine()
@@ -1123,12 +1162,12 @@ private fun NewChatComposer(
 
 /** The new chat's folder after **+** (#2459): None or one of the computer's saved folders. */
 @Composable
-private fun NewChatFolderChip(workspaces: List<WorkspaceFolder>, selected: String?, onPick: (String?) -> Unit) {
+private fun NewChatFolderChip(workspaces: List<WorkspaceFolder>, selected: String?, onPick: (String?) -> Unit, modifier: Modifier = Modifier) {
     val p = Nekko.palette
     var open by remember { mutableStateOf(false) }
     val name = workspaces.firstOrNull { it.id == selected }?.name ?: stringResource(R.string.chats_folder_none)
     val label = stringResource(R.string.chats_folder)
-    Box {
+    Box(modifier) {
         Row(
             Modifier
                 .heightIn(min = 48.dp)
@@ -1153,6 +1192,9 @@ private fun NewChatFolderChip(workspaces: List<WorkspaceFolder>, selected: Strin
     }
 }
 
+/** The chat id New chat's context preview asks for: none the computer holds, so it counts a fresh chat. */
+private const val NEW_CHAT_PREVIEW_ID = "new-chat-preview"
+
 /** New chat's checklist and note, saved on this phone only (#2950, the iPhone's `firstMessageSent`, `connectChecklistClosed`). */
 object ConnectChecklistPrefs {
     /** Someone has sent a first message here, so the checklist gives way to the note for good. */
@@ -1161,10 +1203,10 @@ object ConnectChecklistPrefs {
     val CLOSED = PhonePrefs.boolean("connectChecklistClosed", default = false)
 }
 
-/** How much of the model ⟶ device line fits: the provider goes first, then effort's word, then both names shorten. */
-internal enum class PlaceFit { FULL, NO_PROVIDER, GAUGE, SQUEEZED }
+/** How much of the model ⟶ device line fits: the provider goes first, then both names shorten. */
+internal enum class PlaceFit { FULL, NO_PROVIDER, SQUEEZED }
 
-/** Model ⟶ device, then effort, on one line (#2950). Each half opens its own picker. */
+/** Effort's dial, then model ⟶ device, on one line, in the desktop's order (#2950). Each opens its own picker. */
 @Composable
 private fun PlaceLine(
     fit: PlaceFit,
@@ -1178,6 +1220,9 @@ private fun PlaceLine(
     onDeviceOpen: (Boolean) -> Unit,
     deviceMenu: @Composable (close: () -> Unit) -> Unit,
     effort: String?,
+    /** The effort dial's position among [effortCount] levels; null is the computer's default. */
+    effortLevel: Int?,
+    effortCount: Int,
     effortOpen: Boolean,
     onEffortOpen: (Boolean) -> Unit,
     effortMenu: @Composable (close: () -> Unit) -> Unit,
@@ -1188,6 +1233,27 @@ private fun PlaceLine(
     val modelSpoken = modelName?.let { n -> providerName?.let { "$n · $it" } ?: n } ?: chooseModel
     val runsOn = stringResource(R.string.newchat_runs_on, device)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        if (effort != null) {
+            Box {
+                val effortName = stringResource(R.string.chats_effort)
+                TextButton(
+                    onClick = { onEffortOpen(true) },
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .semantics(mergeDescendants = true) { contentDescription = effortName; stateDescription = effort }
+                        .then(if (live) Modifier.testTag("newChat.effort") else Modifier),
+                ) {
+                    // The desktop's effort gauge glyph before the model; the level is in its menu.
+                    com.nekko.android.ui.chat.EffortDial(effortLevel, effortCount, 18.dp)
+                }
+                if (live) {
+                    androidx.compose.material3.DropdownMenu(expanded = effortOpen, onDismissRequest = { onEffortOpen(false) }, containerColor = p.surface) {
+                        effortMenu { onEffortOpen(false) }
+                    }
+                }
+            }
+        }
         TextButton(
             onClick = onOpenModels,
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp),
@@ -1196,8 +1262,11 @@ private fun PlaceLine(
                 .semantics(mergeDescendants = true) { contentDescription = modelSpoken }
                 .then(if (live) Modifier.testTag("newChat.model") else Modifier),
         ) {
-            Icon(Icons.Outlined.Memory, contentDescription = null, tint = p.inkSoft, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.size(6.dp))
+            // With effort's dial before it, the model needs no icon of its own.
+            if (effort == null) {
+                Icon(Icons.Outlined.Memory, contentDescription = null, tint = p.inkSoft, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.size(6.dp))
+            }
             val name = androidx.compose.ui.text.buildAnnotatedString {
                 append(modelName ?: chooseModel)
                 if (fit == PlaceFit.FULL && modelName != null && providerName != null) {
@@ -1226,31 +1295,6 @@ private fun PlaceLine(
             if (live) {
                 androidx.compose.material3.DropdownMenu(expanded = deviceOpen, onDismissRequest = { onDeviceOpen(false) }, containerColor = p.surface) {
                     deviceMenu { onDeviceOpen(false) }
-                }
-            }
-        }
-        if (effort != null) {
-            Box {
-                val effortName = stringResource(R.string.chats_effort)
-                TextButton(
-                    onClick = { onEffortOpen(true) },
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .semantics(mergeDescendants = true) { contentDescription = effortName; stateDescription = effort }
-                        .then(if (live) Modifier.testTag("newChat.effort") else Modifier),
-                ) {
-                    Icon(Icons.Outlined.Speed, contentDescription = null, tint = p.inkSoft, modifier = Modifier.size(16.dp))
-                    // The word gives way after the provider; the gauge stays.
-                    if (fit == PlaceFit.FULL || fit == PlaceFit.NO_PROVIDER) {
-                        Spacer(Modifier.size(6.dp))
-                        Text(effort, color = p.ink, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                    }
-                }
-                if (live) {
-                    androidx.compose.material3.DropdownMenu(expanded = effortOpen, onDismissRequest = { onEffortOpen(false) }, containerColor = p.surface) {
-                        effortMenu { onEffortOpen(false) }
-                    }
                 }
             }
         }
