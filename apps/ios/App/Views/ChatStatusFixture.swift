@@ -1,93 +1,83 @@
 #if DEBUG
+import Foundation
+import NekkoKit
 import NekkoProtocol
 import SwiftUI
 
-/// Deterministic native visual/interaction fixture. No pairing or network calls.
+// Evidence-only overlay: both revisions use the real CloudView, synthetic cached chats,
+// and a local HTTP stub. The existing DEBUG launch flag routes here on both revisions.
+@MainActor
 struct ChatStatusFixture: View {
-    @Environment(\.palette) private var palette
-    @State private var path: [Route] = []
-    @State private var feedback = false
-    @State private var pull = PawPull()
-    @State private var refreshHistory: [String] = []
-    private var recordRefresh: Bool { ProcessInfo.processInfo.arguments.contains("-uiTestRefreshHistory") }
+    @State private var cloud: CloudSync
+
+    init() {
+        let secrets = SyncedChatsEvidenceSecrets()
+        secrets.set("cloud.token", "fixture-token")
+        secrets.set("cloud.keyring.1", SyncCrypto.base64url(Data(repeating: 0, count: 64)))
+        secrets.set("cloud.state", """
+        {"account":\(SyncedChatsEvidenceHTTP.account),"keysAccount":"fixture","deviceId":"phone","keyId":1,"cursor":0,"revisions":{},"waiting":false,"zReady":true,"reachBackfilled":true,"machines":false,"chatGroupNames":{"g_fixture1":"Release planning"},"chatGroupsBackfilled":true}
+        """)
+        let key = SyncCrypto.SoftwareKey()
+        _cloud = State(initialValue: CloudSync(
+            api: URL(string: "https://fixture.invalid")!, http: SyncedChatsEvidenceHTTP(),
+            secrets: secrets, files: SyncedChatsEvidenceFiles(), deviceLabel: "Evidence iPhone", key: { key }))
+    }
+
     var body: some View {
-        NavigationStack {
-            List {
-                Section("General") {
-                    fixtureRow(ProcessInfo.processInfo.arguments.contains("-uiTestLongTitles") ? "Fix automatic chat titles and make composer options compact" : "Working", activity: .running, model: "claude-opus-5-5", provider: "claude-code", tokens: 45_000,
-                               prs: [Self.pr(41, .open, draft: true)],
-                               subagents: [("Survey the call sites", .running, "claude-haiku-5-5", "claude-code"),
-                                           ("Write the migration", nil, "gpt-5-mini", "chatgpt")])
-                    fixtureRow("Needs attention", activity: .needsYou, model: "gpt-5", provider: "chatgpt", tokens: 268_000)
-                    fixtureRow("Watching", activity: nil, activeWatchCount: 1, model: "claude-sonnet-5-5", tokens: 910_000,
-                               prs: [Self.pr(42, .open), Self.pr(43, .merged), Self.pr(44, .closed)])
-                    fixtureRow("Done without watches", activity: nil, model: "qwen3-coder:latest", provider: "ollama", tokens: 12_000,
-                               prs: [Self.pr(40, .merged), Self.pr(39, .closed)])
-                    fixtureRow("Archived", activity: nil, archived: true)
-                }
-            }
-            .listStyle(.plain)
-            .listRowSeparator(.hidden)
-            .environment(\.defaultMinListRowHeight, 36)
-            .appBackground()
-            .pawRefreshable(pull) { try? await Task.sleep(for: .seconds(1.2)) }
-            // XCTest may wait for the entire refresh before returning from a drag.
-            // Keep the real state transitions observable without stretching their timing.
-            .onChange(of: pull.shocked) { old, new in
-                guard recordRefresh else { return }
-                if new { refreshHistory.append("Refreshing") }
-                else if old { refreshHistory.append("Working") }
-            }
-            .overlay(alignment: .bottom) {
-                if recordRefresh {
-                    Text(refreshHistory.isEmpty ? "No refresh yet" : refreshHistory.joined(separator: " → "))
-                        .font(.caption2).foregroundStyle(palette.inkSoft)
-                        .accessibilityIdentifier("seasonal.refreshHistory")
-                        .allowsHitTesting(false)
-                }
-            }
-            .navigationTitle("Chats")
-            .toolbar {
-                RootMascot(working: true, pull: pull)
-                ToolbarItem(placement: .topBarLeading) { ComputerMenu(path: $path, feedback: $feedback) }
-                ToolbarItem(placement: .topBarTrailing) { Image(systemName: "line.3.horizontal.decrease") }
-                ToolbarItem(placement: .topBarTrailing) { Image(systemName: "square.and.pencil") }
-            }
-        }
+        NavigationStack { CloudView() }.environment(cloud)
+    }
+}
+
+private final class SyncedChatsEvidenceSecrets: SecureStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private var slots: [String: String] = [:]
+    func get(_ key: String) -> String? { lock.withLock { slots[key] } }
+    func set(_ key: String, _ value: String?) { lock.withLock { slots[key] = value } }
+}
+
+@MainActor
+private final class SyncedChatsEvidenceFiles: OfflineFiles {
+    private var chats: JSONValue?
+
+    init() {
+        let at = Date().timeIntervalSince1970 * 1000 - 120_000
+        chats = .array([
+            chat("1", "Review the rollout checklist", at, "g_fixture1"),
+            chat("2", "Draft the accessibility notes", at - 60_000, "Research notes"),
+            chat("3", "Check the export copy", at - 120_000, "g_fixture3"),
+        ])
     }
 
-    private func fixtureRow(_ title: String, activity: Activity?, archived: Bool = false, activeWatchCount: Int = 0,
-                            model: String? = nil, provider: String? = nil, tokens: Int = 0, prs: [PullRequest] = [],
-                            subagents: [(title: String, activity: Activity?, model: String, provider: String?)] = []) -> some View {
-        // Decode the same narrow wire projection used by the production list.
-        let modelField = model.map { "\"modelId\":\"\($0)\"," } ?? ""
-        let data = Data("""
-        {"id":"\(title)","title":"\(title)",\(modelField)"transcriptTokens":\(tokens),"activeWatchCount":\(activeWatchCount),"createdAt":0,"updatedAt":1792800000000,"archivedAt":\(archived ? "1792800000000" : "null"),"firstUserText":"A deterministic chat preview"}
-        """.utf8)
-        return Group {
-            if let wire = try? JSONDecoder().decode(JSONValue.self, from: data), let summary = SessionSummary.from(wire) {
-                ChatRow(summary: summary, activity: activity, prs: prs, providerKind: provider, hasSubagents: !subagents.isEmpty)
-                    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: subagents.isEmpty ? 6 : 0, trailing: 16))
-                ForEach(Array(subagents.enumerated()), id: \.offset) { i, kid in
-                    let kidWire: JSONValue = ["id": .string("\(title)-\(i)"), "title": .string(kid.title),
-                                              "modelId": .string(kid.model), "parentSessionId": .string(title)]
-                    if let kidSummary = SessionSummary.from(kidWire) {
-                        ChatSubagentRow(summary: kidSummary, activity: kid.activity, last: i == subagents.count - 1, providerKind: kid.provider)
-                            .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
-                            .accessibilityIdentifier("chats.subagent")
-                    }
-                }
-            }
-        }
-        .listRowSeparator(.hidden)
-        .listRowBackground(Color.clear)
+    private func chat(_ id: String, _ title: String, _ at: Double, _ group: String) -> JSONValue {
+        .object(["id": .string(id), "title": .string(title), "updatedAt": .double(at),
+                 "chatGroup": .string(group), "messages": .array([])])
     }
 
-    /// A PR as `pr:sessionList` sends one.
-    static func pr(_ n: Int, _ state: PullRequest.State, draft: Bool = false) -> PullRequest {
-        let wire: JSONValue = [["url": .string("https://github.com/o/r/pull/\(n)"), "number": .int(Int64(n)), "title": .string("PR \(n)"),
-                                "state": .string(state.rawValue), "isDraft": .bool(draft)]]
-        return PullRequest.list(wire)[0]
+    func load(_ computerId: String, _ name: String) -> JSONValue? {
+        guard computerId == "cloud", name == "chats" else { return nil }
+        return chats
+    }
+
+    func save(_ computerId: String, _ name: String, _ value: JSONValue) {
+        if computerId == "cloud", name == "chats" { chats = value }
+    }
+
+    func remove(_ computerId: String) { if computerId == "cloud" { chats = nil } }
+}
+
+private struct SyncedChatsEvidenceHTTP: CloudHTTP {
+    static let account = #"{"id":"fixture","email":"reader@example.invalid","plan":"pro","canSync":true}"#
+
+    func send(_ method: String, _ url: URL, headers: [String: String], body: Data?) async throws -> (Int, Data) {
+        guard method == "GET" else { throw URLError(.badURL) }
+        let json: String
+        switch url.path {
+        case "/v1/auth/me": json = "{\"account\":\(Self.account)}"
+        case "/v1/sync/state": json = #"{"currentKeyId":1,"device":"phone","devices":[]}"#
+        case "/v1/sync/pull": json = #"{"objects":[],"next":0,"more":false}"#
+        default: throw URLError(.badURL)
+        }
+        return (200, Data(json.utf8))
     }
 }
 #endif
