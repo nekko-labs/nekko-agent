@@ -193,6 +193,10 @@ Each terminal has its own Agents-panel row, including terminals opened beside a 
 
 Claude Code users can opt into explicit tool/permission/completion signals using the [terminal hook setup](https://github.com/nekko-labs/nekko-agent/blob/main/docs/terminal-claude-hooks.md). Nekko never installs hooks or approves tools silently. Without integration signals a terminal says **Shell open**, not Working.
 
+### Watch a command the agent runs
+
+A running shell command opens a compact terminal card in the chat's working steps. Long commands scroll after three lines. The live terminal stays hidden until the command prints something, then shows up to five rows at a time. Scroll back for earlier output, or choose **Open in a panel** for the chat's full command log.
+
 ### Run a command the agent suggests
 
 Long code blocks in desktop and the Local Web UI show ten lines by default. Scroll inside the block to read more, or select **Expand** at the bottom to see it all inline. **Copy** always copies the full snippet.

@@ -20,7 +20,7 @@ export function isShellTool(name: string): boolean {
 /** A terminal row before xterm has measured its own (12px type at 1.2 line height). */
 const ROW_PX_GUESS = 18;
 /** The live terminal grows with its output up to this many rows, then scrolls. */
-const MAX_ROWS = 11;
+const MAX_ROWS = 5;
 /** Space under output that does not end in a newline (pb-2). */
 export const PAD_PX = 8;
 
@@ -221,7 +221,12 @@ export const ToolShellCard = memo(function ToolShellCard({ call, result, live, f
       <div className="flex min-w-0 items-center gap-2 px-2 py-1">
         {live && <LeadDots />}
         {isDone && <StatusIcon status={isFailed ? 'error' : 'done'} />}
-        <div className="min-w-0 flex-1 overflow-hidden">
+        <div
+          className="max-h-[3lh] min-w-0 flex-1 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] focus-visible:outline focus-visible:-outline-offset-1 focus-visible:outline-ring"
+          tabIndex={0}
+          role="region"
+          aria-label="Shell command"
+        >
           <HighlightedCode language={isPS ? 'powershell' : 'bash'} text={command} />
         </div>
         <span className="ml-auto flex shrink-0 items-center gap-1">
