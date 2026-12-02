@@ -121,6 +121,8 @@ def main() -> None:
     ap.add_argument("--runs", type=int, default=5)
     ap.add_argument("--skip-hash", action="store_true")
     ap.add_argument("--name", default="")
+    ap.add_argument("--edit-extra", default="{}",
+                    help='JSON merged into the code-edit request, e.g. '{"reasoning_effort": "none"}' for Ollama')
     args = ap.parse_args()
 
     m = rt.MODELS[args.model]
@@ -197,7 +199,7 @@ def main() -> None:
         # A whole-file code edit: the reply copies the prompt (where n-gram drafting pays), thinking off.
         edits = []
         for i in range(len(EDITS)):
-            r = fixed_prompt_once(ep, edit_prompt(i), 8192, 0, NO_THINK)
+            r = fixed_prompt_once(ep, edit_prompt(i), 8192, 0, {**NO_THINK, **json.loads(args.edit_extra)})
             r.update({"runtime": name, "workload": "code-edit", "i": i})
             raw.write(json.dumps(r) + "\n")
             raw.flush()
