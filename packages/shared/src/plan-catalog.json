@@ -48,12 +48,12 @@
       "rows": [
         { "feature": "Your profile and sign-in", "free": true, "pro": true, "team": true },
         { "feature": "Hardware keys and remote sign-out", "free": true, "pro": true, "team": true },
-        { "feature": "Chats on every device, end-to-end encrypted", "free": false, "pro": true, "team": true },
+        { "feature": "Chats on every device", "free": false, "pro": true, "team": true },
         { "feature": "Settings and setup on every device", "free": false, "pro": true, "team": true },
         { "feature": "Library on every device", "free": false, "pro": true, "team": true, "soon": true },
         { "feature": "Your computers as one fleet", "free": false, "pro": true, "team": true },
-        { "feature": "Encrypted storage", "free": false, "pro": "5 GB", "team": "20 GB" },
-        { "feature": "Zero data retention mode", "free": false, "pro": true, "team": true }
+        { "feature": "Cloud storage", "free": false, "pro": "5 GB", "team": "20 GB" },
+        { "feature": "Zero data retention mode", "free": false, "pro": true, "team": true, "soon": true }
       ]
     },
     {

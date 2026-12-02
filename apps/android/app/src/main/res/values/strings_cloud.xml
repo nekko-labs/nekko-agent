@@ -4,7 +4,7 @@
     <string name="cloud_title">Nekko Cloud</string>
     <string name="cloud_settings_signed_out">Sign in to reach every computer on your account</string>
     <string name="cloud_sign_in_title">Sign in to Nekko Cloud</string>
-    <string name="cloud_sign_in_body">Keep your chats on every device, end-to-end encrypted. Nekko Labs can\'t read them.</string>
+    <string name="cloud_sign_in_body">Keep your chats on every device.</string>
     <string name="cloud_check_email">Check your email</string>
     <string name="cloud_code_sent">We sent a 6-digit code to %1$s.</string>
     <string name="cloud_code_label">Sign-in code</string>

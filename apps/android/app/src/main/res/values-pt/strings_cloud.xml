@@ -3,7 +3,7 @@
 <resources>
     <string name="cloud_title">Nekko Cloud</string>
     <string name="cloud_sign_in_title">Entrar no Nekko Cloud</string>
-    <string name="cloud_sign_in_body">Mantenha seus chats em todos os dispositivos, com criptografia de ponta a ponta. A Nekko Labs não consegue lê-los.</string>
+    <string name="cloud_sign_in_body">Mantenha seus chats em todos os dispositivos.</string>
     <string name="cloud_check_email">Verifique seu e-mail</string>
     <string name="cloud_code_sent">Enviamos um código de 6 dígitos para %1$s.</string>
     <string name="cloud_code_label">Código de acesso</string>

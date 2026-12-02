@@ -18159,46 +18159,6 @@
         }
       }
     },
-    "Keep your chats on every device, end-to-end encrypted. Nekko Labs can't read them.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Behalte deine Chats auf jedem Gerät, Ende-zu-Ende-verschlüsselt. Nekko Labs kann sie nicht lesen."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mantén tus chats en todos tus dispositivos, cifrados de extremo a extremo. Nekko Labs no puede leerlos."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gardez vos discussions sur tous vos appareils, chiffrées de bout en bout. Nekko Labs ne peut pas les lire."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "チャットをすべてのデバイスでエンドツーエンド暗号化したまま保持します。Nekko Labs は内容を読めません。"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mantenha seus chats em todos os dispositivos, com criptografia de ponta a ponta. A Nekko Labs não consegue lê-los."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "让你的聊天出现在每台设备上，并经过端到端加密。Nekko Labs 无法读取。"
-          }
-        }
-      }
-    },
     "Kept in this iPhone’s Keychain, on this device only.": {
       "localizations": {
         "de": {
@@ -45533,42 +45493,42 @@
         }
       }
     },
-    "Keep your chats on every device, end-to-end encrypted.": {
+    "Keep your chats on every device.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Deine Chats auf jedem Gerät, Ende-zu-Ende-verschlüsselt."
+            "value": "Behalte deine Chats auf jedem Gerät."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tus chats en todos tus dispositivos, con cifrado de extremo a extremo."
+            "value": "Mantén tus chats en todos tus dispositivos."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vos discussions sur tous vos appareils, chiffrées de bout en bout."
+            "value": "Gardez vos discussions sur tous vos appareils."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "チャットをすべてのデバイスで、エンドツーエンド暗号化で。"
+            "value": "チャットをすべてのデバイスで保持します。"
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Seus chats em todos os dispositivos, com criptografia de ponta a ponta."
+            "value": "Mantenha seus chats em todos os dispositivos."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在每台设备上保留你的聊天,端到端加密。"
+            "value": "让你的聊天出现在每台设备上。"
           }
         }
       }

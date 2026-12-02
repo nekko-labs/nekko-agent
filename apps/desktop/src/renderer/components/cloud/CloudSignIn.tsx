@@ -199,7 +199,7 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
             {step === 'welcome' && (
               <>
                 <h1 id="cw-title">Your way, on every device</h1>
-                <p className="cloud-lede">Your profile, computers, fleet and settings follow you to every device, end-to-end encrypted.</p>
+                <p className="cloud-lede">Your profile, computers, fleet and settings follow you to every device.</p>
                 <div className="cw-stagger mt-(--q-group) flex flex-col gap-2">
                   <button className="btn btn-primary w-full" onClick={() => { setIntent('create'); go('account'); }} data-testid="cw-create">Create your account</button>
                   <button className="btn btn-ghost w-full text-ink-soft! text-xs!" onClick={() => { setIntent('signin'); go('account'); }} data-testid="cw-have-account">I already have an account</button>

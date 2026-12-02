@@ -3,7 +3,7 @@
 <resources>
     <string name="cloud_title">Nekko Cloud</string>
     <string name="cloud_sign_in_title">Nekko Cloud にサインイン</string>
-    <string name="cloud_sign_in_body">チャットをすべてのデバイスでエンドツーエンド暗号化したまま保持します。Nekko Labs は内容を読めません。</string>
+    <string name="cloud_sign_in_body">チャットをすべてのデバイスで保持します。</string>
     <string name="cloud_check_email">メールを確認してください</string>
     <string name="cloud_code_sent">6桁のコードを %1$s に送信しました。</string>
     <string name="cloud_code_label">サインインコード</string>

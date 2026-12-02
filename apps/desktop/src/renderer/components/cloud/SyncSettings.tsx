@@ -110,7 +110,7 @@ export function SyncSettings({ fleet }: { fleet?: React.ReactNode } = {}) {
       {/* Everything below needs an account: it appears once you sign in. */}
       {signedIn && (
         <SettingsSection id="sync" title="Sync" aria-label="Sync" data-testid="sync-settings"
-          help="Your chats on every device, end-to-end encrypted. Nekko Labs can't read them."
+          help="Your chats on every device."
           meta={<PhasePill status={status} />}>
           <div className="sync-card-hero mt-(--q-inline)"><SyncVisual phase={phase} others={others} /></div>
 

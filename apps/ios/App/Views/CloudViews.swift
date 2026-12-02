@@ -210,7 +210,7 @@ struct CloudSignInView: View {
                     .padding(14).background(palette.accent.opacity(0.13), in: RoundedRectangle(cornerRadius: 18))
                 VStack(spacing: 6) {
                     Text(sent ? "Check your email" : "Sign in to Nekko Cloud").font(.title2.weight(.semibold)).foregroundStyle(palette.ink)
-                    Text(sent ? "We sent a 6-digit code to \(email)." : "Keep your chats on every device, end-to-end encrypted. Nekko Labs can't read them.")
+                    Text(sent ? "We sent a 6-digit code to \(email)." : "Keep your chats on every device.")
                         .font(.subheadline).foregroundStyle(palette.inkSoft).multilineTextAlignment(.center)
                 }
                 if sent {
