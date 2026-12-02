@@ -49,7 +49,7 @@ Slack, Teams and Discord work the same way: mention the Nekko app in a channel o
 
 ## Phases
 
-1. `[planned]` The `github_mention` poll source and its parser (new requests, write-access only, commands and questions).
+1. `[implemented 2026-12-02, #3931; scripted-HTTP and parser tests, not yet polled live]` The `github_mention` poll source and its parser (new requests, write-access only, commands and questions). It is an event a GitHub connector trigger can listen for ([the GitHub sources](workflows-procedural-automation.md)); nothing answers it until phase 2.
 2. `[planned]` The **Answer @nekko-agent** automation template: claim by reaction, review through the nyaa skill, read-only questions, one reply comment. Free works end to end here, replying as the connected GitHub user.
 3. `[planned]` Cloud's token broker for signed-in computers (Free accounts included): replies as `nekko-agent[bot]`.
 4. `[planned]` Pro: Cloud webhook inbox, installation linking, routing to an online computer, and the run's chat syncing (0130 phases 2 and 3).

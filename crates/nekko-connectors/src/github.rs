@@ -1,6 +1,7 @@
 //! GitHub CI and pull request sources and actions (#682): the failed-run and
-//! PR polls a connector trigger runs, the failed jobs' log tails, and the one
-//! comment per PR a workflow keeps up to date. These came after the TS engine
+//! PR polls a connector trigger runs, the `@nekko-agent` request poll (#3931),
+//! the failed jobs' log tails, and the one comment per PR a workflow keeps up
+//! to date. These came after the TS engine
 //! was deleted, so they have Rust tests and no golden set.
 
 use crate::actions::{Outcome, repo_path, slugify};
@@ -12,6 +13,16 @@ use serde_json::{Map, Value, json};
 pub const RUN_FAILED: &str = "workflow_run_failed";
 pub const PR_OPENED: &str = "pr_opened";
 pub const PR_UPDATED: &str = "pr_updated";
+pub const MENTION: &str = "github_mention";
+
+/// The App's name: `@nekko-agent` on an issue or PR is a request (decision 0140).
+pub const MENTION_HANDLE: &str = "nekko-agent";
+/// The commands a request can name; any other first word makes it a question.
+pub const MENTION_COMMANDS: [&str; 5] = ["review", "approve", "fix", "update", "help"];
+/// Comments read per poll (GitHub's page maximum).
+const MENTION_PAGE: usize = 100;
+/// The longest request text kept in an event, in characters.
+const MAX_MENTION_CHARS: usize = 4_000;
 
 /// Head SHAs remembered per trigger: enough for any repo's open PRs.
 const MAX_PR_HEADS: usize = 200;
@@ -71,15 +82,15 @@ fn read_error(res: &Response, repo: &str, what: &str, fine_grained: &str) -> Str
 
 /// Whether the trigger asks for one of these sources rather than the Events API.
 pub fn handles(event: &str) -> bool {
-    matches!(event, RUN_FAILED | PR_OPENED | PR_UPDATED)
+    matches!(event, RUN_FAILED | PR_OPENED | PR_UPDATED | MENTION)
 }
 
 /// The poll for `event` (one `handles` accepts).
 pub async fn poll(http: &dyn Http, token: &str, settings: &Value, cursor: f64, event: &str) -> Result<Value, String> {
-    if event == RUN_FAILED {
-        poll_failed_runs(http, token, settings, cursor).await
-    } else {
-        poll_prs(http, token, settings, cursor, event).await
+    match event {
+        RUN_FAILED => poll_failed_runs(http, token, settings, cursor).await,
+        MENTION => poll_mentions(http, token, settings, cursor).await,
+        _ => poll_prs(http, token, settings, cursor, event).await,
     }
 }
 
@@ -246,6 +257,192 @@ async fn poll_prs(http: &dyn Http, token: &str, settings: &Value, cursor: f64, w
     let excess = heads.len().saturating_sub(MAX_PR_HEADS);
     let heads: Map<String, Value> = heads.into_iter().skip(excess).collect();
     Ok(result(events, cursor, Some(json!({ "prHeads": heads }))))
+}
+
+/* ----------------------------- mentions ------------------------------ */
+
+/// What a comment asks of `@nekko-agent`: a command and its argument (the
+/// review focus), or `ask` with the question.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MentionRequest {
+    pub command: String,
+    pub text: String,
+}
+
+/// The request in a comment, if it makes one (decision 0140):
+///
+/// - a line starting `@nekko-agent` (any case, `[bot]` allowed, then a space,
+///   `,` or `:`, or the end of the line). Its first word picks a command; any
+///   other words make a question, which runs on to the end of the comment.
+///   A bare mention is `help`.
+/// - `/nekko <command>` at the very start of the comment. An unknown word is `help`.
+///
+/// Quoted lines (`>`) and fenced code are never requests, so quoting an earlier
+/// request in a reply does not ask again.
+pub fn parse_mention(body: &str) -> Option<MentionRequest> {
+    let lines: Vec<&str> = body.lines().collect();
+    let trimmed = body.trim_start();
+    if let Some(rest) = strip_word(trimmed, "/nekko") {
+        let (word, arg) = split_first_word(rest);
+        let command = word.to_ascii_lowercase();
+        return Some(if MENTION_COMMANDS.contains(&command.as_str()) {
+            MentionRequest { command, text: cap_chars(arg) }
+        } else {
+            MentionRequest { command: "help".into(), text: String::new() }
+        });
+    }
+    let mut fenced = false;
+    for (i, line) in lines.iter().enumerate() {
+        let t = line.trim_start();
+        if t.starts_with("```") || t.starts_with("~~~") {
+            fenced = !fenced;
+            continue;
+        }
+        if fenced || t.starts_with('>') {
+            continue;
+        }
+        let Some(after) = strip_handle(t) else { continue };
+        let first_line = after.trim_start_matches([',', ':']).trim();
+        let (word, arg) = split_first_word(first_line);
+        let command = word.to_ascii_lowercase();
+        if MENTION_COMMANDS.contains(&command.as_str()) {
+            return Some(MentionRequest { command, text: cap_chars(arg) });
+        }
+        let mut question = first_line.to_string();
+        for more in &lines[i + 1..] {
+            question.push('\n');
+            question.push_str(more);
+        }
+        let question = question.trim();
+        return Some(if question.is_empty() {
+            MentionRequest { command: "help".into(), text: String::new() }
+        } else {
+            MentionRequest { command: "ask".into(), text: cap_chars(question) }
+        });
+    }
+    None
+}
+
+/// `line` after a leading `@nekko-agent` or `@nekko-agent[bot]`, when the
+/// handle is a whole word there.
+fn strip_handle(line: &str) -> Option<&str> {
+    let rest = line.strip_prefix('@')?;
+    if rest.len() < MENTION_HANDLE.len() || !rest.is_char_boundary(MENTION_HANDLE.len()) {
+        return None;
+    }
+    let (name, after) = rest.split_at(MENTION_HANDLE.len());
+    if !name.eq_ignore_ascii_case(MENTION_HANDLE) {
+        return None;
+    }
+    let after = after.strip_prefix("[bot]").unwrap_or(after);
+    match after.chars().next() {
+        None => Some(after),
+        Some(c) if c.is_whitespace() || c == ',' || c == ':' => Some(after),
+        _ => None,
+    }
+}
+
+/// `s` after a leading `word` that is followed by whitespace or the end.
+fn strip_word<'a>(s: &'a str, word: &str) -> Option<&'a str> {
+    let rest = s.strip_prefix(word)?;
+    match rest.chars().next() {
+        None => Some(rest),
+        Some(c) if c.is_whitespace() => Some(rest),
+        _ => None,
+    }
+}
+
+/// The first word of `s` and the trimmed rest.
+fn split_first_word(s: &str) -> (&str, &str) {
+    let s = s.trim_start();
+    match s.find(char::is_whitespace) {
+        Some(i) => (&s[..i], s[i..].trim()),
+        None => (s, ""),
+    }
+}
+
+fn cap_chars(s: &str) -> String {
+    s.trim().chars().take(MAX_MENTION_CHARS).collect()
+}
+
+/// Author associations that mean write access to the repo.
+fn can_ask(association: &str) -> bool {
+    matches!(association, "OWNER" | "MEMBER" | "COLLABORATOR")
+}
+
+/// New issue and PR conversation comments that ask `@nekko-agent` something,
+/// from people with write access. Read by update time since `cursor`; a
+/// comment created before `cursor` (an edit of an old one) never fires, so
+/// editing a request does not ask again, and arming skips the backlog because
+/// the cursor starts at the time the trigger was turned on. Bots are ignored,
+/// so the App's own replies never start a loop.
+async fn poll_mentions(http: &dyn Http, token: &str, settings: &Value, cursor: f64) -> Result<Value, String> {
+    let repo = trigger_repo(settings, MENTION)?;
+    // Whole seconds: `since` is inclusive, so rounding down only re-reads a little.
+    let since = js::iso_string((cursor / 1000.0).floor() * 1000.0).ok_or("Invalid time value")?;
+    let url = format!(
+        "https://api.github.com/repos/{repo}/issues/comments?since={}&sort=updated&direction=asc&per_page={MENTION_PAGE}",
+        js::encode_uri_component(&since)
+    );
+    let res = http.send(get(url, token)).await?;
+    if !res.ok() {
+        return Err(read_error(&res, &repo, "issue comments", "Issues: read and Pull requests: read"));
+    }
+    let data = js::parse_json(&res.body)?;
+    let page = arr(Some(&data));
+    // Every comment read moves the cursor on, requests or not, so a busy repo
+    // never leaves the poll stuck on its first page.
+    let next = page.iter().map(|c| date_ms(c.get("updated_at"))).filter(|t| !t.is_nan()).fold(cursor, f64::max);
+    let mut events = Vec::new();
+    for c in page.iter() {
+        let created = date_ms(c.get("created_at"));
+        if created.is_nan() || created <= cursor {
+            continue;
+        }
+        if or_empty(at(c, &["user", "type"])) == "Bot" {
+            continue;
+        }
+        let association = or_empty(c.get("author_association"));
+        if !can_ask(&association) {
+            continue;
+        }
+        let Some(req) = parse_mention(&or_empty(c.get("body"))) else { continue };
+        let id = or_empty(c.get("id"));
+        let html_url = or_empty(c.get("html_url"));
+        let issue_url = or_empty(c.get("issue_url"));
+        let Some(number) = issue_url.rsplit('/').next().and_then(|n| n.parse::<u64>().ok()) else { continue };
+        if id.is_empty() {
+            continue;
+        }
+        let is_pr = html_url.contains("/pull/");
+        let author = at(c, &["user", "login"]).cloned();
+        let updated = date_ms(c.get("updated_at"));
+        let ev_cursor = if updated > created { updated } else { created };
+        let what = if req.command == "ask" { "asked".to_string() } else { format!("asked for {}", req.command) };
+        let login = author.as_ref().and_then(Value::as_str).unwrap_or("someone");
+        events.push(obj(vec![
+            ("id", Some(json!(format!("mention:{id}")))),
+            ("cursor", Some(num(ev_cursor))),
+            ("event", Some(json!(MENTION))),
+            ("text", Some(json!(format!("{login} {what} on #{number}")))),
+            ("source", Some(json!(repo))),
+            (
+                "payload",
+                Some(obj(vec![
+                    ("comment_id", c.get("id").cloned()),
+                    ("number", Some(json!(number))),
+                    ("is_pr", Some(json!(is_pr))),
+                    ("command", Some(json!(req.command))),
+                    ("text", Some(json!(req.text))),
+                    ("author", author.clone()),
+                    ("author_association", Some(json!(association))),
+                    ("html_url", Some(json!(html_url))),
+                ])),
+            ),
+            ("actor", author.filter(|a| a.as_str().is_some_and(|s| !s.is_empty()))),
+        ]));
+    }
+    Ok(result(events, next, None))
 }
 
 /* --------------------------- failure logs ---------------------------- */
@@ -558,6 +755,58 @@ mod tests {
         assert!(out.ends_with("… (trimmed)"));
         assert_eq!(out.chars().filter(|c| *c == 'é').count(), MAX_COMMENT_CHARS);
         assert_eq!(cap_comment("short"), "short");
+    }
+
+    fn req(command: &str, text: &str) -> Option<MentionRequest> {
+        Some(MentionRequest { command: command.into(), text: text.into() })
+    }
+
+    #[test]
+    fn mention_commands_and_questions() {
+        assert_eq!(parse_mention("@nekko-agent review"), req("review", ""));
+        assert_eq!(parse_mention("@Nekko-Agent Review focus on the SQL"), req("review", "focus on the SQL"));
+        assert_eq!(parse_mention("@nekko-agent[bot] fix"), req("fix", ""));
+        assert_eq!(parse_mention("@nekko-agent, update please"), req("update", "please"));
+        assert_eq!(parse_mention("@nekko-agent: approve"), req("approve", ""));
+        assert_eq!(parse_mention("@nekko-agent"), req("help", ""));
+        assert_eq!(parse_mention("@nekko-agent   "), req("help", ""));
+        assert_eq!(
+            parse_mention("Thanks!\n\n@nekko-agent why does the poll\nskip edited comments?\n\nThanks"),
+            req("ask", "why does the poll\nskip edited comments?\n\nThanks")
+        );
+        assert_eq!(
+            parse_mention("@nekko-agent reviewers: who should look?"),
+            req("ask", "reviewers: who should look?")
+        );
+    }
+
+    #[test]
+    fn slash_nekko_is_an_alias_for_commands() {
+        assert_eq!(parse_mention("/nekko review  security"), req("review", "security"));
+        assert_eq!(parse_mention("  /nekko update"), req("update", ""));
+        assert_eq!(parse_mention("/nekko what is this"), req("help", ""));
+        assert_eq!(parse_mention("/nekko"), req("help", ""));
+        assert_eq!(parse_mention("see /nekko review"), None);
+        assert_eq!(parse_mention("/nekkoreview"), None);
+    }
+
+    #[test]
+    fn not_a_request() {
+        assert_eq!(parse_mention("cc @nekko-agent review"), None);
+        assert_eq!(parse_mention("> @nekko-agent review\n\nDone."), None);
+        assert_eq!(parse_mention("```\n@nekko-agent review\n```"), None);
+        assert_eq!(parse_mention("@nekko-agents review"), None);
+        assert_eq!(parse_mention("@nekko review"), None);
+        assert_eq!(parse_mention("@nekko-agentreview"), None);
+        assert_eq!(parse_mention("email nekko-agent@example.com"), None);
+        assert_eq!(parse_mention("@nekko-ag"), None);
+        assert_eq!(parse_mention("@nekko-agé"), None);
+    }
+
+    #[test]
+    fn long_questions_are_capped() {
+        let body = format!("@nekko-agent {}", "q".repeat(MAX_MENTION_CHARS + 10));
+        assert_eq!(parse_mention(&body).unwrap().text.chars().count(), MAX_MENTION_CHARS);
     }
 
     #[test]
