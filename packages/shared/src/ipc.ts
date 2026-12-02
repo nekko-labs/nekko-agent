@@ -566,6 +566,8 @@ export const IpcChannels = {
   syncApprove: 'sync:approve',
   syncRevoke: 'sync:revoke',
   syncNow: 'sync:now',
+  chatGroupsList: 'chatGroups:list',
+  chatGroupsChange: 'chatGroups:change',
   syncSetEnabled: 'sync:setEnabled',
   syncSetKind: 'sync:setKind',
   syncDeleteAll: 'sync:deleteAll',
@@ -701,6 +703,9 @@ export type AuditEvent = { at: number; turnId?: string } & (
   | { type: 'redactions'; counts: Record<string, number> }
 );
 
+export type ChatGroupDefinition = { id: string; name?: string; color: string | number };
+export type ChatGroupChange = { import?: ChatGroupDefinition[]; upsert?: ChatGroupDefinition[]; remove?: string[] };
+
 export interface NekkoApi {
   /** Nekko Cloud sign-in and end-to-end encrypted sync (crates/nekko-cloud). */
   cloudStatus(): Promise<import('./cloud.js').CloudStatus>;
@@ -747,6 +752,8 @@ export interface NekkoApi {
   syncApprove(deviceId: string, joinCode: string): Promise<import('./cloud.js').CloudStatus>;
   syncRevoke(deviceId: string): Promise<import('./cloud.js').CloudStatus>;
   syncNow(): Promise<import('./cloud.js').CloudStatus>;
+  chatGroupsList(): Promise<ChatGroupDefinition[]>;
+  chatGroupsChange(change: ChatGroupChange): Promise<ChatGroupDefinition[]>;
   syncSetEnabled(on: boolean): Promise<import('./cloud.js').CloudStatus>;
   /** Turn one kind of record (Chats, Library) on or off for this computer's sync (#3089). */
   syncSetKind(kind: import('./cloud.js').SyncKind, on: boolean): Promise<import('./cloud.js').CloudStatus>;
@@ -783,7 +790,7 @@ export interface NekkoApi {
   voiceTranscribe(wav: number[]): Promise<string>;
   voicePermission(action?: 'status' | 'request' | 'settings'): Promise<import('./voice.js').VoicePermission>;
   getSettings(): Promise<AppSettings>;
-  updateSettings(patch: Partial<AppSettings>): Promise<AppSettings>;
+  updateSettings(patch: Partial<AppSettings>, expectedPrompts?: NonNullable<AppSettings['prompts']>): Promise<AppSettings>;
 
   listProviders(): Promise<ProviderConfig[]>;
   saveProvider(p: ProviderConfig): Promise<ProviderConfig[]>;

@@ -85,7 +85,8 @@ pub async fn route(s: &Arc<Settings>, channel: &str, args: &[Value]) -> Result<V
         "settings:get" => blocking(move || store.get()).await,
         "settings:update" => {
             let p = patch.clone();
-            let next = blocking(move || store.update(&p)).await??;
+            let expected_prompts = args.get(1).and_then(Value::as_array).cloned();
+            let next = blocking(move || store.update_checked(&p, expected_prompts.as_ref())).await??;
             s.changed(&next, &patch);
             Ok(next)
         }

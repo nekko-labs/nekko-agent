@@ -68,7 +68,7 @@ const bus = {
 
 const api: NekkoApi = {
   getSettings: () => inv(IpcChannels.settingsGet),
-  updateSettings: (patch) => inv(IpcChannels.settingsUpdate, settingsPatchWithModeReset(patch)),
+  updateSettings: (patch, expectedPrompts) => inv(IpcChannels.settingsUpdate, settingsPatchWithModeReset(patch), ...(expectedPrompts ? [expectedPrompts] : [])),
 
   listProviders: () => inv(IpcChannels.providersList),
   saveProvider: (p: ProviderConfig) => inv(IpcChannels.providersSave, p),
@@ -125,6 +125,8 @@ const api: NekkoApi = {
   syncApprove: (deviceId, joinCode) => inv(IpcChannels.syncApprove, deviceId, joinCode),
   syncRevoke: (deviceId) => inv(IpcChannels.syncRevoke, deviceId),
   syncNow: () => inv(IpcChannels.syncNow),
+  chatGroupsList: () => inv(IpcChannels.chatGroupsList),
+  chatGroupsChange: (change) => inv(IpcChannels.chatGroupsChange, change),
   syncSetEnabled: (on) => inv(IpcChannels.syncSetEnabled, on),
   syncSetKind: (kind, on) => inv(IpcChannels.syncSetKind, kind, on),
   syncDeleteAll: () => inv(IpcChannels.syncDeleteAll),

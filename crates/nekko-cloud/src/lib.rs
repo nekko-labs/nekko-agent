@@ -34,8 +34,10 @@ mod org_records;
 mod orgs;
 mod pace;
 pub mod reach;
+mod chat_groups;
 pub mod records;
 pub mod relay_channel;
+pub mod reusable;
 pub mod state;
 pub use nekko_vault as vault;
 
@@ -65,6 +67,8 @@ const PICTURE_FETCHES: usize = 3;
 pub use orgs::{HEARTBEAT, HostInfo, ModelFuture};
 
 pub const CHANNELS: &[&str] = &[
+    "chatGroups:list",
+    "chatGroups:change",
     "cloud:status",
     "cloud:refresh",
     "cloud:sendCode",
@@ -153,6 +157,7 @@ struct Live {
     /// the same one again waits five minutes, so a failing write isn't retried every few seconds.
     reach_kicked: Option<(String, std::time::Instant)>,
     syncing: bool,
+    reusable_version: u64,
     progress: Option<(usize, usize)>,
     /// The last `/v1/sync/state`.
     remote: Option<Value>,
@@ -182,6 +187,7 @@ pub struct Cloud {
     dir: PathBuf,
     api: Api,
     sessions: Arc<SessionStore>,
+    reusable: std::sync::OnceLock<Arc<dyn reusable::Store>>,
     vault: Box<dyn Vault>,
     publish: Arc<dyn Fn(Value) + Send + Sync>,
     busy: Arc<dyn Fn(&str) -> bool + Send + Sync>,
@@ -232,6 +238,7 @@ impl Cloud {
             api: Api { base: o.api_url, http },
             dir: o.dir,
             sessions: o.sessions,
+            reusable: Default::default(),
             vault: o.vault,
             publish: o.publish,
             busy: o.busy,
@@ -303,6 +310,8 @@ impl Cloud {
 
     pub async fn route(self: &Arc<Self>, channel: &str, args: &[Value]) -> Result<Value, String> {
         match channel {
+            "chatGroups:list" => Ok(self.list_chat_groups()),
+            "chatGroups:change" => self.change_chat_groups(args.first().cloned().unwrap_or(Value::Null)),
             "cloud:status" => Ok(self.status()),
             "cloud:refresh" => {
                 self.refresh_coalesced().await?;
@@ -371,6 +380,10 @@ impl Cloud {
             "sync:setKind" => {
                 let kind = arg(args, 0);
                 let on = args.get(1).and_then(Value::as_bool).unwrap_or(false);
+                let _one = self.run.lock().await;
+                if kind == reusable::COLLECTION && self.reusable.get().is_none() {
+                    return Err("Saved prompts and skills sync is unavailable on this computer.".into());
+                }
                 let mut known = false;
                 self.edit(|s| known = s.set_kind(&kind, on))?;
                 if !known {
@@ -706,7 +719,12 @@ impl Cloud {
                 "phase": phase,
                 "enabled": s.enabled,
                 // What syncs on this computer, kind by kind (#3089).
-                "kinds": { "chats": s.kind_on("chats"), "library": s.kind_on("library") },
+                "kinds": if self.reusable.get().is_some() {
+                    json!({ "chats": s.kind_on("chats"), "library": s.kind_on("library"), "reusable": s.reusable_on })
+                } else {
+                    json!({ "chats": s.kind_on("chats"), "library": s.kind_on("library") })
+                },
+                "reusableVersion": live.reusable_version,
                 "recoveryConfirmed": s.recovery_confirmed,
                 "keyEpoch": s.key_id,
                 "lastSyncAt": s.last_sync_at,
@@ -882,6 +900,7 @@ impl Cloud {
         self.edit(|s| {
             if other_account {
                 s.reset_sync();
+                s.chat_groups.clear();
             }
             s.account = Some(account);
             s.last_error = None;
@@ -1145,7 +1164,12 @@ impl Cloud {
     ) -> Result<(), String> {
         let old = lock(&self.state).key_id;
         self.store_keyring(epoch, keyring)?;
-        self.edit(|s| s.key_id = Some(epoch))?;
+        self.edit(|s| {
+            if s.key_id != Some(epoch) {
+                chat_groups::carry_to_epoch(&mut s.chat_groups);
+                s.key_id = Some(epoch);
+            }
+        })?;
         self.keep_account(record, oid, rev)?;
         if let Some(old) = old.filter(|o| *o != epoch) {
             for k in 1..=old {
@@ -1613,6 +1637,11 @@ impl Cloud {
             return Ok(()); // the new epoch's record isn't written yet
         }
         self.edit(|s| {
+            if !s.chat_groups_ready {
+                s.chat_groups_ready = true;
+                s.cursor = 0;
+                s.rewinds += 1;
+            }
             if !s.z_ready {
                 s.z_ready = true;
                 s.z_catchup = s.cursor > 0;
@@ -1638,14 +1667,16 @@ impl Cloud {
             }
             self.prove(token, self.key_id()).await?;
             let chats_again = self.push(token).await?;
+            let groups_again = self.push_chat_groups(token).await?;
             let library_again = self.push_library(token).await?;
+            let reusable_again = self.push_reusable(token).await?;
             // This device's pins record; a failure waits for the next pass.
             let pins_again = self.push_pins(token).await.unwrap_or(false);
             // How this computer is reached (decision 0128); a failure waits for the next pass.
             if let Err(err) = self.push_reach(token).await {
                 eprintln!("nekkod: {err}");
             }
-            if !chats_again && !library_again && !pins_again {
+            if !chats_again && !groups_again && !library_again && !reusable_again && !pins_again {
                 return Ok(());
             }
         }
@@ -1769,6 +1800,7 @@ impl Cloud {
         }
         let Some(keyring) = self.keyring(kid) else { return Ok(()) };
         match collection {
+            chat_groups::COLLECTION => self.apply_chat_group(account_id, &keyring, kid, oid, rev, blob)?,
             records::ACCOUNT => {
                 if Self::account_oid(&keyring, kid).as_deref() != Ok(oid) {
                     return Ok(());
@@ -1780,6 +1812,12 @@ impl Cloud {
                         return Err(REMOVED.into());
                     }
                 }
+            }
+            reusable::COLLECTION => {
+                let Ok(plain) = open_record(&keyring, account_id, kid, collection, oid, rev, blob) else {
+                    return Ok(());
+                };
+                self.apply_reusable(&keyring, oid, rev, kid, &plain)?;
             }
             records::CHAT => {
                 let Ok(plain) = open_record(&keyring, account_id, kid, collection, oid, rev, blob) else {
