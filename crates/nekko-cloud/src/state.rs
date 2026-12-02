@@ -211,6 +211,8 @@ pub struct State {
     pub reach: Option<crate::reach::ReachSynced>,
     /// Per chat id.
     pub chats: BTreeMap<String, Synced>,
+    pub reusable_on: bool,
+    pub reusable: BTreeMap<String, crate::reusable::Synced>,
     pub chat_groups: BTreeMap<String, crate::chat_groups::Entry>,
     pub chat_groups_ready: bool,
     pub last_sync_at: Option<f64>,
@@ -253,7 +255,7 @@ pub struct State {
 }
 
 /// The kinds of record Settings can turn off one by one.
-pub const KINDS: &[&str] = &["chats", "library"];
+pub const KINDS: &[&str] = &["chats", "library", crate::reusable::COLLECTION];
 
 impl State {
     pub fn path(dir: &Path) -> PathBuf {
@@ -282,7 +284,7 @@ impl State {
 
     /// This kind of record syncs (see `kinds_off`).
     pub fn kind_on(&self, kind: &str) -> bool {
-        !self.kinds_off.contains_key(kind)
+        if kind == crate::reusable::COLLECTION { self.reusable_on } else { !self.kinds_off.contains_key(kind) }
     }
 
     /// Turn one kind of record on or off. Off remembers the cursor; back on moves
@@ -291,6 +293,15 @@ impl State {
     pub fn set_kind(&mut self, kind: &str, on: bool) -> bool {
         if !KINDS.contains(&kind) {
             return false;
+        }
+        if kind == crate::reusable::COLLECTION {
+            if on && !self.reusable_on {
+                // A previously unaware client could have passed over these records.
+                self.cursor = 0;
+                self.rewinds += 1;
+            }
+            self.reusable_on = on;
+            return true;
         }
         if on {
             if let Some(at) = self.kinds_off.remove(kind) {
@@ -308,6 +319,9 @@ impl State {
         match collection {
             crate::records::CHAT | crate::records::PICTURE | crate::chat_groups::COLLECTION | crate::records::PINS => !self.kind_on("chats"),
             crate::library::LIBRARY => !self.kind_on("library"),
+            crate::reusable::COLLECTION => {
+                !self.enabled || !self.reusable_on || !self.account.as_ref().is_some_and(|a| a.can_sync)
+            }
             _ => false,
         }
     }
@@ -345,7 +359,8 @@ mod tests {
     fn every_kind_syncs_in_a_state_file_from_before_the_switches() {
         let old = br#"{"enabled":true,"keyId":2,"cursor":9}"#;
         let s: State = serde_json::from_slice(old).unwrap();
-        assert!(KINDS.iter().all(|k| s.kind_on(k)));
+        assert!(s.kind_on("chats") && s.kind_on("library"));
+        assert!(!s.kind_on(crate::reusable::COLLECTION));
         assert!(!s.skips_collection(crate::records::CHAT) && !s.skips_collection(crate::library::LIBRARY));
     }
 

@@ -19,9 +19,21 @@ Someone on the free plan can subscribe to Nekko Cloud Pro, then manage or cancel
 - To turn billing on: sign in to Nekko Cloud in the app with a team email, then use **Plans and billing** under the account in Settings > Sync. Everyone else never sees the switch, and its routes answer 404 to them.
 - A feature the service can't run stays hidden whatever the switch says: billing needs Stripe keys on the service.
 
+## Price, trial and offers (#3935)
+
+Billed by **Nekko Labs LLC**. All of this is data in the `billing` section of [`packages/shared/src/plan-catalog.json`](../../packages/shared/src/plan-catalog.json), for Philip to review and change; nothing below is hard-coded. The Cloud API reads a copy (`apps/nekko-agent-api/src/billing-config.json`; a test fails when the two differ), and the Stripe setup script creates the matching products, prices and coupons.
+
+- **Pro**: $20 a month or $180 a year ($15 a month, 25% off), after a **14-day free trial** of Pro. The card is collected up front.
+- **Offers** are named codes. Two kinds: *percent* (a percentage off for a number of months, a Stripe coupon) and *trial* (free days in place of the standard trial, so "first month free" is a 30-day trial). Each has `active` and an optional `expires`; an inactive, expired or unknown code is ignored and checkout is the standard one.
+  - `founder` (active): 40% off the first year, for the beta list.
+  - `card` (active): first month free, for the business card.
+  - Inactive until Philip switches them on: `show-hn`, `localllama`, `creator`, `newsletter` (copy a row per creator, for example `creator-jane`).
+- Checkout always starts with the trial. A percent offer is pre-applied as a coupon (Stripe does not allow a code box and a pre-applied discount together, so that checkout has no code box); every other checkout keeps `allow_promotion_codes`. The code is kept on the subscription (`offer_code` metadata) for reporting.
+- Discount links, referrals, and the Stripe setup script are described below as they land.
+
 ## Paying
 
-- **Pro** is bought through Stripe Checkout (a Stripe-hosted page in the browser). Promotion codes are accepted. One subscription per account: an account already on Pro or Enterprise is sent to manage it instead.
+- **Pro** is bought through Stripe Checkout (a Stripe-hosted page in the browser). Promotion codes are accepted (or one is pre-applied, see above). Checkout takes `plan`, an optional `interval` (`month` by default, or `year`) and an optional `code`. One subscription per account: an account already on Pro or Enterprise is sent to manage it instead.
 - **Enterprise** (stored as the plan `team`; called Team until 2026-11-22) is "talk to us" (hello@nekkoagent.com) until seats can be given to an organization's members. An Enterprise plan is still set by hand.
 - **Manage billing** opens Stripe's Customer Portal: card, invoices, cancel. A plan set by hand has nothing to manage there.
 - After paying, the browser lands on a short "You're all set" page; the app shows the new plan on its next refresh.
@@ -41,5 +53,6 @@ Someone on the free plan can subscribe to Nekko Cloud Pro, then manage or cancel
 - Implemented (#3187): the sign-in walkthrough's Choose a plan step. With billing on for the account, Pro there opens the same Stripe Checkout; with billing off it runs a test checkout that charges nothing and changes no plan ([the walkthrough](nekko-cloud-sign-in-walkthrough.md)).
 - Implemented (#3192): a pricing page on nekkoagent.com (still noindex, not linked from nav or sitemap) that renders tiers and the full comparison from `packages/shared/src/plan-catalog.json` via the build. Pro's price comes from the billing API at runtime; until billing is on the page shows "Coming soon" for Pro under the not-yet banner.
 - Zero-data-retention (ZDR) mode is not built (#3947), so the catalog lists it as `soon` and no plan is described as including it. Plan copy does not headline end-to-end encrypted sync until the outside cryptography review in `docs/SYNC-ENCRYPTION.md` is done.
-- Planned: a docs page at launch; phones; Enterprise seats per organization; yearly prices.
+- Implemented (#3935): $20 and $180 prices, the 14-day trial and the offers as catalog data; checkout with trial, yearly interval and a pre-applied code.
+- Planned: a docs page at launch; phones; Enterprise seats per organization.
 - Not done, needs Philip: a Stripe account, the Pro product and price, the webhook endpoint, and the secrets on Fly. No live charge has been made.

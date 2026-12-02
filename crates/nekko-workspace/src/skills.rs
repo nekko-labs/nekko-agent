@@ -128,6 +128,31 @@ pub fn list_installed(data_dir: &Path) -> Vec<Value> {
     list_locked(data_dir)
 }
 
+/// A strict read for sync: a damaged file is not an empty list (which would
+/// otherwise turn all synced custom skills into deletions).
+fn read_for_sync(data_dir: &Path) -> Result<Vec<Value>, String> {
+    match std::fs::read(data_dir.join("skills.json")) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| format!("Could not read installed skills: {e}")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(format!("Could not read installed skills: {e}")),
+    }
+}
+
+pub fn sync_snapshot(data_dir: &Path) -> Result<Vec<Value>, String> {
+    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    read_for_sync(data_dir)
+}
+
+pub fn edit_for_sync(data_dir: &Path, f: impl FnOnce(&mut Vec<Value>) -> bool) -> Result<bool, String> {
+    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut records = read_for_sync(data_dir)?;
+    if !f(&mut records) {
+        return Ok(false);
+    }
+    save(data_dir, &records)?;
+    Ok(true)
+}
+
 /// The user-level skills folder of a file-based target.
 fn target_dir(home: &str, target: &str) -> Option<String> {
     match target {
