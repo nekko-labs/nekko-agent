@@ -52,18 +52,24 @@ fn repretty(text: &str) -> String {
         .unwrap_or_else(|| text.to_string())
 }
 
-/// `updatedAt` is the save time, the one field the two sides cannot agree on.
+/// `updatedAt` is the save time; `pinChangedAt` is wall-clock when pinned last
+/// changed — both differ between runs and must be zeroed before comparing.
 fn normalize(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
-    while let Some(i) = rest.find("\"updatedAt\": ") {
-        let start = i + "\"updatedAt\": ".len();
+    let keys: &[&str] = &["\"updatedAt\": ", "\"pinChangedAt\": "];
+    loop {
+        let next = keys.iter().filter_map(|k| rest.find(k).map(|i| (i, *k))).min_by_key(|(i, _)| *i);
+        let Some((i, key)) = next else {
+            out.push_str(rest);
+            break;
+        };
+        let start = i + key.len();
         out.push_str(&rest[..start]);
         let digits = rest[start..].bytes().take_while(u8::is_ascii_digit).count();
         out.push('0');
         rest = &rest[start + digits..];
     }
-    out.push_str(rest);
     out
 }
 
