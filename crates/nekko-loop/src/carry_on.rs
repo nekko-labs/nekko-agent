@@ -5,7 +5,7 @@
 //! response. The loop treats a response without a tool call as the end of the
 //! reply, so the work stopped half done. When the chat's plan still has a step
 //! to do and the reply ends by announcing a next move, the loop asks it to
-//! carry on, a limited number of times per reply (decision 0141).
+//! carry on, a limited number of times per reply (decision 0137).
 
 /// Continue nudges one reply may get.
 pub const MAX_CONTINUES: usize = 2;
