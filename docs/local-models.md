@@ -105,7 +105,29 @@ Nekko's own engine daemon, need the Microsoft Visual C++ Runtime (`MSVCP140.dll`
 the engine before it starts. If an engine still dies for a missing DLL, the error says so
 and links Microsoft's 25 MB redistributable.
 
-**System models** is a separate section above the local library, even before you download a chat model. It holds the on-device speech engines for dictation. Selecting a speech engine here does not change your default chat model.
+### Engines
+
+An engine is the program that runs a model. **Models > Local model server > Engines** lists every engine Nekko knows, one group per kind of model. It starts folded and names the engine in use; click it, or **Engines** in the side menu, to open it.
+
+| Engine | Runs on | Runs |
+| --- | --- | --- |
+| llama.cpp | Every computer | Any GGUF model |
+| MLX | Apple Silicon Macs | MLX models |
+| oMLX | Apple Silicon Macs | MLX models, with batching and a prompt cache kept on disk |
+| Basalt | NVIDIA RTX 50 series cards | Its own model packs |
+| squid5090 | Linux with an NVIDIA RTX 5090 | Inkling 2 Mini |
+| stable-diffusion.cpp | Most computers | Photo and video models |
+
+- The engine **in use** has a green dot. Nekko loads a model on it whenever it can run that model; a model only another engine can run still loads on that one, so a GGUF file keeps working while MLX is in use.
+- **Use** switches to another installed engine. **Install** downloads one your computer can run, and shows the size first. **Uninstall** (on hover) removes an engine Nekko installed; your models stay.
+- An engine your computer cannot run stays in the list with the reason: "macOS only", "NVIDIA RTX 50 series only", "NVIDIA RTX 5090 only".
+- **Fastest** and **Most stable** compare the engines your computer can run. They are a guide, not a measurement of your models. On a Mac, llama.cpp is marked Fastest because Nekko runs it with speculative decoding, which our [benchmarks](/docs/benchmarks) measured well ahead of MLX; MLX is marked Most stable. If you never choose, the fastest installed engine is in use.
+- oMLX, Basalt and squid5090 are listed but cannot be started by Nekko yet; on a computer that could run them they say "Not in this version of Nekko yet".
+- AirLLM (added by #3662 while this was open) is a row with Install and Uninstall only; it is never in use.
+
+Finding a new model follows the engine in use: press **Use** on MLX and **Find new models** opens on MLX checkpoints.
+
+**System models** is a separate section below Engines and above the local library, even before you download a chat model. It holds the on-device speech engines for dictation. Selecting a speech engine here does not change your default chat model.
 
 **On this machine, or Find new models.** Under **Models**, the switch picks between the models you have and getting a new one from Hugging Face. Each installed row shows what it does, the parameter count when known, the disk size, and whether it fits on your GPU. A failed load shows a warning and its explanation. Use the **star** to put a model in your chat picker’s favorites, or the **check** to make a chat or vision model the default for new chats. The **trash** deletes files managed by Nekko that the engine can remove; files borrowed from another app stay untouched. When a family has more than one variant, choose the family and use the controls on the exact variant. Select a model for GPU and context details. Models currently in memory appear above the library under **Loaded models**. The agent server (for the CLI and MCP) is in **Settings > Server**.
 
@@ -257,6 +279,8 @@ The head needs extra memory; benefit depends on how often the main model accepts
 **Measured GGUF behavior.** On a 64 GiB M1 Max with `b12556`, the draft raised aggregate decode from 12.10 to 19.59 tokens/s with **Full (f16)** cache, matching the target-only token IDs and text on all three short greedy prompts. With **Standard (q8_0)** cache, decode rose from 11.49 to 20.01 tokens/s, but the numbered-list reply differed from the target-only reply. Use Full (f16) to reproduce the parity check; neither result guarantees identical output on other prompts. This was a standalone server test, not a desktop or daemon test. See [the GGUF measurements](perf-history.md#follow-up-pinned-b12556-gguf-on-metal-3541-2026-11-27).
 
 **Measured MLX behavior.** On a 64 GiB M1 Max, the public stock 4-bit target streamed with both the full BF16 DFlash2 head and the [upstream-recommended](https://pypi.org/project/mlx-vlm/0.8.1/) 4-bit/group64 conversion. The converted head used 71.9% less disk space for its weights and accepted 233 of 380 proposed tokens. Across the three short prompts, it decoded at 4.306 tokens/s versus 4.340 for the full head and 12.890 and 16.950 for the two target-only runs. The heads agreed with each other, but neither matched target-only greedy text. Leave **Draft model** set to **None** for target-only speed and output on this setup. If experimenting with MLX DFlash2 to save weight storage, keep the converted folder named `Qwen3.8-27B-DFlash2` under a different parent from the full head. See [the conversion command and measurements](perf-history.md#follow-up-4-bitgroup64-mlx-dflash2-head-3541-2026-11-27).
+
+**Google's Gemma 4 drafters.** Google publishes a small drafter for each Gemma 4 model (for example `mtp-gemma-4-E4B-it.gguf`, architecture `gemma4-assistant`). Put it in your models folder, open the Gemma 4 model's load drawer and choose it under **Draft model**. It runs only attached to that model. On an RTX 5090 it made Gemma 4 E4B about 45% faster on prose and 23% on chat. See [the measurements](perf-history.md#3897-googles-gemma-4-drafter-runs-as-mtp-instead-of-crashing-2026-12-02).
 
 **8-bit memory limit.** The pairing check recognizes the LM Studio basename `Qwen3.8-27B-MLX-8bit` when the configs match. This is not a guarantee the weights fit: on a 64 GiB M1 Max, the public 8-bit copy hit a macOS memory-pressure warning before the target finished loading. The draft was not started, and the user's installed LM Studio copy was not tested. See [the 8-bit preload record](perf-history.md#unmeasured).
 

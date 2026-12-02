@@ -124,6 +124,25 @@ pub struct Synced {
     pub pictures: Vec<String>,
 }
 
+/// One chat's pin decision from one device, stored to merge across devices (decision 0139).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PinsEntry {
+    pub pinned: bool,
+    /// When this pin decision was recorded (ms since epoch). Used for LWW merge.
+    pub at: f64,
+}
+
+/// This device's last-pushed pins record.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PinsSynced {
+    /// A digest of the last-pushed pins plaintext.
+    pub digest: String,
+    /// The key epoch it was pushed under. An older one triggers a re-push.
+    pub key_id: u32,
+}
+
 /// One `picture` record as this device last pushed or saw it (#3298).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
@@ -216,6 +235,11 @@ pub struct State {
     /// Pictures a chat here refers to that are not beside the chats yet, per local id: fetched
     /// one by one after a pull, until they arrive or Nekko Cloud has none.
     pub pictures_wanted: BTreeSet<String>,
+    /// This device's last-pushed pins record (decision 0139).
+    pub pins: Option<PinsSynced>,
+    /// Other devices' current pin decisions: deviceId → chatId → PinsEntry.
+    /// Built from pulled `pins` records; never includes this device's own.
+    pub device_pins: BTreeMap<String, BTreeMap<String, PinsEntry>>,
     /// The kinds of record turned off here (`chats`, `library`), each with the pull
     /// cursor it was turned off at. Absent means on, so an older state file syncs
     /// everything. While a kind is off nothing of it is pushed, and pulled records
@@ -282,7 +306,7 @@ impl State {
     /// A pulled record of this collection is passed over: its kind is off here.
     pub fn skips_collection(&self, collection: &str) -> bool {
         match collection {
-            crate::records::CHAT | crate::records::PICTURE | crate::chat_groups::COLLECTION => !self.kind_on("chats"),
+            crate::records::CHAT | crate::records::PICTURE | crate::chat_groups::COLLECTION | crate::records::PINS => !self.kind_on("chats"),
             crate::library::LIBRARY => !self.kind_on("library"),
             _ => false,
         }

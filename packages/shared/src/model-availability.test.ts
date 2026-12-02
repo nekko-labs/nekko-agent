@@ -57,6 +57,24 @@ describe('resolveModelAvailability', () => {
     }
   });
 
+  it('blocks only the family that needs usage credits, and spends no window', () => {
+    const l: SubscriptionLimits = {
+      ...limits([{ id: 'session', label: 'Current session', scope: 'session', usedPercent: 40, resetAt: NOW + 3_600_000, status: 'allowed' }]),
+      creditsState: 'balance',
+      creditsBalance: 0,
+      needsCredits: [{ modelFamily: 'fable', at: NOW }],
+    };
+    for (const id of ['claude-fable-5-2', 'claude-fable-5-1', 'us.anthropic.claude-fable-5-2']) {
+      const a = resolveModelAvailability({ model: model(id), limits: l });
+      expect(a).toMatchObject({ status: 'blocked', reason: 'needs-credits' });
+      expect(a.resetAt).toBeUndefined();
+      expect(blockLabel(a)).toBe('Needs usage credits');
+    }
+    for (const id of ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']) {
+      expect(resolveModelAvailability({ model: model(id), limits: l })).toEqual({ status: 'ready' });
+    }
+  });
+
   it('ignores windows that are merely warm', () => {
     const l = limits([
       { id: '7d', label: '7-day', scope: 'weekly', usedPercent: 92, resetAt: NOW, status: 'warning' },

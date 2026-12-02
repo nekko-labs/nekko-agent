@@ -56,6 +56,8 @@ A new chat greets you with a welcome phrase, such as “What’s next?” or “
 
 In desktop and the Local Web UI, click Nekko above an existing chat’s message box to make him smile. It doesn’t interrupt the agent or change your draft.
 
+In desktop and Local Web UI, type `/` in the composer to open **Skills** and **Saved prompts**. **Save prompt** sits at the bottom of the Saved prompts column, and **Save as skill** sits at the bottom of Skills. Both stay visible as the lists scroll. Press Right to move from Skills to Saved prompts, Left to return to Skills, and Left again to resume editing at the same caret. Empty columns are skipped. Saving names the current draft for reuse without sending it.
+
 Opening an agent composer puts the caret after any restored draft once a usable model provider is available. If you are already typing in another visible text field, that field keeps focus. Normal background agent and provider updates do not pull you back into the composer.
 
 In the desktop chat composer, right-click an underlined misspelling and choose a suggestion under **Spelling**. It replaces just that word. Use Cmd+Z on Mac or Ctrl+Z on Windows and Linux to undo. Suggestions come from the local spelling dictionary.
@@ -292,6 +294,8 @@ A row of icons at the top of the Agents panel picks which kind of window it list
 While agents are working, a group's heading shows a small Nekko animation and a green count at the far right. To hold Nekko still, turn off **Settings > Animations > Agent activity animation**. This setting decides on its own, whatever your system's reduce motion preference says.
 
 Each group initially shows up to **20 agent rows**. Choose **Show more (N)** below a group to show its full list in one click; other groups stay limited. Archived lists also start at 20 when opened. Hidden cards are not loaded into the panel until needed, while group counts and search still cover all your chats. Opening an agent outside the first 20 brings its row into the last visible slot. Changing the grouping resets these expanded lists.
+
+To act on several archived chats at once, Ctrl/Cmd-click them one by one, or click one and Shift-click another to select every archived row between them. Then right-click any selected row: **Restore all** puts them back in your agent list, and **Delete all forever** deletes them for good after asking once.
 
 ### Delegated agents in the Agents panel
 

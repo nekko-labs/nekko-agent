@@ -936,7 +936,7 @@ async fn mlx_dflash2_requires_explicit_selection_and_uses_the_vlm_contract() {
     }
     assert_eq!(specs[0]["args"], specs[1]["args"]);
     assert_eq!(
-        &specs[2]["args"].as_array().unwrap()[6..],
+        &specs[2]["args"].as_array().unwrap()[8..],
         &[json!("--draft-model"), json!("<root>/ordinary"), json!("--num-draft-tokens"), json!("3")]
     );
     assert_eq!(specs[3]["bin"], "<root>/engine/mlx_vlm.server");
@@ -952,7 +952,9 @@ async fn mlx_dflash2_requires_explicit_selection_and_uses_the_vlm_contract() {
             "--draft-model",
             "<root>/head",
             "--draft-kind",
-            "dflash"
+            "dflash",
+            "--max-tokens",
+            "131072"
         ])
     );
     assert_eq!(specs[3]["upstreamModel"], "<root>/mlx-community_Qwen3.8-27B-4bit");

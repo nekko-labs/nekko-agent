@@ -15,10 +15,9 @@ async function main() {
   if (process.env.NEKKO_TEST_REVISION) {
     const source = path.join(out, 'base-source');
     fs.rmSync(source, { recursive: true, force: true }); fs.mkdirSync(source, { recursive: true });
-    const tar = cp.execFileSync('git', ['archive', '--format=tar', process.env.NEKKO_TEST_REVISION, 'apps/desktop/src', 'packages/shared/src'], { cwd: repo, maxBuffer: 1 << 30 });
+    const tar = cp.execFileSync('git', ['archive', '--format=tar', process.env.NEKKO_TEST_REVISION, 'apps/desktop/src', 'apps/desktop/scripts/plus-menu-fixture.tsx', 'apps/desktop/scripts/store-sidebar.tsx', 'docs/hub/whats-new.json', 'packages/shared/src'], { cwd: repo, maxBuffer: 1 << 30 });
     cp.execFileSync('tar', ['-x', '-C', source], { input: tar });
-    entry = path.join(out, 'base-fixture.tsx');
-    fs.writeFileSync(entry, fs.readFileSync(path.join(__dirname, 'plus-menu-fixture.tsx'), 'utf8').replaceAll('../src/renderer', path.join(source, 'apps/desktop/src/renderer').replaceAll('\\', '/')));
+    entry = path.join(source, 'apps/desktop/scripts/plus-menu-fixture.tsx');
     shared = path.join(source, 'packages/shared/src/index.ts');
   }
   await require(path.join(modules, 'esbuild')).build({ entryPoints: [entry], bundle: true, jsx: 'automatic', conditions: ['style', 'browser', 'import', 'default'], format: 'iife', outfile: path.join(out, 'fixture.js'), nodePaths: [modules], alias: { '@nekko-agent/shared': shared }, loader: { '.woff2': 'dataurl', '.svg': 'dataurl', '.png': 'dataurl', '.wasm': 'file' } });
