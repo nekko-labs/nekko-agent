@@ -350,6 +350,10 @@ def main() -> None:
         manifest["runtimes"][runtime] = {"endpoint": ep.__dict__, "state": state}
         (out / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         for rep in range(args.reps):
+            # A fresh load each rep (vLLM excepted: it has no n-gram drafter and takes minutes
+            # to start), so no rep drafts from what an earlier rep's identical task produced.
+            if rep > 0 and runtime not in ("vllm", "vllm-mtp"):
+                ep, _ = rt.exclusive(runtime, args.model)
             for task in args.tasks:
                 # Alternate which harness goes first so neither always runs on a warmer cache.
                 order = harnesses if rep % 2 == 0 else list(reversed(harnesses))

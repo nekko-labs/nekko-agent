@@ -5,11 +5,15 @@ For each setting it measures:
 
 1. llama-benchy (the pinned commit runtime_bench.py uses): prompt 2048,
    generating 128, prose from a book. Prompt (pp) and generation (tg) tok/s.
-2. A code edit: a frozen 325-line Rust file (sweep/code_edit_input.rs) with
+2. Code edits: three frozen Rust files of about 12.5 KB (sweep/edit-*.rs), each
    "rename X to Y and return the whole file", temperature 0, thinking off. The
    reply copies most of the prompt, which is where n-gram drafting pays.
-3. A chat reply: Alex Ziskind's fixed prompt, 128 tokens, temperature 0,
-   thinking off. Little to copy, so it shows what a drafter model adds alone.
+3. Chat replies: Alex Ziskind's fixed prompt and two like it, 128 tokens,
+   temperature 0, thinking off. Little to copy, so they show what a drafter
+   model adds alone.
+
+Each run sends a different request (workloads.py): a repeated request lets the
+n-gram drafter recall the earlier identical reply.
 
 Decode speed for 2 and 3 comes from llama-server's own `timings` (predicted
 tokens over predicted time), with its draft counts. Every reply's text is
@@ -38,7 +42,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import runtimes as rt  # noqa: E402
-from runtime_bench import BENCHY, BOOK_URL, FIXED_PROMPT  # noqa: E402
+from runtime_bench import BENCHY, BOOK_URL  # noqa: E402
+from workloads import CHATS, EDITS, edit_prompt  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 PORT = 18555
@@ -47,12 +52,6 @@ BUILDS = {
     "b12900": rt.HOME / "code/nekko-agent/.scratch/llama-b12900/bin",
 }
 DRAFTERS = rt.HOME / "code/nekko-agent/.scratch/bench-overnight/drafters"
-CODE_EDIT = Path(__file__).parent / "sweep" / "code_edit_input.rs"
-CODE_EDIT_ASK = (
-    "Rename the function `is_network_error` to `is_connection_error` everywhere in this Rust file. "
-    "Reply with the complete updated file only, in one ```rust code block, with nothing before or after it.\n\n"
-)
-
 # What Nekko adds to every CUDA load today (crates/nekko-engine/src/launch.rs).
 NEKKO_BASE = ["--cache-reuse", "256", "--no-cache-idle-slots"]
 B2048 = ["--batch-size", "2048", "--ubatch-size", "2048"]
@@ -188,7 +187,6 @@ def main() -> None:
                                                    "--format=csv,noheader"], capture_output=True,
                                                   text=True).stdout.strip()},
                 "scripts": {"commit": commit, "dirty": dirty}, "configs": {}}
-    code_prompt = CODE_EDIT_ASK + CODE_EDIT.read_text(encoding="utf-8")
     alias = rt.MODELS[args.model]["ollama"]
     for name in names:
         flags = all_cfg[name]
@@ -206,8 +204,9 @@ def main() -> None:
         try:
             rec["vram_mib"] = rt.gpu_used_mib()
             one_request(alias, "Say hi.", 8)  # warmup
-            edits = [one_request(alias, code_prompt, 8192) for _ in range(args.runs)]
-            chats = [one_request(alias, FIXED_PROMPT, 128) for _ in range(args.runs)]
+            # A different request each run, so no run drafts from an earlier identical reply (workloads.py).
+            edits = [one_request(alias, edit_prompt(i), 8192) for i in range(len(EDITS))]
+            chats = [one_request(alias, CHATS[i], 128) for i in range(len(CHATS))]
             benchy_json = out / f"benchy-{name}.json"
             cmd = ["uvx", "--from", BENCHY, "llama-benchy", "--base-url", f"http://127.0.0.1:{PORT}/v1",
                    "--model", alias, "--tokenizer", rt.MODELS[args.model]["tokenizer"], "--book-url", BOOK_URL,
@@ -222,8 +221,8 @@ def main() -> None:
                                  "tg_std": round(x["tg_throughput"]["std"], 1),
                                  "ttft_ms": round(x["e2e_ttft"]["mean"], 1)}
             rec["code_edit"] = {"runs": edits, "tg_tps": med(edits, "tg_tps"), "wall_s": med(edits, "wall_s"),
-                                "pp_tps": med(edits, "pp_tps"), "shas": sorted({e["sha"] for e in edits})}
-            rec["chat"] = {"runs": chats, "tg_tps": med(chats, "tg_tps"), "shas": sorted({c["sha"] for c in chats})}
+                                "pp_tps": med(edits, "pp_tps"), "shas": [e["sha"] for e in edits]}
+            rec["chat"] = {"runs": chats, "tg_tps": med(chats, "tg_tps"), "shas": [c["sha"] for c in chats]}
         except Exception as e:  # noqa: BLE001 - record and go on to the next setting
             rec["error"] = f"{type(e).__name__}: {e}"
         finally:

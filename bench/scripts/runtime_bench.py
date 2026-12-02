@@ -47,13 +47,7 @@ def sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-CODE_EDIT = Path(__file__).parent / "sweep" / "code_edit_input.rs"
-CODE_EDIT_ASK = (
-    "Rename the function `is_network_error` to `is_connection_error` everywhere in this Rust file. "
-    "Reply with the complete updated file only, in one ```rust code block, with nothing before or after it.\n\n"
-)
-# Every switch the runtimes know for "answer without thinking" (each ignores the others').
-NO_THINK = {"chat_template_kwargs": {"enable_thinking": False}, "think": False}
+from workloads import CHATS, EDITS, NO_THINK, edit_prompt  # noqa: E402
 
 
 def fixed_prompt_once(ep: rt.Endpoint, prompt: str = FIXED_PROMPT, max_tokens: int = 128,
@@ -126,7 +120,6 @@ def main() -> None:
     ap.add_argument("--runtimes", nargs="+", default=["nekko", "ollama", "lmstudio", "llama-server"])
     ap.add_argument("--runs", type=int, default=5)
     ap.add_argument("--skip-hash", action="store_true")
-    ap.add_argument("--edit-runs", type=int, default=3)
     ap.add_argument("--name", default="")
     args = ap.parse_args()
 
@@ -175,8 +168,21 @@ def main() -> None:
                  "tg_tps": x["tg_throughput"]["mean"], "tg_tps_std": x["tg_throughput"]["std"],
                  "ttft_ms": x["e2e_ttft"]["mean"]}
                 for x in b["benchmarks"]]
-        # Alex's fixed prompt
-        fixed_prompt_once(ep)  # warmup
+        # Three different chat prompts, once each: no run can draft from an earlier
+        # identical reply (workloads.py). These are the chat numbers to quote.
+        fixed_prompt_once(ep, "Say hi.", 8)  # warmup, unlike any measured prompt
+        chats = []
+        for i, prompt in enumerate(CHATS):
+            r = fixed_prompt_once(ep, prompt)
+            r.update({"runtime": name, "workload": "chat", "i": i})
+            raw.write(json.dumps(r) + "\n")
+            raw.flush()
+            chats.append(r)
+        rec["chat"] = {"ttft_ms": summarise([r["ttft_ms"] for r in chats]),
+                       "decode_tps": summarise([r["decode_tps"] for r in chats]),
+                       "e2e_s": summarise([r["e2e_s"] for r in chats])}
+        # Alex's fixed prompt, his way (the same prompt each run). Run 0 is cold; the
+        # rest can draft from run 0's reply on a server with n-gram drafting.
         runs = []
         for i in range(args.runs):
             r = fixed_prompt_once(ep)
@@ -186,12 +192,12 @@ def main() -> None:
             runs.append(r)
         rec["fixed_prompt"] = {"ttft_ms": summarise([r["ttft_ms"] for r in runs]),
                                "decode_tps": summarise([r["decode_tps"] for r in runs]),
-                               "e2e_s": summarise([r["e2e_s"] for r in runs])}
+                               "e2e_s": summarise([r["e2e_s"] for r in runs]),
+                               "decode_tps_cold": runs[0]["decode_tps"] if runs else None}
         # A whole-file code edit: the reply copies the prompt (where n-gram drafting pays), thinking off.
-        edit_prompt = CODE_EDIT_ASK + CODE_EDIT.read_text(encoding="utf-8")
         edits = []
-        for i in range(args.edit_runs):
-            r = fixed_prompt_once(ep, edit_prompt, 8192, 0, NO_THINK)
+        for i in range(len(EDITS)):
+            r = fixed_prompt_once(ep, edit_prompt(i), 8192, 0, NO_THINK)
             r.update({"runtime": name, "workload": "code-edit", "i": i})
             raw.write(json.dumps(r) + "\n")
             raw.flush()
@@ -200,11 +206,11 @@ def main() -> None:
                             "decode_tps": summarise([r["decode_tps"] for r in edits]),
                             "e2e_s": summarise([r["e2e_s"] for r in edits]),
                             "completion_tokens": summarise([r["completion_tokens"] for r in edits]),
-                            "shas": sorted({r["sha"] for r in edits})}
+                            "shas": [r["sha"] for r in edits]}
         rec["state"]["gpu_used_mib_end"] = rt.gpu_used_mib()
         manifest["runtimes"][name] = rec
         (out / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-        print(json.dumps({name: {k: rec.get(k) for k in ("llama_benchy", "fixed_prompt", "code_edit")}}, indent=1),
+        print(json.dumps({name: {k: rec.get(k) for k in ("llama_benchy", "chat", "fixed_prompt", "code_edit")}}, indent=1),
               flush=True)
     rt.unload_everything()
     manifest["finished"] = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
