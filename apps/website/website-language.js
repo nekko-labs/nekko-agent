@@ -2,16 +2,16 @@
 (function () {
   'use strict';
   const languages = {
-    en: ['English', 'Language', 'Automatic', 'Open menu', 'Close menu'],
-    ja: ['日本語', '言語', '自動', 'メニューを開く', 'メニューを閉じる'],
-    es: ['Español', 'Idioma', 'Automático', 'Abrir el menú', 'Cerrar el menú'],
-    ko: ['한국어', '언어', '자동', '메뉴 열기', '메뉴 닫기'],
-    'zh-Hans': ['简体中文', '语言', '自动', '打开菜单', '关闭菜单'],
-    'zh-Hant': ['繁體中文', '語言', '自動', '開啟選單', '關閉選單'],
-    ru: ['Русский', 'Язык', 'Автоматически', 'Открыть меню', 'Закрыть меню'],
-    fr: ['Français', 'Langue', 'Automatique', 'Ouvrir le menu', 'Fermer le menu'],
-    it: ['Italiano', 'Lingua', 'Automatica', 'Apri il menu', 'Chiudi il menu'],
-    de: ['Deutsch', 'Sprache', 'Automatisch', 'Menü öffnen', 'Menü schließen'],
+    en: ['English', 'Language', 'Automatic'],
+    ja: ['日本語', '言語', '自動'],
+    es: ['Español', 'Idioma', 'Automático'],
+    ko: ['한국어', '언어', '자동'],
+    'zh-Hans': ['简体中文', '语言', '自动'],
+    'zh-Hant': ['繁體中文', '語言', '自動'],
+    ru: ['Русский', 'Язык', 'Автоматически'],
+    fr: ['Français', 'Langue', 'Automatique'],
+    it: ['Italiano', 'Lingua', 'Automatica'],
+    de: ['Deutsch', 'Sprache', 'Automatisch'],
   };
   // The one list of languages the site ships. The picker, browser and country
   // detection, the build and the coverage check all read it (the build and
@@ -69,7 +69,6 @@
   const documentLanguage = doc.documentElement.lang;
   const locale = supported(documentLanguage) ? documentLanguage : 'en';
   const explicit = localizedPath.test(location.pathname);
-  const root = plainPath(location.pathname) === '/';
   const t = (source, values) => format(window.NekkoWebsiteMessages || {}, source, values);
   window.NekkoSiteLanguage = { locale, t, path: (url) => routeFor(url, locale) };
   let saved;
@@ -110,48 +109,61 @@
   if (!explicit && new URLSearchParams(location.search).get('site-language') !== 'en') choose(saved, true);
 
   function init() {
-    const [name, language, auto, openMenu, closeMenu] = languages[locale];
+    const [name, language, auto] = languages[locale];
     const header = doc.querySelector('header.nav, header.topbar, header.bar');
-    function picker() {
-      const field = doc.createElement('label');
-      field.className = 'website-language-field';
-      const label = doc.createElement('span');
-      label.textContent = language;
-      const select = doc.createElement('select');
-      select.dataset.websiteLanguage = '';
-      select.append(new Option(auto, 'auto'));
-      for (const tag of shipped) {
-        const [autonym] = languages[tag];
-        const option = new Option(autonym, tag);
-        option.lang = tag;
-        select.append(option);
-      }
-      select.value = explicit ? locale : manualChoices.has(saved) ? saved : 'auto';
-      select.addEventListener('change', () => choose(select.value));
-      field.append(label, select);
-      return field;
-    }
-    const homeMenu = root && header?.querySelector('.nav-links');
-    const docsMenu = header?.classList.contains('topbar') && doc.querySelector('#sidebar');
-    if (homeMenu || docsMenu) {
-      const field = picker();
-      field.classList.add('website-language-mobile');
-      (homeMenu || docsMenu).prepend(field);
-    }
-
+    const theme = header?.querySelector('.theme-toggle');
     const menu = doc.createElement('details');
-    menu.className = `website-language-menu${homeMenu ? ' website-language-home' : ''}${docsMenu ? ' website-language-docs' : ''}${header ? '' : ' website-language-fixed'}`;
+    menu.className = `website-language-menu${header ? '' : ' website-language-fixed'}`;
     const toggle = doc.createElement('summary');
-    toggle.setAttribute('aria-label', openMenu);
+    toggle.setAttribute('aria-label', language);
     toggle.title = `${language}: ${name}`;
-    toggle.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
-    const field = picker();
-    menu.append(toggle, field);
-    (header || doc.body).append(menu);
-    menu.addEventListener('toggle', () => toggle.setAttribute('aria-label', menu.open ? closeMenu : openMenu));
-    doc.addEventListener('click', (event) => { if (!menu.contains(event.target)) menu.open = false; });
-    doc.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && menu.open) { menu.open = false; toggle.focus(); }
+    toggle.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>';
+
+    const options = doc.createElement('div');
+    options.className = 'website-language-options';
+    options.setAttribute('role', 'group');
+    options.setAttribute('aria-label', language);
+    const heading = doc.createElement('span');
+    heading.className = 'website-language-heading';
+    heading.textContent = language;
+    options.append(heading);
+
+    let selected = explicit ? locale : manualChoices.has(saved) ? saved : 'auto';
+    for (const tag of ['auto', ...shipped]) {
+      const option = doc.createElement('button');
+      option.type = 'button';
+      option.dataset.websiteLanguage = tag;
+      option.lang = tag === 'auto' ? locale : tag;
+      option.textContent = tag === 'auto' ? auto : languages[tag][0];
+      option.setAttribute('aria-pressed', String(tag === selected));
+      option.addEventListener('click', () => {
+        if (tag !== selected) {
+          options.querySelector('[aria-pressed="true"]').setAttribute('aria-pressed', 'false');
+          option.setAttribute('aria-pressed', 'true');
+          selected = tag;
+        }
+        close(true);
+        choose(tag);
+      });
+      options.append(option);
+    }
+    function close(restoreFocus = false) {
+      menu.open = false;
+      if (restoreFocus) toggle.focus();
+    }
+    menu.append(toggle, options);
+    if (theme) theme.after(menu);
+    else (header || doc.body).append(menu);
+    doc.addEventListener('click', (event) => { if (!menu.contains(event.target)) close(); });
+    menu.addEventListener('focusout', (event) => {
+      if (event.relatedTarget && !menu.contains(event.relatedTarget)) close();
+    });
+    menu.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && menu.open) {
+        event.preventDefault();
+        event.stopPropagation();
+        close(true);
+      }
     });
   }
   doc.addEventListener('DOMContentLoaded', init, { once: true });
