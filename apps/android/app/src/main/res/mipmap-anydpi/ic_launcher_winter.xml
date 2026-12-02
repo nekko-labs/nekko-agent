@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The Winter theme's December to February icon (#2411, the iPhone's AppIcon-Winter): the snowy
+<!-- Background art is a PLACEHOLDER (drawable-nodpi/ic_launcher_winter_background.png). The Winter theme's December to February icon (#2411, the iPhone's AppIcon-Winter): the snowy
      night under the aurora, rendered from its icon.svg without the cat, and the usual cat on top. -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@drawable/ic_launcher_winter_background" />
