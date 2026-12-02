@@ -56,6 +56,7 @@ public final class CloudSync {
         public let title: String
         public let updatedAt: Double
         public let messages: [Message]
+        public var chatGroup: String? = nil
         /// Whether this chat is pinned, merged from all devices' pins records (decision 0139).
         public let pinned: Bool
     }
@@ -68,6 +69,11 @@ public final class CloudSync {
     public private(set) var account: Account?
     public private(set) var devices: [Device] = []
     public private(set) var chats: [Chat] = []
+    public func groupName(for chat: Chat) -> String? {
+        guard let id = chat.chatGroup else { return nil }
+        if id.range(of: "^g_[a-z0-9]{6,32}$", options: .regularExpression) != nil { return state.chatGroupNames?[id] }
+        return id.isEmpty ? nil : id // Older chats stored the name directly.
+    }
     public private(set) var syncing = false
     public private(set) var error: String?
     public private(set) var lastSyncAt: Date?
@@ -134,6 +140,8 @@ public final class CloudSync {
         var zCatchup: Bool?
         /// False/nil if this build still needs to backfill discarded or previously skipped reach records.
         var reachBackfilled: Bool?
+        var chatGroupsBackfilled: Bool?
+        var chatGroupNames: [String: String]?
         /// The account's `cloud-machines` switch, as last read, so the machines screens show from launch.
         var machines: Bool?
         /// Other devices' pin decisions: deviceId → JSON string of { chatId: { pinned: Bool, at: Double } }.
@@ -524,13 +532,13 @@ public final class CloudSync {
             // Older builds advanced the shared cursor without reach support, or cleared reach on sign-out.
             // Keep revision watermarks: a backfill must not accept rolled-back records.
             let backfillReach = state.reachBackfilled != true
-            if backfillReach { state.cursor = 0 }
+            let backfillChatGroups = state.chatGroupsBackfilled != true
+            if backfillReach || backfillChatGroups { state.cursor = 0 }
             for _ in 0..<3 {
                 if try await pull(token: t, backfillReach: backfillReach) {
-                    if backfillReach {
-                        state.reachBackfilled = true
-                        save()
-                    }
+                    state.reachBackfilled = true
+                    state.chatGroupsBackfilled = true
+                    save()
                     break
                 }
                 try await refresh()
@@ -658,7 +666,8 @@ public final class CloudSync {
               let kid = o.long("keyId").flatMap({ UInt32(exactly: $0) }), kid == state.keyId, o.str("blob") != nil else { return }
         if let seen = state.revisions[oid] {
             if seen > rev { return }
-            if seen == rev, !(backfillReach && collection == "reach" && reachByObject[oid] == nil) { return }
+            let backfillChat = state.chatGroupsBackfilled != true && collection == "chat"
+            if seen == rev, !backfillChat, !(backfillReach && collection == "reach" && reachByObject[oid] == nil) { return }
         }
         guard let kr = keyring(kid) else { return }
         switch collection {
@@ -683,6 +692,16 @@ public final class CloudSync {
             } else {
                 return
             }
+        case "chat-group":
+            guard let plain = try? SyncCrypto.openRecord(keyring: kr, account: accountId, keyId: kid, collection: collection,
+                                                          objectId: oid, revision: UInt64(rev), blob: o.str("blob") ?? ""),
+                  let v = try? JSONValue.parse(plain), v.long("v") == 1, let id = v.str("id"),
+                  id.range(of: "^g_[a-z0-9]{6,32}$", options: .regularExpression) != nil,
+                  (try? SyncCrypto.objectId(keyring: kr, collection: collection, localId: id)) == oid else { return }
+            var names = state.chatGroupNames ?? [:]
+            let name = v.str("name")?.trimmingCharacters(in: .whitespacesAndNewlines)
+            names[id] = v["deleted"]?.bool != true ? name.flatMap { (1...40).contains($0.unicodeScalars.count) ? $0 : nil } : nil
+            state.chatGroupNames = names
         case "reach":
             guard let plain = try? SyncCrypto.openRecord(keyring: kr, account: accountId, keyId: kid, collection: collection,
                                                          objectId: oid, revision: UInt64(rev), blob: o.str("blob") ?? ""),
@@ -932,12 +951,12 @@ public final class CloudSync {
             return Message(role: m.str("role") ?? "assistant", text: text)
         }
         return Chat(id: c.str("id") ?? "", title: c.str("title") ?? "Chat", updatedAt: c.dbl("updatedAt") ?? 0,
-                    messages: messages, pinned: c["pinned"]?.bool ?? false)
+                    messages: messages, chatGroup: c.str("chatGroup"), pinned: c["pinned"]?.bool ?? false)
     }
 
     static func encodeChats(_ chats: [Chat]) -> JSONValue {
         .array(chats.map { c in
-            .object(["id": .string(c.id), "title": .string(c.title), "updatedAt": .double(c.updatedAt),
+            .object(["id": .string(c.id), "title": .string(c.title), "updatedAt": .double(c.updatedAt), "chatGroup": c.chatGroup.map(JSONValue.string) ?? .null,
                      "pinned": .bool(c.pinned),
                      "messages": .array(c.messages.map { .object(["role": .string($0.role), "content": .string($0.text)]) })])
         })
