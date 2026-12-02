@@ -1,47 +1,87 @@
-<!-- PLACEHOLDER ART, to be replaced by the final snowflake-with-Nekko design. The Winter theme's limited icon (App/Platform/SeasonalIcon.swift): the brand
-     cat from ../AppIcon.appiconset/icon.svg on a snowy night under the aurora, in the Winter
-     palette (ice #8FD3FE, aurora mint #9EF0C9, midnight #0A111D) with the desktop's classic
-     snowflake (WinterBackground.tsx). Full bleed and opaque.
-     Render with apps/ios/scripts/render-icon.sh AppIcon-Winter. -->
+<!-- The Winter theme's limited icon (App/Platform/SeasonalIcon.swift): the brand cat from
+     ../AppIcon.appiconset/icon.svg on a snowy night under a bright aurora, in the Winter
+     palette (ice #8FD3FE, aurora mint #9EF0C9, midnight #0A111D). The falling flakes use the
+     desktop Winter theme's own snowflake designs (SNOWFLAKE_TYPES in WinterBackground.tsx).
+     Full bleed and opaque. Render with apps/ios/scripts/render-icon.sh AppIcon-Winter. -->
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 512 512">
   <defs>
     <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#0A111D"/><stop offset="0.55" stop-color="#16263F"/><stop offset="1" stop-color="#2B4A6F"/>
+      <stop offset="0" stop-color="#070D18"/><stop offset="0.5" stop-color="#12213A"/><stop offset="1" stop-color="#22406A"/>
     </linearGradient>
-    <linearGradient id="aurora" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#9EF0C9" stop-opacity="0"/><stop offset="0.3" stop-color="#9EF0C9" stop-opacity="0.55"/>
-      <stop offset="0.7" stop-color="#8FD3FE" stop-opacity="0.45"/><stop offset="1" stop-color="#8FD3FE" stop-opacity="0"/>
+    <!-- Aurora curtain: bright mint at its lower edge, fading up into ice blue and then the sky. -->
+    <linearGradient id="curtain" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0" stop-color="#9EF0C9" stop-opacity="0"/>
+      <stop offset="0.12" stop-color="#B6FFDC" stop-opacity="0.95"/>
+      <stop offset="0.4" stop-color="#9EF0C9" stop-opacity="0.6"/>
+      <stop offset="0.75" stop-color="#8FD3FE" stop-opacity="0.25"/>
+      <stop offset="1" stop-color="#8FD3FE" stop-opacity="0"/>
     </linearGradient>
-    <filter id="soft" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="9"/></filter>
-    <path id="arm" d="M0,0 V-10 M-2.4,-7.6 L0,-5.4 L2.4,-7.6" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-    <g id="flake">
-      <use href="#arm"/><use href="#arm" transform="rotate(60)"/><use href="#arm" transform="rotate(120)"/>
-      <use href="#arm" transform="rotate(180)"/><use href="#arm" transform="rotate(240)"/><use href="#arm" transform="rotate(300)"/>
-    </g>
+    <linearGradient id="fadeSides" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.35"/><stop offset="0.25" stop-color="#fff"/>
+      <stop offset="0.8" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0.4"/>
+    </linearGradient>
+    <mask id="sides"><rect width="512" height="512" fill="url(#fadeSides)"/></mask>
+    <filter id="ray"><feGaussianBlur stdDeviation="2.2"/></filter>
+    <filter id="glow" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="7"/></filter>
+    <filter id="haze" x="-20%" y="-80%" width="140%" height="260%"><feGaussianBlur stdDeviation="22"/></filter>
+    <!-- Vertical rays inside the curtain. -->
+    <pattern id="rays" width="14" height="512" patternUnits="userSpaceOnUse">
+      <rect width="14" height="512" fill="#fff" opacity="0.45"/><rect x="0" width="4" height="512" fill="#fff"/>
+    </pattern>
+    <mask id="rayMask"><rect width="512" height="512" fill="url(#rays)" filter="url(#ray)"/></mask>
+
+    <!-- Desktop Winter flakes: one arm in a 24 box pointing up from (12,12), repeated six times. -->
+    <g id="armClassic"><path d="M12 12V2M9.6 4.4 12 6.6l2.4-2.2"/></g>
+    <g id="armFern"><path d="M12 12V2M10.5 3.5 12 5l1.5-1.5M9.9 5.9 12 7.6l2.1-1.7"/></g>
+    <g id="armCrystal"><path d="M12 12V6.4M12 6.4 10.4 4 12 1.6 13.6 4Z"/></g>
+    <g id="armDendrite"><path d="M12 9.6V2M12 7.2 9.4 5.6M12 7.2l2.6-1.6M12 4.6l-1.6-1M12 4.6l1.6-1"/></g>
+    <g id="armPlate"><path d="M12 8.6V2.4M10.6 4.4 12 5.8l1.4-1.4"/></g>
+    <g id="classic"><use href="#armClassic"/><use href="#armClassic" transform="rotate(60 12 12)"/><use href="#armClassic" transform="rotate(120 12 12)"/><use href="#armClassic" transform="rotate(180 12 12)"/><use href="#armClassic" transform="rotate(240 12 12)"/><use href="#armClassic" transform="rotate(300 12 12)"/></g>
+    <g id="fern"><use href="#armFern"/><use href="#armFern" transform="rotate(60 12 12)"/><use href="#armFern" transform="rotate(120 12 12)"/><use href="#armFern" transform="rotate(180 12 12)"/><use href="#armFern" transform="rotate(240 12 12)"/><use href="#armFern" transform="rotate(300 12 12)"/></g>
+    <g id="crystal"><use href="#armCrystal"/><use href="#armCrystal" transform="rotate(60 12 12)"/><use href="#armCrystal" transform="rotate(120 12 12)"/><use href="#armCrystal" transform="rotate(180 12 12)"/><use href="#armCrystal" transform="rotate(240 12 12)"/><use href="#armCrystal" transform="rotate(300 12 12)"/></g>
+    <g id="dendrite"><use href="#armDendrite"/><use href="#armDendrite" transform="rotate(60 12 12)"/><use href="#armDendrite" transform="rotate(120 12 12)"/><use href="#armDendrite" transform="rotate(180 12 12)"/><use href="#armDendrite" transform="rotate(240 12 12)"/><use href="#armDendrite" transform="rotate(300 12 12)"/><path d="M9.6 12a2.4 2.4 0 1 0 4.8 0a2.4 2.4 0 1 0-4.8 0"/></g>
+    <g id="plate"><use href="#armPlate"/><use href="#armPlate" transform="rotate(60 12 12)"/><use href="#armPlate" transform="rotate(120 12 12)"/><use href="#armPlate" transform="rotate(180 12 12)"/><use href="#armPlate" transform="rotate(240 12 12)"/><use href="#armPlate" transform="rotate(300 12 12)"/><path d="M12 8.6l2.98 1.7v3.4L12 15.4l-2.98-1.7v-3.4Z"/></g>
+
     <g id="pine">
-      <path d="M0,-96 L30,-40 L16,-40 L40,0 L-40,0 L-16,-40 L-30,-40 Z" fill="#0F2A2A"/>
-      <path d="M0,-96 L14,-70 L4,-74 L-6,-66 L-14,-70 Z M-26,-40 L-10,-48 L4,-42 L20,-47 L30,-40 Z" fill="#EAF2FB"/>
+      <path d="M0,-150 L42,-86 L22,-86 L54,-36 L30,-36 L64,0 L-64,0 L-30,-36 L-54,-36 L-22,-86 L-42,-86 Z" fill="#0E2B2C"/>
+      <path d="M0,-150 L20,-119 L8,-122 L-3,-114 L-20,-119 Z M-40,-86 L-18,-95 L0,-88 L20,-96 L42,-86 Z M-52,-36 L-26,-46 L-4,-38 L24,-47 L54,-36 Z" fill="#EAF2FB"/>
     </g>
   </defs>
+
   <rect width="512" height="512" fill="url(#sky)"/>
-  <path d="M-20,150 C90,70 200,170 300,100 C380,50 450,90 540,60" stroke="url(#aurora)" stroke-width="46" fill="none" filter="url(#soft)"/>
-  <path d="M-20,190 C110,120 220,200 330,140 C410,100 470,130 540,110" stroke="url(#aurora)" stroke-width="22" fill="none" opacity="0.7" filter="url(#soft)"/>
-  <g fill="#EAF2FB" opacity="0.8">
-    <circle cx="70" cy="64" r="2.5"/><circle cx="150" cy="40" r="2"/><circle cx="250" cy="72" r="1.8"/>
-    <circle cx="420" cy="34" r="2.2"/><circle cx="40" cy="250" r="1.8"/><circle cx="470" cy="230" r="2"/>
+
+  <!-- Aurora: a soft haze behind, then two bright curtains with rays, sweeping across the top. -->
+  <g mask="url(#sides)">
+    <path d="M-30,215 C70,150 170,230 280,165 C370,112 450,150 545,110 L545,-20 L-30,-20 Z" fill="#9EF0C9" opacity="0.22" filter="url(#haze)"/>
+    <g mask="url(#rayMask)">
+      <path d="M-30,205 C70,140 170,222 280,156 C370,102 450,140 545,100 L545,10 C450,50 370,14 280,66 C170,132 70,52 -30,115 Z" fill="url(#curtain)"/>
+    </g>
+    <path d="M-30,205 C70,140 170,222 280,156 C370,102 450,140 545,100" stroke="#C8FFE4" stroke-width="5" fill="none" opacity="0.75" filter="url(#glow)"/>
+    <g mask="url(#rayMask)" opacity="0.7">
+      <path d="M-30,120 C60,150 140,150 220,124 C300,98 340,130 400,90 C450,60 490,70 545,52 L545,-10 C490,10 450,0 400,26 C340,70 300,40 220,60 C140,86 60,90 -30,60 Z" fill="url(#curtain)"/>
+    </g>
   </g>
-  <g stroke="#EAF2FB">
-    <use href="#flake" transform="translate(40 214) rotate(10) scale(1.5)"/>
-    <use href="#flake" transform="translate(206 70) rotate(-8) scale(1.2)" stroke="#8FD3FE"/>
-    <use href="#flake" transform="translate(452 300) rotate(20) scale(1.6)"/>
-    <use href="#flake" transform="translate(64 330) scale(1.1)" stroke="#8FD3FE"/>
-    <use href="#flake" transform="translate(330 60) rotate(14) scale(1.3)"/>
-    <use href="#flake" transform="translate(470 120) rotate(-20)" stroke="#9EF0C9"/>
+
+  <g fill="#EAF2FB" opacity="0.85">
+    <circle cx="60" cy="48" r="2.4"/><circle cx="150" cy="30" r="1.8"/><circle cx="236" cy="52" r="1.6"/>
+    <circle cx="330" cy="26" r="2"/><circle cx="452" cy="42" r="2.2"/><circle cx="500" cy="180" r="1.6"/>
   </g>
-  <use href="#pine" transform="translate(100 456) scale(1.05)"/>
-  <use href="#pine" transform="translate(430 458) scale(0.75)"/>
-  <path d="M0,446 C90,422 180,438 256,430 C340,422 430,436 512,424 L512,512 L0,512 Z" fill="#DCE8F5"/>
-  <path d="M0,472 C120,454 260,470 380,458 C440,452 480,456 512,454 L512,512 L0,512 Z" fill="#B9CDE3"/>
+
+  <!-- Bigger flakes in the desktop's own designs. -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <use href="#dendrite" transform="translate(16 222) rotate(12 12 12) scale(2.6)" stroke="#EAF2FB" stroke-width="0.95"/>
+    <use href="#crystal" transform="translate(436 268) rotate(-10 12 12) scale(2.6)" stroke="#EAF2FB" stroke-width="0.9"/>
+    <use href="#fern" transform="translate(168 54) rotate(8 12 12) scale(1.9)" stroke="#8FD3FE" stroke-width="1.05"/>
+    <use href="#plate" transform="translate(42 294) rotate(-14 12 12) scale(1.7)" stroke="#8FD3FE" stroke-width="1.05"/>
+    <use href="#classic" transform="translate(440 150) rotate(20 12 12) scale(1.6)" stroke="#9EF0C9" stroke-width="1.15"/>
+  </g>
+
+  <use href="#pine" transform="translate(82 462)"/>
+  <use href="#pine" transform="translate(150 470) scale(0.62)"/>
+  <use href="#pine" transform="translate(436 466) scale(0.85)"/>
+  <path d="M0,440 C90,418 180,434 256,426 C340,418 430,432 512,420 L512,512 L0,512 Z" fill="#DCE8F5"/>
+  <path d="M0,470 C120,452 260,468 380,456 C440,450 480,454 512,452 L512,512 L0,512 Z" fill="#B9CDE3"/>
+
   <g transform="translate(13.46 73.87) scale(20.2117)" fill="#ffffff" fill-rule="evenodd">
     <path d="M4.059,10.357C4.034,10.285 4.015,10.212 4.003,10.138L3.007,4.165L2.649,2.016L9.117,5.897C11.039,5.29 12.961,5.29 14.883,5.897L21.351,2.016L20.005,10.088C19.987,10.199 19.959,10.308 19.921,10.415L19.921,10.416C18.733,13.756 15.551,16.006 12,16.006C8.428,16.006 5.23,13.729 4.059,10.357L4.059,10.357ZM5.009,10.027C6.04,12.996 8.856,15 12,15C15.126,15 17.927,13.019 18.973,10.079C18.991,10.028 19.004,9.976 19.013,9.923L20,4L15,7C13,6.267 11,6.267 9,7L4,4L4.995,9.972C4.999,9.991 5.003,10.009 5.009,10.027Z"/>
   </g>
