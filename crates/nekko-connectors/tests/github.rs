@@ -486,7 +486,12 @@ fn comment(id: u64, number: u64, body: &str, created: &str, updated: &str, assoc
 }
 
 async fn poll_mentions(comments: Value, cursor: f64) -> (Value, Scripted) {
-    let http = Scripted::new(vec![(200, comments)]);
+    poll_mentions_then(comments, vec![], cursor).await
+}
+
+/// The comment page, then the replies to each PR lookup a request on a PR makes.
+async fn poll_mentions_then(comments: Value, prs: Vec<(u16, Value)>, cursor: f64) -> (Value, Scripted) {
+    let http = Scripted::new([vec![(200, comments)], prs].concat());
     let settings = json!({ "repo": "o/r", "event": "github_mention" });
     let out = poll(&http, "github", "tok", &settings, cursor).await.unwrap();
     (out, http)
@@ -494,7 +499,7 @@ async fn poll_mentions(comments: Value, cursor: f64) -> (Value, Scripted) {
 
 #[tokio::test]
 async fn mentions_fire_for_new_requests_from_people_with_write_access() {
-    let (out, http) = poll_mentions(
+    let (out, http) = poll_mentions_then(
         json!([
             // Created before the cursor and edited since: an edit never asks again.
             comment(1, 2, "@nekko-agent review", "2025-12-31T00:00:00Z", "2026-01-01T00:01:00Z", "OWNER", "User"),
@@ -520,13 +525,15 @@ async fn mentions_fire_for_new_requests_from_people_with_write_access() {
                 "User"
             ),
         ]),
+        vec![(200, pr(2, "abc", "2026-01-01T00:02:00Z", false, Some("o/r")))],
         T0,
     )
     .await;
     assert_eq!(
         http.urls(),
         [
-            "GET https://api.github.com/repos/o/r/issues/comments?since=2026-01-01T00%3A00%3A00.000Z&sort=updated&direction=asc&per_page=100"
+            "GET https://api.github.com/repos/o/r/issues/comments?since=2026-01-01T00%3A00%3A00.000Z&sort=updated&direction=asc&per_page=100",
+            "GET https://api.github.com/repos/o/r/pulls/2",
         ]
     );
     assert_eq!(header(&http.request(0), "authorization"), Some("Bearer tok"));
@@ -542,6 +549,9 @@ async fn mentions_fire_for_new_requests_from_people_with_write_access() {
             "comment_id": 2, "number": 2, "is_pr": true, "command": "review", "text": "security",
             "author": "alice", "author_association": "MEMBER",
             "html_url": "https://github.com/o/r/pull/2#issuecomment-2",
+            // The PR's own facts: whose code it is and whether it is a fork.
+            "is_fork": false, "pr_author": "alice", "pr_author_association": "CONTRIBUTOR", "title": "PR 2",
+            "branch": "feat", "base": "main", "sha": "abc", "draft": false,
         })
     );
     let ask = &out["events"][1];
@@ -573,4 +583,67 @@ async fn quiet_polls_still_move_the_cursor_and_need_a_repo() {
     let http = Scripted::new(vec![(404, json!({ "message": "Not Found" }))]);
     let err = poll(&http, "github", "tok", &json!({ "repo": "o/r", "event": "github_mention" }), T0).await.unwrap_err();
     assert!(err.contains("Issues: read"), "{err}");
+}
+
+#[tokio::test]
+async fn a_request_on_a_pr_whose_lookup_fails_reads_as_an_untrusted_fork() {
+    let (out, http) = poll_mentions_then(
+        json!([comment(2, 2, "@nekko-agent review", "2026-01-01T00:02:00Z", "2026-01-01T00:02:00Z", "OWNER", "User")]),
+        vec![(404, json!({ "message": "Not Found" }))],
+        T0,
+    )
+    .await;
+    assert_eq!(http.urls().len(), 2);
+    let p = &out["events"][0]["payload"];
+    assert_eq!(p["is_fork"], true);
+    assert_eq!(p["pr_author_association"], "");
+
+    let (out, _) = poll_mentions_then(
+        json!([comment(2, 2, "@nekko-agent review", "2026-01-01T00:02:00Z", "2026-01-01T00:02:00Z", "OWNER", "User")]),
+        vec![(200, pr(2, "abc", "2026-01-01T00:02:00Z", false, Some("fork/r")))],
+        T0,
+    )
+    .await;
+    assert_eq!(out["events"][0]["payload"]["is_fork"], true);
+}
+
+/* --------------------------- claim comment --------------------------- */
+
+async fn claim(status: u16, comment_id: &str) -> (Value, Scripted) {
+    let http = Scripted::new(vec![(status, json!({ "id": 1, "content": "eyes" }))]);
+    let out = run_action(
+        &http,
+        "github.claimComment",
+        Some(&gh_config()),
+        &json!({ "repo": "o/r", "comment_id": comment_id }),
+        &json!({}),
+    )
+    .await;
+    (out.value(), http)
+}
+
+#[tokio::test]
+async fn a_new_reaction_claims_the_request_and_a_repeat_does_not() {
+    let (out, http) = claim(201, "9001").await;
+    assert_eq!(out, json!({ "output": "Picked up comment 9001 on o/r" }));
+    let req = http.request(0);
+    assert_eq!(
+        format!("{} {}", req.method, req.url),
+        "POST https://api.github.com/repos/o/r/issues/comments/9001/reactions"
+    );
+    assert_eq!(req.body.as_deref(), Some(r#"{"content":"eyes"}"#));
+    assert_eq!(header(&req, "authorization"), Some("Bearer tok"));
+
+    let (out, _) = claim(200, "9001").await;
+    assert_eq!(out["isError"], true);
+    assert!(out["output"].as_str().unwrap().starts_with("Already picked up"), "{out}");
+
+    // A reaction GitHub refuses still lets the run answer.
+    let (out, _) = claim(403, "9001").await;
+    assert!(out.get("isError").is_none(), "{out}");
+    assert!(out["output"].as_str().unwrap().contains("answering anyway"), "{out}");
+
+    let (out, http) = claim(201, "9001/../x").await;
+    assert_eq!(out["isError"], true);
+    assert!(http.urls().is_empty());
 }
