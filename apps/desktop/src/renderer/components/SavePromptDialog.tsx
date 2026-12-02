@@ -45,7 +45,7 @@ export function SavePromptDialog({ kind, initialBody, onClose }: {
         const current = await window.nekko.getSettings();
         const prompts = current.prompts ?? [];
         if (prompts.some(p => p.name.toLowerCase() === cleanName.toLowerCase())) throw new Error('A prompt with that name already exists.');
-        const settings = await window.nekko.updateSettings({ prompts: [...prompts, { id: crypto.randomUUID(), name: cleanName, body: text }] });
+        const settings = await window.nekko.updateSettings({ prompts: [...prompts, { id: crypto.randomUUID(), name: cleanName, body: text }] }, prompts);
         useStore.setState({ settings });
       }
       useStore.getState().pushToast('success', skill ? 'Skill saved.' : 'Prompt saved.');
