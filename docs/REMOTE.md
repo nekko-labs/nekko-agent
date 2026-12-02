@@ -313,8 +313,11 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 > **Simple and Detailed** (iPhone and Android): on iPhone the chat's **More** menu (or the chats list's view menu) picks the
 > mode; on Android the switch at the top left of a chat does. The phone remembers it. On an open folding phone each chat pane has its own switch, shown as a dial icon. Both modes show, as the message box's bottom row, one control for the chat's **model
 > and effort** (an effort dial beside the model's name; tap it to change either) and the chat's
-> **context window** (a ring that fills as the window does, with the tokens in use; tap it to see
-> what fills it). **Detailed** adds a monitor under the chat's title: your computer's CPU, memory,
+> **context window** (a ring that fills as the window does, green, amber from 60% and red from 85%,
+> with the tokens in use; Simple shows the ring alone). Tap it to see what fills it, as on the
+> desktop: where the numbers come from, a bar in each source's colour, a row per source, Free space
+> and Total in use. New chat shows the same row, with the computer the chat starts on; its ring
+> counts what the chat starts with plus what you type. **Detailed** adds a monitor under the chat's title: your computer's CPU, memory,
 > GPU and GPU memory as dials (with temperatures where the computer has sensors) and how many
 > models its Model Server holds. Tap it for the whole monitor: each loaded model with where it
 > runs (GPU, GPU + CPU, CPU), its context size and memory, and **Unload**; models still loading;

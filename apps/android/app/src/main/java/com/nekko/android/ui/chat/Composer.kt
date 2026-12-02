@@ -378,6 +378,8 @@ fun Composer(
                             )
                         }
                     }
+                    // The folder and tool-policy chips give way (ellipsize) before mic and Send do.
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     leading?.invoke(this)
                     // *Aa*: show or hide the formatting toolbar, remembered.
                     IconButton(
@@ -393,7 +395,7 @@ fun Composer(
                             tint = if (toolbarOn) p.accent else p.inkSoft,
                         )
                     }
-                    Spacer(Modifier.weight(1f))
+                    }
                     // The desktop composer's mic beside Send (#2448): the voice conversation, not in the + menu any more.
                     onVoiceConversation?.let { go ->
                         IconButton(onClick = go, modifier = Modifier.testTag("composer.voiceConversation")) {

@@ -829,14 +829,14 @@ private fun ChatScreenContent(
                                 dictation = dictationCommands,
                             )
                         },
-                        // The desktop composer's order after + (#2448): the chat's folder, then Simple's asks-first icon.
+                        // The desktop composer's order after + (#2448): the chat's folder, then its tool policy.
                         leading = {
                             chat.workspaceId?.let { id ->
                                 val name = computers.workspaces.firstOrNull { it.id == id }?.name ?: stringResource(R.string.chats_folder)
-                                com.nekko.android.ui.chat.ComposerFolderChip(name, enabled = chat.savedAt == null, onOpenFiles = vm::openFiles)
+                                com.nekko.android.ui.chat.ComposerFolderChip(name, enabled = chat.savedAt == null, onOpenFiles = vm::openFiles, modifier = Modifier.weight(1f, fill = false))
                             }
-                            if (chat.chatType != "image" && !simple.expert && simple.shown("asks")) {
-                                com.nekko.android.ui.chat.ComposerAsksIcon(chat.mode ?: vm.defaultMode, enabled = online) { showMode = true }
+                            if (chat.chatType != "image" && simple.shown("asks")) {
+                                com.nekko.android.ui.chat.ComposerAsksChip(chat.mode ?: vm.defaultMode, enabled = online, onClick = { showMode = true }, modifier = Modifier.weight(1f, fill = false))
                             }
                         },
                         footer = {
@@ -844,7 +844,10 @@ private fun ChatScreenContent(
                                 TextButton(onClick = { showImageSettings = true }, modifier = Modifier.testTag("image.settings")) {
                                     Text(stringResource(R.string.image_settings) + " · " + (chat.imageParams?.modelId ?: stringResource(R.string.image_model)))
                                 }
-                            } else ChatOptionsRow(chat, enabled = online, onOpenModelEffort = { showModelEffort = true }, asks = chat.mode ?: vm.defaultMode, onOpenAsks = { showMode = true })
+                            } else {
+                                val draftTokens by vm.draftTokens.collectAsStateWithLifecycle()
+                                ChatOptionsRow(chat, enabled = online, onOpenModelEffort = { showModelEffort = true }, draftTokens = draftTokens)
+                            }
                         },
                     )
                 }

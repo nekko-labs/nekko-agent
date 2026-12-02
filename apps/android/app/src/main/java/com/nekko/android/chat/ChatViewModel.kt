@@ -561,6 +561,9 @@ class ChatViewModel(
     val savedDraft: Draft = repo.drafts.draft(sessionId)
     private var draftText = savedDraft.text
     private var draftSkill = savedDraft.skill
+    private val _draftTokens = MutableStateFlow(com.nekko.protocol.ContextGauge.draftTokens(savedDraft.text))
+    /** The message box's text as tokens, for the context gauge (the desktop counts the draft live). */
+    val draftTokens: StateFlow<Long> = _draftTokens.asStateFlow()
 
     init {
         photos.seed(savedDraft.images.mapNotNull { url -> ImageAttachments.preview(url)?.let { url to it } })
@@ -624,6 +627,7 @@ class ChatViewModel(
     /** The message box changed: its text and armed skill (by name, resolved against the computer's skills). */
     fun draftChanged(text: String, skillName: String?) {
         draftText = text
+        _draftTokens.value = com.nekko.protocol.ContextGauge.draftTokens(text)
         draftSkill = when {
             skillName == null -> null
             draftSkill?.name == skillName -> draftSkill

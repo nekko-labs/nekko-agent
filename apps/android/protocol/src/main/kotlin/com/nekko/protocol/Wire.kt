@@ -317,6 +317,8 @@ data class Session(
     val knownRecipients: List<String> = emptyList(),
     /** The agent's plan (`update_plan`), for the plan sheet over the composer (#2115). */
     val agentPlan: List<PlanStep> = emptyList(),
+    /** What Claude Code last reported for a Claude Agent chat on its current model (`reportedClaudeCodeContext`); null otherwise. */
+    val claudeCodeContext: ContextGauge.Reported? = null,
 ) {
     /** Whether this chat can hand a follow-up to a sub-agent (`canOfferSubagent` in shared/orchestration.ts). */
     fun canOfferSubagent(strategy: String?): Boolean =
@@ -359,6 +361,9 @@ data class Session(
                 allowedMcpTools = o["allowedMcpTools"].arr()?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content } ?: emptyList(),
                 knownRecipients = o["knownRecipients"].arr()?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content } ?: emptyList(),
                 agentPlan = PlanStep.list(o["agentPlan"]),
+                claudeCodeContext = o["claudeCodeContext"].obj()?.takeIf { it.str("modelId") == o.str("modelId") }?.let { c ->
+                    c.long("used")?.takeIf { it >= 0 }?.let { ContextGauge.Reported(it, c.long("window")?.takeIf { w -> w > 0 }) }
+                },
             )
         }
     }

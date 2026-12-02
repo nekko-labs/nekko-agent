@@ -99,6 +99,44 @@ class ComposerEvidenceTest {
         assertFalse(remote.calls.any { it == Channels.CHAT_SEND || it == Channels.CHAT_QUEUE })
     }
 
+    /** The desktop's details row and its context breakdown, in a chat and in New chat (phone-chat-like-desktop-design.html). */
+    @Test fun contextRingLikeTheDesktop() {
+        if (before) return
+        prefs.set(com.nekko.android.monitors.EXPERT_MODE, true)
+        val repo = repo()
+        val vm = ChatViewModel("composer-session", repo, AndroidMic(compose.activity), prefs)
+        stores.put("context", vm)
+        val newChat = androidx.compose.runtime.mutableStateOf(false)
+        compose.setContent {
+            NekkoTheme(dark = true) {
+                CompositionLocalProvider(LocalAppLock provides appLock, LocalSimple provides rememberSimpleView(prefs)) {
+                    if (newChat.value) NewChatScreen(repo, onBack = {}, onPair = {}, onCreated = {})
+                    else ChatScreen(vm, onBack = {}, onSettings = {}, onNewChat = {}, dictationOn = false)
+                }
+            }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("127k / 200k", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        shot("context-chat")
+        compose.onNodeWithTag(com.nekko.android.ui.chat.ModeTags.CONTEXT).performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("Total in use")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(androidx.compose.ui.test.hasText("Window reported by the model catalog. Usage is estimated.")).assertExists()
+        compose.onNode(androidx.compose.ui.test.hasText("Free space")).assertExists()
+        shot("context-chat-breakdown")
+        InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("Total in use")).fetchSemanticsNodes().isEmpty() }
+
+        newChat.value = true
+        compose.waitUntil(10_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("8.4k / 200k", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("newChat.greeting").assertExists()
+        shot("context-new-chat")
+        compose.onNode(hasSetTextAction()).performTextInput("Fix the failing login test")
+        compose.waitForIdle()
+        compose.onNodeWithTag(com.nekko.android.ui.chat.ModeTags.CONTEXT).performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("Your message")).fetchSemanticsNodes().isNotEmpty() }
+        shot("context-new-chat-breakdown")
+        assertFalse(remote.calls.any { it == Channels.CHAT_SEND || it == Channels.CHAT_QUEUE || it == Channels.SESSION_CREATE })
+    }
+
     @Test fun newChatKindToggle() {
         val repo = repo()
         compose.setContent {
@@ -201,7 +239,11 @@ private class ComposerEvidenceRemote : Remote {
             "app:info" -> json("""{"version":"composer-fixture","hostname":"Synthetic computer","capabilities":{"imageGeneration":true}}""")
             "settings:get" -> json("""{"defaultProviderId":"engine","defaultModelId":"text"}""")
             "providers:list" -> json("""[{"id":"engine","kind":"engine","name":"Local","enabled":true}]""")
-            "models:list" -> json("""[{"id":"text","name":"Text model"}]""")
+            "models:list" -> json("""[{"id":"text","name":"Text model","contextLength":200000}]""")
+            // The phone's view of `context:preview`: totals by source. A chat id the computer doesn't hold is a fresh chat.
+            "context:preview" -> if ((args.firstOrNull() as? kotlinx.serialization.json.JsonPrimitive)?.content == "composer-session") {
+                json("""{"usedTokens":127100,"contextWindow":200000,"sources":{"conversation":82100,"attached-file":18300,"system":14200,"guideline":8600,"memory":3900}}""")
+            } else json("""{"usedTokens":8400,"contextWindow":128000,"sources":{"system":7200,"memory":1200}}""")
             "sessions:summaries" -> json("""[{"id":"composer-session","title":"Settings page","workspaceId":"app"}]""")
             "session:get" -> json("""{"id":"composer-session","title":"Settings page","providerId":"engine","modelId":"text","workspaceId":"app","messages":[{"id":"r1","role":"assistant","content":"The settings page is tidy now."}]}""")
             "session:create" -> json("""{"id":"new-chat","messages":[]}""")
