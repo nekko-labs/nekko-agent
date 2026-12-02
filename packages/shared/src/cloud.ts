@@ -30,7 +30,7 @@ export interface SyncDevice {
 }
 
 /** A kind of record Settings > Nekko Cloud > Sync can turn off on one computer (#3089). */
-export type SyncKind = 'chats' | 'library';
+export type SyncKind = 'chats' | 'library' | 'reusable';
 
 export interface CloudStatus {
   signedIn: boolean;
@@ -55,8 +55,10 @@ export interface CloudStatus {
   sync: {
     phase: SyncPhase;
     enabled: boolean;
-    /** What syncs on this computer, kind by kind; every kind is on unless turned off (#3089). Absent from older engines. */
-    kinds?: Record<SyncKind, boolean>;
+    /** Per-computer switches. Reusable items are opt-in (#3880); null or absent on older/unsupported engines. */
+    kinds?: { chats: boolean; library: boolean; reusable?: boolean | null };
+    /** Advances when a saved prompt or personal skill was applied to the local store. */
+    reusableVersion?: number;
     recoveryConfirmed: boolean;
     keyEpoch: number | null;
     lastSyncAt: number | null;
@@ -316,6 +318,15 @@ export type ReferralInfo =
       creditCents: number;
       friendTrialDays: number;
     };
+
+/** What starting a checkout answers (#3935): the Stripe page, the trial, and what became of the offer code. */
+export interface BillingCheckout {
+  url: string;
+  trialDays?: number;
+  offer?: { code: string; kind: 'offer' | 'referral'; title: string } | null;
+  /** none: no code sent; applied; unknown, inactive or expired: the code was ignored and checkout is standard. */
+  codeStatus?: 'none' | 'applied' | 'unknown' | 'inactive' | 'expired';
+}
 
 export type TeamFeatureKey = 'billing';
 /** off: nobody; team: Nekko team accounts only; on: everyone. */

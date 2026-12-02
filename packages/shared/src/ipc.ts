@@ -721,8 +721,8 @@ export interface NekkoApi {
   cloudDeleteAccount(): Promise<import('./cloud.js').CloudStatus>;
   /** Plans on sale (#2724); refused unless billing is on for this account. */
   cloudBillingPlans(): Promise<{ plans: import('./cloud.js').BillingPlan[] }>;
-  /** A Stripe Checkout page for `plan`, to open in the browser. */
-  cloudBillingCheckout(plan: 'pro'): Promise<{ url: string }>;
+  /** A Stripe Checkout page for `plan`, to open in the browser; `code` is an offer code from a discount link (#3935), `interval` defaults to month. */
+  cloudBillingCheckout(plan: 'pro', code?: string, interval?: 'month' | 'year'): Promise<import('./cloud.js').BillingCheckout>;
   /** Invite friends (#3935): this account's referral link and what it earned; refused unless billing is on. */
   cloudReferral(): Promise<import('./cloud.js').ReferralInfo>;
   /** Attribute this account to the friend whose invite link it came from (a saved `r-` code). */
@@ -796,7 +796,7 @@ export interface NekkoApi {
   voiceTranscribe(wav: number[]): Promise<string>;
   voicePermission(action?: 'status' | 'request' | 'settings'): Promise<import('./voice.js').VoicePermission>;
   getSettings(): Promise<AppSettings>;
-  updateSettings(patch: Partial<AppSettings>): Promise<AppSettings>;
+  updateSettings(patch: Partial<AppSettings>, expectedPrompts?: NonNullable<AppSettings['prompts']>): Promise<AppSettings>;
 
   listProviders(): Promise<ProviderConfig[]>;
   saveProvider(p: ProviderConfig): Promise<ProviderConfig[]>;

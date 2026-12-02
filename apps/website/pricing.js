@@ -105,6 +105,32 @@
     host.innerHTML = '<div class="pr-table-head"><span></span><span>Free</span><span class="pr-col-hl">Pro</span><span>Enterprise</span></div>' + rows;
   }
 
+  /**
+   * The offer remembered from a discount link (/go/<code>, offers.js), shown in
+   * [data-offer] with a way to forget it. Unknown, inactive and expired codes
+   * show nothing: the page is the ordinary one.
+   */
+  function showOffer(doc, catalog, win) {
+    var host = doc.querySelector('[data-offer]');
+    var offers = win && win.NekkoOffers;
+    if (!host || !offers || !catalog) return null;
+    var storage;
+    try { storage = win.localStorage; } catch (_) { return null; }
+    var code = offers.read(storage, new Date());
+    var result = code ? offers.resolve(catalog, code, new Date()) : { status: 'unknown' };
+    if (result.status !== 'offer' && result.status !== 'referral') {
+      if (code) offers.clear(storage);
+      return null;
+    }
+    var text = result.status === 'offer'
+      ? result.offer.title + ': ' + result.offer.detail + '.'
+      : 'A friend invited you: your first ' + result.referral.referredTrialDays + ' days of Pro are free.';
+    host.innerHTML = '<span>' + esc(t(text)) + '</span> <button type="button" class="pr-forget">' + esc(t('Forget this code')) + '</button>';
+    host.hidden = false;
+    host.querySelector('button').addEventListener('click', function () { offers.clear(storage); host.hidden = true; });
+    return result;
+  }
+
   /** Wire up the Show/Hide toggle for the comparison table. */
   function wireToggle(doc) {
     var btn = doc.querySelector('#pr-toggle');
@@ -141,6 +167,7 @@
       if (catalog) {
         renderTiers(doc, catalog, proPrice);
         renderTable(doc, catalog);
+        showOffer(doc, catalog, typeof window !== 'undefined' ? window : null);
       } else if (p) {
         // Catalog not available but billing is on: at least fill the price
         // into the static fallback's [data-pro-price] element.
@@ -158,7 +185,7 @@
     });
   }
 
-  window.NekkoPricing = { price: price, pro: pro, load: load, renderTiers: renderTiers, renderTable: renderTable };
+  window.NekkoPricing = { price: price, pro: pro, load: load, showOffer: showOffer, renderTiers: renderTiers, renderTable: renderTable };
   if (typeof document !== 'undefined' && document.querySelector('[data-pricing-tiers]')) {
     wireToggle(document);
     load(document, window.fetch.bind(window));

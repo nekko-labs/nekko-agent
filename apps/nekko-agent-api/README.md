@@ -160,6 +160,11 @@ For loopback testing, generate design tokens with the website build, then start 
   an unknown, inactive or expired code never blocks checkout, `codeStatus` says why) (409 `already-subscribed` on a paid plan;
   the first call makes the account's Stripe customer). `POST /v1/billing/portal` ->
   `{url}` of the Customer Portal (409 `no-billing-account` for a plan set by hand).
+  Referrals (#3935, same billing gate): `GET /v1/referrals/me` -> `{eligible, code, link, referred,
+  credited, creditedThisYear, capPerYear, creditCents, friendTrialDays}` (`{eligible: false}` on Free;
+  the code is made on first use); `PUT /v1/referrals/attribution {code}` -> `{result}`
+  (`attributed`, `already`, `self`, `unknown`). The webhook's `invoice.paid` (amount above zero) credits
+  the inviter's Stripe customer balance once per referred account, capped per year (`src/referrals.ts`).
   `GET /v1/billing/return?result=done|canceled|managed`: the page Stripe sends the
   browser back to. `POST /v1/billing/webhook`: Stripe's signed events (raw body,
   five-minute window); on `checkout.session.completed` and `customer.subscription.*`

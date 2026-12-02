@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { PlanRow, TeamSwitches, price } from './PlanAndBilling.js';
+import { InviteFriends, PlanRow, TeamSwitches, price } from './PlanAndBilling.js';
 
 describe('Plan and billing (#2724)', () => {
   it('offers Upgrade on Free (enabled once the price loads) and Manage billing on a paid plan', () => {
@@ -11,6 +11,12 @@ describe('Plan and billing (#2724)', () => {
     const pro = renderToStaticMarkup(<PlanRow plan="pro" />);
     expect(pro).toContain('Manage billing');
     expect(pro).not.toContain('Upgrade');
+  });
+
+  it('shows Invite friends only on a paid plan once the service answers', () => {
+    // Nothing until the link loads, and never on Free.
+    expect(renderToStaticMarkup(<InviteFriends plan="pro" />)).toBe('');
+    expect(renderToStaticMarkup(<InviteFriends plan="free" />)).toBe('');
   });
 
   it('shows the team switch with its three states, disabled until loaded', () => {

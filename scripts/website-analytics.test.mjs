@@ -218,6 +218,10 @@ test('acceptance initializes minimized sessions and vitals, marks consent, and d
   assert.equal(minimized.properties.$referrer, 'https://example.com/a');
   assert.equal(minimized.properties.$web_vitals_LCP_event.url, 'https://nekkoagent.com/docs');
   assert.equal(minimized.properties.$geoip_disable, true);
+  const go = config.before_send({ event: '$pageview', properties: { $current_url: 'https://nekkoagent.com/go/r-abcd1234', $pathname: '/go/r-abcd1234', $referrer: 'https://nekkoagent.com/go/card' } });
+  assert.equal(go.properties.$current_url, 'https://nekkoagent.com/go');
+  assert.equal(go.properties.$pathname, '/go');
+  assert.equal(go.properties.$referrer, 'https://nekkoagent.com/go', 'a discount or referral code never reaches analytics');
   assert.equal(minimized.properties.analytics_consent, 'accepted');
   assert.equal(minimized.properties.analytics_schema_version, 2);
   page.window.NekkoAnalytics.reject();

@@ -387,7 +387,7 @@ function makeWebClient(): NekkoApi {
 
   return {
     getSettings: () => call(IpcChannels.settingsGet),
-    updateSettings: (patch) => call(IpcChannels.settingsUpdate, settingsPatchWithModeReset(patch)),
+    updateSettings: (patch, expectedPrompts) => call(IpcChannels.settingsUpdate, settingsPatchWithModeReset(patch), ...(expectedPrompts ? [expectedPrompts] : [])),
 
     listProviders: () => call(IpcChannels.providersList),
     saveProvider: (p) => call(IpcChannels.providersSave, p),
@@ -423,7 +423,7 @@ function makeWebClient(): NekkoApi {
     cloudSignOut: () => call(IpcChannels.cloudSignOut),
     cloudDeleteAccount: () => call(IpcChannels.cloudDeleteAccount),
     cloudBillingPlans: () => call(IpcChannels.cloudBillingPlans),
-    cloudBillingCheckout: (plan) => call(IpcChannels.cloudBillingCheckout, plan),
+    cloudBillingCheckout: (plan, code, interval) => call(IpcChannels.cloudBillingCheckout, plan, code, interval),
     cloudBillingPortal: () => call(IpcChannels.cloudBillingPortal),
     cloudReferral: () => call(IpcChannels.cloudReferral),
     cloudReferralAttribute: (code) => call(IpcChannels.cloudReferralAttribute, code),

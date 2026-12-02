@@ -29,7 +29,22 @@ Billed by **Nekko Labs LLC**. All of this is data in the `billing` section of [`
   - `card` (active): first month free, for the business card.
   - Inactive until Philip switches them on: `show-hn`, `localllama`, `creator`, `newsletter` (copy a row per creator, for example `creator-jane`).
 - Checkout always starts with the trial. A percent offer is pre-applied as a coupon (Stripe does not allow a code box and a pre-applied discount together, so that checkout has no code box); every other checkout keeps `allow_promotion_codes`. The code is kept on the subscription (`offer_code` metadata) for reporting.
-- Discount links, referrals, and the Stripe setup script are described below as they land.
+
+## Discount links
+
+- `nekkoagent.com/go/<code>` (for example `/go/card`, `/go/founder`) is one static page. It looks the code up in the catalog, and for a live offer or a friend's invite link (`/go/r-<code>`, see referrals) it saves the code in **this browser's local storage for 30 days** and says what it gives, with buttons for Download, Open Nekko Agent (`nekko-agent://offer?code=<code>`) and See pricing. An unknown, inactive, expired or malformed code is not saved, and the page says the link is not active and points at the ordinary download and pricing.
+- The pricing page shows the saved offer ("Founder offer: 40% off your first year.") with **Forget this code**. Nothing is shown for a code that no longer works.
+- The desktop and web app keep the code the same way: the deep link saves it (a toast confirms), and **Upgrade** in Settings > Sync shows "Offer card applies at checkout" with Remove, or **Have a code?** to type one. The code is sent only with the checkout request; the Cloud API decides what it is worth. A code it does not honour is dropped and checkout is the standard one.
+- Privacy: the code is saved only because the visitor opened the link, stays on their device, and is never sent to analytics (`/go/<code>` is reported as `/go`, also for referrers). `/go/` is `noindex` and disallowed in robots.txt. The privacy policy says so.
+
+## Referrals
+
+- Every paying account (Pro or Enterprise) has a personal code (`r-` and eight letters or digits, made on first use) and link, `nekkoagent.com/go/r-xxxxxxxx`. Settings > Sync shows it under **Invite friends** with Copy link, how many friends joined and how many credits were earned this year.
+- A friend who opens the link gets their code saved (like any discount link) and, once signed in, the app attributes the account to the inviter (`PUT /v1/referrals/attribution`; checkout does it again if the app did not). The first inviter stays; nobody can invite themselves (also a database check); an account that already pays is not attributed.
+- The friend's checkout starts with **30 free days** instead of the standard 14 ("first month free"). The inviter gets **one month of credit** (the monthly price, $20) as a negative Stripe customer balance, applied to their next invoices, on the friend's **first paid invoice** (`invoice.paid` with an amount above zero, so the free trial does not count). At most **12 credits in any 365 days**; an invite past the cap earns nothing and is not retried later.
+- Idempotent: one `referral_credits` row per referred account claims the invoice (a repeated or later event finds it), and the Stripe call carries an idempotency key. If Stripe fails the webhook answers 500, the row stays `pending` and Stripe's retry finishes it. A referrer with no Stripe customer (a plan set by hand) is skipped.
+- All terms are catalog data (`billing.referral`: trial days, credit months, cap, prefix, `enabled`). Everything is behind the billing switch.
+- Not covered: refunds or chargebacks do not claw a credit back; one person making many accounts is limited only by the cap and by Stripe collecting a card for every trial.
 
 ## Paying
 
@@ -53,5 +68,7 @@ Billed by **Nekko Labs LLC**. All of this is data in the `billing` section of [`
 - Implemented (#3187): the sign-in walkthrough's Choose a plan step. With billing on for the account, Pro there opens the same Stripe Checkout; with billing off it runs a test checkout that charges nothing and changes no plan ([the walkthrough](nekko-cloud-sign-in-walkthrough.md)).
 - Implemented (#3192): a pricing page on nekkoagent.com (still noindex, not linked from nav or sitemap) that renders tiers and the full comparison from `packages/shared/src/plan-catalog.json` via the build. Pro's price comes from the billing API at runtime; until billing is on the page shows "Coming soon" for Pro under the not-yet banner.
 - Implemented (#3935): $20 and $180 prices, the 14-day trial and the offers as catalog data; checkout with trial, yearly interval and a pre-applied code.
+- Implemented (#3935): `/go/<code>` and the saved offer on the pricing page; the app saves the code from `nekko-agent://offer` or a typed code and sends it with checkout (`cloud:billingCheckout` takes the code and interval).
+- Implemented (#3935): referral codes and links, attribution, credit on the first paid invoice with the cap, and Invite friends in Settings > Sync (migration 0023).
 - Planned: a docs page at launch; phones; Enterprise seats per organization.
 - Not done, needs Philip: a Stripe account, the Pro product and price, the webhook endpoint, and the secrets on Fly. No live charge has been made.

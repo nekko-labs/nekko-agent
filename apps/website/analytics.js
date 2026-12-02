@@ -49,7 +49,8 @@
     if (typeof value !== 'string' || !value) return value;
     try {
       var url = new URL(value, window.location.origin);
-      return url.origin + url.pathname;
+      // /go/<code> carries a discount or referral code: it never leaves the browser.
+      return url.origin + (/^\/go\//.test(url.pathname) ? '/go' : url.pathname);
     } catch (_) {
       return value.split(/[?#]/)[0];
     }
@@ -67,6 +68,7 @@
         props[key].url = cleanUrl(props[key].url);
       }
     }
+    if (typeof props.$pathname === 'string' && /^\/go\//.test(props.$pathname)) props.$pathname = '/go';
     props.$geoip_disable = true;
     props.analytics_consent = 'accepted';
     props.analytics_schema_version = 2;

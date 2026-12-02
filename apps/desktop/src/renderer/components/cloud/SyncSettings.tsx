@@ -254,12 +254,12 @@ function JoinSetup({ status, busy, act }: { status: CloudStatus; busy: string; a
  * both ways; back on, it brings in what changed elsewhere meanwhile.
  */
 export function SyncKinds({ status, busy, act }: { status: CloudStatus; busy: boolean; act: (label: string, work: () => Promise<unknown>) => Promise<void> }) {
-  const kinds: Record<SyncKind, boolean> = status.sync.kinds ?? { chats: true, library: true };
+  const kinds = status.sync.kinds ?? { chats: true, library: true };
   const paused = !status.sync.enabled;
   const row = (kind: SyncKind, title: string, on: React.ReactNode, off: string) => (
     <SettingRow title={title} disabled={paused} data-sync-kind={kind}
       detail={paused ? 'Paused while Sync this computer is off.' : kinds[kind] ? on : off}
-      control={<Toggle label={`Sync ${title}`} value={kinds[kind]} disabled={paused || busy}
+      control={<Toggle label={`Sync ${title}`} value={kinds[kind] === true} disabled={paused || busy}
         onChange={(v) => void act(`kind-${kind}`, () => window.nekko.syncSetKind(kind, v))} />} />
   );
   return (
@@ -271,6 +271,9 @@ export function SyncKinds({ status, busy, act }: { status: CloudStatus; busy: bo
       {status.account?.features?.libraryCloud && row('library', 'Library',
         'Files Library lists here, and read-only copies of your other computers’ files.',
         'Library files stay on this computer. Turn this back on to catch up.')}
+      {typeof kinds.reusable === 'boolean' && row('reusable', 'Saved prompts and personal skills',
+        'Syncs saved prompts and skills you created in Nekko. Installed and workspace skills stay here.',
+        'Stays on this computer. Turn this on on each computer where you want these items.')}
     </div>
   );
 }

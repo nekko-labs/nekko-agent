@@ -68,7 +68,7 @@ const bus = {
 
 const api: NekkoApi = {
   getSettings: () => inv(IpcChannels.settingsGet),
-  updateSettings: (patch) => inv(IpcChannels.settingsUpdate, settingsPatchWithModeReset(patch)),
+  updateSettings: (patch, expectedPrompts) => inv(IpcChannels.settingsUpdate, settingsPatchWithModeReset(patch), ...(expectedPrompts ? [expectedPrompts] : [])),
 
   listProviders: () => inv(IpcChannels.providersList),
   saveProvider: (p: ProviderConfig) => inv(IpcChannels.providersSave, p),
@@ -104,7 +104,7 @@ const api: NekkoApi = {
   cloudSignOut: () => inv(IpcChannels.cloudSignOut),
   cloudDeleteAccount: () => inv(IpcChannels.cloudDeleteAccount),
   cloudBillingPlans: () => inv(IpcChannels.cloudBillingPlans),
-  cloudBillingCheckout: (plan) => inv(IpcChannels.cloudBillingCheckout, plan),
+  cloudBillingCheckout: (plan, code, interval) => inv(IpcChannels.cloudBillingCheckout, plan, code, interval),
   cloudBillingPortal: () => inv(IpcChannels.cloudBillingPortal),
   cloudReferral: () => inv(IpcChannels.cloudReferral),
   cloudReferralAttribute: (code) => inv(IpcChannels.cloudReferralAttribute, code),

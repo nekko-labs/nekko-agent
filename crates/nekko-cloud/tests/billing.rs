@@ -101,6 +101,22 @@ async fn referral_channels_call_the_referral_routes() {
 }
 
 #[tokio::test]
+async fn checkout_carries_an_offer_code_and_interval_only_when_given() {
+    let (url, seen) = stub().await;
+    let dir = tempfile::tempdir().unwrap();
+    let cloud = signed_in(dir.path(), url);
+    cloud.route("cloud:billingCheckout", &[json!("pro"), json!("card"), json!("year")]).await.unwrap();
+    cloud.route("cloud:billingCheckout", &[json!("pro"), json!(null), json!(null)]).await.unwrap();
+    assert_eq!(
+        seen.lock().unwrap().as_slice(),
+        [
+            r#"POST /v1/billing/checkout {"plan":"pro","code":"card","interval":"year"}"#,
+            r#"POST /v1/billing/checkout {"plan":"pro"}"#
+        ]
+    );
+}
+
+#[tokio::test]
 async fn a_team_switch_refreshes_the_account_and_refuses_odd_keys() {
     let (url, seen) = stub().await;
     let dir = tempfile::tempdir().unwrap();

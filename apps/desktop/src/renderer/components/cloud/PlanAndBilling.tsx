@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { type BillingPlan, type ReferralInfo, type TeamFeatureState, type TeamFeatures, cloudError } from '@nekko-agent/shared';
 import { QuietTabs } from '../primitives/Quiet.js';
+import { attributeSavedReferral, clearOffer, normalizeOfferCode, readOffer, saveOffer } from '../../offerCode.js';
 
 /**
  * Settings > Sync, under the account (#2724). Shown only when billing is
@@ -13,9 +14,13 @@ export function PlanRow({ plan }: { plan: string }) {
   const [pro, setPro] = useState<BillingPlan | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [code, setCode] = useState<string | null>(() => readOffer());
+  const [typing, setTyping] = useState('');
+  const [entering, setEntering] = useState(false);
 
   useEffect(() => {
     if (paid) return;
+    void attributeSavedReferral((c) => window.nekko.cloudReferralAttribute(c));
     let live = true;
     window.nekko.cloudBillingPlans()
       .then((r) => { if (live) setPro(r.plans.find((p) => p.id === 'pro') ?? null); })
@@ -23,11 +28,13 @@ export function PlanRow({ plan }: { plan: string }) {
     return () => { live = false; };
   }, [paid]);
 
-  const open = async (get: () => Promise<{ url: string }>) => {
+  const open = async (get: () => Promise<{ url: string; codeStatus?: string }>) => {
     setBusy(true);
     setError('');
     try {
-      const { url } = await get();
+      const { url, codeStatus } = await get();
+      // A code the service does not honour (ended, unknown) is dropped; checkout went ahead at the standard price.
+      if (codeStatus && codeStatus !== 'applied' && codeStatus !== 'none') { clearOffer(); setCode(null); }
       await window.nekko.openPath(url);
       window.addEventListener('focus', () => { void window.nekko.cloudRefresh().catch(() => {}); }, { once: true });
     } catch (e) {
@@ -49,6 +56,23 @@ export function PlanRow({ plan }: { plan: string }) {
           <>
             <div className="font-medium text-ink">Nekko Cloud Pro{pro && <span className="ml-2 font-normal text-ink-soft" data-testid="billing-price">{price(pro)}</span>}</div>
             <div className="mt-(--q-tight) text-xs text-ink-faint">Synced chats, Nekko Cloud machines and organizations. For Enterprise, email hello@nekkoagent.com.</div>
+            {code ? (
+              <div className="mt-(--q-tight) text-xs text-ink-soft" data-testid="billing-offer">
+                Offer <b>{code}</b> applies at checkout.{' '}
+                <button className="underline" onClick={() => { clearOffer(); setCode(null); }}>Remove</button>
+              </div>
+            ) : entering ? (
+              <form className="mt-(--q-tight) flex gap-2" onSubmit={(e) => {
+                e.preventDefault();
+                const saved = saveOffer(typing);
+                if (saved) { setCode(saved); setEntering(false); setTyping(''); } else setError('That is not a valid code.');
+              }}>
+                <input className="input py-1 text-xs" aria-label="Offer code" value={typing} onChange={(e) => setTyping(e.target.value)} data-testid="billing-code-input" />
+                <button className="btn btn-ghost py-1! text-xs!" type="submit" disabled={!normalizeOfferCode(typing)}>Apply</button>
+              </form>
+            ) : (
+              <button className="mt-(--q-tight) text-xs text-ink-faint underline" onClick={() => setEntering(true)} data-testid="billing-have-code">Have a code?</button>
+            )}
           </>
         )}
         {error && <p role="alert" className="mt-(--q-tight) text-xs text-danger-text">{error}</p>}
@@ -58,7 +82,7 @@ export function PlanRow({ plan }: { plan: string }) {
           {busy ? 'Opening…' : 'Manage billing'}
         </button>
       ) : (
-        <button className="btn btn-primary shrink-0 py-1! text-xs!" disabled={busy || !pro} onClick={() => void open(() => window.nekko.cloudBillingCheckout('pro'))} data-testid="billing-upgrade">
+        <button className="btn btn-primary shrink-0 py-1! text-xs!" disabled={busy || !pro} onClick={() => void open(() => window.nekko.cloudBillingCheckout('pro', code ?? undefined))} data-testid="billing-upgrade">
           {busy ? 'Opening…' : 'Upgrade'}
         </button>
       )}
