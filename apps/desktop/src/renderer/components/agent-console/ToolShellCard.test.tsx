@@ -13,7 +13,7 @@ vi.mock('../../suggestedCommands.js', () => ({
   sharedOutputMessage: (text: string) => `\`\`\`\n${text}\n\`\`\``,
 }));
 
-import { ToolShellCard, isShellTool } from './ToolShellCard.js';
+import { ToolShellCard, isShellTool, liveTerminalRows } from './ToolShellCard.js';
 import { ChatCodeRun } from '../ChatCodeRun.js';
 
 const call = (id = 'c1', name = 'Bash', command = 'npm test') => ({
@@ -53,9 +53,11 @@ describe('live card', () => {
     expect(html).not.toContain('Background');
   });
 
-  it('shows the command text', () => {
-    const html = renderToStaticMarkup(<ToolShellCard call={call('c1', 'Bash', 'git status')} live />);
-    expect(html).toContain('git status');
+  it('keeps the entire command in a keyboard-accessible preview', () => {
+    const command = Array.from({ length: 12 }, (_, i) => `echo ${i}`).join('\n');
+    const html = renderToStaticMarkup(<ToolShellCard call={call('c1', 'Bash', command)} live />);
+    expect(html).toContain('tabindex="0" role="region" aria-label="Shell command"');
+    expect(html).toContain(command);
   });
 
   it('does not show static output pre block while running', () => {
@@ -129,5 +131,48 @@ describe('call id scoping', () => {
   it('renders data-call-id attribute for event filtering', () => {
     const html = renderToStaticMarkup(<ToolShellCard call={call('my-call-id')} live />);
     expect(html).toContain('data-call-id="my-call-id"');
+  });
+});
+
+describe('live terminal rows', () => {
+  it('takes no room before the first line', () => {
+    expect(liveTerminalRows('')).toEqual({ rows: 0, padded: false });
+    expect(liveTerminalRows('\r\n\n')).toEqual({ rows: 0, padded: false });
+    expect(liveTerminalRows('\x1b[0m')).toEqual({ rows: 0, padded: false });
+  });
+
+  it('grows one row per line, padded under the last', () => {
+    expect(liveTerminalRows('one')).toEqual({ rows: 1, padded: true });
+    expect(liveTerminalRows('one\r\ntwo\r\nthree')).toEqual({ rows: 3, padded: true });
+  });
+
+  it('counts the empty row the cursor waits on after a final newline', () => {
+    expect(liveTerminalRows('one\n')).toEqual({ rows: 2, padded: false });
+    expect(liveTerminalRows('one\r\ntwo\r\nthree\r\n')).toEqual({ rows: 4, padded: false });
+  });
+
+  it('stops growing at five rows, with or without a trailing newline', () => {
+    const long = Array.from({ length: 40 }, (_, i) => `line ${i}`).join('\n');
+    expect(liveTerminalRows(long).rows).toBe(5);
+    expect(liveTerminalRows(`${long}\n`).rows).toBe(5);
+  });
+
+  it('renders a running card with no output at no height', () => {
+    const html = renderToStaticMarkup(<ToolShellCard call={call()} live />);
+    expect(html).toContain('height:0');
+  });
+});
+
+describe('card surface', () => {
+  it('keeps the terminal surface once the command ends, without the raised shadow', () => {
+    const html = renderToStaticMarkup(<ToolShellCard call={call()} result={result('ok')} live={false} />);
+    expect(html).toContain('bg-surface-2');
+    expect(html).not.toContain('shadow-(--shadow-md)');
+  });
+
+  it('is raised while the command runs', () => {
+    const html = renderToStaticMarkup(<ToolShellCard call={call()} live />);
+    expect(html).toContain('bg-surface-2');
+    expect(html).toContain('shadow-(--shadow-md)');
   });
 });

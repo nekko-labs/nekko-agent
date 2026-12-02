@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { purposeHeadline, shortLiveStatus, summarizePurposes, summarizeThought, summarizeToolCall, toolPurpose, truncateWords, type LiveActivity, type PurposeCall } from '@nekko-agent/shared';
 import { ToolActivityIcon, toolIconKind, purposeIconKind } from './ToolActivityIcon.js';
 import { ToolProgressChip } from './ToolProgressChip.js';
@@ -267,10 +267,26 @@ function ToolElapsed({ startedAt, endedAt, live }: { startedAt?: number; endedAt
   22 steps (ml-22). On a phone it indents one step (ml-4) so the detail keeps
   its width.
 */
+/**
+ * Whether a command's step row closes now: it opened by itself while the
+ * command ran, the command has just ended, and the user never toggled it.
+ */
+export function closesWhenSettled(wasLive: boolean, live: boolean, chosenByUser: boolean): boolean {
+  return wasLive && !live && !chosenByUser;
+}
+
 function StepRow({ index, item, live, quietSince }: { index: number; item: Activity; live: boolean; quietSince?: number }) {
   // Shell steps auto-open while the command runs so the live terminal is immediately visible.
   const shellLive = item.kind === 'tool' && isShellTool(item.call.name) && live;
   const [open, setOpen] = useRowState(`step-${index}-open`, shellLive);
+  // Opened by the user rather than by a running command: stays open when it ends.
+  const [chosen, setChosen] = useRowState(`step-${index}-chosen`, false);
+  const wasShellLive = useRef(shellLive);
+  useEffect(() => {
+    // A command's row that opened by itself closes again once the command ends.
+    if (closesWhenSettled(wasShellLive.current, shellLive, chosen)) setOpen(false);
+    wasShellLive.current = shellLive;
+  }, [shellLive, chosen, setOpen]);
 
   const kind =
     item.kind === 'tool' ? (item.call.name === 'spawn_agent' ? 'agent' : item.call.name === 'agent_watch' ? 'watch' : 'tool') : item.kind;
@@ -305,7 +321,7 @@ function StepRow({ index, item, live, quietSince }: { index: number; item: Activ
         <HoverTip label={item.kind === 'tool' ? JSON.stringify(item.call.input, null, 2) : item.text} heading={item.kind === 'tool' ? item.call.name : label} content={detail} multiline>
         <button
           className="flex min-w-0 flex-1 items-baseline gap-2 py-0.5 text-left text-ink-faint hover:text-ink-soft"
-          onClick={() => setOpen((o) => !o)}
+          onClick={() => { setChosen(true); setOpen((o) => !o); }}
           aria-expanded={open}
         >
           <span className="w-4 shrink-0 text-right text-2xs tabular-nums opacity-60">{index}</span>

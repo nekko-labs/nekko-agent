@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>iPhone floating usage and hardware monitor</title>
+<style>
+:root { color-scheme: light; --paper:#f7f3f8; --surface:#fffafd; --surface2:#eee7f0; --ink:#211b24; --soft:#625966; --faint:#8a808e; --line:#d9d0dc; --accent:#6d315e; --accentSoft:#eadce6; --info:#1f6680; --success:#267257; --warning:#a26013; --danger:#a53b42; --shadow:0 12px 36px rgba(46,26,46,.16); }
+* { box-sizing:border-box; }
+body { margin:0; padding:28px; min-width:1600px; background:#ded8e1; color:var(--ink); font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif; }
+.canvas { display:flex; gap:28px; align-items:flex-start; }
+.frame-wrap { width:390px; flex:0 0 390px; }
+.label { margin:0 0 10px 4px; font-size:13px; font-weight:650; color:#4d4550; }
+.phone { position:relative; width:390px; height:844px; overflow:hidden; border-radius:44px; background:linear-gradient(180deg,#eaddec 0,#f7f3f8 32%,#f7f3f8 100%); border:8px solid #1f1c21; box-shadow:0 18px 45px rgba(36,28,38,.25); }
+.status { height:54px; padding:15px 24px 0; font-size:13px; font-weight:650; display:flex; justify-content:space-between; }
+.nav { height:76px; padding:6px 18px 0; display:grid; grid-template-columns:76px 1fr 76px; align-items:center; }
+.nav button { border:0; background:none; color:var(--soft); font-size:18px; }
+.nav h1 { margin:0; text-align:center; font-size:28px; font-weight:700; }
+.list { padding:8px 20px 110px; }
+.section { margin:22px 0 8px; color:var(--accent); font-size:14px; font-weight:700; display:flex; justify-content:space-between; }
+.row { min-height:64px; padding:10px 2px; display:flex; align-items:center; gap:12px; border-bottom:1px solid color-mix(in srgb,var(--line),transparent 35%); }
+.dot { width:11px; height:11px; border-radius:50%; background:var(--success); }
+.cat { width:32px; height:32px; border-radius:50%; background:var(--accentSoft); display:grid; place-items:center; font-size:17px; }
+.main { min-width:0; flex:1; }
+.title { font-size:15px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.meta { margin-top:3px; font-size:12px; color:var(--soft); }
+.tabbar { position:absolute; left:0; right:0; bottom:0; height:72px; background:rgba(255,250,253,.93); border-top:1px solid var(--line); display:flex; justify-content:space-around; padding-top:12px; font-size:12px; color:var(--soft); }
+.panel { position:absolute; left:14px; right:14px; bottom:82px; min-height:112px; border-radius:24px; background:rgba(255,250,253,.95); border:1px solid rgba(109,49,94,.16); box-shadow:var(--shadow); padding:14px 16px 13px; backdrop-filter:blur(20px); }
+.handle { width:34px; height:4px; border-radius:4px; background:var(--line); margin:0 auto 10px; }
+.panel-head { display:flex; align-items:center; gap:10px; }
+.panel-head strong { font-size:15px; }
+.panel-head span { color:var(--soft); font-size:12px; }
+.chev { margin-left:auto; width:36px; height:36px; border:0; border-radius:18px; background:var(--surface2); color:var(--soft); font-size:17px; }
+.metrics { display:grid; grid-template-columns:1.3fr repeat(3,1fr); gap:8px; margin-top:12px; }
+.metric { min-width:0; }
+.metric b { display:block; font-size:15px; font-variant-numeric:tabular-nums; }
+.metric small { display:block; color:var(--soft); font-size:11px; margin-top:2px; }
+.ring { width:34px; height:34px; border-radius:50%; display:grid; place-items:center; font-size:9px; font-weight:700; background:conic-gradient(var(--info) calc(var(--p)*1%),var(--surface2) 0); position:relative; }
+.ring:after { content:""; position:absolute; inset:4px; border-radius:50%; background:var(--surface); }
+.ring span { position:relative; z-index:1; }
+.details { display:grid; grid-template-columns:1fr 1fr; gap:20px; margin-top:16px; }
+.group h2 { font-size:13px; color:var(--accent); margin:0 0 8px; }
+.line { display:flex; justify-content:space-between; gap:10px; padding:8px 0; font-size:13px; border-bottom:1px solid var(--line); }
+.line span:last-child { color:var(--soft); font-variant-numeric:tabular-nums; }
+.actions { display:flex; gap:8px; margin-top:14px; }
+.action { flex:1; min-height:44px; border:0; border-radius:12px; background:var(--surface2); color:var(--ink); font-weight:600; }
+.action.primary { color:white; background:var(--accent); }
+.collapsed { left:0; right:auto; width:46px; min-height:92px; padding:8px 6px; border-radius:0 20px 20px 0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; }
+.collapsed .tiny { font-size:9px; color:var(--soft); writing-mode:vertical-rl; transform:rotate(180deg); }
+.collapsed .arrow { font-size:18px; color:var(--accent); }
+.notice { margin-top:12px; padding:10px 0 0; border-top:1px solid var(--line); color:var(--soft); font-size:12px; line-height:1.35; }
+.offline { color:var(--warning); }
+.skeleton { color:var(--faint); }
+.large .panel { font-size:18px; }
+.large .panel-head strong { font-size:20px; }
+.large .panel-head span { font-size:15px; }
+.large .metrics { grid-template-columns:1fr 1fr; }
+.large .metric b { font-size:19px; }
+.large .metric small { font-size:14px; }
+.large .details { display:block; }
+.large .group + .group { margin-top:16px; }
+.large .line { font-size:16px; }
+.dim { position:absolute; inset:0; background:rgba(30,24,32,.15); }
+</style>
+</head>
+<body>
+<div class="canvas">
+  <section class="frame-wrap"><p class="label">Expanded, current data</p><div class="phone">
+    <div class="status"><span>9:41</span><span>● Wi-Fi 100%</span></div><div class="nav"><button>⌄</button><h1>Chats</h1><button>＋</button></div>
+    <div class="list"><div class="section"><span>Needs you</span><span>1</span></div><div class="row"><div class="cat">N</div><div class="main"><div class="title">Finish usage panel</div><div class="meta">Working · Mac Studio</div></div><div class="dot"></div></div><div class="section"><span>Recent</span><span>4</span></div><div class="row"><div class="cat">N</div><div class="main"><div class="title">Prepare release notes</div><div class="meta">Done · 12 min ago</div></div></div><div class="row"><div class="cat">N</div><div class="main"><div class="title">Review sync design</div><div class="meta">Done · yesterday</div></div></div></div>
+    <div class="panel"><div class="handle"></div><div class="panel-head"><div><strong>Usage and hardware</strong><br><span>Mac Studio · updated now</span></div><button class="chev" aria-label="Collapse panel">‹</button></div>
+      <div class="metrics"><div class="metric"><b>1.24M</b><small>tokens this month</small></div><div class="metric"><div class="ring" style="--p:34"><span>34%</span></div><small>CPU</small></div><div class="metric"><div class="ring" style="--p:68"><span>68%</span></div><small>Memory</small></div><div class="metric"><div class="ring" style="--p:42"><span>42%</span></div><small>GPU</small></div></div>
+      <div class="details"><div class="group"><h2>Usage</h2><div class="line"><span>Subscription</span><span>1.02M</span></div><div class="line"><span>API</span><span>220k · $4.82</span></div></div><div class="group"><h2>Hardware</h2><div class="line"><span>Memory</span><span>43.5 / 64 GB</span></div><div class="line"><span>Loaded models</span><span>2</span></div></div></div>
+      <div class="actions"><button class="action">Usage details</button><button class="action primary">Hardware details</button></div>
+    </div><div class="tabbar"><span>Chats</span><span>Agents</span><span>Settings</span></div>
+  </div></section>
+
+  <section class="frame-wrap"><p class="label">Collapsed to left</p><div class="phone">
+    <div class="status"><span>9:41</span><span>● Wi-Fi 100%</span></div><div class="nav"><button>⌄</button><h1>Chats</h1><button>＋</button></div>
+    <div class="list"><div class="section"><span>Needs you</span><span>1</span></div><div class="row"><div class="cat">N</div><div class="main"><div class="title">Finish usage panel</div><div class="meta">Working · Mac Studio</div></div><div class="dot"></div></div><div class="section"><span>Recent</span><span>4</span></div><div class="row"><div class="cat">N</div><div class="main"><div class="title">Prepare release notes</div><div class="meta">Done · 12 min ago</div></div></div><div class="row"><div class="cat">N</div><div class="main"><div class="title">Review sync design</div><div class="meta">Done · yesterday</div></div></div></div>
+    <div class="panel collapsed"><span class="arrow">›</span><span class="tiny">1.24M · CPU 34%</span></div><div class="tabbar"><span>Chats</span><span>Agents</span><span>Settings</span></div>
+  </div></section>
+
+  <section class="frame-wrap"><p class="label">Offline and unavailable</p><div class="phone">
+    <div class="status"><span>9:41</span><span>● Wi-Fi 100%</span></div><div class="nav"><button>⌄</button><h1>Chats</h1><button>＋</button></div><div class="list"><div class="section"><span>Recent</span><span>2</span></div><div class="row"><div class="cat">N</div><div class="main"><div class="title">Offline planning</div><div class="meta offline">Mac Studio is offline</div></div></div><div class="row"><div class="cat">N</div><div class="main"><div class="title">Local notes</div><div class="meta">On this iPhone</div></div></div></div>
+    <div class="panel"><div class="handle"></div><div class="panel-head"><div><strong>Usage and hardware</strong><br><span class="offline">Mac Studio is offline</span></div><button class="chev">‹</button></div><div class="metrics"><div class="metric"><b>1.18M</b><small>last usage received</small></div><div class="metric"><b class="skeleton">Unavailable</b><small>CPU</small></div><div class="metric"><b class="skeleton">Unavailable</b><small>Memory</small></div><div class="metric"><b class="skeleton">Unavailable</b><small>GPU</small></div></div><div class="notice">Usage is the last value this computer sent. Live hardware readings return when it reconnects.</div><div class="actions"><button class="action">Usage details</button><button class="action" disabled>Hardware unavailable</button></div></div><div class="tabbar"><span>Chats</span><span>Agents</span><span>Settings</span></div>
+  </div></section>
+
+  <section class="frame-wrap"><p class="label">Large text and VoiceOver order</p><div class="phone large">
+    <div class="status"><span>9:41</span><span>● Wi-Fi 100%</span></div><div class="nav"><button>⌄</button><h1>Chats</h1><button>＋</button></div><div class="dim"></div>
+    <div class="panel"><div class="handle"></div><div class="panel-head"><div><strong>Usage and hardware</strong><br><span>Mac Studio · updated now</span></div><button class="chev">‹</button></div><div class="metrics"><div class="metric"><b>1.24M</b><small>tokens this month</small></div><div class="metric"><b>34%</b><small>CPU</small></div><div class="metric"><b>68%</b><small>Memory</small></div><div class="metric"><b>42%</b><small>GPU</small></div></div><div class="details"><div class="group"><h2>Usage</h2><div class="line"><span>Subscription</span><span>1.02M</span></div><div class="line"><span>API</span><span>220k · $4.82</span></div></div><div class="group"><h2>Hardware</h2><div class="line"><span>Memory</span><span>43.5 / 64 GB</span></div><div class="line"><span>Loaded models</span><span>2</span></div></div></div><div class="actions"><button class="action">Usage details</button><button class="action primary">Hardware details</button></div></div>
+  </div></section>
+</div>
+</body>
+</html>

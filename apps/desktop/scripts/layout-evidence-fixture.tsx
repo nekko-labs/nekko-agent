@@ -77,8 +77,10 @@ import('@nekko-agent/shared').then(async ({ summarizeSession }) => {
       { id: 'a1', role: 'assistant', content: 'The brief calls for checking both ledgers before the audit.', createdAt: now - 5000 },
       { id: 'u2', role: 'user', content: 'What is the current review cycle?', createdAt: now - 4000, turnStrategy: direct },
       { id: 'a2', role: 'assistant', content: 'The current review cycle is 17 days.', createdAt: now - 3000 },
-      { id: 'u3', role: 'user', content: 'Delegate the ledger review and summarize the findings.', createdAt: now - 2000, turnStrategy: { tools: 'code', orchestration: 'coordinator', reason: 'requested', modelId: 'gpt-fixture', subagentModelId: 'gpt-fixture-mini' } },
+      { id: 'u3', role: 'user', content: 'Delegate the ledger review and summarize the findings.', createdAt: now - 2000, turnStrategy: { tools: 'code', orchestration: 'coordinator', reason: 'requested', modelId: 'gpt-fixture', subagentModelId: 'gpt-fixture-mini', providerId: 'fixture', effort: 'high', toolCount: 4, codeTools: 38, execution: 'worktree', route: { quality: 'normal', fusion: 'local-first', complex: true, switched: true, reason: 'Complex work, and no local model was ready.' } } },
       { id: 'a3', role: 'assistant', content: 'The two ledgers agree with the audit totals.', createdAt: now - 1000 },
+      { id: 'u4', role: 'user', content: 'Ship the fix.', createdAt: now - 800, turnStrategy: { tools: 'claude-code', orchestration: 'external', modelId: 'claude-opus-5-5', subagentModelId: 'sonnet' } },
+      { id: 'a4', role: 'assistant', content: 'Pushed and opened the pull request.', createdAt: now - 600 },
     ];
     putCachedSession(record);
     useStore.setState({ providers: [provider], models: [{ id: 'gpt-fixture', providerId: 'fixture', name: 'GPT fixture', contextWindow: 500000 }], settings, activeSessionId: 'a' } as any);

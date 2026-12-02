@@ -155,6 +155,9 @@ impl Env for Surroundings {
             tokio::task::spawn_blocking(|| nekko_machine::memory::headroom() as f64).await.ok().filter(|b| *b > 0.0)
         })
     }
+    fn commit_bound(&self) -> BoxFuture<bool> {
+        Box::pin(async { tokio::task::spawn_blocking(nekko_machine::memory::commit_bound).await.unwrap_or(false) })
+    }
     fn flags(&self, bin: String) -> BoxFuture<Arc<HashSet<String>>> {
         // Read once per binary: the engine is installed once and kept. A build
         // we cannot ask knows none of the newer flags.

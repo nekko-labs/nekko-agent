@@ -35,7 +35,7 @@ import { sidebarWorkspaces, unopenedChats } from './unopenedChats.js';
 import { archivedDate, archivedInGroup } from './archivedChats.js';
 import { claimDragOver, dragOverClaimed, leftGroup, moveGroupBefore } from './groupDrag.js';
 import { AgentPanelViewMenu } from '../components/AgentPanelViewMenu.js';
-import { AGENT_DRAG_TYPE, endAgentDrag, isAgentDrag, startAgentDrag } from '../agentDrag.js';
+import { AGENT_DRAG_TYPE, endAgentDrag, isAgentDrag, startAgentDrag, useAgentDrag } from '../agentDrag.js';
 import { assignChatGroupPlan, buildChatGroupIndex, chatGroupColorValue, chatGroupLabel, clusterByChatGroup, createChatGroup, deleteChatGroupPlan, emptyChatGroups, pageChatGroupClusters, renameChatGroupPlan, saveChatGroups, type ChatGroup, type ChatGroupCluster, type ChatGroupColor } from './chatGroups.js';
 import { freshSessionPrs, prefetchSessionPrs } from './prefetchSessionPrs.js';
 import { isLiveState, onLiveStateTick } from '../liveStateTicker.js';
@@ -382,6 +382,9 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
     updateDefinedGroups(plan.defined);
     if (plan.ids.length > 0) saveGroupOn(plan.ids, null);
   };
+  /** The chats a drop of the dragged chat moves: the whole selection when the dragged chat is part of it. */
+  const droppedChats = (draggedId: string) =>
+    (selected.includes(draggedId) ? selected : [draggedId]).flatMap((id) => sessions.filter((s) => s.id === id));
   /** Dropping a dragged chat (or its whole selection) on a chat group puts it there. */
   const chatGroupDrop = (group: ChatGroup) => {
     const target = 'chatgroup:' + group.key;
@@ -404,9 +407,45 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
         let dragged: { kind?: string; id?: string } = {};
         try { dragged = JSON.parse(e.dataTransfer.getData(AGENT_DRAG_TYPE)); } catch { /* not ours */ }
         endDrag(); endAgentDrag();
-        if (dragged.kind !== 'chat' || !dragged.id || !sessions.some((s) => s.id === dragged.id)) return;
-        const ids = selected.includes(dragged.id) ? selected.filter((id) => sessions.some((s) => s.id === id)) : [dragged.id];
-        assignChatGroup(ids, group);
+        if (dragged.kind !== 'chat' || !dragged.id) return;
+        // A chat already stored in this group is left alone: rewriting the same value
+        // would bump its update time and move it in the list.
+        const ids = droppedChats(dragged.id).filter((s) => s.chatGroup !== group.value).map((s) => s.id);
+        if (ids.length > 0) assignChatGroup(ids, group);
+      },
+      active: dropTarget === target,
+    };
+  };
+
+  /**
+   * Dropping a dragged chat on a status group (or on its ungrouped rows) takes it
+   * out of its chat group. The status itself is derived from the chat's state, so
+   * the drop cannot move it between status groups.
+   */
+  const ungroupDrop = (bucketKey: string) => {
+    const target = 'ungroup:' + bucketKey;
+    return {
+      onDragOver: (e: React.DragEvent) => {
+        if (!isAgentDrag(e) || dragOverClaimed(e)) return;
+        // Only a chat in a chat group (or a selection holding one) has anything to drop
+        // here; anything else gets no highlight and passes to the list.
+        const carried = useAgentDrag.getState().drag;
+        if (!carried || carried.kind !== 'chat' || !droppedChats(carried.id).some((s) => s.chatGroup)) return;
+        e.preventDefault();
+        claimDragOver(e);
+        e.dataTransfer.dropEffect = 'move';
+        if (dropTarget !== target) setDropTarget(target);
+      },
+      onDragLeave: (e: React.DragEvent<HTMLElement>) => { if (leftGroup(e.currentTarget, e.relatedTarget) && dropTarget === target) setDropTarget(null); },
+      onDrop: (e: React.DragEvent) => {
+        if (!isAgentDrag(e)) return;
+        e.preventDefault(); e.stopPropagation();
+        let dragged: { kind?: string; id?: string } = {};
+        try { dragged = JSON.parse(e.dataTransfer.getData(AGENT_DRAG_TYPE)); } catch { /* not ours */ }
+        endDrag(); endAgentDrag();
+        if (dragged.kind !== 'chat' || !dragged.id) return;
+        const ids = droppedChats(dragged.id).filter((s) => s.chatGroup).map((s) => s.id);
+        if (ids.length > 0) assignChatGroup(ids, null);
       },
       active: dropTarget === target,
     };
@@ -692,7 +731,10 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
         const items = order(bucketEntries(b.key).filter((e) => shown(e) && !isPinned(e)));
         const archived = archivedInGroup(sessions, b.key, chatGroupOf).filter(shownArchived);
         const empty = items.length === 0 && archived.length === 0;
-        if (empty && (b.key === '__none' || !view.showEmptyGroups)) return [];
+        // While a chat is dragged, every group shows, empty ones too, so there is
+        // somewhere to drop it out of its project (General included).
+        const chatDragging = drag?.kind === 'workspace';
+        if (empty && !chatDragging && (b.key === '__none' || !view.showEmptyGroups)) return [];
         return [{ key: b.key, name: b.name, ws: b.ws, items, archived }];
       });
     }
@@ -743,6 +785,15 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
     : shows === 'media' ? utilityGroup('media', '__media', 'Photos and videos')
       : shows === 'agents' ? [...(pinned.length ? [{ key: PINNED_GROUP, name: 'Pinned', items: pinned, archived: [] }] : []), ...agentGroups()]
         : [];
+  // While a card is carried, the rows keep the groups they were picked up in. A running
+  // chat can change status or move in the order mid-drag; its row would then remount
+  // elsewhere, and the drop, or the drag's end, would be lost on the removed node.
+  const carrying = useAgentDrag((s) => s.drag !== null);
+  // Taken on the first render of the drag, so a zone that the drag itself opens (empty groups) is in it.
+  const carriedGroups = useRef<PanelGroup[] | null>(null);
+  if (!carrying) carriedGroups.current = null;
+  else if (carriedGroups.current === null) carriedGroups.current = groups;
+  const shownGroups = carrying && carriedGroups.current ? carriedGroups.current : groups;
   const localFolders = settings?.workspaces ?? [];
   const openFile = (path: string) => {
     onOpenFile?.(path);
@@ -888,6 +939,17 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
     setDrag(item);
   };
   const endDrag = () => { setDrag(null); setDropTarget(null); };
+  // The rows freeze while a card is carried (above), so a drag that never hears its
+  // end would freeze the panel for good. The source row's dragend is the usual end;
+  // if it is lost, the first mouse move with no button held after the drop ends it.
+  // (No mouse events fire during a native drag.) Unmounting mid-drag ends it too.
+  useEffect(() => {
+    if (!carrying) return;
+    const moved = (e: MouseEvent) => { if (e.buttons === 0) { setDrag(null); setDropTarget(null); endAgentDrag(); } };
+    window.addEventListener('mousemove', moved);
+    return () => window.removeEventListener('mousemove', moved);
+  }, [carrying]);
+  useEffect(() => () => endAgentDrag(), []);
   const overTarget = (e: React.DragEvent, key: string, accept: (d: DragItem) => boolean) => {
     if (!drag || !accept(drag) || dragOverClaimed(e)) return;
     e.preventDefault();
@@ -1030,7 +1092,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
         onDragOver={(e) => { if (isAgentDrag(e) && !e.defaultPrevented) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; } }}
         onDrop={(e) => { if (!isAgentDrag(e)) return; e.preventDefault(); endDrag(); endAgentDrag(); }}
       >
-        {shows !== 'files' && groups.length === 0 && (
+        {shows !== 'files' && shownGroups.length === 0 && (
           <p className="px-3 py-2 text-xs text-ink-faint" data-agent-panel-empty>{SHOWS_EMPTY[shows]}</p>
         )}
         {shows === 'files' && <SidebarFileBrowser folders={localFolders} openFiles={openFiles} activeFile={activeFile} onOpenFile={openFile} />}
@@ -1056,7 +1118,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
             </div>
           );
         })}
-        {groups.map((b) => {
+        {shownGroups.map((b) => {
           const { items, archived } = b;
           const pinnedGroup = b.key === PINNED_GROUP;
           const byProject = view.groupBy === 'project' && shows === 'agents' && !pinnedGroup;
@@ -1072,16 +1134,18 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
           const archivedRows = archivedShown.flatMap((c) => c.items);
           const bucketActive = dropTarget === 'bucket:' + b.key;
           const groupGap = bucketActive && drag?.kind === 'project' && drag.id !== b.key;
+          // Outside project grouping a chat dropped on the group takes it out of its chat group.
+          const ungroup = byProject || pinnedGroup || shows !== 'agents' ? null : ungroupDrop(b.key);
           return (
             <div
               key={b.key}
-              className={`agent-panel-group mb-1 rounded-lg ${bucketActive && drag?.kind === 'workspace' ? 'bg-accent-soft ring-1 ring-accent/40' : ''}`}
+              className={`agent-panel-group mb-1 rounded-lg ${bucketActive && drag?.kind === 'workspace' ? 'bg-accent-soft ring-1 ring-accent/40' : ''} ${ungroup?.active ? 'bg-accent-soft ring-1 ring-accent/40' : ''}`}
               data-agent-group={b.key}
               {...(shows === 'agents' && leavesWhenEmpty(b) ? { [LEAVES_WHEN_EMPTY_ATTR]: '' } : {})}
               data-group-gap={groupGap || undefined}
-              onDragOver={byProject ? (e) => overTarget(e, 'bucket:' + b.key, (d) => d.kind === 'project' || reorderable) : undefined}
-              onDragLeave={byProject ? (e) => { if (leftGroup(e.currentTarget, e.relatedTarget) && dropTarget === 'bucket:' + b.key) setDropTarget(null); } : undefined}
-              onDrop={byProject ? (e) => { e.preventDefault(); e.stopPropagation(); dropOnBucket(b); } : undefined}
+              onDragOver={byProject ? (e) => overTarget(e, 'bucket:' + b.key, (d) => d.kind === 'project' || reorderable) : ungroup?.onDragOver}
+              onDragLeave={byProject ? (e) => { if (leftGroup(e.currentTarget, e.relatedTarget) && dropTarget === 'bucket:' + b.key) setDropTarget(null); } : ungroup?.onDragLeave}
+              onDrop={byProject ? (e) => { e.preventDefault(); e.stopPropagation(); dropOnBucket(b); } : ungroup?.onDrop}
             >
               {!b.bare && <div
                 className="agent-panel-group-heading group flex items-center gap-1 rounded-lg px-2 py-1 hover:bg-surface-2"

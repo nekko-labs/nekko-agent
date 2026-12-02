@@ -1519,6 +1519,13 @@ impl Turns {
                 strategy["subagentsDeferred"] = json!(true);
             }
         }
+        strategy_metrics(
+            &mut strategy,
+            opts,
+            facts,
+            &loaded,
+            (!external).then(|| (tools.len(), code_mode.as_ref().map_or(0, |code| code.wrapped.len()))),
+        );
         let workspaces: Vec<Value> = if sandbox {
             turn::variants::sandbox_workspaces(&loaded)
         } else {
@@ -2424,6 +2431,52 @@ impl Turns {
         }
         summary
     }
+}
+
+/// The strategy's metrics beyond the route: provider, effort, the tools offered
+/// (and those code mode wrapped), where tools ran, and Auto's pick as the
+/// sender reported it. `tools` is None on an external harness, which runs its own.
+fn strategy_metrics(strategy: &mut Value, opts: &Value, facts: &Value, session: &Value, tools: Option<(usize, usize)>) {
+    if let Some(provider) = str_at(opts, "providerId").filter(|p| !p.is_empty()) {
+        strategy["providerId"] = json!(provider);
+    }
+    if let Some(effort) = str_at(facts, "effort").filter(|e| !e.is_empty()) {
+        strategy["effort"] = json!(effort);
+    }
+    if let Some((offered, wrapped)) = tools {
+        strategy["toolCount"] = json!(offered);
+        if wrapped > 0 {
+            strategy["codeTools"] = json!(wrapped);
+        }
+        strategy["execution"] = json!(match str_at(session, "executionMode") {
+            Some(m @ ("sandbox" | "worktree" | "unified")) => m,
+            _ if session.get("gitIsolation") == Some(&Value::Bool(false)) => "unified",
+            _ => "worktree",
+        });
+    }
+    if let Some(route) = turn_route(opts.get("route")) {
+        strategy["route"] = route;
+    }
+}
+
+/// `SendOptions.route`, kept to its known fields: the sender says how Auto
+/// picked, and nothing else it sends lands in the transcript.
+fn turn_route(route: Option<&Value>) -> Option<Value> {
+    let route = route?;
+    let quality = str_at(route, "quality").filter(|q| matches!(*q, "cheap" | "normal" | "quality"))?;
+    let mut out = json!({ "quality": quality, "complex": route.get("complex") == Some(&Value::Bool(true)) });
+    if let Some(fusion) = str_at(route, "fusion")
+        .filter(|f| matches!(*f, "balanced" | "economical" | "quality" | "local-first" | "capacity"))
+    {
+        out["fusion"] = json!(fusion);
+    }
+    if route.get("switched") == Some(&Value::Bool(true)) {
+        out["switched"] = json!(true);
+    }
+    if let Some(reason) = str_at(route, "reason").map(str::trim).filter(|r| !r.is_empty()) {
+        out["reason"] = json!(reason.chars().take(240).collect::<String>());
+    }
+    Some(out)
 }
 
 /// An external agent has no completion sideband; naming stays in its ordinary turn.
@@ -3554,6 +3607,19 @@ impl ToolRunner for TurnTools {
         let texts = taken.ok().and_then(Result::ok).unwrap_or_default();
         lock(&self.shared.steering).extend(texts.iter().map(|t| Turns::steering_message(t)));
     }
+
+    /// The live plan's active step, else its first pending one (#3864).
+    fn open_plan_step(&self) -> Option<String> {
+        open_plan_step(lock(&self.session).get("agentPlan")?.as_array()?)
+    }
+}
+
+/// The title of a plan's active step, else its first pending one.
+fn open_plan_step(plan: &[Value]) -> Option<String> {
+    let titled = |status: &str| {
+        plan.iter().find(|s| str_at(s, "status") == Some(status)).and_then(|s| str_at(s, "title")).map(str::to_string)
+    };
+    titled("active").or_else(|| titled("pending"))
 }
 
 impl TurnTools {
@@ -4844,8 +4910,60 @@ mod usage_attribution_tests {
 }
 
 #[cfg(test)]
+mod strategy_metrics_tests {
+    use super::*;
+
+    #[test]
+    fn records_tools_execution_and_a_sanitized_route() {
+        let mut strategy = json!({ "tools": "code", "orchestration": "direct" });
+        let opts = json!({ "providerId": "p1", "route": {
+            "quality": "normal", "fusion": "local-first", "complex": true, "switched": true,
+            "reason": " Complex work, so the strongest model. ", "extra": "dropped",
+        } });
+        strategy_metrics(
+            &mut strategy,
+            &opts,
+            &json!({ "effort": "high" }),
+            &json!({ "executionMode": "sandbox" }),
+            Some((3, 40)),
+        );
+        assert_eq!(
+            strategy,
+            json!({
+                "tools": "code", "orchestration": "direct", "providerId": "p1", "effort": "high",
+                "toolCount": 3, "codeTools": 40, "execution": "sandbox",
+                "route": { "quality": "normal", "fusion": "local-first", "complex": true, "switched": true,
+                    "reason": "Complex work, so the strongest model." },
+            })
+        );
+    }
+
+    #[test]
+    fn an_external_harness_and_an_unknown_route_add_no_tool_metrics() {
+        let mut strategy = json!({ "tools": "claude-code", "orchestration": "external" });
+        let opts = json!({ "route": { "quality": "turbo", "complex": true } });
+        strategy_metrics(&mut strategy, &opts, &json!({}), &json!({ "gitIsolation": false }), None);
+        assert_eq!(strategy, json!({ "tools": "claude-code", "orchestration": "external" }));
+        assert_eq!(
+            turn_route(Some(&json!({ "quality": "cheap", "fusion": "nope" }))),
+            Some(json!({ "quality": "cheap", "complex": false }))
+        );
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_open_plan_step_is_the_active_one_else_the_first_pending() {
+        let step = |status: &str, title: &str| json!({ "id": title, "status": status, "title": title });
+        let plan = [step("done", "a"), step("pending", "b"), step("active", "c"), step("pending", "d")];
+        assert_eq!(open_plan_step(&plan).as_deref(), Some("c"));
+        assert_eq!(open_plan_step(&plan[..2]).as_deref(), Some("b"));
+        assert_eq!(open_plan_step(&[step("done", "a"), step("skipped", "b")]), None);
+        assert_eq!(open_plan_step(&[]), None);
+    }
 
     #[tokio::test]
     async fn a_tool_results_pictures_leave_the_event_as_blob_references() {

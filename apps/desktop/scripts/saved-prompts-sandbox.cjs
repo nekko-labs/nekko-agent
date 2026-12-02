@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const out = process.env.NEKKO_INTEGRATION_OUT;
 const before = process.env.NEKKO_SAVED_PROMPTS_BEFORE === '1';
+const slashOnly = process.env.NEKKO_SAVED_PROMPTS_SLASH_ONLY === '1';
 const editor = `document.querySelector('.composer-editor-wrap [contenteditable]')`;
 const plus = `document.querySelector('button[aria-label^="Add a photo"]')`;
 const tip = `document.querySelector('[role="dialog"][aria-label="Save this prompt?"]')`;
@@ -60,7 +61,8 @@ app.whenReady().then(async () => {
         f.emitAgent({type:'done', sessionId:opts.sessionId});
       };
     })()`);
-    for (const width of [960, 390]) {
+    const layouts = {};
+    for (const width of slashOnly ? [960, 640, 390] : [960, 390]) {
       win.setContentSize(width, 760);
       await run(`layoutFixture.showFolderComposer(false, true, ${JSON.stringify(width === 960 ? 'window' : 'full')}, '')`);
       await wait(editor);
@@ -69,6 +71,40 @@ app.whenReady().then(async () => {
       await wait(menu);
       await sleep(150);
       await shot(`saved-prompts-${width}-${before ? 'before' : 'after'}`);
+      if (slashOnly) {
+        const metrics = await run(`(() => {
+          const el = ${menu};
+          const options = [...el.querySelectorAll('[role=option]')];
+          const menus = ['Save as skill', 'Save prompt'].map(label => {
+            const row = options.find(b => b.textContent.trim() === label);
+            const group = row.closest('[role=group]');
+            const r = row.getBoundingClientRect(), g = group.getBoundingClientRect();
+            const menuRect = el.getBoundingClientRect();
+            return { label, group: group.getAttribute('aria-label'), left: r.left, right: r.right, groupLeft: g.left, groupRight: g.right, top: r.top, visible: r.top >= menuRect.top && r.bottom <= menuRect.bottom };
+          });
+          return { menus, ids: options.map(o => o.id), xOverflow: el.scrollWidth > el.clientWidth };
+        })()`);
+        layouts[width] = metrics;
+        if (!before) {
+          assert.deepEqual(metrics.menus.map(m => m.group), ['Skills', 'Saved prompts']);
+          assert.ok(metrics.menus.every(m => m.left >= m.groupLeft && m.right <= m.groupRight && m.left >= 0 && m.right <= width));
+          assert.ok(metrics.menus.every(m => m.visible), 'Both actions stay visible with a long skills list');
+          assert.equal(metrics.menus[0].top, metrics.menus[1].top, 'Save actions share a row');
+          assert.equal(metrics.xOverflow, false);
+          assert.ok(metrics.ids.every((id, i) => id.endsWith(`-${i}`)), 'Visual and keyboard order agree');
+          await key('ArrowUp');
+          assert.equal(await run(`${menu}.querySelector('[aria-selected=true]').textContent.trim()`), 'Save prompt');
+          await key('Enter');
+          await wait(dialog);
+          assert.equal(await run(`${dialog}.querySelector('textarea').value`), '');
+          await key('Escape');
+          await run(`${dialog}?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+          await wait(`!${dialog}`);
+        }
+        await key('Escape');
+        await run(`${editor}.focus(); document.execCommand('selectAll'); document.execCommand('delete')`);
+        continue;
+      }
       if (!before) {
         const columns = await run(`Array.from(${menu}.querySelectorAll('[role="group"]')).slice(0,2).map(el => ({ x:el.offsetLeft, y:el.offsetTop, w:el.offsetWidth }))`);
         assert.ok(columns[0].w > 0 && columns[1].x > columns[0].x && columns[0].y === columns[1].y, JSON.stringify(columns));
@@ -136,7 +172,9 @@ app.whenReady().then(async () => {
       }
       await run(`${plus}.click()`);
     }
-    if (before) {
+    if (slashOnly) {
+      fs.writeFileSync(path.join(out, 'slash-layout.json'), JSON.stringify({ layouts, errors }, null, 2));
+    } else if (before) {
       await run(`layoutFixture.showFolderComposer(true, false, 'window', '')`);
       await wait(editor);
       for (let i = 0; i < 2; i++) await send(input);

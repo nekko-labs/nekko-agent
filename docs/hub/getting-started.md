@@ -56,6 +56,8 @@ A new chat greets you with a welcome phrase, such as “What’s next?” or “
 
 In desktop and the Local Web UI, click Nekko above an existing chat’s message box to make him smile. It doesn’t interrupt the agent or change your draft.
 
+In desktop and Local Web UI, type `/` in the composer to open **Skills** and **Saved prompts**. **Save prompt** sits at the bottom of the Saved prompts column, and **Save as skill** sits at the bottom of Skills. Both stay visible as the lists scroll. Saving names the current draft for reuse without sending it.
+
 Opening an agent composer puts the caret after any restored draft once a usable model provider is available. If you are already typing in another visible text field, that field keeps focus. Normal background agent and provider updates do not pull you back into the composer.
 
 In the desktop chat composer, right-click an underlined misspelling and choose a suggestion under **Spelling**. It replaces just that word. Use Cmd+Z on Mac or Ctrl+Z on Windows and Linux to undo. Suggestions come from the local spelling dictionary.
@@ -193,6 +195,10 @@ Each terminal has its own Agents-panel row, including terminals opened beside a 
 
 Claude Code users can opt into explicit tool/permission/completion signals using the [terminal hook setup](https://github.com/nekko-labs/nekko-agent/blob/main/docs/terminal-claude-hooks.md). Nekko never installs hooks or approves tools silently. Without integration signals a terminal says **Shell open**, not Working.
 
+### Watch a command the agent runs
+
+A running shell command opens a compact terminal card in the chat's working steps. Long commands scroll after three lines. The live terminal stays hidden until the command prints something, then shows up to five rows at a time. Scroll back for earlier output, or choose **Open in a panel** for the chat's full command log.
+
 ### Run a command the agent suggests
 
 Long code blocks in desktop and the Local Web UI show ten lines by default. Scroll inside the block to read more, or select **Expand** at the bottom to see it all inline. **Copy** always copies the full snippet.
@@ -267,7 +273,7 @@ Right-click an active chat and choose **Pin chat** to keep it in **Pinned**, abo
 
 ### Project avatars and profile marks
 
-Each agent row starts with a tiny avatar for its project. When the project's repository has an icon (`icon.svg` or `icon.png` at its root, `.github/icon.png`, `public/favicon.svg`, `app/icon.png` and similar places), the avatar is that icon. When it has none, the avatar is a simple pattern in one of the zone colours with the project's first letter, and the same project always gets the same one. If a local chat runs commands in a Git checkout under a parent folder like `code`, Nekko can show the repository instead of the parent. Otherwise, Nekko works out the project from the chat's folder, its supporting folders, the repository its sandbox clones, the checkout its worktree came from, or its parent chat. Hover the avatar (or click it) to see which project was detected and why. The avatar comes from the repository, not from a setting: to change it, change the project's icon. **Create a prompt to add one** (or **to change it**) opens a new chat in that project with a ready-made request in the message box, for you to read and send. When the panel is grouped by project, the avatar moves to the group heading. A chat in a detected nested checkout still shows its own avatar when the group heading names the parent folder.
+Each agent row starts with a tiny avatar for its project. When the project's repository has an icon (`icon.svg` or `icon.png` at its root, `.github/icon.png`, `public/favicon.svg`, `app/icon.png`, a monorepo's `apps/web/public/favicon.svg` and similar places), the avatar is that icon. When it has none, the avatar is a simple pattern in one of the zone colours with the project's first letter, and the same project always gets the same one. If a local chat runs commands in a Git checkout under a parent folder like `code` (including Claude Code and Codex chats that `cd` into it), Nekko can show the repository instead of the parent. Before it has run any, a title that starts with a repository's folder name ("hypergate add n8n …") picks that repository. The chat keeps what was found, so its avatar draws at once and follows it to your other computers. Otherwise, Nekko works out the project from the chat's folder, its supporting folders, the repository its sandbox clones, the checkout its worktree came from, or its parent chat. Hover the avatar (or click it) to see which project was detected and why. The avatar comes from the repository, not from a setting: to change it, change the project's icon. **Create a prompt to add one** (or **to change it**) opens a new chat in that project with a ready-made request in the message box, for you to read and send. When the panel is grouped by project, the avatar moves to the group heading. A chat in a detected nested checkout still shows its own avatar when the group heading names the parent folder.
 
 With **Settings → Experimental → Profiles** on, the second line of every chat row starts with the chat's profile mark (its cat or picture in its colour), then the computer it runs on, then the model.
 
