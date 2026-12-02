@@ -10,7 +10,8 @@ app.whenReady().then(async () => {
   session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:|devtools:)/.test(d.url) }));
   session.defaultSession.setPermissionRequestHandler((_web, _perm, done) => done(false));
   const win = new BrowserWindow({ show: false, focusable: false, skipTaskbar: true, webPreferences: { sandbox: true, backgroundThrottling: false } });
-  const run = source => win.webContents.executeJavaScript(source);
+  const run = source => win.webContents.executeJavaScript(source).catch(err => { throw Error(`Renderer failed: ${source}`, { cause: err }); });
+  win.webContents.on('console-message', event => { if (event.level === 'error') console.error(event.message); });
   const wait = async expression => {
     for (let attempt = 0; attempt < 100; attempt++) {
       if (await run(expression)) return;
@@ -21,6 +22,7 @@ app.whenReady().then(async () => {
   const check = async expression => { if (!(await run(expression))) throw Error(expression); };
   const load = async (photo, single = true) => {
     await win.loadFile(path.join(out, 'index.html'));
+    await win.webContents.insertCSS('.question-card .fade-in { animation: none !important; opacity: 1 !important; }');
     await wait('!!window.ctaQuestionFixture');
     await run(`ctaQuestionFixture.showQuestion(${photo}, ${single})`);
     await wait('!!document.querySelector(".question-card")');
@@ -34,7 +36,12 @@ app.whenReady().then(async () => {
       input.addEventListener('click', event => { clicks++; event.preventDefault(); });
       document.querySelector('[data-question-photo] button').click();
       if (clicks !== 1) throw Error('Attach photo did not open the input');
-      const preview = document.createElement('canvas').toDataURL('image/png').split(',')[1];
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#596d99'; ctx.fillRect(0, 0, 300, 150);
+      ctx.fillStyle = '#d9e2f1'; ctx.fillRect(15, 20, 270, 24);
+      ctx.fillStyle = '#283557'; ctx.fillRect(25, 26, 180, 10);
+      const preview = canvas.toDataURL('image/png').split(',')[1];
       const files = new DataTransfer();
       files.items.add(new File([Uint8Array.from(atob(preview), c => c.charCodeAt(0))], 'toolbar.png', { type: 'image/png' }));
       input.files = files.files;
@@ -59,8 +66,11 @@ app.whenReady().then(async () => {
       await check('ctaQuestionFixture.answers[0].length === 1 && ctaQuestionFixture.answers[0][0].questionId === "q1" && ctaQuestionFixture.answers[0][0].image.startsWith("data:image/png;base64,")');
       await load(true);
       await stage();
-      await run('document.querySelector("[data-question-photo] button").click(); document.querySelector("[role=radio]").click(); document.querySelector("[data-question-next]").click()');
-      await check('ctaQuestionFixture.answers[0][0].labels[0] === "Composer" && !ctaQuestionFixture.answers[0][0].image');
+      await run('document.querySelector("[data-question-photo] button").click(); document.querySelector(".question-card [role=radio]").click()');
+      await wait('document.querySelector(".question-card [role=radio]").getAttribute("aria-checked") === "true"');
+      await run('document.querySelector("[data-question-next]").click()');
+      await wait('ctaQuestionFixture.answers.length === 1');
+      await check('ctaQuestionFixture.answers[0]?.[0]?.labels[0] === "Composer" && !ctaQuestionFixture.answers[0][0].image');
       await load(true, false);
       await stage();
       await run('document.querySelector("[data-question-skip]").click()');
