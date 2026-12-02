@@ -320,6 +320,8 @@ export const GITHUB_POLL_EVENTS: Array<{ id: string; label: string }> = [
   { id: 'workflow_run_failed', label: 'An Actions run failed' },
   { id: 'pr_opened', label: 'A PR opened' },
   { id: 'pr_updated', label: 'A PR got new commits' },
+  // A new comment asking `@nekko-agent` something, from someone with write access (decision 0140).
+  { id: 'github_mention', label: 'Someone asked @nekko-agent' },
 ];
 
 /** What can start a workflow. */
