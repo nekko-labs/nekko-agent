@@ -5,7 +5,7 @@ area: phone
 
 # iPhone: floating usage and hardware panel (2026-11-29)
 
-**Status:** `[implemented in source for #3682; native app and test bundles compile; 2 focused native tests, 30 underlying NekkoKit usage/hardware tests, and 5 isolated UI journeys pass on iPhone 18 Pro / iOS 27.0, including accessibility audits, accessibility-XL, offline state and collapse motion. Expanded, collapsed-left, offline and large-text screenshots were inspected by eye on 2026-11-30; the first large-text capture truncated, so at accessibility sizes the panel now wraps, scrolls its readings and pins the two actions. Collapse motion playback is not yet inspected. Not released.]`
+**Status:** `[removed from the iPhone on 2026-12-02, before release: Philip asked for it to come out and be reworked. Chats is back to the top hardware pill. Kept here and in the design file as the starting point for the rework.]`
 
 ## User intent
 
