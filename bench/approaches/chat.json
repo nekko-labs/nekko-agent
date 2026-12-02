@@ -1,0 +1,27 @@
+{
+  "schema": "nekko-bench/approach/1",
+  "name": "chat",
+  "author": "Nekko",
+  "description": "Alex Ziskind's llama-throughput-lab shape: a short paragraph, 128 tokens, temperature 0.2.",
+  "prompt_sets": [
+    "chat-throughput"
+  ],
+  "sampling": {
+    "temperature": 0.2,
+    "seed": 1,
+    "thinking": false
+  },
+  "warmup": "Say hi.",
+  "steps": [
+    {
+      "workload": "chat",
+      "group": "chat",
+      "max_tokens": 128
+    }
+  ],
+  "headline": "chat",
+  "rules": {
+    "distinct_prompts": true,
+    "gpu_idle": true
+  }
+}

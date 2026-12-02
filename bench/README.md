@@ -1,4 +1,175 @@
-# Local inference benchmarks: runner and results
+# The Nekko benchmark
+
+How fast local engines run the same model on the same machine, and what it costs in
+time and energy. This is the official set of Nekko benchmark prompts and
+approaches. It is a separate piece on purpose: anyone can read it, rerun it, and
+add their own prompts or a whole way of measuring by pull request or by URL.
+
+It measures speed and GPU energy. It does not measure answer quality, except that
+a reply must be complete (a website must end in `</html>`, a code edit must be
+the right file).
+
+## What it measures, and why
+
+Each request is streamed and timed by the client the same way for every engine:
+
+- **tok/s**: completion tokens over first-to-last token (decode speed).
+- **wall clock**: the whole request, first byte to last. The number a person waits.
+- **GPU energy**: joules from the board power `nvidia-smi` reports every 100 ms
+  (CPU and the rest of the system are not measured), the average watts, and
+  joules above the idle baseline taken before the engine loads.
+- **tokens per joule**, and **seconds and kilojoules per 10,000 tokens**, so a
+  short and a long reply compare.
+
+Why a website: a full landing page is 12,000 to 17,000 tokens, long enough for
+speculative decoding, power and heat to show up, and a task people recognise.
+
+## Run it
+
+Standard-library Python 3 and an NVIDIA GPU with `nvidia-smi`. The engines have to be
+installed (see `scripts/runtimes.py` for what each loader expects).
+
+```
+python bench/scripts/bench.py --list
+python bench/scripts/bench.py --approach website --prompts website-landing \
+    --engines nekko,nekko-dflash2,llama-server,basalt --model qwen3.8-27b
+python bench/scripts/bench.py ... --dry-run     # print the plan, load nothing, use no GPU
+```
+
+It prints a table per workload and writes `bench/runs/<timestamp>-<approach>-<model>/`:
+`manifest.json` (the machine, each engine's load state, the approach and prompt sets
+with their source and sha256, every prompt, the summary), `raw.jsonl` (every
+request), `results.md` and `replies-<engine>.json` (the replies).
+
+Agents can use the [`nekko-bench` skill](../.agents/skills/nekko-bench/SKILL.md),
+which asks for the choices, checks the GPU, runs it and shows the table.
+
+## Rules that cost time
+
+The runner enforces the first two and sets the third and fourth itself.
+
+- **Never send the same prompt twice in a measured run.** llama.cpp's `ngram-mod`
+  remembers earlier replies across requests (Qwen chat went from 104 to 301 tok/s
+  on repeats). Prompts must be distinct; reload the model between agent repetitions.
+- **Check the GPU is idle first.** The runner waits for low memory use and under 10%
+  load for 30 s before each engine. Do not run beside another job.
+- **Thinking off, fixed sampling.** Qwen-style switches go in `chat_template_kwargs`;
+  Ollama and LM Studio ignore those and take `reasoning_effort: "none"`, which the
+  runner adds for them.
+- **Cap a website at 20,000 tokens.** A full site is 12,000 to 17,000; 8,192 cut every one short.
+- `nekko-agent local load` ignores the saved preset; load through the daemon API
+  `engine:load` (the `nekko*` loaders do).
+- One engine loaded at a time, everything else unloaded.
+
+## Prompt sets and approaches
+
+Plain JSON. Add one by PR (a file in `bench/prompts/` or `bench/approaches/`), or
+keep it anywhere and pass a path or an https URL (a raw GitHub file in your fork, a
+gist): `--approach <name|path|URL>`, `--prompts <name|path|URL>`. Files are
+validated first; a URL file is data only (it cannot read local files), https only,
+1 MB at most. The manifest records the source and sha256 of each file.
+
+Shipped:
+
+| Prompt set | Groups | Notes |
+| --- | --- | --- |
+| `website-landing` | `website` (3) | Nekko's own prompts: a landing page for a coffee roaster, a habit app, a coding bootcamp. Not Alex Ziskind's: his exact website prompt is not public. |
+| `chat-throughput` | `chat` (3) | The first is Alex Ziskind's llama-throughput-lab prompt; the other two are Nekko's, same shape. |
+| `code-edit-rust` | `code-edit` (3) | Rename a function in a 12.5 KB Rust file, return the whole file. |
+
+| Approach | Sends | Cap | Check |
+| --- | --- | --- | --- |
+| `website` | `website` then `chat` | 20,000 / 128 | `html-complete` |
+| `chat` | `chat` at temperature 0.2 | 128 | none |
+| `code-edit` | `code-edit` | 8,192 | `rename` |
+
+`--prompts` replaces the groups the given sets define; the approach's own sets fill in the rest.
+
+### Prompt set schema (`nekko-bench/prompts/1`)
+
+Comments below are explanation; real JSON has none.
+
+```json
+{
+  "schema": "nekko-bench/prompts/1",
+  "name": "my-set",
+  "author": "you",
+  "description": "what it is, and credit for anything not yours",
+  "groups": {
+    "website": {
+      "kind": "text",
+      "template": "Build a site for {value}.",
+      "values": ["a bakery", "a gym"]
+    },
+    "code-edit": {
+      "kind": "rename",
+      "template": "Rename `{from}` to `{to}`:\n\n{source}",
+      "items": [{"source": "fn a() {}", "from": "a", "to": "b"}]
+    }
+  }
+}
+```
+
+- `name`: lowercase letters, digits, dots, hyphens.
+- A `text` group has `prompts` (a list), or a `template` with `{value}` and `values`.
+- A `rename` group's template has `{from}`, `{to}` and `{source}`; an item gives `source`
+  inline, or `file` (a file in `bench/scripts/sweep`, only in shipped or local sets).
+- 1 to 50 prompts per group, every prompt different.
+
+### Approach schema (`nekko-bench/approach/1`)
+
+```json
+{
+  "schema": "nekko-bench/approach/1",
+  "name": "my-approach",
+  "author": "you",
+  "description": "...",
+  "prompt_sets": ["website-landing", "chat-throughput"],
+  "sampling": {"temperature": 0, "seed": 1, "thinking": false},
+  "warmup": "Say hi.",
+  "steps": [
+    {"workload": "website", "group": "website", "max_tokens": 20000, "check": "html-complete"},
+    {"workload": "chat", "group": "chat", "max_tokens": 128, "temperature": 0}
+  ],
+  "headline": "website",
+  "rules": {"distinct_prompts": true, "gpu_idle": true}
+}
+```
+
+- `prompt_sets`: names, paths or URLs. `warmup` is sent first, is not measured, and must differ from every prompt.
+- `check` is `none`, `html-complete` (starts with a code fence, contains `</html>`) or
+  `rename` (the reply is the input file with the rename applied). A step may set its own `temperature`.
+- `headline`: the workload the report leads with.
+
+Tests, with no GPU: `python -m unittest discover -s bench/scripts -p "test_promptsets.py"`.
+
+## Reference result
+
+RTX 5090, Windows, 2026-12-02, Qwen3.8-27B (Q4_K_M GGUF; Basalt serves its own NVFP4 pack),
+the `website` approach, three landing pages, every site finished with `</html>`. Run folder:
+[runs/20261202T070247Z-website-qwen3.8-27b](runs/20261202T070247Z-website-qwen3.8-27b).
+tok/s and watts are medians per site; time and energy are sums over the three.
+
+| Engine | tok/s | 3 sites | GPU energy | s / 10k tok | kJ / 10k tok | avg W |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| llama.cpp plain | 72 | 541 s | 271 kJ | 139 | 69.6 | 500 |
+| Nekko default | 184 | 257 s | 109 kJ | 55 | 23.4 | 426 |
+| Nekko + DFlash2 | 244 | 169 s | 69 kJ | 41 | 16.8 | 412 |
+| Nekko optimized (DFlash2 + ngram, n12) | 245 | 170 s | 69 kJ | 41 | 16.7 | 408 |
+| Basalt (NVFP4 pack) | 355 | 128 s | 67 kJ | 28 | 14.8 | 527 |
+
+One machine, one run: not a promise about yours. Run it and compare.
+
+## Other runners in this folder
+
+`scripts/engine_sweep.py` and `pick_opt.py` sweep llama-server flags and pick the best
+(`runs/opt.json`), `runtime_bench.py` measures the way Alex Ziskind does (llama-benchy,
+pinned), `agent_bench.py` runs agent tasks, and `website_bench.py` is the website workload
+that `bench.py` generalises. The chat and code-edit prompts they send now come from `prompts/`.
+
+---
+
+# Apple Silicon runs: `stream_bench.py`
 
 How fast local runtimes run the same model on the same Mac: Nekko Agent, plain
 llama.cpp (`llama-bench`, `llama-server`), Ollama, LM Studio (GGUF and MLX) and

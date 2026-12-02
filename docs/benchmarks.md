@@ -4,6 +4,8 @@ How fast Nekko Agent runs a local model compared with plain llama.cpp, Ollama, L
 
 The numbers are from one machine per section. They are not a promise about yours; run the harness (below) to get your own. The runner, every run's raw data and the full report are in [`bench/`](../bench/README.md), for anyone to check and improve.
 
+The benchmark itself is its own piece: [the official Nekko benchmark](../bench/README.md) holds the prompt sets and approaches (website, chat, code edit), one command to run them (`python bench/scripts/bench.py`), and a reference result for the RTX 5090. Add your own prompts by pull request or by URL.
+
 ## Apple Silicon, 2026-10-30
 
 **Model:** Qwen3-8B. GGUF `Qwen3-8B-Q4_K_M.gguf` (official `Qwen/Qwen3-8B-GGUF`) for the llama.cpp-based servers, the same file by sha256 for each; `Qwen/Qwen3-8B-MLX-4bit` for the MLX servers, 13% smaller. **Machine:** MacBook Pro, Apple M5 Max, 128 GB, macOS 26.6.2, on AC power. Medians of 8 requests per server (16 for speculative decoding on chat), servers alternating request by request. **Burst**: a 20 s pause before each request, a cool chip. **Sustained**: after 4–7 minutes of nonstop requests, a hot chip.

@@ -51,6 +51,28 @@ describe('reconcileRunning', () => {
     expect(reconcileRunning([], 1_000 + UNCONFIRMED_RUN_MAX_MS - 1)).toEqual([]);
     expect(reconcileRunning([], 1_000 + UNCONFIRMED_RUN_MAX_MS)).toEqual(['b']);
   });
+
+  // #2269: after `daemon:lagged` a turn's `done` may have been dropped.
+  it('after a gap in the events, ends a run the engine no longer lists at once, confirmed or not', () => {
+    const heard: string[] = [];
+    onRunOrphaned((id) => heard.push(id));
+    applyEvent(reasoning('short'), 1_000);
+    applyEvent(reasoning('long'), 1_000);
+    reconcileRunning(['long'], 2_000);
+    applyEvent(reasoning('still'), 1_000);
+    // Without the gap neither would end yet: one miss, and a never-confirmed run well inside its limit.
+    expect(reconcileRunning(['still'], 3_000, true).sort()).toEqual(['long', 'short']);
+    expect(getLiveRun('short')).toBeUndefined();
+    expect(takeFinishedRun('long')).toBeDefined();
+    expect(getLiveRun('still')).toBeDefined();
+    expect(heard.sort()).toEqual(['long', 'short']);
+  });
+
+  it('after a gap, still keeps a run that heard an event after the list was asked for', () => {
+    applyEvent(reasoning('a'), 5_000);
+    expect(reconcileRunning([], 4_000, true)).toEqual([]);
+    expect(getLiveRun('a')).toBeDefined();
+  });
 });
 
 describe('engineLost', () => {

@@ -195,8 +195,12 @@ function retireRun(id: string): void {
  * never confirmed and has been silent past `UNCONFIRMED_RUN_MAX_MS`. A run that
  * heard an event after the list was asked for is left alone. Returns the
  * sessions it ended.
+ *
+ * `afterGap`: the engine said it dropped events this window had not read
+ * (`daemon:lagged`, #2269), so a run's `done` may be among them. Then a run
+ * missing from the list, and silent since it was asked for, is over at once.
  */
-export function reconcileRunning(running: readonly string[], askedAt: number): string[] {
+export function reconcileRunning(running: readonly string[], askedAt: number, afterGap = false): string[] {
   const listed = new Set(running);
   const ended: string[] = [];
   for (const id of [...runs.keys()]) {
@@ -206,7 +210,7 @@ export function reconcileRunning(running: readonly string[], askedAt: number): s
       missing.delete(id);
       continue;
     }
-    const over = confirmed.has(id) ? missing.has(id) : askedAt - heard >= UNCONFIRMED_RUN_MAX_MS;
+    const over = afterGap || (confirmed.has(id) ? missing.has(id) : askedAt - heard >= UNCONFIRMED_RUN_MAX_MS);
     if (!over) {
       if (confirmed.has(id)) missing.add(id);
       continue;
@@ -452,13 +456,20 @@ export function startLiveRuns(): () => void {
     seedSubagentWaits(pending);
     for (const id of Object.keys(pending)) markDirty(id);
   }).catch(() => {});
+  // Events were dropped: the running turns come again as replays, and a turn
+  // that ended in the gap is ended here now rather than a minute later (#2269).
+  const offLag = window.nekko.onEngineLagged?.(() => {
+    if (!runs.size) return;
+    const askedAt = Date.now();
+    window.nekko.runningSessions().then((ids) => reconcileRunning(ids, askedAt, true)).catch(() => {});
+  });
   // Only while something runs: an idle app asks the engine nothing.
   const reconcile = setInterval(() => {
     if (!runs.size) return;
     const askedAt = Date.now();
     window.nekko.runningSessions().then((ids) => reconcileRunning(ids, askedAt)).catch(() => {});
   }, RECONCILE_EVERY_MS);
-  return () => { offEvents(); offReplay?.(); clearInterval(reconcile); };
+  return () => { offEvents(); offReplay?.(); offLag?.(); clearInterval(reconcile); };
 }
 
 /** The run in flight for a session, or undefined when it is idle. */
