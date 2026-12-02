@@ -9,7 +9,7 @@
 use crate::capacity::{FitRequest, Hardware, PlanOptions, compute_fit};
 use crate::launch::{
     Companions, build_args, diffusion_args, explain_load_error, is_missing_dll_exit, lora_args, missing_dll_message,
-    mlx_args, mlx_dflash2_args, resolve_companions, unsupported_load_reason,
+    mlx_args, mlx_dflash2_args, output_ceiling, resolve_companions, unsupported_load_reason,
 };
 use crate::library::{
     default_context_tokens, dependent_weights, gguf_is_dependent_now, model_facts_for, validate_lora_pair,
@@ -1086,7 +1086,7 @@ impl ModelServer {
                 self.env.image_companions_dir().as_deref(),
             )
         } else if let Some(draft) = dflash2 {
-            Ok(mlx_dflash2_args(&target_path, DAEMON_PORT, &text(draft.get("path"))))
+            Ok(mlx_dflash2_args(&target_path, DAEMON_PORT, &text(draft.get("path")), output_ceiling(&model, &params)))
         } else if mlx {
             Ok(mlx_args(&model, DAEMON_PORT, &params, draft_path.as_deref()))
         } else {

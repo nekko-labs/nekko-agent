@@ -179,3 +179,13 @@ fn a_whole_gpu_model_on_cuda_loads_with_direct_io() {
     let out = build_args(&qwen, "9000", &json!({}), &Companions::default(), &|f| old.contains(f), true, Some("cuda"));
     assert!(!out.contains(&"--load-mode".to_string()), "{out:?}");
 }
+
+#[test]
+fn servers_with_small_default_caps_get_the_context_as_their_ceiling() {
+    use nekko_engine::launch::output_ceiling;
+    // The load's context first, then the model's, then 128K.
+    assert_eq!(output_ceiling(&json!({ "maxContext": 32768 }), &json!({ "contextTokens": 65536 })), 65536);
+    assert_eq!(output_ceiling(&json!({ "maxContext": 32768 }), &json!({})), 32768);
+    assert_eq!(output_ceiling(&json!({}), &json!({})), 131_072);
+    assert_eq!(output_ceiling(&json!({ "maxContext": 0 }), &json!({ "contextTokens": null })), 131_072);
+}

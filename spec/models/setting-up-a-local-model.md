@@ -46,6 +46,8 @@ The daemon ran with disposable data, file vault, exact loopback destination port
   - **What the user sees:** the load reports success with a note ("It runs with a full-precision (f16) KV cache: the q8_0 cache did not start on this machine.") and `kvFallback: "f16"`.
   - **No retry:** out-of-memory errors (f16 needs more), a missing runtime, or a load that already asked for f16.
 
+**No output cap Nekko did not choose (2026-12-02).** `[implemented, unit-tested; not run on a Mac]` A chat names no output limit unless the user sets one (Settings, up to 200,000), and llama.cpp then writes until the reply ends. MLX's servers have their own small defaults that cut replies short: `mlx_lm.server` 512 tokens and `mlx_vlm.server` (DFlash2 on a Mac) 2,048. Nekko launches both with `--max-tokens` set to the load's context (else the model's, else 131,072), which no reply can outgrow. AirLLM's server, which stopped at 1,024, now runs to the end of its prompt window.
+
 **On NVIDIA (CUDA) the built-in engine has its own faster defaults (2026-12-01, #3825).** `[implemented, unit-tested; measured with the engine's own llama-server on an RTX 5090; not yet measured through the app's router or on other NVIDIA cards]`
 - **What changes, only when the installed engine is a CUDA build:**
   - **f16 KV cache.** A load that names no KV type runs f16, and the planner tries f16 first and falls back to q8_0 only to keep a context that would not fit (and says so). The Metal measurement behind q8_0 (#3325) does not hold here: on an RTX 5090 with b12658, q8_0 cost Gemma 4 E4B 7% of its decode speed (217.6 against 203.4 tok/s) and Qwen3.8-27B about 1%.
