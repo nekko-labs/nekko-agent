@@ -136,6 +136,7 @@ async fn chat_badge_uses_the_nested_checkout_from_completed_commands() {
         std::fs::create_dir_all(path).unwrap();
     }
     git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["remote", "add", "origin", "git@github.com:Nekko-Labs/Nekko-Agent.git"]);
     git(&outside, &["init", "-q"]);
     git(
         &repo,
@@ -177,11 +178,23 @@ async fn chat_badge_uses_the_nested_checkout_from_completed_commands() {
         std::fs::write(data.path().join("sessions").join(format!("{sid}.json")), chat.to_string()).unwrap();
         let (status, project) = post(d.port, "workspace:chatProject", json!([sid]), Some(TOKEN)).await;
         assert_eq!(status, 200, "{project}");
-        assert_eq!(project["name"].as_str(), expected, "{sid}: {project}");
-        if expected.is_some() {
+        if let Some(expected) = expected {
+            assert_eq!(project["name"], expected, "{sid}: {project}");
+            assert_eq!(project["projectKey"], "repo:github:nekko-labs/nekko-agent");
             assert_eq!(project["icon"]["file"], "icon.svg");
             assert!(project["workspaceId"].is_null());
+        } else {
+            assert_eq!(project["name"], "code");
+            assert_eq!(project["nested"], false);
+            assert!(project["projectKey"].as_str().unwrap().starts_with("local:"));
+            let (_, key) = post(d.port, "workspace:projectKey", json!([id]), Some(TOKEN)).await;
+            assert_eq!(key, project["projectKey"]);
         }
+        let kept: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(data.path().join("sessions").join(format!("{sid}.json"))).unwrap())
+                .unwrap();
+        assert_eq!(kept["chatProject"]["projectKey"], project["projectKey"]);
+        assert_eq!(kept["updatedAt"], 2);
     }
     let (_, unknown) = post(d.port, "workspace:chatProject", json!(["../code/nekko-agent"]), Some(TOKEN)).await;
     assert_eq!(unknown, json!(null));
