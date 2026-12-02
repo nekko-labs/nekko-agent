@@ -47,6 +47,8 @@ export function createWebsiteServer() {
       res.writeHead(400).end();
       return;
     }
+    // vercel.json rewrites /go/<code> to the one discount-link page (#3935).
+    if (/^\/go\/[^/]+\/?$/.test(pathname)) pathname = '/go';
     for (const candidate of candidates(pathname)) {
       const file = resolve(root, `.${candidate}`);
       if (!file.startsWith(inside)) {

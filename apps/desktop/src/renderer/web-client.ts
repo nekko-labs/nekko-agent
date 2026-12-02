@@ -423,7 +423,7 @@ function makeWebClient(): NekkoApi {
     cloudSignOut: () => call(IpcChannels.cloudSignOut),
     cloudDeleteAccount: () => call(IpcChannels.cloudDeleteAccount),
     cloudBillingPlans: () => call(IpcChannels.cloudBillingPlans),
-    cloudBillingCheckout: (plan) => call(IpcChannels.cloudBillingCheckout, plan),
+    cloudBillingCheckout: (plan, code, interval) => call(IpcChannels.cloudBillingCheckout, plan, code, interval),
     cloudBillingPortal: () => call(IpcChannels.cloudBillingPortal),
     cloudTeamFeatures: () => call(IpcChannels.cloudTeamFeatures),
     cloudSetTeamFeature: (key, state) => call(IpcChannels.cloudSetTeamFeature, key, state),

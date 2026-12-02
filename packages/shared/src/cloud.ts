@@ -299,6 +299,15 @@ export interface FleetStatus {
 /** A plan on sale through Stripe (#2724); `amount` in the currency's smallest unit. */
 export interface BillingPlan { id: 'pro' | 'team'; amount: number; currency: string; interval: string }
 
+/** What starting a checkout answers (#3935): the Stripe page, the trial, and what became of the offer code. */
+export interface BillingCheckout {
+  url: string;
+  trialDays?: number;
+  offer?: { code: string; kind: 'offer' | 'referral'; title: string } | null;
+  /** none: no code sent; applied; unknown, inactive or expired: the code was ignored and checkout is standard. */
+  codeStatus?: 'none' | 'applied' | 'unknown' | 'inactive' | 'expired';
+}
+
 export type TeamFeatureKey = 'billing';
 /** off: nobody; team: Nekko team accounts only; on: everyone. */
 export type TeamFeatureState = 'off' | 'team' | 'on';
