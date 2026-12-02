@@ -34,6 +34,7 @@ mod org_records;
 mod orgs;
 mod pace;
 pub mod reach;
+mod chat_groups;
 pub mod records;
 pub mod relay_channel;
 pub mod state;
@@ -65,6 +66,8 @@ const PICTURE_FETCHES: usize = 3;
 pub use orgs::{HEARTBEAT, HostInfo, ModelFuture};
 
 pub const CHANNELS: &[&str] = &[
+    "chatGroups:list",
+    "chatGroups:change",
     "cloud:status",
     "cloud:refresh",
     "cloud:sendCode",
@@ -303,6 +306,8 @@ impl Cloud {
 
     pub async fn route(self: &Arc<Self>, channel: &str, args: &[Value]) -> Result<Value, String> {
         match channel {
+            "chatGroups:list" => Ok(self.list_chat_groups()),
+            "chatGroups:change" => self.change_chat_groups(args.first().cloned().unwrap_or(Value::Null)),
             "cloud:status" => Ok(self.status()),
             "cloud:refresh" => {
                 self.refresh_coalesced().await?;
@@ -882,6 +887,7 @@ impl Cloud {
         self.edit(|s| {
             if other_account {
                 s.reset_sync();
+                s.chat_groups.clear();
             }
             s.account = Some(account);
             s.last_error = None;
@@ -1145,7 +1151,12 @@ impl Cloud {
     ) -> Result<(), String> {
         let old = lock(&self.state).key_id;
         self.store_keyring(epoch, keyring)?;
-        self.edit(|s| s.key_id = Some(epoch))?;
+        self.edit(|s| {
+            if s.key_id != Some(epoch) {
+                chat_groups::carry_to_epoch(&mut s.chat_groups);
+                s.key_id = Some(epoch);
+            }
+        })?;
         self.keep_account(record, oid, rev)?;
         if let Some(old) = old.filter(|o| *o != epoch) {
             for k in 1..=old {
@@ -1613,6 +1624,11 @@ impl Cloud {
             return Ok(()); // the new epoch's record isn't written yet
         }
         self.edit(|s| {
+            if !s.chat_groups_ready {
+                s.chat_groups_ready = true;
+                s.cursor = 0;
+                s.rewinds += 1;
+            }
             if !s.z_ready {
                 s.z_ready = true;
                 s.z_catchup = s.cursor > 0;
@@ -1634,12 +1650,13 @@ impl Cloud {
             let _ = self.fetch_wanted_pictures(token).await;
             self.prove(token, self.key_id()).await?;
             let chats_again = self.push(token).await?;
+            let groups_again = self.push_chat_groups(token).await?;
             let library_again = self.push_library(token).await?;
             // How this computer is reached (decision 0128); a failure waits for the next pass.
             if let Err(err) = self.push_reach(token).await {
                 eprintln!("nekkod: {err}");
             }
-            if !chats_again && !library_again {
+            if !chats_again && !groups_again && !library_again {
                 return Ok(());
             }
         }
@@ -1763,6 +1780,7 @@ impl Cloud {
         }
         let Some(keyring) = self.keyring(kid) else { return Ok(()) };
         match collection {
+            chat_groups::COLLECTION => self.apply_chat_group(account_id, &keyring, kid, oid, rev, blob)?,
             records::ACCOUNT => {
                 if Self::account_oid(&keyring, kid).as_deref() != Ok(oid) {
                     return Ok(());

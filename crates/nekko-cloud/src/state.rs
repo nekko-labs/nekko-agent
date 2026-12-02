@@ -192,6 +192,8 @@ pub struct State {
     pub reach: Option<crate::reach::ReachSynced>,
     /// Per chat id.
     pub chats: BTreeMap<String, Synced>,
+    pub chat_groups: BTreeMap<String, crate::chat_groups::Entry>,
+    pub chat_groups_ready: bool,
     pub last_sync_at: Option<f64>,
     pub last_error: Option<String>,
     /// Org keys held, per org id.
@@ -249,8 +251,9 @@ impl State {
     pub fn reset_sync(&mut self) {
         let kinds_off = self.kinds_off.keys().map(|k| (k.clone(), 0)).collect();
         let keep = (self.account.clone(), self.device_label.clone());
+        let chat_groups = crate::chat_groups::keep_local(&mut self.chat_groups);
         *self =
-            State { account: keep.0, device_label: keep.1, kinds_off, rewinds: self.rewinds + 1, ..State::default() };
+            State { account: keep.0, device_label: keep.1, kinds_off, chat_groups, rewinds: self.rewinds + 1, ..State::default() };
     }
 
     /// This kind of record syncs (see `kinds_off`).
@@ -279,7 +282,7 @@ impl State {
     /// A pulled record of this collection is passed over: its kind is off here.
     pub fn skips_collection(&self, collection: &str) -> bool {
         match collection {
-            crate::records::CHAT | crate::records::PICTURE => !self.kind_on("chats"),
+            crate::records::CHAT | crate::records::PICTURE | crate::chat_groups::COLLECTION => !self.kind_on("chats"),
             crate::library::LIBRARY => !self.kind_on("library"),
             _ => false,
         }

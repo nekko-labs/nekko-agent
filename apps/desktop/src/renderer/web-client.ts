@@ -442,6 +442,8 @@ function makeWebClient(): NekkoApi {
     syncApprove: (deviceId, joinCode) => call(IpcChannels.syncApprove, deviceId, joinCode),
     syncRevoke: (deviceId) => call(IpcChannels.syncRevoke, deviceId),
     syncNow: () => call(IpcChannels.syncNow),
+    chatGroupsList: () => call(IpcChannels.chatGroupsList),
+    chatGroupsChange: (change) => call(IpcChannels.chatGroupsChange, change),
     syncSetEnabled: (on) => call(IpcChannels.syncSetEnabled, on),
     syncSetKind: (kind, on) => call(IpcChannels.syncSetKind, kind, on),
     syncDeleteAll: () => call(IpcChannels.syncDeleteAll),
