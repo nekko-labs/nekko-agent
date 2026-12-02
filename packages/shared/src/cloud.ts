@@ -32,8 +32,19 @@ export interface SyncDevice {
 /** A kind of record Settings > Nekko Cloud > Sync can turn off on one computer (#3089). */
 export type SyncKind = 'chats' | 'library' | 'reusable';
 
+export interface PersonalProjectIconScope {
+  accountId: string;
+  version: number;
+}
+
+export interface PersonalProjectIcons extends PersonalProjectIconScope {
+  /** Present overrides only; resets are held by the daemon for sync. */
+  icons: Record<string, string>;
+}
+
 export interface CloudStatus {
   signedIn: boolean;
+  projectIcons?: PersonalProjectIconScope | null;
   account: {
     email: string; plan: 'free' | 'pro' | 'team' | string; canSync: boolean;
     /** A Nekko team account, which may switch unreleased Cloud features (decision 0092). */
