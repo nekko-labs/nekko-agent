@@ -40,6 +40,7 @@ pub const OPS: &[&str] = &[
     "github.setCommitStatus",
     "github.runFailureLogs",
     "github.upsertPRComment",
+    "github.claimComment",
     "gitlab.setCommitStatus",
     "gitlab.commentMR",
     "discord.postMessage",
@@ -616,6 +617,12 @@ async fn run(http: &dyn Http, op: &str, config: Option<&Value>, p: &Value, ctx: 
                 if s("marker").is_empty() { crate::github::default_marker(&workflow_name) } else { s("marker") };
             let tok = need_token(config, "GitHub")?;
             crate::github::upsert_pr_comment(http, &tok, &repo, &number, &body, &marker).await
+        }
+        "github.claimComment" => {
+            let repo = repo_path(&required(pick(p, "repo", event, &["repo", "repository.full_name"]), "Repo")?)?;
+            let id = required(pick(p, "comment_id", event, &["comment_id", "comment.id"]), "Comment id")?;
+            let tok = need_token(config, "GitHub")?;
+            crate::github::claim_comment(http, &tok, &repo, &id).await
         }
         "gitlab.setCommitStatus" => {
             let base = gitlab_base(settings_of(config))?;

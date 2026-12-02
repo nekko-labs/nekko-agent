@@ -5,7 +5,7 @@ area: automation
 
 # Talking to Nekko Agent on GitHub and in chat apps
 
-**Status: `[designed, not built]`.** Decision: [0140](../../docs/decisions/0140-talk-to-nekko-agent-by-mention-free-polls-pro-routes.md), which amends [0130](../../docs/decisions/0130-one-nekko-github-app-and-cloud-automations-only-decide.md). The App itself: [The Nekko GitHub App and Cloud automations](nekko-github-app-and-cloud-automations.md).
+**Status: `[partly implemented]`: Free works end to end on one computer (phases 1 and 2), not yet run against live GitHub.** Decision: [0140](../../docs/decisions/0140-talk-to-nekko-agent-by-mention-free-polls-pro-routes.md), which amends [0130](../../docs/decisions/0130-one-nekko-github-app-and-cloud-automations-only-decide.md). The App itself: [The Nekko GitHub App and Cloud automations](nekko-github-app-and-cloud-automations.md).
 
 ## What it is for
 
@@ -28,7 +28,7 @@ You mention Nekko Agent where the work is being discussed and it answers there. 
 - **Only people with write access** (author association `OWNER`, `MEMBER` or `COLLABORATOR`) can ask. Everyone else, bots, and edits of old comments are ignored silently.
 - **It shows it heard you.** An `eyes` reaction on your comment when a computer picks it up, then one reply comment. A retry edits that reply instead of adding another.
 - **Questions never change anything.** It may read and search the code; it does not run the repo's commands, write files or push. To change code, ask for `fix`.
-- **Fork PRs:** questions are answered from the thread and the diff only; `review`, `fix` and `update` say in one line that they work on branches of this repository.
+- **Fork PRs:** every request but `help` gets a one-line reply saying it works on branches of this repository, and the fork is never checked out. `[planned]` Questions on fork PRs answered from the thread and the diff.
 
 ## Free and Pro
 
@@ -50,7 +50,7 @@ Slack, Teams and Discord work the same way: mention the Nekko app in a channel o
 ## Phases
 
 1. `[implemented 2026-12-02, #3931; scripted-HTTP and parser tests, not yet polled live]` The `github_mention` poll source and its parser (new requests, write-access only, commands and questions). It is an event a GitHub connector trigger can listen for ([the GitHub sources](workflows-procedural-automation.md)); nothing answers it until phase 2.
-2. `[planned]` The **Answer @nekko-agent** automation template: claim by reaction, review through the nyaa skill, read-only questions, one reply comment. Free works end to end here, replying as the connected GitHub user.
+2. `[implemented 2026-12-02, #3931; engine tests run the real template through a fake host; not yet run against live GitHub or a real model]` The **Answer @nekko-agent** automation template (`answer-nekko-agent-mentions`): a `github_mention` trigger polling every minute; `github.claimComment` adds the eyes reaction and ends the run quietly when it was already there; `help`, fork PRs, `fix`/`update` and a review asked on an issue get a one-line reply; `review`/`approve` run the picked skill (nyaa first) in a checkout of the PR head; a question runs as a prompt step allowed only `Read`, `Grep` and `Glob`; one reply per request through `github.upsertPRComment` with the marker `nekko-agent:reply:<comment id>`. Every GitHub write carries `asBot`, so it posts as the bot once phase 3 is in, else as the connected GitHub user. Branching uses a new step condition, `when` ([the step kinds](workflows-procedural-automation.md)). Not yet: `fix` and `update` (they reply that they are not available), `approve` approving (it reviews only), the thread as context for a question, and showing a step's `when` in the editor.
 3. `[planned]` Cloud's token broker for signed-in computers (Free accounts included): replies as `nekko-agent[bot]`.
 4. `[planned]` Pro: Cloud webhook inbox, installation linking, routing to an online computer, and the run's chat syncing (0130 phases 2 and 3).
 5. `[planned]` Slack, then Teams and Discord, as surfaces of the same handler.
