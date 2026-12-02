@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { TOAST_EXIT_MS, TOAST_MS } from '../../toastQueue.js';
+import { TOAST_EXIT_MS, TOAST_MS } from './toastQueue.js';
 
 vi.hoisted(() => {
   Object.assign(globalThis, { window: { innerWidth: 1280, addEventListener() {} }, localStorage: { getItem: () => null } });
 });
-const { useStore } = await import('../../store.js');
+const { useStore } = await import('./store.js');
 const { removeWithUndo } = await import('./undoableRemoval.js');
 
 describe('removeWithUndo (#2406)', () => {

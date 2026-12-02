@@ -1,4 +1,4 @@
-import { useStore } from '../../store.js';
+import { useStore } from './store.js';
 
 /**
  * A removal that offers Undo instead of asking first (#2406, docs/design-system.md):
