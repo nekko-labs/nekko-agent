@@ -132,3 +132,50 @@ fn the_planner_prefers_f16_on_cuda_and_falls_back_to_q8_0() {
     assert!(tight["compromises"].to_string().contains("q8_0"), "{tight}");
     set_engine_backend(None);
 }
+
+/// llama-server's `--load-mode` help as b12658 prints it: the modes on lines below the flag.
+const LOAD_HELP: &str = "-lm,   --load-mode MODE                 model loading mode (default: auto)\n\
+                                        - auto: mmap, unless a device does not support it\n\
+                                        - none: no special loading mode\n\
+                                        - mmap: memory-map model\n\
+                                        - dio: use DirectIO if available\n\
+                                        \n\
+                                        (env: LLAMA_ARG_LOAD_MODE)\n\
+-lzm,  --lazy-mode MODE                 on-demand reading of certain tensors\n\
+                                        - on: read the rows of such tensors from disk on demand\n";
+
+#[test]
+fn known_flags_lists_each_load_mode() {
+    let flags = known_flags(LOAD_HELP);
+    for mode in ["auto", "none", "mmap", "dio"] {
+        assert!(flags.contains(&format!("--load-mode={mode}")), "{mode}");
+    }
+    // Lines under the next flag are its own, not load modes.
+    assert!(!flags.contains("--load-mode=on"));
+}
+
+#[test]
+fn a_whole_gpu_model_on_cuda_loads_with_direct_io() {
+    let flags = known_flags(&format!("{HELP}{LOAD_HELP}"));
+    let run = |model: Value, params: Value, backend: Option<&str>| {
+        build_args(&model, "9000", &params, &Companions::default(), &|f| flags.contains(f), true, backend)
+    };
+    let qwen = json!({ "path": "/q.gguf", "id": "q", "layers": 64, "weightLayout": { "tableShare": 0.0 } });
+    assert!(has(&run(qwen.clone(), json!({}), Some("cuda")), &["--load-mode", "dio"]));
+    assert!(has(&run(qwen.clone(), json!({ "gpuLayers": 64 }), Some("cuda")), &["--load-mode", "dio"]));
+    // Gemma 4 keeps per-layer embedding tables on the CPU: the mapped file stays.
+    let gemma = json!({ "path": "/g.gguf", "id": "g", "layers": 42, "weightLayout": { "tableShare": 0.45 } });
+    assert!(!run(gemma, json!({}), Some("cuda")).contains(&"--load-mode".to_string()));
+    // Part of the model on the CPU reads from the mapping too.
+    assert!(!run(qwen.clone(), json!({ "gpuLayers": 40 }), Some("cuda")).contains(&"dio".to_string()));
+    assert!(!run(qwen.clone(), json!({ "cpuMoeLayers": 4 }), Some("cuda")).contains(&"dio".to_string()));
+    // A chosen mmap or mlock wins.
+    assert!(has(&run(qwen.clone(), json!({ "mmap": false }), Some("cuda")), &["--load-mode", "none"]));
+    assert!(!run(qwen.clone(), json!({ "mmap": true }), Some("cuda")).contains(&"--load-mode".to_string()));
+    assert!(has(&run(qwen.clone(), json!({ "mlock": true }), Some("cuda")), &["--load-mode", "mmap+mlock"]));
+    // Other backends, and a build without direct I/O, keep the default.
+    assert!(!run(qwen.clone(), json!({}), Some("metal")).contains(&"--load-mode".to_string()));
+    let old = known_flags("--load-mode MODE\n   - auto: mmap\n   - none: plain\n");
+    let out = build_args(&qwen, "9000", &json!({}), &Companions::default(), &|f| old.contains(f), true, Some("cuda"));
+    assert!(!out.contains(&"--load-mode".to_string()), "{out:?}");
+}
