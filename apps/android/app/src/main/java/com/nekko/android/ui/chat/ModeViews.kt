@@ -71,6 +71,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.IconButton
@@ -282,17 +283,26 @@ private val RUN_VALUE_LABELS = mapOf(
     "redact" to "On",
 )
 
+/** Incognito on reads as a warning, as on the desktop (#2600). It stays with this chat: a new chat never starts in it. */
+internal fun runOptionWarns(option: RunOption, value: JsonElement?): Boolean = option.key == "incognito" && option.isOn(value)
+
 /** One run setting: a switch, or a choice of its values. */
 @Composable
 private fun RunOptionRow(option: RunOption, value: JsonElement?, onSet: (JsonElement) -> Unit) {
     val p = Nekko.palette
     val title = RUN_OPTION_TITLES[option.key] ?: option.key
     if (option.values.isEmpty()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("run.${option.key}"), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = MaterialTheme.typography.bodyMedium, color = p.ink, modifier = Modifier.weight(1f))
+        val warns = runOptionWarns(option, value)
+        val row = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("run.${option.key}")
+        Row(
+            if (warns) row.background(p.warningSoft, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp) else row,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, color = if (warns) p.warning else p.ink, modifier = Modifier.weight(1f))
             Switch(
                 checked = option.isOn(value),
                 onCheckedChange = { onSet(JsonPrimitive(it)) },
+                colors = if (warns) SwitchDefaults.colors(checkedTrackColor = p.warning) else SwitchDefaults.colors(),
                 modifier = Modifier.semantics { contentDescription = title },
             )
         }

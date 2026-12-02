@@ -271,10 +271,24 @@ struct RunOptionRow: View {
         }
     }
 
+    @Environment(\.palette) private var palette
+
+    /// Incognito on reads as a warning, as on the desktop (#2600). It stays with this
+    /// chat: a new chat never starts in it.
+    static func warns(_ option: RunOption, _ value: JSONValue?) -> Bool {
+        option.key == "incognito" && value?.bool == true
+    }
+
     var body: some View {
         if option.values.isEmpty {
-            Toggle(title, isOn: Binding(get: { value?.bool == true }, set: { set(.bool($0)) }))
+            let warns = Self.warns(option, value)
+            Toggle(isOn: Binding(get: { value?.bool == true }, set: { set(.bool($0)) })) {
+                Text(title).foregroundStyle(warns ? palette.warning : palette.ink)
+            }
+                .tint(warns ? palette.warning : nil)
                 .frame(minHeight: 44)
+                .padding(.horizontal, warns ? 8 : 0)
+                .background(warns ? palette.warning.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 8))
                 .accessibilityIdentifier("run.\(option.key)")
         } else {
             Picker(title, selection: Binding(get: { option.shown(value) ?? option.values[0] }, set: { set(option.wire($0, current: value)) })) {

@@ -129,6 +129,14 @@ Nothing is recorded as a true OS exclusive yet.
 | --- | --- | --- | --- |
 | The chat's secret box when the agent asks for a secret (`request_secret`) | Not implemented: the chat looks busy while it waits | Not implemented: the chat looks busy while it waits | [#2603](https://github.com/nekko-labs/nekko-agent/issues/2603), [#2604](https://github.com/nekko-labs/nekko-agent/issues/2604) |
 
+## Incognito and Privacy Shield in the composer (desktop first, #2599)
+
+| Feature | iPhone | Android | Follow-up |
+| --- | --- | --- | --- |
+| Incognito on reads as a warning | `[implemented 2026-12-03; unit test, not yet seen on a device]` The Incognito switch in Run settings reads in the warning colour on a warning tint while on (`RunOptionRow.warns`) | Same (`runOptionWarns`) | None |
+| Incognito stays with its chat | A new chat sends only its model, mode and effort, never Incognito; the computer ignores a stale saved default | Same | None |
+| Privacy Shield marks the values it will replace in the draft | Not implemented: `privacy:preview` is not a phone channel | Not implemented: same | [#2600](https://github.com/nekko-labs/nekko-agent/issues/2600) |
+
 ## The computer a synced chat came from (desktop first, #3143)
 
 | Feature | iPhone | Android | Follow-up |
