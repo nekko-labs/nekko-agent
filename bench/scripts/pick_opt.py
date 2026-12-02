@@ -58,7 +58,7 @@ def main() -> None:
     for m in sweeps:
         cfgs = m["configs"]
         plain_sha = plain.get((m["model"], m["build"]))
-        pps = [c["benchy"]["pp_tps"] for c in cfgs.values() if c.get("benchy")]
+        pps = [c["benchy"]["pp_tps"] for n, c in cfgs.items() if c.get("benchy") and "q8" not in n]
         top_pp = max(pps) if pps else 0
         for name, c in cfgs.items():
             if c.get("error") or not c.get("benchy") or not c.get("code_edit") or not c.get("chat"):
