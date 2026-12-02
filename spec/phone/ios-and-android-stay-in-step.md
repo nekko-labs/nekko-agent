@@ -135,7 +135,7 @@ Nothing is recorded as a true OS exclusive yet.
 | --- | --- | --- | --- |
 | Incognito on reads as a warning | `[implemented 2026-12-03; unit test, not yet seen on a device]` The Incognito switch in Run settings reads in the warning colour on a warning tint while on (`RunOptionRow.warns`) | Same (`runOptionWarns`) | None |
 | Incognito stays with its chat | A new chat sends only its model, mode and effort, never Incognito; the computer ignores a stale saved default | Same | None |
-| Privacy Shield marks the values it will replace in the draft | Not implemented: `privacy:preview` is not a phone channel | Not implemented: same | [#2600](https://github.com/nekko-labs/nekko-agent/issues/2600) |
+| Privacy Shield marks the values it will replace in the draft ([decision 0141](../../docs/decisions/0141-phones-read-privacy-shield-marks-for-their-draft.md)) | `[implemented 2026-12-03; unit tests and a simulator capture with a fake computer, not yet against a real one]` Each value tinted in the draft and listed under it with its placeholder; asked of the computer half a second after typing pauses, and only once an empty-draft check says the shield covers the chat (`ChatModel.previewPrivacy`) | Same (`ChatController.previewPrivacy`) | None |
 
 ## The computer a synced chat came from (desktop first, #3143)
 

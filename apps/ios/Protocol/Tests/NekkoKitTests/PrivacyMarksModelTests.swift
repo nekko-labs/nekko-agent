@@ -3,7 +3,7 @@ import XCTest
 @testable import NekkoKit
 @testable import NekkoProtocol
 
-/// Privacy Shield's marks in the phone's draft (decision 0137, #2600) against a fake computer.
+/// Privacy Shield's marks in the phone's draft (decision 0141, #2600) against a fake computer.
 extension BeyondTests {
     private func preview(shields: Bool, findings: [JSONValue] = []) -> JSONValue {
         ["enabled": .bool(shields), "reach": "cloud", "findings": .array(findings)]

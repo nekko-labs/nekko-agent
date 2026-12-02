@@ -19,7 +19,7 @@ struct MarkdownComposerField: View {
     var onPasteImages: () -> Void = {}
     /// Draws its own card; false when it sits in a box that holds its buttons too (the chat's composer).
     var boxed = true
-    /// Privacy Shield's marks (decision 0137): each value is tinted where it stands, and
+    /// Privacy Shield's marks (decision 0141): each value is tinted where it stands, and
     /// listed under the box with the placeholder the model reads instead.
     var privacyMarks: [PrivacyMark] = []
     @State private var editor = MarkdownEditorState()

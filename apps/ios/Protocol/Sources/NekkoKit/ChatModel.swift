@@ -351,7 +351,7 @@ public final class ChatModel {
     }
     private var readingContext = false
 
-    /// Privacy Shield's marks for the draft (decision 0137, #2600): the values the
+    /// Privacy Shield's marks for the draft (decision 0141, #2600): the values the
     /// computer will replace before a cloud model reads them. Empty while the shield is
     /// off, the model is local, or the computer is too old to answer.
     public private(set) var privacyMarks: [PrivacyMark] = []

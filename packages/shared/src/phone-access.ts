@@ -427,7 +427,7 @@ export const PHONE_MONITOR_READ_CHANNELS: readonly string[] = ['context:preview'
 export const PHONE_ACTIVITY_READ_CHANNELS: readonly string[] = ['activity:state'];
 export const PHONE_ACTIVITY_VIEW = ['chatActive', 'headless', 'strain', 'userActive'] as const;
 /**
- * `privacy:preview(chatId, draft)` from a phone (decision 0137): Privacy Shield's
+ * `privacy:preview(chatId, draft)` from a phone (decision 0141): Privacy Shield's
  * marks in the draft. The phone sends its draft, up to `draftChars`, and reads
  * back only whether the shield is on, where the model is, and the draft's own
  * findings, each a value, its placeholder and its kind. The chat's other

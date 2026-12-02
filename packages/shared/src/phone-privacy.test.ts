@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { callFromPhone, phoneChannelClass, PhoneAccessError, PHONE_PRIVACY_PREVIEW } from './phone-access.js';
 
-/** Privacy Shield's marks in a phone's draft (decision 0137, #2600). */
+/** Privacy Shield's marks in a phone's draft (decision 0141, #2600). */
 describe('privacy:preview from a phone', () => {
   const preview = {
     enabled: true,

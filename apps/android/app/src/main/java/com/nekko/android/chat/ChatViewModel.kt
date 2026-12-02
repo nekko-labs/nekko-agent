@@ -175,6 +175,9 @@ class ChatViewModel(
     suspend fun editQueued(index: Int, expect: String, text: String?) = controller.editQueued(index, expect, text)
     suspend fun interruptQueued(index: Int) = controller.interruptQueued(index)
 
+    /** Privacy Shield's marks for the draft, once typing pauses (decision 0141). */
+    suspend fun previewPrivacy(draft: String) = controller.previewPrivacy(draft)
+
     /** Whether [block] is saved, so the chat can be forked from it. */
     fun canFork(block: Block): Boolean = controller.isSaved(block)
 

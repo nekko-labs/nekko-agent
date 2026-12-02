@@ -1,6 +1,6 @@
 import Foundation
 
-/// Privacy Shield in the composer (decision 0137, #2600): the values in the draft
+/// Privacy Shield in the composer (decision 0141, #2600): the values in the draft
 /// the shield will replace, each with the placeholder the model reads instead.
 /// The computer's preview (`privacy:preview`, the draft's findings only) decides
 /// what is private; the phone only finds those exact values in its draft, as

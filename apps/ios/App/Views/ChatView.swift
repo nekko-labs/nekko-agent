@@ -1325,7 +1325,7 @@ struct Composer: View {
                                       placeholder: chat.isImageChat ? (images.isEmpty ? "Describe an image to generate" : "Describe the change") : chat.running ? "Queue a follow-up" : "Message",
                                       onPasteImages: pasteImages, boxed: false, privacyMarks: chat.privacyMarks)
                     .padding(.horizontal, 12).padding(.top, 10)
-                    // Privacy Shield's marks, asked of the computer once typing pauses (decision 0137).
+                    // Privacy Shield's marks, asked of the computer once typing pauses (decision 0141).
                     .task(id: text) {
                         guard (try? await Task.sleep(for: .milliseconds(500))) != nil else { return }
                         await chat.previewPrivacy(text)
