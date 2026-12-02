@@ -158,6 +158,7 @@
  "pr:sessionList",
  "pr:sessionListMany",
  "preview:fetch",
+ "privacy:preview",
  "providers:discover",
  "providers:importCliAuth",
  "providers:list",
