@@ -1078,9 +1078,9 @@ internal fun ChatStatusIcon(activity: Activity?, waiting: Boolean, activeWatchCo
     // Our status glyphs (docs/design-system.md), never Material icons.
     when (status) {
         R.string.chats_working -> StatusGlyphIcon(StatusGlyph.ROCKET, p.success, m)
-        R.string.chats_needs_you -> StatusGlyphIcon(StatusGlyph.QUESTION, p.warning, m)
+        R.string.chats_needs_you -> StatusGlyphIcon(StatusGlyph.QUESTION, p.attention, m)
         R.string.chats_waiting_to_send -> StatusGlyphIcon(StatusGlyph.CLOCK, p.inkFaint, m)
-        R.string.chats_idle -> StatusGlyphIcon(StatusGlyph.SLEEP, p.inkFaint, m)
+        R.string.chats_idle -> StatusGlyphIcon(StatusGlyph.SLEEP, p.neutral, m)
         else -> StatusGlyphIcon(StatusGlyph.CHECK, p.inkFaint, m)
     }
 }

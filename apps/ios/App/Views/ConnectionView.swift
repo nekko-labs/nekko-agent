@@ -222,7 +222,7 @@ private struct LogRow: View {
     private var tint: Color {
         switch entry.state {
         case .online: palette.success
-        case .connecting: palette.running
+        case .connecting: palette.info
         case .offline: palette.warning
         case .denied: palette.danger
         case .idle: palette.inkSoft
