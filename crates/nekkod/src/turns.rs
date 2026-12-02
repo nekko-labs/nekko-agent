@@ -3572,6 +3572,63 @@ fn result(id: &str, output: impl Into<String>) -> Value {
     json!({ "toolCallId": id, "output": output.into() })
 }
 
+/// Accept a bounded data URL only for the question that explicitly offered a picker.
+fn question_answer_result(id: &str, request: &Value, answers: &Value) -> Value {
+    use base64::Engine as _;
+
+    let output = turn::format_ask_answers(request, answers);
+    let mut reply = result(id, output);
+    if str_at(request, "photoReason").is_none() || request.get("clip").is_some() {
+        return reply;
+    }
+    let first = request.pointer("/questions/0/id").and_then(Value::as_str);
+    let image = answers.as_array().into_iter().flatten().rev().find_map(|a| {
+        let image = str_at(a, "image")?;
+        if first.is_none() || str_at(a, "questionId") != first || image.len() > 2 * 1024 * 1024 {
+            return None;
+        }
+        let (header, payload) = image.split_once(',')?;
+        let magic: &[u8] = match header {
+            "data:image/png;base64" => b"\x89PNG\r\n\x1a\n",
+            "data:image/jpeg;base64" => b"\xff\xd8\xff",
+            _ => return None,
+        };
+        base64::engine::general_purpose::STANDARD.decode(payload).ok()?.starts_with(magic).then_some(image)
+    });
+    if let Some(image) = image {
+        reply["images"] = json!([image]);
+    }
+    // Keep this separate from the answer body so transcript projection keeps
+    // parsing literal choices and notes exactly as it did before.
+    reply
+}
+
+#[cfg(test)]
+mod question_photo_tests {
+    use super::*;
+
+    #[test]
+    fn photo_requires_an_explicit_request_and_first_question_answer() {
+        let photo = "data:image/png;base64,iVBORw0KGgo=";
+        let input = json!({ "photoReason": " Show the layout. ", "questions": [
+            { "question": "Which layout?", "options": ["Wide", "Narrow"] },
+            { "question": "Which theme?", "options": ["Light", "Dark"] }
+        ] });
+        let mut request = turn::parse_ask_request("c", &input, 0).unwrap();
+        assert_eq!(request["photoReason"], "Show the layout.");
+        let answer = |question: &str, image: &str| json!([{ "questionId": question, "labels": ["Wide"], "image": image }]);
+        let sent = question_answer_result("c", &request, &answer("q1", photo));
+        assert_eq!(sent["images"], json!([photo]));
+        for invalid in [answer("q2", photo), answer("q1", "https://example.test/photo.jpg"), answer("q1", "data:image/png;base64,AAAA"), answer("q1", &"A".repeat(2 * 1024 * 1024 + 1)), json!([{ "questionId": "q1", "labels": ["Wide"] }])] {
+            assert!(question_answer_result("c", &request, &invalid).get("images").is_none());
+        }
+        request.as_object_mut().unwrap().remove("photoReason");
+        let unsolicited = question_answer_result("c", &request, &answer("q1", photo));
+        assert!(unsolicited.get("images").is_none());
+        assert_eq!(unsolicited["output"], sent["output"]);
+    }
+}
+
 fn error(id: &str, output: impl Into<String>) -> Value {
     json!({ "toolCallId": id, "output": output.into(), "isError": true })
 }
@@ -3797,7 +3854,7 @@ impl TurnTools {
             "remember" => return Ok(self.remember(call, id, &input).await),
             turn::plan::RECALL_MEMORY => return Ok(self.recall_memory(id, &input).await),
             "complete_session" => return Ok(self.archive(id, &input).await),
-            "ask_user" => return Ok(result(id, self.ask(call).await)),
+            "ask_user" => return Ok(self.ask(call).await),
             turn::secret::REQUEST_SECRET => return Ok(self.request_secret(call).await),
             "update_plan" if !self.training => return Ok(self.update_plan(id, &input).await),
             _ => {}
@@ -4804,13 +4861,13 @@ impl TurnTools {
         answers.as_array().is_some_and(|a| !a.is_empty()).then_some(answers)
     }
 
-    async fn ask(&self, call: &Value) -> String {
+    async fn ask(&self, call: &Value) -> Value {
         let c = turn::catalog::catalog();
         let call_id = str_at(call, "id").unwrap_or_default().to_string();
         let request =
             match turn::parse_ask_request(&call_id, call.get("input").unwrap_or(&Value::Null), nekko_js::now_ms()) {
                 Ok(r) => r,
-                Err(e) => return e,
+                Err(e) => return result(&call_id, e),
             };
         let session_id = self.shared.session_id.clone();
         let rx = self.turns.pending.park_question(&session_id, &request);
@@ -4830,9 +4887,9 @@ impl TurnTools {
         };
         self.shared.emit(json!({ "type": "question_resolved", "sessionId": session_id, "callId": call_id }));
         if answers.as_array().is_none_or(Vec::is_empty) {
-            return if unattended { c.ask_unattended.clone() } else { c.ask_cancelled.clone() };
+            return result(&call_id, if unattended { c.ask_unattended.as_str() } else { c.ask_cancelled.as_str() });
         }
-        turn::format_ask_answers(&request, &answers)
+        question_answer_result(&call_id, &request, &answers)
     }
 
     /// `request_secret` (#2594): park the turn on the chat's secret box. The
