@@ -793,7 +793,7 @@ export interface NekkoApi {
   voiceTranscribe(wav: number[]): Promise<string>;
   voicePermission(action?: 'status' | 'request' | 'settings'): Promise<import('./voice.js').VoicePermission>;
   getSettings(): Promise<AppSettings>;
-  updateSettings(patch: Partial<AppSettings>): Promise<AppSettings>;
+  updateSettings(patch: Partial<AppSettings>, expectedPrompts?: NonNullable<AppSettings['prompts']>): Promise<AppSettings>;
 
   listProviders(): Promise<ProviderConfig[]>;
   saveProvider(p: ProviderConfig): Promise<ProviderConfig[]>;

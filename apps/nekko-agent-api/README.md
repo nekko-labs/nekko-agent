@@ -152,9 +152,12 @@ For loopback testing, generate design tokens with the website build, then start 
 - `/v1/billing/*`: **plans and billing on Stripe**. Present only with
   `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`, and every route but the webhook
   and the return page answers 404 unless the `billing` switch is on for the caller.
-  `GET /v1/billing/plans` (Bearer optional) -> `{plans: [{id, amount, currency, interval}]}`
-  (prices read from Stripe, cached an hour). `POST /v1/billing/checkout {plan: "pro"}`
-  -> `{url}` of a Stripe Checkout page (409 `already-subscribed` on a paid plan;
+  `GET /v1/billing/plans` (Bearer optional) -> `{plans: [{id, amount, currency, interval}], trialDays}`
+  (the monthly and, with `STRIPE_PRICE_PRO_YEARLY`, the yearly price, read from Stripe, cached an hour).
+  `POST /v1/billing/checkout {plan: "pro", interval?: "month"|"year", code?}`
+  -> `{url, trialDays, offer, codeStatus}`: a Stripe Checkout page with the trial and
+  `allow_promotion_codes`, or the code from a discount link pre-applied (`src/offers.ts`;
+  an unknown, inactive or expired code never blocks checkout, `codeStatus` says why) (409 `already-subscribed` on a paid plan;
   the first call makes the account's Stripe customer). `POST /v1/billing/portal` ->
   `{url}` of the Customer Portal (409 `no-billing-account` for a plan set by hand).
   `GET /v1/billing/return?result=done|canceled|managed`: the page Stripe sends the
