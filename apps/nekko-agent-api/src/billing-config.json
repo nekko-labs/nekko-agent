@@ -1,0 +1,82 @@
+{
+  "entity": "Nekko Labs LLC",
+  "currency": "usd",
+  "pro": {
+    "monthlyCents": 2000,
+    "yearlyCents": 18000,
+    "trialDays": 14
+  },
+  "linkBase": "https://nekkoagent.com/go/",
+  "referral": {
+    "enabled": true,
+    "prefix": "r-",
+    "referredTrialDays": 30,
+    "referrerCreditMonths": 1,
+    "capPerYear": 12
+  },
+  "offers": [
+    {
+      "code": "founder",
+      "active": true,
+      "kind": "percent",
+      "percentOff": 40,
+      "months": 12,
+      "title": "Founder offer",
+      "detail": "40% off your first year",
+      "audience": "The beta list",
+      "expires": null
+    },
+    {
+      "code": "card",
+      "active": true,
+      "kind": "trial",
+      "trialDays": 30,
+      "title": "First month free",
+      "detail": "30 days of Pro free, then $20 a month",
+      "audience": "The business card",
+      "expires": null
+    },
+    {
+      "code": "show-hn",
+      "active": false,
+      "kind": "percent",
+      "percentOff": 30,
+      "months": 3,
+      "title": "Show HN offer",
+      "detail": "30% off your first 3 months",
+      "audience": "Hacker News",
+      "expires": null
+    },
+    {
+      "code": "localllama",
+      "active": false,
+      "kind": "trial",
+      "trialDays": 30,
+      "title": "First month free",
+      "detail": "30 days of Pro free, then $20 a month",
+      "audience": "r/LocalLLaMA",
+      "expires": null
+    },
+    {
+      "code": "creator",
+      "active": false,
+      "kind": "percent",
+      "percentOff": 25,
+      "months": 12,
+      "title": "Creator offer",
+      "detail": "25% off your first year",
+      "audience": "Creators and YouTubers (copy this row per creator, for example creator-jane)",
+      "expires": null
+    },
+    {
+      "code": "newsletter",
+      "active": false,
+      "kind": "trial",
+      "trialDays": 30,
+      "title": "First month free",
+      "detail": "30 days of Pro free, then $20 a month",
+      "audience": "Newsletter mentions",
+      "expires": null
+    }
+  ]
+}
