@@ -54,6 +54,11 @@ MODELS = {
         # Basalt (what-if engine, #3495): its own NVFP4 pack of QUASAR's QAT checkpoint,
         # with the MTP layer and the same DFlash 2 drafter inside. Not the GGUF's bytes.
         "basalt_pack": "Qwen3.8-27B-QUASAR-NVFP4.basalt",
+        # flyx (enwove/flyx, what-if engine): serves this same GGUF. DFlash 2 is the same z-lab
+        # file as above; DSpine is Tencent's block drafter (tencent/Qwen3.8-27B-DSpine-b16,
+        # Apache-2.0), a checkpoint folder flyx reads as it is. llama.cpp has no DSpine yet.
+        "dflash2_file": HOME / ".lmstudio/models/z-lab/Qwen3.8-27B-DFlash2-GGUF/Qwen3.8-27B-DFlash2-Q4_K_M.gguf",
+        "dspine_dir": "Qwen3.8-27B-DSpine-b16",
     },
     # Google's quantization-aware-trained 4-bit Gemma 4 E4B, the one build every
     # runtime can serve: q4_0 GGUF for the llama.cpp runtimes, Google's w4a16
@@ -106,6 +111,11 @@ BASALT_DIR = Path(os.environ.get("BASALT_DIR", HOME / "code/nekko-agent/.scratch
 BASALT_APP = BASALT_DIR / "app" / "basalt-v0.6.0-windows-x64"
 BASALT_CUDA = Path(os.environ.get("BASALT_CUDA", HOME / "code/nekko-agent/.scratch/llama-b12900/bin"))
 BASALT_PORT = 8097
+# flyx (enwove/flyx v0.2.3, Apache-2.0, what-if engine): the release's single Windows exe
+# (CUDA linked in, driver >= 580), and the drafter checkpoints under drafters/.
+FLYX_DIR = Path(os.environ.get("FLYX_DIR", HOME / "code/nekko-agent/.scratch/flyx"))
+FLYX_EXE = Path(os.environ.get("FLYX_EXE", FLYX_DIR / "app" / "flyx-0.2.3-windows-x86_64-cuda13.exe"))
+FLYX_PORT = 8099
 # GPU memory anything other than the runtime under test may hold (the desktop
 # takes about 2.4 GB); above it a run waits rather than measure a crowded card.
 GPU_FREE_LIMIT_MIB = int(os.environ.get("BENCH_GPU_LIMIT_MIB", "6000"))
@@ -250,6 +260,7 @@ def unload_everything() -> None:
     llama_server_stop()
     vllm_stop()
     basalt_stop()
+    flyx_stop()
     time.sleep(3)
 
 
@@ -353,6 +364,67 @@ def load_basalt(model: str) -> Endpoint:
     return Endpoint("basalt", f"http://127.0.0.1:{BASALT_PORT}/v1", m["ollama"], "bench-basalt")
 
 
+_FLYX: subprocess.Popen | None = None
+
+
+def flyx_stop() -> None:
+    global _FLYX
+    if _FLYX is not None:
+        subprocess.run(["taskkill", "/PID", str(_FLYX.pid), "/T", "/F"], capture_output=True)
+        _FLYX = None
+    run(["powershell", "-NoProfile", "-Command",
+         f"Get-NetTCPConnection -State Listen -LocalPort {FLYX_PORT} -ErrorAction SilentlyContinue | "
+         "ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }"], check=False)
+
+
+def load_flyx(model: str, drafter: str = "default") -> Endpoint:
+    """flyx serving the same GGUF as the llama.cpp runtimes, one session, the same
+    context, no vision projector, everything else its defaults (it sizes KV precision
+    and placement itself). `drafter`:
+      default  what flyx picks on its own: the GGUF's MTP layer, plus prompt lookup
+      dflash2  z-lab's DFlash 2 file, the one Nekko's `nekko-dflash2` uses
+      dspine   Tencent's DSpine checkpoint
+    Prompt lookup stays on in every mode, as flyx ships it."""
+    global _FLYX
+    m = MODELS[model]
+    args = []
+    if drafter == "dflash2":
+        if not m.get("dflash2_file"):
+            raise RuntimeError(f"no DFlash 2 drafter set up for {model}")
+        args = ["--drafter", "dflash2", "--drafter-file", str(m["dflash2_file"])]
+    elif drafter == "dspine":
+        if not m.get("dspine_dir"):
+            raise RuntimeError(f"no DSpine drafter set up for {model}")
+        path = FLYX_DIR / "drafters" / m["dspine_dir"]
+        if not (path / "model.safetensors").exists():
+            raise RuntimeError(f"DSpine checkpoint missing at {path} (hf download tencent/{m['dspine_dir']})")
+        args = ["--drafter", "dspine", "--drafter-file", str(path)]
+    flyx_stop()
+    log = open(FLYX_DIR / f"bench-flyx-{drafter}.log", "w", encoding="utf-8")
+    cmd = [str(FLYX_EXE), "serve", str(m["file"]), "--host", "127.0.0.1", "--port", str(FLYX_PORT),
+           "--ctx", str(CTX), "--sessions", "1", "--name", m["ollama"], "--no-browser", "--no-vision", *args]
+    _FLYX = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT,
+                             creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    deadline = time.time() + 900
+    while not up(f"http://127.0.0.1:{FLYX_PORT}/v1/models"):
+        if _FLYX.poll() is not None:
+            raise RuntimeError(f"flyx exited ({_FLYX.returncode}); see {log.name}")
+        if time.time() > deadline:
+            raise RuntimeError("flyx did not come up")
+        time.sleep(2)
+    # /v1/models answers before the weights are in; /health says when it can serve.
+    while time.time() < deadline:
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{FLYX_PORT}/health", timeout=5) as r:
+                if r.status == 200:
+                    break
+        except (urllib.error.URLError, OSError):
+            pass
+        time.sleep(2)
+    name = "flyx" if drafter == "default" else f"flyx-{drafter}"
+    return Endpoint(name, f"http://127.0.0.1:{FLYX_PORT}/v1", m["ollama"], "bench-flyx")
+
+
 def load_ollama(model: str) -> Endpoint:
     if not up("http://127.0.0.1:11434/api/version"):
         raise RuntimeError("Ollama is not serving on :11434 (start `ollama serve`)")
@@ -453,7 +525,8 @@ LOADERS = {"nekko": load_nekko, "nekko-matched": lambda m: load_nekko(m, "nekko-
            "nekko-dflash2": lambda m: load_nekko(m, "nekko-dflash2"),
            "ollama": load_ollama, "lmstudio": load_lmstudio, "llama-server": load_llama_server,
            "llama-server-mtp": load_llama_server_mtp, "vllm": load_vllm, "vllm-mtp": lambda m: load_vllm(m, True),
-           "basalt": load_basalt}
+           "basalt": load_basalt, "flyx": load_flyx,
+           "flyx-dflash2": lambda m: load_flyx(m, "dflash2"), "flyx-dspine": lambda m: load_flyx(m, "dspine")}
 
 # Where each runtime serves (OpenClaw and DeepSeek Harness configs, Nekko Agent providers).
 RUNTIME_URLS = {"nekko": f"http://127.0.0.1:{NEKKO_ENGINE_PORT}/v1",
@@ -464,7 +537,9 @@ RUNTIME_URLS = {"nekko": f"http://127.0.0.1:{NEKKO_ENGINE_PORT}/v1",
                 "llama-server": f"http://127.0.0.1:{LLAMA_SERVER_PORT}/v1",
                 "llama-server-mtp": f"http://127.0.0.1:{LLAMA_SERVER_PORT}/v1",
                 "vllm": f"http://127.0.0.1:{VLLM_PORT}/v1", "vllm-mtp": f"http://127.0.0.1:{VLLM_PORT}/v1",
-                "basalt": f"http://127.0.0.1:{BASALT_PORT}/v1"}
+                "basalt": f"http://127.0.0.1:{BASALT_PORT}/v1",
+                "flyx": f"http://127.0.0.1:{FLYX_PORT}/v1", "flyx-dflash2": f"http://127.0.0.1:{FLYX_PORT}/v1",
+                "flyx-dspine": f"http://127.0.0.1:{FLYX_PORT}/v1"}
 
 # `nekko-opt` serves from llama-server's port when no preset can express the sweep's pick.
 def _opt_url(model_hint: str | None = None) -> str:
@@ -489,6 +564,7 @@ BENCH_PROVIDERS = [
      "baseUrl": f"http://127.0.0.1:{LLAMA_SERVER_PORT}/v1", "enabled": True},
     {"id": "bench-vllm", "kind": "vllm", "label": "vLLM (bench)", "baseUrl": f"http://127.0.0.1:{VLLM_PORT}/v1", "enabled": True},
     {"id": "bench-basalt", "kind": "openai-compat", "label": "Basalt (bench)", "baseUrl": f"http://127.0.0.1:{BASALT_PORT}/v1", "enabled": True},
+    {"id": "bench-flyx", "kind": "openai-compat", "label": "flyx (bench)", "baseUrl": f"http://127.0.0.1:{FLYX_PORT}/v1", "enabled": True},
 ]
 
 
