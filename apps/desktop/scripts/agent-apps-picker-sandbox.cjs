@@ -1,4 +1,4 @@
-// Real ModelPicker with agent apps, synthetic bridge, hidden isolated Electron window that never takes focus.
+// Real ModelPicker beside saved and installed agent apps (which it must not list), synthetic bridge, hidden isolated Electron window that never takes focus.
 const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -21,13 +21,11 @@ app.whenReady().then(async () => {
   try {
     await win.loadFile(path.join(out, 'index.html'));
     await sleep(1200);
-    check('Agent apps section is there, once', await run('document.querySelectorAll("[data-model-column=\\"agent-apps\\"]").length === 1 && document.querySelectorAll("[data-provider-heading]").length >= 1 && [...document.querySelectorAll("[data-provider-heading]")].filter((h) => h.textContent === "Agent apps").length === 1'));
-    check('no account tabs for the apps', await run('!document.querySelector("[data-provider-group=\\"agent-apps\\"] [data-account-switcher]")'));
-    const rows = await run('[...document.querySelectorAll("[data-provider-group=\\"agent-apps\\"] [data-model-row]")].map((r) => r.querySelector("[data-model-name]").textContent + (r.querySelector("button").disabled ? " (off)" : ""))');
-    check('saved and installed apps are listed, an app that is gone is off', JSON.stringify(rows) === JSON.stringify(['OpenCode', 'Qwen Code (off)', 'Hermes Agent', 'Copilot CLI']));
-    check('a preview app says so', await run('document.body.innerText.includes("Preview")'));
-    check('a missing app says why', await run('document.body.innerText.includes("Not installed on this computer")'));
-    check('chip names the app', await run('true'));
+    check('no Agent apps section', await run('!document.querySelector("[data-model-column=\\"agent-apps\\"]") && ![...document.querySelectorAll("[data-provider-heading]")].some((h) => h.textContent === "Agent apps")'));
+    const names = await run('[...document.querySelectorAll("[data-model-row] [data-model-name]")].map((n) => n.textContent)');
+    check('no agent app is listed as a model', !names.some((n) => ["OpenCode", "Qwen Code", "Hermes Agent", "Copilot CLI"].includes(n)));
+    check('the models are still there', names.includes("Claude Opus 5.5") && names.includes("Qwen3 8B"));
+    check('the picker does not ask which apps are installed', await run('window.integration.acpAsked === 0'));
     await shot('picker-dark-desktop');
     for (const [label, width] of [['phone', 380]]) {
       win.setContentSize(width, 820);
@@ -37,15 +35,11 @@ app.whenReady().then(async () => {
     }
     win.setContentSize(900, 820);
     await sleep(300);
-    // An installed app with no provider yet: picking it saves its provider, then selects it.
-    await run('[...document.querySelectorAll("[data-model-row] button[role=option]")].find((b) => b.textContent.includes("Hermes Agent")).click()');
-    await sleep(500);
-    check('picking an unsaved app saves its provider first', await run('JSON.stringify(window.integration.calls[0]) === JSON.stringify({ saved: "acp-hermes", kind: "acp-agent", appId: "hermes" })'));
-    check('then selects it', await run('JSON.stringify(window.integration.selection()) === JSON.stringify({ providerId: "acp-hermes", modelId: "default" })'));
-    check('and the picker closes', await run('!document.querySelector("[data-model-picker]")'));
-    await shot('chip-after-pick');
-    // The chip of a chat on an agent app: the app, not a model id.
-    check('chip reads the app name', await run('document.querySelector("[data-model-chip-name]")?.textContent === "Hermes Agent"'));
+    // A chat already on an agent app still names it on the chip.
+    await run('window.integration.close()');
+    await sleep(300);
+    check('chip of a chat on an agent app reads the app name', await run('document.querySelector("[data-model-chip-name]")?.textContent === "OpenCode"'));
+    await shot('chip-agent-app-chat');
   } catch (e) {
     report.errors.push(String(e && e.stack || e));
   } finally {
