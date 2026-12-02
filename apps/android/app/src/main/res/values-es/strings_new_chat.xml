@@ -28,4 +28,15 @@
     <string name="model_dated_one">1 versión con fecha</string>
     <string name="model_dated_many">%1$d versiones con fecha</string>
     <string name="model_dated_hide">Ocultar versiones con fecha</string>
+    <string name="plan_check">Revisa tu plan</string>
+    <string name="plan_included_until">Incluido hasta el %1$s</string>
+    <string name="plan_included">Incluido en tu plan</string>
+    <string name="plan_capped">Hasta el %1$d %% del uso semanal</string>
+    <string name="plan_credits">Usa créditos de uso</string>
+    <string name="plan_not_in_plan">No incluido en tu plan</string>
+    <string name="plan_seat">Depende de tu puesto</string>
+    <string name="plan_needs_credits">Necesita créditos de uso</string>
+    <string name="plan_near_limit">Estás cerca de tu límite de %1$s de esta semana (%2$d %% usado).</string>
+    <string name="plan_allowance_spent">La asignación de %1$s de tu plan para esta semana se agotó. A partir de ahora, %2$s usa tus créditos de uso.</string>
+    <string name="plan_on_credits">En el plan %1$s, %2$s usa tus créditos de uso en cada mensaje.</string>
 </resources>

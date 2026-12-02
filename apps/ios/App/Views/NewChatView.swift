@@ -396,7 +396,7 @@ struct NewChatView: View {
             if onPhone, let provider = phoneModel?.0 {
                 PhoneLimitLine(providerId: provider) { pickingPhoneModel = true }.padding(.horizontal, 4)
             } else if !onPhone, let provider = model?.0 {
-                ComputerLimitLine(providerId: provider) { showModels = true }.padding(.horizontal, 4)
+                ComputerLimitLine(providerId: provider, modelId: model?.1) { showModels = true }.padding(.horizontal, 4)
             }
             if autoShown, let line = autoLine {
                 Label(line, systemImage: autoFinding ? "ellipsis" : "sparkles")
@@ -1204,25 +1204,46 @@ struct ModelPicker: View {
         return (String(f[..<r.lowerBound]), String(f[r.upperBound...]))
     }
 
+    /// What a Claude plan login says beside a model (#2465, the desktop's claude-plan-models.ts): that
+    /// Claude Code refused it for want of usage credits, which blocks it, else what the plan includes
+    /// for it ("Uses usage credits" for Fable on Pro). Nothing for other providers and models.
+    private func planWords(_ p: String, _ m: String) -> (note: String?, blocked: String?) {
+        guard let provider = store.providers.first(where: { $0.id == p }), provider.isClaudeLogin else { return (nil, nil) }
+        if limits[p]?.needsCredits(m) == true { return (nil, String(localized: "Needs usage credits")) }
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        return (ClaudePlan.note(modelId: m, plan: provider.account?.plan, now: now)?.label, nil)
+    }
+
     /// `provider` names the account beside a starred model, so the same model starred on two Claude accounts reads apart.
     private func row(_ p: String, _ m: String, _ name: String, loaded: Bool = false, provider: String? = nil, meta: String? = nil) -> some View {
         let detail = [name != m ? m : nil, provider].compactMap { $0 }.joined(separator: " · ")
+        let plan = planWords(p, m)
         return Button {
             pick(p, m)
             dismiss()
         } label: {
             HStack {
                 VStack(alignment: .leading) {
-                    Text(name).foregroundStyle(palette.ink)
+                    Text(name).foregroundStyle(plan.blocked == nil ? palette.ink : palette.inkFaint)
                     if !detail.isEmpty { Text(detail).font(.caption2).foregroundStyle(palette.inkFaint) }
                 }
                 Spacer()
-                // Size or context (#2925): only what the provider reported.
-                if let meta { Text(verbatim: meta).font(.caption.monospacedDigit()).foregroundStyle(palette.inkSoft).lineLimit(1) }
+                if let blocked = plan.blocked {
+                    Text(blocked).font(.caption).foregroundStyle(palette.danger).lineLimit(1)
+                        .accessibilityIdentifier("modelPicker.needsCredits.\(m)")
+                } else if let note = plan.note {
+                    // In place of the context, as the desktop puts it in place of the price.
+                    Text(note).font(.caption).foregroundStyle(palette.inkSoft).lineLimit(1)
+                        .accessibilityIdentifier("modelPicker.planNote.\(m)")
+                } else if let meta {
+                    // Size or context (#2925): only what the provider reported.
+                    Text(verbatim: meta).font(.caption.monospacedDigit()).foregroundStyle(palette.inkSoft).lineLimit(1)
+                }
                 if loaded { Text("Loaded").font(.caption2).foregroundStyle(palette.success) }
                 if selected.0 == p && selected.1 == m { Image(systemName: "checkmark").foregroundStyle(palette.accent) }
             }
         }
+        .disabled(plan.blocked != nil)
         .accessibilityAddTraits(selected.0 == p && selected.1 == m ? .isSelected : [])
     }
 }

@@ -28,4 +28,16 @@
     <string name="model_dated_one">1 dated version</string>
     <string name="model_dated_many">%1$d dated versions</string>
     <string name="model_dated_hide">Hide dated versions</string>
+    <!-- What a Claude plan includes for Fable (#2465, the desktop's claude-plan-models.ts). -->
+    <string name="plan_check">Check your plan</string>
+    <string name="plan_included_until">Included until %1$s</string>
+    <string name="plan_included">Included in your plan</string>
+    <string name="plan_capped">Up to %1$d%% of weekly usage</string>
+    <string name="plan_credits">Uses usage credits</string>
+    <string name="plan_not_in_plan">Not in your plan</string>
+    <string name="plan_seat">Depends on your seat</string>
+    <string name="plan_needs_credits">Needs usage credits</string>
+    <string name="plan_near_limit">You\'re close to your %1$s limit for this week (%2$d%% used).</string>
+    <string name="plan_allowance_spent">Your plan\'s %1$s allowance for this week is used up. From here %2$s uses your usage credits.</string>
+    <string name="plan_on_credits">On the %1$s plan, %2$s uses your usage credits for every message.</string>
 </resources>

@@ -114,6 +114,8 @@ import com.nekko.android.ui.chat.ConnectChecklistGroup
 import com.nekko.android.ui.chat.ConnectNote
 import com.nekko.android.ui.chat.ConnectUndoLine
 import com.nekko.android.ui.chat.PlaceConnector
+import com.nekko.android.ui.chat.PlanWords
+import com.nekko.android.ui.chat.planWords
 import com.nekko.protocol.PublicProvider
 import com.nekko.protocol.RelayState
 import com.nekko.protocol.Session
@@ -477,7 +479,10 @@ fun NewChatScreen(
                             }
                         },
                         limitLine = {
-                            com.nekko.android.ui.chat.ComputerLimitLine(repo, pick?.providerId, c.activeId, online, Modifier.padding(horizontal = 4.dp)) { modelsOpen = true }
+                            com.nekko.android.ui.chat.ComputerLimitLine(
+                                repo, pick?.providerId, c.activeId, online, Modifier.padding(horizontal = 4.dp),
+                                provider = c.providers.firstOrNull { it.id == pick?.providerId }, modelId = pick?.modelId,
+                            ) { modelsOpen = true }
                         },
                     )
                 }
@@ -637,7 +642,7 @@ internal fun ModelList(
             GroupTitle(stringResource(R.string.chats_starred))
             starred.forEach { (pr, m) ->
                 val k = ModelPick(pr.id, m.id)
-                ModelRow(m, detail = ProviderAccounts.shortName(pr), meta = modelMeta(pr, m), selected = k == selected) { onPick(k) }
+                ModelRow(m, detail = ProviderAccounts.shortName(pr), meta = modelMeta(pr, m), selected = k == selected, plan = planWords(pr, limits[pr.id], m.id)) { onPick(k) }
             }
         }
         ModelSections.of(shown, viewing, selected, searching = query.isNotBlank()).forEach { section ->
@@ -645,7 +650,7 @@ internal fun ModelList(
                 is ModelSection.Provider -> {
                     ProviderGroupTitle(section.group.provider)
                     ProviderLimitLines(limits[section.group.provider.id], section.group.provider.id)
-                    GroupModels(section.group, selected, onPick, onRetry, searching = query.isNotBlank())
+                    GroupModels(section.group, selected, onPick, onRetry, searching = query.isNotBlank(), limits = limits[section.group.provider.id])
                 }
                 is ModelSection.Accounts -> {
                     GroupTitle(stringResource(R.string.chats_account_family_claude))
@@ -654,7 +659,7 @@ internal fun ModelList(
                         ModelSections.switchTo(section, g, selected)?.let(onPick)
                     })
                     ProviderLimitLines(limits[section.shown.provider.id], section.shown.provider.id)
-                    GroupModels(section.shown, selected, onPick, onRetry, searching = query.isNotBlank())
+                    GroupModels(section.shown, selected, onPick, onRetry, searching = query.isNotBlank(), limits = limits[section.shown.provider.id])
                 }
             }
         }
@@ -666,7 +671,15 @@ internal fun ModelList(
 
 /** One provider's models, or why there are none yet. */
 @Composable
-private fun GroupModels(g: ModelGroup, selected: ModelPick?, onPick: (ModelPick) -> Unit, onRetry: () -> Unit, searching: Boolean = false) {
+private fun GroupModels(
+    g: ModelGroup,
+    selected: ModelPick?,
+    onPick: (ModelPick) -> Unit,
+    onRetry: () -> Unit,
+    searching: Boolean = false,
+    /** The provider's limits, for what its Claude plan says beside each model (#2465). */
+    limits: ProviderLimits? = null,
+) {
     val p = Nekko.palette
     val list = g.models
     when {
@@ -699,14 +712,14 @@ private fun GroupModels(g: ModelGroup, selected: ModelPick?, onPick: (ModelPick)
         // A search lists every id, unfolded; otherwise dated snapshots fold under the model they pin (#2950).
         searching -> list.forEach { m ->
             val k = ModelPick(g.provider.id, m.id)
-            ModelRow(m, detail = null, meta = modelMeta(g.provider, m), selected = k == selected) { onPick(k) }
+            ModelRow(m, detail = null, meta = modelMeta(g.provider, m), selected = k == selected, plan = planWords(g.provider, limits, m.id)) { onPick(k) }
         }
         else -> {
             val byId = list.associateBy { it.id }
             ModelSnapshots.fold(list.map { it.id }).forEach { fold ->
                 val main = byId.getValue(fold.main)
                 val k = ModelPick(g.provider.id, main.id)
-                ModelRow(main, detail = null, meta = modelMeta(g.provider, main), selected = k == selected) { onPick(k) }
+                ModelRow(main, detail = null, meta = modelMeta(g.provider, main), selected = k == selected, plan = planWords(g.provider, limits, main.id)) { onPick(k) }
                 if (fold.dated.isNotEmpty()) {
                     // A chosen snapshot keeps its fold open so its tick shows.
                     var open by rememberSaveable(g.provider.id, fold.main) { mutableStateOf(selected?.providerId == g.provider.id && selected.modelId in fold.dated) }
@@ -721,7 +734,7 @@ private fun GroupModels(g: ModelGroup, selected: ModelPick?, onPick: (ModelPick)
                         val m = byId.getValue(id)
                         val dk = ModelPick(g.provider.id, id)
                         Box(Modifier.padding(start = 16.dp)) {
-                            ModelRow(m, detail = null, meta = modelMeta(g.provider, m), selected = dk == selected) { onPick(dk) }
+                            ModelRow(m, detail = null, meta = modelMeta(g.provider, m), selected = dk == selected, plan = planWords(g.provider, limits, m.id)) { onPick(dk) }
                         }
                     }
                 }
@@ -868,24 +881,30 @@ private fun modelMeta(provider: PublicProvider, m: ModelInfo): String? {
 }
 
 @Composable
-private fun ModelRow(m: ModelInfo, detail: String?, meta: String? = null, selected: Boolean, onClick: () -> Unit) {
+private fun ModelRow(m: ModelInfo, detail: String?, meta: String? = null, selected: Boolean, plan: PlanWords = PlanWords(), onClick: () -> Unit) {
     val p = Nekko.palette
     Row(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
             .background(if (selected) p.accentSoft else androidx.compose.ui.graphics.Color.Transparent)
-            .clickable(role = Role.RadioButton, onClick = onClick)
+            // A model Claude Code refused for want of usage credits cannot be picked (#2465).
+            .clickable(enabled = plan.blocked == null, role = Role.RadioButton, onClick = onClick)
             .heightIn(min = 48.dp)
             .padding(horizontal = 8.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Column(Modifier.weight(1f)) {
-            Text(m.name, style = MaterialTheme.typography.bodyMedium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(m.name, style = MaterialTheme.typography.bodyMedium, color = if (plan.blocked == null) p.ink else p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
             detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
-        meta?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1) }
+        when {
+            plan.blocked != null -> Text(plan.blocked, style = MaterialTheme.typography.bodySmall, color = p.danger, maxLines = 1, modifier = Modifier.testTag("modelPicker.needsCredits.${m.id}"))
+            // In place of the context, as the desktop puts it in place of the price.
+            plan.note != null -> Text(plan.note, style = MaterialTheme.typography.bodySmall, color = p.inkSoft, maxLines = 1, modifier = Modifier.testTag("modelPicker.planNote.${m.id}"))
+            else -> meta?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1) }
+        }
         if (m.loaded) Pill(stringResource(R.string.chats_loaded), Tone.SUCCESS)
         if (selected) Icon(Icons.Outlined.Check, contentDescription = stringResource(R.string.chats_selected), tint = p.accent, modifier = Modifier.size(18.dp))
     }
