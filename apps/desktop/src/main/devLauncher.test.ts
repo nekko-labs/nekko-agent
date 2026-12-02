@@ -86,11 +86,33 @@ describe('development launcher status line', () => {
 
   it('counts the working chats by phase, and says idle with a sleeping cat when none are', async () => {
     const busy = await line({ report: { at, activity: { building: 2, verifying: 1, input: 1 } } });
-    expect(busy).toContain('( o.o ) Building 2 · Verifying 1 · 1 waiting on you');
+    expect(busy).toContain('m(●.●)m Building 2 · Verifying 1 · 1 waiting on you');
     expect(busy).toMatch(/q stop · r restart$/);
     const idle = await line({ report: { at, activity: { building: 0, verifying: 0, input: 0 } } });
-    expect(idle).toContain('( -.- ) Idle');
+    expect(idle).toContain('m(-.-)m Idle');
     expect(idle).not.toContain('Building');
+  });
+
+  it('lets the cat look around while agents work, and blink, without changing its width', async () => {
+    const report = { at, activity: { building: 1, verifying: 0 } };
+    const faces = new Set<string>();
+    for (let frame = 0; frame < 64; frame++) faces.add((await line({ frame, report })).match(/m\(.\..\)m/u)![0]);
+    expect([...faces].sort()).toEqual(['m(-.-)m', 'm(●.●)m', 'm(◐.◐)m', 'm(◑.◑)m'].sort());
+  });
+
+  it('draws the line through the terminal stream when there is one, so Windows consoles get UTF-16', async () => {
+    // @ts-expect-error plain .mjs without types
+    const { pinnedLine } = await import('../../scripts/dev-status.mjs');
+    const dir = mkdtempSync(join(tmpdir(), 'nekko-status-'));
+    const { openSync, closeSync } = await import('node:fs');
+    const fd = openSync(join(dir, 'tty'), 'a');
+    const streamed: string[] = [];
+    const pin = pinnedLine({ fd, rows: 40, columns: 100, write: (s: string) => streamed.push(s), on: () => {}, off: () => {} });
+    pin.draw(' ⠙ m(●.●)m');
+    pin.close();
+    closeSync(fd);
+    expect(streamed).toEqual(['\x1b7\x1b[40;1H\x1b[2K ⠙ m(●.●)m\x1b8']);
+    expect(readFileSync(join(dir, 'tty'), 'utf8')).not.toContain('⠙');
   });
 
   it('warns once the heartbeat stops, instead of spinning on', async () => {

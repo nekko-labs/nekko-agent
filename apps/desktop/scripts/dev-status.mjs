@@ -14,15 +14,42 @@ export const TICK_MS = 120;
 
 const SPINNER = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
 const SNORE = ['z  ', 'zz ', 'zzz'];
-// The banner's cat, awake while agents work and asleep while idle.
-const CAT_AWAKE = '( o.o )';
-const CAT_ASLEEP = '( -.- )';
-const CAT_WORRIED = '( o.O )';
 
-const plain = { dim: (s) => s, accent: (s) => s, ok: (s) => s, warn: (s) => s, bad: (s) => s, key: (s) => s };
+// Nekko on one line: paws up either side, round white eyes, a plum nose.
+// Each pose is [left eye, right eye].
+const EYES = {
+  ahead: ['●', '●'],
+  left: ['◐', '◐'],
+  right: ['◑', '◑'],
+  shut: ['-', '-'],
+  peek: ['-', '●'],
+  drowsy: ['◒', '◒'],
+  worried: ['•', '●'],
+};
+// While agents work the eyes look around, one step per frame: ahead most of
+// the time, a glance left, a glance right, a blink. 64 frames is about 8s.
+const WATCH = [
+  ...Array(22).fill('ahead'), 'shut',
+  ...Array(9).fill('ahead'), ...Array(10).fill('left'),
+  ...Array(4).fill('ahead'), ...Array(10).fill('right'),
+  ...Array(8).fill('ahead'),
+];
+const watching = (frame) => WATCH[frame % WATCH.length];
+// Asleep while idle, opening one eye for a moment every ~12s.
+const dozing = (frame) => (frame % 96 >= 88 && frame % 96 < 94 ? 'peek' : 'shut');
+
+/** The cat as coloured segments, with a trailing space. */
+const cat = (pose, c) => {
+  const [l, r] = EYES[pose];
+  return [['m(', c.accent], [l, c.eye], ['.', c.nose], [r, c.eye], [')m ', c.accent]];
+};
+
+const plain = { dim: (s) => s, accent: (s) => s, eye: (s) => s, nose: (s) => s, ok: (s) => s, warn: (s) => s, bad: (s) => s, key: (s) => s };
 const ansi = {
   dim: (s) => `\x1b[2m${s}\x1b[22m`,
   accent: (s) => `\x1b[38;5;141m${s}\x1b[39m`,
+  eye: (s) => `\x1b[97m${s}\x1b[39m`,
+  nose: (s) => `\x1b[38;5;132m${s}\x1b[39m`,
   ok: (s) => `\x1b[32m${s}\x1b[39m`,
   warn: (s) => `\x1b[33m${s}\x1b[39m`,
   bad: (s) => `\x1b[31m${s}\x1b[39m`,
@@ -55,14 +82,15 @@ export function statusLine(s) {
 
   if (s.stoppingSince != null || (fresh && report.quitting)) {
     const since = s.stoppingSince ?? report.at;
-    main = [[`${spin} `, c.warn], [`${CAT_AWAKE} `, c.accent], [`Stopping cleanly... ${secs(s.now - since)}`, (t) => t]];
+    main = [[`${spin} `, c.warn], ...cat('drowsy', c), [`Stopping cleanly... ${secs(s.now - since)}`, (t) => t]];
     hint = s.stoppingSince != null ? [['q', ' again to force']] : [];
   } else if (!report) {
-    main = [[`${spin} `, c.dim], [`${CAT_AWAKE} `, c.accent], [`Starting Nekko Agent... ${secs(s.now - s.startedAt)}`, (t) => t]];
+    main = [[`${spin} `, c.dim], ...cat(watching(s.frame), c), [`Starting Nekko Agent... ${secs(s.now - s.startedAt)}`, (t) => t]];
   } else if (!fresh) {
-    main = [['! ', c.bad], [`${CAT_WORRIED} `, c.accent], [`No word from the app for ${secs(s.now - report.at)}: it may be frozen`, c.bad]];
+    // Still eyes: frames stop with the heartbeat, so nothing here moves anyway.
+    main = [['! ', c.bad], ...cat('worried', c), [`No word from the app for ${secs(s.now - report.at)}: it may be frozen`, c.bad]];
   } else if (!report.activity) {
-    main = [[`${spin} `, c.warn], [`${CAT_AWAKE} `, c.accent], ['The engine is not answering', c.warn]];
+    main = [[`${spin} `, c.warn], ...cat('worried', c), ['The engine is not answering', c.warn]];
   } else {
     const { building = 0, verifying = 0, input = 0 } = report.activity;
     const parts = [];
@@ -70,8 +98,8 @@ export function statusLine(s) {
     if (verifying) parts.push(`Verifying ${verifying}`);
     if (input) parts.push(`${input} waiting on you`);
     main = parts.length
-      ? [[`${spin} `, c.ok], [`${CAT_AWAKE} `, c.accent], [parts.join(' · '), (t) => t]]
-      : [[`${SNORE[Math.floor(s.frame / 8) % SNORE.length]} `, c.dim], [`${CAT_ASLEEP} `, c.accent], ['Idle', c.dim]];
+      ? [[`${spin} `, c.ok], ...cat(watching(s.frame), c), [parts.join(' · '), (t) => t]]
+      : [[`${SNORE[Math.floor(s.frame / 8) % SNORE.length]} `, c.dim], ...cat(dozing(s.frame), c), ['Idle', c.dim]];
   }
   if (fresh && report.unresponsive) main.push([` · ${report.unresponsive === 1 ? 'a window is' : `${report.unresponsive} windows are`} not responding`, c.warn]);
 
@@ -95,12 +123,17 @@ export function statusLine(s) {
 /**
  * Keep one line pinned to the terminal's bottom row: a scroll region over the
  * rows above it holds the logs, so electron-vite's and the app's output (which
- * write to the same terminal directly) scroll there and never cover it. Writes
- * are synchronous so the terminal is put back even on the way out of `exit`.
- * @param {{ fd: number, rows?: number, columns?: number, on(e: 'resize', f: () => void): unknown, off(e: 'resize', f: () => void): unknown }} out
+ * write to the same terminal directly) scroll there and never cover it. The
+ * escape codes that set up and give back the terminal are written synchronously
+ * so it is put back even on the way out of `exit`. The line itself goes through
+ * the stream when there is one: a raw write to a Windows console is read in the
+ * console's code page (437, 850, ...), which turns the spinner's and the cat's
+ * UTF-8 into junk like `ΓáÖ`; the stream writes it as UTF-16.
+ * @param {{ fd: number, rows?: number, columns?: number, write?: (s: string) => unknown, on(e: 'resize', f: () => void): unknown, off(e: 'resize', f: () => void): unknown }} out
  */
 export function pinnedLine(out) {
   const write = (s) => { try { writeSync(out.fd, s); } catch { /* the terminal went away */ } };
+  const print = out.write ? (s) => { try { out.write(s); } catch { /* the terminal went away */ } } : write;
   let rows = 0;
   let last = '';
   const region = () => {
@@ -111,7 +144,7 @@ export function pinnedLine(out) {
   const onResize = () => { region(); draw(last); };
   const draw = (line) => {
     last = line;
-    if (rows >= 5) write(`\x1b7\x1b[${rows};1H\x1b[2K${line}\x1b8`);
+    if (rows >= 5) print(`\x1b7\x1b[${rows};1H\x1b[2K${line}\x1b8`);
   };
   // Make room first, so a cursor on the bottom row ends up inside the region.
   write('\n\x1b[1A');
