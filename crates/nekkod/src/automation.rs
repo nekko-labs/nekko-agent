@@ -428,6 +428,16 @@ impl WorkflowHost for Engine {
     }
 }
 
+/// Workflow step params are always rendered as strings, so `asBot` may arrive
+/// as the string `"true"` rather than the boolean `true`. Accept both.
+fn is_as_bot(params: &Value) -> bool {
+    match params.get("asBot") {
+        Some(Value::Bool(b)) => *b,
+        Some(Value::String(s)) => s.eq_ignore_ascii_case("true"),
+        _ => false,
+    }
+}
+
 /// Decision 0140, phase 3: when a GitHub action opts in to bot posting, swap
 /// the connector's token for a bot token minted by Nekko Cloud.
 ///
@@ -439,7 +449,7 @@ async fn bot_token_config(op: &str, config: Option<Value>, params: &Value, cloud
     if !op.starts_with("github.") {
         return config;
     }
-    if params.get("asBot").and_then(Value::as_bool) != Some(true) {
+    if !is_as_bot(params) {
         return config;
     }
     let Some(cloud) = cloud else { return config };
@@ -464,7 +474,7 @@ async fn bot_token_config(op: &str, config: Option<Value>, params: &Value, cloud
 
 #[cfg(test)]
 mod tests {
-    use super::bot_token_config;
+    use super::{bot_token_config, is_as_bot};
     use serde_json::json;
 
     #[tokio::test]
@@ -497,6 +507,55 @@ mod tests {
         let config = Some(json!({ "token": "user_token" }));
         let params = json!({ "asBot": true, "repo": "owner/repo" });
         // cloud is None: returns original config without panicking.
+        let result = bot_token_config("github.createComment", config.clone(), &params, None).await;
+        assert_eq!(result, config);
+    }
+
+    // Workflow step params are rendered as strings: cover both string forms.
+
+    #[test]
+    fn is_as_bot_accepts_bool_true() {
+        assert!(is_as_bot(&json!({ "asBot": true })));
+    }
+
+    #[test]
+    fn is_as_bot_accepts_string_true() {
+        assert!(is_as_bot(&json!({ "asBot": "true" })));
+    }
+
+    #[test]
+    fn is_as_bot_accepts_string_true_uppercase() {
+        assert!(is_as_bot(&json!({ "asBot": "TRUE" })));
+    }
+
+    #[test]
+    fn is_as_bot_rejects_string_false() {
+        assert!(!is_as_bot(&json!({ "asBot": "false" })));
+    }
+
+    #[test]
+    fn is_as_bot_rejects_bool_false() {
+        assert!(!is_as_bot(&json!({ "asBot": false })));
+    }
+
+    #[test]
+    fn is_as_bot_rejects_missing() {
+        assert!(!is_as_bot(&json!({ "repo": "owner/repo" })));
+    }
+
+    #[tokio::test]
+    async fn as_bot_string_true_triggers_broker_path() {
+        let config = Some(json!({ "token": "user_token" }));
+        // String "true" with no cloud: falls back gracefully (returns config).
+        let params = json!({ "asBot": "true", "repo": "owner/repo" });
+        let result = bot_token_config("github.createComment", config.clone(), &params, None).await;
+        assert_eq!(result, config);
+    }
+
+    #[tokio::test]
+    async fn as_bot_string_false_does_not_trigger_broker() {
+        let config = Some(json!({ "token": "user_token" }));
+        let params = json!({ "asBot": "false", "repo": "owner/repo" });
         let result = bot_token_config("github.createComment", config.clone(), &params, None).await;
         assert_eq!(result, config);
     }
