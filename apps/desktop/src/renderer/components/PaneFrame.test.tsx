@@ -121,7 +121,7 @@ describe('pane lifecycle controls', () => {
     state.drafts = ['session-1'];
     const { button } = frame();
     expect(button.props['aria-label']).toBe('Delete My chat');
-    expect(button.props.title).toBe(`Delete this empty chat (${WINDOW_HOTKEYS.delete})`);
+    expect(button.props.title).toBe('Delete draft');
     expect(React.Children.toArray(button.props.children).some((c) => React.isValidElement(c) && c.type === TrashIcon)).toBe(true);
     button.props.onClick();
     // Discarding asks only when unsent text is waiting; the plain delete always asks.

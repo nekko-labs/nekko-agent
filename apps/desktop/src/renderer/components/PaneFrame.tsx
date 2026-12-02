@@ -295,7 +295,7 @@ export function PaneFrame({
         </button>}
         <button
           className="flex items-center rounded-sm p-1 text-ink-faint hover:text-ink"
-          title={action === 'archive' ? `Archive this chat (${WINDOW_HOTKEYS.archive})` : action === 'delete' ? (draft ? `Delete this empty chat (${WINDOW_HOTKEYS.delete})` : `Delete this chat forever (${WINDOW_HOTKEYS.delete})`) : pane.kind === 'terminal' ? `Close terminal (${WINDOW_HOTKEYS.delete})` : closeTitle}
+          title={action === 'archive' ? `Archive this chat (${WINDOW_HOTKEYS.archive})` : action === 'delete' ? (draft ? 'Delete draft' : `Delete this chat forever (${WINDOW_HOTKEYS.delete})`) : pane.kind === 'terminal' ? `Close terminal (${WINDOW_HOTKEYS.delete})` : closeTitle}
           aria-label={`${action === 'archive' ? 'Archive' : action === 'delete' ? 'Delete' : 'Close'} ${title}`}
           onClick={action === 'archive' ? archive : action === 'delete' || pane.kind === 'terminal' ? deleteWindow : onClose}
         >
