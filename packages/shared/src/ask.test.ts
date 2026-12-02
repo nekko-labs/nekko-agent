@@ -174,3 +174,16 @@ describe('option actions (#2404)', () => {
     expect(request.questions[0]!.options[0]).toEqual({ label: 'a' });
   });
 });
+
+describe('optional question photos', () => {
+  it('exposes a reason only when explicitly requested and never requires a photo', () => {
+    const questions = [{ header: 'Scope', question: 'Which layout?', options: ['Wide', 'Narrow'] }];
+    const plain = parseAskRequest('c', { questions, photoReason: '  ' }, 1);
+    const optional = parseAskRequest('c', { questions, photoReason: '  Shows which row wraps.  ' }, 1);
+    if (!('request' in plain) || !('request' in optional)) throw Error('Expected valid questions');
+    expect(plain.request).not.toHaveProperty('photoReason');
+    expect(optional.request.photoReason).toBe('Shows which row wraps.');
+    expect(isAskComplete(optional.request, [{ questionId: 'q1', labels: ['Wide'] }])).toBe(true);
+    expect(isAskComplete(optional.request, [{ questionId: 'q1', labels: [], image: 'data:image/png;base64,iVBORw0KGgo=' }])).toBe(true);
+  });
+});
