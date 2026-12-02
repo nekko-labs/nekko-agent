@@ -91,17 +91,36 @@ impl Companions {
 
 /// The flags a `llama-server` build accepts, read from its `--help` (`probeFlags`),
 /// plus each kind of speculation its `--spec-type` lists, as `--spec-type=<kind>`
-/// (`--spec-type none,draft-simple,draft-mtp,...`).
+/// (`--spec-type none,draft-simple,draft-mtp,...`), and each mode its
+/// `--load-mode` lists below it, as `--load-mode=<mode>` (`- dio: use DirectIO ...`).
 pub fn known_flags(help: &str) -> HashSet<String> {
     let mut known: HashSet<String> =
         regex!(r"--[a-z0-9][a-z0-9-]*", "").find_iter(help).map(|m| help[m.range()].to_string()).collect();
+    let mut load_modes = false;
     for line in help.lines() {
-        if let Some(kinds) = line.trim_start().strip_prefix("--spec-type ") {
+        let trimmed = line.trim_start();
+        if let Some(kinds) = trimmed.strip_prefix("--spec-type ") {
             let kinds = kinds.split_whitespace().next().unwrap_or_default();
             known.extend(kinds.split(',').filter(|k| !k.is_empty()).map(|k| format!("--spec-type={k}")));
         }
+        if line.contains("--load-mode ") {
+            load_modes = true;
+        } else if load_modes && trimmed.starts_with("- ") {
+            if let Some((mode, _)) = trimmed[2..].split_once(':') {
+                known.insert(format!("--load-mode={}", mode.trim()));
+            }
+        } else if load_modes && line.starts_with('-') {
+            load_modes = false;
+        }
     }
     known
+}
+
+/// The share of the weights that are tables llama.cpp keeps on the CPU and reads
+/// as it goes (Gemma 4's per-layer embeddings, n-gram tables), from the library
+/// row's `weightLayout`.
+fn table_share(model: &Value) -> f64 {
+    model.pointer("/weightLayout/tableShare").and_then(Value::as_f64).filter(|s| s.is_finite()).unwrap_or(0.0)
 }
 
 /// How many multi-token-prediction (MTP) layers the model's GGUF carries
@@ -276,12 +295,31 @@ pub fn build_args(
     if defined(p, "flashAttention").is_some() {
         push(&mut args, "--flash-attn", if truthy(p, "flashAttention") { "on".into() } else { "off".into() });
     }
+    let whole_on_gpu = !explicit
+        || (defined(p, "gpuLayers").is_none_or(|g| layers > 0.0 && nekko_js::to_number(Some(g)) >= layers)
+            && ["cpuMoeLayers", "cpuFfnLayers"].iter().all(|k| defined(p, k).is_none())
+            && p.get("kvOnGpu") != Some(&Value::Bool(false)));
     let mmap_off = p.get("mmap") == Some(&Value::Bool(false));
+    // A model wholly on an NVIDIA GPU is read once, into the GPU. The default load
+    // maps the file and keeps it resident anyway; direct I/O does not: Qwen3.8-27B
+    // went from 15.6 to 1.6 GB of RAM and loaded in 4 s instead of 8 (RTX 5090,
+    // b12658, #3875). Not when the model keeps tables on the CPU (Gemma 4's
+    // per-layer embeddings, read from the mapping as it runs: direct I/O only
+    // commits them twice), and not when mmap or mlock is chosen.
+    let direct_io = cuda
+        && whole_on_gpu
+        && table_share(model) == 0.0
+        && defined(p, "mmap").is_none()
+        && !truthy(p, "mlock")
+        && defined(p, "lazyTables").is_none()
+        && supports("--load-mode=dio");
     if supports("--load-mode") {
         let mode = if mmap_off {
             Some("none")
         } else if truthy(p, "mlock") {
             Some("mmap+mlock")
+        } else if direct_io {
+            Some("dio")
         } else {
             None
         };
@@ -327,10 +365,6 @@ pub fn build_args(
     // decode 71 -> 114 tok/s on Qwen3.8-27B, RTX 5090, b12658 (#3825). CUDA only so
     // far, with the whole model on the GPU (its draft context needs about a
     // gigabyte more), and never beside a draft model.
-    let whole_on_gpu = !explicit
-        || (defined(p, "gpuLayers").is_none_or(|g| layers > 0.0 && nekko_js::to_number(Some(g)) >= layers)
-            && ["cpuMoeLayers", "cpuFfnLayers"].iter().all(|k| defined(p, k).is_none())
-            && p.get("kvOnGpu") != Some(&Value::Bool(false)));
     let mtp = cuda
         && whole_on_gpu
         && mtp_layers(model) >= 1.0
@@ -357,6 +391,23 @@ pub fn build_args(
     args
 }
 
+/// The most a reply may run when a request names no limit, for servers whose
+/// own default would cut replies short (`mlx_lm.server` 512 tokens,
+/// `mlx_vlm.server` 2048): the load's context, else the model's, else 128K.
+/// No reply outgrows its context, so in practice this is no limit (llama.cpp's
+/// own default is none).
+pub fn output_ceiling(model: &Value, params: &Value) -> u64 {
+    params
+        .get("contextTokens")
+        .and_then(Value::as_f64)
+        .or_else(|| model.get("maxContext").and_then(Value::as_f64))
+        .filter(|n| n.is_finite() && *n >= 1.0)
+        .map_or(DEFAULT_OUTPUT_CEILING, |n| n as u64)
+}
+
+/// [`output_ceiling`] when neither the load nor the model names a context.
+const DEFAULT_OUTPUT_CEILING: u64 = 131_072;
+
 /// `mlx_lm.server`'s arguments for one load (`mlxArgs`).
 pub fn mlx_args(model: &Value, port: &str, params: &Value, draft: Option<&str>) -> Vec<String> {
     let mut args = vec![
@@ -366,6 +417,8 @@ pub fn mlx_args(model: &Value, port: &str, params: &Value, draft: Option<&str>) 
         "127.0.0.1".into(),
         "--port".into(),
         port.to_string(),
+        "--max-tokens".into(),
+        output_ceiling(model, params).to_string(),
     ];
     if let Some(d) = draft.filter(|d| !d.is_empty())
         && params.get("speculative") != Some(&Value::Bool(false))
@@ -407,10 +460,11 @@ pub fn airllm_compression(params: &Value) -> &'static str {
 
 /// `mlx_vlm.server` (mlx-vlm 0.8.1): DFlash2 uses the DFlash round loop,
 /// and the draft config supplies the block size (not MLX-LM's token count).
-pub(crate) fn mlx_dflash2_args(target: &str, port: &str, draft: &str) -> Vec<String> {
+pub(crate) fn mlx_dflash2_args(target: &str, port: &str, draft: &str, max_tokens: u64) -> Vec<String> {
     ["--model", target, "--host", "127.0.0.1", "--port", port, "--draft-model", draft, "--draft-kind", "dflash"]
         .into_iter()
         .map(str::to_string)
+        .chain(["--max-tokens".into(), max_tokens.to_string()])
         .collect()
 }
 
