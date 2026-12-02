@@ -15,8 +15,13 @@ from collections import defaultdict
 from pathlib import Path
 
 RUNTIME_LABEL = {"nekko": "Nekko engine", "ollama": "Ollama", "lmstudio": "LM Studio", "llama-server": "llama-server (ref)",
-                 "llama-server-mtp": "llama-server + MTP draft (what-if)", "vllm": "vLLM (4-bit safetensors)"}
-HARNESS_LABEL = {"nekko": "Nekko Agent", "openclaw": "OpenClaw", "dsh": "DeepSeek Harness"}
+                 "llama-server-mtp": "llama-server + MTP draft (what-if)", "vllm": "vLLM (4-bit safetensors)",
+                 "vllm-mtp": "vLLM + MTP (4-bit safetensors)", "nekko-opt": "Nekko engine, optimized flags",
+                 "nekko-matched": "Nekko engine, others' settings", "nekko-dflash2": "Nekko engine + DFlash 2",
+                 "basalt": "Basalt (NVFP4 pack, what-if)", "flyx": "flyx (what-if)",
+                 "flyx-dflash2": "flyx + DFlash 2 (what-if)", "flyx-dspine": "flyx + DSpine (what-if)"}
+HARNESS_LABEL = {"nekko": "Nekko Agent", "openclaw": "OpenClaw", "openclaw-native": "OpenClaw (native Ollama API)",
+                 "dsh": "DeepSeek Harness"}
 
 
 def f(x, nd=1):
