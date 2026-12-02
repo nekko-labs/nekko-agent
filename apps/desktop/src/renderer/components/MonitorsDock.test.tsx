@@ -246,9 +246,11 @@ describe('wall dock presentation', () => {
       { id: 'or', kind: 'openrouter' as const, label: 'OpenRouter', baseUrl: '', enabled: true },
     ];
     const html = renderToStaticMarkup(<MonitorsDock state={state} setState={vi.fn()} tasks={[]} running={new Set()} now={0} sessions={[]} providers={providers} usage={null} onOpenChat={vi.fn()} onOpenModels={vi.fn()} />);
-    expect(html).toContain('<div class="monitors-dock__provider-head"><span class="provider-mark provider-mark-tile"');
-    expect(html).toContain('src="./providers/openai.svg"');
-    expect(html).toContain('src="./providers/openrouter.svg"');
+    // The bare logo, not a brand-coloured tile.
+    expect(html).toContain('<div class="monitors-dock__provider-head"><span class="provider-mark-inline"');
+    expect(html).not.toContain('provider-mark-tile');
+    expect(html).toContain('data-provider-mark="openai"');
+    expect(html).toContain('data-provider-mark="openrouter"');
   });
 });
 
