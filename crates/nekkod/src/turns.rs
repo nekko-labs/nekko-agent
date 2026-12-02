@@ -2288,7 +2288,9 @@ impl Turns {
                 model = init.model.or(model.take());
             }
             Mapped::PlanUsage(event) => {
-                self.harness.note_plan_usage(str_at(provider, "id").unwrap_or_default(), &event)
+                // The model Claude Code started on, else the one the chat asked for.
+                let chat_model = model.as_deref().or_else(|| opts.get("modelId").and_then(Value::as_str));
+                self.harness.note_plan_usage(str_at(provider, "id").unwrap_or_default(), chat_model, &event)
             }
             Mapped::Plan(call) => {
                 let mut s = lock(session);

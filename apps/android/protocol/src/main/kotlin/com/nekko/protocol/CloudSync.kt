@@ -97,7 +97,7 @@ class CloudSync(
     )
 
     data class Message(val role: String, val text: String)
-    data class Chat(val id: String, val title: String, val updatedAt: Double, val messages: List<Message>)
+    data class Chat(val id: String, val title: String, val updatedAt: Double, val messages: List<Message>, val pinned: Boolean = false)
 
     /** What the screens show. */
     data class View(
@@ -132,6 +132,8 @@ class CloudSync(
         val cursor: Long = 0,
         val revisions: Map<String, Long> = emptyMap(),
         val waiting: Boolean = false,
+        /** Other devices' pin decisions: deviceId → JSON of { chatId: { pinned: Bool, at: Double } }. Applied after each pull (decision 0139). */
+        val devicePins: Map<String, String> = emptyMap(),
     )
 
     private val api = api.trimEnd('/')
@@ -530,6 +532,7 @@ class CloudSync(
                 if (page.bool("more") != true || objects.isEmpty()) return true
             }
         } finally {
+            applyMergedPins(byId)
             chats = byId.values.sortedByDescending { it.updatedAt }
             if (reachDirty) {
                 reachDirty = false
@@ -584,9 +587,45 @@ class CloudSync(
                 reachRecords = if (r.deleted) reachRecords - r.deviceId else reachRecords + (r.deviceId to plain.toString(Charsets.UTF_8))
                 reachDirty = true
             }
+            "pins" -> {
+                // Per-device pins record (decision 0139): store other devices' pin decisions for LWW merge in pull.
+                val plain = runCatching { SyncCrypto.openRecord(kr, accountId, kid, collection, oid, rev, blob) }.getOrNull() ?: return
+                val v = runCatching { json.parseToJsonElement(plain.toString(Charsets.UTF_8)) as? JsonObject }.getOrNull() ?: return
+                if (v.long("v") != 1L) return
+                val deviceId = v.str("deviceId")?.takeIf { it.isNotEmpty() } ?: return
+                if (runCatching { SyncCrypto.objectId(kr, "pins", "pins-$deviceId") }.getOrNull() != oid) return
+                // Skip own device's pins record — built from summaries on the computer side.
+                if (deviceId == state.deviceId) return
+                val pinsVal = v["pins"] as? JsonObject ?: return
+                state = state.copy(devicePins = state.devicePins + (deviceId to pinsVal.toString()))
+            }
             else -> return
         }
         state = state.copy(revisions = state.revisions + (oid to rev))
+    }
+
+    /** Merge every device's pins record last-writer-wins (newest `at`; larger deviceId on a tie) and apply the
+     *  winning `pinned` value to chats that exist in [byId] (decision 0139). */
+    private fun applyMergedPins(byId: MutableMap<String, Chat>) {
+        if (state.devicePins.isEmpty()) return
+        data class PinWinner(val pinned: Boolean, val at: Double, val deviceId: String)
+        val merged = mutableMapOf<String, PinWinner>()
+        for ((deviceId, pinJson) in state.devicePins) {
+            val entries = runCatching { json.parseToJsonElement(pinJson) as? JsonObject }.getOrNull() ?: continue
+            for ((chatId, entry) in entries) {
+                val e = entry as? JsonObject ?: continue
+                val pinned = e.bool("pinned") ?: continue
+                val at = (e["at"] as? JsonPrimitive)?.doubleOrNull ?: continue
+                val cur = merged[chatId]
+                if (cur == null || at > cur.at || (at == cur.at && deviceId > cur.deviceId)) {
+                    merged[chatId] = PinWinner(pinned, at, deviceId)
+                }
+            }
+        }
+        for ((chatId, m) in merged) {
+            val c = byId[chatId] ?: continue
+            if (c.pinned != m.pinned) byId[chatId] = c.copy(pinned = m.pinned)
+        }
     }
 
     // ---- The account record ----
@@ -876,13 +915,13 @@ class CloudSync(
                 val text = o.str("content") ?: o.str("text") ?: ""
                 if (text.isEmpty()) null else Message(o.str("role") ?: "assistant", text)
             }
-            return Chat(c.str("id").orEmpty(), c.str("title") ?: "Chat", (c["updatedAt"] as? JsonPrimitive)?.doubleOrNull ?: 0.0, messages)
+            return Chat(c.str("id").orEmpty(), c.str("title") ?: "Chat", (c["updatedAt"] as? JsonPrimitive)?.doubleOrNull ?: 0.0, messages, c.bool("pinned") ?: false)
         }
 
         internal fun encodeChats(chats: List<Chat>): String = buildJsonArray {
             chats.forEach { c ->
                 add(buildJsonObject {
-                    put("id", c.id); put("title", c.title); put("updatedAt", c.updatedAt)
+                    put("id", c.id); put("title", c.title); put("updatedAt", c.updatedAt); put("pinned", c.pinned)
                     put("messages", buildJsonArray { c.messages.forEach { m -> add(buildJsonObject { put("role", m.role); put("content", m.text) }) } })
                 })
             }
