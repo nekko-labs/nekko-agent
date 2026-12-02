@@ -44,6 +44,9 @@ MODELS = {
         # block drafter is a separate file.
         "mtp_in_gguf": True,
         "draft_file": "Qwen3.8-27B-DFlash2-Q4_K_M.gguf",
+        # The same drafter as Nekko's library sees it (hard-linked into LM Studio's folder),
+        # for `nekko-dflash2`: Nekko's own draft-model option.
+        "nekko_draft_id": "lmstudio/z-lab/Qwen3.8-27B-DFlash2-GGUF/Qwen3.8-27B-DFlash2-Q4_K_M",
         "draft_kinds": ["draft-dflash", "draft-dflash2"],
         "draft_ns": (7, 12),
         # vLLM's own MTP drafting reads the AWQ checkpoint's MTP weights (kept in BF16).
@@ -284,6 +287,10 @@ def opt_choice(model: str) -> dict | None:
 def load_nekko(model: str, variant: str = "nekko") -> Endpoint:
     m = MODELS[model]
     preset = NEKKO_PRESETS.get(variant)
+    if variant == "nekko-dflash2":
+        if not m.get("nekko_draft_id"):
+            raise RuntimeError(f"no DFlash2 drafter set up for {model}")
+        preset = {"draftModelId": m["nekko_draft_id"]}
     if preset is None:
         choice = opt_choice(model)
         if choice is None:
@@ -443,6 +450,7 @@ def load_vllm(model: str, spec: bool = False) -> Endpoint:
 
 LOADERS = {"nekko": load_nekko, "nekko-matched": lambda m: load_nekko(m, "nekko-matched"),
            "nekko-opt": lambda m: load_nekko(m, "nekko-opt"),
+           "nekko-dflash2": lambda m: load_nekko(m, "nekko-dflash2"),
            "ollama": load_ollama, "lmstudio": load_lmstudio, "llama-server": load_llama_server,
            "llama-server-mtp": load_llama_server_mtp, "vllm": load_vllm, "vllm-mtp": lambda m: load_vllm(m, True),
            "basalt": load_basalt}
@@ -451,6 +459,7 @@ LOADERS = {"nekko": load_nekko, "nekko-matched": lambda m: load_nekko(m, "nekko-
 RUNTIME_URLS = {"nekko": f"http://127.0.0.1:{NEKKO_ENGINE_PORT}/v1",
                 "nekko-matched": f"http://127.0.0.1:{NEKKO_ENGINE_PORT}/v1",
                 "nekko-opt": f"http://127.0.0.1:{NEKKO_ENGINE_PORT}/v1",
+                "nekko-dflash2": f"http://127.0.0.1:{NEKKO_ENGINE_PORT}/v1",
                 "ollama": "http://127.0.0.1:11434/v1", "lmstudio": f"http://127.0.0.1:{LMSTUDIO_PORT}/v1",
                 "llama-server": f"http://127.0.0.1:{LLAMA_SERVER_PORT}/v1",
                 "llama-server-mtp": f"http://127.0.0.1:{LLAMA_SERVER_PORT}/v1",
