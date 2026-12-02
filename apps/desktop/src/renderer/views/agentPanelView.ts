@@ -119,11 +119,12 @@ export function isDefaultView(view: AgentPanelView): boolean {
 }
 
 /**
- * Cards keep their dragged order only when they sit in their projects in
- * manual order; anywhere else a drop would write an order nobody can see.
+ * Cards can be dragged into order whenever the sort is Manual, in any grouping:
+ * by project the order is saved per project, elsewhere in the panel's own order
+ * (panelOrder.ts). Any other sort decides the order itself.
  */
 export function canReorder(view: AgentPanelView): boolean {
-  return view.groupBy === 'project' && view.sortBy === 'manual';
+  return view.sortBy === 'manual';
 }
 
 /**
