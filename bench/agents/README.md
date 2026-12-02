@@ -162,3 +162,27 @@ flyx + DSpine.
 
 On the small model Nekko Agent is still the quickest but finishes the fewest tasks: it often
 stops early (a rename left in some files, no `report.json`). Tracked in #3981.
+
+**Runtimes, 2026-12-03** (llama-benchy tg128, and the fixed prompt's decode, tok/s):
+
+| Runtime | Qwen3.8-27B tg128 | Qwen fixed prompt | Gemma 4 E4B QAT tg128 | Gemma fixed prompt |
+| --- | ---: | ---: | ---: | ---: |
+| Nekko engine | 118.7 | 149.0 | 230.2 | 327.6 |
+| Nekko engine + DFlash 2 | 123.6 | 271.2 | | |
+| Nekko engine, optimized flags | 131.6 | 188.7 | 319.1 | 508.4 |
+| Ollama | 74.1 | 75.2 | 239.6 | 257.2 |
+| LM Studio | 110.3 | 129.0 | 208.1 | 216.4 |
+| llama-server (ref) | 73.9 | 74.7 | 240.2 | 258.9 |
+| vLLM (4-bit safetensors) | 71.7 | 72.6 | 186.5 | 193.6 |
+| Basalt (what-if) | 180.0 | 212.3 | | |
+| flyx (what-if) | 155.6 | 189.7 | | |
+| flyx + DFlash 2 (what-if) | 168.9 | 182.4 | | |
+| flyx + DSpine (what-if) | 129.4 | 187.7 | | |
+
+Runs: [Qwen](../runs/20261202T220346Z-alex-runtimes-dspine-qwen3.8-27b) (stopped after vLLM, see below),
+[Qwen, the rest](../runs/20261202T224257Z-alex-runtimes-dspine-rest-qwen3.8-27b) (llama-server again as
+the reference: 74.5 against 73.9) and [Gemma](../runs/20261202T222938Z-alex-runtimes-harnesses-gemma-4-e4b-qat).
+llama-benchy's prompt-processing figures for Basalt and flyx are not comparable (hundreds of
+thousands to millions of tok/s): both reuse the repeated prompt from their cache. The first Qwen
+run stopped at Basalt, which left a llama-benchy figure empty; `runtime_bench.py` now records that
+as missing instead of crashing.
