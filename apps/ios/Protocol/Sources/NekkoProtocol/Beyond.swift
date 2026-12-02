@@ -400,6 +400,18 @@ public struct ProviderLimits: Equatable, Sendable {
         return needsCredits.contains { id.contains($0.lowercased()) }
     }
 
+    /// The spent window that blocks this model, as the desktop's `resolveModelAvailability`: limited and
+    /// covering it (an account-wide window covers every model, a `model` window its family), the one
+    /// that frees up first.
+    public func spentWindow(_ modelId: String) -> Window? {
+        let id = modelId.lowercased()
+        return windows
+            .filter { w in
+                w.limited && (w.scope != "model" || (w.modelFamily.map { id.contains($0.lowercased()) } ?? false))
+            }
+            .min { ($0.resetAt.flatMap { $0 > 0 ? $0 : nil } ?? .max) < ($1.resetAt.flatMap { $0 > 0 ? $0 : nil } ?? .max) }
+    }
+
     public static func from(_ v: JSONValue?) -> ProviderLimits? {
         guard let v, v.object != nil else { return nil }
         let windows: [Window] = (v["windows"]?.array ?? []).compactMap { w in

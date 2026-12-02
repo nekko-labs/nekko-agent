@@ -86,6 +86,34 @@ public enum ClaudePlanNotice: Equatable, Sendable {
     }
 }
 
+/// How a model's picker row reads from a provider's live limits (the desktop's `modelRowState`).
+public enum ModelRowState: Equatable, Sendable {
+    case ready
+    /// A spent window covers the model: "Limit reached", not pickable.
+    case limitReached(ProviderLimits.Window)
+    /// Claude Code refused the family for want of usage credits: "Needs usage credits", not pickable.
+    case needsCredits
+    /// Its own window is spent but the plan runs it on credits: "Uses usage credits", still pickable.
+    case onCredits(ClaudePlanNotice)
+
+    /// The desktop's name for the state.
+    public var name: String {
+        switch self {
+        case .ready: "ready"
+        case .limitReached: "limit-reached"
+        case .needsCredits: "needs-credits"
+        case .onCredits: "on-credits"
+        }
+    }
+
+    public var blocked: Bool {
+        switch self {
+        case .limitReached, .needsCredits: true
+        case .ready, .onCredits: false
+        }
+    }
+}
+
 public enum ClaudePlan {
     private static let planPage = "https://support.claude.com/en/articles/15424964-claude-fable-models-on-your-plan"
     private static let launchOffer52 = "https://support.claude.com/en/articles/17506494-claude-fable-5-2-launch-offers"
@@ -179,5 +207,19 @@ public enum ClaudePlan {
             return .planOnCredits(family: name, plan: displayName(plan.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()))
         }
         return nil
+    }
+
+    /// The live-limits half of a picker row (#2465), the desktop's `modelRowState`. `plan` is a Claude
+    /// plan login's plan, else nil: only a plan login's spent window can run on credits.
+    public static func rowState(modelId: String, plan: String?, limits: ProviderLimits?, now: Int64) -> ModelRowState {
+        guard let limits else { return .ready }
+        if let spent = limits.spentWindow(modelId) {
+            if let plan, !plan.isEmpty, limits.creditsAvailable,
+               let n = notice(modelId: modelId, plan: plan, limits: limits, now: now), n.kind == "on-credits" {
+                return .onCredits(n)
+            }
+            return .limitReached(spent)
+        }
+        return limits.needsCredits(modelId) ? .needsCredits : .ready
     }
 }

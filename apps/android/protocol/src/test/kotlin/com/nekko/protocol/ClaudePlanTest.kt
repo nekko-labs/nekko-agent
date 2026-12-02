@@ -56,6 +56,7 @@ class ClaudePlanTest {
             assertEquals(name, c.s("access"), ClaudePlan.note(model, c.s("plan"), now)?.access)
             assertEquals(name, c.s("notice"), ClaudePlan.notice(model, c.s("plan"), limits, now)?.kind)
             assertEquals(name, (c["needsCredits"] as JsonPrimitive).booleanOrNull, limits?.needsCredits(model) ?: false)
+            assertEquals(name, c.s("row"), ClaudePlan.rowState(model, c.s("plan"), limits, now).name)
         }
     }
 

@@ -1,7 +1,7 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { describe, expect, it } from 'vitest';
-import { CLAUDE_PLAN_RULES, PLAN_RULE_STALE_DAYS, claudePlanNote, claudePlanUsageNotice } from './claude-plan-models.js';
+import { CLAUDE_PLAN_RULES, PLAN_RULE_STALE_DAYS, claudePlanNote, claudePlanUsageNotice, modelRowState } from './claude-plan-models.js';
 import type { LimitWindow, SubscriptionLimits } from './limits.js';
 import { needsCredits } from './model-availability.js';
 import { phoneLimitsView } from './phone-views.js';
@@ -23,6 +23,7 @@ interface Case {
   notice: string | null;
   noticeText: string | null;
   needsCredits: boolean;
+  row: string;
 }
 
 // The fixture Swift (NekkoProtocol) and Kotlin (protocol) run too.
@@ -59,6 +60,7 @@ describe('claude-plan-models fixture', () => {
     expect(notice?.kind ?? null).toBe(c.notice);
     expect(notice?.text ?? null).toBe(c.noticeText);
     expect(needsCredits(c.modelId, limits)).toBe(c.needsCredits);
+    expect(modelRowState({ modelId: c.modelId, subscriptionType: c.plan, limits, now })).toBe(c.row);
   });
 
   it('matches what the phone limits view sends', () => {
