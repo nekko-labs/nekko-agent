@@ -1632,14 +1632,20 @@ impl Cloud {
             }
             // Pictures chats here are still waiting for; one that fails waits for the next pass.
             let _ = self.fetch_wanted_pictures(token).await;
+            // Merge all pulled pins records and apply the result to chat files (decision 0138).
+            if let Err(err) = self.apply_merged_pins() {
+                eprintln!("nekkod: apply_merged_pins: {err}");
+            }
             self.prove(token, self.key_id()).await?;
             let chats_again = self.push(token).await?;
             let library_again = self.push_library(token).await?;
+            // This device's pins record; a failure waits for the next pass.
+            let pins_again = self.push_pins(token).await.unwrap_or(false);
             // How this computer is reached (decision 0128); a failure waits for the next pass.
             if let Err(err) = self.push_reach(token).await {
                 eprintln!("nekkod: {err}");
             }
-            if !chats_again && !library_again {
+            if !chats_again && !library_again && !pins_again {
                 return Ok(());
             }
         }
@@ -1900,6 +1906,7 @@ impl Cloud {
             }
             records::PICTURE => self.apply_picture(&keyring, account_id, kid, oid, rev, blob, seen_before)?,
             LIBRARY => self.apply_library(&keyring, account_id, kid, oid, rev, blob)?,
+            records::PINS => self.apply_pins(&keyring, account_id, kid, oid, rev, blob)?,
             _ => {}
         }
         Ok(())
@@ -2043,6 +2050,194 @@ impl Cloud {
                 s.library_remote.remove(oid);
             }),
         }
+    }
+
+    /// A per-device pins record (decision 0138): store the other device's pin decisions so they
+    /// can be merged after the pull completes. This device's own record is ignored (we read pins
+    /// from local chat files). The record must hash to its declared object id.
+    fn apply_pins(
+        &self,
+        keyring: &Keyring,
+        account_id: &str,
+        kid: u32,
+        oid: &str,
+        rev: u64,
+        blob: &str,
+    ) -> Result<(), String> {
+        let Ok(plain) = open_record(keyring, account_id, kid, records::PINS, oid, rev, blob) else {
+            return Ok(());
+        };
+        let Some(rec) = records::parse_pins(&plain) else { return Ok(()) };
+        if object_id(keyring, records::PINS, &records::pins_local_id(&rec.device_id)).as_deref() != Ok(oid) {
+            return Ok(());
+        }
+        let me = lock(&self.state).device_id.clone().unwrap_or_default();
+        self.edit(|s| {
+            s.revisions.insert(oid.into(), rev);
+            if rec.device_id != me {
+                let entries = rec
+                    .entries
+                    .iter()
+                    .map(|(k, e)| (k.clone(), state::PinsEntry { pinned: e.pinned, at: e.at }))
+                    .collect();
+                s.device_pins.insert(rec.device_id.clone(), entries);
+            }
+        })
+    }
+
+    /// After a pull, merge every device's pins records (LWW per chat id) and apply the
+    /// result to local chat files. Own chats get their `pinned` and `pinChangedAt` updated via
+    /// `apply_synced_pin` (which also bumps `updatedAt` so the updated chat record is pushed).
+    /// Foreign copies are updated in-place via `put_synced` to avoid pushing them.
+    fn apply_merged_pins(&self) -> Result<(), String> {
+        let st = lock(&self.state).clone();
+        let me = st.device_id.clone().unwrap_or_default();
+        if me.is_empty() || !lock(&self.state).kind_on("chats") {
+            return Ok(());
+        }
+        // Build this device's current pins from chat file summaries.
+        let summaries = self.sessions.summaries();
+        let my_pins: Vec<records::PinsRecord> = {
+            let mut entries = std::collections::BTreeMap::new();
+            for s in &summaries {
+                let Some(id) = s["id"].as_str() else { continue };
+                if let (Some(pinned), Some(at)) = (
+                    s["pinned"].as_bool(),
+                    s["pinChangedAt"].as_f64().filter(|&v| v > 0.0),
+                ) {
+                    entries.insert(id.to_string(), records::PinsEntry { pinned, at });
+                }
+            }
+            vec![records::PinsRecord { device_id: me.clone(), entries }]
+        };
+        // Other devices' pins from state.
+        let other_pins: Vec<records::PinsRecord> = st
+            .device_pins
+            .iter()
+            .map(|(dev_id, entries)| records::PinsRecord {
+                device_id: dev_id.clone(),
+                entries: entries.iter().map(|(k, e)| (k.clone(), records::PinsEntry { pinned: e.pinned, at: e.at })).collect(),
+            })
+            .collect();
+        let all_refs: Vec<&records::PinsRecord> = my_pins.iter().chain(other_pins.iter()).collect();
+        let merged = records::merge_pins(&all_refs);
+        // The chats that have been tombstoned here: don't apply pins to deleted chats.
+        let tombstoned: std::collections::BTreeSet<&str> =
+            st.chats.iter().filter(|(_, k)| k.deleted).map(|(id, _)| id.as_str()).collect();
+        for (chat_id, (entry, _winning_dev)) in &merged {
+            if tombstoned.contains(chat_id.as_str()) {
+                continue;
+            }
+            let Some(chat) = self.sessions.get(chat_id) else { continue };
+            let cur_pinned = chat["pinned"].as_bool().unwrap_or(false);
+            let cur_at = chat["pinChangedAt"].as_f64().unwrap_or(0.0);
+            if cur_pinned == entry.pinned && (cur_at - entry.at).abs() < 1.0 {
+                continue; // already matches; no write needed
+            }
+            let is_foreign = records::home_of(&chat).is_some_and(|h| h != me);
+            if is_foreign {
+                // Foreign copies are read-only: update pin in place without bumping updatedAt.
+                let mut updated = chat.clone();
+                if let Some(o) = updated.as_object_mut() {
+                    o.insert("pinned".into(), serde_json::json!(entry.pinned));
+                    o.insert("pinChangedAt".into(), serde_json::json!(entry.at));
+                }
+                let _ = self.sessions.put_synced(&updated);
+            } else {
+                // Own chats: bump updatedAt so the updated chat record is pushed, carrying the
+                // merged pin to devices that read only chat records (phones, pre-pins builds).
+                let _ = self.sessions.apply_synced_pin(chat_id, entry.pinned, entry.at);
+            }
+        }
+        Ok(())
+    }
+
+    /// Push this device's pins record when it changed or the key epoch did (decision 0138).
+    /// Like reach, this device is the only writer of its own pins record.
+    async fn push_pins(&self, token: &str) -> Result<bool, String> {
+        if !lock(&self.state).kind_on("chats") {
+            return Ok(false);
+        }
+        let key_id = self.key_id();
+        let keyring = self.keyring(key_id).ok_or("This device has no sync keys.")?;
+        let account_id = self.account_id()?;
+        let me = {
+            let s = lock(&self.state);
+            s.device_id.clone().unwrap_or_default()
+        };
+        if me.is_empty() {
+            return Ok(false);
+        }
+        // Build the pins content from all chats that have a pinChangedAt timestamp.
+        let summaries = self.sessions.summaries();
+        let tombstoned: std::collections::BTreeSet<String> = {
+            let s = lock(&self.state);
+            s.chats.iter().filter(|(_, k)| k.deleted).map(|(id, _)| id.clone()).collect()
+        };
+        let mut entries = std::collections::BTreeMap::new();
+        for s in &summaries {
+            let Some(id) = s["id"].as_str() else { continue };
+            if tombstoned.contains(id) {
+                continue;
+            }
+            if let (Some(pinned), Some(at)) = (s["pinned"].as_bool(), s["pinChangedAt"].as_f64().filter(|&v| v > 0.0)) {
+                entries.insert(id.to_string(), records::PinsEntry { pinned, at });
+            }
+        }
+        let plain = records::pins_plaintext(&me, &entries);
+        let now_digest = records::digest(&plain);
+        {
+            let s = lock(&self.state);
+            if s.pins.as_ref().is_some_and(|p| p.digest == now_digest && p.key_id == key_id) {
+                return Ok(false); // unchanged
+            }
+            // Skip the first push of an empty record: other devices treat an absent pins record
+            // as "no pins from this device", which is semantically identical. We push as soon as
+            // at least one chat has an explicit pinChangedAt (a user pin or unpin action).
+            if entries.is_empty() && s.pins.is_none() {
+                return Ok(false);
+            }
+        }
+        let local_id = records::pins_local_id(&me);
+        let oid = object_id(&keyring, records::PINS, &local_id).map_err(|e| e.to_string())?;
+        let mut seen = lock(&self.state).revisions.get(&oid).copied().unwrap_or(0);
+        let mut again = false;
+        for _ in 0..4 {
+            let revision = seen + 1;
+            let blob = seal_record(&keyring, &account_id, key_id, records::PINS, &oid, revision, &plain)
+                .map_err(|e| e.to_string())?;
+            let obj = serde_json::json!({ "collection": records::PINS, "objectId": oid, "revision": revision, "keyId": key_id, "blob": blob });
+            let res = self
+                .api
+                .send(token, reqwest::Method::POST, "/v1/sync/push", Some(serde_json::json!({ "objects": [obj] })))
+                .await
+                .map_err(e)?;
+            match res["results"][0]["status"].as_str() {
+                Some("ok") => {
+                    self.edit(|s| {
+                        s.revisions.insert(oid.clone(), revision);
+                        s.pins = Some(state::PinsSynced { digest: now_digest.clone(), key_id });
+                    })?;
+                    break;
+                }
+                Some("conflict") => {
+                    seen = seen.max(res["results"][0]["revision"].as_u64().unwrap_or(revision));
+                }
+                Some("stale-key") => {
+                    again = true;
+                    break;
+                }
+                _ => {
+                    // Unexpected server response (e.g. a stub in tests or an older Nekko Cloud):
+                    // record the digest so the same record isn't re-pushed on every pass.
+                    let _ = self.edit(|s| {
+                        s.pins = Some(state::PinsSynced { digest: now_digest.clone(), key_id });
+                    });
+                    break;
+                }
+            }
+        }
+        Ok(again)
     }
 
     /// Push what changed here, and anything last written under an older
