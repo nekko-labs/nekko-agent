@@ -4,6 +4,7 @@ import { authenticate, type Caller, type Plan } from "./auth.js";
 import { page } from "./confirmations.js";
 import type { Db } from "./db.js";
 import { featuresFor, type Features } from "./features.js";
+import { BILLING, checkoutForm, lookupOffer, trialDays, type Applied, type Interval } from "./offers.js";
 
 /**
  * Plans and billing on Stripe (issue #2724). Checkout starts a subscription,
@@ -18,6 +19,8 @@ export interface StripeConfig {
   webhookSecret: string;
   /** Stripe price id per paid plan; a plan without one can't be bought here. */
   prices: Partial<Record<Exclude<Plan, "free">, string>>;
+  /** Stripe price id of the yearly price per paid plan (Pro: $180 a year). */
+  yearly?: Partial<Record<Exclude<Plan, "free">, string>>;
   fetch?: typeof fetch;
 }
 
@@ -82,8 +85,8 @@ const RANK: Record<Plan, number> = { free: 0, pro: 1, team: 2 };
 interface Subscription { status: string; items: { data: { price: { id: string } }[] } }
 
 /** The plan a customer's subscriptions pay for right now. */
-export function planFromSubscriptions(subs: Subscription[], prices: StripeConfig["prices"]): Plan {
-  const byPrice = new Map(Object.entries(prices).map(([plan, price]) => [price, plan as Plan]));
+export function planFromSubscriptions(subs: Subscription[], prices: StripeConfig["prices"], yearly: StripeConfig["yearly"] = {}): Plan {
+  const byPrice = new Map([...Object.entries(prices), ...Object.entries(yearly)].map(([plan, price]) => [price, plan as Plan]));
   let best: Plan = "free";
   for (const s of subs) {
     if (!PAYING.has(s.status)) continue;
@@ -101,7 +104,7 @@ export function planFromSubscriptions(subs: Subscription[], prices: StripeConfig
  */
 export async function syncCustomer(db: Db, stripe: Stripe, customerId: string): Promise<Plan> {
   const list = await stripe.call<{ data: Subscription[] }>("GET", "/v1/subscriptions", { customer: customerId, status: "all", limit: "20" });
-  const plan = planFromSubscriptions(list.data, stripe.cfg.prices);
+  const plan = planFromSubscriptions(list.data, stripe.cfg.prices, stripe.cfg.yearly);
   await db.query("update users set plan = $1, updated_at = now() where stripe_customer_id = $2", [plan, customerId]);
   return plan;
 }
@@ -140,6 +143,14 @@ export function registerBilling(app: FastifyInstance, db: Db, stripe: Stripe, f:
     return again.rows[0].stripe_customer_id;
   }
 
+  /** What a code carried from a discount link or typed in the app is worth. Referral codes arrive with referrals.ts. */
+  async function resolveCode(raw: unknown, _userId: string): Promise<{ status: "none" | "applied" | "unknown" | "inactive" | "expired"; applied?: Applied }> {
+    if (raw === undefined || raw === null || raw === "") return { status: "none" };
+    const hit = lookupOffer(raw);
+    if (hit.status === "ok") return { status: "applied", applied: { code: hit.offer.code, kind: "offer", offer: hit.offer } };
+    return { status: hit.status };
+  }
+
   const back = (result: string) => `${publicUrl}/v1/billing/return?result=${result}`;
 
   // Anonymous callers (the website's pricing page) see plans only once billing is on for everyone.
@@ -149,29 +160,39 @@ export function registerBilling(app: FastifyInstance, db: Db, stripe: Stripe, f:
     if (!(await visible(caller?.userId ?? null))) return reply.code(404).send({ error: "not-found" });
     const plans = [];
     for (const [id, priceId] of Object.entries(stripe.cfg.prices)) if (priceId) plans.push({ id, ...(await price(priceId)) });
-    return { plans };
+    for (const [id, priceId] of Object.entries(stripe.cfg.yearly ?? {})) if (priceId) plans.push({ id, ...(await price(priceId)) });
+    return { plans, trialDays: BILLING.pro.trialDays };
   });
 
   app.post("/v1/billing/checkout", async (req, reply) => {
     const caller = await gate(req, reply);
     if (!caller) return reply;
-    const plan = (req.body as { plan?: unknown } | undefined)?.plan;
-    const priceId = typeof plan === "string" ? stripe.cfg.prices[plan as "pro" | "team"] : undefined;
-    if (!priceId) return reply.code(400).send({ error: "bad-plan" });
+    const body = (req.body ?? {}) as { plan?: unknown; interval?: unknown; code?: unknown };
+    const plan = body.plan;
+    if (body.interval !== undefined && body.interval !== "month" && body.interval !== "year") return reply.code(400).send({ error: "bad-interval" });
+    const interval: Interval = body.interval === "year" ? "year" : "month";
+    const known = typeof plan === "string" ? stripe.cfg.prices[plan as "pro" | "team"] : undefined;
+    if (!known) return reply.code(400).send({ error: "bad-plan" });
+    const priceId = interval === "year" ? stripe.cfg.yearly?.[plan as "pro" | "team"] : known;
+    if (!priceId) return reply.code(400).send({ error: "bad-interval" });
     // One subscription per account: changing or cancelling it is the portal's job.
     if (caller.plan !== "free") return reply.code(409).send({ error: "already-subscribed", plan: caller.plan });
-    const session = await stripe.call<{ url: string }>("POST", "/v1/checkout/sessions", {
-      mode: "subscription",
+    const found = await resolveCode(body.code, caller.userId);
+    const session = await stripe.call<{ url: string }>("POST", "/v1/checkout/sessions", checkoutForm({
+      priceId,
       customer: await customerFor(caller.userId),
-      client_reference_id: caller.userId,
-      "line_items[0][price]": priceId,
-      "line_items[0][quantity]": "1",
-      "subscription_data[metadata][user_id]": caller.userId,
-      allow_promotion_codes: "true",
-      success_url: back("done"),
-      cancel_url: back("canceled"),
-    });
-    return { url: session.url };
+      userId: caller.userId,
+      successUrl: back("done"),
+      cancelUrl: back("canceled"),
+      applied: found.applied,
+    }));
+    // An unknown, inactive or expired code never blocks checkout: it just doesn't apply.
+    return {
+      url: session.url,
+      trialDays: trialDays(found.applied?.offer),
+      offer: found.applied ? { code: found.applied.code, kind: found.applied.kind, title: found.applied.offer?.title ?? "First month free" } : null,
+      codeStatus: found.status,
+    };
   });
 
   app.post("/v1/billing/portal", async (req, reply) => {

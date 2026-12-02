@@ -194,7 +194,7 @@ Capture these on the website + README.
 | Plan | Price (draft) | For | Includes |
 |---|---|---|---|
 | **Free / OSS** | $0 | everyone | Desktop, self-hosted web, Docker; all local features; BYO model keys |
-| **Pro** | ~$12/mo (or ~$108/yr) | individuals | Cloud history sync, cloud files, **phone↔local-model relay**, managed connectors, ZDR mode |
+| **Pro** | $20/mo (or $180/yr), 14-day trial | individuals | Cloud history sync, cloud files, **phone↔local-model relay**, managed connectors, ZDR mode |
 | **Team** | ~$20/seat/mo | teams | Pro + shared connectors, org SSO, seats, admin/audit |
 
 Numbers are placeholders pending cost modeling (relay bandwidth, storage). ZDR is available on **all** paid plans, not gated to Team.
