@@ -150,6 +150,9 @@ struct CloudView: View {
                     NavigationLink(value: Route.syncedChat(c.id)) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(c.title).foregroundStyle(palette.ink).lineLimit(1)
+                            if let name = cloud.groupName(for: c) {
+                                Text(name).font(.caption).foregroundStyle(palette.inkSoft).lineLimit(1)
+                            }
                             Text(Date(timeIntervalSince1970: c.updatedAt / 1000).formatted(.relative(presentation: .named)))
                                 .font(.caption).foregroundStyle(palette.inkFaint)
                         }

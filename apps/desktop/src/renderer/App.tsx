@@ -184,6 +184,15 @@ export function App() {
     refreshSessions();
     refreshTerminals();
     useStore.getState().refreshSkills();
+    let reusableVersion = 0;
+    const stopReusable = window.nekko.onCloudStatus?.(({ sync }) => {
+      const version = sync.reusableVersion ?? 0;
+      if (version === reusableVersion) return;
+      reusableVersion = version;
+      if (!version) return;
+      void useStore.getState().refreshSettings(false);
+      void useStore.getState().refreshSkills();
+    });
     // Probe for Hypergate once at startup so the pairing is offered wherever
     // the user happens to be, not only after they open Settings.
     useStore.getState().refreshHypergate();
@@ -219,6 +228,7 @@ export function App() {
     window.addEventListener('keydown', onKey);
     return () => {
       stopLoad();
+      stopReusable?.();
       mq.removeEventListener('change', onChange);
       window.removeEventListener('keydown', onKey);
     };

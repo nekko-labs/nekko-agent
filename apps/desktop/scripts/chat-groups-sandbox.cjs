@@ -49,7 +49,24 @@ app.whenReady().then(async () => {
   };
   const type = (sel, value) => run(`(() => { const i = document.querySelector(${js(sel)}); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${js(value)}); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   try {
-    for (theme of (process.env.NEKKO_THEMES || 'dark').split(',')) {
+    if (process.env.NEKKO_GROUP_SYNC_EVIDENCE) {
+      const done = '[data-agent-group="status:done"]';
+      const receiving = '?theme=dark&receiving=1';
+      await load(receiving);
+      const baseline = process.env.NEKKO_GROUP_SYNC_EVIDENCE === 'before';
+      const hasName = (text) => run(`document.querySelector(${js(done)}).innerText.includes(${js(text)})`);
+      if (await hasName('Frontend fixes') === baseline) throw Error('Unexpected group name on receiving computer');
+      await shot(`done-groups-${baseline ? 'before' : 'after'}`, pad(await rectOf(done), 12));
+      if (!baseline) {
+        await run('window.renameGroupFromCloud()');
+        for (let i = 0; i < 30 && !await hasName('Frontend maintenance'); i++) await sleep(100);
+        if (!await hasName('Frontend maintenance') || await hasName('Frontend fixes')) throw Error('The Done group did not update after a remote rename');
+        await load(`${receiving}&legacy=1`);
+        if (!await hasName('Frontend fixes') || await hasName('Old name')) throw Error('Stale imported name replaced the shared name');
+        await load('?theme=dark');
+        if (!await hasName('Frontend fixes') || await run('window.groupCatalogChanges.filter(c => c.import).length') !== 1) throw Error('Legacy groups did not migrate once');
+      }
+    } else for (theme of (process.env.NEKKO_THEMES || 'dark').split(',')) {
       const q = `?theme=${theme}`;
       await load(`${q}&plain=1`);
       await shot('01-before-no-chat-groups', await rectOf('[data-agent-panel]').then(r => pad(r, 0)));
