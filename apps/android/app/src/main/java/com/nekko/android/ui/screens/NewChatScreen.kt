@@ -888,19 +888,21 @@ private fun ModelRow(m: ModelInfo, detail: String?, meta: String? = null, select
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
             .background(if (selected) p.accentSoft else androidx.compose.ui.graphics.Color.Transparent)
-            // A model Claude Code refused for want of usage credits cannot be picked (#2465).
-            .clickable(enabled = plan.blocked == null, role = Role.RadioButton, onClick = onClick)
+            // A model behind a spent window, or one Claude Code refused for want of usage credits, cannot be picked (#2465).
+            .clickable(enabled = !plan.blocked, role = Role.RadioButton, onClick = onClick)
             .heightIn(min = 48.dp)
             .padding(horizontal = 8.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Column(Modifier.weight(1f)) {
-            Text(m.name, style = MaterialTheme.typography.bodyMedium, color = if (plan.blocked == null) p.ink else p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(m.name, style = MaterialTheme.typography.bodyMedium, color = if (plan.blocked) p.inkFaint else p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            // The desktop shows this on hover; a phone has none, so it sits under the name.
+            plan.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkSoft, modifier = Modifier.testTag("modelPicker.planDetail.${m.id}")) }
         }
         when {
-            plan.blocked != null -> Text(plan.blocked, style = MaterialTheme.typography.bodySmall, color = p.danger, maxLines = 1, modifier = Modifier.testTag("modelPicker.needsCredits.${m.id}"))
+            plan.blocked && plan.note != null -> Text(plan.note, style = MaterialTheme.typography.bodySmall, color = p.danger, maxLines = 1, modifier = Modifier.testTag("modelPicker.blocked.${m.id}"))
             // In place of the context, as the desktop puts it in place of the price.
             plan.note != null -> Text(plan.note, style = MaterialTheme.typography.bodySmall, color = p.inkSoft, maxLines = 1, modifier = Modifier.testTag("modelPicker.planNote.${m.id}"))
             else -> meta?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1) }

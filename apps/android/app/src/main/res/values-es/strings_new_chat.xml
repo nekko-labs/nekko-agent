@@ -39,4 +39,15 @@
     <string name="plan_near_limit">Estás cerca de tu límite de %1$s de esta semana (%2$d %% usado).</string>
     <string name="plan_allowance_spent">La asignación de %1$s de tu plan para esta semana se agotó. A partir de ahora, %2$s usa tus créditos de uso.</string>
     <string name="plan_on_credits">En el plan %1$s, %2$s usa tus créditos de uso en cada mensaje.</string>
+    <string name="row_limit_reached">Límite alcanzado</string>
+    <string name="row_limit_used_up">Tu límite de %1$s se agotó.</string>
+    <string name="row_limit_used_up_resets">Tu límite de %1$s se agotó; se restablece %2$s.</string>
+    <string name="row_no_credits">Tu cuenta no tiene créditos de uso para este modelo.</string>
+    <string name="plan_detail_unchecked">Lo que incluye el plan %1$s para este modelo se comprobó por última vez el %2$s.</string>
+    <string name="plan_detail_included_until">Una oferta de lanzamiento incluye este modelo en el plan %1$s hasta el %2$s. Después usa créditos de uso.</string>
+    <string name="plan_detail_included">Forma parte del uso del plan %1$s.</string>
+    <string name="plan_detail_capped">Incluido en el plan %1$s hasta el %2$d %% de tu uso semanal; después usa créditos de uso.</string>
+    <string name="plan_detail_credits">En el plan %1$s, este modelo usa créditos de uso, no el uso incluido en el plan.</string>
+    <string name="plan_detail_not_in_plan">El plan %1$s no incluye este modelo.</string>
+    <string name="plan_detail_seat">Los puestos premium incluyen este modelo hasta el %1$d %% del uso semanal; los puestos estándar usan créditos de uso.</string>
 </resources>

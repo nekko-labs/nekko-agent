@@ -39,4 +39,15 @@
     <string name="plan_near_limit">Du bist nah an deinem %1$s-Limit für diese Woche (%2$d %% genutzt).</string>
     <string name="plan_allowance_spent">Das %1$s-Kontingent deines Plans für diese Woche ist aufgebraucht. Ab jetzt nutzt %2$s dein Nutzungsguthaben.</string>
     <string name="plan_on_credits">Im %1$s-Plan nutzt %2$s für jede Nachricht dein Nutzungsguthaben.</string>
+    <string name="row_limit_reached">Limit erreicht</string>
+    <string name="row_limit_used_up">Dein %1$s-Limit ist aufgebraucht.</string>
+    <string name="row_limit_used_up_resets">Dein %1$s-Limit ist aufgebraucht, es setzt sich %2$s zurück.</string>
+    <string name="row_no_credits">Dein Konto hat dafür kein Nutzungsguthaben mehr.</string>
+    <string name="plan_detail_unchecked">Was der %1$s-Plan für dieses Modell enthält, wurde zuletzt am %2$s geprüft.</string>
+    <string name="plan_detail_included_until">Ein Einführungsangebot enthält dieses Modell bis %2$s im %1$s-Plan. Danach nutzt es Nutzungsguthaben.</string>
+    <string name="plan_detail_included">Teil der Nutzung des %1$s-Plans.</string>
+    <string name="plan_detail_capped">Im %1$s-Plan für bis zu %2$d %% deiner Wochennutzung enthalten, danach nutzt es Nutzungsguthaben.</string>
+    <string name="plan_detail_credits">Im %1$s-Plan läuft dieses Modell über Nutzungsguthaben, nicht über die im Plan enthaltene Nutzung.</string>
+    <string name="plan_detail_not_in_plan">Der %1$s-Plan enthält dieses Modell nicht.</string>
+    <string name="plan_detail_seat">Premium-Plätze enthalten dieses Modell bis zu %1$d %% der Wochennutzung; Standardplätze nutzen dafür Nutzungsguthaben.</string>
 </resources>

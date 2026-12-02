@@ -34,6 +34,11 @@ area: models
 
 `[implemented 2026-12-02, #2465]` Both apps carry the same behaviour, with the desktop's wording translated into the six app languages.
 - **Picker.** In a computer's Claude Agent (`claude-code`) login, each Fable row shows the plan label in place of the context size. A family Claude Code refused for want of credits reads "Needs usage credits" in the danger colour and cannot be picked.
+- **Row state, every provider.** `[implemented 2026-12-02]` Rows follow the desktop's `modelRowState`, which the desktop picker now uses too:
+  - A spent window that covers the model makes the row read "Limit reached" with "Your <window> limit is used up, it resets <relative time>." under the name, and the row cannot be picked. An account-wide window covers every model; a model window covers only its family.
+  - A Claude plan login whose Fable window is spent, on an account with credits, stays pickable and reads "Uses usage credits" with the on-credits sentence.
+  - The phone pickers had never marked spent models before this.
+- **Tooltip sentence.** A phone has no hover, so the desktop's one-sentence `detail` sits under the model name in the row.
 - **Composer.** Under the limit line above the composer (new chat and an open chat), a chat on Fable shows the near-limit or on-credits line.
 - **Logic.** The logic is pure and lives in `NekkoProtocol/ClaudePlan.swift` and `com.nekko.protocol.ClaudePlan`, each with a copy of the catalog. The words live in each app.
 - **Shared fixture.** `packages/shared/fixtures/claude-plan-models.json` holds the catalog and the cases. Vitest, XCTest and JUnit all run it, so a catalog edit fails in every app until each copy matches.
@@ -63,6 +68,5 @@ area: models
 
 ## Not yet
 
-- On the phones, the label has no tooltip sentence (`detail`), and a model whose own window is spent does not read "Limit reached" in the row: the phone pickers never marked spent models.
 - A live check with a real Pro and a real Max sign-in. The Claude Code window names (`Fable` as the model scope) are assumed from the documented `/usage` shape.
 - `claude-fable-5-2` is added to the Claude API and Claude Code lists only. Bedrock, Vertex and Foundry wait until Anthropic's platform pages confirm it there.

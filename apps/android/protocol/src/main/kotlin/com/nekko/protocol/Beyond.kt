@@ -269,6 +269,18 @@ data class ProviderLimits(
         val limited: Boolean get() = status == "rate_limited"
     }
 
+    /**
+     * The spent window that blocks this model, as the desktop's `resolveModelAvailability`: limited and
+     * covering it (an account-wide window covers every model, a `model` window its family), the one
+     * that frees up first.
+     */
+    fun spentWindow(modelId: String): Window? {
+        val id = modelId.lowercase()
+        return windows
+            .filter { w -> w.limited && (w.scope != "model" || (w.modelFamily?.let { id.contains(it.lowercase()) } ?: false)) }
+            .minByOrNull { w -> w.resetAt?.takeIf { it > 0 } ?: Long.MAX_VALUE }
+    }
+
     /** Whether the provider refused this model for want of usage credits: a family covers every version of it. */
     fun needsCredits(modelId: String): Boolean = modelId.lowercase().let { id -> needsCredits.any { id.contains(it.lowercase()) } }
 

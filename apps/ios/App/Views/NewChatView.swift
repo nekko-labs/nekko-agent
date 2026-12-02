@@ -1204,14 +1204,19 @@ struct ModelPicker: View {
         return (String(f[..<r.lowerBound]), String(f[r.upperBound...]))
     }
 
-    /// What a Claude plan login says beside a model (#2465, the desktop's claude-plan-models.ts): that
-    /// Claude Code refused it for want of usage credits, which blocks it, else what the plan includes
-    /// for it ("Uses usage credits" for Fable on Pro). Nothing for other providers and models.
-    private func planWords(_ p: String, _ m: String) -> (note: String?, blocked: String?) {
-        guard let provider = store.providers.first(where: { $0.id == p }), provider.isClaudeLogin else { return (nil, nil) }
-        if limits[p]?.needsCredits(m) == true { return (nil, String(localized: "Needs usage credits")) }
-        let now = Int64(Date().timeIntervalSince1970 * 1000)
-        return (ClaudePlan.note(modelId: m, plan: provider.account?.plan, now: now)?.label, nil)
+    /// What a row says beside a model from its provider's limits and plan, as the desktop's picker
+    /// (#2465): a spent window ("Limit reached") or a family Claude Code refused for want of usage
+    /// credits ("Needs usage credits") blocks it; a Claude plan login also says what the plan includes
+    /// for it ("Uses usage credits" for Fable on Pro). `detail` is the desktop's tooltip sentence.
+    private func planWords(_ p: String, _ m: String) -> (note: String?, detail: String?, blocked: Bool) {
+        let provider = store.providers.first { $0.id == p }
+        let plan = provider?.isClaudeLogin == true ? provider?.account?.plan : nil
+        let now = Date()
+        let ms = Int64(now.timeIntervalSince1970 * 1000)
+        let state = ClaudePlan.rowState(modelId: m, plan: plan, limits: limits[p], now: ms)
+        if let words = state.words(now: now) { return (words.label, words.detail, state.blocked) }
+        guard let plan, let note = ClaudePlan.note(modelId: m, plan: plan, now: ms) else { return (nil, nil, false) }
+        return (note.label, note.detail(plan: plan), false)
     }
 
     /// `provider` names the account beside a starred model, so the same model starred on two Claude accounts reads apart.
@@ -1224,13 +1229,18 @@ struct ModelPicker: View {
         } label: {
             HStack {
                 VStack(alignment: .leading) {
-                    Text(name).foregroundStyle(plan.blocked == nil ? palette.ink : palette.inkFaint)
+                    Text(name).foregroundStyle(plan.blocked ? palette.inkFaint : palette.ink)
                     if !detail.isEmpty { Text(detail).font(.caption2).foregroundStyle(palette.inkFaint) }
+                    // The desktop shows this on hover; a phone has none, so it sits under the name.
+                    if let why = plan.detail {
+                        Text(why).font(.caption2).foregroundStyle(palette.inkSoft).fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("modelPicker.planDetail.\(m)")
+                    }
                 }
                 Spacer()
-                if let blocked = plan.blocked {
+                if plan.blocked, let blocked = plan.note {
                     Text(blocked).font(.caption).foregroundStyle(palette.danger).lineLimit(1)
-                        .accessibilityIdentifier("modelPicker.needsCredits.\(m)")
+                        .accessibilityIdentifier("modelPicker.blocked.\(m)")
                 } else if let note = plan.note {
                     // In place of the context, as the desktop puts it in place of the price.
                     Text(note).font(.caption).foregroundStyle(palette.inkSoft).lineLimit(1)
@@ -1243,7 +1253,7 @@ struct ModelPicker: View {
                 if selected.0 == p && selected.1 == m { Image(systemName: "checkmark").foregroundStyle(palette.accent) }
             }
         }
-        .disabled(plan.blocked != nil)
+        .disabled(plan.blocked)
         .accessibilityAddTraits(selected.0 == p && selected.1 == m ? .isSelected : [])
     }
 }

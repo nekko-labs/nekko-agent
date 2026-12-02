@@ -41,6 +41,7 @@ final class ClaudePlanTests: XCTestCase {
             XCTAssertEqual(ClaudePlan.note(modelId: model, plan: c.str("plan"), now: now)?.access, c.str("access"), name)
             XCTAssertEqual(ClaudePlan.notice(modelId: model, plan: c.str("plan"), limits: limits, now: now)?.kind, c.str("notice"), name)
             XCTAssertEqual(limits?.needsCredits(model) ?? false, c.flag("needsCredits"), name)
+            XCTAssertEqual(ClaudePlan.rowState(modelId: model, plan: c.str("plan"), limits: limits, now: now).name, c.str("row"), name)
         }
     }
 

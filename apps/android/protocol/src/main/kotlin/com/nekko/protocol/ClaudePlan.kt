@@ -73,6 +73,26 @@ sealed interface ClaudePlanNotice {
     data class PlanOnCredits(val family: String, val plan: String) : ClaudePlanNotice { override val kind = "on-credits" }
 }
 
+/** How a model's picker row reads from a provider's live limits (the desktop's `modelRowState`). */
+sealed interface ModelRowState {
+    /** The desktop's name for the state. */
+    val name: String
+
+    /** Whether the row cannot be picked. */
+    val blocked: Boolean get() = this is LimitReached || this == NeedsCredits
+
+    data object Ready : ModelRowState { override val name = "ready" }
+
+    /** A spent window covers the model: "Limit reached", not pickable. */
+    data class LimitReached(val window: ProviderLimits.Window) : ModelRowState { override val name = "limit-reached" }
+
+    /** Claude Code refused the family for want of usage credits: "Needs usage credits", not pickable. */
+    data object NeedsCredits : ModelRowState { override val name = "needs-credits" }
+
+    /** Its own window is spent but the plan runs it on credits: "Uses usage credits", still pickable. */
+    data class OnCredits(val notice: ClaudePlanNotice) : ModelRowState { override val name = "on-credits" }
+}
+
 object ClaudePlan {
     private const val PLAN_PAGE = "https://support.claude.com/en/articles/15424964-claude-fable-models-on-your-plan"
     private const val LAUNCH_OFFER_5_2 = "https://support.claude.com/en/articles/17506494-claude-fable-5-2-launch-offers"
@@ -154,5 +174,19 @@ object ClaudePlan {
         val rule = rule(modelId, plan, now, rules)
         if (rule?.access == ClaudePlanAccess.CREDITS && plan != null) return ClaudePlanNotice.PlanOnCredits(name, displayName(plan.trim().lowercase()))
         return null
+    }
+
+    /**
+     * The live-limits half of a picker row (#2465), the desktop's `modelRowState`. [plan] is a Claude
+     * plan login's plan, else null: only a plan login's spent window can run on credits.
+     */
+    fun rowState(modelId: String, plan: String?, limits: ProviderLimits?, now: Long): ModelRowState {
+        if (limits == null) return ModelRowState.Ready
+        val spent = limits.spentWindow(modelId)
+        if (spent != null) {
+            val n = if (!plan.isNullOrEmpty() && limits.creditsAvailable) notice(modelId, plan, limits, now) else null
+            return if (n?.kind == "on-credits") ModelRowState.OnCredits(n) else ModelRowState.LimitReached(spent)
+        }
+        return if (limits.needsCredits(modelId)) ModelRowState.NeedsCredits else ModelRowState.Ready
     }
 }

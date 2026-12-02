@@ -39,4 +39,15 @@
     <string name="plan_near_limit">今週の%1$sの上限に近づいています（%2$d%%使用済み）。</string>
     <string name="plan_allowance_spent">今週のプランの%1$sの割り当てを使い切りました。ここからは%2$sに利用クレジットが使われます。</string>
     <string name="plan_on_credits">%1$sプランでは、%2$sはメッセージごとに利用クレジットを使います。</string>
+    <string name="row_limit_reached">上限に達しました</string>
+    <string name="row_limit_used_up">%1$sの上限を使い切りました。</string>
+    <string name="row_limit_used_up_resets">%1$sの上限を使い切りました。リセットは%2$sです。</string>
+    <string name="row_no_credits">アカウントにこのモデル用の利用クレジットが残っていません。</string>
+    <string name="plan_detail_unchecked">%1$sプランでこのモデルに含まれる内容の最終確認日は%2$sです。</string>
+    <string name="plan_detail_included_until">発売記念オファーにより、このモデルは%2$sまで%1$sプランに含まれます。その後は利用クレジットを使います。</string>
+    <string name="plan_detail_included">%1$sプランの使用量に含まれます。</string>
+    <string name="plan_detail_capped">%1$sプランでは週間使用量の%2$d%%まで含まれ、その後は利用クレジットを使います。</string>
+    <string name="plan_detail_credits">%1$sプランでは、このモデルはプランに含まれる使用量ではなく利用クレジットで動作します。</string>
+    <string name="plan_detail_not_in_plan">%1$sプランにはこのモデルは含まれません。</string>
+    <string name="plan_detail_seat">プレミアムシートでは週間使用量の%1$d%%までこのモデルが含まれ、スタンダードシートでは利用クレジットを使います。</string>
 </resources>
