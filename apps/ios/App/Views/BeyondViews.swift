@@ -95,7 +95,7 @@ struct AutomationsView: View {
         switch w.lastStatus {
         case "success"?: return ("Last run passed", palette.success)
         case "failure"?: return ("Last run failed", palette.danger)
-        case "running"?, "queued"?: return ("Running", palette.running)
+        case "running"?, "queued"?: return ("Running", palette.info)
         case "cancelled"?: return ("Last run cancelled", palette.inkSoft)
         default: return nil
         }
