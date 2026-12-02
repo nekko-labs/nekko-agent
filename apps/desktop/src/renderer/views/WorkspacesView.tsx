@@ -285,7 +285,11 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   const [menu, setMenu] = useState<{x: number; y: number; ids: string[]; model?: boolean; group?: boolean; profile?: boolean} | null>(null);
   const profileSettings = useStore((s) => s.settings);
   const profileChoices = profilesEnabled(profileSettings) ? profilesOf(profileSettings) : [];
-  const [archivedMenu, setArchivedMenu] = useState<{ x: number; y: number; id: string; group?: boolean } | null>(null);
+  // Archived rows select on their own: their menu (Restore, Delete forever) is
+  // not the active rows' menu, so the two selections never mix.
+  const [selectedArchivedIds, setSelectedArchivedIds] = useState<string[]>([]);
+  const archivedAnchor = useRef<string | null>(null);
+  const [archivedMenu, setArchivedMenu] = useState<{ x: number; y: number; ids: string[]; group?: boolean } | null>(null);
   // Chat groups the user made, which can have no chats yet; the known groups also include every chat's own.
   const { defined: definedGroups, updateDefined: updateDefinedGroups } = useChatGroupPrefs();
   const [groupMenu, setGroupMenu] = useState<{ x: number; y: number; group: ChatGroup } | null>(null);
@@ -310,11 +314,12 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
     if (!e.shiftKey && !e.ctrlKey && !e.metaKey) { setSelected([]); anchor.current = id; return false; }
     e.preventDefault(); e.stopPropagation();
     const rows = groups.filter(g => !collapsed.has(g.key)).flatMap(g => openRows(g).flatMap(e => e.s ? [e.s.id] : []));
+    setSelectedArchivedIds([]);
     setSelected(prev => selectWorkspaceRows(prev, rows, id, anchor.current, e.shiftKey));
     if (!e.shiftKey) anchor.current = id;
     return true;
   };
-  const contextRow = (e: React.MouseEvent, id: string) => { e.preventDefault(); e.stopPropagation(); const ids = selected.includes(id) ? selected.filter(x => sessions.some(s => s.id === x)) : [id]; setSelected(ids); setMenu({x:e.clientX,y:e.clientY,ids}); };
+  const contextRow = (e: React.MouseEvent, id: string) => { e.preventDefault(); e.stopPropagation(); const ids = selected.includes(id) ? selected.filter(x => sessions.some(s => s.id === x)) : [id]; setSelectedArchivedIds([]); setArchivedMenu(null); setSelected(ids); setMenu({x:e.clientX,y:e.clientY,ids}); };
   const setChatsPinned = async (ids: string[], pinned: boolean) => {
     setMenu(null);
     setSelected([]);
@@ -328,6 +333,34 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
     await refreshSessions().catch((e) => useStore.getState().pushToast('error', `Could not refresh chats: ${String(e)}`));
   };
   const unpinSelection = menu?.ids.every((id) => sessions.some((s) => s.id === id && s.pinned));
+  /** Ctrl/Cmd-click toggles an archived row, Shift-click takes the range of archived rows on show. */
+  const selectArchivedRow = (e: React.MouseEvent, id: string) => {
+    if (!e.shiftKey && !e.ctrlKey && !e.metaKey) { setSelectedArchivedIds([]); archivedAnchor.current = id; return false; }
+    e.preventDefault(); e.stopPropagation();
+    const rows = groups.flatMap((g) => archivedRowsShown(g) ? openArchivedRows(g).map((s) => s.id) : []);
+    setSelected([]);
+    setSelectedArchivedIds((prev) => selectWorkspaceRows(prev, rows, id, archivedAnchor.current, e.shiftKey));
+    if (!e.shiftKey) archivedAnchor.current = id;
+    return true;
+  };
+  const contextArchivedRow = (e: React.MouseEvent, id: string) => {
+    e.preventDefault(); e.stopPropagation();
+    const ids = selectedArchivedIds.includes(id) ? selectedArchivedIds.filter((x) => sessions.some((s) => s.id === x && s.archivedAt)) : [id];
+    setMenu(null); setSelected([]); setSelectedArchivedIds(ids);
+    setArchivedMenu({ x: e.clientX, y: e.clientY, ids });
+  };
+  const restoreArchived = async (ids: string[]) => {
+    setArchivedMenu(null);
+    // One chat opens as it comes back, as from the reader; a batch only returns to the list.
+    await Promise.all(ids.map((id) => useStore.getState().restoreChat(id, ids.length === 1)));
+    setSelectedArchivedIds([]);
+  };
+  const deleteArchived = async (ids: string[]) => {
+    setArchivedMenu(null);
+    if (ids.length > 1 && !await confirmDeletion(`Delete ${ids.length} chats forever? They cannot be recovered.`)) return;
+    await Promise.all(ids.map((id) => useStore.getState().deleteChatForever(id, ids.length > 1)));
+    setSelectedArchivedIds([]);
+  };
   const doCopyId = (id: string) => {
     void navigator.clipboard?.writeText(id).then(() => {
       if (copiedTimerRef.current != null) clearTimeout(copiedTimerRef.current);
@@ -869,6 +902,11 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
         </div>
       );
     });
+  /** Whether a group's archived rows are on show: the Archived group is its own fold, others fold under Show archived. */
+  const archivedRowsShown = (g: PanelGroup) =>
+    g.archived.length > 0 && (g.key === ARCHIVED_GROUP ? showArchived.has(g.key) : showArchived.has(g.key) && !collapsed.has(g.key));
+  /** The archived rows on show that a chat group fold has not hidden, in the order they are drawn. */
+  const openArchivedRows = (g: PanelGroup) => archivedClusters(g).filter((c) => c.key === null || !collapsedClusters.has(clusterKeyOf(g.key, 'x', c.key))).flatMap((c) => c.items);
 
   // Hidden cards do not prefetch PR details. Summaries still supply group counts.
   const visiblePrIds = groups.filter((g) => !collapsed.has(g.key)).flatMap((g) =>
@@ -913,6 +951,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   const selectedChatGroup = chatIndex.resolve(sessions.find((s) => s.id === selectedId)?.chatGroup)?.key ?? '';
   useEffect(() => {
     setSelected([]);
+    setSelectedArchivedIds([]);
     if (!selectedGroupKey) return;
     // The open chat's own chat group heading opens with it.
     if (selectedChatGroup) setCollapsedClusters((previous) => {
@@ -1315,13 +1354,18 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
                         <button className="ml-2 text-accent" onClick={() => useStore.setState({ archiveTipSessionId: null })}>Dismiss</button>
                       </div>}
                       {archivedOpen && !isCollapsed && clusterRows(b.key, 'x', archivedShown, (s) => (
-                        <div key={s.id} ref={s.id === selectedId ? activeRowRef : undefined}><ArchivedRow
+                        <div
+                          key={s.id}
+                          ref={s.id === selectedId ? activeRowRef : undefined}
+                          onClickCapture={(e) => { if (selectArchivedRow(e, s.id)) e.stopPropagation(); }}
+                          style={selectedArchivedIds.includes(s.id) ? { background: 'var(--accent-soft)', borderRadius: 8, boxShadow: 'inset 0 0 0 1px var(--accent)' } : undefined}
+                        ><ArchivedRow
                           session={s}
                           {...archivedGroupProps(s.chatGroup)}
                           now={now}
                           isActive={selectedId === s.id}
                           onOpen={() => { onOpenChat(s.id); setMobileNav(false); }}
-                          onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setMenu(null); setArchivedMenu({ x: e.clientX, y: e.clientY, id: s.id }); }}
+                          onContextMenu={(e) => contextArchivedRow(e, s.id)}
                         /></div>
                       ))}
                       {archivedOpen && archived.length > archivedRows.length && (
@@ -1415,13 +1459,14 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
       {/* An archived chat's menu: the reader's two ways out, without opening it.
           Delete still asks first, as it does from the reader. */}
       {archivedMenu && <ContextMenu x={archivedMenu.x} y={archivedMenu.y} onClose={() => setArchivedMenu(null)}>
-        {archivedMenu.group ? <ChatGroupTagPickerFor ids={[archivedMenu.id]} onClose={() => setArchivedMenu(null)} /> : <>
+        {archivedMenu.group ? <ChatGroupTagPickerFor ids={archivedMenu.ids} onClose={() => setArchivedMenu(null)} /> : <>
+        {archivedMenu.ids.length > 1 && <div className="select-text px-3 py-2 font-mono text-2xs text-ink-faint">{archivedMenu.ids.length} chats selected</div>}
         <ContextAction onClick={() => setArchivedMenu({ ...archivedMenu, group: true })}>Groups and Tags</ContextAction>
-        <ContextAction onClick={() => { const id = archivedMenu.id; setArchivedMenu(null); void useStore.getState().restoreChat(id); }}>
-          Restore chat
+        <ContextAction onClick={() => void restoreArchived(archivedMenu.ids)}>
+          {archivedMenu.ids.length > 1 ? 'Restore all' : 'Restore chat'}
         </ContextAction>
-        <ContextAction onClick={() => { const id = archivedMenu.id; setArchivedMenu(null); void useStore.getState().deleteChatForever(id); }}>
-          <span className="text-(--danger)">Delete forever</span>
+        <ContextAction onClick={() => void deleteArchived(archivedMenu.ids)}>
+          <span className="text-(--danger)">{archivedMenu.ids.length > 1 ? 'Delete all forever' : 'Delete forever'}</span>
         </ContextAction>
         </>}
       </ContextMenu>}
