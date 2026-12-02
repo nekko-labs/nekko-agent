@@ -36,6 +36,14 @@ python bench/scripts/bench.py --approach website --prompts website-landing \
 python bench/scripts/bench.py ... --dry-run     # print the plan, load nothing, use no GPU
 ```
 
+**flyx** ([enwove/flyx](https://github.com/enwove/flyx), Apache-2.0) is a what-if engine like
+Basalt: the one engine that runs Tencent's **DSpine** block drafter on Windows (llama.cpp has it
+only as an open PR, ggml-org/llama.cpp#31941). It serves the same GGUF as the llama.cpp runtimes.
+`flyx` is its own default (the GGUF's MTP layer plus prompt lookup), `flyx-dflash2` uses the same
+z-lab DFlash 2 file as `nekko-dflash2`, and `flyx-dspine` uses `tencent/Qwen3.8-27B-DSpine-b16`
+(Apache-2.0). Put the release exe in `FLYX_DIR/app` and the drafter folder in `FLYX_DIR/drafters`
+(`hf download tencent/Qwen3.8-27B-DSpine-b16 --local-dir ...`); nothing of it ships in Nekko.
+
 It prints a table per workload and writes `bench/runs/<timestamp>-<approach>-<model>/`:
 `manifest.json` (the machine, each engine's load state, the approach and prompt sets
 with their source and sha256, every prompt, the summary), `raw.jsonl` (every
@@ -145,18 +153,31 @@ Tests, with no GPU: `python -m unittest discover -s bench/scripts -p "test_promp
 
 ## Reference result
 
-RTX 5090, Windows, 2026-12-02, Qwen3.8-27B (Q4_K_M GGUF; Basalt serves its own NVFP4 pack),
-the `website` approach, three landing pages, every site finished with `</html>`. Run folder:
-[runs/20261202T070247Z-website-qwen3.8-27b](runs/20261202T070247Z-website-qwen3.8-27b).
+RTX 5090, Windows, 2026-12-03, Qwen3.8-27B (Q4_K_M GGUF; Basalt serves its own NVFP4 pack),
+the `website` approach, three landing pages, every site finished with `</html>`. Nekko is
+nekkod from `main` at 34b0cd2 on its pinned llama.cpp b12722 (Nekko optimized runs the b12658
+build its flags were swept on). Run folder:
+[runs/20261202T162203Z-website-dspine-qwen3.8-27b](runs/20261202T162203Z-website-dspine-qwen3.8-27b).
 tok/s and watts are medians per site; time and energy are sums over the three.
 
 | Engine | tok/s | 3 sites | GPU energy | s / 10k tok | kJ / 10k tok | avg W |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| llama.cpp plain | 72 | 541 s | 271 kJ | 139 | 69.6 | 500 |
-| Nekko default | 184 | 257 s | 109 kJ | 55 | 23.4 | 426 |
-| Nekko + DFlash2 | 244 | 169 s | 69 kJ | 41 | 16.8 | 412 |
-| Nekko optimized (DFlash2 + ngram, n12) | 245 | 170 s | 69 kJ | 41 | 16.7 | 408 |
-| Basalt (NVFP4 pack) | 355 | 128 s | 67 kJ | 28 | 14.8 | 527 |
+| llama.cpp plain | 73 | 573 s | 285 kJ | 137 | 68.3 | 497 |
+| Nekko default | 182 | 219 s | 93 kJ | 55 | 23.4 | 425 |
+| Nekko + DFlash2 | 251 | 148 s | 60 kJ | 40 | 16.2 | 409 |
+| Nekko optimized (DFlash2 + ngram, n12) | 245 | 170 s | 69 kJ | 41 | 16.8 | 408 |
+| Basalt (NVFP4 pack) | 353 | 130 s | 67 kJ | 29 | 14.9 | 519 |
+| flyx (its MTP default) | 319 | 132 s | 66 kJ | 31 | 15.7 | 500 |
+| flyx + DFlash2 | 308 | 136 s | 76 kJ | 32 | 18.1 | 556 |
+| flyx + DSpine | 397 | 105 s | 57 kJ | 25 | 13.6 | 545 |
+
+DSpine is the fastest and the most frugal engine here on long code generation: 29% more tok/s
+than DFlash 2 on the same engine and the same GGUF (397 against 308), and 58% more than Nekko
+with DFlash 2. On the three 128-token chats in the same run it is the slowest of the flyx
+drafters (124 tok/s against 182 for flyx's default), so it is a drafter for long, structured
+replies. The engines measured on 2026-12-02 ([runs/20261202T070247Z-website-qwen3.8-27b](runs/20261202T070247Z-website-qwen3.8-27b))
+moved by 3% or less in tok/s, so the machine held still between the nights (wall time and
+energy also follow reply length, which differs between engine builds).
 
 One machine, one run: not a promise about yours. Run it and compare.
 

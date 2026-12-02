@@ -164,11 +164,14 @@ def main() -> None:
         rec["llama_benchy_exit"] = p.returncode
         if benchy_json.exists():
             b = json.loads(benchy_json.read_text())
+            # llama-benchy leaves a figure null when the server does not report what it needs
+            # (Basalt gave no prompt-processing time): record that as missing, not a crash.
+            stat = lambda x, k, f: (x.get(k) or {}).get(f)  # noqa: E731
             rec["llama_benchy"] = [
                 {"pp": x["prompt_size"], "tg": x["response_size"],
-                 "pp_tps": x["pp_throughput"]["mean"], "pp_tps_std": x["pp_throughput"]["std"],
-                 "tg_tps": x["tg_throughput"]["mean"], "tg_tps_std": x["tg_throughput"]["std"],
-                 "ttft_ms": x["e2e_ttft"]["mean"]}
+                 "pp_tps": stat(x, "pp_throughput", "mean"), "pp_tps_std": stat(x, "pp_throughput", "std"),
+                 "tg_tps": stat(x, "tg_throughput", "mean"), "tg_tps_std": stat(x, "tg_throughput", "std"),
+                 "ttft_ms": stat(x, "e2e_ttft", "mean")}
                 for x in b["benchmarks"]]
         # Three different chat prompts, once each: no run can draft from an earlier
         # identical reply (workloads.py). These are the chat numbers to quote.
