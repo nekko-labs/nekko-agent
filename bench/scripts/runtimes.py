@@ -120,8 +120,16 @@ FLYX_PORT = 8099
 # takes about 2.4 GB); above it a run waits rather than measure a crowded card.
 GPU_FREE_LIMIT_MIB = int(os.environ.get("BENCH_GPU_LIMIT_MIB", "6000"))
 
-# llama.cpp builds the sweep measures: Nekko's pinned engine, and the newest release.
-ENGINE_BUILDS = {"b12658": NEKKO_ENGINE_DIR, "b12900": HOME / "code/nekko-agent/.scratch/llama-b12900/bin"}
+def _engine_build(tag: str) -> Path:
+    """The engine folder for one llama.cpp build: a copy kept beside the installed
+    engine (`win-x64-cuda-b12658`) once the daemon has moved to a newer pin, else
+    the installed engine itself."""
+    kept = NEKKO_ENGINE_DIR.parent / f"{NEKKO_ENGINE_DIR.name}-{tag}"
+    return kept if kept.exists() else NEKKO_ENGINE_DIR
+
+
+# llama.cpp builds the sweep measures: the build Nekko's engine sweep ran on, and the newest release.
+ENGINE_BUILDS = {"b12658": _engine_build("b12658"), "b12900": HOME / "code/nekko-agent/.scratch/llama-b12900/bin"}
 
 # Nekko engine load settings per variant, saved as the model's preset before loading.
 #   nekko          what Nekko ships (no preset: the engine's own defaults)
