@@ -39,6 +39,21 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #3897 Google's Gemma 4 drafter runs as MTP instead of crashing (2026-12-02)
+Area: local inference
+Result: improvement
+Conditions: RTX 5090 32 GB, Windows 11 26300, driver 621.40; llama.cpp b12658 CUDA `llama-server` started directly with each flag set (not through the app's router); Gemma 4 E4B QAT q4_0 (`google/gemma-4-E4B-it-qat-q4_0-gguf`), 64K context, 3 runs; prose is llama-benchy tg, chat and code edit are distinct prompts per run (`bench/scripts/engine_sweep.py`). "Before" is the shipped CUDA launch (`--spec-default`, 2048 batches, f16 KV); "after" adds `--spec-draft-model mtp-gemma-4-E4B-it.gguf --spec-draft-ngl all --spec-type draft-mtp,ngram-mod --spec-draft-n-max 3`. Before this change that drafter could not be attached at all: Nekko passed it as `draft-simple` and llama.cpp aborted on load.
+
+| Metric | Before | After |
+|---|---|---|
+| Prose decode (tok/s) | 234.9 ± 1.2 | 340.2 ± 11.2 |
+| Chat decode (tok/s) | 244.0 | 300.0 |
+| Code edit decode (tok/s) | 1,530.8 | 1,929.6 |
+| Prompt (tok/s) | 25,474 | 25,843 |
+| GPU memory (MiB) | 7,466 | 7,824 |
+
+Why: Google's drafter reads the target's state, so it only runs as `draft-mtp`. With the n-gram drafter beside it, n-max 6 edited faster (2,069 tok/s) but lost prose (264.2) and chat (254.8) to n-max 3. The `simple-*` rows of the same sweep are empty: llama.cpp aborted on each. Source: #3897, `bench/runs/20261202T011755Z-sweep-all-b12658-gemma-4-e4b-qat` (before) and `bench/runs/20261202T020139Z-sweep-extra-b12658-gemma-4-e4b-qat` (after).
+
 ### #3869 Winter theme runs on the compositor (2026-12-02)
 Area: renderer
 Result: improvement

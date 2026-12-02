@@ -2502,6 +2502,21 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         setMenuClosed(true);
         return;
       }
+      // The editor keeps DOM focus; move its active descendant between columns.
+      if (slashMenuOpen && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey
+        && e.currentTarget.selectionStart === e.currentTarget.selectionEnd) {
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          if (slashSelected < promptStart && promptStart < slashCount) setMenuSel(promptStart);
+          return;
+        }
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          if (slashSelected >= promptStart && promptStart > 0) setMenuSel(0);
+          else setMenuClosed(true);
+          return;
+        }
+      }
       if (menuCount > 0) {
         if (e.key === 'ArrowDown') { e.preventDefault(); setMenuSel((s) => (Math.min(s, menuCount - 1) + 1) % menuCount); return; }
         if (e.key === 'ArrowUp') { e.preventDefault(); setMenuSel((s) => (Math.min(s, menuCount - 1) - 1 + menuCount) % menuCount); return; }

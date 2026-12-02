@@ -6,7 +6,7 @@
 use nekko_engine::capacity::{
     AutoFitInput, Device, Hardware, ModelFacts, PlanOptions, auto_fit, engine_kv_default_for, set_engine_backend,
 };
-use nekko_engine::launch::{Companions, build_args, effective_kv_for, known_flags};
+use nekko_engine::launch::{Companions, build_args, draft_spec_type, effective_kv_for, known_flags};
 use serde_json::{Value, json};
 
 const GB: f64 = 1024.0 * 1024.0 * 1024.0;
@@ -87,6 +87,40 @@ fn an_mtp_head_drafts_with_the_n_gram_drafter_on_cuda() {
     let old = known_flags("--spec-default\n--spec-type none,draft-simple,ngram-mod\n");
     let out = build_args(&qwen(), "9000", &json!({}), &Companions::default(), &|f| old.contains(f), true, Some("cuda"));
     assert!(out.contains(&"--spec-default".into()) && !out.contains(&"draft-mtp,ngram-mod".into()), "{out:?}");
+}
+
+#[test]
+fn a_gemma_assistant_drafter_runs_as_mtp_never_as_a_simple_draft() {
+    assert_eq!(draft_spec_type(Some("gemma4-assistant")), "draft-mtp");
+    assert_eq!(draft_spec_type(Some("dflash")), "draft-dflash");
+    assert_eq!(draft_spec_type(Some("qwen3")), "draft-simple");
+    let help = format!("{HELP}--spec-draft-n-max N\n");
+    let flags = known_flags(&help);
+    let gemma = json!({ "path": "/g.gguf", "id": "g", "layers": 42 });
+    let assistant = Companions {
+        draft_model: Some("/mtp.gguf".into()),
+        draft_arch: Some("gemma4-assistant".into()),
+        ..Companions::default()
+    };
+    let run =
+        |params: Value, backend| build_args(&gemma, "9000", &params, &assistant, &|f| flags.contains(f), true, backend);
+    let cuda = run(json!({}), Some("cuda"));
+    assert!(
+        has(
+            &cuda,
+            &["--spec-draft-model", "/mtp.gguf", "--spec-draft-ngl", "all", "--spec-type", "draft-mtp,ngram-mod"]
+        ),
+        "{cuda:?}"
+    );
+    assert!(has(&cuda, &["--spec-draft-n-max", "3"]) && !cuda.contains(&"draft-simple".into()), "{cuda:?}");
+    let metal = run(json!({}), Some("metal"));
+    assert!(has(&metal, &["--spec-type", "draft-mtp"]) && !metal.contains(&"draft-mtp,ngram-mod".into()), "{metal:?}");
+    // A build without draft-mtp drops the drafter rather than crash on it.
+    let old = known_flags("--spec-default\n--spec-draft-model FNAME\n--spec-type none,draft-simple,ngram-mod\n");
+    let out = build_args(&gemma, "9000", &json!({}), &assistant, &|f| old.contains(f), true, Some("cuda"));
+    assert!(out.contains(&"--spec-default".into()) && !out.iter().any(|a| a == "/mtp.gguf"), "{out:?}");
+    let off = run(json!({ "speculative": false }), Some("cuda"));
+    assert!(!off.iter().any(|a| a.starts_with("--spec")), "{off:?}");
 }
 
 #[test]

@@ -74,4 +74,12 @@ describe('local draft picker', () => {
     const smallMlx = { ...mlx, id: 'small-mlx', sizeBytes: 5_000, modality: 'chat' as const };
     expect(pick(mlx, { ...smallMlx, format: 'gguf' }, smallMlx, mlxHead)).toEqual(['small-mlx', 'mlx-head']);
   });
+
+  it("offers Google's Gemma 4 drafter to the Gemma 4 it names, and to no other model", () => {
+    const gemma: LocalModel = { ...gguf, id: 'gemma', name: 'gemma-4-E4B-it', architecture: 'gemma4', modality: 'vision', sizeBytes: 4_000_000_000 };
+    const assistant: LocalModel = { ...gguf, id: 'assistant', name: 'mtp-gemma-4-E4B-it', architecture: 'gemma4-assistant', modality: 'draft', sizeBytes: 59_678_016 };
+    expect(pick(gemma, assistant)).toEqual(['assistant']);
+    expect(pick(gguf, assistant)).toEqual([]);
+    expect(pick({ ...gemma, format: 'mlx' }, assistant)).toEqual([]);
+  });
 });
