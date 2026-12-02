@@ -155,8 +155,14 @@ def up(url: str) -> bool:
 
 
 def gpu_used_mib() -> int:
-    out = run(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"]).stdout
-    return int(out.strip().splitlines()[0])
+    # nvidia-smi can fail to start for a moment when Windows is short of
+    # desktop heap (exit 0xC0000142, seen 2026-12-02); try again before giving up.
+    for attempt in range(10):
+        p = run(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"], check=False)
+        if p.returncode == 0 and p.stdout.strip():
+            return int(p.stdout.strip().splitlines()[0])
+        time.sleep(5 * (attempt + 1))
+    raise RuntimeError(f"nvidia-smi kept failing (exit {p.returncode})")
 
 
 def gpu_processes() -> list[str]:
