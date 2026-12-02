@@ -7,7 +7,7 @@ import { CODE_LIFETIME_MS, CloudSignIn, type PendingCode, hasBeenWelcomed } from
 import { RecoveryKeyDialog } from './RecoveryKeyDialog.js';
 import { DeleteAccountDialog } from './DeleteAccountDialog.js';
 import { SyncVisual } from './SyncVisual.js';
-import { PlanRow, TeamSwitches, planLabel } from './PlanAndBilling.js';
+import { InviteFriends, PlanRow, TeamSwitches, planLabel } from './PlanAndBilling.js';
 import { LogOutIcon } from '../../gentleface-icons.js';
 import './cloud.css';
 
@@ -103,6 +103,7 @@ export function SyncSettings({ fleet }: { fleet?: React.ReactNode } = {}) {
         )}
         {/* Hidden until the Nekko team switches billing on (#2724). */}
         {status?.account?.features?.billing && <PlanRow plan={status.account.plan} />}
+        {status?.account?.features?.billing && <InviteFriends plan={status.account.plan} />}
         {status?.account?.staff && <TeamSwitches />}
         {!signedIn && problem && <p role="alert" className="mt-(--q-inline) text-xs text-danger-text">{problem}</p>}
       </SettingsSection>

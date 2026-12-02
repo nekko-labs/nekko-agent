@@ -425,6 +425,8 @@ function makeWebClient(): NekkoApi {
     cloudBillingPlans: () => call(IpcChannels.cloudBillingPlans),
     cloudBillingCheckout: (plan) => call(IpcChannels.cloudBillingCheckout, plan),
     cloudBillingPortal: () => call(IpcChannels.cloudBillingPortal),
+    cloudReferral: () => call(IpcChannels.cloudReferral),
+    cloudReferralAttribute: (code) => call(IpcChannels.cloudReferralAttribute, code),
     cloudTeamFeatures: () => call(IpcChannels.cloudTeamFeatures),
     cloudSetTeamFeature: (key, state) => call(IpcChannels.cloudSetTeamFeature, key, state),
     connectionsStatus: () => call(IpcChannels.connectionsStatus),

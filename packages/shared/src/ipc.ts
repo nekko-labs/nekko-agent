@@ -557,6 +557,8 @@ export const IpcChannels = {
   cloudBillingPlans: 'cloud:billingPlans',
   cloudBillingCheckout: 'cloud:billingCheckout',
   cloudBillingPortal: 'cloud:billingPortal',
+  cloudReferral: 'cloud:referral',
+  cloudReferralAttribute: 'cloud:referralAttribute',
   cloudTeamFeatures: 'cloud:teamFeatures',
   cloudSetTeamFeature: 'cloud:setTeamFeature',
   syncTurnOn: 'sync:turnOn',
@@ -721,6 +723,10 @@ export interface NekkoApi {
   cloudBillingPlans(): Promise<{ plans: import('./cloud.js').BillingPlan[] }>;
   /** A Stripe Checkout page for `plan`, to open in the browser. */
   cloudBillingCheckout(plan: 'pro'): Promise<{ url: string }>;
+  /** Invite friends (#3935): this account's referral link and what it earned; refused unless billing is on. */
+  cloudReferral(): Promise<import('./cloud.js').ReferralInfo>;
+  /** Attribute this account to the friend whose invite link it came from (a saved `r-` code). */
+  cloudReferralAttribute(code: string): Promise<{ result: string }>;
   /** Stripe's Customer Portal for this account, to open in the browser. */
   cloudBillingPortal(): Promise<{ url: string }>;
   /** Nekko team accounts only (decision 0092): each unreleased feature's switch. */

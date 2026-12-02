@@ -53,6 +53,11 @@ export function trialDays(offer?: Offer, billing: Pick<BillingConfig, "pro"> = B
   return Math.max(billing.pro.trialDays, offer?.kind === "trial" ? offer.trialDays : 0);
 }
 
+/** Free days for a checkout with this code applied: an offer's own trial, or a referred friend's. */
+export function appliedTrialDays(a?: { kind: "offer" | "referral"; offer?: Offer }, billing: BillingConfig = BILLING): number {
+  return a?.kind === "referral" ? Math.max(billing.pro.trialDays, billing.referral.referredTrialDays) : trialDays(a?.offer, billing);
+}
+
 export type Interval = "month" | "year";
 
 export interface Applied {
@@ -78,7 +83,7 @@ export interface CheckoutInput {
  */
 export function checkoutForm(i: CheckoutInput, billing: BillingConfig = BILLING): Record<string, string> {
   const a = i.applied;
-  const days = a?.kind === "referral" ? Math.max(billing.pro.trialDays, billing.referral.referredTrialDays) : trialDays(a?.offer, billing);
+  const days = appliedTrialDays(a, billing);
   const form: Record<string, string> = {
     mode: "subscription",
     customer: i.customer,

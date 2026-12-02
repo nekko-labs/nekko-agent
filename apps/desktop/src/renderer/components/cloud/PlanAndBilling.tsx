@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { type BillingPlan, type TeamFeatureState, type TeamFeatures, cloudError } from '@nekko-agent/shared';
+import { type BillingPlan, type ReferralInfo, type TeamFeatureState, type TeamFeatures, cloudError } from '@nekko-agent/shared';
 import { QuietTabs } from '../primitives/Quiet.js';
 
 /**
@@ -62,6 +62,50 @@ export function PlanRow({ plan }: { plan: string }) {
           {busy ? 'Opening…' : 'Upgrade'}
         </button>
       )}
+    </div>
+  );
+}
+
+/**
+ * Invite friends (#3935), under Settings > Sync's account on a paid plan: the
+ * personal link, how many friends joined and what it has earned. Each friend
+ * who pays gets their first month free and credits the account one month,
+ * up to a yearly cap (the numbers come from the service, which reads them from
+ * the plan catalog).
+ */
+export function InviteFriends({ plan }: { plan: string }) {
+  const paid = plan === 'pro' || plan === 'team';
+  const [info, setInfo] = useState<ReferralInfo | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!paid) return;
+    let live = true;
+    window.nekko.cloudReferral().then((r) => { if (live) setInfo(r); }).catch(() => { if (live) setInfo(null); });
+    return () => { live = false; };
+  }, [paid]);
+
+  if (!paid || !info || !info.eligible) return null;
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(info.link);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch { /* the link is also selectable on screen */ }
+  };
+  return (
+    <div className="sync-row" data-testid="invite-friends">
+      <div className="min-w-0 text-sm">
+        <div className="font-medium text-ink">Invite friends</div>
+        <div className="mt-(--q-tight) text-xs text-ink-faint">
+          They get their first {info.friendTrialDays} days of Pro free. You get a month of credit for each friend who subscribes, up to {info.capPerYear} a year.
+        </div>
+        <div className="mt-(--q-tight) select-all truncate text-xs text-ink-soft" data-testid="invite-link">{info.link}</div>
+        <div className="mt-(--q-tight) text-xs text-ink-faint" data-testid="invite-count">
+          {info.referred === 1 ? '1 friend joined' : `${info.referred} friends joined`}, {info.creditedThisYear} of {info.capPerYear} credits earned this year.
+        </div>
+      </div>
+      <button className="btn btn-ghost shrink-0 py-1! text-xs!" onClick={() => void copy()} data-testid="invite-copy">{copied ? 'Copied' : 'Copy link'}</button>
     </div>
   );
 }

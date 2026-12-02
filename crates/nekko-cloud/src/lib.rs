@@ -79,6 +79,8 @@ pub const CHANNELS: &[&str] = &[
     "cloud:billingPlans",
     "cloud:billingCheckout",
     "cloud:billingPortal",
+    "cloud:referral",
+    "cloud:referralAttribute",
     "cloud:teamFeatures",
     "cloud:setTeamFeature",
     "sync:turnOn",
@@ -330,6 +332,15 @@ impl Cloud {
                 let body = json!({ "plan": arg(args, 0) });
                 self.api
                     .send(&self.token()?, reqwest::Method::POST, "/v1/billing/checkout", Some(body))
+                    .await
+                    .map_err(e)
+            }
+            // Invite friends (#3935).
+            "cloud:referral" => self.api.get(&self.token()?, "/v1/referrals/me").await.map_err(e),
+            "cloud:referralAttribute" => {
+                let body = json!({ "code": arg(args, 0) });
+                self.api
+                    .send(&self.token()?, reqwest::Method::PUT, "/v1/referrals/attribution", Some(body))
                     .await
                     .map_err(e)
             }

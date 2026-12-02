@@ -299,6 +299,24 @@ export interface FleetStatus {
 /** A plan on sale through Stripe (#2724); `amount` in the currency's smallest unit. */
 export interface BillingPlan { id: 'pro' | 'team'; amount: number; currency: string; interval: string }
 
+/** Invite friends (#3935): this account's referral link and what it has earned. `eligible` is false on Free. */
+export type ReferralInfo =
+  | { eligible: false }
+  | {
+      eligible: true;
+      code: string;
+      link: string;
+      /** Friends who arrived with this account's code. */
+      referred: number;
+      credited: number;
+      /** Credits earned in the last 365 days, against `capPerYear`. */
+      creditedThisYear: number;
+      capPerYear: number;
+      /** One credit, in the currency's smallest unit. */
+      creditCents: number;
+      friendTrialDays: number;
+    };
+
 export type TeamFeatureKey = 'billing';
 /** off: nobody; team: Nekko team accounts only; on: everyone. */
 export type TeamFeatureState = 'off' | 'team' | 'on';
