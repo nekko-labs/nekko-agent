@@ -688,8 +688,10 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
 
   // Closing a workspace only closes its windows, not the saved conversation.
   // Keep those chats reachable without reopening every transcript at startup.
+  // A sub-agent of an archived chat stays with it, not a card of its own: chats
+  // archived before the engine archived their sub-agents too left them live.
   const visibleChildIds = useMemo(() => new Set(sessions
-    .filter((s) => !s.archivedAt && !s.parentSessionId)
+    .filter((s) => !s.parentSessionId)
     .flatMap((s) => (childrenOf.get(s.id) ?? []).map((kid) => kid.id))), [sessions, childrenOf]);
   const savedChats = useMemo(() => unopenedChats(sessions, workspaces, visibleChildIds), [sessions, workspaces, visibleChildIds]);
   const listedWorkspaces = useMemo(() => sidebarWorkspaces(workspaces, visibleChildIds), [workspaces, visibleChildIds]);
