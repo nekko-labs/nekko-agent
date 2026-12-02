@@ -5,7 +5,7 @@ date: 2026-11-30
 
 # 0130. Use one Nekko GitHub App, and let Cloud automations decide while Actions and the fleet compute
 
-Proposed and accepted by Philip on 2026-11-30, with the answers recorded at the end of the design. Design: [reports/nekko-app-and-cloud-automations-design.md](../../reports/nekko-app-and-cloud-automations-design.md). Spec: [The Nekko GitHub App and Cloud automations](../../spec/automation/nekko-github-app-and-cloud-automations.md). Extends [0064](0064-ci-runner-fleet-through-nekko-cloud.md).
+Proposed and accepted by Philip on 2026-11-30, with the answers recorded at the end of the design. Design: [reports/nekko-app-and-cloud-automations-design.md](../../reports/nekko-app-and-cloud-automations-design.md). Spec: [The Nekko GitHub App and Cloud automations](../../spec/automation/nekko-github-app-and-cloud-automations.md). Extends [0064](0064-ci-runner-fleet-through-nekko-cloud.md). Amended by [0140](0140-talk-to-nekko-agent-by-mention-free-polls-pro-routes.md) (`@nekko-agent` mentions and questions; Free answers by polling from the user's computer, Pro gets Cloud routing).
 
 ## Context
 
