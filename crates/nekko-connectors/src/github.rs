@@ -420,29 +420,80 @@ async fn poll_mentions(http: &dyn Http, token: &str, settings: &Value, cursor: f
         let ev_cursor = if updated > created { updated } else { created };
         let what = if req.command == "ask" { "asked".to_string() } else { format!("asked for {}", req.command) };
         let login = author.as_ref().and_then(Value::as_str).unwrap_or("someone");
+        let mut payload = vec![
+            ("comment_id", c.get("id").cloned()),
+            ("number", Some(json!(number))),
+            ("is_pr", Some(json!(is_pr))),
+            ("command", Some(json!(req.command))),
+            ("text", Some(json!(req.text))),
+            ("author", author.clone()),
+            ("author_association", Some(json!(association))),
+            ("html_url", Some(json!(html_url))),
+        ];
+        if is_pr {
+            payload.extend(mention_pr(http, token, &repo, number).await);
+        }
         events.push(obj(vec![
             ("id", Some(json!(format!("mention:{id}")))),
             ("cursor", Some(num(ev_cursor))),
             ("event", Some(json!(MENTION))),
             ("text", Some(json!(format!("{login} {what} on #{number}")))),
             ("source", Some(json!(repo))),
-            (
-                "payload",
-                Some(obj(vec![
-                    ("comment_id", c.get("id").cloned()),
-                    ("number", Some(json!(number))),
-                    ("is_pr", Some(json!(is_pr))),
-                    ("command", Some(json!(req.command))),
-                    ("text", Some(json!(req.text))),
-                    ("author", author.clone()),
-                    ("author_association", Some(json!(association))),
-                    ("html_url", Some(json!(html_url))),
-                ])),
-            ),
+            ("payload", Some(obj(payload))),
             ("actor", author.filter(|a| a.as_str().is_some_and(|s| !s.is_empty()))),
         ]));
     }
     Ok(result(events, next, None))
+}
+
+/// What a request on a PR needs to know about the PR itself: whether its head
+/// is a fork and whether its *author* can push (the commenter can, or the
+/// request would not have fired; the PR's code is the author's). A failed
+/// lookup reads as a fork by an outsider, so nothing of its code runs.
+async fn mention_pr(http: &dyn Http, token: &str, repo: &str, number: u64) -> Vec<(&'static str, Option<Value>)> {
+    let url = format!("https://api.github.com/repos/{repo}/pulls/{number}");
+    let pr = match http.send(get(url, token)).await {
+        Ok(res) if res.ok() => serde_json::from_str::<Value>(&res.body).ok(),
+        _ => None,
+    };
+    let Some(pr) = pr else {
+        return vec![("is_fork", Some(json!(true))), ("pr_author_association", Some(json!("")))];
+    };
+    let base_repo = at(&pr, &["base", "repo", "full_name"]).and_then(Value::as_str);
+    let head_repo = at(&pr, &["head", "repo", "full_name"]).and_then(Value::as_str);
+    vec![
+        ("is_fork", Some(json!(head_repo.is_none() || head_repo != base_repo))),
+        ("pr_author", at(&pr, &["user", "login"]).cloned()),
+        ("pr_author_association", Some(json!(or_empty(pr.get("author_association"))))),
+        ("title", pr.get("title").cloned()),
+        ("branch", at(&pr, &["head", "ref"]).cloned()),
+        ("base", at(&pr, &["base", "ref"]).cloned()),
+        ("sha", at(&pr, &["head", "sha"]).cloned()),
+        ("draft", Some(json!(nekko_js::truthy(pr.get("draft"))))),
+        ("state", pr.get("state").cloned()),
+    ]
+}
+
+/* ---------------------------- claim comment --------------------------- */
+
+/// `github.claimComment`: an `eyes` reaction on an issue comment, which says
+/// someone picked the request up and is also the lock between computers
+/// answering as the same identity: GitHub answers 201 when the reaction is new
+/// and 200 when it was already there. A repeat fails ("already picked up") so
+/// the run can end; a reaction that can't be added (no permission, a deleted
+/// comment) still lets the run go on, since a missed answer is worse than a
+/// rare second one.
+pub async fn claim_comment(http: &dyn Http, token: &str, repo: &str, comment_id: &str) -> Result<Outcome, String> {
+    if comment_id.is_empty() || !comment_id.bytes().all(|b| b.is_ascii_digit()) {
+        return Ok(Outcome::fail("Comment id must be a number."));
+    }
+    let url = format!("https://api.github.com/repos/{repo}/issues/comments/{comment_id}/reactions");
+    let res = http.send(with_body(Request::post(url, &[], None), token, &json!({ "content": "eyes" }))).await?;
+    Ok(match res.status {
+        201 => Outcome::ok(format!("Picked up comment {comment_id} on {repo}")),
+        200 => Outcome::fail("Already picked up (the reaction was there), so another run answers it."),
+        s => Outcome::ok(format!("Could not react to comment {comment_id} on {repo} (GitHub {s}); answering anyway.")),
+    })
 }
 
 /* --------------------------- failure logs ---------------------------- */
