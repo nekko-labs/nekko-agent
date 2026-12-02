@@ -55,6 +55,10 @@ Billed by **Nekko Labs LLC**. All of this is data in the `billing` section of [`
 - The plan follows Stripe, not the event that announced it: every subscription event makes the service ask Stripe what the customer pays for now. A failed card keeps the plan while Stripe retries (past due); when Stripe gives up, the account drops to Free. Data is not deleted on a downgrade: reading, revoking and deleting synced data never depend on the plan.
 - Deleting the account deletes the Stripe customer first, which cancels the subscription at once. If Stripe can't be reached, nothing is deleted and the app can try again.
 
+## Setting up Stripe
+
+`node scripts/stripe-setup.mjs` (a dry run by default) creates, from the catalog: the product `nekko-cloud-pro`, the monthly and yearly prices (lookup keys `nekko_pro_monthly` and `nekko_pro_yearly`), and for each percent offer a coupon `nekko-<code>` and a promotion code (inactive where the offer is inactive). Trial offers need nothing in Stripe. It is idempotent (fixed ids and lookup keys), reads `STRIPE_SECRET_KEY` from the environment only (inject it with `hypergate run`), and never edits what Stripe already holds: a price or coupon that disagrees with the catalog is reported and the script exits 2. `--apply` creates what is missing and prints the `fly secrets set` line with the price ids (`STRIPE_PRICE_PRO`, `STRIPE_PRICE_PRO_YEARLY`). The webhook endpoint (add `invoice.paid` to the events), the Customer Portal and tax settings stay manual in the dashboard.
+
 ## Privacy and security
 
 - Stripe holds the card; the service stores only the Stripe customer id. Stripe sees the account's email and id.
@@ -70,5 +74,6 @@ Billed by **Nekko Labs LLC**. All of this is data in the `billing` section of [`
 - Implemented (#3935): $20 and $180 prices, the 14-day trial and the offers as catalog data; checkout with trial, yearly interval and a pre-applied code.
 - Implemented (#3935): `/go/<code>` and the saved offer on the pricing page; the app saves the code from `nekko-agent://offer` or a typed code and sends it with checkout (`cloud:billingCheckout` takes the code and interval).
 - Implemented (#3935): referral codes and links, attribution, credit on the first paid invoice with the cap, and Invite friends in Settings > Sync (migration 0023).
+- Implemented (#3935): `scripts/stripe-setup.mjs`, tested against a stand-in Stripe. Never run against a real account yet.
 - Planned: a docs page at launch; phones; Enterprise seats per organization.
-- Not done, needs Philip: a Stripe account, the Pro product and price, the webhook endpoint, and the secrets on Fly. No live charge has been made.
+- Not done, needs Philip: a Stripe account, then `scripts/stripe-setup.mjs --apply` for the product, prices, coupons and promotion codes, the webhook endpoint (with `invoice.paid`), and the secrets on Fly. No live charge has been made.
