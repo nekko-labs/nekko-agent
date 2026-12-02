@@ -142,6 +142,7 @@ private struct NativeAppContent: View {
         if ProcessInfo.processInfo.arguments.contains("-uiTestChatSearch") { ChatSearchFixture() } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestModelServer") { ModelServerFixture() } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestRunSettings") { RunSettingsFixture() } else
+        if ProcessInfo.processInfo.arguments.contains("-uiTestPrivacyMarks") { PrivacyMarksFixture() } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestPhotoPreviews") {
             PhotoPreviewFixture()
         } else if ProcessInfo.processInfo.arguments.contains("-uiTestChatRefresh") {

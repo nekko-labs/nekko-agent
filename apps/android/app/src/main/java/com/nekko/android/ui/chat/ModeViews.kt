@@ -288,7 +288,7 @@ internal fun runOptionWarns(option: RunOption, value: JsonElement?): Boolean = o
 
 /** One run setting: a switch, or a choice of its values. */
 @Composable
-private fun RunOptionRow(option: RunOption, value: JsonElement?, onSet: (JsonElement) -> Unit) {
+internal fun RunOptionRow(option: RunOption, value: JsonElement?, onSet: (JsonElement) -> Unit) {
     val p = Nekko.palette
     val title = RUN_OPTION_TITLES[option.key] ?: option.key
     if (option.values.isEmpty()) {

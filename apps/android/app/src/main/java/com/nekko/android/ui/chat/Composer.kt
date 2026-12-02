@@ -906,6 +906,6 @@ internal fun PrivacyMarksLine(marks: List<PrivacyMark>, modifier: Modifier = Mod
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Icon(Icons.Outlined.Shield, contentDescription = null, tint = p.info, modifier = Modifier.size(14.dp))
-        Text(line, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(line, style = MaterialTheme.typography.labelSmall, color = p.inkFaint, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
