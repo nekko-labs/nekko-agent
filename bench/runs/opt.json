@@ -1,0 +1,60 @@
+{
+  "gemma-4-e4b-qat": {
+    "build": "b12658",
+    "config": "mtp-ng-n3",
+    "score": 581.8,
+    "edit": 1929.55,
+    "chat": 299.95,
+    "prose": 340.2,
+    "pp": 25843.2,
+    "eligible": true,
+    "flags": [
+      "--cache-reuse",
+      "256",
+      "--no-cache-idle-slots",
+      "--batch-size",
+      "2048",
+      "--ubatch-size",
+      "2048",
+      "--spec-draft-model",
+      "C:\\Users\\phili\\code\\nekko-agent\\.scratch\\bench-overnight\\drafters\\mtp-gemma-4-E4B-it.gguf",
+      "--spec-draft-ngl",
+      "all",
+      "--spec-type",
+      "draft-mtp,ngram-mod",
+      "--spec-draft-n-max",
+      "3"
+    ],
+    "preset": null,
+    "sweep": "20261202T020139Z-sweep-extra-b12658-gemma-4-e4b-qat"
+  },
+  "qwen3.8-27b": {
+    "build": "b12658",
+    "config": "dflash-ng-n12",
+    "score": 241.8,
+    "edit": 858.21,
+    "chat": 121.82,
+    "prose": 135.3,
+    "pp": 3567.2,
+    "eligible": true,
+    "flags": [
+      "--cache-reuse",
+      "256",
+      "--no-cache-idle-slots",
+      "--batch-size",
+      "2048",
+      "--ubatch-size",
+      "2048",
+      "--spec-draft-model",
+      "C:\\Users\\phili\\code\\nekko-agent\\.scratch\\bench-overnight\\drafters\\Qwen3.8-27B-DFlash2-Q4_K_M.gguf",
+      "--spec-draft-ngl",
+      "all",
+      "--spec-type",
+      "draft-dflash,ngram-mod",
+      "--spec-draft-n-max",
+      "12"
+    ],
+    "preset": null,
+    "sweep": "20261202T012423Z-sweep-all-b12658-qwen3.8-27b"
+  }
+}
