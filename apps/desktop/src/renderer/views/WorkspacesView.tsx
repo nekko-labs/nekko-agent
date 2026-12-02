@@ -17,7 +17,7 @@ import { SidebarFileBrowser } from './SidebarFileBrowser.js';
 import { ComputerGlyph, thisComputerName } from '../components/ComputerChip.js';
 import { connectedTwin, syncedComputer, syncedHomes, withoutShadowedCopies } from '../syncedComputers.js';
 import { useShallow } from 'zustand/react/shallow';
-import { useStore, type Workspace } from '../store.js';
+import { isDraftChat, useStore, type Workspace } from '../store.js';
 import { runningSessionIds } from '../liveRuns.js';
 import { localAgentStarts, onLocalAgentWorking } from '../workingAgents.js';
 import { StatusIcon, WorkspaceCard, agentStatusOfLane, chatRenameTitle, type AgentStatus } from '../components/WorkspaceCard.js';
@@ -376,7 +376,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
     if (action === 'delete' && !await confirmDeletion('Permanently delete ' + ids.length + ' chat(s)? This cannot be undone.')) return;
     await Promise.all(ids.map(async (id) => {
       try {
-        if (action === 'archive') await archiveWithExit(findArchiveRow(id), async () => { await archiveChat(id); return useStore.getState().sessions.some((s) => s.id === id && s.archivedAt); });
+        if (action === 'archive') await archiveWithExit(findArchiveRow(id), async () => { await archiveChat(id); return !useStore.getState().sessions.some((s) => s.id === id && !s.archivedAt); });
         if (action === 'delete') await useStore.getState().deleteChatForever(id, true);
         if (action === 'stop' && statuses.has(id)) await window.nekko.abortChat(id);
         if (action === 'continue' && !statuses.has(id)) { const s = await window.nekko.getSession(id); if (!s?.providerId || !s.modelId || s.autoModel) throw new Error('Choose a specific model before continuing this chat.'); if (!s.messages.some(m => m.role === 'user')) throw new Error('This chat has no prompt to continue.'); await window.nekko.sendChat({sessionId:id,providerId:s.providerId,modelId:s.modelId,text:'',resume:true}); }
@@ -1444,7 +1444,8 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
           {shows === 'agents' && <ContextAction onClick={() => void setChatsPinned(menu.ids, !unpinSelection)}>
             <span className="flex items-center gap-2"><PinIcon className="h-3.5 w-3.5 shrink-0 text-accent" />{unpinSelection ? 'Unpin' : 'Pin'} {menu.ids.length === 1 ? 'chat' : 'chats'}</span>
           </ContextAction>}
-          <ContextAction onClick={() => void runAction('archive',menu.ids)}>Archive</ContextAction>
+          {/* Chats nothing has been sent in have nothing to archive; Delete below covers them. */}
+          {!menu.ids.every((id) => isDraftChat(sessions, id)) && <ContextAction onClick={() => void runAction('archive',menu.ids)}>Archive</ContextAction>}
           <ContextAction onClick={() => setMenu({...menu, model:true})}>Change model</ContextAction>
           <ContextAction onClick={() => setMenu({...menu, group:true})}>Groups and Tags</ContextAction>
           {profileChoices.length > 1 && <ContextAction onClick={() => setMenu({...menu, profile:true})}>Move to profile</ContextAction>}

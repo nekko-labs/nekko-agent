@@ -11,8 +11,15 @@ const state = vi.hoisted(() => ({
   settings: null as { chatPaneAction?: 'complete' | 'delete' } | null,
   archiveChat: vi.fn(),
   deleteChatForever: vi.fn(),
+  discardDraftChat: vi.fn(),
+  /** Ids the mocked isDraftChat reports as chats nothing has been sent in. */
+  drafts: [] as string[],
+  sessions: [],
 }));
-vi.mock('../store.js', () => ({ useStore: Object.assign((select: (s: typeof state) => unknown) => select(state), { getState: () => ({ refreshTerminals: vi.fn(), pushToast: vi.fn() }) }) }));
+vi.mock('../store.js', () => ({
+  useStore: Object.assign((select: (s: typeof state) => unknown) => select(state), { getState: () => ({ refreshTerminals: vi.fn(), pushToast: vi.fn() }) }),
+  isDraftChat: (_sessions: unknown, id: string) => state.drafts.includes(id),
+}));
 vi.mock('./DeleteConfirmation.js', () => ({ confirmDeletion: vi.fn().mockResolvedValue(false) }));
 vi.mock('../window-shortcuts.js', async (original) => ({ ...await original<typeof import('../window-shortcuts.js')>(), registerWindow: vi.fn(), focusWindow: vi.fn() }));
 vi.mock('react', async (original) => {
@@ -20,7 +27,7 @@ vi.mock('react', async (original) => {
   return { ...actual, useState: vi.fn(actual.useState), useRef: () => ({ current: null }), useEffect: vi.fn() };
 });
 
-afterEach(() => { vi.clearAllMocks(); vi.unstubAllGlobals(); state.settings = null; });
+afterEach(() => { vi.clearAllMocks(); vi.unstubAllGlobals(); state.settings = null; state.drafts = []; });
 
 /** Inspect frame elements and invoke their actual event handlers without a DOM. */
 function frame(kind: 'chat' | 'terminal' = 'chat', menu = false, refId = 'session-1', onMinimize?: () => void, focusAction?: React.ReactNode) {
@@ -107,6 +114,23 @@ describe('pane lifecycle controls', () => {
     button.props.onClick();
     expect(state.deleteChatForever).toHaveBeenCalledWith('session-1');
     expect(state.archiveChat).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, 'complete', 'delete'] as const)('offers a draft chat Delete, not Archive, whatever the pane action (stored %s)', (stored) => {
+    state.settings = stored ? { chatPaneAction: stored } : null;
+    state.drafts = ['session-1'];
+    const { button } = frame();
+    expect(button.props['aria-label']).toBe('Delete My chat');
+    expect(button.props.title).toBe(`Delete this empty chat (${WINDOW_HOTKEYS.delete})`);
+    expect(React.Children.toArray(button.props.children).some((c) => React.isValidElement(c) && c.type === TrashIcon)).toBe(true);
+    button.props.onClick();
+    // Discarding asks only when unsent text is waiting; the plain delete always asks.
+    expect(state.discardDraftChat).toHaveBeenCalledWith('session-1');
+    expect(state.deleteChatForever).not.toHaveBeenCalled();
+    expect(state.archiveChat).not.toHaveBeenCalled();
+    const menu = frame('chat', true).elements.filter((e) => e.type === ContextAction);
+    const labels = menu.map((e) => React.Children.toArray(e.props.children).filter((c) => typeof c === 'string').join(''));
+    expect(labels).toEqual([`Delete (${WINDOW_HOTKEYS.delete})`, 'Close']);
   });
 
   it('opens the title-bar menu without bubbling to parent menus', () => {
