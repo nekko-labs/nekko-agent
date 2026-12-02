@@ -1242,43 +1242,57 @@ class ComputersRepository(
         val c = client ?: return
         val link = attentionLink
         _state.update { it.copy(summariesLoading = true, lastError = null) }
-        try {
-            val r = coroutineScope {
-                val chats = async { c.call(Channels.SESSIONS_SUMMARIES) }
-                // Only the public projections: providers and settings carry secrets.
-                val providers = async { PublicProvider.list(c.call(Channels.PROVIDERS_LIST)) }
-                // Only public projections leave this block: settings carry secrets.
-                val settings = async { c.call(Channels.SETTINGS_GET).let { RemoteDefaults.from(it) to PcSettings.from(it) } }
-                val workspaces = async { orNull { WorkspaceFolder.list(c.call(Channels.WORKSPACE_LIST)) } ?: emptyList() }
-                val info = async { orNull { AppInfo.from(c.call(Channels.APP_INFO)) } }
-                // Apply pending independently of slower metadata reads.
-                val pending = async { refreshAttention(c, link) }
-                val (defaults, pcSettings) = settings.await()
-                pending.await()
-                val raw = chats.await()
-                Refresh(SessionSummary.visible(raw), providers.await(), defaults, pcSettings, workspaces.await(), info.await(), SessionSummary.subagents(raw))
-            }
-            if (client !== c) return
-            _state.update { s ->
-                s.copy(
-                    summaries = r.summaries, subagents = r.subagents ?: emptyMap(), providers = r.providers, defaults = r.defaults, pcSettings = r.pcSettings,
-                    workspaces = r.workspaces, summariesLoading = false, summariesLoaded = true, savedListAt = null,
-                    imageGeneration = r.info?.imageGeneration == true,
-                )
-            }
-            _state.update { it.copy(quitFromPhone = r.info?.quitFromPhone == true) }
+        // Each read lands on its own: a chat list the computer can't send must not
+        // leave the model picker empty and the phone unable to send (#3913).
+        val r = coroutineScope {
+            val chats = async { settle { c.call(Channels.SESSIONS_SUMMARIES) } }
+            // Only the public projections: providers and settings carry secrets.
+            val providers = async { settle { PublicProvider.list(c.call(Channels.PROVIDERS_LIST)) } }
+            val settings = async { settle { c.call(Channels.SETTINGS_GET).let { RemoteDefaults.from(it) to PcSettings.from(it) } } }
+            val workspaces = async { orNull { WorkspaceFolder.list(c.call(Channels.WORKSPACE_LIST)) } ?: emptyList() }
+            val info = async { orNull { AppInfo.from(c.call(Channels.APP_INFO)) } }
+            // Apply pending independently of slower metadata reads.
+            val pending = async { refreshAttention(c, link) }
+            pending.await()
+            Reads(chats.await(), providers.await(), settings.await(), workspaces.await(), info.await())
+        }
+        if (client !== c) return
+        val raw = r.chats.getOrNull()
+        val error = listOf(r.chats, r.providers, r.settings).firstNotNullOfOrNull { it.exceptionOrNull() }
+        _state.update { s ->
+            var n = s.copy(workspaces = r.workspaces, summariesLoading = false, imageGeneration = r.info?.imageGeneration == true, quitFromPhone = r.info?.quitFromPhone == true,
+                lastError = error?.let { it.message ?: "Could not refresh." })
+            r.providers.getOrNull()?.let { n = n.copy(providers = it) }
+            r.settings.getOrNull()?.let { (defaults, pcSettings) -> n = n.copy(defaults = defaults, pcSettings = pcSettings) }
+            raw?.let { n = n.copy(summaries = SessionSummary.visible(it), subagents = SessionSummary.subagents(it), summariesLoaded = true, savedListAt = null) }
+            n
+        }
+        if (raw != null) {
             // The computer's whole list: a saved chat it no longer has goes too.
-            transcripts.keepOnly(r.summaries.map { it.id }.toSet())
+            transcripts.keepOnly(SessionSummary.visible(raw).map { it.id }.toSet())
             liveList = true
             saveList()
-            _state.value.activeId?.let { learnPlatform(it, r.info?.platform, r.info?.computerName ?: r.info?.hostname) }
-            // A failed read says nothing about the icon; an answer without one clears it.
-            if (r.info != null) _state.value.activeId?.let { learnIcon(it, r.info.machineIcon) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (client === c) _state.update { it.copy(summariesLoading = false, lastError = e.message ?: "Could not refresh.") }
         }
+        _state.value.activeId?.let { learnPlatform(it, r.info?.platform, r.info?.computerName ?: r.info?.hostname) }
+        // A failed read says nothing about the icon; an answer without one clears it.
+        if (r.info != null) _state.value.activeId?.let { learnIcon(it, r.info.machineIcon) }
+    }
+
+    private class Reads(
+        val chats: Result<kotlinx.serialization.json.JsonElement>,
+        val providers: Result<List<PublicProvider>>,
+        val settings: Result<Pair<RemoteDefaults, PcSettings>>,
+        val workspaces: List<WorkspaceFolder>,
+        val info: AppInfo?,
+    )
+
+    /** A read's answer or its error; cancellation still cancels. */
+    private suspend fun <T> settle(block: suspend () -> T): Result<T> = try {
+        Result.success(block())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
     }
 
     /** No model installation, file import, removal or cloud fallback from the phone. */
@@ -1629,17 +1643,6 @@ class ComputersRepository(
     } catch (_: Exception) {
         null
     }
-
-    private class Refresh(
-        val summaries: List<SessionSummary>,
-        val providers: List<PublicProvider>,
-        val defaults: RemoteDefaults,
-        val pcSettings: PcSettings,
-        val workspaces: List<WorkspaceFolder>,
-        val info: AppInfo?,
-        /** Running sub-agents by parent id (#2509); null when the list wasn't read. */
-        val subagents: Map<String, List<SessionSummary>>?,
-    )
 
     companion object {
         const val INDEX_KEY = "nekko.computers"

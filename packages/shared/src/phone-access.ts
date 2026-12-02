@@ -931,11 +931,13 @@ export const PHONE_FINDER_VIEW = { chats: 20, messages: 300, textChars: 8000, fi
 
 /**
  * The largest sealed reply frame the agent sends a phone. The relay drops
- * frames over 10 MB (`maxFrameBytes`, apps/relay-server/src/server.ts) without a word,
+ * frames over 32 MB (`maxFrameBytes`, apps/relay-server/src/server.ts) without a word,
  * so a reply above this is replaced by an error the phone can show at once.
- * Under 10 MB to leave room for the relay envelope.
+ * Under 32 MB to leave room for the relay envelope; the phones accept 48 MB.
+ * Raised from 9 MB on 2026-12-02 so long chat lists, photos and artifacts fit;
+ * the hosted relay has to be deployed before computers carry this.
  */
-export const PHONE_MAX_FRAME_BYTES = 9 * 1024 * 1024;
+export const PHONE_MAX_FRAME_BYTES = 30 * 1024 * 1024;
 
 export type PhoneAccessCode =
   | 'channel-denied'
