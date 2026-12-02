@@ -18,6 +18,14 @@ class SeasonalDecorationTest {
         assertEquals(SeasonalDecoration.NONE, SeasonalDecoration.from(null))
     }
 
+    @Test fun theBeanieWearsHollyOnChristmasOnly() {
+        assertTrue(SeasonalDecoration.isChristmas(java.time.LocalDate.of(2026, 12, 24)))
+        assertTrue(SeasonalDecoration.isChristmas(java.time.LocalDate.of(2026, 12, 25)))
+        assertFalse(SeasonalDecoration.isChristmas(java.time.LocalDate.of(2026, 12, 23)))
+        assertFalse(SeasonalDecoration.isChristmas(java.time.LocalDate.of(2026, 12, 26)))
+        assertFalse(SeasonalDecoration.isChristmas(java.time.LocalDate.of(2026, 11, 25)))
+    }
+
     @Test fun aChosenSeasonalPresetDecorates() {
         for ((id, expected) in listOf("winter" to SeasonalDecoration.WINTER, "autumn" to SeasonalDecoration.SPOOKY, "dark" to SeasonalDecoration.NONE)) {
             assertEquals(expected, SeasonalDecoration.from(ThemeResolver.resolve(ThemeChoice(id), false).preset))

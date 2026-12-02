@@ -1,0 +1,48 @@
+<!-- The Winter theme's limited icon (App/Platform/SeasonalIcon.swift): the brand
+     cat from ../AppIcon.appiconset/icon.svg on a snowy night under the aurora, in the Winter
+     palette (ice #8FD3FE, aurora mint #9EF0C9, midnight #0A111D) with the desktop's classic
+     snowflake (WinterBackground.tsx). Full bleed and opaque.
+     Render with apps/ios/scripts/render-icon.sh AppIcon-Winter. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0A111D"/><stop offset="0.55" stop-color="#16263F"/><stop offset="1" stop-color="#2B4A6F"/>
+    </linearGradient>
+    <linearGradient id="aurora" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#9EF0C9" stop-opacity="0"/><stop offset="0.3" stop-color="#9EF0C9" stop-opacity="0.55"/>
+      <stop offset="0.7" stop-color="#8FD3FE" stop-opacity="0.45"/><stop offset="1" stop-color="#8FD3FE" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="soft" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="9"/></filter>
+    <path id="arm" d="M0,0 V-10 M-2.4,-7.6 L0,-5.4 L2.4,-7.6" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <g id="flake">
+      <use href="#arm"/><use href="#arm" transform="rotate(60)"/><use href="#arm" transform="rotate(120)"/>
+      <use href="#arm" transform="rotate(180)"/><use href="#arm" transform="rotate(240)"/><use href="#arm" transform="rotate(300)"/>
+    </g>
+    <g id="pine">
+      <path d="M0,-96 L30,-40 L16,-40 L40,0 L-40,0 L-16,-40 L-30,-40 Z" fill="#0F2A2A"/>
+      <path d="M0,-96 L14,-70 L4,-74 L-6,-66 L-14,-70 Z M-26,-40 L-10,-48 L4,-42 L20,-47 L30,-40 Z" fill="#EAF2FB"/>
+    </g>
+  </defs>
+  <rect width="512" height="512" fill="url(#sky)"/>
+  <path d="M-20,150 C90,70 200,170 300,100 C380,50 450,90 540,60" stroke="url(#aurora)" stroke-width="46" fill="none" filter="url(#soft)"/>
+  <path d="M-20,190 C110,120 220,200 330,140 C410,100 470,130 540,110" stroke="url(#aurora)" stroke-width="22" fill="none" opacity="0.7" filter="url(#soft)"/>
+  <g fill="#EAF2FB" opacity="0.8">
+    <circle cx="70" cy="64" r="2.5"/><circle cx="150" cy="40" r="2"/><circle cx="250" cy="72" r="1.8"/>
+    <circle cx="420" cy="34" r="2.2"/><circle cx="40" cy="250" r="1.8"/><circle cx="470" cy="230" r="2"/>
+  </g>
+  <g stroke="#EAF2FB">
+    <use href="#flake" transform="translate(40 214) rotate(10) scale(1.5)"/>
+    <use href="#flake" transform="translate(206 70) rotate(-8) scale(1.2)" stroke="#8FD3FE"/>
+    <use href="#flake" transform="translate(452 300) rotate(20) scale(1.6)"/>
+    <use href="#flake" transform="translate(64 330) scale(1.1)" stroke="#8FD3FE"/>
+    <use href="#flake" transform="translate(330 60) rotate(14) scale(1.3)"/>
+    <use href="#flake" transform="translate(470 120) rotate(-20)" stroke="#9EF0C9"/>
+  </g>
+  <use href="#pine" transform="translate(100 456) scale(1.05)"/>
+  <use href="#pine" transform="translate(430 458) scale(0.75)"/>
+  <path d="M0,446 C90,422 180,438 256,430 C340,422 430,436 512,424 L512,512 L0,512 Z" fill="#DCE8F5"/>
+  <path d="M0,472 C120,454 260,470 380,458 C440,452 480,456 512,454 L512,512 L0,512 Z" fill="#B9CDE3"/>
+  <g transform="translate(13.46 73.87) scale(20.2117)" fill="#ffffff" fill-rule="evenodd">
+    <path d="M4.059,10.357C4.034,10.285 4.015,10.212 4.003,10.138L3.007,4.165L2.649,2.016L9.117,5.897C11.039,5.29 12.961,5.29 14.883,5.897L21.351,2.016L20.005,10.088C19.987,10.199 19.959,10.308 19.921,10.415L19.921,10.416C18.733,13.756 15.551,16.006 12,16.006C8.428,16.006 5.23,13.729 4.059,10.357L4.059,10.357ZM5.009,10.027C6.04,12.996 8.856,15 12,15C15.126,15 17.927,13.019 18.973,10.079C18.991,10.028 19.004,9.976 19.013,9.923L20,4L15,7C13,6.267 11,6.267 9,7L4,4L4.995,9.972C4.999,9.991 5.003,10.009 5.009,10.027Z"/>
+  </g>
+</svg>
