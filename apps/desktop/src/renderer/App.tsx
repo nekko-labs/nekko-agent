@@ -124,6 +124,8 @@ export function App() {
   // pane is a view of this; without it, switching workspaces unmounted the only
   // listener and the run's output went nowhere until the next event arrived.
   useEffect(() => startLiveRuns(), []);
+  // Dropped events may include a chat's title, status or end: read the list again (#2269).
+  useEffect(() => window.nekko.onEngineLagged?.(() => { void useStore.getState().refreshSessions(); }), []);
   // The other views load after first paint, one idle slice each, so a tab switch never waits on a fetch.
   useEffect(() => prefetchViews(), []);
   useEffect(() => {

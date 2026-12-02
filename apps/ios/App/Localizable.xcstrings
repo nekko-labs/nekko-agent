@@ -46052,6 +46052,886 @@
           }
         }
       }
+    },
+    "Check your plan": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prüfe deinen Plan"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revisa tu plan"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérifiez votre forfait"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プランを確認してください"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifique seu plano"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请查看你的方案"
+          }
+        }
+      }
+    },
+    "Included until %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inklusive bis %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incluido hasta el %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inclus jusqu’au %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@まで含まれます"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incluído até %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@前包含在内"
+          }
+        }
+      }
+    },
+    "Included in your plan": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In deinem Plan enthalten"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incluido en tu plan"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inclus dans votre forfait"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プランに含まれます"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incluído no seu plano"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "包含在你的方案中"
+          }
+        }
+      }
+    },
+    "Up to %lld%% of weekly usage": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bis zu %lld %% der Wochennutzung"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hasta el %lld %% del uso semanal"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jusqu’à %lld %% de l’utilisation hebdomadaire"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "週間使用量の%lld%%まで"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Até %lld%% do uso semanal"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最多占每周用量的 %lld%%"
+          }
+        }
+      }
+    },
+    "Uses usage credits": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nutzt Nutzungsguthaben"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa créditos de uso"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utilise des crédits d’utilisation"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "利用クレジットを使用"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa créditos de uso"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用用量额度"
+          }
+        }
+      }
+    },
+    "Not in your plan": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht in deinem Plan"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No incluido en tu plan"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non inclus dans votre forfait"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プランに含まれません"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não incluído no seu plano"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不在你的方案中"
+          }
+        }
+      }
+    },
+    "Depends on your seat": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hängt von deinem Platz ab"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Depende de tu puesto"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dépend de votre siège"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "シートによって異なります"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Depende do seu assento"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取决于你的席位"
+          }
+        }
+      }
+    },
+    "Needs usage credits": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Braucht Nutzungsguthaben"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Necesita créditos de uso"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nécessite des crédits d’utilisation"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "利用クレジットが必要です"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Precisa de créditos de uso"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要用量额度"
+          }
+        }
+      }
+    },
+    "You're close to your %@ limit for this week (%lld%% used).": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du bist nah an deinem %1$@-Limit für diese Woche (%2$lld %% genutzt)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estás cerca de tu límite de %1$@ de esta semana (%2$lld %% usado)."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous approchez de votre limite %1$@ pour cette semaine (%2$lld %% utilisés)."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今週の%1$@の上限に近づいています（%2$lld%%使用済み）。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você está perto do seu limite de %1$@ desta semana (%2$lld%% usado)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你本周的 %1$@ 用量接近上限（已用 %2$lld%%）。"
+          }
+        }
+      }
+    },
+    "Your plan's %@ allowance for this week is used up. From here %@ uses your usage credits.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das %1$@-Kontingent deines Plans für diese Woche ist aufgebraucht. Ab jetzt nutzt %2$@ dein Nutzungsguthaben."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La asignación de %1$@ de tu plan para esta semana se agotó. A partir de ahora, %2$@ usa tus créditos de uso."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’allocation %1$@ de votre forfait pour cette semaine est épuisée. Désormais, %2$@ utilise vos crédits d’utilisation."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今週のプランの%1$@の割り当てを使い切りました。ここからは%2$@に利用クレジットが使われます。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A cota de %1$@ do seu plano para esta semana acabou. A partir de agora, %2$@ usa seus créditos de uso."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你方案本周的 %1$@ 额度已用完。从现在起，%2$@ 将使用你的用量额度。"
+          }
+        }
+      }
+    },
+    "On the %@ plan, %@ uses your usage credits for every message.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Im %1$@-Plan nutzt %2$@ für jede Nachricht dein Nutzungsguthaben."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En el plan %1$@, %2$@ usa tus créditos de uso en cada mensaje."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avec le forfait %1$@, %2$@ utilise vos crédits d’utilisation à chaque message."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@プランでは、%2$@はメッセージごとに利用クレジットを使います。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No plano %1$@, %2$@ usa seus créditos de uso em cada mensagem."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %1$@ 方案中，%2$@ 的每条消息都会使用你的用量额度。"
+          }
+        }
+      }
+    },
+    "Limit reached": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limit erreicht"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Límite alcanzado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limite atteinte"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上限に達しました"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limite atingido"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已达到限额"
+          }
+        }
+      }
+    },
+    "Your %@ limit is used up.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein %@-Limit ist aufgebraucht."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu límite de %@ se agotó."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre limite %@ est épuisée."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@の上限を使い切りました。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu limite de %@ acabou."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的%@限额已用完。"
+          }
+        }
+      }
+    },
+    "Your %@ limit is used up, it resets %@.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein %1$@-Limit ist aufgebraucht, es setzt sich %2$@ zurück."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu límite de %1$@ se agotó; se restablece %2$@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre limite %1$@ est épuisée ; elle se réinitialise %2$@."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@の上限を使い切りました。リセットは%2$@です。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu limite de %1$@ acabou; ele é redefinido %2$@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的%1$@限额已用完，将于%2$@重置。"
+          }
+        }
+      }
+    },
+    "Your account has no usage credits left for it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Konto hat dafür kein Nutzungsguthaben mehr."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu cuenta no tiene créditos de uso para este modelo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre compte n’a plus de crédits d’utilisation pour ce modèle."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アカウントにこのモデル用の利用クレジットが残っていません。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua conta não tem mais créditos de uso para este modelo."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的账户已没有可用于此模型的用量额度。"
+          }
+        }
+      }
+    },
+    "What the %@ plan includes for this model was last checked on %@.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Was der %1$@-Plan für dieses Modell enthält, wurde zuletzt am %2$@ geprüft."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lo que incluye el plan %1$@ para este modelo se comprobó por última vez el %2$@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce que le forfait %1$@ inclut pour ce modèle a été vérifié pour la dernière fois le %2$@."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@プランでこのモデルに含まれる内容の最終確認日は%2$@です。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O que o plano %1$@ inclui para este modelo foi verificado pela última vez em %2$@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 方案对此模型的包含内容最后核对于 %2$@。"
+          }
+        }
+      }
+    },
+    "A launch offer includes this model in the %@ plan until %@. After that it uses usage credits.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein Einführungsangebot enthält dieses Modell bis %2$@ im %1$@-Plan. Danach nutzt es Nutzungsguthaben."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una oferta de lanzamiento incluye este modelo en el plan %1$@ hasta el %2$@. Después usa créditos de uso."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une offre de lancement inclut ce modèle dans le forfait %1$@ jusqu’au %2$@. Ensuite, il utilise des crédits d’utilisation."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "発売記念オファーにより、このモデルは%2$@まで%1$@プランに含まれます。その後は利用クレジットを使います。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uma oferta de lançamento inclui este modelo no plano %1$@ até %2$@. Depois disso, ele usa créditos de uso."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "首发优惠在 %2$@ 前将此模型包含在 %1$@ 方案中。之后将使用用量额度。"
+          }
+        }
+      }
+    },
+    "Part of the %@ plan's usage.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Teil der Nutzung des %@-Plans."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forma parte del uso del plan %@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fait partie de l’utilisation du forfait %@."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@プランの使用量に含まれます。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Faz parte do uso do plano %@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "计入 %@ 方案的用量。"
+          }
+        }
+      }
+    },
+    "Included in the %@ plan for up to %lld%% of your weekly usage, then it uses usage credits.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Im %1$@-Plan für bis zu %2$lld %% deiner Wochennutzung enthalten, danach nutzt es Nutzungsguthaben."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incluido en el plan %1$@ hasta el %2$lld %% de tu uso semanal; después usa créditos de uso."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inclus dans le forfait %1$@ jusqu’à %2$lld %% de votre utilisation hebdomadaire, puis il utilise des crédits d’utilisation."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@プランでは週間使用量の%2$lld%%まで含まれ、その後は利用クレジットを使います。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incluído no plano %1$@ até %2$lld%% do seu uso semanal; depois, usa créditos de uso."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %1$@ 方案中最多包含你每周用量的 %2$lld%%，之后使用用量额度。"
+          }
+        }
+      }
+    },
+    "On the %@ plan this model runs on usage credits, not on the plan's included usage.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Im %@-Plan läuft dieses Modell über Nutzungsguthaben, nicht über die im Plan enthaltene Nutzung."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En el plan %@, este modelo usa créditos de uso, no el uso incluido en el plan."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avec le forfait %@, ce modèle utilise des crédits d’utilisation, pas l’utilisation incluse dans le forfait."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@プランでは、このモデルはプランに含まれる使用量ではなく利用クレジットで動作します。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No plano %@, este modelo usa créditos de uso, não o uso incluído no plano."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %@ 方案中，此模型使用用量额度，而不是方案包含的用量。"
+          }
+        }
+      }
+    },
+    "The %@ plan does not include this model.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der %@-Plan enthält dieses Modell nicht."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El plan %@ no incluye este modelo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le forfait %@ n’inclut pas ce modèle."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@プランにはこのモデルは含まれません。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O plano %@ não inclui este modelo."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 方案不包含此模型。"
+          }
+        }
+      }
+    },
+    "Premium seats include this model up to %lld%% of weekly usage; standard seats run it on usage credits.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Premium-Plätze enthalten dieses Modell bis zu %lld %% der Wochennutzung; Standardplätze nutzen dafür Nutzungsguthaben."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los puestos premium incluyen este modelo hasta el %lld %% del uso semanal; los puestos estándar usan créditos de uso."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les sièges premium incluent ce modèle jusqu’à %lld %% de l’utilisation hebdomadaire ; les sièges standard utilisent des crédits d’utilisation."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プレミアムシートでは週間使用量の%lld%%までこのモデルが含まれ、スタンダードシートでは利用クレジットを使います。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Assentos premium incluem este modelo até %lld%% do uso semanal; assentos padrão usam créditos de uso."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "高级席位最多包含每周用量的 %lld%%；标准席位使用用量额度。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

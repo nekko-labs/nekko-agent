@@ -64,9 +64,23 @@ pub struct Companions {
 
 /// llama.cpp's `--spec-type` for a draft file of this architecture. DFlash and
 /// DFlash 2 share `draft-dflash`: the server tells them apart from the file.
+/// Google's Gemma 4 drafter (`gemma4-assistant`) reads the target's own state,
+/// so it runs only as `draft-mtp`: as `draft-simple` llama.cpp aborts on load
+/// ("this graph requires a state embedding", b12658 and b12900).
 pub fn draft_spec_type(arch: Option<&str>) -> &'static str {
-    if arch.is_some_and(|a| a.to_lowercase().contains("dflash")) { "draft-dflash" } else { "draft-simple" }
+    let arch = arch.unwrap_or_default().to_lowercase();
+    if arch.contains("dflash") {
+        "draft-dflash"
+    } else if arch.ends_with("-assistant") {
+        "draft-mtp"
+    } else {
+        "draft-simple"
+    }
 }
+
+/// How many tokens a Gemma 4 assistant drafter drafts per step: 3 beat 6 on
+/// prose and chat for Gemma 4 E4B QAT (RTX 5090, b12658, `bench/runs/opt.json`).
+pub const MTP_DRAFT_TOKENS: &str = "3";
 
 /// How many tokens a DFlash drafter drafts per step, as its authors run it
 /// (the model card's example); llama.cpp's own default of 3 suits small
@@ -371,14 +385,34 @@ pub fn build_args(
         && companions.draft_model.is_none()
         && supports("--spec-type=draft-mtp")
         && supports("--spec-type=ngram-mod");
+    let draft_kind = draft_spec_type(companions.draft_arch.as_deref());
     if p.get("speculative") != Some(&Value::Bool(false)) && mtp {
         push(&mut args, "--spec-type", "draft-mtp,ngram-mod".into());
+    } else if p.get("speculative") != Some(&Value::Bool(false))
+        && draft_kind == "draft-mtp"
+        && let Some(draft) = &companions.draft_model
+        && supports("--spec-draft-model")
+        && supports("--spec-type=draft-mtp")
+    {
+        // A drafter that reads the target's state, with the n-gram drafter
+        // beside it on CUDA: Gemma 4 E4B QAT +45% prose, +23% chat, +26% code
+        // edit over the plain n-gram default (RTX 5090, b12658).
+        let kinds = if cuda && supports("--spec-type=ngram-mod") { "draft-mtp,ngram-mod" } else { "draft-mtp" };
+        for a in ["--spec-draft-model", draft, "--spec-draft-ngl", "all", "--spec-type", kinds] {
+            args.push(a.into());
+        }
+        if supports("--spec-draft-n-max") {
+            push(&mut args, "--spec-draft-n-max", MTP_DRAFT_TOKENS.into());
+        }
     } else if p.get("speculative") != Some(&Value::Bool(false)) && supports("--spec-default") {
         args.push("--spec-default".into());
+        // A state-reading drafter this build cannot run as one is left off:
+        // as `draft-simple` it would crash the engine.
         if let Some(draft) = &companions.draft_model
             && supports("--spec-draft-model")
+            && draft_kind != "draft-mtp"
         {
-            let kind = draft_spec_type(companions.draft_arch.as_deref());
+            let kind = draft_kind;
             for a in ["--spec-draft-model", draft, "--spec-draft-ngl", "all", "--spec-type", kind] {
                 args.push(a.into());
             }
@@ -391,6 +425,23 @@ pub fn build_args(
     args
 }
 
+/// The most a reply may run when a request names no limit, for servers whose
+/// own default would cut replies short (`mlx_lm.server` 512 tokens,
+/// `mlx_vlm.server` 2048): the load's context, else the model's, else 128K.
+/// No reply outgrows its context, so in practice this is no limit (llama.cpp's
+/// own default is none).
+pub fn output_ceiling(model: &Value, params: &Value) -> u64 {
+    params
+        .get("contextTokens")
+        .and_then(Value::as_f64)
+        .or_else(|| model.get("maxContext").and_then(Value::as_f64))
+        .filter(|n| n.is_finite() && *n >= 1.0)
+        .map_or(DEFAULT_OUTPUT_CEILING, |n| n as u64)
+}
+
+/// [`output_ceiling`] when neither the load nor the model names a context.
+const DEFAULT_OUTPUT_CEILING: u64 = 131_072;
+
 /// `mlx_lm.server`'s arguments for one load (`mlxArgs`).
 pub fn mlx_args(model: &Value, port: &str, params: &Value, draft: Option<&str>) -> Vec<String> {
     let mut args = vec![
@@ -400,6 +451,8 @@ pub fn mlx_args(model: &Value, port: &str, params: &Value, draft: Option<&str>) 
         "127.0.0.1".into(),
         "--port".into(),
         port.to_string(),
+        "--max-tokens".into(),
+        output_ceiling(model, params).to_string(),
     ];
     if let Some(d) = draft.filter(|d| !d.is_empty())
         && params.get("speculative") != Some(&Value::Bool(false))
@@ -441,10 +494,11 @@ pub fn airllm_compression(params: &Value) -> &'static str {
 
 /// `mlx_vlm.server` (mlx-vlm 0.8.1): DFlash2 uses the DFlash round loop,
 /// and the draft config supplies the block size (not MLX-LM's token count).
-pub(crate) fn mlx_dflash2_args(target: &str, port: &str, draft: &str) -> Vec<String> {
+pub(crate) fn mlx_dflash2_args(target: &str, port: &str, draft: &str, max_tokens: u64) -> Vec<String> {
     ["--model", target, "--host", "127.0.0.1", "--port", port, "--draft-model", draft, "--draft-kind", "dflash"]
         .into_iter()
         .map(str::to_string)
+        .chain(["--max-tokens".into(), max_tokens.to_string()])
         .collect()
 }
 

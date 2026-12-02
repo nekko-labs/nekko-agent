@@ -1,0 +1,691 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>iPhone Computers v2: the HUD with a running tray</title>
+<style>
+/* Light Nekko and Dusk, from apps/desktop/src/renderer/styles.css */
+.light { --paper:#fbfbfd; --surface:#ffffff; --surface2:#f2f2f7; --ink:#17171d; --soft:#52525e; --faint:#6c6c77; --line:#e8e8ef; --accent:#5a2352; --accentSoft:color-mix(in srgb,#5a2352 13%,transparent); --info:#1f6680; --success:#3aa870; --warning:#c9871f; --warningText:#8a5a10; --danger:#d24738; --dangerText:#b23b2e; --track:#e9e9f0; --shadow:0 1px 2px rgba(23,23,29,.05),0 8px 28px rgba(23,23,29,.07); }
+.dusk { --paper:#0b0c14; --surface:#14151f; --surface2:#1d1f2c; --ink:#eaeaf4; --soft:#a3a4b6; --faint:#87899b; --line:#252735; --accent:#c084b5; --accentSoft:color-mix(in srgb,#c084b5 18%,transparent); --info:#6bb8d4; --success:#4ec98a; --warning:#e0a44a; --warningText:#e0a44a; --danger:#e0574a; --dangerText:#ef7a6e; --track:#252735; --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 30px rgba(0,0,0,.35); }
+
+* { box-sizing:border-box; }
+body { margin:0; padding:32px 36px 60px; background:#d9d8df; color:#17171d; font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Geist",system-ui,sans-serif; min-width:2680px; }
+header.top { max-width:1100px; margin:0 0 28px; }
+header.top h1 { margin:0 0 6px; font-size:22px; font-weight:650; }
+header.top p { margin:0; font-size:14px; color:#52525e; line-height:1.45; }
+h2.band { margin:34px 0 14px; font-size:15px; font-weight:650; color:#3b3a44; }
+.canvas { display:flex; gap:32px; align-items:flex-start; }
+.frame { width:390px; flex:0 0 390px; }
+.frame .label { margin:0 0 4px 4px; font-size:13px; font-weight:650; color:#2c2b33; }
+.frame .note { margin:0 0 10px 4px; font-size:12px; color:#5b5a66; line-height:1.4; min-height:34px; }
+.today .label::before { content:"Today · "; color:#8a5a10; }
+
+.phone { position:relative; width:390px; height:844px; overflow:hidden; border-radius:46px; background:var(--paper); color:var(--ink); border:8px solid #1b1a1f; box-shadow:0 18px 45px rgba(30,26,36,.22); font-size:15px; }
+.phone.long { height:auto; padding-bottom:30px; }
+.sb { height:50px; padding:16px 28px 0; font-size:14px; font-weight:600; display:flex; justify-content:space-between; }
+.sb span:last-child { letter-spacing:1px; font-size:12px; }
+.nav { height:44px; padding:0 16px; display:grid; grid-template-columns:96px 1fr 96px; align-items:center; }
+.nav .back { color:var(--accent); font-size:16px; white-space:nowrap; }
+.nav .t { text-align:center; font-size:16px; font-weight:600; white-space:nowrap; }
+.nav .act { text-align:right; color:var(--accent); font-size:16px; }
+.nav .act.plus { font-size:24px; font-weight:300; line-height:1; }
+.big { padding:4px 20px 8px; font-size:32px; font-weight:700; letter-spacing:-.3px; }
+.scroll { padding:0 20px; }
+
+/* groups and rows: space before lines */
+.gl { margin:24px 0 6px; font-size:13px; font-weight:500; color:var(--soft); }
+.row { min-height:44px; display:flex; align-items:center; gap:12px; padding:9px 0; }
+.row + .row { border-top:1px solid var(--line); }
+.row .ic { width:22px; text-align:center; color:var(--soft); font-size:16px; flex:0 0 22px; }
+.row .main { flex:1; min-width:0; }
+.row .tt { font-size:15px; }
+.row .dd { font-size:12px; color:var(--faint); margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.row .val { color:var(--faint); font-size:15px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.row .chev { color:var(--faint); font-size:17px; margin-left:2px; }
+.row.danger .tt { color:var(--dangerText); }
+.foot { font-size:12px; color:var(--faint); margin:6px 0 0; line-height:1.4; }
+
+.dot { width:8px; height:8px; border-radius:50%; display:inline-block; flex:0 0 8px; }
+.on { background:var(--success); } .wait { background:var(--warning); } .idle { background:var(--faint); } .bad { background:var(--danger); }
+.sw { width:51px; height:31px; border-radius:16px; background:var(--success); position:relative; flex:0 0 51px; }
+.sw::after { content:""; position:absolute; right:2px; top:2px; width:27px; height:27px; border-radius:50%; background:#fff; box-shadow:0 2px 4px rgba(0,0,0,.2); }
+.sw.off { background:var(--track); } .sw.off::after { right:auto; left:2px; }
+.glyph { width:36px; height:36px; border-radius:10px; display:grid; place-items:center; background:var(--surface2); color:var(--soft); flex:0 0 36px; }
+.glyph svg { width:20px; height:20px; }
+
+/* the HUD: one instrument surface, nothing inside it gets a card */
+.hud { background:var(--surface); border-radius:24px; box-shadow:var(--shadow); padding:16px 16px 14px; }
+.hud-head { display:flex; align-items:center; gap:12px; }
+.hud-head .name { font-size:20px; font-weight:650; line-height:1.15; }
+.hud-head .state { display:flex; align-items:center; gap:6px; font-size:13px; color:var(--soft); margin-top:3px; white-space:nowrap; }
+.hud-head .rt { margin-left:auto; text-align:right; }
+.hud-head .rt b { font-size:17px; font-variant-numeric:tabular-nums; }
+.hud-head .rt small { font-size:11px; color:var(--faint); }
+.spark { display:block; margin-top:2px; }
+.live { display:inline-flex; align-items:center; gap:4px; font-size:11px; color:var(--faint); }
+.live i { width:6px; height:6px; border-radius:50%; background:var(--success); opacity:.85; }
+
+.gauges { display:grid; grid-template-columns:repeat(4,1fr); gap:4px; margin:18px 0 4px; }
+.g { text-align:center; min-width:0; }
+.ring { --p:0; --c:var(--info); width:64px; height:64px; margin:0 auto; border-radius:50%; position:relative; display:grid; place-items:center;
+  background:conic-gradient(var(--c) calc(var(--p)*1%), var(--track) 0); }
+.ring::after { content:""; position:absolute; inset:6px; border-radius:50%; background:var(--surface); }
+.ring b { position:relative; z-index:1; font-size:15px; font-weight:650; font-variant-numeric:tabular-nums; letter-spacing:-.2px; }
+.ring b small { font-size:10px; font-weight:600; color:var(--soft); }
+.ring.hot { --c:var(--warning); }
+.ring.ghost { --c:var(--faint); opacity:.55; }
+.g .gn { margin-top:7px; font-size:12px; font-weight:500; color:var(--soft); }
+.g .gs { font-size:11px; color:var(--faint); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.g .gs.hot { color:var(--warningText); }
+
+.hud-rule { height:1px; background:var(--line); margin:14px 0 12px; }
+.ms { display:flex; align-items:center; gap:10px; }
+.ms .main { flex:1; min-width:0; }
+.ms .tt { font-size:14px; font-weight:500; }
+.ms .dd { font-size:12px; color:var(--faint); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:2px; }
+.bar { height:4px; border-radius:2px; background:var(--track); overflow:hidden; margin-top:7px; }
+.bar i { display:block; height:100%; background:var(--info); border-radius:2px; }
+.facts { display:flex; gap:18px; margin-top:12px; font-size:12px; color:var(--faint); font-variant-numeric:tabular-nums; }
+.facts b { color:var(--ink); font-weight:600; font-size:13px; }
+.btn { height:44px; border-radius:12px; border:0; font-size:15px; font-weight:600; display:flex; align-items:center; justify-content:center; width:100%; }
+.btn.primary { background:var(--accent); color:#fff; }
+.dusk .btn.primary { background:#190019; color:var(--ink); box-shadow:inset 0 0 0 1px #854F6C; }
+.btn.quiet { background:var(--surface2); color:var(--ink); }
+
+/* compact HUD card on the list */
+.mini { background:var(--surface); border-radius:20px; box-shadow:var(--shadow); padding:14px 14px 12px; margin-bottom:12px; }
+.mini .top { display:flex; align-items:center; gap:10px; }
+.mini .nm { font-size:16px; font-weight:600; }
+.mini .st { font-size:12px; color:var(--soft); display:flex; gap:6px; align-items:center; margin-top:2px; white-space:nowrap; }
+.mini .chev { margin-left:auto; color:var(--faint); font-size:17px; }
+.meters { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-top:12px; }
+.meter .k { font-size:11px; color:var(--faint); display:flex; justify-content:space-between; }
+.meter .k b { color:var(--ink); font-weight:600; font-variant-numeric:tabular-nums; }
+.meter .bar { margin-top:5px; }
+.meter.hot .bar i { background:var(--warning); }
+.mini .loaded { font-size:12px; color:var(--faint); margin-top:10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.flat { display:flex; align-items:center; gap:10px; padding:10px 2px; }
+.flat .nm { font-size:15px; font-weight:500; }
+.flat .st { font-size:12px; color:var(--faint); margin-top:2px; }
+
+/* menu */
+.dim { position:absolute; inset:0; z-index:4; background:rgba(20,18,26,.18); }
+.menu { position:absolute; z-index:5; right:14px; top:96px; width:250px; background:var(--surface); border-radius:14px; box-shadow:0 12px 40px rgba(20,18,26,.28); overflow:hidden; font-size:15px; }
+.menu .mi { display:flex; justify-content:space-between; align-items:center; padding:11px 16px; }
+.menu .mi + .mi { border-top:1px solid var(--line); }
+.menu .sep { height:8px; background:var(--surface2); }
+.menu .mi span:last-child { color:var(--soft); font-size:15px; }
+.menu .mi.danger { color:var(--dangerText); }
+.menu .mi.danger span:last-child { color:var(--dangerText); }
+
+/* "today" long page: compressed */
+.oldtiles { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:8px 0; }
+.oldtile { background:var(--surface2); border-radius:12px; padding:10px; font-size:12px; color:var(--faint); }
+.oldtile b { display:block; color:var(--ink); font-size:16px; margin-top:2px; }
+.sh { margin:18px 0 4px; font-size:13px; font-weight:600; color:var(--accent); }
+.lc { display:flex; justify-content:space-between; font-size:14px; padding:9px 0; border-bottom:1px solid var(--line); gap:10px; }
+.lc span:last-child { color:var(--faint); text-align:right; }
+.ft { font-size:11px; color:var(--faint); margin:4px 0 0; }
+.count { position:absolute; right:14px; top:58px; background:#8a5a10; color:#fff; font-size:11px; font-weight:600; padding:3px 8px; border-radius:10px; }
+
+/* v2: the tray tucked under each computer. Always open; the card above casts its shadow onto it. */
+.stack { margin-bottom:14px; }
+.stack .mini, .stack .hud { position:relative; z-index:2; margin-bottom:0; }
+.tray { position:relative; z-index:1; margin:-14px 10px 0; padding:22px 14px 10px; background:var(--surface2); border-radius:0 0 18px 18px;
+  box-shadow:inset 0 10px 10px -10px rgba(23,23,29,.28), 0 1px 2px rgba(23,23,29,.04); }
+.dusk .tray { box-shadow:inset 0 10px 12px -10px rgba(0,0,0,.7); }
+.tray .agents { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--soft); }
+.tray .agents b { color:var(--ink); font-weight:600; font-variant-numeric:tabular-nums; }
+.tray .agents .sep { color:var(--faint); }
+.tray .agents .need { color:var(--attention-text, var(--warningText)); }
+.rocket { width:14px; height:14px; color:var(--success); flex:0 0 14px; }
+.qring { width:13px; height:13px; color:var(--warning); flex:0 0 13px; }
+.tray .models { margin-top:8px; }
+.tray .m { display:flex; align-items:center; gap:8px; padding:5px 0; font-size:13px; }
+.tray .m + .m { border-top:1px solid color-mix(in srgb, var(--line) 80%, transparent); }
+.tray .m .mn { flex:1; min-width:0; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.tray .m .mm { color:var(--faint); font-size:12px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.tray .m .md { width:6px; height:6px; border-radius:50%; background:var(--success); flex:0 0 6px; }
+.tray .m.loading .md { background:var(--info); }
+.tray .m.train .md { background:var(--warning); }
+.tray .none { font-size:12px; color:var(--faint); margin-top:6px; }
+.tray .more { font-size:12px; color:var(--faint); padding:5px 0 0; }
+.hud { position:relative; z-index:2; }
+.hud + .tray { margin-left:14px; margin-right:14px; }
+
+.legend { display:flex; gap:28px; margin:14px 0 0; font-size:12px; color:#52525e; }
+.legend b { color:#2c2b33; }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="mac" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M9 20h6M12 16v4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="laptop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="10" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3 18.5h18" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="tower" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="16" r="1.6" fill="currentColor"/><path d="M10 7h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="cloud" viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 0 0 .6-7.95A5.5 5.5 0 0 0 7 9.5 4.25 4.25 0 0 0 7 18Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+    <symbol id="rocket" viewBox="0 0 24 24"><path d="M14 4.5c2.6-1 4.8-1 5.5-.5.5.7.5 2.9-.5 5.5L13.5 15l-4.5-4.5L14 4.5Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M9 10.5 5.5 10 4 12l4 1.5M13.5 15l.5 3.5-2 1.5-1.5-4M6.5 17.5 4.5 19.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="15.5" cy="8.5" r="1.4" fill="currentColor"/></symbol>
+    <symbol id="qring" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="17" r="1.2" fill="currentColor"/></symbol>
+  </defs>
+</svg>
+
+<header class="top">
+  <h1>iPhone Computers v2: a live status HUD, a running tray, and a simpler page</h1>
+  <p>Each computer's current state becomes one HUD you read at a glance (CPU, GPU, memory, disk, model server, round trip) instead of a Hardware block of rows and four tiles. The Computer page drops from 14 sections to the HUD and five rows; everything else moves behind a tap or into Edit. The list shows every computer's HUD in miniature, so you rarely need to open one.</p>
+  <p style="margin-top:8px"><b>v2:</b> under each computer, a tray tucked beneath its card (the card casts its shadow onto it; it does not expand) lists each model loaded right now with its engine and memory, and how many agents are running there, with "needs you" when one is waiting. It shows only while something is running.</p>
+  <div class="legend"><span><b>Meters</b> Petrol for readings, warning colour at 85%+, never plum</span><span><b>Motion</b> rings and bars ease to the new value in 260ms; numbers crossfade; reduced motion keeps only the fades</span><span><b>Live</b> 2s refresh while the page is open, as the floating hardware panel</span></div>
+</header>
+
+<!-- ============ BAND 1: the Computers list ============ -->
+<h2 class="band">Computers (the list)</h2>
+<div class="canvas">
+
+  <!-- TODAY: list -->
+  <section class="frame today">
+    <p class="label">Computers</p>
+    <p class="note">A row per computer plus a "Connect to" switch under each, so every computer is two rows. Status is one word in the subtitle.</p>
+    <div class="phone light">
+      <div class="sb"><span>9:41</span><span>●●● 100%</span></div>
+      <div class="nav"><span class="back">‹ Settings</span><span class="t"></span><span class="act"></span></div>
+      <div class="big">Computers</div>
+      <div class="scroll">
+        <div style="height:10px"></div>
+        <div class="row"><span class="dot on"></span><div class="main"><div class="tt">Mac Studio <span style="color:var(--warning);font-size:11px">★</span></div><div class="dd">Online · Tailscale · mac-studio.tail2f.ts.net</div></div><span class="chev">›</span></div>
+        <div class="row"><div class="main"><div class="tt">Connect to Mac Studio</div></div><span class="sw"></span></div>
+        <div class="row"><span class="dot on"></span><div class="main"><div class="tt">Gaming PC</div><div class="dd">From your Nekko Cloud account · Online · Relay · relay.nekkoagent.com</div></div><span class="chev">›</span></div>
+        <div class="row"><div class="main"><div class="tt">Connect to Gaming PC</div></div><span class="sw"></span></div>
+        <div class="row"><span class="dot wait"></span><div class="main"><div class="tt">MacBook Air</div><div class="dd">Can't reach · Local network · 192.168.1.24</div></div><span class="chev">›</span></div>
+        <div class="row"><div class="main"><div class="tt">Connect to MacBook Air</div></div><span class="sw"></span></div>
+        <p class="foot">Forgetting deletes this iPhone's pairing keys. To stop the computer accepting this phone, remove it in Settings → Remote access there too.</p>
+        <div style="height:22px"></div>
+        <div class="row"><span class="ic"><svg width="18" height="18"><use href="#cloud"/></svg></span><div class="main"><div class="tt">Nekko Cloud</div></div><span class="chev">›</span></div>
+        <div style="height:22px"></div>
+        <div class="row"><span class="ic" style="color:var(--accent)">＋</span><div class="main"><div class="tt">Pair another computer</div></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- NEW: list -->
+  <section class="frame">
+    <p class="label">Computers, new</p>
+    <p class="note">Each reachable computer is a small HUD with its tray: running agents and every loaded model. One that can't be reached folds to one line.</p>
+    <div class="phone light">
+      <div class="sb"><span>9:41</span><span>●●● 100%</span></div>
+      <div class="nav"><span class="back">‹ Settings</span><span class="t"></span><span class="act plus">+</span></div>
+      <div class="big">Computers</div>
+      <div class="scroll">
+        <div style="height:8px"></div>
+        <div class="stack"><div class="mini">
+          <div class="top"><span class="glyph"><svg><use href="#mac"/></svg></span><div><div class="nm">Mac Studio</div><div class="st"><span class="dot on"></span>Online · Tailscale · 28 ms</div></div><span class="chev">›</span></div>
+          <div class="meters">
+            <div class="meter"><div class="k">CPU <b>34%</b></div><div class="bar"><i style="width:34%"></i></div></div>
+            <div class="meter"><div class="k">GPU <b>71%</b></div><div class="bar"><i style="width:71%"></i></div></div>
+            <div class="meter"><div class="k">Mem <b>41G</b></div><div class="bar"><i style="width:64%"></i></div></div>
+            <div class="meter"><div class="k">Disk <b>412G</b></div><div class="bar"><i style="width:58%"></i></div></div>
+          </div>
+        </div>
+        <div class="tray">
+          <div class="agents"><svg class="rocket"><use href="#rocket"/></svg><span><b>3</b> agents running</span><span class="sep">·</span><svg class="qring"><use href="#qring"/></svg><span class="need"><b style="color:inherit">1</b> needs you</span></div>
+          <div class="models">
+            <div class="m"><span class="md"></span><span class="mn">Qwen3 32B</span><span class="mm">MLX · 19.4 GB</span></div>
+            <div class="m"><span class="md"></span><span class="mn">Gemma 3 12B</span><span class="mm">MLX · 7.8 GB</span></div>
+          </div>
+        </div></div>
+        <div class="stack"><div class="mini">
+          <div class="top"><span class="glyph"><svg><use href="#tower"/></svg></span><div><div class="nm">Gaming PC</div><div class="st"><span class="dot on"></span>Online · Relay · 61 ms</div></div><span class="chev">›</span></div>
+          <div class="meters">
+            <div class="meter"><div class="k">CPU <b>12%</b></div><div class="bar"><i style="width:12%"></i></div></div>
+            <div class="meter hot"><div class="k">GPU <b>92%</b></div><div class="bar"><i style="width:92%"></i></div></div>
+            <div class="meter"><div class="k">Mem <b>22G</b></div><div class="bar"><i style="width:34%"></i></div></div>
+            <div class="meter"><div class="k">Disk <b>1.2T</b></div><div class="bar"><i style="width:40%"></i></div></div>
+          </div>
+        </div>
+        <div class="tray">
+          <div class="agents"><svg class="rocket"><use href="#rocket"/></svg><span><b>1</b> agent running</span></div>
+          <div class="models">
+            <div class="m train"><span class="md"></span><span class="mn">Qwen3 8B LoRA</span><span class="mm">Training · 2 of 3</span></div>
+            <div class="m"><span class="md"></span><span class="mn">gpt-oss 20B</span><span class="mm">CUDA · 12.9 GB</span></div>
+          </div>
+        </div></div>
+        <div class="gl">Not connected</div>
+        <div class="flat"><span class="glyph"><svg><use href="#laptop"/></svg></span><div style="flex:1"><div class="nm">MacBook Air</div><div class="st"><span class="dot wait" style="margin-right:6px"></span>Can't reach · seen 2 h ago</div></div><span style="color:var(--faint)">›</span></div>
+        <div class="flat"><span class="glyph"><svg><use href="#cloud"/></svg></span><div style="flex:1"><div class="nm">Tokyo sandbox</div><div class="st"><span class="dot idle" style="margin-right:6px"></span>Nekko Cloud · stopped · 12.5 of 40 h</div></div><span style="color:var(--faint)">›</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- NEW: list, Dusk -->
+  <section class="frame">
+    <p class="label">Computers, new, Dusk</p>
+    <p class="note">Same layout in Dusk. Nekko Cloud machines join the one list instead of a collapsed section.</p>
+    <div class="phone dusk">
+      <div class="sb"><span>9:41</span><span>●●● 100%</span></div>
+      <div class="nav"><span class="back">‹ Settings</span><span class="t"></span><span class="act plus">+</span></div>
+      <div class="big">Computers</div>
+      <div class="scroll">
+        <div style="height:8px"></div>
+        <div class="stack"><div class="mini">
+          <div class="top"><span class="glyph"><svg><use href="#mac"/></svg></span><div><div class="nm">Mac Studio</div><div class="st"><span class="dot on"></span>Online · Tailscale · 28 ms</div></div><span class="chev">›</span></div>
+          <div class="meters">
+            <div class="meter"><div class="k">CPU <b>34%</b></div><div class="bar"><i style="width:34%"></i></div></div>
+            <div class="meter"><div class="k">GPU <b>71%</b></div><div class="bar"><i style="width:71%"></i></div></div>
+            <div class="meter"><div class="k">Mem <b>41G</b></div><div class="bar"><i style="width:64%"></i></div></div>
+            <div class="meter"><div class="k">Disk <b>412G</b></div><div class="bar"><i style="width:58%"></i></div></div>
+          </div>
+        </div>
+        <div class="tray">
+          <div class="agents"><svg class="rocket"><use href="#rocket"/></svg><span><b>3</b> agents running</span><span class="sep">·</span><svg class="qring"><use href="#qring"/></svg><span class="need"><b style="color:inherit">1</b> needs you</span></div>
+          <div class="models">
+            <div class="m"><span class="md"></span><span class="mn">Qwen3 32B</span><span class="mm">MLX · 19.4 GB</span></div>
+            <div class="m"><span class="md"></span><span class="mn">Gemma 3 12B</span><span class="mm">MLX · 7.8 GB</span></div>
+          </div>
+        </div></div>
+        <div class="stack"><div class="mini">
+          <div class="top"><span class="glyph"><svg><use href="#tower"/></svg></span><div><div class="nm">Gaming PC</div><div class="st"><span class="dot on"></span>Online · Relay · 61 ms</div></div><span class="chev">›</span></div>
+          <div class="meters">
+            <div class="meter"><div class="k">CPU <b>12%</b></div><div class="bar"><i style="width:12%"></i></div></div>
+            <div class="meter hot"><div class="k">GPU <b>92%</b></div><div class="bar"><i style="width:92%"></i></div></div>
+            <div class="meter"><div class="k">Mem <b>22G</b></div><div class="bar"><i style="width:34%"></i></div></div>
+            <div class="meter"><div class="k">Disk <b>1.2T</b></div><div class="bar"><i style="width:40%"></i></div></div>
+          </div>
+        </div>
+        <div class="tray">
+          <div class="agents"><svg class="rocket"><use href="#rocket"/></svg><span><b>1</b> agent running</span></div>
+          <div class="models">
+            <div class="m train"><span class="md"></span><span class="mn">Qwen3 8B LoRA</span><span class="mm">Training · 2 of 3</span></div>
+            <div class="m"><span class="md"></span><span class="mn">gpt-oss 20B</span><span class="mm">CUDA · 12.9 GB</span></div>
+          </div>
+        </div></div>
+        <div class="gl">Not connected</div>
+        <div class="flat"><span class="glyph"><svg><use href="#laptop"/></svg></span><div style="flex:1"><div class="nm">MacBook Air</div><div class="st"><span class="dot wait" style="margin-right:6px"></span>Can't reach · seen 2 h ago</div></div><span style="color:var(--faint)">›</span></div>
+        <div class="flat"><span class="glyph"><svg><use href="#cloud"/></svg></span><div style="flex:1"><div class="nm">Tokyo sandbox</div><div class="st"><span class="dot idle" style="margin-right:6px"></span>Nekko Cloud · stopped · 12.5 of 40 h</div></div><span style="color:var(--faint)">›</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- NEW: list, one computer -->
+  <section class="frame">
+    <p class="label">One computer</p>
+    <p class="note">With a single computer the list is just its HUD, and a quiet line invites a second one.</p>
+    <div class="phone light">
+      <div class="sb"><span>9:41</span><span>●●● 100%</span></div>
+      <div class="nav"><span class="back">‹ Settings</span><span class="t"></span><span class="act plus">+</span></div>
+      <div class="big">Computers</div>
+      <div class="scroll">
+        <div style="height:8px"></div>
+        <div class="stack"><div class="mini">
+          <div class="top"><span class="glyph"><svg><use href="#laptop"/></svg></span><div><div class="nm">Philip's MacBook Pro</div><div class="st"><span class="dot on"></span>Online · Local network · 6 ms</div></div><span class="chev">›</span></div>
+          <div class="meters">
+            <div class="meter"><div class="k">CPU <b>8%</b></div><div class="bar"><i style="width:8%"></i></div></div>
+            <div class="meter"><div class="k">GPU <b>3%</b></div><div class="bar"><i style="width:3%"></i></div></div>
+            <div class="meter"><div class="k">Mem <b>19G</b></div><div class="bar"><i style="width:52%"></i></div></div>
+            <div class="meter hot"><div class="k">Disk <b>38G</b></div><div class="bar"><i style="width:88%"></i></div></div>
+          </div>
+        </div>
+        <div class="tray">
+          <div class="agents"><svg class="rocket"><use href="#rocket"/></svg><span><b>1</b> agent running</span></div>
+          <div class="none">No local models loaded</div>
+        </div></div>
+        <p class="foot" style="margin:14px 4px">Pair another computer with + to run chats on it from here.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- v2: tray states -->
+  <section class="frame">
+    <p class="label">The tray, its states</p>
+    <p class="note">Three models at most, then "N more". Agents only when no model is loaded. Nothing running: no tray at all, the card stands alone.</p>
+    <div class="phone light">
+      <div class="sb"><span>9:41</span><span>●●● 100%</span></div>
+      <div class="nav"><span class="back">‹ Settings</span><span class="t"></span><span class="act plus">+</span></div>
+      <div class="big">Computers</div>
+      <div class="scroll">
+        <div style="height:8px"></div>
+        <div class="stack"><div class="mini">
+          <div class="top"><span class="glyph"><svg><use href="#tower"/></svg></span><div><div class="nm">Lab server</div><div class="st"><span class="dot on"></span>Online · Tailscale · 44 ms</div></div><span class="chev">›</span></div>
+          <div class="meters">
+            <div class="meter"><div class="k">CPU <b>41%</b></div><div class="bar"><i style="width:41%"></i></div></div>
+            <div class="meter hot"><div class="k">GPU <b>88%</b></div><div class="bar"><i style="width:88%"></i></div></div>
+            <div class="meter"><div class="k">Mem <b>96G</b></div><div class="bar"><i style="width:75%"></i></div></div>
+            <div class="meter"><div class="k">Disk <b>2.1T</b></div><div class="bar"><i style="width:30%"></i></div></div>
+          </div>
+        </div>
+        <div class="tray">
+          <div class="agents"><svg class="rocket"><use href="#rocket"/></svg><span><b>7</b> agents running</span></div>
+          <div class="models">
+            <div class="m"><span class="md"></span><span class="mn">Qwen3 Coder 480B A35B</span><span class="mm">CUDA · 61.0 GB</span></div>
+            <div class="m"><span class="md"></span><span class="mn">gpt-oss 120B</span><span class="mm">CUDA · 22.4 GB</span></div>
+            <div class="m"><span class="md"></span><span class="mn">Gemma 3 27B</span><span class="mm">CUDA · 9.1 GB</span></div>
+          </div>
+          <div class="more">2 more models</div>
+        </div></div>
+        <div class="stack"><div class="mini">
+          <div class="top"><span class="glyph"><svg><use href="#laptop"/></svg></span><div><div class="nm">MacBook Air</div><div class="st"><span class="dot on"></span>Online · Relay · 71 ms</div></div><span class="chev">›</span></div>
+          <div class="meters">
+            <div class="meter"><div class="k">CPU <b>18%</b></div><div class="bar"><i style="width:18%"></i></div></div>
+            <div class="meter"><div class="k">GPU <b>2%</b></div><div class="bar"><i style="width:2%"></i></div></div>
+            <div class="meter"><div class="k">Mem <b>11G</b></div><div class="bar"><i style="width:70%"></i></div></div>
+            <div class="meter"><div class="k">Disk <b>164G</b></div><div class="bar"><i style="width:30%"></i></div></div>
+          </div>
+        </div>
+        <div class="tray">
+          <div class="agents"><svg class="rocket"><use href="#rocket"/></svg><span><b>2</b> agents running</span></div>
+          <div class="none">No local models loaded</div>
+        </div></div>
+        <div class="stack"><div class="mini">
+          <div class="top"><span class="glyph"><svg><use href="#mac"/></svg></span><div><div class="nm">Office iMac</div><div class="st"><span class="dot on"></span>Online · Local network · 4 ms</div></div><span class="chev">›</span></div>
+          <div class="meters">
+            <div class="meter"><div class="k">CPU <b>3%</b></div><div class="bar"><i style="width:3%"></i></div></div>
+            <div class="meter"><div class="k">GPU <b>1%</b></div><div class="bar"><i style="width:1%"></i></div></div>
+            <div class="meter"><div class="k">Mem <b>9G</b></div><div class="bar"><i style="width:37%"></i></div></div>
+            <div class="meter"><div class="k">Disk <b>620G</b></div><div class="bar"><i style="width:40%"></i></div></div>
+          </div>
+        </div></div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- ============ BAND 2: one computer ============ -->
+<h2 class="band">A computer (the page)</h2>
+<div class="canvas">
+
+  <!-- TODAY: detail, long -->
+  <section class="frame today">
+    <p class="label">Computer</p>
+    <p class="note">The whole scroll, compressed: hero, four tiles, then 14 sections. Live readings are split between the tiles and the Hardware rows.</p>
+    <div class="phone light long">
+      <span class="count">14 sections</span>
+      <div class="sb"><span>9:41</span><span>●●● 100%</span></div>
+      <div class="nav"><span class="back">‹ Computers</span><span class="t">Computer</span><span class="act">Edit</span></div>
+      <div class="scroll">
+        <div style="display:flex;gap:12px;align-items:center;margin:6px 0"><span class="glyph" style="width:48px;height:48px;border-radius:14px;color:var(--accent);background:var(--accentSoft)"><svg><use href="#mac"/></svg></span><div><div style="font-size:22px;font-weight:700">Mac Studio</div><div style="font-size:12px;color:var(--soft)"><span class="dot on"></span> Online · macOS 26.1 · Nekko Agent 0.9.1204</div></div></div>
+        <div class="oldtiles"><div class="oldtile">Round trip<b>28 ms</b></div><div class="oldtile">Model server<b>2 loaded</b></div><div class="oldtile">Up<b>3 d 4 h</b></div><div class="oldtile">Today<b>$1.24</b></div></div>
+        <div class="lc"><span>Connect to Mac Studio</span><span><span class="sw" style="display:inline-block;transform:scale(.7);vertical-align:middle"></span></span></div>
+        <p class="ft">Disconnecting keeps this pairing. This iPhone won't reconnect until you turn it on again.</p>
+        <div class="lc"><span>Icon</span><span>None</span></div>
+        <p class="ft">Saved on the computer; the desktop shows the same.</p>
+        <div class="lc"><span>Models ›</span><span>24</span></div>
+        <div class="sh">Providers</div>
+        <div class="lc"><span>Anthropic · Philip</span><span>on</span></div><div class="lc"><span>OpenAI</span><span>on</span></div><div class="lc"><span>Add a provider</span><span></span></div>
+        <div class="sh">Hardware</div>
+        <div class="lc"><span>Chip</span><span>Apple M3 Ultra · 32 cores</span></div><div class="lc"><span>Memory</span><span>64 GB unified · 23 GB free</span></div><div class="lc"><span>GPU</span><span>M3 Ultra · 80 cores · 64 °C</span></div><div class="lc"><span>CPU now</span><span>34% · 52 °C</span></div><div class="lc"><span>Backends</span><span>Metal, MLX</span></div><div class="lc"><span>Free for models</span><span>412 GB</span></div>
+        <div class="sh">Connection</div>
+        <div class="lc"><span>Route ›</span><span>Tailscale · mac-studio.tail2f…</span></div><div class="lc"><span>Status</span><span>Online</span></div><div class="lc"><span>Paired</span><span>3 weeks ago</span></div><div class="lc"><span>Nekko Agent</span><span>0.9.1204</span></div>
+        <div class="sh">Connect through</div><div class="lc"><span>Tailscale · Relay · Local</span><span></span></div>
+        <div class="sh">CI runners</div><div class="lc"><span>nekko-agent · idle</span><span></span></div>
+        <div class="sh">Nekko Agent service</div><div class="lc"><span>Service</span><span>Running</span></div><div class="lc"><span>Updater</span><span>Up to date</span></div><div class="lc"><span>Refresh service status</span><span></span></div>
+        <div class="sh">This computer</div><div class="lc"><span>Security keys and codes ›</span><span></span></div><div class="lc"><span>Sign out this phone</span><span></span></div><div class="lc"><span>Stop remote access on Mac Studio</span><span></span></div><div class="lc"><span>Quit Nekko Agent on Mac Studio</span><span></span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- NEW: detail online light -->
+  <section class="frame">
+    <p class="label">Computer, online</p>
+    <p class="note">The HUD with the same tray under it: agents, then each loaded model (one still loading shows its progress). Five rows below.</p>
+    <div class="phone light">
+      <div class="sb"><span>9:41</span><span>●●● 100%</span></div>
+      <div class="nav"><span class="back">‹ Computers</span><span class="t"></span><span class="act">Edit</span></div>
+      <div class="scroll">
+        <div class="hud">
+          <div class="hud-head">
+            <span class="glyph" style="width:44px;height:44px;border-radius:12px"><svg style="width:24px;height:24px"><use href="#mac"/></svg></span>
+            <div><div class="name">Mac Studio</div><div class="state"><span class="dot on"></span>Online · Tailscale</div></div>
+            <div class="rt"><b>28</b> <small>ms</small>
+              <svg class="spark" width="64" height="16" viewBox="0 0 64 16"><polyline fill="none" stroke="var(--info)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" points="0,9 6,8 12,10 18,7 24,9 30,6 36,8 42,11 48,7 54,8 64,7"/></svg>
+            </div>
+          </div>
+          <div class="gauges">
+            <div class="g"><div class="ring" style="--p:34"><b>34<small>%</small></b></div><div class="gn">CPU</div><div class="gs">52 °C</div></div>
+            <div class="g"><div class="ring" style="--p:71"><b>71<small>%</small></b></div><div class="gn">GPU</div><div class="gs">64 °C</div></div>
+            <div class="g"><div class="ring" style="--p:64"><b>41<small>G</small></b></div><div class="gn">Memory</div><div class="gs">of 64 GB</div></div>
+            <div class="g"><div class="ring" style="--p:58"><b>412<small>G</small></b></div><div class="gn">Disk</div><div class="gs">free</div></div>
+          </div>
+          <div class="facts"><span><b>$1.24</b> today</span><span><b>380k</b> tokens</span><span>Up <b>3 d 4 h</b></span><span class="live" style="margin-left:auto"><i></i>Live</span></div>
+        </div>
+        <div class="tray">
+          <div class="agents"><svg class="rocket"><use href="#rocket"/></svg><span><b>3</b> agents running</span><span class="sep">·</span><svg class="qring"><use href="#qring"/></svg><span class="need"><b style="color:inherit">1</b> needs you</span></div>
+          <div class="models">
+            <div class="m"><span class="md"></span><span class="mn">Qwen3 32B</span><span class="mm">MLX · 19.4 GB</span></div>
+            <div class="m"><span class="md"></span><span class="mn">Gemma 3 12B</span><span class="mm">MLX · 7.8 GB</span></div>
+            <div class="m loading"><span class="md"></span><span class="mn">Qwen3 Embedding 0.6B</span><span class="mm">Loading · 62%</span></div>
+          </div>
+        </div>
+
+        <div class="gl">On this computer</div>
+        <div class="row"><span class="ic">◇</span><div class="main"><div class="tt">Models</div></div><span class="val">24</span><span class="chev">›</span></div>
+        <div class="row"><span class="ic">⌘</span><div class="main"><div class="tt">Providers</div></div><span class="val">3 on</span><span class="chev">›</span></div>
+        <div class="row"><span class="ic">▶︎</span><div class="main"><div class="tt">CI runners</div></div><span class="val">1 idle</span><span class="chev">›</span></div>
+
+        <div class="gl">This iPhone and Mac Studio</div>
+        <div class="row"><span class="ic">⇄</span><div class="main"><div class="tt">Connection</div></div><span class="val">Tailscale</span><span class="chev">›</span></div>
+        <div class="row"><span class="ic">⚿</span><div class="main"><div class="tt">Security and updates</div></div><span class="val">Up to date</span><span class="chev">›</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- NEW: detail online dusk, busy -->
+  <section class="frame">
+    <p class="label">Computer, busy, Dusk</p>
+    <p class="note">A GPU past 85% turns its ring and reading to the warning colour. A training run sits in the tray with the loaded models.</p>
+    <div class="phone dusk">
+      <div class="sb"><span>9:41</span><span>●●● 100%</span></div>
+      <div class="nav"><span class="back">‹ Computers</span><span class="t"></span><span class="act">Edit</span></div>
+      <div class="scroll">
+        <div class="hud">
+          <div class="hud-head">
+            <span class="glyph" style="width:44px;height:44px;border-radius:12px"><svg style="width:24px;height:24px"><use href="#tower"/></svg></span>
+            <div><div class="name">Gaming PC</div><div class="state"><span class="dot on"></span>Online · Relay</div></div>
+            <div class="rt"><b>61</b> <small>ms</small>
+              <svg class="spark" width="64" height="16" viewBox="0 0 64 16"><polyline fill="none" stroke="var(--info)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" points="0,8 6,6 12,9 18,5 24,10 30,8 36,4 42,9 48,7 54,6 64,8"/></svg>
+            </div>
+          </div>
+          <div class="gauges">
+            <div class="g"><div class="ring" style="--p:12"><b>12<small>%</small></b></div><div class="gn">CPU</div><div class="gs">48 °C</div></div>
+            <div class="g"><div class="ring hot" style="--p:92"><b>92<small>%</small></b></div><div class="gn">GPU</div><div class="gs hot">79 °C</div></div>
+            <div class="g"><div class="ring hot" style="--p:89"><b>21<small>G</small></b></div><div class="gn">VRAM</div><div class="gs">of 24 GB</div></div>
+            <div class="g"><div class="ring" style="--p:40"><b>1.2<small>T</small></b></div><div class="gn">Disk</div><div class="gs">free</div></div>
+          </div>
+          <div class="facts"><span><b>$0.00</b> today</span><span><b>1.1M</b> tokens</span><span>Up <b>11 d</b></span><span class="live" style="margin-left:auto"><i></i>Live</span></div>
+        </div>
+        <div class="tray">
+          <div class="agents"><svg class="rocket"><use href="#rocket"/></svg><span><b>1</b> agent running</span></div>
+          <div class="models">
+            <div class="m train"><span class="md"></span><span class="mn">Qwen3 8B LoRA</span><span class="mm">Training · 2 of 3 · 18 min</span></div>
+            <div class="m"><span class="md"></span><span class="mn">gpt-oss 20B</span><span class="mm">CUDA · 12.9 GB</span></div>
+          </div>
+        </div>
+
+        <div class="gl">On this computer</div>
+        <div class="row"><span class="ic">◇</span><div class="main"><div class="tt">Models</div></div><span class="val">9</span><span class="chev">›</span></div>
+        <div class="row"><span class="ic">⌘</span><div class="main"><div class="tt">Providers</div></div><span class="val">1 on</span><span class="chev">›</span></div>
+
+        <div class="gl">This iPhone and Gaming PC</div>
+        <div class="row"><span class="ic">⇄</span><div class="main"><div class="tt">Connection</div></div><span class="val">Relay</span><span class="chev">›</span></div>
+        <div class="row"><span class="ic">⚿</span><div class="main"><div class="tt">Security and updates</div></div><span class="val" style="color:var(--info)">Update ready</span><span class="chev">›</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- NEW: detail can't reach -->
+  <section class="frame">
+    <p class="label">Computer, can't reach</p>
+    <p class="note">The HUD keeps the last reading, faded, with when it was taken. Reconnect is the one primary button, in the HUD.</p>
+    <div class="phone light">
+      <div class="sb"><span>9:41</span><span>●●● 100%</span></div>
+      <div class="nav"><span class="back">‹ Computers</span><span class="t"></span><span class="act">Edit</span></div>
+      <div class="scroll">
+        <div class="hud">
+          <div class="hud-head">
+            <span class="glyph" style="width:44px;height:44px;border-radius:12px"><svg style="width:24px;height:24px"><use href="#laptop"/></svg></span>
+            <div><div class="name">MacBook Air</div><div class="state"><span class="dot wait"></span><span style="color:var(--warningText)">Can't reach</span> · Local network</div></div>
+          </div>
+          <div class="gauges" style="opacity:.9">
+            <div class="g"><div class="ring ghost" style="--p:22"><b style="color:var(--faint)">22<small>%</small></b></div><div class="gn">CPU</div><div class="gs">&nbsp;</div></div>
+            <div class="g"><div class="ring ghost" style="--p:5"><b style="color:var(--faint)">5<small>%</small></b></div><div class="gn">GPU</div><div class="gs">&nbsp;</div></div>
+            <div class="g"><div class="ring ghost" style="--p:70"><b style="color:var(--faint)">11<small>G</small></b></div><div class="gn">Memory</div><div class="gs">of 16 GB</div></div>
+            <div class="g"><div class="ring ghost" style="--p:30"><b style="color:var(--faint)">164<small>G</small></b></div><div class="gn">Disk</div><div class="gs">free</div></div>
+          </div>
+          <p class="foot" style="text-align:center;margin:10px 0 14px">Last reading 2 h ago. This iPhone keeps trying on its own.</p>
+          <button class="btn primary">Reconnect</button>
+        </div>
+
+        <div class="gl">On this computer</div>
+        <div class="row"><span class="ic">◇</span><div class="main"><div class="tt">Models</div><div class="dd">Shows once MacBook Air answers</div></div><span class="val">12</span><span class="chev">›</span></div>
+
+        <div class="gl">This iPhone and MacBook Air</div>
+        <div class="row"><span class="ic">⇄</span><div class="main"><div class="tt">Connection</div></div><span class="val">Local network</span><span class="chev">›</span></div>
+        <div class="row"><span class="ic">⚿</span><div class="main"><div class="tt">Security and updates</div></div><span class="chev">›</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- NEW: larger text -->
+  <section class="frame">
+    <p class="label">Computer, larger text</p>
+    <p class="note">At accessibility sizes the four rings wrap to two by two, the facts stack, and each model in the tray takes two lines; nothing is cut.</p>
+    <div class="phone light" style="font-size:18px">
+      <div class="sb"><span>9:41</span><span>●●● 100%</span></div>
+      <div class="nav"><span class="back" style="font-size:19px">‹ Computers</span><span class="t"></span><span class="act" style="font-size:19px">Edit</span></div>
+      <div class="scroll">
+        <div class="hud">
+          <div class="hud-head">
+            <div><div class="name" style="font-size:26px">Mac Studio</div><div class="state" style="font-size:17px"><span class="dot on"></span>Online · Tailscale · 28 ms</div></div>
+          </div>
+          <div class="gauges" style="grid-template-columns:1fr 1fr;gap:16px 8px">
+            <div class="g"><div class="ring" style="--p:34;width:96px;height:96px"><b style="font-size:24px">34<small style="font-size:14px">%</small></b></div><div class="gn" style="font-size:17px">CPU</div><div class="gs" style="font-size:15px">52 °C</div></div>
+            <div class="g"><div class="ring" style="--p:71;width:96px;height:96px"><b style="font-size:24px">71<small style="font-size:14px">%</small></b></div><div class="gn" style="font-size:17px">GPU</div><div class="gs" style="font-size:15px">64 °C</div></div>
+            <div class="g"><div class="ring" style="--p:64;width:96px;height:96px"><b style="font-size:24px">41<small style="font-size:14px">G</small></b></div><div class="gn" style="font-size:17px">Memory</div><div class="gs" style="font-size:15px">of 64 GB</div></div>
+            <div class="g"><div class="ring" style="--p:58;width:96px;height:96px"><b style="font-size:24px">412<small style="font-size:14px">G</small></b></div><div class="gn" style="font-size:17px">Disk</div><div class="gs" style="font-size:15px">free</div></div>
+          </div>
+          <div class="facts" style="flex-direction:column;gap:4px;font-size:15px"><span><b style="font-size:17px">$1.24</b> today · <b style="font-size:17px">380k</b> tokens</span><span>Up <b style="font-size:17px">3 d 4 h</b></span></div>
+        </div>
+        <div class="tray" style="padding-top:26px">
+          <div class="agents" style="font-size:16px;flex-wrap:wrap"><svg class="rocket" style="width:18px;height:18px"><use href="#rocket"/></svg><span><b>3</b> agents running</span><span class="sep">·</span><span class="need"><b style="color:inherit">1</b> needs you</span></div>
+          <div class="models">
+            <div class="m" style="font-size:16px;flex-wrap:wrap"><span class="md"></span><span class="mn">Qwen3 32B</span><span class="mm" style="font-size:15px;width:100%;padding-left:14px">MLX · 19.4 GB</span></div>
+            <div class="m" style="font-size:16px;flex-wrap:wrap"><span class="md"></span><span class="mn">Gemma 3 12B</span><span class="mm" style="font-size:15px;width:100%;padding-left:14px">MLX · 7.8 GB</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- ============ BAND 3: behind a tap ============ -->
+<h2 class="band">Behind a tap</h2>
+<div class="canvas">
+
+  <!-- Edit menu -->
+  <section class="frame">
+    <p class="label">Edit</p>
+    <p class="note">Everything that changes or ends the pairing, in one menu. What can't be undone is in red and confirms.</p>
+    <div class="phone light">
+      <div class="sb"><span>9:41</span><span>●●● 100%</span></div>
+      <div class="nav"><span class="back">‹ Computers</span><span class="t"></span><span class="act">Edit</span></div>
+      <div class="scroll">
+        <div class="hud" style="filter:saturate(.9)">
+          <div class="hud-head"><span class="glyph" style="width:44px;height:44px;border-radius:12px"><svg style="width:24px;height:24px"><use href="#mac"/></svg></span><div><div class="name">Mac Studio</div><div class="state"><span class="dot on"></span>Online · Tailscale</div></div></div>
+          <div class="gauges">
+            <div class="g"><div class="ring" style="--p:34"><b>34<small>%</small></b></div><div class="gn">CPU</div></div>
+            <div class="g"><div class="ring" style="--p:71"><b>71<small>%</small></b></div><div class="gn">GPU</div></div>
+            <div class="g"><div class="ring" style="--p:64"><b>41<small>G</small></b></div><div class="gn">Memory</div></div>
+            <div class="g"><div class="ring" style="--p:58"><b>412<small>G</small></b></div><div class="gn">Disk</div></div>
+          </div>
+        </div>
+      </div>
+      <div class="dim"></div>
+      <div class="menu">
+        <div class="mi"><span>Rename</span><span>✎</span></div>
+        <div class="mi"><span>Icon</span><span>◻︎</span></div>
+        <div class="mi"><span>Open at launch</span><span>☆</span></div>
+        <div class="sep"></div>
+        <div class="mi"><span>Sign out this phone</span><span>⇥</span></div>
+        <div class="mi"><span>Stop remote access</span><span>⌁</span></div>
+        <div class="mi"><span>Quit Nekko Agent</span><span>⏻</span></div>
+        <div class="sep"></div>
+        <div class="mi danger"><span>Forget…</span><span>⌫</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Connection page -->
+  <section class="frame">
+    <p class="label">Connection</p>
+    <p class="note">The switch, the route, Connect through and the pairing facts, merged from three sections into one page.</p>
+    <div class="phone light">
+      <div class="sb"><span>9:41</span><span>●●● 100%</span></div>
+      <div class="nav"><span class="back">‹ Mac Studio</span><span class="t">Connection</span><span class="act"></span></div>
+      <div class="scroll">
+        <div style="height:6px"></div>
+        <div class="row"><div class="main"><div class="tt">Stay connected</div><div class="dd">Off keeps the pairing; this iPhone stops reconnecting</div></div><span class="sw"></span></div>
+        <div class="gl">Connect through</div>
+        <div class="row"><span class="ic" style="color:var(--accent)">✓</span><div class="main"><div class="tt">Tailscale</div><div class="dd">mac-studio.tail2f.ts.net · 28 ms</div></div></div>
+        <div class="row"><span class="ic"></span><div class="main"><div class="tt">Nekko Cloud Relay</div><div class="dd">Works anywhere · 61 ms</div></div></div>
+        <div class="row"><span class="ic"></span><div class="main"><div class="tt">Local network</div><div class="dd">Only at home</div></div></div>
+        <div class="gl">About</div>
+        <div class="row"><div class="main"><div class="tt">Paired</div></div><span class="val">3 weeks ago</span></div>
+        <div class="row"><div class="main"><div class="tt">Nekko Agent</div></div><span class="val">0.9.1204 · Pro</span></div>
+        <div class="row"><div class="main"><div class="tt">macOS</div></div><span class="val">26.1</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Security and updates page -->
+  <section class="frame">
+    <p class="label">Security and updates</p>
+    <p class="note">Service status, the updater and security keys together. The hardware specs (chip, cores, backends) live here once, not in the HUD.</p>
+    <div class="phone light">
+      <div class="sb"><span>9:41</span><span>●●● 100%</span></div>
+      <div class="nav"><span class="back">‹ Mac Studio</span><span class="t">Security and updates</span><span class="act"></span></div>
+      <div class="scroll">
+        <div class="gl">Nekko Agent</div>
+        <div class="row"><div class="main"><div class="tt">Service</div></div><span class="val"><span class="dot on" style="margin-right:6px"></span>Running</span></div>
+        <div class="row"><div class="main"><div class="tt">Updates</div></div><span class="val">Up to date</span></div>
+        <div class="gl">Security</div>
+        <div class="row"><div class="main"><div class="tt">Keys and codes</div></div><span class="val">1 passkey</span><span class="chev">›</span></div>
+        <div class="gl">Hardware</div>
+        <div class="row"><div class="main"><div class="tt">Chip</div></div><span class="val">M3 Ultra · 32 cores</span></div>
+        <div class="row"><div class="main"><div class="tt">GPU</div></div><span class="val">80 cores · Metal, MLX</span></div>
+        <div class="row"><div class="main"><div class="tt">Memory</div></div><span class="val">64 GB unified</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Nekko Cloud machine -->
+  <section class="frame">
+    <p class="label">Nekko Cloud machine</p>
+    <p class="note">A hosted machine gets the same HUD; hours this month replace disk, and Start is the primary button while it is stopped.</p>
+    <div class="phone dusk">
+      <div class="sb"><span>9:41</span><span>●●● 100%</span></div>
+      <div class="nav"><span class="back">‹ Computers</span><span class="t"></span><span class="act">Edit</span></div>
+      <div class="scroll">
+        <div class="hud">
+          <div class="hud-head">
+            <span class="glyph" style="width:44px;height:44px;border-radius:12px"><svg style="width:24px;height:24px"><use href="#cloud"/></svg></span>
+            <div><div class="name">Tokyo sandbox</div><div class="state"><span class="dot idle"></span>Stopped · Nekko Cloud · NRT</div></div>
+          </div>
+          <div class="gauges">
+            <div class="g"><div class="ring ghost" style="--p:0"><b style="color:var(--faint)">0<small>%</small></b></div><div class="gn">CPU</div></div>
+            <div class="g"><div class="ring ghost" style="--p:0"><b style="color:var(--faint)">0<small>%</small></b></div><div class="gn">GPU</div></div>
+            <div class="g"><div class="ring ghost" style="--p:0"><b style="color:var(--faint)">0<small>G</small></b></div><div class="gn">Memory</div></div>
+            <div class="g"><div class="ring" style="--p:31"><b>12.5<small>h</small></b></div><div class="gn">This month</div><div class="gs">of 40 h</div></div>
+          </div>
+          <p class="foot" style="text-align:center;margin:10px 0 14px">Jailed · no LAN · stops when idle</p>
+          <button class="btn primary">Start</button>
+        </div>
+        <div class="gl">On this machine</div>
+        <div class="row"><span class="ic">◇</span><div class="main"><div class="tt">What the cloud may see</div></div><span class="val">2 repos</span><span class="chev">›</span></div>
+        <div class="row"><span class="ic">⌘</span><div class="main"><div class="tt">Providers</div></div><span class="val">1 on</span><span class="chev">›</span></div>
+        <div class="gl">This iPhone and Tokyo sandbox</div>
+        <div class="row"><span class="ic">⇄</span><div class="main"><div class="tt">Connection</div></div><span class="val">Relay</span><span class="chev">›</span></div>
+      </div>
+    </div>
+  </section>
+</div>
+
+</body>
+</html>

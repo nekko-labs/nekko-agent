@@ -86,9 +86,6 @@ final class Prefs {
     /// Where the floating pill sits: across the top (the default) or wherever it was
     /// dragged, or docked at a side. Saved on this device only.
     var pillPlacement: PillPlacement { didSet { d.set(pillPlacement.encoded, forKey: "pillPlacement") } }
-    /// Chats' floating usage and hardware panel, collapsed into its left-edge tab.
-    /// This is presentation only and never changes what usage or monitor data is read.
-    var usageHardwareCollapsed: Bool { didSet { d.set(usageHardwareCollapsed, forKey: "usageHardwareCollapsed") } }
     /// Chats whose "getting long" note was closed in Simple, newest last (at most 200).
     var longChatDismissed: [String] { didSet { d.set(longChatDismissed, forKey: "longChatDismissed") } }
     /// Per computer, the last model chosen for a new chat: `providerId::modelId`.
@@ -163,7 +160,6 @@ final class Prefs {
         expertMode = flag("expertMode", false)
         simpleChoices = SimpleMode.parse(d.string(forKey: "simpleChoices"))
         pillPlacement = PillPlacement.parse(d.string(forKey: "pillPlacement"))
-        usageHardwareCollapsed = flag("usageHardwareCollapsed", false)
         longChatDismissed = d.stringArray(forKey: "longChatDismissed") ?? []
         lastModel = d.dictionary(forKey: "lastModel") as? [String: String] ?? [:]
         lastEffort = d.dictionary(forKey: "lastEffort") as? [String: String] ?? [:]

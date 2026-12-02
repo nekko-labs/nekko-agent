@@ -305,6 +305,14 @@ async fn events(
                     Err(RecvError::Lagged(_)) => {
                         let lagged = json!({ "channel": "daemon:lagged", "payload": null }).to_string();
                         if !send_text(&mut sink, lagged.into()).await { break }
+                        // What it missed of the turns still running, right after the notice
+                        // (#2269); a socket asking for one channel only has no turns to show.
+                        let mut failed = false;
+                        let frames = if only.is_some() { Vec::new() } else { subs.after_lag(&app.ctx.hub) };
+                        for frame in frames {
+                            if !send_text(&mut sink, frame).await { failed = true; break }
+                        }
+                        if failed { break }
                     }
                     Err(RecvError::Closed) => break,
                 },
@@ -425,6 +433,24 @@ impl Subscription {
                 Utf8Bytes::from(frame)
             })
             .collect()
+    }
+
+    /// After `daemon:lagged` (#2269): the socket fell behind and the hub
+    /// dropped frames it never read, so a running turn on screen may be
+    /// missing text or tool calls. Every chat it shows (all of them, when not
+    /// narrowed) is sent its running turn again from the start, and the live
+    /// events already in that replay are skipped, as for a chat just added.
+    /// Turns that ended in the gap have nothing to replay; the client asks
+    /// `chat:running` for those. A narrowed socket also gets the running turns
+    /// of the chats it does not show, as when it connected.
+    fn after_lag(&mut self, hub: &crate::hub::Hub) -> Vec<Utf8Bytes> {
+        self.added = match &self.ids {
+            Some(ids) => ids.iter().cloned().collect(),
+            None => hub.running(),
+        };
+        let mut frames = self.status(hub);
+        frames.extend(self.replays(hub));
+        frames
     }
 
     /// For a socket narrowed at connect: the running turns of the chats it
@@ -578,6 +604,12 @@ async fn rpc_socket(socket: WebSocket, app: App, term_data: bool, mut subs: Subs
                     Err(RecvError::Lagged(_)) => {
                         let lagged = json!({ "channel": "daemon:lagged", "payload": null }).to_string();
                         if !send_text(&mut sink, lagged.into()).await { break }
+                        // What it missed of the turns still running, right after the notice (#2269).
+                        let mut failed = false;
+                        for frame in subs.after_lag(&hub) {
+                            if !send_text(&mut sink, frame).await { failed = true; break }
+                        }
+                        if failed { break }
                     }
                     Err(RecvError::Closed) => break,
                 },
@@ -757,6 +789,77 @@ mod tests {
         // Small replies count too, so thousands of them cannot grow without end.
         let sent = (0..MAX_QUEUED_BYTES / REPLY_OVERHEAD + 8).filter(|_| outbox.send(reply(0))).count();
         assert!(sent <= MAX_QUEUED_BYTES / REPLY_OVERHEAD, "{sent}");
+    }
+
+    /// #2269: a socket that falls a whole hub ring behind is told `daemon:lagged`,
+    /// then sent the running turns of its chats again, whole, and skips the
+    /// live events the replay already holds. A turn that ended in the gap is
+    /// not replayed (the client asks `chat:running` for it).
+    #[test]
+    fn a_lagged_socket_gets_its_running_turns_again_whole() {
+        use tokio::sync::broadcast::error::TryRecvError;
+        let hub = crate::hub::Hub::new();
+        let mut rx = hub.subscribe();
+        let mut subs = Subscription::of("s1");
+        let event = |e: Value| hub.publish("agent:event", e, false);
+        event(json!({ "type": "text", "sessionId": "s1", "delta": "Hel" }));
+        // A turn that starts and ends while this socket is not reading.
+        event(json!({ "type": "text", "sessionId": "s3", "delta": "brief" }));
+        event(json!({ "type": "done", "sessionId": "s3" }));
+        // Another chat's turn floods the ring past what it holds.
+        for _ in 0..crate::hub::HUB_FRAMES + 16 {
+            event(json!({ "type": "text", "sessionId": "s2", "delta": "x" }));
+        }
+        event(json!({ "type": "text", "sessionId": "s1", "delta": "lo" }));
+        assert!(matches!(rx.try_recv(), Err(TryRecvError::Lagged(_))), "the socket fell behind");
+
+        let frames: Vec<Value> =
+            subs.after_lag(&hub).iter().map(|f| serde_json::from_str(f.as_str()).unwrap()).collect();
+        let replay = frames.iter().find(|f| f["channel"] == "agent:replay").expect("s1 is replayed");
+        assert_eq!(replay["payload"]["sessionId"], "s1");
+        assert_eq!(
+            replay["payload"]["events"],
+            json!([{ "type": "text", "sessionId": "s1", "delta": "Hello" }]),
+            "whole, the dropped start included"
+        );
+        assert_eq!(
+            frames.iter().filter(|f| f["channel"] == "agent:replay").count(),
+            1,
+            "s2 is not shown here; s3 ended"
+        );
+        // s2 runs but is not shown: it is named once, as when connecting narrowed.
+        assert!(frames.iter().any(|f| f["channel"] == "agent:event" && f["payload"]["sessionId"] == "s2"));
+
+        // The live events still queued are all in the replay, or another chat's: none is shown twice.
+        let mut shown = Vec::new();
+        while let Ok(ev) = rx.try_recv() {
+            if subs.wants(&ev) && ev.text.contains("\"s1\"") {
+                shown.push(ev.text.to_string())
+            }
+        }
+        assert!(shown.is_empty(), "{shown:?}");
+        // What comes after the replay is shown.
+        event(json!({ "type": "text", "sessionId": "s1", "delta": "!" }));
+        let next = rx.try_recv().unwrap();
+        assert!(subs.wants(&next));
+    }
+
+    #[test]
+    fn a_lagged_socket_taking_every_chat_gets_every_running_turn_again() {
+        let hub = crate::hub::Hub::new();
+        let _rx = hub.subscribe();
+        let mut subs = Subscription::default();
+        hub.publish("agent:event", json!({ "type": "text", "sessionId": "a", "delta": "1" }), false);
+        hub.publish("agent:event", json!({ "type": "text", "sessionId": "b", "delta": "2" }), false);
+        hub.publish("agent:event", json!({ "type": "done", "sessionId": "b" }), false);
+        let replayed: Vec<String> = subs
+            .after_lag(&hub)
+            .iter()
+            .map(|f| serde_json::from_str::<Value>(f.as_str()).unwrap())
+            .filter(|f| f["channel"] == "agent:replay")
+            .map(|f| f["payload"]["sessionId"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(replayed, vec!["a"]);
     }
 
     #[test]

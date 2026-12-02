@@ -249,11 +249,12 @@ impl Harness {
         Arc::new(Self::default())
     }
 
-    /// Fold one plan-usage event from a provider's Claude Code into what it last reported.
-    pub fn note_plan_usage(&self, provider_id: &str, event: &serde_json::Value) {
+    /// Fold one plan-usage event from a provider's Claude Code, in a chat on
+    /// `model`, into what it last reported.
+    pub fn note_plan_usage(&self, provider_id: &str, model: Option<&str>, event: &serde_json::Value) {
         let mut all = lock(&self.plan_usage);
         let now = nekko_oauth::now_ms() as f64;
-        if let Some(next) = nekko_usage::parse_claude_code_usage(event, all.get(provider_id), now) {
+        if let Some(next) = nekko_usage::parse_claude_code_usage(event, all.get(provider_id), model, now) {
             all.insert(provider_id.to_string(), next);
         }
     }

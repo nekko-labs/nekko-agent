@@ -56,6 +56,8 @@ public final class CloudSync {
         public let title: String
         public let updatedAt: Double
         public let messages: [Message]
+        /// Whether this chat is pinned, merged from all devices' pins records (decision 0139).
+        public let pinned: Bool
     }
 
     public struct Message: Equatable, Sendable {
@@ -134,6 +136,10 @@ public final class CloudSync {
         var reachBackfilled: Bool?
         /// The account's `cloud-machines` switch, as last read, so the machines screens show from launch.
         var machines: Bool?
+        /// Other devices' pin decisions: deviceId → JSON string of { chatId: { pinned: Bool, at: Double } }.
+        /// Applied after each pull to merge pins across devices (decision 0139). Optional so a state
+        /// saved before this decodes: a missing key would otherwise throw, and the state would reset.
+        var devicePins: [String: String]?
     }
 
     /// - Parameter key: this iPhone's agreement key, made on first use (a Secure Enclave key on a device).
@@ -626,6 +632,7 @@ public final class CloudSync {
         guard let accountId = account?.id else { return true }
         var byId = Dictionary(uniqueKeysWithValues: chats.map { ($0.id, $0) })
         defer {
+            applyMergedPins(into: &byId)
             chats = byId.values.sorted { $0.updatedAt > $1.updatedAt }
             files?.save("cloud", "chats", Self.encodeChats(chats))
             save()
@@ -694,10 +701,45 @@ public final class CloudSync {
             } else {
                 return
             }
+        case "pins":
+            // Per-device pins record (decision 0139): store other devices' pin decisions for LWW merge in pull.
+            guard let plain = try? SyncCrypto.openRecord(keyring: kr, account: accountId, keyId: kid, collection: collection,
+                                                         objectId: oid, revision: UInt64(rev), blob: o.str("blob") ?? ""),
+                  let v = try? JSONValue.parse(plain), v.long("v") == 1,
+                  let deviceId = v.str("deviceId"), !deviceId.isEmpty,
+                  (try? SyncCrypto.objectId(keyring: kr, collection: "pins", localId: "pins-\(deviceId)")) == oid else { return }
+            // Skip own device's pins record — built from summaries on the computer side.
+            if deviceId == state.deviceId { break }
+            if let pinsVal = v["pins"] { state.devicePins = (state.devicePins ?? [:]).merging([deviceId: pinsVal.serialized()]) { $1 } }
         default:
             return
         }
         state.revisions[oid] = rev
+    }
+
+    /// Merge every device's pins record last-writer-wins (newest `at`; larger deviceId on a tie)
+    /// and apply the winning `pinned` value to chats that exist in `byId` (decision 0139).
+    private func applyMergedPins(into byId: inout [String: Chat]) {
+        guard let devicePins = state.devicePins, !devicePins.isEmpty else { return }
+        // chatId -> (pinned, at, deviceId)
+        var merged: [String: (pinned: Bool, at: Double, deviceId: String)] = [:]
+        for (deviceId, json) in devicePins {
+            guard let v = try? JSONValue.parse(json), let entries = v.object else { continue }
+            for (chatId, entry) in entries {
+                guard let pinned = entry["pinned"]?.bool, let at = entry.dbl("at") else { continue }
+                if let cur = merged[chatId] {
+                    if at > cur.at || (at == cur.at && deviceId > cur.deviceId) {
+                        merged[chatId] = (pinned, at, deviceId)
+                    }
+                } else {
+                    merged[chatId] = (pinned, at, deviceId)
+                }
+            }
+        }
+        for (chatId, m) in merged {
+            guard let c = byId[chatId], c.pinned != m.pinned else { continue }
+            byId[chatId] = Chat(id: c.id, title: c.title, updatedAt: c.updatedAt, messages: c.messages, pinned: m.pinned)
+        }
     }
 
     // MARK: The account record
@@ -889,12 +931,14 @@ public final class CloudSync {
             guard !text.isEmpty else { return nil }
             return Message(role: m.str("role") ?? "assistant", text: text)
         }
-        return Chat(id: c.str("id") ?? "", title: c.str("title") ?? "Chat", updatedAt: c.dbl("updatedAt") ?? 0, messages: messages)
+        return Chat(id: c.str("id") ?? "", title: c.str("title") ?? "Chat", updatedAt: c.dbl("updatedAt") ?? 0,
+                    messages: messages, pinned: c["pinned"]?.bool ?? false)
     }
 
     static func encodeChats(_ chats: [Chat]) -> JSONValue {
         .array(chats.map { c in
             .object(["id": .string(c.id), "title": .string(c.title), "updatedAt": .double(c.updatedAt),
+                     "pinned": .bool(c.pinned),
                      "messages": .array(c.messages.map { .object(["role": .string($0.role), "content": .string($0.text)]) })])
         })
     }

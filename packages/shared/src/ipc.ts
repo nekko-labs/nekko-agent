@@ -661,6 +661,13 @@ export const IpcEvents = {
  * host event, so not in `IpcEvents`.
  */
 export const AGENT_REPLAY = 'agent:replay';
+/**
+ * The engine dropped events this socket had not read yet (it fell a whole hub
+ * ring behind). The engine follows it with the running turns of the socket's
+ * chats again (`agent:replay`); a turn that ended in the gap has no replay, so
+ * the client asks `chat:running` and ends it (#2269).
+ */
+export const ENGINE_LAGGED = 'daemon:lagged';
 
 /** A running turn's events so far: text and reasoning deltas joined, oldest dropped past 4 MB. */
 export interface AgentReplay {
@@ -1672,6 +1679,8 @@ export interface NekkoApi {
   subscribeAgentEvents?(sessionIds: string[] | null): void;
   /** A running turn's events so far, for a chat just added to `subscribeAgentEvents`. */
   onAgentReplay?(cb: (r: AgentReplay) => void): () => void;
+  /** The engine dropped events this window had not read yet (`ENGINE_LAGGED`). */
+  onEngineLagged?(cb: () => void): () => void;
   onOAuthStatus(cb: (s: OAuthStatus) => void): () => void;
   onIndexProgress(cb: (s: IndexStatus) => void): () => void;
   onUpdateEvent(cb: (u: UpdateInfo) => void): () => void;

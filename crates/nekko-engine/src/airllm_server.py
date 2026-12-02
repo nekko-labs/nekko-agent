@@ -103,20 +103,27 @@ class Model:
     def generate(self, body, on_text=None):
         """The reply text and token counts; `on_text` gets pieces as they are made (not on a Mac)."""
         prompt = self.prompt(body)
-        max_new = int(body.get("max_completion_tokens") or body.get("max_tokens") or 1024)
+        asked = int(body.get("max_completion_tokens") or body.get("max_tokens") or 0)
+
+        def room(prompt_tokens):
+            # No limit asked for: whatever the context has left after the prompt
+            # (it used to be 1024, which cut ordinary replies short).
+            left = max(1, self.context - int(prompt_tokens))
+            return min(asked, left) if asked > 0 else left
+
         with self.lock:
             if self.mac:
                 import mlx.core as mx
 
                 ids = self.tokenizer(prompt, return_tensors="np", add_special_tokens=False, truncation=True,
                                      max_length=self.context)["input_ids"]
-                out = self.model.generate(mx.array(ids), max_new_tokens=max_new, use_cache=True,
+                out = self.model.generate(mx.array(ids), max_new_tokens=room(ids.shape[1]), use_cache=True,
                                           return_dict_in_generate=True)
                 text = out if isinstance(out, str) else self.tokenizer.decode(out[0], skip_special_tokens=True)
                 return text, int(ids.shape[1]), len(self.tokenizer(text, add_special_tokens=False)["input_ids"])
             ids = self.tokenizer(prompt, return_tensors="pt", add_special_tokens=False, truncation=True,
                                  max_length=self.context)["input_ids"].to(self.device)
-            kwargs = {"max_new_tokens": max_new, "use_cache": True, "return_dict_in_generate": True}
+            kwargs = {"max_new_tokens": room(ids.shape[1]), "use_cache": True, "return_dict_in_generate": True}
             if on_text:
                 from transformers import TextIteratorStreamer
 

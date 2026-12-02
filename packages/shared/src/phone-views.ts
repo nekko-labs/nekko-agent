@@ -10,7 +10,8 @@
  * held to these by the phone golden (tests/golden/phone.json).
  */
 
-import { limitsKeyFor } from './limits.js';
+import { limitsKeyFor, type SubscriptionLimits } from './limits.js';
+import { claudeCreditsAvailable } from './claude-plan-models.js';
 
 /** The limits of these views. */
 export const PHONE_VIEWS = {
@@ -72,7 +73,11 @@ export const PHONE_PR_VIEW = [
   'url',
 ] as const;
 
-/** A provider's limits (`limits:get`): the plan and each window. */
+/**
+ * A provider's limits (`limits:get`): the plan and each window. Never the
+ * credit balance: only `creditsAvailable`, whether there are credits to spend,
+ * and `needsCredits`, the model families refused for want of them.
+ */
 export const PHONE_LIMITS_VIEW = ['creditsState', 'planType', 'updatedAt'] as const;
 export const PHONE_LIMIT_WINDOW_VIEW = ['id', 'label', 'modelFamily', 'resetAt', 'scope', 'status', 'usedPercent'] as const;
 
@@ -227,7 +232,14 @@ export function phonePrsView(prs: unknown): Obj[] {
 export function phoneLimitsView(limits: unknown): Obj | null {
   if (!isObj(limits)) return null;
   const windows = Array.isArray(limits.windows) ? limits.windows.filter(isObj).map((w) => pickKeys(w, PHONE_LIMIT_WINDOW_VIEW)) : [];
-  return { ...pickKeys(limits, PHONE_LIMITS_VIEW), windows };
+  const needsCredits = Array.isArray(limits.needsCredits)
+    ? limits.needsCredits.filter(isObj).filter((n) => typeof n.modelFamily === 'string').map((n) => ({ modelFamily: n.modelFamily }))
+    : [];
+  const creditsAvailable = claudeCreditsAvailable({
+    creditsState: limits.creditsState as SubscriptionLimits['creditsState'],
+    creditsBalance: typeof limits.creditsBalance === 'number' ? limits.creditsBalance : undefined,
+  } as SubscriptionLimits);
+  return { ...pickKeys(limits, PHONE_LIMITS_VIEW), windows, creditsAvailable, needsCredits };
 }
 
 /** `usage:summary` as totals, the busiest models and the recent days. */

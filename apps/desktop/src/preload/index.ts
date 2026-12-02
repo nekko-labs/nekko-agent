@@ -22,7 +22,7 @@ import type {
   OAuthStatus,
   SubscriptionLimits,
 } from '@nekko-agent/shared';
-import { AGENT_REPLAY, HTML_PREVIEW_CHANNELS, IpcChannels, IpcEvents, sessionGetArgs, LIBRARY_THUMBNAIL_CHANNELS } from '@nekko-agent/shared';
+import { AGENT_REPLAY, ENGINE_LAGGED, HTML_PREVIEW_CHANNELS, IpcChannels, IpcEvents, sessionGetArgs, LIBRARY_THUMBNAIL_CHANNELS } from '@nekko-agent/shared';
 import { ENGINE_ENDPOINT_CHANNEL, PICK_FOLDER_CHANNEL, SERVICE_CONTROL_CHANNEL } from '../engineChannels.js';
 import { createEngineSocket, type Listener } from './engine-socket.js';
 import { heldWhileHidden, pageHidden } from './hiddenReads.js';
@@ -568,6 +568,11 @@ const api: NekkoApi = {
     const listener = (_: unknown, r: AgentReplay) => cb(r);
     bus.on(AGENT_REPLAY, listener);
     return () => bus.removeListener(AGENT_REPLAY, listener);
+  },
+  onEngineLagged: (cb) => {
+    const listener = () => cb();
+    bus.on(ENGINE_LAGGED, listener);
+    return () => bus.removeListener(ENGINE_LAGGED, listener);
   },
   onCloudStatus: (cb) => {
     const listener = (_: unknown, s: import('@nekko-agent/shared').CloudStatus) => cb(s);

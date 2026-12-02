@@ -5,7 +5,7 @@ import { pickerPlacement } from './pickerPlacement.js';
 import { MODEL_LIST_TIMEOUT_MS, filteredModelGroups, isModelPickerEscape, modelRowLabel, nextFavoriteModels, shouldDismissModelPickerPointer, withTimeout } from './modelPickerInteractions.js';
 import type { AcpAppStatus, AutoQuality, FusionStrategy, ModelInfo, ProviderConfig } from '@nekko-agent/shared';
 import {
-  acpAgentProvider, AUTO_MODEL_ID, AUTO_QUALITIES, AUTO_QUALITY_META, blockLabel, claudeCreditsAvailable, claudePlanNote, claudePlanUsageNotice, formatModelPriceLabel,
+  acpAgentProvider, AUTO_MODEL_ID, AUTO_QUALITIES, AUTO_QUALITY_META, blockLabel, claudePlanNote, claudeSpentRunsOnCredits, claudePlanUsageNotice, formatModelPriceLabel,
   isLocalProvider, limitsKeyFor, modelPricing, resolveClaudeAlias, resolveModelAvailability, shortModelName,
 } from '@nekko-agent/shared';
 import { useShallow } from 'zustand/react/shallow';
@@ -336,7 +336,7 @@ export function ModelPicker({
     const plan = p.kind === 'claude-code' ? idOf(p).plan : undefined;
     const now = Date.now();
     const planUsage = plan ? claudePlanUsageNotice({ modelId: m.id, subscriptionType: plan, limits: limitsOf(p), now }) : null;
-    const onCredits = availability.reason === 'rate-limited' && planUsage?.kind === 'on-credits' && claudeCreditsAvailable(limitsOf(p));
+    const onCredits = availability.reason === 'rate-limited' && claudeSpentRunsOnCredits({ modelId: m.id, subscriptionType: plan, limits: limitsOf(p), now });
     const blocked = (availability.status === 'blocked' && !onCredits) || notInstalled;
     const why = notInstalled ? 'Not installed on this computer' : (availability.detail ?? blockLabel(availability));
     // A local model's detail is where it lives (a path-like id splits into a

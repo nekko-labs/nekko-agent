@@ -1,0 +1,16 @@
+{
+  "schema": "nekko-bench/prompts/1",
+  "name": "chat-throughput",
+  "author": "Alex Ziskind (first prompt), Nekko (the other two)",
+  "description": "Short paragraph requests. The first is Alex Ziskind's fixed prompt from his llama-throughput-lab (github.com/alexziskind1); the other two are Nekko's, of the same shape, so no request repeats an earlier one.",
+  "groups": {
+    "chat": {
+      "kind": "text",
+      "prompts": [
+        "Write a short paragraph about why concurrency helps throughput.",
+        "Write a short paragraph about why caching makes web pages load faster.",
+        "Write a short paragraph about why version control helps teams work together."
+      ]
+    }
+  }
+}
