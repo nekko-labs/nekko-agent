@@ -22,6 +22,30 @@ export function hasBeenWelcomed() {
 type Step = 'welcome' | 'account' | 'in' | 'plan' | 'checkout' | 'stripe' | 'sync' | 'done';
 type SyncState = { state: 'working' } | { state: 'key'; key: string } | { state: 'join' } | { state: 'on' } | { state: 'error'; message: string };
 const PROVIDER_NAMES: Record<CloudOAuthProvider, string> = { github: 'GitHub', google: 'Google', apple: 'Apple' };
+const PROVIDER_ORDER: CloudOAuthProvider[] = ['github', 'google', 'apple'];
+
+/** The sign-in providers to show: only ones Nekko Cloud says are switched on, in a fixed order. Anything else (an older engine, an error) is none, so the emailed code stands alone. */
+export function visibleProviders(listed: unknown): CloudOAuthProvider[] {
+  if (!Array.isArray(listed)) return [];
+  return PROVIDER_ORDER.filter((p) => listed.includes(p));
+}
+
+/** One button per enabled provider. Nothing at all when none is on. */
+export function ProviderButtons({ providers, disabled, onPick }: { providers: CloudOAuthProvider[]; disabled: boolean; onPick: (p: CloudOAuthProvider) => void }) {
+  if (!providers.length) return null;
+  const on = (p: CloudOAuthProvider) => providers.includes(p);
+  // Written out, not looped, so click-labels.mjs finds each fixed data-testid.
+  return (
+    <>
+      <div className="cw-stagger mt-(--q-group) space-y-2">
+        {on('github') && <button className="cloud-provider" disabled={disabled} onClick={() => onPick('github')} data-testid="cloud-github"><GitHubMark /> Continue with GitHub</button>}
+        {on('google') && <button className="cloud-provider" disabled={disabled} onClick={() => onPick('google')} data-testid="cloud-google"><GoogleMark /> Continue with Google</button>}
+        {on('apple') && <button className="cloud-provider" disabled={disabled} onClick={() => onPick('apple')} data-testid="cloud-apple"><AppleMark /> Continue with Apple</button>}
+      </div>
+      <div className="cloud-or">or</div>
+    </>
+  );
+}
 const SYNCING = ['idle', 'syncing', 'paused', 'error'];
 
 /**
@@ -54,6 +78,7 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
   const [busy, setBusy] = useState<'' | 'email' | 'code' | 'checkout' | CloudOAuthProvider>('');
   const [error, setError] = useState('');
   const [resendIn, setResendIn] = useState(pending ? Math.max(0, RESEND_AFTER_S - Math.floor((Date.now() - pending.sentAt) / 1000)) : 0);
+  const [providers, setProviders] = useState<CloudOAuthProvider[]>([]);
   const [oauth, setOAuth] = useState<{ provider: CloudOAuthProvider; url: string } | null>(null);
   const [plan, setPlan] = useState<BillingPlan | null>(null);
   const [testPro, setTestPro] = useState(false);
@@ -75,6 +100,13 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
     setPlanNeeded(!canSync);
     go('in');
   }, [signedIn]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Which providers are switched on is read once per window; until it answers, or if it fails, only the emailed code shows.
+  useEffect(() => {
+    let live = true;
+    void Promise.resolve(window.nekko?.cloudProviders?.()).then((l) => { if (live) setProviders(visibleProviders(l)); }).catch(() => {});
+    return () => { live = false; };
+  }, []);
 
   useEffect(() => {
     if (resendIn <= 0) return;
@@ -222,13 +254,8 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
               <>
                 <h1 id="cw-title">{intent === 'create' ? 'Create your account' : 'Sign in to Nekko Cloud'}</h1>
                 <p className="cloud-lede">{intent === 'create' ? 'Pick how you\'d like to sign in. It\'s the same for signing in later.' : 'Keep your chats on every device, end-to-end encrypted. Nekko Labs can\'t read them.'}</p>
-                <div className="cw-stagger mt-(--q-group) space-y-2">
-                  <button className="cloud-provider" disabled={!!busy} onClick={() => void beginOAuth('github')} data-testid="cloud-github"><GitHubMark /> Continue with GitHub</button>
-                  <button className="cloud-provider" disabled={!!busy} onClick={() => void beginOAuth('google')} data-testid="cloud-google"><GoogleMark /> Continue with Google</button>
-                  <button className="cloud-provider" disabled={!!busy} onClick={() => void beginOAuth('apple')} data-testid="cloud-apple"><AppleMark /> Continue with Apple</button>
-                </div>
-                <div className="cloud-or">or</div>
-                <form onSubmit={(e) => { e.preventDefault(); void sendCode(); }} className="space-y-2">
+                <ProviderButtons providers={providers} disabled={!!busy} onPick={(p) => void beginOAuth(p)} />
+                <form onSubmit={(e) => { e.preventDefault(); void sendCode(); }} className={providers.length ? 'space-y-2' : 'mt-(--q-group) space-y-2'}>
                   <input className="input w-full" type="email" autoComplete="email" placeholder="you@example.com" aria-label="Email"
                     value={email} onChange={(e) => setEmail(e.target.value)} data-testid="cloud-email" />
                   <button className={`btn ${validEmail(email) ? 'btn-primary' : 'btn-ghost'} w-full`} type="submit" disabled={!!busy || !validEmail(email)} data-testid="cloud-send-code">

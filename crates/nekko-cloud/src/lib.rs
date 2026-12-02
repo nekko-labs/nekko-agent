@@ -74,6 +74,7 @@ pub const CHANNELS: &[&str] = &[
     "cloud:verifyCode",
     "cloud:beginOAuth",
     "cloud:cancelOAuth",
+    "cloud:providers",
     "cloud:signOut",
     "cloud:deleteAccount",
     "cloud:billingPlans",
@@ -112,6 +113,15 @@ pub const EVENT: &str = "cloud:status";
 
 /// The OAuth providers offered next to the emailed code.
 pub const OAUTH_PROVIDERS: &[&str] = &["github", "google", "apple"];
+
+/// The providers listed in `/v1/auth/config`'s `providers`, limited to ones this engine can start.
+fn enabled_providers(cfg: &Value) -> Vec<&'static str> {
+    OAUTH_PROVIDERS
+        .iter()
+        .copied()
+        .filter(|p| cfg["providers"].as_array().is_some_and(|l| l.iter().any(|v| v.as_str() == Some(p))))
+        .collect()
+}
 
 const PUSH_BATCH: usize = 50;
 /// Plaintext per push request; a chat bigger than this goes alone. Base64 of a full batch, or of
@@ -322,6 +332,7 @@ impl Cloud {
                 }
                 Ok(self.changed())
             }
+            "cloud:providers" => Ok(self.providers().await),
             "cloud:signOut" => self.sign_out().await,
             "cloud:deleteAccount" => self.delete_account().await,
             // Plans and billing (#2724): the app opens the answered `url` in the browser.
@@ -779,6 +790,16 @@ impl Cloud {
         }
         *cached = Some(s.clone());
         Ok(s)
+    }
+
+    /// The OAuth providers Nekko Cloud says are switched on in Supabase (`providers` in its auth
+    /// config, which reads Supabase's public settings). Anything that goes wrong, and an API that
+    /// does not list them yet, gives none: the emailed code alone, never a button that cannot work.
+    async fn providers(&self) -> Value {
+        match self.api.config().await {
+            Ok(cfg) => json!(enabled_providers(&cfg)),
+            Err(_) => json!([]),
+        }
     }
 
     async fn send_code(&self, email: &str) -> Result<Value, String> {
@@ -2881,5 +2902,20 @@ mod push_batch_tests {
         assert_eq!(push_batches(&[2 * mb, 3 * mb, 2 * mb, 15 * mb, mb]), vec![0..2, 2..3, 3..4, 4..5]);
         // Never an empty request, whatever the sizes.
         assert!(push_batches(&[20 * mb, 20 * mb]).iter().all(|r| !r.is_empty()));
+    }
+}
+
+#[cfg(test)]
+mod provider_tests {
+    use super::*;
+
+    #[test]
+    fn only_listed_providers_show_and_none_without_the_field() {
+        assert_eq!(enabled_providers(&json!({ "providers": ["google", "apple", "azure"] })), vec!["google", "apple"]);
+        assert_eq!(enabled_providers(&json!({ "providers": ["apple", "github"] })), vec!["github", "apple"]);
+        // An API that does not list providers yet, or a bad body: the emailed code alone.
+        assert!(enabled_providers(&json!({ "supabaseUrl": "https://x" })).is_empty());
+        assert!(enabled_providers(&json!({ "providers": "google" })).is_empty());
+        assert!(enabled_providers(&Value::Null).is_empty());
     }
 }

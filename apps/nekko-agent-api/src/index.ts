@@ -16,6 +16,7 @@ import { bridgeFromEnv } from "./hypergate-bridge.js";
 import { RelayPresence } from "./relay-presence.js";
 import { budgetForMachine, MemoryGate, memoryReport } from "./memory-gate.js";
 import { startWatchdog } from "./watchdog.js";
+import { supabaseProviderLookup } from "./auth-providers.js";
 import { supabaseAdminDeleter, supabaseVerifier } from "./supabase.js";
 
 const url = process.env.DATABASE_URL;
@@ -89,7 +90,7 @@ const allowedOrigins = process.env.ALLOWED_ORIGINS
 const supabaseUrl = process.env.SUPABASE_URL;
 const supabaseAnonKey = process.env.SUPABASE_ANON_KEY;
 const signIn = supabaseUrl && supabaseAnonKey
-  ? { supabaseUrl, supabaseAnonKey, verify: supabaseVerifier({ url: supabaseUrl, anonKey: supabaseAnonKey, jwtSecret: process.env.SUPABASE_JWT_SECRET || undefined }) }
+  ? { supabaseUrl, supabaseAnonKey, verify: supabaseVerifier({ url: supabaseUrl, anonKey: supabaseAnonKey, jwtSecret: process.env.SUPABASE_JWT_SECRET || undefined }), providers: supabaseProviderLookup({ url: supabaseUrl, anonKey: supabaseAnonKey }) }
   : undefined;
 if (!signIn) console.warn("SUPABASE_URL / SUPABASE_ANON_KEY not set: sign-in is off (the /v1/auth routes answer 503).");
 // Nekko Cloud machines run on Fly Machines when the app and token are set.

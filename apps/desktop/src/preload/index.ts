@@ -101,6 +101,7 @@ const api: NekkoApi = {
   cloudVerifyCode: (email, code) => inv(IpcChannels.cloudVerifyCode, email, code),
   cloudBeginOAuth: (provider) => inv(IpcChannels.cloudBeginOAuth, provider),
   cloudCancelOAuth: () => inv(IpcChannels.cloudCancelOAuth),
+  cloudProviders: () => inv(IpcChannels.cloudProviders),
   cloudSignOut: () => inv(IpcChannels.cloudSignOut),
   cloudDeleteAccount: () => inv(IpcChannels.cloudDeleteAccount),
   cloudBillingPlans: () => inv(IpcChannels.cloudBillingPlans),

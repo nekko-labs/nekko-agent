@@ -67,9 +67,16 @@ const signIn = async (a: ReturnType<typeof app>, claims?: Claims, label = "MacBo
 
 describe("sign-in with Supabase", () => {
   it("serves the public config, or 503 when sign-in is off", async () => {
-    expect((await app().inject({ method: "GET", url: "/v1/auth/config" })).json()).toEqual({ supabaseUrl: URL_, supabaseAnonKey: "anon-public" });
+    expect((await app().inject({ method: "GET", url: "/v1/auth/config" })).json()).toEqual({ supabaseUrl: URL_, supabaseAnonKey: "anon-public", providers: [] });
     expect((await app(false).inject({ method: "GET", url: "/v1/auth/config" })).statusCode).toBe(503);
     expect((await signIn(app(false))).statusCode).toBe(503);
+  });
+
+  it("lists the enabled OAuth providers in the public config, and none when the lookup fails", async () => {
+    const withProviders = (providers: () => Promise<("github" | "google" | "apple")[]>) =>
+      buildServer({ db, allowedOrigins: [], signIn: { supabaseUrl: URL_, supabaseAnonKey: "anon-public", verify: supabaseVerifier({ url: URL_, jwks, fetchUser }), providers } });
+    expect((await withProviders(async () => ["google"]).inject({ method: "GET", url: "/v1/auth/config" })).json().providers).toEqual(["google"]);
+    expect((await withProviders(async () => { throw new Error("down"); }).inject({ method: "GET", url: "/v1/auth/config" })).json().providers).toEqual([]);
   });
 
   it("creates a free account on first sign-in and issues a device token that sync accepts", async () => {

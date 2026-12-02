@@ -44,6 +44,7 @@ window.nekko = new Proxy({
   cloudSendCode: async () => { await wait(300); },
   cloudVerifyCode: async (email) => { await wait(300); signIn(email); },
   cloudBeginOAuth: async () => { s.oauthPending = true; emit(); return { authUrl: 'https://github.com/login/oauth/authorize?client_id=demo' }; },
+  cloudProviders: async () => ['github', 'google', 'apple'],
   cloudCancelOAuth: async () => { s.oauthPending = false; emit(); },
   syncTurnOn: async () => { await wait(900); s.sync.phase = 'idle'; s.sync.enabled = true; s.sync.keyEpoch = 1; s.sync.lastSyncAt = Date.now();
     s.sync.devices = [{ id: 'd1', label: 'Studio PC', kind: 'desktop', lastSeenAt: Date.now(), createdAt: null, revoked: false, trusted: true, thisDevice: true }];

@@ -552,6 +552,7 @@ export const IpcChannels = {
   cloudVerifyCode: 'cloud:verifyCode',
   cloudBeginOAuth: 'cloud:beginOAuth',
   cloudCancelOAuth: 'cloud:cancelOAuth',
+  cloudProviders: 'cloud:providers',
   cloudSignOut: 'cloud:signOut',
   cloudDeleteAccount: 'cloud:deleteAccount',
   cloudBillingPlans: 'cloud:billingPlans',
@@ -714,6 +715,8 @@ export interface NekkoApi {
   cloudVerifyCode(email: string, code: string): Promise<import('./cloud.js').CloudStatus>;
   cloudBeginOAuth(provider: import('./cloud.js').CloudOAuthProvider): Promise<{ authUrl: string }>;
   cloudCancelOAuth(): Promise<import('./cloud.js').CloudStatus>;
+  /** The OAuth sign-in providers switched on in Supabase; empty (email code only) when unknown. */
+  cloudProviders(): Promise<import('./cloud.js').CloudOAuthProvider[]>;
   cloudSignOut(): Promise<import('./cloud.js').CloudStatus>;
   /** Erase the Nekko Cloud account (`DELETE /v1/account`), then forget it on this device. */
   cloudDeleteAccount(): Promise<import('./cloud.js').CloudStatus>;
