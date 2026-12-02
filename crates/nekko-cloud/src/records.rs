@@ -92,7 +92,7 @@ pub fn home_of(chat: &Value) -> Option<&str> {
 
 /// The fields a copy of another computer's chat keeps from this computer when a newer copy
 /// arrives: how it is arranged here, which is this computer's business.
-/// Pins are excluded: they are merged across devices via per-device `pins` records (decision 0138).
+/// Pins are excluded: they are merged across devices via per-device `pins` records (decision 0139).
 pub const KEPT_HERE: [&str; 2] = ["order", "archivedAt"];
 
 /// A chat's record as it is pushed: its plaintext and the pictures it refers to.
@@ -253,10 +253,18 @@ pub fn updated_at(chat: &Value) -> f64 {
     chat.get("updatedAt").and_then(Value::as_f64).unwrap_or(0.0)
 }
 
-// --- Per-device pins records (decision 0138) ---
+// --- Per-device pins records (decision 0139) ---
 
 /// The sync collection for pins.
 pub const PINS: &str = "pins";
+
+/// A chat's pin and when it last changed: they travel together.
+pub const PIN_FIELDS: [&str; 2] = ["pinned", "pinChangedAt"];
+
+/// When a chat's pin last changed (ms), or 0 when it never did on a build that records it.
+pub fn pin_changed_at(chat: &Value) -> f64 {
+    chat.get("pinChangedAt").and_then(Value::as_f64).unwrap_or(0.0)
+}
 
 /// The local id for a device's pins record.
 pub fn pins_local_id(device_id: &str) -> String {
@@ -281,10 +289,8 @@ pub struct PinsRecord {
 
 /// Build the plaintext for this device's pins record from a map of chat-id → (pinned, at).
 pub fn pins_plaintext(device_id: &str, entries: &std::collections::BTreeMap<String, PinsEntry>) -> Vec<u8> {
-    let pins: serde_json::Map<String, Value> = entries
-        .iter()
-        .map(|(id, e)| (id.clone(), json!({ "pinned": e.pinned, "at": e.at })))
-        .collect();
+    let pins: serde_json::Map<String, Value> =
+        entries.iter().map(|(id, e)| (id.clone(), json!({ "pinned": e.pinned, "at": e.at }))).collect();
     serde_json::to_vec(&json!({ "v": 1, "deviceId": device_id, "pins": pins })).unwrap_or_default()
 }
 
@@ -318,8 +324,8 @@ pub fn merge_pins<'a>(records: &'a [&'a PinsRecord]) -> std::collections::BTreeM
             match merged.entry(chat_id.clone()) {
                 std::collections::btree_map::Entry::Occupied(mut e) => {
                     let (cur_entry, cur_dev) = *e.get();
-                    let wins = entry.at > cur_entry.at
-                        || (entry.at == cur_entry.at && rec.device_id.as_str() > cur_dev);
+                    let wins =
+                        entry.at > cur_entry.at || (entry.at == cur_entry.at && rec.device_id.as_str() > cur_dev);
                     if wins {
                         e.insert((entry, rec.device_id.as_str()));
                     }
@@ -590,8 +596,8 @@ mod tests {
         // Merge: chat-1 at=100 (dev-a) beats at=60 (dev-b); chat-2 at=200 (dev-b) beats at=50 (dev-a).
         let pair_ab = [&rec_a, &rec_b];
         let merged = merge_pins(&pair_ab);
-        assert_eq!(merged["chat-1"].0.pinned, true);  // dev-a's pin wins
-        assert_eq!(merged["chat-2"].0.pinned, true);  // dev-b's pin wins
+        assert_eq!(merged["chat-1"].0.pinned, true); // dev-a's pin wins
+        assert_eq!(merged["chat-2"].0.pinned, true); // dev-b's pin wins
 
         // Tie on timestamp: lexicographically larger device id wins.
         let mut entries_c: BTreeMap<String, PinsEntry> = BTreeMap::new();

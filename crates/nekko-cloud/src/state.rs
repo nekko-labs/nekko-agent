@@ -124,7 +124,7 @@ pub struct Synced {
     pub pictures: Vec<String>,
 }
 
-/// One chat's pin decision from one device, stored to merge across devices (decision 0138).
+/// One chat's pin decision from one device, stored to merge across devices (decision 0139).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct PinsEntry {
@@ -233,7 +233,7 @@ pub struct State {
     /// Pictures a chat here refers to that are not beside the chats yet, per local id: fetched
     /// one by one after a pull, until they arrive or Nekko Cloud has none.
     pub pictures_wanted: BTreeSet<String>,
-    /// This device's last-pushed pins record (decision 0138).
+    /// This device's last-pushed pins record (decision 0139).
     pub pins: Option<PinsSynced>,
     /// Other devices' current pin decisions: deviceId → chatId → PinsEntry.
     /// Built from pulled `pins` records; never includes this device's own.

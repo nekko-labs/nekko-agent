@@ -1632,7 +1632,7 @@ impl Cloud {
             }
             // Pictures chats here are still waiting for; one that fails waits for the next pass.
             let _ = self.fetch_wanted_pictures(token).await;
-            // Merge all pulled pins records and apply the result to chat files (decision 0138).
+            // Merge all pulled pins records and apply the result to chat files (decision 0139).
             if let Err(err) = self.apply_merged_pins() {
                 eprintln!("nekkod: apply_merged_pins: {err}");
             }
@@ -1848,6 +1848,18 @@ impl Cloud {
                                         None => o.remove(key),
                                     };
                                 }
+                                // A pin changed here after the copy's own (not pushed in a pins
+                                // record yet, since pull runs before push) is not lost to it.
+                                if records::pin_changed_at(l)
+                                    > o.get("pinChangedAt").and_then(Value::as_f64).unwrap_or(0.0)
+                                {
+                                    for key in records::PIN_FIELDS {
+                                        match l.get(key) {
+                                            Some(v) => o.insert(key.into(), v.clone()),
+                                            None => o.remove(key),
+                                        };
+                                    }
+                                }
                             }
                         } else if let Some(o) = chat.as_object_mut() {
                             // This computer's own chat: the file says nothing about a home.
@@ -2052,7 +2064,7 @@ impl Cloud {
         }
     }
 
-    /// A per-device pins record (decision 0138): store the other device's pin decisions so they
+    /// A per-device pins record (decision 0139): store the other device's pin decisions so they
     /// can be merged after the pull completes. This device's own record is ignored (we read pins
     /// from local chat files). The record must hash to its declared object id.
     fn apply_pins(
@@ -2101,10 +2113,9 @@ impl Cloud {
             let mut entries = std::collections::BTreeMap::new();
             for s in &summaries {
                 let Some(id) = s["id"].as_str() else { continue };
-                if let (Some(pinned), Some(at)) = (
-                    s["pinned"].as_bool(),
-                    s["pinChangedAt"].as_f64().filter(|&v| v > 0.0),
-                ) {
+                if let (Some(pinned), Some(at)) =
+                    (s["pinned"].as_bool(), s["pinChangedAt"].as_f64().filter(|&v| v > 0.0))
+                {
                     entries.insert(id.to_string(), records::PinsEntry { pinned, at });
                 }
             }
@@ -2116,7 +2127,10 @@ impl Cloud {
             .iter()
             .map(|(dev_id, entries)| records::PinsRecord {
                 device_id: dev_id.clone(),
-                entries: entries.iter().map(|(k, e)| (k.clone(), records::PinsEntry { pinned: e.pinned, at: e.at })).collect(),
+                entries: entries
+                    .iter()
+                    .map(|(k, e)| (k.clone(), records::PinsEntry { pinned: e.pinned, at: e.at }))
+                    .collect(),
             })
             .collect();
         let all_refs: Vec<&records::PinsRecord> = my_pins.iter().chain(other_pins.iter()).collect();
@@ -2152,7 +2166,7 @@ impl Cloud {
         Ok(())
     }
 
-    /// Push this device's pins record when it changed or the key epoch did (decision 0138).
+    /// Push this device's pins record when it changed or the key epoch did (decision 0139).
     /// Like reach, this device is the only writer of its own pins record.
     async fn push_pins(&self, token: &str) -> Result<bool, String> {
         if !lock(&self.state).kind_on("chats") {

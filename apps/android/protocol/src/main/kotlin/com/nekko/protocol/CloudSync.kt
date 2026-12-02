@@ -132,7 +132,7 @@ class CloudSync(
         val cursor: Long = 0,
         val revisions: Map<String, Long> = emptyMap(),
         val waiting: Boolean = false,
-        /** Other devices' pin decisions: deviceId → JSON of { chatId: { pinned: Bool, at: Double } }. Applied after each pull (decision 0138). */
+        /** Other devices' pin decisions: deviceId → JSON of { chatId: { pinned: Bool, at: Double } }. Applied after each pull (decision 0139). */
         val devicePins: Map<String, String> = emptyMap(),
     )
 
@@ -588,7 +588,7 @@ class CloudSync(
                 reachDirty = true
             }
             "pins" -> {
-                // Per-device pins record (decision 0138): store other devices' pin decisions for LWW merge in pull.
+                // Per-device pins record (decision 0139): store other devices' pin decisions for LWW merge in pull.
                 val plain = runCatching { SyncCrypto.openRecord(kr, accountId, kid, collection, oid, rev, blob) }.getOrNull() ?: return
                 val v = runCatching { json.parseToJsonElement(plain.toString(Charsets.UTF_8)) as? JsonObject }.getOrNull() ?: return
                 if (v.long("v") != 1L) return
@@ -605,7 +605,7 @@ class CloudSync(
     }
 
     /** Merge every device's pins record last-writer-wins (newest `at`; larger deviceId on a tie) and apply the
-     *  winning `pinned` value to chats that exist in [byId] (decision 0138). */
+     *  winning `pinned` value to chats that exist in [byId] (decision 0139). */
     private fun applyMergedPins(byId: MutableMap<String, Chat>) {
         if (state.devicePins.isEmpty()) return
         data class PinWinner(val pinned: Boolean, val at: Double, val deviceId: String)

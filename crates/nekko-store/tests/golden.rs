@@ -59,10 +59,7 @@ fn normalize(text: &str) -> String {
     let mut rest = text;
     let keys: &[&str] = &["\"updatedAt\": ", "\"pinChangedAt\": "];
     loop {
-        let next = keys
-            .iter()
-            .filter_map(|k| rest.find(k).map(|i| (i, *k)))
-            .min_by_key(|(i, _)| *i);
+        let next = keys.iter().filter_map(|k| rest.find(k).map(|i| (i, *k))).min_by_key(|(i, _)| *i);
         let Some((i, key)) = next else {
             out.push_str(rest);
             break;

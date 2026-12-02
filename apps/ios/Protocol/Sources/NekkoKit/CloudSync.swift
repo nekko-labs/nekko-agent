@@ -56,7 +56,7 @@ public final class CloudSync {
         public let title: String
         public let updatedAt: Double
         public let messages: [Message]
-        /// Whether this chat is pinned, merged from all devices' pins records (decision 0138).
+        /// Whether this chat is pinned, merged from all devices' pins records (decision 0139).
         public let pinned: Bool
     }
 
@@ -137,8 +137,9 @@ public final class CloudSync {
         /// The account's `cloud-machines` switch, as last read, so the machines screens show from launch.
         var machines: Bool?
         /// Other devices' pin decisions: deviceId → JSON string of { chatId: { pinned: Bool, at: Double } }.
-        /// Applied after each pull to merge pins across devices (decision 0138).
-        var devicePins: [String: String] = [:]
+        /// Applied after each pull to merge pins across devices (decision 0139). Optional so a state
+        /// saved before this decodes: a missing key would otherwise throw, and the state would reset.
+        var devicePins: [String: String]?
     }
 
     /// - Parameter key: this iPhone's agreement key, made on first use (a Secure Enclave key on a device).
@@ -701,7 +702,7 @@ public final class CloudSync {
                 return
             }
         case "pins":
-            // Per-device pins record (decision 0138): store other devices' pin decisions for LWW merge in pull.
+            // Per-device pins record (decision 0139): store other devices' pin decisions for LWW merge in pull.
             guard let plain = try? SyncCrypto.openRecord(keyring: kr, account: accountId, keyId: kid, collection: collection,
                                                          objectId: oid, revision: UInt64(rev), blob: o.str("blob") ?? ""),
                   let v = try? JSONValue.parse(plain), v.long("v") == 1,
@@ -709,7 +710,7 @@ public final class CloudSync {
                   (try? SyncCrypto.objectId(keyring: kr, collection: "pins", localId: "pins-\(deviceId)")) == oid else { return }
             // Skip own device's pins record — built from summaries on the computer side.
             if deviceId == state.deviceId { break }
-            if let pinsVal = v["pins"] { state.devicePins[deviceId] = pinsVal.serialized() }
+            if let pinsVal = v["pins"] { state.devicePins = (state.devicePins ?? [:]).merging([deviceId: pinsVal.serialized()]) { $1 } }
         default:
             return
         }
@@ -717,12 +718,12 @@ public final class CloudSync {
     }
 
     /// Merge every device's pins record last-writer-wins (newest `at`; larger deviceId on a tie)
-    /// and apply the winning `pinned` value to chats that exist in `byId` (decision 0138).
+    /// and apply the winning `pinned` value to chats that exist in `byId` (decision 0139).
     private func applyMergedPins(into byId: inout [String: Chat]) {
-        guard !state.devicePins.isEmpty else { return }
+        guard let devicePins = state.devicePins, !devicePins.isEmpty else { return }
         // chatId -> (pinned, at, deviceId)
         var merged: [String: (pinned: Bool, at: Double, deviceId: String)] = [:]
-        for (deviceId, json) in state.devicePins {
+        for (deviceId, json) in devicePins {
             guard let v = try? JSONValue.parse(json), let entries = v.object else { continue }
             for (chatId, entry) in entries {
                 guard let pinned = entry["pinned"]?.bool, let at = entry.dbl("at") else { continue }

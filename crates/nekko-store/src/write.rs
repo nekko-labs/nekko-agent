@@ -1103,7 +1103,7 @@ impl SessionStore {
                 s.insert("titleAuto".into(), json!(false));
             }
             // Record when the pin changed so the per-device pins record can carry the right
-            // timestamp for LWW merge across devices (decision 0138).
+            // timestamp for LWW merge across devices (decision 0139).
             if patch.contains_key("pinned") {
                 s.insert("pinChangedAt".into(), json!(nekko_js::now_ms()));
             }
@@ -1111,9 +1111,10 @@ impl SessionStore {
         })
     }
 
-    /// Apply a pin decision that arrived from the cross-device pins merge (decision 0138).
-    /// Sets `pinned` and `pinChangedAt` to the merge-winning values without bumping `updatedAt`
-    /// (the caller uses `put_synced` for foreign copies, or the returned value for own chats).
+    /// Apply a pin decision that arrived from the cross-device pins merge (decision 0139).
+    /// Sets `pinned` and `pinChangedAt` to the merge-winning values on one of this computer's own
+    /// chats. Saving bumps `updatedAt`, so the chat record goes up again carrying the pin. (A copy
+    /// of another computer's chat is written with `put_synced` instead, keeping its `updatedAt`.)
     /// Returns the updated chat value, or `None` when the chat does not exist.
     pub fn apply_synced_pin(&self, id: &str, pinned: bool, pin_changed_at: f64) -> Result<Option<Value>, String> {
         self.update_if(id, |s| {

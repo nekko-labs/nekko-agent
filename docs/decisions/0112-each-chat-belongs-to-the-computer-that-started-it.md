@@ -1,6 +1,6 @@
 # 0112. Each chat belongs to the computer that started it
 
-Date: 2026-11-21. Status: accepted. Issue: #3143. Builds on [0108](0108-each-computer-syncs-its-own-library-files.md). Amended by [0138](0138-pins-sync-across-devices.md) (pins now sync across devices).
+Date: 2026-11-21. Status: accepted. Issue: #3143. Builds on [0108](0108-each-computer-syncs-its-own-library-files.md). Amended by [0139](0139-pins-sync-across-devices.md) (pins now sync across devices).
 
 ## Context
 
@@ -10,7 +10,7 @@ Chat sync merged every computer's chats into one list: one record per chat, newe
 
 - **A chat belongs to the computer it started on.** Its sealed record carries `home { deviceId, device }`. On that computer the chat file names no home; a copy on another computer keeps it, which is how the app and the engine know it is someone else's.
 - **Only the home computer changes a chat in Nekko Cloud.** Another computer never pushes its copy or a tombstone for it, and refuses a turn in it (`chat:send` answers *This chat belongs to Laptop*). To carry on there, the person forks it (*Continue here*) into a chat of that computer.
-- **How a copy is arranged is partly the computer's own.** Order and archived stay as set on the computer holding the copy when a newer copy arrives (see `KEPT_HERE`). **Pinned** now syncs across all devices via per-device `pins` records (amended by [0138](0138-pins-sync-across-devices.md)). Removing a copy forgets it on that computer only, and a newer copy is not taken again.
+- **How a copy is arranged is partly the computer's own.** Order and archived stay as set on the computer holding the copy when a newer copy arrives (see `KEPT_HERE`). **Pinned** now syncs across all devices via per-device `pins` records (amended by [0139](0139-pins-sync-across-devices.md)). Removing a copy forgets it on that computer only, and a newer copy is not taken again.
 - **One exception to "only the home writes": a key rotation.** When a computer is removed, the computers left re-seal every chat under the new epoch. Each re-seals its own chats, and pushes its copies of other computers' chats as they are, still naming their home, so a removed computer's chats stay readable to the others. Revisions keep two re-seals of one chat from clobbering each other.
 - **Records from before this change carry no home.** Each computer pushes its chats once more with its home. A chat held by two computers is claimed by the first to sync after updating; the other adopts that claim when its copy is not newer, and claims it itself when it has carried the chat on since.
 
