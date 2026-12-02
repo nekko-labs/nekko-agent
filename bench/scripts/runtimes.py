@@ -107,6 +107,9 @@ BASALT_PORT = 8097
 # takes about 2.4 GB); above it a run waits rather than measure a crowded card.
 GPU_FREE_LIMIT_MIB = int(os.environ.get("BENCH_GPU_LIMIT_MIB", "6000"))
 
+# llama.cpp builds the sweep measures: Nekko's pinned engine, and the newest release.
+ENGINE_BUILDS = {"b12658": NEKKO_ENGINE_DIR, "b12900": HOME / "code/nekko-agent/.scratch/llama-b12900/bin"}
+
 # Nekko engine load settings per variant, saved as the model's preset before loading.
 #   nekko          what Nekko ships (no preset: the engine's own defaults)
 #   nekko-matched  the others' settings: f16 cache, llama.cpp's default batches, no drafting
@@ -272,13 +275,26 @@ def nekko_api(channel: str, *args) -> object:
         return json.loads(r.read() or b"null")
 
 
+def opt_choice(model: str) -> dict | None:
+    """The engine sweep's pick for this model (pick_opt.py writes bench/runs/opt.json)."""
+    path = Path(__file__).resolve().parents[1] / "runs" / "opt.json"
+    return json.loads(path.read_text(encoding="utf-8")).get(model) if path.exists() else None
+
+
 def load_nekko(model: str, variant: str = "nekko") -> Endpoint:
     m = MODELS[model]
     preset = NEKKO_PRESETS.get(variant)
     if preset is None:
-        preset = m.get("nekko_opt_preset")
-        if preset is None:
-            raise RuntimeError(f"{model} has no nekko_opt_preset yet (run engine_sweep.py first)")
+        choice = opt_choice(model)
+        if choice is None:
+            raise RuntimeError(f"{model} has no optimized setting yet (run engine_sweep.py, then pick_opt.py)")
+        if choice.get("preset") is None or choice["build"] != "b12658":
+            # No preset expresses it (or it needs a newer llama.cpp): run Nekko's engine
+            # binary with exactly those flags, the way the change would ship.
+            ep = load_llama_server(model, tuple(choice["flags"]), ENGINE_BUILDS[choice["build"]])
+            ep.runtime = "nekko-opt"
+            return ep
+        preset = choice["preset"]
     nekko_api("engine:saveModelPreset", m["nekko"], preset)
     nekko("local", "load", m["nekko"], "--ctx", str(CTX), "--ttl", "14400", timeout=900)
     return Endpoint(variant, f"http://127.0.0.1:{NEKKO_ENGINE_PORT}/v1", m["nekko"], "nekko-engine")
@@ -350,13 +366,14 @@ def load_lmstudio(model: str) -> Endpoint:
     return Endpoint("lmstudio", f"http://127.0.0.1:{LMSTUDIO_PORT}/v1", ident, "lmstudio-x")
 
 
-def load_llama_server(model: str, extra: tuple[str, ...] = ()) -> Endpoint:
+def load_llama_server(model: str, extra: tuple[str, ...] = (), build_dir: Path | None = None) -> Endpoint:
     m = MODELS[model]
-    exe = NEKKO_ENGINE_DIR / "llama-server.exe"
+    exe = (build_dir or NEKKO_ENGINE_DIR) / "llama-server.exe"
     log = open(Path(os.environ.get("TEMP", ".")) / "bench-llama-server.log", "w")
+    env = {**os.environ, "PATH": str(exe.parent) + os.pathsep + os.environ.get("PATH", "")}
     proc = subprocess.Popen([str(exe), "--model", str(m["file"]), "--alias", m["ollama"], "--host", "127.0.0.1",
                              "--port", str(LLAMA_SERVER_PORT), "--ctx-size", str(CTX), "--n-gpu-layers", "999",
-                             "--parallel", "1", "--jinja", *extra], stdout=log, stderr=subprocess.STDOUT,
+                             "--parallel", "1", "--jinja", *extra], stdout=log, stderr=subprocess.STDOUT, env=env,
                             creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
     deadline = time.time() + 300
     while not up(f"http://127.0.0.1:{LLAMA_SERVER_PORT}/health"):
@@ -435,6 +452,21 @@ RUNTIME_URLS = {"nekko": f"http://127.0.0.1:{NEKKO_ENGINE_PORT}/v1",
                 "llama-server-mtp": f"http://127.0.0.1:{LLAMA_SERVER_PORT}/v1",
                 "vllm": f"http://127.0.0.1:{VLLM_PORT}/v1", "vllm-mtp": f"http://127.0.0.1:{VLLM_PORT}/v1",
                 "basalt": f"http://127.0.0.1:{BASALT_PORT}/v1"}
+
+# `nekko-opt` serves from llama-server's port when no preset can express the sweep's pick.
+def _opt_url(model_hint: str | None = None) -> str:
+    path = Path(__file__).resolve().parents[1] / "runs" / "opt.json"
+    if path.exists():
+        picks = json.loads(path.read_text(encoding="utf-8"))
+        direct = {k for k, v in picks.items() if v.get("preset") is None or v.get("build") != "b12658"}
+        if model_hint in direct:
+            return f"http://127.0.0.1:{LLAMA_SERVER_PORT}/v1"
+    return f"http://127.0.0.1:{NEKKO_ENGINE_PORT}/v1"
+
+
+def runtime_url(runtime: str, model: str) -> str:
+    return _opt_url(model) if runtime == "nekko-opt" else RUNTIME_URLS[runtime]
+
 
 # Nekko Agent providers the isolated bench daemon needs to reach the other servers.
 BENCH_PROVIDERS = [

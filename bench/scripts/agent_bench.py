@@ -148,8 +148,10 @@ def openclaw_config(path: Path, model: str) -> None:
         return {"baseUrl": base, "apiKey": "none", "api": "openai-completions", "timeoutSeconds": TIMEOUT,
                 "models": [entry(mid, {"api": "openai-completions",
                                        "compat": {"supportsUsageInStreaming": True, "supportsTools": True}})]}
-    providers = {f"bench-{r}": provider(url, m["nekko"] if r.startswith("nekko") else m["ollama"])
-                 for r, url in rt.RUNTIME_URLS.items()}
+    def model_id(r: str) -> str:
+        direct = r == "nekko-opt" and rt.runtime_url(r, model) != rt.RUNTIME_URLS["nekko"]
+        return m["nekko"] if r.startswith("nekko") and not direct else m["ollama"]
+    providers = {f"bench-{r}": provider(rt.runtime_url(r, model), model_id(r)) for r in rt.RUNTIME_URLS}
     providers["ollama"] = {"baseUrl": "http://127.0.0.1:11434", "apiKey": "ollama-local", "api": "ollama",
                            "timeoutSeconds": TIMEOUT, "models": [entry(m["ollama"], {"params": {"num_ctx": rt.CTX}})]}
     path.write_text(json.dumps({"models": {"providers": providers}}, indent=2), encoding="utf-8")
