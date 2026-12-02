@@ -430,8 +430,8 @@ interface UiState {
    * draft, or is running. Returns how many it deleted.
    */
   sweepEmptyChats: (opts?: { only?: ReadonlySet<string>; staleOnly?: boolean }) => Promise<number>;
-  /** Bring an archived chat back to the workspace list and open it. */
-  restoreChat: (sessionId: string) => Promise<void>;
+  /** Bring an archived chat back to the workspace list and, unless `open` is false (a batch restore), open it. */
+  restoreChat: (sessionId: string, open?: boolean) => Promise<void>;
   /** Delete an archived chat for good. */
   deleteChatForever: (sessionId: string, confirmed?: boolean) => Promise<void>;
   /**
@@ -1541,7 +1541,7 @@ export const useStore = create<UiState>((set, get) => ({
     // archiveChat closes the whole anchored workspace only after saving.
   },
 
-  restoreChat: async (sessionId) => {
+  restoreChat: async (sessionId, open = true) => {
     try {
       await window.nekko.setSessionOptions(sessionId, { archivedAt: null });
     } catch (e) {
@@ -1549,7 +1549,7 @@ export const useStore = create<UiState>((set, get) => ({
       return;
     }
     await get().refreshSessions();
-    get().openChatPane(sessionId);
+    if (open) get().openChatPane(sessionId);
   },
 
   deleteChatForever: async (sessionId, confirmed = false) => {

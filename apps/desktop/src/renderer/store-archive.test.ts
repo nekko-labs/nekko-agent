@@ -88,6 +88,24 @@ describe('deleting an open chat', () => {
   });
 });
 
+describe('restoring an archived chat', () => {
+  it('opens one chat it restores, but a batch restore only returns it to the list', async () => {
+    engine(session);
+    useStore.setState({ workspaces: [], activeWorkspaceId: null, sessions: [summarizeSession({ ...session, archivedAt: 123 })] });
+    await useStore.getState().restoreChat(session.id, false);
+    expect(window.nekko.setSessionOptions).toHaveBeenCalledWith(session.id, { archivedAt: null });
+    expect(useStore.getState().sessions[0].archivedAt).toBeUndefined();
+    expect(useStore.getState().workspaces).toEqual([]);
+    await useStore.getState().restoreChat(session.id);
+    expect(useStore.getState().workspaces.some((ws) => allChatRefs(ws.root).includes(session.id))).toBe(true);
+  });
+});
+
+function allChatRefs(node: unknown): string[] {
+  const n = node as { kind?: string; refId?: string; children?: unknown[] };
+  return n.children ? n.children.flatMap(allChatRefs) : n.kind === 'chat' && n.refId ? [n.refId] : [];
+}
+
 describe('archiving a workspace', () => {
   it('reserves the first tip across concurrent successful archives', async () => {
     engine({ ...session, archivedAt: 123 });
