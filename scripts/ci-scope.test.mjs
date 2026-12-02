@@ -146,3 +146,16 @@ test('the license check runs only when dependencies or the assets list change', 
   assert.equal(pr(['apps/desktop/src/renderer/App.tsx']).licenses, false);
   assert.equal(ciScope({ event: 'schedule' }).licenses, false);
 });
+
+// #2470: a label that changes nothing started a second run on the same commit; it
+// cancelled the first, whose red `gate` then stayed on the head and blocked the PR.
+test('ci.yml: a label other than deploy:* or ci:* runs nothing and cancels nothing', () => {
+  const yml = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const idle = "github.event.action == 'labeled' && !startsWith(github.event.label.name, 'deploy:') && !startsWith(github.event.label.name, 'ci:')";
+  assert.ok(yml.includes(`  group: ci-\${{ (${idle}) && format('label-{0}', github.run_id) || github.event.pull_request.number || github.run_id }}`), 'its own concurrency group');
+  const job = (name) => yml.split(`\n  ${name}:\n`)[1].split(/\n  [a-z-]+:\n/)[0];
+  assert.match(job('scope'), new RegExp(`if: \\$\\{\\{ !\\(${idle.replace(/[()|.*+?^${}[\]\\]/g, '\\$&')}\\) \\}\\}`), 'scope is skipped');
+  assert.ok(job('gate').includes(`if: \${{ always() && !(${idle}) }}`), 'gate is skipped, not red');
+  // Every other job needs scope, so it is skipped with it.
+  for (const name of ['build', 'daemon', 'capture', 'perf', 'itests', 'licenses']) assert.match(job(name), /^    needs: scope$/m, name);
+});
