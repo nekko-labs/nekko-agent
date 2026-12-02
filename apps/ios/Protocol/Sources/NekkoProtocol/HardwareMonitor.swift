@@ -231,6 +231,80 @@ public struct ContextUsage: Equatable, Sendable {
     }
 }
 
+/// What the composer's context ring draws and its breakdown lists, as the desktop's
+/// `ContextGauge` works them out: the computer's count (or what Claude Code reported),
+/// plus the reply streaming now and the unsent draft, against the best window known.
+public struct ContextReading: Equatable, Sendable {
+    public enum Provenance: Equatable, Sendable {
+        /// Claude Code's own figure after its last model call; whether it gave the window too.
+        case claudeCode(windowReported: Bool)
+        /// The window from the provider's model catalog; usage estimated.
+        case catalog
+        /// The window guessed from the model family.
+        case estimated
+    }
+
+    public struct Row: Equatable, Sendable, Identifiable {
+        /// A `context:preview` source, or `draft`, `reply`, `claude-code` (the desktop's renderer-only rows).
+        public let source: String
+        public let tokens: Int64
+        public var id: String { source }
+    }
+
+    public let used: Int64
+    public let window: Int64?
+    public let provenance: Provenance
+    /// Biggest first.
+    public let rows: [Row]
+
+    /// Nil until there is something to count: no computer count and no Claude Code figure.
+    public init?(usage: ContextUsage?, reported: (used: Int64, window: Int64?)? = nil, catalogWindow: Int64? = nil,
+                 live: Int64 = 0, draft: Int64 = 0) {
+        guard usage != nil || reported != nil else { return nil }
+        var by: [String: Int64] = [:]
+        if let reported { by["claude-code"] = reported.used } else { for s in usage?.sources ?? [] { by[s.source, default: 0] += s.tokens } }
+        if draft > 0 { by["draft", default: 0] += draft }
+        if live > 0 { by["reply", default: 0] += live }
+        used = (reported?.used ?? usage?.usedTokens ?? 0) + draft + max(0, live)
+        window = [reported?.window, catalogWindow, usage?.contextWindow].compactMap { $0 }.first { $0 > 0 }
+        provenance = reported.map { .claudeCode(windowReported: $0.window != nil) } ?? (catalogWindow.map { $0 > 0 } == true ? .catalog : .estimated)
+        rows = by.filter { $0.value > 0 }.map { Row(source: $0.key, tokens: $0.value) }
+            .sorted { $0.tokens != $1.tokens ? $0.tokens > $1.tokens : $0.source < $1.source }
+    }
+
+    /// The window was reported (by the catalog or Claude Code), not guessed: no `~`.
+    public var windowKnown: Bool { provenance != .estimated && provenance != .claudeCode(windowReported: false) }
+
+    /// 0...1 of the window; nil without one.
+    public var fraction: Double? { window.map { min(1, Double(used) / Double($0)) } }
+
+    /// The desktop's `fillTone`: success below 60%, warning from 60%, danger from 85%.
+    public var tone: MonitorTone { ContextUsage(usedTokens: used, contextWindow: window).tone }
+
+    /// `12k / 200k`, `~` before a guessed window.
+    public var count: String {
+        let u = MonitorFormat.contextTokens(used)
+        return window.map { "\(u) / \(windowKnown ? "" : "~")\(MonitorFormat.contextTokens($0))" } ?? u
+    }
+
+    public var free: Int64? { window.map { max(0, $0 - used) } }
+
+    /// A share of the window as the breakdown writes it: `41.1`, `<0.1`; nil without a window.
+    public func percent(_ tokens: Int64) -> String? {
+        guard let window else { return nil }
+        let p = Double(tokens) / Double(window) * 100
+        return p < 0.1 && tokens > 0 ? "<0.1" : String(format: "%.1f", (p * 10).rounded() / 10)
+    }
+
+    /// The desktop's `estimateTokens` for the unsent draft: about four characters a token; 0 when blank.
+    public static func draftTokens(_ text: String) -> Int64 {
+        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0 : Int64((text.utf16.count + 3) / 4)
+    }
+
+    /// The header's whole percent of the window in use.
+    public var percentUsed: Int? { fraction.map { Int(($0 * 100).rounded()) } }
+}
+
 /// The monitors' shared severity scale: quiet, warn, danger.
 public enum MonitorTone: Sendable {
     case ok, warn, hot
@@ -253,6 +327,16 @@ public enum MonitorFormat {
         if n >= 1_000_000 { return trim(String(format: "%.2f", d / 1_000_000)) + "M" }
         if n >= 100_000 { return String(format: "%.0f", d / 1000) + "k" }
         if n >= 1000 { return trim(String(format: "%.1f", d / 1000)) + "k" }
+        return String(n)
+    }
+
+    /// The composer ring's count, as the desktop's `formatContextTokens`: 950, 1.5k, 12k, 1.2m.
+    public static func contextTokens(_ n: Int64) -> String {
+        // Halves round up, as JS's toFixed does (printf rounds 1.25 to 1.2).
+        let tenths = { (x: Double) in (x * 10).rounded() / 10 }
+        if n >= 1_000_000 { return trim(String(format: "%.1f", tenths(Double(n) / 1_000_000))) + "m" }
+        if n >= 10_000 { return String(format: "%.0f", (Double(n) / 1000).rounded()) + "k" }
+        if n >= 1000 { return String(format: "%.1f", tenths(Double(n) / 1000)) + "k" }
         return String(n)
     }
 

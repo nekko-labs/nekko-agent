@@ -376,6 +376,15 @@ public final class ChatModel {
         if next != contextTokens { contextTokens = next }
     }
 
+    /// The composer ring's reading: the computer's count, or Claude Code's own figure,
+    /// against the catalog's window when it has one, plus the streaming reply and the draft.
+    public func contextReading(draft: Int64 = 0) -> ContextReading? {
+        let reported = session.flatMap { s in s.claudeCodeUsed.map { (used: $0, window: s.claudeCodeWindow) } }
+        let catalog = providerId.flatMap { p in store.models[p]?.first { $0.id == modelId }?.contextLength }
+        let live = context.flatMap { c in contextTokens.map { $0 - c.usedTokens } } ?? 0
+        return ContextReading(usage: context, reported: reported, catalogWindow: catalog, live: live, draft: draft)
+    }
+
     /// The chat's own effort; nil follows the computer's setting.
     public var effort: Effort? { session?.effort.flatMap(Effort.init(rawValue:)) }
 

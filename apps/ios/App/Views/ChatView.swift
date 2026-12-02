@@ -1325,108 +1325,19 @@ struct Composer: View {
                                       placeholder: chat.isImageChat ? (images.isEmpty ? "Describe an image to generate" : "Describe the change") : chat.running ? "Queue a follow-up" : "Message",
                                       onPasteImages: pasteImages, boxed: false)
                     .padding(.horizontal, 12).padding(.top, 10)
-                HStack(alignment: .center, spacing: 4) {
-                    Menu {
-                        // As on the desktop: another agent or a terminal beside this one, or a photo for this message.
-                        Button { app.newChatRequested = true } label: { Label("New agent", systemImage: "plus.bubble") }
-                            .accessibilityIdentifier("composer.newAgent")
-                        if prefs.shows("terminal") {
-                            Button(action: openTerminals) { Label("Terminal", systemImage: "terminal") }
-                                .disabled(chat.savedAt != nil)
-                                .accessibilityIdentifier("composer.terminal")
-                        }
-                        Divider()
-                        if !store.pcSettings.prompts.isEmpty {
-                            Menu {
-                                ForEach(store.pcSettings.prompts) { p in Button("/\(p.name)") { prompt = p; skill = nil } }
-                            } label: { Label("Saved prompts", systemImage: "text.badge.star") }
-                        }
-                        if !chat.isImageChat && !chat.skills.isEmpty {
-                            Menu {
-                                ForEach(chat.skills) { s in Button("/\(s.name)") { skill = s; prompt = nil } }
-                            } label: { Label("Skills on \(store.active?.name ?? "computer")", systemImage: "wand.and.stars") }
-                        }
-                        // A PhotosPicker inside a Menu never opens its sheet: the menu closing dismisses it.
-                        Button { pickingPhotos = true } label: {
-                            Label(chat.isImageChat ? "Photos to edit" : "Photos", systemImage: "photo.on.rectangle")
-                        }
-                        // Asked for by the user, so iOS shows its paste prompt only then.
-                        Button { pasteImages() } label: { Label("Paste image", systemImage: "doc.on.clipboard") }
-                            .disabled(!UIPasteboard.general.hasImages)
-                    } label: {
-                        ComposerGlyph(name: "plus").foregroundStyle(palette.inkSoft)
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
-                    }
-                    .accessibilityLabel("Add")
-                    .accessibilityIdentifier("composer.add")
-                    // The desktop composer's order (#2448): +, the folder, then Simple's asks-first icon; mic and Send at the right.
-                    ComposerFolderMenu(chat: chat, openFiles: openFiles)
-                    if !chat.isImageChat && !prefs.expertMode && prefs.shows("asks") { AsksFirstMenu(chat: chat, iconOnly: true) }
-                    Spacer(minLength: 0)
-                    // Listening (tap mode) keeps its stop button while earlier segments are transcribed.
-                    if dictation.recording && !prefs.dictationHold {
-                        Button { dictation.stopListening() } label: {
-                            Image(systemName: "stop.circle.fill").font(.title2).foregroundStyle(palette.danger)
-                                .frame(width: 44, height: 44).contentShape(Rectangle())
-                        }
-                        .accessibilityLabel("Stop dictation")
-                        .accessibilityIdentifier("composer.stopDictation")
-                    } else if dictation.starting && !prefs.dictationHold {
-                        // Permissions or the computer are being asked; a second tap would open a second microphone.
-                        ProgressView().frame(width: 44, height: 44).accessibilityLabel("Starting dictation")
-                            .accessibilityIdentifier("composer.dictationStarting")
-                    } else if dictation.transcribing {
-                        ProgressView().frame(width: 44, height: 44).accessibilityLabel("Transcribing")
-                    } else {
-                        // One mic: the voice conversation. Dictation into the box is the keyboard's own mic.
-                        VoiceConversationButton(makeTarget: {
-                            guard let id = store.activeId else { throw RelayError("Choose a computer first.") }
-                            return .computer(chat, computerId: id)
-                        })
-                        .disabled(chat.isImageChat || chat.savedAt != nil || chat.sendsLater)
-                    }
-                    // Stop while running with nothing to queue; a photo or skill alone can be queued.
-                    if chat.running && (!hasContent || chat.isImageChat) {
-                        Button { chat.abort() } label: {
-                            Image(systemName: "stop.fill").font(.body.weight(.bold)).frame(width: 36, height: 36)
-                                .background(palette.danger, in: Circle()).foregroundStyle(.white)
-                                .frame(width: 44, height: 44).contentShape(Rectangle())
-                        }.accessibilityLabel("Stop")
-                    } else if chat.sendsLater {
-                        // Offline: the prompt waits on this iPhone (the outbox) and goes when the computer is back.
-                        Button { send() } label: {
-                            Text("Send when online").font(.footnote.weight(.semibold)).lineLimit(1)
-                                .padding(.horizontal, 12).frame(minHeight: 36)
-                                .background(canSend ? palette.accent : palette.surface2, in: RoundedRectangle(cornerRadius: 8))
-                                .foregroundStyle(canSend ? palette.onAccent : palette.inkFaint)
-                                .frame(minHeight: 44).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(!canSend)
-                        .accessibilityIdentifier("chat.sendLater")
-                    } else {
-                        Button { send() } label: {
-                            Image(systemName: "arrow.up").font(.body.weight(.bold)).frame(width: 36, height: 36)
-                                .background(canSend ? palette.accent : palette.surface2, in: Circle())
-                                .foregroundStyle(canSend ? palette.onAccent : palette.inkFaint)
-                                .frame(width: 44, height: 44).contentShape(Rectangle())
-                        }
-                        .disabled(!canSend)
-                        .accessibilityLabel(chat.running ? "Queue" : "Send")
-                    }
-                }
+                actionRow
                 .padding(.horizontal, 4)
-                // The chat's model and effort, and its context window: the box's bottom row, as Settings > Simple mode says.
-                // Nothing sits below the box (#1599).
+                // The desktop's details row: effort and model, then the context ring at the right.
                 let parts = ModelEffortButton.parts(prefs, chat)
                 if parts.model || parts.effort || prefs.shows("context") {
                     HStack(spacing: 0) {
                         if parts.model || parts.effort { ModelEffortButton(chat: chat) }
-                        // Expert keeps it beside the model with its name, as the desktop's details row does.
-                        // It gives way first on a narrow phone, so the context gauge keeps its width.
-                        if !chat.isImageChat && prefs.expertMode && prefs.shows("asks") { AsksFirstMenu(chat: chat).layoutPriority(-1) }
                         Spacer(minLength: 8)
-                        if prefs.shows("context") { ContextGauge(chat: chat) }
+                        if prefs.shows("context") {
+                            ContextGauge(reading: chat.contextReading(draft: ContextReading.draftTokens(text)), countShown: prefs.expertMode, animated: !chat.running)
+                                // The catalog's window for the chat's model, read once per provider.
+                                .task(id: chat.providerId) { if let p = chat.providerId { _ = try? await store.loadModels(p) } }
+                        }
                     }
                     .padding(.horizontal, 4).padding(.top, -6)
                 }
@@ -1494,6 +1405,112 @@ struct Composer: View {
             if text.isEmpty { text = back.text }
             if skill == nil { skill = back.skill }
             if images.isEmpty { images = back.images }
+        }
+    }
+
+    /// +, the folder and the mode, the action row's left end.
+    private func leading(modeNamed: Bool) -> some View {
+        HStack(spacing: 4) {
+                Menu {
+                    // As on the desktop: another agent or a terminal beside this one, or a photo for this message.
+                    Button { app.newChatRequested = true } label: { Label("New agent", systemImage: "plus.bubble") }
+                        .accessibilityIdentifier("composer.newAgent")
+                    if prefs.shows("terminal") {
+                        Button(action: openTerminals) { Label("Terminal", systemImage: "terminal") }
+                            .disabled(chat.savedAt != nil)
+                            .accessibilityIdentifier("composer.terminal")
+                    }
+                    Divider()
+                    if !store.pcSettings.prompts.isEmpty {
+                        Menu {
+                            ForEach(store.pcSettings.prompts) { p in Button("/\(p.name)") { prompt = p; skill = nil } }
+                        } label: { Label("Saved prompts", systemImage: "text.badge.star") }
+                    }
+                    if !chat.isImageChat && !chat.skills.isEmpty {
+                        Menu {
+                            ForEach(chat.skills) { s in Button("/\(s.name)") { skill = s; prompt = nil } }
+                        } label: { Label("Skills on \(store.active?.name ?? "computer")", systemImage: "wand.and.stars") }
+                    }
+                    // A PhotosPicker inside a Menu never opens its sheet: the menu closing dismisses it.
+                    Button { pickingPhotos = true } label: {
+                        Label(chat.isImageChat ? "Photos to edit" : "Photos", systemImage: "photo.on.rectangle")
+                    }
+                    // Asked for by the user, so iOS shows its paste prompt only then.
+                    Button { pasteImages() } label: { Label("Paste image", systemImage: "doc.on.clipboard") }
+                        .disabled(!UIPasteboard.general.hasImages)
+                } label: {
+                    ComposerGlyph(name: "plus").foregroundStyle(palette.inkSoft)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel("Add")
+                .accessibilityIdentifier("composer.add")
+                // The desktop composer's order: +, the folder, the mode by name (its icon alone when the
+                // row is narrow), in Simple and Expert alike; mic and Send at the right.
+                ComposerFolderMenu(chat: chat, openFiles: openFiles)
+                if !chat.isImageChat && prefs.shows("asks") { AsksFirstMenu(chat: chat, iconOnly: !modeNamed) }
+            }
+    }
+
+    /// The box's action row: +, the folder and the mode at the left, mic and Send at the right.
+    private var actionRow: some View {
+        HStack(alignment: .center, spacing: 4) {
+            // The mode goes by name when the row has room for it, else as its icon.
+            ViewThatFits(in: .horizontal) {
+                leading(modeNamed: true)
+                leading(modeNamed: false)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+                // Listening (tap mode) keeps its stop button while earlier segments are transcribed.
+                if dictation.recording && !prefs.dictationHold {
+                    Button { dictation.stopListening() } label: {
+                        Image(systemName: "stop.circle.fill").font(.title2).foregroundStyle(palette.danger)
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Stop dictation")
+                    .accessibilityIdentifier("composer.stopDictation")
+                } else if dictation.starting && !prefs.dictationHold {
+                    // Permissions or the computer are being asked; a second tap would open a second microphone.
+                    ProgressView().frame(width: 44, height: 44).accessibilityLabel("Starting dictation")
+                        .accessibilityIdentifier("composer.dictationStarting")
+                } else if dictation.transcribing {
+                    ProgressView().frame(width: 44, height: 44).accessibilityLabel("Transcribing")
+                } else {
+                    // One mic: the voice conversation. Dictation into the box is the keyboard's own mic.
+                    VoiceConversationButton(makeTarget: {
+                        guard let id = store.activeId else { throw RelayError("Choose a computer first.") }
+                        return .computer(chat, computerId: id)
+                    })
+                    .disabled(chat.isImageChat || chat.savedAt != nil || chat.sendsLater)
+                }
+                // Stop while running with nothing to queue; a photo or skill alone can be queued.
+                if chat.running && (!hasContent || chat.isImageChat) {
+                    Button { chat.abort() } label: {
+                        Image(systemName: "stop.fill").font(.body.weight(.bold)).frame(width: 36, height: 36)
+                            .background(palette.danger, in: Circle()).foregroundStyle(.white)
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }.accessibilityLabel("Stop")
+                } else if chat.sendsLater {
+                    // Offline: the prompt waits on this iPhone (the outbox) and goes when the computer is back.
+                    Button { send() } label: {
+                        Text("Send when online").font(.footnote.weight(.semibold)).lineLimit(1)
+                            .padding(.horizontal, 12).frame(minHeight: 36)
+                            .background(canSend ? palette.accent : palette.surface2, in: RoundedRectangle(cornerRadius: 8))
+                            .foregroundStyle(canSend ? palette.onAccent : palette.inkFaint)
+                            .frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canSend)
+                    .accessibilityIdentifier("chat.sendLater")
+                } else {
+                    Button { send() } label: {
+                        Image(systemName: "arrow.up").font(.body.weight(.bold)).frame(width: 36, height: 36)
+                            .background(canSend ? palette.accent : palette.surface2, in: Circle())
+                            .foregroundStyle(canSend ? palette.onAccent : palette.inkFaint)
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .disabled(!canSend)
+                    .accessibilityLabel(chat.running ? "Queue" : "Send")
+                }
         }
     }
 

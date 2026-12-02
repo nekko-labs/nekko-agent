@@ -436,6 +436,10 @@ public struct Session: Equatable, Sendable {
     /// Recipients this chat has written to through an MCP tool (decision 0063):
     /// writing to one of them again does not ask for its recipient.
     public var knownRecipients: [String] = []
+    /// What Claude Code reported about a Claude Agent chat's context after its last turn
+    /// (`claudeCodeContext`), for the chat's current model only; nil otherwise.
+    public var claudeCodeUsed: Int64? = nil
+    public var claudeCodeWindow: Int64? = nil
 
     /// A follow-up the person chose to run in a sub-agent (`inSubagent` in shared/orchestration.ts).
     public static func inSubagent(_ text: String) -> String { "Do this in a subagent, then report back:\n\n\(text)" }
@@ -453,6 +457,8 @@ public struct Session: Equatable, Sendable {
 
     public static func from(_ v: JSONValue?) -> Session? {
         guard let v, let id = v.str("id") else { return nil }
+        // `reportedClaudeCodeContext`: another model's figure never stands for this one's.
+        let reported = v.str("modelId") != nil && v["claudeCodeContext"]?.str("modelId") == v.str("modelId") ? v["claudeCodeContext"] : nil
         return Session(
             id: id, title: v.str("title") ?? "", providerId: v.str("providerId"), modelId: v.str("modelId"),
             workspaceId: v.str("workspaceId"), mode: v.str("mode"),
@@ -470,7 +476,9 @@ public struct Session: Equatable, Sendable {
             parentSessionId: v.str("parentSessionId"), chatType: v.str("chatType"), imageParams: ImageChatParams.from(v["imageParams"]), executionMode: v.str("executionMode"),
             disabledTools: v["disabledTools"]?.array?.compactMap(\.string) ?? [],
             allowedMcpTools: v["allowedMcpTools"]?.array?.compactMap(\.string) ?? [],
-            knownRecipients: v["knownRecipients"]?.array?.compactMap(\.string) ?? [])
+            knownRecipients: v["knownRecipients"]?.array?.compactMap(\.string) ?? [],
+            claudeCodeUsed: reported?.long("used").flatMap { $0 >= 0 ? $0 : nil },
+            claudeCodeWindow: reported?.long("window").flatMap { $0 > 0 ? $0 : nil })
     }
 }
 

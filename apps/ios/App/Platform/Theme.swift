@@ -26,6 +26,8 @@ struct ThemePreset: Identifiable {
 struct Palette {
     var paper, surface, surface2, line, ink, inkSoft, inkFaint, accent, onAccent: Color
     var success, danger, warning, running, userBubble, userInk, code: Color
+    /// The desktop's `--info`, `--cat-guideline` and `--cat-index`, for the context breakdown's sources.
+    var info, catGuideline, catIndex: Color
 
     static func make(dark: Bool, accent: UInt32?, preset: ThemePreset? = nil) -> Palette {
         let base = dark ? 0xC084B5 : 0x5A2352
@@ -42,13 +44,15 @@ struct Palette {
                         inkFaint: Color(hex: 0x8E8E9B), accent: Color(hex: a), onAccent: onAccent,
                         success: Color(hex: 0x4CC38A), danger: Color(hex: 0xEF6A5B), warning: Color(hex: 0xE3A446),
                         running: Color(hex: 0x60A5FA), userBubble: tinted == nil ? Color(hex: 0x3A1438) : Color(hex: a).opacity(0.28),
-                        userInk: Color(hex: 0xECEAF3), code: Color(hex: 0x101016))
+                        userInk: Color(hex: 0xECEAF3), code: Color(hex: 0x101016),
+                        info: Color(hex: 0x6BB8D4), catGuideline: Color(hex: 0xC08ADB), catIndex: Color(hex: 0x5BC8C0))
         } else {
             p = Palette(paper: Color(hex: 0xFBFBFD), surface: .white, surface2: Color(hex: 0xF2F2F7),
                         line: Color(hex: 0xE8E8EF), ink: Color(hex: 0x17171D), inkSoft: Color(hex: 0x52525E),
                         inkFaint: Color(hex: 0x5E5E6A), accent: Color(hex: a), onAccent: onAccent,
                         success: Color(hex: 0x1A7043), danger: Color(hex: 0xB42318), warning: Color(hex: 0x875709),
-                        running: Color(hex: 0x1D4ED8), userBubble: Color(hex: a), userInk: onAccent, code: Color(hex: 0xF2F2F7))
+                        running: Color(hex: 0x1D4ED8), userBubble: Color(hex: a), userInk: onAccent, code: Color(hex: 0xF2F2F7),
+                        info: Color(hex: 0x1F6680), catGuideline: Color(hex: 0xA06FBF), catIndex: Color(hex: 0x3F9E97))
         }
         // A preset's surfaces only fit the mode it was drawn for.
         guard let preset, (preset.mode == .dark) == dark else { return p }
