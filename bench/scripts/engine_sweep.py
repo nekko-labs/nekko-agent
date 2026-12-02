@@ -43,7 +43,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 import runtimes as rt  # noqa: E402
 from runtime_bench import BENCHY, BOOK_URL  # noqa: E402
-from workloads import CHATS, EDITS, edit_prompt  # noqa: E402
+from workloads import CHATS, EDITS, edit_correct, edit_prompt  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 PORT = 18555
@@ -118,7 +118,7 @@ def one_request(alias: str, prompt: str, max_tokens: int) -> dict:
         "prompt_n": t.get("prompt_n"), "pp_tps": t.get("prompt_per_second"),
         "predicted_n": t.get("predicted_n"), "tg_tps": t.get("predicted_per_second"),
         "draft_n": t.get("draft_n"), "draft_accepted": t.get("draft_n_accepted"),
-        "sha": hashlib.sha256(text.encode()).hexdigest()[:16], "chars": len(text),
+        "sha": hashlib.sha256(text.encode()).hexdigest()[:16], "chars": len(text), "text": text,
     }
 
 
@@ -206,6 +206,8 @@ def main() -> None:
             one_request(alias, "Say hi.", 8)  # warmup
             # A different request each run, so no run drafts from an earlier identical reply (workloads.py).
             edits = [one_request(alias, edit_prompt(i), 8192) for i in range(len(EDITS))]
+            for i, e in enumerate(edits):
+                e["correct"] = edit_correct(i, e["text"])
             chats = [one_request(alias, CHATS[i], 128) for i in range(len(CHATS))]
             benchy_json = out / f"benchy-{name}.json"
             cmd = ["uvx", "--from", BENCHY, "llama-benchy", "--base-url", f"http://127.0.0.1:{PORT}/v1",
@@ -221,7 +223,10 @@ def main() -> None:
                                  "tg_std": round(x["tg_throughput"]["std"], 1),
                                  "ttft_ms": round(x["e2e_ttft"]["mean"], 1)}
             rec["code_edit"] = {"runs": edits, "tg_tps": med(edits, "tg_tps"), "wall_s": med(edits, "wall_s"),
-                                "pp_tps": med(edits, "pp_tps"), "shas": [e["sha"] for e in edits]}
+                                "pp_tps": med(edits, "pp_tps"), "shas": [e["sha"] for e in edits],
+                                "correct": [e["correct"] for e in edits]}
+            texts = {"edits": [e.pop("text") for e in edits], "chats": [c.pop("text") for c in chats]}
+            (out / f"replies-{name}.json").write_text(json.dumps(texts, indent=1), encoding="utf-8")
             rec["chat"] = {"runs": chats, "tg_tps": med(chats, "tg_tps"), "shas": [c["sha"] for c in chats]}
         except Exception as e:  # noqa: BLE001 - record and go on to the next setting
             rec["error"] = f"{type(e).__name__}: {e}"

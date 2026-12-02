@@ -36,3 +36,14 @@ def edit_prompt(i: int) -> str:
     return (f"Rename the function `{old}` to `{new}` everywhere in this Rust file. "
             "Reply with the complete updated file only, in one ```rust code block, with nothing before or after it.\n\n"
             + (HERE / name).read_text(encoding="utf-8"))
+
+
+def edit_correct(i: int, reply: str) -> bool:
+    """Whether the reply's code block is the input file with the rename applied (whitespace at the ends aside)."""
+    name, old, new = EDITS[i % len(EDITS)]
+    want = (HERE / name).read_text(encoding="utf-8").replace(old, new).strip()
+    body = reply
+    if "```" in reply:
+        body = reply.split("```", 2)[1]
+        body = body.split("\n", 1)[1] if "\n" in body else ""
+    return body.strip() == want

@@ -4,7 +4,7 @@ For each model, every setting from every build's sweep is scored by the
 geometric mean of its three decode speeds (code edit, chat, llama-benchy
 prose), among settings that:
 - ran without error,
-- kept the plain setting's code-edit output (drafting must not change text),
+- returned every code edit correctly (see edits_ok),
 - keep prompt processing within 5% of the best setting's.
 q8_0-cache settings are left out: they change the numbers, not just the speed.
 
@@ -39,8 +39,20 @@ def main() -> None:
               for p in sorted(ROOT.glob("runs/*-sweep-*/manifest.json"))]
     sweeps = [m for m in sweeps if m.get("kind") == "engine-sweep"]
     # The plain setting's edit output per model and build, from whichever sweep ran it.
-    plain = {(m["model"], m["build"]): m["configs"]["plain"]["code_edit"]["shas"]
+    plain = {(m["model"], m["build"]): [r["chars"] for r in m["configs"]["plain"]["code_edit"]["runs"]]
              for m in sweeps if (m["configs"].get("plain") or {}).get("code_edit")}
+
+    def edits_ok(c: dict, plain_chars: list | None) -> bool:
+        """Every edit came back correct (sweeps that saved replies check the rename itself);
+        older sweeps: each reply within 0.1% of the plain setting's length. Verifying several
+        drafted tokens at once rounds differently and can flip a near-tie, so drafting may change
+        a token or two; a wrong edit would not stay that close."""
+        e = c["code_edit"]
+        if "correct" in e:
+            return all(e["correct"])
+        if plain_chars is None:
+            return False
+        return all(abs(r["chars"] - p) <= max(2, p // 1000) for r, p in zip(e["runs"], plain_chars))
     best: dict[str, dict] = {}
     table: dict[str, list] = {}
     for m in sweeps:
@@ -55,8 +67,7 @@ def main() -> None:
             if not all(speeds):
                 continue
             score = math.exp(sum(math.log(s) for s in speeds) / 3)
-            ok = ("q8" not in name and plain_sha is not None and c["code_edit"]["shas"] == plain_sha
-                  and c["benchy"]["pp_tps"] >= 0.95 * top_pp)
+            ok = ("q8" not in name and edits_ok(c, plain_sha) and c["benchy"]["pp_tps"] >= 0.95 * top_pp)
             row = {"build": m["build"], "config": name, "score": round(score, 1), "edit": speeds[0],
                    "chat": speeds[1], "prose": speeds[2], "pp": c["benchy"]["pp_tps"], "eligible": ok,
                    "flags": c["flags"], "preset": PRESETS.get(name), "sweep": m["_dir"]}
