@@ -18,11 +18,6 @@ name: CI
 # a single PR into that platform's runs (`ci:perf` forces the speed contract), and
 # `gate` waits for the runs a deploy label turns on in other workflows
 # (scripts/ci-label-gate.mjs). Adding a label re-runs CI so it takes effect.
-# Only `deploy:*` and `ci:*` labels change what CI does. Any other label
-# (`documentation`, `hold`, ...) still starts a run, as GitHub cannot filter
-# the event by label name, but that run skips every job, `gate` included, and
-# sits in a group of its own, so it never cancels the run that is testing the
-# commit (#2470: a cancelled run's red `gate` stayed on the head and blocked it).
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled]
@@ -39,16 +34,13 @@ permissions:
   actions: read
   issues: write
 
-# Cancel stale PR revisions; keep every schedule and dispatch run. A label
-# that changes nothing gets its own group (see above), so it cancels nothing.
+# Cancel stale PR revisions; keep every schedule and dispatch run.
 concurrency:
-  group: ci-${{ (github.event.action == 'labeled' && !startsWith(github.event.label.name, 'deploy:') && !startsWith(github.event.label.name, 'ci:')) && format('label-{0}', github.run_id) || github.event.pull_request.number || github.run_id }}
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   scope:
-    # A label that changes nothing runs nothing; every job below needs this one.
-    if: ${{ !(github.event.action == 'labeled' && !startsWith(github.event.label.name, 'deploy:') && !startsWith(github.event.label.name, 'ci:')) }}
     runs-on: ubuntu-latest
     outputs:
       build: ${{ steps.scope.outputs.build }}
@@ -400,9 +392,7 @@ jobs:
 
   gate:
     needs: [scope, build, daemon, capture, perf, itests, licenses]
-    # A skipped required check counts as passed, so a run started by a label
-    # that changes nothing leaves no red `gate` on the head (#2470).
-    if: ${{ always() && !(github.event.action == 'labeled' && !startsWith(github.event.label.name, 'deploy:') && !startsWith(github.event.label.name, 'ci:')) }}
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 190
     steps:
