@@ -74,8 +74,9 @@ pub fn model_modality(
         ) {
             return "audio";
         }
-        // A DFlash drafter's GGUF says `dflash`, with no "draft" in it.
-        if test(regex!(r"draft|dflash|eagle|medusa|lookahead|speculative"), arch) {
+        // A DFlash drafter's GGUF says `dflash`, with no "draft" in it, and
+        // Google's Gemma 4 drafter `gemma4-assistant` (not a vision model).
+        if test(regex!(r"draft|dflash|eagle|medusa|lookahead|speculative|-assistant$"), arch) {
             return "draft";
         }
         if test(embedding_archs(), arch) {
