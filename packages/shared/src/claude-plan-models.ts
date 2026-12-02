@@ -68,6 +68,8 @@ const LAUNCH_OFFER_5_2 = 'https://support.claude.com/en/articles/17506494-claude
  * above the general one it overrides. Instants are UTC: the Fable 5.2 Pro
  * offer ends 16 November 2026, 23:59 Pacific (PST, UTC-8).
  */
+// The iPhone (NekkoProtocol/ClaudePlan.swift) and Android (com.nekko.protocol.ClaudePlan) carry
+// copies; packages/shared/fixtures/claude-plan-models.json holds all three to the same catalog.
 export const CLAUDE_PLAN_RULES: readonly ClaudePlanRule[] = [
   { family: 'fable', plans: ['free'], access: 'not-in-plan', source: PLAN_PAGE, reviewedAt: '2026-11-10' },
   {

@@ -28,4 +28,15 @@
     <string name="model_dated_one">日付付きバージョン 1 件</string>
     <string name="model_dated_many">日付付きバージョン %1$d 件</string>
     <string name="model_dated_hide">日付付きバージョンを隠す</string>
+    <string name="plan_check">プランを確認してください</string>
+    <string name="plan_included_until">%1$sまで含まれます</string>
+    <string name="plan_included">プランに含まれます</string>
+    <string name="plan_capped">週間使用量の%1$d%%まで</string>
+    <string name="plan_credits">利用クレジットを使用</string>
+    <string name="plan_not_in_plan">プランに含まれません</string>
+    <string name="plan_seat">シートによって異なります</string>
+    <string name="plan_needs_credits">利用クレジットが必要です</string>
+    <string name="plan_near_limit">今週の%1$sの上限に近づいています（%2$d%%使用済み）。</string>
+    <string name="plan_allowance_spent">今週のプランの%1$sの割り当てを使い切りました。ここからは%2$sに利用クレジットが使われます。</string>
+    <string name="plan_on_credits">%1$sプランでは、%2$sはメッセージごとに利用クレジットを使います。</string>
 </resources>

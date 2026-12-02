@@ -88,6 +88,11 @@ export function windowCoversModel(
   return modelId.toLowerCase().includes(window.modelFamily.toLowerCase());
 }
 
+/** Whether the provider refused this model for want of usage credits (`needsCredits`). */
+export function needsCredits(modelId: string, limits: Pick<SubscriptionLimits, 'needsCredits'> | null | undefined): boolean {
+  return !!limits?.needsCredits?.some((n) => windowCoversModel({ scope: 'model', modelFamily: n.modelFamily }, modelId));
+}
+
 /**
  * Resolve a model's availability from its catalog declaration plus live limits.
  * Rate limits win over a catalog claim: a model you normally have is still
@@ -118,7 +123,7 @@ export function resolveModelAvailability(input: {
     };
   }
 
-  if (limits?.needsCredits?.some((n) => windowCoversModel({ scope: 'model', modelFamily: n.modelFamily }, model.id))) {
+  if (needsCredits(model.id, limits)) {
     return {
       status: 'blocked',
       reason: 'needs-credits',

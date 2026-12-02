@@ -22,6 +22,8 @@ tasks.test {
     environment("NEKKO_REPO_ROOT", rootDir.resolve("../..").canonicalPath)
     // LiveCardTest reads the card rules' shared fixture in place: a change there reruns the tests.
     inputs.file(rootDir.resolve("../../packages/shared/fixtures/live-card.json")).withPropertyName("liveCardFixture")
+    // ClaudePlanTest holds the catalog to the desktop's (#2465): same.
+    inputs.file(rootDir.resolve("../../packages/shared/fixtures/claude-plan-models.json")).withPropertyName("claudePlanFixture")
     listOf("NEKKO_ITEST", "NEKKO_E2E_OUT").forEach { key ->
         System.getenv(key)?.let { environment(key, it) }
     }

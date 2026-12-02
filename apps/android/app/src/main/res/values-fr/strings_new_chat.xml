@@ -28,4 +28,15 @@
     <string name="model_dated_one">1 version datée</string>
     <string name="model_dated_many">%1$d versions datées</string>
     <string name="model_dated_hide">Masquer les versions datées</string>
+    <string name="plan_check">Vérifiez votre forfait</string>
+    <string name="plan_included_until">Inclus jusqu’au %1$s</string>
+    <string name="plan_included">Inclus dans votre forfait</string>
+    <string name="plan_capped">Jusqu’à %1$d %% de l’utilisation hebdomadaire</string>
+    <string name="plan_credits">Utilise des crédits d’utilisation</string>
+    <string name="plan_not_in_plan">Non inclus dans votre forfait</string>
+    <string name="plan_seat">Dépend de votre siège</string>
+    <string name="plan_needs_credits">Nécessite des crédits d’utilisation</string>
+    <string name="plan_near_limit">Vous approchez de votre limite %1$s pour cette semaine (%2$d %% utilisés).</string>
+    <string name="plan_allowance_spent">L’allocation %1$s de votre forfait pour cette semaine est épuisée. Désormais, %2$s utilise vos crédits d’utilisation.</string>
+    <string name="plan_on_credits">Avec le forfait %1$s, %2$s utilise vos crédits d’utilisation à chaque message.</string>
 </resources>

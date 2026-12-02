@@ -7,7 +7,9 @@ area: models
 
 **Why:** Davide asked that a Claude plan user know before the first message whether they can use Fable and how it is paid for. Fable 5.1 and 5.2 are not included in every plan the way other models are: on Pro they run on usage credits, on Max up to half the weekly usage. Launch offers also move these lines for a few days at a time. The picker listed Fable 5.1 for every plan with nothing beside it. Decision: [0077](../../docs/decisions/0077-claude-plan-model-access-from-a-dated-catalog.md). User docs: [docs/SUBSCRIPTIONS.md](../../docs/SUBSCRIPTIONS.md#fable-on-a-claude-plan).
 
-`[implemented 2026-11-10 (#2464), unit-tested, picker captured in a hidden fixture; not yet checked against a live Pro or Max sign-in; desktop and Local Web UI only, iPhone and Android not yet]`
+`[implemented 2026-11-10 (#2464), unit-tested, picker captured in a hidden fixture; not yet checked against a live Pro or Max sign-in; desktop and Local Web UI]`
+
+`[iPhone and Android implemented 2026-12-02 (#2465), unit-tested against the shared fixture, both apps built; not yet run on a device or simulator against a live plan]`
 
 ## Behaviour
 
@@ -27,6 +29,15 @@ area: models
   - It is not a usage window: the snapshot carries `needsCredits: [{ modelFamily, at }]`, which `parse_claude_code_usage` fills from the chat's model. Meters and the **Continue at** time never see it.
   - The mark lifts when a chat on that family gets an answer, when a reply is paid from credits (`isUsingOverage`), or when `/usage` reports credits to spend. Otherwise it lapses after 30 minutes (`NEEDS_CREDITS_MS`), because adding credits on claude.ai reports nothing to Nekko. The next message then asks Claude Code again.
   - This is Claude Code's own answer, not the catalog's, so it does not break "nothing is blocked on the catalog's word".
+
+## iPhone and Android
+
+`[implemented 2026-12-02, #2465]` Both apps carry the same behaviour, with the desktop's wording translated into the six app languages.
+- **Picker.** In a computer's Claude Agent (`claude-code`) login, each Fable row shows the plan label in place of the context size. A family Claude Code refused for want of credits reads "Needs usage credits" in the danger colour and cannot be picked.
+- **Composer.** Under the limit line above the composer (new chat and an open chat), a chat on Fable shows the near-limit or on-credits line.
+- **Logic.** The logic is pure and lives in `NekkoProtocol/ClaudePlan.swift` and `com.nekko.protocol.ClaudePlan`, each with a copy of the catalog. The words live in each app.
+- **Shared fixture.** `packages/shared/fixtures/claude-plan-models.json` holds the catalog and the cases. Vitest, XCTest and JUnit all run it, so a catalog edit fails in every app until each copy matches.
+- **What the phone receives.** The phone limits view (`phoneLimitsView`) now carries `creditsAvailable` (a yes or no, never the balance) and `needsCredits` (families only). The phone decoders now keep each window's `scope` and `modelFamily`.
 
 ## Sources and how they change
 
@@ -52,6 +63,6 @@ area: models
 
 ## Not yet
 
-- iPhone and Android pickers and composers ([#2465](https://github.com/nekko-labs/nekko-agent/issues/2465)), including the "Needs usage credits" block: the phone limits view does not carry `needsCredits` yet.
+- On the phones, the label has no tooltip sentence (`detail`), and a model whose own window is spent does not read "Limit reached" in the row: the phone pickers never marked spent models.
 - A live check with a real Pro and a real Max sign-in. The Claude Code window names (`Fable` as the model scope) are assumed from the documented `/usage` shape.
 - `claude-fable-5-2` is added to the Claude API and Claude Code lists only. Bedrock, Vertex and Foundry wait until Anthropic's platform pages confirm it there.
