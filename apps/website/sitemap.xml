@@ -133,6 +133,11 @@
     <priority>0.7</priority>
   </url>
   <url>
+    <loc>https://nekkoagent.com/docs/drafters</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
     <loc>https://nekkoagent.com/docs/openclaw</loc>
     <changefreq>weekly</changefreq>
     <priority>0.7</priority>
