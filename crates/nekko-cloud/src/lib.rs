@@ -795,6 +795,12 @@ impl Cloud {
         let remote = self.api.get(&token, "/v1/sync/state").await.map_err(e)?;
         let moved = {
             let mut live = lock(&self.live);
+
+            // Signed out (or into another account) during the read: sign-out already cleared this.
+            if self.token().as_deref() != Ok(token.as_str()) {
+                return Err("The Nekko Cloud account changed. Try again.".into());
+            }
+
             let before = live.remote.as_ref().and_then(|r| r.get("devices")).cloned();
             let moved = before.as_ref() != remote.get("devices");
             live.remote = Some(remote);

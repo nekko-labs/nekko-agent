@@ -11,14 +11,24 @@ use std::sync::{Arc, Mutex};
 
 /// A stub Nekko Cloud: counts calls by path and answers `/v1/sync/state` with `devices`.
 async fn stub(devices: Arc<Mutex<Value>>) -> (String, Arc<Mutex<Vec<String>>>) {
+    stub_held(devices, Arc::new(tokio::sync::Mutex::new(()))).await
+}
+
+/// Like `stub`, but `/v1/sync/state` answers only while `hold` is free.
+async fn stub_held(devices: Arc<Mutex<Value>>, hold: Arc<tokio::sync::Mutex<()>>) -> (String, Arc<Mutex<Vec<String>>>) {
     let paths = Arc::new(Mutex::new(Vec::new()));
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let seen = paths.clone();
     let app = axum::Router::new().fallback(move |req: axum::extract::Request| {
-        let (seen, devices) = (seen.clone(), devices.clone());
+        let (seen, devices, hold) = (seen.clone(), devices.clone(), hold.clone());
         async move {
-            seen.lock().unwrap().push(req.uri().path().to_string());
+            let path = req.uri().path().to_string();
+            seen.lock().unwrap().push(path.clone());
+            if path == "/v1/sync/state" {
+                drop(hold.lock().await);
+            }
+
             let answer = json!({ "devices": devices.lock().unwrap().clone() });
             axum::response::Response::builder()
                 .header("content-type", "application/json")
@@ -106,4 +116,28 @@ async fn signed_out_it_fails_without_calling() {
         busy: Arc::new(|_| false),
     });
     assert!(cloud.route("sync:devices", &[]).await.is_err());
+}
+
+#[tokio::test]
+async fn a_read_that_lands_after_sign_out_is_dropped() {
+    let devices = Arc::new(Mutex::new(json!([phone(Some("dGFn"))])));
+    let hold = Arc::new(tokio::sync::Mutex::new(()));
+    let held = hold.clone().lock_owned().await;
+    let (url, paths) = stub_held(devices, hold).await;
+    let dir = tempfile::tempdir().unwrap();
+    let cloud = signed_in(dir.path(), url, Arc::new(AtomicUsize::new(0)));
+
+    let reading = tokio::spawn({
+        let cloud = cloud.clone();
+        async move { cloud.route("sync:devices", &[]).await }
+    });
+    while !paths.lock().unwrap().iter().any(|p| p == "/v1/sync/state") {
+        tokio::task::yield_now().await;
+    }
+
+    cloud.route("cloud:signOut", &[]).await.unwrap();
+    drop(held);
+
+    assert!(reading.await.unwrap().is_err(), "the read finished after sign-out");
+    assert_eq!(cloud.status()["sync"]["devices"], json!([]), "the old account's devices stay gone");
 }
