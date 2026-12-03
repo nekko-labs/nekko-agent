@@ -407,6 +407,7 @@ const api: NekkoApi = {
   installSkill: (skillId, target, payload) => inv(IpcChannels.skillInstall, skillId, target, payload),
   uninstallSkill: (skillId, target) => inv(IpcChannels.skillUninstall, skillId, target),
   vaizerCatalog: (refresh) => inv(IpcChannels.vaizerCatalog, refresh),
+  benchResults: (refresh) => inv(IpcChannels.benchResults, refresh),
   listSkillSources: (refresh) => inv(IpcChannels.skillSourcesList, refresh),
   previewSkillUrl: (input) => inv(IpcChannels.skillSourcesPreview, input),
   fetchRemoteSkill: (skill) => inv(IpcChannels.skillSourcesFetch, skill),

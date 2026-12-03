@@ -734,6 +734,7 @@ function makeWebClient(): NekkoApi {
     installSkill: (skillId, target, payload) => call(IpcChannels.skillInstall, skillId, target, payload),
     uninstallSkill: (skillId, target) => call(IpcChannels.skillUninstall, skillId, target),
     vaizerCatalog: (refresh) => call(IpcChannels.vaizerCatalog, refresh),
+    benchResults: (refresh) => call(IpcChannels.benchResults, refresh),
     listSkillSources: (refresh) => call(IpcChannels.skillSourcesList, refresh),
     previewSkillUrl: (input) => call(IpcChannels.skillSourcesPreview, input),
     fetchRemoteSkill: (skill) => call(IpcChannels.skillSourcesFetch, skill),

@@ -41,7 +41,7 @@ export const LEGACY_PROFILE_ENTRIES: ReadonlySet<string> = new Set([
   'settings-keystore.json', 'tokens-keystore.json', 'keystore.json',
   'comments.json', 'design.json', 'display-windows.json', 'machine-profile.json',
   'recommendations-seen.json', 'remote-activity.json', 'remote-hello-keys.json',
-  'replies.jsonl', 'run', 'runners', 'vaizer.json', 'window-state.json',
+  'replies.jsonl', 'run', 'runners', 'vaizer.json', 'benchmarks.json', 'window-state.json',
   'claude-policy.json', 'dojo.json', 'measured-speeds.json', 'messaging-state.json',
   'provider-seal.key',
 ]);

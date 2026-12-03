@@ -117,3 +117,4 @@ export * from './agent-apps.js';
 export * from './app-config.js';
 
 export * from './support.js';
+export * from './benchmarks.js';

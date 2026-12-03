@@ -18,6 +18,7 @@ import { RelayPresence } from "./relay-presence.js";
 import { budgetForMachine, MemoryGate, memoryReport } from "./memory-gate.js";
 import { startWatchdog } from "./watchdog.js";
 import { supabaseAdminDeleter, supabaseVerifier } from "./supabase.js";
+import { githubAppConfigFromEnv } from "./github-app.js";
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -151,7 +152,18 @@ if (relayPresence) console.log("fleet presence from the relay: on");
 const hypergateBridge = bridgeFromEnv(process.env);
 if (hypergateBridge) console.log(`hypergate bridge: on (${hypergateBridge.host})`);
 else console.warn("HYPERGATE_OAUTH_SECRET not set: the Hypergate bridge is off (nothing answers on its host).");
-const app = buildServer({ db, memoryGate, hypergateBridge, relayPresence, relay, accountsAllowedDomains, accountsAllowedEmails, stripe, staffEmails, privacyReviewers: parseList(process.env.NEKKO_PRIVACY_REVIEWER_SUBJECTS), fleetEnabled: process.env.NEKKO_FLEET_ENABLED === "1", orgsEnabled: process.env.NEKKO_ORGS_ENABLED === "1", orgsAllowedEmails, allowedOrigins, logger: true, signIn, machines, mailer, publicUrl: process.env.PUBLIC_URL || undefined, deleteAuthUser, alert });
+// GitHub App token broker (decision 0140 phase 3): replies post as nekko-agent[bot].
+// Requires NEKKO_GITHUB_APP_CLIENT_ID and NEKKO_GITHUB_APP_PRIVATE_KEY (PEM, \n as literal \n).
+let githubApp: ReturnType<typeof githubAppConfigFromEnv>;
+try {
+  githubApp = githubAppConfigFromEnv(process.env);
+  if (githubApp) console.log("github app broker: on");
+  else console.warn("NEKKO_GITHUB_APP_CLIENT_ID / NEKKO_GITHUB_APP_PRIVATE_KEY not set: GitHub App token broker is off.");
+} catch (err) {
+  console.error("NEKKO_GITHUB_APP_PRIVATE_KEY is set but invalid; the broker is off.", err instanceof Error ? err.message : err);
+  githubApp = undefined;
+}
+const app = buildServer({ db, memoryGate, hypergateBridge, relayPresence, relay, accountsAllowedDomains, accountsAllowedEmails, stripe, staffEmails, privacyReviewers: parseList(process.env.NEKKO_PRIVACY_REVIEWER_SUBJECTS), fleetEnabled: process.env.NEKKO_FLEET_ENABLED === "1", orgsEnabled: process.env.NEKKO_ORGS_ENABLED === "1", orgsAllowedEmails, allowedOrigins, logger: true, signIn, machines, mailer, publicUrl: process.env.PUBLIC_URL || undefined, deleteAuthUser, alert, githubApp });
 const port = Number(process.env.PORT ?? 4320);
 await app.listen({ host: "0.0.0.0", port });
 // A wedged process is killed so Fly restarts it: its health check alone never does (README "Liveness").

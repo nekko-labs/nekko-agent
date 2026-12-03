@@ -90,6 +90,7 @@ pub const DATA_CHANNELS: &[&str] = &[
     "skill:uninstall",
     "vaizer:catalog",
     "vaizer:skillMd",
+    "bench:results",
     "spec:path",
     "spec:readDocs",
     "spec:setMethodology",
@@ -110,6 +111,7 @@ pub struct Workspace {
     git: Git,
     ops: GitOps,
     vaizer: skills::Vaizer,
+    benchmarks: nekko_workspace::benchmarks::Benchmarks,
 }
 
 impl Workspace {
@@ -132,6 +134,7 @@ impl Workspace {
             ops: GitOps::default(),
             prs,
             vaizer: skills::Vaizer::default(),
+            benchmarks: nekko_workspace::benchmarks::Benchmarks::default(),
         }
     }
 
@@ -788,6 +791,17 @@ async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, 
         }
         "vaizer:catalog" => Ok(ws.vaizer.catalog(&ws.data_dir, nekko_js::truthy(arg(&args, 0))).await),
         "vaizer:skillMd" => Ok(ws.vaizer.skill_md(&text(&args, 0)).await),
+        "bench:results" => {
+            let refresh = nekko_js::truthy(arg(&args, 0));
+            let mut feed = ws.benchmarks.feed(&ws.data_dir, refresh).await;
+            // Determine this machine's hardware class from the first GPU.
+            let gpu_name = ctx.machine.gpu_stats().await.and_then(|s| s.devices.into_iter().next()).map(|d| d.name).unwrap_or_default();
+            let hardware_class = nekko_workspace::benchmarks::hardware_class_of(&gpu_name);
+            if let Some(obj) = feed.as_object_mut() {
+                obj.insert("hardwareClass".into(), serde_json::json!(hardware_class));
+            }
+            Ok(feed)
+        }
         "spec:path" | "spec:readDocs" | "spec:setMethodology" | "spec:toggleTask" => {
             let sid = text(&args, 0);
             let (session, settings) = (session(ctx, &sid).await, settings(ctx).await);

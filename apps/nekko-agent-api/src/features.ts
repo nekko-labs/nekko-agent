@@ -16,8 +16,11 @@ import type { Db } from "./db.js";
  * `ci-fleet`: CI runner presence and the Cloud picker (decision 0064).
  * `cloud-machines`: the phone's Nekko Cloud machines (decision 0017); unavailable
  * until the service has the Fly machines driver.
+ * `nekko-app`: GitHub App token broker (decision 0140, phase 3): replies from
+ * the automation come from `nekko-agent[bot]`; unavailable until the App private
+ * key is configured (`NEKKO_GITHUB_APP_PRIVATE_KEY`).
  */
-export const FEATURES = ["billing", "library-cloud", "library-multiplayer", "cloud-relay", "ci-fleet", "cloud-machines"] as const;
+export const FEATURES = ["billing", "library-cloud", "library-multiplayer", "cloud-relay", "ci-fleet", "cloud-machines", "nekko-app"] as const;
 export type Feature = (typeof FEATURES)[number];
 export type FeatureState = "off" | "team" | "on";
 const STATES: ReadonlySet<string> = new Set(["off", "team", "on"]);
