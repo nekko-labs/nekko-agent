@@ -119,6 +119,12 @@ pub fn provider_app(provider: &Value) -> Option<&'static acp::AppDef> {
     acp::app(provider.pointer("/acpAgent/appId").and_then(Value::as_str)?)
 }
 
+/// The app runs on a model on this computer or network (`acpAgent.localModel`,
+/// set on the Agent apps page): it does not depend on the internet.
+pub fn local_model(provider: &Value) -> bool {
+    provider.pointer("/acpAgent/localModel") == Some(&Value::Bool(true))
+}
+
 /// Admission's check for an unattended turn (automation, watch, auto-continue)
 /// on an agent app: an app billed on a consumer plan refuses it unless the
 /// provider opted in (`acpAgent.allowUnattended`, for one signed in with an
@@ -783,9 +789,9 @@ impl Turns {
         let mut mode_now: Option<String> = None;
         // The app makes its own requests and retries on its own: the monitor
         // only says the internet went, and names the failure if it gives up.
-        // Nekko cannot tell whether the app's model is local, so a chat with
-        // an app on a local model also gets the notices (spec: internet-recovery).
-        let internet = !crate::connections::offline(&lock(session));
+        // Nekko cannot see which model the app uses, so an app the person
+        // marked as running on a local model is left out, as a local Nekko chat is.
+        let internet = !crate::connections::offline(&lock(session)) && !local_model(provider);
         let _connectivity = if internet {
             let sink = self.connectivity_sink(store, hub, &session_id, incognito);
             Some(self.connectivity.observe(&session_id, shared.cancel.clone(), sink).await)
@@ -900,6 +906,17 @@ mod tests {
         // An unknown app never runs unattended; other providers are not this gate's.
         assert!(gate_turn(&app("nope", json!({})), &unattended).is_err());
         assert!(gate_turn(&json!({ "kind": "openai" }), &unattended).is_ok());
+    }
+
+    #[test]
+    fn only_an_app_marked_local_skips_the_internet_checks() {
+        let with = |acp: Value| json!({ "kind": "acp-agent", "acpAgent": acp });
+        assert!(local_model(&with(json!({ "appId": "opencode", "localModel": true }))));
+        assert!(!local_model(&with(json!({ "appId": "opencode" }))));
+        // Strict: only a literal true, as every opt-in setting.
+        for v in [json!(false), json!("true"), json!(1), Value::Null] {
+            assert!(!local_model(&with(json!({ "appId": "opencode", "localModel": v }))));
+        }
     }
 
     #[test]
