@@ -1,0 +1,580 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude setup wizard v2</title>
+<style>
+:root{
+  color-scheme:dark;
+  --paper:#0b0c14;--surface:#14151f;--surface-2:#1d1f2c;--line:#252735;
+  --ink:#eaeaf4;--ink-soft:#a3a4b6;--ink-faint:#87899b;
+  --accent:#c084b5;--accent-soft:color-mix(in srgb,var(--accent) 18%,transparent);--accent-fill:#190019;--accent-edge:#854f6c;
+  --ring:color-mix(in srgb,var(--accent) 45%,transparent);
+  --success:#4ec98a;--danger:#e0574a;--danger-text:#ef6a5d;--warning:#e0a44a;--info:#6bb8d4;
+  --wash:color-mix(in srgb,currentColor 6%,transparent);
+  --claude:#d97757;
+}
+body.light{
+  color-scheme:light;
+  --paper:#fbfbfd;--surface:#ffffff;--surface-2:#f2f2f7;--line:#e8e8ef;
+  --ink:#17171d;--ink-soft:#52525e;--ink-faint:#6c6c77;
+  --accent:#5a2352;--accent-soft:color-mix(in srgb,var(--accent) 13%,transparent);--accent-fill:#5a2352;--accent-edge:#5a2352;
+  --success:#226f49;--danger:#b23a2d;--danger-text:#b23a2d;--warning:#8a5a0c;--info:#1f6680;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.45 Geist,system-ui,-apple-system,sans-serif;padding:40px}
+code,.mono{font-family:"Geist Mono",ui-monospace,Menlo,monospace;font-size:12px}
+header.top{display:flex;align-items:flex-start;gap:20px;max-width:1200px}
+header.top h1{font-size:20px;font-weight:600;margin:0 0 4px}
+header.top p{margin:0;color:var(--ink-soft);max-width:760px}
+.theme{margin-left:auto}
+.lane{margin-top:40px}
+.lane>h2{font-size:16px;font-weight:600;margin:0 0 4px}
+.lane>p{margin:0 0 20px;color:var(--ink-faint);font-size:12px;max-width:820px}
+.row{display:flex;gap:20px;overflow-x:auto;padding-bottom:20px;align-items:flex-start}
+.frame{flex:0 0 auto;width:460px}
+.frame.wide{width:640px}
+.label{font-size:12px;font-weight:500;color:var(--ink-soft);margin:0 0 8px;display:flex;gap:8px;align-items:baseline}
+.label b{color:var(--ink);font-weight:600}
+.note{font-size:11px;color:var(--ink-faint);margin:8px 0 0}
+.note em{color:var(--info);font-style:normal}
+
+/* the wizard window */
+.dlg{background:var(--surface);border-radius:14px;box-shadow:0 18px 48px rgba(0,0,0,.45),0 0 0 1px var(--line);padding:20px;min-height:400px;display:flex;flex-direction:column}
+body.light .dlg{box-shadow:0 18px 48px rgba(20,10,30,.12),0 0 0 1px var(--line)}
+.dlg-head{display:flex;align-items:center;gap:8px;margin-bottom:20px}
+.dlg-head .logo{width:20px;height:20px;border-radius:5px;background:var(--claude);display:grid;place-items:center}
+.dlg-head .logo svg{width:13px;height:13px;color:#fff}
+.dlg-head .ttl{font-size:12px;font-weight:500;color:var(--ink-soft)}
+.dlg-head .x{margin-left:auto;color:var(--ink-faint);font-size:16px;line-height:1}
+.steps{display:flex;gap:4px;margin-left:12px}
+.steps i{width:18px;height:3px;border-radius:2px;background:var(--line);display:block}
+.steps i.on{background:var(--accent)}
+.steps i.done{background:var(--ink-faint)}
+.dlg h3{font-size:20px;font-weight:600;margin:0 0 4px}
+.dlg .sub{color:var(--ink-soft);margin:0 0 20px}
+.body{flex:1}
+.foot{display:flex;align-items:center;gap:8px;margin-top:20px}
+.foot .sp{flex:1}
+.back{color:var(--ink-soft);font-size:14px}
+
+.btn{display:inline-flex;align-items:center;gap:8px;height:28px;padding:0 12px;border-radius:8px;font-size:14px;font-weight:500;background:var(--wash);color:var(--ink);white-space:nowrap}
+.btn.p{background:var(--accent-fill);box-shadow:inset 0 0 0 1px var(--accent-edge);color:#fff}
+body.light .btn.p{color:#fff}
+.btn.dis{opacity:.45}
+.link{color:var(--accent);font-size:12px}
+.faint{color:var(--ink-faint);font-size:12px}
+.soft{color:var(--ink-soft)}
+
+/* choice rows */
+.opt{display:flex;gap:12px;padding:12px 8px;border-radius:10px;align-items:flex-start}
+.opt+.opt{margin-top:4px}
+.opt.on{background:var(--accent-soft)}
+.radio{width:16px;height:16px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--ink-faint);flex:0 0 auto;margin-top:2px}
+.opt.on .radio{box-shadow:inset 0 0 0 1.5px var(--accent),inset 0 0 0 4px var(--surface),inset 0 0 0 9px var(--accent)}
+.opt strong{display:block;font-weight:500}
+.opt.on strong{color:var(--accent)}
+.opt small{display:block;color:var(--ink-faint);font-size:12px;margin-top:4px}
+.opt .meta{margin-left:auto;font-size:12px;color:var(--ink-soft);display:flex;gap:4px;align-items:center;white-space:nowrap}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block;background:var(--success)}
+.dot.off{background:var(--ink-faint)}
+.dot.warn{background:var(--warning)}
+.dot.bad{background:var(--danger)}
+
+/* status lines and checks */
+.line{display:flex;gap:8px;align-items:center;padding:8px 0}
+.line .t{flex:1}
+.ok{color:var(--success)}
+.spin{width:14px;height:14px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--accent);animation:sp 1s linear infinite;flex:0 0 auto}
+@keyframes sp{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+.ic{width:16px;height:16px;flex:0 0 auto}
+.hero{display:flex;flex-direction:column;align-items:center;text-align:center;padding:20px 0}
+.hero .big{width:44px;height:44px;margin-bottom:12px}
+.who{font-size:16px;font-weight:600}
+.term{background:var(--paper);border-radius:8px;padding:12px;font-family:"Geist Mono",ui-monospace,monospace;font-size:11px;color:var(--ink-soft);line-height:1.6;margin-top:8px;white-space:pre-wrap;word-break:break-all}
+.term b{color:var(--ink);font-weight:500}
+.disc{display:flex;gap:4px;align-items:center;font-size:12px;color:var(--ink-soft);margin-top:12px}
+.disc::before{content:"›";display:inline-block;width:10px;color:var(--ink-faint)}
+.disc.open::before{transform:rotate(90deg)}
+.bar{height:4px;border-radius:2px;background:var(--line);overflow:hidden;margin:8px 0}
+.bar span{display:block;height:100%;background:var(--accent);width:62%}
+.verdict{padding:12px;border-radius:10px;background:var(--surface-2);margin-top:12px}
+.verdict.bad{background:color-mix(in srgb,var(--danger) 12%,transparent)}
+.verdict.warn{background:color-mix(in srgb,var(--warning) 12%,transparent)}
+.verdict p{margin:4px 0 0;font-size:12px;color:var(--ink-soft)}
+.check{display:flex;gap:8px;align-items:flex-start;margin-top:12px;font-size:12px;color:var(--ink-soft)}
+.box{width:14px;height:14px;border-radius:4px;box-shadow:inset 0 0 0 1.5px var(--ink-faint);flex:0 0 auto;margin-top:2px}
+.box.on{background:var(--accent);box-shadow:none}
+.feats{display:grid;grid-template-columns:1fr auto auto;gap:0 20px;font-size:12px;margin-top:12px}
+.feats div{padding:6px 0;border-bottom:1px solid var(--line)}
+.feats .h{color:var(--ink-faint);font-weight:500}
+.feats .y{color:var(--success)}
+.feats .n{color:var(--ink-faint)}
+.field{height:32px;border-radius:8px;background:var(--wash);display:flex;align-items:center;padding:0 12px;color:var(--ink-faint);font-size:14px}
+.field.focus{box-shadow:0 0 0 3px var(--ring),inset 0 0 0 1px var(--accent);color:var(--ink)}
+.flab{font-size:12px;font-weight:500;color:var(--ink-soft);margin:12px 0 8px}
+.toast{display:inline-flex;gap:8px;align-items:center;background:var(--surface-2);border-radius:10px;padding:8px 12px;font-size:12px;margin-top:12px;box-shadow:0 8px 20px rgba(0,0,0,.3)}
+
+/* the Models page behind */
+.page{background:var(--paper);border-radius:14px;box-shadow:0 0 0 1px var(--line);padding:20px;min-height:400px;position:relative;overflow:hidden}
+.page h4{font-size:20px;font-weight:600;margin:0 0 20px}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{display:inline-flex;gap:8px;align-items:center;height:32px;padding:0 12px;border-radius:8px;background:var(--wash);font-size:14px}
+.chip.hit{box-shadow:0 0 0 3px var(--ring),inset 0 0 0 1px var(--accent)}
+.chip .lg{width:16px;height:16px;border-radius:4px}
+.cursor{position:absolute;width:18px;height:18px}
+.pop{position:absolute;background:var(--surface);border-radius:10px;box-shadow:0 12px 30px rgba(0,0,0,.45),0 0 0 1px var(--line);padding:8px;width:280px}
+.pop .r{display:flex;gap:8px;align-items:center;height:32px;padding:0 8px;border-radius:6px;font-size:12px;font-weight:500}
+.pop .r.hov{background:var(--wash)}
+.pop .r small{margin-left:auto;color:var(--ink-faint);font-weight:400}
+.prow{display:flex;gap:12px;align-items:center;padding:8px 0}
+.prow .lg{width:28px;height:28px;border-radius:7px;background:var(--claude);display:grid;place-items:center}
+.prow .lg svg{width:16px;height:16px;color:#fff}
+.prow strong{display:block;font-weight:500}
+.prow small{display:block;color:var(--ink-faint);font-size:12px}
+
+/* flow map */
+.map{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;margin-top:20px}
+.map .n{padding:4px 8px;border-radius:6px;background:var(--surface-2)}
+.map .n.k{background:var(--accent-soft);color:var(--accent)}
+.map .a{color:var(--ink-faint)}
+.map .br{color:var(--ink-faint);font-style:italic}
+.spec{max-width:900px;color:var(--ink-soft);font-size:13px}
+.spec h2{font-size:16px;color:var(--ink);margin:40px 0 8px}
+.spec li{margin:4px 0}
+.spec table{border-collapse:collapse;font-size:12px;margin-top:8px}
+.spec td,.spec th{text-align:left;padding:6px 20px 6px 0;border-bottom:1px solid var(--line);vertical-align:top}
+.spec th{color:var(--ink-faint);font-weight:500}
+</style>
+
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="spark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 2.5v6M12 15.5v6M2.5 12h6M15.5 12h6M5.3 5.3l4.2 4.2M14.5 14.5l4.2 4.2M18.7 5.3l-4.2 4.2M9.5 14.5l-4.2 4.2"/></symbol>
+  <symbol id="check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3L13 4.5"/></symbol>
+  <symbol id="term" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M4.5 6.5l2 1.5-2 1.5M8.5 10h3"/></symbol>
+  <symbol id="globe" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6.2"/><path d="M1.8 8h12.4M8 1.8c2 2 2 10.4 0 12.4M8 1.8c-2 2-2 10.4 0 12.4"/></symbol>
+  <symbol id="warn" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M8 2l6.5 11.5h-13z"/><path d="M8 6.5v3M8 11.5v.2" stroke-linecap="round"/></symbol>
+  <symbol id="ban" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="6.2"/><path d="M3.7 12.3 12.3 3.7"/></symbol>
+  <symbol id="cursor" viewBox="0 0 18 18"><path d="M2 1.5l12 7.2-5.2 1.1 3 5.6-2 1-3-5.6L3 14.5z" fill="#fff" stroke="#000" stroke-width="1"/></symbol>
+  <symbol id="nekko" viewBox="0 0 56 46"><path fill="none" stroke="currentColor" stroke-width="2" d="M8 37V9l12 10h16L48 9v28m-34 0v7h9v-7m10 0v7h9v-7"/><path d="m19 29 3-3 3 3m6 0 3-3 3 3m-12 3q3 5 6 0" stroke="currentColor" fill="none" stroke-width="2"/></symbol>
+</svg>
+
+<body>
+<header class="top">
+  <div>
+    <h1>Claude setup wizard v2</h1>
+    <p>Replaces the one long Claude panel (option list, comparison table, connect columns, inline terminal, account name field and diagram all on one screen) with a short wizard: one question per step, one primary button, and the steps this computer has already done are skipped.</p>
+    <div class="map">
+      <span class="n">Claude provider card</span><span class="a">→</span>
+      <span class="n k">1 Choose</span><span class="a">→</span>
+      <span class="br">subscription:</span>
+      <span class="n k">2 Claude Code</span><span class="a">(check, install, sign in; skipped when done)</span><span class="a">→</span>
+      <span class="n k">3 Account</span><span class="a">→</span>
+      <span class="n k">4 Connected</span>
+      <span class="a">&nbsp;|&nbsp;</span>
+      <span class="br">API:</span>
+      <span class="n">2 Where</span><span class="a">→</span><span class="n">3 Key</span><span class="a">→</span><span class="n">4 Connected</span>
+    </div>
+  </div>
+  <button class="btn theme" onclick="document.body.classList.toggle('light')">Light / Dusk</button>
+</header>
+
+<!-- ============ ENTRY ============ -->
+<section class="lane">
+  <h2>0 · Entry (v2: the provider cards stay)</h2>
+  <p>No popover and no sheet. Picking the Claude card in the existing provider cards (Models › Add provider) opens the wizard right under the cards, in place of the old panel. The cards stay visible, so switching provider is still one click. The steps below render in that spot, without the window chrome drawn in lanes 1 to 6.</p>
+  <div class="row">
+    <div class="frame wide">
+      <div class="label"><b>0</b> Provider cards, Claude picked, wizard below</div>
+      <div class="page">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 20px">
+          <div class="prow"><span class="lg" style="background:#10a37f"></span><span><strong>ChatGPT (subscription)</strong><small>Sign in with your ChatGPT plan</small></span></div>
+          <div class="prow" style="background:var(--accent-soft);border-radius:10px;padding:8px"><span class="lg"><svg><use href="#spark"/></svg></span><span><strong>Claude</strong><small>Your subscription or an API account</small></span></div>
+          <div class="prow"><span class="lg" style="background:#6467f2"></span><span><strong>OpenRouter</strong><small>Many models · pay for what you use</small></span></div>
+          <div class="prow"><span class="lg" style="background:#333"></span><span><strong>OpenAI</strong><small>Use an API key · billed separately</small></span></div>
+        </div>
+        <div style="margin-top:20px" class="steps"><i class="on"></i><i></i><i></i><i></i></div>
+        <h3 style="font-size:16px;margin:12px 0 4px">How do you pay for Claude?</h3>
+        <div class="opt on"><span class="radio"></span><span><strong>Claude subscription</strong><small>Pro, Max or Team. Billed to your plan.</small></span><span class="meta"><span class="dot"></span>Claude Code signed in</span></div>
+        <div class="opt"><span class="radio"></span><span><strong>API key or cloud account</strong><small>Anthropic, Bedrock, Vertex or Foundry. Billed per token.</small></span></div>
+        <div class="foot"><span class="sp"></span><span class="btn p">Continue</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ STEP 1 ============ -->
+<section class="lane">
+  <h2>1 · Choose how to use Claude</h2>
+  <p>One question. The comparison table is no longer on screen; it sits behind “Compare” for those who want it. The subscription row shows what was found on this computer, as a dot and a word, so the user sees before choosing that it is quick.</p>
+  <div class="row">
+    <div class="frame">
+      <div class="label"><b>1a</b> Choose (Claude Code found)</div>
+      <div class="dlg">
+        <div class="dlg-head"><span class="logo"><svg><use href="#spark"/></svg></span><span class="ttl">Add Claude</span><span class="steps"><i class="on"></i><i></i><i></i><i></i></span><span class="x">×</span></div>
+        <div class="body">
+          <h3>How do you pay for Claude?</h3>
+          <p class="sub">You can add the other one later.</p>
+          <div class="opt on"><span class="radio"></span><span><strong>Claude subscription</strong><small>Pro, Max or Team. Billed to your plan.</small></span><span class="meta"><span class="dot"></span>Claude Code found</span></div>
+          <div class="opt"><span class="radio"></span><span><strong>API key or cloud account</strong><small>Anthropic, Bedrock, Vertex or Foundry. Billed per token.</small></span></div>
+          <div class="disc">Compare what each one can do</div>
+        </div>
+        <div class="foot"><span class="sp"></span><span class="btn p">Continue</span></div>
+      </div>
+      <p class="note">Subscription is preselected when Claude Code is found on this computer; otherwise nothing is preselected and Continue waits for a pick.</p>
+    </div>
+
+    <div class="frame">
+      <div class="label"><b>1b</b> Compare, opened</div>
+      <div class="dlg">
+        <div class="dlg-head"><span class="logo"><svg><use href="#spark"/></svg></span><span class="ttl">Add Claude</span><span class="steps"><i class="on"></i><i></i><i></i><i></i></span><span class="x">×</span></div>
+        <div class="body">
+          <h3>How do you pay for Claude?</h3>
+          <p class="sub">You can add the other one later.</p>
+          <div class="opt on"><span class="radio"></span><span><strong>Claude subscription</strong><small>Pro, Max or Team. Billed to your plan.</small></span></div>
+          <div class="opt"><span class="radio"></span><span><strong>API key or cloud account</strong><small>Anthropic, Bedrock, Vertex or Foundry. Billed per token.</small></span></div>
+          <div class="disc open">Compare what each one can do</div>
+          <div class="feats">
+            <div class="h"></div><div class="h">Plan</div><div class="h">API</div>
+            <div>Chat, files, edits, approvals</div><div class="y">Yes</div><div class="y">Yes</div>
+            <div>Phone remote</div><div class="y">Yes</div><div class="y">Yes</div>
+            <div>Usage limits in Nekko</div><div class="y">Yes</div><div class="y">Yes</div>
+            <div>Scheduled tasks and watches</div><div class="n">Not yet</div><div class="y">Yes</div>
+            <div>Nekko tools in the chat</div><div class="n">Not yet</div><div class="y">Yes</div>
+            <div>Model routing, mixing providers</div><div class="n">No</div><div class="y">Yes</div>
+          </div>
+          <p class="faint" style="margin-top:8px">A plan runs through Claude Code on this computer. <span class="link">How it works</span></p>
+        </div>
+        <div class="foot"><span class="sp"></span><span class="btn p">Continue</span></div>
+      </div>
+      <p class="note">Rows come from <code>claudeComparisonTable(policy)</code> as today. “How it works” opens the existing diagram in a popover, not inline.</p>
+    </div>
+
+    <div class="frame">
+      <div class="label"><b>1c</b> Choose (Claude Code not found)</div>
+      <div class="dlg">
+        <div class="dlg-head"><span class="logo"><svg><use href="#spark"/></svg></span><span class="ttl">Add Claude</span><span class="steps"><i class="on"></i><i></i><i></i><i></i></span><span class="x">×</span></div>
+        <div class="body">
+          <h3>How do you pay for Claude?</h3>
+          <p class="sub">You can add the other one later.</p>
+          <div class="opt"><span class="radio"></span><span><strong>Claude subscription</strong><small>Pro, Max or Team. Billed to your plan.</small></span><span class="meta"><span class="dot off"></span>Installs Claude Code</span></div>
+          <div class="opt"><span class="radio"></span><span><strong>API key or cloud account</strong><small>Anthropic, Bedrock, Vertex or Foundry. Billed per token.</small></span></div>
+          <div class="disc">Compare what each one can do</div>
+        </div>
+        <div class="foot"><span class="sp"></span><span class="btn p dis">Continue</span></div>
+      </div>
+      <p class="note">While the check is still running the meta reads <em>Checking…</em> with a spinner; it never blocks the choice.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ STEP 2 ============ -->
+<section class="lane">
+  <h2>2 · Claude Code (subscription)</h2>
+  <p>Gets Claude Code installed and signed in. Each sub-state replaces the last in place; the wizard advances by itself when a state completes. Already installed skips 2b and 2c; already signed in skips this step entirely and lands on step 3. The terminal is never shown unless asked for (“Show details”) or something fails.</p>
+  <div class="row">
+    <div class="frame">
+      <div class="label"><b>2a</b> Checking this computer</div>
+      <div class="dlg">
+        <div class="dlg-head"><span class="logo"><svg><use href="#spark"/></svg></span><span class="ttl">Add Claude</span><span class="steps"><i class="done"></i><i class="on"></i><i></i><i></i></span><span class="x">×</span></div>
+        <div class="body">
+          <div class="hero"><span class="spin" style="width:28px;height:28px;border-width:3px;margin-bottom:12px"></span><h3>Looking for Claude Code</h3><p class="sub">This takes a second.</p></div>
+        </div>
+        <div class="foot"><span class="back">‹ Back</span><span class="sp"></span></div>
+      </div>
+      <p class="note">Usually already finished during step 1, so this frame is rarely seen.</p>
+    </div>
+
+    <div class="frame">
+      <div class="label"><b>2b</b> Install Claude Code</div>
+      <div class="dlg">
+        <div class="dlg-head"><span class="logo"><svg><use href="#spark"/></svg></span><span class="ttl">Add Claude</span><span class="steps"><i class="done"></i><i class="on"></i><i></i><i></i></span><span class="x">×</span></div>
+        <div class="body">
+          <h3>Install Claude Code</h3>
+          <p class="sub">Your plan works through Anthropic’s Claude Code app. Nekko runs Anthropic’s installer for you.</p>
+          <div class="line"><svg class="ic soft"><use href="#term"/></svg><span class="t faint mono">curl -fsSL https://claude.ai/install.sh | bash</span></div>
+        </div>
+        <div class="foot"><span class="back">‹ Back</span><span class="sp"></span><span class="faint" style="margin-right:8px">Already installed? <span class="link">Check again</span></span><span class="btn p">Install</span></div>
+      </div>
+      <p class="note">Command per platform from <code>claudeInstallCommand()</code>. Shown once, faint, so nothing runs unseen.</p>
+    </div>
+
+    <div class="frame">
+      <div class="label"><b>2c</b> Installing</div>
+      <div class="dlg">
+        <div class="dlg-head"><span class="logo"><svg><use href="#spark"/></svg></span><span class="ttl">Add Claude</span><span class="steps"><i class="done"></i><i class="on"></i><i></i><i></i></span><span class="x">×</span></div>
+        <div class="body">
+          <h3>Installing Claude Code</h3>
+          <p class="sub">Sign-in starts by itself when it finishes.</p>
+          <div class="line"><span class="spin"></span><span class="t soft">Downloading Claude Code…</span></div>
+          <div class="disc">Show details</div>
+        </div>
+        <div class="foot"><span class="back">‹ Back</span><span class="sp"></span><span class="btn dis">Installing…</span></div>
+      </div>
+      <p class="note">The status line mirrors the installer’s last line. “Show details” reveals the live terminal (2g style).</p>
+    </div>
+
+    <div class="frame">
+      <div class="label"><b>2d</b> Sign in to Claude</div>
+      <div class="dlg">
+        <div class="dlg-head"><span class="logo"><svg><use href="#spark"/></svg></span><span class="ttl">Add Claude</span><span class="steps"><i class="done"></i><i class="on"></i><i></i><i></i></span><span class="x">×</span></div>
+        <div class="body">
+          <h3>Sign in to Claude</h3>
+          <p class="sub">Use the Claude account that has your plan. Nekko never sees your login.</p>
+          <div class="line"><svg class="ic ok"><use href="#check"/></svg><span class="t soft">Claude Code <span class="mono">2.1.319</span> is installed</span></div>
+        </div>
+        <div class="foot"><span class="back">‹ Back</span><span class="sp"></span><span class="btn p">Sign in with Claude</span></div>
+      </div>
+      <p class="note">Coming from 2c the sign-in starts by itself (today’s auto-run), so this frame shows only when Claude Code was installed but signed out.</p>
+    </div>
+
+    <div class="frame">
+      <div class="label"><b>2e</b> Waiting for the browser</div>
+      <div class="dlg">
+        <div class="dlg-head"><span class="logo"><svg><use href="#spark"/></svg></span><span class="ttl">Add Claude</span><span class="steps"><i class="done"></i><i class="on"></i><i></i><i></i></span><span class="x">×</span></div>
+        <div class="body">
+          <div class="hero"><svg class="big soft"><use href="#globe"/></svg><h3>Finish in your browser</h3><p class="sub" style="max-width:320px">Anthropic’s sign-in page opened. Approve there and come back; this moves on by itself.</p><span class="line"><span class="spin"></span><span class="faint">Waiting for sign-in</span></span></div>
+          <div class="disc">No page opened?</div>
+        </div>
+        <div class="foot"><span class="back">‹ Back</span><span class="sp"></span><span class="btn">Start again</span></div>
+      </div>
+      <p class="note">Runs <code>claude auth login --claudeai</code> in a hidden terminal and polls status every 3s, as today.</p>
+    </div>
+
+    <div class="frame">
+      <div class="label"><b>2f</b> No page opened (disclosure open)</div>
+      <div class="dlg">
+        <div class="dlg-head"><span class="logo"><svg><use href="#spark"/></svg></span><span class="ttl">Add Claude</span><span class="steps"><i class="done"></i><i class="on"></i><i></i><i></i></span><span class="x">×</span></div>
+        <div class="body">
+          <h3 style="font-size:16px">Finish in your browser</h3>
+          <div class="line"><span class="spin"></span><span class="faint">Waiting for sign-in</span></div>
+          <div class="disc open">No page opened?</div>
+          <p class="faint" style="margin:8px 0 0">Open this link. If the page gives you a code, paste it below and press Enter.</p>
+          <div class="term">Opening browser to sign in…
+If the browser didn't open, visit:
+<b>https://claude.ai/oauth/authorize?code=true&amp;client_id=…</b>
+Paste code here if prompted &gt; <b>▍</b></div>
+        </div>
+        <div class="foot"><span class="back">‹ Back</span><span class="sp"></span><span class="btn">Copy link</span><span class="btn">Start again</span></div>
+      </div>
+      <p class="note">The one place the terminal appears in the happy path. A terminal is an allowed object (code block).</p>
+    </div>
+
+    <div class="frame">
+      <div class="label"><b>2g</b> Something went wrong</div>
+      <div class="dlg">
+        <div class="dlg-head"><span class="logo"><svg><use href="#spark"/></svg></span><span class="ttl">Add Claude</span><span class="steps"><i class="done"></i><i class="on"></i><i></i><i></i></span><span class="x">×</span></div>
+        <div class="body">
+          <h3>The install stopped</h3>
+          <p class="sub" style="display:flex;gap:8px;align-items:center"><span class="dot bad"></span><span style="color:var(--danger-text)">Anthropic’s installer exited with an error.</span></p>
+          <div class="term">Installing Claude Code native build latest...
+<b>curl: (6) Could not resolve host: storage.googleapis.com</b>
+Installation failed.</div>
+        </div>
+        <div class="foot"><span class="back">‹ Back</span><span class="sp"></span><span class="link" style="margin-right:8px">Get help</span><span class="btn p">Try again</span></div>
+      </div>
+      <p class="note">Same frame for a cancelled or timed-out sign-in: title “Sign-in didn’t finish”, primary “Sign in again”. The terminal opens itself on failure only.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ STEP 3 ============ -->
+<section class="lane">
+  <h2>3 · Confirm the account</h2>
+  <p>Shows who Claude Code is signed in as and asks one thing: use it? The account check (<code>claudeAccountCheck</code>) runs here. When the check is ok and this was the first Claude account, the user still confirms once, because it is the moment they learn which login Nekko will use.</p>
+  <div class="row">
+    <div class="frame">
+      <div class="label"><b>3a</b> Signed in, ok</div>
+      <div class="dlg">
+        <div class="dlg-head"><span class="logo"><svg><use href="#spark"/></svg></span><span class="ttl">Add Claude</span><span class="steps"><i class="done"></i><i class="done"></i><i class="on"></i><i></i></span><span class="x">×</span></div>
+        <div class="body">
+          <h3>Use this account?</h3>
+          <p class="sub">Claude Code on this computer is signed in as:</p>
+          <div class="prow"><span class="lg"><svg><use href="#spark"/></svg></span><span><strong>philip@nekkolabs.com</strong><small>Nekko Labs · Pro plan</small></span></div>
+          <p class="faint" style="margin-top:20px">Chat, approvals and phone remote work with a plan. Scheduled tasks and Nekko tools need an API key. <span class="link">Details</span></p>
+        </div>
+        <div class="foot"><span class="back">‹ Back</span><span class="sp"></span><span class="btn">Use a different account</span><span class="btn p">Use this account</span></div>
+      </div>
+      <p class="note">“Use a different account” signs in to a new Claude Code folder (lane 5, 5b) instead of signing the usual login out.</p>
+    </div>
+
+    <div class="frame">
+      <div class="label"><b>3b</b> Same login already connected</div>
+      <div class="dlg">
+        <div class="dlg-head"><span class="logo"><svg><use href="#spark"/></svg></span><span class="ttl">Add Claude</span><span class="steps"><i class="done"></i><i class="done"></i><i class="on"></i><i></i></span><span class="x">×</span></div>
+        <div class="body">
+          <h3>Already connected</h3>
+          <div class="prow"><span class="lg"><svg><use href="#spark"/></svg></span><span><strong>philip@nekkolabs.com</strong><small>Nekko Labs · Pro plan</small></span></div>
+          <div class="verdict bad"><strong style="display:flex;gap:8px;align-items:center;font-weight:500"><svg class="ic" style="color:var(--danger)"><use href="#ban"/></svg>This login is already in Nekko</strong><p>It’s connected as Claude subscription. The same login twice would only rotate around plan limits, which Anthropic’s terms rule out.</p></div>
+        </div>
+        <div class="foot"><span class="back">‹ Back</span><span class="sp"></span><span class="btn">Close</span><span class="btn p">Sign in with a different account</span></div>
+      </div>
+      <p class="note">Message text from <code>claudeAccountCheck</code>, shortened to one line plus the reason.</p>
+    </div>
+
+    <div class="frame">
+      <div class="label"><b>3c</b> Another personal plan</div>
+      <div class="dlg">
+        <div class="dlg-head"><span class="logo"><svg><use href="#spark"/></svg></span><span class="ttl">Add Claude</span><span class="steps"><i class="done"></i><i class="done"></i><i class="on"></i><i></i></span><span class="x">×</span></div>
+        <div class="body">
+          <h3>Use this account?</h3>
+          <div class="prow"><span class="lg"><svg><use href="#spark"/></svg></span><span><strong>philip.side@gmail.com</strong><small>Personal · Max plan</small></span></div>
+          <div class="verdict warn"><strong style="display:flex;gap:8px;align-items:center;font-weight:500"><svg class="ic" style="color:var(--warning)"><use href="#warn"/></svg>You already have a personal plan</strong><p>Plans assume individual use, so adding them up isn’t covered. <span class="link">What Anthropic allows</span></p></div>
+          <div class="check"><span class="box on"></span><span>This account is for separate work, not for adding up my limits.</span></div>
+        </div>
+        <div class="foot"><span class="back">‹ Back</span><span class="sp"></span><span class="btn p">Use this account</span></div>
+      </div>
+      <p class="note">Primary stays disabled until the box is ticked.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ STEP 4 ============ -->
+<section class="lane">
+  <h2>4 · Connected</h2>
+  <p>The last step says it worked, names the account, and offers the next thing to do. Closing lands on the Models page with the new account row highlighted for a moment.</p>
+  <div class="row">
+    <div class="frame">
+      <div class="label"><b>4a</b> Claude is connected</div>
+      <div class="dlg">
+        <div class="dlg-head"><span class="logo"><svg><use href="#spark"/></svg></span><span class="ttl">Add Claude</span><span class="steps"><i class="done"></i><i class="done"></i><i class="done"></i><i class="on"></i></span><span class="x">×</span></div>
+        <div class="body">
+          <div class="hero"><svg class="big ok"><use href="#check"/></svg><h3>Claude is connected</h3><p class="sub" style="margin-bottom:8px">philip@nekkolabs.com · Pro plan</p><span class="faint">Through Claude Code 2.1.319</span></div>
+          <p class="faint" style="text-align:center">Have a work or team plan too? <span class="link">Add another account</span></p>
+        </div>
+        <div class="foot"><span class="btn">Done</span><span class="sp"></span><span class="btn p">Start a chat</span></div>
+      </div>
+      <p class="note">Toast “Claude subscription connected as …” as today. The hero check draws in once (200ms).</p>
+    </div>
+
+    <div class="frame">
+      <div class="label"><b>4b</b> Back on the Models page</div>
+      <div class="page">
+        <h4>Models</h4>
+        <div class="prow" style="background:var(--accent-soft);border-radius:10px;padding:8px"><span class="lg"><svg><use href="#spark"/></svg></span><span style="flex:1"><strong>Claude subscription</strong><small>philip@nekkolabs.com · Pro plan</small></span><span class="faint" style="display:flex;gap:4px;align-items:center"><span class="dot"></span>Connected</span></div>
+        <div class="prow"><span class="lg" style="background:#10a37f"></span><span><strong>ChatGPT</strong><small>Subscription · Plus</small></span></div>
+        <div class="toast"><svg class="ic ok"><use href="#check"/></svg>Claude subscription connected as philip@nekkolabs.com · Pro plan.</div>
+      </div>
+      <p class="note">The accent wash fades out over 1s. The card keeps its existing “+ Add another account on this login”.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ ANOTHER ACCOUNT ============ -->
+<section class="lane">
+  <h2>5 · Add another Claude account</h2>
+  <p>From 4a, 3a (“Use a different account”), the Claude chip when one is connected, or the card’s “+ Add another account”. No name field: the folder is picked automatically (<code>nextAccountFolder</code>: <code>~/.claude-account-2</code>, …) and the account names itself from its sign-in. Then it rejoins steps 3 and 4.</p>
+  <div class="row">
+    <div class="frame">
+      <div class="label"><b>5a</b> Start</div>
+      <div class="dlg">
+        <div class="dlg-head"><span class="logo"><svg><use href="#spark"/></svg></span><span class="ttl">Add another Claude account</span><span class="steps"><i class="on"></i><i></i><i></i></span><span class="x">×</span></div>
+        <div class="body">
+          <h3>Sign in to another account</h3>
+          <p class="sub">A work, team or client plan. It gets its own sign-in, so philip@nekkolabs.com stays connected.</p>
+          <p class="faint">Same email with a personal plan and an organization? Pick the other one when Anthropic asks which to use.</p>
+        </div>
+        <div class="foot"><span class="btn">Cancel</span><span class="sp"></span><span class="btn p">Sign in with Claude</span></div>
+      </div>
+      <p class="note">Steps here are Sign in, Account, Connected (three bars).</p>
+    </div>
+
+    <div class="frame">
+      <div class="label"><b>5b</b> Waiting for the browser</div>
+      <div class="dlg">
+        <div class="dlg-head"><span class="logo"><svg><use href="#spark"/></svg></span><span class="ttl">Add another Claude account</span><span class="steps"><i class="on"></i><i></i><i></i></span><span class="x">×</span></div>
+        <div class="body">
+          <div class="hero"><svg class="big soft"><use href="#globe"/></svg><h3>Finish in your browser</h3><p class="sub" style="max-width:320px">Sign in with the other account. If you’re already signed in there, switch accounts on Anthropic’s page first.</p><span class="line"><span class="spin"></span><span class="faint">Waiting for sign-in</span></span></div>
+          <div class="disc">No page opened?</div>
+        </div>
+        <div class="foot"><span class="back">‹ Back</span><span class="sp"></span><span class="btn">Start again</span></div>
+      </div>
+      <p class="note">Then step 3 (3a / 3b / 3c), then 4a titled “Account added”.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ API PATH ============ -->
+<section class="lane">
+  <h2>6 · API key or cloud account</h2>
+  <p>The API branch from step 1 gets the same frame and stepper so both paths feel like one wizard. Step 3 reuses the existing <code>KeyFlow</code> form per source.</p>
+  <div class="row">
+    <div class="frame">
+      <div class="label"><b>6a</b> Where is your Claude account?</div>
+      <div class="dlg">
+        <div class="dlg-head"><span class="logo"><svg><use href="#spark"/></svg></span><span class="ttl">Add Claude</span><span class="steps"><i class="done"></i><i class="on"></i><i></i><i></i></span><span class="x">×</span></div>
+        <div class="body">
+          <h3>Where do you have access?</h3>
+          <p class="sub">Pick the account that bills your Claude usage.</p>
+          <div class="opt on"><span class="radio"></span><span><strong>Anthropic API key</strong><small>From console.anthropic.com</small></span></div>
+          <div class="opt"><span class="radio"></span><span><strong>Amazon Bedrock</strong><small>AWS account with Claude enabled</small></span></div>
+          <div class="opt"><span class="radio"></span><span><strong>Google Vertex AI</strong><small>Google Cloud project</small></span></div>
+          <div class="opt"><span class="radio"></span><span><strong>Microsoft Foundry</strong><small>Azure resource</small></span></div>
+        </div>
+        <div class="foot"><span class="back">‹ Back</span><span class="sp"></span><span class="btn p">Continue</span></div>
+      </div>
+    </div>
+
+    <div class="frame">
+      <div class="label"><b>6b</b> Add your key</div>
+      <div class="dlg">
+        <div class="dlg-head"><span class="logo"><svg><use href="#spark"/></svg></span><span class="ttl">Add Claude</span><span class="steps"><i class="done"></i><i class="done"></i><i class="on"></i><i></i></span><span class="x">×</span></div>
+        <div class="body">
+          <h3>Add your Anthropic API key</h3>
+          <p class="sub">Create one at <span class="link">console.anthropic.com</span>. It stays in this computer’s keychain.</p>
+          <div class="flab">API key</div>
+          <div class="field focus">sk-ant-••••••••••••••••</div>
+          <div class="line" style="margin-top:8px"><span class="spin"></span><span class="faint">Checking the key…</span></div>
+        </div>
+        <div class="foot"><span class="back">‹ Back</span><span class="sp"></span><span class="btn p dis">Connect</span></div>
+      </div>
+      <p class="note">Bedrock, Vertex and Foundry show their own <code>KeyFlow</code> fields here (region, project, endpoint).</p>
+    </div>
+
+    <div class="frame">
+      <div class="label"><b>6c</b> Connected</div>
+      <div class="dlg">
+        <div class="dlg-head"><span class="logo"><svg><use href="#spark"/></svg></span><span class="ttl">Add Claude</span><span class="steps"><i class="done"></i><i class="done"></i><i class="done"></i><i class="on"></i></span><span class="x">×</span></div>
+        <div class="body">
+          <div class="hero"><svg class="big ok"><use href="#check"/></svg><h3>Claude is connected</h3><p class="sub" style="margin-bottom:8px">Anthropic API key · 9 models</p><span class="faint">Every Nekko feature is on.</span></div>
+        </div>
+        <div class="foot"><span class="btn">Done</span><span class="sp"></span><span class="btn p">Start a chat</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ BEHAVIOUR ============ -->
+<section class="spec">
+  <h2>Behaviour</h2>
+  <ul>
+    <li><b>Skip what’s done.</b> The wizard computes the first unfinished step from <code>claudeFlowStep()</code>: installed and signed in goes 1 → 3; installed but signed out goes 1 → 2d; not installed goes 1 → 2b. Skipped steps still fill their stepper bar.</li>
+    <li><b>Auto-advance.</b> Install finishing starts sign-in; sign-in finishing moves to step 3. Each move crossfades the body (200ms, 8px slide in the direction of travel).</li>
+    <li><b>Back</b> goes to the previous visible step and never undoes an install or sign-in. On 2c / 2e it cancels the running command first.</li>
+    <li><b>Close</b> (× or Esc) keeps finished work; reopening resumes. Closing mid-install asks nothing and lets the installer finish in the background.</li>
+    <li><b>Terminal</b> is hidden by default: shown under “Show details”, “No page opened?”, or by itself on failure.</li>
+    <li><b>One primary button</b> per step, bottom right. Secondary actions are washes; Back is a text link bottom left.</li>
+    <li><b>Keyboard:</b> arrow keys move between choices, Enter presses the primary button.</li>
+  </ul>
+
+  <h2>What leaves the screen</h2>
+  <table>
+    <tr><th>Today</th><th>In the wizard</th></tr>
+    <tr><td>Option list and comparison table, both radio pickers</td><td>Option list only; table behind “Compare” (1b)</td></tr>
+    <tr><td>Install / Sign in / Connect as three columns</td><td>One state at a time (2b to 2e), then step 3</td></tr>
+    <tr><td>Inline terminal always open with three numbered tips</td><td>Hidden; one line of help under “No page opened?”</td></tr>
+    <tr><td>“Found Claude Code …” detect line</td><td>Dot and word on the subscription row (1a), version on 2d and 4a</td></tr>
+    <tr><td>“Name for the other account” field</td><td>Gone: folder picked automatically, account named from its sign-in (lane 5)</td></tr>
+    <tr><td>“How Nekko works with Claude” diagram</td><td>Popover from “How it works” in 1b</td></tr>
+    <tr><td>Disabled green “Connected” button in the table</td><td>Step 4 and the Models card status</td></tr>
+  </table>
+
+  <h2>Build notes</h2>
+  <ul>
+    <li>New <code>ClaudeWizard</code> replaces <code>ClaudeSetup</code> in <code>AddProvider.tsx</code> and <code>AgentApps.tsx</code>; keep <code>useInlineTerminal</code>, <code>claudeFlowStep</code>, <code>claudeAccountCheck</code> and <code>nextAccountFolder</code>. The free-text <code>AnotherAccount</code> goes away in favour of the <code>AddLoginAccount</code> model.</li>
+    <li>Sheet: 460 wide, <code>--surface</code>, <code>--shadow-float</code>, 20 padding. No card inside it; the only objects are the terminal, the key field and the verdict notice.</li>
+    <li>Spec to update: <code>spec/models/</code> Claude setup entry and <code>first-agent-provider-setup.md</code>.</li>
+  </ul>
+</section>
+</body>
+</html>
