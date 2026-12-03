@@ -247,6 +247,34 @@ fn wsl_now(_procs: &[Proc]) -> Option<u64> {
 /// (what Task Manager and `Get-Process` read). No parents: only names and bytes.
 #[cfg(windows)]
 fn snapshot() -> Vec<Proc> {
+    walk_snapshot(|info, name| Proc {
+        pid: info.UniqueProcessId as usize as u32,
+        parent: None,
+        name: name(),
+        bytes: info.PrivatePageCount as u64,
+    })
+}
+
+/// Every process's private working set (Task Manager's Memory column), from
+/// the same snapshot: no handle per process, so it reads what sysinfo cannot open.
+#[cfg(windows)]
+pub fn private_working_sets() -> HashMap<u32, u64> {
+    walk_snapshot(|info, _| {
+        // The first field the public struct hides in Reserved1 is
+        // WorkingSetPrivateSize (a LARGE_INTEGER), since Windows Vista.
+        let bytes: [u8; 8] = info.Reserved1[..8].try_into().unwrap_or_default();
+        (info.UniqueProcessId as usize as u32, i64::from_ne_bytes(bytes).max(0) as u64)
+    })
+    .into_iter()
+    .collect()
+}
+
+/// Each entry of the kernel's process snapshot, mapped by `f` (which can ask
+/// for the image name).
+#[cfg(windows)]
+fn walk_snapshot<T>(
+    mut f: impl FnMut(&windows_sys::Win32::System::WindowsProgramming::SYSTEM_PROCESS_INFORMATION, &dyn Fn() -> String) -> T,
+) -> Vec<T> {
     use windows_sys::Wdk::System::SystemInformation::{NtQuerySystemInformation, SystemProcessInformation};
     use windows_sys::Win32::System::WindowsProgramming::SYSTEM_PROCESS_INFORMATION;
     const STATUS_INFO_LENGTH_MISMATCH: i32 = 0xC000_0004_u32 as i32;
@@ -276,19 +304,16 @@ fn snapshot() -> Vec<Proc> {
             // SAFETY: an entry the kernel wrote, inside the buffer (checked
             // above); its name points into the same buffer, which is alive.
             let info = unsafe { &*base.add(offset).cast::<SYSTEM_PROCESS_INFORMATION>() };
-            let name = if info.ImageName.Buffer.is_null() {
-                String::new()
-            } else {
-                String::from_utf16_lossy(unsafe {
-                    std::slice::from_raw_parts(info.ImageName.Buffer, info.ImageName.Length as usize / 2)
-                })
+            let name = || {
+                if info.ImageName.Buffer.is_null() {
+                    String::new()
+                } else {
+                    String::from_utf16_lossy(unsafe {
+                        std::slice::from_raw_parts(info.ImageName.Buffer, info.ImageName.Length as usize / 2)
+                    })
+                }
             };
-            procs.push(Proc {
-                pid: info.UniqueProcessId as usize as u32,
-                parent: None,
-                name,
-                bytes: info.PrivatePageCount as u64,
-            });
+            procs.push(f(info, &name));
             if info.NextEntryOffset == 0 {
                 break;
             }
