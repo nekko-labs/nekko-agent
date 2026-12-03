@@ -177,7 +177,9 @@ async fn batches_obey_approval_read_only_jail_and_git_config_gates() {
     denied.mode = ChatMode::Ask;
     assert!(edit(&denied, input(r.file())).await.is_error);
     let mut ctx = r.context(r.tracker(), true);
-    assert!(edit(&ctx, input(outside.file())).await.is_error);
+    // Outside the chat's folders, the user refuses.
+    let refused = r.context(r.tracker(), false);
+    assert!(edit(&refused, input(outside.file())).await.is_error);
     ctx.read_only_roots = vec![r.0.to_string_lossy().into_owned()];
     assert!(edit(&ctx, input(r.file())).await.is_error);
     std::fs::create_dir_all(r.0.join(".git")).unwrap();

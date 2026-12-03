@@ -872,6 +872,63 @@ async fn a_daemon_turn_parks_approvals_and_answers_them_itself() {
     assert_ne!(status, 200);
 }
 
+/// A native chat's folder prompt follows its live mode: in No restrictions a
+/// read outside the chat's folders runs without asking, and a chat switched to
+/// Guardrails mid-turn asks for the same path at its next call.
+#[tokio::test(flavor = "multi_thread")]
+async fn native_outside_folder_prompts_follow_the_live_mode() {
+    let session = json!({
+        "id": "s_turn_y", "title": "Named", "mode": "yolo", "workspaceId": "w1", "messages": [], "createdAt": 1, "updatedAt": 1
+    });
+    let rig = turn_rig("outside-mode", session);
+    // Outside the chat's folder and the app's data folder.
+    let outside = std::env::temp_dir().join(format!("nekkod-outside-mode-{}", std::process::id()));
+    std::fs::create_dir_all(&outside).unwrap();
+    let file = outside.join("x.txt");
+    std::fs::write(&file, "outside text").unwrap();
+    let model = scripted_model(vec![
+        call_tool("c_read_yolo", "read_file", json!({ "path": file })),
+        call_tool(
+            "c_pause",
+            "ask_user",
+            json!({ "questions": [{ "header": "Mode", "question": "Switch the mode?", "options": ["Yes", "No"] }] }),
+        ),
+        call_tool("c_read_guard", "read_file", json!({ "path": file })),
+        say_text("done"),
+    ])
+    .await;
+    let spec = turn_spec(&rig, &model, "turn_y", "s_turn_y", json!({}));
+    let (status, _) = post(rig.d.port, "chat:turn", json!([spec]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    wait_pending(rig.d.port, "s_turn_y", "question", "c_pause").await;
+    let (status, body) =
+        post(rig.d.port, "session:setOptions", json!(["s_turn_y", { "mode": "guardrails" }]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let answers = json!([{ "questionId": "q1", "labels": ["Yes"] }]);
+    post(rig.d.port, "chat:answer", json!(["s_turn_y", "c_pause", answers]), Some(TOKEN)).await;
+
+    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+    let (_, pend) = post(rig.d.port, "chat:pending", json!([]), Some(TOKEN)).await;
+    eprintln!("DBG pending={pend}");
+    eprintln!("DBG mode={}", saved_session(&rig, "s_turn_y")["mode"]);
+    eprintln!("DBG msgs={}", saved_session(&rig, "s_turn_y")["messages"]);
+    for e in rig.events.lock().unwrap().iter() {
+        eprintln!("DBG ev={}", e.to_string().chars().take(300).collect::<String>());
+    }
+    let approval = wait_pending(rig.d.port, "s_turn_y", "approval", "c_read_guard").await;
+    assert_eq!(approval["call"]["name"], "read_file");
+    let (status, body) =
+        post(rig.d.port, "tool:approve", json!(["s_turn_y", "c_read_guard", false]), Some(TOKEN)).await;
+    assert_eq!((status, body), (200, Value::Null), "answered by the daemon");
+
+    let (events, end) = turn_record(&rig, "turn_y", "s_turn_y").await;
+    assert_eq!(end["stop"], "complete", "{end}");
+    let approvals: Vec<&Value> = events.iter().filter(|e| e["type"] == "tool_approval_required").collect();
+    assert_eq!(approvals.len(), 1, "only the call after the switch asks: {approvals:?}");
+    assert_eq!(approvals[0]["call"]["id"], "c_read_guard");
+    let _ = std::fs::remove_dir_all(&outside);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn stopping_a_daemon_turn_ends_it_and_clears_the_run_marker() {
     let session = json!({

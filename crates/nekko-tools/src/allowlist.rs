@@ -418,6 +418,199 @@ fn git_read_only(args: &[String]) -> bool {
     }
 }
 
+/// The arguments of a `sed` command, sorted: its scripts (each `-e` or
+/// `--expression`, or the first plain argument when no `-e` or `-f` gives one),
+/// its script files (`-f`), and its input files (the rest).
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct SedArgs {
+    pub scripts: Vec<String>,
+    pub script_files: Vec<String>,
+    pub inputs: Vec<String>,
+}
+
+/// Reads `sed`'s arguments (GNU and BSD spellings of the script and file options).
+pub(crate) fn sed_args<S: AsRef<str>>(args: &[S]) -> SedArgs {
+    let mut out = SedArgs::default();
+    let mut plain: Vec<String> = Vec::new();
+    let mut have_script_option = false;
+    let mut options_done = false;
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i].as_ref();
+        i += 1;
+        if options_done || !a.starts_with('-') || a == "-" {
+            plain.push(a.to_string());
+            continue;
+        }
+        if a == "--" {
+            options_done = true;
+        } else if let Some(v) = a.strip_prefix("--expression=") {
+            out.scripts.push(v.to_string());
+            have_script_option = true;
+        } else if let Some(v) = a.strip_prefix("--file=") {
+            out.script_files.push(v.to_string());
+            have_script_option = true;
+        } else if a == "--expression" || a == "--file" {
+            if let Some(v) = args.get(i) {
+                let v = v.as_ref().to_string();
+                i += 1;
+                if a == "--expression" { out.scripts.push(v) } else { out.script_files.push(v) }
+            }
+            have_script_option = true;
+        } else if a == "--line-length" {
+            i += 1;
+        } else if !a.starts_with("--") {
+            // A cluster of short options: `-ne 'p'`, `-es/x/y/`, `-i.bak`.
+            for (at, c) in a[1..].char_indices() {
+                let rest = &a[1 + at + c.len_utf8()..];
+                match c {
+                    'e' | 'f' | 'l' => {
+                        let value = if rest.is_empty() {
+                            let next = args.get(i).map(|v| v.as_ref().to_string());
+                            if next.is_some() {
+                                i += 1;
+                            }
+                            next
+                        } else {
+                            Some(rest.to_string())
+                        };
+                        if let Some(v) = value {
+                            match c {
+                                'e' => out.scripts.push(v),
+                                'f' => out.script_files.push(v),
+                                _ => {}
+                            }
+                        }
+                        have_script_option |= c != 'l';
+                        break;
+                    }
+                    // `-i[SUFFIX]` takes the rest of the cluster as a suffix.
+                    'i' => break,
+                    _ => {}
+                }
+            }
+        }
+    }
+    if !have_script_option && !plain.is_empty() {
+        out.scripts.push(plain.remove(0));
+    }
+    out.inputs = plain;
+    out
+}
+
+/// What a sed script does with files and commands.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct SedScript {
+    /// The file names of its `r`, `R`, `w`, `W` commands and `s///w` flags, as written.
+    pub files: Vec<String>,
+    /// It reads a file (`r`, `R`).
+    pub reads: bool,
+    /// It writes a file (`w`, `W`, or an `s///w` flag).
+    pub writes: bool,
+    /// It runs a command (`e`, or an `s///e` flag).
+    pub runs_command: bool,
+}
+
+impl SedScript {
+    /// Whether the script only reads its input: no file, no command.
+    pub fn read_only(&self) -> bool {
+        !self.reads && !self.writes && !self.runs_command
+    }
+}
+
+/// Reads a sed script's commands. Addresses (`/re/`, `\%re%`), the delimited
+/// parts of `s` and `y`, and the text of `#`, labels and `a`/`i`/`c` are skipped,
+/// so a letter there is not a command. A file name runs to the end of its line.
+pub(crate) fn sed_script(script: &str) -> SedScript {
+    let c: Vec<char> = script.chars().collect();
+    let mut out = SedScript::default();
+    let mut i = 0;
+    while i < c.len() {
+        let ch = c[i];
+        i += 1;
+        match ch {
+            '/' => skip_delimited(&c, &mut i, '/'),
+            '\\' => {
+                if let Some(&d) = c.get(i) {
+                    i += 1;
+                    skip_delimited(&c, &mut i, d);
+                }
+            }
+            'r' | 'R' => {
+                out.reads = true;
+                out.files.push(line_rest(&c, &mut i));
+            }
+            'w' | 'W' => {
+                out.writes = true;
+                out.files.push(line_rest(&c, &mut i));
+            }
+            'e' => {
+                out.runs_command = true;
+                line_rest(&c, &mut i);
+            }
+            's' | 'y' => {
+                let Some(&d) = c.get(i) else { break };
+                i += 1;
+                skip_delimited(&c, &mut i, d);
+                skip_delimited(&c, &mut i, d);
+                if ch == 's' {
+                    // The flags: `w FILE` runs to the end of the line, `e` runs a command.
+                    while let Some(&f) = c.get(i) {
+                        if f == '\n' || f == ';' || f == '}' {
+                            break;
+                        }
+                        i += 1;
+                        match f {
+                            'w' | 'W' => {
+                                out.writes = true;
+                                out.files.push(line_rest(&c, &mut i));
+                            }
+                            'e' => out.runs_command = true,
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            '#' | 'a' | 'i' | 'c' => {
+                line_rest(&c, &mut i);
+            }
+            ':' | 'b' | 't' | 'T' => {
+                while let Some(&f) = c.get(i) {
+                    if f == '\n' || f == ';' || f == '}' {
+                        break;
+                    }
+                    i += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Skips to just past the next unescaped `d`.
+fn skip_delimited(c: &[char], i: &mut usize, d: char) {
+    while let Some(&ch) = c.get(*i) {
+        *i += 1;
+        if ch == '\\' {
+            *i += 1;
+        } else if ch == d {
+            return;
+        }
+    }
+}
+
+/// The text from `i` to the end of the line, trimmed; `i` moves past the newline.
+fn line_rest(c: &[char], i: &mut usize) -> String {
+    let start = *i;
+    while *i < c.len() && c[*i] != '\n' {
+        *i += 1;
+    }
+    let text: String = c[start..*i].iter().collect();
+    *i += 1;
+    text.trim().to_string()
+}
+
 /// The commands guardrails mode runs without asking, and the arguments that
 /// would make each of them write or execute something.
 pub(crate) fn read_only(words: &[String], d: Dialect) -> bool {
@@ -426,7 +619,25 @@ pub(crate) fn read_only(words: &[String], d: Dialect) -> bool {
     let name = if d == Dialect::Posix { name.clone() } else { name.to_ascii_lowercase() };
     match name.as_str() {
         "ls" | "pwd" | "cd" | "cat" | "head" | "tail" | "wc" | "stat" | "du" | "df" | "which" | "echo" | "printf"
-        | "grep" | "cut" | "diff" => true,
+        | "grep" | "cut" | "diff" | "tr" => true,
+        // `sed` writes a file with `-i` or a `w` command, runs a command with `e`,
+        // and reads a file with `r` or `R` (or a script from `-f`, which is not read here).
+        "sed" => {
+            !args
+                .iter()
+                .any(|a| (a.starts_with('-') && !a.starts_with("--") && a.contains('i')) || a.starts_with("--in-place"))
+                && {
+                    let parsed = sed_args(args);
+                    parsed.script_files.is_empty() && parsed.scripts.iter().all(|s| sed_script(s).read_only())
+                }
+        }
+        // `gh api` makes a GET unless it names a method, fields or a body.
+        "gh" => {
+            args.first().is_some_and(|a| a == "api")
+                && !args.iter().any(|a| {
+                    ["-X", "-f", "-F", "--method", "--field", "--raw-field", "--input"].iter().any(|f| a.starts_with(f))
+                })
+        }
         // `file -C` compiles a magic file into the current directory.
         "file" => !has_short(args, 'C') && !has_long(args, "--compile", 5),
         // `sort -o` writes a file; `--compress-program` runs one. Windows'
@@ -503,6 +714,29 @@ pub(crate) fn runs_git(command: &str, d: Dialect) -> bool {
     split(command, d).map_or(true, |segments| {
         segments.iter().any(|s| s.words.first().is_some_and(|w| w.eq_ignore_ascii_case("git")))
     })
+}
+
+#[cfg(test)]
+mod sed_tests {
+    use super::*;
+
+    fn sed_is_read_only(command: &str) -> bool {
+        let words: Vec<String> = split(command, Dialect::Posix).unwrap().remove(0).words;
+        read_only(&words, Dialect::Posix)
+    }
+
+    #[test]
+    fn sed_that_reads_writes_or_runs_is_not_read_only() {
+        assert!(sed_is_read_only("sed -n 1p notes.txt"));
+        assert!(sed_is_read_only("sed 's/\\//x/' notes.txt"));
+        assert!(!sed_is_read_only("sed '1r /var/log/x' notes.txt"));
+        assert!(!sed_is_read_only("sed 'R /var/log/x' notes.txt"));
+        assert!(!sed_is_read_only("sed '1e date' notes.txt"));
+        assert!(!sed_is_read_only("sed -i 's/a/b/' notes.txt"));
+        assert!(!sed_is_read_only("sed 's/a/b/w out.txt' notes.txt"));
+        assert!(!sed_is_read_only("sed -e '1w out' notes.txt"));
+        assert!(!sed_is_read_only("sed -f script.sed notes.txt"));
+    }
 }
 
 #[cfg(test)]

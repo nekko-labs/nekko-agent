@@ -344,7 +344,15 @@ impl Table {
                     Value::Object(o) if o.get("via").is_some_and(Value::is_string) => Value::Object(o.clone()),
                     _ => json!({ "via": "this computer" }),
                 };
-                ctx.turns.pending.approve_by(sid, cid, arg(&args, 2) == &json!(true), by);
+                // "Allow all this session" / "Always allow all" from this computer's
+                // prompt also switch the chat's folder boundary off, before the turn
+                // resumes; the scope is a fourth string argument.
+                let approved = arg(&args, 2) == &json!(true);
+                let allow_all = matches!(arg(&args, 3).as_str(), Some("session" | "always"));
+                if approved && allow_all && ctx.turns.pending.is_waiting(sid, cid) {
+                    ctx.turns.allow_outside_folders(sid);
+                }
+                ctx.turns.pending.approve_by(sid, cid, approved, by);
                 Ok(Value::Null)
             }),
         );
