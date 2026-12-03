@@ -159,6 +159,8 @@ public enum Channels {
         // The Expert monitor and a chat's context gauge (Monitor.swift).
         MonitorChannels.systemStats, MonitorChannels.gpuStats, MonitorChannels.engineStatus, MonitorChannels.contextPreview,
         MonitorChannels.modelUnload,
+        // The composer's suggested next message (#4027).
+        MonitorChannels.chatSuggest,
         artifactRead, previewFetch,
         // The fleet's CI runners through the computer (#3517) and chats' text for search (#3563).
         fleetRunners, "sessions:finderText",
