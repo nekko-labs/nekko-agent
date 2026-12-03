@@ -191,6 +191,11 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// `nekko_net`'s connection settings are global. Tests that change them hold
+    /// this for their whole run, so one test re-allowing the network cannot let
+    /// another reach the real feed (which is published, so a fetch would succeed).
+    static NET: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
     #[test]
     fn hardware_class_nvidia() {
         assert_eq!(hardware_class_of("NVIDIA GeForce RTX 5090"), "nvidia-rtx-5090");
@@ -296,6 +301,7 @@ mod tests {
     async fn fresh_cache_returned_on_refresh() {
         // A cache fetched 1 minute ago is fresh; refresh=true should return it
         // without a network request (the blocked connection proves no fetch happened).
+        let _net = NET.lock().await;
         nekko_net::configure(&json!({ "allOff": false, "blocked": ["benchmarks"] }));
         let dir = std::env::temp_dir().join("nekko-bench-test-fresh-99996");
         let _ = std::fs::remove_dir_all(&dir);
@@ -313,6 +319,7 @@ mod tests {
     async fn stale_cache_causes_fetch_attempt() {
         // A cache fetched 7 hours ago is stale; refresh=true attempts the network.
         // With the connection blocked, the stale cache is returned as the fallback.
+        let _net = NET.lock().await;
         nekko_net::configure(&json!({ "allOff": false, "blocked": ["benchmarks"] }));
         let dir = std::env::temp_dir().join("nekko-bench-test-stale-99997");
         let _ = std::fs::remove_dir_all(&dir);
@@ -330,6 +337,7 @@ mod tests {
     #[tokio::test]
     async fn blocked_connection_returns_fallback() {
         // With the connection blocked, fetch_live must return the snapshot.
+        let _net = NET.lock().await;
         nekko_net::configure(&json!({ "allOff": false, "blocked": ["benchmarks"] }));
         let dir = std::env::temp_dir().join("nekko-bench-test-blocked-99993");
         let _ = std::fs::remove_dir_all(&dir);
