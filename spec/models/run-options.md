@@ -87,10 +87,9 @@ Each row shows one comparable example from the website workload of one run:
 decode tok/s, the time for one website (the run's wall time over its prompts) and
 average GPU watts. The heading names the GPU they were measured on. When the
 machine's GPU was not measured, the nearest measured card's numbers are shown
-and the heading says "Measured on <GPU>, not your GPU". The feed names classes
-without the vendor (`rtx-5090`) while the machine's class carries it
-(`nvidia-rtx-5090`); results are matched with the vendor dropped, picks with it
-(`nvidia-rtx-50`). A way this version cannot run yet shows no numbers.
+and the heading says "Measured on <GPU>, not your GPU". Results and picks are
+matched against the machine's class (`nvidia-rtx-5090`, from `hardwareClassOf`),
+spelled the same way in the feed (picks by prefix, `nvidia-rtx-50`). A way this version cannot run yet shows no numbers.
 
 A way that needs an engine that is not installed (flyx) says "Installs flyx first
 (<size>)", the size read from `engineInstallPreview`, never hard-coded; pressing

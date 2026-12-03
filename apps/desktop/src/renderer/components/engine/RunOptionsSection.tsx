@@ -146,7 +146,7 @@ function OptionRow({
   );
 }
 
-export function RunOptionsSection({ modelKey }: { modelKey: string }) {
+export function RunOptionsSection({ modelKey, onPrimary }: { modelKey: string; onPrimary?: (has: boolean) => void }) {
   const pushToast = useStore((s) => s.pushToast);
   const [options, setOptions] = useState<RunOption[]>([]);
   const [feed, setFeed] = useState<BenchFeed | null>(null);
@@ -181,9 +181,16 @@ export function RunOptionsSection({ modelKey }: { modelKey: string }) {
     return () => { live = false; };
   }, [modelKey]);
 
+  const picked = feed && hardwareClass ? pickedCombos(feed, modelKey, hardwareClass, options) : {};
+  // One filled button: the Recommended way to run, or the Nekko default with no feed.
+  const primaryId = options.find((o) => o.id === picked.recommended && o.runnable)?.id
+    ?? options.find((o) => o.id.endsWith('/llama/mtp'))?.id
+    ?? null;
+  const hasPrimary = options.length > 0 && primaryId != null;
+  useEffect(() => { onPrimary?.(hasPrimary); return () => onPrimary?.(false); }, [hasPrimary, onPrimary]);
+
   if (options.length === 0) return null;
 
-  const picked = feed && hardwareClass ? pickedCombos(feed, modelKey, hardwareClass, options) : {};
   const tagsFor = (opt: RunOption): RunOptionTag[] => {
     const tags: RunOptionTag[] = [];
     if (picked.recommended === opt.id) tags.push('Recommended');
@@ -191,11 +198,6 @@ export function RunOptionsSection({ modelKey }: { modelKey: string }) {
     if (picked.reliable === opt.id) tags.push('Most reliable');
     return tags;
   };
-
-  // One filled button: the Recommended way to run, or the Nekko default with no feed.
-  const primaryId = options.find((o) => o.id === picked.recommended && o.runnable)?.id
-    ?? options.find((o) => o.id.endsWith('/llama/mtp'))?.id
-    ?? null;
 
   // A way this version cannot run yet shows no numbers: they would read as an offer.
   const measuredOf = (opt: RunOption) => (feed && hardwareClass && opt.runnable ? measuredFor(feed, opt.id, hardwareClass) : null);

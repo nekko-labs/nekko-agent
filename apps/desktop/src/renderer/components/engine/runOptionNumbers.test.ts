@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { BenchFeed, BenchResult, RunOption } from '@nekko-agent/shared';
 import { exampleLine, measuredFor, pickedCombos } from './runOptionNumbers.js';
 
-const row = (combo: string, tps: number, wallS: number, watts: number, cls = 'rtx-5090'): BenchResult => ({
+const row = (combo: string, tps: number, wallS: number, watts: number, cls = 'nvidia-rtx-5090'): BenchResult => ({
   combo, workload: 'website', decodeTps: tps, wallS, prompts: 3, avgWatts: watts,
   hardware: { gpu: 'NVIDIA GeForce RTX 5090', class: cls },
 });
@@ -21,7 +21,7 @@ const opt = (engine: RunOption['engine'], drafter: RunOption['drafter']): RunOpt
 const options = [opt('llama', 'mtp'), opt('flyx', 'dspine'), opt('flyx', 'mtp')];
 
 describe('run option numbers', () => {
-  it('reads the website figures for the machine, with the vendor prefix dropped', () => {
+  it('reads the website figures for the machine', () => {
     const m = measuredFor(feed, 'qwen3.8-27b/flyx/dspine', 'nvidia-rtx-5090')!;
     expect(m.exact).toBe(true);
     expect(exampleLine(m)).toBe('about 35 s a website, 397 tok/s, 545 W');

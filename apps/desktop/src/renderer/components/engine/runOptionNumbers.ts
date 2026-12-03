@@ -15,9 +15,6 @@ export interface Measured {
   exact: boolean;
 }
 
-/** The feed names classes without the vendor ("rtx-5090"); the machine's class carries it ("nvidia-rtx-5090"). */
-export const stripVendor = (cls: string) => cls.replace(/^(nvidia|amd|apple|intel)-/, '');
-
 function toMeasured(r: BenchResult, exact: boolean): Measured | null {
   if (r.decodeTps == null) return null;
   return {
@@ -35,7 +32,7 @@ function toMeasured(r: BenchResult, exact: boolean): Measured | null {
  */
 export function measuredFor(feed: BenchFeed, comboId: string, hardwareClass: string): Measured | null {
   const web = (rows: BenchResult[]) => rows.find((r) => r.workload === 'website');
-  const mine = web(resultsFor(feed, comboId, stripVendor(hardwareClass)));
+  const mine = web(resultsFor(feed, comboId, hardwareClass));
   if (mine) return toMeasured(mine, true);
   const other = web(feed.results.filter((r) => r.combo === comboId));
   return other ? toMeasured(other, false) : null;

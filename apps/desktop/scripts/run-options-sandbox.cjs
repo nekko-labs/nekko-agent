@@ -82,6 +82,7 @@ app.whenReady().then(async () => {
           verify(`${at}: Nekko default shows ${Math.round(website(MTP).decodeTps)} tok/s`, (await run(rowText(MTP))).includes(`${Math.round(website(MTP).decodeTps)} tok/s`));
           verify(`${at}: seven ways to run listed`, (await run(`document.querySelectorAll('[data-run-option]').length`)) === 7);
           // Exactly one filled primary button in the Ways to run section, and it is the Recommended row's.
+          verify(`${at}: exactly one filled primary button on the whole model page`, (await run(`document.querySelectorAll('button.btn-primary').length`)) === 1, String(await run(`document.querySelectorAll('button.btn-primary').length`)));
           verify(`${at}: exactly one filled primary button in Ways to run`, (await run(`document.querySelectorAll('[data-run-options] .btn-primary').length`)) === 1);
           verify(`${at}: the primary button is on the Recommended row`, await run(`!!document.querySelector('[data-run-option=${JSON.stringify(DSPINE)}] .btn-primary')`));
           // Tags only where the picks say: Recommended and Fastest on DSpine, Most reliable on llama + MTP, none elsewhere.
@@ -122,7 +123,8 @@ app.whenReady().then(async () => {
     if (!before) {
       verify('4080: label says the numbers are another GPU', (await run(`document.querySelector('[data-run-options-measured]')?.innerText`)) === 'Measured on NVIDIA GeForce RTX 5090, not your GPU');
       verify('4080: picks still tag Recommended on flyx + DSpine and Most reliable on llama + MTP', (await run(rowText(DSPINE))).includes('Recommended') && (await run(rowText(MTP))).includes('Most reliable'));
-      verify('4080: exactly one filled primary button', (await run(`document.querySelectorAll('[data-run-options] .btn-primary').length`)) === 1);
+      verify('4080: exactly one filled primary button on the whole model page', (await run(`document.querySelectorAll('button.btn-primary').length`)) === 1);
+      verify('4080: exactly one filled primary button in Ways to run', (await run(`document.querySelectorAll('[data-run-options] .btn-primary').length`)) === 1);
     }
   } catch (error) { report.errors.push(error.stack || String(error)); }
   if (!before && report.errors.length === 0) report.checks.push('no renderer errors');
