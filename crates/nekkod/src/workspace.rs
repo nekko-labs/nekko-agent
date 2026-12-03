@@ -795,7 +795,13 @@ async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, 
             let refresh = nekko_js::truthy(arg(&args, 0));
             let mut feed = ws.benchmarks.feed(&ws.data_dir, refresh).await;
             // Determine this machine's hardware class from the first GPU.
-            let gpu_name = ctx.machine.gpu_stats().await.and_then(|s| s.devices.into_iter().next()).map(|d| d.name).unwrap_or_default();
+            let gpu_name = ctx
+                .machine
+                .gpu_stats()
+                .await
+                .and_then(|s| s.devices.into_iter().next())
+                .map(|d| d.name)
+                .unwrap_or_default();
             let hardware_class = nekko_workspace::benchmarks::hardware_class_of(&gpu_name);
             if let Some(obj) = feed.as_object_mut() {
                 obj.insert("hardwareClass".into(), serde_json::json!(hardware_class));

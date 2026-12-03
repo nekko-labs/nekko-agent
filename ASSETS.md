@@ -52,6 +52,7 @@ Thank you to everyone who built and maintains these.
 | Docker Engine | Containers inside Linux CI runner VMs, installed from Ubuntu's archive at setup; not bundled. | Ubuntu's docker.io | Apache-2.0 | - | [moby/moby](https://github.com/moby/moby) |
 | uv | Sets up the MLX runtime on Apple silicon and the AirLLM runtime. Downloaded when needed. | 0.12.21 | MIT OR Apache-2.0 | - | [astral-sh/uv](https://github.com/astral-sh/uv) |
 | AirLLM | Runs models bigger than the graphics card, one layer at a time. Downloaded only if you add it. | 4.0.1 | Apache-2.0 | - | [lyogavin/airllm](https://github.com/lyogavin/airllm) |
+| flyx | NVIDIA inference engine for GGUF models on RTX 30 series and newer. Downloaded only if you add it. | 0.2.3 | Apache-2.0 | - | [enwove/flyx](https://github.com/enwove/flyx) |
 | PyTorch | What AirLLM runs on, installed with it (the build for this machine's NVIDIA driver, or the CPU one). | resolved at install | BSD-3-Clause | - | [pytorch.org](https://pytorch.org) |
 | Transformers and Accelerate | What AirLLM loads models with, installed with it. | resolved at install | Apache-2.0 | - | [huggingface/transformers](https://github.com/huggingface/transformers) |
 | bitsandbytes | AirLLM's 4-bit and 8-bit compression on NVIDIA cards, installed with it. | resolved at install | MIT | - | [bitsandbytes-foundation/bitsandbytes](https://github.com/bitsandbytes-foundation/bitsandbytes) |

@@ -56,6 +56,17 @@ describe('Agent apps page rows', () => {
     expect(html).not.toContain('>Install<');
   });
 
+  it('offers the Local model switch only on an installed app that can run a chat', () => {
+    const on = row('opencode', { installed: true, version: '0.9.1' }, { localModel: true });
+    expect(on).toContain('data-agent-local-model');
+    expect(on).toContain('aria-checked="true"');
+    expect(on).toContain('skip Nekko&#x27;s internet checks');
+    expect(row('opencode', { installed: true, version: '0.9.1' }, { localModel: false })).toContain('aria-checked="false"');
+    // Not an app that runs chats here, or not installed: nothing to switch.
+    expect(row('opencode', { installed: true, version: '0.9.1' })).not.toContain('data-agent-local-model');
+    expect(row('opencode', { installed: false }, { localModel: false })).not.toContain('data-agent-local-model');
+  });
+
   it('tags a preview app', () => {
     expect(row('droid', { installed: true, version: '0.1.0' })).toContain('data-agent-preview');
     expect(row('opencode', { installed: true })).not.toContain('data-agent-preview');

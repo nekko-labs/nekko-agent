@@ -289,7 +289,8 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
               <>
                 <h1 id="cw-title">You're all set</h1>
                 <ul className="cw-rows" data-testid="cw-done">
-                  <DoneRow ok title={status?.account?.email ?? ''} detail={testPro ? 'Nekko Cloud Pro (test mode)' : planLabel(status?.account?.plan)} />
+                  <DoneRow ok={!testPro} title={status?.account?.email ?? ''}
+                    detail={testPro ? `${planLabel(status?.account?.plan)} · the Pro checkout was a test` : planLabel(status?.account?.plan)} />
                   {syncOn ? <DoneRow ok title="Sync is on" detail={keyConfirmed || status?.sync.recoveryConfirmed ? 'Recovery key saved' : 'Confirm your recovery key in Settings > Sync'} />
                     : sync?.state === 'join' ? <DoneRow title="Finish adding this computer" detail="In Settings > Sync" />
                       : !canSync ? <DoneRow title="Sync is waiting for Pro" detail="Your chats stay on this computer" />

@@ -116,6 +116,32 @@ async fn notices_are_deduplicated_timestamped_and_survive_turn_end_until_restora
 }
 
 #[tokio::test]
+async fn restoration_names_only_chats_whose_reply_already_ended() {
+    let m = monitor();
+    let told = Arc::new(Mutex::new(Vec::<String>::new()));
+    let t = told.clone();
+    m.on_restored(Arc::new(move |id| lock(&t).push(id)));
+    let (sink, _) = sink();
+    let ended = m.observe("ended", Cancel::default(), sink.clone()).await;
+    let _running = m.observe("running", Cancel::default(), sink.clone()).await;
+    let stopped_cancel = Cancel::default();
+    let stopped = m.observe("stopped", stopped_cancel.clone(), sink).await;
+    assert!(!m.is_offline());
+    lost(&m).await;
+    assert!(m.is_offline());
+    drop(ended);
+    stopped_cancel.cancel();
+    drop(stopped);
+    restored(&m).await;
+    assert!(!m.is_offline());
+    // A running reply carries on in its own request; a stopped one is not continued.
+    assert_eq!(*lock(&told), vec!["ended".to_string()]);
+    lost(&m).await;
+    restored(&m).await;
+    assert_eq!(lock(&told).len(), 1, "told once per outage, never again after it");
+}
+
+#[tokio::test]
 async fn stop_or_a_new_turn_invalidates_old_observers() {
     let m = monitor();
     let (sink, notices) = sink();

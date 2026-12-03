@@ -14,6 +14,7 @@ pub const CUDA_FASTER: &str = "Roughly 15-20% faster";
 pub fn release_pin(runtime: &str) -> (&'static str, &'static str) {
     match runtime {
         "diffusion" => ("leejet/stable-diffusion.cpp", "master-1106-532d2c1"),
+        "flyx" => ("enwove/flyx", "v0.2.3"),
         _ => ("ggml-org/llama.cpp", "b12751"),
     }
 }
@@ -260,6 +261,33 @@ pub fn cuda_support_from(stdout: Option<&str>) -> Option<Value> {
     Some(json!({ "supported": true }))
 }
 
+/// Whether this machine's NVIDIA GPUs meet flyx's requirements: Ampere (compute
+/// cap >= 8.0, RTX 30 series) or newer, with driver >= 580. Parses the same
+/// `nvidia-smi --query-gpu=compute_cap,driver_version` output as
+/// `cuda_support_from`. Returns `Some(true)` only when every device qualifies,
+/// `Some(false)` when at least one fails, and `None` when the output is absent
+/// or unparseable (flyx's own binary check will catch hardware mismatches at
+/// load time).
+pub fn flyx_capable_from(stdout: Option<&str>) -> Option<bool> {
+    let rows: Vec<(f64, f64)> = nekko_js::trim(stdout.unwrap_or(""))
+        .split('\n')
+        .map(|line| line.strip_suffix('\r').unwrap_or(line))
+        .map(|line| line.split(',').map(nekko_js::trim).collect::<Vec<_>>())
+        .filter(|cols| cols.len() >= 2)
+        .map(|cols| {
+            let cap = nekko_js::string_to_number(cols[0]);
+            let driver = nekko_js::string_to_number(cols[1].split('.').next().unwrap_or(""));
+            (cap, driver)
+        })
+        .filter(|(cap, driver)| cap.is_finite() && driver.is_finite() && *cap > 0.0 && *driver > 0.0)
+        .collect();
+    if rows.is_empty() {
+        return None;
+    }
+    // Ampere = compute cap 8.0 (RTX 30 series). Turing (7.5) is not enough.
+    Some(rows.iter().all(|(cap, driver)| *cap >= 8.0 && *driver >= 580.0))
+}
+
 /// The CUDA build, for an NVIDIA machine on a managed build of something
 /// else that can run it (`cudaUpgrade`).
 pub fn cuda_upgrade(
@@ -407,4 +435,28 @@ pub fn match_diffusion_companion(build: &Value, names: &[String]) -> Option<Stri
     (field(build, "backend") == "cuda")
         .then(|| names.iter().find(|n| *n == "cudart-sd-bin-win-cu12-x64.zip").cloned())
         .flatten()
+}
+
+#[cfg(test)]
+mod flyx_tests {
+    use super::*;
+
+    #[test]
+    fn flyx_capable_from_requires_ampere_and_driver_580() {
+        // Ampere (8.6) + driver 580 → capable.
+        assert_eq!(flyx_capable_from(Some("8.6, 580.17")), Some(true));
+        // Ampere (8.0) + driver 580 → capable.
+        assert_eq!(flyx_capable_from(Some("8.0, 580.00")), Some(true));
+        // Turing (7.5) + driver 580 → not capable (compute cap < 8.0).
+        assert_eq!(flyx_capable_from(Some("7.5, 580.00")), Some(false));
+        // Ampere + old driver (575 < 580) → not capable.
+        assert_eq!(flyx_capable_from(Some("8.6, 575.51")), Some(false));
+        // Multiple GPUs: all must qualify.
+        assert_eq!(flyx_capable_from(Some("8.6, 580.00\n8.6, 580.00")), Some(true));
+        assert_eq!(flyx_capable_from(Some("8.6, 580.00\n7.5, 580.00")), Some(false));
+        // No output → None.
+        assert_eq!(flyx_capable_from(None), None);
+        assert_eq!(flyx_capable_from(Some("")), None);
+        assert_eq!(flyx_capable_from(Some("gibberish")), None);
+    }
 }

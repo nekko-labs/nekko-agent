@@ -37,4 +37,21 @@ describe('Agents refresh', () => {
     expect(result.warnings).toEqual([expect.stringContaining('Network error'), expect.stringContaining('Laptop')]);
     expect(result.running).toEqual(['@laptop:chat']);
   });
+
+  it('gives the button back when a source never answers', async () => {
+    vi.useFakeTimers();
+    try {
+      const bridge = fixture();
+      const never = () => new Promise<never>(() => {});
+      bridge.refreshConnectedActivity.mockImplementationOnce(never);
+      bridge.syncNow.mockImplementationOnce(never);
+      const done = refreshAgentData(bridge, async () => {}, 1_000);
+      await vi.advanceTimersByTimeAsync(1_000);
+      const result = await done;
+      expect(result.warnings).toEqual(['Cloud sync is still running and will finish in the background.', 'Connected computers took too long to answer.']);
+      expect(result).toMatchObject({ synced: false, running: ['@laptop:chat'] });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

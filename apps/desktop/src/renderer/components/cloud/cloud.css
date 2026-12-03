@@ -221,7 +221,7 @@
 .cw-card-chip { width: 28px; height: 21px; margin-top: 12px; border-radius: 5px; background: linear-gradient(135deg, color-mix(in srgb, #ffbe5c 70%, #f3e8ee), color-mix(in srgb, #ffbe5c 40%, #190019)); }
 .cw-card-num { margin-top: 12px; font: 500 15px/1 var(--font-mono); letter-spacing: 0.06em; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .cw-card-num-rest { opacity: 0; }
-.cw-paid { margin: 0 auto; width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; color: var(--paper); background: var(--success); animation: cw-pop 0.3s var(--ease-out) both; }
+.cw-paid { margin: 0 auto; width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; color: var(--info-text); background: var(--info-soft); animation: cw-pop 0.3s var(--ease-out) both; }
 .cw-test-chip { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: var(--text-xs); color: var(--info-text); }
 .cw-test-chip::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--info); }
 
@@ -327,6 +327,6 @@
 .recovery-key { display: grid; grid-template-columns: repeat(4, auto); justify-content: center; gap: 8px 12px; padding: 16px; border-radius: 14px; background: var(--surface-2); }
 .recovery-key span { font: 600 15px/1.2 var(--font-mono); letter-spacing: 0.06em; color: var(--ink); }
 .fingerprint { font: 600 18px/1.2 var(--font-mono); letter-spacing: 0.12em; color: var(--ink); text-align: center; }
-/* Settings > Sync on quiet surfaces: the drawing and rows separated by space, no box or rule. */
+/* Settings > Nekko Cloud on quiet surfaces: the drawing and rows separated by space, no box or rule. */
 .sync-card-hero { position: relative; padding: 12px 8px 16px; }
 .sync-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: var(--q-row); padding: 8px 0; }

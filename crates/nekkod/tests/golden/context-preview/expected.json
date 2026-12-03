@@ -6,7 +6,7 @@
         "source": "system",
         "label": "System prompt",
         "origin": "Nekko Agent",
-        "tokens": 4567,
+        "tokens": 4777,
         "pinned": false,
         "included": true,
         "preview": "You are Nekko, the assistant inside Nekko Agent, a local-first coding and cowork app. You unify chat, cowork, and code: you hold normal conversations, help with…"
@@ -72,7 +72,7 @@
         "preview": "Only for w1."
       }
     ],
-    "totalTokens": 4609,
+    "totalTokens": 4819,
     "contextWindow": 1000000
   },
   {
@@ -82,7 +82,7 @@
         "source": "system",
         "label": "System prompt",
         "origin": "Nekko Agent",
-        "tokens": 4567,
+        "tokens": 4777,
         "pinned": false,
         "included": true,
         "preview": "You are Nekko, the assistant inside Nekko Agent, a local-first coding and cowork app. You unify chat, cowork, and code: you hold normal conversations, help with…"
@@ -128,7 +128,7 @@
         "preview": "Only for w1."
       }
     ],
-    "totalTokens": 4604,
+    "totalTokens": 4814,
     "contextWindow": 400000
   },
   {
@@ -138,7 +138,7 @@
         "source": "system",
         "label": "System prompt",
         "origin": "Nekko Agent",
-        "tokens": 4538,
+        "tokens": 4748,
         "pinned": false,
         "included": true,
         "preview": "You are Nekko, the assistant inside Nekko Agent, a local-first coding and cowork app. You unify chat, cowork, and code: you hold normal conversations, help with…"
@@ -154,7 +154,7 @@
         "preview": "Ship every change as a PR."
       }
     ],
-    "totalTokens": 4545,
+    "totalTokens": 4755,
     "contextWindow": 128000
   },
   {
@@ -164,7 +164,7 @@
         "source": "system",
         "label": "System prompt",
         "origin": "Nekko Agent",
-        "tokens": 4567,
+        "tokens": 4777,
         "pinned": false,
         "included": true,
         "preview": "You are Nekko, the assistant inside Nekko Agent, a local-first coding and cowork app. You unify chat, cowork, and code: you hold normal conversations, help with…"
@@ -190,7 +190,7 @@
         "preview": "Ship every change as a PR."
       }
     ],
-    "totalTokens": 4580,
+    "totalTokens": 4790,
     "contextWindow": 128000
   }
 ]

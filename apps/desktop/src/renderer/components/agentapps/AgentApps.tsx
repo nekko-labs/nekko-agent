@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AGENT_APPS, type AgentAppDef, type AppConfigAction, type AppConfigStatus } from '@nekko-agent/shared';
+import { AGENT_APPS, acpAgentProvider, acpProviderId, type AgentAppDef, type AppConfigAction, type AppConfigStatus } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
-import { Group, Row } from '../primitives/index.js';
+import { Group, Row, Toggle } from '../primitives/index.js';
 import { AppConfigDialog, fileName } from '../appconfig/AppConfigDialog.js';
 import { AgentAppMark } from './AgentAppMark.js';
 import { agentAppRowPlan, type AgentAppRowPlan } from './agentAppRows.js';
@@ -34,6 +34,17 @@ export function AgentApps() {
   const runInNekkoTerminal = useStore((s) => s.runInNekkoTerminal);
   const openAddProvider = useStore((s) => s.openAddProvider);
   const pushToast = useStore((s) => s.pushToast);
+  const providers = useStore((s) => s.providers);
+  const refreshProviders = useStore((s) => s.refreshProviders);
+  // The apps that can run a chat here (over ACP), installed: only they get the Local model switch.
+  const [chatApps, setChatApps] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    // A host without it (an older daemon) only loses the switch.
+    Promise.resolve().then(() => window.nekko.acpApps()).then(
+      (apps) => setChatApps(new Set(apps.filter((a) => a.installed).map((a) => a.id))),
+      () => setChatApps(new Set()),
+    );
+  }, [found]);
   const [installing, setInstalling] = useState<string | null>(null);
   const [openIn, setOpenIn] = useState<OpenIn>(null);
   const [writers, setWriters] = useState<Record<string, AppConfigStatus | false>>({});
@@ -82,6 +93,19 @@ export function AgentApps() {
     });
   };
 
+  const localModelOf = (app: AgentAppDef) => providers.find((p) => p.id === acpProviderId(app.id))?.acpAgent?.localModel === true;
+  // Saved on the app's chat provider (made here if the app has none yet), so nekkod leaves its chats out of the internet checks.
+  const setLocalModel = async (app: AgentAppDef, on: boolean) => {
+    const base = providers.find((p) => p.id === acpProviderId(app.id)) ?? acpAgentProvider(app);
+    const { localModel: _old, ...acp } = base.acpAgent ?? { appId: app.id };
+    try {
+      await window.nekko.saveProvider({ ...base, acpAgent: { ...acp, appId: app.id, ...(on ? { localModel: true } : {}) } });
+      await refreshProviders();
+    } catch (e) {
+      pushToast('error', `Could not save: ${String(e)}`);
+    }
+  };
+
   const rows = AGENT_APPS.map((app) => ({
     app,
     plan: agentAppRowPlan(app, found?.[app.id], {
@@ -111,6 +135,8 @@ export function AgentApps() {
             onOpen={(withModels) => open(app, withModels)}
             onClaudeSetup={() => openAddProvider('claude-code')}
             onUseModels={(action) => setDialog({ app, action })}
+            localModel={chatApps.has(app.id) ? localModelOf(app) : null}
+            onLocalModel={(on) => void setLocalModel(app, on)}
           />
         ))}
       </Group>
@@ -131,8 +157,8 @@ export function AgentApps() {
 
 /** One app: what is true of it now on the row, what can be done on its trailing actions. */
 export function AgentAppRow({
-  app, plan, status = null, installOpen = false,
-  onToggleInstall = () => {}, onCopy = () => {}, onInstall = () => {}, onOpen = () => {}, onClaudeSetup = () => {}, onUseModels = () => {},
+  app, plan, status = null, installOpen = false, localModel = null,
+  onToggleInstall = () => {}, onCopy = () => {}, onInstall = () => {}, onOpen = () => {}, onClaudeSetup = () => {}, onUseModels = () => {}, onLocalModel = () => {},
 }: {
   app: AgentAppDef;
   plan: AgentAppRowPlan;
@@ -144,6 +170,9 @@ export function AgentAppRow({
   onOpen?: (withModels: boolean) => void;
   onClaudeSetup?: () => void;
   onUseModels?: (action: AppConfigAction) => void;
+  /** Whether its chats run on a local model; null where the app can't run a chat here. */
+  localModel?: boolean | null;
+  onLocalModel?: (on: boolean) => void;
 }) {
   const applied = !!status?.applied['use-nekko'];
   const detail = plan.state === 'checking' ? 'Checking…'
@@ -177,6 +206,13 @@ export function AgentAppRow({
           )}
           {plan.models === 'writer' && applied && (
             <button type="button" className={action} onClick={() => onUseModels('undo:use-nekko')}>Undo</button>
+          )}
+          {localModel !== null && plan.state === 'installed' && (
+            <span className="flex items-center gap-2 px-2 text-xs text-ink-soft" data-agent-local-model
+              title={`On: ${app.name} runs on a model on this computer or network, so its chats skip Nekko's internet checks and connection notices.`}>
+              Local model
+              <Toggle value={localModel} onChange={onLocalModel} label={`${app.name} runs on a local model`} />
+            </span>
           )}
         </span>
       </div>

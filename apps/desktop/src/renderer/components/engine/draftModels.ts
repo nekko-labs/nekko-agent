@@ -37,10 +37,20 @@ export function dflash2DraftName(model: LocalModel): string | undefined {
   return model.architecture === 'dflash' && GGUF_HEAD.test(model.name) ? model.name : undefined;
 }
 
+/** A DSpine drafter folder (safetensors, `draft` modality) made for this GGUF target: a Qwen-family file with the block count it was trained against (a conversion that kept the MTP layer counts one more). */
+function dspineFits(target: LocalModel, draft: LocalModel): boolean {
+  if ((target.format ?? 'gguf') !== 'gguf' || target.readable === false || draft.draftTargetLayers === undefined) return false;
+  if (!['qwen35', 'qwen3', 'qwen4exp'].includes(target.architecture ?? '')) return false;
+  const blocks = (target.layers ?? 0) - (target.mtpLayers ?? 0);
+  return target.layers === draft.draftTargetLayers || blocks === draft.draftTargetLayers;
+}
+
 export function draftModelCandidates(target: LocalModel, models: LocalModel[]): LocalModel[] {
   const stock = isStockDflash2Target(target);
   const format = target.format ?? 'gguf';
   return models.filter((draft) => {
+    // flyx reads a DSpine folder beside a GGUF it was made for, and nothing else does.
+    if (draft.format === 'safetensors' && draft.modality === 'draft') return draft.id !== target.id && dspineFits(target, draft);
     if (draft.id === target.id || (draft.format ?? 'gguf') !== format) return false;
     // A head is bound to one target. Never admit it through the ordinary-draft heuristic.
     if (/dflash/i.test(draft.architecture ?? '') || (format === 'mlx' && draft.modality === 'draft')) {
