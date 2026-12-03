@@ -101,21 +101,23 @@ final class LiveRelayTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Hello from your computer."].waitForExistence(timeout: computerWait), "the reply streamed in")
         attach(app, "\(theme)-4-reply")
 
-        // + sits inside the message box and offers another agent or a terminal, as on the desktop.
-        // A Menu's label has no hit point for XCTest (the tap failed scrolling it into view,
-        // run 40562362238), so tap its centre, as the chats view menu.
+        // + sits inside the message box and starts with the desktop's create rows (Agent, Photo,
+        // Video, Terminal, #4030). A Menu's label has no hit point for XCTest (the tap failed
+        // scrolling it into view, run 40562362238), so tap its centre, as the chats view menu.
         let plus = app.buttons["composer.add"]
         XCTAssertTrue(waitForFrame(plus, in: app, 10), "the + button never got a frame")
-        let newAgent = app.buttons["New agent"]
+        let newAgent = app.buttons["composer.newAgent"]
         for _ in 0..<3 where !newAgent.exists {
             plus.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             _ = newAgent.waitForExistence(timeout: 5)
         }
         XCTAssertTrue(newAgent.exists, "the + menu opens")
-        XCTAssertTrue(app.buttons["Terminal"].exists, "the + menu offers a terminal")
+        XCTAssertTrue(app.buttons["composer.newPhoto"].exists, "the + menu offers a photo chat")
+        XCTAssertTrue(app.buttons["composer.newVideo"].exists, "the + menu offers a video chat")
+        XCTAssertTrue(app.buttons["composer.terminal"].exists, "the + menu offers a terminal")
         attach(app, "\(theme)-4b-plus-menu")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
-        XCTAssertTrue(waitGone(app.buttons["New agent"], busyWait), "the + menu closes")
+        XCTAssertTrue(waitGone(app.buttons["composer.newAgent"], busyWait), "the + menu closes")
 
         let message = app.input("chat.message")
         XCTAssertTrue(message.waitForExistence(timeout: 10))
@@ -382,7 +384,9 @@ final class LiveRelayTests: XCTestCase {
         // A user bubble reads as one element, "You: …".
         let sent = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "You: written while offline"))
         XCTAssertTrue(sent.firstMatch.waitForExistence(timeout: computerWait))
-        let replies = app.staticTexts.matching(NSPredicate(format: "label == %@", "Hello from your computer."))
+        // The transcript's replies only: after a reply the empty box's placeholder is the suggested next
+        // message (#4027), and the fake model suggests the same words.
+        let replies = app.staticTexts.matching(NSPredicate(format: "label == %@ AND identifier != %@", "Hello from your computer.", "chat.message"))
         let answered = expectation(for: NSPredicate(format: "count == 2"), evaluatedWith: replies)
         wait(for: [answered], timeout: computerWait)
         sleep(2)

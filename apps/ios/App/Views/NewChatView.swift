@@ -540,7 +540,8 @@ struct NewChatView: View {
             }
             .font(.footnote.weight(.medium)).lineLimit(1).truncationMode(.middle)
             .foregroundStyle(parts == nil ? palette.inkSoft : palette.ink)
-            .padding(.horizontal, 4).frame(minHeight: 44).contentShape(Rectangle())
+            // Squeezed, the computer's name has priority: the model shortens but stays a 44 pt-wide target.
+            .padding(.horizontal, 4).frame(minWidth: 64, minHeight: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(parts.map { "\($0.name) · \($0.provider)" } ?? String(localized: "Choose a model"))
