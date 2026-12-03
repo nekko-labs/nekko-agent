@@ -323,6 +323,20 @@ export interface ConnectivityNotice {
   content: string;
 }
 
+/** The origin of an imported chat. Identifiers and times only, never credentials. */
+export interface ImportedSource {
+  provider: string;
+  /** The source account, when the export names one. */
+  account?: string;
+  /** The chat's id in the source. */
+  externalId: string;
+  /** The export format the parser read, e.g. `grok-export-2026-11`. */
+  format: string;
+  /** One import run: undo removes a batch. */
+  batchId: string;
+  importedAt: number;
+}
+
 export interface Session {
   connectivityNotices?: ConnectivityNotice[];
   id: string;
@@ -509,6 +523,12 @@ export interface Session {
   incognito?: boolean;
   /** Keep this chat out of Nekko Cloud sync (it stays on this computer). Unset or false: it syncs. */
   syncOff?: boolean;
+  /**
+   * Where this chat came from, when it was brought in from another provider's export. Imported
+   * chats are read-only history: nothing can be sent to them and they are never archived for the
+   * user. Unset on chats made here.
+   */
+  imported?: ImportedSource;
   /**
    * The computer this chat belongs to, when it is another computer's chat synced here through
    * Nekko Cloud (#3143, decision 0112): a read-only copy, carried on only there or as a fork.

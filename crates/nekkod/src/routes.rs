@@ -1309,6 +1309,10 @@ const SESSION_CHANNELS: &[&str] = &[
     "sessions:clearHistory",
     "sessions:historyUsage",
     "sessions:purgeArchived",
+    "sessions:previewImport",
+    "sessions:import",
+    "sessions:undoImport",
+    "sessions:importBatches",
     "session:get",
     "session:blob",
     "session:page",
@@ -1430,6 +1434,10 @@ async fn session_op(
                 Ok(json!({ "bytes": bytes, "count": count }))
             }
             "sessions:purgeArchived" => store.purge_archived(delete_log).map(|n| json!(n)),
+            "sessions:previewImport" => crate::import::preview(&store, arg(&args, 0)),
+            "sessions:import" => crate::import::import(&store, arg(&args, 0)),
+            "sessions:undoImport" => crate::import::undo(&store, id, delete_log),
+            "sessions:importBatches" => Ok(crate::import::batches(&store)),
             // `session:get(id, { pictures: 'refs' })`: the window's opt-in to keep
             // `nekko-blob:` references where pictures are (decision 0072, `session:blob`).
             // Every other caller, the phones, CLI and MCP included, gets data URLs as ever.
