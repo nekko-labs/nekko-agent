@@ -25,6 +25,6 @@ Option 2. A Claude Agent provider may carry `claudeCode.account`; nekkod maps a 
 ## Consequences
 
 - The "never sets `CLAUDE_CONFIG_DIR`" rule in the harness design is replaced by "sets it only to a named account's folder". The module docs in `crates/nekko-harness` and `crates/nekkod/src/harness.rs` say so.
-- A Claude Code session lives in one account's folder, so a chat that switches account starts a new Claude Code session (`claudeCodeAccount` is saved beside `claudeCodeSessionId`); Nekko's transcript keeps the history, Claude Code on the new account does not see it.
+- A Claude Code session lives in one account's folder, so a chat that switches account starts a new Claude Code session (`claudeCodeAccount` is saved beside `claudeCodeSessionId`); Nekko's transcript keeps the history, Claude Code on the new account does not see it. (Since [0143](0143-a-new-claude-code-session-gets-the-chats-history-behind-context-note.md), where the policy enables `context_note`, the new session's first message carries the chat's latest turns.)
 - Whether one person may hold several Pro or Max plans to add up limits is Anthropic's call, not a technical one. The docs page (`docs/accounts.md`) marks it "ask Anthropic first"; if Anthropic says no, nothing in Nekko encourages it (no failover, no pooled usage view), and named accounts remain right for separate people or organizations.
 - Not yet verified against two live signed-in Claude Code accounts, including macOS, where Claude Code keeps each folder's login in its own keychain entry (CL8).

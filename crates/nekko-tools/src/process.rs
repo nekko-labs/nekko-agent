@@ -203,6 +203,7 @@ impl Processes {
             exit: None,
             ended_at: None,
         };
+        crate::owners::note_chat(info.pid, Some(req.session_id), None);
         let id = info.id.clone();
         let label = info.name.clone().unwrap_or_else(|| id.clone());
         let (session, workspace) = (req.session_id.to_string(), req.workspace_id.map(str::to_string));

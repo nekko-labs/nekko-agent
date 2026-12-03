@@ -3,6 +3,7 @@ import { providerSetupDefaults, type ProviderSetupKind } from './providerPresets
 import { useStore } from '../../store.js';
 import { AddProvider } from './AddProvider.js';
 import { ProviderChoices, SetupIllustration } from './ProviderChoices.js';
+import { ImportOffer } from '../ImportChatsSection.js';
 
 export function FirstProviderSetup() {
   const [kind, setKind] = useState<ProviderSetupKind>();
@@ -34,6 +35,7 @@ export function FirstProviderSetup() {
     <div key={connected ? 'done' : kind ?? 'choose'} className="provider-step">
       {connected ? <div className="card p-6 text-center">
         <p className="mb-4 text-sm text-ink-soft">You’re in control: your conversation is only sent when you send a message.</p>
+        {kind && <ImportOffer kind={kind} before={() => useStore.getState().refreshProviders()} />}
         {error && <p role="alert">{error}</p>}
         <button className="btn btn-primary" disabled={busy} onClick={finish}>{busy ? 'Opening…' : 'Continue to my agent'}</button>
       </div> : kind ? <>

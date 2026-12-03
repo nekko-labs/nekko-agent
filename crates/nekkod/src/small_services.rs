@@ -286,6 +286,7 @@ pub const WIPE_OWNED: &[&str] = &[
     "skills.json",
     "skill-sources.json",
     "vaizer.json",
+    "benchmarks.json",
     "usage.jsonl",
     "replies.jsonl",
     "quota-history.jsonl",

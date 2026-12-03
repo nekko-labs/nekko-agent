@@ -28,6 +28,7 @@ Philip asked (2026-11-02) that the two phone apps do the same things, for what e
 | Counts at a glance | Home Screen and Lock Screen widgets | Home Screen widget |
 | One-tap status | Control Center control | Quick Settings tile |
 | Open a new chat from the icon | Home Screen quick action | Launcher shortcut |
+| A seasonal theme's limited app icon (Spooky, Winter) | Alternate icon (`setAlternateIconName`) | Launcher activity alias |
 | Send text from another app | Share extension | Share target |
 | Find computers nearby | Bonjour (`NWBrowser`) | Network Service Discovery (`NsdManager`) |
 | Device-held signing key | Secure Enclave | Android Keystore |

@@ -143,6 +143,37 @@ async fn machine_channels_are_served_without_a_backend() {
     let (status, gone) = post(d.port, "simulators:shutdown", json!(["no-such-device"])).await;
     assert_ne!(status, 200, "{gone}");
 
+    // What Nekko runs (#4008): the daemon is the service; a terminal the user
+    // opened is listed as that terminal, with its shell; Stop ends it; a
+    // process Nekko did not start is refused. (A chat's terminal needs a saved
+    // chat; build() is unit-tested for chats.)
+    let (status, listed) = post(d.port, "processes:list", json!([])).await;
+    assert_eq!(status, 200, "{listed}");
+    let service = &listed["view"]["service"];
+    assert!(service["count"].as_u64().unwrap_or(0) >= 1 && service["bytes"].as_u64().unwrap_or(0) > 0, "{listed}");
+    assert!(listed["view"].get("window").is_none(), "no window outside the desktop app: {listed}");
+    let (status, term) = post(d.port, "terminal:create", json!([{ "cols": 80, "rows": 24 }])).await;
+    assert_eq!(status, 200, "{term}");
+    let mut chat = Value::Null;
+    for _ in 0..40 {
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        let (_, listed) = post(d.port, "processes:list", json!([])).await;
+        if let Some(g) = listed["view"]["groups"]
+            .as_array()
+            .and_then(|g| g.iter().find(|g| g["owner"]["kind"] == "terminal" && g["owner"]["id"] == term["id"]))
+        {
+            chat = g.clone();
+            break;
+        }
+    }
+    let shell = chat["processes"].as_array().and_then(|p| p.iter().find(|r| r["root"] == json!(true))).cloned();
+    let shell = shell.unwrap_or_else(|| panic!("the terminal's shell is listed under it: {chat}"));
+    let (status, stopped) = post(d.port, "processes:stop", json!([{ "pid": shell["pid"] }])).await;
+    assert_eq!(status, 200, "{stopped}");
+    assert_eq!(stopped["ok"], json!(true), "{stopped}");
+    let (status, refused) = post(d.port, "processes:stop", json!([{ "pid": std::process::id() }])).await;
+    assert_ne!(status, 200, "the test itself is not Nekko's to stop: {refused}");
+
     // Served pages (#2824): a list, each an address on this computer. The app
     // that started the daemon (here, this test) is never one of them, even
     // while it serves a page.

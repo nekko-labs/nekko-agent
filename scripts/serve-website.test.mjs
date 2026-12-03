@@ -518,8 +518,8 @@ test('pricing page: no price until Nekko Cloud sells plans to everyone (#2724, #
   const ctx = { window: {}, Intl, Promise };
   runInNewContext(read('pricing.js'), ctx);
   const { price, pro, load } = ctx.window.NekkoPricing;
-  assert.equal(price({ amount: 1200, currency: 'usd', interval: 'month' }), '$12 a month');
-  assert.equal(price({ amount: 1250, currency: 'usd', interval: 'month' }), '$12.50 a month');
+  assert.equal(price({ amount: 900, currency: 'usd', interval: 'month' }), '$9 a month');
+  assert.equal(price({ amount: 950, currency: 'usd', interval: 'month' }), '$9.50 a month');
   assert.match(price({ amount: 1800, currency: 'jpy', interval: 'month' }), /1,800 a month$/);
   assert.equal(pro({ plans: [{ id: 'team', amount: 1 }] }), null);
 
@@ -534,8 +534,8 @@ test('pricing page: no price until Nekko Cloud sells plans to everyone (#2724, #
   assert.equal(await load(down, () => Promise.reject(new Error('offline'))), false);
   assert.equal(down.n['[data-not-yet]'].hidden, false);
   const on = page();
-  const plans = { plans: [{ id: 'pro', amount: 1200, currency: 'usd', interval: 'month' }] };
+  const plans = { plans: [{ id: 'pro', amount: 900, currency: 'usd', interval: 'month' }] };
   assert.equal(await load(on, billing(() => Promise.resolve({ ok: true, json: () => Promise.resolve(plans) }))), true);
   assert.equal(on.n['[data-not-yet]'].hidden, true);
-  assert.equal(on.n['[data-pro-price]'].textContent, '$12 a month');
+  assert.equal(on.n['[data-pro-price]'].textContent, '$9 a month');
 });

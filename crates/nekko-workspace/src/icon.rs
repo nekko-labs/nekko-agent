@@ -7,7 +7,10 @@
 
 use crate::files::{base64, has_signature, image_mime};
 use serde_json::{Value, json};
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use std::time::Instant;
 
 /// Where a project's icon is looked for, in order, relative to its folder.
 /// The repo's own explicit icon first, then the places web, desktop and phone
@@ -63,11 +66,7 @@ const FRESH: std::time::Duration = std::time::Duration::from_secs(120);
 /// [`project_icon`], answered from memory for a couple of minutes, so every
 /// chat in the same repository shares one read of its icon.
 pub fn cached_project_icon(root: &Path) -> Value {
-    use std::collections::HashMap;
-    use std::sync::{Mutex, OnceLock};
-    use std::time::Instant;
-    static CACHE: OnceLock<Mutex<HashMap<std::path::PathBuf, (Instant, Value)>>> = OnceLock::new();
-    let cache = CACHE.get_or_init(Default::default);
+    let cache = icon_cache();
     if let Some((at, icon)) = cache.lock().ok().and_then(|c| c.get(root).cloned())
         && at.elapsed() < FRESH
     {
@@ -78,6 +77,18 @@ pub fn cached_project_icon(root: &Path) -> Value {
         c.insert(root.to_path_buf(), (Instant::now(), icon.clone()));
     }
     icon
+}
+
+fn icon_cache() -> &'static Mutex<HashMap<PathBuf, (Instant, Value)>> {
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, (Instant, Value)>>> = OnceLock::new();
+    CACHE.get_or_init(Default::default)
+}
+
+/// An explicit local publish changed this checkout's answer.
+pub fn invalidate_project_icon(root: &Path) {
+    if let Ok(mut cache) = icon_cache().lock() {
+        cache.retain(|path, _| path != root && path.canonicalize().ok().as_deref() != Some(root));
+    }
 }
 
 /// A raster icon above this is skipped: an avatar needs a few kilobytes.

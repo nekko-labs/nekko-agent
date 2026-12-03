@@ -24,7 +24,7 @@ import { StatusIcon, WorkspaceCard, agentStatusOfLane, chatRenameTitle, type Age
 import { GroupActivity } from '../components/GroupActivity.js';
 import { ChatFinder } from '../components/ChatFinder.js';
 import { ArchiveIcon, CheckIcon, CopyIcon, PinIcon, PlusIcon, SearchIcon, SlidersIcon, TerminalIcon } from '../icons.js';
-import { FolderOpenIcon, GfBotsIcon, GfImageIcon, GfTerminalIcon } from '../gentleface-icons.js';
+import { FolderOpenIcon, GfBotsIcon, GfImageIcon, GfRefreshIcon, GfTerminalIcon } from '../gentleface-icons.js';
 import { SlideToggle, type SlideOption } from '../components/library/SlideToggle.js';
 import { SHORTCUTS } from '../shortcuts.js';
 import { ARCHIVE_ROW_ATTR, LEAVES_WHEN_EMPTY_ATTR, archiveWithExit, findArchiveRow } from '../archiveExit.js';
@@ -37,6 +37,7 @@ import { claimDragOver, dragOverClaimed, leftGroup, moveGroupBefore } from './gr
 import { byPanelOrder, placeBeside, placeInPanelOrder, readPanelOrder, savePanelOrder, type DropSide } from './panelOrder.js';
 import { dropAtY, dropSpace, type CardSlot, type DropAt } from './cardDragPreview.js';
 import { AgentPanelViewMenu } from '../components/AgentPanelViewMenu.js';
+import { refreshAgentData } from './refreshAgentData.js';
 import { AGENT_DRAG_TYPE, endAgentDrag, isAgentDrag, startAgentDrag, useAgentDrag } from '../agentDrag.js';
 import { assignChatGroupPlan, buildChatGroupIndex, chatGroupColorValue, chatGroupLabel, clusterByChatGroup, createChatGroup, deleteChatGroupPlan, emptyChatGroups, pageChatGroupClusters, renameChatGroupPlan, saveChatGroups, type ChatGroup, type ChatGroupCluster, type ChatGroupColor } from './chatGroups.js';
 import { freshSessionPrs, prefetchSessionPrs } from './prefetchSessionPrs.js';
@@ -526,6 +527,27 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
       return m;
     })).catch(() => {});
   }, []);
+  const [refreshing, setRefreshing] = useState(false);
+  const refreshInFlight = useRef(false);
+  const refresh = async () => {
+    if (refreshInFlight.current) return;
+    refreshInFlight.current = true;
+    setRefreshing(true);
+    const { refreshSessions, pushToast } = useStore.getState();
+    try {
+      const { warnings, running, pending, synced } = await refreshAgentData(window.nekko, refreshSessions);
+      setStatuses((prev) => {
+        const next = new Map(prev);
+        for (const id of running) if (!next.has(id)) next.set(id, 'working');
+        for (const id of pending) next.set(id, 'input');
+        return next;
+      });
+      pushToast(warnings.length ? 'error' : 'success', warnings.join(' ') || (synced ? 'Sync checked. Agent activity refreshed.' : 'Agent activity refreshed. Cloud sync is not active.'));
+    } finally {
+      refreshInFlight.current = false;
+      setRefreshing(false);
+    }
+  };
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 60_000);
@@ -1184,6 +1206,17 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
         {/* Show/hide at the left, the panel's own actions at the right. */}
         <AgentPanelControls show onToggle={() => onClosePanel?.()} />
         <div className="relative flex shrink-0 items-center gap-0.5" ref={newMenuRef}>
+          {shows === 'agents' && <button
+            type="button"
+            className="agent-panel-view btn btn-ghost px-2 py-1 text-ink-faint hover:text-ink"
+            aria-label="Refresh sync and agent activity"
+            title={refreshing ? 'Refreshing…' : 'Refresh sync and agent activity'}
+            disabled={refreshing}
+            aria-busy={refreshing}
+            onClick={() => void refresh()}
+          >
+            <GfRefreshIcon className="h-4 w-4" />
+          </button>}
           {/* Group, sort and show apply to the agent cards only. */}
           {shows === 'agents' && <button
             ref={viewButtonRef}

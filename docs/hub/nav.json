@@ -52,6 +52,12 @@
           "description": "Control AI agent context and persistent memory, understand approvals and sandbox boundaries, and recover from tool loops or interrupted work."
         },
         {
+          "slug": "import-chats",
+          "title": "Import chats",
+          "source": "docs/import-chats.md",
+          "description": "Bring your chat history and Claude's saved memory in from a Grok, ChatGPT or Claude data export, as read-only chats kept on this computer, with undo."
+        },
+        {
           "slug": "chat-progress",
           "title": "Verification and PR progress",
           "source": "docs/chat-progress.md",

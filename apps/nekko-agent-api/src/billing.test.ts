@@ -15,6 +15,10 @@ let calls: { method: string; path: string; body: string; idem?: string }[];
 /** What the fake Stripe answers for the customer's subscriptions; DELETE /v1/customers fails when set. */
 let subs: { status: string; items: { data: { price: { id: string } }[] } }[];
 let deleteFails: boolean;
+/** Stripe's Promotion Codes, made up for the tests. */
+let promos: Record<string, unknown>[];
+const TERMS = { trialDays: 3, linkBase: "https://links.test/go/", referral: { enabled: true, prefix: "r-", referredTrialDays: 5, referrerCreditMonths: 1, capPerYear: 4 } };
+const promo = (over: Record<string, unknown> = {}) => ({ id: "promo_1", code: "TEST-CODE", active: true, expires_at: null, max_redemptions: null, times_redeemed: 0, metadata: {}, coupon: { name: "Test offer", valid: true, percent_off: 7, duration: "repeating", duration_in_months: 2 }, ...over });
 let customers: number;
 
 const fakeFetch: typeof fetch = async (input, init) => {
@@ -26,8 +30,9 @@ const fakeFetch: typeof fetch = async (input, init) => {
   if (method === "POST" && url.pathname === "/v1/customers") return json(200, { id: `cus_${++customers}` });
   if (method === "POST" && url.pathname === "/v1/checkout/sessions") return json(200, { url: "https://checkout.stripe.com/c/1" });
   if (method === "POST" && url.pathname === "/v1/billing_portal/sessions") return json(200, { url: "https://billing.stripe.com/p/1" });
-  if (method === "GET" && url.pathname === "/v1/prices/price_pro") return json(200, { unit_amount: 2000, currency: "usd", recurring: { interval: "month" } });
-  if (method === "GET" && url.pathname === "/v1/prices/price_pro_year") return json(200, { unit_amount: 18000, currency: "usd", recurring: { interval: "year" } });
+  if (method === "GET" && url.pathname === "/v1/prices/price_pro") return json(200, { unit_amount: 999, currency: "usd", recurring: { interval: "month" } });
+  if (method === "GET" && url.pathname === "/v1/prices/price_pro_year") return json(200, { unit_amount: 9990, currency: "usd", recurring: { interval: "year" } });
+  if (method === "GET" && url.pathname === "/v1/promotion_codes") return json(200, { data: promos.filter((x) => x.code.toLowerCase() === url.searchParams.get("code")) });
   if (method === "GET" && url.pathname === "/v1/subscriptions") return json(200, { data: subs });
   if (method === "DELETE" && url.pathname.startsWith("/v1/customers/")) return deleteFails ? json(500, { error: { message: "down" } }) : json(200, { deleted: true });
   return json(404, { error: { message: "no route" } });
@@ -36,7 +41,7 @@ const fakeFetch: typeof fetch = async (input, init) => {
 function start(withStripe = true) {
   app = buildServer({
     db, allowedOrigins: [], publicUrl: "https://api.test",
-    stripe: withStripe ? new Stripe({ secretKey: "sk_test", webhookSecret: WHSEC, prices: { pro: "price_pro" }, yearly: { pro: "price_pro_year" }, fetch: fakeFetch }) : undefined,
+    stripe: withStripe ? new Stripe({ secretKey: "sk_test", webhookSecret: WHSEC, prices: { pro: "price_pro" }, yearly: { pro: "price_pro_year" }, settings: TERMS, fetch: fakeFetch }) : undefined,
   });
 }
 
@@ -46,6 +51,7 @@ beforeEach(async () => {
   calls = [];
   subs = [];
   deleteFails = false;
+  promos = [];
   customers = 0;
   start();
 });
@@ -73,7 +79,7 @@ describe("feature switches", () => {
   it("start off for everyone, team accounts included", async () => {
     const philip = await user("Philip@NekkoLabs.com");
     expect(await me(philip.token)).toMatchObject({ staff: true, features: { billing: false } });
-    expect((await call(null, "GET", "/v1/features")).json()).toEqual({ staff: false, features: { billing: false, "library-cloud": false, "library-multiplayer": false, "cloud-relay": false, "ci-fleet": false, "cloud-machines": false } });
+    expect((await call(null, "GET", "/v1/features")).json()).toEqual({ staff: false, features: { billing: false, "library-cloud": false, "library-multiplayer": false, "cloud-relay": false, "ci-fleet": false, "cloud-machines": false, "nekko-app": false } });
     expect((await call(philip.token, "GET", "/v1/billing/plans")).statusCode).toBe(404);
   });
 
@@ -94,7 +100,7 @@ describe("feature switches", () => {
     expect((await call(matt.token, "PUT", "/v1/staff/features/nope", { state: "on" })).statusCode).toBe(404);
     const r = await setBilling(matt.token, "team");
     expect(r.statusCode).toBe(200);
-    expect(r.json()).toEqual({ features: { billing: "team", "library-cloud": "off", "library-multiplayer": "off", "cloud-relay": "off", "ci-fleet": "off", "cloud-machines": "off" }, available: ["billing", "library-cloud", "ci-fleet"] });
+    expect(r.json()).toEqual({ features: { billing: "team", "library-cloud": "off", "library-multiplayer": "off", "cloud-relay": "off", "ci-fleet": "off", "cloud-machines": "off", "nekko-app": "off" }, available: ["billing", "library-cloud", "ci-fleet"] });
     expect((await me(matt.token)).features.billing).toBe(true);
     expect((await me(someone.token)).features.billing).toBe(false);
     expect((await call(null, "GET", "/v1/billing/plans")).statusCode).toBe(404);
@@ -102,7 +108,7 @@ describe("feature switches", () => {
     await setBilling(matt.token, "on");
     expect((await me(someone.token)).features.billing).toBe(true);
     const plans = await call(null, "GET", "/v1/billing/plans");
-    expect(plans.json()).toEqual({ plans: [{ id: "pro", amount: 2000, currency: "usd", interval: "month" }, { id: "pro", amount: 18000, currency: "usd", interval: "year" }], trialDays: 14 });
+    expect(plans.json()).toEqual({ plans: [{ id: "pro", amount: 999, currency: "usd", interval: "month" }, { id: "pro", amount: 9990, currency: "usd", interval: "year" }], trialDays: 3 });
 
     await setBilling(matt.token, "off");
     expect((await me(matt.token)).features.billing).toBe(false);
@@ -140,7 +146,7 @@ describe("checkout and portal", () => {
     expect(session.get("client_reference_id")).toBe(u.id);
     expect(session.get("line_items[0][price]")).toBe("price_pro");
     expect(session.get("success_url")).toBe("https://api.test/v1/billing/return?result=done");
-    expect(session.get("subscription_data[trial_period_days]")).toBe("14");
+    expect(session.get("subscription_data[trial_period_days]")).toBe("3");
     expect(session.get("allow_promotion_codes")).toBe("true");
     expect(session.has("discounts[0][coupon]")).toBe(false);
 
@@ -167,29 +173,59 @@ describe("checkout and portal", () => {
     expect((await checkoutWith({ plan: "pro", interval: "week" })).r.json()).toEqual({ error: "bad-interval" });
   });
 
-  it("pre-applies a percent offer as a coupon instead of the code box", async () => {
-    const { r, session } = await checkoutWith({ plan: "pro", code: " Founder " });
-    expect(r.json()).toMatchObject({ offer: { code: "founder", kind: "offer", title: "Founder offer" }, codeStatus: "applied", trialDays: 14 });
-    expect(session!.get("discounts[0][coupon]")).toBe("nekko-founder");
+  it("pre-applies a valid Stripe promotion code instead of the code box", async () => {
+    promos = [promo()];
+    const { r, session } = await checkoutWith({ plan: "pro", code: " Test-Code " });
+    expect(r.json()).toMatchObject({ offer: { code: "test-code", kind: "offer", title: "Test offer" }, codeStatus: "applied", trialDays: 3 });
+    expect(session!.get("discounts[0][promotion_code]")).toBe("promo_1");
     expect(session!.has("allow_promotion_codes")).toBe(false);
-    expect(session!.get("subscription_data[metadata][offer_code]")).toBe("founder");
+    expect(session!.get("subscription_data[metadata][offer_code]")).toBe("test-code");
   });
 
-  it("turns a trial offer into a longer trial and keeps the code box", async () => {
-    const { r, session } = await checkoutWith({ plan: "pro", code: "card" });
-    expect(r.json()).toMatchObject({ trialDays: 30, codeStatus: "applied" });
-    expect(session!.get("subscription_data[trial_period_days]")).toBe("30");
+  it("lengthens the trial from the promotion code's trial_days and keeps the code box", async () => {
+    promos = [promo({ code: "TEST-TRIAL", metadata: { trial_days: "9" }, coupon: { name: "Trial", valid: true, percent_off: 100, duration: "once" } })];
+    const { r, session } = await checkoutWith({ plan: "pro", code: "test-trial" });
+    expect(r.json()).toMatchObject({ trialDays: 9, codeStatus: "applied" });
+    expect(session!.get("subscription_data[trial_period_days]")).toBe("9");
     expect(session!.get("allow_promotion_codes")).toBe("true");
+    expect(session!.has("discounts[0][promotion_code]")).toBe(false);
   });
 
-  it("falls back to the standard price for unknown, inactive and malformed codes", async () => {
-    for (const [code, status] of [["nope", "unknown"], ["show-hn", "inactive"], ["../x", "unknown"]] as const) {
+  it("falls back to the standard checkout for unknown, inactive, expired, used-up and malformed codes", async () => {
+    promos = [
+      promo({ code: "TEST-OFF", active: false }),
+      promo({ code: "TEST-OLD", expires_at: Math.floor(Date.now() / 1000) - 60 }),
+      promo({ code: "TEST-FULL", max_redemptions: 2, times_redeemed: 2 }),
+    ];
+    for (const [code, status] of [["nope", "unknown"], ["test-off", "inactive"], ["test-old", "expired"], ["test-full", "expired"], ["../x", "unknown"]] as const) {
       const { r, session } = await checkoutWith({ plan: "pro", code });
       expect(r.statusCode).toBe(200);
-      expect(r.json()).toMatchObject({ offer: null, codeStatus: status, trialDays: 14 });
+      expect(r.json()).toMatchObject({ offer: null, codeStatus: status, trialDays: 3 });
       expect(session!.get("allow_promotion_codes")).toBe("true");
       expect(session!.has("subscription_data[metadata][offer_code]")).toBe(false);
     }
+  });
+
+  it("starts no trial when none is configured", async () => {
+    await app.close();
+    app = buildServer({ db, allowedOrigins: [], publicUrl: "https://api.test", stripe: new Stripe({ secretKey: "sk_test", webhookSecret: WHSEC, prices: { pro: "price_pro" }, fetch: fakeFetch }) });
+    const { session } = await checkoutWith({ plan: "pro" });
+    expect(session!.has("subscription_data[trial_period_days]")).toBe(false);
+    expect(session!.get("allow_promotion_codes")).toBe("true");
+  });
+
+  it("shows what a valid code is worth to anyone, and nothing for a code that is not valid", async () => {
+    await setBilling((await user("philip@nekkolabs.com")).token, "on");
+    promos = [promo(), promo({ id: "promo_2", code: "TEST-TRIAL", metadata: { trial_days: "9" }, coupon: { name: "Trial", valid: true, percent_off: 100, duration: "once" } }), promo({ id: "promo_3", code: "TEST-OFF", active: false })];
+    expect((await call(null, "GET", "/v1/offers/test-code")).json()).toEqual({ valid: true, kind: "offer", title: "Test offer", detail: "7% off for 2 months" });
+    expect((await call(null, "GET", "/v1/offers/test-trial")).json()).toEqual({ valid: true, kind: "offer", title: "Trial", detail: "9 days of Pro free" });
+    expect((await call(null, "GET", "/v1/offers/test-off")).statusCode).toBe(404);
+    expect((await call(null, "GET", "/v1/offers/nope")).json()).toEqual({ valid: false });
+  });
+
+  it("hides offers while billing is off", async () => {
+    promos = [promo()];
+    expect((await call(null, "GET", "/v1/offers/test-code")).statusCode).toBe(404);
   });
 
   it("refuses a second subscription, and a portal for a plan set by hand", async () => {

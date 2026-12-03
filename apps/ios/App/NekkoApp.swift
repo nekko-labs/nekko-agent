@@ -128,7 +128,7 @@ private struct NativeAppContent: View {
     private static let splashOn = !NativeFixtureRoute.isolated && (UserDefaults.standard.object(forKey: "splash") as? Bool
         ?? !ProcessInfo.processInfo.arguments.contains("-uiTestReset"))
 
-    private var spooky: Bool { Prefs.preset(app.prefs.theme, computer: app.store.appearance)?.isSpooky == true }
+    private var iconPreset: String? { Prefs.preset(app.prefs.theme, computer: app.store.appearance)?.id }
 
     /// The app, or (Debug builds) a fixture the UI tests photograph.
     @ViewBuilder private var root: some View {
@@ -207,14 +207,14 @@ private struct NativeAppContent: View {
                     .id(run)
                 }
             }
-            .task(id: spooky) { if !NativeFixtureRoute.isolated { SpookyIcon.sync(spooky: spooky) } }
+            .task(id: iconPreset) { if !NativeFixtureRoute.isolated { SeasonalIcon.sync(preset: iconPreset) } }
         .onChange(of: phase) { _, p in
             guard !NativeFixtureRoute.isolated else { return }
             switch p {
             case .active:
                 app.didBecomeActive()
                 // The season may have ended since the last open.
-                SpookyIcon.sync(spooky: spooky)
+                SeasonalIcon.sync(preset: iconPreset)
             case .background:
                 app.didEnterBackground()
                 // Put the cat up while away, so the return opens on it rather than flashing the list first.

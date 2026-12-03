@@ -456,6 +456,7 @@ async fn bash(call: &ToolCall, ctx: &ToolContext) -> Outcome {
                     cancel: &ctx.cancel,
                     on_output: &mirror,
                     env: &env,
+                    owner: ctx.session_id.as_deref(),
                 })
                 .await
         }

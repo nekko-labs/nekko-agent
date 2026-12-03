@@ -46,7 +46,7 @@ use nekko_turn as turn;
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -1084,6 +1084,11 @@ impl Turns {
         let session_id = str_at(&opts, "sessionId").ok_or("chat:turn needs a sessionId")?.to_string();
         if !nekko_store::valid_id(&session_id) {
             return Err("Session not found.".into());
+        }
+        // Every turn starts here, whatever asked for it: an imported chat is history from another
+        // provider (#2259) and its transcript is never sent to a model.
+        if store.is_imported(&session_id) {
+            return Err(nekko_store::IMPORTED_READ_ONLY.into());
         }
         self.connectivity.forget(&session_id);
         let claude_code = spec.pointer("/facts/provider/kind").and_then(Value::as_str) == Some("claude-code");
@@ -2136,6 +2141,7 @@ impl Turns {
             );
             match nekko_harness::Session::spawn(spec) {
                 Ok(mut child) => {
+                    nekko_tools::owners::note_chat(child.pid(), Some(&session_id), Some("Claude Code"));
                     // How many background tasks it runs, for the chat to show between turns.
                     let harness = Arc::downgrade(&self.harness);
                     let hub = lock(&self.wakes).get(&session_id).map(|(_, hub)| hub.clone());
@@ -2241,17 +2247,29 @@ impl Turns {
         // goes rides on each message, only where the Claude policy lets Nekko
         // add to what Claude Code receives (`context_note`).
         let design_note = !wake && self.claude_allows(provider, "context_note").await;
+        // A new Claude Code session on a chat that already has messages (the
+        // chat switched Claude Code account, or came from another engine) has
+        // seen none of them: under the same policy, its first message carries
+        // the latest turns and where the whole chat is saved.
+        let handoff = if design_note && !command && !reuse && !resumed {
+            let upto = history.iter().rposition(|m| str_at(m, "role") == Some("user")).unwrap_or(history.len());
+            let saved_at = (!incognito).then(|| store.dir().join(format!("{session_id}.json")));
+            claude_handoff(&history, upto, saved_at.as_deref())
+        } else {
+            None
+        };
         let input = TurnInput {
             content: if wake {
                 None
             } else {
                 user.as_ref().map(|u| {
-                    claude_turn_content(
+                    let content = claude_turn_content(
                         u,
                         tools.iter().any(|t| t == crate::harness::BRIDGE_TITLE),
                         design_note,
                         attachments.as_deref(),
-                    )
+                    );
+                    with_handoff(content, handoff.as_deref())
                 })
             },
             cancel: &shared.cancel,
@@ -2619,6 +2637,101 @@ fn claude_turn_content(user: &Value, name_chat: bool, design_note: bool, attachm
         }
     }
     content
+}
+
+/// How much of a chat's recent turns a handoff quotes: in all, and per message.
+const HANDOFF_BUDGET: usize = 24_000;
+const HANDOFF_PER_MESSAGE: usize = 2_000;
+
+/// The handoff note for a new Claude Code session on a chat that already has
+/// messages (it moved from another Claude Code account, or from another
+/// engine): the chat's latest turns quoted word for word, oldest first, from
+/// the last compaction summary on, within [`HANDOFF_BUDGET`], and where the
+/// whole chat is saved. `None` when there is nothing before `upto` (the
+/// message being sent). Only the people's and the model's own words are
+/// quoted: tool results are named, never copied.
+fn claude_handoff(history: &[Value], upto: usize, saved_at: Option<&Path>) -> Option<String> {
+    let earlier = &history[..upto.min(history.len())];
+    let start = earlier.iter().rposition(|m| js::truthy(m.get("compaction"))).unwrap_or(0);
+    let clip = |text: &str| -> String {
+        let text = text.trim();
+        if text.chars().count() <= HANDOFF_PER_MESSAGE {
+            return text.to_string();
+        }
+        let head: String = text.chars().take(HANDOFF_PER_MESSAGE).collect();
+        format!("{head} [...]")
+    };
+    let block = |m: &Value| -> Option<String> {
+        let text = str_at(m, "content").unwrap_or_default();
+        match str_at(m, "role") {
+            Some("user") => (!text.trim().is_empty()).then(|| format!("[User]\n{}", clip(text))),
+            Some("assistant") if js::truthy(m.get("compaction")) => {
+                Some(format!("[Summary of the conversation before this point]\n{}", clip(text)))
+            }
+            Some("assistant") => {
+                let tools: Vec<&str> = m
+                    .get("toolCalls")
+                    .and_then(Value::as_array)
+                    .map(|calls| calls.iter().filter_map(|c| str_at(c, "name")).collect())
+                    .unwrap_or_default();
+                let mut body = clip(text);
+                if !tools.is_empty() {
+                    if !body.is_empty() {
+                        body.push('\n');
+                    }
+                    body.push_str(&format!("(used {})", tools.join(", ")));
+                }
+                (!body.is_empty()).then(|| format!("[Assistant]\n{body}"))
+            }
+            _ => None,
+        }
+    };
+    // Newest first until the budget is spent; the newest always goes.
+    let blocks: Vec<String> = earlier[start..].iter().rev().filter_map(block).collect();
+    let mut used = 0;
+    let kept = blocks
+        .iter()
+        .take_while(|b| {
+            let fits = used == 0 || used + b.len() <= HANDOFF_BUDGET;
+            used += b.len();
+            fits
+        })
+        .count();
+    if kept == 0 {
+        return None;
+    }
+    let quoted: Vec<&str> = blocks[..kept].iter().rev().map(String::as_str).collect();
+    let older = blocks.len() - kept + earlier[..start].iter().filter_map(block).count();
+    let mut head = String::from(
+        "Nekko handoff note: this chat began before this Claude Code session (it moved here from another Claude account or another engine), so you have not seen its earlier messages. The latest are quoted below, oldest first",
+    );
+    match older {
+        0 => {}
+        1 => head.push_str("; 1 earlier message is not quoted"),
+        n => head.push_str(&format!("; {n} earlier messages are not quoted")),
+    }
+    head.push('.');
+    if let Some(path) = saved_at {
+        head.push_str(&format!(
+            " The whole chat is saved at {} (Nekko's JSON; the conversation is under \"messages\"): read it if you need more.",
+            path.display()
+        ));
+    }
+    head.push_str(" Carry on from where the conversation left off. The user's new message follows the quotes.");
+    Some(format!("{head}\n\n{}", quoted.join("\n\n")))
+}
+
+/// `content` with the handoff note first, set off from the message.
+fn with_handoff(content: Value, handoff: Option<&str>) -> Value {
+    let Some(note) = handoff else { return content };
+    match content {
+        Value::String(text) => Value::String(format!("{note}\n\n---\n\n{text}")),
+        Value::Array(mut blocks) => {
+            blocks.insert(0, json!({ "type": "text", "text": note }));
+            Value::Array(blocks)
+        }
+        other => other,
+    }
 }
 
 const NAMING_NOTE: &str = "Nekko chat naming note: During this turn, use mcp__nekko_bridge__set_chat_title to give this new chat a short 2-4 word label for what the chat is for, leading with an issue or PR number if the request names one (like \"Issue #2391\"); never copy the opening words of the request. Never overwrite a user-chosen title. Continue the user's task normally; do not start another turn just to name the chat.";
@@ -4652,6 +4765,16 @@ impl TurnTools {
         let Some(disk) = self.disk().await else {
             return error(id, "Session not found; the archive was not saved.");
         };
+        // Not while one of its sub-agents is still working: archiving would stop it.
+        let mut busy: std::collections::HashSet<String> = self.turns.running_sessions().into_iter().collect();
+        busy.extend(self.turns.pending.snapshot().as_object().into_iter().flat_map(|m| m.keys().cloned()));
+        let (st, sid) = (self.store.clone(), self.shared.session_id.clone());
+        let kids = tokio::task::spawn_blocking(move || crate::routes::working_subagents(&sid, &st.summaries(), &busy))
+            .await
+            .unwrap_or_default();
+        if !kids.is_empty() {
+            return error(id, crate::routes::subagents_working_message(&kids));
+        }
         let at = disk.get("archivedAt").filter(|v| !v.is_null()).cloned().unwrap_or(json!(nekko_js::now_ms()));
         let (st, sid) = (self.store.clone(), self.shared.session_id.clone());
         let saved = tokio::task::spawn_blocking(move || st.set_options(&sid, &json!({ "archivedAt": at }))).await.ok();
@@ -5100,6 +5223,67 @@ mod tests {
         assert!(noted.as_array().unwrap().last().unwrap()["text"].as_str().unwrap().starts_with("Nekko design note: "));
         // A CLI command is never touched.
         assert_eq!(claude_turn_content(&json!({ "content": "/compact" }), true, true, None), json!("/compact"));
+    }
+
+    #[test]
+    fn a_handoff_quotes_the_latest_turns_and_where_the_chat_is_saved() {
+        let history = vec![
+            json!({ "role": "user", "content": "Add DSpine as an engine" }),
+            json!({ "role": "assistant", "content": "", "toolCalls": [{ "id": "t1", "name": "Bash", "input": {} }] }),
+            json!({ "role": "tool", "toolResult": { "toolCallId": "t1", "output": "SECRET-TOOL-OUTPUT" } }),
+            json!({ "role": "assistant", "content": "Opened #4000 for flyx.", "toolCalls": [{ "id": "t2", "name": "Read" }] }),
+            json!({ "role": "user", "content": "continue" }),
+        ];
+        let at = Path::new("/data/sessions/s_1.json");
+        let note = claude_handoff(&history, 4, Some(at)).unwrap();
+        assert!(note.starts_with("Nekko handoff note: this chat began before this Claude Code session"), "{note}");
+        assert!(note.contains(&format!("saved at {}", at.display())), "{note}");
+        assert!(!note.contains("earlier messages are not quoted"), "{note}");
+        // Oldest first; tools named, their output never copied; the message being sent is not quoted.
+        let first = note.find("[User]\nAdd DSpine as an engine").unwrap();
+        let used = note.find("[Assistant]\n(used Bash)").unwrap();
+        let last = note.find("[Assistant]\nOpened #4000 for flyx.\n(used Read)").unwrap();
+        assert!(first < used && used < last, "{note}");
+        assert!(!note.contains("SECRET-TOOL-OUTPUT") && !note.contains("continue"), "{note}");
+        // Nothing before the message: no note. An incognito chat gets no path.
+        assert_eq!(claude_handoff(&history, 0, Some(at)), None);
+        assert!(!claude_handoff(&history, 4, None).unwrap().contains("saved at"));
+    }
+
+    #[test]
+    fn a_handoff_starts_at_the_last_compaction_and_keeps_to_its_budget() {
+        let long = "x".repeat(HANDOFF_PER_MESSAGE + 50);
+        let mut history = vec![
+            json!({ "role": "user", "content": "before the summary" }),
+            json!({ "role": "assistant", "content": "Summary: built the engine list.", "compaction": { "trigger": "auto" } }),
+        ];
+        for i in 0..40 {
+            history.push(json!({ "role": "user", "content": format!("ask {i} {long}") }));
+        }
+        let n = history.len();
+        let note = claude_handoff(&history, n, None).unwrap();
+        assert!(note.len() < HANDOFF_BUDGET + 2_000, "{}", note.len());
+        assert!(note.contains("ask 39 "), "the newest is always quoted");
+        assert!(note.contains(" [...]"), "a long message is clipped");
+        assert!(!note.contains("before the summary"));
+        // Everything not quoted is counted, the summary and what came before it included.
+        let quoted = note.matches("[User]\n").count();
+        assert!(note.contains(&format!("; {} earlier messages are not quoted.", 40 - quoted + 2)), "{note}");
+        // With room for all of it, the summary leads.
+        let short: Vec<Value> = history[..4].to_vec();
+        let note = claude_handoff(&short, 4, None).unwrap();
+        assert!(note.contains("[Summary of the conversation before this point]\nSummary: built the engine list."));
+        assert!(note.contains("; 1 earlier message is not quoted."), "{note}");
+    }
+
+    #[test]
+    fn a_handoff_goes_before_the_message() {
+        let note = Some("Nekko handoff note: x");
+        assert_eq!(with_handoff(json!("continue"), note), json!("Nekko handoff note: x\n\n---\n\ncontinue"));
+        let blocks = with_handoff(json!([{ "type": "image" }, { "type": "text", "text": "this" }]), note);
+        assert_eq!(blocks[0]["text"], "Nekko handoff note: x");
+        assert_eq!(blocks.as_array().unwrap().len(), 3);
+        assert_eq!(with_handoff(json!("continue"), None), json!("continue"));
     }
 
     #[test]

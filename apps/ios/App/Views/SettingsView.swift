@@ -535,7 +535,7 @@ private struct ThemeList: View {
             Section {
                 ForEach(named.map(\.id), id: \.self, content: row)
             } header: { SectionHeader("Desktop themes") } footer: {
-                Text("Spooky also brings a fall app icon through Halloween.").foregroundStyle(palette.inkSoft)
+                Text("Spooky also brings a fall app icon in October, and Winter a snowy one from December through February.").foregroundStyle(palette.inkSoft)
             }
             Section {
                 ForEach(families, id: \.self) { f in

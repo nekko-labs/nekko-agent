@@ -1011,6 +1011,28 @@ impl ModelServer {
             freed += size;
         }
 
+        // Stock Qwen3.8-27B on an NVIDIA engine drafts with its DFlash2 head
+        // when the load names no draft and the head fits beside it (twice its
+        // size: its weights and its own context).
+        let mut default_head = None;
+        if !image && !mlx && !airllm && adapter_path.is_none() && draft_id.is_none() {
+            let library = self.env.list_models().await;
+            if let Some(head) = crate::drafters::default_draft(&model, &params, in_use.backend.as_deref(), &library) {
+                let room = match (need, free) {
+                    (Some(need), Some(free)) => {
+                        free + freed >= need + 2.0 * crate::drafters::DFLASH2_BYTES + self.overload_reserve().unwrap_or(0.0)
+                    }
+                    _ => true,
+                };
+                if room {
+                    self.say(format!("{id}: drafting with {} (DFlash2, the NVIDIA default).", text(head.get("name"))));
+                    default_head = Some(head.clone());
+                } else {
+                    self.say(format!("{id}: no room beside it for the DFlash2 drafter; loading without it."));
+                }
+            }
+        }
+
         let mut companions = if image || mlx {
             Companions::default()
         } else {
@@ -1021,7 +1043,7 @@ impl ModelServer {
         };
 
         // A draft model must be the same kind of file as its target.
-        let mut draft_path = None;
+        let mut draft_path = default_head.as_ref().map(|h| text(h.get("path")));
         if let Some(draft_id) = draft_id {
             match &draft {
                 Some(d) if (d.get("format").and_then(Value::as_str) == Some("mlx")) == mlx => {
@@ -1092,7 +1114,8 @@ impl ModelServer {
         } else {
             let flags = self.env.flags(bin.clone()).await;
             companions.draft_model = draft_path.clone();
-            companions.draft_arch = draft.as_ref().and_then(|d| d["architecture"].as_str()).map(str::to_string);
+            companions.draft_arch =
+                default_head.as_ref().or(draft.as_ref()).and_then(|d| d["architecture"].as_str()).map(str::to_string);
             let mut p = params.as_object().cloned().unwrap_or_default();
             match &context {
                 Some(c) if !c.is_null() => {

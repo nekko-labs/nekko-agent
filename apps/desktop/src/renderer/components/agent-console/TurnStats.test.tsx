@@ -10,7 +10,7 @@ import type { ChatMessage, TurnStats } from '@nekko-agent/shared';
 import { TurnStatsLine, turnStatsParts } from './TurnStatsLine.js';
 import { MessageBubble } from './MessageBubble.js';
 import { ModelPicker } from './ModelPicker.js';
-import { toTranscriptRows } from './transcript.js';
+import { fmtTok, toTranscriptRows } from './transcript.js';
 
 const stats: TurnStats = {
   providerId: 'chatgpt', modelId: 'gpt-6.1-sol', effort: 'high',
@@ -18,9 +18,14 @@ const stats: TurnStats = {
 };
 
 describe('reply stats in the transcript', () => {
+  it('counts in millions once the thousands pass three digits, never rounding up', () => {
+    expect([640, 1500, 1999, 14_000, 13_900, 999_999, 1_000_000, 1_146_000, 1_149_999, 1_500_000, 12_349_000].map(fmtTok))
+      .toEqual(['640', '1.5k', '1.9k', '14k', '13k', '999k', '1m', '1.14m', '1.14m', '1.5m', '12.34m']);
+  });
+
   it('names the model and effort and keeps the numbers', () => {
     expect(turnStatsParts(stats, { model: () => 'GPT Sol', provider: () => 'ChatGPT' })).toEqual([
-      'GPT Sol · ChatGPT', 'High effort', '14k in', '88% cached', '640 out', '80 tok/s', '21s',
+      'GPT Sol · ChatGPT', 'High effort', '13k in', '88% cached', '640 out', '80 tok/s', '21s',
     ]);
     const html = renderToStaticMarkup(<TurnStatsLine stats={stats} />);
     expect(html).toContain('data-turn-stats');
@@ -32,7 +37,7 @@ describe('reply stats in the transcript', () => {
 
   it('says what code mode saved, and spells the estimate out on hover', () => {
     const codeMode = { toolsWrapped: 42, schemaTokensPerCall: 3_100, schemaTokensSaved: 9_300, resultTokensSaved: 4_800, searchTokens: 260, tokensSaved: 13_840, runs: 2, toolCalls: 7 };
-    expect(turnStatsParts({ ...stats, codeMode })).toContain('≈14k saved by code mode');
+    expect(turnStatsParts({ ...stats, codeMode })).toContain('≈13k saved by code mode');
     const html = renderToStaticMarkup(<TurnStatsLine stats={{ ...stats, codeMode }} />);
     expect(html).toContain('Tool definitions not sent: 9,300 (3,100 a call for 42 tools, 3 calls)');
     expect(html).toContain('Results kept out of context: 4,800 (7 tool calls in 2 runs)');
