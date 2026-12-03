@@ -343,3 +343,56 @@ async fn registering_during_an_existing_outage_records_loss_before_gating_the_ca
     restored(&m).await;
     assert_eq!(lock(&notices).len(), 2);
 }
+
+/// A monitor whose probe answers from `up`, counting how often it ran.
+fn probed(up: Arc<AtomicBool>) -> (Arc<Connectivity>, Arc<AtomicUsize>) {
+    let runs = Arc::new(AtomicUsize::new(0));
+    let r = runs.clone();
+    let m = Connectivity::with_probe(Arc::new(move || {
+        r.fetch_add(1, Ordering::SeqCst);
+        let up = up.load(Ordering::SeqCst);
+        Box::pin(async move { up })
+    }));
+    (m, runs)
+}
+
+#[tokio::test]
+async fn a_failed_tool_request_is_a_lost_connection_only_when_a_probe_confirms_it() {
+    let up = Arc::new(AtomicBool::new(true));
+    let (m, runs) = probed(up.clone());
+    assert!(!m.confirm_offline().await, "the internet answers: the failure was the site's");
+    up.store(false, Ordering::SeqCst);
+    assert!(m.confirm_offline().await);
+    assert_eq!(runs.load(Ordering::SeqCst), 2, "one probe per failed request, no monitor started");
+    assert!(!lock(&m.inner).running);
+}
+
+#[tokio::test]
+async fn a_confirmed_outage_needs_no_extra_probe() {
+    let (m, runs) = probed(Arc::new(AtomicBool::new(false)));
+    lost(&m).await;
+    assert!(m.confirm_offline().await);
+    assert_eq!(runs.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_paid_for_download_waits_for_the_internet_within_its_limit() {
+    let up = Arc::new(AtomicBool::new(false));
+    let (m, runs) = probed(up.clone());
+    assert!(!m.wait_online(Duration::from_secs(12)).await, "gives up once the limit passes");
+    assert_eq!(runs.load(Ordering::SeqCst), 3);
+    let back = up.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(7)).await;
+        back.store(true, Ordering::SeqCst);
+    });
+    assert!(m.wait_online(Duration::from_secs(60)).await);
+}
+
+#[test]
+fn a_lost_tool_says_it_was_not_retried() {
+    let said = tool_lost("fetching https://example.com");
+    assert!(said.contains("lost its internet connection"));
+    assert!(said.contains("fetching https://example.com did not complete"));
+    assert!(said.contains("not retried"));
+}

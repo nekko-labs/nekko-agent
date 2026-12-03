@@ -3779,6 +3779,7 @@ struct CloudClipJob {
     dispatch: crate::automation::Dispatcher,
     watches: Arc<crate::watches::Watches>,
     accounts: Arc<Accounts>,
+    connectivity: Arc<crate::connectivity::Connectivity>,
     session_id: String,
     watch: String,
     job: String,
@@ -3807,7 +3808,7 @@ impl CloudClipJob {
             match state["status"].as_str().unwrap_or_default() {
                 "completed" => {
                     self.record(cost.unwrap_or(self.price));
-                    break match self.keep().await {
+                    break match self.keep(started).await {
                         Ok(paths) => format!("The clip is ready ({}): {}.", self.label, paths.join(" and ")),
                         Err(e) => format!("The clip was made but could not be kept: {e}"),
                     };
@@ -3833,9 +3834,23 @@ impl CloudClipJob {
         }));
     }
 
-    async fn keep(&self) -> Result<Vec<String>, String> {
+    /// Download the made clip. It is already paid for, so a download lost to
+    /// this computer's connection waits for the internet and runs again,
+    /// within the hour the clip is waited for.
+    async fn keep(&self, started: std::time::Instant) -> Result<Vec<String>, String> {
         use base64::Engine as _;
-        let file = (self.dispatch)("media:cloudVideoFetch".into(), vec![json!({ "jobId": self.job })]).await?;
+        let file = loop {
+            match (self.dispatch)("media:cloudVideoFetch".into(), vec![json!({ "jobId": self.job })]).await {
+                Ok(file) => break file,
+                Err(e) if self.connectivity.confirm_offline().await => {
+                    let left = CLOUD_CLIP_LIMIT.saturating_sub(started.elapsed());
+                    if !self.connectivity.wait_online(left).await {
+                        return Err(format!("{e} This computer's internet connection did not come back in time."));
+                    }
+                }
+                Err(e) => return Err(e),
+            }
+        };
         let bytes = base64::engine::general_purpose::STANDARD
             .decode(file["b64"].as_str().unwrap_or_default())
             .map_err(|_| "the clip could not be read")?;
@@ -4618,6 +4633,13 @@ impl TurnTools {
                     }
                     approved.insert(host);
                 }
+                // Said as a lost connection only when the probes confirm it.
+                Err(nekko_web::FetchError::Unreachable(e)) => {
+                    if !cancel.is_cancelled() && self.turns.connectivity().confirm_offline().await {
+                        return error(id, crate::connectivity::tool_lost(&format!("fetching {url}")));
+                    }
+                    return error(id, e);
+                }
                 Err(nekko_web::FetchError::Failed(e)) => return error(id, e),
             }
         }
@@ -5224,6 +5246,7 @@ impl TurnTools {
             dispatch: d,
             watches: self.turns.watches.clone(),
             accounts: self.turns.accounts.clone(),
+            connectivity: self.turns.connectivity().clone(),
             session_id: self.shared.session_id.clone(),
             watch: watch.clone(),
             job,
