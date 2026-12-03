@@ -1,4 +1,4 @@
-// Claude setup: profile collision guard, profile-scoped identity reads and
+// Claude setup wizard: another account in its own Claude Code folder, and
 // API connection names. Real renderer controls, synthetic bridge, hidden
 // isolated Electron window.
 const { app, BrowserWindow, session } = require('electron');
@@ -36,29 +36,21 @@ app.whenReady().then(async () => {
   try {
     await win.loadFile(path.join(out, 'index.html'));
     await sleep(700);
-    await run('window.integration.show("subscription")'); await sleep(400);
-    await click('+ Another subscription account');
-    await run(`(() => { const i = document.querySelector('.claude-another input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'Work'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-    await sleep(700);
+    await run('window.integration.show("subscription")'); await sleep(700);
+    // Two subscription accounts are connected, so the wizard signs the next one in to a fresh folder, with no name to type.
     if (!before) {
-      check('duplicate folder blocks sign-in', await run('document.body.innerText.includes("already uses this profile") && ![...document.querySelectorAll("button")].some(b => b.textContent.includes("Sign in to Work") && !b.disabled)'));
+      check('another account gets a fresh folder', await run('document.body.innerText.includes("Sign in to another account")'));
       check('setup has not launched a terminal', await run('!window.integration.calls.some(c => c.terminal)'));
     }
-    await shot('subscription-profile');
+    await shot('subscription-another');
     if (!before) {
-      const typeProfile = value => run(`(() => { const i = document.querySelector('.claude-another input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${js(value)}); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-      await typeProfile('Client A'); await sleep(600);
-      check('first named profile identity loaded', await run('document.querySelector(".claude-another").innerText.includes("Previous organization")'));
-      await typeProfile('Client B'); await sleep(550);
-      check('pending profile never reuses previous identity', await run('!document.querySelector(".claude-another").innerText.includes("Previous organization") && ![...document.querySelectorAll(".claude-another button")].some(b => b.textContent.includes("Use this account"))'));
-      await typeProfile(''); await sleep(600);
-      check('empty named profile cannot save the usual account', await run('!document.querySelector(".claude-another .claude-verdict")'));
+      await click('Sign in with Claude'); await sleep(300);
+      check('sign-in runs in its own Claude Code folder', await run('window.integration.calls.some(c => c.terminal?.claudeAccount === "account-2")'));
+      check('the wizard waits for the browser', await run('document.body.innerText.includes("Finish in your browser")'));
     }
     await run('window.integration.show("api")'); await sleep(400);
-    await run(`document.querySelector('[role="radio"][aria-label^="API"]')?.click()`);
-    // The radio's name comes from its text, not aria-label.
     await run(`(() => { const b = [...document.querySelectorAll('[role="radio"]')].find(b => b.textContent.includes('API key or cloud')); b?.click(); })()`);
-    await sleep(200); await click('Connect: add a key or cloud account');
+    await sleep(200); await click('Continue'); await sleep(200); await click('Continue'); await sleep(400);
     await shot('api-setup');
     if (!before) {
       check('connection name visible outside disclosure', await run('!![...document.querySelectorAll("label")].find(l => l.textContent.includes("Connection name") && !l.closest("details"))'));
@@ -66,6 +58,7 @@ app.whenReady().then(async () => {
       await run(`(() => { const set = (input, value) => { if (!input) throw Error('Missing input for ' + value); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })); }; set([...document.querySelectorAll('label')].find(l => l.textContent.includes('Connection name'))?.querySelector('input'), 'Client B API'); set(document.querySelector('input[aria-label="Anthropic API key"]'), 'synthetic-new-key'); })()`);
       await sleep(200); await click('Connect'); await sleep(300);
       check('saving a named API creates a new provider rather than replacing a key', await run('window.integration.calls.some(c => c.saved?.label === "Client B API" && c.saved.kind === "anthropic" && c.saved.id !== "production" && c.saved.id !== "sandbox")'));
+      check('the wizard ends on connected', await run('document.body.innerText.includes("Claude is connected")'));
     }
   } catch (e) { report.errors.push(String(e.stack || e)); }
   fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));
