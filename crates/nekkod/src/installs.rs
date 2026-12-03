@@ -138,12 +138,8 @@ impl Installs {
             io,
             queue.clone(),
         );
-        let flyx = FlyxRuntime::new(
-            path::join(&[&engine_dir, "flyx"]),
-            platform().into(),
-            arch().into(),
-            queue.clone(),
-        );
+        let flyx =
+            FlyxRuntime::new(path::join(&[&engine_dir, "flyx"]), platform().into(), arch().into(), queue.clone());
         Arc::new(Self { llama, diffusion, mlx, airllm, flyx, queue, engine })
     }
 
