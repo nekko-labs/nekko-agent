@@ -98,13 +98,14 @@ describe('Nekko Cloud walkthrough (#3187, #3190)', () => {
 });
 
 describe('Choose a plan (#3191)', () => {
-  it('offers Free, Pro and Enterprise with Pro chosen and three main points each, at the draft price while billing is off', () => {
+  it('offers Free, Pro and Enterprise with Pro chosen and three main points each, with a placeholder price while billing is off', () => {
     const html = renderToStaticMarkup(<PlanStep live={false} onFree={noop} onPro={noop} onError={noop} />);
     expect(html).toContain('data-testid="cw-plan-free"');
     expect(html).toContain('data-testid="cw-plan-team"');
     expect(html).toMatch(/aria-checked="true"[^>]*data-testid="cw-plan-pro"/);
     expect(html.match(/aria-checked="true"/g)).toHaveLength(1);
-    expect(html).toMatch(/\$12(\.00)?<small>a month<\/small>/);
+    expect(html).toContain('Test price');
+    expect(html).not.toMatch(/\$[1-9]/);
     expect(html).toContain('Talk to us');
     expect(html).toContain('>Enterprise<');
     expect(html.match(/<li>/g)).toHaveLength(9);
@@ -117,7 +118,7 @@ describe('Choose a plan (#3191)', () => {
 
   it('waits for the real price when billing is live', () => {
     const html = renderToStaticMarkup(<PlanStep live onFree={noop} onPro={noop} onError={noop} />);
-    expect(html).not.toMatch(/\$12/);
+    expect(html).not.toContain('Test price');
   });
 
   it('lists every catalog row in the full comparison, with unshipped rows marked Soon', () => {
@@ -140,7 +141,7 @@ describe('The test checkout (#3193)', () => {
     expect(html).toContain('Test card ending in 4242');
     expect(html).not.toContain('<input');
     expect(html).toContain('>Pay now<');
-    expect(html).not.toMatch(/Pay \$12/);
+    expect(html).not.toMatch(/Pay \$\d/);
   });
 
   it('offers the methods where you are: three tiles and the rest behind more in the US', () => {

@@ -2,9 +2,13 @@
 
 How fast Nekko Agent runs a local model compared with plain llama.cpp, Ollama, LM Studio and MLX, on the same machine and the same model weights, measured the same way. vLLM is supported by the NVIDIA harness but not measured here: it targets NVIDIA and AMD GPUs on Linux.
 
-The numbers are from one machine per section. They are not a promise about yours; run the harness (below) to get your own. The runner, every run's raw data and the full report are in [`bench/`](../bench/README.md), for anyone to check and improve.
+The numbers are from one machine per section. They are not a promise about yours; run the harness (below) to get your own. The runner, every run's raw data and the full report are in [nekko-labs/nekko-bench](https://github.com/nekko-labs/nekko-bench), for anyone to check and improve.
 
-The benchmark itself is its own piece: [the official Nekko benchmark](../bench/README.md) holds the prompt sets and approaches (website, chat, code edit), one command to run them (`python bench/scripts/bench.py`), and a reference result for the RTX 5090. Add your own prompts by pull request or by URL.
+## In the app
+
+Nekko Agent reads these numbers from `nekko-labs/nekko-bench` (its published `results/index.json`) so it can show them beside the ways to run a model. It fetches them at most every six hours when asked, caches them as `benchmarks.json` in the app's data directory, and falls back to a copy bundled with the app when offline. The Benchmarks switch in Settings > Connections turns the fetch off.
+
+The benchmark itself is its own piece: [the official Nekko benchmark](https://github.com/nekko-labs/nekko-bench) holds the prompt sets and approaches (website, chat, code edit), one command to run them (`python scripts/bench.py`), and a reference result for the RTX 5090. Add your own prompts by pull request or by URL.
 
 ## Apple Silicon, 2026-10-30
 
@@ -55,7 +59,7 @@ Nekko Agent turns on llama.cpp's n-gram speculative decoding (`--spec-default`) 
 
 The same request went to every server through its OpenAI-compatible streaming API at temperature 0, with a random id at the start of each prompt so no server could reuse a cached prompt; every server counted the same prompt tokens. Time to first token and decode (tokens after the first, over the time from the first token to the last) were measured by the client the same way for everyone; where llama-server reports its own timings they agreed within 0.5%. Plain llama-server was in every comparison as the shared reference: its burst decode stayed within 0.2% (96.2–96.4 tokens/s) across three days of sessions.
 
-The runner records the conditions of every run and keeps only runs that pass its checks: AC power and not charging, no other model loaded, no other busy process, the weights hashed, every reply complete, and the speed of the servers without speculative decoding steady from the first request to the last. Heat moves the numbers more than the choice of server (6–20% between burst and sustained), so every comparison alternates its servers within one run. The full report, with every run's tables, what each server ran with and what the measurements taught us, is [bench/REPORT.md](../bench/REPORT.md).
+The runner records the conditions of every run and keeps only runs that pass its checks: AC power and not charging, no other model loaded, no other busy process, the weights hashed, every reply complete, and the speed of the servers without speculative decoding steady from the first request to the last. Heat moves the numbers more than the choice of server (6–20% between burst and sustained), so every comparison alternates its servers within one run. The full report, with every run's tables, what each server ran with and what the measurements taught us, is [REPORT.md](https://github.com/nekko-labs/nekko-bench/blob/main/REPORT.md).
 
 ## NVIDIA RTX 5090, Windows, 2026-09-30
 
@@ -101,19 +105,19 @@ Each flag is passed only when the installed engine build supports it (the engine
 
 ## Reproducing
 
-### Apple Silicon results: `bench/`
+### Apple Silicon results: nekko-bench
 
-The Apple Silicon results come from the runner in [`bench/`](../bench/README.md): standard-library Python, nothing to install. It measures; it does not start servers. Start each server with the same weights, then:
+The Apple Silicon results come from the runner in [nekko-labs/nekko-bench](https://github.com/nekko-labs/nekko-bench): standard-library Python, nothing to install. It measures; it does not start servers. Start each server with the same weights, then:
 
 ```bash
-python3 bench/scripts/stream_bench.py --name burst-chat-a-vs-b \
+python3 scripts/stream_bench.py --name burst-chat-a-vs-b \
   --scenario burst --pause 20 \
   --target a=http://127.0.0.1:8080/v1 --target b=http://127.0.0.1:8090/v1 \
   --model <model name> --model-file <the .gguf, or an MLX model folder> --runs 8
-python3 bench/scripts/report.py
+python3 scripts/report.py
 ```
 
-`--workload` picks `chat`, `chat-short` or `code-edit`; `--scenario sustained --preheat 420` measures a hot chip. The runner refuses to start, or files the run apart, when a condition would make the numbers wrong: on battery or charging, another model loaded, another process busy, uncommitted scripts, speed drifting during the run. [bench/README.md](../bench/README.md) lists every check, and every run folder records the server command lines, the weights' hashes and the machine's state.
+`--workload` picks `chat`, `chat-short` or `code-edit`; `--scenario sustained --preheat 420` measures a hot chip. The runner refuses to start, or files the run apart, when a condition would make the numbers wrong: on battery or charging, another model loaded, another process busy, uncommitted scripts, speed drifting during the run. [README.md](https://github.com/nekko-labs/nekko-bench) lists every check, and every run folder records the server command lines, the weights' hashes and the machine's state.
 
 ### NVIDIA results: `crates/nekko-bench`
 

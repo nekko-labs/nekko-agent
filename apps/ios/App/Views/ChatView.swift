@@ -1049,7 +1049,7 @@ struct ApprovalCard: View {
         switch approval.severity {
         case .high: return palette.danger
         case .medium: return palette.warning
-        case .low: return palette.running
+        case .low: return palette.info
         }
     }
 

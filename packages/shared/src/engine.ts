@@ -206,6 +206,11 @@ export interface EngineSettings {
   /** Start the router when Nekko Agent starts. */
   autoStart: boolean;
   /**
+   * The daemon has once queued the DFlash2 drafter for a stock Qwen3.8-27B
+   * already in the library (NVIDIA only), so a head someone deletes stays gone.
+   */
+  dflash2HeadQueued?: boolean;
+  /**
    * Model ids to load right after the router binds, in order.
    *
    * `autoStart` brings the endpoint up; this is which models are resident when
@@ -791,6 +796,8 @@ export interface LocalModel {
    */
   lastLoadError?: string;
   layers?: number;
+  /** Multi-token-prediction layers in the GGUF (`<arch>.nextn_predict_layers`), counted in `layers`. */
+  mtpLayers?: number;
   kvHeads?: number;
   headDim?: number;
   maxContext?: number;

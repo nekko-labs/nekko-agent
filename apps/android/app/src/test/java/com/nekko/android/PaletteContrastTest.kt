@@ -14,7 +14,7 @@ import org.junit.Test
 class PaletteContrastTest {
     private fun Palette.texts() = mapOf(
         "ink" to ink, "inkSoft" to inkSoft, "inkFaint" to inkFaint, "accent" to accent,
-        "success" to success, "danger" to danger, "warning" to warning, "running" to running,
+        "success" to success, "danger" to danger, "warning" to warning, "attention" to attention, "info" to info,
     )
 
     private fun Palette.surfaces() = mapOf("paper" to paper, "surface" to surface, "surface2" to surface2)
@@ -33,6 +33,15 @@ class PaletteContrastTest {
             assertTrue("$theme text on accent", contrast(p.accentInk, p.accent) >= 4.5f)
             assertTrue("$theme text on the user's bubble", contrast(p.userInk, p.userBubble) >= 4.5f)
         }
+    }
+
+    @Test fun darkIsDuskWithPetrolInfo() {
+        // docs/design-system.md: the base Dark look is Dusk, info is Petrol, watching is neutral.
+        assertEquals(listOf(Color(0xFF0B0C14), Color(0xFF1D1F2C), Color(0xFF252735)), listOf(DarkPalette.paper, DarkPalette.surface2, DarkPalette.line))
+        assertEquals(Color(0xFF6BB8D4), DarkPalette.info)
+        assertEquals(Color(0xFF1F6680), LightPalette.info)
+        assertEquals(Color(0xFF8A8F98), DarkPalette.neutral)
+        assertEquals(Color(0xFFF58A3A), DarkPalette.attention)
     }
 
     @Test fun theComputersAccentGetsWhicheverInkReadsBetter() {

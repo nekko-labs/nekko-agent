@@ -11,14 +11,14 @@ import type { SessionSummary, TerminalInfo, WorkspaceFolder, WorkspaceIcon } fro
  * checkout of a worktree it made, and last its parent chat's project.
  */
 export type ProjectMatch = {
-  project: Pick<WorkspaceFolder, 'id' | 'name' | 'repo'>;
+  project: Pick<WorkspaceFolder, 'id' | 'name' | 'repo' | 'projectKey'>;
   checkoutIcon?: WorkspaceIcon | null;
   canStart?: boolean;
   /** Plain words for the tip: "This chat works in it". */
   how: string;
 };
 
-type Chat = Pick<SessionSummary, 'id' | 'workspaceId' | 'supportingWorkspaceIds' | 'gitStackParent' | 'sandboxRepos' | 'sandbox' | 'gitWorktrees' | 'parentSessionId'>;
+type Chat = Pick<SessionSummary, 'id' | 'workspaceId' | 'supportingWorkspaceIds' | 'gitStackParent' | 'sandboxRepos' | 'sandbox' | 'gitWorktrees' | 'parentSessionId' | 'home' | 'chatProject'>;
 
 /** A path compared without case or a trailing slash, with `/` for `\`. */
 function samePath(a: string, b: string): boolean {
@@ -32,7 +32,8 @@ export function projectOfChat(
   chats: readonly Chat[] = [],
   seen: Set<string> = new Set(),
 ): ProjectMatch | null {
-  if (!chat || seen.has(chat.id) || projects.length === 0) return null;
+  if (!chat || seen.has(chat.id)) return null;
+  if (chat.home) return keptProject(chat.chatProject, false);
   seen.add(chat.id);
   const byId = (id: string | undefined) => (id ? projects.find((p) => p.id === id) : undefined);
 
@@ -64,6 +65,23 @@ export function projectOfChat(
   const inherited = projectOfChat(parent, projects, chats, seen);
   if (inherited) return { project: inherited.project, how: 'Its parent chat works in it' };
   return null;
+}
+
+/** Use the source identity as-is; remote rows cannot start a chat in a local path. */
+export function keptProject(checkout: Chat['chatProject'], local: boolean): ProjectMatch | null {
+  if (!checkout) return null;
+  return {
+    project: {
+      id: local && checkout.workspaceId ? checkout.workspaceId : `checkout:${checkout.projectKey ?? checkout.name}`,
+      name: checkout.name,
+      projectKey: checkout.projectKey ?? undefined,
+      repo: checkout.repo ?? undefined,
+    },
+    how: checkout.nested === false ? 'This chat works in it'
+      : checkout.fromTitle ? 'Its title names this repository' : 'This chat ran commands in this repository',
+    checkoutIcon: checkout.icon,
+    canStart: local && !!checkout.workspaceId,
+  };
 }
 
 /** A terminal's project: the folder it was opened in. */

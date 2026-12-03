@@ -27,11 +27,13 @@ describe('agent panel view', () => {
       .toEqual({ ...DEFAULT_AGENT_PANEL_VIEW, groupBy: 'project', direction: 'asc', showMetadata: false });
   });
 
-  it('only lets cards be dragged into order where that order is what the panel shows', () => {
+  it('lets cards be dragged into order in manual order, whatever the grouping', () => {
     const byProject = { ...DEFAULT_AGENT_PANEL_VIEW, groupBy: 'project' as const };
     expect(canReorder(byProject)).toBe(true);
+    expect(canReorder(DEFAULT_AGENT_PANEL_VIEW)).toBe(true);
+    for (const groupBy of ['status', 'date', 'computer', 'none'] as const) expect(canReorder({ ...DEFAULT_AGENT_PANEL_VIEW, groupBy })).toBe(true);
     expect(canReorder({ ...byProject, sortBy: 'name' })).toBe(false);
-    expect(canReorder(DEFAULT_AGENT_PANEL_VIEW)).toBe(false);
+    expect(canReorder({ ...DEFAULT_AGENT_PANEL_VIEW, sortBy: 'updated' })).toBe(false);
   });
 
   it('starts names A to Z and dates newest first when a sort is picked', () => {

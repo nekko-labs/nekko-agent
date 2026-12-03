@@ -11,6 +11,13 @@ enum SeasonalDecoration: Equatable {
         default: self = .none
         }
     }
+
+    /// December 24 and 25, local time: Winter's beanie wears a holly sprig instead of its
+    /// snowflake, as on the desktop (`isChristmas` in seasonal.ts).
+    static func isChristmas(_ date: Date = .now, calendar: Calendar = .current) -> Bool {
+        let parts = calendar.dateComponents([.month, .day], from: date)
+        return parts.month == 12 && (parts.day == 24 || parts.day == 25)
+    }
 }
 
 private struct SeasonalDecorationKey: EnvironmentKey {
@@ -172,6 +179,7 @@ struct WinterSnow: View {
 /// On the cat's existing 32 x 32 grid, leaving its eyes and button geometry alone.
 struct MascotHat: View {
     let decoration: SeasonalDecoration
+    var christmas = SeasonalDecoration.isChristmas()
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -195,9 +203,21 @@ struct MascotHat: View {
                 for x in stride(from: 5, through: 27, by: 2) {
                     context.fill(Path(CGRect(x: CGFloat(x), y: 10, width: 0.5, height: 2)), with: .color(palette.paper.opacity(0.25)))
                 }
-                context.translateBy(x: 16, y: 7)
-                context.scaleBy(x: 2, y: 2)
-                context.stroke(WinterFlakes.snowflake(), with: .color(palette.ink), lineWidth: 0.35)
+                if christmas {
+                    // Holly on Christmas: two leaves and a berry where the snowflake sits.
+                    for x: CGFloat in [11.5, 16.5] {
+                        let leaf = Path(ellipseIn: CGRect(x: x, y: 5.6, width: 4, height: 2.2))
+                        context.fill(leaf, with: .color(palette.success))
+                        context.stroke(leaf, with: .color(palette.ink.opacity(0.7)), lineWidth: 0.35)
+                    }
+                    let berry = Path(ellipseIn: CGRect(x: 14.9, y: 6.2, width: 2.2, height: 2.2))
+                    context.fill(berry, with: .color(palette.danger))
+                    context.stroke(berry, with: .color(palette.ink), lineWidth: 0.35)
+                } else {
+                    context.translateBy(x: 16, y: 7)
+                    context.scaleBy(x: 2, y: 2)
+                    context.stroke(WinterFlakes.snowflake(), with: .color(palette.ink), lineWidth: 0.35)
+                }
             case .spooky:
                 let crown = polygon([(6, 10), (13, 0.5), (22, 2), (17, 3), (25, 10)])
                 context.fill(crown, with: .color(palette.surface2))

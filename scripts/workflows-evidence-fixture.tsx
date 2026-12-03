@@ -145,6 +145,7 @@ w.nekko = new Proxy({}, {
       : k === 'listWorkflowSkillDefs' ? () => Promise.resolve(skillDefs)
       : k === 'listModels' ? (id: string) => Promise.resolve(id === 'local' ? [{ id: 'qwen3-4b', providerId: 'local', name: 'Qwen3 4B' }] : [])
       : k.startsWith('on') ? () => () => {}
+      : k.startsWith('list') ? () => Promise.resolve([])
       : () => Promise.resolve(null),
 });
 

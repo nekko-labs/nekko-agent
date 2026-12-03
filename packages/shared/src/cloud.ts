@@ -32,8 +32,19 @@ export interface SyncDevice {
 /** A kind of record Settings > Nekko Cloud > Sync can turn off on one computer (#3089). */
 export type SyncKind = 'chats' | 'library' | 'reusable';
 
+export interface PersonalProjectIconScope {
+  accountId: string;
+  version: number;
+}
+
+export interface PersonalProjectIcons extends PersonalProjectIconScope {
+  /** Present overrides only; resets are held by the daemon for sync. */
+  icons: Record<string, string>;
+}
+
 export interface CloudStatus {
   signedIn: boolean;
+  projectIcons?: PersonalProjectIconScope | null;
   account: {
     email: string; plan: 'free' | 'pro' | 'team' | string; canSync: boolean;
     /** A Nekko team account, which may switch unreleased Cloud features (decision 0092). */
@@ -299,7 +310,35 @@ export interface FleetStatus {
 }
 
 /** A plan on sale through Stripe (#2724); `amount` in the currency's smallest unit. */
-export interface BillingPlan { id: 'pro' | 'team'; amount: number; currency: string; interval: string }
+/** `placeholder` stands in for the amount in the test checkout, which has no real price. */
+export interface BillingPlan { id: 'pro' | 'team'; amount: number; currency: string; interval: string; placeholder?: string }
+
+/** Invite friends: this account's referral link and what it has earned. `eligible` is false on Free. */
+export type ReferralInfo =
+  | { eligible: false }
+  | {
+      eligible: true;
+      code: string;
+      link: string;
+      /** Friends who arrived with this account's code. */
+      referred: number;
+      credited: number;
+      /** Credits earned in the last 365 days, against `capPerYear`. */
+      creditedThisYear: number;
+      capPerYear: number;
+      /** One credit, in the currency's smallest unit. */
+      creditCents: number;
+      friendTrialDays: number;
+    };
+
+/** What starting a checkout answers: the Stripe page, the trial, and what became of the offer code. */
+export interface BillingCheckout {
+  url: string;
+  trialDays?: number;
+  offer?: { code: string; kind: 'offer' | 'referral'; title: string } | null;
+  /** none: no code sent; applied; unknown, inactive or expired: the code was ignored and checkout is standard. */
+  codeStatus?: 'none' | 'applied' | 'unknown' | 'inactive' | 'expired';
+}
 
 export type TeamFeatureKey = 'billing';
 /** off: nobody; team: Nekko team accounts only; on: everyone. */

@@ -79,7 +79,7 @@ pub fn draft_spec_type(arch: Option<&str>) -> &'static str {
 }
 
 /// How many tokens a Gemma 4 assistant drafter drafts per step: 3 beat 6 on
-/// prose and chat for Gemma 4 E4B QAT (RTX 5090, b12658, `bench/runs/opt.json`).
+/// prose and chat for Gemma 4 E4B QAT (RTX 5090, b12658, `runs/opt.json` in nekko-labs/nekko-bench).
 pub const MTP_DRAFT_TOKENS: &str = "3";
 
 /// How many tokens a DFlash drafter drafts per step, as its authors run it

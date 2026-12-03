@@ -30,7 +30,7 @@ struct PairSuccessView: View {
             Rectangle().fill(.ultraThinMaterial).ignoresSafeArea()
             palette.paper.opacity(0.72).ignoresSafeArea()
             if let burstAt, !reduceMotion {
-                ConfettiBurst(start: burstAt, colors: [palette.accent, palette.success, palette.warning, palette.running, palette.danger])
+                ConfettiBurst(start: burstAt, colors: [palette.accent, palette.success, palette.warning, palette.info, palette.danger])
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
             }

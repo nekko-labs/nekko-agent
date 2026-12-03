@@ -1,6 +1,7 @@
 import type { LocalModel } from '@nekko-agent/shared';
 
-const GGUF_TARGET = /^Qwen3\.8[- ]27B$/i;
+/** `Qwen_Qwen3.8 27B` is how LM Studio's conversion names it. */
+const GGUF_TARGET = /^(?:Qwen_)?Qwen3\.8[- ]27B$/i;
 const GGUF_HEAD = /^Qwen3\.8[- ]27B-DFlash2$/i;
 const MLX_TARGET = /^(?:mlx-community_)?Qwen3\.8-27B(?:-4bit|-8bit|-bf16|-MLX-8bit)?$/;
 const MLX_HEAD = /^(?:(?:incoai|z-lab)_)?Qwen3\.8-27B-DFlash2$/;
@@ -20,7 +21,9 @@ export function isStockDflash2Target(model: LocalModel): boolean {
     return model.mlxRunnable === true && model.architecture === 'qwen3_5' && model.modality === 'vision' &&
       MLX_TARGET.test(mlxFolderName(model.path, /^models--mlx-community--/));
   }
-  return model.architecture === 'qwen35' && model.layers === 64 && GGUF_TARGET.test(model.name);
+  // 64 blocks, or 65 when the conversion kept the MTP layer (LM Studio's does).
+  const blocks = model.layers === 64 || (model.layers === 65 && model.mtpLayers === 1);
+  return model.architecture === 'qwen35' && blocks && GGUF_TARGET.test(model.name);
 }
 
 /** The GGUF header says `dflash`; MLX can say `qwen3` and is classified from its config. */
