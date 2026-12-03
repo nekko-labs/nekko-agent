@@ -145,9 +145,13 @@ app.whenReady().then(async () => {
     f.bridge.readFile = async p => files[p] != null ? { content: files[p], binary: false, truncated: false } : { content: '', binary: false, truncated: false };
     f.bridge.listDir = async d => Object.keys(files).filter(p => p.slice(0, p.lastIndexOf('/')) === d.replace(/[/]+$/, '')).map(p => ({ name: p.split('/').pop(), path: p, dir: false }));
     f.bridge.listComments = async () => [];
+    // Close the first companion of a kind beside an agent, the way its close button does.
+    f.closeCompanion = kind => {
+      const s = f.store.getState();
+      for (const w of s.workspaces) { const stack = [w.root]; while (stack.length) { const n = stack.pop(); if (!n) continue; if (n.children) stack.push(...n.children); else if (n.kind === kind) { s.closePane(n.id); return n.id; } } }
+      return null;
+    };
   })()`;
-  // The companion pane id beside chat b, for closing it the way its close button does.
-  const companionId = kind => `(() => { const ws = window.layoutFixture.store.getState().workspaces; for (const w of ws) { const stack = [w.root]; while (stack.length) { const n = stack.pop(); if (!n) continue; if (n.children) stack.push(...n.children); else if (n.kind === ${JSON.stringify(kind)}) return n.id; } } return null; })()`;
   // NEKKO_IMMERSIVE_RECORD=1: every frame the page paints (offscreen
   // rendering hands each one over), kept at half size for a GIF.
   let reel = null;
@@ -178,9 +182,8 @@ app.whenReady().then(async () => {
     await wait(600);
     if (process.env.NEKKO_IMMERSIVE_RECORD) {
       const store = 'window.layoutFixture.store.getState()';
-      const closeKind = kind => `(() => { const s = ${store}; for (const w of s.workspaces) { const stack = [w.root]; while (stack.length) { const n = stack.pop(); if (!n) continue; if (n.children) stack.push(...n.children); else if (n.kind === ${JSON.stringify(kind)}) return s.closePane(n.id); } } })()`;
-      await record('immersive-design', [[`${store}.openFilePane(${JSON.stringify(DESIGN)}, 'b')`, 1300], [closeKind('file'), 1000]]);
-      await record('immersive-browser', [[`${store}.openCompanion('b', 'browser')`, 1300], [closeKind('browser'), 1000]]);
+      await record('immersive-design', [[`${store}.openFilePane(${JSON.stringify(DESIGN)}, 'b')`, 1300], [`window.layoutFixture.closeCompanion('file')`, 1000]]);
+      await record('immersive-browser', [[`${store}.openCompanion('b', 'browser')`, 1300], [`window.layoutFixture.closeCompanion('browser')`, 1000]]);
       await record('agents-panel-toggle', [[`document.querySelector('[aria-label="Hide the agent panel"]')?.click()`, 800], [`document.querySelector('[aria-label="Show the agent panel"]')?.click()`, 800]]);
       throw new Error('recorded');
     }
@@ -198,8 +201,7 @@ app.whenReady().then(async () => {
     check('design-has-no-line-numbers', !open.gutter);
     check('saved-wall-untouched-while-immersed', open.saved?.mode === 'grid' && open.saved?.agents === true && open.saved?.dock === true && JSON.stringify(open.saved?.sizes) === JSON.stringify(before.saved?.sizes), open.saved);
     await capture('2-design-open');
-    const designId = await run(companionId('file'));
-    report.timelines.designClose = await run(SAMPLE(`window.layoutFixture.store.getState().closePane(${JSON.stringify(designId)})`, 900));
+    report.timelines.designClose = await run(SAMPLE(`window.layoutFixture.closeCompanion('file')`, 900));
     await wait(1200);
     const closed = await run(STATE);
     report.designClosed = closed;
@@ -215,8 +217,7 @@ app.whenReady().then(async () => {
     report.browserOpen = browser;
     check('browser-takes-the-screen', browser.layout === 'focus' && browser.agentsOpen === null && browser.companions.includes('browser'), browser);
     await capture('4-browser-open');
-    const browserId = await run(companionId('browser'));
-    report.timelines.browserClose = await run(SAMPLE(`window.layoutFixture.store.getState().closePane(${JSON.stringify(browserId)})`, 900));
+    report.timelines.browserClose = await run(SAMPLE(`window.layoutFixture.closeCompanion('browser')`, 900));
     await wait(1200);
     const browserClosed = await run(STATE);
     check('browser-close-restores-everything', browserClosed.layout === 'grid' && same(browserClosed.agents, before.agents) && same(browserClosed.dock, before.dock) && same(browserClosed.windows, before.windows), browserClosed);
@@ -229,8 +230,7 @@ app.whenReady().then(async () => {
     await capture('5-folder-open');
     // The narrow-companion notice a folder raises today (unchanged): dismissed, so it does not shift the windows below.
     await run(`document.querySelector('[aria-label="Dismiss companion notice"]')?.click()`);
-    const filesId = await run(companionId('files'));
-    await run(`window.layoutFixture.store.getState().closePane(${JSON.stringify(filesId)})`);
+    await run(`window.layoutFixture.closeCompanion('files')`);
     await wait(800);
 
     // 4. A panel opened on purpose while immersed stays open; closing puts the rest back.
@@ -240,7 +240,7 @@ app.whenReady().then(async () => {
     await wait(800);
     const peek = await run(STATE);
     check('monitors-opened-while-immersed', peek.layout === 'focus' && peek.dockOpen === 'true' && peek.agentsOpen === null, peek);
-    await run(`window.layoutFixture.store.getState().closePane(${JSON.stringify(await run(companionId('file')))})`);
+    await run(`window.layoutFixture.closeCompanion('file')`);
     await wait(1000);
     const after = await run(STATE);
     check('restored-after-peek', after.layout === 'grid' && after.agentsOpen === 'true' && after.dockOpen === 'true' && same(after.windows, before.windows), after);
