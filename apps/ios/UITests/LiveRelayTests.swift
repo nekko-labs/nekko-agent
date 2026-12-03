@@ -384,14 +384,18 @@ final class LiveRelayTests: XCTestCase {
         // A user bubble reads as one element, "You: …".
         let sent = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "You: written while offline"))
         XCTAssertTrue(sent.firstMatch.waitForExistence(timeout: computerWait))
-        // The transcript's replies only: after a reply the empty box's placeholder is the suggested next
-        // message (#4027), and the fake model suggests the same words.
-        let replies = app.staticTexts.matching(NSPredicate(format: "label == %@ AND identifier != %@", "Hello from your computer.", "chat.message"))
-        let answered = expectation(for: NSPredicate(format: "count == 2"), evaluatedWith: replies)
-        wait(for: [answered], timeout: computerWait)
+        // The transcript's replies only, the ones above the message box: after a reply the empty box's
+        // placeholder is the suggested next message (#4027), and the fake model suggests the same words.
+        let replies = app.staticTexts.matching(NSPredicate(format: "label == %@", "Hello from your computer."))
+        func transcriptReplies() -> Int {
+            let top = message.frame.minY
+            return replies.allElementsBoundByIndex.filter { $0.exists && $0.frame.midY < top }.count
+        }
+        let deadline = Date().addingTimeInterval(computerWait)
+        while transcriptReplies() < 2 && Date() < deadline { sleep(1) }
         sleep(2)
         XCTAssertEqual(sent.count, 1, "delivered exactly once")
-        XCTAssertEqual(replies.count, 2, "answered once")
+        XCTAssertEqual(transcriptReplies(), 2, "answered once")
         attach(app, "offline-2-delivered")
 
         // Read offline and instant paint (OF-5, OF-6, on by default): the relay
