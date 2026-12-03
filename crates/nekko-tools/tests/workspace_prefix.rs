@@ -153,7 +153,11 @@ async fn dotdot_escape_is_refused() {
     let ws = ws_root.join(ws_name);
     std::fs::create_dir_all(&ws).unwrap();
 
-    let ctx = ctx(&ws);
+    let mut ctx = ctx(&ws);
+    // No restrictions has no folder boundary, so the escape is judged in guardrails.
+    ctx.mode = ChatMode::Guardrails;
+    // The user refuses access outside the workspace.
+    ctx.approver = approver_fn(|_c: ToolCall, _r: String, _s: Severity| async { false });
     // "safe/../../etc/passwd" resolves outside the workspace and must be rejected.
     let result = call(&ctx, "read_file", json!({ "path": "safe/../../etc/passwd" })).await;
     assert!(result.is_error, "expected sandbox rejection: {}", result.output);

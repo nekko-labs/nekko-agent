@@ -79,6 +79,13 @@ pub struct Workspace {
 /// The daemon wires this to the renderer's approval prompt.
 pub trait Approver: Send + Sync {
     fn approve<'a>(&'a self, call: &'a ToolCall, reason: &'a str, severity: Severity) -> BoxFuture<'a, bool>;
+
+    /// Asks before a call reaches a path outside the chat's folders. Defaults
+    /// to [`Approver::approve`], so whatever policy the approver applies to
+    /// its prompts (the daemon's YOLO skip, audited) applies here too.
+    fn approve_folder<'a>(&'a self, call: &'a ToolCall, reason: &'a str, severity: Severity) -> BoxFuture<'a, bool> {
+        self.approve(call, reason, severity)
+    }
 }
 
 struct FnApprover<F>(F);
@@ -165,12 +172,10 @@ pub struct ToolContext {
     /// Folders the file tools may read but never write (a workflow skill's
     /// own files), whatever the sandbox mode.
     pub read_only_roots: Vec<String>,
-    /// Host-owned app folder, accessible in local chats without becoming the working directory.
-    /// Container chats never receive a native context or this host permission.
+    /// Host-owned app folder. Its `scratch` and `attachments` folders are open to
+    /// local chats, without becoming the working directory; the rest of it is
+    /// outside the chat's folders. Container chats never receive this host permission.
     pub app_data_root: Option<String>,
-    /// Shared Nekko product root for host agents; not a cwd or a delete root.
-    /// Container agents never receive this host permission.
-    pub shared_data_root: Option<String>,
     pub mode: ChatMode,
     /// The chat this call runs for: enables change tracking and the command log.
     pub session_id: Option<String>,
@@ -191,6 +196,10 @@ pub struct ToolContext {
     /// events alongside the shared command log. Set per-call in the daemon
     /// (turns.rs) before passing the context to `execute`.
     pub tool_call_id: Option<String>,
+    /// What the chat may reach beyond its folders: the outside paths the user
+    /// approved and whether the boundary is off (see `sandbox::ChatAccess`).
+    /// The daemon shares one per chat across its turns.
+    pub chat_access: crate::sandbox::SharedChatAccess,
 }
 
 impl ToolContext {
@@ -204,7 +213,6 @@ impl ToolContext {
             default_cwd: None,
             read_only_roots: Vec::new(),
             app_data_root: None,
-            shared_data_root: None,
             mode: ChatMode::default(),
             session_id: None,
             approver,
@@ -216,6 +224,24 @@ impl ToolContext {
             processes: None,
             secrets: None,
             tool_call_id: None,
+            chat_access: Arc::default(),
         }
+    }
+
+    /// The outside paths the user approved for this chat.
+    pub fn granted_paths(&self) -> Vec<String> {
+        self.chat_access.lock().map(|a| a.granted.clone()).unwrap_or_default()
+    }
+
+    /// Whether the folder boundary is off. No restrictions (`yolo`) turns the
+    /// folder prompts off, but native tools stay jailed to the chat's folders
+    /// while the sandbox mode is `WorkspaceJail` (HEAD's behaviour, refused
+    /// without a prompt). "Allow all this session" switches the boundary off
+    /// for this chat in the other modes.
+    pub fn boundary_open(&self) -> bool {
+        if self.mode == ChatMode::Yolo {
+            return self.sandbox_mode != SandboxMode::WorkspaceJail;
+        }
+        self.chat_access.lock().is_ok_and(|a| a.open)
     }
 }

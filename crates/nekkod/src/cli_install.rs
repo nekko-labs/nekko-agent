@@ -313,12 +313,6 @@ pub(crate) fn shared_nekko_dir() -> Option<PathBuf> {
     nekko_js::home_dir().filter(|h| h.is_absolute()).map(|h| h.join(".nekko"))
 }
 
-/// Grant only a real directory. A link at the root could make the whole home
-/// (or a different host filesystem) implicitly accessible.
-pub(crate) fn shared_nekko_grant() -> Option<PathBuf> {
-    shared_nekko_dir().filter(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()))
-}
-
 /// Where the CLI looks for the link file: `NEKKO_DATA_DIR`, else
 /// `~/.nekko/nekko-agent` (`defaultUserDataDir`). Not the app's userData: the CLI
 /// has no way to know where that is.

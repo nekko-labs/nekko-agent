@@ -137,5 +137,5 @@ export type SandboxMode =
   | 'ask-everything'
   /** Run shell commands inside a Docker container if Docker is present. */
   | 'docker'
-  /** No restrictions (power users). */
+  /** Power users: paths outside the chat's folders still ask first. */
   | 'off';

@@ -44,7 +44,7 @@ pub use context::{
     agent_terminal_id, approver_fn,
 };
 pub use delete_guard::{DeleteScope, UNSAFE_DELETE, delete_roots};
-pub use exec::{approve_new_file, execute, sanitize_for_terminal, save_new_file};
+pub use exec::{approve_new_file, execute, gate_folders, sanitize_for_terminal, save_new_file};
 pub use guardrails::{
     Action, GuardrailDecision, GuardrailMatch, GuardrailRule, NOT_READ_ONLY, SHELL_SYNTAX, Severity, classify_command,
     classify_command_in, classify_command_scoped, default_guardrails,
@@ -52,7 +52,8 @@ pub use guardrails::{
 pub use nodefs::code_name as node_error_code;
 pub use process::{Processes, describe_process};
 pub use sandbox::{
-    assert_in_jail, assert_readable, assert_writable, real_location, resolve_path, strip_doubled_workspace_prefix,
+    Access, Blocked, ChatAccess, SharedChatAccess, assert_in_jail, assert_readable, assert_writable, command_paths,
+    command_paths_in, drive_path, grant_folders, real_location, resolve_path, strip_doubled_workspace_prefix,
 };
 pub use secrets::Secrets;
 pub use spec::{NOT_PORTED, PORTED_TOOLS, ToolSpec, builtin_tools, is_ported};

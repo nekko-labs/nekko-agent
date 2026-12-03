@@ -260,8 +260,8 @@ impl ChatHost {
         let kind = str_at(&tool_call, "kind").unwrap_or("other");
         let (tool, input) = decide_input(kind, &call);
         let mode = self.0.turns.live_mode(&self.0.shared).await;
-        let decision =
-            crate::harness::decide_as(self.0.app.name, &mode, &tool, &input, &self.guardrails(), &self.0.roots);
+        let roots = self.roots();
+        let decision = crate::harness::decide_as(self.0.app.name, &mode, &tool, &input, &self.guardrails(), &roots);
         let allow = match decision {
             crate::harness::Decision::Allow => {
                 self.audit(&tool, &input, "allowed", json!({ "via": "mode" }));
@@ -271,12 +271,8 @@ impl ChatHost {
                 self.audit(&tool, &input, "denied", json!({ "via": "rule" }));
                 false
             }
-            crate::harness::Decision::Ask { reason, severity } => {
-                let _resolved = Resolved {
-                    shared: self.0.shared.clone(),
-                    call_id: str_at(&call, "id").unwrap_or_default().to_string(),
-                };
-                self.0.turns.ask_approval(&self.0.shared, &call, &reason, &json!(severity), false).await
+            crate::harness::Decision::Ask { reason, severity, folders } => {
+                self.ask(&call, &reason, severity, &folders).await
             }
         };
         if allow && kind == "execute" {
@@ -285,18 +281,81 @@ impl ChatHost {
         Ok(outcome(allow, &options))
     }
 
-    fn fs_check(&self, write: bool) -> impl Fn(&str) -> Result<(), String> + use<> {
-        let roots = self.0.roots.clone();
-        move |path: &str| {
-            if !crate::harness::inside(path, &roots) {
-                return Err("That path is outside this chat's folders.".into());
-            }
-            // Git configuration can name programs a later `git status` runs (decision 0010).
-            if write && nekko_tools::gitguard::touches_git_config(path) {
+    /// The folders the chat may reach now: the settings' folders as they stand,
+    /// and the paths the user allowed for the chat (`Turns::live_roots`).
+    fn roots(&self) -> Vec<PathBuf> {
+        self.0.turns.live_roots(&self.0.shared.session_id, &self.0.roots)
+    }
+
+    /// Allows `paths` outside the chat's folders for the rest of the chat.
+    fn grant(&self, paths: &[String]) {
+        lock(&self.0.turns.chat_access(&self.0.shared.session_id)).grant(paths);
+    }
+
+    /// Whether the chat's folder boundary is off: No restrictions, or "Allow all
+    /// this session" for the chat (as for Claude Code chats, which have no jail).
+    async fn boundary_open(&self) -> bool {
+        self.0.turns.live_mode(&self.0.shared).await == "yolo"
+            || lock(&self.0.turns.chat_access(&self.0.shared.session_id)).open
+    }
+
+    /// Whether a call may reach `paths`. Paths inside the chat's folders, and
+    /// everything once the boundary is off, pass. Otherwise the user is asked
+    /// (`request_folder_approval`: an unattended run denies it, and the workflow
+    /// policy's auto list does not reach folders), and an approval grants the
+    /// paths for the rest of the chat.
+    async fn folder_gate(&self, paths: &[String], tool: &str, input: &Value) -> bool {
+        let roots = self.roots();
+        if paths.iter().all(|p| crate::harness::inside(p, &roots)) || self.boundary_open().await {
+            return true;
+        }
+        let reason = format!("{} wants to reach {} outside this chat's folders.", self.0.app.name, paths.join(", "));
+        let call = json!({
+            "id": format!("folder_{}", crate::harness::new_token()), "name": tool, "input": input,
+            "executedBy": self.0.app.id,
+        });
+        let _resolved =
+            Resolved { shared: self.0.shared.clone(), call_id: str_at(&call, "id").unwrap_or_default().to_string() };
+        let granted = self.0.turns.request_folder_approval(&self.0.shared, &call, &reason).await;
+        if granted {
+            self.grant(paths);
+        }
+        granted
+    }
+
+    /// `fs/read_text_file` and `fs/write_text_file`: a path outside the chat's
+    /// folders is asked about first (see `folder_gate`). A write may not change git configuration.
+    async fn fs(&self, params: &Value, write: bool) -> Result<Value, acp::RpcError> {
+        let path = str_at(params, "path").unwrap_or_default().to_string();
+        let tool = if write { "write_file" } else { "read_file" };
+        if !self.folder_gate(std::slice::from_ref(&path), tool, &json!({ "path": path })).await {
+            return Err(rpc_denied("That path is outside this chat's folders."));
+        }
+        // Git configuration can name programs a later `git status` runs (decision 0010).
+        let check = |p: &str| -> Result<(), String> {
+            if write && nekko_tools::gitguard::touches_git_config(p) {
                 return Err("Changing git configuration is not allowed from here.".into());
             }
             Ok(())
+        };
+        if write { acp::write_text_file(params, &check) } else { acp::read_text_file(params, &check) }
+    }
+
+    /// The user's answer to a prompt about a call: `folders` are the paths
+    /// outside the chat's folders the call reaches (`decide_as`'s `Ask`). Those
+    /// go to the folder prompt, which an unattended run denies; an approval
+    /// grants them for the rest of the chat. Other prompts are asked as before.
+    async fn ask(&self, call: &Value, reason: &str, severity: &str, folders: &[String]) -> bool {
+        let _resolved =
+            Resolved { shared: self.0.shared.clone(), call_id: str_at(call, "id").unwrap_or_default().to_string() };
+        if folders.is_empty() {
+            return self.0.turns.ask_approval(&self.0.shared, call, reason, &json!(severity), false).await;
         }
+        let granted = self.0.turns.request_folder_approval(&self.0.shared, call, reason).await;
+        if granted {
+            self.grant(folders);
+        }
+        granted
     }
 
     fn registry(&self) -> Result<&Arc<nekko_term::Registry>, acp::RpcError> {
@@ -325,10 +384,12 @@ impl ChatHost {
             .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
             .unwrap_or_default();
         let cwd = match str_at(&params, "cwd") {
-            Some(c) if !crate::harness::inside(c, &self.0.roots) => {
-                return Err(rpc_denied("`cwd` is outside this chat's folders."));
+            Some(c) => {
+                if !self.folder_gate(&[c.to_string()], "bash", &json!({ "cwd": c })).await {
+                    return Err(rpc_denied("`cwd` is outside this chat's folders."));
+                }
+                PathBuf::from(c)
             }
-            Some(c) => PathBuf::from(c),
             None => self.0.cwd.clone(),
         };
         let env: Vec<(String, String)> = params
@@ -348,21 +409,18 @@ impl ChatHost {
         if !granted {
             let input = json!({ "command": line });
             let mode = self.0.turns.live_mode(&self.0.shared).await;
+            let roots = self.roots();
             let decision =
-                crate::harness::decide_as(self.0.app.name, &mode, "Bash", &input, &self.guardrails(), &self.0.roots);
+                crate::harness::decide_as(self.0.app.name, &mode, "Bash", &input, &self.guardrails(), &roots);
             let allowed = match decision {
                 crate::harness::Decision::Allow => true,
                 crate::harness::Decision::Deny(_) => false,
-                crate::harness::Decision::Ask { reason, severity } => {
+                crate::harness::Decision::Ask { reason, severity, folders } => {
                     let call = json!({
                         "id": format!("terminal_{}", crate::harness::new_token()), "name": "bash", "input": input,
                         "executedBy": self.0.app.id,
                     });
-                    let _resolved = Resolved {
-                        shared: self.0.shared.clone(),
-                        call_id: str_at(&call, "id").unwrap_or_default().to_string(),
-                    };
-                    self.0.turns.ask_approval(&self.0.shared, &call, &reason, &json!(severity), false).await
+                    self.ask(&call, &reason, severity, &folders).await
                 }
             };
             self.audit("Bash", &input, if allowed { "allowed" } else { "denied" }, json!({ "via": "terminal" }));
@@ -501,14 +559,8 @@ impl acp::Host for ChatHost {
         let me = self.clone();
         match method {
             "session/request_permission" => Box::pin(me.permission(params)),
-            "fs/read_text_file" => {
-                let check = self.fs_check(false);
-                Box::pin(async move { acp::read_text_file(&params, &check) })
-            }
-            "fs/write_text_file" => {
-                let check = self.fs_check(true);
-                Box::pin(async move { acp::write_text_file(&params, &check) })
-            }
+            "fs/read_text_file" => Box::pin(async move { me.fs(&params, false).await }),
+            "fs/write_text_file" => Box::pin(async move { me.fs(&params, true).await }),
             "terminal/create" => Box::pin(me.terminal_create(params)),
             "terminal/output" => Box::pin(async move { me.terminal_output(&params) }),
             "terminal/wait_for_exit" => Box::pin(me.terminal_wait(params)),

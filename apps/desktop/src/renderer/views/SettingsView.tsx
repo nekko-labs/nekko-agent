@@ -56,10 +56,18 @@ import { AgentServerSection } from '../components/server/AgentServerSection.js';
 import { ChoiceList, SettingRow, SettingsLabel, SettingsSection } from '../components/SettingsSection.js';
 
 const SANDBOX_OPTS: Array<{ value: SandboxMode; label: string; desc: string }> = [
-  { value: 'workspace-jail', label: 'Workspace jail', desc: 'File access is confined to your added folders.' },
+  {
+    value: 'workspace-jail',
+    label: 'Workspace jail',
+    desc: 'Chats reach only their own folders. Outside paths ask first; No restrictions mode refuses them instead.',
+  },
   { value: 'ask-everything', label: 'Ask everything', desc: 'Every write or command asks for approval.' },
   { value: 'docker', label: 'Docker', desc: 'Run shell commands inside a container if Docker is present.' },
-  { value: 'off', label: 'Off', desc: 'Nothing is confined (power users).' },
+  {
+    value: 'off',
+    label: 'Off',
+    desc: 'Outside paths ask first, except in No restrictions mode, which has no folder limit (power users).',
+  },
 ];
 
 const ACTION_TEXT: Record<GuardrailAction, string> = { allow: 'text-success-text', ask: 'text-warning-text', deny: 'text-danger-text' };

@@ -369,6 +369,24 @@ pub fn chat_workspaces(session: Option<&Value>, settings: &Value) -> Vec<Value> 
         .collect()
 }
 
+/// The folders a chat's tools may reach, as `{id, path}` objects: each folder
+/// where the chat runs it (its worktree when isolated, see [`chat_workspaces`]),
+/// then the picker folder itself, so the folder the user selected counts too.
+/// A chat in a worktree runs inside its selected folder, but the selected folder
+/// is not its worktree, so it must be listed here as well.
+pub fn chat_access_workspaces(session: Option<&Value>, settings: &Value) -> Vec<Value> {
+    let mut out = chat_workspaces(session, settings);
+    let Some(session) = session else { return out };
+    let picked = workspaces_of(settings);
+    for id in session_workspace_ids(session) {
+        let Some(folder) = picked.iter().find(|w| s(w, "id") == id) else { continue };
+        if !out.iter().any(|w| s(w, "path") == s(folder, "path")) {
+            out.push(folder.clone());
+        }
+    }
+    out
+}
+
 fn escape_pointer(k: &str) -> String {
     k.replace('~', "~0").replace('/', "~1")
 }
