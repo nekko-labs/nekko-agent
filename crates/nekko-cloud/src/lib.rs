@@ -80,6 +80,8 @@ pub const CHANNELS: &[&str] = &[
     "cloud:billingPlans",
     "cloud:billingCheckout",
     "cloud:billingPortal",
+    "cloud:referral",
+    "cloud:referralAttribute",
     "cloud:teamFeatures",
     "cloud:setTeamFeature",
     "sync:turnOn",
@@ -331,9 +333,25 @@ impl Cloud {
             // Plans and billing (#2724): the app opens the answered `url` in the browser.
             "cloud:billingPlans" => self.api.get(&self.token()?, "/v1/billing/plans").await.map_err(e),
             "cloud:billingCheckout" => {
-                let body = json!({ "plan": arg(args, 0) });
+                let mut body = json!({ "plan": arg(args, 0) });
+                // An offer code from a discount link and the yearly price; the API ignores a code it does not honour.
+                for (i, key) in [(1, "code"), (2, "interval")] {
+                    let v = arg(args, i);
+                    if !v.is_empty() {
+                        body[key] = json!(v);
+                    }
+                }
                 self.api
                     .send(&self.token()?, reqwest::Method::POST, "/v1/billing/checkout", Some(body))
+                    .await
+                    .map_err(e)
+            }
+            // Invite friends.
+            "cloud:referral" => self.api.get(&self.token()?, "/v1/referrals/me").await.map_err(e),
+            "cloud:referralAttribute" => {
+                let body = json!({ "code": arg(args, 0) });
+                self.api
+                    .send(&self.token()?, reqwest::Method::PUT, "/v1/referrals/attribution", Some(body))
                     .await
                     .map_err(e)
             }
