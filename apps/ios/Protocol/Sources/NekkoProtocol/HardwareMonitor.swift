@@ -10,6 +10,8 @@ public enum MonitorChannels {
     public static let engineStatus = "engine:status"
     /// A chat's context totals; the computer never sends what is in it.
     public static let contextPreview = "context:preview"
+    /// The next message the chat suggests, `{ next, options }` (the desktop's ghost suggestion); an older computer answers `channel-denied`.
+    public static let chatSuggest = "chat:suggest"
     /// Change level without a proof: unloading frees memory and the next reply loads the model again.
     public static let modelUnload = "model:unload"
     /// How the Model Server loads and keeps models, while it lets devices choose (change proof each).

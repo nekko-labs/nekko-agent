@@ -1221,8 +1221,6 @@ struct Composer: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            // With the other next steps, above the box. A skill or saved prompt is a slash command, not work to place.
-            if !chat.isImageChat, skill == nil, prompt == nil, chat.offersSubagent(text) { workPlace }
             if let blocked = chat.blocked {
                 Text(blocked).font(.caption).foregroundStyle(palette.warning)
             } else if let note = chat.offlineNote {
@@ -1322,8 +1320,9 @@ struct Composer: View {
                 // Markdown source with a formatting toolbar in the card (MD-3); VoiceOver's
                 // "Hide keyboard" action is on the text view itself.
                 MarkdownComposerField(text: $text, focused: $focused,
-                                      placeholder: chat.isImageChat ? (images.isEmpty ? "Describe an image to generate" : "Describe the change") : chat.running ? "Queue a follow-up" : "Message",
-                                      onPasteImages: pasteImages, boxed: false)
+                                      placeholder: ghost ?? (chat.isImageChat ? (images.isEmpty ? "Describe an image to generate" : "Describe the change") : chat.running ? "Queue a follow-up" : "Message"),
+                                      onPasteImages: pasteImages, boxed: false,
+                                      useSuggestion: ghost == nil ? nil : { text = ghost ?? "" })
                     .padding(.horizontal, 12).padding(.top, 10)
                 actionRow
                 .padding(.horizontal, 4)
@@ -1343,6 +1342,7 @@ struct Composer: View {
                 }
             }
             .frame(maxWidth: .infinity)
+            .composerPanel(.solid)
         }
         .photosPicker(isPresented: $pickingPhotos, selection: $photos, maxSelectionCount: 4, matching: .images)
         // Send waits for the photos (it used to send without them, and they came back later).
@@ -1412,9 +1412,13 @@ struct Composer: View {
     private func leading(modeNamed: Bool) -> some View {
         HStack(spacing: 4) {
                 Menu {
-                    // As on the desktop: another agent or a terminal beside this one, or a photo for this message.
-                    Button { app.newChatRequested = true } label: { Label("New agent", systemImage: "plus.bubble") }
+                    // As on the desktop's create menu: another agent, a photo or a video chat, or a terminal beside this one.
+                    Button { app.requestNewChat(.agent) } label: { Label(NewChatKind.agent.title, systemImage: NewChatKind.agent.symbol) }
                         .accessibilityIdentifier("composer.newAgent")
+                    Button { app.requestNewChat(.photo) } label: { Label(NewChatKind.photo.title, systemImage: NewChatKind.photo.symbol) }
+                        .accessibilityIdentifier("composer.newPhoto")
+                    Button { app.requestNewChat(.video) } label: { Label(NewChatKind.video.title, systemImage: NewChatKind.video.symbol) }
+                        .accessibilityIdentifier("composer.newVideo")
                     if prefs.shows("terminal") {
                         Button(action: openTerminals) { Label("Terminal", systemImage: "terminal") }
                             .disabled(chat.savedAt != nil)
@@ -1514,34 +1518,14 @@ struct Composer: View {
         }
     }
 
+    /// The desktop's ghost suggestion: the box's placeholder while it is empty and the chat has a next message to offer.
+    private var ghost: String? {
+        guard text.isEmpty, error == nil, skill == nil, prompt == nil, chat.savedAt == nil, !chat.isImageChat else { return nil }
+        return chat.suggestedNext
+    }
+
     private var hasContent: Bool {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || skill != nil || prompt != nil || !images.isEmpty
-    }
-
-    /// More work for a chat that has replied: run it here, or hand it to a subagent.
-    private var workPlace: some View {
-        let here = Button { send() } label: { outlined("Do it here") }.accessibilityIdentifier("composer.doItHere")
-        let subagent = Button { send(wrap: Session.inSubagent) } label: { outlined("In a subagent") }.accessibilityIdentifier("composer.inSubagent")
-        let cost = Text("Here uses more context").font(.caption).foregroundStyle(palette.ink)
-        // Side by side when it fits; a large text size or a long translation puts the note below.
-        return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { here; subagent; cost }
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 8) { here; subagent }
-                cost
-            }
-        }
-        .buttonStyle(.plain).disabled(!canSend)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    /// An outlined action, as the desktop's: accent words on the surface, a 44 pt target.
-    private func outlined(_ title: LocalizedStringKey) -> some View {
-        Text(title).font(.footnote.weight(.semibold)).foregroundStyle(canSend ? palette.accent : palette.inkFaint)
-            .padding(.horizontal, 12).frame(minHeight: 34)
-            .background(palette.surface, in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.line))
-            .frame(minHeight: 44).contentShape(Rectangle())
     }
 
     private func slashChip(_ name: String, _ detail: String, saved: Bool) -> some View {
@@ -1732,9 +1716,9 @@ struct Composer: View {
         app.newChatRequested = true
     }
 
-    /// Sends what is in the box, through `wrap`; the task says whether the computer took it (a refusal puts the text back).
+    /// Sends what is in the box; the task says whether the computer took it (a refusal puts the text back).
     @discardableResult
-    private func send(wrap: (String) -> String = { $0 }) -> Task<Bool, Never> {
+    private func send() -> Task<Bool, Never> {
         var body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         var s = skill
         // "/name rest" typed out in full runs that skill.
@@ -1751,7 +1735,7 @@ struct Composer: View {
         if s == nil, let prompt { body = prompt.text(input: body) }
         let sentPrompt = prompt
         let sentImages = images
-        let sentBody = wrap(body)
+        let sentBody = body
         let sentSkill = s
         let saved = text
         if chat.isImageChat {

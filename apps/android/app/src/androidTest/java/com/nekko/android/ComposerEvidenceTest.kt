@@ -3,6 +3,7 @@ package com.nekko.android
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -137,7 +138,7 @@ class ComposerEvidenceTest {
         assertFalse(remote.calls.any { it == Channels.CHAT_SEND || it == Channels.CHAT_QUEUE || it == Channels.SESSION_CREATE })
     }
 
-    @Test fun newChatKindToggle() {
+    @Test fun newChatKindFromPlusMenu() {
         val repo = repo()
         compose.setContent {
             NekkoTheme(dark = false) {
@@ -146,16 +147,25 @@ class ComposerEvidenceTest {
                 }
             }
         }
-        compose.waitUntil(10_000) { compose.onAllNodesWithTag("newChat.kind").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("newChat.composer").fetchSemanticsNodes().isNotEmpty() }
         shot("new-chat")
         if (!before) {
             // #2459: the chat's own message box, the model below it.
             compose.onNodeWithTag("newChat.composer").assertExists()
             compose.waitUntil(10_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("Text model"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-            compose.onNodeWithTag("newChat.kind.image").performClick()
+            // The kind is chosen in + (the desktop's create rows); the toggle is gone, and + stays in picture mode.
+            compose.onAllNodesWithTag("newChat.kind").assertCountEquals(0)
+            compose.onNode(androidx.compose.ui.test.hasContentDescription("Add")).performClick()
+            compose.onNodeWithTag("newChat.kind.agent").assertExists()
+            compose.onNodeWithTag("newChat.kind.video").assertExists()
+            compose.onAllNodesWithTag("newChat.terminal").assertCountEquals(0)
+            compose.onNodeWithTag("newChat.kind.photo").performClick()
             compose.waitForIdle()
             Thread.sleep(400)
             shot("new-chat-image")
+            compose.onNode(androidx.compose.ui.test.hasContentDescription("Add")).performClick()
+            compose.onNodeWithTag("newChat.kind.agent").performClick()
+            compose.waitUntil(5_000) { compose.onAllNodesWithTag("newChat.composer").fetchSemanticsNodes().isNotEmpty() }
         }
     }
 

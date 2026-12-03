@@ -30,7 +30,11 @@ If the request changed or was answered elsewhere, the message says **No longer p
 
 ## Draft photos and appearance on iPhone
 
-Photos added with **+ → Photos** or **Paste image** appear inside the message composer. Tap a thumbnail to preview it, or its remove button to leave it out. Adding or removing a photo saves the draft immediately on the phone; reopening the app restores its text and attachments. Photos stay local until you send the message.
+Photos added with **+ → Photos** or **Paste image** appear inside the message composer, above the message. Tap a thumbnail to preview it, or its remove button to leave it out. Adding or removing a photo saves the draft immediately on the phone; reopening the app restores its text and attachments. Photos stay local until you send the message.
+
+**+** starts with what the desktop's create menu has: **Agent** (a chat), **Photo** (an image chat), **Video** (a video chat) and **Terminal**. In New chat, Agent, Photo and Video choose what the new chat is; in a chat they open a new one of that kind, and Terminal opens that chat's terminals. Image and video chats run on a paired computer.
+
+After a reply, an empty message box shows the model's likely next message as its placeholder, as on the desktop. Tap the arrow at the end of the box to type it in, then edit or send it. Nothing is sent until you do. While the keyboard is up, the button just above it hides the keyboard.
 
 The primary Home Screen icon follows iOS icon appearance: the light version keeps the white Nekko outline on plum, and the dark version uses the brand-plum outline on charcoal. Choose **Dark** or **Automatic** in the Home Screen customization controls. The seasonal alternate icon is unchanged.
 

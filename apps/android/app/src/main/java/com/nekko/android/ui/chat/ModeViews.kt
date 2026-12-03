@@ -362,7 +362,7 @@ private fun ModelEffortButton(chat: ChatUi, enabled: Boolean, onClick: () -> Uni
         Modifier
             .heightIn(min = 48.dp)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(start = 4.dp, end = 8.dp)
+            .padding(start = 4.dp, end = 6.dp)
             .testTag(ModeTags.MODEL_EFFORT)
             .semantics(mergeDescendants = true) {
                 contentDescription = label
@@ -372,7 +372,7 @@ private fun ModelEffortButton(chat: ChatUi, enabled: Boolean, onClick: () -> Uni
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (showEffort) EffortDial(level, levels.size, 18.dp)
-        if (showModel) Text(name, style = MaterialTheme.typography.labelLarge, color = if (enabled) p.ink else p.inkFaint, maxLines = 1, overflow = TextOverflow.MiddleEllipsis, modifier = Modifier.widthIn(max = 220.dp))
+        if (showModel) Text(name, style = MaterialTheme.typography.labelLarge, color = if (enabled) p.ink else p.inkFaint, maxLines = 1, overflow = TextOverflow.MiddleEllipsis, modifier = Modifier.weight(1f, fill = false))
         Icon(Icons.Outlined.UnfoldMore, contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(14.dp))
     }
 }
@@ -660,7 +660,7 @@ fun ContextRing(gauge: ContextGauge?, ringOnly: Boolean = false, note: String? =
         Modifier
             .heightIn(min = 48.dp)
             .clickable(enabled = gauge != null, role = Role.Button) { open = true }
-            .padding(horizontal = 8.dp)
+            .padding(horizontal = 6.dp)
             .testTag(ModeTags.CONTEXT)
             .semantics(mergeDescendants = true) {
                 contentDescription = label

@@ -114,7 +114,25 @@ public final class ChatModel {
     }
     /// `turn.running`, changing only when it does: views that need just this
     /// (the composer's Send / Stop) don't redraw on every streamed token.
-    public private(set) var running = false
+    public private(set) var running = false {
+        didSet {
+            guard running != oldValue else { return }
+            if running {
+                // A new turn: the old suggestion and any read in flight are stale.
+                suggestion = nil
+                suggestTask?.cancel()
+                wantsSuggestion = false
+            } else {
+                wantsSuggestion = true
+            }
+        }
+    }
+    /// The next message the computer suggests after a turn (`chat:suggest`), pinned to the assistant
+    /// message it followed. Read `suggestedNext`, which drops it once it is stale.
+    private var suggestion: ChatSuggestion?
+    /// A turn just ended: ask once the re-read shows its last message.
+    private var wantsSuggestion = false
+    private var suggestTask: Task<Void, Never>?
     /// A prompt the computer never started on, handed back to the composer.
     public private(set) var unsent: UnsentPrompt?
     public private(set) var loadError: String?
@@ -249,6 +267,7 @@ public final class ChatModel {
         agentStateRead?.cancel()
         agentStateRead = nil
         agentStateDirty = false
+        suggestTask?.cancel()
     }
 
     /// The connection came back: re-read, in case events were missed.
@@ -322,6 +341,7 @@ public final class ChatModel {
             }
             await refreshAgentState()
             _ = await (skillsDone, contextRead)
+            askSuggestion()
         } catch {
             // Out of reach: the saved copy (if any) says so itself, under "Saved copy from …".
             showSavedCopy()
@@ -338,6 +358,29 @@ public final class ChatModel {
     /// This chat's audit trail: every turn, tool call and approval, and who answered.
     public func auditTrail() async throws -> [AuditEvent] {
         AuditEvent.trail(try await store.remote().call(Channels.auditRead, [.string(sessionId)]))
+    }
+
+    /// The suggestion for the box's ghost placeholder: only while the chat is idle and its last
+    /// message is still the assistant's one the suggestion was asked after.
+    public var suggestedNext: String? {
+        guard let suggestion, suggestion.isCurrent(running: running, anchor: ChatSuggestion.anchor(session?.messages ?? [])) else { return nil }
+        return suggestion.next
+    }
+
+    /// After a turn ends and the chat is re-read, ask the computer for the next message. Never offline,
+    /// in an image chat or on the phone's saved copy; any error just means no suggestion.
+    private func askSuggestion() {
+        guard wantsSuggestion, !running, !isImageChat, savedAt == nil, store.conn == .online,
+              let anchor = ChatSuggestion.anchor(session?.messages ?? []), let r = try? store.remote() else { return }
+        wantsSuggestion = false
+        suggestTask?.cancel()
+        let id = sessionId
+        suggestTask = Task { [weak self] in
+            let raw = try? await r.call(MonitorChannels.chatSuggest, [.string(id)])
+            guard let self, !Task.isCancelled, let found = ChatSuggestion.from(raw, messageId: anchor),
+                  found.isCurrent(running: self.running, anchor: ChatSuggestion.anchor(self.session?.messages ?? [])) else { return }
+            self.suggestion = found
+        }
     }
 
     /// One `context:preview` at a time; a re-read asked for meanwhile is dropped.

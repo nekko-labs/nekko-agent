@@ -146,7 +146,7 @@ The iPhone's plan sheet (PlanSheet.swift, the desktop's `PlanSheet.tsx`) on Andr
 
 `[implemented; emulator-verified (ComposerEvidenceTest: the box and its model row; a prompt typed, a folder picked, Start makes the chat in that folder and the prompt goes after it), not on a physical phone]`
 
-- **The box:** online, New chat opens on the chat's own message box (`Composer`, without the line over it, in a rounded frame) instead of the form. The first prompt is typed there, with photos from **+** (up to 4, as in a chat). The Chat / Image toggle stays at the box's top right (#2448).
+- **The box:** online, New chat opens on the chat's own message box (`Composer`, without the line over it, in a rounded frame) instead of the form. The first prompt is typed there, with photos from **+** (up to 4, as in a chat). The Chat / Image toggle that sat at the box's top right (#2448) is gone since 2026-12-03: **+** chooses a chat, photo, video or terminal ([#4030](https://github.com/nekko-labs/nekko-agent/issues/4030)).
 - **The bottom row:** **+**, the folder (*None* or one of the computer's saved folders), Simple's asks-first icon (the chat's mode dialog, picked before the chat exists), and Start where Send is.
 - **Below the box:** the model (it opens the model list in a sheet) and the effort (*Computer default* or a level the model takes), then *Starts on <computer>*. Run on and Automatic stay under the box.
 - **Start:**
