@@ -3612,9 +3612,11 @@ select:not([multiple]):not([size]) {
   background: color-mix(in srgb, var(--accent) 16%, transparent);
 }
 /* The wall's 1px side inset makes up the rest of a gap beside it. */
-.wall-workspace { display: flex; flex: 1; min-width: 0; min-height: 0; row-gap: var(--pane-gap); column-gap: calc(var(--pane-gap) - 1px); }
+/* --wall-gap is the gap the Monitors dock sits across: its show control and the dock itself cancel it while they have no size (#4004). */
+.wall-workspace { --wall-gap: calc(var(--pane-gap) - 1px); display: flex; flex: 1; min-width: 0; min-height: 0; row-gap: var(--pane-gap); column-gap: var(--wall-gap); }
+.wall-workspace[data-dock-side='top'], .wall-workspace[data-dock-side='bottom'] { --wall-gap: var(--pane-gap); }
 /* The right add-zone rail is the gap to a dock on the right; no second gap. */
-.wall-workspace[data-dock-side='right']:has(.command-wall-layout[data-zone-rails]) { column-gap: 0; }
+.wall-workspace[data-dock-side='right']:has(.command-wall-layout[data-zone-rails]) { --wall-gap: 0px; column-gap: 0; }
 .wall-workspace[data-dock-side='top'], .wall-workspace[data-dock-side='bottom'] { flex-direction: column; }
 .wall-column { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; gap: 0; overflow: hidden; }
 /* The board viewport yields to the composer; its tall stage scrolls internally. */

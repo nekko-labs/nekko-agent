@@ -33,7 +33,7 @@ describe('monitors panel show and hide', () => {
   it('leaves only its show button where it was when hidden, and toggles the saved setting', () => {
     const state = { ...DEFAULT_WALL_STATE, dock: { ...DEFAULT_WALL_STATE.dock, show: false } };
     const html = renderToStaticMarkup(<MonitorsDock {...props} state={state} />);
-    expect(html).toMatch(/^<div class="monitors-dock-collapsed" data-dock-side="right">/);
+    expect(html).toMatch(/^<div class="monitors-dock-collapsed" data-dock-side="right" data-panel-open="true">/);
     expect(html).toContain('aria-label="Show the monitors panel"');
     expect(html).toContain('aria-pressed="false"');
     expect(html).not.toContain('Hardware');

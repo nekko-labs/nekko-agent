@@ -130,7 +130,7 @@ describe('compact board and navigation spacing', () => {
 
   it('spaces the agent panel, windows, composer and dock one --pane-gap apart', () => {
     const board = stylesheet('components/commandWallLayouts.css');
-    expect(cssRule(styles, '.wall-workspace')).toMatchObject({ 'row-gap': cssValue('var(--pane-gap)'), 'column-gap': cssValue('calc(var(--pane-gap) - 1px)') });
+    expect(cssRule(styles, '.wall-workspace')).toMatchObject({ 'row-gap': cssValue('var(--pane-gap)'), '--wall-gap': cssValue('calc(var(--pane-gap) - 1px)'), 'column-gap': cssValue('var(--wall-gap)') });
     expect(cssRule(styles, ".wall-workspace[data-dock-side='right']:has(.command-wall-layout[data-zone-rails])")['column-gap']).toBe('0');
     // Windows stop a gap short of a composer below them, rails or not.
     expect(cssRule(board, '.wall-column:has(> .wall-composer-row:last-child) > .command-wall-layout')['padding-bottom']).toBe(cssValue('var(--pane-gap)'));

@@ -3,7 +3,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 vi.mock('../store.js', () => ({ useStore: () => undefined }));
-const { SaveState } = await import('./FilePane.js');
+const { SaveState, showsLineNumbers } = await import('./FilePane.js');
 
 const at = new Date(2026, 10, 4, 9, 41).getTime();
 const html = (props: Partial<React.ComponentProps<typeof SaveState>>) =>
@@ -24,5 +24,17 @@ describe('file editor save status', () => {
     expect(html({ dirty: true })).toContain('Saving shortly');
     expect(html({ dirty: true, autoSave: false })).toContain('Unsaved');
     expect(html({})).toBe('');
+  });
+});
+
+describe('file window line numbers', () => {
+  const base = { loaded: true, binary: false, image: false, rendered: false };
+  it('number the lines of source only', () => {
+    expect(showsLineNumbers(base)).toBe(true);
+    // A design or page in Preview, an image, or a file still loading has no lines to number.
+    expect(showsLineNumbers({ ...base, rendered: true })).toBe(false);
+    expect(showsLineNumbers({ ...base, image: true })).toBe(false);
+    expect(showsLineNumbers({ ...base, binary: true })).toBe(false);
+    expect(showsLineNumbers({ ...base, loaded: false })).toBe(false);
   });
 });
