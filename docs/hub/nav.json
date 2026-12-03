@@ -217,7 +217,7 @@
           "slug": "sync-encryption",
           "title": "Encrypted sync",
           "source": "docs/SYNC-ENCRYPTION.md",
-          "description": "How Pro and Enterprise sync your chats without Nekko Cloud being able to read them."
+          "description": "The design of chat sync on Pro and Enterprise, and its status."
         },
         {
           "slug": "cli",

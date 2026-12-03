@@ -3,7 +3,7 @@
 <resources>
     <string name="cloud_title">Nekko Cloud</string>
     <string name="cloud_sign_in_title">Se connecter à Nekko Cloud</string>
-    <string name="cloud_sign_in_body">Gardez vos discussions sur tous vos appareils, chiffrées de bout en bout. Nekko Labs ne peut pas les lire.</string>
+    <string name="cloud_sign_in_body">Gardez vos discussions sur tous vos appareils.</string>
     <string name="cloud_check_email">Consultez vos e-mails</string>
     <string name="cloud_code_sent">Nous avons envoyé un code à 6 chiffres à %1$s.</string>
     <string name="cloud_code_label">Code de connexion</string>

@@ -3,7 +3,7 @@
 <resources>
     <string name="cloud_title">Nekko Cloud</string>
     <string name="cloud_sign_in_title">登录 Nekko Cloud</string>
-    <string name="cloud_sign_in_body">让你的聊天出现在每台设备上，并经过端到端加密。Nekko Labs 无法读取。</string>
+    <string name="cloud_sign_in_body">让你的聊天出现在每台设备上。</string>
     <string name="cloud_check_email">请查看你的邮箱</string>
     <string name="cloud_code_sent">我们已向 %1$s 发送了 6 位代码。</string>
     <string name="cloud_code_label">登录码</string>
