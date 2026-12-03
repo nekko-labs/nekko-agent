@@ -24,9 +24,10 @@ An engine is the program that runs a model. Until this, which engine ran a model
   | --- | --- |
   | MLX, oMLX | "macOS only"; on an Intel Mac, "Apple Silicon only" |
   | Basalt | "NVIDIA RTX 50 series only" |
+  | flyx | "NVIDIA RTX 30 series or newer"; with an RTX 30+ GPU and driver < 580, "Requires NVIDIA driver 580 or newer" |
   | squid5090 | "NVIDIA RTX 5090 only"; with that card on Windows, "Linux only" |
 
-- **Fastest** and **Most stable** mark one engine each, worked out among the engines this machine can run. Speed order: squid5090, Basalt, llama.cpp, oMLX, MLX. Stability order: MLX, llama.cpp, oMLX, Basalt, squid5090. One engine can hold both. With only one usable engine neither is shown: there is nothing to compare.
+- **Fastest** and **Most stable** mark one engine each, worked out among the engines this machine can run. Speed order: squid5090, Basalt, **flyx**, llama.cpp, oMLX, MLX. Stability order: MLX, llama.cpp, **flyx**, oMLX, Basalt, squid5090. One engine can hold both. With only one usable engine neither is shown: there is nothing to compare.
 - llama.cpp ahead of MLX is measured: as Nekko runs it, with speculative decoding on, it returned a code edit 4.6x sooner than mlx-lm and decoded chat 1.6x to 6.7x faster ([benchmarks](../../docs/benchmarks.md), Apple M5 Max, Qwen3-8B). The other positions are not measured by us: squid5090 and Basalt go by what each project reports for its GPU family and by Philip's call, and oMLX sits beside MLX until it is benchmarked the same way.
 - The image engine's build picker shows while it is not installed and this machine has more than one build to choose from.
 

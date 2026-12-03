@@ -988,3 +988,60 @@ pub fn engine_memory(gpu: Option<&Value>, total_mem: f64) -> Value {
 pub fn reserves_endpoint(patch: &Value) -> bool {
     ["port", "bind", "apiKey", "corsOrigins"].iter().any(|k| patch.get(*k).is_some())
 }
+
+#[cfg(test)]
+mod flyx_launch_tests {
+    use super::*;
+
+    fn model(path: &str, id: &str) -> Value {
+        json!({ "path": path, "id": id })
+    }
+
+    #[test]
+    fn flyx_args_produces_correct_base_command() {
+        let args = flyx_args(
+            &model("/models/qwen3.gguf", "owner/qwen3/q4"),
+            "{port}",
+            &json!({}),
+            None,
+        );
+        assert_eq!(args[0], "serve");
+        assert_eq!(args[1], "/models/qwen3.gguf");
+        assert!(args.contains(&"--host".into()));
+        assert!(args.contains(&"127.0.0.1".into()));
+        assert!(args.contains(&"--port".into()));
+        assert!(args.contains(&"{port}".into()));
+        assert!(args.contains(&"--sessions".into()));
+        assert!(args.contains(&"1".into()));
+        assert!(args.contains(&"--name".into()));
+        assert!(args.contains(&"owner/qwen3/q4".into()));
+        assert!(args.contains(&"--no-browser".into()));
+        assert!(!args.iter().any(|a| a == "--drafter"));
+    }
+
+    #[test]
+    fn flyx_args_attaches_dspine_drafter_when_given() {
+        let args = flyx_args(
+            &model("/models/qwen3.gguf", "owner/qwen3/q4"),
+            "{port}",
+            &json!({}),
+            Some(("dspine", "/models/DSpine")),
+        );
+        let drafter_pos = args.iter().position(|a| a == "--drafter").expect("--drafter flag");
+        assert_eq!(args[drafter_pos + 1], "dspine");
+        let file_pos = args.iter().position(|a| a == "--drafter-file").expect("--drafter-file flag");
+        assert_eq!(args[file_pos + 1], "/models/DSpine");
+    }
+
+    #[test]
+    fn flyx_args_includes_context_when_set() {
+        let args = flyx_args(
+            &model("/models/qwen3.gguf", "owner/qwen3/q4"),
+            "{port}",
+            &json!({ "contextTokens": 32768 }),
+            None,
+        );
+        let ctx_pos = args.iter().position(|a| a == "--ctx").expect("--ctx flag");
+        assert_eq!(args[ctx_pos + 1], "32768");
+    }
+}

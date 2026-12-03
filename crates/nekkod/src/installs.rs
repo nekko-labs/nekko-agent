@@ -165,6 +165,37 @@ impl Installs {
         Some((self.airllm.script_path().ok()?, self.airllm.layers_dir()))
     }
 
+    /// Whether every GPU on this machine meets flyx's hardware requirements
+    /// (Ampere / compute cap >= 8.0, driver >= 580). The first call runs
+    /// `nvidia-smi`; the result is cached for the process lifetime.
+    pub async fn flyx_hw_ok(&self) -> Option<bool> {
+        use nekko_engine::builds::{CUDA_QUERY, flyx_capable_from};
+        use std::sync::OnceLock;
+        static CACHE: OnceLock<Option<bool>> = OnceLock::new();
+        if let Some(cached) = CACHE.get() {
+            return *cached;
+        }
+        let result = tokio::task::spawn_blocking(|| {
+            std::process::Command::new("nvidia-smi")
+                .args(CUDA_QUERY)
+                .output()
+                .ok()
+                .and_then(|o| {
+                    if o.status.success() {
+                        String::from_utf8(o.stdout).ok()
+                    } else {
+                        None
+                    }
+                })
+        })
+        .await
+        .ok()
+        .flatten();
+        let capable = flyx_capable_from(result.as_deref());
+        CACHE.get_or_init(|| capable);
+        capable
+    }
+
     /// Drop a deleted model's split layers: they can be as big as the model.
     pub fn forget_airllm_layers(&self, model_id: &str) {
         let dir = path::join(&[&self.airllm.layers_dir(), &nekko_engine::airllm::layer_key(model_id)]);

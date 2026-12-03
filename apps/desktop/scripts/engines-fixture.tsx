@@ -17,6 +17,8 @@ const DETAIL: Record<string, [string, string]> = {
   mlx: ['MLX', "Apple's own framework. Runs MLX models."],
   omlx: ['oMLX', 'MLX with batching and a prompt cache kept on disk.'],
   basalt: ['Basalt', 'Built for RTX 50 series cards. Runs its own model packs.'],
+  airllm: ['AirLLM', 'Reads a model too big for this computer one layer at a time. Slow, for background work.'],
+  flyx: ['flyx', 'An NVIDIA inference engine for GGUF models. Runs on RTX 30 series and newer.'],
   squid5090: ['squid5090', 'Built for one RTX 5090. Runs Inkling 2 Mini.'],
 };
 const on = (id: string, more: Partial<Row> = {}): Row => ({ id, name: DETAIL[id][0], detail: DETAIL[id][1], state: 'usable', runtime: id, ...more });
@@ -25,11 +27,11 @@ const NOT_BUILT = 'Not in this version of Nekko yet';
 const llama = { installed: true, version: 'b12532', source: 'managed' };
 /** Each machine's rows as the daemon lists them (usable engines fastest first); the first installed row is in use until one is chosen. */
 const MACHINES: Record<string, Row[]> = {
-  mac: [on('llama', { ...llama, labels: ['fastest'] }), on('mlx', { labels: ['stable'], installed: true, version: 'mlx-lm 0.31.3', source: 'managed' }), off('omlx', NOT_BUILT, 'planned'), off('basalt', 'NVIDIA RTX 50 series only'), off('squid5090', 'NVIDIA RTX 5090 only')],
-  'mac-no-mlx': [on('llama', { ...llama, labels: ['fastest'] }), on('mlx', { labels: ['stable'] }), off('omlx', NOT_BUILT, 'planned'), off('basalt', 'NVIDIA RTX 50 series only'), off('squid5090', 'NVIDIA RTX 5090 only')],
-  linux5090: [on('llama', llama), off('omlx', NOT_BUILT, 'planned'), off('basalt', NOT_BUILT, 'planned'), off('squid5090', NOT_BUILT, 'planned'), off('mlx', 'macOS only')].map((r) => r.id === 'omlx' ? off('omlx', 'macOS only') : r),
-  windows5090: [on('llama', llama), off('basalt', NOT_BUILT, 'planned'), off('mlx', 'macOS only'), off('omlx', 'macOS only'), off('squid5090', 'Linux only')],
-  pc: [on('llama', llama), off('mlx', 'macOS only'), off('omlx', 'macOS only'), off('basalt', 'NVIDIA RTX 50 series only'), off('squid5090', 'NVIDIA RTX 5090 only')],
+  mac: [on('llama', { ...llama, labels: ['fastest'] }), on('mlx', { labels: ['stable'], installed: true, version: 'mlx-lm 0.31.3', source: 'managed' }), off('omlx', NOT_BUILT, 'planned'), off('basalt', 'NVIDIA RTX 50 series only'), on('airllm', { labels: ['stable'] }), off('flyx', 'NVIDIA RTX 30 series or newer'), off('squid5090', 'NVIDIA RTX 5090 only')],
+  'mac-no-mlx': [on('llama', { ...llama, labels: ['fastest'] }), on('mlx', { labels: ['stable'] }), off('omlx', NOT_BUILT, 'planned'), off('basalt', 'NVIDIA RTX 50 series only'), on('airllm', {}), off('flyx', 'NVIDIA RTX 30 series or newer'), off('squid5090', 'NVIDIA RTX 5090 only')],
+  linux5090: [on('llama', llama), on('flyx', { labels: ['fastest'] }), on('airllm', {}), off('omlx', 'macOS only'), off('basalt', NOT_BUILT, 'planned'), off('squid5090', NOT_BUILT, 'planned'), off('mlx', 'macOS only')],
+  windows5090: [on('llama', llama), on('flyx', { labels: ['fastest'] }), on('airllm', {}), off('basalt', NOT_BUILT, 'planned'), off('mlx', 'macOS only'), off('omlx', 'macOS only'), off('squid5090', 'Linux only')],
+  pc: [on('llama', llama), off('mlx', 'macOS only'), off('omlx', 'macOS only'), off('basalt', 'NVIDIA RTX 50 series only'), off('airllm', 'Windows, Linux or Apple Silicon only'), off('flyx', 'NVIDIA RTX 30 series or newer'), off('squid5090', 'NVIDIA RTX 5090 only')],
 };
 let machine = 'mac';
 let chosen: string | undefined;

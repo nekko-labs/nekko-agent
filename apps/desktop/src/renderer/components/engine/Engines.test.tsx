@@ -15,6 +15,8 @@ const mac: EngineOption[] = [
   option('mlx', 'MLX', { labels: ['stable'], runtime: 'mlx', installed: true, version: 'mlx-lm 0.31.3', source: 'managed' }),
   off('omlx', 'oMLX', 'Not in this version of Nekko yet', 'planned'),
   off('basalt', 'Basalt', 'NVIDIA RTX 50 series only'),
+  off('airllm', 'AirLLM', 'Windows, Linux or Apple Silicon only'),
+  off('flyx', 'flyx', 'NVIDIA RTX 30 series or newer'),
   off('squid5090', 'squid5090', 'NVIDIA RTX 5090 only'),
 ];
 const build = { id: 'macos-arm64-metal', platform: 'darwin', arch: 'arm64', backend: 'metal', assetPattern: 'x', requires: 'An Apple Silicon Mac.' } as const;
@@ -26,8 +28,8 @@ const render = (engines: EngineOption[], diffusionInstall?: EngineInstall) =>
 describe('the Engines block', () => {
   it('lists every engine, the ones this machine cannot run last, with the reason in place of the description', () => {
     const rows = chat(mac);
-    expect(rows.map((r) => r.id)).toEqual(['llama', 'mlx', 'omlx', 'basalt', 'squid5090']);
-    expect(rows.filter((r) => r.disabled).map((r) => r.detail)).toEqual(['Not in this version of Nekko yet', 'NVIDIA RTX 50 series only', 'NVIDIA RTX 5090 only']);
+    expect(rows.map((r) => r.id)).toEqual(['llama', 'mlx', 'omlx', 'basalt', 'airllm', 'flyx', 'squid5090']);
+    expect(rows.filter((r) => r.disabled).map((r) => r.detail)).toEqual(['Not in this version of Nekko yet', 'NVIDIA RTX 50 series only', 'Windows, Linux or Apple Silicon only', 'NVIDIA RTX 30 series or newer', 'NVIDIA RTX 5090 only']);
     // Nothing to do on a row that cannot be picked.
     expect(rows.filter((r) => r.disabled).every((r) => r.action === null && !r.removable && !r.runtime)).toBe(true);
   });

@@ -23,6 +23,11 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
+/// GGUF architectures that flyx supports natively. Any GGUF outside this list
+/// falls back to llama.cpp even when flyx is the preferred GGUF runtime.
+/// Source: flyx docs/models.md at v0.2.3.
+const FLYX_GGUF_ARCHES: &[&str] = &["qwen35", "qwen3", "qwen4exp", "inkling2_loop"];
+
 /// A cold start of a large model off a slow disk is genuinely slow.
 const LOAD_BUDGET_SECS: u64 = 600;
 const AIRLLM_LOAD_BUDGET_SECS: u64 = 4 * 3600;
@@ -877,7 +882,11 @@ impl ModelServer {
             return reply(false, message);
         }
         let prefer_flyx = !image && !mlx && !airllm && dflash2.is_none()
-            && self.env.preferred_gguf_runtime().await.as_deref() == Some("flyx");
+            && self.env.preferred_gguf_runtime().await.as_deref() == Some("flyx")
+            && model
+                .get("architecture")
+                .and_then(Value::as_str)
+                .is_some_and(|a| FLYX_GGUF_ARCHES.contains(&a));
         let engine = self
             .env
             .engine(if image {
@@ -1123,10 +1132,31 @@ impl ModelServer {
         } else if mlx {
             Ok(mlx_args(&model, DAEMON_PORT, &params, draft_path.as_deref()))
         } else if prefer_flyx {
-            let library = self.env.list_models().await;
-            let dspine = find_dspine_drafter(&library);
-            let drafter_path = dspine.as_ref().map(|d| text(d.get("path")));
-            let drafter = drafter_path.as_ref().map(|p| ("dspine", p.as_str()));
+            // DSpine is only attached when the user explicitly selected a DSpine
+            // drafter via draftModelId. Auto-attach was removed (item 1).
+            let drafter_args = if let Some(d) = draft.as_ref().filter(|d| {
+                d.get("modality").and_then(Value::as_str) == Some("draft")
+                    && d.get("format").and_then(Value::as_str) == Some("safetensors")
+                    && d.get("name")
+                        .and_then(Value::as_str)
+                        .is_some_and(|n| n.to_lowercase().contains("dspine"))
+            }) {
+                // Validate the DSpine drafter is compatible with this model's architecture.
+                let model_arch = model.get("architecture").and_then(Value::as_str).unwrap_or("");
+                // DSpine supports Qwen3.5/3.8 (qwen35), Qwen3 (qwen3), Qwen4Exp (qwen4exp).
+                // Not inkling2_loop (Inkling 2 uses its own draft path).
+                let dspine_targets: &[&str] = &["qwen35", "qwen3", "qwen4exp"];
+                if !dspine_targets.contains(&model_arch) {
+                    return reject(format!(
+                        "The selected DSpine drafter is not compatible with this model's architecture ({model_arch}). \
+                         DSpine supports Qwen3.5, Qwen3, and Qwen4Exp models."
+                    ));
+                }
+                Some(("dspine", text(d.get("path"))))
+            } else {
+                None
+            };
+            let drafter = drafter_args.as_ref().map(|(kind, path)| (*kind, path.as_str()));
             Ok(flyx_args(&model, DAEMON_PORT, &params, drafter))
         } else {
             let flags = self.env.flags(bin.clone()).await;
@@ -1636,14 +1666,19 @@ impl ModelServer {
     }
 }
 
-/// Find a DSpine drafter in the library: a safetensors model whose name contains "dspine".
-fn find_dspine_drafter(library: &[Value]) -> Option<Value> {
-    library.iter().find(|m| {
-        m.get("format").and_then(Value::as_str) == Some("safetensors")
-            && m.get("name")
-                .and_then(Value::as_str)
-                .is_some_and(|n| n.to_lowercase().contains("dspine"))
-    }).cloned()
+/// Find a DSpine drafter by its library id. The drafter must have modality
+/// "draft" (detected by `is_dspine_config` during library scan) and a safetensors
+/// format. Used only when the user explicitly selects a drafter via draftModelId.
+#[allow(dead_code)]
+fn find_dspine_drafter_by_id(library: &[Value], id: &str) -> Option<Value> {
+    library
+        .iter()
+        .find(|m| {
+            m.get("id").and_then(Value::as_str) == Some(id)
+                && m.get("format").and_then(Value::as_str) == Some("safetensors")
+                && m.get("modality").and_then(Value::as_str) == Some("draft")
+        })
+        .cloned()
 }
 
 #[cfg(test)]

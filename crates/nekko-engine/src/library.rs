@@ -789,6 +789,8 @@ pub struct MlxInfo {
     pub kv_bytes_per_token: Option<u64>,
     pub vision: bool,
     pub dflash2: bool,
+    /// A DSpine block drafter folder (`architectures` contains `DSpineDraftModel`).
+    pub dspine: bool,
     /// A plain Hugging Face transformers checkpoint (not MLX), for AirLLM.
     pub transformers: bool,
     pub layers: Option<Value>,
@@ -857,6 +859,7 @@ pub fn read_mlx_model(dir: &str) -> Option<MlxInfo> {
             kv_bytes_per_token: None,
             vision: false,
             dflash2: false,
+            dspine: false,
             transformers: false,
             layers: None,
             companion: lora.then(|| lora_companion(base_repo)),
@@ -881,7 +884,8 @@ pub fn read_mlx_model(dir: &str) -> Option<MlxInfo> {
     let near: Vec<&str> = dir.split(['\\', '/']).filter(|s| !s.is_empty()).collect();
     let near = near[near.len().saturating_sub(2)..].join("/");
     let dflash2 = is_dflash2_config(&config);
-    let mlx = dflash2 || mlx_quant || test(regex!("mlx"), &near);
+    let dspine = is_dspine_config(&config);
+    let mlx = dflash2 || dspine || mlx_quant || test(regex!("mlx"), &near);
     let causal_lm = field(&config, "architectures")
         .and_then(|a| a.as_array().cloned())
         .is_some_and(|a| a.iter().any(|x| x.as_str().is_some_and(|x| x.ends_with("ForCausalLM"))));
@@ -908,7 +912,8 @@ pub fn read_mlx_model(dir: &str) -> Option<MlxInfo> {
         kv_bytes_per_token: mlx_kv_bytes_per_token(&config),
         vision: nekko_js::truthy(field(&config, "vision_config").as_ref()),
         dflash2,
-        transformers: !mlx,
+        dspine,
+        transformers: !mlx && !dspine,
         layers: field(&config, "num_hidden_layers")
             .filter(Value::is_number)
             .or_else(|| field(&text, "num_hidden_layers").filter(Value::is_number)),
@@ -924,6 +929,14 @@ fn is_dflash2_config(config: &Value) -> bool {
             .get("architectures")
             .and_then(Value::as_array)
             .is_some_and(|a| a.iter().any(|v| v == "DFlash2DraftModel"))
+}
+
+/// A DSpine block drafter folder: `architectures` contains `DSpineDraftModel`.
+fn is_dspine_config(config: &Value) -> bool {
+    config
+        .get("architectures")
+        .and_then(Value::as_array)
+        .is_some_and(|a| a.iter().any(|v| v == "DSpineDraftModel"))
 }
 
 /// Only the published stock Qwen3.8-27B pair is supported. The target shares
@@ -1210,7 +1223,7 @@ pub fn list(cfg: &LibraryConfig) -> Result<Vec<Value>, String> {
             assign(&mut row, "dependentWeights", info.dependent_weights.then_some(json!(true)));
             let modality = if row.contains_key("companion") || info.dependent_weights {
                 "unknown"
-            } else if info.dflash2 {
+            } else if info.dflash2 || info.dspine {
                 "draft"
             } else if info.vision {
                 "vision"
@@ -1218,7 +1231,7 @@ pub fn list(cfg: &LibraryConfig) -> Result<Vec<Value>, String> {
                 "chat"
             };
             row.insert("modality".into(), json!(modality));
-            row.insert("hasProjector".into(), json!(info.vision && !info.dflash2));
+            row.insert("hasProjector".into(), json!(info.vision && !info.dflash2 && !info.dspine));
             if info.transformers {
                 let platform = cfg.airllm.as_deref().unwrap_or_default();
                 let runs = crate::airllm::runs_architecture(platform, info.architecture.as_deref());
@@ -1696,4 +1709,69 @@ pub fn with_load_state(
             Value::Object(m)
         })
         .collect()
+}
+
+#[cfg(test)]
+mod dspine_tests {
+    use super::*;
+    use std::fs;
+    use std::path::Path;
+
+    fn tmp_dir() -> String {
+        let dir = std::env::temp_dir()
+            .join(format!("nekko-dspine-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        dir.to_string_lossy().into_owned()
+    }
+
+    fn write(dir: &str, name: &str, content: &str) {
+        fs::write(Path::new(dir).join(name), content).unwrap();
+    }
+
+    #[test]
+    fn dspine_folder_is_detected_as_draft_modality() {
+        let dir = tmp_dir();
+        // A minimal DSpine config.json and a safetensors weight.
+        write(
+            &dir,
+            "config.json",
+            r#"{"architectures": ["DSpineDraftModel"], "model_type": "dspine"}"#,
+        );
+        write(&dir, "model.safetensors", "stub");
+        let info = read_mlx_model(&dir).expect("DSpine folder should be recognized");
+        assert!(info.dspine, "dspine should be true");
+        assert!(!info.dflash2, "dflash2 should be false");
+        assert!(!info.transformers, "transformers should be false for a DSpine folder");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dspine_folder_is_not_listed_as_transformers_for_airllm() {
+        let dir = tmp_dir();
+        write(
+            &dir,
+            "config.json",
+            r#"{"architectures": ["DSpineDraftModel"], "model_type": "dspine"}"#,
+        );
+        write(&dir, "model.safetensors", "stub");
+        let info = read_mlx_model(&dir).expect("DSpine folder should be recognized");
+        // AirLLM picks up `transformers` folders; DSpine must not be one.
+        assert!(!info.transformers);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn non_dspine_safetensors_is_still_detected_as_transformers() {
+        let dir = tmp_dir();
+        write(
+            &dir,
+            "config.json",
+            r#"{"architectures": ["Qwen3ForCausalLM"], "model_type": "qwen3"}"#,
+        );
+        write(&dir, "model.safetensors", "stub");
+        let info = read_mlx_model(&dir).expect("transformers folder should be recognized");
+        assert!(!info.dspine);
+        assert!(info.transformers);
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

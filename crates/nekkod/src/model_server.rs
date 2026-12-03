@@ -348,6 +348,7 @@ impl Server {
         let flyx = self.installs.detect("flyx").await;
         let settings = engine_settings(&self.library.settings());
         // The Engines block's rows: what this machine can run, and which is in use.
+        let flyx_hw_ok = self.installs.flyx_hw_ok().await;
         let machine = nekko_engine::engines::Machine {
             platform: crate::installs::platform().into(),
             arch: crate::installs::arch().into(),
@@ -359,6 +360,7 @@ impl Server {
                 .flatten()
                 .filter_map(|d| d.get("name").and_then(Value::as_str).map(str::to_string))
                 .collect(),
+            flyx_hw_ok,
         };
         let engines = nekko_engine::engines::list(
             &machine,

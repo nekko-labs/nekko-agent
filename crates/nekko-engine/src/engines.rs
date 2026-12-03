@@ -20,6 +20,9 @@ pub struct Machine {
     pub arch: String,
     /// The graphics cards' names, as the GPU probe reports them.
     pub gpus: Vec<String>,
+    /// Whether every NVIDIA GPU here meets flyx's compute-cap (>= 8.0, Ampere)
+    /// and driver (>= 580) requirements. `None` means nvidia-smi did not answer.
+    pub flyx_hw_ok: Option<bool>,
 }
 
 struct Entry {
@@ -166,6 +169,8 @@ pub fn unsupported_reason(id: &str, m: &Machine) -> Option<&'static str> {
         "flyx" => {
             if mac || m.arch != "x64" || !m.gpus.iter().any(|g| is_flyx_capable(g)) {
                 Some("NVIDIA RTX 30 series or newer")
+            } else if m.flyx_hw_ok == Some(false) {
+                Some("Requires NVIDIA driver 580 or newer")
             } else {
                 None
             }
@@ -290,7 +295,12 @@ mod tests {
     use super::*;
 
     fn machine(platform: &str, arch: &str, gpus: &[&str]) -> Machine {
-        Machine { platform: platform.into(), arch: arch.into(), gpus: gpus.iter().map(|g| g.to_string()).collect() }
+        Machine {
+            platform: platform.into(),
+            arch: arch.into(),
+            gpus: gpus.iter().map(|g| g.to_string()).collect(),
+            flyx_hw_ok: None,
+        }
     }
 
     fn both() -> Value {
@@ -345,6 +355,24 @@ mod tests {
         assert_eq!(unsupported_reason("flyx", &rtx2), Some("NVIDIA RTX 30 series or newer"));
         // macOS is never flyx capable.
         assert_eq!(unsupported_reason("flyx", &machine("darwin", "arm64", &["Apple M4"])), Some("NVIDIA RTX 30 series or newer"));
+    }
+
+    #[test]
+    fn old_driver_gives_a_specific_reason_even_on_a_capable_gpu() {
+        // RTX 3080 (Ampere, compute cap 8.6) with driver 575 (< 580) → old driver.
+        let m = Machine {
+            platform: "win32".into(),
+            arch: "x64".into(),
+            gpus: vec!["NVIDIA GeForce RTX 3080".into()],
+            flyx_hw_ok: Some(false),
+        };
+        assert_eq!(unsupported_reason("flyx", &m), Some("Requires NVIDIA driver 580 or newer"));
+        // Same GPU but driver 580 → ok.
+        let m_ok = Machine { flyx_hw_ok: Some(true), ..m.clone() };
+        assert_eq!(unsupported_reason("flyx", &m_ok), None);
+        // nvidia-smi absent → flyx_hw_ok is None → fall through to GPU name check only.
+        let m_none = Machine { flyx_hw_ok: None, ..m_ok };
+        assert_eq!(unsupported_reason("flyx", &m_none), None);
     }
 
     #[test]
