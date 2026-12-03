@@ -61,6 +61,7 @@ Not signals: plan usage, rate limits or a "running low" state. The router never 
 - Runs on Nekko's own engine with the chosen local model, the chat's transcript as context (Claude Code's earlier printed replies included: reading what Claude Code printed is the same footing as the plan sheet and plan usage), and **read-only** tools only. Edits, commands and anything that changes the workspace are Claude Code's work, so a local turn that needs them says so and offers **Send to Claude Code**.
 - Is never added to Claude Code's session. Claude Code's next turn resumes its own conversation (`--resume`) and has not seen the local turns. The transcript marks each local turn "Claude Code didn't see this".
 - On a plan, Nekko does not summarize or quote local turns into the next Claude Code turn. To give Claude Code what a local turn said, the user uses **Quote in message** on that reply: it inserts the text into the composer, where the user sees and can edit it before sending. The message is then the person's own. On an API key or cloud auth with `context_note` enabled, Auto may also prepend a clearly marked "Answered locally earlier in this chat" block; the turn's label says so.
+- A *new* Claude Code session on a chat that already has messages (an account switch, a chat moved here from another engine) gets the chat's latest turns as a handoff note under the same `context_note` gate, implemented ([accounts and switching](../models/accounts-and-switching.md), #4009). A resumed session does not: it has its own conversation.
 
 ## What the user sees
 
