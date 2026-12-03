@@ -25,6 +25,7 @@ pub const IDS: &[&str] = &[
     "updates",
     "model-lists",
     "skills-catalog",
+    "benchmarks",
     "skill-sources",
     "cloud-sync",
     "feedback",

@@ -26,8 +26,10 @@
 //! Merging is per chat, newest `updatedAt` wins; a chat a turn is running in
 //! is never overwritten (its local copy is newer by the time it saves).
 
+mod chat_groups;
 mod coalesce;
 mod fleet_link;
+pub mod github_app;
 mod http;
 pub mod library;
 mod org_records;
@@ -35,7 +37,6 @@ mod orgs;
 mod pace;
 mod project_icons;
 pub mod reach;
-mod chat_groups;
 pub mod records;
 pub mod relay_channel;
 pub mod reusable;
@@ -220,6 +221,8 @@ pub struct Cloud {
     nudge_window_ms: std::sync::atomic::AtomicU64,
     /// When the account and sync state were last read in full.
     full_read: Mutex<pace::FullRead>,
+    /// Per-repo GitHub App installation token cache (decision 0140, phase 3).
+    app_token_cache: github_app::AppTokenCache,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -261,6 +264,7 @@ impl Cloud {
             nudge_full: Default::default(),
             nudge_window_ms: std::sync::atomic::AtomicU64::new(pace::NUDGE_WINDOW.as_millis() as u64),
             full_read: Mutex::default(),
+            app_token_cache: github_app::new_cache(),
         })
     }
 
@@ -506,6 +510,17 @@ impl Cloud {
                 _ => format!("Nekko Cloud didn't take this Mac's runners: {}", err.message),
             }),
         }
+    }
+
+    /// Mint (or return a cached) GitHub App installation token for `repo`
+    /// ("owner/name") so automation replies post as `nekko-agent[bot]`.
+    ///
+    /// Returns `Err(BrokerError::NotSignedIn)` when no Cloud token is stored.
+    /// All other errors are logged by the caller and the action falls back to
+    /// the user's own GitHub token.
+    pub async fn broker_github_token(&self, repo: &str, github_token: &str) -> Result<String, github_app::BrokerError> {
+        let cloud_token = self.vault.get("token").ok_or(github_app::BrokerError::NotSignedIn)?;
+        github_app::broker_token(&self.app_token_cache, &self.api, &cloud_token, repo, github_token).await
     }
 
     fn key_id(&self) -> u32 {
