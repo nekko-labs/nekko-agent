@@ -25,7 +25,7 @@ describe('TurnStrategyRow', () => {
   it('starts collapsed with an icon and keeps the metrics out of the page', () => {
     const html = renderToStaticMarkup(<TurnStrategyRow strategy={fusion} />);
     expect(html).toContain('aria-expanded="false"');
-    expect(html).toContain('data-gf-icon="workflow"');
+    expect(html).toContain('data-gf-icon="brain-gear"');
     expect(html).toContain('Code mode · Orchestration · Fusion → gpt-5');
     expect(html).toContain('data-gf-icon="bots"');
     expect(html).toContain('at delegation');
