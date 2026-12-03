@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { formatBytes } from '../runtimes/verdict.js';
 import { capacityBands } from './GpuCapacityBar.js';
 import { busyNote, contextText, contextThatFits, DESKTOP_RESERVE_BYTES } from './ModelGpuFacts.js';
 
@@ -42,12 +43,34 @@ describe('GPU capacity bar', () => {
     expect(widths(16)).not.toHaveProperty('free');
   });
   it('splits at the byte budget, even inside minimum context or inside the model', () => {
-    expect(widths(12)).toEqual({ model: 8, min: 1, rec: 1, max: 2, short: 4 });
-    expect(widths(8.5)).toEqual({ model: 8, min: 0.5, rec: 0, max: 0, short: 7.5 });
-    expect(widths(4)).toEqual({ model: 4, min: 0, rec: 0, max: 0, short: 12 });
+    expect(widths(12)).toEqual({ model: 8, min: 1, rec: 1, short: 2 });
+    expect(widths(8.5)).toEqual({ model: 8, min: 0.5, rec: 0, short: 0 });
+    expect(widths(4)).toEqual({ model: 4, min: 0, rec: 0, short: 0 });
+  });
+  it('keeps every milestone on the bar past the budget instead of dropping it', () => {
+    const over = (free: number) => Object.fromEntries(
+      capacityBands(geometry, free * GB, 32768, 8192).map(b => [b.id, b.over / GB]));
+    expect(over(12)).toEqual({ model: 0, min: 0, rec: 0, short: 4 });
+    expect(over(8.5)).toEqual({ model: 0, min: 0.5, rec: 1, short: 6 });
+    expect(over(4)).toEqual({ model: 4, min: 1, rec: 1, short: 6 });
+  });
+  it('replaces Maximum with the VRAM still required for full context when it does not fit', () => {
+    const bands = capacityBands(geometry, 4 * GB, 32768, 8192);
+    expect(bands.map(b => b.id)).toEqual(['model', 'min', 'rec', 'short']);
+    const short = bands.at(-1)!;
+    expect(short.label).toBe('Required for full context');
+    expect(short.value).toBe(`${formatBytes(12 * GB)} more`);
+    expect(short.detail).toBe(`The model with its full 32k context needs ${formatBytes(16 * GB)}. ${formatBytes(4 * GB)} is available, so ${formatBytes(12 * GB)} more is required.`);
+    expect(capacityBands(geometry, 4 * GB, 32768, 32768).at(-1)!.label).toBe('Required for full context (recommended)');
   });
   it('keeps coincident milestones without charging twice or inventing an unknown recommendation', () => {
-    expect(widths(16, 2048, 2048)).toEqual({ model: 8, min: 8, rec: 0, max: 0 });
+    expect(widths(16, 2048, 2048)).toEqual({ model: 8, max: 8 });
     expect(widths(16, null)).not.toHaveProperty('rec');
+  });
+  it('keeps the maximum on the bar when the recommendation is the full context', () => {
+    expect(widths(20, 32768)).toEqual({ model: 8, min: 1, max: 7, free: 4 });
+    const max = capacityBands(geometry, 20 * GB, 32768, 32768).find(b => b.id === 'max')!;
+    expect(max.label).toBe('Maximum (recommended)');
+    expect(max.detail).toMatch(/speed recommendation/);
   });
 });
