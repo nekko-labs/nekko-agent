@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { DownloadJob, EngineSettings, EngineStatus, LocalModel, Recommendations, TaskRecommendation } from '@nekko-agent/shared';
+import type { DownloadJob, EngineSettings, EngineStatus, LocalModel, Recommendations, RunOption, TaskRecommendation } from '@nekko-agent/shared';
+import { modelKeyOf } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
 import { ChatIcon, CheckIcon, CodeIcon, WarningIcon } from '../../icons.js';
 import { formatBytes } from '../runtimes/verdict.js';
+import { exampleLine, measuredFor, pickedCombos } from './runOptionNumbers.js';
+import { Group } from '../primitives/index.js';
 import { eta, groupDownloads, isActive, type DownloadGroup } from './downloadGroups.js';
 
 /** The three preference options the first-model question offers. */
@@ -48,6 +51,11 @@ export const FIRST_USES = [
   { task: 'code', title: 'Writing code', blurb: 'Reading, explaining and changing code.', Icon: CodeIcon },
 ] as const;
 
+type Preference = NonNullable<EngineSettings['preference']>;
+
+/** One comparable example per choice, from the same workload and run: "about 35 s a website, 397 tok/s, 545 W". */
+export type PreferenceExamples = Partial<Record<Preference, string>>;
+
 const base = (p: string) => p.split(/[\\/]/).pop()?.toLowerCase() ?? '';
 
 export type FirstModelPhase =
@@ -86,6 +94,7 @@ export function FirstLocalModel({ onShowAll }: { onShowAll: () => void }) {
   const [busy, setBusy] = useState(false);
   /** Whether the preference question has been answered (or skipped). */
   const [preferenceAnswered, setPreferenceAnswered] = useState(false);
+  const [examples, setExamples] = useState<PreferenceExamples>({});
 
   const refresh = useCallback(async () => {
     const [s, m, d] = await Promise.all([
@@ -110,6 +119,28 @@ export function FirstLocalModel({ onShowAll }: { onShowAll: () => void }) {
   }, [refresh, onShowAll]);
 
   const picks = recs?.tasks.filter((t) => t.pick && FIRST_USES.some((u) => u.task === t.task)) ?? [];
+  const phase = firstModelPhase(jobs, models, picks);
+  const landedModel = phase.kind === 'ready' ? phase.model : null;
+  useEffect(() => {
+    const key = landedModel ? modelKeyOf(landedModel.id, landedModel.name) : null;
+    if (!key) return;
+    let live = true;
+    Promise.all([window.nekko.engineRunOptions(key), window.nekko.benchResults(true)])
+      .then(([options, resp]: [RunOption[], Awaited<ReturnType<typeof window.nekko.benchResults>>]) => {
+        if (!live) return;
+        const picked = pickedCombos(resp.feed, key, resp.hardwareClass, options);
+        const next: PreferenceExamples = {};
+        for (const pref of ['recommended', 'fastest', 'reliable'] as const) {
+          const id = picked[pref];
+          const m = id ? measuredFor(resp.feed, id, resp.hardwareClass) : null;
+          if (m) next[pref] = exampleLine(m);
+        }
+        setExamples(next);
+      })
+      .catch(() => undefined);
+    return () => { live = false; };
+  }, [landedModel?.id, landedModel?.name]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const engineReady = Boolean(status?.install.binPath);
   // Nothing to offer here (no picks, or no engine this platform can download):
   // the full page explains those cases, so send the reader there.
@@ -118,7 +149,6 @@ export function FirstLocalModel({ onShowAll }: { onShowAll: () => void }) {
   if (!status || !recs || dead) return null;
 
   const chosen = picks.find((t) => t.task === task) ?? picks[0];
-  const phase = firstModelPhase(jobs, models, picks);
 
   const setUp = async () => {
     const p = chosen.pick!;
@@ -187,6 +217,7 @@ export function FirstLocalModel({ onShowAll }: { onShowAll: () => void }) {
       phase={phase}
       busy={busy}
       preferenceAnswered={preferenceAnswered}
+      examples={examples}
       onChoose={setTask}
       onSetUp={() => void setUp()}
       onCancel={() => void cancel()}
@@ -206,6 +237,7 @@ export function FirstModelSteps({
   phase,
   busy = false,
   preferenceAnswered = false,
+  examples = {},
   onChoose,
   onSetUp,
   onCancel,
@@ -221,6 +253,8 @@ export function FirstModelSteps({
   busy?: boolean;
   /** Whether the run-preference question was answered or skipped (shows "Start chatting" directly). */
   preferenceAnswered?: boolean;
+  /** One measured example line per preference; absent when the feed has none for this machine. */
+  examples?: PreferenceExamples;
   onChoose: (task: string) => void;
   onSetUp: () => void;
   onCancel: () => void;
@@ -230,6 +264,7 @@ export function FirstModelSteps({
   onShowAll: () => void;
 }) {
   const showPreference = phase.kind === 'ready' && !preferenceAnswered;
+  const [pref, setPref] = useState<Preference>('recommended');
   const step = phase.kind === 'ready' ? 3 : phase.kind === 'working' ? 2 : 1;
   const downloading = phase.kind === 'working' ? phase.model : undefined;
   const name = downloading ? (downloading.label.split(' · ')[0] ?? downloading.label) : chosen.pick!.name;
@@ -267,36 +302,39 @@ export function FirstModelSteps({
 
       <div key={showPreference ? 'preference' : phase.kind} className="provider-step">
         {showPreference ? (
-          // ---- Preference question: radio rows, no bordered cards ----
+          // ---- Preference question: a quiet radio list, one primary button ----
           <div>
-            <div className="flex flex-col gap-1">
-              {PREFERENCE_OPTIONS.map((opt) => (
-                <button
-                  key={opt.key}
-                  className="flex items-start gap-3 rounded-lg px-2 py-2.5 text-left transition-colors hover:bg-wash focus:outline-none focus-visible:ring-2"
-                  onClick={() => onPreference(opt.key)}
-                  style={{ color: 'inherit' }}
-                >
-                  {/* Radio circle */}
-                  <span
-                    className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 transition-colors"
-                    style={{ borderColor: 'var(--line)', background: 'transparent' }}
-                  />
-                  <span className="flex-1 min-w-0">
-                    <span className="text-sm font-semibold text-ink">{opt.title}</span>
-                    <span className="mt-0.5 block text-xs text-ink-faint">{opt.blurb}</span>
-                  </span>
-                </button>
-              ))}
+            <Group label="How future downloads should run">
+              <div role="radiogroup" aria-label="How future downloads should run" className="flex flex-col gap-2">
+                {PREFERENCE_OPTIONS.map((opt) => {
+                  const on = pref === opt.key;
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      role="radio"
+                      aria-checked={on}
+                      className="quiet-row flex items-start gap-3 py-2 text-left"
+                      onClick={() => setPref(opt.key)}
+                      data-preference={opt.key}
+                    >
+                      <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full" style={{ color: on ? 'var(--accent)' : 'var(--ink-faint)' }}>
+                        {on ? <CheckIcon className="h-4 w-4" /> : <span className="h-3 w-3 rounded-full" style={{ background: 'var(--surface-2)' }} />}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-medium" style={{ color: on ? 'var(--accent)' : undefined }}>{opt.title}</span>
+                        <span className="block text-xs text-ink-faint">{opt.blurb}</span>
+                        {examples[opt.key] && <span className="block text-xs tabular-nums text-ink-faint" data-preference-example>{examples[opt.key]}</span>}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </Group>
+            <div className="mt-5 flex flex-col items-center gap-2">
+              <button className="btn btn-primary px-6" onClick={() => onPreference(pref)}>Continue</button>
+              <button className="btn btn-ghost btn-sm" onClick={() => onPreference(null)}>Skip</button>
             </div>
-            <p className="mt-5 text-center text-xs text-ink-faint">
-              <button
-                className="text-ink-faint underline-offset-2 hover:text-ink hover:underline"
-                onClick={() => onPreference(null)}
-              >
-                Skip
-              </button>
-            </p>
           </div>
         ) : phase.kind === 'ready' ? (
           <div className="card p-6 text-center">

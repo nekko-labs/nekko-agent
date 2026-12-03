@@ -10,12 +10,15 @@
  */
 
 import { useEffect, useState } from 'react';
-import type { BenchFeed, BenchPick, BenchResult, RunOption } from '@nekko-agent/shared';
-import { picksFor, resultsFor } from '@nekko-agent/shared';
+import type { BenchFeed, EngineOption, EngineRuntime, RunOption } from '@nekko-agent/shared';
 import { ExternalIcon, HelpIcon } from '../../icons.js';
 import { HoverTip } from '../HoverTip.js';
 import { formatBytes } from '../runtimes/verdict.js';
 import { useStore } from '../../store.js';
+import { measuredFor, pickedCombos, type Measured } from './runOptionNumbers.js';
+
+export const DRAFTER_DOCS = 'https://nekkoagent.com/docs/drafters';
+const openDocs = (url: string) => { void window.nekko.openPath(url).catch(() => undefined); };
 
 /** Tags shown on each row. */
 type RunOptionTag = 'Recommended' | 'Fastest' | 'Most reliable';
@@ -50,19 +53,18 @@ function Tag({ label }: { label: RunOptionTag }) {
   );
 }
 
-/** Bytes for a full combo download (base + drafter). */
-function comboBytes(opt: RunOption): number {
-  return opt.base.sizeBytes + (opt.extra?.sizeBytes ?? 0);
+/** Bytes for the combo's downloads, leaving out a base model that is already on disk. */
+function comboBytes(opt: RunOption, baseOnDisk: boolean): number {
+  return (baseOnDisk ? 0 : opt.base.sizeBytes) + (opt.extra?.sizeBytes ?? 0);
 }
 
-function formatSpeed(r: BenchResult | undefined): string {
-  if (!r || r.decodeTps == null) return '';
-  return `${Math.round(r.decodeTps)} tok/s`;
-}
+const baseName = (p: string) => p.split(/[\\/]/).pop()?.toLowerCase() ?? '';
 
-function formatWatts(r: BenchResult | undefined): string {
-  if (!r?.avgWatts) return '';
-  return `${Math.round(r.avgWatts)} W avg`;
+/** The engine a way to run needs, when it is not the one Nekko ships with. */
+function extraEngine(opt: RunOption, engines: EngineOption[]): { name: string; installed: boolean; runtime?: EngineRuntime } | null {
+  if (opt.engine === 'llama') return null;
+  const found = engines.find((e) => (e.id as string) === opt.engine);
+  return { name: found?.name ?? opt.engine, installed: found?.installed === true, runtime: (found?.runtime ?? opt.engine) as EngineRuntime };
 }
 
 const DRAFTER_TIP = `A drafter is a small, fast model that works alongside the main one to make replies arrive faster. It is optional; the same model gives the same answers with or without one, just more slowly.
@@ -79,9 +81,10 @@ function DrafterTip() {
       content={
         <a
           className="mt-2 inline-flex items-center gap-1 text-xs text-ink-faint hover:text-ink"
-          href="nekko://docs/drafters"
+          href={DRAFTER_DOCS}
           target="_blank"
           rel="noreferrer noopener"
+          onClick={(ev) => { ev.preventDefault(); openDocs(DRAFTER_DOCS); }}
         >
           Drafter docs <ExternalIcon className="h-3 w-3" />
         </a>
@@ -94,89 +97,51 @@ function DrafterTip() {
   );
 }
 
-function DownloadButton({
-  opt,
-  isPrimary,
-  busy,
-  onDownload,
-}: {
-  opt: RunOption;
-  isPrimary: boolean;
-  busy: boolean;
-  onDownload: (comboId: string) => void;
-}) {
-  if (!opt.runnable) {
-    return <span className="shrink-0 text-xs text-ink-faint">Not in this version of Nekko yet</span>;
-  }
-  const bytes = comboBytes(opt);
-  const label = bytes > 0 ? `Download · ${formatBytes(bytes)}` : 'Download';
-  return (
-    <button
-      className={`btn btn-sm shrink-0 ${isPrimary ? 'btn-primary' : 'btn-outline'}`}
-      disabled={busy}
-      onClick={() => onDownload(opt.id)}
-      aria-label={`Download ${opt.label}`}
-    >
-      {busy ? 'Queueing...' : label}
-    </button>
-  );
-}
-
-/** One row of the Ways to run table. */
+/** One row of the Ways to run list. Space between rows, no borders. */
 function OptionRow({
-  opt,
-  tags,
-  websiteResult,
-  hasNumbers,
-  isPrimary,
-  busy,
-  onDownload,
+  opt, tags, measured, isPrimary, busy, installNote, bytes, onDownload,
 }: {
   opt: RunOption;
   tags: RunOptionTag[];
-  websiteResult: BenchResult | undefined;
-  hasNumbers: boolean;
+  measured: Measured | null;
   isPrimary: boolean;
   busy: boolean;
-  onDownload: (comboId: string) => void;
+  /** Plain line under the label: what else this press installs or skips. */
+  installNote: string | null;
+  bytes: number;
+  onDownload: (opt: RunOption) => void;
 }) {
-  const labelParts = opt.label.split('+').map((s) => s.trim());
-  const base = labelParts[0] ?? opt.label;
-  const drafter = labelParts.slice(1).join(' + ') || null;
-
+  const [base, ...rest] = opt.label.split('+').map((s) => s.trim());
+  const drafter = rest.join(' + ') || null;
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-xs">
-      {/* Label */}
-      <div className="min-w-0 flex-1">
-        <span className="font-medium text-ink">{base}</span>
-        {drafter && (
-          <span className="ml-1 text-ink-faint">
-            + {drafter} <DrafterTip />
-          </span>
-        )}
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-xs" data-run-option={opt.id}>
+      <div className="min-w-0 flex-1 basis-48">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="font-medium text-ink">{base}</span>
+          {drafter && <span className="text-ink-faint">+ {drafter} <DrafterTip /></span>}
+          {tags.map((t) => <Tag key={t} label={t} />)}
+        </div>
+        {installNote && <p className="mt-0.5 text-ink-faint" data-run-option-note>{installNote}</p>}
       </div>
-
-      {/* Tags */}
-      <div className="flex shrink-0 flex-wrap gap-1">
-        {tags.map((t) => <Tag key={t} label={t} />)}
-      </div>
-
-      {/* Numbers (hidden when bench data is unavailable) */}
-      {hasNumbers && (
-        <div className="flex shrink-0 gap-4 tabular-nums text-ink-faint">
-          <span title="Decode speed on website-writing tasks">
-            {websiteResult ? formatSpeed(websiteResult) : <span className="opacity-40">--</span>}
-          </span>
-          {websiteResult?.avgWatts != null && (
-            <span className="hidden md:inline" title="Average GPU power draw">
-              {formatWatts(websiteResult)}
-            </span>
-          )}
+      {measured && (
+        <div className="flex shrink-0 gap-3 tabular-nums text-ink-faint" data-run-option-numbers>
+          <span>{Math.round(measured.tps)} tok/s</span>
+          {measured.perSiteS != null && <span>{Math.round(measured.perSiteS)} s a website</span>}
+          {measured.watts != null && <span className="hidden sm:inline">{Math.round(measured.watts)} W</span>}
         </div>
       )}
-
-      {/* Download */}
-      <DownloadButton opt={opt} isPrimary={isPrimary} busy={busy} onDownload={onDownload} />
+      {opt.runnable ? (
+        <button
+          className={`btn btn-sm shrink-0 ${isPrimary ? 'btn-primary' : 'btn-ghost'}`}
+          disabled={busy}
+          onClick={() => onDownload(opt)}
+          aria-label={`Download ${opt.label}`}
+        >
+          {busy ? 'Queueing...' : bytes > 0 ? `Download · ${formatBytes(bytes)}` : 'Use'}
+        </button>
+      ) : (
+        <span className="shrink-0 text-ink-faint">Not in this version of Nekko yet</span>
+      )}
     </div>
   );
 }
@@ -186,66 +151,67 @@ export function RunOptionsSection({ modelKey }: { modelKey: string }) {
   const [options, setOptions] = useState<RunOption[]>([]);
   const [feed, setFeed] = useState<BenchFeed | null>(null);
   const [hardwareClass, setHardwareClass] = useState<string | null>(null);
-  const [busy, setBusy] = useState<string | null>(null); // comboId being queued
+  const [engines, setEngines] = useState<EngineOption[]>([]);
+  const [installSize, setInstallSize] = useState<Record<string, number>>({});
+  const [onDisk, setOnDisk] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
-    // Combos for this model.
     window.nekko.engineRunOptions(modelKey)
-      .then((opts) => { if (live) setOptions(opts); })
-      .catch(() => undefined);
-    // Bench feed: refresh=true fetches at most every 6 h, so safe to call on open.
-    window.nekko.benchResults(true)
-      .then((resp) => {
+      .then((opts) => {
         if (!live) return;
-        setFeed(resp.feed);
-        setHardwareClass(resp.hardwareClass);
+        setOptions(opts);
+        // Engine sizes come from the install preview, never from a constant.
+        for (const runtime of new Set(opts.filter((o) => o.engine !== 'llama' && o.runnable).map((o) => o.engine))) {
+          window.nekko.engineInstallPreview(runtime as EngineRuntime)
+            .then((p) => { if (live && p) setInstallSize((s) => ({ ...s, [runtime]: p.sizeBytes })); })
+            .catch(() => undefined);
+        }
       })
+      .catch(() => undefined);
+    // refresh=true fetches at most every 6 h, so it is safe on open.
+    window.nekko.benchResults(true)
+      .then((resp) => { if (live) { setFeed(resp.feed); setHardwareClass(resp.hardwareClass); } })
+      .catch(() => undefined);
+    window.nekko.engineStatus().then((s) => { if (live) setEngines(s.engines ?? []); }).catch(() => undefined);
+    window.nekko.engineModels()
+      .then((ms) => { if (live) setOnDisk(new Set(ms.map((m) => baseName(m.path)))); })
       .catch(() => undefined);
     return () => { live = false; };
   }, [modelKey]);
 
   if (options.length === 0) return null;
 
-  // Picks for this model and hardware from the bench feed.
-  const picks: BenchPick | null = feed && hardwareClass ? picksFor(feed, modelKey, hardwareClass) : null;
-
-  // Determine which combos get which tags.
+  const picked = feed && hardwareClass ? pickedCombos(feed, modelKey, hardwareClass, options) : {};
   const tagsFor = (opt: RunOption): RunOptionTag[] => {
     const tags: RunOptionTag[] = [];
-    if (picks?.recommended === opt.id) tags.push('Recommended');
-    if (picks?.fastest === opt.id) tags.push('Fastest');
-    if (picks?.reliable === opt.id) tags.push('Most reliable');
-    // Fallback "Most reliable" when no picks: llama/mtp is the stable default.
-    if (!picks && opt.id.endsWith('/llama/mtp')) tags.push('Most reliable');
+    if (picked.recommended === opt.id) tags.push('Recommended');
+    if (picked.fastest === opt.id) tags.push('Fastest');
+    if (picked.reliable === opt.id) tags.push('Most reliable');
     return tags;
   };
 
-  // The primary (filled) Download goes to the Recommended combo, or to llama/mtp
-  // when no picks are available.
-  const primaryId: string | null = picks?.recommended
+  // One filled button: the Recommended way to run, or the Nekko default with no feed.
+  const primaryId = options.find((o) => o.id === picked.recommended && o.runnable)?.id
     ?? options.find((o) => o.id.endsWith('/llama/mtp'))?.id
     ?? null;
 
-  // Whether any row has bench numbers.
-  const hasNumbers = feed != null && hardwareClass != null
-    && options.some((o) => resultsFor(feed, o.id, hardwareClass).length > 0);
+  // A way this version cannot run yet shows no numbers: they would read as an offer.
+  const measuredOf = (opt: RunOption) => (feed && hardwareClass && opt.runnable ? measuredFor(feed, opt.id, hardwareClass) : null);
+  const anyMeasured = options.map(measuredOf).find((m) => m != null) ?? null;
+  const approximate = anyMeasured != null && options.some((o) => measuredOf(o)?.exact === false);
 
-  // GPU display name hint (from hardware class, prettified).
-  const gpuHint = hardwareClass
-    ? hardwareClass
-        .replace(/^nvidia-/, 'NVIDIA ')
-        .replace(/^apple-/, 'Apple ')
-        .replace(/^amd-/, 'AMD ')
-        .replace(/-/g, ' ')
-        .replace(/\b\w/g, (c) => c.toUpperCase())
-    : null;
-
-  const handleDownload = async (comboId: string) => {
+  const handleDownload = async (opt: RunOption) => {
     if (busy) return;
-    setBusy(comboId);
+    setBusy(opt.id);
     try {
-      const res = await window.nekko.engineDownloadRunOption(comboId);
+      const need = extraEngine(opt, engines);
+      if (need && !need.installed) {
+        const inst = await window.nekko.engineInstall(undefined, need.runtime);
+        if (!inst.ok) throw new Error(inst.message);
+      }
+      const res = await window.nekko.engineDownloadRunOption(opt.id);
       pushToast(res.ok ? 'info' : 'error', res.message);
     } catch (e) {
       pushToast('error', (e as Error).message ?? 'Download failed.');
@@ -254,53 +220,73 @@ export function RunOptionsSection({ modelKey }: { modelKey: string }) {
     }
   };
 
+  const risksOf = (opt: RunOption) => (feed?.combos[opt.id]?.risks ?? []).slice(0, 3);
+  const withRisks = options.filter((o) => risksOf(o).length > 0);
+
   return (
     <section className="mt-5" data-run-options={modelKey}>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-baseline gap-x-2">
         <h2 className="text-base font-semibold">Ways to run</h2>
-        {hasNumbers && gpuHint && (
-          <span className="text-xs text-ink-faint">Measured on {gpuHint}</span>
+        {anyMeasured && (
+          <span className="text-xs text-ink-faint" data-run-options-measured>
+            {approximate ? `Measured on ${anyMeasured.gpu}, not your GPU` : `Measured on ${anyMeasured.gpu}`}
+          </span>
         )}
       </div>
       <p className="mt-0.5 text-xs text-ink-faint">
-        Each row is a different balance of speed, reliability and what you need installed.{' '}
+        Each is a different balance of speed, reliability and what you need installed.{' '}
         <a
-          className="text-ink-faint underline hover:text-ink"
-          href="nekko://docs/drafters"
+          className="underline hover:text-ink"
+          href={DRAFTER_DOCS}
           target="_blank"
           rel="noreferrer noopener"
+          onClick={(ev) => { ev.preventDefault(); openDocs(DRAFTER_DOCS); }}
         >
           About drafters
         </a>
       </p>
 
-      {hasNumbers && (
-        <div className="mt-2 flex gap-x-3 px-0 text-2xs font-medium text-ink-faint">
-          <span className="flex-1" />
-          <span className="shrink-0 w-20 text-right">website</span>
-          <span className="hidden shrink-0 w-16 text-right md:block">GPU avg</span>
-          <span className="shrink-0 w-24" />
-        </div>
-      )}
-
-      <div className="mt-1 flex flex-col gap-y-0">
+      <div className="mt-2 flex flex-col gap-y-1">
         {options.map((opt) => {
-          const rows = feed && hardwareClass ? resultsFor(feed, opt.id, hardwareClass) : [];
-          const websiteResult = rows.find((r) => r.workload === 'website');
+          const baseOnDisk = opt.base.file ? onDisk.has(opt.base.file.toLowerCase()) : false;
+          const need = extraEngine(opt, engines);
+          const notes: string[] = [];
+          if (opt.runnable && need && !need.installed) {
+            const size = installSize[opt.engine];
+            notes.push(size ? `Installs ${need.name} first (${formatBytes(size)})` : `Installs ${need.name} first`);
+          }
+          if (baseOnDisk) notes.push('Base model already downloaded');
           return (
             <OptionRow
               key={opt.id}
               opt={opt}
               tags={tagsFor(opt)}
-              websiteResult={websiteResult}
-              hasNumbers={hasNumbers}
+              measured={measuredOf(opt)}
               isPrimary={opt.id === primaryId}
               busy={busy === opt.id}
+              installNote={notes.length ? notes.join('. ') : null}
+              bytes={comboBytes(opt, baseOnDisk)}
               onDownload={handleDownload}
             />
           );
         })}
       </div>
+
+      {withRisks.length > 0 && (
+        <details className="mt-3 text-xs" data-run-options-risks>
+          <summary className="cursor-pointer text-ink-faint hover:text-ink">Risks of each</summary>
+          <div className="mt-2 flex flex-col gap-3">
+            {withRisks.map((opt) => (
+              <div key={opt.id}>
+                <p className="font-medium text-ink">{opt.label}</p>
+                <ul className="mt-0.5 list-disc pl-4 text-ink-faint">
+                  {risksOf(opt).map((r) => <li key={r}>{r}</li>)}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
     </section>
   );
 }
