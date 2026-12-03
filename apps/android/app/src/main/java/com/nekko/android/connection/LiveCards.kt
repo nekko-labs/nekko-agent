@@ -3,6 +3,7 @@ package com.nekko.android.connection
 import com.nekko.android.data.PhonePrefs
 import com.nekko.protocol.Activity
 import com.nekko.protocol.AgentEvent
+import com.nekko.protocol.CompactingState
 import com.nekko.protocol.LiveCard
 import com.nekko.protocol.LiveChat
 import com.nekko.protocol.LiveChatState
@@ -47,6 +48,11 @@ object LiveCards {
         return when (e) {
             is AgentEvent.Text -> if (r.needsYou) r else r.copy(step = "Writing…")
             is AgentEvent.Reasoning -> if (r.needsYou) r else r.copy(step = "Thinking…")
+            is AgentEvent.ClaudeCodeCompacting -> when {
+                r.needsYou -> r
+                e.state == CompactingState.RUNNING -> r.copy(step = "Compacting context")
+                else -> r.copy(step = "Working…")
+            }
             is AgentEvent.ToolCallStarted -> if (r.needsYou) r else r.copy(step = Transcript.toolLabel(e.call))
             is AgentEvent.ApprovalRequired -> r.copy(
                 step = Transcript.toolLabel(e.approval.call), needsYou = true, callId = e.approval.call.id,

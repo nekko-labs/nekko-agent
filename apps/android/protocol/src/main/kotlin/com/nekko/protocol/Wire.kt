@@ -900,6 +900,15 @@ data class PendingInput(val sessionId: String, val approval: Approval?, val ques
 // Agent events (shared/chat.ts AgentEvent); unknown types decode to Other.
 // ---------------------------------------------------------------------------
 
+/** Where a Claude Code compaction is (`claude_code_compacting.state`). */
+enum class CompactingState {
+    RUNNING, DONE, FAILED;
+
+    companion object {
+        fun parse(s: String?): CompactingState? = when (s) { "running" -> RUNNING; "done" -> DONE; "failed" -> FAILED; else -> null }
+    }
+}
+
 sealed interface AgentEvent {
     val sessionId: String
 
@@ -912,6 +921,8 @@ sealed interface AgentEvent {
     data class QuestionResolved(override val sessionId: String, val callId: String) : AgentEvent
     data class Usage(override val sessionId: String, val outputTokens: Long, val outputMs: Long?) : AgentEvent
     data class Retry(override val sessionId: String) : AgentEvent
+    /** Claude Code compacting a Claude Agent chat's context: running, then done or failed with its reason. */
+    data class ClaudeCodeCompacting(override val sessionId: String, val state: CompactingState, val error: String?) : AgentEvent
     data class Done(override val sessionId: String, val messageId: String?) : AgentEvent
     data class Error(override val sessionId: String, val message: String) : AgentEvent
     data class SessionMeta(override val sessionId: String) : AgentEvent
@@ -933,6 +944,11 @@ sealed interface AgentEvent {
                 "question_resolved" -> QuestionResolved(sid, o.str("callId") ?: return null)
                 "usage" -> Usage(sid, o.long("outputTokens") ?: 0, o.long("outputMs"))
                 "retry" -> Retry(sid)
+                "claude_code_compacting" -> ClaudeCodeCompacting(
+                    sid,
+                    CompactingState.parse(o.str("state")) ?: return null,
+                    o.str("error")?.takeIf { it.isNotEmpty() },
+                )
                 "done" -> Done(sid, o.str("messageId"))
                 "error" -> Error(sid, o.str("message") ?: "Something went wrong.")
                 // A message taken at the next step joined the transcript.

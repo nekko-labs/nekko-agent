@@ -1,6 +1,8 @@
 package com.nekko.android.ui.screens
 
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
 import com.nekko.android.R
 import com.nekko.android.voice.DictationController
 import android.content.ActivityNotFoundException
@@ -683,6 +685,18 @@ private fun ChatScreenContent(
                             }
                             item(key = "footer") {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    // A compaction holds the whole turn until it ends, however long it takes (as on the desktop).
+                                    if (chat.compacting) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.heightIn(min = 48.dp).semantics(mergeDescendants = true) {},
+                                        ) {
+                                            CircularProgressIndicator(color = p.inkSoft, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                                            Text(stringResource(R.string.chat_compacting), style = MaterialTheme.typography.bodySmall, color = p.inkSoft)
+                                        }
+                                    }
+                                    chat.compactionError?.let { Notice(stringResource(R.string.chat_compaction_failed, it), Tone.WARNING) }
                                     chat.error?.let { Notice(it, Tone.DANGER) }
                                     val rate = chat.rate
                                     // The last reply's own line already gives its speed.
