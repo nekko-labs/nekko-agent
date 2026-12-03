@@ -159,10 +159,13 @@ final class LiveRelayTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Hello from your computer."].firstMatch.waitForExistence(timeout: computerWait))
 
         // The agent writes a file; the phone reads the change, read only (the
-        // stack turns the computer's "Let phones see changes" on).
+        // stack turns the computer's "Let phones see changes" on). The chat has
+        // no folder picked, so the write asks first and the phone allows it.
         message.tap()
         message.typeText("write a note")
         app.buttons["Send"].tap()
+        XCTAssertTrue(card.waitForExistence(timeout: computerWait), "the write outside the chat's folders asks the phone")
+        XCTAssertTrue(app.buttons["Allow"].tapUntil { !card.exists }, "the card closes after Allow")
         let step = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "nekko-itest-note.txt")).firstMatch
         XCTAssertTrue(step.waitForExistence(timeout: computerWait), "the write step shows in the chat")
         sleep(2)

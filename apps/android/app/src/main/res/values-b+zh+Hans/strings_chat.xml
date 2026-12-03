@@ -229,6 +229,8 @@
     <string name="chat_card_failed">失败</string>
     <string name="chat_card_writing">正在撰写…</string>
     <string name="chat_card_thinking">正在思考…</string>
+    <string name="chat_compacting">正在压缩上下文</string>
+    <string name="chat_compaction_failed">压缩失败：%1$s</string>
     <string name="chat_card_more">另有 %1$d 个</string>
     <string name="chat_card_allow">允许</string>
     <string name="chat_card_stop">停止</string>

@@ -2,7 +2,7 @@
 
 import type { AppSettings, UsageSummary } from './settings.js';
 import type { ProviderConfig, ModelInfo } from './models.js';
-import type { Session, SendOptions, AgentEvent, PendingInput, ReplySuggestions } from './chat.js';
+import type { Session, SendOptions, AgentEvent, PendingInput, ReplySuggestions, ImportBatch, ImportPreview, ImportReceipt, ImportRequest, ImportUndoResult } from './chat.js';
 import type { TerminalInfo, TerminalSnapshot, ShellOption, SshHost } from './terminal.js';
 import type { ContextBundle } from './context.js';
 import type { MemoryEntry, MemoryScope } from './memory.js';
@@ -98,6 +98,10 @@ export const IpcChannels = {
   engineCatalogModel: 'engine:catalogModel',
   engineCatalogDetail: 'engine:catalogDetail',
   engineCatalogChecks: 'engine:catalogChecks',
+  /** The curated run-option combos for a model (or all models when unfiltered). */
+  engineRunOptions: 'engine:runOptions',
+  /** Queue the base + drafter downloads for a pinned run-option combo. */
+  engineDownloadRunOption: 'engine:downloadRunOption',
   engineDownloadModel: 'engine:downloadModel',
   engineDownloadCompanions: 'engine:downloadCompanions',
   engineImageCompanions: 'engine:imageCompanions',
@@ -158,6 +162,10 @@ export const IpcChannels = {
   serversList: 'servers:list',
   /** Booted iOS simulators and Android emulators, their CPU and the chat that last used each (#2814). */
   simulatorsState: 'simulators:state',
+  /** Every process Nekko started, grouped by the chat, terminal, model or connector it was started for, and the app's own (#4008). */
+  processesList: 'processes:list',
+  /** End one of Nekko's processes and everything under it. */
+  processesStop: 'processes:stop',
   /** Shut a booted simulator down; iOS can be booted again (`simulators:boot`) as the Undo. */
   simulatorsShutdown: 'simulators:shutdown',
   simulatorsBoot: 'simulators:boot',
@@ -242,6 +250,10 @@ export const IpcChannels = {
   sessionTruncate: 'session:truncate',
   sessionsClear: 'sessions:clear',
   sessionsPurgeArchived: 'sessions:purgeArchived',
+  sessionsPreviewImport: 'sessions:previewImport',
+  sessionsImport: 'sessions:import',
+  sessionsUndoImport: 'sessions:undoImport',
+  sessionsImportBatches: 'sessions:importBatches',
   sessionsHistoryUsage: 'sessions:historyUsage',
   sessionsClearHistory: 'sessions:clearHistory',
   sessionFork: 'session:fork',
@@ -469,6 +481,7 @@ export const IpcChannels = {
   remotePair: 'remote:pair',
   remotePairComputer: 'remote:pairComputer',
   computersList: 'computers:list',
+  computersRefresh: 'computers:refresh',
   computersPair: 'computers:pair',
   computersRename: 'computers:rename',
   computersSetColor: 'computers:setColor',
@@ -573,6 +586,7 @@ export const IpcChannels = {
   syncConfirmRecoveryKey: 'sync:confirmRecoveryKey',
   syncRestore: 'sync:restore',
   syncRequestJoin: 'sync:requestJoin',
+  syncDevices: 'sync:devices',
   syncApprove: 'sync:approve',
   syncRevoke: 'sync:revoke',
   syncNow: 'sync:now',
@@ -764,6 +778,8 @@ export interface NekkoApi {
   syncConfirmRecoveryKey(text: string): Promise<import('./cloud.js').CloudStatus>;
   syncRestore(text: string): Promise<import('./cloud.js').CloudStatus>;
   syncRequestJoin(): Promise<{ joinCode: string; status: import('./cloud.js').CloudStatus }>;
+  /** Reads the sync device list again (one call); the Nekko Cloud page polls it while open. */
+  syncDevices(): Promise<import('./cloud.js').CloudStatus>;
   /** Approve a device that asked to join, with the join code its screen shows. */
   syncApprove(deviceId: string, joinCode: string): Promise<import('./cloud.js').CloudStatus>;
   syncRevoke(deviceId: string): Promise<import('./cloud.js').CloudStatus>;
@@ -946,6 +962,17 @@ export interface NekkoApi {
   engineImageCompanions(modelId: string): Promise<import('./engine.js').ImageCompanionStatus | null>;
   /** Fetch the text encoders and VAE an image model is missing. */
   engineDownloadImageCompanions(modelId: string): Promise<{ ok: boolean; message: string }>;
+  /**
+   * The curated run-option combos for a model (or all when no key is given).
+   * Each combo names the base download, an optional drafter download, the
+   * engine it runs on, and a short label.
+   */
+  engineRunOptions(modelKey?: string): Promise<import('./run_options.js').RunOption[]>;
+  /**
+   * Queue the base model and drafter for a run-option combo, skipping files
+   * already on disk or already in the queue.
+   */
+  engineDownloadRunOption(comboId: string): Promise<{ ok: boolean; message: string }>;
   /* Decision models: Laya locally, TypeSafe Jev hosted. */
   decisionsCatalog(): Promise<import('./decisions.js').DecisionCatalogEntry[]>;
   decisionsModels(): Promise<import('./decisions.js').InstalledDecisionModel[]>;
@@ -1015,6 +1042,10 @@ export interface NekkoApi {
   serversList?(): Promise<import('./servers.js').ServedSites>;
   /** Booted simulators and emulators (`simulators:state`). Absent where the host has none to show. */
   simulatorsState?(): Promise<import('./simulators.js').SimulatorsState>;
+  /** What Nekko is running and who started it (processes:list). Absent where the host does not report it. */
+  processesList?(): Promise<import('./processes.js').ProcessesState>;
+  /** End one of Nekko's processes and what it started (processes:stop). */
+  processesStop?(pid: number): Promise<{ ok: boolean; stopped: number }>;
   simulatorsShutdown?(id: string): Promise<{ ok: boolean; canUndo: boolean }>;
   simulatorsBoot?(id: string): Promise<{ ok: boolean }>;
   simulatorsOpen?(id: string): Promise<{ ok: boolean }>;
@@ -1096,7 +1127,8 @@ export interface NekkoApi {
    * fallback. Never persists anything.
    */
   fillPromptPart(sessionId: string, part: string, draft: string): Promise<string | null>;
-  approveTool(sessionId: string, toolCallId: string, approved: boolean): Promise<void>;
+  /** `scope` on "Allow all this session" / "Always allow all": the chat's folder boundary goes off too. */
+  approveTool(sessionId: string, toolCallId: string, approved: boolean, scope?: 'session' | 'always'): Promise<void>;
   /**
    * Answer an `ask_user` call, which unblocks the turn that asked. Passing no
    * answers is a refusal to answer: the agent is told to pick and carry on
@@ -1179,6 +1211,15 @@ export interface NekkoApi {
   clearSessions(scope: import('./chat.js').ChatClearScope): Promise<number>;
   /** Compatibility no-op: archived history is retained indefinitely. */
   purgeExpiredArchives(): Promise<number>;
+  /** What an export file holds, read on this computer. Writes nothing. The file says whose export it is; `provider` is only for a caller that already knows. */
+  previewImport(request: { path: string; provider?: string }): Promise<ImportPreview>;
+  /** Bring another provider's export file in as read-only chats (#2259). `path` is a file the person picked.
+   *  `only`: the source chat ids to bring in; without it, every chat in the file. `memories`: the saved-memory entries to bring in; without it, none. */
+  importExport(request: ImportRequest): Promise<ImportReceipt>;
+  /** Take one import back out; chats changed since stay. */
+  undoImport(batchId: string): Promise<ImportUndoResult>;
+  /** Every import whose chats or notes are still here, newest first. */
+  importBatches(): Promise<ImportBatch[]>;
   /** All local chat JSON and command-log bytes; count is archived chats only. Symlinks are not followed. */
   getHistoryUsage(): Promise<{ bytes: number; count: number }>;
   /** Delete archived chats in the selected updatedAt range; returns how many were removed. */
@@ -1550,6 +1591,8 @@ export interface NekkoApi {
   /** A pairing code that enrolls a computer, not a phone. */
   startComputerPairing(): Promise<import('./remote.js').PairingGrant>;
   listComputers(): Promise<import('./computers.js').ComputerStatus[]>;
+  /** Refresh live activity on paired computers; return the labels that could not be reached. */
+  refreshConnectedActivity(): Promise<string[]>;
   /** Connect to a computer with its pairing link. Rejects with what to do next. */
   pairComputer(link: import('./computers.js').ComputerPairingLink): Promise<import('./computers.js').ComputerStatus>;
   renameComputer(id: string, name: string): Promise<import('./computers.js').ComputerStatus[]>;

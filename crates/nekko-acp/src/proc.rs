@@ -154,6 +154,11 @@ impl Proc {
         }
     }
 
+    /// The started process's id (on Windows perhaps an npm shim), while it runs.
+    pub fn pid(&self) -> Option<u32> {
+        self.pid
+    }
+
     /// End the process and everything it started (on Windows the process
     /// started may be an npm shim and the agent its child).
     pub fn kill_tree(&mut self) {

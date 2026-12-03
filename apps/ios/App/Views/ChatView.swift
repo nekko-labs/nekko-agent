@@ -186,7 +186,9 @@ struct ChatView: View {
                             .id("waiting-\(item.id)")
                     }
                     if chat.turn.running && chat.turn.approval == nil && chat.turn.question == nil {
-                        let working = chat.turn.blocks.isEmpty ? "Working…" : "Working on \(store.active?.name ?? "your computer")…"
+                        // A compaction holds the whole turn until it ends, however long it takes (as on the desktop).
+                        let working = chat.turn.compacting ? String(localized: "Compacting context")
+                            : chat.turn.blocks.isEmpty ? "Working…" : "Working on \(store.active?.name ?? "your computer")…"
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small)
                             Text(working).font(.footnote).foregroundStyle(palette.inkSoft)
@@ -198,6 +200,11 @@ struct ChatView: View {
                         .accessibilityLabel(working)
                         .accessibilityAddTraits(.isStaticText)
                         .id("working")
+                    }
+                    if let reason = chat.turn.compactionError {
+                        Label(String(localized: "Compaction failed: \(reason)"), systemImage: "exclamationmark.triangle")
+                            .font(.footnote).foregroundStyle(palette.inkSoft)
+                            .accessibilityIdentifier("compaction-failed")
                     }
                     if let e = chat.error {
                         Label(e, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(palette.danger)
@@ -454,7 +461,8 @@ struct ChatView: View {
                 if let offer = q.clip {
                     ClipPickerCard(request: q, offer: offer) { answers in try await chat.answer(answers) }.id(q.callId)
                 } else {
-                    QuestionCard(request: q) { answers in try await chat.answer(answers) }.id(q.callId)
+                    QuestionCard(request: q, actions: .init(addFolder: { try await chat.addFolder(path: $0) },
+                                                            addRepo: { try await chat.addRepository($0) })) { answers in try await chat.answer(answers) }.id(q.callId)
                 }
             }
             if !chat.queuedPrompts.isEmpty { QueueList(chat: chat) }
@@ -1064,7 +1072,14 @@ struct ApprovalCard: View {
 
 /// The agent's `ask_user` questions: options, multi-select, or "Something else" with a note.
 struct QuestionCard: View {
+    /// What the card does for an option's environment action (#2415); each returns the note the agent reads with the answer.
+    struct Actions {
+        var addFolder: (String) async throws -> String
+        var addRepo: (RemoteRepo) async throws -> String
+    }
+
     let request: AskRequest
+    var actions: Actions?
     var submit: ([AskAnswer]) async throws -> Void
     @Environment(\.palette) private var palette
     @State private var step = 0
@@ -1072,6 +1087,10 @@ struct QuestionCard: View {
     @State private var notes: [String: String] = [:]
     @State private var busy = false
     @State private var failed: String?
+    /// What each question's picked option did, sent with its answer.
+    @State private var actionNotes: [String: ChatEnvironment.ActionNote] = [:]
+    /// The question whose repository list is open.
+    @State private var repoFor: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -1126,6 +1145,9 @@ struct QuestionCard: View {
         // The message box's own surface and edge, so the two read as one panel.
         .background(palette.surface, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.line))
+        .sheet(isPresented: Binding(get: { repoFor != nil }, set: { if !$0 { repoFor = nil } })) {
+            RepositoryPicker { repo in try await repoPicked(repo) }
+        }
     }
 
     private var current: AskQuestion? { request.questions.indices.contains(step) ? request.questions[step] : nil }
@@ -1135,15 +1157,56 @@ struct QuestionCard: View {
     }
     private func advance() {
         guard !busy else { return }
+        // The picked option's action runs once, before the answer moves on: a folder the agent found
+        // is added, or the repository list opens. A failed one keeps this question open.
+        if let actions, let q = current,
+           let opt = ChatEnvironment.pendingAction(q, chosen: picked[q.id] ?? [], done: actionNotes), let action = opt.action {
+            switch action {
+            case .connectRepo:
+                failed = nil
+                repoFor = q.id
+                return
+            case .addFolder(let path):
+                busy = true
+                failed = nil
+                Task {
+                    do {
+                        let note = try await actions.addFolder(path)
+                        actionNotes[q.id] = .init(label: opt.label, note: note)
+                        busy = false
+                        proceed()
+                    } catch {
+                        failed = "Couldn’t add that folder: \(error.localizedDescription)"
+                        busy = false
+                    }
+                }
+                return
+            case .pickFolder: break
+            }
+        }
+        proceed()
+    }
+
+    private func proceed() {
         if step < request.questions.count - 1 { step += 1; failed = nil } else { send() }
+    }
+
+    /// A repository picked from the list: cloned and added, then the answer moves on.
+    private func repoPicked(_ repo: RemoteRepo) async throws {
+        guard let actions, let q = request.questions.first(where: { $0.id == repoFor }) else { return }
+        let note = try await actions.addRepo(repo)
+        let label = ChatEnvironment.pendingAction(q, chosen: picked[q.id] ?? [], done: [:])?.label ?? ""
+        actionNotes[q.id] = .init(label: label, note: note)
+        repoFor = nil
+        proceed()
     }
     private func send() {
         guard !busy else { return }
-        let answers = request.questions.compactMap { q -> AskAnswer? in
+        let answers = ChatEnvironment.withActionNotes(request.questions.compactMap { q -> AskAnswer? in
             let labels = q.options.map(\.label).filter { (picked[q.id] ?? []).contains($0) }
             let note = (notes[q.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             return labels.isEmpty && note.isEmpty ? nil : AskAnswer(questionId: q.id, labels: labels, note: note.isEmpty ? nil : note)
-        }
+        }, actionNotes)
         busy = true
         failed = nil
         Task {
@@ -1202,6 +1265,9 @@ struct Composer: View {
     @State private var prompt: SavedPrompt?
     @State private var photos: [PhotosPickerItem] = []
     @State private var pickingPhotos = false
+    /// The repository list is open, and the last repository added (shown briefly).
+    @State private var pickingRepo = false
+    @State private var repoAdded: String?
     @State private var images: [String] = []
     @State private var loadingPhotos = false
     @State private var error: String?
@@ -1240,6 +1306,10 @@ struct Composer: View {
                 }
             }
             if let error { Text(error).font(.caption).foregroundStyle(palette.danger) }
+            if let repoAdded {
+                Label("Added \(repoAdded) to this chat", systemImage: "checkmark.circle").font(.caption).foregroundStyle(palette.inkSoft)
+                    .accessibilityIdentifier("composer.repositoryAdded")
+            }
             if let skill {
                 HStack(spacing: 6) {
                     Label("/\(skill.name)", systemImage: "wand.and.stars").font(.caption.weight(.semibold))
@@ -1345,6 +1415,17 @@ struct Composer: View {
             .composerPanel(.solid)
         }
         .photosPicker(isPresented: $pickingPhotos, selection: $photos, maxSelectionCount: 4, matching: .images)
+        .sheet(isPresented: $pickingRepo) {
+            RepositoryPicker { repo in
+                _ = try await chat.addRepository(repo)
+                pickingRepo = false
+                repoAdded = repo.fullName
+                Task {
+                    try? await Task.sleep(nanoseconds: 5_000_000_000)
+                    if repoAdded == repo.fullName { repoAdded = nil }
+                }
+            }
+        }
         // Send waits for the photos (it used to send without them, and they came back later).
         .task(id: photos) {
             guard !photos.isEmpty else { return }
@@ -1423,6 +1504,11 @@ struct Composer: View {
                         Button(action: openTerminals) { Label("Terminal", systemImage: "terminal") }
                             .disabled(chat.savedAt != nil)
                             .accessibilityIdentifier("composer.terminal")
+                    }
+                    if !chat.isImageChat {
+                        Button { pickingRepo = true } label: { Label("Add repository", systemImage: "arrow.down.to.line") }
+                            .disabled(chat.savedAt != nil || store.conn != .online)
+                            .accessibilityIdentifier("composer.addRepository")
                     }
                     Divider()
                     if !store.pcSettings.prompts.isEmpty {

@@ -27,10 +27,13 @@ describe('approval decisions', () => {
     expect(client.setSessionOptions).toHaveBeenCalledWith('s', { mode: 'yolo' });
     expect(client.updateSettings).not.toHaveBeenCalled();
     expect(client.setSessionOptions.mock.invocationCallOrder[0]).toBeLessThan(client.approveTool.mock.invocationCallOrder[0]);
+    // The daemon opens the chat's folder boundary for "allow all" too.
+    expect(client.approveTool).toHaveBeenCalledWith('s', 'c', true, 'session');
   });
   it('saves the default and session before releasing an always-allow call', async () => {
     const client = api();
     const result = await decideApproval(client, 's', 'c', true, 'always');
+    expect(client.approveTool).toHaveBeenCalledWith('s', 'c', true, 'always');
     expect(client.updateSettings).toHaveBeenCalledWith({ defaultChatMode: 'yolo' });
     expect(result.settings?.defaultChatMode).toBe('yolo');
     expect(client.updateSettings.mock.invocationCallOrder[0]).toBeLessThan(client.approveTool.mock.invocationCallOrder[0]);

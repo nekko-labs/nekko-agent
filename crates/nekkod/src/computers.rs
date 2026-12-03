@@ -19,6 +19,7 @@ use std::time::Duration;
 
 pub const CHANNELS: &[&str] = &[
     "computers:list",
+    "computers:refresh",
     "computers:pair",
     "computers:rename",
     "computers:setColor",
@@ -49,6 +50,11 @@ const PAIR_LIMIT: Duration = Duration::from_secs(30);
 const REFRESH_EVERY: Duration = Duration::from_secs(60);
 const REFRESH_DEBOUNCE: Duration = Duration::from_millis(250);
 const CALL_LIMIT: Duration = Duration::from_secs(120);
+/// How long the Agents refresh button waits on one computer. A link that looks
+/// online but stopped answering would otherwise hold it for five calls of
+/// `CALL_LIMIT` each; past this the computer is named as not refreshed, and
+/// its read carries on in the background.
+const REFRESH_LIMIT: Duration = Duration::from_secs(15);
 /// `chat:send` answers when the turn is over, which may be hours.
 const TURN_LIMIT: Duration = Duration::from_secs(12 * 60 * 60);
 
@@ -821,6 +827,23 @@ impl Computers {
         let id = arg(0).as_str().unwrap_or_default();
         match channel {
             "computers:list" => Ok(self.list()),
+            "computers:refresh" => {
+                let computers = lock(&self.list).clone();
+                let unavailable = futures_util::future::join_all(computers.into_iter().map(|p| async move {
+                    let online = self.client(&p.id).is_ok_and(|c| c.status().state == State::Online);
+                    if !online {
+                        return Some(p.name);
+                    }
+                    let (me, id) = (self.clone(), p.id.clone());
+                    let read = tokio::spawn(async move { me.refreshed(&id).await });
+                    match tokio::time::timeout(REFRESH_LIMIT, read).await {
+                        Ok(Ok(true)) => None,
+                        _ => Some(p.name),
+                    }
+                }))
+                .await;
+                Ok(json!(unavailable.into_iter().flatten().collect::<Vec<_>>()))
+            }
             "computers:pair" => self.pair(arg(0)).await,
             "computers:nearby" => self.nearby().await,
             "computers:lobbyOpen" => self.lobby_open(arg(0)).await,

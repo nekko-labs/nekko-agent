@@ -229,6 +229,8 @@
     <string name="chat_card_failed">Fehlgeschlagen</string>
     <string name="chat_card_writing">Schreibt…</string>
     <string name="chat_card_thinking">Denkt nach …</string>
+    <string name="chat_compacting">Kontext wird komprimiert</string>
+    <string name="chat_compaction_failed">Komprimierung fehlgeschlagen: %1$s</string>
     <string name="chat_card_more">+%1$d weitere</string>
     <string name="chat_card_allow">Erlauben</string>
     <string name="chat_card_stop">Stopp</string>

@@ -19,6 +19,7 @@ use crate::hub::Hub;
 use nekko_automation::tasks::{self, TaskHost, Tasks};
 use nekko_automation::training::{Training, TrainingHost};
 use nekko_automation::workflows::{ShellResult, WorkflowHost, Workflows};
+use nekko_cloud::Cloud;
 use nekko_store::SessionStore;
 use serde_json::{Value, json};
 use std::future::Future;
@@ -43,24 +44,32 @@ pub struct Automation {
     /// Training and goal runs (`training:*`, `training.json`, their turns).
     pub training: Arc<Training>,
     dispatch: Arc<OnceLock<Dispatcher>>,
+    cloud: Arc<OnceLock<Arc<Cloud>>>,
 }
 
 impl Automation {
     pub fn new(store: Arc<SessionStore>, settings: Arc<crate::settings::Settings>, hub: Hub) -> Self {
         let dispatch: Arc<OnceLock<Dispatcher>> = Arc::default();
+        let cloud: Arc<OnceLock<Arc<Cloud>>> = Arc::default();
         let dir = store.dir().parent().map(std::path::Path::to_path_buf).unwrap_or_default();
-        let engine = Arc::new(Engine { store, settings, hub, dispatch: dispatch.clone() });
+        let engine = Arc::new(Engine { store, settings, hub, dispatch: dispatch.clone(), cloud: cloud.clone() });
         let clock = Tasks::system_clock();
         let ids: tasks::Ids = Arc::new(tasks::random_uuid);
         let tasks = Tasks::new(&dir, engine.clone(), clock.clone(), ids.clone());
         let workflows = Workflows::new(&dir, engine.clone(), clock.clone(), ids.clone());
         let training = Training::new(&dir, engine, clock, ids);
-        Self { dir, tasks, workflows, training, dispatch }
+        Self { dir, tasks, workflows, training, dispatch, cloud }
     }
 
     /// How a workflow stops a chat (`chat:abort`): through the router.
     pub fn set_dispatcher(&self, d: Dispatcher) {
         let _ = self.dispatch.set(d);
+    }
+
+    /// Wire the Nekko Cloud client for the bot-token swap in `run_action`
+    /// (decision 0140, phase 3). Called from main after both are built.
+    pub fn set_cloud(&self, cloud: Arc<Cloud>) {
+        let _ = self.cloud.set(cloud);
     }
 
     pub fn start(&self) {
@@ -141,6 +150,7 @@ struct Engine {
     settings: Arc<crate::settings::Settings>,
     hub: Hub,
     dispatch: Arc<OnceLock<Dispatcher>>,
+    cloud: Arc<OnceLock<Arc<Cloud>>>,
 }
 
 /// Before main.rs sets the router.
@@ -319,7 +329,10 @@ impl WorkflowHost for Engine {
 
     fn run_action(&self, op: &str, config: Option<Value>, params: Value, ctx: Value) -> BoxFut<'_, Value> {
         let op = op.to_string();
+        // Decision 0140, phase 3: swap in a bot token when the action opts in.
+        let cloud = self.cloud.get().cloned();
         Box::pin(async move {
+            let config = bot_token_config(&op, config, &params, cloud.as_deref()).await;
             nekko_connectors::run_action(crate::connectors::NET.as_ref(), &op, config.as_ref(), &params, &ctx)
                 .await
                 .value()
@@ -347,7 +360,15 @@ impl WorkflowHost for Engine {
                 })
             };
             let out = ShellRunner
-                .run(RunRequest { command: &cmd, cwd: &cwd, limits, cancel: &cancel, on_output: &|_| {}, env: &[] })
+                .run(RunRequest {
+                    command: &cmd,
+                    cwd: &cwd,
+                    limits,
+                    cancel: &cancel,
+                    on_output: &|_| {},
+                    env: &[],
+                    owner: None,
+                })
                 .await;
             timer.abort();
             match out.failure {
@@ -412,5 +433,138 @@ impl WorkflowHost for Engine {
             use nekko_tools::path::posix;
             if posix::is_absolute(rel) { rel.to_string() } else { posix::resolve(&[root, rel]) }
         }
+    }
+}
+
+/// Workflow step params are always rendered as strings, so `asBot` may arrive
+/// as the string `"true"` rather than the boolean `true`. Accept both.
+fn is_as_bot(params: &Value) -> bool {
+    match params.get("asBot") {
+        Some(Value::Bool(b)) => *b,
+        Some(Value::String(s)) => s.eq_ignore_ascii_case("true"),
+        _ => false,
+    }
+}
+
+/// Decision 0140, phase 3: when a GitHub action opts in to bot posting, swap
+/// the connector's token for a bot token minted by Nekko Cloud.
+///
+/// Falls back silently to the original config on any error (not signed in, not
+/// installed, no write access, GitHub or network errors). The action runs with
+/// the user's own token instead of the bot token.
+async fn bot_token_config(op: &str, config: Option<Value>, params: &Value, cloud: Option<&Cloud>) -> Option<Value> {
+    // Only GitHub actions that explicitly request bot posting.
+    if !op.starts_with("github.") {
+        return config;
+    }
+    if !is_as_bot(params) {
+        return config;
+    }
+    let Some(cloud) = cloud else { return config };
+    let Some(repo) = params.get("repo").and_then(Value::as_str) else { return config };
+    let Some(github_token) = config.as_ref().and_then(|c| c.get("token")).and_then(Value::as_str) else {
+        return config;
+    };
+
+    match cloud.broker_github_token(repo, github_token).await {
+        Ok(bot_token) => {
+            let mut patched = config.clone().unwrap_or(Value::Object(Default::default()));
+            patched["token"] = Value::String(bot_token);
+            Some(patched)
+        }
+        Err(err) => {
+            // Fall through to the user's own token; log so the daemon log shows why.
+            eprintln!("broker_github_token for {repo}: {err}");
+            config
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{bot_token_config, is_as_bot};
+    use serde_json::json;
+
+    #[tokio::test]
+    async fn non_github_op_is_unchanged() {
+        let config = Some(json!({ "token": "user_token" }));
+        let params = json!({ "asBot": true, "repo": "owner/repo" });
+        // No cloud needed: op doesn't start with "github."
+        let result = bot_token_config("slack.post", config.clone(), &params, None).await;
+        assert_eq!(result, config);
+    }
+
+    #[tokio::test]
+    async fn as_bot_false_is_unchanged() {
+        let config = Some(json!({ "token": "user_token" }));
+        let params = json!({ "asBot": false, "repo": "owner/repo" });
+        let result = bot_token_config("github.createComment", config.clone(), &params, None).await;
+        assert_eq!(result, config);
+    }
+
+    #[tokio::test]
+    async fn as_bot_missing_is_unchanged() {
+        let config = Some(json!({ "token": "user_token" }));
+        let params = json!({ "repo": "owner/repo" });
+        let result = bot_token_config("github.createComment", config.clone(), &params, None).await;
+        assert_eq!(result, config);
+    }
+
+    #[tokio::test]
+    async fn no_cloud_falls_back_gracefully() {
+        let config = Some(json!({ "token": "user_token" }));
+        let params = json!({ "asBot": true, "repo": "owner/repo" });
+        // cloud is None: returns original config without panicking.
+        let result = bot_token_config("github.createComment", config.clone(), &params, None).await;
+        assert_eq!(result, config);
+    }
+
+    // Workflow step params are rendered as strings: cover both string forms.
+
+    #[test]
+    fn is_as_bot_accepts_bool_true() {
+        assert!(is_as_bot(&json!({ "asBot": true })));
+    }
+
+    #[test]
+    fn is_as_bot_accepts_string_true() {
+        assert!(is_as_bot(&json!({ "asBot": "true" })));
+    }
+
+    #[test]
+    fn is_as_bot_accepts_string_true_uppercase() {
+        assert!(is_as_bot(&json!({ "asBot": "TRUE" })));
+    }
+
+    #[test]
+    fn is_as_bot_rejects_string_false() {
+        assert!(!is_as_bot(&json!({ "asBot": "false" })));
+    }
+
+    #[test]
+    fn is_as_bot_rejects_bool_false() {
+        assert!(!is_as_bot(&json!({ "asBot": false })));
+    }
+
+    #[test]
+    fn is_as_bot_rejects_missing() {
+        assert!(!is_as_bot(&json!({ "repo": "owner/repo" })));
+    }
+
+    #[tokio::test]
+    async fn as_bot_string_true_triggers_broker_path() {
+        let config = Some(json!({ "token": "user_token" }));
+        // String "true" with no cloud: falls back gracefully (returns config).
+        let params = json!({ "asBot": "true", "repo": "owner/repo" });
+        let result = bot_token_config("github.createComment", config.clone(), &params, None).await;
+        assert_eq!(result, config);
+    }
+
+    #[tokio::test]
+    async fn as_bot_string_false_does_not_trigger_broker() {
+        let config = Some(json!({ "token": "user_token" }));
+        let params = json!({ "asBot": "false", "repo": "owner/repo" });
+        let result = bot_token_config("github.createComment", config.clone(), &params, None).await;
+        assert_eq!(result, config);
     }
 }

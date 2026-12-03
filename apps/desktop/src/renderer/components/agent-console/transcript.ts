@@ -378,7 +378,19 @@ export function activityRows(items: Activity[], pendingCallId?: string): Activit
   }).map((r) => r.kind === 'single' ? { kind: 'step', step: r.item } : { kind: 'group', purpose: r.purpose, steps: r.items, calls: r.calls });
 }
 
-export const fmtTok =(n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : `${n}`);
+/**
+ * A token count in a few characters: 640, 1.2k, 14k, then millions once the
+ * thousands would run past three digits (1,146,000 reads "1.14m", not
+ * "1146k"). Every figure is cut, never rounded up, so it never overstates:
+ * 13,900 is "13k" and 999,999 is "999k". Millions keep two decimals, trailing
+ * zeros dropped ("1m", "1.5m").
+ */
+export const fmtTok = (n: number) => {
+  if (n >= 1_000_000) return `${(Math.floor(n / 10_000) / 100).toFixed(2).replace(/\.?0+$/, '')}m`;
+  if (n >= 10_000) return `${Math.floor(n / 1000)}k`;
+  if (n >= 1000) return `${(Math.floor(n / 100) / 10).toFixed(1)}k`;
+  return `${n}`;
+};
 
 // Formatters are built once: toLocaleTimeString() and toLocaleString() build a
 // new one on every call, which is most of the cost of drawing a user bubble.

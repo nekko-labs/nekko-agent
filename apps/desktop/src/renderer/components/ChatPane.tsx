@@ -10,6 +10,7 @@ import { FollowUpChoices, followUpOptions } from './FollowUpChoices.js';
 import { ActiveWatchChips } from './ActiveWatchChips.js';
 import { computerBlock, useComputerOf } from './ComputerChip.js';
 import { syncedBlock } from '../syncedComputers.js';
+import { importedBlock, transcriptReadOnly } from '../importedChats.js';
 import { ConnectivityNotices, mergeConnectivityNotices, rememberedConnectivityNotices } from './ConnectivityNotices.js';
 import { ChatBackgroundWork, useClaudeBackgroundTasks } from './ClaudeBackgroundTasks.js';
 import { CleanStartGreeting } from './CleanStartGreeting.js';
@@ -46,7 +47,8 @@ import { useModelCatalogVersion } from '../modelCatalog.js';
 import { SubagentBanner } from './SubagentBanner.js';
 import { useGitStatus } from '../useGitStatus.js';
 import { anchorLiveRun, beginResumedRun, clearLiveRun, engineLost, getLiveRun, lastHeardAt, onRunOrphaned, takeFinishedRun, useLiveRun, type LiveRun } from '../liveRuns.js';
-import { getCachedSession, holdTranscript, loadSession, putCachedSession, withSummaryFields } from '../sessionCache.js';
+import { getCachedSession, loadSession, putCachedSession, withSummaryFields } from '../sessionCache.js';
+import { TranscriptSkeleton } from './Skeleton.js';
 import { retryUntilAnswered } from '../retryUntilAnswered.js';
 import { usePaneVisible } from '../paneVisibility.js';
 import { useParkedAnimations } from '../parkedAnimations.js';
@@ -691,11 +693,15 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // Painted straight from the session cache when this chat was open recently;
   // the host copy is fetched regardless and replaces it (stale-while-revalidate).
   const [session, setSession] = useState<Session | null>(() => getCachedSession(sessionId) ?? null);
+  // Whether the host has answered for this chat yet; a chat it no longer has comes back null.
+  const [fetched, setFetched] = useState(false);
   // A Claude Code sub-agent's chat is a copy to watch: Claude Code holds the real one.
   // Another computer's chat synced here through Nekko Cloud is a read-only copy (#3143): it carries on there, or here as a fork.
   const syncedHome = !computer && session?.home?.deviceId ? session.home : null;
+  // A chat imported from another provider is read-only history (#2259): it carries on only as a new chat.
+  const importedFrom = !computer && session?.imported ? session.imported : null;
   const remoteBlock = session?.claudeCodeSubagent ? 'This subagent runs inside its parent chat. Send your message there.'
-    : computerBlock(computer) ?? (syncedHome ? syncedBlock(syncedHome) : null);
+    : computerBlock(computer) ?? (syncedHome ? syncedBlock(syncedHome) : importedFrom ? importedBlock(importedFrom) : null);
   const [continuing, setContinuing] = useState(false);
   /** Fork the copy into a chat of this computer, with the whole transcript, and open it where this one was. */
   const continueHere = async () => {
@@ -703,7 +709,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     setContinuing(true);
     const fork = await window.nekko.forkSession(sessionId).catch(() => null);
     setContinuing(false);
-    if (!fork) { useStore.getState().pushToast('error', 'Could not copy this chat to this computer.'); return; }
+    if (!fork) { useStore.getState().pushToast('error', importedFrom ? 'Could not copy this chat into a new one.' : 'Could not copy this chat to this computer.'); return; }
     await refreshSessions();
     if (commandCenter) useStore.getState().focusChatOnWall(fork.id, { keepLayout: true });
     else useStore.getState().openChatPane(fork.id);
@@ -1085,7 +1091,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     const cached = getCachedSession(sessionId);
     let live = true;
     let stopLoad: (() => void) | undefined;
-    const release = holdTranscript();
     // After the first paint: the frame (and a cached transcript) goes on
     // screen before any of this is even asked for.
     const cancel = afterPaint(() => {
@@ -1093,13 +1098,14 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       stopLoad = retryUntilAnswered((retried) => loadSession(sessionId).then((s) => {
         if (!live) return;
         setSession(s);
+        setFetched(true);
         if (!cached) seedBrain(s);
         if (retried) refreshCtx();
-      }).finally(release));
+      }));
       refreshCtx();
       useStore.getState().refreshSessionPrs(sessionId);
     });
-    return () => { live = false; stopLoad?.(); cancel(); release(); };
+    return () => { live = false; stopLoad?.(); cancel(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId]);
 
@@ -2938,6 +2944,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       composerRef.current?.focus();
     },
   }), [readOnly, sandboxChat, sessionId, artifactBasePath, session?.workspaceId]);
+  // An imported chat is history (#2259): its messages offer no edit, reset, split or delete.
+  const rowsReadOnly = transcriptReadOnly(readOnly, session);
   const renderRow = useCallback(
     (row: TranscriptRow) => (
       <TranscriptRowView
@@ -2945,7 +2953,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         basePath={artifactBasePath}
         knownPaths={knownPaths}
         streaming={streaming}
-        readOnly={readOnly}
+        readOnly={rowsReadOnly}
         prByUrl={prByUrl}
         sessionId={sessionId}
         onEditResend={onEditResend}
@@ -2959,12 +2967,14 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         onEditImage={imageMode ? editPicture : undefined}
       />
     ),
-    [artifactBasePath, knownPaths, streaming, readOnly, prByUrl, sessionId, onEditResend, onCopyToComposer, onSplit, cuts, onDelete, onRestart, openImageMenu, imageMode, editPicture],
+    [artifactBasePath, knownPaths, streaming, rowsReadOnly, prByUrl, sessionId, onEditResend, onCopyToComposer, onSplit, cuts, onDelete, onRestart, openImageMenu, imageMode, editPicture],
   );
   // Width of the text column, for the height estimates of rows not yet measured.
   const columnWidth = Math.max(0, (paneWidth || 800) - 60);
   const estimate = useCallback((row: TranscriptRow) => estimateRowHeight(row, columnWidth), [columnWidth]);
   const hasLive = !!(held || getLiveRun(sessionId));
+  // Not cached and not fetched yet: its messages are on the way, so show their shape rather than an empty pane.
+  const transcriptPending = !session && !fetched && !hasLive;
   const welcomeState = chatWelcomeState({ loaded: !!session, messages: session?.messages.length ?? 0, streaming, hasLive, hasProvider, modelId, imageMode });
   const wavePreset = useStore((s) => s.resolvedPreset);
   const emptyWave = showEmptyAgentWave({ loaded: !!session, messages: session?.messages.length ?? 0, running: streaming || hasLive, readOnly: readOnly || !!session?.archivedAt, composer: surface === 'composer', enabled: settings?.backgroundAnimation !== false }) ? pixelWaveFor(wavePreset) : null;
@@ -3299,7 +3309,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                       onProvider={setProviderId} onModel={(pid, mid) => { pickedModel.current = { sessionId, providerId: pid, modelId: mid }; setProviderId(pid); setModelId(mid); setUnavailableModel(null); void window.nekko.setSessionOptions(sessionId, { providerId: pid, modelId: mid, autoModel: mid === AUTO_MODEL_ID }).then((s) => { if (s) { useStore.getState().rememberModel(pid, mid); window.dispatchEvent(new CustomEvent('nekko-session-brain', { detail: { id: sessionId, session: s } })); } }).catch((e) => useStore.getState().pushToast('error', String(e))); }} />}
                 </div>}
               </div>
-            ) : undefined}
+            ) : transcriptPending ? <TranscriptSkeleton className="pt-5" /> : undefined}
             footer={
               <>
                 {/* The reply being written: repaints once a frame on its own. */}
@@ -3321,10 +3331,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                 />
                 <ChatBackgroundWork tasks={claudeBackground} subAgents={subagentChildren} sessionId={sessionId} live={streaming} />
                 <ConnectivityNotices notices={mergeConnectivityNotices(session?.connectivityNotices, liveConnectivity)} />
-                {remoteBlock && <div role="status" data-computer-block={syncedHome ? 'synced' : ''} className="mx-auto mb-1 flex w-full max-w-3xl items-center gap-3 rounded-lg border px-3 py-1.5 text-xs text-ink-soft" style={{ borderColor: 'var(--line)', background: 'var(--surface-2)' }}>
+                {remoteBlock && <div role="status" data-computer-block={syncedHome ? 'synced' : importedFrom ? 'imported' : ''} className="mx-auto mb-1 flex w-full max-w-3xl items-center gap-3 rounded-lg border px-3 py-1.5 text-xs text-ink-soft" style={{ borderColor: 'var(--line)', background: 'var(--surface-2)' }}>
                   <span className="min-w-0 flex-1">{remoteBlock}</span>
-                  {syncedHome && <button type="button" data-continue-here disabled={continuing} className="shrink-0 font-medium text-accent hover:underline disabled:opacity-50"
-                    title="Copy this chat to this computer and carry it on here" onClick={() => { void continueHere(); }}>Continue here</button>}
+                  {(syncedHome || importedFrom) && <button type="button" data-continue-here disabled={continuing} className="shrink-0 font-medium text-accent hover:underline disabled:opacity-50"
+                    title={importedFrom ? 'Copy this chat into a new one you can reply in' : 'Copy this chat to this computer and carry it on here'} onClick={() => { void continueHere(); }}>{importedFrom ? 'Continue in a new chat' : 'Continue here'}</button>}
                 </div>}
                 {question && <div className="conversation-question" data-agent-question>
                   <QuestionCard key={question.callId} request={question} onAnswer={answerQuestion} onSkip={() => answerQuestion([])} tone="attention" actions={questionActions} />

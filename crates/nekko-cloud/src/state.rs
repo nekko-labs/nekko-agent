@@ -333,7 +333,9 @@ impl State {
     /// A pulled record of this collection is passed over: its kind is off here.
     pub fn skips_collection(&self, collection: &str) -> bool {
         match collection {
-            crate::records::CHAT | crate::records::PICTURE | crate::chat_groups::COLLECTION | crate::records::PINS => !self.kind_on("chats"),
+            crate::records::CHAT | crate::records::PICTURE | crate::chat_groups::COLLECTION | crate::records::PINS => {
+                !self.kind_on("chats")
+            }
             crate::library::LIBRARY => !self.kind_on("library"),
             crate::reusable::COLLECTION => {
                 !self.enabled || !self.reusable_on || !self.account.as_ref().is_some_and(|a| a.can_sync)

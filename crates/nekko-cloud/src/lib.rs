@@ -26,8 +26,10 @@
 //! Merging is per chat, newest `updatedAt` wins; a chat a turn is running in
 //! is never overwritten (its local copy is newer by the time it saves).
 
+mod chat_groups;
 mod coalesce;
 mod fleet_link;
+pub mod github_app;
 mod http;
 pub mod library;
 mod org_records;
@@ -35,7 +37,6 @@ mod orgs;
 mod pace;
 mod project_icons;
 pub mod reach;
-mod chat_groups;
 pub mod records;
 pub mod relay_channel;
 pub mod reusable;
@@ -91,6 +92,7 @@ pub const CHANNELS: &[&str] = &[
     "sync:confirmRecoveryKey",
     "sync:restore",
     "sync:requestJoin",
+    "sync:devices",
     "sync:approve",
     "sync:revoke",
     "sync:now",
@@ -220,6 +222,8 @@ pub struct Cloud {
     nudge_window_ms: std::sync::atomic::AtomicU64,
     /// When the account and sync state were last read in full.
     full_read: Mutex<pace::FullRead>,
+    /// Per-repo GitHub App installation token cache (decision 0140, phase 3).
+    app_token_cache: github_app::AppTokenCache,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -261,6 +265,7 @@ impl Cloud {
             nudge_full: Default::default(),
             nudge_window_ms: std::sync::atomic::AtomicU64::new(pace::NUDGE_WINDOW.as_millis() as u64),
             full_read: Mutex::default(),
+            app_token_cache: github_app::new_cache(),
         })
     }
 
@@ -382,6 +387,7 @@ impl Cloud {
             "sync:confirmRecoveryKey" => self.confirm_recovery_key(&arg(args, 0)),
             "sync:restore" => self.restore(&arg(args, 0)).await,
             "sync:requestJoin" => self.request_join().await,
+            "sync:devices" => self.read_devices().await,
             "sync:approve" => self.approve(&arg(args, 0), &arg(args, 1)).await,
             "sync:revoke" => self.revoke(&arg(args, 0)).await,
             "sync:now" => {
@@ -506,6 +512,17 @@ impl Cloud {
                 _ => format!("Nekko Cloud didn't take this Mac's runners: {}", err.message),
             }),
         }
+    }
+
+    /// Mint (or return a cached) GitHub App installation token for `repo`
+    /// ("owner/name") so automation replies post as `nekko-agent[bot]`.
+    ///
+    /// Returns `Err(BrokerError::NotSignedIn)` when no Cloud token is stored.
+    /// All other errors are logged by the caller and the action falls back to
+    /// the user's own GitHub token.
+    pub async fn broker_github_token(&self, repo: &str, github_token: &str) -> Result<String, github_app::BrokerError> {
+        let cloud_token = self.vault.get("token").ok_or(github_app::BrokerError::NotSignedIn)?;
+        github_app::broker_token(&self.app_token_cache, &self.api, &cloud_token, repo, github_token).await
     }
 
     fn key_id(&self) -> u32 {
@@ -770,8 +787,30 @@ impl Cloud {
         })
     }
 
+    /// `sync:devices`: the Nekko Cloud page reads the device list again every few seconds while it
+    /// is open, so a device that asks to join shows up with Approve without a Sync now (#4031). One
+    /// call (`/v1/sync/state`, not the account); the status is published only when the list changed.
+    async fn read_devices(&self) -> Result<Value, String> {
+        let token = self.token()?;
+        let remote = self.api.get(&token, "/v1/sync/state").await.map_err(e)?;
+        let moved = {
+            let mut live = lock(&self.live);
+
+            // Signed out (or into another account) during the read: sign-out already cleared this.
+            if self.token().as_deref() != Ok(token.as_str()) {
+                return Err("The Nekko Cloud account changed. Try again.".into());
+            }
+
+            let before = live.remote.as_ref().and_then(|r| r.get("devices")).cloned();
+            let moved = before.as_ref() != remote.get("devices");
+            live.remote = Some(remote);
+            moved
+        };
+        Ok(if moved { self.changed() } else { self.status() })
+    }
+
     /// `cloud:refresh` from a window: the account and sync state are read again unless a refresh
-    /// finished in the last few seconds (Settings > Sync on every mount, sign-in and Plan on every
+    /// finished in the last few seconds (Settings > Nekko Cloud on every mount, sign-in and Plan on every
     /// window focus all ask), and callers that arrive together share one.
     async fn refresh_coalesced(&self) -> Result<(), String> {
         let token = self.token()?;

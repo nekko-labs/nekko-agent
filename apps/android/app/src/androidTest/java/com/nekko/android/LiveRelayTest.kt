@@ -158,7 +158,11 @@ class LiveRelayTest {
             // stack turns the computer's "Let phones see changes" on).
             // The small emulator screen may not compose the new tool row, so wait
             // for the turn to end (no Stop button) rather than for the row.
+            // The chat has no folder picked, so the write asks first and the phone allows it.
             send("write a note")
+            waitFor(hasText("Deny"), 30_000)
+            tap(hasText("Allow"))
+            waitGone(hasText("Deny"), 15_000)
             Thread.sleep(3_000)
             waitGone(hasContentDescription("Stop"), 30_000)
             // The button says how many files changed, and only shows once there are some.

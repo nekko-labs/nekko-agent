@@ -335,7 +335,7 @@ describe('persistence', () => {
     storage.setItem(LEGACY_GRID_KEY, JSON.stringify({ cells: [{ kind: 'chat', refId: 'a' }, { kind: 'terminal', refId: 't' }], autoAdd: false, filter: 'chat', insights: { show: true, panels: { models: true } }, watermark: 77 }));
     const loaded = loadWallState(storage);
     expect(allPanes(loaded.root).map((p) => `${p.kind}:${p.refId}`)).toEqual(['chat:a', 'terminal:t']);
-    expect(loaded.dock.monitors.automations).toBe(true);
+    expect(loaded.dock.monitors.running).toBe(true);
     // Its insights box had no monitor to become once Insights retired (2026-11-09).
     expect(loaded.dock.monitors).not.toHaveProperty('insights');
     expect(loaded.autoAdd).toBe(false);
@@ -347,7 +347,7 @@ describe('persistence', () => {
   it('leaves the panels out when the grid had hidden its insights box', () => {
     const migrated = migrateGridState({ cells: [{ kind: 'chat', refId: 'a' }], insights: { show: false } });
     expect(allPanes(migrated!.root).map((p) => p.kind)).toEqual(['chat']);
-    expect(migrated!.dock.monitors.automations).toBe(false);
+    expect(migrated!.dock.monitors.running).toBe(false);
   });
   it('tolerates a damaged entry and an unknown kind', () => {
     const storage = memory();
@@ -407,8 +407,8 @@ describe('wall preferences and panel migration', () => {
     expect(MONITORS.map(p => p.key)).toEqual(Object.keys(DEFAULT_MONITORS_DOCK.monitors));
     expect(DEFAULT_MONITORS_DOCK).toEqual({ side: 'right', show: true, simpleShow: false,
       monitorOrder: MONITORS.map(p => p.key),
-      minimized: { automations: false, utilization: false, budget: false, hardware: false, localModels: false },
-      monitors: { automations: true, utilization: true, budget: true, hardware: true, localModels: true } });
+      minimized: { running: false, utilization: false, budget: false, hardware: false },
+      monitors: { running: true, utilization: true, budget: true, hardware: true } });
     expect(DEFAULT_WALL_STATE.hero).toBeNull();
     expect(DEFAULT_WALL_STATE.folded).toEqual({});
   });
@@ -430,7 +430,7 @@ describe('wall preferences and panel migration', () => {
   });
   it('reads docks saved before monitors were renamed from panels', () => {
     const legacy = sanitizeMonitorsDock({ panels: { automations: false, budget: false }, panelOrder: ['budget', 'hardware'] });
-    expect(legacy.monitors).toEqual({ ...DEFAULT_MONITORS_DOCK.monitors, automations: false, budget: false });
+    expect(legacy.monitors).toEqual({ ...DEFAULT_MONITORS_DOCK.monitors, running: false, budget: false });
     expect(legacy.monitorOrder?.slice(0, 2)).toEqual(['budget', 'hardware']);
     expect(legacy).not.toHaveProperty('panels');
     expect(legacy).not.toHaveProperty('panelOrder');
@@ -444,8 +444,8 @@ describe('wall preferences and panel migration', () => {
     expect(dock.minimized).toEqual({ ...DEFAULT_MONITORS_DOCK.minimized, utilization: true });
     expect(dock.monitors.utilization).toBe(false);
     expect(dock.minimized).not.toBe(DEFAULT_MONITORS_DOCK.minimized);
-    dock.minimized.automations = true;
-    expect(DEFAULT_MONITORS_DOCK.minimized.automations).toBe(false);
+    dock.minimized.running = true;
+    expect(DEFAULT_MONITORS_DOCK.minimized.running).toBe(false);
     expect(minimized).toEqual({ utilization: true, budget: false, insights: true, hardware: 1, alien: true });
     for (const invalid of [true, false, null, 'yes', [], { utilization: 'yes' }]) {
       expect(sanitizeMonitorsDock({ minimized: invalid }).minimized).toEqual(DEFAULT_MONITORS_DOCK.minimized);
@@ -459,20 +459,35 @@ describe('wall preferences and panel migration', () => {
     expect(refs(state.root)).toEqual(['a', 'b']);
     expect(loadWallState(undefined, toWallSetting(state))).toEqual(state);
   });
-  it('removes old panel leaves, enables the Automations monitor and preserves relative sizes', () => {
+  it('turns a dock saved with Local models or Automations into one with Running in their place', () => {
+    // Either on: Running is on, where the first of them sat.
+    const one = sanitizeMonitorsDock({ monitors: { localModels: false, automations: true, budget: true }, monitorOrder: ['budget', 'automations', 'hardware', 'localModels'] });
+    expect(one.monitors.running).toBe(true);
+    expect(one.monitorOrder).toEqual(['budget', 'running', 'hardware', 'utilization']);
+    expect(one.monitors).not.toHaveProperty('automations');
+    expect(one.monitors).not.toHaveProperty('localModels');
+    // Both off: Running stays off. Minimized only if every saved one was.
+    const off = sanitizeMonitorsDock({ monitors: { localModels: false, automations: false }, minimized: { localModels: true, automations: false } });
+    expect(off.monitors.running).toBe(false);
+    expect(off.minimized.running).toBe(false);
+    expect(sanitizeMonitorsDock({ monitors: { localModels: true }, minimized: { localModels: true } }).minimized.running).toBe(true);
+    // A dock saved with Running keeps its own choice.
+    expect(sanitizeMonitorsDock({ monitors: { running: false, localModels: true } }).monitors.running).toBe(false);
+  });
+  it('removes old panel leaves, enables the Running monitor and preserves relative sizes', () => {
     const saved = { root: { id: 'split_c', dir: 'row', children: [a,
       { id: 'pane_d', kind: 'automations', refId: 'automations' }, b,
       { id: 'pane_e', kind: 'insights', refId: 'insights' }], sizes: [0.2, 0.3, 0.4, 0.1] },
-      dock: { show: false, monitors: { automations: false } } };
+      dock: { show: false, monitors: { running: false } } };
     const state = restore(saved);
     expect(state.root).toMatchObject({ id: 'split_c', dir: 'row', children: [a, b] });
     if (!state.root || !isSplit(state.root)) throw new Error('Expected split');
     expect(state.root.sizes[0]).toBeCloseTo(1 / 3);
     expect(state.root.sizes[1]).toBeCloseTo(2 / 3);
-    expect(state.dock.monitors.automations).toBe(true);
+    expect(state.dock.monitors.running).toBe(true);
     expect(state.dock.monitors).not.toHaveProperty('insights');
     expect(state.dock.show).toBe(false);
-    expect(saved.dock.monitors.automations).toBe(false);
+    expect(saved.dock.monitors.running).toBe(false);
     expect(loadWallState(undefined, toWallSetting(state))).toEqual(state);
   });
   it('collapses panel-only branches without changing intact nested trees', () => {

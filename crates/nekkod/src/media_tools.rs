@@ -116,6 +116,11 @@ pub async fn run(server: &Server, c: Call<'_>) -> Value {
         return err(id, "Save one picture at a time: use count 1 with a path.");
     }
     let ctx = c.ctx;
+    // A picture outside the chat's folders is asked about before anything is made.
+    let gate = ToolCall { id: id.to_string(), name: name.to_string(), input: input.clone() };
+    if let Err(e) = gate_pictures(&gate, ctx, &input).await {
+        return err(id, e);
+    }
     let read = |p: &str| -> Result<String, String> {
         let full = nekko_tools::resolve_path(Some(&json!(p)), ctx)?;
         nekko_tools::assert_readable(&full, ctx)?;
@@ -174,7 +179,7 @@ pub async fn run_bridge(
     input: &Value,
     session: &Value,
     default: Option<&str>,
-    roots: &[std::path::PathBuf],
+    folders: &Folders<'_>,
     saved: &std::path::Path,
 ) -> Value {
     let fail = |e: String| json!({ "ok": false, "error": e });
@@ -183,7 +188,7 @@ pub async fn run_bridge(
         return json!({ "ok": true, "text": list(&models) });
     }
     let read = |p: &str| -> Result<String, String> {
-        let full = inside(roots, p)?;
+        let full = inside(folders, p)?;
         read_picture(p, &full.to_string_lossy())
     };
     let request = Request { name, input, session, default, last: newest_saved(saved), read: &read, cloud: None };
@@ -543,30 +548,59 @@ fn keep_clip(result: &Value, kept: &std::path::Path, project: Option<&str>) -> R
     Ok(paths)
 }
 
-/// The first frame a native call names: a workspace picture, or `last`.
-pub fn native_frame(input: &Value, session: &Value, ctx: &ToolContext) -> Result<Option<String>, String> {
+/// The first frame a native call names: a workspace picture, or `last`. A
+/// picture outside the chat's folders is asked about first (`gate_folders`).
+pub async fn native_frame(
+    call: &ToolCall,
+    input: &Value,
+    session: &Value,
+    ctx: &ToolContext,
+) -> Result<Option<String>, String> {
     match input.get("image").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
         None => Ok(None),
         Some("last") => last_picture(session).map(Some).ok_or_else(|| "No picture was made in this chat yet.".into()),
         Some(p) => {
             let full = nekko_tools::resolve_path(Some(&json!(p)), ctx)?;
-            nekko_tools::assert_readable(&full, ctx)?;
+            nekko_tools::gate_folders(call, ctx, std::slice::from_ref(&full), nekko_tools::assert_readable).await?;
             read_picture(p, &full).map(Some)
         }
     }
 }
 
+/// The pictures a call reads: its `image` and each of its `images`, as written.
+/// `last` names the newest picture, not a path, so it is left out.
+pub fn picture_reads(input: &Value) -> Vec<String> {
+    let image = input.get("image").and_then(Value::as_str);
+    let images = input.get("images").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
+    image.into_iter().chain(images).filter(|p| !p.trim().is_empty() && *p != "last").map(str::to_string).collect()
+}
+
+/// The native picture tools' folder check, before a call makes anything: each
+/// picture it reads must be in the chat's folders, or be allowed by the user
+/// (`gate_folders`, the same prompt a built-in tool gets).
+pub async fn gate_pictures(call: &ToolCall, ctx: &ToolContext, input: &Value) -> Result<(), String> {
+    let mut paths = Vec::new();
+    for p in picture_reads(input) {
+        paths.push(nekko_tools::resolve_path(Some(&json!(p)), ctx)?);
+    }
+    nekko_tools::gate_folders(call, ctx, &paths, nekko_tools::assert_readable).await
+}
+
 /// The first frame a Claude Code call names: a picture in the chat's folders, or `last`.
-pub fn bridge_frame(
-    input: &Value,
-    roots: &[std::path::PathBuf],
-    saved: &std::path::Path,
-) -> Result<Option<String>, String> {
+pub fn bridge_frame(input: &Value, folders: &Folders<'_>, saved: &std::path::Path) -> Result<Option<String>, String> {
     match input.get("image").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
         None => Ok(None),
         Some("last") => newest_saved(saved).map(Some).ok_or_else(|| "No picture was made in this chat yet.".into()),
-        Some(p) => read_picture(p, &inside(roots, p)?.to_string_lossy()).map(Some),
+        Some(p) => read_picture(p, &inside(folders, p)?.to_string_lossy()).map(Some),
     }
+}
+
+/// The folders a Claude Code picture call reads from: the chat's folders, and
+/// whether the folder boundary is off for the chat (No restrictions, or "Allow
+/// all this session"), when a picture outside them is read without a check.
+pub struct Folders<'a> {
+    pub roots: &'a [std::path::PathBuf],
+    pub open: bool,
 }
 
 /// What [`make`] needs from either caller.
@@ -1024,13 +1058,19 @@ fn read_picture(asked: &str, full: &str) -> Result<String, String> {
 }
 
 /// A path inside one of the chat's folders (relative to the first), links
-/// resolved, or why not.
-fn inside(roots: &[std::path::PathBuf], asked: &str) -> Result<std::path::PathBuf, String> {
-    let first = roots.first().ok_or("This chat has no folder to read pictures from.")?;
-    let path = std::path::Path::new(asked);
-    let joined = if path.is_absolute() { path.to_path_buf() } else { first.join(path) };
+/// resolved, or why not. Where the folder boundary is off, any existing
+/// picture is read. `/c/...` Git Bash paths are the Windows drive path.
+fn inside(folders: &Folders<'_>, asked: &str) -> Result<std::path::PathBuf, String> {
+    let asked_path = nekko_tools::drive_path(asked);
+    let path = std::path::Path::new(&asked_path);
+    let joined = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        let first = folders.roots.first().ok_or("This chat has no folder to read pictures from.")?;
+        first.join(path)
+    };
     let real = joined.canonicalize().map_err(|_| format!("{asked} was not found."))?;
-    let ok = roots.iter().filter_map(|r| r.canonicalize().ok()).any(|r| real.starts_with(&r));
+    let ok = folders.open || folders.roots.iter().filter_map(|r| r.canonicalize().ok()).any(|r| real.starts_with(&r));
     if ok { Ok(real) } else { Err(format!("{asked} is outside this chat's folders.")) }
 }
 

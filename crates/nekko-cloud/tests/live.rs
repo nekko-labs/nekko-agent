@@ -238,3 +238,60 @@ async fn three_devices_sync_end_to_end() {
     call(&a, "sync:deleteAll", json!([])).await.unwrap();
     assert_eq!(phase(&a), "off");
 }
+
+/// One imported chat, staged and moved in as an import does it.
+fn import(d: &Device, batch: &str) -> String {
+    let source = json!({ "provider": "grok", "account": "acct-1", "externalId": "conv-1",
+        "format": "grok-export-2026-11", "batchId": batch, "importedAt": 1_795_000_000_000u64 });
+    let chat = json!({ "title": "Bread hydration", "createdAt": 1_790_000_000_000u64, "updatedAt": 1_790_000_060_000u64,
+        "messages": [{ "id": "m1", "role": "user", "content": "What hydration?" }] });
+    let staging = d._dir.path().join("import-staging").join(batch);
+    let id = d.store.stage_imported(&staging, &source, &chat).unwrap().expect("staged");
+    assert_eq!(d.store.apply_staged(&staging).unwrap(), 1);
+    id
+}
+
+/// #2259 (Q7): imported chats sync like any chat. The other computer gets a copy that names its
+/// home and keeps `imported`, so it is read-only there twice over. The same export imported on
+/// both computers files each chat under the same id: the first computer's copy wins, and undo on
+/// the second leaves it. Undo on the first takes the copy off the second too.
+#[tokio::test]
+async fn imported_chats_sync_read_only_and_the_first_import_of_a_chat_wins() {
+    let Ok(url) = std::env::var("NEKKO_CLOUD_ITEST_URL") else {
+        eprintln!("NEKKO_CLOUD_ITEST_URL not set; skipping");
+        return;
+    };
+    let email = format!("itest-import-{}@example.com", std::process::id());
+    let (a, b) = (device(&url, "Desk"), device(&url, "Laptop"));
+
+    sign_in(&a, &email).await;
+    let recovery = call(&a, "sync:turnOn", json!([])).await.unwrap()["recoveryKey"].as_str().unwrap().to_string();
+    call(&a, "sync:confirmRecoveryKey", json!([recovery])).await.unwrap();
+    let id = import(&a, "b_1");
+    call(&a, "sync:now", json!([])).await.unwrap();
+    assert!(a.cloud.status()["sync"]["skipped"].get("syncOff").is_none(), "an imported chat is not skipped");
+
+    // B imported the same export before it joined: same id, its own batch.
+    assert_eq!(import(&b, "b_2"), id);
+    sign_in(&b, &email).await;
+    call(&b, "sync:restore", json!([recovery])).await.unwrap();
+
+    let copy = b.store.get(&id).unwrap();
+    assert_eq!(copy["home"]["device"], "Desk", "A's copy wins");
+    assert_eq!(copy["imported"]["batchId"], "b_1");
+    assert_eq!(copy["imported"]["provider"], "grok");
+    assert_eq!(b.store.remove_imported_batch("b_2", |_| Ok(())).unwrap().removed, 0, "B's undo leaves A's copy");
+    // B can't undo A's import either: asking for it deletes nothing, here or on A.
+    assert_eq!(b.store.remove_imported_batch("b_1", |_| Ok(())).unwrap().removed, 0, "B can't undo A's batch");
+    assert!(b.store.get(&id).is_some());
+    call(&b, "sync:now", json!([])).await.unwrap();
+    call(&a, "sync:now", json!([])).await.unwrap();
+    assert!(a.store.get(&id).is_some(), "A keeps its import");
+
+    assert_eq!(a.store.remove_imported_batch("b_1", |_| Ok(())).unwrap().removed, 1);
+    call(&a, "sync:now", json!([])).await.unwrap();
+    call(&b, "sync:now", json!([])).await.unwrap();
+    assert!(b.store.get(&id).is_none(), "A's undo reaches B");
+
+    call(&a, "sync:deleteAll", json!([])).await.unwrap();
+}

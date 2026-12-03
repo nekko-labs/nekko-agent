@@ -3,7 +3,7 @@
 <resources>
     <string name="cloud_title">Nekko Cloud</string>
     <string name="cloud_sign_in_title">Inicia sesión en Nekko Cloud</string>
-    <string name="cloud_sign_in_body">Mantén tus chats en todos tus dispositivos, cifrados de extremo a extremo. Nekko Labs no puede leerlos.</string>
+    <string name="cloud_sign_in_body">Mantén tus chats en todos tus dispositivos.</string>
     <string name="cloud_check_email">Revisa tu correo</string>
     <string name="cloud_code_sent">Enviamos un código de 6 dígitos a %1$s.</string>
     <string name="cloud_code_label">Código de inicio de sesión</string>
@@ -25,7 +25,7 @@
     <string name="cloud_join_header">O apruébalo en una computadora</string>
     <string name="cloud_join_ask">Pedir unirse</string>
     <string name="cloud_check_now">Verificar ahora</string>
-    <string name="cloud_code_footer">En tu computadora: Ajustes → Sincronización → Dispositivos → Aprobar, y luego escribe este código. Demuestra a cada dispositivo que el otro es tuyo; no lo compartas con nadie más.</string>
+    <string name="cloud_code_footer">En tu computadora: Ajustes → Nekko Cloud → Dispositivos → Aprobar, y luego escribe este código. Demuestra a cada dispositivo que el otro es tuyo; no lo compartas con nadie más.</string>
     <string name="cloud_chats_header">Chats sincronizados</string>
     <string name="cloud_chats_empty">Aún no se ha sincronizado nada.</string>
     <string name="cloud_chat_read_only">Copia sincronizada · solo lectura</string>
@@ -34,7 +34,7 @@
     <string name="cloud_approve">Aprobar</string>
     <string name="cloud_approve_title">¿Aprobar %1$s?</string>
     <string name="cloud_approve_text">Escribe el código que muestra %1$s. Apruébalo solo si es tuyo: podrá leer todo lo que sincronices.</string>
-    <string name="cloud_devices_footer">Quita un dispositivo en una computadora: Ajustes → Sincronización.</string>
+    <string name="cloud_devices_footer">Quita un dispositivo en una computadora: Ajustes → Nekko Cloud.</string>
     <string name="cloud_account_header">Cuenta</string>
     <string name="cloud_plan_free">Libre</string>
     <string name="cloud_sign_out">Cerrar sesión</string>
@@ -49,9 +49,9 @@
     <string name="cloud_phase_needs_join">Agregar este teléfono</string>
     <string name="cloud_phase_syncing">Sincronizando…</string>
     <string name="cloud_sub_needs_plan">La sincronización forma parte de Nekko Cloud Pro y Enterprise.</string>
-    <string name="cloud_sub_not_set_up">Primero abre Ajustes → Sincronización en tu computadora y actívala.</string>
+    <string name="cloud_sub_not_set_up">Primero abre Ajustes → Nekko Cloud en tu computadora y activa la sincronización.</string>
     <string name="cloud_sub_needs_join">Usa tu clave de recuperación o aprueba este teléfono en una computadora.</string>
-    <string name="cloud_sub_awaiting">Escribe el código de este teléfono en Ajustes → Sincronización en una computadora.</string>
+    <string name="cloud_sub_awaiting">Escribe el código de este teléfono en Ajustes → Nekko Cloud en una computadora.</string>
     <string name="cloud_sub_chats_one">%1$d chat, cifrado de extremo a extremo</string>
     <string name="cloud_sub_chats_other">%1$d chats, cifrados de extremo a extremo</string>
     <string name="cloud_synced_ago">sincronizado hace %1$s</string>

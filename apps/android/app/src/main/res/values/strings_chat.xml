@@ -229,6 +229,9 @@
     <string name="chat_card_failed">Failed</string>
     <string name="chat_card_writing">Writing…</string>
     <string name="chat_card_thinking">Thinking…</string>
+    <!-- Claude Code compacting a Claude Agent chat: under the running reply, and on the Live card. -->
+    <string name="chat_compacting">Compacting context</string>
+    <string name="chat_compaction_failed">Compaction failed: %1$s</string>
     <string name="chat_card_more">+%1$d more</string>
     <string name="chat_card_allow">Allow</string>
     <string name="chat_card_stop">Stop</string>

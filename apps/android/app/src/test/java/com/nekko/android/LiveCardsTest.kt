@@ -7,6 +7,7 @@ import com.nekko.protocol.Approval
 import com.nekko.protocol.AskOption
 import com.nekko.protocol.AskQuestion
 import com.nekko.protocol.AskRequest
+import com.nekko.protocol.CompactingState
 import com.nekko.protocol.LiveCard
 import com.nekko.protocol.LiveChatState
 import com.nekko.protocol.LiveLevel
@@ -26,6 +27,17 @@ import org.junit.Test
 class LiveCardsTest {
     private fun summary(json: String) = SessionSummary.from(WireJson.parseToJsonElement(json))!!
     private val bash = ToolCall("call_1", "bash", JsonObject(mapOf("command" to JsonPrimitive("npm test"))))
+
+    @Test fun `a claude code compaction is the run's step until it ends`() {
+        var r = LiveCards.next(null, AgentEvent.ClaudeCodeCompacting("s", CompactingState.RUNNING, null), 10.0)!!
+        assertEquals("Compacting context", r.step)
+        r = LiveCards.next(r, AgentEvent.ClaudeCodeCompacting("s", CompactingState.DONE, null), 11.0)!!
+        assertEquals("Working…", r.step)
+        // Waiting on the person wins over a compaction.
+        r = LiveCards.next(r, AgentEvent.ApprovalRequired("s", Approval(bash, "deletes files", Severity.HIGH)), 12.0)!!
+        r = LiveCards.next(r, AgentEvent.ClaudeCodeCompacting("s", CompactingState.RUNNING, null), 13.0)!!
+        assertEquals("Run npm test", r.step)
+    }
 
     @Test fun `a run's step follows its events, and an approval waits with its call`() {
         var r = LiveCards.next(null, AgentEvent.Text("s", "Hi"), 10.0)!!

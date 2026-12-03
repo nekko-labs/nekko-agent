@@ -92,6 +92,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.filled.AddComment
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.ui.res.painterResource
 import androidx.compose.material.icons.filled.AttachFile
@@ -151,6 +152,8 @@ fun Composer(
     placeholder: String? = null,
     /** A clean start (New chat): the panel is translucent with an accent glow ([composerPanel]). */
     clean: Boolean = false,
+    /** Add a repository to this chat’s environment (#2415). */
+    onAddRepository: (() -> Unit)? = null,
     /** The skill armed in the saved draft, by name. */
     initialSkillName: String? = null,
     /** What the box holds changed (text, armed skill's name): the chat keeps it as its draft. */
@@ -380,6 +383,7 @@ fun Composer(
                                 open = plusOpen,
                                 onDismiss = { plusOpen = false },
                                 create = create?.closing { plusOpen = false },
+                                onAddRepository = onAddRepository?.let { go -> { plusOpen = false; go() } },
                                 onDictate = mic?.let { m -> { plusOpen = false; m.onTap(dictated) } },
                                 attach = attach,
                                 onPicked = { plusOpen = false; attach?.clearError?.invoke() },
@@ -668,6 +672,7 @@ private fun PlusMenu(
     open: Boolean,
     onDismiss: () -> Unit,
     create: CreateRows?,
+    onAddRepository: (() -> Unit)?,
     onDictate: (() -> Unit)?,
     attach: AttachUi?,
     onPicked: () -> Unit,
@@ -702,7 +707,15 @@ private fun PlusMenu(
             row(stringResource(R.string.chat_kind_video), Icons.Filled.Videocam, NewChatKind.VIDEO, create.videoTag, create.onVideo)
             row(stringResource(R.string.chat_terminal), Icons.Filled.Terminal, null, create.terminalTag, create.onTerminal)
         }
-        val created = create?.any == true
+        if (onAddRepository != null) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.repos_add), color = p.ink) },
+                leadingIcon = { Icon(Icons.Outlined.AccountTree, contentDescription = null, tint = p.inkSoft) },
+                onClick = onAddRepository,
+                modifier = Modifier.testTag("composer.addRepository"),
+            )
+        }
+        val created = create?.any == true || onAddRepository != null
         if (created && (onDictate != null || attach != null || formatting != null)) HorizontalDivider(color = p.line)
         if (onDictate != null) {
             DropdownMenuItem(

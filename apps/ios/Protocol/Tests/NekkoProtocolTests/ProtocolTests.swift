@@ -354,6 +354,38 @@ final class TranscriptTests: XCTestCase {
         XCTAssertEqual(Transcript.apply(t, .error(sessionId: "s", message: "rate limited")).error, "rate limited")
     }
 
+    func testClaudeCodeCompactionDecodesAndHoldsTheStatusUntilItEnds() throws {
+        let ev = { (json: String) in AgentEvent.from(try JSONValue.parse(json)) }
+        XCTAssertEqual(try ev(#"{"type":"claude_code_compacting","sessionId":"s","state":"running"}"#),
+                       .claudeCodeCompacting(sessionId: "s", state: .running, error: nil))
+        XCTAssertEqual(try ev(#"{"type":"claude_code_compacting","sessionId":"s","state":"failed","error":"Too long"}"#),
+                       .claudeCodeCompacting(sessionId: "s", state: .failed, error: "Too long"))
+        // An unknown state is not a compaction at all.
+        XCTAssertNil(try ev(#"{"type":"claude_code_compacting","sessionId":"s","state":"paused"}"#))
+
+        // Before the first call it opens the live run; it holds the status until it ends.
+        var t = Transcript.apply(LiveTurn(), .claudeCodeCompacting(sessionId: "s", state: .running, error: nil))
+        XCTAssertTrue(t.running)
+        XCTAssertTrue(t.compacting)
+        XCTAssertEqual(ActivityTracker.next([:], .claudeCodeCompacting(sessionId: "s", state: .running, error: nil)), ["s": .running])
+        t = Transcript.apply(t, .claudeCodeCompacting(sessionId: "s", state: .done, error: nil))
+        XCTAssertFalse(t.compacting)
+        XCTAssertNil(t.compactionError)
+        XCTAssertTrue(t.running, "the turn carries on after the compaction")
+
+        // A failure keeps its reason, or a plain one when Claude Code gave none.
+        t = Transcript.apply(t, .claudeCodeCompacting(sessionId: "s", state: .running, error: nil))
+        t = Transcript.apply(t, .claudeCodeCompacting(sessionId: "s", state: .failed, error: "Too long"))
+        XCTAssertFalse(t.compacting)
+        XCTAssertEqual(t.compactionError, "Too long")
+        XCTAssertEqual(Transcript.apply(LiveTurn(), .claudeCodeCompacting(sessionId: "s", state: .failed, error: nil)).compactionError,
+                       "Claude Code could not compact the conversation.")
+        // The end of the turn ends a compaction that never reported its end.
+        t = Transcript.apply(t, .claudeCodeCompacting(sessionId: "s", state: .running, error: nil))
+        XCTAssertFalse(Transcript.apply(t, .done(sessionId: "s", messageId: nil)).compacting)
+        XCTAssertFalse(Transcript.apply(t, .error(sessionId: "s", message: "Stopped")).compacting)
+    }
+
     func testMergesLiveIntoSavedWithoutDuplicates() {
         let saved: [Block] = [
             .user(id: "u0", text: "earlier", at: 0, images: 0),

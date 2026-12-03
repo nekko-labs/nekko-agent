@@ -1,6 +1,8 @@
 package com.nekko.android.ui.screens
 
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
 import com.nekko.android.R
 import com.nekko.android.voice.DictationController
 import android.content.ActivityNotFoundException
@@ -242,6 +244,7 @@ private fun ChatScreenContent(
     val insert by vm.insert.collectAsStateWithLifecycle()
     var showChanges by remember { mutableStateOf(false) }
     var showAudit by remember { mutableStateOf(false) }
+    var showRepos by remember { mutableStateOf(false) }
     val auditLoad by vm.audit.collectAsStateWithLifecycle()
     // Read with the chat and after each turn: Changes shows only with something in it.
     // A short turn can start and end between two frames, so `running` alone may never appear to change.
@@ -427,6 +430,7 @@ private fun ChatScreenContent(
         )
     }
 
+    if (showRepos) com.nekko.android.ui.chat.RepositoriesSheet(vm.environment, onDismiss = { showRepos = false })
     if (showAudit) {
         AuditSheet(auditLoad.trail, auditLoad.error, onRefresh = vm::loadAudit, onDismiss = { showAudit = false })
     }
@@ -686,6 +690,18 @@ private fun ChatScreenContent(
                             }
                             item(key = "footer") {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    // A compaction holds the whole turn until it ends, however long it takes (as on the desktop).
+                                    if (chat.compacting) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.heightIn(min = 48.dp).semantics(mergeDescendants = true) {},
+                                        ) {
+                                            CircularProgressIndicator(color = p.inkSoft, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                                            Text(stringResource(R.string.chat_compacting), style = MaterialTheme.typography.bodySmall, color = p.inkSoft)
+                                        }
+                                    }
+                                    chat.compactionError?.let { Notice(stringResource(R.string.chat_compaction_failed, it), Tone.WARNING) }
                                     chat.error?.let { Notice(it, Tone.DANGER) }
                                     val rate = chat.rate
                                     // The last reply's own line already gives its speed.
@@ -736,7 +752,7 @@ private fun ChatScreenContent(
                         }
                     }, startAlways = alwaysNow == a.call.id, onStartedAlways = { alwaysNow = null })
                 }
-                vm.shownQuestion(chat.question)?.let { QuestionCard(it, onAnswer = vm::answer) }
+                vm.shownQuestion(chat.question)?.let { QuestionCard(it, onAnswer = vm::answer, environment = vm.environment) }
                 com.nekko.android.ui.chat.ClipWatchChips(watches, onCancel = vm::cancelClip)
                 prs.firstOrNull()?.takeIf { simple.shown("pr-status", pr = true) }?.let { pr -> PrChip(pr) { showPrs = true } }
                 // An archived chat reads like the desktop's: no message box until it is restored.
@@ -832,6 +848,7 @@ private fun ChatScreenContent(
                             onVideo = onNewKind?.let { go -> { go(com.nekko.protocol.NewChatKind.VIDEO) } },
                             onTerminal = vm::openTerminals,
                         ),
+                        onAddRepository = { showRepos = true },
                         onVoiceConversation = if (dictationOn && chat.chatType != "image") ({ showVoiceConversation = true }) else null,
                         voiceControls = if (chat.chatType == "image") null else { composer ->
                             com.nekko.android.voice.ChatVoiceControls(

@@ -331,11 +331,20 @@ mod tests {
             p.remove_stale(r, "nekko-h-").await.unwrap();
             p.rerun(r, &job).await.unwrap();
             p.cancel(r, &job).await.unwrap();
-            let want: Vec<String> =
-                ["mint n", "status 5", "job 5 n", "job 5 n", "queued", "remove 5", "remove_stale nekko-h-", "rerun 9", "cancel 9"]
-                    .iter()
-                    .map(|c| format!("{tag} {c}"))
-                    .collect();
+            let want: Vec<String> = [
+                "mint n",
+                "status 5",
+                "job 5 n",
+                "job 5 n",
+                "queued",
+                "remove 5",
+                "remove_stale nekko-h-",
+                "rerun 9",
+                "cancel 9",
+            ]
+            .iter()
+            .map(|c| format!("{tag} {c}"))
+            .collect();
             assert_eq!(*log.lock().unwrap(), want);
         }
     }

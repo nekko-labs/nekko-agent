@@ -36,6 +36,7 @@ mod computers;
 mod config;
 mod connections;
 mod connectivity;
+mod connectivity_resume;
 mod connectors;
 mod context;
 mod datalock;
@@ -55,6 +56,7 @@ mod host_name;
 mod hub;
 mod hypergate;
 mod image_turns;
+mod import;
 mod installs;
 mod keys;
 mod library;
@@ -79,6 +81,7 @@ mod outward;
 mod pr_autowatch;
 mod pr_checkouts;
 mod privacy;
+mod processes;
 mod procgroup;
 mod prompt_profile;
 mod providers;
@@ -167,6 +170,7 @@ fn main() -> std::process::ExitCode {
     logs::note(&format!("nekkod {} starting, pid {}", env!("CARGO_PKG_VERSION"), std::process::id()));
     report_keychain_waits();
     procgroup::init();
+    processes::init(cfg.edition.as_deref() == Some("desktop"));
     // Each job VM's NAT holds a socket per guest flow; 256 runs out.
     #[cfg(unix)]
     runner::raise_nofile();
@@ -217,6 +221,8 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     let engine = Arc::new(engine::Engine::new());
     let data_dir = std::path::PathBuf::from(&cfg.data_dir);
     let sessions = Arc::new(nekko_store::SessionStore::new(&cfg.data_dir));
+    // An import the daemon stopped in the middle of is taken back out before anything reads the chats.
+    import::recover(&sessions);
     {
         // `session_meta` events carry the chat's changed fields (title, plan, updatedAt, ...).
         let sessions = sessions.clone();
@@ -284,6 +290,9 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         cloud.attach_reusable(reusable::store(settings.store.clone(), data_dir.clone()));
         cloud
     };
+    // Wire the Cloud client into the automation engine so GitHub actions can
+    // post as nekko-agent[bot] (decision 0140, phase 3).
+    automation.set_cloud(cloud.clone());
     // The messaging bridges.
     let messaging = {
         let api = cfg

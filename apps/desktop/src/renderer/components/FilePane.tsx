@@ -11,6 +11,7 @@ import type { HLJSApi } from 'highlight.js';
 import { detectLanguage, HIGHLIGHT_MAX_CHARS, highlightHtml, languageName, loadHighlighter } from '../codeHighlight.js';
 import { SlideToggle } from './library/SlideToggle.js';
 import { fileListed, locateMovedFile } from '../locateFile.js';
+import { LinesSkeleton } from './Skeleton.js';
 
 /** Fixed editor line height (px) so the comment gutter aligns row-for-row. */
 const LINE_H = 20;
@@ -428,7 +429,7 @@ function HostFilePane({ path, readOnly, onUnreadable }: { path: string; readOnly
     reloadComments();
   };
 
-  const showGutter = loaded && !binary && !(isMd && preview);
+  const showGutter = showsLineNumbers({ loaded, binary, image: !!image, rendered: canPreview && preview });
   const editable = loaded && !binary && !truncated && !readOnly;
 
   /** A piece of text changed in the running page: made in the source as one undo step, and saved at once. */
@@ -581,7 +582,7 @@ function HostFilePane({ path, readOnly, onUnreadable }: { path: string; readOnly
 
         <div className="min-h-0 flex-1 overflow-auto">
           {!loaded ? (
-            <p className="p-4 text-xs text-ink-faint">Loading…</p>
+            <LinesSkeleton label="Loading this file" lines={10} />
           ) : image ? (
             <img src={image} alt={name} className="mx-auto max-h-full max-w-full object-contain p-4" />
           ) : binary ? (
@@ -634,6 +635,15 @@ function HostFilePane({ path, readOnly, onUnreadable }: { path: string; readOnly
       )}
     </div>
   );
+}
+
+/**
+ * Whether the line-number gutter (and its comment "+") shows: only beside text
+ * being read as source. A rendered page, design, diagram or document, or a
+ * picture, has no lines to number (#4004).
+ */
+export function showsLineNumbers({ loaded, binary, image, rendered }: { loaded: boolean; binary: boolean; image: boolean; rendered: boolean }): boolean {
+  return loaded && !binary && !image && !rendered;
 }
 
 /** Quiet icon button for the editor's toolbar. */

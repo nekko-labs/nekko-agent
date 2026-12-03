@@ -102,9 +102,9 @@ struct CloudView: View {
     private var subline: String {
         switch cloud.phase {
         case .needsPlan: return "Sync is part of Nekko Cloud Pro and Enterprise."
-        case .notSetUp: return "Open Settings → Sync on your computer and turn it on first."
+        case .notSetUp: return "Open Settings → Nekko Cloud on your computer and turn on sync first."
         case .needsJoin: return "Use your recovery key, or approve this iPhone on a computer."
-        case .awaitingApproval: return "Type this iPhone's code in Settings → Sync on a computer."
+        case .awaitingApproval: return "Type this iPhone's code in Settings → Nekko Cloud on a computer."
         case .idle, .syncing, .error:
             let n = cloud.chats.count
             let when = cloud.lastSyncAt.map { " · synced \($0.formatted(.relative(presentation: .named)))" } ?? ""
@@ -139,7 +139,7 @@ struct CloudView: View {
                     .accessibilityIdentifier("cloud.joinCode")
                 Button("Check now") { Task { await run { try await cloud.sync() } } }.disabled(busy)
             } header: { SectionHeader("This iPhone's code") } footer: {
-                Text("On your computer: Settings → Sync → Devices → Approve, then type this code. It proves to each device that the other is yours; don't share it with anyone else.").foregroundStyle(palette.inkSoft)
+                Text("On your computer: Settings → Nekko Cloud → Devices → Approve, then type this code. It proves to each device that the other is yours; don't share it with anyone else.").foregroundStyle(palette.inkSoft)
             }
         case .idle, .syncing, .error:
             Section {
@@ -175,7 +175,7 @@ struct CloudView: View {
                     }
                 }
             } header: { SectionHeader("Devices") } footer: {
-                Text("Remove a device on a computer: Settings → Sync.").foregroundStyle(palette.inkSoft)
+                Text("Remove a device on a computer: Settings → Nekko Cloud.").foregroundStyle(palette.inkSoft)
             }
             CloudMachinesSection()
         default:
@@ -210,7 +210,7 @@ struct CloudSignInView: View {
                     .padding(14).background(palette.accent.opacity(0.13), in: RoundedRectangle(cornerRadius: 18))
                 VStack(spacing: 6) {
                     Text(sent ? "Check your email" : "Sign in to Nekko Cloud").font(.title2.weight(.semibold)).foregroundStyle(palette.ink)
-                    Text(sent ? "We sent a 6-digit code to \(email)." : "Keep your chats on every device, end-to-end encrypted. Nekko Labs can't read them.")
+                    Text(sent ? "We sent a 6-digit code to \(email)." : "Keep your chats on every device.")
                         .font(.subheadline).foregroundStyle(palette.inkSoft).multilineTextAlignment(.center)
                 }
                 if sent {

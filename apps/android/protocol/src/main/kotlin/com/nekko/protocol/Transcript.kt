@@ -57,6 +57,10 @@ data class LiveTurn(
     val error: String? = null,
     /** Tokens/sec of the last reply, when the host reported usage. */
     val rate: Double? = null,
+    /** Claude Code is compacting the chat's context: the status says so until it ends. */
+    val compacting: Boolean = false,
+    /** Why Claude Code's last compaction in this turn failed, shown under the reply. */
+    val compactionError: String? = null,
 )
 
 object Transcript {
@@ -131,9 +135,16 @@ object Transcript {
             // The failed call's streamed text is regenerated: drop what came after the last tool.
             turn.copy(blocks = turn.blocks.take(turn.blocks.indexOfLast { it !is Block.Assistant } + 1))
         }
-        is AgentEvent.Done -> turn.copy(running = false, approval = null, question = null, blocks = settle(turn.blocks))
+        // A compaction before the turn's first call opens the live run, as on the desktop.
+        is AgentEvent.ClaudeCodeCompacting -> when (e.state) {
+            CompactingState.RUNNING -> turn.copy(running = true, compacting = true, compactionError = null)
+            CompactingState.DONE -> turn.copy(compacting = false)
+            CompactingState.FAILED -> turn.copy(compacting = false, compactionError = e.error ?: "Claude Code could not compact the conversation.")
+        }
+        is AgentEvent.Done -> turn.copy(running = false, compacting = false, approval = null, question = null, blocks = settle(turn.blocks))
         is AgentEvent.Error -> turn.copy(
             running = false,
+            compacting = false,
             approval = null,
             question = null,
             blocks = settle(turn.blocks),
@@ -246,6 +257,7 @@ object ActivityTracker {
             is AgentEvent.ToolResultReady, is AgentEvent.QuestionResolved -> Activity.RUNNING
             is AgentEvent.Done, is AgentEvent.Error -> null
             is AgentEvent.Other -> if (e.type == "image_status") Activity.RUNNING else return activity
+            is AgentEvent.ClaudeCodeCompacting -> if (e.state == CompactingState.RUNNING) Activity.RUNNING else return activity
             else -> return activity
         }
         if (next == cur) return activity

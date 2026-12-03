@@ -229,6 +229,8 @@
     <string name="chat_card_failed">失敗</string>
     <string name="chat_card_writing">書いています…</string>
     <string name="chat_card_thinking">考え中…</string>
+    <string name="chat_compacting">コンテキストを圧縮中</string>
+    <string name="chat_compaction_failed">圧縮に失敗しました: %1$s</string>
     <string name="chat_card_more">ほか %1$d 件</string>
     <string name="chat_card_allow">許可</string>
     <string name="chat_card_stop">停止</string>

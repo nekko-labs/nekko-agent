@@ -745,6 +745,16 @@ class ChatViewModel(
     /** The approval card, unless a response to it is already a message. */
     fun shownApproval(a: com.nekko.protocol.Approval?) = a?.takeUnless { repo.responses.contains(sessionId, it) }
 
+    /** This chat's folders and repositories (#2415): reads plain, changes signed with the phone's Change key. */
+    val environment = ChatEnvironment(
+        sessionId,
+        read = { channel, args -> repo.caller.call(channel, *args.toTypedArray()) },
+        // A first clone can take minutes; the computer stops it at 15 (same wait as the iPhone).
+        change = { channel, args -> repo.callChange(channel, args, timeoutMs = 16 * 60_000L) },
+        folders = { repo.state.value.workspaces },
+        onFolders = repo::setWorkspaces,
+    )
+
     /** The question card, unless an answer to it is already a message. */
     fun shownQuestion(q: com.nekko.protocol.AskRequest?) = q?.takeUnless { repo.responses.contains(sessionId, it) }
 

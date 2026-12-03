@@ -25,6 +25,7 @@ import { Presence, registerPresence } from "./presence.js";
 import type { RelayPresence } from "./relay-presence.js";
 import { registerSync } from "./sync.js";
 import { BusyError, budgetForMachine, MemoryGate, registerMemoryGate } from "./memory-gate.js";
+import { type GitHubAppConfig, registerGitHubApp } from "./github-app.js";
 
 export interface ServerOptions {
   db: Db;
@@ -87,6 +88,11 @@ export interface ServerOptions {
   relayPresence?: RelayPresence | null;
   /** Hypergate's host (mcp.hypergate.app) and the Macs' bridge sockets; without it nothing answers on that host. */
   hypergateBridge?: HypergateBridgeOptions;
+  /**
+   * GitHub App config for the token broker (decision 0140 phase 3); without it
+   * the /v1/github/app-token route is absent and `nekko-app` stays unavailable.
+   */
+  githubApp?: GitHubAppConfig;
   /** Request logging, redacted (see LOG_SERIALIZERS); an object adds pino options such as a stream (tests). */
   logger?: boolean | { stream: { write(line: string): void } };
 }
@@ -125,7 +131,8 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
   const features: Features = {
     staff: new Set((opts.staffEmails ?? DEFAULT_STAFF_EMAILS).map((e) => e.trim().toLowerCase()).filter(Boolean)),
     // library-multiplayer joins once the service runs its relay (#2751).
-    available: new Set<Feature>([...(opts.stripe ? ["billing"] as const : []), "library-cloud", "ci-fleet", ...(opts.relay ? ["cloud-relay"] as const : []), ...(opts.machines ? ["cloud-machines"] as const : [])]),
+    // nekko-app joins once the GitHub App private key is configured.
+    available: new Set<Feature>([...(opts.stripe ? ["billing"] as const : []), "library-cloud", "ci-fleet", ...(opts.relay ? ["cloud-relay"] as const : []), ...(opts.machines ? ["cloud-machines"] as const : []), ...(opts.githubApp ? ["nekko-app"] as const : [])]),
   };
   const gate = accountGateFrom(opts.accountsAllowedDomains, opts.accountsAllowedEmails);
   if (gate) app.decorate("accountGate", gate);
@@ -295,6 +302,7 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
   if (opts.machines) registerMachines(app, opts.db, opts.machines);
   const bridge = opts.hypergateBridge;
   if (bridge) app.register(async (scope) => { await registerHypergateBridge(scope, opts.db, features, bridge, opts.signIn); });
+  if (opts.githubApp) registerGitHubApp(app, opts.db, features, opts.githubApp);
 
   return app;
 }

@@ -392,6 +392,13 @@ async fn synced_home(ctx: &Ctx, session_id: &str) -> Option<String> {
     Some(device.unwrap_or("another computer").to_string())
 }
 
+/// Whether a chat was imported from another provider's export (#2259): read-only history.
+async fn imported(ctx: &Ctx, session_id: &str) -> bool {
+    let store = ctx.sessions.clone();
+    let id = session_id.to_string();
+    tokio::task::spawn_blocking(move || store.is_imported(&id)).await.unwrap_or(false)
+}
+
 /// `sendChat(opts, ..., queued)`: admit and drive a turn and its chain; with
 /// `queued`, the turn runs that queue entry and claims it.
 async fn send_with(ctx: &Ctx, adm: &Arc<Admission>, opts: Value, queued: Option<Value>) -> Result<Value, String> {
@@ -400,6 +407,11 @@ async fn send_with(ctx: &Ctx, adm: &Arc<Admission>, opts: Value, queued: Option<
     // carries on only on the computer it belongs to, or here as a fork.
     if let Some(device) = synced_home(ctx, &session_id).await {
         return Err(format!("This chat belongs to {device}. Continue it here to reply on this computer."));
+    }
+    // An imported chat is history from another provider (#2259): its transcript is untrusted and
+    // is never sent to a model. It carries on only as a new chat.
+    if imported(ctx, &session_id).await {
+        return Err(nekko_store::IMPORTED_READ_ONLY.into());
     }
     let pending = adm.begin(&session_id)?;
     let attended = !crate::claude_policy::is_unattended(&opts);

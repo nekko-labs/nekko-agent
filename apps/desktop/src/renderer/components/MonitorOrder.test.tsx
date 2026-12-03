@@ -20,7 +20,8 @@ describe('dock reorder headers', () => {
   it.each(['left', 'right'])('renders saved order and accessible draggable headers on the %s', side => {
     const html = render(side);
     expect(html.indexOf('aria-label="Hardware monitor"')).toBeGreaterThan(-1);
-    expect(html.indexOf('aria-label="Hardware monitor"')).toBeLessThan(html.indexOf('aria-label="Automations monitor"'));
+    // A saved Automations monitor became Running, in its place after Hardware.
+    expect(html.indexOf('aria-label="Hardware monitor"')).toBeLessThan(html.indexOf('aria-label="Running monitor"'));
     expect(html).not.toContain('aria-label="Insights monitor"');
     expect(html).not.toContain('aria-label="Vitals monitor"');
     expect(html).toContain('draggable="true" tabindex="0"');
@@ -29,12 +30,12 @@ describe('dock reorder headers', () => {
     expect(html).not.toContain('aria-label="Budget monitor"');
     expect(html).toContain('aria-label="Minimize Hardware monitor"');
   });
-  it('boxes only the dock\'s own controls: header icons and the Automations view stay quiet', () => {
-    expect(render('right')).toContain('<div class="monitors-dock__app">');
+  it('boxes only the dock\'s own controls: header icons and the Running monitor\'s chat links stay quiet', () => {
+    expect(render('right')).toContain('data-running-monitor');
     const css = stylesheet('components/monitorsDock.css');
     // The catch-all once outranked the header's quieter rule (#3025), so it leaves these out itself, inside :where() so it
     // still loses to the dock's narrower rules (Budget's range buttons, text buttons).
-    const boxed = cssValue('.monitors-dock button:not(.quiet-switch):where(:not(.monitors-dock__toggle, .monitors-dock__monitor-header button, .monitors-dock__app button, .monitors-dock__icon-action))');
+    const boxed = cssValue('.monitors-dock button:not(.quiet-switch):where(:not(.monitors-dock__toggle, .monitors-dock__monitor-header button, .monitors-dock__app button, .monitors-dock__icon-action, .running-monitor__link, .simulator-rows button))');
     expect(cssRule(css, boxed)).toMatchObject({ border: '1px solid var(--line)' });
     expect(cssRule(css, '.monitors-dock__monitor-header button')).toMatchObject({ border: '0', background: 'transparent' });
     // Local models' Settings and Load icons are quiet too.

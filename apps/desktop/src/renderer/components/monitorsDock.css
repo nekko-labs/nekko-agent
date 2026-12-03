@@ -38,9 +38,9 @@
 .monitors-dock__background { display: flex; flex-shrink: 0; min-width: 0; padding: 0 12px 8px; }
 /* The dock's own controls are boxed. Switches (.quiet-switch), the show/hide
    pill, the monitor header's icons and the app views a monitor hosts
-   (Automations) keep their own quiet look. The :where() leaves them out
+   (Automations) and the Simulators rows keep their own quiet look. The :where() leaves them out
    without raising this rule over the dock's later, narrower button rules. */
-.monitors-dock button:not(.quiet-switch):where(:not(.monitors-dock__toggle, .monitors-dock__monitor-header button, .monitors-dock__app button, .monitors-dock__icon-action)),
+.monitors-dock button:not(.quiet-switch):where(:not(.monitors-dock__toggle, .monitors-dock__monitor-header button, .monitors-dock__app button, .monitors-dock__icon-action, .running-monitor__link, .simulator-rows button)),
 .monitors-dock input[type='number'] {
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -51,7 +51,7 @@
 }
 .monitors-dock button { cursor: pointer; }
 @media (hover: hover) {
-  .monitors-dock button:not(.quiet-switch):where(:not(.monitors-dock__toggle, .monitors-dock__monitor-header button, .monitors-dock__app button, .monitors-dock__icon-action)):hover:not(:disabled) { background: var(--surface); }
+  .monitors-dock button:not(.quiet-switch):where(:not(.monitors-dock__toggle, .monitors-dock__monitor-header button, .monitors-dock__app button, .monitors-dock__icon-action, .running-monitor__link, .simulator-rows button)):hover:not(:disabled) { background: var(--surface); }
 }
 .monitors-dock button:disabled { opacity: .5; cursor: default; }
 .monitors-dock button:not(.quiet-switch):focus-visible,
@@ -63,8 +63,29 @@
 @media (hover: hover) {
   .monitors-dock .monitors-dock__toggle:hover:not(:disabled) { color: var(--ink); background: var(--surface-2); border-color: var(--line); }
 }
-/* Hidden: only the show button stays, in the dock's corner. */
-.monitors-dock-collapsed { display: flex; flex-shrink: 0; align-items: flex-start; justify-content: flex-end; padding: 4px 2px; }
+/* Hidden: only the show button stays, in the dock's corner. It grows in as the
+   dock slides away and shrinks as it returns, in step, so the wall beside them
+   moves one way only (#4004); with no size it cancels the gap it sits across. */
+.monitors-dock-collapsed { display: flex; flex-shrink: 0; align-items: flex-start; justify-content: flex-end; padding: 4px 2px; overflow: clip; interpolate-size: allow-keywords; transition: width 220ms ease-out, height 220ms ease-out, padding 220ms ease-out, margin 220ms ease-out, opacity 220ms ease-out; }
+.monitors-dock-collapsed:is([data-dock-side='left'], [data-dock-side='right']) { width: max-content; }
+.monitors-dock-collapsed:is([data-dock-side='top'], [data-dock-side='bottom']) { height: max-content; }
+.monitors-dock-collapsed[data-panel-open='false'] { opacity: 0; pointer-events: none; }
+.monitors-dock-collapsed[data-panel-open='false']:is([data-dock-side='left'], [data-dock-side='right']) { width: 0; padding-inline: 0; }
+.monitors-dock-collapsed[data-panel-open='false']:is([data-dock-side='top'], [data-dock-side='bottom']) { height: 0; padding-block: 0; }
+.monitors-dock-collapsed[data-panel-open='false'][data-dock-side='right'], .monitors-dock[data-panel-open='false'][data-dock-side='right'] { margin-inline-start: calc(-1 * var(--wall-gap, 0px)); }
+.monitors-dock-collapsed[data-panel-open='false'][data-dock-side='left'], .monitors-dock[data-panel-open='false'][data-dock-side='left'] { margin-inline-end: calc(-1 * var(--wall-gap, 0px)); }
+.monitors-dock-collapsed[data-panel-open='false'][data-dock-side='bottom'], .monitors-dock[data-panel-open='false'][data-dock-side='bottom'] { margin-block-start: calc(-1 * var(--wall-gap, 0px)); }
+.monitors-dock-collapsed[data-panel-open='false'][data-dock-side='top'], .monitors-dock[data-panel-open='false'][data-dock-side='top'] { margin-block-end: calc(-1 * var(--wall-gap, 0px)); }
+@starting-style {
+  .monitors-dock-collapsed[data-panel-open='true'] { opacity: 0; }
+  .monitors-dock-collapsed[data-panel-open='true']:is([data-dock-side='left'], [data-dock-side='right']) { width: 0; padding-inline: 0; }
+  .monitors-dock-collapsed[data-panel-open='true']:is([data-dock-side='top'], [data-dock-side='bottom']) { height: 0; padding-block: 0; }
+  .monitors-dock-collapsed[data-panel-open='true'][data-dock-side='right'], .monitors-dock[data-panel-open='true'][data-dock-side='right'] { margin-inline-start: calc(-1 * var(--wall-gap, 0px)); }
+  .monitors-dock-collapsed[data-panel-open='true'][data-dock-side='left'], .monitors-dock[data-panel-open='true'][data-dock-side='left'] { margin-inline-end: calc(-1 * var(--wall-gap, 0px)); }
+  .monitors-dock-collapsed[data-panel-open='true'][data-dock-side='bottom'], .monitors-dock[data-panel-open='true'][data-dock-side='bottom'] { margin-block-start: calc(-1 * var(--wall-gap, 0px)); }
+  .monitors-dock-collapsed[data-panel-open='true'][data-dock-side='top'], .monitors-dock[data-panel-open='true'][data-dock-side='top'] { margin-block-end: calc(-1 * var(--wall-gap, 0px)); }
+}
+@media (prefers-reduced-motion: reduce) { .monitors-dock-collapsed { transition: none; } }
 .monitors-dock-collapsed[data-dock-side='left'] { order: -1; }
 .monitors-dock-collapsed[data-dock-side='right'] { order: 1; }
 .monitors-dock-collapsed[data-dock-side='top'] { order: -1; }
@@ -296,7 +317,7 @@
 .monitors-dock__local-group-label { color: var(--ink-faint); font-size: var(--text-2xs); font-weight: 600; }
 
 /* Keep the dock alive during exit so a second toggle reverses from here. */
-.monitors-dock { --dock-enter-x: 100%; --dock-enter-y: 0px; opacity: 1; transform: translate(0, 0); overflow: visible; clip-path: inset(0 -10px); interpolate-size: allow-keywords; transition: flex-basis 220ms ease-out, height 220ms ease-out, transform 220ms ease-out; }
+.monitors-dock { --dock-enter-x: 100%; --dock-enter-y: 0px; opacity: 1; transform: translate(0, 0); overflow: visible; clip-path: inset(0 -10px); interpolate-size: allow-keywords; transition: flex-basis 220ms ease-out, height 220ms ease-out, transform 220ms ease-out, margin 220ms ease-out; }
 .monitors-dock[data-dock-side='left'] { --dock-enter-x: -100%; }
 .monitors-dock[data-dock-side='top'] { --dock-enter-x: 0px; --dock-enter-y: -100%; }
 .monitors-dock[data-dock-side='bottom'] { --dock-enter-x: 0px; --dock-enter-y: 100%; }
@@ -320,3 +341,75 @@
 .monitors-dock__budget .monitors-dock__metric-row { flex-wrap: wrap; gap: 4px 8px; }
 .monitors-dock__budget .monitors-dock__metric-row > span { flex: 1 1 110px; }
 .monitors-dock__budget .monitors-dock__metric-row strong { flex-shrink: 0; max-width: 100%; margin-left: auto; }
+
+/* The Running monitor (#4008, #4062): one line per kind that opens to its rows; an agent opens again. */
+.running-monitor { gap: 2px; }
+.running-monitor__total { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 0 4px 4px; color: var(--ink-soft); font-weight: 500; }
+.running-monitor__section { display: grid; min-width: 0; }
+.running-monitor button.running-monitor__summary, .running-monitor button.running-monitor__agent { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; min-height: 28px; padding: 4px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; text-align: left; transition: background-color var(--dur-fast) var(--ease-out); }
+@media (hover: hover) {
+  .running-monitor button.running-monitor__summary:hover, .running-monitor button.running-monitor__agent:hover { background: var(--q-wash); }
+}
+.running-monitor button.running-monitor__summary:focus-visible, .running-monitor button.running-monitor__agent:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
+.running-monitor__label { flex: 0 0 auto; white-space: nowrap; font-weight: 500; }
+/* The name and count stay whole; what it uses gives way first in a narrow dock. */
+.running-monitor__summary > .running-monitor__usage { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+.running-monitor__count { color: var(--ink-faint); font-weight: 400; }
+.running-monitor__chevron { width: 12px; height: 12px; flex-shrink: 0; color: var(--ink-faint); transition: transform var(--dur-med) var(--ease-out); }
+[aria-expanded='true'] > .running-monitor__chevron, [aria-expanded='true'] .running-monitor__agent-line > .running-monitor__chevron { transform: rotate(90deg); }
+
+/* The fold: height eases open (grid rows 0fr to 1fr) and the rows fade in just behind it; closing is quicker. */
+.running-fold { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 160ms var(--ease-out); }
+.running-fold[data-open] { grid-template-rows: 1fr; transition-duration: var(--dur-med); }
+.running-fold__inner { display: grid; gap: 0; min-height: 0; min-width: 0; overflow: hidden; opacity: 0; transition: opacity 120ms var(--ease-out); }
+.running-fold[data-open] > .running-fold__inner { opacity: 1; transition-duration: 160ms; transition-delay: 40ms; }
+@media (prefers-reduced-motion: reduce) {
+  .running-fold, .running-monitor__chevron { transition: none; }
+}
+
+.running-monitor__row { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 24px; }
+.running-monitor__item { padding: 0 4px 0 24px; }
+.running-monitor__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-soft); }
+.running-monitor__link { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-weight: 500; color: var(--ink); }
+.running-monitor__link:hover, .running-monitor__link:focus-visible { color: var(--accent); }
+.monitors-dock button.running-monitor__link, .running-monitor button.running-monitor__browser-chat { border: 0; background: transparent; padding: 0; border-radius: 0; }
+.running-monitor__usage { flex-shrink: 0; color: var(--ink-faint); font-size: var(--text-2xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.running-monitor__app { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-faint); font-size: var(--text-2xs); text-align: left; }
+/* Under an agent the app keeps its name; its numbers give way first. */
+.running-monitor__agent .running-monitor__app { flex: 0 0 auto; max-width: 60%; }
+.running-monitor__agent .running-monitor__usage { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+.running-monitor__mark { display: grid; place-items: center; width: 12px; flex-shrink: 0; align-self: flex-start; margin-top: 2px; }
+
+/* An agent: the chat's title takes the first line, the app and what it all uses the second. */
+.running-monitor__chat { display: grid; min-width: 0; }
+.running-monitor button.running-monitor__agent { align-items: flex-start; padding-left: 20px; }
+.running-monitor__agent-text { display: grid; flex: 1; min-width: 0; gap: 0; }
+.running-monitor__agent-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.running-monitor__chat-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.running-monitor__process { padding: 0 4px 0 40px; }
+.running-monitor__process .running-monitor__name { flex: 1 1 auto; min-width: 5em; font-size: var(--text-2xs); }
+/* In a narrow dock a process keeps a readable name; its numbers give way first. */
+.running-monitor__process > .running-monitor__usage { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.running-monitor button.running-monitor__stop { flex-shrink: 0; font-size: var(--text-2xs); }
+/* With a pointer, Stop waits for hover or focus so the numbers sit flush right at rest. It stays in
+   the tab order (transparent, not display: none), and tabbing to it reveals it. */
+@media (hover: hover) {
+  .running-monitor__process { position: relative; }
+  .running-monitor__process .running-monitor__stop { position: absolute; right: 4px; opacity: 0; pointer-events: none; }
+  .running-monitor__process:hover .running-monitor__stop, .running-monitor__process:focus-within .running-monitor__stop { position: static; opacity: 1; pointer-events: auto; }
+  .running-monitor__process:hover .running-monitor__usage, .running-monitor__process:focus-within .running-monitor__usage { display: none; }
+}
+.running-monitor button.running-monitor__more { justify-self: start; padding-left: 40px; font-size: var(--text-2xs); color: var(--ink-faint); }
+.running-monitor button.running-monitor__open-chat { justify-self: start; margin: 0 0 4px 40px; font-size: var(--text-2xs); color: var(--accent); }
+
+/* Browsers: what it is over the chat that started it. */
+.running-monitor__browser { padding-left: 24px; min-height: 32px; }
+.running-monitor__browser-name { font-size: var(--text-xs) !important; color: var(--ink); font-weight: 500; }
+.running-monitor button.running-monitor__browser-chat:hover, .running-monitor button.running-monitor__browser-chat:focus-visible { color: var(--ink-soft); }
+.running-monitor__browser .running-monitor__agent-line > .running-monitor__usage { flex-shrink: 0; }
+
+/* Simulators and Local models keep their rows, set in under the line. */
+.running-monitor [data-running-section='simulators'] .running-fold__inner { padding: 0 4px 0 24px; }
+.running-monitor .monitors-dock__local-model { padding-top: 2px; padding-bottom: 2px; }
+.running-monitor button.running-monitor__more[data-local-models-unload-all] { padding-left: 24px; }
+.running-monitor__quiet { margin: 4px 0 0 4px !important; }

@@ -32,6 +32,18 @@ describe('local draft picker', () => {
     expect(pick({ ...gguf, name: 'Qwen_Qwen3.8 27B', layers: 65 }, ggufHead)).toEqual([]);
   });
 
+  it('offers a DSpine folder only beside the GGUF it was made for', () => {
+    const dspine: LocalModel = { ...gguf, id: 'dspine', name: 'Qwen3.8-27B-DSpine-b16', format: 'safetensors', modality: 'draft', architecture: 'qwen3', draftTargetLayers: 64, layers: 5, sizeBytes: 4_051_834_182 };
+    expect(pick(gguf, dspine, ggufHead)).toEqual(['dspine', 'local-head']);
+    // With the MTP layer counted as a 65th block.
+    expect(pick({ ...gguf, layers: 65, mtpLayers: 1 }, dspine)).toEqual(['dspine']);
+    // Another model's block count, another architecture, an MLX target: not offered.
+    expect(pick({ ...gguf, layers: 36 }, dspine)).toEqual([]);
+    expect(pick({ ...gguf, architecture: 'llama' }, dspine)).toEqual([]);
+    expect(pick(mlx, dspine)).toEqual([]);
+    expect(pick(gguf, { ...dspine, draftTargetLayers: undefined })).toEqual([]);
+  });
+
   it.each(['Qwen3.8-27B GSQ-RCO', 'Qwen3.8-27B-abliterated', 'Huihui Qwen3.8-27B', 'Qwen3.5-27B', 'Qwen3.8-32B'])(
     'does not offer the stock head for GGUF %s even with a stock-looking id', (name) => {
       expect(pick({ ...gguf, name, id: 'Qwen3.8-27B-Q4_K_M' }, ggufHead)).toEqual([]);
