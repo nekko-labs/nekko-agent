@@ -2858,6 +2858,7 @@ dependencies = [
  "chrono",
  "core-foundation 0.10.1",
  "ed25519-dalek",
+ "embed-resource",
  "futures-util",
  "gethostname",
  "getrandom 0.3.4",
