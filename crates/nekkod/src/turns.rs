@@ -384,6 +384,15 @@ impl Unattended {
 pub(crate) type Ended = oneshot::Receiver<(Value, Option<String>, Option<ReplyOutcome>)>;
 
 /// Note an `error` event's message.
+/// Mark the chat's saved interruption for connectivity_resume.rs. Turning the
+/// setting off later still stops it, since it is read again then.
+async fn mark_auto_continue(store: &Arc<SessionStore>, session: &Arc<Mutex<Value>>, incognito: bool) {
+    if let Some(failure) = lock(session).get_mut("turnFailure").and_then(Value::as_object_mut) {
+        failure.insert("autoContinue".into(), json!(true));
+    }
+    persist(store, session, incognito).await;
+}
+
 /// Whether the chat's transcript ends on a reply the internet cut off: its
 /// saved failure is the connectivity loss and nothing came after it.
 pub(crate) fn lost_reply_ends(session: &serde_json::Map<String, Value>) -> bool {
@@ -736,6 +745,14 @@ impl Turns {
                 }
             })
         })
+    }
+
+    /// Whether an agent app's reply the internet cut off should be carried on
+    /// by itself when it comes back: the setting was on when it was cut off.
+    /// Nobody presses anything then, so the caller also checks the provider's
+    /// unattended-runs rule, as for automations.
+    async fn auto_continue_wanted(&self, summary: &Value, incognito: bool) -> bool {
+        str_at(summary, "stop") == Some("connectivity") && !incognito && self.auto_resume_on().await
     }
 
     /// Settings › Automatically resume after internet restoration (strict opt-in).
@@ -1953,26 +1970,33 @@ impl Turns {
             )
             .await;
             let summary = self.end_turn(&store, shared, &session, forwarder, incognito).await;
-            if str_at(&summary, "stop") == Some("connectivity")
-                && !incognito
-                && self.auto_resume_on().await
+            if self.auto_continue_wanted(&summary, incognito).await
                 && self.claude_allows(&facts["provider"], "unattended_runs").await
             {
-                // Opted in when the reply was cut off: carry it on when the
-                // internet is back (connectivity_resume.rs). Nobody presses
-                // anything then, so a Claude plan needs its unattended-runs row,
-                // as automations do. Turning the setting off later still stops
-                // it, since it is read again then.
-                if let Some(failure) = lock(&session).get_mut("turnFailure").and_then(Value::as_object_mut) {
-                    failure.insert("autoContinue".into(), json!(true));
-                }
-                persist(&store, &session, incognito).await;
+                mark_auto_continue(&store, &session, incognito).await;
             }
             return summary;
         }
         if config.kind == ProviderKind::AcpAgent {
-            self.agent_app_turn(shared, &store, &session, incognito, &workspaces, opts, &facts["provider"]).await;
-            return self.end_turn(&store, shared, &session, forwarder, incognito).await;
+            self.agent_app_turn(
+                hub,
+                shared,
+                &store,
+                &session,
+                incognito,
+                &workspaces,
+                opts,
+                &facts["provider"],
+                after_lost,
+            )
+            .await;
+            let summary = self.end_turn(&store, shared, &session, forwarder, incognito).await;
+            if self.auto_continue_wanted(&summary, incognito).await
+                && agent_app::gate_turn(&facts["provider"], &json!({ "unattended": true })).is_ok()
+            {
+                mark_auto_continue(&store, &session, incognito).await;
+            }
+            return summary;
         }
 
         // Privacy Shield: a cloud model gets placeholders for private values.

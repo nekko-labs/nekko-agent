@@ -614,6 +614,7 @@ impl Turns {
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn agent_app_turn(
         self: &Arc<Self>,
+        hub: &Hub,
         shared: &Arc<Shared>,
         store: &Arc<SessionStore>,
         session: &Arc<Mutex<Value>>,
@@ -621,6 +622,7 @@ impl Turns {
         workspaces: &[Value],
         opts: &Value,
         provider: &Value,
+        after_lost: bool,
     ) {
         let session_id = shared.session_id.clone();
         let mut history: Vec<Value> =
@@ -749,6 +751,10 @@ impl Turns {
         }
         let Some(agent) = slot.agent.as_mut() else { return };
 
+        // Continue after the internet cut the reply off: the app's session
+        // already holds the prompt and every tool that finished, so it is told
+        // to carry on rather than sent the prompt again (as for Claude Code).
+        let user = if after_lost { json!({ "role": "user", "content": CONTINUE_AFTER_LOST }) } else { user };
         let command = str_at(&user, "content").is_some_and(|s| s.trim_start().starts_with('/'));
         let (attachments, attached_seen) = if command {
             (None, Vec::new())
@@ -775,9 +781,25 @@ impl Turns {
         let mut mapper = acp::Mapper::new(session_id.clone(), app.id);
         let mut context: Option<(u64, u64)> = None;
         let mut mode_now: Option<String> = None;
+        // The app makes its own requests and retries on its own: the monitor
+        // only says the internet went, and names the failure if it gives up.
+        // Nekko cannot tell whether the app's model is local, so a chat with
+        // an app on a local model also gets the notices (spec: internet-recovery).
+        let internet = !crate::connections::offline(&lock(session));
+        let _connectivity = if internet {
+            let sink = self.connectivity_sink(store, hub, &session_id, incognito);
+            Some(self.connectivity.observe(&session_id, shared.cancel.clone(), sink).await)
+        } else {
+            None
+        };
         let exit = acp::run_turn(agent, &mut mapper, input, host, &mut |m| match m {
             acp::Mapped::Message(message) => history.push(message),
-            acp::Mapped::Event(event) => send(event, &history),
+            acp::Mapped::Event(mut event) => {
+                if internet && str_at(&event, "type") == Some("error") && self.connectivity.is_offline() {
+                    event["message"] = json!(crate::connectivity::LOST);
+                }
+                send(event, &history)
+            }
             acp::Mapped::Plan(steps) if !steps.is_empty() => {
                 let mut s = lock(session);
                 let Some(plan) = claude_code_plan(None, nekko_harness::PlanCall::Replace(steps), nekko_js::now_ms())
