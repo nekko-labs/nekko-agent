@@ -74,6 +74,7 @@
     <string name="chats_no_match">Keine Chats passen zu „%1$s“.</string>
     <string name="chats_empty_offline">Chats erscheinen hier, sobald dein Computer online ist.</string>
     <string name="chats_loading">Chats werden geladen …</string>
+    <string name="chats_chat_loading">Dieser Chat wird geladen</string>
     <string name="chats_empty">Noch keine Chats. Starte einen mit „Neuer Chat“.</string>
     <string name="chats_needs_you">Braucht dich</string>
     <string name="chats_no_active_agents">Keine aktiven Agents</string>

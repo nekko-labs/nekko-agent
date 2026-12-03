@@ -91,7 +91,7 @@ struct ChatsView: View {
         .modifier(MonitorFollow(monitor: $monitor, ids: ["hardware", "ph-monitors"], panelOpen: showPanel, paused: !onScreen))
         .onAppear { onScreen = true }
         .onDisappear { onScreen = false }
-        .overlay(alignment: .top) { if store.summariesLoading && listSummaries.isEmpty { ProgressView().padding(.top, 80) } }
+        .overlay(alignment: .top) { if store.summariesLoading && listSummaries.isEmpty { RowsSkeleton().padding(.horizontal, 20).padding(.top, 80) } }
         .modifier(dialogs)
         .sheet(isPresented: $reorderingGroups) {
             ReorderGroupsSheet(groups: sections.filter { $0.key != ChatGroup.general }.map { GroupName(key: $0.key, name: $0.name) }) { setGroupOrder($0) }
