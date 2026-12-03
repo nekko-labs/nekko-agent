@@ -402,8 +402,9 @@ export function ResourceHud() {
     >
       {open && (
         <div
-          className="absolute bottom-full right-0 mb-2 w-72 rounded-xl border border-line p-3 text-2xs"
-          style={{ background: 'var(--surface)', boxShadow: 'var(--shadow-md)' }}
+          className="absolute bottom-full right-0 mb-2 w-72 overflow-y-auto rounded-xl border border-line p-3 text-2xs"
+          // It grows upward with what the Running lines open, and scrolls inside past the window's top.
+          style={{ background: 'var(--surface)', boxShadow: 'var(--shadow-md)', maxHeight: 'calc(100dvh - 64px)', overscrollBehavior: 'contain' }}
         >
           <div className="mb-2 flex items-center justify-between font-semibold text-ink">
             <span>Monitors</span>
