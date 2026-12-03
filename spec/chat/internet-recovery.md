@@ -6,7 +6,7 @@ area: chat
 # Internet reachability and restoration recovery
 
 Status: implemented in the Rust daemon and shared renderer. Deterministic Rust/rendered tests and hidden isolated desktop/narrow fixtures pass. Physical Wi-Fi loss, native phone, Windows/Linux desktop and actual PNG visual signoff remain unverified.
-Tracking: [NR-1 #1163](https://github.com/nekko-labs/nekko-agent/issues/1163), [NR-2 #1164](https://github.com/nekko-labs/nekko-agent/issues/1164).
+Tracking: [NR-1 #1163](https://github.com/nekko-labs/nekko-agent/issues/1163), [NR-2 #1164](https://github.com/nekko-labs/nekko-agent/issues/1164), [NR-3 #1179](https://github.com/nekko-labs/nekko-agent/issues/1179) (Claude Agent chats).
 
 ## Execution-machine detection
 
@@ -24,7 +24,16 @@ On confirmed loss the model-call wrapper interrupts only the provider request. I
 
 Opt-in retries only the same model call from the last completed step, through the existing loop yield mechanism; it never creates a second turn, switches route or reruns a completed tool. A wait is bounded to 30 minutes. Stop interrupts it immediately. Settings/provider enablement, model-provider connection permission, chat existence/archive/privacy and unchanged session provider/model selections are checked before recovery and while waiting. Turning the setting off ends the wait. Enabling it after a default-off turn already ended never restarts that chat.
 
-The scope is native daemon model calls, including such calls inside delegated, workflow and training turns. Their owners are never independently restarted. Opaque Claude Code child-harness transport, image generation, voice, tool-specific internet access and other background integrations do not use this model wrapper and are not covered by restoration recovery.
+The scope is native daemon model calls, including such calls inside delegated, workflow and training turns. Their owners are never independently restarted. Claude Agent chats are covered differently (next section). Agent apps over ACP (Codex CLI and the rest of the catalog), image generation, voice, tool-specific internet access and other background integrations do not use this model wrapper and are not covered by restoration recovery yet.
+
+## Claude Agent chats
+
+Claude Code makes its own requests to Anthropic and owns their retries, so Nekko never cuts its request or restarts its process: either could run a tool twice. Measured with Claude Code 2.1.334 behind a dead proxy (connection refused and DNS failure alike): it emits `system/api_retry` ten times over about three minutes (`error: "unknown"`, delays 0.5 s to 40 s), then an assistant message with `is_api_error_message` (`API Error: Connection refused ... (ECONNREFUSED)` or `Can't reach the API server ... (ENOTFOUND)`) and a `result` with `is_error: true`, `terminal_reason: "api_error"`. With the internet cut after a tool had run, the tool ran once, the same retries followed, and the long-lived child stayed alive; a "Continue" message on the same child then finished the task without running the tool again.
+
+- A Claude Agent turn registers with the same monitor (unless the chat is Offline), so the chat gets the `lost` and `restored` notices. If the internet returns while Claude Code is still retrying, it carries on by itself.
+- When Claude Code gives up while the probes confirm the loss, its error becomes the connectivity interruption (`stop: "connectivity"`): no queued prompt drains, no title/spec call, and the notice offers Continue. A Claude Code error while the probes see the internet stays an ordinary failure: its text never declares a loss.
+- Continue on that interruption does not send the prompt again (Claude Code's session already holds it and every finished tool). It sends a short message asking Claude to carry on without re-running finished tool calls, which is a new request to the provider. Retry after any other failure is unchanged.
+- With Automatically resume after internet restoration on when the reply was cut off, the failure is marked `autoContinue` and the chat is continued once when the monitor sees the internet back (within 30 minutes), with a `resuming` notice. It is an unattended turn: on a Claude plan it needs the unattended-runs policy row (Anthropic's approval), else only Continue is offered. Dismiss, a new turn, Stop, archiving, Offline, incognito and turning the setting off all retire it. Settings says that Claude Agent chats get a new message.
 
 ## Notices and persistence
 
@@ -42,4 +51,5 @@ After default-off interruption, a bounded observer can report restoration for up
 - Real Rust loop with completed tool output, induced loss and restoration: exactly one tool execution and one continued model call.
 - Metadata deduplication and checkpoint merge; no transcript pollution or incognito persistence; idle log status preserved.
 - Shared-renderer component/event tests and hidden isolated 1280/640px before/after captures with stub bridge, no real provider calls or user data.
-- Not yet verified: physical network disconnect, packaged desktop/native device behavior and actual visual inspection of captured PNGs. No screenshots or logs from user sessions are used.
+- Claude Agent: a fake Claude Code in the daemon tests checks that Continue on a connectivity interruption sends the carry-on message and any other Retry sends the prompt; unit tests cover the restoration hook and the auto-continue conditions. The ten-retry behaviour was observed against the real Claude Code with a local proxy that was stopped, never by disconnecting this computer.
+- Not yet verified: physical network disconnect, Claude Agent recovery in the packaged app, packaged desktop/native device behavior and actual visual inspection of captured PNGs. No screenshots or logs from user sessions are used.

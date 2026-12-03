@@ -1487,7 +1487,14 @@ export function InternetRecoverySetting({ settings, update }: { settings: AppSet
     id="internet-recovery"
     title="Automatically resume after internet restoration"
     detailId="internet-recovery-hint"
-    detail="Off by default. Continue the same interrupted online model request when this computer reconnects (up to 30 minutes). Additional provider usage may incur charges. Completed tools are not replayed."
+    detail={<>
+      Off by default. Continue the same interrupted online model request when this computer reconnects (up to 30 minutes). Additional provider usage may incur charges. Completed tools are not replayed.
+      {/* Plain words rather than a tinted box: the warning ink carries it (design system). */}
+      <span role="note" className="mt-(--q-tight) block" data-settings-internet-recovery-new-message>
+        <span className="font-medium text-warning-text">Claude Agent chats get a new message.</span>{' '}
+        Claude Code runs its own requests, so Nekko can't repeat the one that was cut off: it sends a short message asking Claude to carry on. That is a new request to the provider. On a Claude plan this needs Anthropic's approval for unattended runs; otherwise use Continue in the chat.
+      </span>
+    </>}
     control={<Toggle on={settings.autoResumeOnInternetRestore === true} onChange={(v) => update({ autoResumeOnInternetRestore: v })}
       aria-label="Automatically resume after internet restoration" aria-describedby="internet-recovery-hint" />}
   />;
