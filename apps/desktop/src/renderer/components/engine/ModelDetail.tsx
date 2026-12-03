@@ -1,7 +1,7 @@
 import { ModelDownloadButton } from './ModelDownloadButton.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CatalogModelDetail, CatalogQuant, EngineMemory, LocalModel, ModelLoadCheck } from '@nekko-agent/shared';
-import { downloadFitVerdict, modelModality } from '@nekko-agent/shared';
+import { downloadFitVerdict, modelKeyOf, modelModality } from '@nekko-agent/shared';
 import { DiffusionInstallCard } from './DiffusionInstallCard.js';
 import { loadCatalogDetail } from './catalogDetails.js';
 import { downloadRefusal, openBuild } from './buildChecks.js';
@@ -11,6 +11,7 @@ import { CheckIcon, ChevronIcon, ExternalIcon, HelpIcon } from '../../icons.js';
 import { HoverTip } from '../HoverTip.js';
 import { formatBytes, formatCount } from '../runtimes/verdict.js';
 import { gpuGuidance, type LibraryModel } from './modelFamilies.js';
+import { RunOptionsSection } from './RunOptionsSection.js';
 
 /**
  * One model's own page.
@@ -52,6 +53,8 @@ export function ModelDetail({
   const preparing = useRef(false);
   const [imageInstall, setImageInstall] = useState<import('@nekko-agent/shared').EngineInstall>();
   const [recommendRuntime, setRecommendRuntime] = useState(false);
+  /** Ways to run shows its own filled button, so the Variants row's goes quiet (one primary per view). */
+  const [waysHavePrimary, setWaysHavePrimary] = useState(false);
   const refreshImageRuntime = () => window.nekko.engineStatus().then(s => { setImageInstall(s.diffusionInstall); return s.diffusionInstall; }).catch(() => undefined);
 
   useEffect(() => {
@@ -248,7 +251,7 @@ export function ModelDetail({
                         <CheckIcon className="h-3 w-3" /> in your library
                       </Badge>
                     ) : (
-                      <ModelDownloadButton modelId={modelId} quant={q.label} prepare={() => prepareDownload(q)} onResult={(res) => {
+                      <ModelDownloadButton modelId={modelId} quant={q.label} variant={waysHavePrimary ? 'quiet' : 'primary'} prepare={() => prepareDownload(q)} onResult={(res) => {
                         pushToast(res.ok ? 'info' : 'error', res.message);
                         if (res.ok) onQueued();
                       }} />
@@ -259,6 +262,10 @@ export function ModelDetail({
             </Group>
             ))}
           </section>
+
+          {modelKeyOf(modelId, model.name) && (
+            <RunOptionsSection modelKey={modelKeyOf(modelId, model.name)!} onPrimary={setWaysHavePrimary} />
+          )}
 
           <section className="mt-5">
             <h2 className="text-base font-semibold">Details</h2>

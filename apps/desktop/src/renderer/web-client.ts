@@ -477,6 +477,8 @@ function makeWebClient(): NekkoApi {
     engineInstall: (buildId, runtime) => call(IpcChannels.engineInstall, buildId, runtime),
     engineUninstall: (runtime) => call(IpcChannels.engineUninstall, runtime),
     engineInstallPreview: (runtime, buildId) => call(IpcChannels.engineInstallPreview, runtime, buildId),
+    engineRunOptions: (modelKey) => call(IpcChannels.engineRunOptions, modelKey),
+    engineDownloadRunOption: (comboId) => call(IpcChannels.engineDownloadRunOption, comboId),
     engineGenerateImage: (request) => call(IpcChannels.engineGenerateImage, request),
     engineSettingsSave: (patch) => call(IpcChannels.engineSettingsSave, patch),
     engineModels: () => call(IpcChannels.engineModels),

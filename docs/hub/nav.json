@@ -136,6 +136,12 @@
           "description": "Compare the engines Nekko Agent manages for local models: llama.cpp, MLX-LM and AirLLM, what each runs, where, and the tradeoffs."
         },
         {
+          "slug": "drafters",
+          "title": "Drafters",
+          "source": "docs/drafters.md",
+          "description": "What a drafter is and how it speeds up replies: MTP, DFlash 2, DSpine and Basalt packs, the engine each one needs, our measured numbers and the risks of each."
+        },
+        {
           "slug": "openclaw",
           "title": "Use Nekko with OpenClaw",
           "source": "docs/openclaw.md",
