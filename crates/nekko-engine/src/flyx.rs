@@ -10,12 +10,12 @@ use std::sync::{Arc, Mutex};
 pub const FLYX_VERSION: &str = "0.2.3";
 
 const WIN_URL: &str =
-    "https://github.com/enwove/flyx/releases/download/v0.2.3/flyx-v0.2.3-windows-amd64.exe";
+    "https://github.com/enwove/flyx/releases/download/v0.2.3/flyx-0.2.3-windows-x86_64-cuda13.exe";
 const WIN_SHA256: &str = "0c44479ffd8d230848cfd2380fe640d611e05996f4d8676dce40c784a035799c";
 const WIN_BYTES: u64 = 59_979_776;
 
 const LINUX_URL: &str =
-    "https://github.com/enwove/flyx/releases/download/v0.2.3/flyx-v0.2.3-linux-amd64.tar.gz";
+    "https://github.com/enwove/flyx/releases/download/v0.2.3/flyx-0.2.3-linux-x86_64-cuda13.tar.gz";
 const LINUX_SHA256: &str = "89664b10000913bfc1fb98a84735eecde28ee0685908dd957851902a35cfc730";
 const LINUX_BYTES: u64 = 54_736_671;
 
