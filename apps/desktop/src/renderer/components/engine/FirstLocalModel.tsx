@@ -267,17 +267,25 @@ export function FirstModelSteps({
 
       <div key={showPreference ? 'preference' : phase.kind} className="provider-step">
         {showPreference ? (
-          // ---- Preference question ----
+          // ---- Preference question: radio rows, no bordered cards ----
           <div>
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="flex flex-col gap-1">
               {PREFERENCE_OPTIONS.map((opt) => (
                 <button
                   key={opt.key}
-                  className="card flex flex-col gap-2 p-5 text-left transition-colors hover:border-accent"
+                  className="flex items-start gap-3 rounded-lg px-2 py-2.5 text-left transition-colors hover:bg-wash focus:outline-none focus-visible:ring-2"
                   onClick={() => onPreference(opt.key)}
+                  style={{ color: 'inherit' }}
                 >
-                  <span className="text-base font-semibold">{opt.title}</span>
-                  <span className="text-sm text-ink-soft">{opt.blurb}</span>
+                  {/* Radio circle */}
+                  <span
+                    className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 transition-colors"
+                    style={{ borderColor: 'var(--line)', background: 'transparent' }}
+                  />
+                  <span className="flex-1 min-w-0">
+                    <span className="text-sm font-semibold text-ink">{opt.title}</span>
+                    <span className="mt-0.5 block text-xs text-ink-faint">{opt.blurb}</span>
+                  </span>
                 </button>
               ))}
             </div>
