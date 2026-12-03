@@ -1,7 +1,7 @@
 import { ModelDownloadButton } from './ModelDownloadButton.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CatalogModelDetail, CatalogQuant, EngineMemory, LocalModel, ModelLoadCheck } from '@nekko-agent/shared';
-import { downloadFitVerdict, modelModality } from '@nekko-agent/shared';
+import { downloadFitVerdict, modelKeyOf, modelModality } from '@nekko-agent/shared';
 import { DiffusionInstallCard } from './DiffusionInstallCard.js';
 import { loadCatalogDetail } from './catalogDetails.js';
 import { downloadRefusal, openBuild } from './buildChecks.js';
@@ -11,6 +11,7 @@ import { CheckIcon, ChevronIcon, ExternalIcon, HelpIcon } from '../../icons.js';
 import { HoverTip } from '../HoverTip.js';
 import { formatBytes, formatCount } from '../runtimes/verdict.js';
 import { gpuGuidance, type LibraryModel } from './modelFamilies.js';
+import { RunOptionsSection } from './RunOptionsSection.js';
 
 /**
  * One model's own page.
@@ -259,6 +260,10 @@ export function ModelDetail({
             </Group>
             ))}
           </section>
+
+          {modelKeyOf(modelId, model.name) && (
+            <RunOptionsSection modelKey={modelKeyOf(modelId, model.name)!} />
+          )}
 
           <section className="mt-5">
             <h2 className="text-base font-semibold">Details</h2>

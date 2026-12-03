@@ -252,6 +252,15 @@ export interface EngineSettings {
    * one that is not installed yet, waits; it never blocks a load.
    */
   chatEngine?: ChatEngineId;
+  /**
+   * The user's run-option preference for the first local model (and future
+   * recommendations). Set by the first-local-model preference question.
+   *
+   * - `recommended`: the Nekko team pick for this machine's GPU.
+   * - `fastest`: the combo with the highest measured decode speed.
+   * - `reliable`: llama.cpp + MTP, most stable, no separate downloads.
+   */
+  preference?: 'recommended' | 'fastest' | 'reliable';
 }
 
 /** Overload protection's reserve when the settings name none. */
@@ -855,6 +864,14 @@ export interface EngineLoadPreset {
   threadsBatch?: number;
   /** AirLLM only: how the one-time layer split stores the weights. 8-bit and 4-bit need an NVIDIA GPU. */
   airllmCompression?: AirllmCompression;
+  /**
+   * The run-option combo that produced these load settings.
+   *
+   * Set by `engine:downloadRunOption` when the user selects a way to run from
+   * the model's Ways to run section. The load drawer shows this combo as the
+   * active selection. Format: `<model>/<engine>/<drafter>`.
+   */
+  runOption?: import('./run_options.js').ComboId;
   /** Which Hybrid preset produced these settings, so the drawer reopens on it. */
   splitPreset?: SplitPreset;
   /** The old simple slider's position. Read for presets saved before the meter. */
