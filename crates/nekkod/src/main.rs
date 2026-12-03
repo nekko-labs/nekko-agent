@@ -284,6 +284,9 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         cloud.attach_reusable(reusable::store(settings.store.clone(), data_dir.clone()));
         cloud
     };
+    // Wire the Cloud client into the automation engine so GitHub actions can
+    // post as nekko-agent[bot] (decision 0140, phase 3).
+    automation.set_cloud(cloud.clone());
     // The messaging bridges.
     let messaging = {
         let api = cfg
