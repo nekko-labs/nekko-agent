@@ -80,6 +80,8 @@ export function MonitorsDock(props: MonitorsDockProps) {
   const dock = { ...state.dock, show: expert ? state.dock.show : !!state.dock.simpleShow };
   const background = useBackgroundState();
   const present = usePanelPresence(dock.show);
+  // The show control stays for its own exit, shrinking away as the dock slides back.
+  const controlPresent = usePanelPresence(!dock.show);
   const reorderDrag = useRef<MonitorKey | null>(null);
   const pickup = useRef(monitorPickup()).current;
   useEffect(() => {
@@ -245,8 +247,8 @@ export function MonitorsDock(props: MonitorsDockProps) {
   const setShow = (show: boolean) => setState((s) => ({ ...s, dock: { ...s.dock, ...(expert ? { show } : { simpleShow: show }) } }));
   // Hidden, the dock leaves only its own show button where it was, the way the
   // agent panel leaves its controls, so the way back is where it went.
-  const collapsed = !dock.show && (
-    <div className="monitors-dock-collapsed" data-dock-side={dock.side}>
+  const collapsed = controlPresent && (
+    <div className="monitors-dock-collapsed" data-dock-side={dock.side} data-panel-open={!dock.show} inert={dock.show} aria-hidden={dock.show || undefined}>
       <MonitorsToggle show={false} side={dock.side} onToggle={() => setShow(true)} />
     </div>
   );

@@ -115,7 +115,12 @@ pub fn fake_claude() {
         // What nekkod wrote, and the user's own words in it: where the Claude
         // policy allows a context note, Nekko's notes follow the message.
         let raw = msg["message"]["content"].as_str().unwrap_or_default().to_string();
-        let text = raw.split("\n\nNekko design note: ").next().unwrap_or_default().to_string();
+        // A new session on a chat with messages: the handoff goes before them.
+        let (handoff, body) = match raw.strip_prefix("Nekko handoff note: ").and_then(|r| r.split_once("\n\n---\n\n")) {
+            Some((note, body)) => (Some(note.to_string()), body.to_string()),
+            None => (None, raw.clone()),
+        };
+        let text = body.split("\n\nNekko design note: ").next().unwrap_or_default().to_string();
         let lifecycle =
             |state: &str| json!({ "type": "command_lifecycle", "command_uuid": msg["uuid"], "state": state });
         if replay && msg["uuid"].is_string() {
@@ -606,6 +611,10 @@ pub fn fake_claude() {
             }] }, "parent_tool_use_id": null }));
             out(assistant("m_to2", json!([{ "type": "text", "text": "tests passed" }])));
             out(result("tests passed", "completed"));
+        } else if text.starts_with("handoff probe") {
+            let probe = json!({ "handoff": handoff.is_some(), "note": handoff.unwrap_or_default() }).to_string();
+            out(assistant("m_h", json!([{ "type": "text", "text": probe }])));
+            out(result(&probe, "completed"));
         } else {
             let reply = format!("echo {}: {text}", std::process::id());
             out(assistant("m_e", json!([{ "type": "text", "text": reply }])));
@@ -1685,6 +1694,59 @@ async fn a_second_account_runs_in_its_own_folder_and_a_switch_starts_afresh() {
     let log = launches(&default_dir);
     assert_eq!(log.lines().count(), 2, "{log}");
     assert!(log.lines().all(|l| l.starts_with("new ")), "{log}");
+    drop(rig);
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// A chat that switches Claude Code account hands its history to the new
+/// session where the Claude policy allows a context note (an API key here):
+/// the first message there quotes the chat so far and names its saved file;
+/// later messages, and a switch onto a Claude plan, carry nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_switch_hands_the_chat_over_where_the_policy_allows() {
+    let home = std::env::temp_dir().join(format!("nekkod-cc-handoff-home-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    std::fs::create_dir_all(&home).unwrap();
+    let h = home.to_string_lossy().into_owned();
+    let rig = rig_env("handoff", "guardrails", true, &[("HOME", Some(&h)), ("USERPROFILE", Some(&h))]);
+    let provider = |id: &str, cc: Value| json!({ "id": id, "kind": "claude-code", "label": "Claude Agent", "baseUrl": "", "enabled": true, "claudeCode": cc });
+    let key = provider("cc_key", json!({ "authSource": "nekko-anthropic-key" }));
+    let work_key = provider("cc_work_key", json!({ "authSource": "nekko-anthropic-key", "account": "work" }));
+    let plan = provider("cc", json!({}));
+    // The policy reads each provider's auth from the saved settings.
+    write_settings(&rig, json!({ "providers": [key.clone(), work_key.clone(), plan.clone()] })).await;
+    let probe = |rig: &Rig| -> Value { serde_json::from_str(assistant_texts(&saved(rig)).last().unwrap()).unwrap() };
+    let turn = |id: &'static str, text: &'static str, p: Value| {
+        let rig = &rig;
+        async move {
+            let (status, body) = post(rig.d.port, "chat:turn", json!([spec_on(rig, id, text, p)]), Some(TOKEN)).await;
+            assert_eq!(status, 200, "{body}");
+            turn_record(rig, id, "s_cc").await;
+        }
+    };
+
+    // The chat's first message has nothing to hand over.
+    turn("h1", "handoff probe first", key.clone()).await;
+    assert_eq!(probe(&rig)["handoff"], false, "{}", probe(&rig));
+
+    // Switched account: a new session, given the chat so far.
+    turn("h2", "handoff probe switched", work_key.clone()).await;
+    let got = probe(&rig);
+    assert_eq!(got["handoff"], true, "{got}");
+    let note = got["note"].as_str().unwrap();
+    assert!(note.contains("[User]\nhandoff probe first"), "{note}");
+    assert!(note.contains("[Assistant]\n{\"handoff\":false"), "{note}");
+    assert!(!note.contains("handoff probe switched"), "the message being sent is not quoted: {note}");
+    let file = rig.data.join("sessions").join("s_cc.json");
+    assert!(note.contains(&file.display().to_string()), "{note}");
+
+    // The same session carries on: nothing again.
+    turn("h3", "handoff probe again", work_key.clone()).await;
+    assert_eq!(probe(&rig)["handoff"], false, "{}", probe(&rig));
+
+    // Back onto a Claude plan (an unread sign-in): a new session, but the policy keeps Nekko's words out.
+    turn("h4", "handoff probe plan", plan).await;
+    assert_eq!(probe(&rig)["handoff"], false, "{}", probe(&rig));
     drop(rig);
     let _ = std::fs::remove_dir_all(&home);
 }

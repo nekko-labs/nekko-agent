@@ -477,6 +477,7 @@ export const IpcChannels = {
   remotePair: 'remote:pair',
   remotePairComputer: 'remote:pairComputer',
   computersList: 'computers:list',
+  computersRefresh: 'computers:refresh',
   computersPair: 'computers:pair',
   computersRename: 'computers:rename',
   computersSetColor: 'computers:setColor',
@@ -1571,6 +1572,8 @@ export interface NekkoApi {
   /** A pairing code that enrolls a computer, not a phone. */
   startComputerPairing(): Promise<import('./remote.js').PairingGrant>;
   listComputers(): Promise<import('./computers.js').ComputerStatus[]>;
+  /** Refresh live activity on paired computers; return the labels that could not be reached. */
+  refreshConnectedActivity(): Promise<string[]>;
   /** Connect to a computer with its pairing link. Rejects with what to do next. */
   pairComputer(link: import('./computers.js').ComputerPairingLink): Promise<import('./computers.js').ComputerStatus>;
   renameComputer(id: string, name: string): Promise<import('./computers.js').ComputerStatus[]>;

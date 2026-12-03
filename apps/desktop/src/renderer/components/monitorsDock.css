@@ -63,8 +63,29 @@
 @media (hover: hover) {
   .monitors-dock .monitors-dock__toggle:hover:not(:disabled) { color: var(--ink); background: var(--surface-2); border-color: var(--line); }
 }
-/* Hidden: only the show button stays, in the dock's corner. */
-.monitors-dock-collapsed { display: flex; flex-shrink: 0; align-items: flex-start; justify-content: flex-end; padding: 4px 2px; }
+/* Hidden: only the show button stays, in the dock's corner. It grows in as the
+   dock slides away and shrinks as it returns, in step, so the wall beside them
+   moves one way only (#4004); with no size it cancels the gap it sits across. */
+.monitors-dock-collapsed { display: flex; flex-shrink: 0; align-items: flex-start; justify-content: flex-end; padding: 4px 2px; overflow: clip; interpolate-size: allow-keywords; transition: width 220ms ease-out, height 220ms ease-out, padding 220ms ease-out, margin 220ms ease-out, opacity 220ms ease-out; }
+.monitors-dock-collapsed:is([data-dock-side='left'], [data-dock-side='right']) { width: max-content; }
+.monitors-dock-collapsed:is([data-dock-side='top'], [data-dock-side='bottom']) { height: max-content; }
+.monitors-dock-collapsed[data-panel-open='false'] { opacity: 0; pointer-events: none; }
+.monitors-dock-collapsed[data-panel-open='false']:is([data-dock-side='left'], [data-dock-side='right']) { width: 0; padding-inline: 0; }
+.monitors-dock-collapsed[data-panel-open='false']:is([data-dock-side='top'], [data-dock-side='bottom']) { height: 0; padding-block: 0; }
+.monitors-dock-collapsed[data-panel-open='false'][data-dock-side='right'], .monitors-dock[data-panel-open='false'][data-dock-side='right'] { margin-inline-start: calc(-1 * var(--wall-gap, 0px)); }
+.monitors-dock-collapsed[data-panel-open='false'][data-dock-side='left'], .monitors-dock[data-panel-open='false'][data-dock-side='left'] { margin-inline-end: calc(-1 * var(--wall-gap, 0px)); }
+.monitors-dock-collapsed[data-panel-open='false'][data-dock-side='bottom'], .monitors-dock[data-panel-open='false'][data-dock-side='bottom'] { margin-block-start: calc(-1 * var(--wall-gap, 0px)); }
+.monitors-dock-collapsed[data-panel-open='false'][data-dock-side='top'], .monitors-dock[data-panel-open='false'][data-dock-side='top'] { margin-block-end: calc(-1 * var(--wall-gap, 0px)); }
+@starting-style {
+  .monitors-dock-collapsed[data-panel-open='true'] { opacity: 0; }
+  .monitors-dock-collapsed[data-panel-open='true']:is([data-dock-side='left'], [data-dock-side='right']) { width: 0; padding-inline: 0; }
+  .monitors-dock-collapsed[data-panel-open='true']:is([data-dock-side='top'], [data-dock-side='bottom']) { height: 0; padding-block: 0; }
+  .monitors-dock-collapsed[data-panel-open='true'][data-dock-side='right'], .monitors-dock[data-panel-open='true'][data-dock-side='right'] { margin-inline-start: calc(-1 * var(--wall-gap, 0px)); }
+  .monitors-dock-collapsed[data-panel-open='true'][data-dock-side='left'], .monitors-dock[data-panel-open='true'][data-dock-side='left'] { margin-inline-end: calc(-1 * var(--wall-gap, 0px)); }
+  .monitors-dock-collapsed[data-panel-open='true'][data-dock-side='bottom'], .monitors-dock[data-panel-open='true'][data-dock-side='bottom'] { margin-block-start: calc(-1 * var(--wall-gap, 0px)); }
+  .monitors-dock-collapsed[data-panel-open='true'][data-dock-side='top'], .monitors-dock[data-panel-open='true'][data-dock-side='top'] { margin-block-end: calc(-1 * var(--wall-gap, 0px)); }
+}
+@media (prefers-reduced-motion: reduce) { .monitors-dock-collapsed { transition: none; } }
 .monitors-dock-collapsed[data-dock-side='left'] { order: -1; }
 .monitors-dock-collapsed[data-dock-side='right'] { order: 1; }
 .monitors-dock-collapsed[data-dock-side='top'] { order: -1; }
@@ -296,7 +317,7 @@
 .monitors-dock__local-group-label { color: var(--ink-faint); font-size: var(--text-2xs); font-weight: 600; }
 
 /* Keep the dock alive during exit so a second toggle reverses from here. */
-.monitors-dock { --dock-enter-x: 100%; --dock-enter-y: 0px; opacity: 1; transform: translate(0, 0); overflow: visible; clip-path: inset(0 -10px); interpolate-size: allow-keywords; transition: flex-basis 220ms ease-out, height 220ms ease-out, transform 220ms ease-out; }
+.monitors-dock { --dock-enter-x: 100%; --dock-enter-y: 0px; opacity: 1; transform: translate(0, 0); overflow: visible; clip-path: inset(0 -10px); interpolate-size: allow-keywords; transition: flex-basis 220ms ease-out, height 220ms ease-out, transform 220ms ease-out, margin 220ms ease-out; }
 .monitors-dock[data-dock-side='left'] { --dock-enter-x: -100%; }
 .monitors-dock[data-dock-side='top'] { --dock-enter-x: 0px; --dock-enter-y: -100%; }
 .monitors-dock[data-dock-side='bottom'] { --dock-enter-x: 0px; --dock-enter-y: 100%; }
