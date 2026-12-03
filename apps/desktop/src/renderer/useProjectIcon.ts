@@ -19,6 +19,7 @@ function load(id: string): void {
   const pending = api(id).catch(() => null);
   cache.set(id, { icon: entry?.icon ?? null, at: entry?.at ?? 0, pending });
   void pending.then((icon) => {
+    if (cache.get(id)?.pending !== pending) return;
     cache.set(id, { icon, at: Date.now() });
     for (const l of listeners) l();
   });
@@ -35,6 +36,13 @@ export function useProjectIcon(projectId: string | undefined): WorkspaceIcon | n
     return () => { listeners.delete(l); };
   }, [projectId]);
   return projectId ? cache.get(projectId)?.icon ?? null : null;
+}
+
+/** After a confirmed publish, refresh the shared repository default. */
+export function refreshProjectIcon(projectId: string): void {
+  const icon = cache.get(projectId)?.icon ?? null;
+  cache.set(projectId, { icon, at: 0 });
+  load(projectId);
 }
 
 /** For tests: forget every answer. */

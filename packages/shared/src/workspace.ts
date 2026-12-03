@@ -15,6 +15,8 @@ export interface WorkspaceFolder {
   worktreeSetup?: string;
   /** Set when the folder is a clone of a connected git provider's repository (#2404). */
   repo?: WorkspaceRepo;
+  /** Stable personal icon identity, when resolved by the daemon. */
+  projectKey?: string;
 }
 
 /** The git providers a chat's environment can add repositories from. */
@@ -214,11 +216,36 @@ export interface SearchHit {
   text: string;
 }
 
-/** A nested checkout detected from a chat's recorded local work. */
+/** A project identified for a chat, retained so synced rows have the source identity. */
 export interface ChatProject {
   name: string;
   workspaceId: string | null;
   icon: WorkspaceIcon | null;
+  projectKey?: string | null;
+  repo?: WorkspaceRepo | null;
+  /** False for an ordinary saved folder; absent on older nested-checkout records. */
+  nested?: boolean;
   /** Guessed from the chat's title, not seen in the commands it ran. */
   fromTitle?: boolean;
+}
+
+/** Only saved workspace IDs or local chats with a daemon-resolved nested checkout. */
+export type ProjectIconPublishTarget = { kind: 'workspace' | 'chat'; id: string };
+
+export interface ProjectIconPublishRequest {
+  target: ProjectIconPublishTarget;
+  projectKey: string;
+  accountId: string;
+}
+
+export interface ProjectIconPublication {
+  checkoutPath: string;
+  file: 'icon.png';
+}
+
+export interface ProjectIconPublishPreview extends ProjectIconPublication {
+  pngDataUrl: string;
+  /** Empty when the preview can only be used for manual review. */
+  confirmation: string;
+  localWriteBlockedReason?: string;
 }

@@ -271,7 +271,10 @@ export const IpcChannels = {
   workspaceFiles: 'workspace:files',
   workspaceGitStatus: 'workspace:gitStatus',
   workspaceIcon: 'workspace:icon',
+  workspaceProjectKey: 'workspace:projectKey',
   workspaceChatProject: 'workspace:chatProject',
+  workspacePreviewProjectIconPublish: 'workspace:previewProjectIconPublish',
+  workspacePublishProjectIcon: 'workspace:publishProjectIcon',
   sandboxConfigure: 'sandbox:configure',
   sandboxStatus: 'sandbox:status',
   sandboxCleanup: 'sandbox:cleanup',
@@ -554,6 +557,8 @@ export const IpcChannels = {
   cloudCancelOAuth: 'cloud:cancelOAuth',
   cloudSignOut: 'cloud:signOut',
   cloudDeleteAccount: 'cloud:deleteAccount',
+  cloudProjectIcons: 'cloud:projectIcons',
+  cloudSetProjectIcon: 'cloud:setProjectIcon',
   cloudBillingPlans: 'cloud:billingPlans',
   cloudBillingCheckout: 'cloud:billingCheckout',
   cloudBillingPortal: 'cloud:billingPortal',
@@ -716,6 +721,8 @@ export interface NekkoApi {
   cloudCancelOAuth(): Promise<import('./cloud.js').CloudStatus>;
   cloudSignOut(): Promise<import('./cloud.js').CloudStatus>;
   /** Erase the Nekko Cloud account (`DELETE /v1/account`), then forget it on this device. */
+  getPersonalProjectIcons(): Promise<import('./cloud.js').PersonalProjectIcons | null>;
+  setPersonalProjectIcon(accountId: string, projectKey: string, pngDataUrl: string | null): Promise<import('./cloud.js').PersonalProjectIcons>;
   cloudDeleteAccount(): Promise<import('./cloud.js').CloudStatus>;
   /** Plans on sale (#2724); refused unless billing is on for this account. */
   cloudBillingPlans(): Promise<{ plans: import('./cloud.js').BillingPlan[] }>;
@@ -1232,7 +1239,10 @@ export interface NekkoApi {
   getGitStatus(id: string, force?: boolean): Promise<import('./workspace.js').GitStatus>;
   /** A saved folder's own icon, read from the repo (`ICON_FILES` in crates/nekko-workspace/src/icon.rs), or null. */
   getWorkspaceIcon(id: string): Promise<import('./workspace.js').WorkspaceIcon | null>;
+  getWorkspaceProjectKey(id: string): Promise<string | null>;
   getChatProject(id: string): Promise<import('./workspace.js').ChatProject | null>;
+  previewProjectIconPublish(request: import('./workspace.js').ProjectIconPublishRequest): Promise<import('./workspace.js').ProjectIconPublishPreview>;
+  publishProjectIcon(request: import('./workspace.js').ProjectIconPublishRequest, confirmation: string): Promise<import('./workspace.js').ProjectIconPublication>;
   /** Every chat's isolated worktree across the configured projects, including deleted chats'. */
   listChatWorktrees(): Promise<import('./workspace.js').ChatWorktreeInfo[]>;
   /**
