@@ -1062,6 +1062,9 @@ public struct PendingInput: Equatable, Sendable {
 
 // MARK: - Agent events (shared/chat.ts AgentEvent); unknown types decode to .other.
 
+/// Where a Claude Code compaction is (`claude_code_compacting.state`).
+public enum CompactingState: String, Equatable, Sendable { case running, done, failed }
+
 public enum AgentEvent: Equatable, Sendable {
     case text(sessionId: String, delta: String)
     case reasoning(sessionId: String, delta: String)
@@ -1072,6 +1075,9 @@ public enum AgentEvent: Equatable, Sendable {
     case questionResolved(sessionId: String, callId: String)
     case usage(sessionId: String, outputTokens: Int64, outputMs: Int64?)
     case retry(sessionId: String)
+    /// Claude Code compacting a Claude Agent chat's context (`claude_code_compacting`):
+    /// `running`, then `done` or `failed` with Claude Code's reason.
+    case claudeCodeCompacting(sessionId: String, state: CompactingState, error: String?)
     case done(sessionId: String, messageId: String?)
     case error(sessionId: String, message: String)
     case sessionMeta(sessionId: String)
@@ -1080,7 +1086,7 @@ public enum AgentEvent: Equatable, Sendable {
     public var sessionId: String {
         switch self {
         case .text(let s, _), .reasoning(let s, _), .toolCall(let s, _), .approvalRequired(let s, _), .toolResult(let s, _),
-             .question(let s, _), .questionResolved(let s, _), .usage(let s, _, _), .retry(let s), .done(let s, _),
+             .question(let s, _), .questionResolved(let s, _), .usage(let s, _, _), .retry(let s), .claudeCodeCompacting(let s, _, _), .done(let s, _),
              .error(let s, _), .sessionMeta(let s), .other(let s, _):
             return s
         }
@@ -1108,6 +1114,10 @@ public enum AgentEvent: Equatable, Sendable {
         case "question_resolved": return v.str("callId").map { .questionResolved(sessionId: sid, callId: $0) }
         case "usage": return .usage(sessionId: sid, outputTokens: v.long("outputTokens") ?? 0, outputMs: v.long("outputMs"))
         case "retry": return .retry(sessionId: sid)
+        case "claude_code_compacting":
+            return CompactingState(rawValue: v.str("state") ?? "").map {
+                .claudeCodeCompacting(sessionId: sid, state: $0, error: v.str("error").flatMap { $0.isEmpty ? nil : $0 })
+            }
         case "done": return .done(sessionId: sid, messageId: v.str("messageId"))
         case "error": return .error(sessionId: sid, message: v.str("message") ?? "Something went wrong.")
         // A message taken at the next step joined the transcript.
