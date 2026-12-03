@@ -2,6 +2,8 @@ package com.nekko.android
 
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasSetTextAction
@@ -76,10 +78,19 @@ class ComposerEvidenceTest {
         val repo = repo()
         val vm = ChatViewModel("composer-session", repo, AndroidMic(compose.activity), prefs)
         stores.put("composer", vm)
+        // As MainActivity and NekkoNavHost host it: edge to edge, resized for the keyboard, inside the safe area.
+        // Without this the bare test activity leaves the box behind the keyboard.
+        compose.runOnUiThread {
+            compose.activity.enableEdgeToEdge()
+            @Suppress("DEPRECATION")
+            compose.activity.window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
         compose.setContent {
             NekkoTheme(dark = false) {
                 CompositionLocalProvider(LocalAppLock provides appLock, LocalSimple provides rememberSimpleView(prefs)) {
-                    ChatScreen(vm, onBack = {}, onSettings = {}, onNewChat = {}, dictationOn = true)
+                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.safeDrawingPadding()) {
+                        ChatScreen(vm, onBack = {}, onSettings = {}, onNewChat = {}, dictationOn = true)
+                    }
                 }
             }
         }
@@ -90,6 +101,12 @@ class ComposerEvidenceTest {
             compose.waitUntil(5_000) { compose.onAllNodesWithTag("composer.folder").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("chat.asksFirst").assertExists()
             compose.onNodeWithTag("composer.voiceConversation").assertExists()
+            // #4028: with the keyboard up, the box sits above it with the hide-keyboard button; tapping it hides the keyboard.
+            if (compose.onAllNodesWithTag("composer.hideKeyboard").fetchSemanticsNodes().isNotEmpty()) {
+                shot("chat-keyboard")
+                compose.onNodeWithTag("composer.hideKeyboard").performClick()
+                compose.waitUntil(5_000) { compose.onAllNodesWithTag("composer.hideKeyboard").fetchSemanticsNodes().isEmpty() }
+            }
         }
         shot("chat")
         if (!before) {
