@@ -88,6 +88,10 @@ url = "2.5"
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true
 
+# The .exe's icon and version information (windows/nekkod.rc): the name Task Manager shows.
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"
+
 # The runner's GitHub App JWT is signed with Security.framework's RSA (runner/github.rs).
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3"
