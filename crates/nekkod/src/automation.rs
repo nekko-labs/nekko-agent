@@ -360,7 +360,15 @@ impl WorkflowHost for Engine {
                 })
             };
             let out = ShellRunner
-                .run(RunRequest { command: &cmd, cwd: &cwd, limits, cancel: &cancel, on_output: &|_| {}, env: &[] })
+                .run(RunRequest {
+                    command: &cmd,
+                    cwd: &cwd,
+                    limits,
+                    cancel: &cancel,
+                    on_output: &|_| {},
+                    env: &[],
+                    owner: None,
+                })
                 .await;
             timer.abort();
             match out.failure {

@@ -329,6 +329,13 @@ impl Mcp {
                     ),
                     None => Server::spawn(config).unwrap_or_else(Server::failed),
                 });
+                if let Some(Wire::Stdio(Stdio { pid: Some(pid), .. })) = &server.wire {
+                    let name = config["name"].as_str().filter(|n| !n.is_empty()).unwrap_or(id);
+                    nekko_tools::owners::note(
+                        *pid,
+                        nekko_tools::owners::Owner::Connector { id: id.to_string(), name: name.to_string() },
+                    );
+                }
                 servers.insert(id.to_string(), server.clone());
                 starting.push(server);
             }

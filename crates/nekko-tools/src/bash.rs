@@ -51,6 +51,9 @@ pub struct RunRequest<'a> {
     pub on_output: &'a (dyn Fn(&str) + Send + Sync),
     /// Environment changes on top of the daemon's own (and [`platform_env`]).
     pub env: &'a [EnvChange],
+    /// The chat this command runs for, so the Running monitor can name it
+    /// beside the programs the command starts ([`crate::owners`]).
+    pub owner: Option<&'a str>,
 }
 
 /// What every command the agent runs gets in its environment on this
@@ -248,6 +251,7 @@ async fn run_shell(req: RunRequest<'_>) -> RunOutcome {
         }
     };
     let tree = tree::Tree::attach(&child);
+    crate::owners::note_chat(child.id(), req.owner, None);
 
     let (tx, mut rx) = mpsc::channel::<(Stream, Vec<u8>)>(64);
     let mut readers = Vec::new();
@@ -464,6 +468,7 @@ mod tests {
             cancel: &cancel,
             on_output: &|_| {},
             env: &[],
+            owner: None,
         })
         .await;
         assert_eq!(out.stdout.trim(), "1");
