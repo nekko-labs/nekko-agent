@@ -12,6 +12,17 @@ final class SeasonalDecorationTests: XCTestCase {
         }
     }
 
+    func testTheBeanieWearsHollyOnChristmasOnly() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        func day(_ m: Int, _ d: Int) -> Date { cal.date(from: DateComponents(year: 2026, month: m, day: d, hour: 12))! }
+        XCTAssertTrue(SeasonalDecoration.isChristmas(day(12, 24), calendar: cal))
+        XCTAssertTrue(SeasonalDecoration.isChristmas(day(12, 25), calendar: cal))
+        XCTAssertFalse(SeasonalDecoration.isChristmas(day(12, 23), calendar: cal))
+        XCTAssertFalse(SeasonalDecoration.isChristmas(day(12, 26), calendar: cal))
+        XCTAssertFalse(SeasonalDecoration.isChristmas(day(11, 25), calendar: cal))
+    }
+
     func testTenSlowLargeFlakesInEightDesignsAndNoCat() {
         XCTAssertEqual(WinterFlakes.count, 10)
         XCTAssertEqual(WinterFlakes.typeCount, 8)

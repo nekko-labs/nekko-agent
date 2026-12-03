@@ -1,5 +1,5 @@
 import { setChatOptionsAndDefaults, settingsPatchWithModeReset } from '../chatDefaults.js';
-import { AGENT_REPLAY, HTML_PREVIEW_CHANNELS, IpcChannels, IpcEvents, sessionGetArgs, challengeIsGenuine, deriveKey, ephemeralKeys, publicKeyText, relayAuth, RELAY_PAIRING_VERSION, REMOTE_PROTOCOL_VERSION, helloProof, seal, sessionInfo, sessionKey, open, withApiServerDefaults, RELEASE_NOTES_URL, LOCAL_RELAY_PORT } from '@nekko-agent/shared';
+import { AGENT_REPLAY, ENGINE_LAGGED, HTML_PREVIEW_CHANNELS, IpcChannels, IpcEvents, sessionGetArgs, challengeIsGenuine, deriveKey, ephemeralKeys, publicKeyText, relayAuth, RELAY_PAIRING_VERSION, REMOTE_PROTOCOL_VERSION, helloProof, seal, sessionInfo, sessionKey, open, withApiServerDefaults, RELEASE_NOTES_URL, LOCAL_RELAY_PORT } from '@nekko-agent/shared';
 import type { AgentReplay, LocalRelayStatus, NetworkVisibilityStatus, AppSettings, AgentEvent, IndexStatus, NekkoApi, AppInfo, ClaudeCapabilityStatus, ClaudeCodeStatus, ClaudePlanUsageStatus, ClaudePolicyStatus, UpdateInfo, TerminalEvent, OAuthStatus, SubscriptionLimits } from '@nekko-agent/shared';
 import { readBrandKey } from './brandStorage.js';
 import { openTerminalSocket } from './terminal-socket.js';
@@ -68,6 +68,7 @@ function makeWebClient(): NekkoApi {
   const simulatorsCbs = new Set<(e: import('@nekko-agent/shared').SimulatorsUpdated) => void>();
   const skillsUpdatedCbs = new Set<(catalog: import('@nekko-agent/shared').VaizerCatalog) => void>();
   const replayCbs = new Set<(r: AgentReplay) => void>();
+  const lagCbs = new Set<() => void>();
   // Narrowing the agent event stream: only over the server's own socket to nekkod.
   let subscribe: (ids: string[] | null) => void = () => {};
   // Server build version captured when this tab loaded (for refresh detection).
@@ -357,6 +358,7 @@ function makeWebClient(): NekkoApi {
         try {
           const { channel, payload } = JSON.parse(ev.data);
           if (channel === AGENT_REPLAY) replayCbs.forEach((cb) => cb(payload));
+          else if (channel === ENGINE_LAGGED) lagCbs.forEach((cb) => cb());
           else dispatchEvent(channel, payload);
         } catch {
           /* ignore malformed frames */
@@ -385,7 +387,7 @@ function makeWebClient(): NekkoApi {
 
   return {
     getSettings: () => call(IpcChannels.settingsGet),
-    updateSettings: (patch) => call(IpcChannels.settingsUpdate, settingsPatchWithModeReset(patch)),
+    updateSettings: (patch, expectedPrompts) => call(IpcChannels.settingsUpdate, settingsPatchWithModeReset(patch), ...(expectedPrompts ? [expectedPrompts] : [])),
 
     listProviders: () => call(IpcChannels.providersList),
     saveProvider: (p) => call(IpcChannels.providersSave, p),
@@ -419,10 +421,14 @@ function makeWebClient(): NekkoApi {
     cloudBeginOAuth: (provider) => call(IpcChannels.cloudBeginOAuth, provider),
     cloudCancelOAuth: () => call(IpcChannels.cloudCancelOAuth),
     cloudSignOut: () => call(IpcChannels.cloudSignOut),
+    getPersonalProjectIcons: () => call(IpcChannels.cloudProjectIcons),
+    setPersonalProjectIcon: (accountId, projectKey, pngDataUrl) => call(IpcChannels.cloudSetProjectIcon, accountId, projectKey, pngDataUrl),
     cloudDeleteAccount: () => call(IpcChannels.cloudDeleteAccount),
     cloudBillingPlans: () => call(IpcChannels.cloudBillingPlans),
-    cloudBillingCheckout: (plan) => call(IpcChannels.cloudBillingCheckout, plan),
+    cloudBillingCheckout: (plan, code, interval) => call(IpcChannels.cloudBillingCheckout, plan, code, interval),
     cloudBillingPortal: () => call(IpcChannels.cloudBillingPortal),
+    cloudReferral: () => call(IpcChannels.cloudReferral),
+    cloudReferralAttribute: (code) => call(IpcChannels.cloudReferralAttribute, code),
     cloudTeamFeatures: () => call(IpcChannels.cloudTeamFeatures),
     cloudSetTeamFeature: (key, state) => call(IpcChannels.cloudSetTeamFeature, key, state),
     connectionsStatus: () => call(IpcChannels.connectionsStatus),
@@ -442,6 +448,8 @@ function makeWebClient(): NekkoApi {
     syncApprove: (deviceId, joinCode) => call(IpcChannels.syncApprove, deviceId, joinCode),
     syncRevoke: (deviceId) => call(IpcChannels.syncRevoke, deviceId),
     syncNow: () => call(IpcChannels.syncNow),
+    chatGroupsList: () => call(IpcChannels.chatGroupsList),
+    chatGroupsChange: (change) => call(IpcChannels.chatGroupsChange, change),
     syncSetEnabled: (on) => call(IpcChannels.syncSetEnabled, on),
     syncSetKind: (kind, on) => call(IpcChannels.syncSetKind, kind, on),
     syncDeleteAll: () => call(IpcChannels.syncDeleteAll),
@@ -642,7 +650,10 @@ function makeWebClient(): NekkoApi {
     listFiles: (id) => call(IpcChannels.workspaceFiles, id),
     getGitStatus: (id, force) => call(IpcChannels.workspaceGitStatus, id, force),
     getWorkspaceIcon: (id) => call(IpcChannels.workspaceIcon, id),
+    getWorkspaceProjectKey: (id) => call(IpcChannels.workspaceProjectKey, id),
     getChatProject: (id) => call(IpcChannels.workspaceChatProject, id),
+    previewProjectIconPublish: (request) => call(IpcChannels.workspacePreviewProjectIconPublish, request),
+    publishProjectIcon: (request, confirmation) => call(IpcChannels.workspacePublishProjectIcon, request, confirmation),
     listChatWorktrees: () => call(IpcChannels.chatWorktreesList),
     removeChatWorktree: (root) => call(IpcChannels.chatWorktreesRemove, root),
     getStorageUsage: (refresh) => call(IpcChannels.storageUsage, { refresh: !!refresh }),
@@ -920,6 +931,10 @@ function makeWebClient(): NekkoApi {
     onAgentReplay: (cb) => {
       replayCbs.add(cb);
       return () => replayCbs.delete(cb);
+    },
+    onEngineLagged: (cb) => {
+      lagCbs.add(cb);
+      return () => lagCbs.delete(cb);
     },
     onCloudStatus: (cb) => {
       cloudStatusCbs.add(cb);

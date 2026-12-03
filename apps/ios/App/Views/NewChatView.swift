@@ -396,7 +396,7 @@ struct NewChatView: View {
             if onPhone, let provider = phoneModel?.0 {
                 PhoneLimitLine(providerId: provider) { pickingPhoneModel = true }.padding(.horizontal, 4)
             } else if !onPhone, let provider = model?.0 {
-                ComputerLimitLine(providerId: provider) { showModels = true }.padding(.horizontal, 4)
+                ComputerLimitLine(providerId: provider, modelId: model?.1) { showModels = true }.padding(.horizontal, 4)
             }
             if autoShown, let line = autoLine {
                 Label(line, systemImage: autoFinding ? "ellipsis" : "sparkles")
@@ -1204,25 +1204,56 @@ struct ModelPicker: View {
         return (String(f[..<r.lowerBound]), String(f[r.upperBound...]))
     }
 
+    /// What a row says beside a model from its provider's limits and plan, as the desktop's picker
+    /// (#2465): a spent window ("Limit reached") or a family Claude Code refused for want of usage
+    /// credits ("Needs usage credits") blocks it; a Claude plan login also says what the plan includes
+    /// for it ("Uses usage credits" for Fable on Pro). `detail` is the desktop's tooltip sentence.
+    private func planWords(_ p: String, _ m: String) -> (note: String?, detail: String?, blocked: Bool) {
+        let provider = store.providers.first { $0.id == p }
+        let plan = provider?.isClaudeLogin == true ? provider?.account?.plan : nil
+        let now = Date()
+        let ms = Int64(now.timeIntervalSince1970 * 1000)
+        let state = ClaudePlan.rowState(modelId: m, plan: plan, limits: limits[p], now: ms)
+        if let words = state.words(now: now) { return (words.label, words.detail, state.blocked) }
+        guard let plan, let note = ClaudePlan.note(modelId: m, plan: plan, now: ms) else { return (nil, nil, false) }
+        return (note.label, note.detail(plan: plan), false)
+    }
+
     /// `provider` names the account beside a starred model, so the same model starred on two Claude accounts reads apart.
     private func row(_ p: String, _ m: String, _ name: String, loaded: Bool = false, provider: String? = nil, meta: String? = nil) -> some View {
         let detail = [name != m ? m : nil, provider].compactMap { $0 }.joined(separator: " · ")
+        let plan = planWords(p, m)
         return Button {
             pick(p, m)
             dismiss()
         } label: {
             HStack {
                 VStack(alignment: .leading) {
-                    Text(name).foregroundStyle(palette.ink)
+                    Text(name).foregroundStyle(plan.blocked ? palette.inkFaint : palette.ink)
                     if !detail.isEmpty { Text(detail).font(.caption2).foregroundStyle(palette.inkFaint) }
+                    // The desktop shows this on hover; a phone has none, so it sits under the name.
+                    if let why = plan.detail {
+                        Text(why).font(.caption2).foregroundStyle(palette.inkSoft).fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("modelPicker.planDetail.\(m)")
+                    }
                 }
                 Spacer()
-                // Size or context (#2925): only what the provider reported.
-                if let meta { Text(verbatim: meta).font(.caption.monospacedDigit()).foregroundStyle(palette.inkSoft).lineLimit(1) }
+                if plan.blocked, let blocked = plan.note {
+                    Text(blocked).font(.caption).foregroundStyle(palette.danger).lineLimit(1)
+                        .accessibilityIdentifier("modelPicker.blocked.\(m)")
+                } else if let note = plan.note {
+                    // In place of the context, as the desktop puts it in place of the price.
+                    Text(note).font(.caption).foregroundStyle(palette.inkSoft).lineLimit(1)
+                        .accessibilityIdentifier("modelPicker.planNote.\(m)")
+                } else if let meta {
+                    // Size or context (#2925): only what the provider reported.
+                    Text(verbatim: meta).font(.caption.monospacedDigit()).foregroundStyle(palette.inkSoft).lineLimit(1)
+                }
                 if loaded { Text("Loaded").font(.caption2).foregroundStyle(palette.success) }
                 if selected.0 == p && selected.1 == m { Image(systemName: "checkmark").foregroundStyle(palette.accent) }
             }
         }
+        .disabled(plan.blocked)
         .accessibilityAddTraits(selected.0 == p && selected.1 == m ? .isSelected : [])
     }
 }

@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="paper">#FF0C0C11</color>
-    <color name="widget_surface">#FF16161C</color>
-    <color name="widget_ink">#FFECEAF3</color>
-    <color name="widget_ink_soft">#FFA3A1B0</color>
-    <color name="widget_online">#FF4CC38A</color>
+    <color name="paper">#FF0B0C14</color>
+    <color name="widget_surface">#FF14151F</color>
+    <color name="widget_ink">#FFEAEAF4</color>
+    <color name="widget_ink_soft">#FFA3A4B6</color>
+    <color name="widget_online">#FF4EC98A</color>
     <!-- The dark launcher icon's cat (#2118, the iPhone's AppIcon-Dark): soft pink on deep plum. -->
     <color name="ic_launcher_mark">#FFC99BB3</color>
 </resources>

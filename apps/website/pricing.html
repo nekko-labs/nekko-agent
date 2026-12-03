@@ -21,6 +21,9 @@
       .pr-hero h1 { font-size: clamp(28px, 4.5vw, 48px); font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; margin: 0 0 12px; color: var(--ink); }
       .pr-hero p { font-size: 16px; color: var(--muted); margin: 0 auto; max-width: 520px; }
       .pr-banner { display: inline-block; margin-top: 20px; font-size: 13px; color: #1f6680; padding: 6px 16px; border-radius: 99px; background: rgba(31, 102, 128, 0.1); }
+      .pr-offer { display: block; width: fit-content; margin: 16px auto 0; font-size: 14px; color: var(--ink); padding: 8px 16px; border-radius: 12px; background: rgba(169, 101, 156, 0.12); }
+      .pr-offer[hidden] { display: none; }
+      .pr-forget { margin-left: 8px; border: 0; background: none; font: 13px var(--sans); color: var(--muted); text-decoration: underline; cursor: pointer; }
       :root[data-theme='dark'] .pr-banner { color: #6bb8d4; background: rgba(107, 184, 212, 0.12); }
 
       /* ---- Tier cards ---- */
@@ -150,6 +153,7 @@
         <div class="pr-hero">
           <h1>Free on your computer.<br>Pro everywhere else.</h1>
           <p>Nekko Agent is free and open source. Nekko Cloud brings your way of working to every device.</p>
+          <div class="pr-offer" data-offer hidden></div>
           <div class="pr-banner" data-not-yet>Nekko Cloud plans aren't on sale yet. During the beta, Nekko Agent is free.</div>
         </div>
 
@@ -255,8 +259,9 @@
       <a href="/status">Status</a>
       <a href="/privacy">Privacy</a>
     </footer>
-    <script src="pricing.js?v=2"></script>
+    <script src="/offers.js?v=1"></script>
+    <script src="pricing.js?v=3"></script>
     <script src="/analytics-config.js?v=1" defer></script>
-    <script src="/analytics.js?v=4" defer></script>
+    <script src="/analytics.js?v=5" defer></script>
   </body>
 </html>

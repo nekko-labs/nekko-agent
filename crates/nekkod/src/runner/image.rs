@@ -331,6 +331,9 @@ pub struct Readings {
     pub vms_unknown: bool,
     /// Our runner's macOS VMs among them, booting ones included.
     pub runner_vms: u8,
+    /// No supervisor tick has begun and finished since the build asked for its place, so a
+    /// runner VM may still be starting that neither count shows yet (#2384).
+    pub runner_vms_stale: bool,
     pub memory_critical: bool,
     pub hot: bool,
     pub free_gb: f64,
@@ -345,6 +348,8 @@ pub struct Readings {
 fn waiting_reason(r: &Readings, stage: Stage) -> Option<String> {
     if stage.boots_vm() && r.vms_unknown {
         Some("Cannot count this Mac's VMs".into())
+    } else if stage.boots_vm() && r.runner_vms_stale {
+        Some("Waiting for a free VM slot".into())
     } else if stage.boots_vm() && r.vms.max(r.runner_vms) >= MAX_MACOS_VMS {
         Some(if r.runner_vms > 0 { "Waiting for a CI job to finish" } else { "Waiting for a free VM slot" }.into())
     } else if r.memory_critical {
@@ -952,6 +957,7 @@ impl<H: BuildHost> ImageJob<H> {
         loop {
             let mut r = self.host.readings().await;
             r.runner_vms = self.slot.runner_vms();
+            r.runner_vms_stale = !self.slot.settled();
             let Some(why) = waiting_reason(&r, stage) else {
                 self.building.store(true, Ordering::SeqCst);
                 return;
@@ -1701,8 +1707,9 @@ impl BuildHost for RealBuildHost {
         Readings {
             vms,
             vms_unknown,
-            // The job fills this in from the supervisor's count.
+            // The job fills these in from the supervisor's count.
             runner_vms: 0,
+            runner_vms_stale: false,
             memory_critical: host.is_some_and(|h| h.memory == Pressure::Critical),
             hot: host.is_some_and(|h| matches!(h.thermal, Thermal::Serious | Thermal::Critical)),
             free_gb: m.free_disk_gb,

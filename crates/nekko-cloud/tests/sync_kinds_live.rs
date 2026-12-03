@@ -5,11 +5,14 @@
 //!   cd apps/nekko-agent-api && DEV_CODE=123456 npm run dev:local
 //!   NEKKO_CLOUD_ITEST_URL=http://127.0.0.1:4330 cargo test -p nekko-cloud --test sync_kinds_live -- --nocapture
 
+use nekko_cloud::reusable::{Item, Store};
 use nekko_cloud::vault::FileVault;
 use nekko_cloud::{Cloud, Options};
 use nekko_store::SessionStore;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::sync::Mutex;
 
 const CODE: &str = "123456";
 
@@ -46,6 +49,75 @@ async fn sign_in(d: &Device, email: &str) {
 
 fn chat(id: &str, text: &str, updated: f64) -> Value {
     json!({ "id": id, "title": id, "messages": [{ "role": "user", "content": text }], "createdAt": 1.0, "updatedAt": updated })
+}
+
+#[derive(Default)]
+struct Reusable(Mutex<BTreeMap<String, Item>>);
+
+impl Store for Reusable {
+    fn snapshot(&self) -> Result<BTreeMap<String, Item>, String> {
+        Ok(self.0.lock().unwrap().clone())
+    }
+    fn compare_set(&self, id: &str, expected: Option<&Item>, next: Option<&Item>) -> Result<bool, String> {
+        let mut map = self.0.lock().unwrap();
+        if map.get(id) != expected {
+            return Ok(false);
+        }
+        if let Some(item) = next {
+            map.insert(id.into(), item.clone());
+        } else {
+            map.remove(id);
+        }
+        Ok(true)
+    }
+}
+
+#[tokio::test]
+async fn two_computers_opt_in_to_saved_prompts_and_personal_skills() {
+    let Ok(url) = std::env::var("NEKKO_CLOUD_ITEST_URL") else { return };
+    let email = format!("reusable-itest-{}@example.com", std::process::id());
+    let (a, b) = (device(&url, "Desk"), device(&url, "Laptop"));
+    let (desk, laptop) = (Arc::new(Reusable::default()), Arc::new(Reusable::default()));
+    a.cloud.attach_reusable(desk.clone());
+    b.cloud.attach_reusable(laptop.clone());
+    let prompt = |id: &str, body: &str| Item::Prompt { id: id.into(), name: "Prompt".into(), body: body.into() };
+    let p = prompt("p1", "private prompt text");
+    let existing = prompt("p2", "saved on laptop before opting in");
+    let skill = Item::Skill { name: "my-skill".into(), template: "private skill text".into() };
+    desk.compare_set(&p.key(), None, Some(&p)).unwrap();
+    desk.compare_set(&skill.key(), None, Some(&skill)).unwrap();
+    laptop.compare_set(&existing.key(), None, Some(&existing)).unwrap();
+    sign_in(&a, &email).await;
+    let recovery = call(&a, "sync:turnOn", json!([])).await.unwrap()["recoveryKey"].as_str().unwrap().to_owned();
+    sign_in(&b, &email).await;
+    call(&b, "sync:restore", json!([recovery])).await.unwrap();
+    assert_eq!(a.cloud.status()["sync"]["kinds"]["reusable"], false);
+    call(&a, "sync:now", json!([])).await.unwrap();
+    call(&b, "sync:setKind", json!(["reusable", true])).await.unwrap();
+    call(&b, "sync:now", json!([])).await.unwrap();
+    assert_eq!(laptop.snapshot().unwrap().len(), 1);
+    call(&a, "sync:now", json!([])).await.unwrap();
+    assert!(!desk.snapshot().unwrap().contains_key(&existing.key()));
+    call(&a, "sync:setKind", json!(["reusable", true])).await.unwrap();
+    call(&a, "sync:now", json!([])).await.unwrap();
+    call(&b, "sync:now", json!([])).await.unwrap();
+    assert_eq!(laptop.snapshot().unwrap(), desk.snapshot().unwrap());
+    assert_eq!(laptop.snapshot().unwrap().len(), 3);
+    assert!(b.cloud.status()["sync"]["reusableVersion"].as_u64().unwrap() >= 2);
+    call(&b, "sync:setKind", json!(["reusable", false])).await.unwrap();
+    let updated = prompt("p1", "edited on desk");
+    desk.compare_set(&p.key(), Some(&p), Some(&updated)).unwrap();
+    desk.compare_set(&skill.key(), Some(&skill), None).unwrap();
+    call(&a, "sync:now", json!([])).await.unwrap();
+    call(&b, "sync:now", json!([])).await.unwrap();
+    assert_eq!(laptop.snapshot().unwrap().get(&p.key()), Some(&p));
+    assert!(laptop.snapshot().unwrap().contains_key(&skill.key()));
+    call(&b, "sync:setKind", json!(["reusable", true])).await.unwrap();
+    call(&b, "sync:now", json!([])).await.unwrap();
+    let got = laptop.snapshot().unwrap();
+    assert_eq!(got.get(&updated.key()), Some(&updated));
+    assert_eq!(got.get(&existing.key()), Some(&existing));
+    assert!(!got.contains_key(&skill.key()));
 }
 
 fn text(d: &Device, id: &str) -> Option<String> {

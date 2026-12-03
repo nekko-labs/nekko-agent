@@ -6,7 +6,7 @@ import type { SessionSummary, WorkspaceFolder } from '@nekko-agent/shared';
 const state: Record<string, unknown> = {
   providers: [], models: [], prsBySession: {}, sessionCtxEstimate: {}, computers: [] as unknown[], computerCatalogs: {}, sessions: [], settings: null,
 };
-vi.mock('../store.js', () => ({ useStore: Object.assign((pick: (s: typeof state) => unknown) => pick(state), { getState: () => state }) }));
+vi.mock('../store.js', () => ({ useStore: Object.assign((pick: (s: typeof state) => unknown) => pick(state), { getState: () => state }), isDraftChat: () => false }));
 vi.mock('../useGitStatus.js', () => ({ useGitStatus: () => null }));
 vi.mock('../compactionStatus.js', () => ({ useCompactionStore: () => false }));
 const icon: { current: unknown } = { current: null };

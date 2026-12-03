@@ -22,7 +22,7 @@ import type {
   OAuthStatus,
   SubscriptionLimits,
 } from '@nekko-agent/shared';
-import { AGENT_REPLAY, HTML_PREVIEW_CHANNELS, IpcChannels, IpcEvents, sessionGetArgs, LIBRARY_THUMBNAIL_CHANNELS } from '@nekko-agent/shared';
+import { AGENT_REPLAY, ENGINE_LAGGED, HTML_PREVIEW_CHANNELS, IpcChannels, IpcEvents, sessionGetArgs, LIBRARY_THUMBNAIL_CHANNELS } from '@nekko-agent/shared';
 import { ENGINE_ENDPOINT_CHANNEL, PICK_FOLDER_CHANNEL, SERVICE_CONTROL_CHANNEL } from '../engineChannels.js';
 import { createEngineSocket, type Listener } from './engine-socket.js';
 import { heldWhileHidden, pageHidden } from './hiddenReads.js';
@@ -68,7 +68,7 @@ const bus = {
 
 const api: NekkoApi = {
   getSettings: () => inv(IpcChannels.settingsGet),
-  updateSettings: (patch) => inv(IpcChannels.settingsUpdate, settingsPatchWithModeReset(patch)),
+  updateSettings: (patch, expectedPrompts) => inv(IpcChannels.settingsUpdate, settingsPatchWithModeReset(patch), ...(expectedPrompts ? [expectedPrompts] : [])),
 
   listProviders: () => inv(IpcChannels.providersList),
   saveProvider: (p: ProviderConfig) => inv(IpcChannels.providersSave, p),
@@ -102,10 +102,14 @@ const api: NekkoApi = {
   cloudBeginOAuth: (provider) => inv(IpcChannels.cloudBeginOAuth, provider),
   cloudCancelOAuth: () => inv(IpcChannels.cloudCancelOAuth),
   cloudSignOut: () => inv(IpcChannels.cloudSignOut),
+  getPersonalProjectIcons: () => inv(IpcChannels.cloudProjectIcons),
+  setPersonalProjectIcon: (accountId, projectKey, pngDataUrl) => inv(IpcChannels.cloudSetProjectIcon, accountId, projectKey, pngDataUrl),
   cloudDeleteAccount: () => inv(IpcChannels.cloudDeleteAccount),
   cloudBillingPlans: () => inv(IpcChannels.cloudBillingPlans),
-  cloudBillingCheckout: (plan) => inv(IpcChannels.cloudBillingCheckout, plan),
+  cloudBillingCheckout: (plan, code, interval) => inv(IpcChannels.cloudBillingCheckout, plan, code, interval),
   cloudBillingPortal: () => inv(IpcChannels.cloudBillingPortal),
+  cloudReferral: () => inv(IpcChannels.cloudReferral),
+  cloudReferralAttribute: (code) => inv(IpcChannels.cloudReferralAttribute, code),
   cloudTeamFeatures: () => inv(IpcChannels.cloudTeamFeatures),
   cloudSetTeamFeature: (key, state) => inv(IpcChannels.cloudSetTeamFeature, key, state),
   connectionsStatus: () => inv(IpcChannels.connectionsStatus),
@@ -125,6 +129,8 @@ const api: NekkoApi = {
   syncApprove: (deviceId, joinCode) => inv(IpcChannels.syncApprove, deviceId, joinCode),
   syncRevoke: (deviceId) => inv(IpcChannels.syncRevoke, deviceId),
   syncNow: () => inv(IpcChannels.syncNow),
+  chatGroupsList: () => inv(IpcChannels.chatGroupsList),
+  chatGroupsChange: (change) => inv(IpcChannels.chatGroupsChange, change),
   syncSetEnabled: (on) => inv(IpcChannels.syncSetEnabled, on),
   syncSetKind: (kind, on) => inv(IpcChannels.syncSetKind, kind, on),
   syncDeleteAll: () => inv(IpcChannels.syncDeleteAll),
@@ -316,7 +322,10 @@ const api: NekkoApi = {
   listFiles: (id) => inv(IpcChannels.workspaceFiles, id),
   getGitStatus: (id, force) => inv(IpcChannels.workspaceGitStatus, id, force),
   getWorkspaceIcon: (id) => inv(IpcChannels.workspaceIcon, id),
+  getWorkspaceProjectKey: (id) => inv(IpcChannels.workspaceProjectKey, id),
   getChatProject: (id) => inv(IpcChannels.workspaceChatProject, id),
+  previewProjectIconPublish: (request) => inv(IpcChannels.workspacePreviewProjectIconPublish, request),
+  publishProjectIcon: (request, confirmation) => inv(IpcChannels.workspacePublishProjectIcon, request, confirmation),
   listChatWorktrees: () => inv(IpcChannels.chatWorktreesList),
   removeChatWorktree: (root) => inv(IpcChannels.chatWorktreesRemove, root),
   getStorageUsage: (refresh) => inv(IpcChannels.storageUsage, { refresh: !!refresh }),
@@ -572,6 +581,11 @@ const api: NekkoApi = {
     const listener = (_: unknown, r: AgentReplay) => cb(r);
     bus.on(AGENT_REPLAY, listener);
     return () => bus.removeListener(AGENT_REPLAY, listener);
+  },
+  onEngineLagged: (cb) => {
+    const listener = () => cb();
+    bus.on(ENGINE_LAGGED, listener);
+    return () => bus.removeListener(ENGINE_LAGGED, listener);
   },
   onCloudStatus: (cb) => {
     const listener = (_: unknown, s: import('@nekko-agent/shared').CloudStatus) => cb(s);

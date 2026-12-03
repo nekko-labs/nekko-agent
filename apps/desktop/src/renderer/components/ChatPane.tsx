@@ -2359,6 +2359,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const canSavePrompt = !!settings && !session?.incognito && !imageMode;
   const saveMatches = canSavePrompt && slashQuery !== null
     ? PROMPT_SAVE_ACTIONS.filter(action => action.label.toLowerCase().includes(slashQuery)) : [];
+  const saveSkillAction = saveMatches.find(action => action.kind === 'skill');
+  const savePromptAction = saveMatches.find(action => action.kind === 'prompt');
+  const promptStart = skillMatches.length + Number(!!saveSkillAction);
   const slashMenuOpen = !attachMenuOpen && !menuClosed && (skillMatches.length > 0 || slashMatches.length > 0 || saveMatches.length > 0);
   const beginSavePrompt = (kind: PromptSaveKind, body: string) => {
     setMenuClosed(true);
@@ -2423,20 +2426,27 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     applyComposerEdit(skillSelectionEdit(draft, sk, at));
   };
 
-  // Walk down the skills column, then the saved prompts column and save actions.
+  // Walk each column in visual order, including its own save action.
   const pickSlashIndex = (i: number) => {
     if (i < skillMatches.length) {
       armSkill(skillMatches[i], caretAt);
       return;
     }
-    const p = slashMatches[i - skillMatches.length];
+    const p = slashMatches[i - promptStart];
     if (p) {
       applyComposerEdit(promptSelectionEdit(draft, p.body, caretAt));
       return;
     }
-    const action = saveMatches[i - skillMatches.length - slashMatches.length];
+    const action = i < promptStart ? saveSkillAction : savePromptAction;
     if (action) beginSavePrompt(action.kind, promptSelectionEdit(draft, '', caretAt).text.trim());
   };
+  const slashSaveRow = (action: (typeof PROMPT_SAVE_ACTIONS)[number] | undefined, idx: number) => action && (
+    <button type="button" role="option" tabIndex={-1} id={slashOptionId(idx)} aria-selected={idx === slashSelected}
+      className={`btn btn-ghost w-full shrink-0 justify-start px-2 text-left ${idx === slashSelected ? 'bg-surface-2' : ''}`}
+      onClick={() => pickSlashIndex(idx)} onMouseEnter={() => setMenuSel(idx)}>
+      <span className="truncate">{action.label}</span>
+    </button>
+  );
 
   const pickFile = async (f: IndexedFile) => {
     if (!session) return;
@@ -2494,6 +2504,21 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         e.preventDefault();
         setMenuClosed(true);
         return;
+      }
+      // The editor keeps DOM focus; move its active descendant between columns.
+      if (slashMenuOpen && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey
+        && e.currentTarget.selectionStart === e.currentTarget.selectionEnd) {
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          if (slashSelected < promptStart && promptStart < slashCount) setMenuSel(promptStart);
+          return;
+        }
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          if (slashSelected >= promptStart && promptStart > 0) setMenuSel(0);
+          else setMenuClosed(true);
+          return;
+        }
       }
       if (menuCount > 0) {
         if (e.key === 'ArrowDown') { e.preventDefault(); setMenuSel((s) => (Math.min(s, menuCount - 1) + 1) % menuCount); return; }
@@ -3636,48 +3661,46 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
               )}
               {slashMenuOpen && (
                 <div
-                  className="card absolute bottom-full left-0 z-40 mb-2 flex max-h-80 w-full max-w-lg flex-col gap-2 p-2 shadow-(--shadow-float)"
+                  className="card absolute bottom-full left-0 z-40 mb-2 flex max-h-80 w-full max-w-lg flex-col p-2 shadow-(--shadow-float)"
                   id={`slash-menu-${sessionId}`}
                   role="listbox"
                   aria-label="Skills and saved prompts"
                 >
-                  <div className="grid min-h-0 grid-cols-2 gap-2 overflow-y-auto">
-                    <div role="group" aria-label="Skills" className="min-w-0">
-                      <div aria-hidden="true" className="px-2 py-1 text-xs text-ink-soft">Skills</div>
-                      {skillMatches.map((sk, i) => (
-                        <button key={sk.id} type="button" role="option" tabIndex={-1}
-                          id={slashOptionId(i)} aria-selected={i === slashSelected}
-                          className={`flex w-full flex-col rounded-lg px-2 py-1 text-left hover:bg-surface-2 ${i === slashSelected ? 'bg-surface-2' : ''}`}
-                          onClick={() => pickSlashIndex(i)} onMouseEnter={() => setMenuSel(i)} title={sk.description}>
-                          <span className="w-full truncate font-mono text-xs text-ink">{sk.highlighted && <span className="mr-1 text-accent">★</span>}/{sk.name}</span>
-                          <span className="w-full truncate text-2xs text-ink-faint">{sk.description}</span>
-                        </button>
-                      ))}
-                      {!skillMatches.length && <p className="px-2 py-1 text-xs text-ink-faint">No matching skills</p>}
+                  <div className="grid min-h-0 grid-cols-2 gap-2">
+                    <div role="group" aria-label="Skills" className="flex min-h-0 min-w-0 flex-col">
+                      <div aria-hidden="true" className="shrink-0 px-2 py-1 text-xs text-ink-soft">Skills</div>
+                      <div className="min-h-0 flex-1 overflow-y-auto">
+                        {skillMatches.map((sk, i) => (
+                          <button key={sk.id} type="button" role="option" tabIndex={-1}
+                            id={slashOptionId(i)} aria-selected={i === slashSelected}
+                            className={`flex w-full flex-col rounded-lg px-2 py-1 text-left hover:bg-surface-2 ${i === slashSelected ? 'bg-surface-2' : ''}`}
+                            onClick={() => pickSlashIndex(i)} onMouseEnter={() => setMenuSel(i)} title={sk.description}>
+                            <span className="w-full truncate font-mono text-xs text-ink">{sk.highlighted && <span className="mr-1 text-accent">★</span>}/{sk.name}</span>
+                            <span className="w-full truncate text-2xs text-ink-faint">{sk.description}</span>
+                          </button>
+                        ))}
+                        {!skillMatches.length && <p className="px-2 py-1 text-xs text-ink-faint">No matching skills</p>}
+                      </div>
+                      {slashSaveRow(saveSkillAction, skillMatches.length)}
                     </div>
-                    <div role="group" aria-label="Saved prompts" className="min-w-0">
-                      <div aria-hidden="true" className="px-2 py-1 text-xs text-ink-soft">Saved prompts</div>
-                      {slashMatches.map((p, i) => {
-                        const idx = skillMatches.length + i;
-                        return <button key={p.id} type="button" role="option" tabIndex={-1}
-                          id={slashOptionId(idx)} aria-selected={idx === slashSelected}
-                          className={`flex w-full flex-col rounded-lg px-2 py-1 text-left hover:bg-surface-2 ${idx === slashSelected ? 'bg-surface-2' : ''}`}
-                          onClick={() => pickSlashIndex(idx)} onMouseEnter={() => setMenuSel(idx)}>
-                          <span className="w-full truncate font-mono text-xs text-ink">/{p.name}</span>
-                          <span className="w-full truncate text-2xs text-ink-faint">{p.body}</span>
-                        </button>;
-                      })}
-                      {!slashMatches.length && <p className="px-2 py-1 text-xs text-ink-faint">No matching prompts</p>}
+                    <div role="group" aria-label="Saved prompts" className="flex min-h-0 min-w-0 flex-col">
+                      <div aria-hidden="true" className="shrink-0 px-2 py-1 text-xs text-ink-soft">Saved prompts</div>
+                      <div className="min-h-0 flex-1 overflow-y-auto">
+                        {slashMatches.map((p, i) => {
+                          const idx = promptStart + i;
+                          return <button key={p.id} type="button" role="option" tabIndex={-1}
+                            id={slashOptionId(idx)} aria-selected={idx === slashSelected}
+                            className={`flex w-full flex-col rounded-lg px-2 py-1 text-left hover:bg-surface-2 ${idx === slashSelected ? 'bg-surface-2' : ''}`}
+                            onClick={() => pickSlashIndex(idx)} onMouseEnter={() => setMenuSel(idx)}>
+                            <span className="w-full truncate font-mono text-xs text-ink">/{p.name}</span>
+                            <span className="w-full truncate text-2xs text-ink-faint">{p.body}</span>
+                          </button>;
+                        })}
+                        {!slashMatches.length && <p className="px-2 py-1 text-xs text-ink-faint">No matching prompts</p>}
+                      </div>
+                      {slashSaveRow(savePromptAction, promptStart + slashMatches.length)}
                     </div>
                   </div>
-                  {!!saveMatches.length && <div role="group" aria-label="Save draft" className="flex flex-wrap gap-1">
-                    {saveMatches.map(({ kind, label }, i) => {
-                      const idx = skillMatches.length + slashMatches.length + i;
-                      return <button key={kind} type="button" role="option" tabIndex={-1} id={slashOptionId(idx)} aria-selected={idx === slashSelected}
-                        className={`btn btn-ghost ${idx === slashSelected ? 'bg-surface-2' : ''}`}
-                        onClick={() => pickSlashIndex(idx)} onMouseEnter={() => setMenuSel(idx)}>{label}</button>;
-                    })}
-                  </div>}
                 </div>
               )}
                  <SimulatorStatus sessionId={sessionId} onOpen={showSimulator} />

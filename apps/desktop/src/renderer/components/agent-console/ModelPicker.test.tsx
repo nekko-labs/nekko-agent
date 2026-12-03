@@ -257,24 +257,16 @@ describe('agent apps', () => {
   const cloud: ProviderConfig = { id: 'cloud', kind: 'openai', label: 'Cloud API', enabled: true, baseUrl: '' };
   const models = [{ id: 'default', providerId: 'acp-opencode', name: 'OpenCode' }];
   const props = { expanded: true, open: true, providerId: 'acp-opencode', modelId: 'default', models, onOpenChange: () => {}, onProvider: () => {}, onModel: () => {} };
-  it('lists the saved apps under one Agent apps heading, in a section of its own, with no account tabs', () => {
-    const out = renderToStaticMarkup(<ModelPicker {...props} providers={[cloud, opencode, hermes]} />);
-    expect(out).toContain('data-model-column="agent-apps"');
-    expect(out.match(/data-provider-heading="true">Agent apps</g)).toHaveLength(1);
-    expect(out).not.toContain('data-account-switcher');
-    // The agent apps are not a third column: Cloud stays the only column.
+  it('are not models: the picker lists none of them', () => {
+    const out = renderToStaticMarkup(<ModelPicker {...props} providerId="cloud" modelId={null} models={[]} providers={[cloud, opencode, hermes]} />);
+    expect(out).not.toContain('data-model-column="agent-apps"');
+    expect(out).not.toContain('data-provider-heading="true">Agent apps<');
+    expect(out).not.toContain('data-model-name="true">OpenCode<');
+    expect(out).not.toContain('data-model-name="true">Hermes Agent<');
     expect(out).toContain('data-model-columns="1"');
-    expect(out.indexOf('data-model-column="cloud"')).toBeLessThan(out.indexOf('data-model-column="agent-apps"'));
-    // Each provider's list fills in as it answers; the chat's own app is there from the first paint.
-    expect(out).toContain('data-model-name="true">OpenCode<');
   });
-  it('names the app on the chip, not its model id', () => {
+  it('still names the app on the chip of a chat already running on one', () => {
     const out = renderToStaticMarkup(<ModelPicker {...props} expanded={false} open={false} providers={[opencode]} />);
     expect(out).toMatch(/data-model-chip-name="true">OpenCode</);
-  });
-  it('is not a cloud or local model: the Cloud and Local filters leave it out', () => {
-    // The scope buttons are state; the filters the pane passes apply to apps too.
-    const out = renderToStaticMarkup(<ModelPicker {...props} providers={[cloud, opencode]} filterProviders={(p) => p.kind !== 'acp-agent'} />);
-    expect(out).not.toContain('data-model-column="agent-apps"');
   });
 });

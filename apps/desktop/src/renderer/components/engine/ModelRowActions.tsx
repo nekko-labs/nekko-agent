@@ -4,7 +4,7 @@ import { CheckIcon, StarIcon, TrashIcon } from '../../icons.js';
 import { useStore } from '../../store.js';
 import { notifyModelsChanged } from '../../modelCatalog.js';
 import { confirmDeletion } from '../DeleteConfirmation.js';
-import { removeWithUndo } from './undoableRemoval.js';
+import { removeWithUndo } from '../../undoableRemoval.js';
 import { companionKind } from './installedCompanions.js';
 import { nextFavoriteModels } from '../agent-console/modelPickerInteractions.js';
 

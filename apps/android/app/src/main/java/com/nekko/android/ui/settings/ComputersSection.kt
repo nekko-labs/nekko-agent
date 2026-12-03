@@ -71,7 +71,7 @@ internal fun ComputerAvatarRow(pc: Computer, c: ComputersState, onClick: () -> U
     val state = c.connOf(pc.id)
     val dot = when (state) {
         RelayState.ONLINE -> p.success
-        RelayState.CONNECTING -> p.running
+        RelayState.CONNECTING -> p.info
         RelayState.OFFLINE -> p.warning
         RelayState.DENIED -> p.danger
         RelayState.IDLE -> p.inkFaint

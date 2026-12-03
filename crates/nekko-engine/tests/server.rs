@@ -755,6 +755,54 @@ async fn gguf_dflash_head_uses_the_verified_llama_args_only_when_selected() {
     }
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn stock_qwen_drafts_with_its_dflash2_head_by_default_on_cuda_only() {
+    let models = json!([
+        { "id": "target", "name": "Qwen3.8-27B", "path": "<root>/target.gguf", "architecture": "qwen35", "layers": 64 },
+        { "id": "tune", "name": "Qwen3.8-27B-abliterated", "path": "<root>/tune.gguf", "architecture": "qwen35", "layers": 64 },
+        { "id": "head", "name": "Qwen3.8-27B-DFlash2", "path": "<root>/head.gguf", "architecture": "dflash" },
+    ]);
+    let flags = ["--spec-default", "--spec-draft-model", "--spec-draft-ngl", "--spec-type", "--spec-draft-n-max"];
+    let dflash = vec![
+        "--spec-default",
+        "--spec-draft-model",
+        "<root>/head.gguf",
+        "--spec-draft-ngl",
+        "all",
+        "--spec-type",
+        "draft-dflash",
+        "--spec-draft-n-max",
+        "7",
+    ];
+    let spec_args = |fake: &Fake| {
+        let calls = fake.calls.lock().unwrap();
+        let spawn = calls.iter().rev().find_map(|c| c.get("spawn")).unwrap();
+        let args: Vec<String> =
+            spawn["args"].as_array().unwrap().iter().map(|arg| arg.as_str().unwrap().to_string()).collect();
+        let first = args.iter().position(|a| a.starts_with("--spec-")).unwrap_or(args.len());
+        args[first..].to_vec()
+    };
+    let cuda = json!({ "source": "managed", "version": "b12658", "backend": "cuda" });
+    let (fake, server) = engine_rig_with_flags("dflash2-default", cuda, models.clone(), &flags);
+    for (id, params, expected) in [
+        ("target", json!({}), dflash.clone()),
+        // An explicit None, speculation off, or part of the model on the CPU: no head.
+        ("target", json!({ "draftModelId": "" }), vec!["--spec-default"]),
+        ("target", json!({ "speculative": false }), vec![]),
+        ("target", json!({ "gpuLayers": 40 }), vec!["--spec-default"]),
+        // A fine-tune of the same architecture is not the head's target.
+        ("tune", json!({}), vec!["--spec-default"]),
+    ] {
+        let loaded = server.load(id, params.clone()).await;
+        assert_eq!(loaded["ok"], true, "{loaded}");
+        assert_eq!(spec_args(&fake), expected, "{id} {params}");
+    }
+    let metal = json!({ "source": "managed", "version": "b12658", "backend": "metal" });
+    let (fake, server) = engine_rig_with_flags("dflash2-default-metal", metal, models, &flags);
+    assert_eq!(server.load("target", json!({})).await["ok"], true);
+    assert_eq!(spec_args(&fake), vec!["--spec-default"], "not on Metal");
+}
+
 /// PrismML's 1-bit build (tensor type 143, hadamard header) and a build of known types with the hadamard header.
 fn prism_models() -> Value {
     let mut ptq1 = sized("ptq1", 6.0);
@@ -936,7 +984,7 @@ async fn mlx_dflash2_requires_explicit_selection_and_uses_the_vlm_contract() {
     }
     assert_eq!(specs[0]["args"], specs[1]["args"]);
     assert_eq!(
-        &specs[2]["args"].as_array().unwrap()[6..],
+        &specs[2]["args"].as_array().unwrap()[8..],
         &[json!("--draft-model"), json!("<root>/ordinary"), json!("--num-draft-tokens"), json!("3")]
     );
     assert_eq!(specs[3]["bin"], "<root>/engine/mlx_vlm.server");
@@ -952,7 +1000,9 @@ async fn mlx_dflash2_requires_explicit_selection_and_uses_the_vlm_contract() {
             "--draft-model",
             "<root>/head",
             "--draft-kind",
-            "dflash"
+            "dflash",
+            "--max-tokens",
+            "131072"
         ])
     );
     assert_eq!(specs[3]["upstreamModel"], "<root>/mlx-community_Qwen3.8-27B-4bit");

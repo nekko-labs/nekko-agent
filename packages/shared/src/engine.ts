@@ -103,6 +103,37 @@ export interface EngineInstall {
   recommended?: EngineBuild;
 }
 
+/** The engines that can run a chat model. */
+export type ChatEngineId = 'llama' | 'mlx' | 'omlx' | 'basalt' | 'squid5090' | 'airllm';
+
+/**
+ * One row of the Models page's Engines block, as the daemon decides it for
+ * this machine (`nekko-engine`'s `engines::list`): usable engines fastest
+ * first, then the ones this machine cannot run, each with the reason.
+ */
+export interface EngineOption {
+  id: ChatEngineId;
+  name: string;
+  /** One line: what it is and what it runs. */
+  detail: string;
+  /**
+   * `usable`: this machine can run it. `unsupported`: it cannot, and `reason`
+   * says why in a few words ("macOS only"). `planned`: the hardware could,
+   * but this version of Nekko cannot start it yet.
+   */
+  state: 'usable' | 'unsupported' | 'planned';
+  reason?: string;
+  /** Among the usable engines; absent when there is only one to pick from. */
+  labels?: Array<'fastest' | 'stable'>;
+  /** The install channel's runtime id, when Nekko installs this engine itself. */
+  runtime?: 'llama' | 'mlx' | 'airllm';
+  installed?: boolean;
+  version?: string;
+  source?: EngineSource;
+  /** The engine every model it can run is loaded on. Only ever an installed one. */
+  inUse?: boolean;
+}
+
 /** The managed runtimes the model server installs: llama.cpp, stable-diffusion.cpp, MLX and AirLLM. */
 export type EngineRuntime = 'llama' | 'diffusion' | 'mlx' | 'airllm';
 
@@ -175,6 +206,11 @@ export interface EngineSettings {
   /** Start the router when Nekko Agent starts. */
   autoStart: boolean;
   /**
+   * The daemon has once queued the DFlash2 drafter for a stock Qwen3.8-27B
+   * already in the library (NVIDIA only), so a head someone deletes stays gone.
+   */
+  dflash2HeadQueued?: boolean;
+  /**
    * Model ids to load right after the router binds, in order.
    *
    * `autoStart` brings the endpoint up; this is which models are resident when
@@ -210,6 +246,12 @@ export interface EngineSettings {
   overloadGuard?: boolean;
   /** How much overload protection keeps free, in MB. 500 when unset. */
   overloadReserveMB?: number;
+  /**
+   * The engine chosen for chat models. Unset, the fastest engine this machine
+   * can run and has installed is in use. A choice this machine cannot run, or
+   * one that is not installed yet, waits; it never blocks a load.
+   */
+  chatEngine?: ChatEngineId;
 }
 
 /** Overload protection's reserve when the settings name none. */
@@ -265,6 +307,8 @@ export interface EngineStatus {
   diffusionInstall?: EngineInstall;
   /** MLX (Apple Silicon only); `available` is empty on any other machine. */
   mlxInstall?: EngineInstall;
+  /** The chat engines, for the Engines block. Absent from a daemon older than the block. */
+  engines?: EngineOption[];
   /** AirLLM (NVIDIA on Windows/Linux, or Apple Silicon); `available` is empty elsewhere. */
   airllmInstall?: EngineInstall;
   running: boolean;
@@ -487,9 +531,10 @@ const AUDIO_ARCHS = /^(whisper.*|parakeet.*|moonshine.*|sense-?voice.*|wav2vec.*
 
 /**
  * Speculative-decoding draft heads. They only run attached to a full model
- * (`--model-draft`), never as the served model itself.
+ * (`--model-draft`), never as the served model itself. Google's Gemma 4
+ * drafters say `gemma4-assistant`.
  */
-const DRAFT_ARCHS = /draft|eagle|medusa|lookahead|speculative/i;
+const DRAFT_ARCHS = /draft|dflash|eagle|medusa|lookahead|speculative|-assistant$/i;
 
 /** Embedding encoders. Loadable (`--embedding`), but they answer /v1/embeddings, not chat. */
 const EMBEDDING_ARCHS = /bert|embed|bge|gte-?|roberta|xlm-?roberta|nomic|jina-?v\d/i;
@@ -751,6 +796,8 @@ export interface LocalModel {
    */
   lastLoadError?: string;
   layers?: number;
+  /** Multi-token-prediction layers in the GGUF (`<arch>.nextn_predict_layers`), counted in `layers`. */
+  mtpLayers?: number;
   kvHeads?: number;
   headDim?: number;
   maxContext?: number;

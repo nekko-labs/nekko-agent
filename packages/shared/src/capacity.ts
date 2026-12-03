@@ -43,6 +43,14 @@ export function engineKvDefault(backend: string | undefined = engineBackend): Kv
   return backend === 'cuda' ? 'f16' : ENGINE_KV_CACHE_DTYPE;
 }
 
+/**
+ * Whether the built-in engine attaches a stock model's DFlash2 drafter when a
+ * load names no draft: on CUDA only (`crates/nekko-engine/src/drafters.rs`).
+ */
+export function engineDraftsByDefault(backend: string | undefined = engineBackend): boolean {
+  return backend === 'cuda';
+}
+
 /** What we know about a model, normalized across runtimes. */
 export interface ModelFacts {
   id: string;
