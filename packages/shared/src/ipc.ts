@@ -37,6 +37,7 @@ import type { GuardrailRule } from './guardrails.js';
 import type { OAuthProvider, OAuthSessionInfo, OAuthStatus } from './oauth.js';
 import type { SubscriptionLimits } from './limits.js';
 import type { AppInfo, UpdateInfo } from './update.js';
+import type { BenchResultsResponse } from './benchmarks.js';
 
 /**
  * The arguments a window's `getSession(id, opts)` sends: the id alone (every
@@ -362,6 +363,8 @@ export const IpcChannels = {
 
   vaizerCatalog: 'vaizer:catalog',
   vaizerSkillMd: 'vaizer:skillMd',
+
+  benchResults: 'bench:results',
 
   skillSourcesList: 'skillSources:list',
   skillSourcesPreview: 'skillSources:preview',
@@ -1412,6 +1415,9 @@ export interface NekkoApi {
   /** Vaizer skills hub (optional integration): catalog + SKILL.md fetch. */
   vaizerCatalog(refresh?: boolean): Promise<import('./vaizer.js').VaizerCatalog>;
   vaizerSkillMd(slug: string): Promise<string | null>;
+
+  /** Benchmarks feed from nekko-bench (cached, with bundled snapshot fallback). */
+  benchResults(refresh?: boolean): Promise<BenchResultsResponse>;
   /**
    * Skills from GitHub. `listSkillSources` reads the cache unless `refresh`
    * (true = every shelf, a repo = that one); preview/fetch/search use the network.
