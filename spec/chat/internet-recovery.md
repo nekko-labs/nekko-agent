@@ -6,7 +6,7 @@ area: chat
 # Internet reachability and restoration recovery
 
 Status: implemented in the Rust daemon and shared renderer. Deterministic Rust/rendered tests and hidden isolated desktop/narrow fixtures pass. Physical Wi-Fi loss, native phone, Windows/Linux desktop and actual PNG visual signoff remain unverified.
-Tracking: [NR-1 #1163](https://github.com/nekko-labs/nekko-agent/issues/1163), [NR-2 #1164](https://github.com/nekko-labs/nekko-agent/issues/1164), [NR-3 #1179](https://github.com/nekko-labs/nekko-agent/issues/1179) (Claude Agent and agent app chats).
+Tracking: [NR-1 #1163](https://github.com/nekko-labs/nekko-agent/issues/1163), [NR-2 #1164](https://github.com/nekko-labs/nekko-agent/issues/1164), [NR-3 #1179](https://github.com/nekko-labs/nekko-agent/issues/1179) (Claude Agent and agent app chats, online tools).
 
 ## Execution-machine detection
 
@@ -24,7 +24,7 @@ On confirmed loss the model-call wrapper interrupts only the provider request. I
 
 Opt-in retries only the same model call from the last completed step, through the existing loop yield mechanism; it never creates a second turn, switches route or reruns a completed tool. A wait is bounded to 30 minutes. Stop interrupts it immediately. Settings/provider enablement, model-provider connection permission, chat existence/archive/privacy and unchanged session provider/model selections are checked before recovery and while waiting. Turning the setting off ends the wait. Enabling it after a default-off turn already ended never restarts that chat.
 
-The scope is native daemon model calls, including such calls inside delegated, workflow and training turns. Their owners are never independently restarted. Claude Agent and agent app (ACP) chats are covered differently (next section). Image generation, voice, tool-specific internet access and other background integrations do not use this model wrapper and are not covered by restoration recovery yet.
+The scope is native daemon model calls, including such calls inside delegated, workflow and training turns. Their owners are never independently restarted. Claude Agent and agent app (ACP) chats and the agent's online tools are covered differently (next sections). Other background integrations (connectors, MCP servers, sync) do not use this model wrapper and are not covered.
 
 ## Claude Agent and agent app chats
 
@@ -36,6 +36,15 @@ Claude Code makes its own requests to Anthropic and owns their retries, so Nekko
 - With Automatically resume after internet restoration on when the reply was cut off, the failure is marked `autoContinue` and the chat is continued once when the monitor sees the internet back (within 30 minutes), with a `resuming` notice. It is an unattended turn: on a Claude plan it needs the unattended-runs policy row (Anthropic's approval), else only Continue is offered. Dismiss, a new turn, Stop, archiving, Offline, incognito and turning the setting off all retire it. Settings says that Claude Agent and agent app chats get a new message.
 
 Agent apps over ACP (Codex CLI, OpenCode, Qwen Code and the rest of the catalog) are handled the same way: the turn registers with the monitor, an `error` the app ends the turn with while the probes confirm the loss becomes the connectivity interruption, Continue sends the same carry-on message instead of the prompt, and automatic resume needs the app's unattended rule (`gate_turn`: an app on a consumer plan is refused unless its provider allows unattended runs). Each app has its own retry behaviour, which was not measured: no agent app was installed where this was built. Nekko cannot see which model an app uses, so the Agent apps page has a **Local model** switch on each installed app that can run a chat: on, the app's provider is saved with `acpAgent.localModel: true` and its chats are left out of the monitor (no probes, no notices, no renamed failure), as a Nekko chat on a local model is. Off by default; only a literal `true` counts.
+
+## Online tools
+
+A tool's own request is not a model call, so it is never paused or held. When it fails without a reply (no connection, a timeout, a cut-off reply), the daemon asks whether this computer is offline: the monitor's confirmed state while it runs, otherwise one fresh probe of both endpoints. Only a confirmed loss changes the tool's answer, to "This computer lost its internet connection, so … did not complete. It was not retried; try again once the connection is back." Any other failure, or one with connections switched off in Settings, keeps the tool's own error.
+
+- `fetch_url`: no reply is said as the lost connection; an HTTP error or a page that is not text keeps its own message.
+- Cloud pictures and clip starts (OpenRouter, paid): never retried on their own, because the request may have arrived. The lost-connection answer adds that it may still be charged.
+- A finished cloud clip's download is already paid for, so a download lost to the connection waits for the internet (probing every five seconds) and runs again, within the hour the clip is waited for. Polling a clip's state already carries on through failures.
+- Voice transcription runs on this computer (Apple speech or the local server) and needs no internet.
 
 ## Notices and persistence
 
@@ -54,4 +63,5 @@ After default-off interruption, a bounded observer can report restoration for up
 - Metadata deduplication and checkpoint merge; no transcript pollution or incognito persistence; idle log status preserved.
 - Shared-renderer component/event tests and hidden isolated 1280/640px before/after captures with stub bridge, no real provider calls or user data.
 - Claude Agent and agent apps: a fake Claude Code and a fake ACP app in the daemon tests check that Continue on a connectivity interruption sends the carry-on message and any other Retry sends the prompt; unit tests cover the restoration hook and the auto-continue conditions. The ten-retry behaviour was observed against the real Claude Code with a local proxy that was stopped, never by disconnecting this computer.
+- Online tools: injected probes check that a failed request is said as a lost connection only when a probe confirms it, a confirmed outage needs no extra probe, and a paid-for download waits for the internet within its limit; `nekko-web` tests check that no reply is `Unreachable` and an unusable reply is `Failed`.
 - Not yet verified: physical network disconnect, Claude Agent recovery in the packaged app, packaged desktop/native device behavior and actual visual inspection of captured PNGs. No screenshots or logs from user sessions are used.
