@@ -1,0 +1,73 @@
+---
+title: "Phone composer: the desktop's panel, a create menu on +, and the suggested next message"
+area: phone
+---
+
+# Phone composer: the desktop's panel, a create menu on +, and the suggested next message (2026-12-03)
+
+**Status `[implemented 2026-12-03 on PR #3955's branch; Android compiled and JVM tests green on Windows; iPhone built and tested on macOS CI only; not yet on a physical phone]`.**
+
+Philip asked (2026-12-03), reviewing [#3955](https://github.com/nekko-labs/nekko-agent/pull/3955), for the new chat and the chat on iPhone and Android:
+
+- the composer gets a background like the desktop composer, with similar shadowing, not the old Android thin border ([#4025](https://github.com/nekko-labs/nekko-agent/issues/4025));
+- attached photos always sit above the message text ([#4026](https://github.com/nekko-labs/nekko-agent/issues/4026));
+- the **Do it here / In a subagent / Here uses more context** row goes; instead the message box shows a placeholder suggestion when there is one, as on the desktop ([#4027](https://github.com/nekko-labs/nekko-agent/issues/4027));
+- Android gets the iPhone's hide-keyboard button ([#4028](https://github.com/nekko-labs/nekko-agent/issues/4028));
+- Android's controls are as compact as the new iPhone composer, in the new chat and in a chat ([#4029](https://github.com/nekko-labs/nekko-agent/issues/4029));
+- the Chat / Image toggle goes; **+** offers what the desktop's create menu does: chat, photo, video and terminal ([#4030](https://github.com/nekko-labs/nekko-agent/issues/4030)).
+
+This supersedes the toggle in [phone composer matches the desktop's](phone-composer-matches-the-desktop.md) and the phones' half of [run here or in a subagent](../agents/run-here-or-in-a-subagent.md).
+
+## The panel
+
+The message box is one rounded panel (18 pt/dp corners) with a soft, diffuse shadow and no outline, like the desktop composer:
+
+- **New chat:** the desktop's clean-start glass: a translucent surface with a faint accent-tinted glow under it and a short contact shadow. With Reduce Transparency the panel is solid. Android keeps the glow on a solid surface: without the desktop's backdrop blur, a see-through box would show the shadow and the backdrop through the text.
+- **In a chat:** the solid surface with the desktop's float shadow.
+
+Colours come from the theme tokens, so every theme and both light and dark keep their contrast.
+
+## Order inside the box
+
+Top to bottom: attached photos (and "Adding photos..."), the message, the action row (+, folder, mode; mic and Send at the right), and the details row (effort and model, the computer on a new chat, the context ring at the right). Photos are above the text everywhere: new chat, chat, image chat and the chat that runs on the phone.
+
+Android follows the iPhone's density: one action row and one details row, tight spacing, 48 dp targets with smaller glyphs, names shortened rather than wrapped.
+
+## + is the create menu
+
+**+** opens, first, the desktop's create rows ([`CreateMenu.tsx`](../../apps/desktop/src/renderer/components/CreateMenu.tsx)):
+
+| Row | In a new chat | In a chat |
+| --- | --- | --- |
+| Agent | The draft is a chat (the default) | Opens a new chat |
+| Photo | The draft becomes an image chat | Opens a new image chat |
+| Video | The draft becomes a video chat (`chatType: 'video'`, which phones could already create) | Opens a new video chat |
+| Terminal | Not offered yet (see below) | Opens this chat's terminals, as before |
+
+Then the attachments: photos, paste an image, saved prompts and skills. The kind that is on shows a check. Image and video chats run on a paired computer, not on the phone, as image chats did.
+
+**Terminal in a new chat is open.** A phone's terminals belong to a chat: the computer starts them in that chat's folder and the phone never names a path (`terminal:create`, `terminals:list` take a chat id). Before the chat exists there is nothing to open, so New chat's + has Agent, Photo and Video only. Offering it there needs a decision: start the chat first and open its terminal, or let a phone open a terminal in a saved folder with no chat (a new phone permission).
+
+## The suggested next message
+
+When a turn ends, the phone asks the computer for the model's likely next message (`chat:suggest`, the same side call the desktop makes). While the box is empty, that suggestion is the box's placeholder, with a small arrow at the end of the box that types it in. Nothing is sent until the person sends it. The suggestion belongs to the reply it was written for: a new turn, a send, or a different last message drops it. With no suggestion the usual placeholder shows.
+
+Not asked: offline, in an image chat, a saved chat, or a chat running on the phone. An older computer refuses the channel, and the phone then shows the usual placeholder.
+
+A typed message just sends in this chat; someone who wants a subagent says so in the message, as on the desktop.
+
+### Privacy and policy
+
+`chat:suggest` is a **read-class** phone channel: the phone may already read the whole transcript and send to the chat, and this returns text only. The phone names one chat id and nothing else; the computer passes only that id on, and sends back only `next` and up to four `options`, each cut to 600 UTF-16 units (`phoneSuggestionsView` in `phone-views.ts`, `suggestions` in the daemon's `phone_views.rs`). The side call runs on the chat's own provider, as on the desktop, so it spends that provider's tokens once per finished turn while the chat is open on the phone.
+
+## Hide the keyboard
+
+While the keyboard is up, both phones show a small hide-keyboard button just above it in the new chat and the chat (`composer.hideKeyboard` on Android, the existing floating button on iPhone).
+
+## Acceptance
+
+- Both phones, light and dark: the panel has the shadow and no outline; photos are above the text in the new chat and the chat.
+- No **Do it here / In a subagent** anywhere on the phones; an empty box after a reply shows the suggestion, the arrow types it in, and sending clears it.
+- No Chat / Image toggle; + lists Agent, Photo, Video, Terminal, then attachments, in the new chat and the chat.
+- Android: one action row and one details row on a 360 dp phone at 1.3 font scale; the hide-keyboard button shows only with the keyboard up.
+- The phone gate: `chat:suggest` is read-class, takes a chat id only, and returns text only (tests in `phone-suggest.test.ts` and `phone.rs`).

@@ -24,11 +24,17 @@ final class ComposerEvidenceTests: XCTestCase {
         let newChat = launch(["-uiTestNewChat", "-onThisIPhone", "NO"])
         XCTAssertTrue(newChat.textViews["newChat.prompt"].waitForExistence(timeout: 15))
         attach(newChat, "composer-new-chat")
-        let image = newChat.buttons["newChat.kind.image"]
-        if image.waitForExistence(timeout: 3) {
+        let add = newChat.buttons["newChat.add"]
+        if add.waitForExistence(timeout: 3) {
             XCTAssertTrue(newChat.buttons["newChat.folder"].exists)
-            image.tap()
-            XCTAssertTrue(image.isSelected)
+            add.tap()
+            let photo = newChat.buttons["newChat.kind.photo"]
+            XCTAssertTrue(photo.waitForExistence(timeout: 3))
+            photo.tap()
+            add.tap()
+            XCTAssertTrue(newChat.buttons["newChat.kind.photo"].waitForExistence(timeout: 3))
+            XCTAssertTrue(newChat.buttons["newChat.kind.photo"].isSelected)
+            newChat.buttons["newChat.kind.photo"].tap()
             attach(newChat, "composer-new-chat-image")
         }
     }
