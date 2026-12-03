@@ -55,6 +55,7 @@ import { useExpertMode, useShown } from '../simpleMode.js';
 import { forwardWheelToContent } from '../railWheel.js';
 import { AgentServerSection } from '../components/server/AgentServerSection.js';
 import { ChoiceList, SettingRow, SettingsLabel, SettingsSection } from '../components/SettingsSection.js';
+import { RowsSkeleton } from '../components/Skeleton.js';
 
 const SANDBOX_OPTS: Array<{ value: SandboxMode; label: string; desc: string }> = [
   {
@@ -1131,7 +1132,7 @@ function GitManagementSection({ settings, update }: { settings: AppSettings; upd
         </div>
         <p className="text-xs text-ink-faint">Every worktree of your projects' repositories. Removing one frees the folder: Git refuses if it has uncommitted changes, and its branch is deleted only once merged. Only chat worktrees are removed automatically.</p>
         <div className="-mx-3 mt-(--q-inline)">
-          {worktrees === null && <p className="px-3 text-xs text-ink-faint">Loading...</p>}
+          {worktrees === null && <RowsSkeleton label="Loading worktrees" rows={3} />}
           {worktrees?.length === 0 && <p className="px-3 text-xs text-ink-faint">No worktrees in your projects.</p>}
           {worktrees && <WorktreeGroups worktrees={worktrees} busy={busy} onRemove={(w) => void remove(w)} />}
         </div>

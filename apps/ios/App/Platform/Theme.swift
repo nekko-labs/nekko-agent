@@ -54,8 +54,8 @@ struct Palette {
             p = Palette(paper: Color(hex: 0xFBFBFD), surface: .white, surface2: Color(hex: 0xF2F2F7),
                         line: Color(hex: 0xE8E8EF), ink: Color(hex: 0x17171D), inkSoft: Color(hex: 0x52525E),
                         inkFaint: Color(hex: 0x5E5E6A), accent: Color(hex: a), onAccent: onAccent,
-                        success: Color(hex: 0x226F49), danger: Color(hex: 0xB23A2D), warning: Color(hex: 0x8A5A0C),
-                        attention: Color(hex: 0xA84C0A), info: Color(hex: 0x1F6680), neutral: Color(hex: 0x8A8F98),
+                        success: Color(hex: 0x226F49), danger: Color(hex: 0xAF392C), warning: Color(hex: 0x87580C),
+                        attention: Color(hex: 0xA0490A), info: Color(hex: 0x1F6680), neutral: Color(hex: 0x8A8F98),
                         userBubble: Color(hex: a), userInk: onAccent, code: Color(hex: 0xF2F2F7))
         }
         // A preset's surfaces only fit the mode it was drawn for.

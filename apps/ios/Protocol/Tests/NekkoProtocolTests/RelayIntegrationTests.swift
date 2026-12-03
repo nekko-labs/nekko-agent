@@ -181,11 +181,21 @@ final class RelayIntegrationTests: XCTestCase {
         print("itest: question answered from the phone (\(q.questions.count) question)")
 
         // 2c. The agent writes a file; the phone reads the change, read only.
+        // The chat has no folder picked, so the write asks first and the phone approves it.
         let createdW = try await c.call(Channels.sessionCreate)
         let sw = try XCTUnwrap(Session.from(createdW))
         let markW = r.lock.sync { r.events.count }
-        _ = try await c.call(Channels.chatSend, [sendOptions(sessionId: sw.id, providerId: "fake", modelId: "fake-model", text: "write a note")], timeout: 60)
+        let sendW = Task { try? await c.call(Channels.chatSend, [sendOptions(sessionId: sw.id, providerId: "fake", modelId: "fake-model", text: "write a note")], timeout: 60) }
+        var folderApproval: Approval?
+        await waitFor(30, "folder approval") {
+            folderApproval = self.events(r, session: sw.id, from: markW).lazy.compactMap { if case .approvalRequired(_, let a) = $0 { return a } else { return nil } }.first
+            return folderApproval != nil
+        }
+        let fa = try XCTUnwrap(folderApproval)
+        XCTAssertEqual(fa.call.name, "write_file")
+        _ = try await c.call(Channels.toolApprove, [.string(sw.id), .string(fa.call.id), true])
         await waitFor(60, "turn end after the write") { self.events(r, session: sw.id, from: markW).contains(where: \.endsTurn) }
+        _ = await sendW.value
         let rawPc = try await c.call(Channels.settingsGet)
         XCTAssertTrue(PcSettings.from(rawPc).phoneChanges)
         let rawChanges = try await c.call(Channels.changesList, [.string(sw.id)])

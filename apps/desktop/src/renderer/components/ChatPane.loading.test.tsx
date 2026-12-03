@@ -1,0 +1,80 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import React, { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import type { Session } from '@nekko-agent/shared';
+import { useStore } from '../store.js';
+import { __resetSessionCache, putCachedSession } from '../sessionCache.js';
+import { ChatPane } from './ChatPane.js';
+import { __resetLiveRuns } from '../liveRuns.js';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+// jsdom has no layout: stand-ins for what the pane measures with.
+class Observer { observe() {} unobserve() {} disconnect() {} }
+vi.stubGlobal('ResizeObserver', Observer);
+vi.stubGlobal('IntersectionObserver', Observer);
+window.matchMedia ??= ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })) as never;
+(SVGElement.prototype as unknown as Record<string, unknown>).pauseAnimations ??= () => {};
+(SVGElement.prototype as unknown as Record<string, unknown>).unpauseAnimations ??= () => {};
+(SVGElement.prototype as unknown as Record<string, unknown>).getCurrentTime ??= () => 0;
+(SVGElement.prototype as unknown as Record<string, unknown>).setCurrentTime ??= () => {};
+Element.prototype.scrollTo ??= () => {};
+Element.prototype.scrollIntoView ??= () => {};
+// jsdom has no canvas: the skeleton's pixels have nothing to draw on.
+HTMLCanvasElement.prototype.getContext = (() => null) as never;
+
+const session = (): Session => ({
+  id: 'chat-1', title: 'Chat', createdAt: 0, updatedAt: 1, providerId: 'p', modelId: 'm',
+  messages: [{ id: 'u1', role: 'user', content: 'hi', createdAt: 0 }, { id: 'a1', role: 'assistant', content: 'hello there', createdAt: 0 }],
+}) as Session;
+
+let root: Root | undefined;
+let host: HTMLDivElement;
+afterEach(() => { act(() => root?.unmount()); root = undefined; __resetSessionCache(); __resetLiveRuns(); });
+
+/** Mount a pane whose transcript arrives when `answer` is called. */
+async function mountPane() {
+  let answer: (s: Session | null) => void = () => {};
+  const bridge = new Proxy({
+    getSession: () => new Promise<Session | null>((resolve) => { answer = resolve; }),
+    onAgentEvent: () => () => {},
+    onRunOrphaned: () => () => {},
+    listSessionSummaries: async () => [],
+    listAgentWatches: async () => [],
+    getGitStatus: async () => ({ repo: false }),
+  } as Record<string, unknown>, { get: (t, k: string) => (k in t ? t[k] : (k.startsWith('on') ? () => () => {} : async () => null)) });
+  (window as unknown as { nekko: unknown }).nekko = bridge;
+  useStore.setState({ providers: [{ id: 'p', name: 'Local', kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:1', enabled: true }] as never, models: [{ id: 'm', name: 'm', providerId: 'p' }] as never, sessions: [] });
+  host = document.createElement('div');
+  root = createRoot(host);
+  await act(async () => { root!.render(<ChatPane sessionId="chat-1" />); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+  const settle = (s: Session | null) => act(async () => { answer(s); await new Promise((r) => setTimeout(r, 50)); });
+  return { settle };
+}
+
+const skeleton = () => host.querySelector('[aria-label="Loading this chat"]');
+
+describe('a chat loading its messages', () => {
+  it('shows a transcript skeleton until the messages arrive, then the messages', async () => {
+    const { settle } = await mountPane();
+    expect(skeleton()).not.toBeNull();
+    expect(host.textContent).not.toContain('hello there');
+    await settle(session());
+    expect(skeleton()).toBeNull();
+    expect(host.textContent).toContain('hello there');
+  });
+
+  it('paints a cached chat at once, with no skeleton', async () => {
+    putCachedSession(session());
+    await mountPane();
+    expect(skeleton()).toBeNull();
+    expect(host.textContent).toContain('hello there');
+  });
+
+  it('drops the skeleton when the host no longer has the chat', async () => {
+    const { settle } = await mountPane();
+    await settle(null);
+    expect(skeleton()).toBeNull();
+  });
+});

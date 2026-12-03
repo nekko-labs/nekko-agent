@@ -204,7 +204,7 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
             {step === 'welcome' && (
               <>
                 <h1 id="cw-title">Your way, on every device</h1>
-                <p className="cloud-lede">Your profile, computers, fleet and settings follow you to every device, end-to-end encrypted.</p>
+                <p className="cloud-lede">Your profile, computers, fleet and settings follow you to every device.</p>
                 <div className="cw-stagger mt-(--q-group) flex flex-col gap-2">
                   <button className="btn btn-primary w-full" onClick={() => { setIntent('create'); go('account'); }} data-testid="cw-create">Create your account</button>
                   <button className="btn btn-ghost w-full text-ink-soft! text-xs!" onClick={() => { setIntent('signin'); go('account'); }} data-testid="cw-have-account">I already have an account</button>
@@ -291,10 +291,10 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
                 <ul className="cw-rows" data-testid="cw-done">
                   <DoneRow ok={!testPro} title={status?.account?.email ?? ''}
                     detail={testPro ? `${planLabel(status?.account?.plan)} · the Pro checkout was a test` : planLabel(status?.account?.plan)} />
-                  {syncOn ? <DoneRow ok title="Sync is on" detail={keyConfirmed || status?.sync.recoveryConfirmed ? 'Recovery key saved' : 'Confirm your recovery key in Settings > Sync'} />
-                    : sync?.state === 'join' ? <DoneRow title="Finish adding this computer" detail="In Settings > Sync" />
+                  {syncOn ? <DoneRow ok title="Sync is on" detail={keyConfirmed || status?.sync.recoveryConfirmed ? 'Recovery key saved' : 'Confirm your recovery key in Settings > Nekko Cloud'} />
+                    : sync?.state === 'join' ? <DoneRow title="Finish adding this computer" detail="In Settings > Nekko Cloud" />
                       : !canSync ? <DoneRow title="Sync is waiting for Pro" detail="Your chats stay on this computer" />
-                        : <DoneRow title="Sync is off" detail="Turn it on in Settings > Sync" />}
+                        : <DoneRow title="Sync is off" detail="Turn it on in Settings > Nekko Cloud" />}
                   <DoneRow title="Add your iPhone" detail="Sign in on it with the same account" />
                 </ul>
                 <button className="btn btn-primary mt-(--q-group) w-full" onClick={onClose} data-testid="cw-finish">Start using Nekko Agent</button>

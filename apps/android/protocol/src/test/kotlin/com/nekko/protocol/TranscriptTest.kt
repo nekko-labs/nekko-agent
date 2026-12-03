@@ -76,6 +76,31 @@ class TranscriptTest {
         assertTrue(t.blocks.last() is Block.Tool)
     }
 
+    @Test fun `a claude code compaction holds the status until it ends and keeps a failure's reason`() {
+        val running = AgentEvent.ClaudeCodeCompacting("s", CompactingState.RUNNING, null)
+        // Before the first call it opens the live run.
+        var t = Transcript.apply(LiveTurn(), running)
+        assertTrue(t.running)
+        assertTrue(t.compacting)
+        assertEquals(mapOf("s" to Activity.RUNNING), ActivityTracker.next(emptyMap(), running))
+        t = Transcript.apply(t, AgentEvent.ClaudeCodeCompacting("s", CompactingState.DONE, null))
+        assertFalse(t.compacting)
+        assertNull(t.compactionError)
+        assertTrue("the turn carries on after the compaction", t.running)
+
+        t = Transcript.apply(Transcript.apply(t, running), AgentEvent.ClaudeCodeCompacting("s", CompactingState.FAILED, "Too long"))
+        assertFalse(t.compacting)
+        assertEquals("Too long", t.compactionError)
+        assertEquals(
+            "Claude Code could not compact the conversation.",
+            Transcript.apply(LiveTurn(), AgentEvent.ClaudeCodeCompacting("s", CompactingState.FAILED, null)).compactionError,
+        )
+        // The end of the turn ends a compaction that never reported its end.
+        t = Transcript.apply(t, running)
+        assertFalse(Transcript.apply(t, AgentEvent.Done("s", null)).compacting)
+        assertFalse(Transcript.apply(t, AgentEvent.Error("s", "Stopped")).compacting)
+    }
+
     @Test fun `merge appends the overlay when the prompt is not saved yet`() {
         val saved = listOf(Block.User("u1", "old"), Block.Assistant("a1", "old reply"))
         val live = listOf(Block.User("p", "new"), Block.Assistant("l", "streaming", streaming = true))

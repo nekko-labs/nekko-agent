@@ -47,6 +47,7 @@ import { useShown } from '../simpleMode.js';
 import { moveChatsToProfile, profilesEnabled, profilesOf } from '../profiles.js';
 import { ProfileMark } from '../components/profiles/ProfileMark.js';
 import { ProjectGlyph } from '../components/ProjectAvatar.js';
+import { RowsSkeleton } from '../components/Skeleton.js';
 import {
   AGENT_PANEL_SHOWS, DATE_GROUPS, activityAt, DRAFT_GROUP, NEEDS_INPUT_GROUP, STATUS_GROUPS, canReorder, compareCards, dateGroupOf, groupActivityOf, readAgentPanelShows, readAgentPanelView, saveAgentPanelShows, saveAgentPanelView, statusGroupOf, statusWithSubagents, wakeSourcesOf,
   type AgentPanelShows, type AgentPanelView, type SortableCard,
@@ -296,6 +297,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   const anchor = useRef<string | null>(null);
   const [menu, setMenu] = useState<{x: number; y: number; ids: string[]; model?: boolean; group?: boolean; profile?: boolean} | null>(null);
   const profileSettings = useStore((s) => s.settings);
+  const sessionsLoaded = useStore((s) => s.sessionsLoaded);
   const profileChoices = profilesEnabled(profileSettings) ? profilesOf(profileSettings) : [];
   // Archived rows select on their own: their menu (Restore, Delete forever) is
   // not the active rows' menu, so the two selections never mix.
@@ -1356,9 +1358,9 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
         onDragOver={(e) => { if (isAgentDrag(e) && !e.defaultPrevented) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; } }}
         onDrop={(e) => { if (!isAgentDrag(e)) return; e.preventDefault(); endDrag(); endAgentDrag(); }}
       >
-        {shows !== 'files' && shownGroups.length === 0 && (
-          <p className="px-3 py-2 text-xs text-ink-faint" data-agent-panel-empty>{SHOWS_EMPTY[shows]}</p>
-        )}
+        {shows !== 'files' && shownGroups.length === 0 && (sessionsLoaded || shows === 'terminals'
+          ? <p className="px-3 py-2 text-xs text-ink-faint" data-agent-panel-empty>{SHOWS_EMPTY[shows]}</p>
+          : <RowsSkeleton label="Loading your chats" rows={6} />)}
         {shows === 'files' && <SidebarFileBrowser folders={localFolders} openFiles={openFiles} activeFile={activeFile} onOpenFile={openFile} />}
         {emptyGroups.map((group) => {
           const drop = chatGroupDrop(group);

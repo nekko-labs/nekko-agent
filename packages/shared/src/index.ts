@@ -23,6 +23,7 @@ export * from './media-support.js';
 export * from './trim.js';
 export * from './capacity.js';
 export * from './run_options.js';
+export * from './benchmarks.js';
 export * from './readiness.js';
 export * from './recommendations.js';
 export * from './runtimes.js';
@@ -118,4 +119,3 @@ export * from './agent-apps.js';
 export * from './app-config.js';
 
 export * from './support.js';
-export * from './benchmarks.js';

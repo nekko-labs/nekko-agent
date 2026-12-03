@@ -525,6 +525,9 @@ pub fn screen(channel: &str, args: &[Value]) -> Result<Screened, Denied> {
             }
             setting_value("defaultWorkspaceIds", &args[1])?;
         }
+        // Decision 0136: the connected account's repositories, and cloning one onto this computer.
+        "repos:list" => crate::phone_repos::screen_list(args).map_err(|(code, what)| denied(code, what))?,
+        "repos:clone" => crate::phone_repos::screen_clone(args).map_err(|(code, what)| denied(code, what))?,
         "workspace:addByPath" | "workspace:remove" => {
             let what = if channel == "workspace:addByPath" { "folder path" } else { "workspace id" };
             if arg(0).as_str().is_none_or(|s| s.trim().is_empty() || s.contains('\0')) {

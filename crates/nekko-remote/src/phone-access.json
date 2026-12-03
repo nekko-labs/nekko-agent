@@ -51,6 +51,35 @@
    "height"
   ]
  },
+ "repo": {
+  "providers": [
+   "github",
+   "gitlab"
+  ],
+  "keys": [
+   "cloneUrl",
+   "defaultBranch",
+   "description",
+   "fullName",
+   "id",
+   "private",
+   "provider",
+   "updatedAt",
+   "webUrl"
+  ],
+  "textKeys": [
+   "defaultBranch",
+   "description",
+   "id",
+   "updatedAt",
+   "webUrl"
+  ],
+  "queryChars": 200,
+  "fullNameChars": 256,
+  "urlChars": 2048,
+  "textChars": 2048,
+  "sessionIdChars": 128
+ },
  "channels": [
   "service:status",
   "service:updateState",
@@ -119,6 +148,8 @@
   "providers:sealKey",
   "providers:setEnabled",
   "remote:stop",
+  "repos:clone",
+  "repos:list",
   "security:challenge",
   "session:cancelWatch",
   "session:create",
@@ -236,6 +267,7 @@
   "privacy:preview",
   "providers:list",
   "providers:sealKey",
+  "repos:list",
   "session:get",
   "session:photo",
   "session:watches",
@@ -283,6 +315,7 @@
   "session:setSupportingWorkspaces",
   "workspace:addByPath",
   "workspace:remove",
+  "repos:clone",
   "providers:saveSealed",
   "providers:setEnabled",
   "git:commit",
@@ -816,7 +849,8 @@
    "terminal:create",
    "terminal:open",
    "terminal:signal",
-   "workspace:addByPath"
+   "workspace:addByPath",
+   "repos:clone"
   ],
   "read": [
    "agent:replay",

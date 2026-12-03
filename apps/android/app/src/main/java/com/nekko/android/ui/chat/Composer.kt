@@ -87,6 +87,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.filled.AddComment
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.ui.res.painterResource
 import androidx.compose.material.icons.filled.AttachFile
@@ -151,6 +152,8 @@ fun Composer(
     onNewAgent: (() -> Unit)? = null,
     /** **+** → Terminal: the chat's terminals; null leaves it out. */
     onTerminal: (() -> Unit)? = null,
+    /** Add a repository to this chat's environment (#2415), as the desktop's + › Repository. */
+    onAddRepository: (() -> Unit)? = null,
     /** The skill armed in the saved draft, by name. */
     initialSkillName: String? = null,
     /** What the box holds changed (text, armed skill's name): the chat keeps it as its draft. */
@@ -386,6 +389,7 @@ fun Composer(
                                 onDismiss = { plusOpen = false },
                                 onNewAgent = onNewAgent?.let { go -> { plusOpen = false; go() } },
                                 onTerminal = onTerminal?.let { go -> { plusOpen = false; go() } },
+                                onAddRepository = onAddRepository?.let { go -> { plusOpen = false; go() } },
                                 onDictate = mic?.let { m -> { plusOpen = false; m.onTap(dictated) } },
                                 attach = attach,
                                 onPicked = { plusOpen = false; attach?.clearError?.invoke() },
@@ -654,6 +658,7 @@ private fun PlusMenu(
     onDismiss: () -> Unit,
     onNewAgent: (() -> Unit)?,
     onTerminal: (() -> Unit)?,
+    onAddRepository: (() -> Unit)?,
     onDictate: (() -> Unit)?,
     attach: AttachUi?,
     onPicked: () -> Unit,
@@ -684,7 +689,15 @@ private fun PlusMenu(
                 modifier = Modifier.testTag("composer.terminal"),
             )
         }
-        if ((onNewAgent != null || onTerminal != null) && (onDictate != null || attach != null)) HorizontalDivider(color = p.line)
+        if (onAddRepository != null) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.repos_add), color = p.ink) },
+                leadingIcon = { Icon(Icons.Outlined.AccountTree, contentDescription = null, tint = p.inkSoft) },
+                onClick = onAddRepository,
+                modifier = Modifier.testTag("composer.addRepository"),
+            )
+        }
+        if ((onNewAgent != null || onTerminal != null || onAddRepository != null) && (onDictate != null || attach != null)) HorizontalDivider(color = p.line)
         if (onDictate != null) {
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.chat_dictate), color = p.ink) },
@@ -713,7 +726,7 @@ private fun PlusMenu(
             }
         }
         if (prompts.isNotEmpty()) {
-            if (onNewAgent != null || onTerminal != null || onDictate != null || attach != null) HorizontalDivider(color = p.line)
+            if (onNewAgent != null || onTerminal != null || onAddRepository != null || onDictate != null || attach != null) HorizontalDivider(color = p.line)
             prompts.forEach { pr ->
                 DropdownMenuItem(
                     text = { Text("/${pr.name}", color = p.ink) },

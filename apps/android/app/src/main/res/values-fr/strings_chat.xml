@@ -233,6 +233,8 @@
     <string name="chat_card_failed">Échec</string>
     <string name="chat_card_writing">Écrit…</string>
     <string name="chat_card_thinking">Réflexion…</string>
+    <string name="chat_compacting">Compactage du contexte</string>
+    <string name="chat_compaction_failed">Échec du compactage : %1$s</string>
     <string name="chat_card_more">+%1$d autres</string>
     <string name="chat_card_allow">Autoriser</string>
     <string name="chat_card_stop">Arrêter</string>

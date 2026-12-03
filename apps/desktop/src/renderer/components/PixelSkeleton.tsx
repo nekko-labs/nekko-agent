@@ -97,7 +97,8 @@ export function PixelSkeleton({ className, style, label }: { className?: string;
     return () => { cancelAnimationFrame(raf); ro?.disconnect(); };
   }, []);
   return (
-    <span ref={host} className={`pixel-skeleton ${className ?? ''}`} style={style} role="status" aria-label={label}>
+    // Without a label it is one piece of a larger skeleton that announces itself once (Skeleton.tsx).
+    <span ref={host} className={`pixel-skeleton ${className ?? ''}`} style={style} role={label ? 'status' : undefined} aria-label={label} aria-hidden={label ? undefined : true}>
       <canvas ref={canvas} aria-hidden="true" />
     </span>
   );

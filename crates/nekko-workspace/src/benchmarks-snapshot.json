@@ -1,7 +1,7 @@
 {
   "schema": "nekko-bench/results/1",
-  "generatedAt": "2026-12-03T01:47:47Z",
-  "commit": "44ce43f50fd6b936519e71a6ed1401fe8ff78068",
+  "generatedAt": "2026-12-03T06:47:46Z",
+  "commit": "0e7fb5579822d5416215a29a93fff3f5ff955643",
   "models": {
     "qwen3.8-27b": {
       "name": "Qwen3.8-27B",
@@ -97,7 +97,7 @@
       "combo": "qwen3.8-27b/llama/none",
       "hardware": {
         "gpu": "NVIDIA GeForce RTX 5090",
-        "class": "rtx-5090",
+        "class": "nvidia-rtx-5090",
         "vramGb": 32,
         "os": "windows"
       },
@@ -116,7 +116,7 @@
       "combo": "qwen3.8-27b/llama/none",
       "hardware": {
         "gpu": "NVIDIA GeForce RTX 5090",
-        "class": "rtx-5090",
+        "class": "nvidia-rtx-5090",
         "vramGb": 32,
         "os": "windows"
       },
@@ -135,7 +135,7 @@
       "combo": "qwen3.8-27b/llama/mtp",
       "hardware": {
         "gpu": "NVIDIA GeForce RTX 5090",
-        "class": "rtx-5090",
+        "class": "nvidia-rtx-5090",
         "vramGb": 32,
         "os": "windows"
       },
@@ -154,7 +154,7 @@
       "combo": "qwen3.8-27b/llama/mtp",
       "hardware": {
         "gpu": "NVIDIA GeForce RTX 5090",
-        "class": "rtx-5090",
+        "class": "nvidia-rtx-5090",
         "vramGb": 32,
         "os": "windows"
       },
@@ -173,7 +173,7 @@
       "combo": "qwen3.8-27b/llama/dflash2",
       "hardware": {
         "gpu": "NVIDIA GeForce RTX 5090",
-        "class": "rtx-5090",
+        "class": "nvidia-rtx-5090",
         "vramGb": 32,
         "os": "windows"
       },
@@ -192,7 +192,7 @@
       "combo": "qwen3.8-27b/llama/dflash2",
       "hardware": {
         "gpu": "NVIDIA GeForce RTX 5090",
-        "class": "rtx-5090",
+        "class": "nvidia-rtx-5090",
         "vramGb": 32,
         "os": "windows"
       },
@@ -211,7 +211,7 @@
       "combo": "qwen3.8-27b/basalt/pack",
       "hardware": {
         "gpu": "NVIDIA GeForce RTX 5090",
-        "class": "rtx-5090",
+        "class": "nvidia-rtx-5090",
         "vramGb": 32,
         "os": "windows"
       },
@@ -230,7 +230,7 @@
       "combo": "qwen3.8-27b/basalt/pack",
       "hardware": {
         "gpu": "NVIDIA GeForce RTX 5090",
-        "class": "rtx-5090",
+        "class": "nvidia-rtx-5090",
         "vramGb": 32,
         "os": "windows"
       },
@@ -249,7 +249,7 @@
       "combo": "qwen3.8-27b/flyx/mtp",
       "hardware": {
         "gpu": "NVIDIA GeForce RTX 5090",
-        "class": "rtx-5090",
+        "class": "nvidia-rtx-5090",
         "vramGb": 32,
         "os": "windows"
       },
@@ -269,7 +269,7 @@
       "combo": "qwen3.8-27b/flyx/mtp",
       "hardware": {
         "gpu": "NVIDIA GeForce RTX 5090",
-        "class": "rtx-5090",
+        "class": "nvidia-rtx-5090",
         "vramGb": 32,
         "os": "windows"
       },
@@ -289,7 +289,7 @@
       "combo": "qwen3.8-27b/flyx/dflash2",
       "hardware": {
         "gpu": "NVIDIA GeForce RTX 5090",
-        "class": "rtx-5090",
+        "class": "nvidia-rtx-5090",
         "vramGb": 32,
         "os": "windows"
       },
@@ -309,7 +309,7 @@
       "combo": "qwen3.8-27b/flyx/dflash2",
       "hardware": {
         "gpu": "NVIDIA GeForce RTX 5090",
-        "class": "rtx-5090",
+        "class": "nvidia-rtx-5090",
         "vramGb": 32,
         "os": "windows"
       },
@@ -329,7 +329,7 @@
       "combo": "qwen3.8-27b/flyx/dspine",
       "hardware": {
         "gpu": "NVIDIA GeForce RTX 5090",
-        "class": "rtx-5090",
+        "class": "nvidia-rtx-5090",
         "vramGb": 32,
         "os": "windows"
       },
@@ -349,7 +349,7 @@
       "combo": "qwen3.8-27b/flyx/dspine",
       "hardware": {
         "gpu": "NVIDIA GeForce RTX 5090",
-        "class": "rtx-5090",
+        "class": "nvidia-rtx-5090",
         "vramGb": 32,
         "os": "windows"
       },
@@ -369,7 +369,7 @@
       "combo": "qwen3.8-27b/llama/none",
       "hardware": {
         "gpu": "NVIDIA GeForce RTX 5090",
-        "class": "rtx-5090",
+        "class": "nvidia-rtx-5090",
         "vramGb": 32,
         "os": "windows"
       },
@@ -388,7 +388,7 @@
       "combo": "qwen3.8-27b/llama/mtp",
       "hardware": {
         "gpu": "NVIDIA GeForce RTX 5090",
-        "class": "rtx-5090",
+        "class": "nvidia-rtx-5090",
         "vramGb": 32,
         "os": "windows"
       },
@@ -407,7 +407,7 @@
       "combo": "qwen3.8-27b/llama/dflash2",
       "hardware": {
         "gpu": "NVIDIA GeForce RTX 5090",
-        "class": "rtx-5090",
+        "class": "nvidia-rtx-5090",
         "vramGb": 32,
         "os": "windows"
       },
@@ -426,7 +426,7 @@
       "combo": "qwen3.8-27b/basalt/pack",
       "hardware": {
         "gpu": "NVIDIA GeForce RTX 5090",
-        "class": "rtx-5090",
+        "class": "nvidia-rtx-5090",
         "vramGb": 32,
         "os": "windows"
       },
@@ -445,7 +445,7 @@
       "combo": "qwen3.8-27b/flyx/mtp",
       "hardware": {
         "gpu": "NVIDIA GeForce RTX 5090",
-        "class": "rtx-5090",
+        "class": "nvidia-rtx-5090",
         "vramGb": 32,
         "os": "windows"
       },
@@ -465,7 +465,7 @@
       "combo": "qwen3.8-27b/flyx/dflash2",
       "hardware": {
         "gpu": "NVIDIA GeForce RTX 5090",
-        "class": "rtx-5090",
+        "class": "nvidia-rtx-5090",
         "vramGb": 32,
         "os": "windows"
       },
@@ -485,7 +485,7 @@
       "combo": "qwen3.8-27b/flyx/dspine",
       "hardware": {
         "gpu": "NVIDIA GeForce RTX 5090",
-        "class": "rtx-5090",
+        "class": "nvidia-rtx-5090",
         "vramGb": 32,
         "os": "windows"
       },
@@ -505,7 +505,7 @@
       "combo": "qwen3.8-27b/llama/mtp",
       "hardware": {
         "gpu": "NVIDIA GeForce RTX 5090",
-        "class": "rtx-5090",
+        "class": "nvidia-rtx-5090",
         "vramGb": 32,
         "os": "windows"
       },
@@ -524,7 +524,7 @@
       "combo": "qwen3.8-27b/flyx/dspine",
       "hardware": {
         "gpu": "NVIDIA GeForce RTX 5090",
-        "class": "rtx-5090",
+        "class": "nvidia-rtx-5090",
         "vramGb": 32,
         "os": "windows"
       },
