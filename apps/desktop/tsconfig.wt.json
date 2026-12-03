@@ -1,1 +1,0 @@
-{ "extends": "./tsconfig.json", "compilerOptions": { "paths": { "@nekko-agent/shared": ["../../packages/shared/src/index.ts"] } } }
