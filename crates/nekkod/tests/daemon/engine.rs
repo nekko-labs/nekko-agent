@@ -496,7 +496,7 @@ async fn status_lists_the_engines_and_keeps_the_chosen_one() {
     let rows = s["engines"].as_array().unwrap();
     let mut ids: Vec<&str> = rows.iter().map(|r| r["id"].as_str().unwrap()).collect();
     ids.sort_unstable();
-    assert_eq!(ids, ["airllm", "basalt", "llama", "mlx", "omlx", "squid5090"], "{s}");
+    assert_eq!(ids, ["airllm", "basalt", "flyx", "llama", "mlx", "omlx", "squid5090"], "{s}");
     let row = |id: &str| rows.iter().find(|r| r["id"] == id).unwrap();
     assert_eq!(
         (row("llama")["state"].clone(), row("llama")["installed"].clone(), row("llama")["source"].clone()),

@@ -112,6 +112,7 @@ An engine is the program that runs a model. **Models > Local model server > Engi
 | Engine | Runs on | Runs |
 | --- | --- | --- |
 | llama.cpp | Every computer | Any GGUF model |
+| flyx | Windows or Linux with an NVIDIA RTX 30 series card or newer (driver 580 or newer) | GGUF models of the Qwen3.5, Qwen3.8, Qwen3, Qwen4Exp and Inkling 2 families; other GGUFs load on llama.cpp |
 | MLX | Apple Silicon Macs | MLX models |
 | oMLX | Apple Silicon Macs | MLX models, with batching and a prompt cache kept on disk |
 | Basalt | NVIDIA RTX 50 series cards | Its own model packs |
@@ -281,6 +282,16 @@ The head needs extra memory; benefit depends on how often the main model accepts
 **Measured GGUF behavior.** On a 64 GiB M1 Max with `b12556`, the draft raised aggregate decode from 12.10 to 19.59 tokens/s with **Full (f16)** cache, matching the target-only token IDs and text on all three short greedy prompts. With **Standard (q8_0)** cache, decode rose from 11.49 to 20.01 tokens/s, but the numbered-list reply differed from the target-only reply. Use Full (f16) to reproduce the parity check; neither result guarantees identical output on other prompts. This was a standalone server test, not a desktop or daemon test. See [the GGUF measurements](perf-history.md#follow-up-pinned-b12556-gguf-on-metal-3541-2026-11-27).
 
 **Measured MLX behavior.** On a 64 GiB M1 Max, the public stock 4-bit target streamed with both the full BF16 DFlash2 head and the [upstream-recommended](https://pypi.org/project/mlx-vlm/0.8.1/) 4-bit/group64 conversion. The converted head used 71.9% less disk space for its weights and accepted 233 of 380 proposed tokens. Across the three short prompts, it decoded at 4.306 tokens/s versus 4.340 for the full head and 12.890 and 16.950 for the two target-only runs. The heads agreed with each other, but neither matched target-only greedy text. Leave **Draft model** set to **None** for target-only speed and output on this setup. If experimenting with MLX DFlash2 to save weight storage, keep the converted folder named `Qwen3.8-27B-DFlash2` under a different parent from the full head. See [the conversion command and measurements](perf-history.md#follow-up-4-bitgroup64-mlx-dflash2-head-3541-2026-11-27).
+
+### Use DSpine with Qwen3.8-27B
+
+DSpine is a drafter from Tencent (`tencent/Qwen3.8-27B-DSpine-b16`, Apache-2.0, a folder of `config.json` and `model.safetensors`, about 4 GB) that runs on flyx. It guesses a block of tokens for the stock Qwen3.8-27B GGUF to check. On an RTX 5090 it is the fastest way we measured to run this model ([nekko-bench](https://github.com/nekko-labs/nekko-bench)).
+
+1. Install flyx (**Models › Local model server › Engines › flyx › Install**). It needs an RTX 30 series card or newer and driver 580 or newer.
+2. Download the Qwen3.8-27B GGUF and the DSpine folder (`config.json` and `model.safetensors`) from Hugging Face, and put the DSpine folder under a folder the engine scans, keeping its published name.
+3. Open the GGUF's load drawer, pick the DSpine folder under **Draft model**, and load. A load that carries the run option `qwen3.8-27b/flyx/dspine` does the same without the drawer.
+
+Nekko lists the DSpine folder as a draft, not a model, so it never appears as something to chat with. It attaches only when you ask for it and only to the model it was made for: a Qwen-family GGUF with the same number of blocks as the drafter's target (64 for Qwen3.8-27B). A mismatch is refused with the reason and nothing loads. With no drafter asked for, flyx runs on its own built-in default. Choosing **None** under **Draft model** returns to that default.
 
 **Google's Gemma 4 drafters.** Google publishes a small drafter for each Gemma 4 model (for example `mtp-gemma-4-E4B-it.gguf`, architecture `gemma4-assistant`). Put it in your models folder, open the Gemma 4 model's load drawer and choose it under **Draft model**. It runs only attached to that model. On an RTX 5090 it made Gemma 4 E4B about 45% faster on prose and 23% on chat. See [the measurements](perf-history.md#3897-googles-gemma-4-drafter-runs-as-mtp-instead-of-crashing-2026-12-02).
 

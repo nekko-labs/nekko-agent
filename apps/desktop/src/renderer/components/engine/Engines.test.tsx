@@ -15,6 +15,8 @@ const mac: EngineOption[] = [
   option('mlx', 'MLX', { labels: ['stable'], runtime: 'mlx', installed: true, version: 'mlx-lm 0.31.3', source: 'managed' }),
   off('omlx', 'oMLX', 'Not in this version of Nekko yet', 'planned'),
   off('basalt', 'Basalt', 'NVIDIA RTX 50 series only'),
+  off('airllm', 'AirLLM', 'Windows, Linux or Apple Silicon only'),
+  off('flyx', 'flyx', 'NVIDIA RTX 30 series or newer'),
   off('squid5090', 'squid5090', 'NVIDIA RTX 5090 only'),
 ];
 const build = { id: 'macos-arm64-metal', platform: 'darwin', arch: 'arm64', backend: 'metal', assetPattern: 'x', requires: 'An Apple Silicon Mac.' } as const;
@@ -26,8 +28,8 @@ const render = (engines: EngineOption[], diffusionInstall?: EngineInstall) =>
 describe('the Engines block', () => {
   it('lists every engine, the ones this machine cannot run last, with the reason in place of the description', () => {
     const rows = chat(mac);
-    expect(rows.map((r) => r.id)).toEqual(['llama', 'mlx', 'omlx', 'basalt', 'squid5090']);
-    expect(rows.filter((r) => r.disabled).map((r) => r.detail)).toEqual(['Not in this version of Nekko yet', 'NVIDIA RTX 50 series only', 'NVIDIA RTX 5090 only']);
+    expect(rows.map((r) => r.id)).toEqual(['llama', 'mlx', 'omlx', 'basalt', 'airllm', 'flyx', 'squid5090']);
+    expect(rows.filter((r) => r.disabled).map((r) => r.detail)).toEqual(['Not in this version of Nekko yet', 'NVIDIA RTX 50 series only', 'Windows, Linux or Apple Silicon only', 'NVIDIA RTX 30 series or newer', 'NVIDIA RTX 5090 only']);
     // Nothing to do on a row that cannot be picked.
     expect(rows.filter((r) => r.disabled).every((r) => r.action === null && !r.removable && !r.runtime)).toBe(true);
   });
@@ -56,6 +58,18 @@ describe('the Engines block', () => {
     // llama.cpp's own row is never the primary: the model server's install card below already is.
     const none = chat([option('llama', 'llama.cpp', { runtime: 'llama' }), option('mlx', 'MLX', { runtime: 'mlx' })]);
     expect(none.map((r) => [r.action, r.primary])).toEqual([['install', false], ['install', false]]);
+  });
+
+  it('offers flyx on an RTX machine: Install while missing, then Use and Uninstall', () => {
+    const llama = option('llama', 'llama.cpp', { runtime: 'llama', installed: true, version: 'b12532', source: 'managed', inUse: true });
+    const missing = chat([option('flyx', 'flyx', { labels: ['fastest'], runtime: 'flyx' }), llama]);
+    expect(missing[0]).toMatchObject({ id: 'flyx', runtime: 'flyx', action: 'install', primary: true, installed: false, removable: false });
+    const installed = chat([option('flyx', 'flyx', { labels: ['fastest'], runtime: 'flyx', installed: true, version: 'flyx 0.2.3', source: 'managed' }), llama]);
+    expect(installed[0]).toMatchObject({ action: 'use', primary: false, installed: true, removable: true, meta: 'flyx 0.2.3' });
+    // The row renders with its own Install button; the size comes from the install preview, never a number in the row.
+    const html = render([option('flyx', 'flyx', { runtime: 'flyx' }), llama]);
+    expect(html).toContain('data-engine="flyx"');
+    expect(html).toContain('Install');
   });
 
   it("never removes an engine that is the person's own install", () => {
