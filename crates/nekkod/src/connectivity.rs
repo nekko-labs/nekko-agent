@@ -1,5 +1,6 @@
 //! Internet reachability on the execution machine, not the paired browser.
-//! Probes run only for public-model turns (or their restoration observers).
+//! Probes run only for public-model turns (or their restoration observers),
+//! and once after an online tool's own request failed (`confirm_offline`).
 //! A provider's own failure never changes this state. Notices are metadata,
 //! not model messages; recovery holds the same model call, never a new turn.
 
@@ -15,6 +16,15 @@ use tokio::sync::watch;
 
 pub const LOST: &str = "Internet reachability lost. Saved progress is retained; select Continue after reconnecting.";
 pub use nekko_loop::INTERNET_PAUSED as PAUSED;
+
+/// What a tool answers when its request failed and the probes confirm this
+/// computer is offline. Tools are never retried on their own: a paid request
+/// may already have reached the provider, and the agent decides what's next.
+pub fn tool_lost(what: &str) -> String {
+    format!(
+        "This computer lost its internet connection, so {what} did not complete. It was not retried; try again once the connection is back."
+    )
+}
 const POLL: Duration = Duration::from_secs(5);
 /// The cadence once a connection is confirmed and the last probe passed. A
 /// loss is still caught within one interval, and the probes after a miss run
@@ -129,6 +139,34 @@ impl Connectivity {
     /// the internet came back (connectivity_resume.rs). Set once, at boot.
     pub fn on_restored(&self, f: Restored) {
         let _ = self.restored.set(f);
+    }
+
+    /// After a tool's own request failed in transport: is this computer
+    /// offline? The monitor's confirmed state while it runs, otherwise one
+    /// fresh probe (both endpoints). With connections switched off in
+    /// Settings the probe cannot run, so the answer is no: that failure is
+    /// the setting, not the internet.
+    pub async fn confirm_offline(&self) -> bool {
+        if self.is_offline() {
+            return true;
+        }
+        nekko_net::allowed("model-providers") && !(self.probe)().await
+    }
+
+    /// Wait, probing every few seconds, until the internet answers again or
+    /// `limit` passes. For work that is free to repeat (a download of
+    /// something already paid for), never for a paid request.
+    pub async fn wait_online(&self, limit: Duration) -> bool {
+        let started = tokio::time::Instant::now();
+        loop {
+            if nekko_net::allowed("model-providers") && (self.probe)().await {
+                return true;
+            }
+            if started.elapsed() + POLL > limit {
+                return false;
+            }
+            tokio::time::sleep(POLL).await;
+        }
     }
 
     pub async fn observe(self: &Arc<Self>, session: &str, cancel: Cancel, sink: Sink) -> Observation {
