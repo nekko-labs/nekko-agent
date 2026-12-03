@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { useStore } from '../src/renderer/store';
 import { CommandCenterView } from '../src/renderer/views/CommandCenterView';
 import { DEFAULT_WALL_STATE } from '../src/renderer/commandWall';
+import * as Running from '../src/renderer/components/RunningMonitor';
 import '../src/renderer/styles.css';
 
 // Synthetic records only. This fixture never connects to a host, daemon or engine.
@@ -25,11 +26,16 @@ const processes = (quiet: boolean) => ({
     window: { bytes: 1.7 * GB, cpu: 0.6, count: 5 },
     service: { bytes: 437 * MB, cpu: 0.2, count: 3, processes: [{ pid: 20, name: 'nekkod', bytes: 380 * MB, cpu: 0.2, root: false }, { pid: 21, name: 'Nekko Agent', bytes: 57 * MB, cpu: 0, root: false }] },
     groups: quiet ? [] : [
-      { owner: { kind: 'chat', sessionId: 'chat-a' }, app: 'Claude Code', bytes: 1.06 * GB, cpu: 11.4, count: 5, processes: [
+      { owner: { kind: 'chat', sessionId: 'chat-a' }, app: 'Claude Code', bytes: 1.46 * GB, cpu: 12.2, gpu: 2.4, count: 10, processes: [
         { pid: 34, name: 'esbuild', bytes: 688 * MB, cpu: 8.9, command: 'esbuild.exe --service=0.28.2 --ping', root: false },
-        { pid: 31, name: 'claude', bytes: 296 * MB, cpu: 1.8, command: 'claude -p --input-format stream-json --output-format stream-json', root: false },
+        { pid: 31, name: 'claude', bytes: 267 * MB, cpu: 1.8, command: 'claude -p --input-format stream-json --output-format stream-json', root: false },
+        { pid: 36, name: 'chrome', bytes: 214 * MB, cpu: 0.6, gpu: 2.4, root: false, browser: 35, command: 'chrome.exe --type=renderer' },
+        { pid: 35, name: 'chrome', bytes: 126 * MB, cpu: 0.2, root: false, browser: 35, command: 'C:\\Users\\me\\AppData\\Local\\ms-playwright\\chromium-1200\\chrome-win\\chrome.exe --headless --remote-debugging-pipe' },
         { pid: 33, name: 'node', bytes: 88 * MB, cpu: 0.7, command: 'node scripts/layout-evidence-integration.cjs', root: false },
+        { pid: 37, name: 'Nekko Agent', bytes: 18 * MB, cpu: 0, command: '"Nekko Agent.exe" apps/cli/app-dist/nekko.js mcp', root: false },
         { pid: 32, name: 'bash', bytes: 9 * MB, cpu: 0, root: false },
+        { pid: 38, name: 'bash', bytes: 6 * MB, cpu: 0, root: false },
+        { pid: 39, name: 'pwsh', bytes: 31 * MB, cpu: 0, root: false },
         { pid: 30, name: 'cmd', bytes: 4 * MB, cpu: 0, root: true },
       ] },
       { owner: { kind: 'chat', sessionId: 'chat-b' }, app: 'Codex', bytes: 412 * MB, cpu: 2.1, count: 2, processes: [
@@ -37,7 +43,7 @@ const processes = (quiet: boolean) => ({
         { pid: 60, name: 'codex', bytes: 172 * MB, cpu: 0.5, root: true },
       ] },
       { owner: { kind: 'chat', sessionId: 'chat-auto' }, bytes: 210 * MB, cpu: 3.2, count: 1, processes: [{ pid: 70, name: 'pytest', bytes: 210 * MB, cpu: 3.2, root: false }] },
-      { owner: { kind: 'model', modelId: 'qwen3-8b-q4' }, bytes: 5.6 * GB, cpu: 0.4, count: 1, processes: [{ pid: 40, name: 'llama-server', bytes: 5.6 * GB, cpu: 0.4, root: true }] },
+      { owner: { kind: 'model', modelId: 'qwen3-8b-q4' }, bytes: 5.6 * GB, cpu: 0.4, gpu: 38, count: 1, processes: [{ pid: 40, name: 'llama-server', bytes: 5.6 * GB, cpu: 0.4, gpu: 38, root: true }] },
       { owner: { kind: 'terminal', id: 't1', name: 'PowerShell' }, bytes: 42 * MB, cpu: 0, count: 2, processes: [] },
       { owner: { kind: 'connector', id: 'fs', name: 'Filesystem' }, bytes: 31 * MB, cpu: 0, count: 1, processes: [] },
     ],
@@ -70,6 +76,8 @@ function Fixture() {
     quiet = !!opts.quiet;
     stopped = [];
     localStorage.clear();
+    // Which Running lines are open is also held in memory (a base revision has no such state).
+    (Running as { resetRunningOpen?: () => void }).resetRunningOpen?.();
     // Both the old and the new keys: a base revision reads its own monitors, this one migrates them to Running.
     const dock = { ...DEFAULT_WALL_STATE.dock, show: true, simpleShow: true, side: 'right', monitorOrder: ['running', 'localModels', 'automations', 'hardware', 'utilization', 'budget'], monitors: { running: true, localModels: true, automations: true, hardware: true, utilization: false, budget: false } };
     useStore.setState({ view: 'command', providers: [provider], models: [], activeProviderId: null, sessions, terminals: [], workspaces: [], activeWorkspaceId: null, activeSessionId: null, activeProjectId: null, settings: { providers: [provider], workspaceFolders: [], workspaces: [], monitors: { cpu: true, memory: true, gpu: true, vram: true }, theme: 'dark', experimental: {}, agent: {}, ui: {}, favoriteModels: [], commandWall: { ...DEFAULT_WALL_STATE, zonesIntro: true, root: null, hero: null, autoAdd: false, watermark: Date.now(), dock } }, activeSkillBySession: {}, prsBySession: {}, installedSkillDefs: [], contextPanelOpen: false } as any);
