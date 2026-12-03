@@ -123,7 +123,7 @@ fun PairSuccessOverlay(computerName: String?, onDone: () -> Unit) {
             .testTag("pairSuccess"),
         contentAlignment = Alignment.Center,
     ) {
-        if (burst) ConfettiBurst(listOf(p.accent, p.success, p.warning, p.running, p.danger))
+        if (burst) ConfettiBurst(listOf(p.accent, p.success, p.warning, p.info, p.danger))
         Column(
             Modifier.widthIn(max = 520.dp).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,

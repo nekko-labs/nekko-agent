@@ -1045,7 +1045,49 @@ impl SessionStore {
     /// `setSessionOptions`.
     /// `setSessionOptions(id, patch)`: the options it names, and the
     /// execution mode only in an empty, idle chat (a sandbox chat always asks).
+    ///
+    /// Archiving a chat archives its sub-agents with it, at the same time, so
+    /// none of them is left behind as a chat of its own. Restoring it restores
+    /// the sub-agents archived with it, not one archived on its own before.
     pub fn set_options(&self, id: &str, patch: &Value) -> Result<Option<Value>, String> {
+        if patch.get("archivedAt").is_none() {
+            return self.set_own_options(id, patch);
+        }
+        let archived = |v: Option<&Value>| v.filter(|v| js::truthy(Some(v))).cloned();
+        let before = self.meta(id).and_then(|m| archived(m.get("archivedAt")));
+        let Some(saved) = self.set_own_options(id, patch)? else { return Ok(None) };
+        let after = archived(saved.get("archivedAt"));
+        let summaries = self.summaries();
+        let field = |kid: &str, key: &str| {
+            summaries
+                .iter()
+                .find(|s| s.get("id").and_then(Value::as_str) == Some(kid))
+                .and_then(|s| s.get(key))
+                .cloned()
+        };
+        // Parents come before their sub-agents here, so a restore only goes
+        // down through the ones that came back with this chat.
+        let mut restored = std::collections::HashSet::from([id.to_string()]);
+        for kid in crate::chat_and_descendants(id, &summaries).iter().skip(1) {
+            let theirs = archived(field(kid, "archivedAt").as_ref());
+            let next = match (&after, &theirs) {
+                (Some(at), None) => at.clone(),
+                (None, Some(t)) if before.as_ref() == Some(t) => {
+                    let parent = field(kid, "parentSessionId");
+                    if !parent.as_ref().and_then(Value::as_str).is_some_and(|p| restored.contains(p)) {
+                        continue;
+                    }
+                    restored.insert(kid.clone());
+                    Value::Null
+                }
+                _ => continue,
+            };
+            self.set_own_options(kid, &json!({ "archivedAt": next }))?;
+        }
+        Ok(Some(saved))
+    }
+
+    fn set_own_options(&self, id: &str, patch: &Value) -> Result<Option<Value>, String> {
         let patch = patch.as_object().cloned().unwrap_or_default();
         if let Some(m) = patch.get("executionMode")
             && !matches!(m.as_str(), Some("sandbox" | "worktree" | "unified"))
@@ -1511,6 +1553,41 @@ mod tests {
         assert_eq!(store.take_queued_text(&id).unwrap(), ["one", "two"]);
         assert_eq!(store.get(&id).unwrap()["queue"], json!([photo, "after the photo"]));
         assert!(store.take_queued_text(&id).unwrap().is_empty(), "the photo holds its place");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn archiving_a_chat_archives_its_sub_agents_and_restoring_brings_back_only_those() {
+        let dir = std::env::temp_dir().join(format!("nekko-archive-kids-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sessions")).unwrap();
+        let store = SessionStore::new(&dir);
+        let new = |parent: Option<&str>| {
+            store.create_with(None, parent, None, &json!({})).unwrap()["id"].as_str().unwrap().to_string()
+        };
+        let root = new(None);
+        let kid = new(Some(&root));
+        let grandkid = new(Some(&kid));
+        let alone = new(Some(&root));
+        let alones_kid = new(Some(&alone));
+        let other = new(None);
+        let at = |id: &str| store.meta(id).unwrap().get("archivedAt").cloned().unwrap_or(Value::Null);
+
+        // A sub-agent archived on its own first, with its own sub-agent.
+        store.set_options(&alone, &json!({ "archivedAt": 5 })).unwrap();
+        assert_eq!((at(&alone), at(&alones_kid)), (json!(5), json!(5)));
+
+        store.set_options(&root, &json!({ "archivedAt": 9 })).unwrap();
+        for id in [&root, &kid, &grandkid] {
+            assert_eq!(at(id), json!(9), "{id} goes with its parent");
+        }
+        assert_eq!((at(&alone), at(&alones_kid)), (json!(5), json!(5)), "already archived keeps its time");
+        assert_eq!(at(&other), Value::Null);
+
+        store.set_options(&root, &json!({ "archivedAt": null })).unwrap();
+        for id in [&root, &kid, &grandkid] {
+            assert_eq!(at(id), Value::Null, "{id} comes back with its parent");
+        }
+        assert_eq!((at(&alone), at(&alones_kid)), (json!(5), json!(5)), "archived on its own stays archived");
         std::fs::remove_dir_all(dir).ok();
     }
 

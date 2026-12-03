@@ -22,11 +22,12 @@ struct LiveStatusGlyph: View {
 extension LiveChatState {
     var tint: Color {
         switch self {
-        // Dark Nekko's state tokens (docs/design-system.md, Agent status); the card keeps a
-        // finished chat's check in success, its one "it worked" cue on the Lock Screen.
+        // Dusk's state tokens (docs/design-system.md, Agent status): watching is neutral, never
+        // a blue of its own; the card keeps a finished chat's check in success, its one
+        // "it worked" cue on the Lock Screen.
         case .needsYou: return BrandColor.attentionOnDark
         case .working: return BrandColor.successOnDark
-        case .watching: return BrandColor.inkFaintOnDark
+        case .watching: return BrandColor.neutralOnDark
         case .done: return BrandColor.successOnDark
         case .failed: return BrandColor.dangerOnDark
         }

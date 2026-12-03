@@ -25,9 +25,14 @@ struct ThemePreset: Identifiable {
 /// with the computer's accent when it sends one, and a preset's surfaces and ink.
 struct Palette {
     var paper, surface, surface2, line, ink, inkSoft, inkFaint, accent, onAccent: Color
-    var success, danger, warning, running, userBubble, userInk, code: Color
-    /// The desktop's `--info`, `--cat-guideline` and `--cat-index`, for the context breakdown's sources.
-    var info, catGuideline, catIndex: Color
+    /// State colours (docs/design-system.md): the desktop's `-text` values, which pass 4.5:1 as
+    /// words and so serve the phone's glyphs and words alike. `attention` is an agent waiting on
+    /// you, `info` is Petrol (notices, tips, "New", in flight but not yet working), `neutral` is
+    /// a quiet state (watching).
+    var success, danger, warning, attention, info, neutral: Color
+    var userBubble, userInk, code: Color
+    /// The desktop's `--cat-guideline` and `--cat-index`, for the context breakdown's sources.
+    var catGuideline, catIndex: Color
 
     static func make(dark: Bool, accent: UInt32?, preset: ThemePreset? = nil) -> Palette {
         let base = dark ? 0xC084B5 : 0x5A2352
@@ -39,20 +44,23 @@ struct Palette {
         let onAccent = contrast(a, 0xFFFFFF) >= contrast(a, 0x0C0C11) ? Color.white : Color(hex: 0x0C0C11)
         var p: Palette
         if dark {
-            p = Palette(paper: Color(hex: 0x0C0C11), surface: Color(hex: 0x16161C), surface2: Color(hex: 0x20202A),
-                        line: Color(hex: 0x26262F), ink: Color(hex: 0xECEAF3), inkSoft: Color(hex: 0xA3A1B0),
-                        inkFaint: Color(hex: 0x8E8E9B), accent: Color(hex: a), onAccent: onAccent,
-                        success: Color(hex: 0x4CC38A), danger: Color(hex: 0xEF6A5B), warning: Color(hex: 0xE3A446),
-                        running: Color(hex: 0x60A5FA), userBubble: tinted == nil ? Color(hex: 0x3A1438) : Color(hex: a).opacity(0.28),
-                        userInk: Color(hex: 0xECEAF3), code: Color(hex: 0x101016),
-                        info: Color(hex: 0x6BB8D4), catGuideline: Color(hex: 0xC08ADB), catIndex: Color(hex: 0x5BC8C0))
+            // Dusk, the desktop's dark neutrals.
+            p = Palette(paper: Color(hex: 0x0B0C14), surface: Color(hex: 0x14151F), surface2: Color(hex: 0x1D1F2C),
+                        line: Color(hex: 0x252735), ink: Color(hex: 0xEAEAF4), inkSoft: Color(hex: 0xA3A4B6),
+                        inkFaint: Color(hex: 0x87899B), accent: Color(hex: a), onAccent: onAccent,
+                        success: Color(hex: 0x4EC98A), danger: Color(hex: 0xEF6A5D), warning: Color(hex: 0xE0A44A),
+                        attention: Color(hex: 0xF58A3A), info: Color(hex: 0x6BB8D4), neutral: Color(hex: 0x8A8F98),
+                        userBubble: tinted == nil ? Color(hex: 0x3A1438) : Color(hex: a).opacity(0.28),
+                        userInk: Color(hex: 0xEAEAF4), code: Color(hex: 0x101016),
+                        catGuideline: Color(hex: 0xC08ADB), catIndex: Color(hex: 0x5BC8C0))
         } else {
             p = Palette(paper: Color(hex: 0xFBFBFD), surface: .white, surface2: Color(hex: 0xF2F2F7),
                         line: Color(hex: 0xE8E8EF), ink: Color(hex: 0x17171D), inkSoft: Color(hex: 0x52525E),
                         inkFaint: Color(hex: 0x5E5E6A), accent: Color(hex: a), onAccent: onAccent,
-                        success: Color(hex: 0x1A7043), danger: Color(hex: 0xB42318), warning: Color(hex: 0x875709),
-                        running: Color(hex: 0x1D4ED8), userBubble: Color(hex: a), userInk: onAccent, code: Color(hex: 0xF2F2F7),
-                        info: Color(hex: 0x1F6680), catGuideline: Color(hex: 0xA06FBF), catIndex: Color(hex: 0x3F9E97))
+                        success: Color(hex: 0x226F49), danger: Color(hex: 0xB23A2D), warning: Color(hex: 0x8A5A0C),
+                        attention: Color(hex: 0xA84C0A), info: Color(hex: 0x1F6680), neutral: Color(hex: 0x8A8F98),
+                        userBubble: Color(hex: a), userInk: onAccent, code: Color(hex: 0xF2F2F7),
+                        catGuideline: Color(hex: 0xA06FBF), catIndex: Color(hex: 0x3F9E97))
         }
         // A preset's surfaces only fit the mode it was drawn for.
         guard let preset, (preset.mode == .dark) == dark else { return p }

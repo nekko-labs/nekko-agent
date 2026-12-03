@@ -33143,42 +33143,42 @@
         }
       }
     },
-    "Spooky also brings a fall app icon through Halloween.": {
+    "Spooky also brings a fall app icon in October, and Winter a snowy one from December through February.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Spooky bringt bis Halloween auch ein herbstliches App-Symbol mit."
+            "value": "Spooky bringt im Oktober auch ein herbstliches App-Symbol, Winter von Dezember bis Februar ein verschneites."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Spooky también trae un ícono de otoño hasta Halloween."
+            "value": "Spooky también trae un ícono de otoño en octubre, y Winter uno nevado de diciembre a febrero."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Spooky apporte aussi une icône d’automne jusqu’à Halloween."
+            "value": "Spooky apporte aussi une icône d’automne en octobre, et Winter une icône enneigée de décembre à février."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Spooky を選ぶと、ハロウィンまで秋のアプリアイコンになります。"
+            "value": "Spooky を選ぶと 10 月は秋のアプリアイコン、Winter を選ぶと 12 月から 2 月は雪のアイコンになります。"
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Spooky também traz um ícone de outono até o Halloween."
+            "value": "Spooky também traz um ícone de outono em outubro, e Winter um ícone com neve de dezembro a fevereiro."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Spooky 还会在万圣节前带来秋季应用图标。"
+            "value": "Spooky 会在 10 月带来秋季应用图标，Winter 会在 12 月至 2 月带来雪景图标。"
           }
         }
       }

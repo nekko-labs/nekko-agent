@@ -612,6 +612,23 @@ select:not([multiple]):not([size]) {
 }
 @keyframes inline-terminal-fade { from { opacity: 0; } }
 
+/* A card dragged into order in the Agents panel: a space with a line opens where
+   it will land and the cards below glide down for it, following the pointer. The
+   carried card stays, faded, where it came from. Every row has a closed space
+   above it while a card is carried, so a space closing in one place and opening
+   in the next glide together. The space adds no gap of its own when closed (it
+   cancels the list's `space-y` margin). With OS animations off it just moves. */
+.card-drag-flow { transition: opacity var(--dur-fast) var(--ease-out); }
+.card-drag-carried { opacity: 0.4; }
+.card-drop-space {
+  display: flex; align-items: center; height: 0; overflow: hidden; margin-block: 0; padding-inline: 4px;
+  transition: height var(--dur-med) var(--ease-out);
+}
+.card-drop-space[data-open] { height: 12px; }
+.card-drop-line { flex: 1; height: 2px; border-radius: 999px; background: var(--accent); opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); }
+.card-drop-space[data-open] .card-drop-line { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .card-drag-flow, .card-drop-space, .card-drop-line { transition: none; } }
+
 @utility quiet-group-label {
   @apply text-xs font-medium text-ink-soft;
 }
