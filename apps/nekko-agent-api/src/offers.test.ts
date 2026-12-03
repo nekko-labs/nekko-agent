@@ -1,61 +1,79 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { BILLING, checkoutForm, lookupOffer, normalizeCode, trialDays } from "./offers.js";
+import { DEFAULT_SETTINGS, appliedTrialDays, checkoutForm, lookupOffer, metadataTrialDays, normalizeCode, settingsFromEnv } from "./offers.js";
 
-describe("the offers copy", () => {
-  it("matches the billing section of packages/shared/src/plan-catalog.json", () => {
-    const catalog = JSON.parse(readFileSync(new URL("../../../packages/shared/src/plan-catalog.json", import.meta.url), "utf8"));
-    expect(BILLING).toEqual(catalog.billing);
+const SETTINGS = { trialDays: 3, linkBase: "https://links.test/go/", referral: { enabled: true, prefix: "r-", referredTrialDays: 5, referrerCreditMonths: 1, capPerYear: 4 } };
+
+const promo = (over: Record<string, unknown> = {}) => ({
+  id: "promo_1", code: "TEST-CODE", active: true, expires_at: null, max_redemptions: null, times_redeemed: 0, metadata: {},
+  coupon: { name: "Test offer", valid: true, percent_off: 7, duration: "repeating", duration_in_months: 2 }, ...over,
+});
+const stripeWith = (...data: unknown[]) => ({ call: async () => ({ data }) }) as never;
+
+describe("settings", () => {
+  it("have neutral defaults: no trial, referrals off", () => {
+    expect(DEFAULT_SETTINGS.trialDays).toBe(0);
+    expect(DEFAULT_SETTINGS.referral.enabled).toBe(false);
+    expect(settingsFromEnv({})).toEqual(DEFAULT_SETTINGS);
   });
-
-  it("holds the agreed defaults", () => {
-    expect(BILLING.entity).toBe("Nekko Labs LLC");
-    expect(BILLING.pro).toEqual({ monthlyCents: 2000, yearlyCents: 18000, trialDays: 14 });
-    expect(BILLING.referral).toMatchObject({ referredTrialDays: 30, referrerCreditMonths: 1, capPerYear: 12 });
-  });
-
-  it("only lists well-formed, unique codes that cannot be mistaken for a referral link", () => {
-    const codes = BILLING.offers.map((o) => o.code);
-    expect(new Set(codes).size).toBe(codes.length);
-    for (const c of codes) {
-      expect(normalizeCode(c)).toBe(c);
-      expect(c.startsWith(BILLING.referral.prefix)).toBe(false);
-    }
+  it("read the environment and ignore anything malformed", () => {
+    expect(settingsFromEnv({ NEKKO_BILLING_TRIAL_DAYS: "4", NEKKO_REFERRALS_ENABLED: "true", NEKKO_REFERRAL_TRIAL_DAYS: "6", NEKKO_REFERRAL_CREDIT_MONTHS: "2", NEKKO_REFERRAL_CAP_PER_YEAR: "3", NEKKO_LINK_BASE: "https://l.test/go/" }))
+      .toEqual({ trialDays: 4, linkBase: "https://l.test/go/", referral: { enabled: true, prefix: "r-", referredTrialDays: 6, referrerCreditMonths: 2, capPerYear: 3 } });
+    expect(settingsFromEnv({ NEKKO_BILLING_TRIAL_DAYS: "-1", NEKKO_REFERRAL_CAP_PER_YEAR: "lots", NEKKO_LINK_BASE: "http://insecure.test/" })).toEqual(DEFAULT_SETTINGS);
   });
 });
 
-describe("lookupOffer", () => {
-  const now = new Date("2026-12-02T00:00:00Z");
-  const billing = { offers: [
-    { code: "live", active: true, kind: "trial", trialDays: 30, title: "t", detail: "d", audience: "a", expires: null },
-    { code: "off", active: false, kind: "trial", trialDays: 30, title: "t", detail: "d", audience: "a", expires: null },
-    { code: "old", active: true, kind: "percent", percentOff: 10, months: 1, title: "t", detail: "d", audience: "a", expires: "2026-12-01T00:00:00Z" },
-  ] as const };
-  it("honours only active, unexpired codes, ignoring case and spaces", () => {
-    expect(lookupOffer(" LIVE ", now, { offers: [...billing.offers] }).status).toBe("ok");
-    expect(lookupOffer("off", now, { offers: [...billing.offers] }).status).toBe("inactive");
-    expect(lookupOffer("old", now, { offers: [...billing.offers] }).status).toBe("expired");
-    expect(lookupOffer("missing", now, { offers: [...billing.offers] }).status).toBe("unknown");
-    expect(lookupOffer(42, now, { offers: [...billing.offers] }).status).toBe("unknown");
+describe("lookupOffer against Stripe promotion codes", () => {
+  const now = new Date("2030-01-01T00:00:00Z");
+  it("honours an active promotion code, ignoring case and spaces", async () => {
+    const hit = await lookupOffer(stripeWith(promo()), " TEST-code ", now);
+    expect(hit).toEqual({ status: "ok", offer: { code: "test-code", promotionId: "promo_1", title: "Test offer", detail: "7% off for 2 months", trialDays: 0, discounts: true } });
+  });
+  it("reads a trial length from metadata, and does not treat its marker coupon as a discount", async () => {
+    const hit = await lookupOffer(stripeWith(promo({ metadata: { trial_days: "9" }, coupon: { name: "Trial", percent_off: 100, duration: "once" } })), "test-code", now);
+    expect(hit).toMatchObject({ status: "ok", offer: { trialDays: 9, discounts: false, detail: "9 days of Pro free" } });
+    expect(metadataTrialDays({ trial_days: "0" })).toBe(0);
+    expect(metadataTrialDays({ trial_days: "abc" })).toBe(0);
+    expect(metadataTrialDays(undefined)).toBe(0);
+  });
+  it("falls back for unknown, inactive, expired, used-up and invalid-coupon codes", async () => {
+    expect((await lookupOffer(stripeWith(), "test-code", now)).status).toBe("unknown");
+    expect((await lookupOffer(stripeWith(promo()), "other", now)).status).toBe("unknown");
+    expect((await lookupOffer(stripeWith(promo({ active: false })), "test-code", now)).status).toBe("inactive");
+    expect((await lookupOffer(stripeWith(promo({ expires_at: Math.floor(now.getTime() / 1000) - 1 })), "test-code", now)).status).toBe("expired");
+    expect((await lookupOffer(stripeWith(promo({ max_redemptions: 1, times_redeemed: 1 })), "test-code", now)).status).toBe("expired");
+    expect((await lookupOffer(stripeWith(promo({ coupon: { valid: false, percent_off: 7 } })), "test-code", now)).status).toBe("expired");
+    expect((await lookupOffer(stripeWith(promo()), "../x", now)).status).toBe("unknown");
+  });
+  it("prefers an active code when an old inactive one shares the name", async () => {
+    expect((await lookupOffer(stripeWith(promo({ id: "old", active: false }), promo({ id: "new" })), "test-code", now))).toMatchObject({ status: "ok", offer: { promotionId: "new" } });
+  });
+  it("does not ask Stripe about a malformed code", async () => {
+    let asked = false;
+    await lookupOffer({ call: async () => { asked = true; return { data: [] }; } } as never, "no spaces here", now);
+    expect(asked).toBe(false);
+    expect(normalizeCode("A")).toBeNull();
   });
 });
 
 describe("checkoutForm", () => {
   const base = { priceId: "price_1", customer: "cus_1", userId: "u1", successUrl: "s", cancelUrl: "c" };
-  it("starts the standard trial with a code box", () => {
-    const f = checkoutForm(base);
-    expect(f["subscription_data[trial_period_days]"]).toBe("14");
+  const offer = { code: "test-code", promotionId: "promo_1", title: "t", detail: "d", trialDays: 0, discounts: true };
+  it("starts the configured trial with a code box", () => {
+    const f = checkoutForm(base, SETTINGS);
+    expect(f["subscription_data[trial_period_days]"]).toBe("3");
     expect(f.allow_promotion_codes).toBe("true");
-    expect(f["discounts[0][coupon]"]).toBeUndefined();
+  });
+  it("sends no trial when none is configured", () => {
+    expect(checkoutForm(base, DEFAULT_SETTINGS)["subscription_data[trial_period_days]"]).toBeUndefined();
   });
   it("never sends discounts together with allow_promotion_codes", () => {
-    const founder = BILLING.offers.find((o) => o.code === "founder")!;
-    const f = checkoutForm({ ...base, applied: { code: "founder", kind: "offer", offer: founder } });
-    expect(f["discounts[0][coupon]"]).toBe("nekko-founder");
+    const f = checkoutForm({ ...base, applied: { code: "test-code", kind: "offer", offer } }, SETTINGS);
+    expect(f["discounts[0][promotion_code]"]).toBe("promo_1");
     expect(f.allow_promotion_codes).toBeUndefined();
   });
-  it("gives a referred account the referral trial", () => {
-    expect(checkoutForm({ ...base, applied: { code: "r-abc", kind: "referral" } })["subscription_data[trial_period_days]"]).toBe("30");
-    expect(trialDays()).toBe(14);
+  it("takes the longest of the standard, offer and referral trials", () => {
+    expect(appliedTrialDays({ code: "r-abc", kind: "referral" }, SETTINGS)).toBe(5);
+    expect(appliedTrialDays({ code: "x", kind: "offer", offer: { ...offer, trialDays: 9, discounts: false } }, SETTINGS)).toBe(9);
+    expect(appliedTrialDays({ code: "x", kind: "offer", offer: { ...offer, trialDays: 1 } }, SETTINGS)).toBe(3);
   });
 });
