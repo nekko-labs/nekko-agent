@@ -502,6 +502,34 @@ pub(crate) fn mlx_dflash2_args(target: &str, port: &str, draft: &str, max_tokens
         .collect()
 }
 
+/// The flyx inference server's command line for one load (`flyxArgs`).
+/// `drafter` is `("dspine" | "dflash2", path)` when a block drafter is available.
+pub(crate) fn flyx_args(model: &Value, port: &str, params: &Value, drafter: Option<(&str, &str)>) -> Vec<String> {
+    let mut args = vec![
+        "serve".into(),
+        text(model.get("path")),
+        "--host".into(),
+        "127.0.0.1".into(),
+        "--port".into(),
+        port.into(),
+    ];
+    if let Some(ctx) = params.get("contextTokens").and_then(Value::as_f64).filter(|c| c.is_finite() && *c >= 1.0) {
+        args.push("--ctx".into());
+        args.push((ctx as u64).to_string());
+    }
+    args.push("--sessions".into());
+    args.push("1".into());
+    args.push("--name".into());
+    args.push(text(model.get("id")));
+    args.push("--no-browser".into());
+    if let Some((kind, path)) = drafter {
+        for a in ["--drafter", kind, "--drafter-file", path] {
+            args.push(a.into());
+        }
+    }
+    args
+}
+
 /* ------------------------------------------------------------ companions */
 
 fn exists(p: &str) -> bool {

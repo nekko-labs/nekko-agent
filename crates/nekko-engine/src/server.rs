@@ -8,8 +8,8 @@
 
 use crate::capacity::{FitRequest, Hardware, PlanOptions, compute_fit};
 use crate::launch::{
-    Companions, build_args, diffusion_args, explain_load_error, is_missing_dll_exit, lora_args, missing_dll_message,
-    mlx_args, mlx_dflash2_args, output_ceiling, resolve_companions, unsupported_load_reason,
+    Companions, build_args, diffusion_args, explain_load_error, flyx_args, is_missing_dll_exit, lora_args,
+    missing_dll_message, mlx_args, mlx_dflash2_args, output_ceiling, resolve_companions, unsupported_load_reason,
 };
 use crate::library::{
     default_context_tokens, dependent_weights, gguf_is_dependent_now, model_facts_for, validate_lora_pair,
@@ -91,6 +91,11 @@ pub trait Env: Send + Sync {
     /// AirLLM's server script and the folder every model's split layers live in.
     fn airllm_paths(&self) -> Option<(String, String)> {
         None
+    }
+    /// The user-preferred GGUF runtime when it overrides llama.cpp: `Some("flyx")` when
+    /// the setting names flyx and flyx is installed; `None` otherwise (use llama.cpp).
+    fn preferred_gguf_runtime(&self) -> BoxFuture<Option<String>> {
+        Box::pin(async { None })
     }
     /// Free bytes on the disk that holds `dir`.
     fn disk_free(&self, dir: &str) -> Option<f64> {
@@ -871,6 +876,8 @@ impl ModelServer {
             self.set_error(id, message);
             return reply(false, message);
         }
+        let prefer_flyx = !image && !mlx && !airllm && dflash2.is_none()
+            && self.env.preferred_gguf_runtime().await.as_deref() == Some("flyx");
         let engine = self
             .env
             .engine(if image {
@@ -881,6 +888,8 @@ impl ModelServer {
                 "airllm"
             } else if mlx {
                 "mlx"
+            } else if prefer_flyx {
+                "flyx"
             } else {
                 "llama"
             })
@@ -900,6 +909,8 @@ impl ModelServer {
                 } else {
                     format!("{} is an MLX model, which runs on Apple Silicon Macs only.", text(model.get("name")))
                 }
+            } else if prefer_flyx {
+                "Install flyx from Model Server to run this GGUF model.".to_string()
             } else {
                 "No engine is installed.".to_string()
             };
@@ -1015,7 +1026,7 @@ impl ModelServer {
         // when the load names no draft and the head fits beside it (twice its
         // size: its weights and its own context).
         let mut default_head = None;
-        if !image && !mlx && !airllm && adapter_path.is_none() && draft_id.is_none() {
+        if !image && !mlx && !airllm && !prefer_flyx && adapter_path.is_none() && draft_id.is_none() {
             let library = self.env.list_models().await;
             if let Some(head) = crate::drafters::default_draft(&model, &params, in_use.backend.as_deref(), &library) {
                 let room = match (need, free) {
@@ -1111,6 +1122,12 @@ impl ModelServer {
             Ok(mlx_dflash2_args(&target_path, DAEMON_PORT, &text(draft.get("path")), output_ceiling(&model, &params)))
         } else if mlx {
             Ok(mlx_args(&model, DAEMON_PORT, &params, draft_path.as_deref()))
+        } else if prefer_flyx {
+            let library = self.env.list_models().await;
+            let dspine = find_dspine_drafter(&library);
+            let drafter_path = dspine.as_ref().map(|d| text(d.get("path")));
+            let drafter = drafter_path.as_ref().map(|p| ("dspine", p.as_str()));
+            Ok(flyx_args(&model, DAEMON_PORT, &params, drafter))
         } else {
             let flags = self.env.flags(bin.clone()).await;
             companions.draft_model = draft_path.clone();
@@ -1617,6 +1634,16 @@ impl ModelServer {
         m.insert("port".into(), self.env.settings().get("port").cloned().unwrap_or(Value::Null));
         Value::Object(m)
     }
+}
+
+/// Find a DSpine drafter in the library: a safetensors model whose name contains "dspine".
+fn find_dspine_drafter(library: &[Value]) -> Option<Value> {
+    library.iter().find(|m| {
+        m.get("format").and_then(Value::as_str) == Some("safetensors")
+            && m.get("name")
+                .and_then(Value::as_str)
+                .is_some_and(|n| n.to_lowercase().contains("dspine"))
+    }).cloned()
 }
 
 #[cfg(test)]

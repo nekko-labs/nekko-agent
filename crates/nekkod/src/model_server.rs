@@ -178,6 +178,17 @@ impl Env for Surroundings {
     fn airllm_paths(&self) -> Option<(String, String)> {
         self.installs.airllm_paths()
     }
+    fn preferred_gguf_runtime(&self) -> nekko_engine::BoxFuture<Option<String>> {
+        let installs = self.installs.clone();
+        let settings = self.settings.clone();
+        Box::pin(async move {
+            let pref = engine_settings(&settings.store.get())
+                .get("chatEngine")
+                .and_then(Value::as_str)
+                .map(str::to_string)?;
+            if pref == "flyx" && installs.flyx_bin_path().is_some() { Some("flyx".into()) } else { None }
+        })
+    }
     fn disk_free(&self, dir: &str) -> Option<f64> {
         let _ = std::fs::create_dir_all(dir);
         nekko_machine::probe::disk_free(std::path::Path::new(dir))
@@ -334,6 +345,7 @@ impl Server {
         let mut m = Map::new();
         let mlx = self.installs.detect("mlx").await;
         let airllm = self.installs.detect("airllm").await;
+        let flyx = self.installs.detect("flyx").await;
         let settings = engine_settings(&self.library.settings());
         // The Engines block's rows: what this machine can run, and which is in use.
         let machine = nekko_engine::engines::Machine {
@@ -350,13 +362,14 @@ impl Server {
         };
         let engines = nekko_engine::engines::list(
             &machine,
-            &json!({ "llama": install, "mlx": mlx, "airllm": airllm }),
+            &json!({ "llama": install, "mlx": mlx, "airllm": airllm, "flyx": flyx }),
             settings.get("chatEngine").and_then(Value::as_str),
         );
         m.insert("install".into(), install);
         m.insert("diffusionInstall".into(), self.installs.detect("diffusion").await);
         m.insert("mlxInstall".into(), mlx);
         m.insert("airllmInstall".into(), airllm);
+        m.insert("flyxInstall".into(), flyx);
         m.insert("engines".into(), engines);
         for k in ["running", "startedAt", "resident", "loading", "log", "port"] {
             if let Some(v) = state.get(k) {
