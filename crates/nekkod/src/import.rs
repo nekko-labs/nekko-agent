@@ -10,6 +10,7 @@
 //! with the request it ran, for Retry. Nothing else is kept between calls: each reads the file again.
 
 use nekko_import::archive::{Archive, Limits};
+use nekko_workspace::memory;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
@@ -33,7 +34,8 @@ fn open(request: &Value) -> Result<(Archive<std::io::BufReader<std::fs::File>>, 
 }
 
 /// `previewImport({ path })`: the chats in the file by title, time and size, and which are already
-/// here; no message text leaves the file. Chats are read one at a time and only their summaries kept.
+/// here; no message text leaves the file. Saved memory comes with its text, because a memory entry
+/// has to be read before it is picked. Chats are read one at a time and only their summaries kept.
 pub fn preview(store: &nekko_store::SessionStore, request: &Value) -> Result<Value, String> {
     let (mut archive, kind) = open(request)?;
     let rejected = archive.rejected().len();
@@ -52,10 +54,27 @@ pub fn preview(store: &nekko_store::SessionStore, request: &Value) -> Result<Val
         }));
     })?;
 
+    let account = export.account.as_deref().unwrap_or_default();
+    let memories: Vec<Value> = export
+        .memories
+        .iter()
+        .map(|entry| {
+            json!({
+                "externalId": entry.external_id,
+                "title": entry.title,
+                "body": entry.body,
+                "updatedAt": entry.updated_at,
+                "alreadyImported": memory::has(&data_dir(store), &memory::imported_id(provider, account, &entry.external_id)),
+            })
+        })
+        .collect();
+
     Ok(json!({
         "provider": provider,
         "account": export.account,
         "chats": chats,
+        "memories": memories,
+        "memorySkipped": export.counts.memory_skipped,
         "empty": export.counts.empty,
         "unreadable": export.counts.unreadable,
         "repeated": export.counts.repeated,
@@ -63,8 +82,9 @@ pub fn preview(store: &nekko_store::SessionStore, request: &Value) -> Result<Val
     }))
 }
 
-/// `importExport({ path, only? })` → the receipt. `only` lists the source chat ids to
-/// bring in; without it every chat in the file comes in. Each chat is staged as it is read, so a
+/// `importExport({ path, only?, memories? })` → the receipt. `only` lists the source chat ids to
+/// bring in; without it every chat in the file comes in. `memories` names the saved-memory entries
+/// to bring in; without it none do. Each chat is staged as it is read, so a
 /// large export is never held whole, and the batch is moved in only once the whole file was read
 /// and every chat staged. Anything failing on the way leaves nothing of this import behind.
 pub fn import(store: &nekko_store::SessionStore, request: &Value) -> Result<Value, String> {
@@ -136,9 +156,12 @@ pub fn import(store: &nekko_store::SessionStore, request: &Value) -> Result<Valu
         abandon(&folder);
         return Err(e);
     }
-    let applied = store.apply_staged(&chats).and_then(|imported| finish(&folder).map(|()| imported));
-    let imported = match applied {
-        Ok(imported) => imported,
+    let applied = store.apply_staged(&chats).and_then(|imported| {
+        let memories = put_memories(store, request, &export, provider, &batch, now)?;
+        finish(&folder).map(|()| (imported, memories))
+    });
+    let (imported, (memories_imported, memory_duplicates)) = match applied {
+        Ok(applied) => applied,
         Err(e) => {
             // Taken back out whole, once more if it fails (a file held open a moment); if that fails
             // too, the folder still says `applying`, so the next start tries again.
@@ -152,6 +175,8 @@ pub fn import(store: &nekko_store::SessionStore, request: &Value) -> Result<Valu
     Ok(json!({
         "provider": provider,
         "batchId": batch,
+        "memoriesImported": memories_imported,
+        "memoryDuplicates": memory_duplicates,
         "imported": imported,
         // A chat another import of the same file brought in while this one was reading.
         "duplicates": duplicates + (staged - imported),
@@ -165,6 +190,57 @@ pub fn import(store: &nekko_store::SessionStore, request: &Value) -> Result<Valu
     }))
 }
 
+/// The picked saved-memory entries, written once the chats are in. Saved memory is never written
+/// unless its entries are named: reading a file is not consent to make what it holds part of every
+/// later chat. Returns (written, already here).
+fn put_memories(
+    store: &nekko_store::SessionStore,
+    request: &Value,
+    export: &nekko_import::chat::Export,
+    provider: &str,
+    batch: &str,
+    now: u64,
+) -> Result<(usize, usize), String> {
+    let wanted: Vec<&str> =
+        request.get("memories").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+    let account = export.account.as_deref().unwrap_or_default();
+    let (mut written, mut duplicates) = (0, 0);
+
+    for entry in export.memories.iter().filter(|m| wanted.contains(&m.external_id.as_str())) {
+        let id = memory::imported_id(provider, account, &entry.external_id);
+        let note = memory::ImportedNote {
+            id: &id,
+            provider,
+            batch,
+            title: &entry.title,
+            body: &entry.body,
+            created_at: entry.updated_at.unwrap_or(now),
+            imported_at: now,
+        };
+
+        if memory::put_imported(&data_dir(store), &note)? {
+            written += 1;
+        } else {
+            duplicates += 1;
+        }
+    }
+
+    Ok((written, duplicates))
+}
+
+/// Take a batch back out whole: its chats and its memory notes, as undo does.
+fn roll_back(store: &nekko_store::SessionStore, batch: &str, imported_at: u64) -> Result<(), String> {
+    store.remove_imported_batch(batch, |_| Ok(()))?;
+    memory::remove_imported(&data_dir(store), batch, imported_at)?;
+
+    Ok(())
+}
+
+/// The data folder the chats live in: memory notes and staged imports are kept beside them.
+fn data_dir(store: &nekko_store::SessionStore) -> PathBuf {
+    store.dir().parent().map(std::path::Path::to_path_buf).unwrap_or_default()
+}
+
 /// Where imports are staged: beside the chats, so moving a batch in is a rename on the same disk.
 const STAGING_DIR: &str = "import-staging";
 /// A batch's staged chats, inside its folder.
@@ -175,7 +251,7 @@ const APPLYING: &str = "applying";
 const INTERRUPTED: &str = "interrupted";
 
 fn staging_root(store: &nekko_store::SessionStore) -> PathBuf {
-    store.dir().parent().map(std::path::Path::to_path_buf).unwrap_or_default().join(STAGING_DIR)
+    data_dir(store).join(STAGING_DIR)
 }
 
 /// Whether `batch` is an id this daemon makes: `b_`, the import time in hex, and (since
@@ -241,11 +317,6 @@ fn abandon(folder: &std::path::Path) {
     let _ = std::fs::remove_dir_all(folder);
 }
 
-/// Take a batch back out whole: the chats it moved in.
-fn roll_back(store: &nekko_store::SessionStore, batch: &str, _imported_at: u64) -> Result<(), String> {
-    store.remove_imported_batch(batch, |_| Ok(())).map(|_| ())
-}
-
 fn write_state(folder: &std::path::Path, state: &Value) -> Result<(), String> {
     std::fs::create_dir_all(folder.join(CHATS)).map_err(|e| format!("Could not start the import: {e}"))?;
     nekko_js::fs::atomic_write(&folder.join("state.json"), state.to_string().as_bytes(), Default::default())
@@ -299,14 +370,20 @@ pub fn recover(store: &nekko_store::SessionStore) -> usize {
     rolled_back
 }
 
-/// `undoImport(batchId)`: take one import back out, keeping whatever was changed since. For an
-/// interrupted import, which left nothing behind, it clears the entry.
+/// `undoImport(batchId)`: take one import back out, chats and memory notes, keeping whatever was
+/// changed since. A batch id is `b_` and the import's time, which is what its notes are stamped
+/// with. For an interrupted import, which left nothing behind, it clears the entry.
 pub fn undo(
     store: &nekko_store::SessionStore,
     batch: &str,
     before_delete: impl Fn(&str) -> Result<(), String>,
 ) -> Result<Value, String> {
     let chats = store.remove_imported_batch(batch, before_delete)?;
+    let imported_at = batch_time(batch);
+    let (memories_removed, memories_kept) = match imported_at {
+        Some(at) => memory::remove_imported(&data_dir(store), batch, at)?,
+        None => (0, 0),
+    };
     if let Some(folder) = batch_folder(store, batch)
         && read_state(&folder).is_some_and(|s| s.get("state").and_then(Value::as_str) == Some(INTERRUPTED))
     {
@@ -316,17 +393,20 @@ pub fn undo(
     Ok(json!({
         "removed": chats.removed,
         "kept": chats.kept,
+        "memoriesRemoved": memories_removed,
+        "memoriesKept": memories_kept,
     }))
 }
 
-/// `importBatches()`: every import whose chats are still here, newest first, read from the chats
-/// themselves so it survives a restart, plus every interrupted one (`interrupted`, `request`).
+/// `importBatches()`: every import whose chats or notes are still here, newest first, read from
+/// the chats and notes themselves so it survives a restart, plus every interrupted one (`interrupted`, `request`).
 /// Each can be undone by its id.
 pub fn batches(store: &nekko_store::SessionStore) -> Value {
     struct Batch {
         provider: String,
         imported_at: u64,
         chats: usize,
+        memories: usize,
     }
     let mut found: std::collections::BTreeMap<String, Batch> = std::collections::BTreeMap::new();
     let at = |batch: &str| batch_time(batch).unwrap_or(0);
@@ -340,10 +420,27 @@ pub fn batches(store: &nekko_store::SessionStore) -> Value {
         let Some(batch) = source.get("batchId").and_then(Value::as_str).filter(|b| !b.is_empty()) else { continue };
         let provider = source.get("provider").and_then(Value::as_str).unwrap_or_default();
         let imported_at = source.get("importedAt").and_then(Value::as_u64).unwrap_or_else(|| at(batch));
-        let entry =
-            found.entry(batch.to_string()).or_insert(Batch { provider: provider.into(), imported_at, chats: 0 });
+        let entry = found.entry(batch.to_string()).or_insert(Batch {
+            provider: provider.into(),
+            imported_at,
+            chats: 0,
+            memories: 0,
+        });
         entry.chats += 1;
     }
+    for note in memory::list(&data_dir(store), Some(&Value::from("global")), None) {
+        let tags: Vec<&str> = note["tags"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        let Some(batch) = tags.iter().find_map(|t| t.strip_prefix("import-")) else { continue };
+        let provider = tags.iter().find_map(|t| t.strip_prefix("from-")).unwrap_or_default();
+        let entry = found.entry(batch.to_string()).or_insert(Batch {
+            provider: provider.into(),
+            imported_at: at(batch),
+            chats: 0,
+            memories: 0,
+        });
+        entry.memories += 1;
+    }
+
     let mut list: Vec<(String, Batch, Value)> = found.into_iter().map(|(id, b)| (id, b, Value::Null)).collect();
     // Imports the daemon stopped in the middle of: nothing of them is here, Retry runs their request.
     for entry in std::fs::read_dir(staging_root(store)).into_iter().flatten().flatten() {
@@ -355,14 +452,14 @@ pub fn batches(store: &nekko_store::SessionStore) -> Value {
         let provider = state.get("provider").and_then(Value::as_str).unwrap_or_default().to_string();
         let imported_at = state.get("importedAt").and_then(Value::as_u64).unwrap_or_else(|| at(&batch));
         let request = state.get("request").cloned().unwrap_or(Value::Null);
-        list.push((batch, Batch { provider, imported_at, chats: 0 }, request));
+        list.push((batch, Batch { provider, imported_at, chats: 0, memories: 0 }, request));
     }
     list.sort_by(|a, b| b.1.imported_at.cmp(&a.1.imported_at).then_with(|| b.0.cmp(&a.0)));
     Value::Array(
         list.into_iter()
             .map(|(id, b, request)| {
                 let mut entry =
-                    json!({ "batchId": id, "provider": b.provider, "importedAt": b.imported_at, "chats": b.chats });
+                    json!({ "batchId": id, "provider": b.provider, "importedAt": b.imported_at, "chats": b.chats, "memories": b.memories });
                 if !request.is_null() {
                     entry["interrupted"] = json!(true);
                     entry["request"] = request;
