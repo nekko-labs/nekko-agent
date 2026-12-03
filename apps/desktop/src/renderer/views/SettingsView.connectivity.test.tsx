@@ -15,7 +15,7 @@ describe('Internet restoration recovery', () => {
     expect(html).toContain('Off by default');
     expect(html).toContain('Additional provider usage may incur charges');
     expect(html).toContain('aria-describedby="internet-recovery-hint"');
-    expect(html).toContain('Claude Agent chats get a new message.');
+    expect(html).toContain('Claude Agent and agent app chats get a new message.');
     expect(html).toContain('That is a new request to the provider.');
   });
   it('writes only the explicit opt-in, without changing provider retry policy', () => {
