@@ -430,7 +430,8 @@ function ResizableMonitorBody({ label, fit = false, children }: { label: string;
   const height = fit && requested == null ? natural : Math.max(min, Math.min(requested ?? 420, natural));
   const resize = (value: number) => setRequested(Math.max(min, Math.min(natural, value)));
   return <>
-    <div ref={viewport} className="monitors-dock__body" style={{ height }}><div ref={content}>{children}</div></div>
+    {/* Fitting, it is as tall as its content, so no scrollbar flashes while a line opens and the height catches up a frame later. */}
+    <div ref={viewport} className="monitors-dock__body" style={{ height, overflowY: fit && requested == null ? 'hidden' : undefined }}><div ref={content}>{children}</div></div>
     <div className="monitors-dock__monitor-resize" role="separator" tabIndex={0} aria-label={`Resize ${label} monitor height`} aria-orientation="horizontal" aria-valuemin={min} aria-valuemax={natural} aria-valuenow={height} title="Drag to resize; double-click to fit content"
       onPointerDown={(e) => { drag.current = { y: e.clientY, height: viewport.current?.clientHeight ?? height }; e.currentTarget.setPointerCapture(e.pointerId); }}
       onPointerMove={(e) => {

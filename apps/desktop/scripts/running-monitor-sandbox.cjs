@@ -12,6 +12,33 @@ const profile = fs.mkdtempSync(path.join(dir, 'profile-'));
 app.setPath('userData', profile);
 app.setPath('sessionData', profile);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const { GifWriter } = require('omggif');
+/** Encode RGBA frames as a GIF, with a palette of the frames' most common colors. */
+function writeGif(file, frames, width, height, delayCs) {
+  const q = (r, g, b) => ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+  const counts = new Map();
+  for (const f of frames) for (let i = 0; i < f.length; i += 16) { const k = q(f[i], f[i + 1], f[i + 2]); counts.set(k, (counts.get(k) || 0) + 1); }
+  const palette = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 256).map(([k]) => k);
+  while (palette.length < 256) palette.push(0);
+  const rgb = palette.map(k => (((k >> 10) & 31) << 19) | (((k >> 5) & 31) << 11) | ((k & 31) << 3));
+  const nearest = new Map();
+  const pick = k => {
+    if (nearest.has(k)) return nearest.get(k);
+    const r = (k >> 10) & 31, g = (k >> 5) & 31, b = k & 31;
+    let best = 0, bestD = Infinity;
+    palette.forEach((p, i) => { const d = (((p >> 10) & 31) - r) ** 2 + (((p >> 5) & 31) - g) ** 2 + ((p & 31) - b) ** 2; if (d < bestD) { bestD = d; best = i; } });
+    nearest.set(k, best);
+    return best;
+  };
+  const buf = Buffer.alloc(width * height * frames.length * 2 + 1024 * 1024);
+  const gif = new GifWriter(buf, width, height, { palette: rgb, loop: 0 });
+  for (const f of frames) {
+    const idx = new Uint8Array(width * height);
+    for (let p = 0; p < idx.length; p++) idx[p] = pick(q(f[p * 4], f[p * 4 + 1], f[p * 4 + 2]));
+    gif.addFrame(0, 0, width, height, idx, { delay: delayCs });
+  }
+  fs.writeFileSync(file, buf.subarray(0, gif.end()));
+}
 // A value spliced into executeJavaScript, escaped for a script context.
 const js = (v) => JSON.stringify(v).replace(/[<>/\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 app.whenReady().then(async () => {
@@ -121,6 +148,28 @@ app.whenReady().then(async () => {
       await run("document.querySelector('[data-running-chat=\"chat-a\"] .running-monitor__open-chat').click()"); await sleep(1500);
       await check('open: the chat is on the wall', "JSON.stringify(integration.state().settings.commandWall.root||{}).includes('chat-a')||!!document.querySelector('[data-pane-ref=\"chat-a\"],[data-session-id=\"chat-a\"]')");
       await capture('chat-opened');
+      // Motion: frames of the dock while Agents and one agent open, then close, as a GIF.
+      await run("integration.reset()"); await sleep(2500);
+      await run("document.documentElement.dataset.theme='dark'"); await sleep(400);
+      await dockOpen(); win.webContents.invalidate(); await sleep(400);
+      const rect = await run("(()=>{const b=document.querySelector('.monitors-dock').getBoundingClientRect();return {x:Math.floor(b.x),y:Math.floor(b.y),width:Math.ceil(b.width),height:Math.min(760,Math.ceil(b.height))}})()");
+      const steps = [[250, '[data-running-section="agents"] .running-monitor__summary'], [900, '[data-running-chat="chat-a"] .running-monitor__agent'], [1900, '[data-running-chat="chat-a"] .running-monitor__agent'], [2500, '[data-running-section="agents"] .running-monitor__summary']];
+      const frames = []; let size = null; const t0 = Date.now();
+      while (Date.now() - t0 < 3200) {
+        const due = steps.filter(([at]) => Date.now() - t0 >= at); steps.splice(0, due.length);
+        for (const [, q] of due) await run(`document.querySelector(${js(q)}).click()`);
+        win.webContents.invalidate();
+        const img = await win.capturePage(rect, { stayHidden: true, stayAwake: false });
+        if (!img.isEmpty()) { size = img.getSize(); frames.push(img.toBitmap()); }
+        // About 30 frames a second, so the GIF plays at the real speed.
+        await sleep(Math.max(0, 33 * frames.length - (Date.now() - t0)));
+      }
+      const frameMs = Math.round((Date.now() - t0) / Math.max(1, frames.length));
+      const usable = frames.filter((f) => f.length === size.width * size.height * 4);
+      for (const f of usable) for (let i = 0; i < f.length; i += 4) { const b = f[i]; f[i] = f[i + 2]; f[i + 2] = b; }
+      writeGif(path.join(dir, 'running-open-close.gif'), usable, size.width, size.height, Math.max(2, Math.round(frameMs / 10)));
+      report.motion = { frames: usable.length, frameMs };
+      await check(`motion: recorded ${usable.length} frames, about ${frameMs} ms apart`, `${usable.length >= 20}`);
     }
   } catch (e) { report.errors.push(String(e && e.stack || e)); }
   fs.writeFileSync(path.join(dir, 'report.json'), JSON.stringify(report, null, 2));
