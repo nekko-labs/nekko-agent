@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { CatalogModel, ImageRecommendedOption, Recommendations } from '@nekko-agent/shared';
 import { catalogKind, familyKind, groupModelFamilies, setUpPictureModels, shelveCatalog, type LibraryModel } from './modelFamilies.js';
-import { KIND_FILTERS, familiesFor, familyLine, isMoreFamily, kindNote, setUpFitText, setUpModelOf } from './ModelsHome.js';
+import { BEST_TAB, KIND_FILTERS, familiesFor, familyLine, isMoreFamily, kindNote, setUpFitText, setUpModelOf } from './ModelsHome.js';
 import { durationText, pictureModelBlurb, pictureTimeText } from './pictureModelText.js';
 import { RecommendationList, imageFitText } from './RecommendedModels.js';
 import { needsOffload } from '../agent-console/imageOffload.js';
@@ -30,11 +30,13 @@ describe('what a model family makes', () => {
     expect(kinds([local('wan2.2_ti2v_5B-Q4_K_M.gguf', { modality: 'image', architecture: 'wan' })], [])).toEqual({ 'wan2.2-ti2v-5B': 'video' });
   });
 
-  it('offers All, Chat, Pictures and Video, and says what Video cannot do yet', () => {
+  it('offers All, Chat, Pictures and Video, then Best for this machine in Find, and says what Video cannot do yet', () => {
     expect(KIND_FILTERS.map(k => k.label)).toEqual(['All', 'Chat', 'Pictures', 'Video']);
+    expect(BEST_TAB.label).toBe('Best for this machine');
+    expect(kindNote('best', '', 0)).toBeNull();
     expect(kindNote('video', '', 3)).toContain('Wan 2.2 TI2V 5B makes short clips');
     expect(kindNote('video', '', 3)).not.toContain('listed');
-    expect(kindNote('image', '', 0)).toContain('Download one of the picks above');
+    expect(kindNote('image', '', 0)).toContain('Download one from Best for this machine');
     expect(kindNote('image', 'flux', 0)).toBeNull();
     expect(kindNote('chat', '', 0)).toBeNull();
   });
