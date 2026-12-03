@@ -580,16 +580,21 @@ function quantOf(q: CatalogQuant): string {
 /**
  * A repo's builds by release, in catalog order (newest release first). A repo
  * with one release is one unnamed group (`variant` undefined); the release
- * without a marker in its file names is `''`.
+ * without a marker in its file names is `''`. Within a release, builds run
+ * smallest file first; builds of unknown size go last, in catalog order.
  */
 export function releasesOf(quants: CatalogQuant[]): { variant?: string; quants: CatalogQuant[] }[] {
-  if (!quants.some((q) => q.variant)) return [{ quants }];
+  if (!quants.some((q) => q.variant)) return [{ quants: bySize(quants) }];
   const groups = new Map<string, CatalogQuant[]>();
   for (const q of quants) {
     const key = q.variant ?? '';
     groups.set(key, [...(groups.get(key) ?? []), q]);
   }
-  return [...groups].map(([variant, qs]) => ({ variant, quants: qs }));
+  return [...groups].map(([variant, qs]) => ({ variant, quants: bySize(qs) }));
+}
+
+function bySize(quants: CatalogQuant[]): CatalogQuant[] {
+  return [...quants].sort((a, b) => (a.sizeBytes ?? Infinity) - (b.sizeBytes ?? Infinity) || 0);
 }
 
 /**
