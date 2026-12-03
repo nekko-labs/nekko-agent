@@ -186,7 +186,9 @@ struct ChatView: View {
                             .id("waiting-\(item.id)")
                     }
                     if chat.turn.running && chat.turn.approval == nil && chat.turn.question == nil {
-                        let working = chat.turn.blocks.isEmpty ? "Working…" : "Working on \(store.active?.name ?? "your computer")…"
+                        // A compaction holds the whole turn until it ends, however long it takes (as on the desktop).
+                        let working = chat.turn.compacting ? String(localized: "Compacting context")
+                            : chat.turn.blocks.isEmpty ? "Working…" : "Working on \(store.active?.name ?? "your computer")…"
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small)
                             Text(working).font(.footnote).foregroundStyle(palette.inkSoft)
@@ -198,6 +200,11 @@ struct ChatView: View {
                         .accessibilityLabel(working)
                         .accessibilityAddTraits(.isStaticText)
                         .id("working")
+                    }
+                    if let reason = chat.turn.compactionError {
+                        Label(String(localized: "Compaction failed: \(reason)"), systemImage: "exclamationmark.triangle")
+                            .font(.footnote).foregroundStyle(palette.inkSoft)
+                            .accessibilityIdentifier("compaction-failed")
                     }
                     if let e = chat.error {
                         Label(e, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(palette.danger)
