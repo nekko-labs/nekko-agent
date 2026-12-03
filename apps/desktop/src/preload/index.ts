@@ -501,6 +501,7 @@ const api: NekkoApi = {
   startRemotePairing: (route) => (route && route !== 'auto' ? inv(IpcChannels.remotePair, null, { route }) : inv(IpcChannels.remotePair)),
   startComputerPairing: () => inv(IpcChannels.remotePairComputer),
   listComputers: () => inv(IpcChannels.computersList),
+  refreshConnectedActivity: () => inv(IpcChannels.computersRefresh),
   pairComputer: (link) => inv(IpcChannels.computersPair, link),
   renameComputer: (id, name) => inv(IpcChannels.computersRename, id, name),
   setComputerColor: (id, color) => inv(IpcChannels.computersSetColor, id, color),

@@ -828,6 +828,7 @@ function makeWebClient(): NekkoApi {
     startComputerPairing: () => call(IpcChannels.remotePairComputer),
     // Connected computers are the desktop app's: a server has no window to show them in.
     listComputers: async () => [],
+    refreshConnectedActivity: async () => [],
     pairComputer: () => Promise.reject(new Error('Connected computers are in the desktop app.')),
     renameComputer: async () => [],
     setComputerColor: async () => [],
