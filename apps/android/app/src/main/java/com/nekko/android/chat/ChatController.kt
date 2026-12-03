@@ -86,6 +86,10 @@ data class ChatUi(
     val subtitle: String,
     val blocks: List<Block>,
     val running: Boolean,
+    /** Claude Code is compacting the chat's context: the transcript says so until it ends. */
+    val compacting: Boolean = false,
+    /** Why Claude Code's last compaction in this turn failed. */
+    val compactionError: String? = null,
     val approval: Approval?,
     val question: AskRequest?,
     val error: String?,
@@ -785,6 +789,8 @@ class ChatController(
                 footers = projector.footers,
                 strategies = projector.strategies,
                 running = turn.running || (image && state.session.running),
+                compacting = turn.running && turn.compacting,
+                compactionError = turn.compactionError,
                 approval = turn.approval,
                 question = turn.question,
                 error = state.loadError ?: turn.error ?: notSaved,

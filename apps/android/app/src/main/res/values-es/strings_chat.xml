@@ -232,6 +232,8 @@
     <string name="chat_card_failed">Falló</string>
     <string name="chat_card_writing">Escribiendo…</string>
     <string name="chat_card_thinking">Pensando…</string>
+    <string name="chat_compacting">Compactando el contexto</string>
+    <string name="chat_compaction_failed">Falló la compactación: %1$s</string>
     <string name="chat_card_more">+%1$d más</string>
     <string name="chat_card_allow">Permitir</string>
     <string name="chat_card_stop">Detener</string>
