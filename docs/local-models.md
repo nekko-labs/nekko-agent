@@ -5,6 +5,8 @@ installed, or by driving a server you already run (Ollama, LM Studio, vLLM). Eit
 it loads a model with the settings you choose and tells you honestly whether it will fit
 before you wait through the load. This is what the Models page shows you and why.
 
+For supported models, the model's page shows **Ways to run**: a list of tested combinations of engine and drafter, each with our measured numbers. See [Drafters](drafters.md) for what a drafter is and how each one works.
+
 ## Create and edit photos
 
 Open **Photo** to make pictures from a prompt. If you do not have a picture model yet, choose one of the models picked for your computer and press **Download and set up**. Nekko handles the model and its supporting files; they are not separate models you need to choose yourself. The image engine is also installed when needed. Downloads are shared with **Models → Downloads**, where you can check progress or cancel.

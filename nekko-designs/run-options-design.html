@@ -1,0 +1,607 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Run options: ways to run a model, with drafters, our numbers and risks</title>
+<style>
+/* Light Nekko tokens */
+:root{font:14px/1.4 Geist,system-ui,sans-serif;color:#2e2330;background:#f3edf3;
+--paper:#fcf8fb;--surface:#f4eaf2;--surface-2:#ede0eb;--line:#e5d7e3;
+--ink:#2e2330;--ink-soft:#6e5d6f;--ink-faint:#9a8a9b;
+--accent:#773460;--accent-soft:color-mix(in srgb,#773460 12%,transparent);
+--info:#1f6680;--info-text:#1f6680;--success:#2f7d57;--success-text:#2f7d57;
+--danger:#a23a3a;--danger-text:#a23a3a;--warning:#876120;--warning-text:#876120;
+--wash:#f4eaf2;--shadow-float:0 4px 20px rgba(0,0,0,.12),0 1px 4px rgba(0,0,0,.06);
+--ease-out:cubic-bezier(.15,.8,.25,1)}
+*{box-sizing:border-box;margin:0;padding:0}body{margin:24px}
+h1{font-size:22px;margin:0 0 4px}.lede{color:var(--ink-soft);margin:0 0 24px;max-width:900px;font-size:13px}
+.canvas{display:flex;flex-wrap:wrap;gap:40px;align-items:flex-start}
+figure{margin:0}figure.w390{width:390px}figure.w720{width:720px}
+figcaption{font-size:12px;font-weight:600;color:var(--ink-soft);margin:0 0 8px}
+figcaption small{display:block;font-weight:400;color:var(--ink-faint);margin-top:2px}
+/* The app surface */
+.frame{background:var(--paper);border-radius:16px;padding:20px;box-shadow:0 1px 0 var(--line)}
+/* Dusk theme override */
+.dusk{--paper:#0b0c14;--surface:#1d1f2c;--surface-2:#252735;--line:#252735;
+--ink:#e8e0ea;--ink-soft:#8f8099;--ink-faint:#5c5368;
+--accent:#c47baa;--accent-soft:color-mix(in srgb,#c47baa 14%,transparent);
+--wash:color-mix(in srgb,#e8e0ea 7%,transparent);
+--info:#6bb8d4;--info-text:#6bb8d4;--success:#5fbf8a;--success-text:#5fbf8a;
+--danger:#d47070;--danger-text:#d47070;--warning:#c4a060;--warning-text:#c4a060;
+--shadow-float:0 4px 24px rgba(0,0,0,.5),0 1px 4px rgba(0,0,0,.3)}
+/* Typography */
+.section-title{font-size:16px;font-weight:600;color:var(--ink);margin-bottom:4px}
+.group-label{font-size:12px;font-weight:500;color:var(--ink-soft);margin-top:20px;margin-bottom:8px}
+.row-title{font-size:14px;font-weight:500;color:var(--ink)}
+.detail{font-size:12px;color:var(--ink-faint);margin-top:2px}
+.meta{font-size:12px;font-family:"Geist Mono",ui-monospace,monospace;color:var(--ink-faint)}
+/* Row */
+.row{display:flex;align-items:flex-start;gap:8px;min-height:40px;padding:8px;margin:0 -8px;border-radius:8px;cursor:pointer;transition:background .12s}
+.row:hover{background:var(--wash)}
+.row .main{flex:1;min-width:0}
+.row .trail{display:flex;align-items:center;gap:8px;flex-shrink:0;padding-top:1px}
+/* Chips */
+.chip{display:inline-flex;align-items:center;gap:4px;border-radius:999px;font-size:11px;font-weight:500;padding:2px 8px}
+.chip-rec{background:var(--accent-soft);color:var(--accent)}
+.chip-fast{background:color-mix(in srgb,var(--info) 12%,transparent);color:var(--info-text)}
+.chip-rel{background:color-mix(in srgb,var(--success) 12%,transparent);color:var(--success-text)}
+/* Numbers grid */
+.nums{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px 12px;margin-top:6px}
+.num-cell{text-align:left}
+.num-val{font-size:14px;font-weight:600;font-family:"Geist Mono",ui-monospace,monospace;color:var(--ink)}
+.num-label{font-size:11px;color:var(--ink-faint);margin-top:1px}
+/* Buttons */
+button{font:500 12px inherit;height:28px;padding:0 12px;border:0;border-radius:8px;cursor:pointer;transition:opacity .12s}
+button.btn-primary{background:var(--accent);color:#fcf8fb}
+.dusk button.btn-primary{color:#0b0c14}
+button.btn-ghost{background:var(--wash);color:var(--ink)}
+button.btn-quiet{background:transparent;color:var(--ink-faint);padding:0 8px}
+button:hover{opacity:.85}
+/* Download row */
+.dl-row{display:flex;align-items:center;gap:8px;margin-top:8px}
+.dl-size{font-size:12px;color:var(--ink-faint);font-family:"Geist Mono",ui-monospace,monospace}
+/* Risks disclosure */
+details{margin-top:6px}
+details summary{font-size:12px;color:var(--ink-faint);cursor:pointer;list-style:none;display:flex;align-items:center;gap:4px}
+details summary::before{content:"▸";font-size:10px;color:var(--ink-faint);transition:transform .12s}
+details[open] summary::before{content:"▾"}
+details .risks{margin-top:6px;padding-left:12px;border-left:2px solid var(--line)}
+details .risks li{font-size:12px;color:var(--ink-faint);margin-bottom:4px;line-height:1.5}
+/* Help icon (?) */
+.help-btn{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:999px;font-size:11px;font-weight:600;color:var(--ink-faint);background:var(--surface-2);cursor:pointer;border:0;text-decoration:none}
+/* Tooltip */
+.tooltip-wrap{position:relative;display:inline-flex;align-items:center}
+.tooltip{position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%) scale(.98);background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:12px;color:var(--ink-soft);max-width:260px;box-shadow:var(--shadow-float);white-space:normal;line-height:1.5;z-index:10}
+.tooltip a{color:var(--accent)}
+/* Separator */
+.rule{height:1px;background:var(--line);margin:12px 0}
+/* Warning / info banners */
+.banner{font-size:12px;border-radius:8px;padding:8px 12px;margin-bottom:8px}
+.banner-info{background:color-mix(in srgb,var(--info) 10%,transparent);color:var(--info-text)}
+.banner-warn{background:color-mix(in srgb,var(--warning) 10%,transparent);color:var(--warning-text)}
+/* Engine badge */
+.engine-badge{display:inline-flex;align-items:center;border-radius:4px;font-size:11px;font-weight:500;padding:1px 6px;background:var(--surface-2);color:var(--ink-faint)}
+/* Not-runnable state */
+.not-runnable .row-title{color:var(--ink-faint)}
+/* Preference question */
+.pref-card{border:2px solid var(--line);border-radius:12px;padding:12px 16px;cursor:pointer;transition:border-color .15s,background .15s}
+.pref-card.selected{border-color:var(--accent);background:var(--accent-soft)}
+.pref-card+.pref-card{margin-top:8px}
+.pref-title{font-size:14px;font-weight:600;color:var(--ink)}
+.pref-example{font-size:12px;color:var(--ink-soft);margin-top:4px}
+.pref-card.selected .pref-title{color:var(--accent)}
+/* Badge */
+.badge{display:inline-flex;align-items:center;border-radius:999px;font-size:11px;font-weight:500;padding:2px 8px}
+.badge-success{background:color-mix(in srgb,var(--success) 12%,transparent);color:var(--success-text)}
+.badge-warn{background:color-mix(in srgb,var(--warning) 10%,transparent);color:var(--warning-text)}
+/* Combo option rows */
+.combo{padding:12px 0;border-bottom:1px solid var(--line)}
+.combo:last-child{border-bottom:0}
+.combo-header{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.combo-title{font-size:14px;font-weight:500;color:var(--ink)}
+.combo-engine{font-size:11px;font-weight:500;padding:2px 6px;border-radius:4px;background:var(--surface-2);color:var(--ink-faint)}
+.combo-tags{display:flex;gap:4px;flex-wrap:wrap;margin-top:4px}
+.combo-nums{display:flex;gap:16px;margin-top:8px;flex-wrap:wrap}
+.combo-num{flex:0 0 auto}
+.combo-num .val{font-size:14px;font-weight:600;font-family:"Geist Mono",ui-monospace,monospace;color:var(--ink)}
+.combo-num .lbl{font-size:11px;color:var(--ink-faint);margin-top:1px}
+.combo-dl{margin-top:10px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.combo-dl .size-note{font-size:12px;font-family:"Geist Mono",ui-monospace,monospace;color:var(--ink-faint)}
+.combo-risks{margin-top:8px}
+/* Not runnable */
+.not-runnable .combo-title{color:var(--ink-faint)}
+.not-runnable .combo-num .val{color:var(--ink-faint)}
+.engine-req{font-size:12px;color:var(--ink-faint);margin-top:6px}
+/* Footnote */
+.footnote{font-size:12px;color:var(--ink-faint);margin-top:16px;max-width:390px}
+</style>
+<h1>Run options: ways to run a model, with drafters, our numbers and risks</h1>
+<p class="lede">Qwen3.8-27B on an RTX 5090, all 7 ways to run it. Each way shows what to download, our measured numbers for this GPU, the tags that apply, and risks behind a disclosure. The first-model preference question appears when a person picks their first local model. Light Nekko and Dusk themes at 390 px.</p>
+
+<div class="canvas">
+
+<!-- ===== 01 LIGHT THEME ===== -->
+<figure class="w390"><figcaption>01 / Ways to run Qwen3.8-27B &bull; RTX 5090 &bull; Light<small>All 7 combos. flyx and Basalt are installed on this machine.</small></figcaption>
+<div class="frame">
+  <button class="btn-quiet" style="font-size:12px;margin-bottom:12px">&#8592; Back to models</button>
+  <div style="margin-bottom:4px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+    <span class="section-title">Qwen3.8-27B</span>
+    <span style="font-size:11px;font-weight:500;padding:2px 6px;border-radius:999px;background:var(--surface-2);color:var(--ink-faint)">27B params</span>
+    <span class="badge badge-success" style="font-size:11px">&#10003; downloaded</span>
+  </div>
+  <p style="font-size:12px;color:var(--ink-faint);margin-bottom:2px;font-family:'Geist Mono',ui-monospace,monospace">lmstudio-community/Qwen3.8-27B-GGUF</p>
+
+  <div class="rule"></div>
+
+  <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">
+    <span class="section-title" style="font-size:15px">Ways to run</span>
+    <div class="tooltip-wrap">
+      <a class="help-btn" href="#" title="What is a drafter?">?</a>
+    </div>
+  </div>
+  <p style="font-size:12px;color:var(--ink-faint);margin-bottom:12px">Numbers measured on your RTX 5090 &middot; <a style="color:var(--accent);text-decoration:none" href="#">nekko-bench</a></p>
+
+  <!-- Combo 1: llama/none -->
+  <div class="combo">
+    <div class="combo-header">
+      <span class="combo-title">Base</span>
+      <span class="combo-engine">llama.cpp</span>
+    </div>
+    <div class="combo-tags"></div>
+    <div class="combo-nums">
+      <div class="combo-num"><div class="val">72.8</div><div class="lbl">tok/s website</div></div>
+      <div class="combo-num"><div class="val">75.1</div><div class="lbl">tok/s chat</div></div>
+      <div class="combo-num"><div class="val">68.3</div><div class="lbl">kJ/10k tok</div></div>
+    </div>
+    <div class="combo-dl">
+      <button class="btn-primary">Download &middot; 19.8 GB</button>
+    </div>
+    <div class="combo-risks">
+      <details><summary>2 risks</summary><ul class="risks">
+        <li>Slowest option: 73 tok/s on website, 2.5x slower than Nekko default and 5.4x slower than flyx + DSpine on the same machine.</li>
+        <li>No speculative decoding; decode speed is set by VRAM bandwidth alone.</li>
+      </ul></details>
+    </div>
+  </div>
+
+  <!-- Combo 2: llama/mtp (Most reliable pick) -->
+  <div class="combo">
+    <div class="combo-header">
+      <span class="combo-title">Nekko default (MTP + n-gram)</span>
+      <span class="combo-engine">llama.cpp</span>
+    </div>
+    <div class="combo-tags">
+      <span class="chip chip-rel">Most reliable</span>
+    </div>
+    <div class="combo-nums">
+      <div class="combo-num"><div class="val">182</div><div class="lbl">tok/s website</div></div>
+      <div class="combo-num"><div class="val">143</div><div class="lbl">tok/s chat</div></div>
+      <div class="combo-num"><div class="val">23.4</div><div class="lbl">kJ/10k tok</div></div>
+    </div>
+    <div class="combo-dl">
+      <button class="btn-ghost">Already downloaded</button>
+    </div>
+    <div class="combo-risks">
+      <details><summary>2 risks</summary><ul class="risks">
+        <li>Slower than flyx + DSpine on website (182 vs 397 tok/s) and uses more energy per token (23.4 vs 13.6 kJ/10k tok).</li>
+        <li>Speculative decoding increases VRAM: at 64K context, GPU allocation was 25.5 GB vs 22.7 GB for the base engine.</li>
+      </ul></details>
+    </div>
+  </div>
+
+  <!-- Combo 3: llama/dflash2 -->
+  <div class="combo">
+    <div class="combo-header">
+      <span class="combo-title">Nekko + DFlash 2</span>
+      <span class="combo-engine">llama.cpp</span>
+    </div>
+    <div class="combo-tags"></div>
+    <div class="combo-nums">
+      <div class="combo-num"><div class="val">251</div><div class="lbl">tok/s website</div></div>
+      <div class="combo-num"><div class="val">129</div><div class="lbl">tok/s chat</div></div>
+      <div class="combo-num"><div class="val">16.2</div><div class="lbl">kJ/10k tok</div></div>
+    </div>
+    <div class="combo-dl">
+      <button class="btn-primary">Download drafter &middot; 1.1 GB</button>
+      <span class="combo-dl size-note">(base already downloaded)</span>
+    </div>
+    <div class="combo-risks">
+      <details><summary>3 risks</summary><ul class="risks">
+        <li>Requires a separate DFlash 2 drafter download (z-lab/Qwen3.8-27B-DFlash2-GGUF).</li>
+        <li>Slightly slower on 128-token chats than Nekko default (129 vs 143 tok/s): the block drafter does not help short replies.</li>
+        <li>With a q8_0 KV cache greedy output may not exactly match the base model; Nekko's current f16 KV default gives exact token parity.</li>
+      </ul></details>
+    </div>
+  </div>
+
+  <!-- Combo 4: flyx/mtp -->
+  <div class="combo">
+    <div class="combo-header">
+      <span class="combo-title">flyx (MTP default)</span>
+      <span class="combo-engine">flyx</span>
+    </div>
+    <div class="combo-tags"></div>
+    <div class="combo-nums">
+      <div class="combo-num"><div class="val">319</div><div class="lbl">tok/s website</div></div>
+      <div class="combo-num"><div class="val">182</div><div class="lbl">tok/s chat</div></div>
+      <div class="combo-num"><div class="val">15.7</div><div class="lbl">kJ/10k tok</div></div>
+    </div>
+    <div class="combo-dl">
+      <button class="btn-ghost">Already downloaded</button>
+    </div>
+    <div class="combo-risks">
+      <details><summary>1 risk</summary><ul class="risks">
+        <li>flyx is a third-party engine (enwove/flyx, v0.2.3), newer and far less tested than llama.cpp.</li>
+      </ul></details>
+    </div>
+  </div>
+
+  <!-- Combo 5: flyx/dflash2 -->
+  <div class="combo">
+    <div class="combo-header">
+      <span class="combo-title">flyx + DFlash 2</span>
+      <span class="combo-engine">flyx</span>
+    </div>
+    <div class="combo-tags"></div>
+    <div class="combo-nums">
+      <div class="combo-num"><div class="val">308</div><div class="lbl">tok/s website</div></div>
+      <div class="combo-num"><div class="val">151</div><div class="lbl">tok/s chat</div></div>
+      <div class="combo-num"><div class="val">18.1</div><div class="lbl">kJ/10k tok</div></div>
+    </div>
+    <div class="combo-dl">
+      <button class="btn-primary">Download drafter &middot; 1.1 GB</button>
+      <span class="combo-dl size-note">(base already downloaded)</span>
+    </div>
+    <div class="combo-risks">
+      <details><summary>3 risks</summary><ul class="risks">
+        <li>Slower on website than flyx MTP default (308 vs 319 tok/s) and uses more energy per token.</li>
+        <li>Requires a separate DFlash 2 drafter download.</li>
+        <li>flyx is a third-party engine (enwove/flyx, v0.2.3), newer and far less tested than llama.cpp.</li>
+      </ul></details>
+    </div>
+  </div>
+
+  <!-- Combo 6: flyx/dspine - RECOMMENDED + FASTEST -->
+  <div class="combo">
+    <div class="combo-header">
+      <span class="combo-title">flyx + DSpine</span>
+      <span class="combo-engine">flyx</span>
+    </div>
+    <div class="combo-tags">
+      <span class="chip chip-rec">Recommended</span>
+      <span class="chip chip-fast">Fastest</span>
+    </div>
+    <div class="combo-nums">
+      <div class="combo-num"><div class="val">397</div><div class="lbl">tok/s website</div></div>
+      <div class="combo-num"><div class="val">124</div><div class="lbl">tok/s chat</div></div>
+      <div class="combo-num"><div class="val">13.6</div><div class="lbl">kJ/10k tok</div></div>
+    </div>
+    <div class="combo-dl">
+      <button class="btn-primary">Download DSpine &middot; 3.8 GB</button>
+      <span class="combo-dl size-note">(base already downloaded)</span>
+    </div>
+    <div class="combo-risks">
+      <details><summary>3 risks</summary><ul class="risks">
+        <li>Slowest of the flyx drafters on 128-token chats (124 vs 182 tok/s for flyx MTP): DSpine's 16-token blocks do not help short replies.</li>
+        <li>Requires a separate DSpine checkpoint download (tencent/Qwen3.8-27B-DSpine-b16).</li>
+        <li>flyx is a third-party engine (enwove/flyx, v0.2.3), newer and far less tested than llama.cpp; llama.cpp does not yet support DSpine.</li>
+      </ul></details>
+    </div>
+  </div>
+
+  <!-- Combo 7: basalt/pack - engine coming soon -->
+  <div class="combo not-runnable">
+    <div class="combo-header">
+      <span class="combo-title">Basalt (NVFP4 pack)</span>
+      <span class="combo-engine">Basalt</span>
+      <span class="badge badge-warn" style="font-size:11px">Coming soon</span>
+    </div>
+    <div class="combo-tags"></div>
+    <div class="combo-nums">
+      <div class="combo-num"><div class="val" style="color:var(--ink-faint)">353</div><div class="lbl">tok/s website</div></div>
+      <div class="combo-num"><div class="val" style="color:var(--ink-faint)">183</div><div class="lbl">tok/s chat</div></div>
+      <div class="combo-num"><div class="val" style="color:var(--ink-faint)">14.9</div><div class="lbl">kJ/10k tok</div></div>
+    </div>
+    <p class="engine-req">Basalt engine integration is in progress. <a style="color:var(--accent);text-decoration:none" href="#">Learn more</a></p>
+    <div class="combo-risks">
+      <details><summary>2 risks</summary><ul class="risks">
+        <li>Basalt serves its own NVFP4 quantization (not the GGUF Q4_K_M the other combos use), so decode values are not directly comparable across combos.</li>
+        <li>Basalt is a third-party engine (jesdga95/basalt, v0.6.0), newer and far less tested than llama.cpp.</li>
+      </ul></details>
+    </div>
+  </div>
+
+  <p class="footnote" style="margin-top:16px">Numbers measured on Windows &middot; RTX 5090 32 GB &middot; 2026-12-02 &middot; <a style="color:var(--accent);text-decoration:none" href="#">nekko-bench</a></p>
+</div>
+</figure>
+
+<!-- ===== 02 DUSK THEME ===== -->
+<figure class="w390"><figcaption>02 / Same &bull; Dusk theme<small>Dark surface, same layout.</small></figcaption>
+<div class="frame dusk">
+  <button class="btn-quiet" style="font-size:12px;margin-bottom:12px">&#8592; Back to models</button>
+  <div style="margin-bottom:4px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+    <span class="section-title">Qwen3.8-27B</span>
+    <span style="font-size:11px;font-weight:500;padding:2px 6px;border-radius:999px;background:var(--surface-2);color:var(--ink-faint)">27B params</span>
+    <span class="badge badge-success" style="font-size:11px">&#10003; downloaded</span>
+  </div>
+  <p style="font-size:12px;color:var(--ink-faint);margin-bottom:2px;font-family:'Geist Mono',ui-monospace,monospace">lmstudio-community/Qwen3.8-27B-GGUF</p>
+  <div class="rule"></div>
+  <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">
+    <span class="section-title" style="font-size:15px">Ways to run</span>
+    <div class="tooltip-wrap"><a class="help-btn" href="#">?</a></div>
+  </div>
+  <p style="font-size:12px;color:var(--ink-faint);margin-bottom:12px">Numbers measured on your RTX 5090 &middot; <a style="color:var(--accent);text-decoration:none" href="#">nekko-bench</a></p>
+
+  <div class="combo">
+    <div class="combo-header"><span class="combo-title">Base</span><span class="combo-engine">llama.cpp</span></div>
+    <div class="combo-nums">
+      <div class="combo-num"><div class="val">72.8</div><div class="lbl">tok/s website</div></div>
+      <div class="combo-num"><div class="val">75.1</div><div class="lbl">tok/s chat</div></div>
+      <div class="combo-num"><div class="val">68.3</div><div class="lbl">kJ/10k tok</div></div>
+    </div>
+    <div class="combo-dl"><button class="btn-primary">Download &middot; 19.8 GB</button></div>
+  </div>
+
+  <div class="combo">
+    <div class="combo-header"><span class="combo-title">Nekko default</span><span class="combo-engine">llama.cpp</span></div>
+    <div class="combo-tags"><span class="chip chip-rel">Most reliable</span></div>
+    <div class="combo-nums">
+      <div class="combo-num"><div class="val">182</div><div class="lbl">tok/s website</div></div>
+      <div class="combo-num"><div class="val">143</div><div class="lbl">tok/s chat</div></div>
+      <div class="combo-num"><div class="val">23.4</div><div class="lbl">kJ/10k tok</div></div>
+    </div>
+    <div class="combo-dl"><button class="btn-ghost">Already downloaded</button></div>
+  </div>
+
+  <div class="combo">
+    <div class="combo-header"><span class="combo-title">flyx + DSpine</span><span class="combo-engine">flyx</span></div>
+    <div class="combo-tags"><span class="chip chip-rec">Recommended</span><span class="chip chip-fast">Fastest</span></div>
+    <div class="combo-nums">
+      <div class="combo-num"><div class="val">397</div><div class="lbl">tok/s website</div></div>
+      <div class="combo-num"><div class="val">124</div><div class="lbl">tok/s chat</div></div>
+      <div class="combo-num"><div class="val">13.6</div><div class="lbl">kJ/10k tok</div></div>
+    </div>
+    <div class="combo-dl"><button class="btn-primary">Download DSpine &middot; 3.8 GB</button></div>
+  </div>
+
+  <p style="font-size:11px;color:var(--ink-faint);margin-top:8px">+ 4 more options (see frame 01)</p>
+</div>
+</figure>
+
+<!-- ===== 03 FLYX NOT INSTALLED ===== -->
+<figure class="w390"><figcaption>03 / flyx not installed<small>Base model downloaded, flyx combos show Install flyx instead of Download.</small></figcaption>
+<div class="frame">
+  <div class="banner banner-info" style="margin-bottom:4px">
+    Install flyx to unlock the fastest options for this GPU.
+    <button class="btn-primary" style="margin-left:8px">Install flyx &middot; 230 MB</button>
+  </div>
+
+  <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;margin-top:12px">
+    <span class="section-title" style="font-size:15px">Ways to run</span>
+    <div class="tooltip-wrap"><a class="help-btn" href="#">?</a></div>
+  </div>
+  <p style="font-size:12px;color:var(--ink-faint);margin-bottom:12px">Numbers measured on your RTX 5090</p>
+
+  <!-- Available combos -->
+  <div class="combo">
+    <div class="combo-header"><span class="combo-title">Nekko default (MTP + n-gram)</span><span class="combo-engine">llama.cpp</span></div>
+    <div class="combo-tags"><span class="chip chip-rel">Most reliable</span></div>
+    <div class="combo-nums">
+      <div class="combo-num"><div class="val">182</div><div class="lbl">tok/s website</div></div>
+      <div class="combo-num"><div class="val">143</div><div class="lbl">tok/s chat</div></div>
+    </div>
+    <div class="combo-dl"><button class="btn-ghost">Already downloaded</button></div>
+  </div>
+
+  <p class="group-label" style="margin-top:16px">Needs flyx</p>
+
+  <div class="combo not-runnable" style="opacity:.7">
+    <div class="combo-header"><span class="combo-title">flyx + DSpine</span><span class="combo-engine">flyx</span></div>
+    <div class="combo-tags"><span class="chip chip-rec">Recommended</span><span class="chip chip-fast">Fastest</span></div>
+    <div class="combo-nums">
+      <div class="combo-num"><div class="val" style="color:var(--ink-faint)">397</div><div class="lbl">tok/s website</div></div>
+      <div class="combo-num"><div class="val" style="color:var(--ink-faint)">124</div><div class="lbl">tok/s chat</div></div>
+    </div>
+    <p class="engine-req">Install flyx to run this option.</p>
+  </div>
+
+  <div class="combo not-runnable" style="opacity:.7">
+    <div class="combo-header"><span class="combo-title">flyx (MTP default)</span><span class="combo-engine">flyx</span></div>
+    <div class="combo-nums">
+      <div class="combo-num"><div class="val" style="color:var(--ink-faint)">319</div><div class="lbl">tok/s website</div></div>
+      <div class="combo-num"><div class="val" style="color:var(--ink-faint)">182</div><div class="lbl">tok/s chat</div></div>
+    </div>
+    <p class="engine-req">Install flyx to run this option.</p>
+  </div>
+</div>
+</figure>
+
+<!-- ===== 04 NUMBERS FROM ANOTHER GPU ===== -->
+<figure class="w390"><figcaption>04 / Numbers measured on a different GPU<small>Machine has an RTX 4080; numbers are from RTX 5090. Clearly labelled.</small></figcaption>
+<div class="frame">
+  <div class="banner banner-warn">
+    Numbers below were measured on an RTX 5090. Your RTX 4080 may differ.
+  </div>
+
+  <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;margin-top:12px">
+    <span class="section-title" style="font-size:15px">Ways to run</span>
+  </div>
+  <p style="font-size:12px;color:var(--ink-faint);margin-bottom:12px">Measured on RTX 5090 32 GB &middot; your GPU may differ &middot; <a style="color:var(--accent);text-decoration:none" href="#">nekko-bench</a></p>
+
+  <div class="combo">
+    <div class="combo-header"><span class="combo-title">flyx + DSpine</span><span class="combo-engine">flyx</span></div>
+    <div class="combo-tags"><span class="chip chip-rec">Recommended</span><span class="chip chip-fast">Fastest</span></div>
+    <div class="combo-nums">
+      <div class="combo-num"><div class="val" style="color:var(--ink-faint)">397</div><div class="lbl">tok/s on RTX 5090</div></div>
+      <div class="combo-num"><div class="val" style="color:var(--ink-faint)">124</div><div class="lbl">tok/s chat</div></div>
+    </div>
+    <div class="combo-dl"><button class="btn-primary">Download DSpine &middot; 3.8 GB</button></div>
+  </div>
+
+  <div class="combo">
+    <div class="combo-header"><span class="combo-title">Nekko default</span><span class="combo-engine">llama.cpp</span></div>
+    <div class="combo-tags"><span class="chip chip-rel">Most reliable</span></div>
+    <div class="combo-nums">
+      <div class="combo-num"><div class="val" style="color:var(--ink-faint)">182</div><div class="lbl">tok/s on RTX 5090</div></div>
+      <div class="combo-num"><div class="val" style="color:var(--ink-faint)">143</div><div class="lbl">tok/s chat</div></div>
+    </div>
+    <div class="combo-dl"><button class="btn-ghost">Already downloaded</button></div>
+  </div>
+</div>
+</figure>
+
+<!-- ===== 05 WHAT IS A DRAFTER TOOLTIP ===== -->
+<figure class="w390"><figcaption>05 / "What's a drafter?" tooltip<small>Shown when ? is clicked. Has a link to docs/drafters.</small></figcaption>
+<div class="frame">
+  <div style="position:relative;display:inline-block;margin-top:40px">
+    <div class="tooltip" style="position:static;transform:none;width:280px;margin-bottom:16px">
+      <strong style="color:var(--ink);display:block;margin-bottom:4px">What's a drafter?</strong>
+      A small model guesses several tokens ahead. The main model checks them and accepts what it agrees with. When the guess is good, you get the same answer several times faster. <a style="color:var(--accent)" href="#">Read more in the docs</a>
+    </div>
+    <a class="help-btn" href="#" style="font-size:11px">?</a>
+  </div>
+
+  <div class="rule" style="margin-top:40px"></div>
+  <p style="font-size:12px;color:var(--ink-faint)">Same tooltip, Dusk theme:</p>
+  <div class="frame dusk" style="margin-top:8px;padding:16px">
+    <div class="tooltip" style="position:static;transform:none;width:260px;background:var(--surface);border-color:var(--line)">
+      <strong style="color:var(--ink);display:block;margin-bottom:4px">What's a drafter?</strong>
+      A small model guesses several tokens ahead. The main model checks them and accepts what it agrees with. When the guess is good, you get the same answer several times faster. <a style="color:var(--accent)" href="#">Read more in the docs</a>
+    </div>
+  </div>
+</div>
+</figure>
+
+<!-- ===== 06 FIRST MODEL - PREFERENCE QUESTION (LIGHT) ===== -->
+<figure class="w390"><figcaption>06 / First-model preference question &bull; Light<small>Shown when picking the first local model. "Recommended" is selected by default (the Nekko team pick for this GPU). No pick means "Fastest" is the fallback default.</small></figcaption>
+<div class="frame">
+  <h2 style="font-size:16px;font-weight:600;color:var(--ink);margin-bottom:4px">How would you like your models to run?</h2>
+  <p style="font-size:13px;color:var(--ink-soft);margin-bottom:16px">Nekko picks the best option for your GPU when you download a model. You can change this later in Engines.</p>
+
+  <div class="pref-card selected">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+      <span class="pref-title">Recommended</span>
+      <span class="chip chip-rec" style="font-size:11px">Nekko pick</span>
+    </div>
+    <p class="pref-example">397 tok/s on website &middot; 9.0 s a long reply &middot; 545 W</p>
+    <p style="font-size:12px;color:var(--ink-faint);margin-top:4px">Fastest and most energy-efficient for your GPU. Best for long, structured replies.</p>
+  </div>
+
+  <div class="pref-card">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+      <span class="pref-title">Fastest</span>
+      <span class="chip chip-fast" style="font-size:11px">tok/s</span>
+    </div>
+    <p class="pref-example">397 tok/s on website (same as Recommended on this GPU)</p>
+    <p style="font-size:12px;color:var(--ink-faint);margin-top:4px">The highest decode speed Nekko measured for each model on your GPU.</p>
+  </div>
+
+  <div class="pref-card">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+      <span class="pref-title">Most reliable</span>
+      <span class="chip chip-rel" style="font-size:11px">stable</span>
+    </div>
+    <p class="pref-example">182 tok/s website &middot; 219 s a long reply &middot; 425 W</p>
+    <p style="font-size:12px;color:var(--ink-faint);margin-top:4px">llama.cpp, no extra downloads, exact greedy parity with the base model.</p>
+  </div>
+
+  <button class="btn-primary" style="width:100%;margin-top:16px;height:36px;font-size:14px">Continue</button>
+  <p style="font-size:12px;color:var(--ink-faint);margin-top:8px;text-align:center">You can change this later in Engines.</p>
+</div>
+</figure>
+
+<!-- ===== 07 FIRST MODEL - PREFERENCE QUESTION (DUSK) ===== -->
+<figure class="w390"><figcaption>07 / Same &bull; Dusk theme<small>"Fastest" is the default when the Nekko team has no pick for this GPU.</small></figcaption>
+<div class="frame dusk">
+  <h2 style="font-size:16px;font-weight:600;color:var(--ink);margin-bottom:4px">How would you like your models to run?</h2>
+  <p style="font-size:13px;color:var(--ink-soft);margin-bottom:16px">Nekko picks the best option for your GPU when you download a model. You can change this later in Engines.</p>
+
+  <div class="pref-card" style="border-color:var(--line)">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+      <span class="pref-title">Recommended</span>
+    </div>
+    <p class="pref-example" style="color:var(--ink-faint)">No Nekko measurement for this GPU yet.</p>
+    <p style="font-size:12px;color:var(--ink-faint);margin-top:4px">Falls back to Fastest when no measurement exists.</p>
+  </div>
+
+  <div class="pref-card selected">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+      <span class="pref-title">Fastest</span>
+      <span class="chip chip-fast" style="font-size:11px">default</span>
+    </div>
+    <p class="pref-example">The highest decode speed measured for each model.</p>
+    <p style="font-size:12px;color:var(--ink-faint);margin-top:4px">Selected by default because there is no team pick for this GPU.</p>
+  </div>
+
+  <div class="pref-card" style="border-color:var(--line)">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+      <span class="pref-title">Most reliable</span>
+      <span class="chip chip-rel" style="font-size:11px">stable</span>
+    </div>
+    <p class="pref-example">llama.cpp with no extra downloads. Exact greedy parity.</p>
+    <p style="font-size:12px;color:var(--ink-faint);margin-top:4px">The same answer every run. Good when output reproducibility matters.</p>
+  </div>
+
+  <button class="btn-primary" style="width:100%;margin-top:16px;height:36px;font-size:14px">Continue</button>
+  <p style="font-size:12px;color:var(--ink-faint);margin-top:8px;text-align:center">You can change this later in Engines.</p>
+</div>
+</figure>
+
+<!-- ===== 08 NO NUMBERS FOR THIS COMBO / GPU ===== -->
+<figure class="w390"><figcaption>08 / No numbers at all for a combo<small>No bench results exist for this GPU or model. Numbers column is absent; download still offered.</small></figcaption>
+<div class="frame">
+  <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">
+    <span class="section-title" style="font-size:15px">Ways to run</span>
+    <div class="tooltip-wrap"><a class="help-btn" href="#">?</a></div>
+  </div>
+  <p style="font-size:12px;color:var(--ink-faint);margin-bottom:12px">No measurements yet for your GPU &middot; <a style="color:var(--accent);text-decoration:none" href="#">contribute on nekko-bench</a></p>
+
+  <div class="combo">
+    <div class="combo-header"><span class="combo-title">flyx + DSpine</span><span class="combo-engine">flyx</span></div>
+    <div class="combo-tags"><span class="chip chip-rec">Recommended</span><span class="chip chip-fast">Fastest</span></div>
+    <p style="font-size:12px;color:var(--ink-faint);margin-top:6px">Fastest and most energy-efficient for website workloads based on RTX 50 results.</p>
+    <div class="combo-dl"><button class="btn-primary">Download DSpine &middot; 3.8 GB</button></div>
+  </div>
+
+  <div class="combo">
+    <div class="combo-header"><span class="combo-title">Nekko default</span><span class="combo-engine">llama.cpp</span></div>
+    <div class="combo-tags"><span class="chip chip-rel">Most reliable</span></div>
+    <p style="font-size:12px;color:var(--ink-faint);margin-top:6px">Nekko's shipped default: MTP + n-gram on llama.cpp, no extra downloads.</p>
+    <div class="combo-dl"><button class="btn-ghost">Already downloaded</button></div>
+  </div>
+</div>
+</figure>
+
+<!-- ===== 09 "USE THIS" INDICATOR ===== -->
+<figure class="w390"><figcaption>09 / A combo is in use<small>The user previously selected "flyx + DSpine" as their load option. A "In use" badge on its row; "Use" button on others.</small></figcaption>
+<div class="frame">
+  <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">
+    <span class="section-title" style="font-size:15px">Ways to run</span>
+  </div>
+  <p style="font-size:12px;color:var(--ink-faint);margin-bottom:12px">Numbers measured on your RTX 5090</p>
+
+  <div class="combo">
+    <div class="combo-header">
+      <span class="combo-title">flyx + DSpine</span>
+      <span class="combo-engine">flyx</span>
+      <span class="badge badge-success" style="font-size:11px;margin-left:4px">In use</span>
+    </div>
+    <div class="combo-tags"><span class="chip chip-rec">Recommended</span><span class="chip chip-fast">Fastest</span></div>
+    <div class="combo-nums">
+      <div class="combo-num"><div class="val">397</div><div class="lbl">tok/s website</div></div>
+      <div class="combo-num"><div class="val">124</div><div class="lbl">tok/s chat</div></div>
+      <div class="combo-num"><div class="val">13.6</div><div class="lbl">kJ/10k tok</div></div>
+    </div>
+  </div>
+
+  <div class="combo">
+    <div class="combo-header"><span class="combo-title">Nekko default</span><span class="combo-engine">llama.cpp</span></div>
+    <div class="combo-tags"><span class="chip chip-rel">Most reliable</span></div>
+    <div class="combo-nums">
+      <div class="combo-num"><div class="val">182</div><div class="lbl">tok/s website</div></div>
+      <div class="combo-num"><div class="val">143</div><div class="lbl">tok/s chat</div></div>
+    </div>
+    <div class="combo-dl"><button class="btn-ghost">Use</button></div>
+  </div>
+</div>
+</figure>
+
+</div><!-- /canvas -->
+</html>
