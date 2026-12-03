@@ -15,16 +15,20 @@
 use serde_json::{Value, json};
 
 /// One downloadable asset: a single file (sha256 required) or a folder
-/// (file is None, sha256 is None).
+/// (file is None).
 #[derive(Debug, Clone)]
 pub struct Asset {
     /// Hugging Face `owner/repo`.
     pub repo: &'static str,
-    /// A specific file within the repo, or None for the whole folder.
+    /// Pinned commit SHA (the full 40-hex HF revision), so the url is stable
+    /// and the sha256 check is meaningful. Use `hf_file_url` with `/resolve/<revision>/`.
+    pub revision: &'static str,
+    /// A specific file within the repo, or None for a folder download.
     pub file: Option<&'static str>,
-    /// SHA-256 of the file, when `file` is Some. Not set for folder downloads.
+    /// SHA-256 (LFS oid) of the file, when `file` is Some and the file is LFS.
+    /// None for folder downloads or plain-git files.
     pub sha256: Option<&'static str>,
-    /// Size on disk in bytes.
+    /// Size on disk in bytes (exact, from the LFS metadata).
     pub size_bytes: u64,
 }
 
@@ -54,24 +58,34 @@ pub struct Combo {
 // ---- Qwen3.8-27B base -------------------------------------------------------
 
 const QWEN_GGUF_REPO: &str = "lmstudio-community/Qwen3.8-27B-GGUF";
+/// Pinned HF commit (2026-08-14). The url uses this revision.
+const QWEN_GGUF_REVISION: &str = "5a7da681f60570ab5b439a587e912d2e5eddb582";
 const QWEN_GGUF_FILE: &str = "Qwen3.8-27B-Q4_K_M.gguf";
-// The base GGUF is ~19.8 GB; sha256 is not pinned here because it rotates
-// with quantization updates and is verified by the download queue itself.
-const QWEN_GGUF_BYTES: u64 = 19_834_920_000;
+/// SHA-256 (LFS oid) of the pinned Q4_K_M file (16,810,714,336 bytes).
+const QWEN_GGUF_SHA256: &str = "e00082f779fa385cee8c68a3ec8833a75778cc87272240b942f74e0b8243e520";
+const QWEN_GGUF_BYTES: u64 = 16_810_714_336;
 
 // ---- DFlash2 drafter --------------------------------------------------------
 
-use crate::drafters::{DFLASH2_REPO, DFLASH2_FILE, DFLASH2_SHA256, DFLASH2_BYTES};
+use crate::drafters::{DFLASH2_REPO, DFLASH2_REVISION, DFLASH2_FILE, DFLASH2_SHA256, DFLASH2_BYTES};
 
 const DFLASH2_BYTES_U64: u64 = DFLASH2_BYTES as u64;
 
 // ---- DSpine drafter ---------------------------------------------------------
 
-/// `tencent/Qwen3.8-27B-DSpine-b16` — Apache-2.0, a folder download
-/// (config.json + model.safetensors), ~3.8 GB.
+/// DSpine drafter: Apache-2.0, folder download (config.json + model.safetensors).
 pub const DSPINE_REPO: &str = "tencent/Qwen3.8-27B-DSpine-b16";
-/// DSpine is a folder of two files; no single-file sha256 applies.
-pub const DSPINE_BYTES: u64 = 3_800_000_000;
+/// Pinned HF commit (2026-11-14). The download uses this revision.
+pub const DSPINE_REVISION: &str = "260a6c23070ca873ff1a5f33b7119ac3f6a245ee";
+/// SHA-256 (LFS oid) for model.safetensors. config.json is a plain git blob
+/// (no LFS) so only model.safetensors carries a sha256 here.
+pub const DSPINE_SAFETENSORS_SHA256: &str =
+    "ac90f1df842ea66b23e4224f3e86624add547526f689ffe9e9c6b7a5937116b1";
+pub const DSPINE_SAFETENSORS_BYTES: u64 = 4_051_831_880;
+/// config.json is 2,302 bytes (plain git blob).
+pub const DSPINE_CONFIG_BYTES: u64 = 2_302;
+/// Total folder size: model.safetensors + config.json.
+pub const DSPINE_BYTES: u64 = DSPINE_SAFETENSORS_BYTES + DSPINE_CONFIG_BYTES;
 
 // ---- The catalog ------------------------------------------------------------
 
@@ -84,8 +98,9 @@ pub const COMBOS: &[Combo] = &[
         label: "Base",
         base: Asset {
             repo: QWEN_GGUF_REPO,
+            revision: QWEN_GGUF_REVISION,
             file: Some(QWEN_GGUF_FILE),
-            sha256: None,
+            sha256: Some(QWEN_GGUF_SHA256),
             size_bytes: QWEN_GGUF_BYTES,
         },
         extra: None,
@@ -99,8 +114,9 @@ pub const COMBOS: &[Combo] = &[
         label: "Base + MTP (Nekko default)",
         base: Asset {
             repo: QWEN_GGUF_REPO,
+            revision: QWEN_GGUF_REVISION,
             file: Some(QWEN_GGUF_FILE),
-            sha256: None,
+            sha256: Some(QWEN_GGUF_SHA256),
             size_bytes: QWEN_GGUF_BYTES,
         },
         // MTP uses the model's own speculation layers: no separate download.
@@ -115,12 +131,14 @@ pub const COMBOS: &[Combo] = &[
         label: "Base + DFlash2",
         base: Asset {
             repo: QWEN_GGUF_REPO,
+            revision: QWEN_GGUF_REVISION,
             file: Some(QWEN_GGUF_FILE),
-            sha256: None,
+            sha256: Some(QWEN_GGUF_SHA256),
             size_bytes: QWEN_GGUF_BYTES,
         },
         extra: Some(Asset {
             repo: DFLASH2_REPO,
+            revision: DFLASH2_REVISION,
             file: Some(DFLASH2_FILE),
             sha256: Some(DFLASH2_SHA256),
             size_bytes: DFLASH2_BYTES_U64,
@@ -135,8 +153,9 @@ pub const COMBOS: &[Combo] = &[
         label: "Base + MTP (flyx)",
         base: Asset {
             repo: QWEN_GGUF_REPO,
+            revision: QWEN_GGUF_REVISION,
             file: Some(QWEN_GGUF_FILE),
-            sha256: None,
+            sha256: Some(QWEN_GGUF_SHA256),
             size_bytes: QWEN_GGUF_BYTES,
         },
         extra: None,
@@ -150,12 +169,14 @@ pub const COMBOS: &[Combo] = &[
         label: "Base + DFlash2 (flyx)",
         base: Asset {
             repo: QWEN_GGUF_REPO,
+            revision: QWEN_GGUF_REVISION,
             file: Some(QWEN_GGUF_FILE),
-            sha256: None,
+            sha256: Some(QWEN_GGUF_SHA256),
             size_bytes: QWEN_GGUF_BYTES,
         },
         extra: Some(Asset {
             repo: DFLASH2_REPO,
+            revision: DFLASH2_REVISION,
             file: Some(DFLASH2_FILE),
             sha256: Some(DFLASH2_SHA256),
             size_bytes: DFLASH2_BYTES_U64,
@@ -170,13 +191,19 @@ pub const COMBOS: &[Combo] = &[
         label: "Base + DSpine",
         base: Asset {
             repo: QWEN_GGUF_REPO,
+            revision: QWEN_GGUF_REVISION,
             file: Some(QWEN_GGUF_FILE),
-            sha256: None,
+            sha256: Some(QWEN_GGUF_SHA256),
             size_bytes: QWEN_GGUF_BYTES,
         },
         extra: Some(Asset {
             repo: DSPINE_REPO,
-            file: None, // folder download
+            revision: DSPINE_REVISION,
+            // Folder download: config.json (plain git, 2302 B) + model.safetensors
+            // (LFS sha256: DSPINE_SAFETENSORS_SHA256, 4,051,831,880 B). The download
+            // queue verifies model.safetensors by LFS sha256; config.json has no LFS
+            // oid (plain git blob) so it is not verified by content hash.
+            file: None,
             sha256: None,
             size_bytes: DSPINE_BYTES,
         }),
@@ -191,6 +218,7 @@ pub const COMBOS: &[Combo] = &[
         base: Asset {
             // Placeholder until the Basalt pack is published (#3495).
             repo: "nekko-labs/qwen3.8-27b-basalt-pack",
+            revision: "",
             file: None,
             sha256: None,
             size_bytes: 0,
@@ -211,6 +239,9 @@ fn asset_to_json(a: &Asset) -> Value {
         "repo": a.repo,
         "sizeBytes": a.size_bytes,
     });
+    if !a.revision.is_empty() {
+        v["revision"] = json!(a.revision);
+    }
     if let Some(file) = a.file {
         v["file"] = json!(file);
     }
