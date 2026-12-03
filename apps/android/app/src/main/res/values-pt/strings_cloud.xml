@@ -25,7 +25,7 @@
     <string name="cloud_join_header">Ou aprove em um computador</string>
     <string name="cloud_join_ask">Pedir para entrar</string>
     <string name="cloud_check_now">Verificar agora</string>
-    <string name="cloud_code_footer">No seu computador: Configurações → Sincronização → Dispositivos → Aprovar e depois digite este código. Ele prova a cada dispositivo que o outro é seu; não o compartilhe com ninguém.</string>
+    <string name="cloud_code_footer">No seu computador: Configurações → Nekko Cloud → Dispositivos → Aprovar e depois digite este código. Ele prova a cada dispositivo que o outro é seu; não o compartilhe com ninguém.</string>
     <string name="cloud_chats_header">Chats sincronizados</string>
     <string name="cloud_chats_empty">Nada sincronizado ainda.</string>
     <string name="cloud_chat_read_only">Cópia sincronizada · somente leitura</string>
@@ -34,7 +34,7 @@
     <string name="cloud_approve">Aprovar</string>
     <string name="cloud_approve_title">Aprovar %1$s?</string>
     <string name="cloud_approve_text">Digite o código que %1$s mostra. Só aprove se for seu: ele poderá ler tudo o que você sincroniza.</string>
-    <string name="cloud_devices_footer">Remova um dispositivo em um computador: Configurações → Sincronização.</string>
+    <string name="cloud_devices_footer">Remova um dispositivo em um computador: Configurações → Nekko Cloud.</string>
     <string name="cloud_account_header">Conta</string>
     <string name="cloud_plan_free">Livre</string>
     <string name="cloud_sign_out">Sair</string>
@@ -49,9 +49,9 @@
     <string name="cloud_phase_needs_join">Adicionar este celular</string>
     <string name="cloud_phase_syncing">Sincronizando…</string>
     <string name="cloud_sub_needs_plan">A sincronização faz parte do Nekko Cloud Pro e Enterprise.</string>
-    <string name="cloud_sub_not_set_up">Primeiro abra Configurações → Sincronização no seu computador e ative.</string>
+    <string name="cloud_sub_not_set_up">Primeiro abra Configurações → Nekko Cloud no seu computador e ative a sincronização.</string>
     <string name="cloud_sub_needs_join">Use sua chave de recuperação ou aprove este celular em um computador.</string>
-    <string name="cloud_sub_awaiting">Digite o código deste celular em Configurações → Sincronização em um computador.</string>
+    <string name="cloud_sub_awaiting">Digite o código deste celular em Configurações → Nekko Cloud em um computador.</string>
     <string name="cloud_sub_chats_one">%1$d chat, criptografado de ponta a ponta</string>
     <string name="cloud_sub_chats_other">%1$d chats, criptografados de ponta a ponta</string>
     <string name="cloud_synced_ago">sincronizado há %1$s</string>
