@@ -857,6 +857,19 @@ impl Table {
         t.add(
             SESSION_CHANNELS,
             handler!(|ctx, channel, args| {
+                // An import files ChatGPT chats under an account; which ChatGPT accounts are
+                // signed in here is read from settings and the stored tokens (#2259, Q8).
+                if matches!(channel, "sessions:previewImport" | "sessions:import") {
+                    let settings = crate::settings::current(ctx).await;
+                    let connected = crate::import::connected_chatgpt(&settings, |key| ctx.oauth.stored(key));
+                    let (store, request, channel) = (ctx.sessions.clone(), arg(&args, 0).clone(), channel.to_string());
+                    return tokio::task::spawn_blocking(move || match channel.as_str() {
+                        "sessions:import" => crate::import::import(&store, &request, &connected),
+                        _ => crate::import::preview(&store, &request, &connected),
+                    })
+                    .await
+                    .map_err(|e| e.to_string())?;
+                }
                 // A deleted Claude Agent chat's Claude Code child goes with it.
                 if channel == "session:delete"
                     && let Some(id) = args.first().and_then(Value::as_str)
@@ -1434,8 +1447,6 @@ async fn session_op(
                 Ok(json!({ "bytes": bytes, "count": count }))
             }
             "sessions:purgeArchived" => store.purge_archived(delete_log).map(|n| json!(n)),
-            "sessions:previewImport" => crate::import::preview(&store, arg(&args, 0)),
-            "sessions:import" => crate::import::import(&store, arg(&args, 0)),
             "sessions:undoImport" => crate::import::undo(&store, id, delete_log),
             "sessions:importBatches" => Ok(crate::import::batches(&store)),
             // `session:get(id, { pictures: 'refs' })`: the window's opt-in to keep
