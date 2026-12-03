@@ -4,7 +4,7 @@ import { QuietTabs } from '../primitives/Quiet.js';
 import { attributeSavedReferral, clearOffer, normalizeOfferCode, readOffer, saveOffer } from '../../offerCode.js';
 
 /**
- * Settings > Sync, under the account (#2724). Shown only when billing is
+ * Settings > Nekko Cloud, under the account (#2724). Shown only when billing is
  * switched on for this account: Upgrade on Free, Manage billing on a paid
  * plan. Both open a Stripe page in the browser; the plan follows when the
  * window comes back.
@@ -91,7 +91,7 @@ export function PlanRow({ plan }: { plan: string }) {
 }
 
 /**
- * Invite friends, under Settings > Sync's account on a paid plan: the
+ * Invite friends, under Settings > Nekko Cloud's account on a paid plan: the
  * personal link, how many friends joined and what it has earned. Each friend
  * who pays gets a free start and credits the account a month of credit,
  * up to a yearly cap (the terms come from the service's settings).

@@ -94,6 +94,21 @@ pub fn fake_claude() {
                 .unwrap()
         })
     };
+    // A read of `path` outside the project, as Claude Code asks it through the bridge.
+    let ask_read = |id: &str, path: &str| -> Value {
+        rt.block_on(async {
+            reqwest::Client::new()
+                .post(format!("{url}/harness/approve"))
+                .bearer_auth(&token)
+                .json(&json!({ "tool_name": "Read", "input": { "file_path": path }, "tool_use_id": id }))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap()
+        })
+    };
     let init = || {
         json!({
             "type": "system", "subtype": "init", "session_id": session, "model": "claude-opus-5-5",
@@ -350,6 +365,27 @@ pub fn fake_claude() {
             }] }, "parent_tool_use_id": null }));
             let reply = format!("done: {}", decision["behavior"].as_str().unwrap_or("?"));
             out(assistant("m2", json!([{ "type": "text", "text": reply }])));
+            out(result(&reply, "completed"));
+        } else if text == "read outside" {
+            // One read per path the test lists in `outside-paths` (the project folder is this child's cwd).
+            let listed = std::fs::read_to_string(std::env::current_dir().unwrap().join("outside-paths")).unwrap();
+            let mut answers = Vec::new();
+            for (n, path) in listed.lines().filter(|l| !l.is_empty()).enumerate() {
+                let id = format!("toolu_out{n}");
+                out(assistant(
+                    &format!("m_out{n}"),
+                    json!([{ "type": "tool_use", "id": id, "name": "Read", "input": { "file_path": path } }]),
+                ));
+                let decision = ask_read(&id, path);
+                let allowed = decision["behavior"] == "allow";
+                out(json!({ "type": "user", "message": { "role": "user", "content": [{
+                    "type": "tool_result", "tool_use_id": id,
+                    "content": if allowed { "read" } else { "denied" }, "is_error": !allowed,
+                }] }, "parent_tool_use_id": null }));
+                answers.push(decision["behavior"].as_str().unwrap_or("?").to_string());
+            }
+            let reply = format!("done: {}", answers.join(" "));
+            out(assistant("m_outside", json!([{ "type": "text", "text": reply }])));
             out(result(&reply, "completed"));
         } else if text == "delegate" || text == "delegate and stop" || text == "delegate in the background" {
             let background = text.ends_with("background");
@@ -1118,6 +1154,61 @@ async fn nekkos_watch_is_offered_to_claude_code_only_where_the_policy_allows() {
     assert_eq!(res.status().as_u16(), 403);
 }
 
+/// Reads outside the project come to the bridge as prompts. An approval holds
+/// for the rest of the chat: the same file is not asked again.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_approved_outside_read_stays_allowed_for_the_chat() {
+    let rig = rig("outside-grant", "guardrails", true);
+    let outside = rig.data.join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    let a = outside.join("a.txt");
+    std::fs::write(&a, "a").unwrap();
+    std::fs::write(rig.workspace.join("outside-paths"), format!("{0}\n{0}\n", a.display())).unwrap();
+    let (status, body) = post(rig.d.port, "chat:turn", json!([spec(&rig, "ccO", "read outside")]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let asked = wait_pending(rig.d.port, "s_cc", "approval", "toolu_out0").await;
+    assert_eq!(asked["call"]["name"], "Read");
+    assert!(asked["reason"].as_str().unwrap_or_default().contains("outside this chat's folders"), "{asked}");
+    let (status, body) = post(rig.d.port, "tool:approve", json!(["s_cc", "toolu_out0", true]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let (_, end) = turn_record(&rig, "ccO", "s_cc").await;
+    assert_eq!(end["aborted"], false, "{end}");
+    assert_eq!(assistant_texts(&saved(&rig)).last().unwrap(), "done: allow allow");
+    // Only the first read was asked; the second, the same file, ran on the grant.
+    let (_, trail) = post(rig.d.port, "audit:read", json!(["s_cc"]), Some(TOKEN)).await;
+    let decided: Vec<&Value> = trail.as_array().unwrap().iter().filter(|e| e["type"] == "permission").collect();
+    assert_eq!(decided.len(), 2, "{trail}");
+    assert_eq!(decided[0]["decision"], "approved");
+    assert_eq!(decided[1]["decision"], "allowed");
+    assert_eq!(decided[1]["by"], json!({ "via": "mode" }));
+}
+
+/// "Allow all this session" on an outside prompt opens the chat's other
+/// outside paths too, without another prompt.
+#[tokio::test(flavor = "multi_thread")]
+async fn allow_all_this_session_opens_the_chats_outside_paths() {
+    let rig = rig("outside-open", "guardrails", true);
+    let outside = rig.data.join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    let (a, b) = (outside.join("a.txt"), outside.join("b.txt"));
+    std::fs::write(&a, "a").unwrap();
+    std::fs::write(&b, "b").unwrap();
+    std::fs::write(rig.workspace.join("outside-paths"), format!("{}\n{}\n", a.display(), b.display())).unwrap();
+    let (status, body) = post(rig.d.port, "chat:turn", json!([spec(&rig, "ccP", "read outside")]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    wait_pending(rig.d.port, "s_cc", "approval", "toolu_out0").await;
+    let (status, body) =
+        post(rig.d.port, "tool:approve", json!(["s_cc", "toolu_out0", true, "session"]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let (_, end) = turn_record(&rig, "ccP", "s_cc").await;
+    assert_eq!(end["aborted"], false, "{end}");
+    assert_eq!(assistant_texts(&saved(&rig)).last().unwrap(), "done: allow allow");
+    let (_, trail) = post(rig.d.port, "audit:read", json!(["s_cc"]), Some(TOKEN)).await;
+    let decided: Vec<&Value> = trail.as_array().unwrap().iter().filter(|e| e["type"] == "permission").collect();
+    assert_eq!(decided.len(), 2, "{trail}");
+    assert_eq!(decided[1]["decision"], "allowed", "the other file runs with the boundary off");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn permission_prompts_reach_nekko_approvals() {
     let rig = rig("approve", "guardrails", true);
@@ -1525,6 +1616,44 @@ async fn a_failed_turn_is_saved_until_the_next_turn_starts() {
     assert!(saved(&rig).get("turnFailure").is_none());
 }
 
+/// Continue on a reply the internet cut off tells Claude Code to carry on,
+/// since its session already holds the prompt and the tools that ran; any
+/// other Retry sends the prompt as before.
+#[tokio::test(flavor = "multi_thread")]
+async fn continue_after_a_lost_connection_carries_on_instead_of_resending_the_prompt() {
+    const LOST: &str = "Internet reachability lost. Saved progress is retained; select Continue after reconnecting.";
+    let rig = rig("lost", "guardrails", true);
+    let (status, _) = post(rig.d.port, "chat:turn", json!([spec(&rig, "ccL1", "do the work")]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    turn_record(&rig, "ccL1", "s_cc").await;
+    let resume = |turn: &str| {
+        let mut s = spec(&rig, turn, "");
+        s["opts"]["resume"] = json!(true);
+        s
+    };
+    let fail_with = |message: &str| {
+        let last = saved(&rig)["messages"].as_array().unwrap().last().unwrap()["id"].clone();
+        json!(["s_cc", { "turnFailure": { "message": message, "afterMessageId": last } }])
+    };
+
+    let (status, _) = post(rig.d.port, "session:setOptions", fail_with(LOST), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    let (status, _) = post(rig.d.port, "chat:turn", json!([resume("ccL2")]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    turn_record(&rig, "ccL2", "s_cc").await;
+    let last = assistant_texts(&saved(&rig)).last().cloned().unwrap_or_default();
+    assert!(last.contains("The internet connection dropped before you finished"), "{last}");
+    assert!(!last.contains("do the work"), "{last}");
+
+    let (status, _) = post(rig.d.port, "session:setOptions", fail_with("HTTP 500"), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    let (status, _) = post(rig.d.port, "chat:turn", json!([resume("ccL3")]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    turn_record(&rig, "ccL3", "s_cc").await;
+    let last = assistant_texts(&saved(&rig)).last().cloned().unwrap_or_default();
+    assert!(last.ends_with(": do the work"), "{last}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn without_the_bridge_claude_code_never_starts() {
     let rig = rig("nobridge", "guardrails", false);
@@ -1629,7 +1758,7 @@ async fn a_wake_up_after_a_mode_change_still_reaches_the_chat() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn claude_adds_the_shared_directory_without_changing_its_cwd() {
+async fn claude_is_not_given_the_shared_directory_only_the_chats_folders() {
     let home = tempfile::tempdir().unwrap();
     let home_path = home.path().canonicalize().unwrap();
     let shared = home_path.join(".nekko");
@@ -1647,7 +1776,8 @@ async fn claude_adds_the_shared_directory_without_changing_its_cwd() {
     assert_eq!(end["stop"], "complete", "{end}");
     let msg = saved(&rig)["messages"].as_array().unwrap().last().unwrap().clone();
     let reply: Value = serde_json::from_str(msg["content"].as_str().unwrap()).unwrap();
-    assert_eq!(reply["directories"], json!([shared]));
+    // ~/.nekko is outside the chat's folders: Claude Code must ask for it.
+    assert_eq!(reply["directories"], json!([]));
     let cwd = Path::new(reply["cwd"].as_str().unwrap()).canonicalize().unwrap();
     assert_eq!(cwd, rig.workspace.canonicalize().unwrap());
 }

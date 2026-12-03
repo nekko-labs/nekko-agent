@@ -68,9 +68,12 @@ export interface ProviderConfig {
    * launches the app from its own table by this id, never from a command stored
    * here. `allowUnattended` opts this provider in to unattended turns (scheduled
    * tasks, watches) for an app whose policy row refuses them, such as Codex
-   * signed in with an API key.
+   * signed in with an API key. `localModel` says the app runs on a model on
+   * this computer or network (set on the Agent apps page): its chats are left
+   * out of internet reachability checks and connection notices, as a Nekko
+   * chat on a local model is, since Nekko cannot see which model an app uses.
    */
-  acpAgent?: { appId: string; allowUnattended?: boolean };
+  acpAgent?: { appId: string; allowUnattended?: boolean; localModel?: boolean };
   /**
    * Claude Agent only, filled by `providers:list` and never saved: who the
    * Claude Code login is, from `claude auth status`. Absent until nekkod

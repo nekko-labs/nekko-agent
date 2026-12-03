@@ -41,7 +41,7 @@ use nekko_agent::{ProviderConfig, ProviderKind, create_provider};
 use nekko_js as js;
 use nekko_loop::{Cancel, ReplyOutcome, RunOptions, Steering, ToolRunner, run_agent};
 use nekko_store::SessionStore;
-use nekko_tools::{ChangeTracker, CommandLog, Processes, ToolCall, ToolContext, approver_fn, is_ported};
+use nekko_tools::{ChangeTracker, CommandLog, Processes, ToolCall, ToolContext, is_ported};
 use nekko_turn as turn;
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -195,6 +195,11 @@ impl Pending {
         p.questions.insert(id, (session_id.into(), tx, request.clone()));
         p.set(session_id, "question", Some(request.clone()));
         rx
+    }
+
+    /// Whether a turn here waits on approval `call_id` of the session.
+    pub fn is_waiting(&self, session_id: &str, call_id: &str) -> bool {
+        lock(&self.inner).approvals.get(call_id).is_some_and(|(sid, _, _)| sid == session_id)
     }
 
     /// `resolveApproval`: false when no turn here waits on that call.
@@ -379,6 +384,24 @@ impl Unattended {
 pub(crate) type Ended = oneshot::Receiver<(Value, Option<String>, Option<ReplyOutcome>)>;
 
 /// Note an `error` event's message.
+/// Mark the chat's saved interruption for connectivity_resume.rs. Turning the
+/// setting off later still stops it, since it is read again then.
+async fn mark_auto_continue(store: &Arc<SessionStore>, session: &Arc<Mutex<Value>>, incognito: bool) {
+    if let Some(failure) = lock(session).get_mut("turnFailure").and_then(Value::as_object_mut) {
+        failure.insert("autoContinue".into(), json!(true));
+    }
+    persist(store, session, incognito).await;
+}
+
+/// Whether the chat's transcript ends on a reply the internet cut off: its
+/// saved failure is the connectivity loss and nothing came after it.
+pub(crate) fn lost_reply_ends(session: &serde_json::Map<String, Value>) -> bool {
+    let Some(failure) = session.get("turnFailure") else { return false };
+    let last = session.get("messages").and_then(Value::as_array).and_then(|m| m.last()).and_then(|m| m.get("id"));
+    let after = failure.get("afterMessageId");
+    str_at(failure, "message") == Some(crate::connectivity::LOST) && (after.is_none_or(Value::is_null) || after == last)
+}
+
 fn note_error(slot: &Mutex<Option<String>>, event: &Value) {
     if str_at(event, "type") == Some("error") {
         *lock(slot) = Some(event.get("message").map(js::display).unwrap_or_default());
@@ -485,6 +508,10 @@ pub struct Turns {
     /// from the UI). Weak references: when the child dies the Arc drops and the
     /// entry is pruned on next access.
     control_queues: Mutex<HashMap<String, std::sync::Weak<Mutex<VecDeque<nekko_harness::PendingControl>>>>>,
+    /// What each chat may reach beyond its folders, by session id, kept until
+    /// the daemon restarts: the outside paths the user approved, and whether
+    /// the user allowed all for the chat (see `nekko_tools::ChatAccess`).
+    chat_access: Mutex<HashMap<String, nekko_tools::SharedChatAccess>>,
 }
 
 /// Admits the next queued prompt of a chain the daemon admitted itself
@@ -543,7 +570,20 @@ impl Turns {
             dispatch: OnceLock::new(),
             media: None,
             control_queues: Mutex::default(),
+            chat_access: Mutex::default(),
         }
+    }
+
+    /// The chat's access beyond its folders. Every turn of the chat shares it,
+    /// and no other chat does.
+    pub fn chat_access(&self, session_id: &str) -> nekko_tools::SharedChatAccess {
+        lock(&self.chat_access).entry(session_id.to_string()).or_default().clone()
+    }
+
+    /// "Allow all this session": outside paths in this chat run without asking.
+    pub fn allow_outside_folders(&self, session_id: &str) {
+        let access = self.chat_access(session_id);
+        lock(&access).open = true;
     }
 
     /// `background:state`: how many background turns run, and how many are paused.
@@ -657,6 +697,74 @@ impl Turns {
         out
     }
 
+    /// The internet reachability monitor every online turn shares.
+    pub fn connectivity(&self) -> &Arc<crate::connectivity::Connectivity> {
+        &self.connectivity
+    }
+
+    /// Where a chat's connectivity notices go: saved on the chat (not in
+    /// incognito), a line in its command log, and live to every window.
+    pub fn connectivity_sink(
+        &self,
+        store: &Arc<SessionStore>,
+        hub: &Hub,
+        session_id: &str,
+        incognito: bool,
+    ) -> crate::connectivity::Sink {
+        let (st, sid, hub, logs) = (store.clone(), session_id.to_string(), hub.clone(), self.agent_logs.clone());
+        Arc::new(move |notice: Value| {
+            let (st, sid, hub, logs) = (st.clone(), sid.clone(), hub.clone(), logs.clone());
+            Box::pin(async move {
+                let n = notice.clone();
+                let id = sid.clone();
+                let written = if incognito {
+                    true
+                } else {
+                    tokio::task::spawn_blocking(move || st.connectivity_notice(&id, n))
+                        .await
+                        .ok()
+                        .and_then(Result::ok)
+                        .unwrap_or(false)
+                };
+                if written {
+                    if !incognito {
+                        let at = notice["createdAt"]
+                            .as_i64()
+                            .and_then(chrono::DateTime::from_timestamp_millis)
+                            .map(|d| d.to_rfc3339())
+                            .unwrap_or_default();
+                        let line = format!("\n[{at}] {}\n", notice["content"].as_str().unwrap_or_default());
+                        let id = sid.clone();
+                        let _ = tokio::task::spawn_blocking(move || logs.notice(&id, &line)).await;
+                    }
+                    hub.publish(
+                        "agent:event",
+                        json!({ "type": "session_meta", "sessionId": sid, "connectivityNotice": notice }),
+                        false,
+                    );
+                }
+            })
+        })
+    }
+
+    /// Whether an agent app's reply the internet cut off should be carried on
+    /// by itself when it comes back: the setting was on when it was cut off.
+    /// Nobody presses anything then, so the caller also checks the provider's
+    /// unattended-runs rule, as for automations.
+    async fn auto_continue_wanted(&self, summary: &Value, incognito: bool) -> bool {
+        str_at(summary, "stop") == Some("connectivity") && !incognito && self.auto_resume_on().await
+    }
+
+    /// Settings › Automatically resume after internet restoration (strict opt-in).
+    pub(crate) async fn auto_resume_on(&self) -> bool {
+        let settings = self.settings.clone();
+        tokio::task::spawn_blocking(move || {
+            settings.shared().get("autoResumeOnInternetRestore") == Some(&Value::Bool(true))
+        })
+        .await
+        .unwrap_or(false)
+    }
+
     /// `turn:abort`: stop a turn by id; true when there was one.
     pub fn abort(&self, turn_id: &str) -> bool {
         let Some(shared) = lock(&self.running).get(turn_id).cloned() else { return false };
@@ -730,6 +838,33 @@ impl Turns {
         })
     }
 
+    /// The chat's folders as they stand now, read from the store and the
+    /// live settings, so a folder added or removed during a turn is allowed
+    /// or revoked at the next tool call. `None` only when the chat cannot be
+    /// read at all (no such chat, or its folders do not deserialize); the
+    /// caller then falls back to the folders the turn started with. A chat that
+    /// is readable but names folders the settings do not resolve yet gets an
+    /// empty list: its folders are not granted until they resolve.
+    fn chat_folders(&self, session_id: &str) -> Option<Vec<nekko_tools::Workspace>> {
+        let session = self.store.meta(session_id)?.into_value();
+        let folders = crate::worktrees::chat_access_workspaces(Some(&session), &self.settings.get());
+        let ws: Vec<Value> = folders.iter().map(|w| json!({ "id": w.get("id"), "path": w.get("path") })).collect();
+        serde_json::from_value(Value::Array(ws)).ok()
+    }
+
+    /// The paths a chat's tools may reach now (see [`Turns::chat_folders`]):
+    /// its folders, or `fallback` (the folders the turn started with) only when
+    /// the chat cannot be read at all, then the outside paths the user approved.
+    fn live_roots(&self, session_id: &str, fallback: &[PathBuf]) -> Vec<PathBuf> {
+        let mut roots = match self.chat_folders(session_id) {
+            Some(folders) => folders.into_iter().map(|w| PathBuf::from(w.path)).collect(),
+            None => fallback.to_vec(),
+        };
+        let access = self.chat_access(session_id);
+        roots.extend(lock(&access).granted.iter().map(PathBuf::from));
+        roots
+    }
+
     /// The approval prompt: the live policy first (the user can allow the
     /// rest of the turn while it waits), then park and ask.
     async fn request_approval(&self, shared: &Shared, call: &Value, reason: &str, severity: &Value) -> bool {
@@ -740,6 +875,22 @@ impl Turns {
     /// every mode, YOLO included (decided 2026-11-19), and denied outright in
     /// an unattended run, whatever its tool policy allows.
     async fn request_spend_approval(&self, shared: &Shared, call: &Value, reason: &str) -> bool {
+        self.ask_approval(shared, call, reason, &json!("high"), true).await
+    }
+
+    /// A built-in tool reaching a path outside the chat's folders. YOLO ("No
+    /// restrictions") has no folder boundary, so it is approved without asking;
+    /// in every other mode it asks, and an unattended run denies it. The mode
+    /// is read live, so a switch mid-chat applies at the next call. A workflow
+    /// policy's auto-approval does not reach folders: the boundary holds there.
+    async fn request_folder_approval(&self, shared: &Shared, call: &Value, reason: &str) -> bool {
+        if self.live_mode(shared).await == "yolo" {
+            shared.audit(json!({
+                "type": "approval", "callId": str_at(call, "id").unwrap_or_default(),
+                "tool": call.get("name"), "severity": "high", "answer": "approved", "by": { "via": "yolo" },
+            }));
+            return true;
+        }
         self.ask_approval(shared, call, reason, &json!("high"), true).await
     }
 
@@ -851,7 +1002,11 @@ impl Turns {
                 "detail": detail,
             }))
         };
-        match crate::harness::decide(&mode, &tool, &input, &rules, &entry.roots) {
+        // The folders as they stand now, so a folder added or removed mid-chat
+        // is allowed or revoked at once; the bridge's own roots are the fallback.
+        let roots = self.live_roots(&entry.session_id, &entry.roots);
+        let open = lock(&self.chat_access(&entry.session_id)).open;
+        match crate::harness::decide_in("Claude Code", &mode, &tool, &input, &rules, &roots, open) {
             crate::harness::Decision::Allow => {
                 note("allowed", json!({ "via": "mode" }));
                 Some(json!({ "behavior": "allow", "updatedInput": crate::harness::auto_run_input(&tool, &input) }))
@@ -860,11 +1015,23 @@ impl Turns {
                 note("denied", json!({ "via": "rule" }));
                 Some(deny(&message))
             }
-            crate::harness::Decision::Ask { reason, severity } => {
+            crate::harness::Decision::Ask { reason, severity, folders } => {
                 let id = str_at(prompt, "tool_use_id")
                     .or_else(|| str_at(prompt, "toolUseID"))
                     .map(str::to_string)
                     .unwrap_or_else(|| format!("claude_code_{}", crate::harness::new_token()));
+                // An unattended run never parks: nobody is there to answer. As for
+                // native calls (`ask_approval`), the workflow policy's auto list
+                // approves a prompt, except a folder prompt, which the boundary keeps;
+                // anything else is denied with the workflow denial.
+                if shared.unattended.is_on() {
+                    if folders.is_empty() && lock(&shared.unattended.auto).contains(&id) {
+                        note("approved", json!({ "via": "workflow policy" }));
+                        return Some(allow());
+                    }
+                    note("denied", json!({ "via": "workflow policy" }));
+                    return Some(deny(&turn::workflow_access::unattended_denial(&tool, &reason)));
+                }
                 let call = json!({ "id": id, "name": tool, "input": input, "executedBy": "claude-code" });
                 let severity = json!(severity);
                 let rx = self.pending.park_approval(&shared.session_id, &call, &reason, &severity);
@@ -882,6 +1049,11 @@ impl Turns {
                     Ok(true) => note("approved", by),
                     Ok(false) if !by.is_null() => note("denied", by),
                     _ => note("unanswered", Value::Null),
+                }
+                if matches!(answer, Ok(true)) && !folders.is_empty() {
+                    // Approved: those folders stay open for the rest of the chat.
+                    let access = self.chat_access(&entry.session_id);
+                    lock(&access).grant(&folders);
                 }
                 Some(if answer.unwrap_or(false) { allow() } else { deny("The user denied this action.") })
             }
@@ -969,7 +1141,13 @@ impl Turns {
             }
             let Some(server) = &self.media else { return Some(fail("Clips are not available here.")) };
             let kept = self.data_dir.join("agent-pictures").join(&entry.session_id);
-            let frame = match crate::media_tools::bridge_frame(&input, &entry.roots, &kept) {
+            if let Err(e) = self.bridge_picture_gate(&entry.session_id, &entry.roots, &input, name).await {
+                return Some(fail(&e));
+            }
+            let roots = self.live_roots(&entry.session_id, &entry.roots);
+            let folders =
+                crate::media_tools::Folders { roots: &roots, open: self.bridge_open(&entry.session_id).await };
+            let frame = match crate::media_tools::bridge_frame(&input, &folders, &kept) {
                 Ok(f) => f,
                 Err(e) => return Some(fail(&e)),
             };
@@ -998,9 +1176,14 @@ impl Turns {
             };
             let default = settings.get("agentPictureModel").and_then(Value::as_str).map(str::to_string);
             let saved = self.data_dir.join("agent-pictures").join(&entry.session_id);
+            if let Err(e) = self.bridge_picture_gate(&entry.session_id, &entry.roots, &input, name).await {
+                return Some(fail(&e));
+            }
+            let roots = self.live_roots(&entry.session_id, &entry.roots);
+            let folders =
+                crate::media_tools::Folders { roots: &roots, open: self.bridge_open(&entry.session_id).await };
             return Some(
-                crate::media_tools::run_bridge(server, name, &input, &full, default.as_deref(), &entry.roots, &saved)
-                    .await,
+                crate::media_tools::run_bridge(server, name, &input, &full, default.as_deref(), &folders, &saved).await,
             );
         }
         if name != crate::harness::BRIDGE_WATCH {
@@ -1017,6 +1200,59 @@ impl Turns {
             Ok(text) => json!({ "ok": true, "text": text }),
             Err(e) => fail(&e),
         })
+    }
+
+    /// Whether a chat's folder boundary is off for a Claude Code call with no
+    /// turn to read the mode from: No restrictions, or "Allow all this session".
+    async fn bridge_open(&self, session_id: &str) -> bool {
+        let store = self.store.clone();
+        let id = session_id.to_string();
+        let mode = tokio::task::spawn_blocking(move || {
+            store.get(&id).and_then(|s| s.get("mode").and_then(Value::as_str).map(str::to_string))
+        })
+        .await
+        .ok()
+        .flatten();
+        let default = self.settings.get().get("defaultChatMode").and_then(Value::as_str).map(str::to_string);
+        mode.or(default).as_deref() == Some("yolo") || lock(&self.chat_access(session_id)).open
+    }
+
+    /// A Claude Code picture call's folder check: the pictures it reads that
+    /// lie outside the chat's folders are asked about (`request_folder_approval`,
+    /// as a built-in tool's are), and an approval grants them for the chat.
+    /// Nothing is asked where the boundary is off. With no turn running there
+    /// is nobody to ask, so an outside picture is refused.
+    async fn bridge_picture_gate(
+        &self,
+        session_id: &str,
+        fallback: &[PathBuf],
+        input: &Value,
+        name: &str,
+    ) -> Result<(), String> {
+        let roots = self.live_roots(session_id, fallback);
+        let outside: Vec<String> = crate::media_tools::picture_reads(input)
+            .iter()
+            .filter(|p| !crate::harness::inside(p, &roots))
+            .map(|p| crate::harness::folder_of(p, &roots))
+            .collect();
+        if outside.is_empty() || self.bridge_open(session_id).await {
+            return Ok(());
+        }
+        let refused = format!(
+            "{} is outside this chat's folders, and access was not allowed. The user must add its folder in the folder picker or allow access when asked.",
+            outside.join(", ")
+        );
+        let Some(shared) = self.active_by_session(session_id) else { return Err(refused) };
+        let reason = format!("{name} reaches {} outside this chat's folders.", outside.join(", "));
+        let call = json!({
+            "id": format!("picture_{}", crate::harness::new_token()), "name": name, "input": input,
+            "executedBy": "claude-code",
+        });
+        if self.request_folder_approval(&shared, &call, &reason).await {
+            lock(&self.chat_access(session_id)).grant(&outside);
+            return Ok(());
+        }
+        Err(refused)
     }
 
     async fn claude_title_allowed(&self, provider: &Value, session: &Value) -> bool {
@@ -1576,10 +1812,6 @@ impl Turns {
             "workMode": loaded.get("workMode").cloned().unwrap_or(Value::Null),
             "promptProfile": facts.pointer("/promptProfile/profile").cloned().unwrap_or(Value::Null),
         }));
-        if !sandbox && crate::cli_install::shared_nekko_grant().is_some() {
-            system.push_str("\n\nLocal Nekko data: the shared ~/.nekko folder is available without attaching it as a project. App data defaults to ~/.nekko/nekko-agent. Normal approvals and read-only grants still apply. Never publish credentials or private chats.");
-        }
-
         let role_guard = role.as_ref().map(|role| (role.worker, role.projected_children.clone()));
         let dynamic_role = role.map(|role| {
             system.push_str("\n\n");
@@ -1658,7 +1890,11 @@ impl Turns {
         // `afterMessageId` is the last message before the turn's own (its
         // prompt, or for a wake-up the end of the turn before it), where a
         // window stops the saved transcript while it draws the live reply.
+        // A Continue of a reply the internet cut off is read before its
+        // failure is cleared: an agent app then gets "continue", not the prompt again.
+        let mut after_lost = false;
         if let Some(obj) = lock(&session).as_object_mut() {
+            after_lost = opts.get("resume") == Some(&Value::Bool(true)) && lost_reply_ends(obj);
             let mut run = json!({ "startedAt": nekko_js::now_ms() });
             if let Some(id) =
                 obj.get("messages").and_then(Value::as_array).and_then(|m| m.last()).and_then(|m| m.get("id"))
@@ -1730,13 +1966,37 @@ impl Turns {
                 str_at(facts, "effort"),
                 claude_subagent_model,
                 wake,
+                after_lost,
             )
             .await;
-            return self.end_turn(&store, shared, &session, forwarder, incognito).await;
+            let summary = self.end_turn(&store, shared, &session, forwarder, incognito).await;
+            if self.auto_continue_wanted(&summary, incognito).await
+                && self.claude_allows(&facts["provider"], "unattended_runs").await
+            {
+                mark_auto_continue(&store, &session, incognito).await;
+            }
+            return summary;
         }
         if config.kind == ProviderKind::AcpAgent {
-            self.agent_app_turn(shared, &store, &session, incognito, &workspaces, opts, &facts["provider"]).await;
-            return self.end_turn(&store, shared, &session, forwarder, incognito).await;
+            self.agent_app_turn(
+                hub,
+                shared,
+                &store,
+                &session,
+                incognito,
+                &workspaces,
+                opts,
+                &facts["provider"],
+                after_lost,
+            )
+            .await;
+            let summary = self.end_turn(&store, shared, &session, forwarder, incognito).await;
+            if self.auto_continue_wanted(&summary, incognito).await
+                && agent_app::gate_turn(&facts["provider"], &json!({ "unattended": true })).is_ok()
+            {
+                mark_auto_continue(&store, &session, incognito).await;
+            }
+            return summary;
         }
 
         // Privacy Shield: a cloud model gets placeholders for private values.
@@ -1777,42 +2037,7 @@ impl Turns {
         let client = crate::chat_client::YieldingClient::new(client, gate);
         let internet =
             crate::connectivity::needs_internet(&facts["provider"]) && !crate::connections::offline(&lock(&session));
-        let sink: crate::connectivity::Sink = {
-            let (st, sid, hub, logs) = (store.clone(), session_id.clone(), hub.clone(), self.agent_logs.clone());
-            Arc::new(move |notice: Value| {
-                let (st, sid, hub, logs) = (st.clone(), sid.clone(), hub.clone(), logs.clone());
-                Box::pin(async move {
-                    let n = notice.clone();
-                    let id = sid.clone();
-                    let written = if incognito {
-                        true
-                    } else {
-                        tokio::task::spawn_blocking(move || st.connectivity_notice(&id, n))
-                            .await
-                            .ok()
-                            .and_then(Result::ok)
-                            .unwrap_or(false)
-                    };
-                    if written {
-                        if !incognito {
-                            let at = notice["createdAt"]
-                                .as_i64()
-                                .and_then(chrono::DateTime::from_timestamp_millis)
-                                .map(|d| d.to_rfc3339())
-                                .unwrap_or_default();
-                            let line = format!("\n[{at}] {}\n", notice["content"].as_str().unwrap_or_default());
-                            let id = sid.clone();
-                            let _ = tokio::task::spawn_blocking(move || logs.notice(&id, &line)).await;
-                        }
-                        hub.publish(
-                            "agent:event",
-                            json!({ "type": "session_meta", "sessionId": sid, "connectivityNotice": notice }),
-                            false,
-                        );
-                    }
-                })
-            })
-        };
+        let sink = self.connectivity_sink(&store, hub, &session_id, incognito);
         let _connectivity = if internet {
             Some(self.connectivity.observe(&session_id, shared.cancel.clone(), sink.clone()).await)
         } else {
@@ -1994,6 +2219,7 @@ impl Turns {
         effort: Option<&str>,
         subagent_model: Option<String>,
         wake: bool,
+        after_lost: bool,
     ) {
         use crate::harness::{BRIDGE_SERVER, BRIDGE_TOOL, INTERRUPT_GRACE, Wanted, permission_mode, provider_account};
         use nekko_harness::{Mapped, Mapper, SessionStart, TurnExit, TurnInput};
@@ -2018,17 +2244,16 @@ impl Turns {
         }
         let paths: Vec<PathBuf> =
             workspaces.iter().filter_map(|w| str_at(w, "path")).filter(|p| !p.is_empty()).map(PathBuf::from).collect();
-        let Some((cwd, rest)) = paths.split_first() else {
+        let Some((cwd, _)) = paths.split_first() else {
             return fail("A Claude subscription chat needs a workspace folder to run in.", &history);
         };
-        // Claude turns are host-only (checked before dispatch). Give Claude
-        // and its subagents the extra directory, not a new cwd or bridge root.
-        let mut add_dirs = rest.to_vec();
-        if let Some(root) = crate::cli_install::shared_nekko_grant()
-            && !paths.contains(&root)
-        {
-            add_dirs.push(root);
-        }
+        // The folders the chat may reach, as they stand now, with the run
+        // folder first (Claude Code's working directory). Claude Code reaches
+        // only these: the rest ride along as extra directories. Nothing else is
+        // granted (not ~/.nekko either); any other path asks through the bridge.
+        let mut roots = vec![cwd.clone()];
+        roots.extend(self.live_roots(&session_id, &paths).into_iter().filter(|p| p != cwd));
+        let add_dirs = roots[1..].to_vec();
         // The provider's Claude Code account. Its sessions live in its own
         // folder, so one saved under another account (the chat switched) is
         // not resumed: the next launch starts a new Claude Code session.
@@ -2120,7 +2345,7 @@ impl Turns {
             let mut spec = wanted.launch(bin, stored.as_deref());
             // Every permission prompt goes to Nekko through the bridge; with
             // no bridge Claude Code does not start (fail closed).
-            match self.harness.prepare_bridge_with(&session_id, &paths, &tools) {
+            match self.harness.prepare_bridge_with(&session_id, &roots, &tools) {
                 Ok(config) => spec.mcp_config = Some(config),
                 Err(e) => return fail(&e, &history),
             }
@@ -2258,6 +2483,11 @@ impl Turns {
         } else {
             None
         };
+        // Continue after the internet cut the reply off: Claude Code's session
+        // already holds the prompt and every tool that finished, so sending
+        // the prompt again could run them twice. It is told to carry on instead.
+        let carry_on = json!({ "role": "user", "content": CONTINUE_AFTER_LOST });
+        let user = if after_lost { Some(carry_on) } else { user };
         let input = TurnInput {
             content: if wake {
                 None
@@ -2286,6 +2516,16 @@ impl Turns {
         let log_folder =
             crate::spawn::workspace_ids(&lock(session)).first().and_then(Value::as_str).map(str::to_string);
         let chat_secrets = self.secrets.for_chat(&session_id);
+        // Claude Code calls Anthropic itself and retries on its own (ten tries,
+        // about three minutes), so the reply is never cut here: the monitor
+        // only says the internet went, and names the failure if it gives up.
+        let internet = !crate::connections::offline(&lock(session));
+        let _connectivity = if internet {
+            let sink = self.connectivity_sink(store, hub, &session_id, incognito);
+            Some(self.connectivity.observe(&session_id, shared.cancel.clone(), sink).await)
+        } else {
+            None
+        };
         let exit = nekko_harness::run_turn(child, &mut mapper, input, &mut |m| match m {
             Mapped::Message(mut message) => {
                 if let Some(compaction) = message.get_mut("compaction") {
@@ -2294,7 +2534,12 @@ impl Turns {
                 }
                 history.push(message)
             }
-            Mapped::Event(event) => {
+            Mapped::Event(mut event) => {
+                // A request Claude Code gave up on while the probes see no
+                // internet: an interruption to continue, not a failed reply.
+                if internet && str_at(&event, "type") == Some("error") && self.connectivity.is_offline() {
+                    event["message"] = json!(crate::connectivity::LOST);
+                }
                 if !incognito && let Some(text) = shell_log.text(&event) {
                     let text = nekko_tools::sanitize_for_terminal(&chat_secrets.redact(&text));
                     self.agent_logs.append(&session_id, log_folder.as_deref(), &text);
@@ -2591,7 +2836,7 @@ fn claude_attachments(session: &Value, cc_session: &str) -> (Option<String>, Vec
 /// `nekko_context::DESIGN_RULES`, and the project's own instructions win.
 fn claude_design_note() -> String {
     format!(
-        "Nekko design note: {} {}\n\nLocal Nekko data: when present, ~/.nekko is available without attaching it as a project; normal approvals still apply. Agent data defaults to ~/.nekko/nekko-agent. Never publish credentials or private chats. Where the project's own instructions differ, follow them.",
+        "Nekko design note: {} {}\n\nFolder access: only this chat's folders are open. Anything else, ~/.nekko included, asks the user first. Never publish credentials or private chats. Where the project's own instructions differ, follow them.",
         nekko_context::DESIGN_RULES[0],
         nekko_context::DESIGN_RULES[1]
     )
@@ -2733,6 +2978,10 @@ fn with_handoff(content: Value, handoff: Option<&str>) -> Value {
         other => other,
     }
 }
+
+/// What an agent app is sent when Continue carries on a reply the internet
+/// cut off, in place of the user's prompt (which its session already holds).
+pub(crate) const CONTINUE_AFTER_LOST: &str = "The internet connection dropped before you finished, and it is back now. Continue the task from where you stopped. Tool calls that already returned a result are done: do not run them again.";
 
 const NAMING_NOTE: &str = "Nekko chat naming note: During this turn, use mcp__nekko_bridge__set_chat_title to give this new chat a short 2-4 word label for what the chat is for, leading with an issue or PR number if the request names one (like \"Issue #2391\"); never copy the opening words of the request. Never overwrite a user-chosen title. Continue the user's task normally; do not start another turn just to name the chat.";
 
@@ -3399,6 +3648,40 @@ async fn decide_tool(service: &DecideService, id: &str, input: &Value) -> Value 
     }
 }
 
+/// The built-in tools' approval prompts. A path outside the chat's folders
+/// asks in every mode but YOLO (`request_folder_approval`); the rest follow the mode.
+struct DaemonApprover {
+    turns: Arc<Turns>,
+    shared: Arc<Shared>,
+}
+
+impl nekko_tools::Approver for DaemonApprover {
+    fn approve<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        reason: &'a str,
+        severity: nekko_tools::Severity,
+    ) -> nekko_tools::BoxFuture<'a, bool> {
+        Box::pin(async move {
+            let call = serde_json::to_value(call).unwrap_or(Value::Null);
+            let severity = serde_json::to_value(severity).unwrap_or(json!("medium"));
+            self.turns.request_approval(&self.shared, &call, reason, &severity).await
+        })
+    }
+
+    fn approve_folder<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        reason: &'a str,
+        _severity: nekko_tools::Severity,
+    ) -> nekko_tools::BoxFuture<'a, bool> {
+        Box::pin(async move {
+            let call = serde_json::to_value(call).unwrap_or(Value::Null);
+            self.turns.request_folder_approval(&self.shared, &call, reason).await
+        })
+    }
+}
+
 /// The built-in tools' context, or `None` (no built-in tool then runs) when
 /// a setting is one this build cannot read, such as a guardrail rule it does
 /// not know.
@@ -3410,18 +3693,8 @@ fn native_context(
     mode: &str,
     session_id: &str,
 ) -> Option<ToolContext> {
-    let (t, s) = (turns.clone(), shared.clone());
-    let approver = approver_fn(move |call: ToolCall, reason: String, severity| {
-        let (t, s) = (t.clone(), s.clone());
-        async move {
-            let call = serde_json::to_value(&call).unwrap_or(Value::Null);
-            let severity = serde_json::to_value(severity).unwrap_or(json!("medium"));
-            t.request_approval(&s, &call, &reason, &severity).await
-        }
-    });
-    let mut ctx = ToolContext::new(approver);
+    let mut ctx = ToolContext::new(Arc::new(DaemonApprover { turns: turns.clone(), shared: shared.clone() }));
     ctx.app_data_root = Some(turns.data_dir.to_string_lossy().into_owned());
-    ctx.shared_data_root = crate::cli_install::shared_nekko_grant().map(|root| root.to_string_lossy().into_owned());
     let parse = |key: &str| settings.get(key).filter(|v| !v.is_null()).cloned();
     if let Some(v) = parse("sandboxMode") {
         ctx.sandbox_mode = serde_json::from_value(v).ok()?;
@@ -3434,6 +3707,7 @@ fn native_context(
     ctx.mode = serde_json::from_value(json!(mode)).ok()?;
     ctx.default_cwd = workspaces.first().and_then(|w| str_at(w, "path")).map(str::to_string);
     ctx.session_id = Some(session_id.to_string());
+    ctx.chat_access = turns.chat_access(session_id);
     ctx.changes = Some(turns.changes.clone());
     ctx.processes = Some(turns.processes.clone());
     ctx.command_log = Some(turns.agent_logs.clone() as Arc<dyn CommandLog>);
@@ -3729,10 +4003,17 @@ mod question_photo_tests {
         ] });
         let mut request = turn::parse_ask_request("c", &input, 0).unwrap();
         assert_eq!(request["photoReason"], "Show the layout.");
-        let answer = |question: &str, image: &str| json!([{ "questionId": question, "labels": ["Wide"], "image": image }]);
+        let answer =
+            |question: &str, image: &str| json!([{ "questionId": question, "labels": ["Wide"], "image": image }]);
         let sent = question_answer_result("c", &request, &answer("q1", photo));
         assert_eq!(sent["images"], json!([photo]));
-        for invalid in [answer("q2", photo), answer("q1", "https://example.test/photo.jpg"), answer("q1", "data:image/png;base64,AAAA"), answer("q1", &"A".repeat(2 * 1024 * 1024 + 1)), json!([{ "questionId": "q1", "labels": ["Wide"] }])] {
+        for invalid in [
+            answer("q2", photo),
+            answer("q1", "https://example.test/photo.jpg"),
+            answer("q1", "data:image/png;base64,AAAA"),
+            answer("q1", &"A".repeat(2 * 1024 * 1024 + 1)),
+            json!([{ "questionId": "q1", "labels": ["Wide"] }]),
+        ] {
             assert!(question_answer_result("c", &request, &invalid).get("images").is_none());
         }
         request.as_object_mut().unwrap().remove("photoReason");
@@ -3952,6 +4233,13 @@ impl TurnTools {
         self.mode != "yolo" && lock(&self.taint).tainted()
     }
 
+    /// Stamps the chat's folders as they stand now onto a call's context.
+    fn refresh_folders(&self, ctx: &mut ToolContext) {
+        if let Some(folders) = self.turns.chat_folders(&self.shared.session_id) {
+            ctx.workspaces = folders;
+        }
+    }
+
     async fn dispatch(&self, call: &Value) -> Result<Value, String> {
         if let Some(sandboxes) = &self.sandbox {
             return Ok(self.sandbox_tool(sandboxes, call).await);
@@ -4019,9 +4307,11 @@ impl TurnTools {
             return Ok(self.agent_watch(&watches, call).await);
         }
         if name == crate::media_tools::VIDEO_TOOL {
-            let (Some(server), Some(ctx)) = (self.turns.media.as_ref(), self.native.as_ref()) else {
+            let (Some(server), Some(mut ctx)) = (self.turns.media.as_ref(), self.native.clone()) else {
                 return Ok(error(id, "Clips are not available in this chat."));
             };
+            self.refresh_folders(&mut ctx);
+            let ctx = &ctx;
             // Fusion picks the clip model when the call names none (decided 2026-11-19).
             let mut input = input.clone();
             let mut route = None;
@@ -4055,7 +4345,8 @@ impl TurnTools {
                 return Ok(routed(self.cloud_clip(id, call, &input, ctx).await));
             }
             let session = lock(&self.session).clone();
-            let frame = match crate::media_tools::native_frame(&input, &session, ctx) {
+            let tc = ToolCall { id: id.to_string(), name: name.to_string(), input: input.clone() };
+            let frame = match crate::media_tools::native_frame(&tc, &input, &session, ctx).await {
                 Ok(f) => f,
                 Err(e) => return Ok(error(id, e)),
             };
@@ -4088,9 +4379,11 @@ impl TurnTools {
             ));
         }
         if crate::media_tools::TOOLS.contains(&name) {
-            let (Some(server), Some(ctx)) = (self.turns.media.as_ref(), self.native.as_ref()) else {
+            let (Some(server), Some(mut ctx)) = (self.turns.media.as_ref(), self.native.clone()) else {
                 return Ok(error(id, "Picture tools are not available in this chat."));
             };
+            self.refresh_folders(&mut ctx);
+            let ctx = &ctx;
             let session = lock(&self.session).clone();
             let default =
                 self.turns.settings.get().get("agentPictureModel").and_then(Value::as_str).map(str::to_string);
@@ -4106,15 +4399,17 @@ impl TurnTools {
             )
             .await);
         }
-        if let Some(ctx) = &self.native
+        if let Some(native) = &self.native
             && (name == "browser" || name == "capture")
         {
             let call: ToolCall = serde_json::from_value(call.clone()).map_err(|e| e.to_string())?;
+            let mut ctx = native.clone();
+            self.refresh_folders(&mut ctx);
             let bridge = self.turns.bridge.as_deref().map(|b| b as &dyn nekko_web::browser::Bridge);
             return Ok(if name == "browser" {
-                nekko_web::browser::browser_tool(&call, ctx, self.allow_browser, bridge, &self.turns.browsers).await
+                nekko_web::browser::browser_tool(&call, &ctx, self.allow_browser, bridge, &self.turns.browsers).await
             } else {
-                nekko_web::browser::capture_tool(&call, ctx, self.allow_browser, bridge).await
+                nekko_web::browser::capture_tool(&call, &ctx, self.allow_browser, bridge).await
             });
         }
         if let Some(ctx) = &self.native
@@ -4125,6 +4420,12 @@ impl TurnTools {
             // Clone the shared context and stamp this call's id so the command
             // log can emit per-call output events for the transcript card.
             let mut ctx = ctx.clone();
+            self.refresh_folders(&mut ctx);
+            // The chat's mode as it stands now: No restrictions has no folder
+            // boundary, so a switch made mid-turn applies at this call.
+            if let Ok(mode) = serde_json::from_value(json!(self.turns.live_mode(&self.shared).await)) {
+                ctx.mode = mode;
+            }
             if name == "bash" || name == "start_process" {
                 ctx.tool_call_id = Some(call.id.clone());
             }
@@ -4839,7 +5140,8 @@ impl TurnTools {
         if prompt.is_empty() {
             return error(id, "Describe the clip first (prompt).");
         }
-        let frame = match crate::media_tools::native_frame(input, &session, ctx) {
+        let tc = ToolCall { id: id.to_string(), name: crate::media_tools::VIDEO_TOOL.into(), input: input.clone() };
+        let frame = match crate::media_tools::native_frame(&tc, input, &session, ctx).await {
             Ok(f) => f,
             Err(e) => return error(id, e),
         };
@@ -5204,9 +5506,8 @@ mod tests {
         assert!(text.contains("nekko-designs/") && text.contains("never in reports/"));
         assert!(text.contains("checkout-design-v2.html"));
         let (_, local_data) = text.rsplit_once("\n\n").unwrap();
-        assert!(local_data.starts_with("Local Nekko data:"));
-        assert!(local_data.contains("Agent data defaults to ~/.nekko/nekko-agent."));
-        assert!(local_data.contains("normal approvals still apply."));
+        assert!(local_data.starts_with("Folder access: only this chat's folders are open."));
+        assert!(local_data.contains("~/.nekko included, asks the user first."));
         assert!(local_data.contains("Never publish credentials or private chats."));
         assert!(local_data.ends_with("Where the project's own instructions differ, follow them."));
         assert_eq!(user["content"], "Mock up the checkout", "the saved message is not edited");

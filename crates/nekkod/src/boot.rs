@@ -64,6 +64,7 @@ pub fn start(ctx: &Ctx, auto_start_engine: bool) {
     {
         crate::auto_continue::start(ctx);
         crate::limit_resume::start(ctx);
+        crate::connectivity_resume::start(ctx);
         let ctx = ctx.clone();
         tokio::spawn(async move {
             tokio::time::sleep(SWEEP_FIRST).await;

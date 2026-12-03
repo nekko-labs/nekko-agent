@@ -562,7 +562,7 @@ function makeWebClient(): NekkoApi {
     resourceQueue: (action, input) => call(IpcChannels.resourceQueue, action, input),
   suggestReplies: (sessionId) => call(IpcChannels.chatSuggest, sessionId),
     fillPromptPart: (sessionId, part, draft) => call(IpcChannels.chatFillPrompt, sessionId, part, draft),
-    approveTool: (sessionId, toolCallId, approved) => call(IpcChannels.toolApprove, sessionId, toolCallId, approved),
+    approveTool: (sessionId, toolCallId, approved, scope) => call(IpcChannels.toolApprove, sessionId, toolCallId, approved, scope ?? null),
     answerQuestion: (sessionId, callId, answers) => call(IpcChannels.chatAnswer, sessionId, callId, answers),
     provideSecret: (sessionId, callId, value) => call(IpcChannels.chatProvideSecret, sessionId, callId, value),
     pendingInput: () => call(IpcChannels.chatPending),

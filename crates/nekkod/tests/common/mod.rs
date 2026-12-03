@@ -285,6 +285,10 @@ pub fn turn_rig_at_with_env(
     let id = session["id"].as_str().unwrap().to_string();
     std::fs::write(data.join("sessions").join(format!("{id}.json")), serde_json::to_string_pretty(&session).unwrap())
         .unwrap();
+    // The chat's folder is in the app's settings too, as in a real install: a chat
+    // reaches the folders its settings resolve (a folder the settings lack is revoked).
+    let folders = json!({ "workspaces": [{ "id": "w1", "name": "project", "path": workspace.to_string_lossy() }] });
+    std::fs::write(data.join("settings.json"), folders.to_string()).unwrap();
     let d = start_with_env(&data, extra, env);
     let events = record_events(d.port);
     boot_settled(&data);

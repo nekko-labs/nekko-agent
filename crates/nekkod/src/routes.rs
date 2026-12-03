@@ -344,7 +344,15 @@ impl Table {
                     Value::Object(o) if o.get("via").is_some_and(Value::is_string) => Value::Object(o.clone()),
                     _ => json!({ "via": "this computer" }),
                 };
-                ctx.turns.pending.approve_by(sid, cid, arg(&args, 2) == &json!(true), by);
+                // "Allow all this session" / "Always allow all" from this computer's
+                // prompt also switch the chat's folder boundary off, before the turn
+                // resumes; the scope is a fourth string argument.
+                let approved = arg(&args, 2) == &json!(true);
+                let allow_all = matches!(arg(&args, 3).as_str(), Some("session" | "always"));
+                if approved && allow_all && ctx.turns.pending.is_waiting(sid, cid) {
+                    ctx.turns.allow_outside_folders(sid);
+                }
+                ctx.turns.pending.approve_by(sid, cid, approved, by);
                 Ok(Value::Null)
             }),
         );
@@ -1727,7 +1735,18 @@ mod tests {
             if channel == "sessions:summaries" {
                 assert!(nekko_remote::phone::screen(channel, &[]).is_ok());
                 let phone = nekko_remote::phone::redact(channel, got.clone());
-                assert_eq!(phone, got);
+                // #3914: the phone view drops the fields no phone reads from the list (`summaryOmit`) and
+                // keeps every other summary field exactly as the computer sends it.
+                let omit = &nekko_remote::phone::policy().summary_omit;
+                assert!(omit.iter().any(|k| k == "recentTurns"));
+                let mut kept = got.clone();
+                for row in kept.as_array_mut().unwrap() {
+                    assert!(row["recentTurns"].is_array(), "the computer's own list still carries recentTurns");
+                    for k in omit {
+                        row.as_object_mut().unwrap().remove(k);
+                    }
+                }
+                assert_eq!(phone, kept);
                 for row in phone.as_array().unwrap() {
                     assert!(row.get("messages").is_none());
                     assert!(row.get("prompt").is_none());

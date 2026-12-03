@@ -502,6 +502,34 @@ pub(crate) fn mlx_dflash2_args(target: &str, port: &str, draft: &str, max_tokens
         .collect()
 }
 
+/// The flyx inference server's command line for one load (`flyxArgs`).
+/// `drafter` is `("dspine" | "dflash2", path)` when a block drafter is available.
+pub(crate) fn flyx_args(model: &Value, port: &str, params: &Value, drafter: Option<(&str, &str)>) -> Vec<String> {
+    let mut args = vec![
+        "serve".into(),
+        text(model.get("path")),
+        "--host".into(),
+        "127.0.0.1".into(),
+        "--port".into(),
+        port.into(),
+    ];
+    if let Some(ctx) = params.get("contextTokens").and_then(Value::as_f64).filter(|c| c.is_finite() && *c >= 1.0) {
+        args.push("--ctx".into());
+        args.push((ctx as u64).to_string());
+    }
+    args.push("--sessions".into());
+    args.push("1".into());
+    args.push("--name".into());
+    args.push(text(model.get("id")));
+    args.push("--no-browser".into());
+    if let Some((kind, path)) = drafter {
+        for a in ["--drafter", kind, "--drafter-file", path] {
+            args.push(a.into());
+        }
+    }
+    args
+}
+
 /* ------------------------------------------------------------ companions */
 
 fn exists(p: &str) -> bool {
@@ -691,7 +719,7 @@ pub fn unsupported_load_reason(model: &Value) -> Option<String> {
             "{name} contains dependent adapter weights. It requires a compatible base model and cannot run on its own."
         ));
     }
-    if str_of(model, "format") == Some("safetensors") {
+    if str_of(model, "format") == Some("safetensors") && str_of(model, "modality") != Some("draft") {
         return (!truthy(model, "airllmRunnable")).then(|| {
             model.get("airllmNote").filter(|n| n.is_string()).map(nekko_js::display).unwrap_or_else(|| {
                 format!("{name} needs AirLLM, which runs on an NVIDIA GPU (Windows or Linux) or an Apple Silicon Mac.")
@@ -959,4 +987,56 @@ pub fn engine_memory(gpu: Option<&Value>, total_mem: f64) -> Value {
 /// Whether an engine settings change re-serves the listener (`reservesEndpoint`).
 pub fn reserves_endpoint(patch: &Value) -> bool {
     ["port", "bind", "apiKey", "corsOrigins"].iter().any(|k| patch.get(*k).is_some())
+}
+
+#[cfg(test)]
+mod flyx_launch_tests {
+    use super::*;
+
+    fn model(path: &str, id: &str) -> Value {
+        json!({ "path": path, "id": id })
+    }
+
+    #[test]
+    fn flyx_args_produces_correct_base_command() {
+        let args = flyx_args(&model("/models/qwen3.gguf", "owner/qwen3/q4"), "{port}", &json!({}), None);
+        assert_eq!(args[0], "serve");
+        assert_eq!(args[1], "/models/qwen3.gguf");
+        assert!(args.contains(&"--host".into()));
+        assert!(args.contains(&"127.0.0.1".into()));
+        assert!(args.contains(&"--port".into()));
+        assert!(args.contains(&"{port}".into()));
+        assert!(args.contains(&"--sessions".into()));
+        assert!(args.contains(&"1".into()));
+        assert!(args.contains(&"--name".into()));
+        assert!(args.contains(&"owner/qwen3/q4".into()));
+        assert!(args.contains(&"--no-browser".into()));
+        assert!(!args.iter().any(|a| a == "--drafter"));
+    }
+
+    #[test]
+    fn flyx_args_attaches_dspine_drafter_when_given() {
+        let args = flyx_args(
+            &model("/models/qwen3.gguf", "owner/qwen3/q4"),
+            "{port}",
+            &json!({}),
+            Some(("dspine", "/models/DSpine")),
+        );
+        let drafter_pos = args.iter().position(|a| a == "--drafter").expect("--drafter flag");
+        assert_eq!(args[drafter_pos + 1], "dspine");
+        let file_pos = args.iter().position(|a| a == "--drafter-file").expect("--drafter-file flag");
+        assert_eq!(args[file_pos + 1], "/models/DSpine");
+    }
+
+    #[test]
+    fn flyx_args_includes_context_when_set() {
+        let args = flyx_args(
+            &model("/models/qwen3.gguf", "owner/qwen3/q4"),
+            "{port}",
+            &json!({ "contextTokens": 32768 }),
+            None,
+        );
+        let ctx_pos = args.iter().position(|a| a == "--ctx").expect("--ctx flag");
+        assert_eq!(args[ctx_pos + 1], "32768");
+    }
 }

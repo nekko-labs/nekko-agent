@@ -160,10 +160,8 @@ impl ModelDownloads {
         let mut req = Request::from_value(&plan["main"]);
         req.verify = Some(std::sync::Arc::new(|path: String| {
             Box::pin(async move {
-                let hash = tokio::task::spawn_blocking(move || nekko_engine::install::sha256_file(&path))
-                    .await
-                    .ok()
-                    .flatten();
+                let hash =
+                    tokio::task::spawn_blocking(move || nekko_engine::install::sha256_file(&path)).await.ok().flatten();
                 (hash.as_deref() != Some(drafters::DFLASH2_SHA256))
                     .then(|| "The DFlash2 drafter does not match its published checksum.".to_string())
             }) as nekko_engine::BoxFuture<Option<String>>

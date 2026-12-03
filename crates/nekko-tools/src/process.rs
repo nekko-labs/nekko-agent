@@ -19,7 +19,7 @@ use crate::bash::{Utf8Carry, shell, spawn_code, tree::Tree};
 use crate::context::{ChatMode, ToolCall, ToolContext, ToolResult};
 use crate::gitguard::{harden_git_command, hardened_git_env};
 use crate::guardrails::{Action, NOT_READ_ONLY, classify_command_scoped, default_guardrails};
-use crate::sandbox::{asks_everything, first_workspace, process_cwd, resolve_path};
+use crate::sandbox::{Blocked, asks_everything, assert_command_paths, first_workspace, process_cwd, resolve_path};
 use nekko_js as js;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -469,7 +469,7 @@ fn session(ctx: &ToolContext) -> Option<&str> {
 }
 
 /// The three process tools, as `executeTool` runs them.
-pub async fn run_tool(call: &ToolCall, ctx: &ToolContext, procs: &Arc<Processes>) -> Result<ToolResult, String> {
+pub async fn run_tool(call: &ToolCall, ctx: &ToolContext, procs: &Arc<Processes>) -> Result<ToolResult, Blocked> {
     let a = &call.input;
     match call.name.as_str() {
         "start_process" => {
@@ -494,6 +494,10 @@ pub async fn run_tool(call: &ToolCall, ctx: &ToolContext, procs: &Arc<Processes>
                     .or_else(|| first_workspace(ctx).map(str::to_string))
                     .unwrap_or_else(process_cwd))
             };
+            // The process can reach anything its command names: those must be in the chat's folders too.
+            if let Ok(dir) = &cwd {
+                assert_command_paths(&command, dir, ctx)?;
+            }
             let scope = crate::delete_guard::scope_for(ctx, cwd.clone().ok());
             let decision = classify_command_scoped(&command, rules, Dialect::host(), &scope);
             // "Not a read-only command" says nothing the prompt's own wording does not.
