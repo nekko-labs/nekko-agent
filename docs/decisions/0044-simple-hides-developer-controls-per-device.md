@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by 0144
 date: 2026-10-28
 ---
 

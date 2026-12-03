@@ -26,7 +26,7 @@ import { SubscriptionSignIn } from './SubscriptionSignIn.js';
 import { SUBSCRIPTION_KINDS, reconnectProviderConfig } from './providers/AddProvider.js';
 import { usePanelPresence } from '../usePanelPresence.js';
 import { dockMinimizeTransition } from './dockMinimize.js';
-import { useExpertMode } from '../simpleMode.js';
+import { useWasDetailed } from '../simpleMode.js';
 import { EASE_OUT } from '../easing.js';
 
 const MONITOR_ICONS: Record<MonitorKey, (p: { className?: string }) => React.ReactElement> = { running: GfBoltIcon, utilization: GfBarChartHorizontalIcon, budget: MoneyIcon, hardware: ServerIcon };
@@ -70,14 +70,15 @@ export function MonitorsToggle({ show, side, onToggle }: { show: boolean; side: 
 
 /**
  * A flow-layout sibling of the wall stage. The parent places it using data-dock-side.
- * Simple and Detailed only open or close the panel, each remembering its own
- * toggle (`simpleShow`, `show`); the monitors checked in Configure are exactly
- * the ones it shows, in both modes.
+ * Open or closed is its own switch; the monitors checked in Configure are
+ * exactly the ones it shows. Simple and Detailed each kept their own open state
+ * (`simpleShow`, `show`): this computer reads the side it was on until the
+ * panel is next opened or closed, which writes both.
  */
 export function MonitorsDock(props: MonitorsDockProps) {
-  const [expert] = useExpertMode();
   const { state, setState } = props;
-  const dock = { ...state.dock, show: expert ? state.dock.show : !!state.dock.simpleShow };
+  const detailedSide = useWasDetailed();
+  const dock = { ...state.dock, show: detailedSide ? state.dock.show : !!state.dock.simpleShow };
   const background = useBackgroundState();
   const present = usePanelPresence(dock.show);
   // The show control stays for its own exit, shrinking away as the dock slides back.
@@ -244,7 +245,7 @@ export function MonitorsDock(props: MonitorsDockProps) {
     minimizeTransition.current.start(!value || window.matchMedia('(prefers-reduced-motion: reduce)').matches, () => setCollapsing(key), commit);
   };
 
-  const setShow = (show: boolean) => setState((s) => ({ ...s, dock: { ...s.dock, ...(expert ? { show } : { simpleShow: show }) } }));
+  const setShow = (show: boolean) => setState((s) => ({ ...s, dock: { ...s.dock, show, simpleShow: show } }));
   // Hidden, the dock leaves only its own show button where it was, the way the
   // agent panel leaves its controls, so the way back is where it went.
   const collapsed = controlPresent && (

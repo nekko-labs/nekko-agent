@@ -1,22 +1,25 @@
 /*
- * Simple and Expert (spec desktop/desktop-simple-and-expert-modes): the
- * controls each mode shows. Philip's rule is contextual relevance: a control
- * that means nothing right now is not on screen, and capability never goes
- * away, only what sits on screen. Each listed control has one visibility,
- * chosen per device in Settings > Simple mode. The iPhone (SimpleMode.swift)
- * and Android (SimpleMode.kt) apps keep copies of this list and of
- * `simpleShown`; keep the ids and the rules in step.
+ * What shows (spec desktop/show-or-hide-each-piece): every listed piece of the
+ * chat and app has one switch, Show or Hide, chosen per device in Settings >
+ * Customize > What shows. There is no Simple or Detailed mode on the desktop
+ * any more (decision 0144). Philip's rule is still contextual relevance: a
+ * shown piece that means nothing right now stays out of sight, and capability
+ * never goes away, only what sits on screen.
+ *
+ * The iPhone (SimpleMode.swift) and Android (SimpleMode.kt) apps keep their own
+ * Simple and Expert copies of this list until #4092 brings them over.
  */
 
 /**
- * Where a control shows: in both modes, in Expert only, nowhere, or (`auto`) in
- * both modes but only while its `when` condition holds.
+ * Where a piece shows: always (when it has something to show), never, or
+ * (`auto`) only while its `when` condition holds. The switch reads `auto` as
+ * Show: it is the contextual way of showing.
  */
-export type SimpleVisibility = 'show' | 'expert' | 'hide' | 'auto';
+export type SimpleVisibility = 'show' | 'hide' | 'auto';
 
 export type SimplePlatform = 'desktop' | 'phone';
 
-/** What is true right now that can make a control relevant. */
+/** What is true right now that can make a piece relevant. */
 export interface SimpleContext {
   /** A local model is running on this device: see `localModelRunning`. */
   localModel?: boolean;
@@ -42,9 +45,9 @@ export interface SimpleItem {
   hint: string;
   platforms: readonly SimplePlatform[];
   default: SimpleVisibility;
-  /** It has nothing to show without this, in any mode and whatever is chosen. */
+  /** It has nothing to show without this, whatever is chosen. */
   needs?: SimpleCondition;
-  /** What makes it relevant: `auto` waits for this, and `expert` also shows in Simple while it holds. */
+  /** What makes it relevant: `auto` waits for this. */
   when?: SimpleCondition;
 }
 
@@ -53,35 +56,36 @@ const P = ['phone'] as const;
 const DP = ['desktop', 'phone'] as const;
 
 export const SIMPLE_ITEMS: readonly SimpleItem[] = [
-  { id: 'worktree', area: 'Chat · header', label: 'Git checkout chip', hint: 'Which branch or worktree the chat works in', platforms: D, default: 'expert' },
-  { id: 'changes', area: 'Chat · header', label: 'Changes', hint: 'Says how many files the agent changed. Only while this chat has changed files', platforms: DP, default: 'show', needs: 'changes' },
-  { id: 'logs', area: 'Chat · header', label: 'Agent logs', hint: 'The raw command log', platforms: D, default: 'expert' },
-  { id: 'agent-monitor', area: 'Chat · header', label: 'Agent Monitor', hint: 'Sub-agents, queued work and artifacts. In Simple, only while agents run in the background', platforms: D, default: 'expert', when: 'agents' },
-  { id: 'hardware', area: 'Chat · header', label: 'Hardware strip', hint: 'CPU, memory and GPU dials under the title', platforms: DP, default: 'auto', when: 'localModel' },
-  { id: 'computers', area: 'Agents wall', label: 'Connected computers', hint: 'Run on, the computer chip, grouping and icons. Only once a computer is connected', platforms: D, default: 'show', needs: 'computers' },
-  { id: 'ph-subtitle', area: 'Chat · header', label: 'Model and computer under the title', hint: 'Like "Opus 5.5 · Studio Mac"', platforms: P, default: 'expert' },
+  { id: 'worktree', area: 'Chat · header', label: 'Git checkout chip', hint: 'Which branch or worktree the chat works in', platforms: D, default: 'hide' },
+  { id: 'changes', area: 'Chat · header', label: 'Changes', hint: 'How many files the agent changed, while this chat has changed files', platforms: DP, default: 'show', needs: 'changes' },
+  { id: 'change-lines', area: 'Chat · header', label: 'Lines added and removed', hint: 'The +12 −3 beside Changes', platforms: D, default: 'hide', needs: 'changes' },
+  { id: 'logs', area: 'Chat · header', label: 'Agent logs', hint: 'The raw command log', platforms: D, default: 'hide' },
+  { id: 'agent-monitor', area: 'Chat · header', label: 'Agent Monitor', hint: 'Sub-agents, queued work and artifacts, while agents run in the background', platforms: D, default: 'auto', when: 'agents' },
+  { id: 'hardware', area: 'Chat · header', label: 'Hardware strip', hint: 'CPU, memory and GPU dials under the title, while a local model runs', platforms: DP, default: 'auto', when: 'localModel' },
+  { id: 'computers', area: 'Agents wall', label: 'Connected computers', hint: 'Run on, the computer chip, grouping and icons, once a computer is connected', platforms: D, default: 'show', needs: 'computers' },
+  { id: 'ph-subtitle', area: 'Chat · header', label: 'Model and computer under the title', hint: 'Like "Opus 5.5 · Studio Mac"', platforms: P, default: 'hide' },
+  { id: 'thinking', area: 'Chat · conversation', label: 'Reasoning', hint: 'What the model thought, inside each group of working steps', platforms: DP, default: 'hide' },
+  { id: 'stats', area: 'Chat · conversation', label: 'Reply stats', hint: 'Tokens, speed and time under each reply', platforms: D, default: 'hide' },
+  { id: 'pr-status', area: 'Chat · conversation', label: 'Pull request status', hint: 'The live PR card and PR chips, while this chat has a pull request', platforms: DP, default: 'show', needs: 'pr' },
+  { id: 'privacy', area: 'Chat · message box', label: 'Privacy Shield', hint: 'What is masked before a message leaves this computer, above the message box', platforms: D, default: 'hide' },
+  { id: 'suggest', area: 'Chat · message box', label: 'Prompt suggestions', hint: 'Tips to make a request clearer, as you type', platforms: D, default: 'hide' },
   { id: 'model', area: 'Chat · message box', label: 'Model name and picker', hint: 'Switch between Claude, ChatGPT or a local model', platforms: DP, default: 'show' },
-  { id: 'effort', area: 'Chat · message box', label: 'Effort', hint: 'Provider-reported effort choices beside the model in both modes', platforms: DP, default: 'show' },
+  { id: 'effort', area: 'Chat · message box', label: 'Effort', hint: 'How hard the model works, beside the model', platforms: DP, default: 'show' },
   { id: 'asks', area: 'Chat · message box', label: 'Approvals', hint: 'When the agent stops to ask you, in plain words', platforms: DP, default: 'show' },
-  { id: 'context', area: 'Chat · message box', label: 'Usage ring', hint: 'How full this chat is. Simple shows only the ring; the numbers are in its tooltip', platforms: DP, default: 'show' },
-  { id: 'cost', area: 'Chat · message box', label: 'Cost and limits', hint: 'What this chat has cost, and plan limits', platforms: D, default: 'expert' },
-  { id: 'mode', area: 'Chat · message box', label: 'Mode panel', hint: 'Environment, approvals, tools and rules in one panel', platforms: D, default: 'expert' },
-  { id: 'privacy', area: 'Chat · message box', label: 'Privacy Shield', hint: 'What is masked before a message leaves this computer', platforms: D, default: 'expert' },
-  { id: 'tools', area: 'Chat · message box', label: 'Tools and MCP menus', hint: 'Turn single tools and MCP servers on or off', platforms: D, default: 'expert' },
-  { id: 'internet', area: 'Chat · message box', label: 'Internet switch', hint: 'Turn the internet off for this chat. Stays on screen while it is off', platforms: D, default: 'expert' },
-  { id: 'suggest', area: 'Chat · message box', label: 'Prompt suggestions', hint: 'Tips to make a request clearer', platforms: D, default: 'show' },
-  { id: 'thinking', area: 'Chat · conversation', label: 'Reasoning and tool steps', hint: 'What the model thought. On phones, each step it took too; on the desktop the steps stay under the summary of each reply in both modes', platforms: DP, default: 'expert' },
-  { id: 'stats', area: 'Chat · conversation', label: 'Reply stats', hint: 'Tokens, speed and time under each reply', platforms: D, default: 'expert' },
-  { id: 'pr-status', area: 'Chat · conversation', label: 'Pull request status', hint: 'The live PR card and PR chips. Only while this chat has a pull request', platforms: DP, default: 'show', needs: 'pr' },
-  { id: 'run-settings', area: 'Chat · message box', label: 'Run settings', hint: 'Offline, incognito, Git branch and tool style, in the model menu', platforms: P, default: 'expert' },
-  { id: 'ph-git', area: 'Chat · conversation', label: 'Git', hint: 'The Git screen and commits', platforms: P, default: 'expert' },
-  { id: 'cardmeta', area: 'Agents wall', label: 'Model and tokens on window cards', hint: 'Like "Opus 5.5 · 48k context"', platforms: D, default: 'expert' },
+  { id: 'mode', area: 'Chat · message box', label: 'Mode panel', hint: 'Environment, approvals, tools and rules in one panel', platforms: D, default: 'hide' },
+  { id: 'cost', area: 'Chat · message box', label: 'Cost and limits', hint: 'What this chat has cost, and plan limits', platforms: D, default: 'hide' },
+  { id: 'tools', area: 'Chat · message box', label: 'Tools and MCP menus', hint: 'Turn single tools and MCP servers on or off', platforms: D, default: 'hide' },
+  { id: 'internet', area: 'Chat · message box', label: 'Internet switch', hint: 'Turn the internet off for this chat. Stays on screen while it is off', platforms: D, default: 'hide' },
+  { id: 'context', area: 'Chat · message box', label: 'Usage ring', hint: 'How full this chat is', platforms: DP, default: 'show' },
+  { id: 'context-count', area: 'Chat · message box', label: 'Usage numbers', hint: 'The token count beside the ring. Hidden, it is in the ring\'s tooltip', platforms: D, default: 'hide' },
+  { id: 'run-settings', area: 'Chat · message box', label: 'Run settings', hint: 'Offline, incognito, Git branch and tool style, in the model menu', platforms: P, default: 'hide' },
+  { id: 'ph-git', area: 'Chat · conversation', label: 'Git', hint: 'The Git screen and commits', platforms: P, default: 'hide' },
+  { id: 'cardmeta', area: 'Agents wall', label: 'Model and tokens on window cards', hint: 'Like "Opus 5.5 · 48k context"', platforms: D, default: 'hide' },
   // The desktop's Monitors panel is not listed: the monitors checked in its
-  // Configure menu are what it shows in both modes, and Simple and Detailed only
-  // open or close the panel (mon-hw and mon-budget were here until 2026-11-06).
-  { id: 'ci', area: 'Workflows', label: 'CI runners', hint: 'Use this computer as a CI runner. In Simple, once it is one', platforms: D, default: 'expert', when: 'runners' },
-  { id: 'engine', area: 'Models', label: 'Model server details', hint: 'Engine, load settings and advanced flags', platforms: D, default: 'expert' },
-  { id: 'set-tools', area: 'Settings', label: 'Advanced settings', hint: 'Tools, agent loop, hooks, sandbox and developer pages', platforms: D, default: 'expert' },
+  // Configure menu are what it shows (mon-hw and mon-budget were here until 2026-11-06).
+  { id: 'ci', area: 'Workflows', label: 'CI runners', hint: 'Use this computer as a CI runner. Shows on its own once it is one', platforms: D, default: 'auto', when: 'runners' },
+  { id: 'engine', area: 'Models', label: 'Model server details', hint: 'Engine, load settings and advanced flags', platforms: D, default: 'hide' },
+  { id: 'set-tools', area: 'Settings', label: 'Advanced settings', hint: 'Tools, agent loop, hooks, sandbox, developer pages and pairing a first computer', platforms: D, default: 'hide' },
   { id: 'ph-monitors', area: 'Phone · chats list', label: 'Monitors row', hint: 'Hardware and loaded models in Chats', platforms: P, default: 'auto', when: 'localModel' },
 ];
 
@@ -112,18 +116,18 @@ export function localModelHost(engine: SimpleEngine, connected: readonly SimpleE
 }
 
 /**
- * Whether Simple's Agent Monitor button means anything: a sub-agent of this
- * chat is running, or its Claude Code has background tasks. Queued messages
- * and artifacts stay out: the first are already above the message box, and the
+ * Whether the Agent Monitor button means anything: a sub-agent of this chat is
+ * running, or its Claude Code has background tasks. Queued messages and
+ * artifacts stay out: the first are already above the message box, and the
  * second are not news.
  */
 export function agentMonitorRelevant(work: { runningSubAgents: number; backgroundTasks: number }): boolean {
   return work.runningSubAgents > 0 || work.backgroundTasks > 0;
 }
 
-/** The choices an item offers. Show pins an `auto` control on, so it takes the place of Expert only. */
+/** The values an item can be saved with. `show` on a contextual piece pins it on. */
 export function simpleOptions(item: SimpleItem): readonly SimpleVisibility[] {
-  return item.default === 'auto' ? ['auto', 'show', 'hide'] : ['show', 'expert', 'hide'];
+  return item.default === 'auto' ? ['auto', 'show', 'hide'] : ['show', 'hide'];
 }
 
 /** Where an item shows, after the person's choice. Unknown ids always show. */
@@ -134,17 +138,29 @@ export function simpleVisibility(id: string, choices: SimpleChoices = {}): Simpl
 }
 
 /**
- * Whether an item is on screen now. Hide always wins. `needs` is required in
- * every mode. Otherwise Show is always on, `auto` waits for its condition, and
- * Expert only is on in Expert, plus in Simple while its condition holds.
+ * Whether an item is on screen now. Hide always wins, and `needs` is required
+ * whatever is chosen. Otherwise Show is on and `auto` waits for its condition.
  */
-export function simpleShown(id: string, expert: boolean, choices: SimpleChoices = {}, context: SimpleContext = {}): boolean {
+export function simpleShown(id: string, choices: SimpleChoices = {}, context: SimpleContext = {}): boolean {
   const item = BY_ID.get(id);
   const v = simpleVisibility(id, choices);
   if (v === 'hide' || (item?.needs && !context[item.needs])) return false;
-  const relevant = !!item?.when && !!context[item.when];
-  if (v === 'auto') return relevant;
-  return v === 'show' || expert || relevant;
+  if (v === 'auto') return !!item?.when && !!context[item.when];
+  return true;
+}
+
+/** The switch's position: Show for `show` and `auto`, off for `hide`. */
+export function pieceOn(id: string, choices: SimpleChoices = {}): boolean {
+  return simpleVisibility(id, choices) !== 'hide';
+}
+
+/**
+ * What to save when a switch moves: null goes back to the default. Turning a
+ * contextual piece back on restores its contextual default, not a pin.
+ */
+export function pieceChoice(item: SimpleItem, on: boolean): SimpleVisibility | null {
+  if (on) return item.default === 'hide' ? 'show' : null;
+  return item.default === 'hide' ? null : 'hide';
 }
 
 /** Saved choices, keeping only known ids with values that item offers. Never throws. */
@@ -160,6 +176,46 @@ export function parseSimpleChoices(raw: unknown): Record<string, SimpleVisibilit
     if (item && simpleOptions(item).includes(v as SimpleVisibility) && v !== item.default) out[id] = v as SimpleVisibility;
   }
   return out;
+}
+
+/** Items whose default was Detailed only before 2026-12-04; the rest defaulted to Show, or to auto for the monitors. */
+const WAS_DETAILED_ONLY = new Set(['worktree', 'logs', 'agent-monitor', 'ph-subtitle', 'cost', 'mode', 'privacy', 'tools', 'internet', 'thinking', 'stats', 'run-settings', 'ph-git', 'cardmeta', 'ci', 'engine', 'set-tools']);
+const OLD_AUTO = new Set(['hardware', 'ph-monitors']);
+/** Pieces that were part of Detailed's layout rather than a listed control. */
+const DETAILED_LAYOUT = ['change-lines', 'context-count'];
+
+/**
+ * Carries a Simple or Detailed setup over to Show and Hide, once, so nobody's
+ * screen changes: what they saw stays, what was out of sight stays out.
+ * `raw` is the old `nekko.simpleChoices` (values show, expert, hide, auto).
+ */
+export function migrateModeChoices(expert: boolean, raw: unknown): Record<string, SimpleVisibility> {
+  let value = raw;
+  if (typeof raw === 'string') {
+    try { value = JSON.parse(raw); } catch { value = {}; }
+  }
+  const old = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  const next: Record<string, SimpleVisibility> = {};
+  for (const item of SIMPLE_ITEMS) {
+    if (DETAILED_LAYOUT.includes(item.id)) { next[item.id] = expert ? 'show' : 'hide'; continue; }
+    const fallback = WAS_DETAILED_ONLY.has(item.id) ? 'expert' : OLD_AUTO.has(item.id) ? 'auto' : 'show';
+    const saved = old[item.id];
+    const was = saved === 'show' || saved === 'expert' || saved === 'hide' || (saved === 'auto' && item.default === 'auto') ? saved : fallback;
+    if (was === 'hide' || was === 'auto') next[item.id] = was;
+    // Simple never drew prompt suggestions, whatever its choice said.
+    else if (was === 'show') next[item.id] = item.id === 'suggest' && !expert ? 'hide' : 'show';
+    else next[item.id] = expert ? 'show' : item.when ? 'auto' : 'hide';
+  }
+  return parseSimpleChoices(next);
+}
+
+/**
+ * Every piece of one platform on, as Detailed had it: the Agent Monitor and CI
+ * runners pinned, the hardware strip still waiting for a local model.
+ */
+export function everyPieceOn(platform: SimplePlatform = 'desktop'): Record<string, SimpleVisibility> {
+  const all = migrateModeChoices(true, null);
+  return Object.fromEntries(Object.entries(all).filter(([id]) => BY_ID.get(id)?.platforms.includes(platform)));
 }
 
 /** The items for one platform, grouped by area in catalogue order. */

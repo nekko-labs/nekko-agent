@@ -1,83 +1,125 @@
 import { describe, expect, it } from 'vitest';
-import { SIMPLE_ITEMS, agentMonitorRelevant, localModelHost, localModelRunning, parseSimpleChoices, simpleAreas, simpleOptions, simpleShown, simpleVisibility } from './simple-mode.js';
+import { SIMPLE_ITEMS, agentMonitorRelevant, localModelHost, localModelRunning, migrateModeChoices, parseSimpleChoices, pieceChoice, pieceOn, simpleAreas, simpleOptions, simpleShown, simpleVisibility } from './simple-mode.js';
 
-describe('simple mode catalogue', () => {
+const item = (id: string) => SIMPLE_ITEMS.find((i) => i.id === id)!;
+const desktop = SIMPLE_ITEMS.filter((i) => i.platforms.includes('desktop'));
+const everything = { localModel: true, changes: true, pr: true, agents: true, computers: true, runners: true };
+
+describe('what shows', () => {
   it('has unique ids', () => {
     expect(new Set(SIMPLE_ITEMS.map((i) => i.id)).size).toBe(SIMPLE_ITEMS.length);
   });
 
-  it('shows only the everyday controls in Simple when nothing is going on', () => {
-    const shown = SIMPLE_ITEMS.filter((i) => simpleShown(i.id, false)).map((i) => i.id);
-    expect(shown).toEqual(['model', 'effort', 'asks', 'context', 'suggest']);
+  it('shows only the everyday pieces when nothing is going on', () => {
+    const shown = SIMPLE_ITEMS.filter((i) => simpleShown(i.id)).map((i) => i.id);
+    expect(shown).toEqual(['model', 'effort', 'asks', 'context']);
   });
 
-  it('shows every control in Expert except what waits for something', () => {
-    const off = SIMPLE_ITEMS.filter((i) => !simpleShown(i.id, true)).map((i) => i.id);
-    expect(off).toEqual(['changes', 'hardware', 'computers', 'pr-status', 'ph-monitors']);
-    const all = { localModel: true, changes: true, pr: true, agents: true, computers: true };
-    expect(SIMPLE_ITEMS.every((i) => simpleShown(i.id, true, {}, all))).toBe(true);
+  it('a hidden piece stays hidden whatever is going on, and a shown one shows', () => {
+    expect(simpleShown('cost', {}, everything)).toBe(false);
+    expect(simpleShown('cost', { cost: 'show' })).toBe(true);
+    expect(simpleShown('model', { model: 'hide' })).toBe(false);
   });
 
-  it('applies the three choices in each mode', () => {
-    expect(simpleShown('cost', false, { cost: 'show' })).toBe(true);
-    expect(simpleShown('model', false, { model: 'expert' })).toBe(false);
-    expect(simpleShown('model', true, { model: 'expert' })).toBe(true);
-    expect(simpleShown('effort', true, { effort: 'hide' })).toBe(false);
-  });
-
-  it('keeps monitors off in both modes until a local model runs', () => {
-    for (const id of ['hardware', 'ph-monitors']) for (const expert of [false, true]) {
-      expect(simpleShown(id, expert)).toBe(false);
-      expect(simpleShown(id, expert, {}, { localModel: true })).toBe(true);
+  it('waits for its condition when contextual, and Show pins it on', () => {
+    for (const [id, when] of [['hardware', 'localModel'], ['ph-monitors', 'localModel'], ['agent-monitor', 'agents'], ['ci', 'runners']] as const) {
+      expect(simpleShown(id)).toBe(false);
+      expect(simpleShown(id, {}, { [when]: true })).toBe(true);
+      expect(simpleShown(id, { [id]: 'show' })).toBe(true);
+      expect(simpleShown(id, { [id]: 'hide' }, { [when]: true })).toBe(false);
     }
-    expect(simpleShown('stats', false, {}, { localModel: true })).toBe(false);
   });
 
-  it('lets Show pin a monitor on and Hide keep it off, whatever is running', () => {
-    expect(simpleShown('hardware', false, { hardware: 'show' })).toBe(true);
-    expect(simpleShown('hardware', true, { hardware: 'show' })).toBe(true);
-    expect(simpleShown('hardware', false, { hardware: 'hide' }, { localModel: true })).toBe(false);
-  });
-
-  it('shows Changes only with changed files, in both modes', () => {
-    for (const expert of [false, true]) {
-      expect(simpleShown('changes', expert)).toBe(false);
-      expect(simpleShown('changes', expert, {}, { changes: true })).toBe(true);
+  it('needs something to show, whatever is chosen', () => {
+    for (const [id, needs] of [['changes', 'changes'], ['change-lines', 'changes'], ['pr-status', 'pr'], ['computers', 'computers']] as const) {
+      expect(simpleShown(id, { [id]: 'show' })).toBe(false);
+      expect(simpleShown(id, { [id]: 'show' }, { [needs]: true })).toBe(true);
     }
-    expect(simpleShown('changes', false, { changes: 'expert' }, { changes: true })).toBe(false);
-    expect(simpleShown('changes', true, { changes: 'hide' }, { changes: true })).toBe(false);
   });
 
-  it('shows PR status only with a pull request, and keeps the rest of git for Expert', () => {
-    expect(simpleShown('pr-status', false)).toBe(false);
-    expect(simpleShown('pr-status', false, {}, { pr: true })).toBe(true);
-    expect(simpleShown('ph-git', false, {}, { pr: true })).toBe(false);
-    expect(simpleShown('ph-git', true)).toBe(true);
+  it('turns every desktop piece on with Show', () => {
+    const all = Object.fromEntries(desktop.map((i) => [i.id, pieceChoice(i, true) ?? i.default]));
+    expect(desktop.every((i) => simpleShown(i.id, all, everything))).toBe(true);
+    expect(desktop.every((i) => pieceOn(i.id, all))).toBe(true);
   });
 
-  it('shows the Agent Monitor in Simple only while agents work, and always in Expert', () => {
-    expect(simpleShown('agent-monitor', false)).toBe(false);
-    expect(simpleShown('agent-monitor', false, {}, { agents: true })).toBe(true);
-    expect(simpleShown('agent-monitor', true)).toBe(true);
-    expect(simpleShown('agent-monitor', false, { 'agent-monitor': 'show' })).toBe(true);
-    expect(simpleShown('agent-monitor', true, { 'agent-monitor': 'hide' }, { agents: true })).toBe(false);
+  it('reads a contextual default as on, and restores it rather than pinning', () => {
+    expect(pieceOn('hardware')).toBe(true);
+    expect(pieceChoice(item('hardware'), false)).toBe('hide');
+    expect(pieceChoice(item('hardware'), true)).toBeNull();
+    expect(pieceChoice(item('cost'), true)).toBe('show');
+    expect(pieceChoice(item('cost'), false)).toBeNull();
+    expect(pieceChoice(item('model'), false)).toBe('hide');
   });
 
-  it('says nothing about computers until one is connected', () => {
-    for (const expert of [false, true]) {
-      expect(simpleShown('computers', expert)).toBe(false);
-      expect(simpleShown('computers', expert, {}, { computers: true })).toBe(true);
-    }
-    expect(simpleShown('computers', true, { computers: 'hide' }, { computers: true })).toBe(false);
+  it('offers only Show and Hide, plus When running on contextual pieces', () => {
+    expect(simpleOptions(item('hardware'))).toEqual(['auto', 'show', 'hide']);
+    expect(simpleOptions(item('cost'))).toEqual(['show', 'hide']);
+    expect(parseSimpleChoices({ hardware: 'expert', cost: 'auto', model: 'expert' })).toEqual({});
   });
 
-  it('shows CI runners in Simple once this computer is a runner, and always in Expert', () => {
-    expect(simpleShown('ci', false)).toBe(false);
-    expect(simpleShown('ci', false, {}, { runners: true })).toBe(true);
-    expect(simpleShown('ci', true)).toBe(true);
-    expect(simpleShown('ci', false, { ci: 'hide' }, { runners: true })).toBe(false);
+  it('parses saved choices defensively', () => {
+    expect(parseSimpleChoices('{"effort":"hide","model":"show","bad":"hide","stats":"maybe"}')).toEqual({ effort: 'hide' });
+    expect(parseSimpleChoices('not json')).toEqual({});
+    expect(parseSimpleChoices(null)).toEqual({});
+    expect(parseSimpleChoices([])).toEqual({});
+    expect(parseSimpleChoices({ 'mon-hw': 'hide' })).toEqual({});
   });
 
+  it('shows ids it does not know', () => {
+    expect(simpleVisibility('nope', { nope: 'hide' })).toBe('show');
+    expect(simpleShown('nope')).toBe(true);
+  });
+
+  it('groups each platform by area without the other platform', () => {
+    const phone = simpleAreas('phone');
+    expect(phone.flatMap((a) => a.items).some((i) => i.id === 'logs')).toBe(false);
+    expect(phone.flatMap((a) => a.items).some((i) => i.id === 'ph-monitors')).toBe(true);
+    expect(simpleAreas('desktop')[0]).toMatchObject({ area: 'Chat · header' });
+  });
+});
+
+describe('carrying Simple and Detailed over', () => {
+  /** What Simple or Detailed put on screen before, with the old rules. */
+  const before = (expert: boolean, old: Record<string, string>, id: string, ctx: Record<string, boolean>) => {
+    const detailedOnly = ['worktree', 'logs', 'agent-monitor', 'cost', 'mode', 'privacy', 'tools', 'internet', 'thinking', 'stats', 'cardmeta', 'ci', 'engine', 'set-tools'];
+    const it = item(id);
+    const v = old[id] ?? (detailedOnly.includes(id) ? 'expert' : it.id === 'hardware' ? 'auto' : 'show');
+    if (v === 'hide' || (it.needs && !ctx[it.needs])) return false;
+    const relevant = !!it.when && !!ctx[it.when];
+    if (v === 'auto') return relevant;
+    if (id === 'suggest') return expert && v === 'show';
+    return v === 'show' || expert || relevant;
+  };
+
+  for (const expert of [false, true]) for (const old of [{}, { cost: 'show', model: 'expert', hardware: 'show', effort: 'hide' }, { 'agent-monitor': 'show', suggest: 'hide' }] as Array<Record<string, string>>) {
+    it(`keeps every screen the same from ${expert ? 'Detailed' : 'Simple'} with ${JSON.stringify(old)}`, () => {
+      const next = migrateModeChoices(expert, JSON.stringify(old));
+      for (const ctx of [{}, everything, { agents: true }, { runners: true }, { localModel: true, changes: true }] as Array<Record<string, boolean>>) {
+        for (const i of desktop.filter((d) => !['change-lines', 'context-count'].includes(d.id))) {
+          expect([i.id, simpleShown(i.id, next, ctx)]).toEqual([i.id, before(expert, old, i.id, ctx)]);
+        }
+      }
+    });
+  }
+
+  it('keeps Detailed\'s line counts and usage numbers for Detailed only', () => {
+    expect(migrateModeChoices(true, null)).toMatchObject({ 'change-lines': 'show', 'context-count': 'show' });
+    expect(migrateModeChoices(false, null)).not.toHaveProperty('context-count');
+  });
+
+  it('keeps prompt suggestions for Detailed, which drew them, and not for Simple, which never did', () => {
+    expect(simpleShown('suggest', migrateModeChoices(true, null))).toBe(true);
+    expect(simpleShown('suggest', migrateModeChoices(false, null))).toBe(false);
+  });
+
+  it('comes to the defaults from a fresh Simple', () => {
+    expect(migrateModeChoices(false, '')).toEqual({});
+    expect(migrateModeChoices(false, 'not json')).toEqual({});
+  });
+});
+
+describe('relevance checks', () => {
   it('counts a local model on a connected computer', () => {
     const idle = { running: true, resident: [] };
     expect(localModelRunning(idle, [idle, null])).toBe(false);
@@ -98,37 +140,5 @@ describe('simple mode catalogue', () => {
     expect(agentMonitorRelevant({ runningSubAgents: 0, backgroundTasks: 0 })).toBe(false);
     expect(agentMonitorRelevant({ runningSubAgents: 1, backgroundTasks: 0 })).toBe(true);
     expect(agentMonitorRelevant({ runningSubAgents: 0, backgroundTasks: 2 })).toBe(true);
-  });
-
-  it('offers When running in place of Expert only on monitors', () => {
-    expect(simpleOptions(SIMPLE_ITEMS.find((i) => i.id === 'hardware')!)).toEqual(['auto', 'show', 'hide']);
-    expect(simpleOptions(SIMPLE_ITEMS.find((i) => i.id === 'cost')!)).toEqual(['show', 'expert', 'hide']);
-    expect(parseSimpleChoices({ hardware: 'expert', cost: 'auto' })).toEqual({});
-    expect(parseSimpleChoices({ hardware: 'show' })).toEqual({ hardware: 'show' });
-  });
-
-  it('leaves the desktop Monitors panel to its own checked monitors', () => {
-    expect(SIMPLE_ITEMS.some((i) => i.id.startsWith('mon-'))).toBe(false);
-    expect(parseSimpleChoices({ 'mon-hw': 'hide', 'mon-budget': 'show' })).toEqual({});
-  });
-
-  it('shows ids it does not know', () => {
-    expect(simpleVisibility('nope', { nope: 'hide' })).toBe('show');
-    expect(simpleShown('nope', false)).toBe(true);
-  });
-
-  it('parses saved choices defensively', () => {
-    expect(parseSimpleChoices('{"effort":"expert","model":"show","bad":"hide","stats":"maybe"}')).toEqual({ effort: 'expert' });
-    expect(parseSimpleChoices('not json')).toEqual({});
-    expect(parseSimpleChoices(null)).toEqual({});
-    expect(parseSimpleChoices([])).toEqual({});
-    expect(parseSimpleChoices({ context: 'hide' })).toEqual({ context: 'hide' });
-  });
-
-  it('groups each platform by area without the other platform', () => {
-    const phone = simpleAreas('phone');
-    expect(phone.flatMap((a) => a.items).some((i) => i.id === 'logs')).toBe(false);
-    expect(phone.flatMap((a) => a.items).some((i) => i.id === 'ph-monitors')).toBe(true);
-    expect(simpleAreas('desktop')[0]).toMatchObject({ area: 'Chat · header' });
   });
 });

@@ -5,14 +5,21 @@ import { useStore } from '../src/renderer/store';
 import { putCachedSession } from '../src/renderer/sessionCache';
 import { clearLiveRun } from '../src/renderer/liveRuns';
 import { ChatPane } from '../src/renderer/components/ChatPane';
-import { SimpleModeSettings } from '../src/renderer/components/SimpleModeSettings';
-import { ModeSwitch } from '../src/renderer/components/ModeViews';
+import { WhatShowsSettings } from '../src/renderer/components/WhatShowsSettings';
 import '../src/renderer/styles.css';
 
 // Synthetic records only. This fixture never connects to a host or daemon.
 //
 // A short chat with a filled context window, fixed hardware readings and two
-// models resident on the Model Server, for the Simple / Expert evidence.
+// models resident on the Model Server, for the What shows evidence.
+//
+// Each load starts from `nekko.chatMode` again (Detailed with 'expert', the
+// defaults otherwise), carried over as an upgrade would, unless the sandbox set
+// `fixture.pieces`: then those exact What shows choices.
+{
+  const pieces = localStorage.getItem('fixture.pieces');
+  if (pieces) localStorage.setItem('nekko.pieces', pieces); else localStorage.removeItem('nekko.pieces');
+}
 const provider = { id: 'fixture', kind: 'ollama', baseUrl: 'http://127.0.0.1:11434', enabled: true, label: 'Fixture provider', auth: 'subscription', tokenKey: 'fixture' };
 const models = [{ id: 'claude-opus-5-5', providerId: 'fixture', name: 'Claude Opus 5.5', contextWindow: 200000, contextLength: 200000 }];
 const at = Date.now() - 3_600_000;
@@ -86,10 +93,9 @@ function Fixture() {
   Object.assign(window, { integration: { reset } });
   React.useEffect(() => reset(), []);
   return <div style={{ height: '100vh', display: 'flex', flexDirection: 'column' }} className="bg-paper" key={epoch}>
-    {/* The title bar's switch, without the updater the real title bar needs. */}
-    <div className="titlebar"><h1 className="titlebar-heading text-gradient">Agents</h1><ModeSwitch /></div>
+    <div className="titlebar"><h1 className="titlebar-heading text-gradient">Agents</h1></div>
     {location.hash === '#settings'
-      ? <main style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '0 24px 24px' }}><SimpleModeSettings /></main>
+      ? <main style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '0 24px 24px' }}><div className="settings-page"><WhatShowsSettings /></div></main>
       : <main style={{ flex: 1, minHeight: 0 }}><ChatPane sessionId="alpha" commandCenter={!!scene.wall} cleanStart={!!scene.clean} /></main>}
   </div>;
 }

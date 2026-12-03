@@ -2,7 +2,7 @@ import React from 'react';
 import { useStore } from '../store.js';
 import { useWallLogs } from '../wallLogs.js';
 import { DiffIcon, FolderIcon, GlobeIcon } from '../icons.js';
-import { useExpertMode, useShown } from '../simpleMode.js';
+import { useShown } from '../simpleMode.js';
 
 export type CompanionKind = 'diff' | 'browser' | 'files';
 
@@ -40,7 +40,7 @@ export function AgentCompanionButtons({ sessionId, changeCount, added = 0, remov
   const open = useWallLogs((s) => commandCenter && s.sessionId === sessionId && !s.closing ? s.kind : null);
   // An open drawer keeps its button, so the way to close it never disappears.
   const showChanges = useShown('changes', { changes: changeCount > 0 || open === 'diff' });
-  const [expert] = useExpertMode();
+  const showLines = useShown('change-lines', { changes: changeCount > 0 });
   return (
     <span className="contents" role="group" aria-label="Agent companions">
       {KINDS.filter((k) => k.kind !== 'diff' || showChanges).map(({ kind, label, title, Icon }) => {
@@ -57,7 +57,7 @@ export function AgentCompanionButtons({ sessionId, changeCount, added = 0, remov
             onClick={() => openAgentCompanion(sessionId, kind, commandCenter)}
           >
             <Icon className="h-3.5 w-3.5" />
-            {count > 0 && <span className="agent-change-summary">{expert && <><span className="text-success">+{added}</span><span className="text-danger">−{removed}</span></>}<span>{count} file{count === 1 ? '' : 's'} changed</span></span>}
+            {count > 0 && <span className="agent-change-summary">{showLines && <><span className="text-success">+{added}</span><span className="text-danger">−{removed}</span></>}<span>{count} file{count === 1 ? '' : 's'} changed</span></span>}
           </button>
         );
       })}

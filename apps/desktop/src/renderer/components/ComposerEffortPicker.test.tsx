@@ -4,12 +4,13 @@ import { liveStore } from '../tests/liveStore.js';
 import { chatSession, composerBox, renderChatPane, withProvider } from '../tests/renderChatPane.js';
 vi.mock('./PromptAnalyzer.js', () => ({ PromptAnalyzer: () => 'Prompt suggestions test control' }));
 
+// `expert` stands for every piece turned on in What shows; off is the defaults.
 const mode = vi.hoisted(() => ({ expert: false }));
 vi.mock('../store.js', (original) => liveStore(original as never));
 vi.mock('../liveRuns.js', async (original) => ({ ...(await original<object>()), useLiveRun: () => undefined }));
 vi.mock('../simpleMode.js', async (original) => {
-  const { simpleShown } = await import('@nekko-agent/shared');
-  return { ...(await original<object>()), useExpertMode: () => [mode.expert, () => {}], useShown: (id: string) => simpleShown(id, mode.expert, {}) };
+  const { everyPieceOn, simpleShown } = await import('@nekko-agent/shared');
+  return { ...(await original<object>()), useShown: (id: string) => simpleShown(id, mode.expert ? everyPieceOn() : {}) };
 });
 
 beforeEach(() => { mode.expert = false; withProvider(); });

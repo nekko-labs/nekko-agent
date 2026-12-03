@@ -2,7 +2,6 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { CommandWallState } from '../commandWall.js';
 import { ScreensControl } from './ScreensControl.js';
-import { useExpertMode } from '../simpleMode.js';
 import { openSettingsGroup } from '../settingsIndex.js';
 
 export const LAYOUT_LABEL = { focus: 'Single agent', grid: 'Multi-agent' } as const;
@@ -27,7 +26,6 @@ export function AgentLayoutIcon({ mode, preview = false }: { mode: 'focus' | 'gr
 }
 
 export function WallViewOptions({ wall, setWall, onPickMultiAgent, onCustomize }: Props) {
-  const [expert, setExpert] = useExpertMode();
   const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
   const snapAvailable = wall.layout.mode === 'grid' && !wall.layout.fixedGrid;
   return <>
@@ -52,11 +50,7 @@ export function WallViewOptions({ wall, setWall, onPickMultiAgent, onCustomize }
     </label>
     <ScreensControl mode={wall.layout.mode} embedded />
     <div className="view-experience">
-      <label className="wall-view-snap">
-        <span><strong>Detailed interface</strong><span>{expert ? 'Show every available control.' : 'Keep everyday controls in focus.'}</span></span>
-        <input type="checkbox" role="switch" data-view-interface-detail checked={expert} onChange={() => setExpert(!expert)} />
-      </label>
-      <p className="view-experience__example">Want to see the difference? <button type="button" className="text-accent hover:underline" onClick={() => { onCustomize?.(); openSettingsGroup('simple'); }}>See the example in settings</button></p>
+      <p className="view-experience__example">Choose which parts of a chat show in <button type="button" className="text-accent hover:underline" data-view-what-shows onClick={() => { onCustomize?.(); openSettingsGroup('what-shows'); }}>What shows</button>.</p>
     </div>
     <button type="button" className="view-customize" onClick={() => { onCustomize?.(); openSettingsGroup('customize'); }}>Customize <span aria-hidden="true">↗</span></button>
   </>;

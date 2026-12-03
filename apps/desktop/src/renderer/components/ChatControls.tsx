@@ -403,7 +403,7 @@ export function ChatControls({
   toolsInWindow?: boolean;
   /** Drawn first on the row (the chat-type toggle). */
   leading?: ReactNode;
-  /** Simple mode keeps the Mode button and Privacy Shield for Expert (Settings > Simple mode). */
+  /** The Mode button and Privacy Shield each have a switch in Settings > What shows. */
   hideMode?: boolean;
   hidePrivacy?: boolean;
   /** Render just one control, for a host that lays them out itself (the wall composer's bottom bar). */
