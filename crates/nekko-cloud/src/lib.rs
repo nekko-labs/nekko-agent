@@ -810,7 +810,7 @@ impl Cloud {
     }
 
     /// `cloud:refresh` from a window: the account and sync state are read again unless a refresh
-    /// finished in the last few seconds (Settings > Sync on every mount, sign-in and Plan on every
+    /// finished in the last few seconds (Settings > Nekko Cloud on every mount, sign-in and Plan on every
     /// window focus all ask), and callers that arrive together share one.
     async fn refresh_coalesced(&self) -> Result<(), String> {
         let token = self.token()?;
