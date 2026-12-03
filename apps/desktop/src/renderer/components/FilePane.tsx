@@ -428,7 +428,7 @@ function HostFilePane({ path, readOnly, onUnreadable }: { path: string; readOnly
     reloadComments();
   };
 
-  const showGutter = loaded && !binary && !(isMd && preview);
+  const showGutter = showsLineNumbers({ loaded, binary, image: !!image, rendered: canPreview && preview });
   const editable = loaded && !binary && !truncated && !readOnly;
 
   /** A piece of text changed in the running page: made in the source as one undo step, and saved at once. */
@@ -634,6 +634,15 @@ function HostFilePane({ path, readOnly, onUnreadable }: { path: string; readOnly
       )}
     </div>
   );
+}
+
+/**
+ * Whether the line-number gutter (and its comment "+") shows: only beside text
+ * being read as source. A rendered page, design, diagram or document, or a
+ * picture, has no lines to number (#4004).
+ */
+export function showsLineNumbers({ loaded, binary, image, rendered }: { loaded: boolean; binary: boolean; image: boolean; rendered: boolean }): boolean {
+  return loaded && !binary && !image && !rendered;
 }
 
 /** Quiet icon button for the editor's toolbar. */
