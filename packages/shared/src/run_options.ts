@@ -1,16 +1,4 @@
 /**
- * Derive the run-options model key from a Hugging Face repo id and optional
- * display name. Returns null when neither contains a recognized model pattern.
- *
- * "lmstudio-community/Qwen3.8-27B-GGUF", "Qwen3.8-27B" -> "qwen3.8-27b"
- */
-export function modelKeyOf(modelId: string, name?: string): ModelKey | null {
-  const text = `${modelId} ${name ?? ''}`.toLowerCase();
-  if (text.includes('qwen3.8-27b') || text.includes('qwen3.8 27b')) return 'qwen3.8-27b';
-  return null;
-}
-
-/**
  * Run options catalog: a curated, pinned list of the ways to run a base model.
  *
  * Each entry has a combo id (`<model>/<engine>/<drafter>`), what to download,
@@ -101,4 +89,16 @@ export interface RunOption {
    * can show it as coming soon, but no download or load is offered.
    */
   runnable: boolean;
+}
+
+/**
+ * Derive the run-options model key from a Hugging Face repo id and optional
+ * display name. Returns null when neither contains a recognized model pattern.
+ *
+ * "lmstudio-community/Qwen3.8-27B-GGUF", "Qwen3.8-27B" -> "qwen3.8-27b"
+ */
+export function modelKeyOf(modelId: string, name?: string): ModelKey | null {
+  const text = `${modelId} ${name ?? ''}`.toLowerCase();
+  if (text.includes('qwen3.8-27b') || text.includes('qwen3.8 27b')) return 'qwen3.8-27b';
+  return null;
 }
