@@ -170,11 +170,13 @@ async function main() {
       await shot(f.p, `${theme}-12-paying`, 500);
       await f.p.waitForSelector('[data-testid=cw-checkout][data-state=paid]');
       await shot(f.p, `${theme}-13-paid`, 900);
+      const paidText = await f.p.textContent('[data-testid=cw-checkout]');
+      if (/on Pro/.test(paidText) || !paidText.includes('Your plan is still Free.')) throw new Error(`test checkout says: ${paidText}`);
       await f.p.click('[data-testid=cw-paid-continue]');
       await step(f.p, 'done');
       await shot(f.p, `${theme}-14-done-free`, 1200);
       const doneText = await f.p.textContent('[data-testid=cw-done]');
-      if (!doneText.includes('Pro (test mode)') || !doneText.includes('Sync is waiting for Pro')) throw new Error(`free All set says: ${doneText}`);
+      if (!doneText.includes('Free plan · the Pro checkout was a test') || doneText.includes('Nekko Cloud Pro') || !doneText.includes('Sync is waiting for Pro')) throw new Error(`free All set says: ${doneText}`);
       await f.ctx.close();
 
       // Refused: the invite-only answer shows under the choices.

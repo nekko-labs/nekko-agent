@@ -185,11 +185,12 @@ export function TestCheckout({ plan, email, onPaid, onState, initialCountry, ini
   if (state === 'paid') {
     return (
       <div className="cw-body-in pt-(--q-group)" data-testid="cw-checkout" data-state="paid">
+        {/* Petrol, not a success check: nothing was bought (#4034). Only Free accounts reach the plan step. */}
         <div className="cw-paid" aria-hidden="true">
-          <svg width="30" height="30" viewBox="0 0 30 30"><path d="M8 15.5l4.5 4.5 9.5-10" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          <svg width="30" height="30" viewBox="0 0 30 30"><path d="M15 13.5v7" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" /><circle cx="15" cy="9" r="1.6" fill="currentColor" /></svg>
         </div>
-        <h1 id="cw-title" className="mt-(--q-group)">You're on Pro</h1>
-        <p className="cloud-lede text-info-text!" data-testid="cw-test-note">Test mode: nothing was charged and your account's plan hasn't changed.</p>
+        <h1 id="cw-title" className="mt-(--q-group)">Test checkout done</h1>
+        <p className="cloud-lede" data-testid="cw-test-note">Nothing was charged. Your plan is still Free.</p>
         <button className="btn btn-primary mt-(--q-group) w-full" onClick={onPaid} data-testid="cw-paid-continue">Continue</button>
       </div>
     );
