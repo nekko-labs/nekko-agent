@@ -61,6 +61,7 @@ Full docs in one file: https://nekkoagent.com/llms-full.txt. Each page is also a
 
 - [File recovery and batch edits](https://nekkoagent.com/docs/file-recovery.md): Review and undo native AI file edits, keep saved-chat originals across restart, and validate ordered batch replacements. Availability, privacy and limits.
 - [Context, memory and safety](https://nekkoagent.com/docs/context-memory-safety.md): Control AI agent context and persistent memory, understand approvals and sandbox boundaries, and recover from tool loops or interrupted work.
+- [Import chats](https://nekkoagent.com/docs/import-chats.md): Bring your chat history and Claude's saved memory in from a Grok, ChatGPT or Claude data export, as read-only chats kept on this computer, with undo.
 - [Verification and PR progress](https://nekkoagent.com/docs/chat-progress.md): Follow verification checklists, device activity, CI checks and resolved or unresolved review threads in chat.
 - [Simple and Detailed](https://nekkoagent.com/docs/simple-and-expert.md): Switch between the everyday app and every control, and choose what Simple shows.
 - [Fonts and text](https://nekkoagent.com/docs/fonts-and-text.md): Text size, the interface and code fonts, and adding your own fonts.

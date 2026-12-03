@@ -78,9 +78,13 @@ fn rig(name: &str, mode: &str) -> Rig {
     let workspace = data.join("project");
     std::fs::create_dir_all(data.join("sessions")).unwrap();
     std::fs::create_dir_all(&workspace).unwrap();
-    let session =
-        json!({ "id": "s_app", "title": "app", "messages": [], "mode": mode, "createdAt": 1, "updatedAt": 1 });
+    // The chat's folder is the picked `w1`, in the chat and in the app's settings, as in a real install.
+    let session = json!({
+        "id": "s_app", "title": "app", "messages": [], "mode": mode, "workspaceId": "w1", "createdAt": 1, "updatedAt": 1
+    });
     std::fs::write(data.join("sessions/s_app.json"), session.to_string()).unwrap();
+    let folders = json!({ "workspaces": [{ "id": "w1", "name": "project", "path": workspace.to_string_lossy() }] });
+    std::fs::write(data.join("settings.json"), folders.to_string()).unwrap();
     let (bin, path) = fake_bin(name);
     let log = data.join("fake-acp.log");
     let log_s = log.to_string_lossy().into_owned();
@@ -295,13 +299,14 @@ async fn the_app_reads_and_writes_only_inside_the_chats_folders() {
     let inside = rig.workspace.join("note.txt");
     std::fs::write(&inside, "inside text").unwrap();
     send(&rig, "aF1", &format!("read {}", inside.display())).await;
+    // A path outside the chat's folders asks in guardrails mode: denied, it is refused.
     let outside = rig.data.join("secret.txt");
     std::fs::write(&outside, "secret").unwrap();
-    send(&rig, "aF2", &format!("read {}", outside.display())).await;
+    send_answering(&rig, "aF2", &format!("read {}", outside.display()), false).await;
     let target = rig.workspace.join("out.txt");
     send(&rig, "aF3", &format!("write {} written", target.display())).await;
     let elsewhere = rig.data.join("elsewhere.txt");
-    send(&rig, "aF4", &format!("write {} nope", elsewhere.display())).await;
+    send_answering(&rig, "aF4", &format!("write {} nope", elsewhere.display()), false).await;
     let replies = assistant_texts(&saved(&rig));
     assert_eq!(replies[0], "Read: inside text");
     assert!(replies[1].starts_with("Refused: That path is outside this chat's folders."), "{replies:?}");
@@ -309,6 +314,28 @@ async fn the_app_reads_and_writes_only_inside_the_chats_folders() {
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "written");
     assert!(replies[3].starts_with("Refused"), "{replies:?}");
     assert!(!elsewhere.exists());
+    // Allowed, the outside path is granted for the rest of the chat: its next read asks nothing.
+    send_answering(&rig, "aF5", &format!("read {}", outside.display()), true).await;
+    send(&rig, "aF6", &format!("read {}", outside.display())).await;
+    let replies = assistant_texts(&saved(&rig));
+    assert_eq!(replies[4], "Read: secret", "{replies:?}");
+    assert_eq!(replies[5], "Read: secret", "{replies:?}");
+}
+
+/// `send`, answering the folder prompt the turn raises for an outside path with `allow`.
+async fn send_answering(rig: &Rig, turn_id: &str, text: &str, allow: bool) -> (Vec<Value>, Value) {
+    let (status, body) = post(rig.d.port, "chat:turn", json!([spec(rig, turn_id, text)]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let prompt = until("the folder prompt", Duration::from_secs(30), || async {
+        let (_, pending) = post(rig.d.port, "chat:pending", json!([]), Some(TOKEN)).await;
+        pending.get("s_app").and_then(|p| p.get("approval")).cloned()
+    })
+    .await;
+    let reason = prompt["reason"].as_str().unwrap_or_default();
+    assert!(reason.contains("outside this chat's folders"), "{prompt}");
+    let id = prompt["call"]["id"].as_str().unwrap().to_string();
+    post(rig.d.port, "tool:approve", json!(["s_app", id, allow]), Some(TOKEN)).await;
+    turn_record(rig, turn_id, "s_app").await
 }
 
 #[tokio::test(flavor = "multi_thread")]

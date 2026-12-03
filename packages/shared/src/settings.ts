@@ -95,7 +95,8 @@ export type WallLayoutMode = 'grid' | 'focus';
 /** `fixedGrid`: Dynamic draws even rows and columns (`rows` x `cols`) instead of the free-form split tree. */
 export interface WallLayout { mode: WallLayoutMode; cols: number; rows: number; fixedGrid?: boolean }
 export type MonitorsSide = 'right' | 'left' | 'top' | 'bottom';
-export type MonitorKey = 'automations' | 'utilization' | 'budget' | 'hardware' | 'localModels';
+/** The dock's monitors. unning replaced localModels and utomations on 2026-12-03 (#4008); sanitizeMonitorsDock migrates saved docks. */
+export type MonitorKey = 'running' | 'utilization' | 'budget' | 'hardware';
 export interface MonitorsDock {
   side: MonitorsSide;
   /** Whether the panel is open in Detailed. */
@@ -116,13 +117,14 @@ export interface MonitorsDock {
 export const DEFAULT_WALL_LAYOUT: WallLayout = { mode: 'focus', cols: 3, rows: 2, fixedGrid: false };
 export const DEFAULT_MONITORS_DOCK: MonitorsDock = {
   side: 'right', show: true, simpleShow: false,
-  // The hardware monitor leads; a Vitals panel was here until 2026-10-13 and an
-  // Insights panel until 2026-11-09 (sanitizeMonitorsDock drops both from saved
-  // docks). Local models sits under Hardware: which model holds the GPU
-  // explains what the meters above report.
-  monitorOrder: ['hardware', 'localModels', 'utilization', 'budget', 'automations'],
-  minimized: { hardware: false, localModels: false, utilization: false, budget: false, automations: false },
-  monitors: { hardware: true, localModels: true, utilization: true, budget: true, automations: true },
+  // Running leads: what Nekko runs (agents' programs, local models,
+  // automations, simulators) explains what the Hardware meters under it
+  // report. A Vitals panel was here until 2026-10-13, an Insights panel until
+  // 2026-11-09, and Local models and Automations until 2026-12-03, when
+  // Running took both in (sanitizeMonitorsDock migrates saved docks).
+  monitorOrder: ['running', 'hardware', 'utilization', 'budget'],
+  minimized: { running: false, hardware: false, utilization: false, budget: false },
+  monitors: { running: true, hardware: true, utilization: true, budget: true },
 };
 
 /** The saved Agent board wall; `root` is the renderer's split tree (`layout.ts`), checked on load. */

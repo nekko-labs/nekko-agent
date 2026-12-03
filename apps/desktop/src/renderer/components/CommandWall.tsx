@@ -6,7 +6,7 @@ import { terminalExcerpt } from './terminalExcerpt.js';
 import { startExcerptPoll } from './terminalExcerptPoll.js';
 import { HOME, applyWallDrop, heldSize, sameTarget, wallDropTargetAt, type Rect, type WallDropTarget } from '../wallDrag.js';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import type { PendingInput, SessionSummary, TerminalInfo, WorkspaceFolder } from '@nekko-agent/shared';
 import { BLOCKED_META, LANE_META, sessionLane } from '@nekko-agent/shared';
 import {
@@ -405,7 +405,10 @@ export function CommandWall({
   useLayoutEffect(() => {
     measure();
     const el = wrapRef.current;
-    const ro = el ? new ResizeObserver(() => measure()) : null;
+    // Rendered in the frame the stage changed size, not the next one: while a
+    // panel beside the wall slides, the windows keep up with the stage every
+    // frame instead of trailing it by one (#4004).
+    const ro = el ? new ResizeObserver(() => flushSync(measure)) : null;
     if (el && ro) ro.observe(el);
     // A wall mounted while its window had no size (a hidden web tab, a
     // minimised window) gets a second chance when the window resizes or
@@ -419,6 +422,12 @@ export function CommandWall({
     };
   }, [measure]);
 
+
+  // A layout switch changes the stage's padding (Single agent has no zone
+  // rail): measured before paint, so its first frame is not laid out for the
+  // old stage.
+  const arrangement = wallArrangement(state.layout);
+  useLayoutEffect(() => { measure(); }, [arrangement, measure]);
 
   // The ribbon's jump: scroll the window into view, ring it once, and put the
   // caret in its composer so the answer can be typed straight away.
@@ -789,7 +798,7 @@ export function CommandWall({
   // itself, never for a filter, a layout switch or the first paint.
   const pushStageRef = useRef<HTMLDivElement>(null);
   const leavingRef = useRef<HTMLDivElement>(null);
-  const lastPush = useRef<{ ids: Set<string>; boxes: ReadonlyMap<string, Box>; els: Map<string, HTMLElement>; mode: string } | null>(null);
+  const lastPush = useRef<{ ids: Set<string>; boxes: ReadonlyMap<string, Box>; els: Map<string, HTMLElement>; mode: string; width: number; height: number } | null>(null);
   useLayoutEffect(() => {
     const stage = pushStageRef.current;
     if (!stage) return;
@@ -797,11 +806,16 @@ export function CommandWall({
     const els = new Map<string, HTMLElement>();
     stage.querySelectorAll<HTMLElement>(':scope > [data-wall-pane]').forEach((el) => els.set(el.dataset.wallPane!, el));
     const before = lastPush.current;
-    lastPush.current = size.width > 0 ? { ids, boxes: new Map(shownPanes), els, mode: wallArrangement(state.layout) } : null;
+    lastPush.current = size.width > 0 ? { ids, boxes: new Map(shownPanes), els, mode: wallArrangement(state.layout), width: size.width, height: size.height } : null;
     // Windows that stayed but moved slide on a transform. Not while a window
     // is held (its own transition shows the zones opening), while a divider is
     // dragged (the preview already put them there), or when leaving Focus.
-    if (before && !snapping && !lift && !document.body.classList.contains('wall-resizing') && !document.body.classList.contains('wall-dividing')) {
+    // Nor when the stage itself changed size (a panel opening or closing
+    // beside it, every frame of its transition): the windows already follow
+    // the stage, and a slide started each frame made them lag, overshoot by
+    // the panel's width and slide back (#4004). A slide already running plays on.
+    const resized = !!before && (before.width !== size.width || before.height !== size.height);
+    if (before && !resized && !snapping && !lift && !document.body.classList.contains('wall-resizing') && !document.body.classList.contains('wall-dividing')) {
       for (const id of ids) {
         const was = before.boxes.get(id);
         const box = shownPanes.get(id);

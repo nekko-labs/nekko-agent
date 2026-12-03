@@ -338,7 +338,7 @@ mod tracking {
         m.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn current() -> Vec<Target> {
+    pub(super) fn current() -> Vec<Target> {
         let seen = lock(&SEEN_GROUPS).clone();
         ours(&sys::processes(), sys::me(), sys::my_group(), &seen, &sys::same_session)
     }
@@ -451,6 +451,59 @@ mod tracking {
         }
         n
     }
+}
+
+/// Every process this daemon is responsible for now (not itself): on
+/// Windows the members of its job object (so a server whose shell exited is
+/// still found, and a program that broke away on purpose is not), on Unix
+/// [`ours`]. Empty when neither can answer.
+pub fn our_pids() -> Vec<u32> {
+    #[cfg(windows)]
+    {
+        job_members()
+    }
+    #[cfg(unix)]
+    {
+        tracking::current().into_iter().map(|t| t.proc.pid as u32).collect()
+    }
+    #[cfg(not(any(windows, unix)))]
+    {
+        Vec::new()
+    }
+}
+
+/// The pids in the job this process is in ([`init`] made it its own).
+#[cfg(windows)]
+fn job_members() -> Vec<u32> {
+    use windows_sys::Win32::System::JobObjects::{JobObjectBasicProcessIdList, QueryInformationJobObject};
+    let me = std::process::id();
+    let mut slots = 256usize;
+    for _ in 0..4 {
+        // JOBOBJECT_BASIC_PROCESS_ID_LIST: two u32 counts, then ULONG_PTR ids.
+        let mut buf = vec![0usize; 1 + slots];
+        let bytes = (buf.len() * size_of::<usize>()) as u32;
+        // SAFETY: a null job means this process's job; the buffer is `bytes` long and aligned for the struct.
+        let ok = unsafe {
+            QueryInformationJobObject(
+                std::ptr::null_mut(),
+                JobObjectBasicProcessIdList,
+                buf.as_mut_ptr().cast(),
+                bytes,
+                std::ptr::null_mut(),
+            )
+        };
+        let header = buf[0] as u64;
+        let (assigned, listed) = ((header & 0xffff_ffff) as usize, (header >> 32) as usize);
+        if ok == 0 && assigned <= slots {
+            return Vec::new();
+        }
+        if assigned > listed && assigned > slots {
+            slots = assigned + 64;
+            continue;
+        }
+        return buf[1..=listed.min(slots)].iter().map(|p| *p as u32).filter(|p| *p != me).collect();
+    }
+    Vec::new()
 }
 
 /// Start keeping `<run_dir>/children.json` current (Unix; elsewhere the job

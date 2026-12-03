@@ -94,6 +94,21 @@ pub fn fake_claude() {
                 .unwrap()
         })
     };
+    // A read of `path` outside the project, as Claude Code asks it through the bridge.
+    let ask_read = |id: &str, path: &str| -> Value {
+        rt.block_on(async {
+            reqwest::Client::new()
+                .post(format!("{url}/harness/approve"))
+                .bearer_auth(&token)
+                .json(&json!({ "tool_name": "Read", "input": { "file_path": path }, "tool_use_id": id }))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap()
+        })
+    };
     let init = || {
         json!({
             "type": "system", "subtype": "init", "session_id": session, "model": "claude-opus-5-5",
@@ -115,7 +130,12 @@ pub fn fake_claude() {
         // What nekkod wrote, and the user's own words in it: where the Claude
         // policy allows a context note, Nekko's notes follow the message.
         let raw = msg["message"]["content"].as_str().unwrap_or_default().to_string();
-        let text = raw.split("\n\nNekko design note: ").next().unwrap_or_default().to_string();
+        // A new session on a chat with messages: the handoff goes before them.
+        let (handoff, body) = match raw.strip_prefix("Nekko handoff note: ").and_then(|r| r.split_once("\n\n---\n\n")) {
+            Some((note, body)) => (Some(note.to_string()), body.to_string()),
+            None => (None, raw.clone()),
+        };
+        let text = body.split("\n\nNekko design note: ").next().unwrap_or_default().to_string();
         let lifecycle =
             |state: &str| json!({ "type": "command_lifecycle", "command_uuid": msg["uuid"], "state": state });
         if replay && msg["uuid"].is_string() {
@@ -345,6 +365,27 @@ pub fn fake_claude() {
             }] }, "parent_tool_use_id": null }));
             let reply = format!("done: {}", decision["behavior"].as_str().unwrap_or("?"));
             out(assistant("m2", json!([{ "type": "text", "text": reply }])));
+            out(result(&reply, "completed"));
+        } else if text == "read outside" {
+            // One read per path the test lists in `outside-paths` (the project folder is this child's cwd).
+            let listed = std::fs::read_to_string(std::env::current_dir().unwrap().join("outside-paths")).unwrap();
+            let mut answers = Vec::new();
+            for (n, path) in listed.lines().filter(|l| !l.is_empty()).enumerate() {
+                let id = format!("toolu_out{n}");
+                out(assistant(
+                    &format!("m_out{n}"),
+                    json!([{ "type": "tool_use", "id": id, "name": "Read", "input": { "file_path": path } }]),
+                ));
+                let decision = ask_read(&id, path);
+                let allowed = decision["behavior"] == "allow";
+                out(json!({ "type": "user", "message": { "role": "user", "content": [{
+                    "type": "tool_result", "tool_use_id": id,
+                    "content": if allowed { "read" } else { "denied" }, "is_error": !allowed,
+                }] }, "parent_tool_use_id": null }));
+                answers.push(decision["behavior"].as_str().unwrap_or("?").to_string());
+            }
+            let reply = format!("done: {}", answers.join(" "));
+            out(assistant("m_outside", json!([{ "type": "text", "text": reply }])));
             out(result(&reply, "completed"));
         } else if text == "delegate" || text == "delegate and stop" || text == "delegate in the background" {
             let background = text.ends_with("background");
@@ -606,6 +647,10 @@ pub fn fake_claude() {
             }] }, "parent_tool_use_id": null }));
             out(assistant("m_to2", json!([{ "type": "text", "text": "tests passed" }])));
             out(result("tests passed", "completed"));
+        } else if text.starts_with("handoff probe") {
+            let probe = json!({ "handoff": handoff.is_some(), "note": handoff.unwrap_or_default() }).to_string();
+            out(assistant("m_h", json!([{ "type": "text", "text": probe }])));
+            out(result(&probe, "completed"));
         } else {
             let reply = format!("echo {}: {text}", std::process::id());
             out(assistant("m_e", json!([{ "type": "text", "text": reply }])));
@@ -1107,6 +1152,61 @@ async fn nekkos_watch_is_offered_to_claude_code_only_where_the_policy_allows() {
     assert_eq!(res.status().as_u16(), 401);
     let res = client.post(&url).bearer_auth("x").header("Origin", "null").json(&json!({})).send().await.unwrap();
     assert_eq!(res.status().as_u16(), 403);
+}
+
+/// Reads outside the project come to the bridge as prompts. An approval holds
+/// for the rest of the chat: the same file is not asked again.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_approved_outside_read_stays_allowed_for_the_chat() {
+    let rig = rig("outside-grant", "guardrails", true);
+    let outside = rig.data.join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    let a = outside.join("a.txt");
+    std::fs::write(&a, "a").unwrap();
+    std::fs::write(rig.workspace.join("outside-paths"), format!("{0}\n{0}\n", a.display())).unwrap();
+    let (status, body) = post(rig.d.port, "chat:turn", json!([spec(&rig, "ccO", "read outside")]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let asked = wait_pending(rig.d.port, "s_cc", "approval", "toolu_out0").await;
+    assert_eq!(asked["call"]["name"], "Read");
+    assert!(asked["reason"].as_str().unwrap_or_default().contains("outside this chat's folders"), "{asked}");
+    let (status, body) = post(rig.d.port, "tool:approve", json!(["s_cc", "toolu_out0", true]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let (_, end) = turn_record(&rig, "ccO", "s_cc").await;
+    assert_eq!(end["aborted"], false, "{end}");
+    assert_eq!(assistant_texts(&saved(&rig)).last().unwrap(), "done: allow allow");
+    // Only the first read was asked; the second, the same file, ran on the grant.
+    let (_, trail) = post(rig.d.port, "audit:read", json!(["s_cc"]), Some(TOKEN)).await;
+    let decided: Vec<&Value> = trail.as_array().unwrap().iter().filter(|e| e["type"] == "permission").collect();
+    assert_eq!(decided.len(), 2, "{trail}");
+    assert_eq!(decided[0]["decision"], "approved");
+    assert_eq!(decided[1]["decision"], "allowed");
+    assert_eq!(decided[1]["by"], json!({ "via": "mode" }));
+}
+
+/// "Allow all this session" on an outside prompt opens the chat's other
+/// outside paths too, without another prompt.
+#[tokio::test(flavor = "multi_thread")]
+async fn allow_all_this_session_opens_the_chats_outside_paths() {
+    let rig = rig("outside-open", "guardrails", true);
+    let outside = rig.data.join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    let (a, b) = (outside.join("a.txt"), outside.join("b.txt"));
+    std::fs::write(&a, "a").unwrap();
+    std::fs::write(&b, "b").unwrap();
+    std::fs::write(rig.workspace.join("outside-paths"), format!("{}\n{}\n", a.display(), b.display())).unwrap();
+    let (status, body) = post(rig.d.port, "chat:turn", json!([spec(&rig, "ccP", "read outside")]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    wait_pending(rig.d.port, "s_cc", "approval", "toolu_out0").await;
+    let (status, body) =
+        post(rig.d.port, "tool:approve", json!(["s_cc", "toolu_out0", true, "session"]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let (_, end) = turn_record(&rig, "ccP", "s_cc").await;
+    assert_eq!(end["aborted"], false, "{end}");
+    assert_eq!(assistant_texts(&saved(&rig)).last().unwrap(), "done: allow allow");
+    let (_, trail) = post(rig.d.port, "audit:read", json!(["s_cc"]), Some(TOKEN)).await;
+    let decided: Vec<&Value> = trail.as_array().unwrap().iter().filter(|e| e["type"] == "permission").collect();
+    assert_eq!(decided.len(), 2, "{trail}");
+    assert_eq!(decided[1]["decision"], "allowed", "the other file runs with the boundary off");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1620,7 +1720,7 @@ async fn a_wake_up_after_a_mode_change_still_reaches_the_chat() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn claude_adds_the_shared_directory_without_changing_its_cwd() {
+async fn claude_is_not_given_the_shared_directory_only_the_chats_folders() {
     let home = tempfile::tempdir().unwrap();
     let home_path = home.path().canonicalize().unwrap();
     let shared = home_path.join(".nekko");
@@ -1638,7 +1738,8 @@ async fn claude_adds_the_shared_directory_without_changing_its_cwd() {
     assert_eq!(end["stop"], "complete", "{end}");
     let msg = saved(&rig)["messages"].as_array().unwrap().last().unwrap().clone();
     let reply: Value = serde_json::from_str(msg["content"].as_str().unwrap()).unwrap();
-    assert_eq!(reply["directories"], json!([shared]));
+    // ~/.nekko is outside the chat's folders: Claude Code must ask for it.
+    assert_eq!(reply["directories"], json!([]));
     let cwd = Path::new(reply["cwd"].as_str().unwrap()).canonicalize().unwrap();
     assert_eq!(cwd, rig.workspace.canonicalize().unwrap());
 }
@@ -1685,6 +1786,59 @@ async fn a_second_account_runs_in_its_own_folder_and_a_switch_starts_afresh() {
     let log = launches(&default_dir);
     assert_eq!(log.lines().count(), 2, "{log}");
     assert!(log.lines().all(|l| l.starts_with("new ")), "{log}");
+    drop(rig);
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// A chat that switches Claude Code account hands its history to the new
+/// session where the Claude policy allows a context note (an API key here):
+/// the first message there quotes the chat so far and names its saved file;
+/// later messages, and a switch onto a Claude plan, carry nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_switch_hands_the_chat_over_where_the_policy_allows() {
+    let home = std::env::temp_dir().join(format!("nekkod-cc-handoff-home-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    std::fs::create_dir_all(&home).unwrap();
+    let h = home.to_string_lossy().into_owned();
+    let rig = rig_env("handoff", "guardrails", true, &[("HOME", Some(&h)), ("USERPROFILE", Some(&h))]);
+    let provider = |id: &str, cc: Value| json!({ "id": id, "kind": "claude-code", "label": "Claude Agent", "baseUrl": "", "enabled": true, "claudeCode": cc });
+    let key = provider("cc_key", json!({ "authSource": "nekko-anthropic-key" }));
+    let work_key = provider("cc_work_key", json!({ "authSource": "nekko-anthropic-key", "account": "work" }));
+    let plan = provider("cc", json!({}));
+    // The policy reads each provider's auth from the saved settings.
+    write_settings(&rig, json!({ "providers": [key.clone(), work_key.clone(), plan.clone()] })).await;
+    let probe = |rig: &Rig| -> Value { serde_json::from_str(assistant_texts(&saved(rig)).last().unwrap()).unwrap() };
+    let turn = |id: &'static str, text: &'static str, p: Value| {
+        let rig = &rig;
+        async move {
+            let (status, body) = post(rig.d.port, "chat:turn", json!([spec_on(rig, id, text, p)]), Some(TOKEN)).await;
+            assert_eq!(status, 200, "{body}");
+            turn_record(rig, id, "s_cc").await;
+        }
+    };
+
+    // The chat's first message has nothing to hand over.
+    turn("h1", "handoff probe first", key.clone()).await;
+    assert_eq!(probe(&rig)["handoff"], false, "{}", probe(&rig));
+
+    // Switched account: a new session, given the chat so far.
+    turn("h2", "handoff probe switched", work_key.clone()).await;
+    let got = probe(&rig);
+    assert_eq!(got["handoff"], true, "{got}");
+    let note = got["note"].as_str().unwrap();
+    assert!(note.contains("[User]\nhandoff probe first"), "{note}");
+    assert!(note.contains("[Assistant]\n{\"handoff\":false"), "{note}");
+    assert!(!note.contains("handoff probe switched"), "the message being sent is not quoted: {note}");
+    let file = rig.data.join("sessions").join("s_cc.json");
+    assert!(note.contains(&file.display().to_string()), "{note}");
+
+    // The same session carries on: nothing again.
+    turn("h3", "handoff probe again", work_key.clone()).await;
+    assert_eq!(probe(&rig)["handoff"], false, "{}", probe(&rig));
+
+    // Back onto a Claude plan (an unread sign-in): a new session, but the policy keeps Nekko's words out.
+    turn("h4", "handoff probe plan", plan).await;
+    assert_eq!(probe(&rig)["handoff"], false, "{}", probe(&rig));
     drop(rig);
     let _ = std::fs::remove_dir_all(&home);
 }

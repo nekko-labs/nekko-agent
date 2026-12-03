@@ -41,12 +41,12 @@ use nekko_agent::{ProviderConfig, ProviderKind, create_provider};
 use nekko_js as js;
 use nekko_loop::{Cancel, ReplyOutcome, RunOptions, Steering, ToolRunner, run_agent};
 use nekko_store::SessionStore;
-use nekko_tools::{ChangeTracker, CommandLog, Processes, ToolCall, ToolContext, approver_fn, is_ported};
+use nekko_tools::{ChangeTracker, CommandLog, Processes, ToolCall, ToolContext, is_ported};
 use nekko_turn as turn;
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -195,6 +195,11 @@ impl Pending {
         p.questions.insert(id, (session_id.into(), tx, request.clone()));
         p.set(session_id, "question", Some(request.clone()));
         rx
+    }
+
+    /// Whether a turn here waits on approval `call_id` of the session.
+    pub fn is_waiting(&self, session_id: &str, call_id: &str) -> bool {
+        lock(&self.inner).approvals.get(call_id).is_some_and(|(sid, _, _)| sid == session_id)
     }
 
     /// `resolveApproval`: false when no turn here waits on that call.
@@ -485,6 +490,10 @@ pub struct Turns {
     /// from the UI). Weak references: when the child dies the Arc drops and the
     /// entry is pruned on next access.
     control_queues: Mutex<HashMap<String, std::sync::Weak<Mutex<VecDeque<nekko_harness::PendingControl>>>>>,
+    /// What each chat may reach beyond its folders, by session id, kept until
+    /// the daemon restarts: the outside paths the user approved, and whether
+    /// the user allowed all for the chat (see `nekko_tools::ChatAccess`).
+    chat_access: Mutex<HashMap<String, nekko_tools::SharedChatAccess>>,
 }
 
 /// Admits the next queued prompt of a chain the daemon admitted itself
@@ -543,7 +552,20 @@ impl Turns {
             dispatch: OnceLock::new(),
             media: None,
             control_queues: Mutex::default(),
+            chat_access: Mutex::default(),
         }
+    }
+
+    /// The chat's access beyond its folders. Every turn of the chat shares it,
+    /// and no other chat does.
+    pub fn chat_access(&self, session_id: &str) -> nekko_tools::SharedChatAccess {
+        lock(&self.chat_access).entry(session_id.to_string()).or_default().clone()
+    }
+
+    /// "Allow all this session": outside paths in this chat run without asking.
+    pub fn allow_outside_folders(&self, session_id: &str) {
+        let access = self.chat_access(session_id);
+        lock(&access).open = true;
     }
 
     /// `background:state`: how many background turns run, and how many are paused.
@@ -730,6 +752,33 @@ impl Turns {
         })
     }
 
+    /// The chat's folders as they stand now, read from the store and the
+    /// live settings, so a folder added or removed during a turn is allowed
+    /// or revoked at the next tool call. `None` only when the chat cannot be
+    /// read at all (no such chat, or its folders do not deserialize); the
+    /// caller then falls back to the folders the turn started with. A chat that
+    /// is readable but names folders the settings do not resolve yet gets an
+    /// empty list: its folders are not granted until they resolve.
+    fn chat_folders(&self, session_id: &str) -> Option<Vec<nekko_tools::Workspace>> {
+        let session = self.store.meta(session_id)?.into_value();
+        let folders = crate::worktrees::chat_access_workspaces(Some(&session), &self.settings.get());
+        let ws: Vec<Value> = folders.iter().map(|w| json!({ "id": w.get("id"), "path": w.get("path") })).collect();
+        serde_json::from_value(Value::Array(ws)).ok()
+    }
+
+    /// The paths a chat's tools may reach now (see [`Turns::chat_folders`]):
+    /// its folders, or `fallback` (the folders the turn started with) only when
+    /// the chat cannot be read at all, then the outside paths the user approved.
+    fn live_roots(&self, session_id: &str, fallback: &[PathBuf]) -> Vec<PathBuf> {
+        let mut roots = match self.chat_folders(session_id) {
+            Some(folders) => folders.into_iter().map(|w| PathBuf::from(w.path)).collect(),
+            None => fallback.to_vec(),
+        };
+        let access = self.chat_access(session_id);
+        roots.extend(lock(&access).granted.iter().map(PathBuf::from));
+        roots
+    }
+
     /// The approval prompt: the live policy first (the user can allow the
     /// rest of the turn while it waits), then park and ask.
     async fn request_approval(&self, shared: &Shared, call: &Value, reason: &str, severity: &Value) -> bool {
@@ -740,6 +789,22 @@ impl Turns {
     /// every mode, YOLO included (decided 2026-11-19), and denied outright in
     /// an unattended run, whatever its tool policy allows.
     async fn request_spend_approval(&self, shared: &Shared, call: &Value, reason: &str) -> bool {
+        self.ask_approval(shared, call, reason, &json!("high"), true).await
+    }
+
+    /// A built-in tool reaching a path outside the chat's folders. YOLO ("No
+    /// restrictions") has no folder boundary, so it is approved without asking;
+    /// in every other mode it asks, and an unattended run denies it. The mode
+    /// is read live, so a switch mid-chat applies at the next call. A workflow
+    /// policy's auto-approval does not reach folders: the boundary holds there.
+    async fn request_folder_approval(&self, shared: &Shared, call: &Value, reason: &str) -> bool {
+        if self.live_mode(shared).await == "yolo" {
+            shared.audit(json!({
+                "type": "approval", "callId": str_at(call, "id").unwrap_or_default(),
+                "tool": call.get("name"), "severity": "high", "answer": "approved", "by": { "via": "yolo" },
+            }));
+            return true;
+        }
         self.ask_approval(shared, call, reason, &json!("high"), true).await
     }
 
@@ -851,7 +916,11 @@ impl Turns {
                 "detail": detail,
             }))
         };
-        match crate::harness::decide(&mode, &tool, &input, &rules, &entry.roots) {
+        // The folders as they stand now, so a folder added or removed mid-chat
+        // is allowed or revoked at once; the bridge's own roots are the fallback.
+        let roots = self.live_roots(&entry.session_id, &entry.roots);
+        let open = lock(&self.chat_access(&entry.session_id)).open;
+        match crate::harness::decide_in("Claude Code", &mode, &tool, &input, &rules, &roots, open) {
             crate::harness::Decision::Allow => {
                 note("allowed", json!({ "via": "mode" }));
                 Some(json!({ "behavior": "allow", "updatedInput": crate::harness::auto_run_input(&tool, &input) }))
@@ -860,11 +929,23 @@ impl Turns {
                 note("denied", json!({ "via": "rule" }));
                 Some(deny(&message))
             }
-            crate::harness::Decision::Ask { reason, severity } => {
+            crate::harness::Decision::Ask { reason, severity, folders } => {
                 let id = str_at(prompt, "tool_use_id")
                     .or_else(|| str_at(prompt, "toolUseID"))
                     .map(str::to_string)
                     .unwrap_or_else(|| format!("claude_code_{}", crate::harness::new_token()));
+                // An unattended run never parks: nobody is there to answer. As for
+                // native calls (`ask_approval`), the workflow policy's auto list
+                // approves a prompt, except a folder prompt, which the boundary keeps;
+                // anything else is denied with the workflow denial.
+                if shared.unattended.is_on() {
+                    if folders.is_empty() && lock(&shared.unattended.auto).contains(&id) {
+                        note("approved", json!({ "via": "workflow policy" }));
+                        return Some(allow());
+                    }
+                    note("denied", json!({ "via": "workflow policy" }));
+                    return Some(deny(&turn::workflow_access::unattended_denial(&tool, &reason)));
+                }
                 let call = json!({ "id": id, "name": tool, "input": input, "executedBy": "claude-code" });
                 let severity = json!(severity);
                 let rx = self.pending.park_approval(&shared.session_id, &call, &reason, &severity);
@@ -882,6 +963,11 @@ impl Turns {
                     Ok(true) => note("approved", by),
                     Ok(false) if !by.is_null() => note("denied", by),
                     _ => note("unanswered", Value::Null),
+                }
+                if matches!(answer, Ok(true)) && !folders.is_empty() {
+                    // Approved: those folders stay open for the rest of the chat.
+                    let access = self.chat_access(&entry.session_id);
+                    lock(&access).grant(&folders);
                 }
                 Some(if answer.unwrap_or(false) { allow() } else { deny("The user denied this action.") })
             }
@@ -969,7 +1055,13 @@ impl Turns {
             }
             let Some(server) = &self.media else { return Some(fail("Clips are not available here.")) };
             let kept = self.data_dir.join("agent-pictures").join(&entry.session_id);
-            let frame = match crate::media_tools::bridge_frame(&input, &entry.roots, &kept) {
+            if let Err(e) = self.bridge_picture_gate(&entry.session_id, &entry.roots, &input, name).await {
+                return Some(fail(&e));
+            }
+            let roots = self.live_roots(&entry.session_id, &entry.roots);
+            let folders =
+                crate::media_tools::Folders { roots: &roots, open: self.bridge_open(&entry.session_id).await };
+            let frame = match crate::media_tools::bridge_frame(&input, &folders, &kept) {
                 Ok(f) => f,
                 Err(e) => return Some(fail(&e)),
             };
@@ -998,9 +1090,14 @@ impl Turns {
             };
             let default = settings.get("agentPictureModel").and_then(Value::as_str).map(str::to_string);
             let saved = self.data_dir.join("agent-pictures").join(&entry.session_id);
+            if let Err(e) = self.bridge_picture_gate(&entry.session_id, &entry.roots, &input, name).await {
+                return Some(fail(&e));
+            }
+            let roots = self.live_roots(&entry.session_id, &entry.roots);
+            let folders =
+                crate::media_tools::Folders { roots: &roots, open: self.bridge_open(&entry.session_id).await };
             return Some(
-                crate::media_tools::run_bridge(server, name, &input, &full, default.as_deref(), &entry.roots, &saved)
-                    .await,
+                crate::media_tools::run_bridge(server, name, &input, &full, default.as_deref(), &folders, &saved).await,
             );
         }
         if name != crate::harness::BRIDGE_WATCH {
@@ -1017,6 +1114,59 @@ impl Turns {
             Ok(text) => json!({ "ok": true, "text": text }),
             Err(e) => fail(&e),
         })
+    }
+
+    /// Whether a chat's folder boundary is off for a Claude Code call with no
+    /// turn to read the mode from: No restrictions, or "Allow all this session".
+    async fn bridge_open(&self, session_id: &str) -> bool {
+        let store = self.store.clone();
+        let id = session_id.to_string();
+        let mode = tokio::task::spawn_blocking(move || {
+            store.get(&id).and_then(|s| s.get("mode").and_then(Value::as_str).map(str::to_string))
+        })
+        .await
+        .ok()
+        .flatten();
+        let default = self.settings.get().get("defaultChatMode").and_then(Value::as_str).map(str::to_string);
+        mode.or(default).as_deref() == Some("yolo") || lock(&self.chat_access(session_id)).open
+    }
+
+    /// A Claude Code picture call's folder check: the pictures it reads that
+    /// lie outside the chat's folders are asked about (`request_folder_approval`,
+    /// as a built-in tool's are), and an approval grants them for the chat.
+    /// Nothing is asked where the boundary is off. With no turn running there
+    /// is nobody to ask, so an outside picture is refused.
+    async fn bridge_picture_gate(
+        &self,
+        session_id: &str,
+        fallback: &[PathBuf],
+        input: &Value,
+        name: &str,
+    ) -> Result<(), String> {
+        let roots = self.live_roots(session_id, fallback);
+        let outside: Vec<String> = crate::media_tools::picture_reads(input)
+            .iter()
+            .filter(|p| !crate::harness::inside(p, &roots))
+            .map(|p| crate::harness::folder_of(p, &roots))
+            .collect();
+        if outside.is_empty() || self.bridge_open(session_id).await {
+            return Ok(());
+        }
+        let refused = format!(
+            "{} is outside this chat's folders, and access was not allowed. The user must add its folder in the folder picker or allow access when asked.",
+            outside.join(", ")
+        );
+        let Some(shared) = self.active_by_session(session_id) else { return Err(refused) };
+        let reason = format!("{name} reaches {} outside this chat's folders.", outside.join(", "));
+        let call = json!({
+            "id": format!("picture_{}", crate::harness::new_token()), "name": name, "input": input,
+            "executedBy": "claude-code",
+        });
+        if self.request_folder_approval(&shared, &call, &reason).await {
+            lock(&self.chat_access(session_id)).grant(&outside);
+            return Ok(());
+        }
+        Err(refused)
     }
 
     async fn claude_title_allowed(&self, provider: &Value, session: &Value) -> bool {
@@ -1084,6 +1234,11 @@ impl Turns {
         let session_id = str_at(&opts, "sessionId").ok_or("chat:turn needs a sessionId")?.to_string();
         if !nekko_store::valid_id(&session_id) {
             return Err("Session not found.".into());
+        }
+        // Every turn starts here, whatever asked for it: an imported chat is history from another
+        // provider (#2259) and its transcript is never sent to a model.
+        if store.is_imported(&session_id) {
+            return Err(nekko_store::IMPORTED_READ_ONLY.into());
         }
         self.connectivity.forget(&session_id);
         let claude_code = spec.pointer("/facts/provider/kind").and_then(Value::as_str) == Some("claude-code");
@@ -1571,10 +1726,6 @@ impl Turns {
             "workMode": loaded.get("workMode").cloned().unwrap_or(Value::Null),
             "promptProfile": facts.pointer("/promptProfile/profile").cloned().unwrap_or(Value::Null),
         }));
-        if !sandbox && crate::cli_install::shared_nekko_grant().is_some() {
-            system.push_str("\n\nLocal Nekko data: the shared ~/.nekko folder is available without attaching it as a project. App data defaults to ~/.nekko/nekko-agent. Normal approvals and read-only grants still apply. Never publish credentials or private chats.");
-        }
-
         let role_guard = role.as_ref().map(|role| (role.worker, role.projected_children.clone()));
         let dynamic_role = role.map(|role| {
             system.push_str("\n\n");
@@ -2013,17 +2164,16 @@ impl Turns {
         }
         let paths: Vec<PathBuf> =
             workspaces.iter().filter_map(|w| str_at(w, "path")).filter(|p| !p.is_empty()).map(PathBuf::from).collect();
-        let Some((cwd, rest)) = paths.split_first() else {
+        let Some((cwd, _)) = paths.split_first() else {
             return fail("A Claude subscription chat needs a workspace folder to run in.", &history);
         };
-        // Claude turns are host-only (checked before dispatch). Give Claude
-        // and its subagents the extra directory, not a new cwd or bridge root.
-        let mut add_dirs = rest.to_vec();
-        if let Some(root) = crate::cli_install::shared_nekko_grant()
-            && !paths.contains(&root)
-        {
-            add_dirs.push(root);
-        }
+        // The folders the chat may reach, as they stand now, with the run
+        // folder first (Claude Code's working directory). Claude Code reaches
+        // only these: the rest ride along as extra directories. Nothing else is
+        // granted (not ~/.nekko either); any other path asks through the bridge.
+        let mut roots = vec![cwd.clone()];
+        roots.extend(self.live_roots(&session_id, &paths).into_iter().filter(|p| p != cwd));
+        let add_dirs = roots[1..].to_vec();
         // The provider's Claude Code account. Its sessions live in its own
         // folder, so one saved under another account (the chat switched) is
         // not resumed: the next launch starts a new Claude Code session.
@@ -2115,7 +2265,7 @@ impl Turns {
             let mut spec = wanted.launch(bin, stored.as_deref());
             // Every permission prompt goes to Nekko through the bridge; with
             // no bridge Claude Code does not start (fail closed).
-            match self.harness.prepare_bridge_with(&session_id, &paths, &tools) {
+            match self.harness.prepare_bridge_with(&session_id, &roots, &tools) {
                 Ok(config) => spec.mcp_config = Some(config),
                 Err(e) => return fail(&e, &history),
             }
@@ -2136,6 +2286,7 @@ impl Turns {
             );
             match nekko_harness::Session::spawn(spec) {
                 Ok(mut child) => {
+                    nekko_tools::owners::note_chat(child.pid(), Some(&session_id), Some("Claude Code"));
                     // How many background tasks it runs, for the chat to show between turns.
                     let harness = Arc::downgrade(&self.harness);
                     let hub = lock(&self.wakes).get(&session_id).map(|(_, hub)| hub.clone());
@@ -2241,17 +2392,29 @@ impl Turns {
         // goes rides on each message, only where the Claude policy lets Nekko
         // add to what Claude Code receives (`context_note`).
         let design_note = !wake && self.claude_allows(provider, "context_note").await;
+        // A new Claude Code session on a chat that already has messages (the
+        // chat switched Claude Code account, or came from another engine) has
+        // seen none of them: under the same policy, its first message carries
+        // the latest turns and where the whole chat is saved.
+        let handoff = if design_note && !command && !reuse && !resumed {
+            let upto = history.iter().rposition(|m| str_at(m, "role") == Some("user")).unwrap_or(history.len());
+            let saved_at = (!incognito).then(|| store.dir().join(format!("{session_id}.json")));
+            claude_handoff(&history, upto, saved_at.as_deref())
+        } else {
+            None
+        };
         let input = TurnInput {
             content: if wake {
                 None
             } else {
                 user.as_ref().map(|u| {
-                    claude_turn_content(
+                    let content = claude_turn_content(
                         u,
                         tools.iter().any(|t| t == crate::harness::BRIDGE_TITLE),
                         design_note,
                         attachments.as_deref(),
-                    )
+                    );
+                    with_handoff(content, handoff.as_deref())
                 })
             },
             cancel: &shared.cancel,
@@ -2573,7 +2736,7 @@ fn claude_attachments(session: &Value, cc_session: &str) -> (Option<String>, Vec
 /// `nekko_context::DESIGN_RULES`, and the project's own instructions win.
 fn claude_design_note() -> String {
     format!(
-        "Nekko design note: {} {}\n\nLocal Nekko data: when present, ~/.nekko is available without attaching it as a project; normal approvals still apply. Agent data defaults to ~/.nekko/nekko-agent. Never publish credentials or private chats. Where the project's own instructions differ, follow them.",
+        "Nekko design note: {} {}\n\nFolder access: only this chat's folders are open. Anything else, ~/.nekko included, asks the user first. Never publish credentials or private chats. Where the project's own instructions differ, follow them.",
         nekko_context::DESIGN_RULES[0],
         nekko_context::DESIGN_RULES[1]
     )
@@ -2619,6 +2782,101 @@ fn claude_turn_content(user: &Value, name_chat: bool, design_note: bool, attachm
         }
     }
     content
+}
+
+/// How much of a chat's recent turns a handoff quotes: in all, and per message.
+const HANDOFF_BUDGET: usize = 24_000;
+const HANDOFF_PER_MESSAGE: usize = 2_000;
+
+/// The handoff note for a new Claude Code session on a chat that already has
+/// messages (it moved from another Claude Code account, or from another
+/// engine): the chat's latest turns quoted word for word, oldest first, from
+/// the last compaction summary on, within [`HANDOFF_BUDGET`], and where the
+/// whole chat is saved. `None` when there is nothing before `upto` (the
+/// message being sent). Only the people's and the model's own words are
+/// quoted: tool results are named, never copied.
+fn claude_handoff(history: &[Value], upto: usize, saved_at: Option<&Path>) -> Option<String> {
+    let earlier = &history[..upto.min(history.len())];
+    let start = earlier.iter().rposition(|m| js::truthy(m.get("compaction"))).unwrap_or(0);
+    let clip = |text: &str| -> String {
+        let text = text.trim();
+        if text.chars().count() <= HANDOFF_PER_MESSAGE {
+            return text.to_string();
+        }
+        let head: String = text.chars().take(HANDOFF_PER_MESSAGE).collect();
+        format!("{head} [...]")
+    };
+    let block = |m: &Value| -> Option<String> {
+        let text = str_at(m, "content").unwrap_or_default();
+        match str_at(m, "role") {
+            Some("user") => (!text.trim().is_empty()).then(|| format!("[User]\n{}", clip(text))),
+            Some("assistant") if js::truthy(m.get("compaction")) => {
+                Some(format!("[Summary of the conversation before this point]\n{}", clip(text)))
+            }
+            Some("assistant") => {
+                let tools: Vec<&str> = m
+                    .get("toolCalls")
+                    .and_then(Value::as_array)
+                    .map(|calls| calls.iter().filter_map(|c| str_at(c, "name")).collect())
+                    .unwrap_or_default();
+                let mut body = clip(text);
+                if !tools.is_empty() {
+                    if !body.is_empty() {
+                        body.push('\n');
+                    }
+                    body.push_str(&format!("(used {})", tools.join(", ")));
+                }
+                (!body.is_empty()).then(|| format!("[Assistant]\n{body}"))
+            }
+            _ => None,
+        }
+    };
+    // Newest first until the budget is spent; the newest always goes.
+    let blocks: Vec<String> = earlier[start..].iter().rev().filter_map(block).collect();
+    let mut used = 0;
+    let kept = blocks
+        .iter()
+        .take_while(|b| {
+            let fits = used == 0 || used + b.len() <= HANDOFF_BUDGET;
+            used += b.len();
+            fits
+        })
+        .count();
+    if kept == 0 {
+        return None;
+    }
+    let quoted: Vec<&str> = blocks[..kept].iter().rev().map(String::as_str).collect();
+    let older = blocks.len() - kept + earlier[..start].iter().filter_map(block).count();
+    let mut head = String::from(
+        "Nekko handoff note: this chat began before this Claude Code session (it moved here from another Claude account or another engine), so you have not seen its earlier messages. The latest are quoted below, oldest first",
+    );
+    match older {
+        0 => {}
+        1 => head.push_str("; 1 earlier message is not quoted"),
+        n => head.push_str(&format!("; {n} earlier messages are not quoted")),
+    }
+    head.push('.');
+    if let Some(path) = saved_at {
+        head.push_str(&format!(
+            " The whole chat is saved at {} (Nekko's JSON; the conversation is under \"messages\"): read it if you need more.",
+            path.display()
+        ));
+    }
+    head.push_str(" Carry on from where the conversation left off. The user's new message follows the quotes.");
+    Some(format!("{head}\n\n{}", quoted.join("\n\n")))
+}
+
+/// `content` with the handoff note first, set off from the message.
+fn with_handoff(content: Value, handoff: Option<&str>) -> Value {
+    let Some(note) = handoff else { return content };
+    match content {
+        Value::String(text) => Value::String(format!("{note}\n\n---\n\n{text}")),
+        Value::Array(mut blocks) => {
+            blocks.insert(0, json!({ "type": "text", "text": note }));
+            Value::Array(blocks)
+        }
+        other => other,
+    }
 }
 
 const NAMING_NOTE: &str = "Nekko chat naming note: During this turn, use mcp__nekko_bridge__set_chat_title to give this new chat a short 2-4 word label for what the chat is for, leading with an issue or PR number if the request names one (like \"Issue #2391\"); never copy the opening words of the request. Never overwrite a user-chosen title. Continue the user's task normally; do not start another turn just to name the chat.";
@@ -3286,6 +3544,40 @@ async fn decide_tool(service: &DecideService, id: &str, input: &Value) -> Value 
     }
 }
 
+/// The built-in tools' approval prompts. A path outside the chat's folders
+/// asks in every mode but YOLO (`request_folder_approval`); the rest follow the mode.
+struct DaemonApprover {
+    turns: Arc<Turns>,
+    shared: Arc<Shared>,
+}
+
+impl nekko_tools::Approver for DaemonApprover {
+    fn approve<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        reason: &'a str,
+        severity: nekko_tools::Severity,
+    ) -> nekko_tools::BoxFuture<'a, bool> {
+        Box::pin(async move {
+            let call = serde_json::to_value(call).unwrap_or(Value::Null);
+            let severity = serde_json::to_value(severity).unwrap_or(json!("medium"));
+            self.turns.request_approval(&self.shared, &call, reason, &severity).await
+        })
+    }
+
+    fn approve_folder<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        reason: &'a str,
+        _severity: nekko_tools::Severity,
+    ) -> nekko_tools::BoxFuture<'a, bool> {
+        Box::pin(async move {
+            let call = serde_json::to_value(call).unwrap_or(Value::Null);
+            self.turns.request_folder_approval(&self.shared, &call, reason).await
+        })
+    }
+}
+
 /// The built-in tools' context, or `None` (no built-in tool then runs) when
 /// a setting is one this build cannot read, such as a guardrail rule it does
 /// not know.
@@ -3297,18 +3589,8 @@ fn native_context(
     mode: &str,
     session_id: &str,
 ) -> Option<ToolContext> {
-    let (t, s) = (turns.clone(), shared.clone());
-    let approver = approver_fn(move |call: ToolCall, reason: String, severity| {
-        let (t, s) = (t.clone(), s.clone());
-        async move {
-            let call = serde_json::to_value(&call).unwrap_or(Value::Null);
-            let severity = serde_json::to_value(severity).unwrap_or(json!("medium"));
-            t.request_approval(&s, &call, &reason, &severity).await
-        }
-    });
-    let mut ctx = ToolContext::new(approver);
+    let mut ctx = ToolContext::new(Arc::new(DaemonApprover { turns: turns.clone(), shared: shared.clone() }));
     ctx.app_data_root = Some(turns.data_dir.to_string_lossy().into_owned());
-    ctx.shared_data_root = crate::cli_install::shared_nekko_grant().map(|root| root.to_string_lossy().into_owned());
     let parse = |key: &str| settings.get(key).filter(|v| !v.is_null()).cloned();
     if let Some(v) = parse("sandboxMode") {
         ctx.sandbox_mode = serde_json::from_value(v).ok()?;
@@ -3321,6 +3603,7 @@ fn native_context(
     ctx.mode = serde_json::from_value(json!(mode)).ok()?;
     ctx.default_cwd = workspaces.first().and_then(|w| str_at(w, "path")).map(str::to_string);
     ctx.session_id = Some(session_id.to_string());
+    ctx.chat_access = turns.chat_access(session_id);
     ctx.changes = Some(turns.changes.clone());
     ctx.processes = Some(turns.processes.clone());
     ctx.command_log = Some(turns.agent_logs.clone() as Arc<dyn CommandLog>);
@@ -3616,10 +3899,17 @@ mod question_photo_tests {
         ] });
         let mut request = turn::parse_ask_request("c", &input, 0).unwrap();
         assert_eq!(request["photoReason"], "Show the layout.");
-        let answer = |question: &str, image: &str| json!([{ "questionId": question, "labels": ["Wide"], "image": image }]);
+        let answer =
+            |question: &str, image: &str| json!([{ "questionId": question, "labels": ["Wide"], "image": image }]);
         let sent = question_answer_result("c", &request, &answer("q1", photo));
         assert_eq!(sent["images"], json!([photo]));
-        for invalid in [answer("q2", photo), answer("q1", "https://example.test/photo.jpg"), answer("q1", "data:image/png;base64,AAAA"), answer("q1", &"A".repeat(2 * 1024 * 1024 + 1)), json!([{ "questionId": "q1", "labels": ["Wide"] }])] {
+        for invalid in [
+            answer("q2", photo),
+            answer("q1", "https://example.test/photo.jpg"),
+            answer("q1", "data:image/png;base64,AAAA"),
+            answer("q1", &"A".repeat(2 * 1024 * 1024 + 1)),
+            json!([{ "questionId": "q1", "labels": ["Wide"] }]),
+        ] {
             assert!(question_answer_result("c", &request, &invalid).get("images").is_none());
         }
         request.as_object_mut().unwrap().remove("photoReason");
@@ -3839,6 +4129,13 @@ impl TurnTools {
         self.mode != "yolo" && lock(&self.taint).tainted()
     }
 
+    /// Stamps the chat's folders as they stand now onto a call's context.
+    fn refresh_folders(&self, ctx: &mut ToolContext) {
+        if let Some(folders) = self.turns.chat_folders(&self.shared.session_id) {
+            ctx.workspaces = folders;
+        }
+    }
+
     async fn dispatch(&self, call: &Value) -> Result<Value, String> {
         if let Some(sandboxes) = &self.sandbox {
             return Ok(self.sandbox_tool(sandboxes, call).await);
@@ -3906,9 +4203,11 @@ impl TurnTools {
             return Ok(self.agent_watch(&watches, call).await);
         }
         if name == crate::media_tools::VIDEO_TOOL {
-            let (Some(server), Some(ctx)) = (self.turns.media.as_ref(), self.native.as_ref()) else {
+            let (Some(server), Some(mut ctx)) = (self.turns.media.as_ref(), self.native.clone()) else {
                 return Ok(error(id, "Clips are not available in this chat."));
             };
+            self.refresh_folders(&mut ctx);
+            let ctx = &ctx;
             // Fusion picks the clip model when the call names none (decided 2026-11-19).
             let mut input = input.clone();
             let mut route = None;
@@ -3942,7 +4241,8 @@ impl TurnTools {
                 return Ok(routed(self.cloud_clip(id, call, &input, ctx).await));
             }
             let session = lock(&self.session).clone();
-            let frame = match crate::media_tools::native_frame(&input, &session, ctx) {
+            let tc = ToolCall { id: id.to_string(), name: name.to_string(), input: input.clone() };
+            let frame = match crate::media_tools::native_frame(&tc, &input, &session, ctx).await {
                 Ok(f) => f,
                 Err(e) => return Ok(error(id, e)),
             };
@@ -3975,9 +4275,11 @@ impl TurnTools {
             ));
         }
         if crate::media_tools::TOOLS.contains(&name) {
-            let (Some(server), Some(ctx)) = (self.turns.media.as_ref(), self.native.as_ref()) else {
+            let (Some(server), Some(mut ctx)) = (self.turns.media.as_ref(), self.native.clone()) else {
                 return Ok(error(id, "Picture tools are not available in this chat."));
             };
+            self.refresh_folders(&mut ctx);
+            let ctx = &ctx;
             let session = lock(&self.session).clone();
             let default =
                 self.turns.settings.get().get("agentPictureModel").and_then(Value::as_str).map(str::to_string);
@@ -3993,15 +4295,17 @@ impl TurnTools {
             )
             .await);
         }
-        if let Some(ctx) = &self.native
+        if let Some(native) = &self.native
             && (name == "browser" || name == "capture")
         {
             let call: ToolCall = serde_json::from_value(call.clone()).map_err(|e| e.to_string())?;
+            let mut ctx = native.clone();
+            self.refresh_folders(&mut ctx);
             let bridge = self.turns.bridge.as_deref().map(|b| b as &dyn nekko_web::browser::Bridge);
             return Ok(if name == "browser" {
-                nekko_web::browser::browser_tool(&call, ctx, self.allow_browser, bridge, &self.turns.browsers).await
+                nekko_web::browser::browser_tool(&call, &ctx, self.allow_browser, bridge, &self.turns.browsers).await
             } else {
-                nekko_web::browser::capture_tool(&call, ctx, self.allow_browser, bridge).await
+                nekko_web::browser::capture_tool(&call, &ctx, self.allow_browser, bridge).await
             });
         }
         if let Some(ctx) = &self.native
@@ -4012,6 +4316,12 @@ impl TurnTools {
             // Clone the shared context and stamp this call's id so the command
             // log can emit per-call output events for the transcript card.
             let mut ctx = ctx.clone();
+            self.refresh_folders(&mut ctx);
+            // The chat's mode as it stands now: No restrictions has no folder
+            // boundary, so a switch made mid-turn applies at this call.
+            if let Ok(mode) = serde_json::from_value(json!(self.turns.live_mode(&self.shared).await)) {
+                ctx.mode = mode;
+            }
             if name == "bash" || name == "start_process" {
                 ctx.tool_call_id = Some(call.id.clone());
             }
@@ -4652,6 +4962,16 @@ impl TurnTools {
         let Some(disk) = self.disk().await else {
             return error(id, "Session not found; the archive was not saved.");
         };
+        // Not while one of its sub-agents is still working: archiving would stop it.
+        let mut busy: std::collections::HashSet<String> = self.turns.running_sessions().into_iter().collect();
+        busy.extend(self.turns.pending.snapshot().as_object().into_iter().flat_map(|m| m.keys().cloned()));
+        let (st, sid) = (self.store.clone(), self.shared.session_id.clone());
+        let kids = tokio::task::spawn_blocking(move || crate::routes::working_subagents(&sid, &st.summaries(), &busy))
+            .await
+            .unwrap_or_default();
+        if !kids.is_empty() {
+            return error(id, crate::routes::subagents_working_message(&kids));
+        }
         let at = disk.get("archivedAt").filter(|v| !v.is_null()).cloned().unwrap_or(json!(nekko_js::now_ms()));
         let (st, sid) = (self.store.clone(), self.shared.session_id.clone());
         let saved = tokio::task::spawn_blocking(move || st.set_options(&sid, &json!({ "archivedAt": at }))).await.ok();
@@ -4716,7 +5036,8 @@ impl TurnTools {
         if prompt.is_empty() {
             return error(id, "Describe the clip first (prompt).");
         }
-        let frame = match crate::media_tools::native_frame(input, &session, ctx) {
+        let tc = ToolCall { id: id.to_string(), name: crate::media_tools::VIDEO_TOOL.into(), input: input.clone() };
+        let frame = match crate::media_tools::native_frame(&tc, input, &session, ctx).await {
             Ok(f) => f,
             Err(e) => return error(id, e),
         };
@@ -5081,9 +5402,8 @@ mod tests {
         assert!(text.contains("nekko-designs/") && text.contains("never in reports/"));
         assert!(text.contains("checkout-design-v2.html"));
         let (_, local_data) = text.rsplit_once("\n\n").unwrap();
-        assert!(local_data.starts_with("Local Nekko data:"));
-        assert!(local_data.contains("Agent data defaults to ~/.nekko/nekko-agent."));
-        assert!(local_data.contains("normal approvals still apply."));
+        assert!(local_data.starts_with("Folder access: only this chat's folders are open."));
+        assert!(local_data.contains("~/.nekko included, asks the user first."));
         assert!(local_data.contains("Never publish credentials or private chats."));
         assert!(local_data.ends_with("Where the project's own instructions differ, follow them."));
         assert_eq!(user["content"], "Mock up the checkout", "the saved message is not edited");
@@ -5100,6 +5420,67 @@ mod tests {
         assert!(noted.as_array().unwrap().last().unwrap()["text"].as_str().unwrap().starts_with("Nekko design note: "));
         // A CLI command is never touched.
         assert_eq!(claude_turn_content(&json!({ "content": "/compact" }), true, true, None), json!("/compact"));
+    }
+
+    #[test]
+    fn a_handoff_quotes_the_latest_turns_and_where_the_chat_is_saved() {
+        let history = vec![
+            json!({ "role": "user", "content": "Add DSpine as an engine" }),
+            json!({ "role": "assistant", "content": "", "toolCalls": [{ "id": "t1", "name": "Bash", "input": {} }] }),
+            json!({ "role": "tool", "toolResult": { "toolCallId": "t1", "output": "SECRET-TOOL-OUTPUT" } }),
+            json!({ "role": "assistant", "content": "Opened #4000 for flyx.", "toolCalls": [{ "id": "t2", "name": "Read" }] }),
+            json!({ "role": "user", "content": "continue" }),
+        ];
+        let at = Path::new("/data/sessions/s_1.json");
+        let note = claude_handoff(&history, 4, Some(at)).unwrap();
+        assert!(note.starts_with("Nekko handoff note: this chat began before this Claude Code session"), "{note}");
+        assert!(note.contains(&format!("saved at {}", at.display())), "{note}");
+        assert!(!note.contains("earlier messages are not quoted"), "{note}");
+        // Oldest first; tools named, their output never copied; the message being sent is not quoted.
+        let first = note.find("[User]\nAdd DSpine as an engine").unwrap();
+        let used = note.find("[Assistant]\n(used Bash)").unwrap();
+        let last = note.find("[Assistant]\nOpened #4000 for flyx.\n(used Read)").unwrap();
+        assert!(first < used && used < last, "{note}");
+        assert!(!note.contains("SECRET-TOOL-OUTPUT") && !note.contains("continue"), "{note}");
+        // Nothing before the message: no note. An incognito chat gets no path.
+        assert_eq!(claude_handoff(&history, 0, Some(at)), None);
+        assert!(!claude_handoff(&history, 4, None).unwrap().contains("saved at"));
+    }
+
+    #[test]
+    fn a_handoff_starts_at_the_last_compaction_and_keeps_to_its_budget() {
+        let long = "x".repeat(HANDOFF_PER_MESSAGE + 50);
+        let mut history = vec![
+            json!({ "role": "user", "content": "before the summary" }),
+            json!({ "role": "assistant", "content": "Summary: built the engine list.", "compaction": { "trigger": "auto" } }),
+        ];
+        for i in 0..40 {
+            history.push(json!({ "role": "user", "content": format!("ask {i} {long}") }));
+        }
+        let n = history.len();
+        let note = claude_handoff(&history, n, None).unwrap();
+        assert!(note.len() < HANDOFF_BUDGET + 2_000, "{}", note.len());
+        assert!(note.contains("ask 39 "), "the newest is always quoted");
+        assert!(note.contains(" [...]"), "a long message is clipped");
+        assert!(!note.contains("before the summary"));
+        // Everything not quoted is counted, the summary and what came before it included.
+        let quoted = note.matches("[User]\n").count();
+        assert!(note.contains(&format!("; {} earlier messages are not quoted.", 40 - quoted + 2)), "{note}");
+        // With room for all of it, the summary leads.
+        let short: Vec<Value> = history[..4].to_vec();
+        let note = claude_handoff(&short, 4, None).unwrap();
+        assert!(note.contains("[Summary of the conversation before this point]\nSummary: built the engine list."));
+        assert!(note.contains("; 1 earlier message is not quoted."), "{note}");
+    }
+
+    #[test]
+    fn a_handoff_goes_before_the_message() {
+        let note = Some("Nekko handoff note: x");
+        assert_eq!(with_handoff(json!("continue"), note), json!("Nekko handoff note: x\n\n---\n\ncontinue"));
+        let blocks = with_handoff(json!([{ "type": "image" }, { "type": "text", "text": "this" }]), note);
+        assert_eq!(blocks[0]["text"], "Nekko handoff note: x");
+        assert_eq!(blocks.as_array().unwrap().len(), 3);
+        assert_eq!(with_handoff(json!("continue"), None), json!("continue"));
     }
 
     #[test]

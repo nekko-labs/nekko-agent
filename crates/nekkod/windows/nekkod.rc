@@ -1,0 +1,41 @@
+// What Windows shows for nekkod.exe: Task Manager names a process by its
+// FileDescription and draws the first icon, so the daemon reads as part of
+// Nekko Agent rather than as an unknown nekkod.exe. Task Manager groups only
+// processes of the same executable, so it stays a row of its own; the name and
+// icon are what tie it to the app.
+//
+// The version is the crate's, passed in by build.rs as NEKKOD_VERSION (a,b,c,0)
+// and NEKKOD_VERSION_STR. Keep the FileVersion string: readers that choose the
+// string table by it (.NET's FileVersionInfo, PowerShell's Get-Item) see none
+// of these strings without it.
+
+1 ICON "../../../apps/desktop/build/icon.ico"
+
+1 VERSIONINFO
+FILEVERSION NEKKOD_VERSION
+PRODUCTVERSION NEKKOD_VERSION
+FILEFLAGSMASK 0x3f
+FILEFLAGS 0x0
+FILEOS 0x40004
+FILETYPE 0x1
+FILESUBTYPE 0x0
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904b0"
+    BEGIN
+      VALUE "CompanyName", "Nekko Labs"
+      VALUE "FileDescription", "Nekko Agent Service"
+      VALUE "ProductName", "Nekko Agent"
+      VALUE "InternalName", "nekkod"
+      VALUE "OriginalFilename", "nekkod.exe"
+      VALUE "FileVersion", NEKKOD_VERSION_STR
+      VALUE "ProductVersion", NEKKOD_VERSION_STR
+      VALUE "LegalCopyright", "Copyright (c) 2026 Nekko Labs"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END
