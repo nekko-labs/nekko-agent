@@ -53,6 +53,7 @@ describe('Gentleface controls', () => {
       'components/RemoteAccess.tsx': ['RouterIcon', 'LogOutIcon'],
       'views/WorkflowsView.tsx': ['WorkflowIcon'],
       'components/MonitorsDock.tsx': ['GfCloseIcon', 'GfMinusIcon'],
+      'components/engine/Engines.tsx': ['GfDownloadIcon'],
     };
     for (const [file, icons] of Object.entries(controls)) {
       const source = readFileSync(new URL(file, import.meta.url), 'utf8');
@@ -61,7 +62,7 @@ describe('Gentleface controls', () => {
   });
 
   it('embeds only self-contained trusted SVG motion with valid one-shot intervals', () => {
-    expect(Object.keys(GENTLEFACE_MOTION)).toHaveLength(19);
+    expect(Object.keys(GENTLEFACE_MOTION)).toHaveLength(20);
     for (const { svg, frames } of Object.values(GENTLEFACE_MOTION)) {
       expect(svg).toMatch(/^<svg\s/);
       expect(svg).not.toMatch(/<script|<foreignObject|\bon\w+=|(?:href|src)="(?:https?:|data:|javascript:)/i);
