@@ -1,9 +1,32 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { DownloadJob, EngineStatus, LocalModel, Recommendations, TaskRecommendation } from '@nekko-agent/shared';
+import type { DownloadJob, EngineSettings, EngineStatus, LocalModel, Recommendations, TaskRecommendation } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
 import { ChatIcon, CheckIcon, CodeIcon, WarningIcon } from '../../icons.js';
 import { formatBytes } from '../runtimes/verdict.js';
 import { eta, groupDownloads, isActive, type DownloadGroup } from './downloadGroups.js';
+
+/** The three preference options the first-model question offers. */
+export const PREFERENCE_OPTIONS: Array<{
+  key: NonNullable<EngineSettings['preference']>;
+  title: string;
+  blurb: string;
+}> = [
+  {
+    key: 'recommended',
+    title: 'Recommended',
+    blurb: 'The Nekko team pick for this machine, chosen for the best balance of speed and stability.',
+  },
+  {
+    key: 'fastest',
+    title: 'Fastest',
+    blurb: 'The combination with the highest measured decode speed for this GPU.',
+  },
+  {
+    key: 'reliable',
+    title: 'Most reliable',
+    blurb: 'The standard llama.cpp engine with built-in speculation only. No separate downloads, most tested.',
+  },
+];
 
 /**
  * The Model Server page for someone with no local model yet.
@@ -61,6 +84,8 @@ export function FirstLocalModel({ onShowAll }: { onShowAll: () => void }) {
   const [recs, setRecs] = useState<Recommendations | null>(null);
   const [task, setTask] = useState<string>('chat');
   const [busy, setBusy] = useState(false);
+  /** Whether the preference question has been answered (or skipped). */
+  const [preferenceAnswered, setPreferenceAnswered] = useState(false);
 
   const refresh = useCallback(async () => {
     const [s, m, d] = await Promise.all([
@@ -142,6 +167,17 @@ export function FirstLocalModel({ onShowAll }: { onShowAll: () => void }) {
     }
   };
 
+  const savePreference = async (pref: NonNullable<EngineSettings['preference']> | null) => {
+    setPreferenceAnswered(true);
+    if (pref) {
+      try {
+        await window.nekko.engineSettingsSave({ preference: pref });
+      } catch {
+        // Non-fatal: the preference is advisory only.
+      }
+    }
+  };
+
   return (
     <FirstModelSteps
       recs={recs}
@@ -150,10 +186,12 @@ export function FirstLocalModel({ onShowAll }: { onShowAll: () => void }) {
       engineReady={engineReady}
       phase={phase}
       busy={busy}
+      preferenceAnswered={preferenceAnswered}
       onChoose={setTask}
       onSetUp={() => void setUp()}
       onCancel={() => void cancel()}
       onStart={(m) => void startChatting(m)}
+      onPreference={(pref) => void savePreference(pref)}
       onShowAll={onShowAll}
     />
   );
@@ -167,10 +205,12 @@ export function FirstModelSteps({
   engineReady,
   phase,
   busy = false,
+  preferenceAnswered = false,
   onChoose,
   onSetUp,
   onCancel,
   onStart,
+  onPreference,
   onShowAll,
 }: {
   recs: Recommendations;
@@ -179,23 +219,36 @@ export function FirstModelSteps({
   engineReady: boolean;
   phase: FirstModelPhase;
   busy?: boolean;
+  /** Whether the run-preference question was answered or skipped (shows "Start chatting" directly). */
+  preferenceAnswered?: boolean;
   onChoose: (task: string) => void;
   onSetUp: () => void;
   onCancel: () => void;
   onStart: (model: LocalModel) => void;
+  /** Called when the user picks a preference or skips (null = skip). */
+  onPreference: (pref: NonNullable<import('@nekko-agent/shared').EngineSettings['preference']> | null) => void;
   onShowAll: () => void;
 }) {
+  const showPreference = phase.kind === 'ready' && !preferenceAnswered;
   const step = phase.kind === 'ready' ? 3 : phase.kind === 'working' ? 2 : 1;
   const downloading = phase.kind === 'working' ? phase.model : undefined;
   const name = downloading ? (downloading.label.split(' · ')[0] ?? downloading.label) : chosen.pick!.name;
   const title =
-    phase.kind === 'ready' ? `${phase.model.name} is ready` : phase.kind === 'working' ? `Setting up ${name}` : 'Run AI on this computer';
+    showPreference
+      ? 'How do you want future downloads to run?'
+      : phase.kind === 'ready'
+        ? `${phase.model.name} is ready`
+        : phase.kind === 'working'
+          ? `Setting up ${name}`
+          : 'Run AI on this computer';
   const lead =
-    phase.kind === 'ready'
-      ? 'It runs on this computer, so what you type to it stays here.'
-      : phase.kind === 'working'
-        ? 'This can take a few minutes. You can keep using Nekko while it downloads.'
-        : 'Free and private: your chats never leave this machine, and it works offline. Choose what you will mostly use it for, and Nekko sets up the rest.';
+    showPreference
+      ? 'Nekko uses your answer when setting up the next local model. You can change it later in settings.'
+      : phase.kind === 'ready'
+        ? 'It runs on this computer, so what you type to it stays here.'
+        : phase.kind === 'working'
+          ? 'This can take a few minutes. You can keep using Nekko while it downloads.'
+          : 'Free and private: your chats never leave this machine, and it works offline. Choose what you will mostly use it for, and Nekko sets up the rest.';
 
   return (
     <section className="mx-auto max-w-3xl py-4" data-first-local-model={phase.kind}>
@@ -212,8 +265,32 @@ export function FirstModelSteps({
         </ol>
       </div>
 
-      <div key={phase.kind} className="provider-step">
-        {phase.kind === 'ready' ? (
+      <div key={showPreference ? 'preference' : phase.kind} className="provider-step">
+        {showPreference ? (
+          // ---- Preference question ----
+          <div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              {PREFERENCE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.key}
+                  className="card flex flex-col gap-2 p-5 text-left transition-colors hover:border-accent"
+                  onClick={() => onPreference(opt.key)}
+                >
+                  <span className="text-base font-semibold">{opt.title}</span>
+                  <span className="text-sm text-ink-soft">{opt.blurb}</span>
+                </button>
+              ))}
+            </div>
+            <p className="mt-5 text-center text-xs text-ink-faint">
+              <button
+                className="text-ink-faint underline-offset-2 hover:text-ink hover:underline"
+                onClick={() => onPreference(null)}
+              >
+                Skip
+              </button>
+            </p>
+          </div>
+        ) : phase.kind === 'ready' ? (
           <div className="card p-6 text-center">
             <span className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full" style={{ background: 'color-mix(in srgb, var(--success) 16%, transparent)', color: 'var(--success)' }}>
               <CheckIcon className="h-5 w-5" />
