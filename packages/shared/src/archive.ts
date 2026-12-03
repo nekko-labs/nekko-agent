@@ -75,5 +75,49 @@ export function agentsToAutoArchive(
   return sessions
     .filter((s) => !isArchived(s) && !s.pinned && !s.parentSessionId && !s.taskId && !s.trainingRunId && !s.imported)
     .filter((s) => typeof s.updatedAt === 'number' && s.updatedAt > 0 && s.updatedAt < cutoff && !busy(s.id))
+    // Its sub-agents are archived with it, so one still at work keeps it out.
+    .filter((s) => !workingSubagents(s.id, sessions, busy).length)
     .map((s) => s.id);
+}
+
+/**
+ * The given chats and every sub-agent below them, at any depth, each once.
+ * The engine archives sub-agents with their parent (#3958), so their windows
+ * close with it.
+ */
+export function withSubagents(ids: Iterable<string>, sessions: Array<{ id: string; parentSessionId?: string }>): string[] {
+  const kids = new Map<string, string[]>();
+  for (const s of sessions) if (s.parentSessionId) kids.set(s.parentSessionId, [...(kids.get(s.parentSessionId) ?? []), s.id]);
+  const out = [...new Set(ids)];
+  const seen = new Set(out);
+  for (let i = 0; i < out.length; i++) {
+    for (const id of kids.get(out[i]) ?? []) if (!seen.has(id)) { seen.add(id); out.push(id); }
+  }
+  return out;
+}
+
+/**
+ * The sub-agents below a chat, at any depth, that are still working (running
+ * or waiting for an answer) and not archived. A chat cannot be archived while
+ * it has any: archiving takes its sub-agents with it and would stop them.
+ */
+export function workingSubagents<T extends { id: string; parentSessionId?: string; archivedAt?: number | null }>(
+  id: string,
+  sessions: T[],
+  busy: (id: string) => boolean,
+): T[] {
+  const kids = new Map<string, T[]>();
+  for (const s of sessions) if (s.parentSessionId) kids.set(s.parentSessionId, [...(kids.get(s.parentSessionId) ?? []), s]);
+  const seen = new Set([id]);
+  const queue = [id];
+  const working: T[] = [];
+  for (let i = 0; i < queue.length; i++) {
+    for (const kid of kids.get(queue[i]) ?? []) {
+      if (seen.has(kid.id)) continue;
+      seen.add(kid.id);
+      queue.push(kid.id);
+      if (!isArchived(kid) && busy(kid.id)) working.push(kid);
+    }
+  }
+  return working;
 }
