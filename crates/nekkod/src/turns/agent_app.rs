@@ -625,6 +625,7 @@ impl Turns {
             };
             match started {
                 Ok(agent) => {
+                    nekko_tools::owners::note_chat(agent.pid(), Some(&session_id), Some(app.name));
                     slot.base_mode = agent.modes.as_ref().and_then(|m| str_at(m, "currentModeId")).map(str::to_string);
                     slot.in_plan = false;
                     slot.agent = Some(agent);

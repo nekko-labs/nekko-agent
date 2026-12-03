@@ -2141,6 +2141,7 @@ impl Turns {
             );
             match nekko_harness::Session::spawn(spec) {
                 Ok(mut child) => {
+                    nekko_tools::owners::note_chat(child.pid(), Some(&session_id), Some("Claude Code"));
                     // How many background tasks it runs, for the chat to show between turns.
                     let harness = Arc::downgrade(&self.harness);
                     let hub = lock(&self.wakes).get(&session_id).map(|(_, hub)| hub.clone());

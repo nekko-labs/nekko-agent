@@ -80,6 +80,7 @@ mod outward;
 mod pr_autowatch;
 mod pr_checkouts;
 mod privacy;
+mod processes;
 mod procgroup;
 mod prompt_profile;
 mod providers;
@@ -168,6 +169,7 @@ fn main() -> std::process::ExitCode {
     logs::note(&format!("nekkod {} starting, pid {}", env!("CARGO_PKG_VERSION"), std::process::id()));
     report_keychain_waits();
     procgroup::init();
+    processes::init(cfg.edition.as_deref() == Some("desktop"));
     // Each job VM's NAT holds a socket per guest flow; 256 runs out.
     #[cfg(unix)]
     runner::raise_nofile();

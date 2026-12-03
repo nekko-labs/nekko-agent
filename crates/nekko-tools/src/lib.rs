@@ -29,6 +29,7 @@ pub mod hooks;
 mod js;
 pub mod jsre;
 pub mod nodefs;
+pub mod owners;
 pub mod path;
 pub mod process;
 mod sandbox;

@@ -158,6 +158,10 @@ export const IpcChannels = {
   serversList: 'servers:list',
   /** Booted iOS simulators and Android emulators, their CPU and the chat that last used each (#2814). */
   simulatorsState: 'simulators:state',
+  /** Every process Nekko started, grouped by the chat, terminal, model or connector it was started for, and the app's own (#4008). */
+  processesList: 'processes:list',
+  /** End one of Nekko's processes and everything under it. */
+  processesStop: 'processes:stop',
   /** Shut a booted simulator down; iOS can be booted again (`simulators:boot`) as the Undo. */
   simulatorsShutdown: 'simulators:shutdown',
   simulatorsBoot: 'simulators:boot',
@@ -1019,6 +1023,10 @@ export interface NekkoApi {
   serversList?(): Promise<import('./servers.js').ServedSites>;
   /** Booted simulators and emulators (`simulators:state`). Absent where the host has none to show. */
   simulatorsState?(): Promise<import('./simulators.js').SimulatorsState>;
+  /** What Nekko is running and who started it (processes:list). Absent where the host does not report it. */
+  processesList?(): Promise<import('./processes.js').ProcessesState>;
+  /** End one of Nekko's processes and what it started (processes:stop). */
+  processesStop?(pid: number): Promise<{ ok: boolean; stopped: number }>;
   simulatorsShutdown?(id: string): Promise<{ ok: boolean; canUndo: boolean }>;
   simulatorsBoot?(id: string): Promise<{ ok: boolean }>;
   simulatorsOpen?(id: string): Promise<{ ok: boolean }>;

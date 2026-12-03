@@ -526,6 +526,8 @@ function makeWebClient(): NekkoApi {
     getSystemStats: () => call(IpcChannels.systemStats),
     serversList: () => call(IpcChannels.serversList),
     simulatorsState: () => call(IpcChannels.simulatorsState),
+  processesList: () => call(IpcChannels.processesList),
+  processesStop: (pid) => call(IpcChannels.processesStop, { pid }),
     simulatorsShutdown: (id) => call(IpcChannels.simulatorsShutdown, id),
     simulatorsBoot: (id) => call(IpcChannels.simulatorsBoot, id),
     simulatorsOpen: (id) => call(IpcChannels.simulatorsOpen, id),
