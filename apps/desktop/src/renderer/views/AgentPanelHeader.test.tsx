@@ -32,7 +32,7 @@ describe('Agents panel header', () => {
     const collapsed = page.render({ commandWall: { agentPanel: { show: false } } as never });
     const toolbar = collapsed.slice(0, collapsed.indexOf('class="wall-workspace"'));
     expect(toolbar).not.toContain('agent panel');
-    expect(collapsed).toMatch(/<div class="agent-panel-collapsed"><div class="agent-panel-controls"[^>]*>[^]*aria-label="Show the agent panel"/);
+    expect(collapsed).toMatch(/<div class="agent-panel-collapsed" data-panel-open="true"><div class="agent-panel-controls"[^>]*>[^]*aria-label="Show the agent panel"/);
   });
 
   it('draws no outer ring around the Agents tab panel', () => {

@@ -4,7 +4,8 @@ import { authenticate, type Caller, type Plan } from "./auth.js";
 import { page } from "./confirmations.js";
 import type { Db } from "./db.js";
 import { featuresFor, type Features } from "./features.js";
-import { BILLING, checkoutForm, lookupOffer, trialDays, type Applied, type Interval } from "./offers.js";
+import { attribute, creditReferrer, isReferralCode, summary } from "./referrals.js";
+import { DEFAULT_SETTINGS, checkoutForm, normalizeCode, lookupOffer, appliedTrialDays, type Applied, type BillingSettings, type Interval } from "./offers.js";
 
 /**
  * Plans and billing on Stripe (issue #2724). Checkout starts a subscription,
@@ -21,6 +22,8 @@ export interface StripeConfig {
   prices: Partial<Record<Exclude<Plan, "free">, string>>;
   /** Stripe price id of the yearly price per paid plan (Pro: $180 a year). */
   yearly?: Partial<Record<Exclude<Plan, "free">, string>>;
+  /** Trial and referral terms (offers.ts); the defaults have no trial and referrals off. */
+  settings?: BillingSettings;
   fetch?: typeof fetch;
 }
 
@@ -122,6 +125,7 @@ export function registerBilling(app: FastifyInstance, db: Db, stripe: Stripe, f:
     return out;
   }
 
+  const settings = stripe.cfg.settings ?? DEFAULT_SETTINGS;
   const visible = async (userId: string | null) => (await featuresFor(db, f, userId)).features.billing;
 
   /** Authenticated and billing switched on for this caller; otherwise answers and returns null. */
@@ -143,13 +147,27 @@ export function registerBilling(app: FastifyInstance, db: Db, stripe: Stripe, f:
     return again.rows[0].stripe_customer_id;
   }
 
-  /** What a code carried from a discount link or typed in the app is worth. Referral codes arrive with referrals.ts. */
-  async function resolveCode(raw: unknown, _userId: string): Promise<{ status: "none" | "applied" | "unknown" | "inactive" | "expired"; applied?: Applied }> {
+  /** What a code carried from a discount link or typed in the app is worth: a Stripe promotion code, or a friend's referral code. */
+  async function resolveCode(raw: unknown, userId: string): Promise<{ status: "none" | "applied" | "unknown" | "inactive" | "expired"; applied?: Applied }> {
     if (raw === undefined || raw === null || raw === "") return { status: "none" };
-    const hit = lookupOffer(raw);
+    const code = normalizeCode(raw);
+    if (isReferralCode(code, settings)) {
+      // Attribution at checkout covers an account that never passed through the link's sign-up step.
+      await attribute(db, userId, code as string, settings);
+      const me = await db.query<{ referred_by: string | null }>("select referred_by from users where id = $1", [userId]);
+      return me.rows[0]?.referred_by ? { status: "applied", applied: { code: code as string, kind: "referral" } } : { status: "unknown" };
+    }
+    const hit = await lookupOffer(stripe, raw);
     if (hit.status === "ok") return { status: "applied", applied: { code: hit.offer.code, kind: "offer", offer: hit.offer } };
     return { status: hit.status };
   }
+
+  /** The monthly Pro price as Stripe has it, for sizing a referral credit. */
+  const priceOf = async () => {
+    const id = stripe.cfg.prices.pro;
+    if (!id) throw new Error("STRIPE_PRICE_PRO is not set");
+    return price(id);
+  };
 
   const back = (result: string) => `${publicUrl}/v1/billing/return?result=${result}`;
 
@@ -161,7 +179,24 @@ export function registerBilling(app: FastifyInstance, db: Db, stripe: Stripe, f:
     const plans = [];
     for (const [id, priceId] of Object.entries(stripe.cfg.prices)) if (priceId) plans.push({ id, ...(await price(priceId)) });
     for (const [id, priceId] of Object.entries(stripe.cfg.yearly ?? {})) if (priceId) plans.push({ id, ...(await price(priceId)) });
-    return { plans, trialDays: BILLING.pro.trialDays };
+    return { plans, trialDays: settings.trialDays };
+  });
+
+  // What a link or code is worth, for /go/<code> and the pricing page: only what Stripe (or a referral) says is valid right now.
+  app.get("/v1/offers/:code", async (req, reply) => {
+    reply.header("cache-control", "no-store");
+    const caller = req.headers.authorization ? await authenticate(db, req) : null;
+    if (!(await visible(caller?.userId ?? null))) return reply.code(404).send({ error: "not-found" });
+    const code = normalizeCode((req.params as { code?: string }).code);
+    if (!code) return reply.code(404).send({ valid: false });
+    if (isReferralCode(code, settings)) {
+      const { rows } = await db.query("select 1 from users where referral_code = $1", [code]);
+      if (!rows.length) return reply.code(404).send({ valid: false });
+      return { valid: true, kind: "referral", title: "A friend invited you", detail: settings.referral.referredTrialDays > 0 ? `${settings.referral.referredTrialDays} days of Pro free` : "" };
+    }
+    const hit = await lookupOffer(stripe, code);
+    if (hit.status !== "ok") return reply.code(404).send({ valid: false });
+    return { valid: true, kind: "offer", title: hit.offer.title, detail: hit.offer.detail };
   });
 
   app.post("/v1/billing/checkout", async (req, reply) => {
@@ -185,14 +220,31 @@ export function registerBilling(app: FastifyInstance, db: Db, stripe: Stripe, f:
       successUrl: back("done"),
       cancelUrl: back("canceled"),
       applied: found.applied,
-    }));
+    }, settings));
     // An unknown, inactive or expired code never blocks checkout: it just doesn't apply.
     return {
       url: session.url,
-      trialDays: trialDays(found.applied?.offer),
-      offer: found.applied ? { code: found.applied.code, kind: found.applied.kind, title: found.applied.offer?.title ?? "First month free" } : null,
+      trialDays: appliedTrialDays(found.applied, settings),
+      offer: found.applied ? { code: found.applied.code, kind: found.applied.kind, title: found.applied.offer?.title ?? "Invited by a friend" } : null,
       codeStatus: found.status,
     };
+  });
+
+  // Invite friends: this account's code and link, and what it has earned.
+  app.get("/v1/referrals/me", async (req, reply) => {
+    const caller = await gate(req, reply);
+    if (!caller) return reply;
+    if (caller.plan === "free" || !settings.referral.enabled) return { eligible: false };
+    return { eligible: true, ...(await summary(db, caller.userId, settings, priceOf)) };
+  });
+
+  // Attribution at sign-up: the app sends the code a friend's link left, once signed in.
+  app.put("/v1/referrals/attribution", async (req, reply) => {
+    const caller = await gate(req, reply);
+    if (!caller) return reply;
+    const code = (req.body as { code?: unknown } | undefined)?.code;
+    if (typeof code !== "string") return reply.code(400).send({ error: "bad-code" });
+    return { result: await attribute(db, caller.userId, code, settings) };
   });
 
   app.post("/v1/billing/portal", async (req, reply) => {
@@ -223,7 +275,7 @@ export function registerBilling(app: FastifyInstance, db: Db, stripe: Stripe, f:
       if (!Buffer.isBuffer(raw) || !verifySignature(raw, req.headers["stripe-signature"] as string | undefined, stripe.cfg.webhookSecret)) {
         return reply.code(400).send({ error: "bad-signature" });
       }
-      const event = JSON.parse(raw.toString("utf8")) as { type: string; data: { object: { customer?: string; client_reference_id?: string } } };
+      const event = JSON.parse(raw.toString("utf8")) as { type: string; data: { object: { id?: string; customer?: string; client_reference_id?: string; amount_paid?: number } } };
       const obj = event.data?.object ?? {};
       if (event.type === "checkout.session.completed" && obj.client_reference_id && obj.customer) {
         // Normally set when checkout started; this covers a customer made elsewhere.
@@ -233,6 +285,11 @@ export function registerBilling(app: FastifyInstance, db: Db, stripe: Stripe, f:
         // A failure answers 500 and Stripe retries the event.
         const plan = await syncCustomer(db, stripe, obj.customer);
         req.log.info({ event: event.type, plan }, "billing event");
+      }
+      if (event.type === "invoice.paid" && obj.customer && obj.id && typeof obj.amount_paid === "number" && obj.amount_paid > 0) {
+        // The referred account's first paid invoice credits whoever invited it; a failure answers 500 and Stripe retries.
+        const result = await creditReferrer(db, stripe, obj.customer, obj.id, settings, priceOf);
+        req.log.info({ event: event.type, referral: result }, "billing event");
       }
       return { received: true };
     });

@@ -163,10 +163,228 @@ pub fn delete(data_dir: &Path, id: Option<&Value>) -> Result<(), String> {
     }
 }
 
+/// What a memory note brought in from another provider's export is filed under: a hash of
+/// provider + account + the entry's id in the source, so the same entry always lands in one file.
+pub fn imported_id(provider: &str, account: &str, external_id: &str) -> String {
+    use sha2::Digest;
+    // Length-prefixed, so ("ab", "c") and ("a", "bc") never share an id.
+    let mut hash = sha2::Sha256::new();
+    for part in [provider, account, external_id] {
+        hash.update((part.len() as u64).to_be_bytes());
+        hash.update(part.as_bytes());
+    }
+    let hex: String = hash.finalize()[..8].iter().map(|b| format!("{b:02x}")).collect();
+
+    format!("m_imp_{hex}")
+}
+
+/// Whether a note with this id is here.
+pub fn has(data_dir: &Path, id: &str) -> bool {
+    file_of(data_dir, id).is_ok_and(|file| file.exists())
+}
+
+/// A word safe to use as a tag: tags are split on commas and closed by a bracket.
+fn tag_word(text: &str) -> String {
+    text.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')).collect()
+}
+
+/// Write one note the person picked from an export (#2259). `false` when a note with this id is
+/// already here: it is left as it is. The note is tagged as imported, with its provider and its
+/// batch, and never with the tag that puts a note in every prompt.
+///
+/// The title comes from the export, and a note's fields are lines in its file: line breaks and
+/// control characters in it become spaces, so it can never add a tag, a scope or another id.
+pub fn put_imported(data_dir: &Path, note: &ImportedNote) -> Result<bool, String> {
+    // One import at a time between the look and the write, so a note two imports race for is
+    // written, and counted, once.
+    static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _held = WRITING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+
+    let file = file_of(data_dir, note.id)?;
+    if file.exists() {
+        return Ok(false);
+    }
+
+    let title: String = note.title.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    let title: String = if title.is_empty() { "Imported memory".into() } else { title.chars().take(120).collect() };
+    let tags = [
+        "imported".to_string(),
+        format!("from-{}", tag_word(note.provider)),
+        format!("import-{}", tag_word(note.batch)),
+    ];
+
+    let entry = serde_json::json!({
+        "id": note.id,
+        "scope": "global",
+        "title": title,
+        "tags": tags,
+        "createdAt": note.created_at,
+        "updatedAt": note.imported_at,
+        "body": note.body.trim(),
+    });
+    let text = serialize(entry.as_object().ok_or("a note that is not an object")?)?;
+    crate::write_atomic(&file, text.as_bytes())?;
+    nekko_context::forget_memory(data_dir);
+
+    Ok(true)
+}
+
+/// Undo one import's notes: remove those the batch wrote, except any edited since. A save stamps
+/// a note with the time it was made, so a note still stamped with the import's time is untouched.
+/// Returns how many were removed and how many were kept.
+pub fn remove_imported(data_dir: &Path, batch: &str, imported_at: u64) -> Result<(usize, usize), String> {
+    let batch = tag_word(batch);
+    if batch.is_empty() {
+        return Ok((0, 0));
+    }
+    let tag = format!("import-{batch}");
+
+    let (mut removed, mut kept) = (0, 0);
+    for note in list(data_dir, Some(&Value::from("global")), None) {
+        let tagged = note["tags"].as_array().is_some_and(|tags| tags.iter().any(|t| t.as_str() == Some(tag.as_str())));
+        if !tagged {
+            continue;
+        }
+        if note["updatedAt"].as_u64() != Some(imported_at) {
+            kept += 1;
+            continue;
+        }
+
+        delete(data_dir, note.get("id"))?;
+        removed += 1;
+    }
+
+    Ok((removed, kept))
+}
+
+/// One memory note to bring in, as [`put_imported`] takes it.
+pub struct ImportedNote<'a> {
+    pub id: &'a str,
+    pub provider: &'a str,
+    pub batch: &'a str,
+    pub title: &'a str,
+    pub body: &'a str,
+    /// When the source last changed it, else the import time.
+    pub created_at: u64,
+    pub imported_at: u64,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn note<'a>(id: &'a str, batch: &'a str, title: &'a str, body: &'a str) -> ImportedNote<'a> {
+        ImportedNote {
+            id,
+            provider: "claude",
+            batch,
+            title,
+            body,
+            created_at: 1_790_000_000_000,
+            imported_at: 1_795_000_000_000,
+        }
+    }
+
+    #[test]
+    fn an_imported_note_is_written_once_tagged_with_where_it_came_from() {
+        let dir = std::env::temp_dir().join(format!("nekko-mem-import-{}", now_ms()));
+        let id = imported_id("claude", "acct-1", "file:/memories/bread.md");
+        assert!(
+            id.starts_with("m_imp_")
+                && id.len() == 22
+                && id == imported_id("claude", "acct-1", "file:/memories/bread.md")
+        );
+        assert_ne!(id, imported_id("claude", "acct-2", "file:/memories/bread.md"));
+        assert!(!has(&dir, &id));
+
+        assert!(put_imported(&dir, &note(&id, "b_1", "cooking/bread", "Prefers 70 percent hydration.")).unwrap());
+
+        assert!(has(&dir, &id));
+        let notes = list(&dir, Some(&json!("global")), None);
+        assert_eq!(notes.len(), 1);
+        assert_eq!(
+            (&notes[0]["id"], &notes[0]["title"], &notes[0]["body"], &notes[0]["scope"]),
+            (&json!(id), &json!("cooking/bread"), &json!("Prefers 70 percent hydration."), &json!("global"))
+        );
+        assert_eq!(notes[0]["tags"], json!(["imported", "from-claude", "import-b_1"]));
+        assert_eq!(
+            (&notes[0]["createdAt"], &notes[0]["updatedAt"]),
+            (&json!(1_790_000_000_000u64), &json!(1_795_000_000_000u64))
+        );
+
+        assert!(!put_imported(&dir, &note(&id, "b_2", "other", "changed")).unwrap(), "a second import leaves it");
+        assert_eq!(list(&dir, Some(&json!("global")), None)[0]["body"], "Prefers 70 percent hydration.");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_same_note_imported_twice_at_once_is_written_once() {
+        let dir = std::env::temp_dir().join(format!("nekko-mem-import-race-{}", now_ms()));
+        let id = imported_id("claude", "acct-1", "conversations");
+
+        let written: usize = std::thread::scope(|scope| {
+            let runs: Vec<_> = (0..8)
+                .map(|i| {
+                    let (dir, id) = (&dir, &id);
+                    scope.spawn(move || {
+                        let batch = format!("b_{i}");
+                        put_imported(dir, &note(id, &batch, "Claude memory", "Bakes bread.")).unwrap()
+                    })
+                })
+                .collect();
+            runs.into_iter().map(|r| usize::from(r.join().unwrap())).sum()
+        });
+
+        assert_eq!(written, 1);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_hostile_title_or_body_cannot_add_tags_or_fields_to_the_note() {
+        let dir = std::env::temp_dir().join(format!("nekko-mem-hostile-{}", now_ms()));
+        let id = imported_id("claude", "a", "x");
+        let title = "Notes\ntags: [always]\nscope: workspace\r\nid: other";
+        let body = "---\ntags: [always]\n---\nreal text";
+
+        put_imported(&dir, &note(&id, "b_1", title, body)).unwrap();
+
+        let notes = list(&dir, Some(&json!("global")), None);
+        assert_eq!(notes.len(), 1, "still one global note under its own id");
+        assert_eq!(notes[0]["id"], json!(id));
+        assert_eq!(notes[0]["tags"], json!(["imported", "from-claude", "import-b_1"]));
+        assert_eq!(notes[0]["title"], "Notes tags: [always] scope: workspace id: other");
+        assert_eq!(notes[0]["body"], body);
+        assert!(put_imported(&dir, &note(&imported_id("claude", "a", "y"), "b_1", " \n ", "text")).unwrap());
+        assert!(list(&dir, Some(&json!("global")), None).iter().any(|n| n["title"] == "Imported memory"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn undoing_an_import_removes_its_notes_and_keeps_edited_and_other_ones() {
+        let dir = std::env::temp_dir().join(format!("nekko-mem-undo-{}", now_ms()));
+        let (a, b, c) =
+            (imported_id("claude", "a", "1"), imported_id("claude", "a", "2"), imported_id("claude", "a", "3"));
+        put_imported(&dir, &note(&a, "b_1", "one", "text")).unwrap();
+        put_imported(&dir, &note(&b, "b_1", "two", "text")).unwrap();
+        put_imported(&dir, &note(&c, "b_2", "three", "text")).unwrap();
+        remember(&dir, "Mine", "made here", None).unwrap();
+        let mut edited = list(&dir, Some(&json!("global")), None).into_iter().find(|n| n["id"] == json!(b)).unwrap();
+        edited["body"] = json!("I rewrote this");
+        save(&dir, &edited).unwrap();
+
+        assert_eq!(remove_imported(&dir, "b_1", 1_795_000_000_000).unwrap(), (1, 1));
+
+        let left: Vec<String> =
+            list(&dir, Some(&json!("global")), None).iter().map(|n| n["title"].as_str().unwrap().to_string()).collect();
+        assert!(!left.contains(&"one".to_string()));
+        for kept in ["two", "three", "Mine"] {
+            assert!(left.contains(&kept.to_string()), "{kept}: {left:?}");
+        }
+        assert_eq!(remove_imported(&dir, "", 0).unwrap(), (0, 0));
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     #[test]
     fn serializes_like_the_ts_function() {

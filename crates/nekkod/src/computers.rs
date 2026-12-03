@@ -19,6 +19,7 @@ use std::time::Duration;
 
 pub const CHANNELS: &[&str] = &[
     "computers:list",
+    "computers:refresh",
     "computers:pair",
     "computers:rename",
     "computers:setColor",
@@ -821,6 +822,15 @@ impl Computers {
         let id = arg(0).as_str().unwrap_or_default();
         match channel {
             "computers:list" => Ok(self.list()),
+            "computers:refresh" => {
+                let computers = lock(&self.list).clone();
+                let unavailable = futures_util::future::join_all(computers.into_iter().map(|p| async move {
+                    let online = self.client(&p.id).is_ok_and(|c| c.status().state == State::Online);
+                    if online && self.refreshed(&p.id).await { None } else { Some(p.name) }
+                }))
+                .await;
+                Ok(json!(unavailable.into_iter().flatten().collect::<Vec<_>>()))
+            }
             "computers:pair" => self.pair(arg(0)).await,
             "computers:nearby" => self.nearby().await,
             "computers:lobbyOpen" => self.lobby_open(arg(0)).await,

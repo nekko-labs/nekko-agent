@@ -107,6 +107,7 @@ export * from './oauth-providers.js';
 export * from './monitor.js';
 export * from './servers.js';
 export * from './simulators.js';
+export * from './processes.js';
 export * from './themes.js';
 export * from './turn-stats.js';
 export * from './claude-policy.js';
@@ -117,3 +118,4 @@ export * from './agent-apps.js';
 export * from './app-config.js';
 
 export * from './support.js';
+export * from './benchmarks.js';

@@ -872,6 +872,63 @@ async fn a_daemon_turn_parks_approvals_and_answers_them_itself() {
     assert_ne!(status, 200);
 }
 
+/// A native chat's folder prompt follows its live mode: in No restrictions a
+/// read outside the chat's folders runs without asking, and a chat switched to
+/// Guardrails mid-turn asks for the same path at its next call.
+#[tokio::test(flavor = "multi_thread")]
+async fn native_outside_folder_prompts_follow_the_live_mode() {
+    let session = json!({
+        "id": "s_turn_y", "title": "Named", "mode": "yolo", "workspaceId": "w1", "messages": [], "createdAt": 1, "updatedAt": 1
+    });
+    let rig = turn_rig("outside-mode", session);
+    // Outside the chat's folder and the app's data folder.
+    let outside = std::env::temp_dir().join(format!("nekkod-outside-mode-{}", std::process::id()));
+    std::fs::create_dir_all(&outside).unwrap();
+    let file = outside.join("x.txt");
+    std::fs::write(&file, "outside text").unwrap();
+    let model = scripted_model(vec![
+        call_tool("c_read_yolo", "read_file", json!({ "path": file })),
+        call_tool(
+            "c_pause",
+            "ask_user",
+            json!({ "questions": [{ "header": "Mode", "question": "Switch the mode?", "options": ["Yes", "No"] }] }),
+        ),
+        call_tool("c_read_guard", "read_file", json!({ "path": file })),
+        say_text("done"),
+    ])
+    .await;
+    let spec = turn_spec(&rig, &model, "turn_y", "s_turn_y", json!({}));
+    let (status, _) = post(rig.d.port, "chat:turn", json!([spec]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    wait_pending(rig.d.port, "s_turn_y", "question", "c_pause").await;
+    let (status, body) =
+        post(rig.d.port, "session:setOptions", json!(["s_turn_y", { "mode": "guardrails" }]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let answers = json!([{ "questionId": "q1", "labels": ["Yes"] }]);
+    post(rig.d.port, "chat:answer", json!(["s_turn_y", "c_pause", answers]), Some(TOKEN)).await;
+
+    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+    let (_, pend) = post(rig.d.port, "chat:pending", json!([]), Some(TOKEN)).await;
+    eprintln!("DBG pending={pend}");
+    eprintln!("DBG mode={}", saved_session(&rig, "s_turn_y")["mode"]);
+    eprintln!("DBG msgs={}", saved_session(&rig, "s_turn_y")["messages"]);
+    for e in rig.events.lock().unwrap().iter() {
+        eprintln!("DBG ev={}", e.to_string().chars().take(300).collect::<String>());
+    }
+    let approval = wait_pending(rig.d.port, "s_turn_y", "approval", "c_read_guard").await;
+    assert_eq!(approval["call"]["name"], "read_file");
+    let (status, body) =
+        post(rig.d.port, "tool:approve", json!(["s_turn_y", "c_read_guard", false]), Some(TOKEN)).await;
+    assert_eq!((status, body), (200, Value::Null), "answered by the daemon");
+
+    let (events, end) = turn_record(&rig, "turn_y", "s_turn_y").await;
+    assert_eq!(end["stop"], "complete", "{end}");
+    let approvals: Vec<&Value> = events.iter().filter(|e| e["type"] == "tool_approval_required").collect();
+    assert_eq!(approvals.len(), 1, "only the call after the switch asks: {approvals:?}");
+    assert_eq!(approvals[0]["call"]["id"], "c_read_guard");
+    let _ = std::fs::remove_dir_all(&outside);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn stopping_a_daemon_turn_ends_it_and_clears_the_run_marker() {
     let session = json!({
@@ -1667,6 +1724,127 @@ async fn a_chat_from_another_computer_takes_no_turn_here() {
     assert!(refused.to_string().contains("belongs to Laptop"), "{refused}");
     assert!(model.requests.lock().unwrap().is_empty(), "a copy never reaches a model");
     assert!(saved_session(&rig, "s_elsewhere")["messages"].as_array().unwrap().is_empty());
+}
+
+/// #2259: a chat imported from another provider is read-only history. A send is refused before
+/// anything is admitted, so the old transcript never reaches a model and nothing is appended.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_imported_chat_takes_no_turn() {
+    let history = json!([
+        { "id": "m1", "role": "user", "content": "old question", "createdAt": 1 },
+        { "id": "m2", "role": "assistant", "content": "old answer", "createdAt": 2 }
+    ]);
+    let session = json!({
+        "id": "s_imported", "title": "From Grok", "workspaceId": "w1", "messages": history,
+        "createdAt": 1, "updatedAt": 2,
+        "imported": { "provider": "grok", "externalId": "c1", "format": "grok-export-2026-11", "batchId": "b1", "importedAt": 3 }
+    });
+    let rig = turn_rig("imported", session);
+    let model = scripted_model(vec![say_text("never")]).await;
+    let provider = json!({
+        "id": "p1", "kind": "openai-compat", "label": "Scripted", "enabled": true,
+        "baseUrl": format!("http://127.0.0.1:{}/v1", model.port),
+    });
+    let settings = json!({
+        "providers": [provider],
+        "workspaces": [{ "id": "w1", "name": "project", "path": rig.workspace.to_string_lossy() }],
+        "defaultChatMode": "yolo",
+    });
+    write_settings(&rig, settings).await;
+    let opts = json!({ "sessionId": "s_imported", "providerId": "p1", "modelId": "synthetic", "text": "hello" });
+
+    let (status, refused) = post(rig.d.port, "chat:send", json!([opts]), Some(TOKEN)).await;
+
+    assert_eq!(status, 400, "{refused}");
+    assert!(refused.to_string().contains("imported"), "{refused}");
+    assert!(model.requests.lock().unwrap().is_empty(), "imported history never reaches a model");
+    assert_eq!(saved_session(&rig, "s_imported")["messages"], history);
+}
+
+/// #2259: the read-only rule holds on every way in, not only `chat:send`: a turn started directly,
+/// a queued prompt and a truncation all leave an imported chat exactly as it was, and no model
+/// ever sees its transcript.
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_else_can_run_queue_or_cut_an_imported_chat() {
+    let history = json!([
+        { "id": "m1", "role": "user", "content": "old question", "createdAt": 1 },
+        { "id": "m2", "role": "assistant", "content": "old answer", "createdAt": 2 }
+    ]);
+    let session = json!({
+        "id": "s_imported2", "title": "From Grok", "workspaceId": "w1", "messages": history,
+        "createdAt": 1, "updatedAt": 2,
+        "imported": { "provider": "grok", "externalId": "c1", "format": "grok-export-2026-11", "batchId": "b1", "importedAt": 3 }
+    });
+    let rig = turn_rig("imported-ways-in", session);
+    let model = scripted_model(vec![say_text("never"), say_text("never")]).await;
+
+    let spec = turn_spec(&rig, &model, "t_imp", "s_imported2", json!({ "text": "hello" }));
+    let (turn_status, turn) = post(rig.d.port, "chat:turn", json!([spec]), Some(TOKEN)).await;
+    let (queue_status, queued) = post(rig.d.port, "chat:queue", json!(["s_imported2", "later"]), Some(TOKEN)).await;
+    let (cut_status, cut) = post(rig.d.port, "session:truncate", json!(["s_imported2", "m2"]), Some(TOKEN)).await;
+    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+
+    assert!(model.requests.lock().unwrap().is_empty(), "imported history never reaches a model");
+    let saved = saved_session(&rig, "s_imported2");
+    assert_eq!(saved["messages"], history, "the transcript is as imported");
+    assert!(
+        saved.get("queue").is_none_or(|q| q.as_array().is_none_or(Vec::is_empty)),
+        "nothing waits to be sent: {saved}"
+    );
+    assert_eq!(turn_status, 400, "{turn}");
+    assert_eq!(queue_status, 400, "{queued}");
+    assert_eq!(cut_status, 400, "{cut}");
+}
+
+/// #2259: "Continue in a new chat" copies an imported chat into an ordinary one. The copy takes
+/// turns, and the model reads the imported history as the conversation so far.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_copy_of_an_imported_chat_carries_its_history_to_the_model() {
+    let history = json!([
+        { "id": "m1", "role": "user", "content": "My sourdough starter is called Bubbles.", "createdAt": 1 },
+        { "id": "m2", "role": "assistant", "content": "Bubbles is a fine name for a starter.", "createdAt": 2 }
+    ]);
+    let session = json!({
+        "id": "s_imported3", "title": "From Grok", "workspaceId": "w1", "messages": history,
+        "createdAt": 1, "updatedAt": 2,
+        "imported": { "provider": "grok", "externalId": "c1", "format": "grok-export-2026-11", "batchId": "b1", "importedAt": 3 }
+    });
+    let rig = turn_rig("imported-continue", session);
+    let model = scripted_model(vec![say_text("It is called Bubbles.")]).await;
+
+    let (status, copy) = post(rig.d.port, "session:fork", json!(["s_imported3"]), Some(TOKEN)).await;
+
+    assert_eq!(status, 200, "{copy}");
+    let id = copy["id"].as_str().unwrap().to_string();
+    let saved = saved_session(&rig, &id);
+    assert!(saved.get("imported").is_none(), "the copy is an ordinary chat: {saved}");
+
+    let spec = turn_spec(&rig, &model, "t_copy", &id, json!({ "text": "What is my starter called?" }));
+    let (status, started) = post(rig.d.port, "chat:turn", json!([spec]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{started}");
+    let (_, end) = turn_record(&rig, "t_copy", &id).await;
+    assert_eq!(end["stop"], "complete", "{end}");
+
+    let requests = model.requests.lock().unwrap();
+    let turn = requests
+        .iter()
+        .find(|r| r["messages"].to_string().contains("What is my starter called?"))
+        .expect("the turn's request");
+    let said: Vec<(&str, String)> = turn["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["role"] != "system")
+        .map(|m| (m["role"].as_str().unwrap(), m["content"].to_string()))
+        .collect();
+    let at = |text: &str| said.iter().position(|(_, c)| c.contains(text));
+    let (first, second, asked) = (
+        at("called Bubbles.").expect("the imported question"),
+        at("fine name").expect("the imported answer"),
+        at("What is my starter called?").unwrap(),
+    );
+    assert!(first < second && second < asked, "in order, before the new message: {said:?}");
+    assert_eq!((said[first].0, said[second].0), ("user", "assistant"));
 }
 
 /// Memory recall (#3276): the system prompt keeps the core (notes tagged

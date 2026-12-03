@@ -189,9 +189,16 @@ async fn one_daemon_pairs_with_another_and_calls_across() {
     let (code, body) = post(laptop.port, "computers:list", json!([]), Some(TOKEN)).await;
     assert_ne!(code, 200, "{body}");
 
+    let (code, body) = post(laptop.port, "computers:refresh", json!([]), Some(TOKEN)).await;
+    assert_ne!(code, 200, "{body}");
+
     // A chat made on the host is visible, and readable whole, from here.
     let (_, chat) = post(host.port, "session:create", json!([{ "title": "On gomi" }]), Some(TOKEN)).await;
     let chat_id = chat["id"].as_str().unwrap();
+    assert_eq!(window.call("computers:refresh", json!([])).await.unwrap(), json!([]));
+    let merged = window.call("sessions:summaries", json!([])).await.unwrap();
+    let qualified = format!("@{id}:{chat_id}");
+    assert!(merged.as_array().unwrap().iter().any(|s| s["id"] == qualified), "{merged}");
     let list = window.call("computers:call", json!([id, "sessions:summaries", []])).await.unwrap();
     assert!(list.to_string().contains(chat_id), "{list}");
     let read = window.call("computers:call", json!([id, "session:get", [chat_id]])).await.unwrap();

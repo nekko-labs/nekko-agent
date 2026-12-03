@@ -8,7 +8,10 @@ export function usePanelPresence(show: boolean) {
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
     if (motion.matches) { setRetained(false); return; }
     const finish = () => setRetained(false);
-    const timer = setTimeout(finish, 220);
+    // Two frames past the 220ms transition: its clock starts with the frame
+    // after the change, and leaving before it reached no size moved the wall
+    // a few pixels back in its last frame (#4004).
+    const timer = setTimeout(finish, 220 + 34);
     const changed = () => { if (motion.matches) finish(); };
     motion.addEventListener?.('change', changed);
     return () => { clearTimeout(timer); motion.removeEventListener?.('change', changed); };

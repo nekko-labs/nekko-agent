@@ -48,7 +48,8 @@ User intent: motion should never fight the user or cost frames, the Local Web UI
 - Phone: verified in headless Chromium with touch and mobile emulation at 320 and 390px; not checked on a real iPhone or Android device (safe areas and zoom-on-focus need hardware).
 - Done from the edge-case audit (#1478): toasts are capped, sticky for errors and have an exit motion; the chat list's Archived group and the model library are paged. Verified in a headless Chromium fixture of the real App with 400 archived chats and 400 models, not on a real library.
 - Identical toasts fold into one with a count (#2825): store unit tests, plus before/after captures of the real toast stack in a hidden Electron fixture (`scripts/toast-dedupe-fixture.tsx`).
-- Not done from the edge-case audit: a pasted 50k-character prompt is not clamped; token and duration stats in the done row are not compact (`2400k in`). The RunBoard best-run label (`slice(0, 26)`) is left for the change already editing that file.
+- Token counts in a reply's stats (in, out, saved by code mode, total tokens) switch to millions at one million: `1.14m in`, not `1146k in`. Every figure is cut, never rounded up, so it never overstates: 13,900 reads `13k`, 1,960 reads `1.9k`, 999,999 reads `999k`. `[implemented 2026-12-02; unit-tested; hidden Electron before/after capture (scripts/token-counts-fixture.tsx)]`
+- Not done from the edge-case audit: a pasted 50k-character prompt is not clamped; the duration in the done row is not compact (a long turn reads `5400s`, not `1h 30m`). The RunBoard best-run label (`slice(0, 26)`) is left for the change already editing that file.
 - Not done: the held window card still moves by left/top per pointer move (one fixed element), and the rail's hover expansion still animates its width (bounded to the rail).
 
 ## Gentleface control icons

@@ -17,6 +17,8 @@ Not verified: packaged app and native window chrome.
 
 ## Local models monitor in Panels (2026-10-17)
 
+> Replaced 2026-12-03: the Local models monitor is now the **Local models** section of the [Running monitor](../desktop/running-monitor.md), shown only while a model is loaded, with Unload and Settings and no Recent list. The expert Monitor popover still uses the component described below.
+
 User intent: from the Agents view's Panels dock, see which local models are running and jump straight to the place where their GPU/CPU placement is changed.
 
 - **Local models monitor** `[implemented; unit-tested; renderer-verified in an isolated fixture]`. A sixth dock monitor, `localModels`, on by default and placed under Hardware for new docks (saved docks keep their order and gain it at the end, switched on). It polls the engine every 6 s and lists each resident model: name, placement (`on GPU · 36/36 layers`, `GPU + CPU · 38/62 layers` in amber, `on CPU`), context and footprint. It says plainly when nothing is loaded, the server is stopped, or no engine is installed, and links to Model Server. It is read-only: load-time settings stay on Model Server, where their reload cost is explained.

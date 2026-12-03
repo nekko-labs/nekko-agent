@@ -40,16 +40,21 @@ export interface RunOptionAsset {
   /** Hugging Face `owner/repo`. */
   repo: string;
   /**
+   * Pinned HF commit SHA (40-hex). The download URL uses `/resolve/<revision>/`
+   * so the sha256 check is meaningful. Absent for placeholder entries.
+   */
+  revision?: string;
+  /**
    * A specific file within the repo. Absent for folder downloads (e.g. DSpine),
    * where the entire repo folder is downloaded.
    */
   file?: string;
   /**
-   * SHA-256 of the file, when `file` is set and the file is pinned.
-   * Not set for folder downloads or for the base model GGUF (too large to pin).
+   * SHA-256 (LFS oid) of the file, when `file` is set and the file is an LFS
+   * object. Not set for folder downloads or plain-git files.
    */
   sha256?: string;
-  /** Size on disk in bytes. */
+  /** Size on disk in bytes (exact, from the LFS metadata). */
   sizeBytes: number;
 }
 

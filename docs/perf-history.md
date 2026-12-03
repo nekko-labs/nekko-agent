@@ -40,6 +40,38 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #4004 Wall motion: panels and windows stop jittering (2026-12-03)
+Area: renderer
+Result: improvement
+Conditions: Windows 11 desktop, hidden offscreen Electron window at 1440x900, default dark theme, the layout-evidence fixture on a two-agent Multi-agent wall (62/38 split) with both panels open; every painted frame sampled after the wall's own resize handling (`apps/desktop/scripts/immersive-view-sandbox.cjs`); one run each of `main` (533d43f4c) and the branch
+
+| Transition | Before: reversals / jumps / slowest frame | After |
+|---|---|---|
+| Hide the Agents panel | 18 / 1 / 18 ms | 0 / 0 / 19.4 ms |
+| Show the Agents panel | 14 / 1 / 18.3 ms | 0 / 0 / 18.1 ms |
+| Hide Monitors | 2 / 0 / 20.9 ms | 0 / 0 / 18.8 ms |
+| Show Monitors | 2 / 0 / 18.1 ms | 0 / 0 / 18.2 ms |
+| Open a design beside an agent | 0 / 4 / 19 ms (no layout change on `main`) | 0 / 0 / 19 ms (Single agent, both panels away) |
+| Close it | 0 / 0 / 18.6 ms | 0 / 0 / 19.4 ms |
+
+A reversal is a window or panel edge moving more than 1.5 px against its overall direction in one frame; a jump is one frame covering over 60% of a box's travel. No frame over 34 ms in any transition, before or after. The "jumps" on opening a design on `main` are every window dropping 37 px under the narrow-companion notice.
+
+Why: windows started a slide on every frame a panel resized the stage (so they lagged, overshot by the panel's width and slid back); the wall now ignores stage resizes for slides, renders in the frame its stage changes, and the collapsed panels' edge controls and gaps no longer pop in and out. Frame time did not change; this is smoothness, not speed. Source: #4004.
+
+### #3987 DFlash2 drafted by default on CUDA with stock Qwen3.8-27B (2026-12-03)
+Area: local inference
+Result: mixed (faster websites and code edits, slower chat)
+Conditions: RTX 5090 32 GB, Windows 11 26300, driver 621.40; Qwen3.8-27B Q4_K_M GGUF (lmstudio-community), 64K context, one session, thinking off, temperature 0; the `website` approach (three landing pages of about 14k tokens each) and the `code-edit` approach (three whole-file Rust renames), one run each. Numbers are from #3976 (`bench/runs/20261202T162203Z-website-dspine-qwen3.8-27b`).
+
+| Metric | Nekko default (MTP) | Nekko + DFlash 2 |
+|---|---|---|
+| Website decode (tok/s) | 182 | 251 (+38%) |
+| Website kJ / 10k tok | 23.4 | 16.2 (-31%) |
+| Chat decode (tok/s) | 143 | 129 (-10%, **regression**) |
+| Code edit decode (tok/s) | 755 | 765 (+1%) |
+
+Why: DFlash2 guesses multiple tokens at once, which pays on long structured output (the websites) and is worth little on the 128-token chat prompts -- on those it is slower than MTP because verifying its longer proposals takes cycles the target-only path skips. Chat decode went from 143 to 129 tok/s, a 10% regression. Code edits moved within noise. The head is downloaded once (1.1 GB) on the first stock Qwen3.8-27B download on NVIDIA, under the Connections switch; it is not fetched again even if the user deletes it. Source: #3987, numbers from #3976.
+
 ### #3976 DSpine (through flyx) against the Nekko engine (2026-12-03)
 Area: local inference
 Result: no effect (a measurement: nothing in Nekko changed)
