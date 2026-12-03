@@ -92,8 +92,9 @@ pub trait Env: Send + Sync {
     fn airllm_paths(&self) -> Option<(String, String)> {
         None
     }
-    /// Basalt's server binary and its app directory (must be the cwd when it runs).
-    fn basalt_paths(&self) -> Option<(String, String)> {
+    /// Basalt's server binary, app directory (cwd when it runs), and cudart
+    /// directory (prepended to PATH for the CUDA 13 runtime).
+    fn basalt_paths(&self) -> Option<(String, String, String)> {
         None
     }
     /// Free bytes on the disk that holds `dir`.
@@ -1106,14 +1107,16 @@ impl ModelServer {
             }
             airllm_paths = Some((script, layers));
         }
-        // Basalt needs to know its app directory (the cwd the process runs in) and
-        // the pack path at spawn time. We resolve it once here.
+        // Basalt needs to know its app directory (the cwd the process runs in),
+        // the cudart directory (for PATH), and the pack path at spawn time.
         let mut basalt_app_dir: Option<String> = None;
+        let mut basalt_cudart_dir: Option<String> = None;
         if basalt {
-            let Some((_, app_dir)) = self.env.basalt_paths() else {
+            let Some((_, app_dir, cudart_dir)) = self.env.basalt_paths() else {
                 return reject("Install Basalt from Model Server to run this model.".into());
             };
             basalt_app_dir = Some(app_dir);
+            basalt_cudart_dir = Some(cudart_dir);
         }
         let args = if let Some((script, layers)) = &airllm_paths {
             Ok(crate::launch::airllm_args(&model, DAEMON_PORT, &params, script, layers))
@@ -1213,13 +1216,12 @@ impl ModelServer {
                 let pack_path = text(model.get("path"));
                 spec.insert("configJson".into(), json!(crate::basalt::config_template(&pack_path, "basalt")));
             }
-            // Prepend the llama.cpp engine bin directory to PATH so the CUDA 13
-            // cudart DLLs that ship with the CUDA build are on Basalt's search path.
-            if let Some(llama_engine) = self.env.engine("llama").await {
-                let llama_bin_dir = path::dirname(&llama_engine.bin);
+            // Prepend basalt's own cudart directory to PATH so the CUDA 13
+            // runtime libraries downloaded during install are on Basalt's search path.
+            if let Some(ref cudart_dir) = basalt_cudart_dir {
                 let path_sep = if cfg!(windows) { ";" } else { ":" };
                 let cur_path = std::env::var("PATH").unwrap_or_default();
-                spec.insert("env".into(), json!({ "PATH": format!("{llama_bin_dir}{path_sep}{cur_path}") }));
+                spec.insert("env".into(), json!({ "PATH": format!("{cudart_dir}{path_sep}{cur_path}") }));
             }
         } else if dflash2.is_some() {
             // mlx-vlm reports HTTP 200 during background preload and will

@@ -168,9 +168,10 @@ impl Installs {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// Basalt's binary and app directory, once it is installed.
-    pub fn basalt_paths(&self) -> Option<(String, String)> {
-        Some((self.basalt.bin_path()?, self.basalt.app_dir()?))
+    /// Basalt's binary, app directory, and CUDA runtime directory, once installed.
+    /// The cudart_dir should be prepended to PATH when spawning Basalt.
+    pub fn basalt_paths(&self) -> Option<(String, String, String)> {
+        Some((self.basalt.bin_path()?, self.basalt.app_dir()?, self.basalt.cudart_dir()))
     }
 
     /// One runtime's install state (`detect`).

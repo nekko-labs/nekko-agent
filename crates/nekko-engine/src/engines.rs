@@ -86,14 +86,19 @@ const CATALOG: [Entry; 6] = [
 /// decoding on, llama.cpp returned a code edit 4.6x sooner than mlx-lm and
 /// decoded chat 1.6x to 6.7x faster, where plain mlx-lm is 13 to 16% ahead of
 /// plain llama.cpp (`docs/benchmarks.md`, Apple M5 Max). The rest is not
-/// measured by us: squid5090 and Basalt lead on what each is built for and
-/// reports on its one GPU family, and oMLX sits with MLX, whose decoder it
-/// uses, until it is benchmarked the same way.
-pub const SPEED: [&str; 5] = ["squid5090", "basalt", "llama", "omlx", "mlx"];
+/// measured by us: squid5090 leads on what it is built for and reports on its
+/// one GPU family, and oMLX sits with MLX, whose decoder it uses, until it is
+/// benchmarked the same way.
+pub const SPEED: [&str; 4] = ["squid5090", "llama", "omlx", "mlx"];
 
 /// Most stable first: the two that have run the most models for the longest,
 /// then the newer ones in the order they have settled.
-pub const STABILITY: [&str; 5] = ["mlx", "llama", "omlx", "basalt", "squid5090"];
+pub const STABILITY: [&str; 4] = ["mlx", "llama", "omlx", "squid5090"];
+
+/// Engines that can be explicitly chosen via "Use" but are never picked
+/// automatically for speed or stability. Basalt is format-driven (only .basalt
+/// packs) and not yet benchmarked against the ranked engines.
+const CHOOSABLE_NOT_RANKED: &[&str] = &["basalt"];
 
 /// Engines that are installed and run models on request but are never picked
 /// for speed or stability, and never the engine in use: AirLLM streams layers
@@ -172,9 +177,11 @@ fn usable(e: &Entry, m: &Machine) -> bool {
 ///
 /// A choice that is not installed (removed since, or synced from another
 /// computer's settings) waits rather than leaving nothing in use.
+/// Engines in CHOOSABLE_NOT_RANKED can be explicitly chosen, but are never
+/// the automatic selection.
 pub fn in_use(m: &Machine, installs: &Value, chosen: Option<&str>) -> &'static str {
     let ranked = || SPEED.iter().filter_map(|id| entry(id)).filter(|e| usable(e, m));
-    if let Some(e) = chosen.and_then(entry).filter(|e| is_ranked(e.id))
+    if let Some(e) = chosen.and_then(entry).filter(|e| is_ranked(e.id) || CHOOSABLE_NOT_RANKED.contains(&e.id))
         && usable(e, m)
         && install_of(e, installs).is_some()
     {
@@ -367,14 +374,23 @@ mod tests {
         // AirLLM is never the engine in use, even chosen and installed.
         let with_airllm = json!({ "llama": { "binPath": "/e/llama-server" }, "airllm": { "binPath": "/e/airllm/venv/bin/python" } });
         assert_eq!(in_use(&m, &with_airllm, Some("airllm")), "llama");
+        // Basalt can be explicitly chosen on Blackwell hardware when installed.
+        let blackwell = machine("linux", "x64", &["NVIDIA GeForce RTX 5090"]);
+        let with_basalt = json!({
+            "llama": { "binPath": "/e/llama-server" },
+            "basalt": { "binPath": "/e/basalt/basalt", "appDir": "/e/basalt", "source": "managed", "version": "basalt 0.6.2" }
+        });
+        assert_eq!(in_use(&blackwell, &with_basalt, Some("basalt")), "basalt");
+        // But basalt is never auto-selected; llama wins when no choice is set.
+        assert_eq!(in_use(&blackwell, &with_basalt, None), "llama");
     }
 
     #[test]
     fn with_nothing_installed_the_fastest_installable_engine_is_the_one_to_get() {
         let none = json!({ "llama": { "available": [] }, "mlx": { "available": [] } });
         assert_eq!(in_use(&machine("darwin", "arm64", &[]), &none, None), "llama");
-        // Basalt is now built; on a Blackwell machine it is the fastest installable engine.
-        assert_eq!(in_use(&machine("linux", "x64", &["NVIDIA GeForce RTX 5090"]), &none, None), "basalt");
+        // Basalt is not ranked, so llama is still the auto-selected engine on a Blackwell machine.
+        assert_eq!(in_use(&machine("linux", "x64", &["NVIDIA GeForce RTX 5090"]), &none, None), "llama");
         let rows = list(&machine("darwin", "arm64", &[]), &none, None);
         assert_eq!(ids(&rows)[0], "llama");
         assert!(by_id(&rows, "llama").get("installed").is_none());

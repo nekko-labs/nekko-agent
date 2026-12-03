@@ -126,7 +126,7 @@ export interface EngineOption {
   /** Among the usable engines; absent when there is only one to pick from. */
   labels?: Array<'fastest' | 'stable'>;
   /** The install channel's runtime id, when Nekko installs this engine itself. */
-  runtime?: 'llama' | 'mlx' | 'airllm';
+  runtime?: 'llama' | 'mlx' | 'airllm' | 'basalt';
   installed?: boolean;
   version?: string;
   source?: EngineSource;
@@ -134,8 +134,8 @@ export interface EngineOption {
   inUse?: boolean;
 }
 
-/** The managed runtimes the model server installs: llama.cpp, stable-diffusion.cpp, MLX and AirLLM. */
-export type EngineRuntime = 'llama' | 'diffusion' | 'mlx' | 'airllm';
+/** The managed runtimes the model server installs: llama.cpp, stable-diffusion.cpp, MLX, AirLLM and Basalt. */
+export type EngineRuntime = 'llama' | 'diffusion' | 'mlx' | 'airllm' | 'basalt';
 
 export interface EngineInstallPreview {
   runtime: EngineRuntime;
@@ -738,8 +738,8 @@ export function engineForFormat(format: ModelFormat | undefined): EngineId {
   return format === 'mlx' ? 'mlx' : format === 'safetensors' ? 'airllm' : 'llamacpp';
 }
 
-/** What a model on disk is: a GGUF file, an MLX folder, or a Hugging Face safetensors folder. */
-export type ModelFormat = 'gguf' | 'mlx' | 'safetensors';
+/** What a model on disk is: a GGUF file, an MLX folder, a safetensors folder, or a Basalt pack. */
+export type ModelFormat = 'gguf' | 'mlx' | 'safetensors' | 'basalt';
 
 /** A model on disk (a GGUF file, or an MLX or safetensors model folder), with whatever it told us. */
 export interface LocalModel {

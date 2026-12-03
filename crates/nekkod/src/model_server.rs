@@ -178,7 +178,7 @@ impl Env for Surroundings {
     fn airllm_paths(&self) -> Option<(String, String)> {
         self.installs.airllm_paths()
     }
-    fn basalt_paths(&self) -> Option<(String, String)> {
+    fn basalt_paths(&self) -> Option<(String, String, String)> {
         self.installs.basalt_paths()
     }
     fn disk_free(&self, dir: &str) -> Option<f64> {

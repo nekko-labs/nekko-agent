@@ -27,8 +27,8 @@ const llama = { installed: true, version: 'b12532', source: 'managed' };
 const MACHINES: Record<string, Row[]> = {
   mac: [on('llama', { ...llama, labels: ['fastest'] }), on('mlx', { labels: ['stable'], installed: true, version: 'mlx-lm 0.31.3', source: 'managed' }), off('omlx', NOT_BUILT, 'planned'), off('basalt', 'NVIDIA RTX 50 series only'), off('squid5090', 'NVIDIA RTX 5090 only')],
   'mac-no-mlx': [on('llama', { ...llama, labels: ['fastest'] }), on('mlx', { labels: ['stable'] }), off('omlx', NOT_BUILT, 'planned'), off('basalt', 'NVIDIA RTX 50 series only'), off('squid5090', 'NVIDIA RTX 5090 only')],
-  linux5090: [on('llama', llama), off('omlx', NOT_BUILT, 'planned'), off('basalt', NOT_BUILT, 'planned'), off('squid5090', NOT_BUILT, 'planned'), off('mlx', 'macOS only')].map((r) => r.id === 'omlx' ? off('omlx', 'macOS only') : r),
-  windows5090: [on('llama', llama), off('basalt', NOT_BUILT, 'planned'), off('mlx', 'macOS only'), off('omlx', 'macOS only'), off('squid5090', 'Linux only')],
+  linux5090: [on('llama', { ...llama, labels: ['fastest', 'stable'] }), on('basalt', { labels: [] }), off('omlx', 'macOS only'), off('squid5090', NOT_BUILT, 'planned'), off('mlx', 'macOS only')],
+  windows5090: [on('llama', { ...llama, labels: ['fastest', 'stable'] }), on('basalt', { labels: [] }), off('mlx', 'macOS only'), off('omlx', 'macOS only'), off('squid5090', 'Linux only')],
   pc: [on('llama', llama), off('mlx', 'macOS only'), off('omlx', 'macOS only'), off('basalt', 'NVIDIA RTX 50 series only'), off('squid5090', 'NVIDIA RTX 5090 only')],
 };
 let machine = 'mac';

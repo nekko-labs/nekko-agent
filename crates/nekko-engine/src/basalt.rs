@@ -3,9 +3,9 @@
 //! its Python requirements via uv. Runs `.basalt` packs on NVIDIA Blackwell
 //! (RTX 50 series) hardware via `basalt serve --config <json>`.
 //!
-//! Basalt uses CUDA 13 DLLs. When llama.cpp is installed with its CUDA build
-//! (the default on Windows with an NVIDIA GPU), its bin directory holds the
-//! cudart DLLs; the daemon prepends that directory to PATH when spawning Basalt.
+//! Basalt uses CUDA 13 DLLs. During install, the pinned CUDA 13 runtime from
+//! the llama.cpp b12751 companion release is downloaded into
+//! `<basalt_dir>/cudart/` so Basalt never depends on llama.cpp being installed.
 
 use crate::download::{After, Downloads, Request, Signal, Verify};
 use crate::install::sha256_file;
@@ -114,6 +114,12 @@ impl BasaltRuntime {
         self.installed().then(|| self.archive_root()).flatten()
     }
 
+    /// The directory holding the CUDA 13 runtime libraries downloaded during
+    /// install. Prepend this to PATH when spawning Basalt.
+    pub fn cudart_dir(&self) -> String {
+        path::join(&[&self.dir, "cudart"])
+    }
+
     pub fn detect(&self) -> Value {
         if !self.supported() {
             return json!({
@@ -204,6 +210,37 @@ impl BasaltRuntime {
         json!({ "ok": true, "message": "Installing Basalt.", "jobId": job["id"] })
     }
 
+    /// Download and extract the pinned CUDA 13 runtime from the llama.cpp b12751
+    /// companion release into `<basalt_dir>/cudart/`. Basalt links against
+    /// cudart at runtime; keeping it in its own folder avoids a dependency on
+    /// llama.cpp being installed.
+    async fn install_cudart(&self, signal: &Signal) -> Result<(), String> {
+        let (url, archive_name) = match self.platform.as_str() {
+            "win32" => (
+                "https://github.com/ggml-org/llama.cpp/releases/download/b12751/cudart-llama-bin-win-cuda-13.4-x64.zip",
+                "cudart-llama-bin-win-cuda-13.4-x64.zip",
+            ),
+            "linux" => (
+                "https://github.com/ggml-org/llama.cpp/releases/download/b12751/cudart-llama-b12751-bin-ubuntu-cuda-13.4-x64.tar.gz",
+                "cudart-llama-b12751-bin-ubuntu-cuda-13.4-x64.tar.gz",
+            ),
+            _ => return Ok(()),
+        };
+        if signal.aborted() {
+            return Err("This operation was aborted".to_string());
+        }
+        nekko_net::check("models", "github.com")?;
+        let (status, body) = self.io.get(url.to_string(), Vec::new(), None).await?;
+        if !(200..300).contains(&status) {
+            return Err(format!("cudart download failed (HTTP {status})"));
+        }
+        let cudart_dir = self.cudart_dir();
+        nekko_tools::nodefs::mkdir_p(&cudart_dir)?;
+        let archive_path = path::join(&[&cudart_dir, archive_name]);
+        std::fs::write(&archive_path, body).map_err(|e| e.to_string())?;
+        self.extract(&archive_path, &cudart_dir).await
+    }
+
     /// Extract the archive, install Python requirements via uv, write the marker.
     async fn finish(&self, file: &str, signal: &Signal) -> Result<(), String> {
         let aborted = || {
@@ -218,6 +255,9 @@ impl BasaltRuntime {
                 "Basalt installed but its binary was not found. The archive may have changed layout.".into()
             );
         }
+        aborted()?;
+        // Download the CUDA 13 runtime into basalt's own cudart/ directory.
+        self.install_cudart(signal).await?;
         aborted()?;
         // requirements.txt is inside the extracted archive; install it via uv.
         let req_path = match self.archive_root() {

@@ -217,7 +217,7 @@ pub const COMBOS: &[Combo] = &[
         label: "Basalt NVFP4 pack",
         base: Asset {
             repo: "jesdga/Qwen3.8-27B-Basalt",
-            revision: "main",
+            revision: "10c9a90e0bf9e0809c37ae439c735647b835b74e",
             file: Some("Qwen3.8-27B-QUASAR-NVFP4.basalt"),
             sha256: Some("5ec89e71b4bd461a5abf607825d3cd99e74d2476b8ba087fd690f09a067919ba"),
             size_bytes: 21_149_505_930,
