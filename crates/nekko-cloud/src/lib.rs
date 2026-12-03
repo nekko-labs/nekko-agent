@@ -92,6 +92,7 @@ pub const CHANNELS: &[&str] = &[
     "sync:confirmRecoveryKey",
     "sync:restore",
     "sync:requestJoin",
+    "sync:devices",
     "sync:approve",
     "sync:revoke",
     "sync:now",
@@ -386,6 +387,7 @@ impl Cloud {
             "sync:confirmRecoveryKey" => self.confirm_recovery_key(&arg(args, 0)),
             "sync:restore" => self.restore(&arg(args, 0)).await,
             "sync:requestJoin" => self.request_join().await,
+            "sync:devices" => self.read_devices().await,
             "sync:approve" => self.approve(&arg(args, 0), &arg(args, 1)).await,
             "sync:revoke" => self.revoke(&arg(args, 0)).await,
             "sync:now" => {
@@ -785,8 +787,30 @@ impl Cloud {
         })
     }
 
+    /// `sync:devices`: the Nekko Cloud page reads the device list again every few seconds while it
+    /// is open, so a device that asks to join shows up with Approve without a Sync now (#4031). One
+    /// call (`/v1/sync/state`, not the account); the status is published only when the list changed.
+    async fn read_devices(&self) -> Result<Value, String> {
+        let token = self.token()?;
+        let remote = self.api.get(&token, "/v1/sync/state").await.map_err(e)?;
+        let moved = {
+            let mut live = lock(&self.live);
+
+            // Signed out (or into another account) during the read: sign-out already cleared this.
+            if self.token().as_deref() != Ok(token.as_str()) {
+                return Err("The Nekko Cloud account changed. Try again.".into());
+            }
+
+            let before = live.remote.as_ref().and_then(|r| r.get("devices")).cloned();
+            let moved = before.as_ref() != remote.get("devices");
+            live.remote = Some(remote);
+            moved
+        };
+        Ok(if moved { self.changed() } else { self.status() })
+    }
+
     /// `cloud:refresh` from a window: the account and sync state are read again unless a refresh
-    /// finished in the last few seconds (Settings > Sync on every mount, sign-in and Plan on every
+    /// finished in the last few seconds (Settings > Nekko Cloud on every mount, sign-in and Plan on every
     /// window focus all ask), and callers that arrive together share one.
     async fn refresh_coalesced(&self) -> Result<(), String> {
         let token = self.token()?;

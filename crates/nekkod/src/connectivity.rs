@@ -27,6 +27,8 @@ type Work<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 pub type Probe = Arc<dyn Fn() -> Work<bool> + Send + Sync>;
 pub type Sink = Arc<dyn Fn(Value) -> Work<()> + Send + Sync>;
 pub type Allowed = Arc<dyn Fn() -> Work<bool> + Send + Sync>;
+/// Told the chat whose ended, interrupted reply saw the internet come back.
+pub type Restored = Arc<dyn Fn(String) + Send + Sync>;
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -87,6 +89,7 @@ pub struct Connectivity {
     next: AtomicU64,
     state: watch::Sender<State>,
     probe: Probe,
+    restored: std::sync::OnceLock<Restored>,
 }
 
 impl Connectivity {
@@ -113,7 +116,19 @@ impl Connectivity {
 
     fn with_probe(probe: Probe) -> Arc<Self> {
         let (state, _) = watch::channel(State::Unknown);
-        Arc::new(Self { inner: Mutex::default(), next: AtomicU64::new(1), state, probe })
+        Arc::new(Self { inner: Mutex::default(), next: AtomicU64::new(1), state, probe, restored: Default::default() })
+    }
+
+    /// Whether the probes have confirmed a loss. Only this, never a
+    /// provider's own error, may call a failed request a lost connection.
+    pub fn is_offline(&self) -> bool {
+        *self.state.borrow() == State::Offline
+    }
+
+    /// Called once per chat whose reply had already ended interrupted when
+    /// the internet came back (connectivity_resume.rs). Set once, at boot.
+    pub fn on_restored(&self, f: Restored) {
+        let _ = self.restored.set(f);
     }
 
     pub async fn observe(self: &Arc<Self>, session: &str, cancel: Cancel, sink: Sink) -> Observation {
@@ -172,10 +187,11 @@ impl Connectivity {
     }
 
     async fn sample(&self, reachable: bool) {
-        let (state, notices) = {
+        let (state, notices, ended) = {
             let mut inner = lock(&self.inner);
             let state = inner.debounce.sample(reachable);
             let mut notices = Vec::new();
+            let mut ended = Vec::new();
             inner.observations.retain(|_, o| {
                 if o.cancel.is_cancelled() { return false; }
                 if state == State::Offline && !o.lost {
@@ -188,14 +204,22 @@ impl Connectivity {
                     } else {
                         "Internet reachability restored on this computer. This reply remains interrupted; select Continue to resume."
                     }));
+                    if !o.active {
+                        ended.push(o.session.clone());
+                    }
                     return o.active;
                 }
                 true
             });
-            (state, notices)
+            (state, notices, ended)
         };
         for (sink, kind, content) in notices {
             sink(notice(kind, content)).await;
+        }
+        if let Some(f) = self.restored.get() {
+            for session in ended {
+                f(session);
+            }
         }
         self.state.send_if_modified(|s| {
             if *s == state {

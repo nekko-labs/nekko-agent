@@ -1616,6 +1616,44 @@ async fn a_failed_turn_is_saved_until_the_next_turn_starts() {
     assert!(saved(&rig).get("turnFailure").is_none());
 }
 
+/// Continue on a reply the internet cut off tells Claude Code to carry on,
+/// since its session already holds the prompt and the tools that ran; any
+/// other Retry sends the prompt as before.
+#[tokio::test(flavor = "multi_thread")]
+async fn continue_after_a_lost_connection_carries_on_instead_of_resending_the_prompt() {
+    const LOST: &str = "Internet reachability lost. Saved progress is retained; select Continue after reconnecting.";
+    let rig = rig("lost", "guardrails", true);
+    let (status, _) = post(rig.d.port, "chat:turn", json!([spec(&rig, "ccL1", "do the work")]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    turn_record(&rig, "ccL1", "s_cc").await;
+    let resume = |turn: &str| {
+        let mut s = spec(&rig, turn, "");
+        s["opts"]["resume"] = json!(true);
+        s
+    };
+    let fail_with = |message: &str| {
+        let last = saved(&rig)["messages"].as_array().unwrap().last().unwrap()["id"].clone();
+        json!(["s_cc", { "turnFailure": { "message": message, "afterMessageId": last } }])
+    };
+
+    let (status, _) = post(rig.d.port, "session:setOptions", fail_with(LOST), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    let (status, _) = post(rig.d.port, "chat:turn", json!([resume("ccL2")]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    turn_record(&rig, "ccL2", "s_cc").await;
+    let last = assistant_texts(&saved(&rig)).last().cloned().unwrap_or_default();
+    assert!(last.contains("The internet connection dropped before you finished"), "{last}");
+    assert!(!last.contains("do the work"), "{last}");
+
+    let (status, _) = post(rig.d.port, "session:setOptions", fail_with("HTTP 500"), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    let (status, _) = post(rig.d.port, "chat:turn", json!([resume("ccL3")]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    turn_record(&rig, "ccL3", "s_cc").await;
+    let last = assistant_texts(&saved(&rig)).last().cloned().unwrap_or_default();
+    assert!(last.ends_with(": do the work"), "{last}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn without_the_bridge_claude_code_never_starts() {
     let rig = rig("nobridge", "guardrails", false);

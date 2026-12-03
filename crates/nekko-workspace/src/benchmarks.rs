@@ -12,8 +12,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// The feed URL in `nekko-labs/nekko-bench`.
-const FEED_URL: &str =
-    "https://raw.githubusercontent.com/nekko-labs/nekko-bench/main/results/index.json";
+const FEED_URL: &str = "https://raw.githubusercontent.com/nekko-labs/nekko-bench/main/results/index.json";
 
 /// Required `schema` field value.
 const SCHEMA: &str = "nekko-bench/results/1";
@@ -37,9 +36,8 @@ const SNAPSHOT_JSON: &str = include_str!("benchmarks-snapshot.json");
 pub fn hardware_class_of(gpu_name: &str) -> String {
     // Strip common marketing qualifiers that the feed's class slugs omit.
     static STRIP: std::sync::OnceLock<regress::Regex> = std::sync::OnceLock::new();
-    let re = STRIP.get_or_init(|| {
-        regress::Regex::with_flags(r"\b(geforce|radeon)\b", "i").expect("valid built-in regex")
-    });
+    let re =
+        STRIP.get_or_init(|| regress::Regex::with_flags(r"\b(geforce|radeon)\b", "i").expect("valid built-in regex"));
     let lower = gpu_name.to_ascii_lowercase();
     // Replace each match with nothing.
     let mut result = String::with_capacity(lower.len());
@@ -88,7 +86,7 @@ fn read_cache(data_dir: &Path) -> Option<Value> {
 /// Return true when the cache's `fetchedAt` timestamp is recent enough that
 /// a live refresh should be skipped.
 fn is_fresh_enough(cache: &Value) -> bool {
-    cache["fetchedAt"].as_i64().map_or(false, |fetched_at| {
+    cache["fetchedAt"].as_i64().is_some_and(|fetched_at| {
         let age_ms = nekko_js::now_ms() as i64 - fetched_at;
         age_ms >= 0 && age_ms < REFRESH_INTERVAL.as_millis() as i64
     })
@@ -131,10 +129,10 @@ impl Benchmarks {
         }
 
         // Throttle: skip the network when the cache is fresh enough.
-        if let Some(ref cache) = maybe_cache {
-            if is_fresh_enough(cache) {
-                return cache.clone();
-            }
+        if let Some(ref cache) = maybe_cache
+            && is_fresh_enough(cache)
+        {
+            return cache.clone();
         }
 
         let fallback = move || maybe_cache.unwrap_or_else(snapshot);
@@ -150,10 +148,10 @@ impl Benchmarks {
             return fallback();
         }
         // Reject early when the server advertises a body that is too large.
-        if let Some(len) = res.content_length() {
-            if len as usize > MAX_BYTES {
-                return fallback();
-            }
+        if let Some(len) = res.content_length()
+            && len as usize > MAX_BYTES
+        {
+            return fallback();
         }
         // Read the body and enforce the size limit whether or not a
         // Content-Length header was present.
@@ -173,15 +171,13 @@ impl Benchmarks {
         };
         let now = nekko_js::now_ms();
         // Insert fetchedAt, then drop the mutable borrow before serialising.
-        feed.as_object_mut().expect("validate_feed returns object")
-            .insert("fetchedAt".into(), json!(now));
+        feed.as_object_mut().expect("validate_feed returns object").insert("fetchedAt".into(), json!(now));
         // Write the feed (with fetchedAt) to the cache so the freshness check
         // can read it on the next call.
         let cache_bytes = serde_json::to_vec(&feed).unwrap_or_default();
         let _ = crate::write_atomic(&cache_path(data_dir), &cache_bytes);
         // Add source after writing so the cache file does not contain "live".
-        feed.as_object_mut().expect("validate_feed returns object")
-            .insert("source".into(), json!("live"));
+        feed.as_object_mut().expect("validate_feed returns object").insert("source".into(), json!("live"));
         feed
     }
 }

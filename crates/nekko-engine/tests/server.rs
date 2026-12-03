@@ -1350,10 +1350,7 @@ async fn a_basalt_pack_loads_on_basalt_by_its_format_with_its_own_config_cwd_and
     // The config names the pack and takes the port as a bare number once the supervisor fills it in.
     let config: Value = serde_json::from_str(&spec["configJson"].as_str().unwrap().replace("{port}", "40123")).unwrap();
     let pack = config["models"][0]["model"].as_str().unwrap().replace('\\', "/");
-    assert!(
-        pack.ends_with("/models/Qwen3.8-27B-QUASAR-NVFP4.basalt") && pack.contains("local-model-server-basalt-load"),
-        "{pack}"
-    );
+    assert_eq!(pack, "<root>/models/Qwen3.8-27B-QUASAR-NVFP4.basalt");
     assert_eq!(config["models"][0]["alias"], "basalt");
     assert_eq!(config["server"]["port"], 40123);
     assert_eq!(config["server"]["host"], "127.0.0.1");

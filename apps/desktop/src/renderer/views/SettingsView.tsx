@@ -55,6 +55,7 @@ import { useExpertMode, useShown } from '../simpleMode.js';
 import { forwardWheelToContent } from '../railWheel.js';
 import { AgentServerSection } from '../components/server/AgentServerSection.js';
 import { ChoiceList, SettingRow, SettingsLabel, SettingsSection } from '../components/SettingsSection.js';
+import { RowsSkeleton } from '../components/Skeleton.js';
 
 const SANDBOX_OPTS: Array<{ value: SandboxMode; label: string; desc: string }> = [
   {
@@ -1131,7 +1132,7 @@ function GitManagementSection({ settings, update }: { settings: AppSettings; upd
         </div>
         <p className="text-xs text-ink-faint">Every worktree of your projects' repositories. Removing one frees the folder: Git refuses if it has uncommitted changes, and its branch is deleted only once merged. Only chat worktrees are removed automatically.</p>
         <div className="-mx-3 mt-(--q-inline)">
-          {worktrees === null && <p className="px-3 text-xs text-ink-faint">Loading...</p>}
+          {worktrees === null && <RowsSkeleton label="Loading worktrees" rows={3} />}
           {worktrees?.length === 0 && <p className="px-3 text-xs text-ink-faint">No worktrees in your projects.</p>}
           {worktrees && <WorktreeGroups worktrees={worktrees} busy={busy} onRemove={(w) => void remove(w)} />}
         </div>
@@ -1487,7 +1488,14 @@ export function InternetRecoverySetting({ settings, update }: { settings: AppSet
     id="internet-recovery"
     title="Automatically resume after internet restoration"
     detailId="internet-recovery-hint"
-    detail="Off by default. Continue the same interrupted online model request when this computer reconnects (up to 30 minutes). Additional provider usage may incur charges. Completed tools are not replayed."
+    detail={<>
+      Off by default. Continue the same interrupted online model request when this computer reconnects (up to 30 minutes). Additional provider usage may incur charges. Completed tools are not replayed.
+      {/* Plain words rather than a tinted box: the warning ink carries it (design system). */}
+      <span role="note" className="mt-(--q-tight) block" data-settings-internet-recovery-new-message>
+        <span className="font-medium text-warning-text">Claude Agent and agent app chats get a new message.</span>{' '}
+        Claude Code and agent apps such as Codex CLI run their own requests, so Nekko can't repeat the one that was cut off: it sends a short message asking the agent to carry on. That is a new request to the provider. Where unattended runs aren't allowed (a Claude plan without Anthropic's approval, or an app on a consumer plan), use Continue in the chat.
+      </span>
+    </>}
     control={<Toggle on={settings.autoResumeOnInternetRestore === true} onChange={(v) => update({ autoResumeOnInternetRestore: v })}
       aria-label="Automatically resume after internet restoration" aria-describedby="internet-recovery-hint" />}
   />;

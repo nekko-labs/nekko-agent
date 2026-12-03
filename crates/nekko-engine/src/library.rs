@@ -958,10 +958,7 @@ fn is_dflash2_config(config: &Value) -> bool {
 
 /// A DSpine block drafter folder: `architectures` contains `DSpineDraftModel`.
 fn is_dspine_config(config: &Value) -> bool {
-    config
-        .get("architectures")
-        .and_then(Value::as_array)
-        .is_some_and(|a| a.iter().any(|v| v == "DSpineDraftModel"))
+    config.get("architectures").and_then(Value::as_array).is_some_and(|a| a.iter().any(|v| v == "DSpineDraftModel"))
 }
 
 /// Only the published stock Qwen3.8-27B pair is supported. The target shares
@@ -1225,7 +1222,10 @@ pub fn list(cfg: &LibraryConfig) -> Result<Vec<Value>, String> {
                     m.insert("id".into(), json!(id_for(root, &dir)));
                     m.insert("name".into(), json!(path::basename(&dir)));
                     m.insert("file".into(), json!(dir));
-                    m.insert("format".into(), json!(if info.transformers || info.dspine { "safetensors" } else { "mlx" }));
+                    m.insert(
+                        "format".into(),
+                        json!(if info.transformers || info.dspine { "safetensors" } else { "mlx" }),
+                    );
                     m.insert("folderId".into(), root.id.clone());
                     put(&mut m, "folderProvider", root.provider.clone());
                     put(&mut m, "architecture", info.architecture.clone().map(Value::String));

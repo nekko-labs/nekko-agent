@@ -19,6 +19,7 @@ pub mod memory;
 pub mod nudges;
 pub mod parse;
 pub mod probe;
+pub mod procstats;
 pub mod profile;
 pub mod readiness;
 pub mod recommend;

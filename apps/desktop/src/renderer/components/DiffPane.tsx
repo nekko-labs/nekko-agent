@@ -3,6 +3,7 @@ import type { FileChange } from '@nekko-agent/shared';
 import { FileTypeIcon } from '../fileIcons.js';
 import { removeWithUndo } from '../undoableRemoval.js';
 import { revertChanges, revertedMessage } from './revertChanges.js';
+import { LinesSkeleton } from './Skeleton.js';
 
 /**
  * Diff & approval view (Devin-style). Lists every file the agent changed this
@@ -96,7 +97,7 @@ export function DiffPane({ sessionId }: { sessionId: string }) {
       </div>
       <div className="min-h-0 flex-1 overflow-auto pb-(--q-pad)">
         {!loaded ? (
-          <p className="p-4 text-xs text-ink-faint">Loading…</p>
+          <LinesSkeleton label="Loading the changes" />
         ) : changes.length === 0 ? (
           <div className="grid h-full place-items-center px-6 text-center text-sm text-ink-faint">
             No pending changes. Files the agent edits this chat show up here to review.

@@ -5,6 +5,8 @@ installed, or by driving a server you already run (Ollama, LM Studio, vLLM). Eit
 it loads a model with the settings you choose and tells you honestly whether it will fit
 before you wait through the load. This is what the Models page shows you and why.
 
+For supported models, the model's page shows **Ways to run**: a list of tested combinations of engine and drafter, each with our measured numbers. See [Drafters](drafters.md) for what a drafter is and how each one works.
+
 ## Create and edit photos
 
 Open **Photo** to make pictures from a prompt. If you do not have a picture model yet, choose one of the models picked for your computer and press **Download and set up**. Nekko handles the model and its supporting files; they are not separate models you need to choose yourself. The image engine is also installed when needed. Downloads are shared with **Models → Downloads**, where you can check progress or cancel.
@@ -133,8 +135,9 @@ Finding a new model follows the engine in use: press **Use** on MLX and **Find n
 
 **On this machine, or Find new models.** Under **Models**, the switch picks between the models you have and getting a new one from Hugging Face. Each installed row shows what it does, the parameter count when known, the disk size, and whether it fits on your GPU. A failed load shows a warning and its explanation. Use the **star** to put a model in your chat picker’s favorites, or the **check** to make a chat or vision model the default for new chats. The **trash** deletes files managed by Nekko that the engine can remove; files borrowed from another app stay untouched. When a family has more than one variant, choose the family and use the controls on the exact variant. Select a model for GPU and context details. Models currently in memory appear above the library under **Loaded models**. The agent server (for the CLI and MCP) is in **Settings > Server**.
 
-**Best for this machine.** Find new models opens on a pick per task (chat, coding, a
-small fast model for routing, embeddings, vision) made for this machine's GPU and memory.
+**Best for this machine.** In Find new models, the **Best for this machine** tab after
+**Video** shows a pick per task (chat, coding, a small fast model for routing, embeddings,
+vision) made for this machine's GPU and memory, in place of the model list.
 Each pick says what it costs before you download it: its parameters, the memory it takes out
 of what the machine has for models (a bar shows the weights and the context separately), the
 download size, how much context fits in what is left, and the speed to expect at the start
@@ -226,7 +229,7 @@ stopped.
 
 **Deleting models from another folder.** Check the source and path in the required confirmation: deleting a model may make it unavailable in the app that downloaded it. The action leaves shared companions alone. For a Hugging Face-style MLX cache, it removes weight links, not the files they point to. For Ollama, it removes only the selected tag manifest; use Ollama to manage the retained blobs if you need to reclaim disk space.
 
-**Reading the VRAM bar.** In a model family’s GPU facts, the bar starts with the model and adds the extra memory for minimum, recommended and maximum context. A plain tail is memory left after maximum context; a striped tail is memory the load would need beyond what is available. Hover a band or focus its label for the numbers.
+**Reading the VRAM bar.** In a model family’s GPU facts, the bar starts with the model and adds the extra memory for minimum, recommended and maximum context. When everything fits, a plain grey tail is memory left after maximum context. When the full context does not fit, a red striped **Required for full context** segment replaces Maximum and shows how much more VRAM it needs, and a white line labelled with the available memory shows where your free VRAM ends. Everything to the left of that line fits now. Hover a band or focus its label for the numbers.
 
 **Configuring a load.** A model's drawer leads with a **memory meter**: graphics memory
 (VRAM) and system memory (RAM) as two bars, each split into other apps, this model (its

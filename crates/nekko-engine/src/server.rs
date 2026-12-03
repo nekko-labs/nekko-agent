@@ -900,14 +900,10 @@ impl ModelServer {
         let run_option = run_option_combo(&params);
         let wants_flyx = run_option.is_some_and(|c| c.engine == "flyx")
             || self.env.preferred_gguf_runtime().await.as_deref() == Some("flyx");
-        let flyx_reads = model
-            .get("architecture")
-            .and_then(Value::as_str)
-            .is_some_and(|a| FLYX_GGUF_ARCHES.contains(&a));
+        let flyx_reads =
+            model.get("architecture").and_then(Value::as_str).is_some_and(|a| FLYX_GGUF_ARCHES.contains(&a));
         if wants_flyx && !flyx_reads && !image && !mlx && !airllm && !basalt {
-            self.say(format!(
-                "{id}: flyx does not read this GGUF architecture; loading on llama.cpp."
-            ));
+            self.say(format!("{id}: flyx does not read this GGUF architecture; loading on llama.cpp."));
         }
         let prefer_flyx = !image && !mlx && !airllm && !basalt && dflash2.is_none() && wants_flyx && flyx_reads;
         // A drafter goes on flyx only when the load asks for it: the run
@@ -1080,7 +1076,8 @@ impl ModelServer {
             if let Some(head) = crate::drafters::default_draft(&model, &params, in_use.backend.as_deref(), &library) {
                 let room = match (need, free) {
                     (Some(need), Some(free)) => {
-                        free + freed >= need + 2.0 * crate::drafters::DFLASH2_BYTES + self.overload_reserve().unwrap_or(0.0)
+                        free + freed
+                            >= need + 2.0 * crate::drafters::DFLASH2_BYTES + self.overload_reserve().unwrap_or(0.0)
                     }
                     _ => true,
                 };

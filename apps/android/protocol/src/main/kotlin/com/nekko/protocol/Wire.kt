@@ -68,6 +68,12 @@ object Channels {
     /** Save or forget a folder on the computer (signed Changes); forgetting never deletes files. */
     const val WORKSPACE_ADD_BY_PATH = "workspace:addByPath"
     const val WORKSPACE_REMOVE = "workspace:remove"
+    /** The connected GitHub or GitLab account's repositories (read; an optional search), decision 0136. */
+    const val REPOS_LIST = "repos:list"
+    /** Clone, or reuse, a repository on the computer and save it as a folder (a signed Change), decision 0136. */
+    const val REPOS_CLONE = "repos:clone"
+    /** Set a chat's supporting folders (a signed Change); the primary is not settable from a phone. */
+    const val SESSION_SET_SUPPORTING_WORKSPACES = "session:setSupportingWorkspaces"
     const val LOGS_LIST = "logs:list"
     const val LOGS_READ = "logs:read"
     const val ARTIFACT_READ = "artifact:read"
@@ -151,7 +157,7 @@ object Channels {
     val GIT_CHANGE = setOf(GIT_STAGE, GIT_UNSTAGE, GIT_COMMIT, GIT_COMMIT_MESSAGE, GIT_PUSH, GIT_SWITCH, GIT_MERGE_ABORT, PR_CREATE, PR_ACTION)
 
     /** Every Change channel this phone calls ([ChangeProof]). */
-    val CHANGE = GIT_CHANGE + TerminalChannels.CHANGE + setOf(CHAT_GENERATE_IMAGE, FILES_WRITE, WORKSPACE_ADD_BY_PATH, WORKSPACE_REMOVE, PROVIDERS_SAVE_SEALED, PROVIDERS_SET_ENABLED) +
+    val CHANGE = GIT_CHANGE + TerminalChannels.CHANGE + setOf(CHAT_GENERATE_IMAGE, FILES_WRITE, WORKSPACE_ADD_BY_PATH, WORKSPACE_REMOVE, REPOS_CLONE, SESSION_SET_SUPPORTING_WORKSPACES, PROVIDERS_SAVE_SEALED, PROVIDERS_SET_ENABLED) +
         setOf(ServiceChannels.UPDATE_CHECK, ServiceChannels.UPDATE_DOWNLOAD, ServiceChannels.RESTART, ServiceChannels.UPDATE_INSTALL)
 
     val ALL = listOf(
@@ -160,7 +166,7 @@ object Channels {
         WORKSPACE_LIST, APP_INFO, ACTIVITY_STATE, MACHINE_SUMMARY, SKILLS_RUNNABLE, TOOLS_LIST, CHANGES_LIST, AUDIT_READ, MONITOR_SUMMARY,
         SYSTEM_STATS, GPU_STATS, ENGINE_STATUS, CONTEXT_PREVIEW, SESSION_WATCHES, SESSION_CANCEL_WATCH, MODEL_UNLOAD,
         SECURITY_CHALLENGE, DEVICE_SIGN_OUT, REMOTE_STOP, APP_QUIT,
-        FILES_LIST, FILES_SEARCH, FILES_READ, FILES_WRITE, WORKSPACE_ADD_BY_PATH, WORKSPACE_REMOVE, LOGS_LIST, LOGS_READ, ARTIFACT_READ, PREVIEW_FETCH,
+        FILES_LIST, FILES_SEARCH, FILES_READ, FILES_WRITE, WORKSPACE_ADD_BY_PATH, WORKSPACE_REMOVE, REPOS_LIST, REPOS_CLONE, SESSION_SET_SUPPORTING_WORKSPACES, LOGS_LIST, LOGS_READ, ARTIFACT_READ, PREVIEW_FETCH,
         PROVIDERS_SEAL_KEY, PROVIDERS_SAVE_SEALED, PROVIDERS_SET_ENABLED,
         CHAT_EDIT_QUEUED, SESSION_FORK, TASKS_LIST, TASK_RUN_NOW, WORKFLOWS_LIST, WORKFLOW_RUN, USAGE_SUMMARY, LIMITS_GET,
         WORKSPACE_GIT_STATUS, GIT_DIFF, GIT_LOG, GIT_SHOW, GIT_BRANCHES, GIT_COMPARE,
@@ -315,6 +321,8 @@ data class Session(
     val allowedMcpTools: List<String> = emptyList(),
     /** Recipients this chat has written to through an MCP tool (decision 0063): writing to one again does not ask. */
     val knownRecipients: List<String> = emptyList(),
+    /** The chat's other folders (the primary is [workspaceId]); empty when the computer sends none. */
+    val supportingWorkspaceIds: List<String> = emptyList(),
     /** The agent's plan (`update_plan`), for the plan sheet over the composer (#2115). */
     val agentPlan: List<PlanStep> = emptyList(),
 ) {
@@ -340,6 +348,7 @@ data class Session(
                 providerId = o.str("providerId"),
                 modelId = o.str("modelId"),
                 workspaceId = o.str("workspaceId"),
+                supportingWorkspaceIds = o["supportingWorkspaceIds"].arr()?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty(),
                 messages = o["messages"].arr()?.mapNotNull { ChatMessage.from(it) } ?: emptyList(),
                 omittedMessages = o.long("omittedMessages")?.toInt()?.coerceAtLeast(0) ?: 0,
                 // Queue entries may be plain strings or {text, images, skill}; a skill's shows as `/name input`.
@@ -837,7 +846,7 @@ val COMPUTER_ICONS = listOf(
 // Ask / approvals
 // ---------------------------------------------------------------------------
 
-data class AskOption(val label: String, val description: String?)
+data class AskOption(val label: String, val description: String?, val action: AskAction? = null)
 data class AskQuestion(val id: String, val header: String, val question: String, val options: List<AskOption>, val multiSelect: Boolean)
 data class AskRequest(
     val callId: String,
@@ -856,7 +865,7 @@ data class AskRequest(
                     header = qo.str("header") ?: "",
                     question = qo.str("question") ?: "",
                     options = qo["options"].arr()?.mapNotNull { op ->
-                        op.obj()?.let { oo -> oo.str("label")?.let { AskOption(it, oo.str("description")) } }
+                        op.obj()?.let { oo -> oo.str("label")?.let { AskOption(it, oo.str("description"), AskAction.from(oo["action"])) } }
                     } ?: emptyList(),
                     multiSelect = qo.bool("multiSelect"),
                 )
@@ -900,6 +909,15 @@ data class PendingInput(val sessionId: String, val approval: Approval?, val ques
 // Agent events (shared/chat.ts AgentEvent); unknown types decode to Other.
 // ---------------------------------------------------------------------------
 
+/** Where a Claude Code compaction is (`claude_code_compacting.state`). */
+enum class CompactingState {
+    RUNNING, DONE, FAILED;
+
+    companion object {
+        fun parse(s: String?): CompactingState? = when (s) { "running" -> RUNNING; "done" -> DONE; "failed" -> FAILED; else -> null }
+    }
+}
+
 sealed interface AgentEvent {
     val sessionId: String
 
@@ -912,6 +930,8 @@ sealed interface AgentEvent {
     data class QuestionResolved(override val sessionId: String, val callId: String) : AgentEvent
     data class Usage(override val sessionId: String, val outputTokens: Long, val outputMs: Long?) : AgentEvent
     data class Retry(override val sessionId: String) : AgentEvent
+    /** Claude Code compacting a Claude Agent chat's context: running, then done or failed with its reason. */
+    data class ClaudeCodeCompacting(override val sessionId: String, val state: CompactingState, val error: String?) : AgentEvent
     data class Done(override val sessionId: String, val messageId: String?) : AgentEvent
     data class Error(override val sessionId: String, val message: String) : AgentEvent
     data class SessionMeta(override val sessionId: String) : AgentEvent
@@ -933,6 +953,11 @@ sealed interface AgentEvent {
                 "question_resolved" -> QuestionResolved(sid, o.str("callId") ?: return null)
                 "usage" -> Usage(sid, o.long("outputTokens") ?: 0, o.long("outputMs"))
                 "retry" -> Retry(sid)
+                "claude_code_compacting" -> ClaudeCodeCompacting(
+                    sid,
+                    CompactingState.parse(o.str("state")) ?: return null,
+                    o.str("error")?.takeIf { it.isNotEmpty() },
+                )
                 "done" -> Done(sid, o.str("messageId"))
                 "error" -> Error(sid, o.str("message") ?: "Something went wrong.")
                 // A message taken at the next step joined the transcript.

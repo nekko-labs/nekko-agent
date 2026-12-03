@@ -374,7 +374,10 @@ mod tests {
         let rtx2 = machine("win32", "x64", &["NVIDIA GeForce RTX 2080"]);
         assert_eq!(unsupported_reason("flyx", &rtx2), Some("NVIDIA RTX 30 series or newer"));
         // macOS is never flyx capable.
-        assert_eq!(unsupported_reason("flyx", &machine("darwin", "arm64", &["Apple M4"])), Some("NVIDIA RTX 30 series or newer"));
+        assert_eq!(
+            unsupported_reason("flyx", &machine("darwin", "arm64", &["Apple M4"])),
+            Some("NVIDIA RTX 30 series or newer")
+        );
     }
 
     #[test]
@@ -473,7 +476,8 @@ mod tests {
         // flyx is never in use on a Mac (NVIDIA only).
         assert_eq!(in_use(&m, &both(), Some("flyx")), "llama");
         // AirLLM is never the engine in use, even chosen and installed.
-        let with_airllm = json!({ "llama": { "binPath": "/e/llama-server" }, "airllm": { "binPath": "/e/airllm/venv/bin/python" } });
+        let with_airllm =
+            json!({ "llama": { "binPath": "/e/llama-server" }, "airllm": { "binPath": "/e/airllm/venv/bin/python" } });
         assert_eq!(in_use(&m, &with_airllm, Some("airllm")), "llama");
         // Basalt can be explicitly chosen on Blackwell hardware when installed.
         let blackwell = machine("linux", "x64", &["NVIDIA GeForce RTX 5090"]);

@@ -1,0 +1,94 @@
+import type { ReactNode } from 'react';
+import { PixelSkeleton } from './PixelSkeleton.js';
+
+/**
+ * Loading skeletons in the shape of what is loading: a chat's transcript, a
+ * list of rows, a whole page. Each piece is a PixelSkeleton, so they share the
+ * house pixel language; the group announces itself once to a screen reader and
+ * waits a beat before it shows, so a load that lands quickly never flashes one.
+ */
+
+/** Line widths that vary from line to line, the same on every paint. */
+const LINE_WIDTHS = ['88%', '76%', '52%', '82%', '64%', '71%', '46%', '79%'];
+const ROW_WIDTHS = ['62%', '48%', '74%', '55%', '68%', '41%', '58%', '70%'];
+
+export function SkeletonGroup({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
+  return <div className={`skeleton-group ${className ?? ''}`} role="status" aria-label={label} aria-busy="true" data-skeleton>{children}</div>;
+}
+
+/** A question on the right and a three-line reply on the left, `count` times. */
+function Exchanges({ count }: { count: number }) {
+  return <>
+    {Array.from({ length: count }, (_, i) => (
+      <div key={i} className="flex flex-col gap-5">
+        <div className="flex justify-end"><PixelSkeleton className="h-8 rounded-2xl" style={{ width: i % 2 ? '34%' : '46%' }} /></div>
+        <div className="flex flex-col gap-2">
+          {LINE_WIDTHS.slice((i % 2) * 3, (i % 2) * 3 + 3).map((width, j) => <PixelSkeleton key={j} className="h-4 rounded-md" style={{ width }} />)}
+        </div>
+      </div>
+    ))}
+  </>;
+}
+
+/** One row: a glyph and a title, on the row rhythm (40 on a page, 32 dense). */
+function Row({ index, dense = false }: { index: number; dense?: boolean }) {
+  return (
+    <div className={`flex items-center gap-2 px-3 ${dense ? 'h-8' : 'h-10'}`}>
+      <PixelSkeleton className="h-4 w-4 shrink-0 rounded" />
+      <PixelSkeleton className="h-4 rounded-md" style={{ width: ROW_WIDTHS[index % ROW_WIDTHS.length] }} />
+    </div>
+  );
+}
+
+/** A chat still loading its messages. */
+export function TranscriptSkeleton({ label = 'Loading this chat', exchanges = 2, className }: { label?: string; exchanges?: number; className?: string }) {
+  return <SkeletonGroup label={label} className={`flex flex-col gap-5 ${className ?? ''}`}><Exchanges count={exchanges} /></SkeletonGroup>;
+}
+
+/** Rows still loading, such as the chat list before it first arrives. */
+export function RowsSkeleton({ label, rows = 5, dense = false, className }: { label: string; rows?: number; dense?: boolean; className?: string }) {
+  return (
+    <SkeletonGroup label={label} className={className}>
+      {Array.from({ length: rows }, (_, i) => <Row key={i} index={i} dense={dense} />)}
+    </SkeletonGroup>
+  );
+}
+
+/** Text still loading in a pane (a file, a diff, a preview): lines of varying length. */
+export function LinesSkeleton({ label, lines = 6, className }: { label: string; lines?: number; className?: string }) {
+  return (
+    <SkeletonGroup label={label} className={`flex flex-col gap-2 p-4 ${className ?? ''}`}>
+      {Array.from({ length: lines }, (_, i) => <PixelSkeleton key={i} className="h-4 rounded-md" style={{ width: LINE_WIDTHS[i % LINE_WIDTHS.length] }} />)}
+    </SkeletonGroup>
+  );
+}
+
+/**
+ * A whole destination still loading: the Agents wall as its chat list beside a
+ * transcript, every other page as a title over two groups of rows.
+ */
+export function ViewSkeleton({ view, agentPanel = true }: { view: string; agentPanel?: boolean }) {
+  if (view === 'command') {
+    return (
+      <SkeletonGroup label="Loading your agents" className="flex min-h-0 flex-1 gap-5 p-5">
+        {agentPanel && <div className="hidden w-64 shrink-0 flex-col md:flex">
+          {Array.from({ length: 6 }, (_, i) => <Row key={i} index={i} />)}
+        </div>}
+        <div className="flex min-w-0 flex-1 justify-center pt-10">
+          <div className="flex w-full max-w-[720px] flex-col gap-5"><Exchanges count={2} /></div>
+        </div>
+      </SkeletonGroup>
+    );
+  }
+  return (
+    <SkeletonGroup label="Loading this page" className="mx-auto flex w-full max-w-[720px] flex-col gap-5 p-5">
+      <PixelSkeleton className="h-6 w-40 rounded-md" />
+      {[0, 1].map((g) => (
+        <div key={g} className="flex flex-col gap-2">
+          <PixelSkeleton className="h-4 w-24 rounded-md" />
+          {Array.from({ length: 4 }, (_, i) => <Row key={i} index={g * 3 + i} />)}
+        </div>
+      ))}
+    </SkeletonGroup>
+  );
+}

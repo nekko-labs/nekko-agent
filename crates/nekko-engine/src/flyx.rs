@@ -9,13 +9,11 @@ use std::sync::{Arc, Mutex};
 
 pub const FLYX_VERSION: &str = "0.2.3";
 
-const WIN_URL: &str =
-    "https://github.com/enwove/flyx/releases/download/v0.2.3/flyx-0.2.3-windows-x86_64-cuda13.exe";
+const WIN_URL: &str = "https://github.com/enwove/flyx/releases/download/v0.2.3/flyx-0.2.3-windows-x86_64-cuda13.exe";
 const WIN_SHA256: &str = "0c44479ffd8d230848cfd2380fe640d611e05996f4d8676dce40c784a035799c";
 const WIN_BYTES: u64 = 59_979_776;
 
-const LINUX_URL: &str =
-    "https://github.com/enwove/flyx/releases/download/v0.2.3/flyx-0.2.3-linux-x86_64-cuda13.tar.gz";
+const LINUX_URL: &str = "https://github.com/enwove/flyx/releases/download/v0.2.3/flyx-0.2.3-linux-x86_64-cuda13.tar.gz";
 const LINUX_SHA256: &str = "89664b10000913bfc1fb98a84735eecde28ee0685908dd957851902a35cfc730";
 const LINUX_BYTES: u64 = 54_736_671;
 
@@ -74,8 +72,7 @@ impl FlyxRuntime {
                 "available": [{ "id": FLYX_VERSION }],
             });
         }
-        let reason = self.last_error.lock().unwrap().clone()
-            .unwrap_or_else(|| "flyx is not installed yet.".into());
+        let reason = self.last_error.lock().unwrap().clone().unwrap_or_else(|| "flyx is not installed yet.".into());
         json!({ "available": [{ "id": FLYX_VERSION }], "reason": reason })
     }
 
@@ -117,8 +114,7 @@ impl FlyxRuntime {
             Box::pin(async move {
                 let actual =
                     tokio::task::spawn_blocking(move || crate::install::sha256_file(&file)).await.ok().flatten();
-                (actual.as_deref() != Some(sha.as_str()))
-                    .then(|| "flyx download checksum did not match.".into())
+                (actual.as_deref() != Some(sha.as_str())).then(|| "flyx download checksum did not match.".into())
             })
         });
 
@@ -139,16 +135,13 @@ impl FlyxRuntime {
                         return Some(message);
                     }
                 }
-                std::fs::write(
-                    path::join(&[&me.dir, MARKER]),
-                    json!({ "version": FLYX_VERSION }).to_string(),
-                )
-                .map_err(|e| {
-                    let m = format!("Could not write flyx marker: {e}");
-                    *me.last_error.lock().unwrap() = Some(m.clone());
-                    m
-                })
-                .err()
+                std::fs::write(path::join(&[&me.dir, MARKER]), json!({ "version": FLYX_VERSION }).to_string())
+                    .map_err(|e| {
+                        let m = format!("Could not write flyx marker: {e}");
+                        *me.last_error.lock().unwrap() = Some(m.clone());
+                        m
+                    })
+                    .err()
             })
         });
 
@@ -188,7 +181,7 @@ fn finish_linux(archive: &str, dir: &str) -> Option<String> {
     match out {
         Err(e) => return Some(format!("tar extraction failed: {e}")),
         Ok(o) if !o.status.success() => {
-            return Some(format!("tar extraction failed: {}", String::from_utf8_lossy(&o.stderr)))
+            return Some(format!("tar extraction failed: {}", String::from_utf8_lossy(&o.stderr)));
         }
         Ok(_) => {}
     }

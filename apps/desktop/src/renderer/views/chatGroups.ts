@@ -125,15 +125,18 @@ export function sortChatGroups<G extends Pick<ChatGroup, 'name' | 'color' | 'key
 export type ChatGroupCluster<T> = { key: string | null; group: ChatGroup | null; items: T[]; /** How many entries the cluster holds, before paging. */ total: number };
 
 /**
- * Gather entries (already in the order the view chose) by chat group. A cluster
- * sits where its first, best-sorted entry was; inside a cluster the order is
- * kept; the entries with no group come last, in their own order. With no group
- * on any entry the result is the one ungrouped cluster, so nothing changes.
+ * Gather entries (already in the order the view chose) by chat group. Inside a
+ * cluster the order is kept; the entries with no group come last, in their own
+ * order. With `sequence` (see `chatGroupSequence`) the clusters take the groups'
+ * manual order, whatever the sort; without it a cluster sits where its first,
+ * best-sorted entry was. With no group on any entry the result is the one
+ * ungrouped cluster, so nothing changes.
  */
 export function clusterByChatGroup<T>(
   entries: ReadonlyArray<T>,
   groupOf: (entry: T) => string | null | undefined,
   resolve: ChatGroupIndex['resolve'] = buildChatGroupIndex([], []).resolve,
+  sequence?: ReadonlyArray<string>,
 ): Array<ChatGroupCluster<T>> {
   const clusters = new Map<string, ChatGroupCluster<T>>();
   const ungrouped: T[] = [];
@@ -144,9 +147,63 @@ export function clusterByChatGroup<T>(
     if (cluster) { cluster.items.push(entry); cluster.total += 1; }
     else clusters.set(group.key, { key: group.key, group, items: [entry], total: 1 });
   }
-  const result = [...clusters.values()];
+  const result = sequence ? sortByChatGroupOrder([...clusters.values()], (c) => c.key, sequence) : [...clusters.values()];
   if (ungrouped.length > 0) result.push({ key: null, group: null, items: ungrouped, total: ungrouped.length });
   return result;
+}
+
+// --- The groups' own order ---
+
+/**
+ * Chat groups keep their own order, set by dragging a group's heading. It is
+ * always manual: the panel's sort and filters order the chats inside and
+ * outside the groups, never the groups themselves. A per-window preference,
+ * like the panel's card order: the list of group keys, first on top.
+ */
+export const CHAT_GROUP_ORDER_KEY = 'nekko.chatGroupOrder';
+
+export function parseChatGroupOrder(raw: string | null): string[] {
+  if (!raw) return [];
+  try {
+    const saved: unknown = JSON.parse(raw);
+    return Array.isArray(saved) ? [...new Set(saved.filter((k): k is string => typeof k === 'string' && k.length > 0))] : [];
+  } catch { return []; }
+}
+
+export function readChatGroupOrder(): string[] {
+  try { return parseChatGroupOrder(localStorage.getItem(CHAT_GROUP_ORDER_KEY)); } catch { return []; }
+}
+
+export function saveChatGroupOrder(order: ReadonlyArray<string>): void {
+  try { localStorage.setItem(CHAT_GROUP_ORDER_KEY, JSON.stringify(order)); } catch { /* private mode */ }
+}
+
+/**
+ * Every known group key in display order: the saved order first, then groups
+ * never dragged in the order the index lists them (defined groups as they were
+ * made, then those only chats mention). Keys of groups that are gone drop out.
+ */
+export function chatGroupSequence(order: ReadonlyArray<string>, groups: ReadonlyArray<Pick<ChatGroup, 'key'>>): string[] {
+  const known = new Set(groups.map((g) => g.key));
+  const ranked = order.filter((k) => known.has(k));
+  const inRanked = new Set(ranked);
+  return [...ranked, ...groups.map((g) => g.key).filter((k) => !inRanked.has(k))];
+}
+
+/** Rank a list of groups (or clusters) by the manual order; ones with no key (the ungrouped rows) go last, as they were. */
+export function sortByChatGroupOrder<T>(items: ReadonlyArray<T>, keyOf: (item: T) => string | null, sequence: ReadonlyArray<string>): T[] {
+  const rank = new Map(sequence.map((k, i) => [k, i]));
+  const at = (item: T) => { const k = keyOf(item); return k === null ? Infinity : rank.get(k) ?? sequence.length; };
+  return items.map((item, i) => ({ item, i })).sort((a, b) => at(a.item) - at(b.item) || a.i - b.i).map((x) => x.item);
+}
+
+/** The order after the group `moved` is dropped on `side` of `target`. The whole sequence is saved, so nothing else moves. */
+export function moveChatGroup(sequence: ReadonlyArray<string>, moved: string, target: string, side: 'before' | 'after'): string[] {
+  if (moved === target || !sequence.includes(moved) || !sequence.includes(target)) return [...sequence];
+  const rest = sequence.filter((k) => k !== moved);
+  const at = rest.indexOf(target);
+  rest.splice(side === 'after' ? at + 1 : at, 0, moved);
+  return rest;
 }
 
 /**

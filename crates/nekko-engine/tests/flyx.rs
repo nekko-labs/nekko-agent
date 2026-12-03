@@ -6,7 +6,7 @@ use nekko_engine::BoxFuture;
 use nekko_engine::download::{Downloads, Fetch, Reply};
 use nekko_engine::flyx::{FLYX_VERSION, FlyxRuntime};
 use serde_json::{Value, json};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 /// Answers every request with the same bytes, and remembers the urls.
@@ -36,7 +36,7 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-fn runtime(dir: &PathBuf, platform: &str, arch: &str, body: &[u8]) -> (Arc<FlyxRuntime>, Downloads, Arc<Bytes>) {
+fn runtime(dir: &Path, platform: &str, arch: &str, body: &[u8]) -> (Arc<FlyxRuntime>, Downloads, Arc<Bytes>) {
     let fetch = Arc::new(Bytes { body: body.to_vec(), urls: Mutex::default() });
     let downloads = Downloads::new(fetch.clone(), Arc::new(|| 0.0), |_| {});
     let rt = FlyxRuntime::new(dir.to_string_lossy().into_owned(), platform.into(), arch.into(), downloads.clone());
@@ -46,10 +46,10 @@ fn runtime(dir: &PathBuf, platform: &str, arch: &str, body: &[u8]) -> (Arc<FlyxR
 async fn settle(downloads: &Downloads, id: &str) -> Value {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     loop {
-        if let Some(j) = downloads.list().into_iter().find(|j| j["id"] == id) {
-            if matches!(j["state"].as_str(), Some("done" | "failed" | "cancelled")) {
-                return j;
-            }
+        if let Some(j) = downloads.list().into_iter().find(|j| j["id"] == id)
+            && matches!(j["state"].as_str(), Some("done" | "failed" | "cancelled"))
+        {
+            return j;
         }
         assert!(std::time::Instant::now() < deadline, "{id} timed out");
         tokio::time::sleep(std::time::Duration::from_millis(5)).await;
