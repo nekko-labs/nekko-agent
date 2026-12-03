@@ -16,7 +16,7 @@ An engine is the program that runs a model. Until this, which engine ran a model
 **The Engines block** `[implemented 2026-11-26, #3493; unit and daemon end-to-end tested; verified in a hidden, network-blocked renderer fixture at 1280 and 390 px, dark and light, for a Mac, Linux and Windows with an RTX 5090, and a PC without one; not yet pressed in a packaged app; no Blackwell machine checked]`
 
 - **Models > Local model server > Engines** is a block above System models, folded until clicked or chosen in the side menu (**Engines**, above **System models**). Folded, its one line names the engine in use ("llama.cpp in use").
-- Open, it has a group per kind of model. **Chat models** lists llama.cpp, MLX, oMLX, Basalt, squid5090 and AirLLM (installable where it runs, never ranked Fastest or Most stable and never the engine in use: a safetensors checkpoint is loaded on it by its format, decision 0129). **Photo and video models** lists stable-diffusion.cpp, where this machine has a build for it. Speech engines stay in System models, right below.
+- Open, it has a group per kind of model. **Chat models** lists llama.cpp, MLX, oMLX, Basalt, flyx, squid5090 and AirLLM (installable where it runs, never ranked Fastest or Most stable and never the engine in use: a safetensors checkpoint is loaded on it by its format, decision 0129). **Photo and video models** lists stable-diffusion.cpp, where this machine has a build for it. Speech engines stay in System models, right below.
 - **One engine in a group is in use**: its name is in the accent colour with a green dot and "In use". An installed engine that is not in use offers **Use**. An engine this machine can run and does not have offers **Install**, with its download size beside it; the fastest such engine above the one in use carries the one primary button. An engine Nekko installed can be **Uninstalled** (the action appears on hover or focus; models are kept; the model server has to be stopped). An engine found on your PATH or pointed at by you says "your own install" and is never removed here.
 - **An engine this machine cannot run stays in the list**, below the usable ones, its name faint, the reason in place of its description, and no button:
 
@@ -24,11 +24,20 @@ An engine is the program that runs a model. Until this, which engine ran a model
   | --- | --- |
   | MLX, oMLX | "macOS only"; on an Intel Mac, "Apple Silicon only" |
   | Basalt | "NVIDIA RTX 50 series only" |
+  | flyx | "NVIDIA RTX 30 series or newer"; with an RTX 30+ GPU and driver < 580, "Requires NVIDIA driver 580 or newer" |
   | squid5090 | "NVIDIA RTX 5090 only"; with that card on Windows, "Linux only" |
 
-- **Fastest** and **Most stable** mark one engine each, worked out among the engines this machine can run. Speed order: squid5090, Basalt, llama.cpp, oMLX, MLX. Stability order: MLX, llama.cpp, oMLX, Basalt, squid5090. One engine can hold both. With only one usable engine neither is shown: there is nothing to compare.
+- **Fastest** and **Most stable** mark one engine each, worked out among the engines this machine can run. Speed order: squid5090, Basalt, **flyx**, llama.cpp, oMLX, MLX. Stability order: MLX, llama.cpp, **flyx**, oMLX, Basalt, squid5090. One engine can hold both. With only one usable engine neither is shown: there is nothing to compare.
 - llama.cpp ahead of MLX is measured: as Nekko runs it, with speculative decoding on, it returned a code edit 4.6x sooner than mlx-lm and decoded chat 1.6x to 6.7x faster ([benchmarks](../../docs/benchmarks.md), Apple M5 Max, Qwen3-8B). The other positions are not measured by us: squid5090 and Basalt go by what each project reports for its GPU family and by Philip's call, and oMLX sits beside MLX until it is benchmarked the same way.
 - The image engine's build picker shows while it is not installed and this machine has more than one build to choose from.
+
+**flyx** `[implemented 2026-12-03, #3988; unit, daemon-rig and real-GPU checked on an RTX 5090 under Windows; Linux build pinned but not run]`
+
+- A third-party engine (enwove/flyx, Apache-2.0, pinned to v0.2.3, SHA-256 checked on install), newer and far less tested than llama.cpp. Windows and Linux x64, NVIDIA RTX 30 series (compute capability 8.0) or newer with driver 580 or newer. The row says "NVIDIA RTX 30 series or newer" when the card is too old and "Requires NVIDIA driver 580 or newer" when the driver is. The install is one binary of about 60 MB, its size read from the install preview.
+- It is ranked: ahead of llama.cpp for speed, between llama.cpp and oMLX for stability (see the orders above), so on a card that can run it, it is Fastest and llama.cpp is Most stable. Once installed and with no choice made it is the engine in use; Use and Uninstall work as for the other engines.
+- **What loads on it.** Only GGUF files of the architectures flyx's docs list at v0.2.3: `qwen35`, `qwen3`, `qwen4exp`, `inkling2_loop`. A GGUF of any other architecture (Llama, Gemma, ...) loads on llama.cpp even while flyx is in use, and the load log says so. A load whose `runOption` names a flyx combo goes to flyx whichever engine is in use. The model server starts with flyx as its only engine.
+- **Drafters.** With nothing asked for, flyx runs its own default (the GGUF's MTP layer plus prompt lookup). A drafter is attached only when the load asks for it, by the run option's combo (`qwen3.8-27b/flyx/dspine`, `/flyx/dflash2`) or an explicit `draftModelId`, and only when it was made for the target. A DSpine drafter is recognised by `config.json` `architectures` containing `DSpineDraftModel`; the library lists the folder as `modality: "draft"`, never as an AirLLM checkpoint and never loadable on its own. It fits a Qwen-family GGUF whose block count (minus an MTP layer) equals the drafter's `num_target_layers`; the DFlash2 drafter fits stock Qwen3.8-27B only. A mismatch is refused with the reason and nothing is spawned.
+- Not wired yet: vision projectors, LoRA adapters and llama.cpp's tuning settings are not passed to flyx.
 
 **Which engine is in use**
 

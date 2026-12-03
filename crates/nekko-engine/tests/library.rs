@@ -680,6 +680,45 @@ fn lists_hugging_face_checkpoints_for_airllm_only_where_it_runs() {
 }
 
 #[test]
+fn a_dspine_folder_is_a_draft_with_its_target_not_an_airllm_checkpoint() {
+    let dir = scratch("dspine-discovery");
+    let folder = dir.join("Qwen3.8-27B-DSpine-b16");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("model.safetensors"), [0; 64]).unwrap();
+    let config = json!({
+        "architectures": ["DSpineDraftModel"], "model_type": "qwen3", "hidden_size": 5120,
+        "num_target_layers": 64, "num_hidden_layers": 5, "max_position_embeddings": 262144
+    });
+    std::fs::write(folder.join("config.json"), config.to_string()).unwrap();
+    let cfg = |airllm: Option<&str>| LibraryConfig {
+        models_dir: dir.to_string_lossy().into_owned(),
+        folders: vec![],
+        mlx_runnable: false,
+        airllm: airllm.map(str::to_string),
+        now: 1.0,
+    };
+    // Wherever AirLLM runs, the folder is still a draft, not a model AirLLM could load.
+    for platform in [Some("win32"), Some("linux"), Some("darwin"), None] {
+        let rows = library::list(&cfg(platform)).unwrap();
+        assert_eq!(rows.len(), 1, "{platform:?}");
+        let row = &rows[0];
+        assert_eq!(row["modality"], "draft", "{platform:?}");
+        assert_eq!(row["format"], "safetensors");
+        assert_eq!(row["hasProjector"], false);
+        assert!(row.get("airllmRunnable").is_none() && row.get("mlxRunnable").is_none(), "{row}");
+        assert_eq!(row["draftTargetLayers"], 64);
+    }
+    // The same config with another architecture is an ordinary checkpoint for AirLLM.
+    let mut plain = config.clone();
+    plain["architectures"] = json!(["Qwen3ForCausalLM"]);
+    std::fs::write(folder.join("config.json"), plain.to_string()).unwrap();
+    let row = library::list(&cfg(Some("linux"))).unwrap().remove(0);
+    assert_eq!(row["modality"], "chat");
+    assert_eq!(row["airllmRunnable"], true);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn imports_keep_external_dflash_heads_visible_by_id_without_copying_them() {
     let dir = scratch("external-dflash-import");
     let cfg = LibraryConfig {

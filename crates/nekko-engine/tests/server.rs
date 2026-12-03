@@ -260,6 +260,7 @@ impl Env for Fake {
             "mlx-dflash2" => "mlx_vlm.server",
             "airllm" => "python",
             "basalt" => "basalt.exe",
+            "flyx" => "flyx.exe",
             _ => "llama-server.exe",
         };
         let on = self.case.get("bins").and_then(|b| b.get(runtime)) == Some(&Value::Bool(true));
@@ -307,6 +308,10 @@ impl Env for Fake {
         let dir = join(&[&self.root, "engine", "basalt"]);
         (self.case["bins"]["basalt"] == true)
             .then(|| (join(&[&dir, "bin", "basalt.exe"]), dir.clone(), join(&[&dir, "cudart"])))
+    }
+    fn preferred_gguf_runtime(&self) -> BoxFuture<Option<String>> {
+        let flyx = self.case["preferFlyx"] == true && self.case["bins"]["flyx"] == true;
+        Box::pin(async move { flyx.then(|| "flyx".to_string()) })
     }
     fn disk_free(&self, _: &str) -> Option<f64> {
         self.case.get("diskFree").and_then(Value::as_f64)
@@ -1213,6 +1218,102 @@ async fn airllm_refuses_a_split_the_disk_cannot_hold_and_a_model_it_cannot_run()
     let wrong = server.load("qwen", json!({})).await;
     assert_eq!(wrong["message"], "AirLLM on a Mac runs Llama and Mistral-style models only.");
     assert_eq!(spawned(&fake), 0);
+}
+
+/// A library with the stock Qwen3.8-27B GGUF, a Llama GGUF, and two DSpine
+/// drafter folders: one made for Qwen3.8-27B (64 blocks, 5120 wide), one not.
+fn flyx_rig(name: &str, prefer: bool) -> (Arc<Fake>, Arc<ModelServer>) {
+    let (mut fake, server) = engine_rig(
+        name,
+        json!({ "source": "managed" }),
+        json!([
+            { "id": "qwen", "name": "Qwen3.8-27B", "path": "<root>/qwen.gguf", "architecture": "qwen35",
+              "layers": 64, "modality": "chat", "readable": true },
+            { "id": "llama", "name": "Llama 3 8B", "path": "<root>/llama.gguf", "architecture": "llama",
+              "layers": 32, "modality": "chat", "readable": true },
+            { "id": "dspine", "name": "Qwen3.8-27B-DSpine-b16", "path": "<root>/dspine", "format": "safetensors",
+              "modality": "draft", "draftTargetLayers": 64 },
+            { "id": "dspine-8b", "name": "Qwen3-8B-DSpine-b16", "path": "<root>/dspine-8b", "format": "safetensors",
+              "modality": "draft", "draftTargetLayers": 36 },
+        ]),
+    );
+    drop(server);
+    let f = Arc::get_mut(&mut fake).unwrap();
+    f.case["bins"] = json!({ "llama": true, "flyx": true });
+    f.case["preferFlyx"] = json!(prefer);
+    let server = ModelServer::new(fake.clone(), fake.clone(), false);
+    (fake, server)
+}
+
+fn last_spawn(fake: &Fake) -> Value {
+    fake.calls.lock().unwrap().iter().rev().find_map(|c| c.get("spawn").cloned()).unwrap()
+}
+
+#[tokio::test]
+async fn a_gguf_loads_on_flyx_only_when_it_is_chosen_and_flyx_reads_the_architecture() {
+    // Not chosen: llama.cpp, whatever is installed.
+    let (fake, server) = flyx_rig("flyx-not-chosen", false);
+    assert_eq!(server.load("qwen", json!({})).await["ok"], true);
+    assert!(last_spawn(&fake)["bin"].as_str().unwrap().ends_with("llama-server.exe"));
+    // Chosen: flyx for a Qwen3.5-family GGUF, with its own default drafting (no drafter flags).
+    let (fake, server) = flyx_rig("flyx-chosen", true);
+    assert_eq!(server.load("qwen", json!({ "contextTokens": 16384 })).await["ok"], true);
+    let spec = last_spawn(&fake);
+    assert!(spec["bin"].as_str().unwrap().ends_with("flyx.exe"), "{spec}");
+    let args = spec["args"].as_array().unwrap();
+    assert_eq!(args[0], "serve");
+    assert!(args.contains(&json!("--ctx")) && args.contains(&json!("16384")), "{spec}");
+    assert!(!args.contains(&json!("--drafter")), "no drafter unless one is asked for: {spec}");
+    // Chosen, but a GGUF flyx does not read: it loads on llama.cpp.
+    assert_eq!(server.load("llama", json!({})).await["ok"], true);
+    let spec = last_spawn(&fake);
+    assert!(spec["bin"].as_str().unwrap().ends_with("llama-server.exe"), "{spec}");
+}
+
+#[tokio::test]
+async fn flyx_attaches_a_dspine_drafter_only_when_asked_for_and_only_to_its_target() {
+    let (fake, server) = flyx_rig("flyx-dspine", true);
+    // The run option's combo asks for it: the library's drafter is attached.
+    let r = server.load("qwen", json!({ "runOption": "qwen3.8-27b/flyx/dspine" })).await;
+    assert_eq!(r["ok"], true, "{r}");
+    let args = last_spawn(&fake)["args"].as_array().unwrap().clone();
+    let i = args.iter().position(|a| a == "--drafter").expect("--drafter");
+    assert_eq!(args[i + 1], "dspine");
+    assert!(args[args.iter().position(|a| a == "--drafter-file").unwrap() + 1].as_str().unwrap().ends_with("/dspine"));
+    // An explicit draft model is attached the same way.
+    let r = server.load("qwen", json!({ "draftModelId": "dspine", "contextTokens": 8192 })).await;
+    assert_eq!(r["ok"], true, "{r}");
+    assert!(last_spawn(&fake)["args"].as_array().unwrap().contains(&json!("--drafter")));
+    // A drafter made for another model is refused, and nothing is spawned for it.
+    let before = spawned(&fake);
+    let r = server.load("qwen", json!({ "draftModelId": "dspine-8b", "contextTokens": 4096 })).await;
+    assert_eq!(r["ok"], false, "{r}");
+    assert!(r["message"].as_str().unwrap().contains("36 blocks"), "{r}");
+    assert_eq!(spawned(&fake), before);
+    // A combo that needs the drafter fails with a reason when the library has none that fits.
+    let (fake2, server2) = flyx_rig("flyx-no-fit", true);
+    let r = server2.load("llama", json!({ "runOption": "qwen3.8-27b/flyx/dspine" })).await;
+    assert_eq!(r["ok"], true, "a GGUF flyx does not read still loads on llama.cpp: {r}");
+    assert!(last_spawn(&fake2)["bin"].as_str().unwrap().ends_with("llama-server.exe"));
+    let r = server2.load("qwen", json!({ "runOption": "qwen3.8-27b/flyx/dflash2" })).await;
+    assert_eq!(r["ok"], false, "{r}");
+    assert!(r["message"].as_str().unwrap().contains("DFlash2"), "{r}");
+    // A DSpine folder is never a model of its own, whatever the engine.
+    let r = server.load("dspine", json!({})).await;
+    assert_eq!(r["ok"], false, "{r}");
+    assert!(r["message"].as_str().unwrap().contains("not on its own"), "{r}");
+}
+
+#[tokio::test]
+async fn flyx_runs_its_own_default_without_a_drafter_and_llama_never_gets_a_dspine_folder() {
+    let (fake, server) = flyx_rig("flyx-default", true);
+    assert_eq!(server.load("qwen", json!({ "runOption": "qwen3.8-27b/flyx/mtp" })).await["ok"], true);
+    assert!(!last_spawn(&fake)["args"].as_array().unwrap().contains(&json!("--drafter")));
+    // llama.cpp is the engine here; the DSpine folder must not become `--model-draft`.
+    let (fake3, server3) = flyx_rig("flyx-llama-draft", false);
+    assert_eq!(server3.load("qwen", json!({ "draftModelId": "dspine" })).await["ok"], true);
+    let args = last_spawn(&fake3)["args"].to_string();
+    assert!(!args.contains("dspine"), "{args}");
 }
 
 fn basalt_rig(name: &str, installed: bool) -> (Arc<Fake>, Arc<ModelServer>) {

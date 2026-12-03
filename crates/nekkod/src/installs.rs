@@ -9,6 +9,7 @@
 use nekko_engine::airllm::AirLlmRuntime;
 use nekko_engine::basalt::BasaltRuntime;
 use nekko_engine::download::Downloads;
+use nekko_engine::flyx::FlyxRuntime;
 use nekko_engine::install::{InstallIo, Installer, SystemIo, VcOptions};
 use nekko_engine::mlx::MlxRuntime;
 use nekko_tools::path::native as path;
@@ -24,6 +25,7 @@ pub struct Installs {
     mlx: Arc<MlxRuntime>,
     airllm: Arc<AirLlmRuntime>,
     pub basalt: Arc<BasaltRuntime>,
+    flyx: Arc<FlyxRuntime>,
     queue: Downloads,
     engine: Arc<crate::engine::Engine>,
 }
@@ -145,7 +147,13 @@ impl Installs {
             io,
             queue.clone(),
         );
-        Arc::new(Self { llama, diffusion, mlx, airllm, basalt, queue, engine })
+        let flyx = FlyxRuntime::new(
+            path::join(&[&engine_dir, "flyx"]),
+            platform().into(),
+            arch().into(),
+            queue.clone(),
+        );
+        Arc::new(Self { llama, diffusion, mlx, airllm, basalt, flyx, queue, engine })
     }
 
     fn installer(&self, runtime: &str) -> &Arc<Installer> {
@@ -156,10 +164,47 @@ impl Installs {
         self.mlx.dflash2_bin_path().await
     }
 
+    pub fn flyx_bin_path(&self) -> Option<String> {
+        self.flyx.bin_path()
+    }
+
     /// AirLLM's server script and its layers folder, once it is installed.
     pub fn airllm_paths(&self) -> Option<(String, String)> {
         self.airllm.bin_path()?;
         Some((self.airllm.script_path().ok()?, self.airllm.layers_dir()))
+    }
+
+    /// `nvidia-smi`'s compute capability and driver version for every GPU. The
+    /// first good reading is cached for the process lifetime; a failed one is
+    /// not kept, so the next call asks again.
+    async fn cuda_reading(&self) -> Option<String> {
+        use std::sync::OnceLock;
+        static CACHE: OnceLock<String> = OnceLock::new();
+        if let Some(cached) = CACHE.get() {
+            return Some(cached.clone());
+        }
+        let io = nekko_engine::install::SystemIo { client: reqwest::Client::new(), github_api: None };
+        let result = nekko_engine::install::InstallIo::run(
+            &io,
+            "nvidia-smi".into(),
+            nekko_engine::builds::CUDA_QUERY.iter().map(|s| s.to_string()).collect(),
+            5000,
+        )
+        .await;
+        if let Some(text) = result.as_ref().filter(|t| nekko_engine::builds::flyx_capable_from(Some(t)).is_some()) {
+            let _ = CACHE.set(text.clone());
+        }
+        result
+    }
+
+    /// Whether every GPU meets flyx's floor (Ampere, compute cap >= 8.0, driver >= 580).
+    pub async fn flyx_hw_ok(&self) -> Option<bool> {
+        nekko_engine::builds::flyx_capable_from(self.cuda_reading().await.as_deref())
+    }
+
+    /// Whether every GPU meets Basalt's floor (Blackwell, compute cap >= 12.0, driver >= 580).
+    pub async fn basalt_hw_ok(&self) -> Option<bool> {
+        nekko_engine::builds::basalt_capable_from(self.cuda_reading().await.as_deref())
     }
 
     /// Drop a deleted model's split layers: they can be as big as the model.
@@ -180,6 +225,7 @@ impl Installs {
             "mlx" => self.mlx.detect().await,
             "airllm" => self.airllm.detect(),
             "basalt" => self.basalt.detect(),
+            "flyx" => self.flyx.detect(),
             _ => self.installer(runtime).detect().await,
         }
     }
@@ -194,6 +240,7 @@ impl Installs {
                     "mlx" => self.mlx.install().await,
                     "airllm" => self.airllm.install().await,
                     "basalt" => self.basalt.install().await,
+                    "flyx" => self.flyx.install().await,
                     _ => self.installer(runtime).install(build).await,
                 }
             }
@@ -203,6 +250,7 @@ impl Installs {
                     "mlx" => self.mlx.preview(),
                     "airllm" => self.airllm.preview(),
                     "basalt" => self.basalt.preview(),
+                    "flyx" => self.flyx.preview(),
                     _ => self.installer(runtime).preview(build).await,
                 }
             }
@@ -230,6 +278,7 @@ impl Installs {
                     "mlx" => self.mlx.uninstall(),
                     "airllm" => self.airllm.uninstall(),
                     "basalt" => self.basalt.uninstall(),
+                    "flyx" => self.flyx.uninstall(),
                     _ => self.installer(runtime).uninstall(),
                 }
             }
@@ -239,6 +288,7 @@ impl Installs {
                 "mlx" => json!(self.mlx.bin_path().await),
                 "airllm" => json!(self.airllm.bin_path()),
                 "basalt" => json!(self.basalt.bin_path()),
+                "flyx" => json!(self.flyx.bin_path()),
                 runtime => json!(self.installer(runtime).installed_bin().await),
             },
             other => return Err(format!("{other} is not an install channel")),
