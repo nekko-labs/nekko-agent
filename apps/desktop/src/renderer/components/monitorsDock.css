@@ -40,7 +40,7 @@
    pill, the monitor header's icons and the app views a monitor hosts
    (Automations) keep their own quiet look. The :where() leaves them out
    without raising this rule over the dock's later, narrower button rules. */
-.monitors-dock button:not(.quiet-switch):where(:not(.monitors-dock__toggle, .monitors-dock__monitor-header button, .monitors-dock__app button, .monitors-dock__icon-action)),
+.monitors-dock button:not(.quiet-switch):where(:not(.monitors-dock__toggle, .monitors-dock__monitor-header button, .monitors-dock__app button, .monitors-dock__icon-action, .running-monitor__link)),
 .monitors-dock input[type='number'] {
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -51,7 +51,7 @@
 }
 .monitors-dock button { cursor: pointer; }
 @media (hover: hover) {
-  .monitors-dock button:not(.quiet-switch):where(:not(.monitors-dock__toggle, .monitors-dock__monitor-header button, .monitors-dock__app button, .monitors-dock__icon-action)):hover:not(:disabled) { background: var(--surface); }
+  .monitors-dock button:not(.quiet-switch):where(:not(.monitors-dock__toggle, .monitors-dock__monitor-header button, .monitors-dock__app button, .monitors-dock__icon-action, .running-monitor__link)):hover:not(:disabled) { background: var(--surface); }
 }
 .monitors-dock button:disabled { opacity: .5; cursor: default; }
 .monitors-dock button:not(.quiet-switch):focus-visible,
@@ -341,3 +341,34 @@
 .monitors-dock__budget .monitors-dock__metric-row { flex-wrap: wrap; gap: 4px 8px; }
 .monitors-dock__budget .monitors-dock__metric-row > span { flex: 1 1 110px; }
 .monitors-dock__budget .monitors-dock__metric-row strong { flex-shrink: 0; max-width: 100%; margin-left: auto; }
+
+/* The Running monitor (#4008): quiet rows, the chat behind each thing a link. */
+.running-monitor { gap: 12px; }
+.running-monitor__section { display: grid; gap: 4px; min-width: 0; }
+.running-monitor__head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.running-monitor__row { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 22px; }
+.running-monitor__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-soft); }
+.running-monitor__link { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-weight: 600; color: var(--ink); }
+.running-monitor__link:hover, .running-monitor__link:focus-visible { color: var(--accent); }
+.monitors-dock button.running-monitor__link { border: 0; background: transparent; padding: 0; border-radius: 0; }
+.running-monitor__usage { flex-shrink: 0; color: var(--ink-faint); font-size: var(--text-2xs); font-variant-numeric: tabular-nums; }
+.running-monitor__app { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-faint); font-size: var(--text-2xs); }
+.running-monitor__chat-title { display: block; width: 100%; min-height: 20px; }
+.running-monitor__chat-sub { min-height: 18px; }
+.running-monitor__mark { display: grid; place-items: center; width: 12px; flex-shrink: 0; }
+.running-monitor__chat { display: grid; gap: 0; min-width: 0; }
+.running-monitor__chat + .running-monitor__chat { margin-top: 4px; }
+.running-monitor__process { padding-left: 12px; }
+.running-monitor__process .running-monitor__name { font-size: var(--text-2xs); }
+.running-monitor button.running-monitor__stop { flex-shrink: 0; font-size: var(--text-2xs); }
+/* With a pointer, Stop waits for hover or focus so the numbers sit flush right at rest. It stays in
+   the tab order (transparent, not display: none), and tabbing to it reveals it. */
+@media (hover: hover) {
+  .running-monitor__process { position: relative; }
+  .running-monitor__process .running-monitor__stop { position: absolute; right: 0; opacity: 0; pointer-events: none; }
+  .running-monitor__process:hover .running-monitor__stop, .running-monitor__process:focus-within .running-monitor__stop { position: static; opacity: 1; pointer-events: auto; }
+  .running-monitor__process:hover .running-monitor__usage, .running-monitor__process:focus-within .running-monitor__usage { display: none; }
+}
+.running-monitor button.running-monitor__more { justify-self: start; padding-left: 12px; font-size: var(--text-2xs); color: var(--ink-faint); }
+.running-monitor .simulator-rows { margin-top: 0; }
+.running-monitor__quiet { margin-top: 0 !important; }

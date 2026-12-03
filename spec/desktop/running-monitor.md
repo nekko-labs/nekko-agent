@@ -35,12 +35,20 @@ Task Manager groups only processes of the same executable, so the engine can nev
 
 **Boundaries.** Desktop and Local Web UI only: no `processes:*` channel is in the phone's allowlist. Nothing in it leaves the computer. Not yet attributed: hook commands, workflow shell steps and worktree setup commands (they show under the service), and which chat a model server is answering (the model server does not know).
 
-## The Running monitor `[planned, #4008]`
+## The Running monitor `[implemented 2026-12-03; unit tests (RunningMonitor.test.tsx, the dock, order and migration suites); hidden-window captures in dark and light against synthetic data (running-monitor-sandbox.cjs, 28 checks) with before captures from main; not tried in the packaged app]`
 
-One **Running** monitor replaces the Automations and Local models monitors in the Agent board's Monitors dock and takes the Simulators group out of Hardware. Each section shows only while something in it runs:
+One **Running** monitor in the Agent board's Monitors dock replaced the **Local models** and **Automations** monitors and took the **Simulators** group out of Hardware. It leads the dock by default, above Hardware: what Nekko runs explains what the meters report. The monitor chip's panel on every other tab shows the same monitor under its meters, where the Simulators group used to be.
 
-- **Nekko**: the window and Nekko Agent Service with their memory. Always shown.
-- **Agents**: each chat's processes, the chat's title opening the chat, memory, CPU and Stop.
-- **Local models**: models the engine holds, idle ones included, with Unload and Settings. No Recent list (the Models page has it).
-- **Automations**: scheduled tasks and CI runner jobs running now, each opening its chat. Schedules and the CI runner switch stay on their pages.
-- **Simulators**: booted simulators and emulators, as before, with the chat that used each.
+Each section but Nekko shows only while something in it runs:
+
+- **Nekko** (always): the total Nekko uses ("9.5 GB in all"), then **App window** and **Nekko Agent Service** with their memory and CPU, and one line each for **Terminals** and **Connectors** while any run (their names in the tooltip). The service's tooltip names the helpers it runs.
+- **Agents**: one block per chat that has programs running. The chat's title takes the whole first line and opens the chat (on the Agent board it goes on the wall; elsewhere it opens in a pane). Under it, faint, the agent app it runs in (Claude Code, Codex) or its process count, and its total memory and CPU. Then its three largest processes by name, memory and CPU, the full command line in the tooltip, and "N more" for the rest. With a pointer, **Stop** takes a process's numbers' place on hover or keyboard focus (it stays in the tab order) and ends that process and what it started, with a toast. The chat's own agent app has no Stop: the chat's Stop ends it.
+- **Local models**: each model the engine holds, idle ones included: where it runs (GPU, GPU + CPU in amber, CPU), context and size, the **Settings** cog (its settings on Model Server) and **Unload**; **Unload all** with more than one. No Recent list and no Load: loading another model is the Models page's job. Hidden when nothing is loaded or the server is stopped.
+- **Automations**: scheduled tasks running now (the working rocket, the title opening the task's chat, the memory and CPU of its chat's processes) and CI runner jobs in progress (the job, how long it has run, opening CI runners). A chat running for an automation is listed here, not under Agents. Schedules, paused tasks and the CI runner switch are on the Automations page.
+- **Simulators**: the same folding group as before (each booted device, the chat that used it, Open, Shut down, Auto shutdown), only while one is booted.
+
+With nothing but the app running, one faint line says so: "No agent work, models or automations running." While the monitors watch a connected computer, only that computer's loaded models show (with Unload); processes, automations and simulators are this computer's.
+
+**Saved docks.** A dock saved with Local models or Automations gets Running in the place of whichever came first, on if either was on and minimized only if every saved one was. A wall saved with an Automations window turns Running on, as it turned the Automations monitor on before.
+
+**Cost.** The monitor reads `processes:list` and the engine every 5 s, only while it is on screen and the window is visible; the CI runner list is pushed, not polled.

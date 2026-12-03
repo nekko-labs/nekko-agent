@@ -49,11 +49,10 @@ export const WALL_KINDS: readonly WallKind[] = ['chat', 'terminal', 'browser', '
 export type { WallLayout, WallLayoutMode, MonitorsDock, MonitorsSide, MonitorKey } from '@nekko-agent/shared';
 export { DEFAULT_WALL_LAYOUT, DEFAULT_MONITORS_DOCK };
 export const MONITORS: Array<{ key: MonitorKey; label: string; blurb: string }> = [
+  { key: 'running', label: 'Running', blurb: 'What Nekko is running and which chat started it' },
   { key: 'hardware', label: 'Hardware', blurb: 'Local resource monitors' },
-  { key: 'localModels', label: 'Local models', blurb: 'Models loaded on this machine and where they run' },
   { key: 'utilization', label: 'Utilization', blurb: 'Tokens and model usage' },
   { key: 'budget', label: 'Budget', blurb: 'Monthly spend against your advisory budget' },
-  { key: 'automations', label: 'Automations', blurb: 'Scheduled and running automations' },
 ];
 
 export type ComposerSide = 'top' | 'bottom';
@@ -597,10 +596,11 @@ function sanitize(node: unknown, reserve: (id: string) => void, dock: MonitorsDo
     reserve(n.id);
     return { id: n.id, dir: n.dir, children, sizes: sizes.map((s) => s / sum) };
   }
-  // An old wall's Automations window becomes the Automations monitor; its
-  // Insights window is dropped with the retired Insights monitor.
+  // An old wall's Automations window becomes the Running monitor (which took
+  // in the Automations monitor); its Insights window is dropped with the
+  // retired Insights monitor.
   if (n.kind === 'automations') {
-    dock.monitors.automations = true;
+    dock.monitors.running = true;
     return null;
   }
   if (n.kind === 'insights') return null;
@@ -635,10 +635,14 @@ export function sanitizeWallLayout(raw: unknown): WallLayout {
 export type WallArrangement = 'focus' | 'grid' | 'fixed';
 export const wallArrangement = (layout: WallLayout): WallArrangement => (layout.mode === 'grid' && layout.fixedGrid ? 'fixed' : layout.mode);
 
+/** The monitors Running replaced (2026-12-03, #4008): a saved dock's Local models or Automations becomes Running. */
+const RUNNING_REPLACED = ['localModels', 'automations'];
+
 /** Keep saved entries once, then append missing monitors so none are lost on migration. */
 export function normalizeMonitorOrder(raw: unknown): MonitorKey[] {
   const keys = MONITORS.map(p => p.key);
-  const saved = Array.isArray(raw) ? raw.filter((key): key is MonitorKey => keys.includes(key)) : [];
+  // Running takes the place of whichever monitor it replaced came first.
+  const saved = Array.isArray(raw) ? raw.map((key) => RUNNING_REPLACED.includes(key) ? 'running' : key).filter((key): key is MonitorKey => keys.includes(key)) : [];
   return [...new Set([...saved, ...keys])];
 }
 
@@ -676,6 +680,12 @@ export function sanitizeMonitorsDock(raw: unknown): MonitorsDock {
     if (typeof enabled[key] === 'boolean') out[key] = enabled[key];
     if (typeof savedMinimized[key] === 'boolean') minimized[key] = savedMinimized[key];
   }
+  // A dock saved before Running: on if either monitor it replaced was on, minimized if every saved one was.
+  const replaced = RUNNING_REPLACED.filter((key) => typeof enabled[key] === 'boolean');
+  if (typeof enabled.running !== 'boolean' && replaced.length) {
+    out.running = replaced.some((key) => enabled[key] === true);
+    minimized.running = replaced.every((key) => savedMinimized[key] === true);
+  }
   return {
     side: value.side === 'left' || value.side === 'top' || value.side === 'bottom' ? value.side : 'right',
     show: typeof value.show === 'boolean' ? value.show : true,
@@ -707,7 +717,7 @@ export function migrateGridState(saved: unknown): CommandWallState | null {
     : [];
   const root = tileTree(cells.map((c) => wallPane(c.kind, c.refId)));
   const dock = sanitizeMonitorsDock(undefined);
-  dock.monitors.automations = g.insights?.show !== false;
+  dock.monitors.running = g.insights?.show !== false;
   return {
     ...DEFAULT_WALL_STATE,
     layout: sanitizeWallLayout(undefined),

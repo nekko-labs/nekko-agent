@@ -17,6 +17,8 @@ A booted iOS simulator is re-parented to Apple's CoreSimulatorService the moment
 
 ## What is shown
 
+> Since 2026-12-03 the Simulators group lives in the **Running** monitor (and the Running section of the monitor chip's panel), not in Hardware: see [Running](running-monitor.md). Everything below about the group still holds.
+
 - **Hardware monitor: Simulators** (the Agent board's dock), and the same group in the **monitor chip's panel** on every other tab. Only while at least one simulator or emulator is booted. One row per device:
   - its name, with model and OS in the tooltip, and its CPU (summed over the device's processes, so it can pass 100%);
   - the chat that last used it ("used by iPad PanesTests, 2 min ago", which opens that chat), or "idle 9 days" when it is quiet (under 3% CPU) and no agent has touched it for 30 minutes or more; and how long it has been up;

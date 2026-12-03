@@ -11,10 +11,11 @@ describe('command wall settings schema', () => {
     expect(DEFAULT_MONITORS_DOCK.side).toBe('right');
     expect(DEFAULT_MONITORS_DOCK.show).toBe(true);
     expect(DEFAULT_MONITORS_DOCK.minimized).toEqual({
-      automations: false, utilization: false, budget: false, hardware: false, localModels: false,
+      running: false, utilization: false, budget: false, hardware: false,
     });
-    expect(DEFAULT_MONITORS_DOCK.monitorOrder?.[0]).toBe('hardware');
-    expect(DEFAULT_MONITORS_DOCK.monitorOrder?.[1]).toBe('localModels');
+    // Running (which took in Local models and Automations on 2026-12-03) leads, Hardware under it.
+    expect(DEFAULT_MONITORS_DOCK.monitorOrder?.[0]).toBe('running');
+    expect(DEFAULT_MONITORS_DOCK.monitorOrder?.[1]).toBe('hardware');
     expect(Object.keys(DEFAULT_MONITORS_DOCK.minimized)).toEqual(Object.keys(DEFAULT_MONITORS_DOCK.monitors));
     expect(Object.entries(DEFAULT_MONITORS_DOCK.monitors).filter(([, enabled]) => !enabled)).toEqual([]);
     // The Insights monitor retired on 2026-11-09.
