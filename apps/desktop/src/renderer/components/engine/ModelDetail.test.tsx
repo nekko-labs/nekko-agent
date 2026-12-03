@@ -34,4 +34,10 @@ describe('a repo with one release', () => {
     expect(releasesOf(quants)).toEqual([{ quants }]);
     expect(isInstalledBuild(local('elsewhere.gguf', 'Q8_0'), quants[1], false)).toBe(true);
   });
+
+  it('lists builds smallest first, those of unknown size last', () => {
+    const sized = (file: string, sizeBytes?: number): CatalogQuant => ({ label: file, file, sizeBytes });
+    const quants = [sized('Q4_K_M', 6.8e9), sized('unknown'), sized('IQ2_S', 3.7e9), sized('IQ3_M', 5.3e9), sized('Q2_K', 4.4e9)];
+    expect(releasesOf(quants)[0].quants.map((q) => q.file)).toEqual(['IQ2_S', 'Q2_K', 'IQ3_M', 'Q4_K_M', 'unknown']);
+  });
 });
