@@ -60,6 +60,18 @@ describe('the Engines block', () => {
     expect(none.map((r) => [r.action, r.primary])).toEqual([['install', false], ['install', false]]);
   });
 
+  it('offers flyx on an RTX machine: Install while missing, then Use and Uninstall', () => {
+    const llama = option('llama', 'llama.cpp', { runtime: 'llama', installed: true, version: 'b12532', source: 'managed', inUse: true });
+    const missing = chat([option('flyx', 'flyx', { labels: ['fastest'], runtime: 'flyx' }), llama]);
+    expect(missing[0]).toMatchObject({ id: 'flyx', runtime: 'flyx', action: 'install', primary: true, installed: false, removable: false });
+    const installed = chat([option('flyx', 'flyx', { labels: ['fastest'], runtime: 'flyx', installed: true, version: 'flyx 0.2.3', source: 'managed' }), llama]);
+    expect(installed[0]).toMatchObject({ action: 'use', primary: false, installed: true, removable: true, meta: 'flyx 0.2.3' });
+    // The row renders with its own Install button; the size comes from the install preview, never a number in the row.
+    const html = render([option('flyx', 'flyx', { runtime: 'flyx' }), llama]);
+    expect(html).toContain('data-engine="flyx"');
+    expect(html).toContain('Install');
+  });
+
   it("never removes an engine that is the person's own install", () => {
     const [llama] = chat([option('llama', 'llama.cpp', { runtime: 'llama', installed: true, version: 'b12000', source: 'external', inUse: true })]);
     expect(llama).toMatchObject({ removable: false, meta: 'b12000 · your own install' });

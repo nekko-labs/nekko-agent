@@ -175,24 +175,19 @@ impl Installs {
         if let Some(cached) = CACHE.get() {
             return *cached;
         }
-        let result = tokio::task::spawn_blocking(|| {
-            std::process::Command::new("nvidia-smi")
-                .args(CUDA_QUERY)
-                .output()
-                .ok()
-                .and_then(|o| {
-                    if o.status.success() {
-                        String::from_utf8(o.stdout).ok()
-                    } else {
-                        None
-                    }
-                })
-        })
-        .await
-        .ok()
-        .flatten();
+        // A failed reading is not kept: ask again next time.
+        let io = nekko_engine::install::SystemIo { client: reqwest::Client::new(), github_api: None };
+        let result = nekko_engine::install::InstallIo::run(
+            &io,
+            "nvidia-smi".into(),
+            CUDA_QUERY.iter().map(|s| s.to_string()).collect(),
+            5000,
+        )
+        .await;
         let capable = flyx_capable_from(result.as_deref());
-        CACHE.get_or_init(|| capable);
+        if capable.is_some() {
+            CACHE.get_or_init(|| capable);
+        }
         capable
     }
 

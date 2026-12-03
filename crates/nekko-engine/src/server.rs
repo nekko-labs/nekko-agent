@@ -592,6 +592,11 @@ impl ModelServer {
             Some(b) => Some(b),
             None => self.env.bin("diffusion").await,
         };
+        // flyx alone is an engine: a machine may run GGUFs on it without llama.cpp.
+        let bin = match bin {
+            Some(b) => Some(b),
+            None => self.env.bin("flyx").await,
+        };
         if bin.is_none() {
             return reply(false, "No engine is installed yet. Install one from the Models tab first.");
         }
@@ -822,7 +827,7 @@ impl ModelServer {
             return reply(false, format!("{id} is not in the library."));
         };
         let image = model.get("modality").and_then(Value::as_str) == Some("image");
-        let airllm = model.get("format").and_then(Value::as_str) == Some("safetensors");
+        let airllm = model.get("format").and_then(Value::as_str) == Some("safetensors") && !is_dspine(&model);
         // Neither MLX nor AirLLM reads a GGUF: none of llama.cpp's rules apply.
         let mlx = airllm || model.get("format").and_then(Value::as_str) == Some("mlx");
         let reject = |message: String| {
@@ -849,7 +854,7 @@ impl ModelServer {
             _ => return reject("Select a distinct LoRA adapter by its library ID.".into()),
         };
         let is_dflash2 = |m: &Value| m["format"] == "mlx" && m["modality"] == "draft";
-        if is_dflash2(&model) {
+        if is_dflash2(&model) || is_dspine(&model) {
             let message = unsupported_load_reason(&model).expect("draft models are not standalone");
             self.set_error(id, &message);
             return reply(false, message);
@@ -881,12 +886,33 @@ impl ModelServer {
             self.set_error(id, message);
             return reply(false, message);
         }
-        let prefer_flyx = !image && !mlx && !airllm && dflash2.is_none()
-            && self.env.preferred_gguf_runtime().await.as_deref() == Some("flyx")
-            && model
-                .get("architecture")
-                .and_then(Value::as_str)
-                .is_some_and(|a| FLYX_GGUF_ARCHES.contains(&a));
+        // flyx runs a GGUF when the person chose it as the chat engine or the
+        // load's run option names it, and only for the architectures it reads.
+        let run_option = run_option_combo(&params);
+        let wants_flyx = run_option.is_some_and(|c| c.engine == "flyx")
+            || self.env.preferred_gguf_runtime().await.as_deref() == Some("flyx");
+        let flyx_reads = model
+            .get("architecture")
+            .and_then(Value::as_str)
+            .is_some_and(|a| FLYX_GGUF_ARCHES.contains(&a));
+        if wants_flyx && !flyx_reads && !image && !mlx && !airllm {
+            self.say(format!(
+                "{id}: flyx does not read this GGUF architecture; loading on llama.cpp."
+            ));
+        }
+        let prefer_flyx = !image && !mlx && !airllm && dflash2.is_none() && wants_flyx && flyx_reads;
+        // A drafter goes on flyx only when the load asks for it: the run
+        // option's combo or an explicit draft model. Otherwise flyx runs its
+        // own default (the GGUF's MTP layer plus prompt lookup).
+        let flyx_drafter = if prefer_flyx && params["speculative"] != false {
+            let library = self.env.list_models().await;
+            match flyx_drafter(&model, run_option.map(|c| c.drafter), draft.as_ref(), &library) {
+                Ok(d) => d,
+                Err(e) => return reject(e),
+            }
+        } else {
+            None
+        };
         let engine = self
             .env
             .engine(if image {
@@ -1064,9 +1090,9 @@ impl ModelServer {
 
         // A draft model must be the same kind of file as its target.
         let mut draft_path = default_head.as_ref().map(|h| text(h.get("path")));
-        if let Some(draft_id) = draft_id {
+        if let Some(draft_id) = draft_id.filter(|_| !prefer_flyx) {
             match &draft {
-                Some(d) if (d.get("format").and_then(Value::as_str) == Some("mlx")) == mlx => {
+                Some(d) if !is_dspine(d) && (d.get("format").and_then(Value::as_str) == Some("mlx")) == mlx => {
                     draft_path = Some(text(d.get("path")));
                 }
                 _ => self.say(format!("Draft model {draft_id} is not usable with {id}; loading without it.")),
@@ -1132,31 +1158,7 @@ impl ModelServer {
         } else if mlx {
             Ok(mlx_args(&model, DAEMON_PORT, &params, draft_path.as_deref()))
         } else if prefer_flyx {
-            // DSpine is only attached when the user explicitly selected a DSpine
-            // drafter via draftModelId. Auto-attach was removed (item 1).
-            let drafter_args = if let Some(d) = draft.as_ref().filter(|d| {
-                d.get("modality").and_then(Value::as_str) == Some("draft")
-                    && d.get("format").and_then(Value::as_str) == Some("safetensors")
-                    && d.get("name")
-                        .and_then(Value::as_str)
-                        .is_some_and(|n| n.to_lowercase().contains("dspine"))
-            }) {
-                // Validate the DSpine drafter is compatible with this model's architecture.
-                let model_arch = model.get("architecture").and_then(Value::as_str).unwrap_or("");
-                // DSpine supports Qwen3.5/3.8 (qwen35), Qwen3 (qwen3), Qwen4Exp (qwen4exp).
-                // Not inkling2_loop (Inkling 2 uses its own draft path).
-                let dspine_targets: &[&str] = &["qwen35", "qwen3", "qwen4exp"];
-                if !dspine_targets.contains(&model_arch) {
-                    return reject(format!(
-                        "The selected DSpine drafter is not compatible with this model's architecture ({model_arch}). \
-                         DSpine supports Qwen3.5, Qwen3, and Qwen4Exp models."
-                    ));
-                }
-                Some(("dspine", text(d.get("path"))))
-            } else {
-                None
-            };
-            let drafter = drafter_args.as_ref().map(|(kind, path)| (*kind, path.as_str()));
+            let drafter = flyx_drafter.as_ref().map(|(kind, path)| (*kind, path.as_str()));
             Ok(flyx_args(&model, DAEMON_PORT, &params, drafter))
         } else {
             let flags = self.env.flags(bin.clone()).await;
@@ -1666,19 +1668,89 @@ impl ModelServer {
     }
 }
 
-/// Find a DSpine drafter by its library id. The drafter must have modality
-/// "draft" (detected by `is_dspine_config` during library scan) and a safetensors
-/// format. Used only when the user explicitly selects a drafter via draftModelId.
-#[allow(dead_code)]
-fn find_dspine_drafter_by_id(library: &[Value], id: &str) -> Option<Value> {
-    library
-        .iter()
-        .find(|m| {
-            m.get("id").and_then(Value::as_str) == Some(id)
-                && m.get("format").and_then(Value::as_str) == Some("safetensors")
-                && m.get("modality").and_then(Value::as_str) == Some("draft")
-        })
-        .cloned()
+/// A DSpine drafter folder: listed as a safetensors folder of `draft` modality.
+fn is_dspine(m: &Value) -> bool {
+    m.get("format").and_then(Value::as_str) == Some("safetensors")
+        && m.get("modality").and_then(Value::as_str) == Some("draft")
+}
+
+/// The catalog combo a load's `runOption` preset key names, if it is one.
+fn run_option_combo(params: &Value) -> Option<&'static crate::run_options::Combo> {
+    let id = params.get("runOption").and_then(Value::as_str)?;
+    crate::run_options::COMBOS.iter().find(|c| c.id == id)
+}
+
+/// A DSpine drafter is made for one target: a Qwen-family architecture with
+/// the block count the drafter was trained against (`num_target_layers`; a
+/// conversion that kept the MTP layer counts one more).
+fn dspine_fits(drafter: &Value, target: &Value) -> Result<(), String> {
+    let name = text(drafter.get("name"));
+    let arch = target.get("architecture").and_then(Value::as_str).unwrap_or("");
+    if !matches!(arch, "qwen35" | "qwen3" | "qwen4exp") {
+        return Err(format!("{name} is a DSpine drafter for Qwen models; this model's architecture is {arch:?}."));
+    }
+    let want = drafter.get("draftTargetLayers").and_then(Value::as_f64);
+    let layers = target.get("layers").and_then(Value::as_f64);
+    let (Some(want), Some(layers)) = (want, layers) else {
+        return Err(format!("Cannot confirm that {name} was made for {}.", text(target.get("name"))));
+    };
+    let mtp = target.get("mtpLayers").and_then(Value::as_f64).unwrap_or(0.0);
+    if layers != want && layers - mtp != want {
+        return Err(format!(
+            "{name} was made for a model with {want} blocks; {} has {layers}.",
+            text(target.get("name"))
+        ));
+    }
+    Ok(())
+}
+
+/// The drafter flyx is asked to attach: `(kind, path)`, or none for flyx's
+/// own default. `asked` is the run option's drafter; an explicit draft model
+/// names its own. A drafter that does not match the target is refused.
+fn flyx_drafter(
+    model: &Value,
+    asked: Option<&str>,
+    draft: Option<&Value>,
+    library: &[Value],
+) -> Result<Option<(&'static str, String)>, String> {
+    let kind = match (draft, asked) {
+        (Some(d), _) if is_dspine(d) => Some("dspine"),
+        (Some(d), _) if d.get("architecture").and_then(Value::as_str) == Some("dflash") => Some("dflash2"),
+        (Some(d), _) => {
+            return Err(format!("{} cannot be attached to flyx as a drafter.", text(d.get("name"))));
+        }
+        (None, Some(k @ ("dspine" | "dflash2"))) => Some(if k == "dspine" { "dspine" } else { "dflash2" }),
+        (None, _) => None,
+    };
+    let target = text(model.get("name"));
+    match kind {
+        Some("dspine") => {
+            let found = match draft {
+                Some(d) => Some(d),
+                None => library.iter().find(|m| is_dspine(m) && dspine_fits(m, model).is_ok()),
+            };
+            let Some(d) = found else {
+                return Err(format!(
+                    "No DSpine drafter in the library fits {target}. Download it from the model page, then load again."
+                ));
+            };
+            dspine_fits(d, model)?;
+            Ok(Some(("dspine", text(d.get("path")))))
+        }
+        Some(_) => {
+            if !crate::drafters::stock_dflash2_target(model) {
+                return Err(format!("The DFlash2 drafter is made for stock Qwen3.8-27B; {target} is not."));
+            }
+            let found = draft.or_else(|| library.iter().find(|m| crate::drafters::dflash2_head(m)));
+            let Some(d) = found else {
+                return Err(format!(
+                    "No DFlash2 drafter in the library for {target}. Download it from the model page, then load again."
+                ));
+            };
+            Ok(Some(("dflash2", text(d.get("path")))))
+        }
+        None => Ok(None),
+    }
 }
 
 #[cfg(test)]

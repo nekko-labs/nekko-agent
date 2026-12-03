@@ -615,7 +615,8 @@ export function unsupportedLoadReason(model: {
   if (model.format === 'mlx') {
     return model.mlxRunnable ? undefined : `${name} is an MLX model, which runs on Apple Silicon Macs only.`;
   }
-  if (model.format === 'safetensors') {
+  // A DSpine drafter folder is a safetensors folder of `draft` modality: never AirLLM's.
+  if (model.format === 'safetensors' && model.modality !== 'draft') {
     return model.airllmRunnable ? undefined
       : model.airllmNote ?? `${name} needs AirLLM, which runs on an NVIDIA GPU (Windows or Linux) or an Apple Silicon Mac.`;
   }
@@ -800,6 +801,8 @@ export interface LocalModel {
   layers?: number;
   /** Multi-token-prediction layers in the GGUF (`<arch>.nextn_predict_layers`), counted in `layers`. */
   mtpLayers?: number;
+  /** A DSpine drafter folder: the block count of the target it was made for. */
+  draftTargetLayers?: number;
   kvHeads?: number;
   headDim?: number;
   maxContext?: number;

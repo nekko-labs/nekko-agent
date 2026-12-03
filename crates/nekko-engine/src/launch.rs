@@ -719,7 +719,7 @@ pub fn unsupported_load_reason(model: &Value) -> Option<String> {
             "{name} contains dependent adapter weights. It requires a compatible base model and cannot run on its own."
         ));
     }
-    if str_of(model, "format") == Some("safetensors") {
+    if str_of(model, "format") == Some("safetensors") && str_of(model, "modality") != Some("draft") {
         return (!truthy(model, "airllmRunnable")).then(|| {
             model.get("airllmNote").filter(|n| n.is_string()).map(nekko_js::display).unwrap_or_else(|| {
                 format!("{name} needs AirLLM, which runs on an NVIDIA GPU (Windows or Linux) or an Apple Silicon Mac.")

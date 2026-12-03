@@ -81,6 +81,23 @@ impl Daemon for Processes {
     }
 }
 
+/// This machine as the Engines block and the load policy see it: platform,
+/// graphics cards, and whether they meet flyx's driver and compute floor.
+async fn engine_machine(installs: &Installs, gpu: Option<&Value>) -> nekko_engine::engines::Machine {
+    nekko_engine::engines::Machine {
+        platform: crate::installs::platform().into(),
+        arch: crate::installs::arch().into(),
+        gpus: gpu
+            .and_then(|g| g.get("devices"))
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|d| d.get("name").and_then(Value::as_str).map(str::to_string))
+            .collect(),
+        flyx_hw_ok: installs.flyx_hw_ok().await,
+    }
+}
+
 /// What the policy reads from the rest of the daemon.
 struct Surroundings {
     settings: Arc<crate::settings::Settings>,
@@ -181,12 +198,21 @@ impl Env for Surroundings {
     fn preferred_gguf_runtime(&self) -> nekko_engine::BoxFuture<Option<String>> {
         let installs = self.installs.clone();
         let settings = self.settings.clone();
+        let machine = self.machine.clone();
         Box::pin(async move {
-            let pref = engine_settings(&settings.store.get())
-                .get("chatEngine")
-                .and_then(Value::as_str)
-                .map(str::to_string)?;
-            if pref == "flyx" && installs.flyx_bin_path().is_some() { Some("flyx".into()) } else { None }
+            // The same answer the Engines block shows as "in use": the saved
+            // choice, else the fastest installed engine on this machine.
+            let gpu = machine.gpu_stats().await.map(|s| s.to_value());
+            let m = engine_machine(&installs, gpu.as_ref()).await;
+            let found = json!({
+                "llama": installs.detect("llama").await,
+                "mlx": installs.detect("mlx").await,
+                "flyx": installs.detect("flyx").await,
+            });
+            let chosen = engine_settings(&settings.store.get()).get("chatEngine").and_then(Value::as_str).map(str::to_string);
+            (nekko_engine::engines::in_use(&m, &found, chosen.as_deref()) == "flyx"
+                && installs.flyx_bin_path().is_some())
+            .then(|| "flyx".to_string())
         })
     }
     fn disk_free(&self, dir: &str) -> Option<f64> {
@@ -348,20 +374,7 @@ impl Server {
         let flyx = self.installs.detect("flyx").await;
         let settings = engine_settings(&self.library.settings());
         // The Engines block's rows: what this machine can run, and which is in use.
-        let flyx_hw_ok = self.installs.flyx_hw_ok().await;
-        let machine = nekko_engine::engines::Machine {
-            platform: crate::installs::platform().into(),
-            arch: crate::installs::arch().into(),
-            gpus: gpu
-                .as_ref()
-                .and_then(|g| g.get("devices"))
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(|d| d.get("name").and_then(Value::as_str).map(str::to_string))
-                .collect(),
-            flyx_hw_ok,
-        };
+        let machine = engine_machine(&self.installs, gpu.as_ref()).await;
         let engines = nekko_engine::engines::list(
             &machine,
             &json!({ "llama": install, "mlx": mlx, "airllm": airllm, "flyx": flyx }),

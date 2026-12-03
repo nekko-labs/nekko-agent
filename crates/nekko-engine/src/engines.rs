@@ -436,6 +436,24 @@ mod tests {
     }
 
     #[test]
+    fn flyx_is_in_use_once_installed_and_never_before() {
+        let rtx = machine("win32", "x64", &["NVIDIA GeForce RTX 5090"]);
+        let llama = json!({ "binPath": "/e/llama-server", "version": "b12751", "source": "managed" });
+        let flyx = json!({ "binPath": "/e/flyx/flyx.exe", "version": "flyx 0.2.3", "source": "managed" });
+        // Only llama.cpp installed: it is in use, and flyx is offered, not in use.
+        let only_llama = json!({ "llama": llama, "flyx": { "available": [{ "id": "0.2.3" }] } });
+        assert_eq!(in_use(&rtx, &only_llama, None), "llama");
+        let rows = list(&rtx, &only_llama, None);
+        assert_eq!(by_id(&rows, "flyx")["runtime"], "flyx");
+        assert!(by_id(&rows, "flyx").get("installed").is_none() && by_id(&rows, "flyx").get("inUse").is_none());
+        // Both installed, nothing chosen: the faster one is in use; choosing llama.cpp wins.
+        let both = json!({ "llama": llama, "flyx": flyx });
+        assert_eq!(in_use(&rtx, &both, None), "flyx");
+        assert_eq!(in_use(&rtx, &both, Some("llama")), "llama");
+        assert_eq!(by_id(&list(&rtx, &both, None), "flyx")["inUse"], true);
+    }
+
+    #[test]
     fn with_nothing_installed_the_fastest_installable_engine_is_the_one_to_get() {
         let none = json!({ "llama": { "available": [] }, "mlx": { "available": [] } });
         // On a Mac with nothing installed, llama.cpp is the fastest to get.

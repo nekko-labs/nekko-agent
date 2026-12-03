@@ -27,17 +27,24 @@ const NOT_BUILT = 'Not in this version of Nekko yet';
 const llama = { installed: true, version: 'b12532', source: 'managed' };
 /** Each machine's rows as the daemon lists them (usable engines fastest first); the first installed row is in use until one is chosen. */
 const MACHINES: Record<string, Row[]> = {
-  mac: [on('llama', { ...llama, labels: ['fastest'] }), on('mlx', { labels: ['stable'], installed: true, version: 'mlx-lm 0.31.3', source: 'managed' }), off('omlx', NOT_BUILT, 'planned'), off('basalt', 'NVIDIA RTX 50 series only'), on('airllm', { labels: ['stable'] }), off('flyx', 'NVIDIA RTX 30 series or newer'), off('squid5090', 'NVIDIA RTX 5090 only')],
-  'mac-no-mlx': [on('llama', { ...llama, labels: ['fastest'] }), on('mlx', { labels: ['stable'] }), off('omlx', NOT_BUILT, 'planned'), off('basalt', 'NVIDIA RTX 50 series only'), on('airllm', {}), off('flyx', 'NVIDIA RTX 30 series or newer'), off('squid5090', 'NVIDIA RTX 5090 only')],
-  linux5090: [on('llama', llama), on('flyx', { labels: ['fastest'] }), on('airllm', {}), off('omlx', 'macOS only'), off('basalt', NOT_BUILT, 'planned'), off('squid5090', NOT_BUILT, 'planned'), off('mlx', 'macOS only')],
-  windows5090: [on('llama', llama), on('flyx', { labels: ['fastest'] }), on('airllm', {}), off('basalt', NOT_BUILT, 'planned'), off('mlx', 'macOS only'), off('omlx', 'macOS only'), off('squid5090', 'Linux only')],
+  mac: [on('llama', { ...llama, labels: ['fastest'] }), on('mlx', { labels: ['stable'], installed: true, version: 'mlx-lm 0.31.3', source: 'managed' }), on('airllm'), off('omlx', NOT_BUILT, 'planned'), off('basalt', 'NVIDIA RTX 50 series only'), off('flyx', 'NVIDIA RTX 30 series or newer'), off('squid5090', 'NVIDIA RTX 5090 only')],
+  'mac-no-mlx': [on('llama', { ...llama, labels: ['fastest'] }), on('mlx', { labels: ['stable'] }), on('airllm'), off('omlx', NOT_BUILT, 'planned'), off('basalt', 'NVIDIA RTX 50 series only'), off('flyx', 'NVIDIA RTX 30 series or newer'), off('squid5090', 'NVIDIA RTX 5090 only')],
+  linux5090: [on('flyx', { labels: ['fastest'] }), on('llama', { ...llama, labels: ['stable'] }), on('airllm'), off('basalt', NOT_BUILT, 'planned'), off('squid5090', NOT_BUILT, 'planned'), off('mlx', 'macOS only'), off('omlx', 'macOS only')],
+  windows5090: [on('flyx', { labels: ['fastest'] }), on('llama', { ...llama, labels: ['stable'] }), on('airllm'), off('basalt', NOT_BUILT, 'planned'), off('mlx', 'macOS only'), off('omlx', 'macOS only'), off('squid5090', 'Linux only')],
+  // The same machine once flyx is installed: it is the fastest installed engine, so it is in use.
+  'windows5090-flyx': [on('flyx', { labels: ['fastest'], installed: true, version: 'flyx 0.2.3', source: 'managed' }), on('llama', { ...llama, labels: ['stable'] }), on('airllm'), off('basalt', NOT_BUILT, 'planned'), off('mlx', 'macOS only'), off('omlx', 'macOS only'), off('squid5090', 'Linux only')],
+  // An RTX 30 series card on an old driver.
+  windows3080: [on('llama', llama), on('airllm'), off('basalt', 'NVIDIA RTX 50 series only'), off('flyx', 'Requires NVIDIA driver 580 or newer'), off('mlx', 'macOS only'), off('omlx', 'macOS only'), off('squid5090', 'NVIDIA RTX 5090 only')],
   pc: [on('llama', llama), off('mlx', 'macOS only'), off('omlx', 'macOS only'), off('basalt', 'NVIDIA RTX 50 series only'), off('airllm', 'Windows, Linux or Apple Silicon only'), off('flyx', 'NVIDIA RTX 30 series or newer'), off('squid5090', 'NVIDIA RTX 5090 only')],
 };
 let machine = 'mac';
 let chosen: string | undefined;
 const saves: unknown[] = [];
+// The page as it is on main, before flyx: the same machines without that row, and llama.cpp alone has nothing to compare.
+let baseline = false;
 const engines = () => {
-  const rows = MACHINES[machine];
+  let rows = MACHINES[machine];
+  if (baseline) rows = rows.filter((r) => r.id !== 'flyx').map((r) => (r.id === 'llama' && /^(linux|windows)/.test(machine) ? { ...r, labels: undefined } : r));
   const picked = rows.find((r) => r.id === chosen && r.installed) ?? rows.find((r) => r.installed);
   return rows.map((r) => ({ ...r, inUse: r === picked || undefined }));
 };
@@ -60,7 +67,11 @@ const bridge = {
     memory: { kind: 'unified', budgetBytes: 48 * 1024 ** 3 },
   }),
   engineSettingsSave: async (patch: { chatEngine?: string }) => { saves.push(patch); if (patch.chatEngine) chosen = patch.chatEngine; return {}; },
-  engineInstallPreview: async (runtime: string) => ({ runtime, version: 'mlx-lm 0.31.3 (uv 0.12.21)', build, sizeBytes: 420 * 1024 ** 2, files: [] }),
+  // flyx is one 60 MB binary with no build to pick; the size comes from here, never from the row.
+  engineInstallPreview: async (runtime: string) => runtime === 'flyx'
+    ? { runtime, version: 'flyx 0.2.3', sizeBytes: 59_979_776, files: [] }
+    : runtime === 'airllm' ? { runtime, version: 'airllm 4.0.1', sizeBytes: 2.6 * 1024 ** 3, files: [] }
+    : { runtime, version: 'mlx-lm 0.31.3 (uv 0.12.21)', build, sizeBytes: 420 * 1024 ** 2, files: [] },
   engineModels: async () => [...models], engineDownloads: async () => [], engineCatalog: async () => [],
   voiceStatus: async () => ({ engine: 'apple', supported: false, apple: { supported: true, installed: true, installing: false, locale: 'en-US' }, whisper: { installed: false, installing: false, progress: 0 } }),
   decisionsCatalog: async () => [], decisionsModels: async () => [], listProviders: async () => [],
@@ -74,6 +85,7 @@ const mount = () => { useStore.setState((state) => ({ settings: { ...saved, them
 Object.assign(window, { fixture: {
   machine: (name: string) => { machine = name; chosen = undefined; mount(); },
   saves: () => saves,
+  baseline: (on: boolean) => { baseline = on; },
   // A fresh page in the current theme: a hidden window does not finish a theme's colour transitions.
   remount: () => mount(),
   theme: (theme: 'dark' | 'light') => { useStore.setState(state => ({ settings: { ...state.settings!, theme, themePreset: theme === 'dark' ? 'x-plum-dark' : 'x-plum-white' } })); useStore.getState().applyTheme(); },
