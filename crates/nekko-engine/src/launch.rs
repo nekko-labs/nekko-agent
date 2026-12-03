@@ -999,12 +999,7 @@ mod flyx_launch_tests {
 
     #[test]
     fn flyx_args_produces_correct_base_command() {
-        let args = flyx_args(
-            &model("/models/qwen3.gguf", "owner/qwen3/q4"),
-            "{port}",
-            &json!({}),
-            None,
-        );
+        let args = flyx_args(&model("/models/qwen3.gguf", "owner/qwen3/q4"), "{port}", &json!({}), None);
         assert_eq!(args[0], "serve");
         assert_eq!(args[1], "/models/qwen3.gguf");
         assert!(args.contains(&"--host".into()));

@@ -66,7 +66,12 @@ fn whole_on_gpu(model: &Value, params: &Value) -> bool {
 /// CUDA engine, for a stock target wholly on the GPU, when the load names no
 /// draft (an empty `draftModelId` is an explicit None), no adapter, and
 /// speculation is not off.
-pub fn default_draft<'a>(model: &Value, params: &Value, backend: Option<&str>, library: &'a [Value]) -> Option<&'a Value> {
+pub fn default_draft<'a>(
+    model: &Value,
+    params: &Value,
+    backend: Option<&str>,
+    library: &'a [Value],
+) -> Option<&'a Value> {
     let unnamed = params.get("draftModelId").is_none_or(Value::is_null);
     let adapter = params.get("adapterModelId").is_some_and(|a| nekko_js::truthy(Some(a)));
     (backend == Some("cuda")
