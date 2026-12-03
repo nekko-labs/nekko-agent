@@ -12,6 +12,7 @@ import { closedChatIds, emptyChatsToDelete, EMPTY_CHAT_SETTLE_MS } from './empty
 import { draftSessionIds } from './composerDrafts.js';
 import { ENGINE_PROVIDER_ID } from './components/engine/localModelShortcuts.js';
 import { putCachedSession } from './sessionCache.js';
+import { clearDraft, loadDraft } from './composerDrafts.js';
 import { autoDismisses, overflowToasts, TOAST_EXIT_MS, TOAST_MS } from './toastQueue.js';
 import { loadLayout, maxIdSeq, pruneLayout, saveLayout } from './workspacePersist.js';
 import {
@@ -35,6 +36,17 @@ import {
 } from './layout.js';
 
 export type { Direction, PaneKind, WbNode, WbPane } from './layout.js';
+
+/**
+ * A chat nothing has been sent in yet. Archiving one would keep nothing worth
+ * restoring, so it is offered Delete instead, and archiving it deletes it.
+ * Subagents, task and training chats start empty and fill on their own, so
+ * they stay archivable.
+ */
+export function isDraftChat(sessions: SessionSummary[], sessionId: string): boolean {
+  const s = sessions.find((x) => x.id === sessionId);
+  return !!s && s.messageCount === 0 && !s.archivedAt && !s.parentSessionId && !s.taskId && !s.trainingRunId;
+}
 
 export type View = 'command' | 'artifacts' | 'models' | 'modelserver' | 'connectors' | 'memory' | 'settings' | 'design' | 'skills' | 'training' | 'workflows';
 
@@ -417,8 +429,13 @@ interface UiState {
    * until the retention window runs out. A terminal workspace just closes.
    */
   archiveWorkspace: (id: string) => Promise<void>;
-  /** Archive one chat by id (and close any workspace showing it). */
+  /** Archive one chat by id (and close any workspace showing it). A draft chat is deleted instead. */
   archiveChat: (sessionId: string) => Promise<void>;
+  /**
+   * Delete a draft chat: without asking when its composer is empty too, since
+   * nothing is lost, and with the usual confirmation when unsent text is waiting.
+   */
+  discardDraftChat: (sessionId: string) => Promise<void>;
   /**
    * Archive agents idle past Settings → Archive idle agents after (default
    * a month). Returns how many it archived. Quiet: one toast for the batch.
@@ -430,8 +447,8 @@ interface UiState {
    * draft, or is running. Returns how many it deleted.
    */
   sweepEmptyChats: (opts?: { only?: ReadonlySet<string>; staleOnly?: boolean }) => Promise<number>;
-  /** Bring an archived chat back to the workspace list and open it. */
-  restoreChat: (sessionId: string) => Promise<void>;
+  /** Bring an archived chat back to the workspace list and, unless `open` is false (a batch restore), open it. */
+  restoreChat: (sessionId: string, open?: boolean) => Promise<void>;
   /** Delete an archived chat for good. */
   deleteChatForever: (sessionId: string, confirmed?: boolean) => Promise<void>;
   /**
@@ -1425,6 +1442,7 @@ export const useStore = create<UiState>((set, get) => ({
   },
 
   archiveChat: async (sessionId) => {
+    if (isDraftChat(get().sessions, sessionId)) return get().discardDraftChat(sessionId);
     try {
       // Stop a run first: an archived chat is read-only, and a turn still
       // writing to it would contradict that.
@@ -1462,6 +1480,13 @@ export const useStore = create<UiState>((set, get) => ({
       get().pushToast('error', `Could not archive the chat: ${(e as Error).message}`);
     }
     await get().refreshSessions();
+  },
+
+  discardDraftChat: async (sessionId) => {
+    const typed = loadDraft(sessionId);
+    const unsent = !!typed && (!!typed.text.trim() || typed.images.length > 0 || typed.videos.length > 0 || typed.paths.length > 0);
+    await get().deleteChatForever(sessionId, !unsent);
+    if (!get().sessions.some((s) => s.id === sessionId)) clearDraft(sessionId);
   },
 
   autoArchiveIdle: async (now = Date.now()) => {
@@ -1541,7 +1566,7 @@ export const useStore = create<UiState>((set, get) => ({
     // archiveChat closes the whole anchored workspace only after saving.
   },
 
-  restoreChat: async (sessionId) => {
+  restoreChat: async (sessionId, open = true) => {
     try {
       await window.nekko.setSessionOptions(sessionId, { archivedAt: null });
     } catch (e) {
@@ -1549,7 +1574,7 @@ export const useStore = create<UiState>((set, get) => ({
       return;
     }
     await get().refreshSessions();
-    get().openChatPane(sessionId);
+    if (open) get().openChatPane(sessionId);
   },
 
   deleteChatForever: async (sessionId, confirmed = false) => {

@@ -73,11 +73,21 @@ fn split_args(args: &str) -> Vec<String> {
 const TRUSTED_ASSOCIATIONS: &[&str] = &["OWNER", "MEMBER", "COLLABORATOR"];
 
 /// The pull request a run was started for, from its event: `Some(number)`
-/// for a GitHub or git PR event that names one.
+/// for a GitHub or git PR event that names one, or an `@nekko-agent` request
+/// made on a PR from a branch of the same repo (`github_mention` with `is_pr`, not `is_fork`).
 pub fn pr_number(event: Option<&Value>) -> Option<String> {
     let e = event?;
     let kind = e.get("event").and_then(Value::as_str).unwrap_or("");
-    if !matches!(kind, "pr_opened" | "pr_updated") {
+    let on_pr = match kind {
+        "pr_opened" | "pr_updated" => true,
+        // Never a fork: its code is not checked out for a request (decision 0140).
+        "github_mention" => {
+            e.pointer("/payload/is_pr") == Some(&Value::Bool(true))
+                && e.pointer("/payload/is_fork") == Some(&Value::Bool(false))
+        }
+        _ => false,
+    };
+    if !on_pr {
         return None;
     }
     let n = e.pointer("/payload/number").or_else(|| e.get("number"))?;
@@ -91,10 +101,19 @@ pub fn pr_number(event: Option<&Value>) -> Option<String> {
 
 /// A PR is trusted when its head is in the same repo and its author can
 /// push to it (`OWNER`, `MEMBER`, `COLLABORATOR`). Anything missing is untrusted.
+///
+/// On an `@nekko-agent` request the payload's `author_association` is the
+/// commenter's; the PR's author is `pr_author_association`, and that is
+/// whose code would run.
 pub fn pr_trusted(event: &Value) -> bool {
     let p = event.get("payload").unwrap_or(&Value::Null);
     let same_repo = p.get("is_fork") == Some(&Value::Bool(false));
-    let assoc = p.get("author_association").and_then(Value::as_str).unwrap_or("");
+    let key = if event.get("event").and_then(Value::as_str) == Some("github_mention") {
+        "pr_author_association"
+    } else {
+        "author_association"
+    };
+    let assoc = p.get(key).and_then(Value::as_str).unwrap_or("");
     same_repo && TRUSTED_ASSOCIATIONS.contains(&assoc)
 }
 
@@ -134,5 +153,23 @@ mod tests {
         assert_eq!(pr_number(Some(&pr(json!("OWNER"), json!(false)))), Some("7".into()));
         assert_eq!(pr_number(Some(&json!({ "event": "push", "payload": { "number": 7 } }))), None);
         assert_eq!(pr_number(Some(&json!({ "event": "pr_opened", "payload": { "number": "7; rm" } }))), None);
+    }
+
+    #[test]
+    fn a_request_on_a_pr_checks_it_out_and_trusts_the_pr_author_not_the_commenter() {
+        let m = |is_pr: bool, pr_assoc: &str, fork: bool| {
+            json!({ "event": "github_mention", "payload": {
+            "number": 7, "is_pr": is_pr, "author_association": "OWNER", "pr_author_association": pr_assoc, "is_fork": fork } })
+        };
+        assert_eq!(pr_number(Some(&m(true, "MEMBER", false))), Some("7".into()));
+        assert_eq!(pr_number(Some(&m(false, "MEMBER", false))), None);
+        assert_eq!(pr_number(Some(&m(true, "MEMBER", true))), None);
+        assert!(pr_trusted(&m(true, "MEMBER", false)));
+        assert!(!pr_trusted(&m(true, "CONTRIBUTOR", false)));
+        assert!(!pr_trusted(&m(true, "MEMBER", true)));
+        // A failed PR lookup leaves no PR author: untrusted.
+        assert!(!pr_trusted(
+            &json!({ "event": "github_mention", "payload": { "number": 7, "is_pr": true, "author_association": "OWNER", "is_fork": true } })
+        ));
     }
 }

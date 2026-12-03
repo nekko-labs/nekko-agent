@@ -13,7 +13,11 @@ const state: Record<string, unknown> = {
   computers: [] as unknown[],
   computerCatalogs: {},
 };
-vi.mock('../store.js', () => ({ useStore: (pick: (s: typeof state) => unknown) => pick(state) }));
+vi.mock('../store.js', () => ({
+  useStore: (pick: (s: typeof state) => unknown) => pick(state),
+  // store-archive.test covers the full rule; here a chat with nothing sent is a draft.
+  isDraftChat: (sessions: SessionSummary[], id: string) => sessions.some((s) => s.id === id && s.messageCount === 0),
+}));
 const gitStatus: { current: unknown } = { current: null };
 vi.mock('../useGitStatus.js', () => ({ useGitStatus: () => gitStatus.current }));
 const compaction = vi.hoisted(() => ({ active: false }));
@@ -64,6 +68,14 @@ describe('workspace card archive control', () => {
     expect(action).toContain('data-gf-icon="archive"');
     expect(action).not.toContain('M18 6 6 18M6 6l12 12');
     expect(action).not.toContain('M20 6 9 17l-5-5');
+  });
+
+  it('offers a draft chat Delete with the trash glyph instead of Archive', () => {
+    const html = card('idle', { ...session, messageCount: 0, exchangeCount: 0 } as SessionSummary);
+    expect(html).not.toContain('aria-label="Archive Chat"');
+    const action = html.match(/<button[^>]*aria-label="Delete Chat"[^]*?<\/button>/)?.[0] ?? '';
+    expect(action).toContain('title="Delete draft"');
+    expect(action).not.toContain('data-gf-icon="archive"');
   });
 
   it('keeps the last-reply time for done and idle cards, not working ones', () => {

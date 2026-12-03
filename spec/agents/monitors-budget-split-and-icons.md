@@ -29,4 +29,9 @@ User intent (Philip): the icons on the monitor headers should have the colour an
 
 ## Utilization provider logos `[implemented; unit-tested; renderer-verified in an isolated fixture]`
 
-- Each provider row leads with its logo tile (`ProviderMark`, the same mark and colour the Models page uses), scaled to 20px. A custom endpoint without a logo keeps the generic mark.
+- Each provider row leads with the provider's own logo at 16px, drawn in the text colour with no brand-coloured tile behind it (`ProviderMark inline`, the same logo the Models page uses). A custom endpoint without a logo shows just its name.
+- User intent (Philip, 2026-12-02): "let's have these icons be the actual provider icons without the colored background square."
+
+### Compact subscription labels (#3929)
+
+Implemented in the shared renderer: shorten the subscription billing descriptor to `(sub)` in Utilization, for example `Claude (sub) · personal`. Keep account names and email suffixes intact; do not rename saved providers or change quota, sign-in, or network behavior. Native mobile is outside this change.

@@ -172,13 +172,14 @@ The previous lavender site is kept at tag `website-lavender-original`.
 
 ## Dusk, state words and status badges (2026-11-09)
 
-`[implemented in the shared desktop/Local Web UI renderer, #2400]`
+`[implemented in the shared desktop/Local Web UI renderer, #2400; iPhone and Android in source, #2405, CI-built, emulator/simulator captures in the PR, not checked on a device]`
 
-- **Dusk** replaces the cool black (`#0C0C11`) as the dark neutrals of the base Dark look and of Dark Nekko and Dark Indigo: a hint of blue in panels and lines, almost none in the page. The iPhone and Android theme catalogs (written from `packages/shared/src/themes.ts`) carry Dusk for Dark Nekko and Dark Indigo; their base Dark look keeps its own palette until the phone follow-up.
+- **Dusk** replaces the cool black (`#0C0C11`) as the dark neutrals of the base Dark look and of Dark Nekko and Dark Indigo: a hint of blue in panels and lines, almost none in the page. The iPhone and Android theme catalogs (written from `packages/shared/src/themes.ts`) carry Dusk for Dark Nekko and Dark Indigo, and since #2405 the phones' own base Dark palette (`Palette.make` on iPhone, `DarkPalette` on Android) is Dusk too: page `#0B0C14`, panel `#14151F`, raised `#1D1F2C`, line `#252735`, ink `#EAEAF4`, soft `#A3A4B6`, faint `#87899B`. The phone widgets' dark colours follow.
 - **Cold start** (2026-11-12): the desktop window background, title-bar buttons, dark `theme-color`, splash and skeleton fallbacks also start on Dusk (`#0B0C14`, symbols `#A3A4B6`), so Dark Nekko no longer opens on a frame of the old black.
 - **State words**: each state colour has a `-text` value for words, because the base hues fall under 4.5:1 as text on light surfaces. Light: success `#226F49`, warning `#8A5A0C`, danger `#B23A2D`, attention `#A84C0A`, info `#1F6680`. Dark: the base hues, except danger `#EF6A5D`.
 - **Working is green**: `--running` is the success green (the working rocket); `--highlight` (best so far) is the warning amber. The blue running colour and the third amber are retired.
 - **Status badges** on Nekko (agent windows) use the state tokens: working and done success, needs you attention, error danger, watching neutral. They previously used the iPhone's system tints, including a blue for watching.
+- **Phones (#2405)**: the iPhone and Android palettes carry the same state values. Because the phones use one colour per state for both glyphs and words, each state takes its `-text` value; they add `attention` (needs you, the question mark and its row tint), `info` (Petrol, `#1F6680` / `#6BB8D4`: connecting, pending checks, "To review", low risk, which used the retired blue running colour) and `neutral` (`#8A8F98`, watching). The working dots are success green. The iPhone Live Activity, CarPlay and watch glyphs (`BrandColor`, `LiveStatusGlyph`) use the Dusk state values with watching neutral; the Android chat list's status glyphs match. Android's lock-screen card is a system notification with no per-state tint, so it has nothing to change.
 - Light Nekko and Light Indigo keep their faint ink: it sits over the plum selection gradient, where a lighter value falls under 4.5:1.
 
 ## Rules

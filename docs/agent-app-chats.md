@@ -24,9 +24,9 @@ Nekko does not install, update or sign in to any of these. Install the app the w
 
 ## Start a chat
 
-1. Open the chat's model picker. Installed apps are listed under **Agent apps**.
-2. Choose one. The chat now runs on that app, and the picker's chip shows its name.
-3. Send a message. The app's replies, tool calls and plan appear in the transcript and plan sheet.
+The model picker lists models only, so it no longer offers agent apps, and a new chat cannot be moved onto one for now. To use an app today, open it from its row on **Models > Agent apps** with **Open in terminal**.
+
+A chat that already runs on an app keeps running on it, and the picker's chip shows the app's name. Send a message and the app's replies, tool calls and plan appear in the transcript and plan sheet.
 
 Stop cancels the turn and keeps what the app had written. The app stays running between messages and ends after 15 idle minutes. The chat remembers the app's session, so a later message continues it when the app can bring the session back; otherwise it starts a new one.
 

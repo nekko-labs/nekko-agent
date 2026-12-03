@@ -271,7 +271,10 @@ export const IpcChannels = {
   workspaceFiles: 'workspace:files',
   workspaceGitStatus: 'workspace:gitStatus',
   workspaceIcon: 'workspace:icon',
+  workspaceProjectKey: 'workspace:projectKey',
   workspaceChatProject: 'workspace:chatProject',
+  workspacePreviewProjectIconPublish: 'workspace:previewProjectIconPublish',
+  workspacePublishProjectIcon: 'workspace:publishProjectIcon',
   sandboxConfigure: 'sandbox:configure',
   sandboxStatus: 'sandbox:status',
   sandboxCleanup: 'sandbox:cleanup',
@@ -554,9 +557,13 @@ export const IpcChannels = {
   cloudCancelOAuth: 'cloud:cancelOAuth',
   cloudSignOut: 'cloud:signOut',
   cloudDeleteAccount: 'cloud:deleteAccount',
+  cloudProjectIcons: 'cloud:projectIcons',
+  cloudSetProjectIcon: 'cloud:setProjectIcon',
   cloudBillingPlans: 'cloud:billingPlans',
   cloudBillingCheckout: 'cloud:billingCheckout',
   cloudBillingPortal: 'cloud:billingPortal',
+  cloudReferral: 'cloud:referral',
+  cloudReferralAttribute: 'cloud:referralAttribute',
   cloudTeamFeatures: 'cloud:teamFeatures',
   cloudSetTeamFeature: 'cloud:setTeamFeature',
   syncTurnOn: 'sync:turnOn',
@@ -566,6 +573,8 @@ export const IpcChannels = {
   syncApprove: 'sync:approve',
   syncRevoke: 'sync:revoke',
   syncNow: 'sync:now',
+  chatGroupsList: 'chatGroups:list',
+  chatGroupsChange: 'chatGroups:change',
   syncSetEnabled: 'sync:setEnabled',
   syncSetKind: 'sync:setKind',
   syncDeleteAll: 'sync:deleteAll',
@@ -661,6 +670,13 @@ export const IpcEvents = {
  * host event, so not in `IpcEvents`.
  */
 export const AGENT_REPLAY = 'agent:replay';
+/**
+ * The engine dropped events this socket had not read yet (it fell a whole hub
+ * ring behind). The engine follows it with the running turns of the socket's
+ * chats again (`agent:replay`); a turn that ended in the gap has no replay, so
+ * the client asks `chat:running` and ends it (#2269).
+ */
+export const ENGINE_LAGGED = 'daemon:lagged';
 
 /** A running turn's events so far: text and reasoning deltas joined, oldest dropped past 4 MB. */
 export interface AgentReplay {
@@ -694,6 +710,9 @@ export type AuditEvent = { at: number; turnId?: string } & (
   | { type: 'redactions'; counts: Record<string, number> }
 );
 
+export type ChatGroupDefinition = { id: string; name?: string; color: string | number };
+export type ChatGroupChange = { import?: ChatGroupDefinition[]; upsert?: ChatGroupDefinition[]; remove?: string[] };
+
 export interface NekkoApi {
   /** Nekko Cloud sign-in and end-to-end encrypted sync (crates/nekko-cloud). */
   cloudStatus(): Promise<import('./cloud.js').CloudStatus>;
@@ -704,11 +723,17 @@ export interface NekkoApi {
   cloudCancelOAuth(): Promise<import('./cloud.js').CloudStatus>;
   cloudSignOut(): Promise<import('./cloud.js').CloudStatus>;
   /** Erase the Nekko Cloud account (`DELETE /v1/account`), then forget it on this device. */
+  getPersonalProjectIcons(): Promise<import('./cloud.js').PersonalProjectIcons | null>;
+  setPersonalProjectIcon(accountId: string, projectKey: string, pngDataUrl: string | null): Promise<import('./cloud.js').PersonalProjectIcons>;
   cloudDeleteAccount(): Promise<import('./cloud.js').CloudStatus>;
   /** Plans on sale (#2724); refused unless billing is on for this account. */
   cloudBillingPlans(): Promise<{ plans: import('./cloud.js').BillingPlan[] }>;
-  /** A Stripe Checkout page for `plan`, to open in the browser. */
-  cloudBillingCheckout(plan: 'pro'): Promise<{ url: string }>;
+  /** A Stripe Checkout page for `plan`, to open in the browser; `code` is an offer code from a discount link, `interval` defaults to month. */
+  cloudBillingCheckout(plan: 'pro', code?: string, interval?: 'month' | 'year'): Promise<import('./cloud.js').BillingCheckout>;
+  /** Invite friends: this account's referral link and what it earned; refused unless billing is on. */
+  cloudReferral(): Promise<import('./cloud.js').ReferralInfo>;
+  /** Attribute this account to the friend whose invite link it came from (a saved `r-` code). */
+  cloudReferralAttribute(code: string): Promise<{ result: string }>;
   /** Stripe's Customer Portal for this account, to open in the browser. */
   cloudBillingPortal(): Promise<{ url: string }>;
   /** Nekko team accounts only (decision 0092): each unreleased feature's switch. */
@@ -740,6 +765,8 @@ export interface NekkoApi {
   syncApprove(deviceId: string, joinCode: string): Promise<import('./cloud.js').CloudStatus>;
   syncRevoke(deviceId: string): Promise<import('./cloud.js').CloudStatus>;
   syncNow(): Promise<import('./cloud.js').CloudStatus>;
+  chatGroupsList(): Promise<ChatGroupDefinition[]>;
+  chatGroupsChange(change: ChatGroupChange): Promise<ChatGroupDefinition[]>;
   syncSetEnabled(on: boolean): Promise<import('./cloud.js').CloudStatus>;
   /** Turn one kind of record (Chats, Library) on or off for this computer's sync (#3089). */
   syncSetKind(kind: import('./cloud.js').SyncKind, on: boolean): Promise<import('./cloud.js').CloudStatus>;
@@ -776,7 +803,7 @@ export interface NekkoApi {
   voiceTranscribe(wav: number[]): Promise<string>;
   voicePermission(action?: 'status' | 'request' | 'settings'): Promise<import('./voice.js').VoicePermission>;
   getSettings(): Promise<AppSettings>;
-  updateSettings(patch: Partial<AppSettings>): Promise<AppSettings>;
+  updateSettings(patch: Partial<AppSettings>, expectedPrompts?: NonNullable<AppSettings['prompts']>): Promise<AppSettings>;
 
   listProviders(): Promise<ProviderConfig[]>;
   saveProvider(p: ProviderConfig): Promise<ProviderConfig[]>;
@@ -1218,7 +1245,10 @@ export interface NekkoApi {
   getGitStatus(id: string, force?: boolean): Promise<import('./workspace.js').GitStatus>;
   /** A saved folder's own icon, read from the repo (`ICON_FILES` in crates/nekko-workspace/src/icon.rs), or null. */
   getWorkspaceIcon(id: string): Promise<import('./workspace.js').WorkspaceIcon | null>;
+  getWorkspaceProjectKey(id: string): Promise<string | null>;
   getChatProject(id: string): Promise<import('./workspace.js').ChatProject | null>;
+  previewProjectIconPublish(request: import('./workspace.js').ProjectIconPublishRequest): Promise<import('./workspace.js').ProjectIconPublishPreview>;
+  publishProjectIcon(request: import('./workspace.js').ProjectIconPublishRequest, confirmation: string): Promise<import('./workspace.js').ProjectIconPublication>;
   /** Every chat's isolated worktree across the configured projects, including deleted chats'. */
   listChatWorktrees(): Promise<import('./workspace.js').ChatWorktreeInfo[]>;
   /**
@@ -1672,6 +1702,8 @@ export interface NekkoApi {
   subscribeAgentEvents?(sessionIds: string[] | null): void;
   /** A running turn's events so far, for a chat just added to `subscribeAgentEvents`. */
   onAgentReplay?(cb: (r: AgentReplay) => void): () => void;
+  /** The engine dropped events this window had not read yet (`ENGINE_LAGGED`). */
+  onEngineLagged?(cb: () => void): () => void;
   onOAuthStatus(cb: (s: OAuthStatus) => void): () => void;
   onIndexProgress(cb: (s: IndexStatus) => void): () => void;
   onUpdateEvent(cb: (u: UpdateInfo) => void): () => void;

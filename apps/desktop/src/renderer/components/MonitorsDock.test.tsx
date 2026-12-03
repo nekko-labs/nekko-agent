@@ -1,4 +1,5 @@
 import React from 'react';
+import type { ProviderConfig } from '@nekko-agent/shared';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_WALL_STATE } from '../commandWall.js';
@@ -118,6 +119,21 @@ describe('wall dock presentation', () => {
       // A plan signed in before emails were recorded keeps the bare label.
       expect(html.match(/data-account-email/g)).toHaveLength(2);
     } finally { emails.byToken = {}; }
+  });
+  it('shortens subscription descriptors only in Utilization, keeping account names intact', () => {
+    const state = { ...DEFAULT_WALL_STATE, dock: { ...DEFAULT_WALL_STATE.dock, monitors: { automations: false, utilization: true, budget: false, hardware: false, localModels: false } } };
+    const providers: ProviderConfig[] = [
+      { id: 'claude', kind: 'claude-code', label: 'Claude subscription · personal subscription', baseUrl: '', enabled: true },
+      { id: 'chatgpt', kind: 'chatgpt', auth: 'subscription', label: 'ChatGPT (Subscription)', baseUrl: '', enabled: true },
+      { id: 'custom', kind: 'chatgpt', auth: 'subscription', label: 'ChatGPT · Client subscription', baseUrl: '', enabled: true },
+      { id: 'api', kind: 'openai', auth: 'apikey', label: 'OpenAI · Client subscription', baseUrl: '', enabled: true },
+    ];
+    const html = renderToStaticMarkup(<MonitorsDock state={state} setState={vi.fn()} tasks={[]} running={new Set()} now={0} sessions={[]} providers={providers} usage={null} onOpenChat={vi.fn()} onOpenModels={vi.fn()} />);
+    expect(html).toContain('>Claude (sub) · personal subscription</strong>');
+    expect(html).toContain('>ChatGPT (sub)</strong>');
+    expect(html).toContain('>ChatGPT · Client subscription</strong>');
+    expect(html).toContain('>OpenAI · Client subscription</strong>');
+    expect(providers[0].label).toBe('Claude subscription · personal subscription');
   });
   it('tells a Claude plan card from an older build to use an API key, with no sign-in', () => {
     quota.byToken = {};
@@ -246,9 +262,11 @@ describe('wall dock presentation', () => {
       { id: 'or', kind: 'openrouter' as const, label: 'OpenRouter', baseUrl: '', enabled: true },
     ];
     const html = renderToStaticMarkup(<MonitorsDock state={state} setState={vi.fn()} tasks={[]} running={new Set()} now={0} sessions={[]} providers={providers} usage={null} onOpenChat={vi.fn()} onOpenModels={vi.fn()} />);
-    expect(html).toContain('<div class="monitors-dock__provider-head"><span class="provider-mark provider-mark-tile"');
-    expect(html).toContain('src="./providers/openai.svg"');
-    expect(html).toContain('src="./providers/openrouter.svg"');
+    // The bare logo, not a brand-coloured tile.
+    expect(html).toContain('<div class="monitors-dock__provider-head"><span class="provider-mark-inline"');
+    expect(html).not.toContain('provider-mark-tile');
+    expect(html).toContain('data-provider-mark="openai"');
+    expect(html).toContain('data-provider-mark="openrouter"');
   });
 });
 

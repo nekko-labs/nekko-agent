@@ -23,7 +23,7 @@
     });
   }
 
-  /** "$12 a month" from Stripe's amount in the currency's smallest unit (cents, whole yen). */
+  /** "<amount> a month" from Stripe's amount in the currency's smallest unit (cents, whole yen). */
   function price(p) {
     var currency = String(p.currency).toUpperCase();
     var digits = new Intl.NumberFormat('en', { style: 'currency', currency: currency }).resolvedOptions().maximumFractionDigits;
@@ -105,6 +105,29 @@
     host.innerHTML = '<div class="pr-table-head"><span></span><span>Free</span><span class="pr-col-hl">Pro</span><span>Enterprise</span></div>' + rows;
   }
 
+  /**
+   * The offer remembered from a discount link (/go/<code>, offers.js), shown in
+   * [data-offer] with a way to forget it. The words come from the Cloud API for
+   * a code that is valid right now; for anything else (ended, unknown, billing
+   * off, offline) nothing is shown and the page is the ordinary one.
+   */
+  function showOffer(doc, win, fetchImpl) {
+    var host = doc.querySelector('[data-offer]');
+    var offers = win && win.NekkoOffers;
+    if (!host || !offers) return Promise.resolve(null);
+    var storage;
+    try { storage = win.localStorage; } catch (_) { return Promise.resolve(null); }
+    var code = offers.read(storage, new Date());
+    if (!code) return Promise.resolve(null);
+    return offers.check(fetchImpl, code).then(function (offer) {
+      if (!offer) { offers.clear(storage); return null; }
+      host.innerHTML = '<span>' + esc(offer.title + (offer.detail ? ': ' + offer.detail : '') + '.') + '</span> <button type="button" class="pr-forget">' + esc(t('Forget this code')) + '</button>';
+      host.hidden = false;
+      host.querySelector('button').addEventListener('click', function () { offers.clear(storage); host.hidden = true; });
+      return offer;
+    });
+  }
+
   /** Wire up the Show/Hide toggle for the comparison table. */
   function wireToggle(doc) {
     var btn = doc.querySelector('#pr-toggle');
@@ -148,6 +171,8 @@
         if (priceEl) priceEl.textContent = proPrice;
       }
 
+      if (typeof window !== 'undefined') showOffer(doc, window, fetchImpl);
+
       // Hide the "not on sale yet" banner once billing is on.
       if (p) {
         var notYetEl = doc.querySelector('[data-not-yet]');
@@ -158,7 +183,7 @@
     });
   }
 
-  window.NekkoPricing = { price: price, pro: pro, load: load, renderTiers: renderTiers, renderTable: renderTable };
+  window.NekkoPricing = { price: price, pro: pro, load: load, showOffer: showOffer, renderTiers: renderTiers, renderTable: renderTable };
   if (typeof document !== 'undefined' && document.querySelector('[data-pricing-tiers]')) {
     wireToggle(document);
     load(document, window.fetch.bind(window));

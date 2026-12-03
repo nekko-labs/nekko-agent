@@ -53,9 +53,11 @@ describe('live card', () => {
     expect(html).not.toContain('Background');
   });
 
-  it('shows the command text', () => {
-    const html = renderToStaticMarkup(<ToolShellCard call={call('c1', 'Bash', 'git status')} live />);
-    expect(html).toContain('git status');
+  it('keeps the entire command in a keyboard-accessible preview', () => {
+    const command = Array.from({ length: 12 }, (_, i) => `echo ${i}`).join('\n');
+    const html = renderToStaticMarkup(<ToolShellCard call={call('c1', 'Bash', command)} live />);
+    expect(html).toContain('tabindex="0" role="region" aria-label="Shell command"');
+    expect(html).toContain(command);
   });
 
   it('does not show static output pre block while running', () => {
@@ -149,9 +151,10 @@ describe('live terminal rows', () => {
     expect(liveTerminalRows('one\r\ntwo\r\nthree\r\n')).toEqual({ rows: 4, padded: false });
   });
 
-  it('stops growing at eleven rows', () => {
+  it('stops growing at five rows, with or without a trailing newline', () => {
     const long = Array.from({ length: 40 }, (_, i) => `line ${i}`).join('\n');
-    expect(liveTerminalRows(long).rows).toBe(11);
+    expect(liveTerminalRows(long).rows).toBe(5);
+    expect(liveTerminalRows(`${long}\n`).rows).toBe(5);
   });
 
   it('renders a running card with no output at no height', () => {

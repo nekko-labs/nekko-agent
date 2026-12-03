@@ -182,6 +182,9 @@ private fun CloudSignedIn(cloud: CloudSync, v: CloudSync.View) {
                         v.chats.forEach { c ->
                             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { reading = c }.heightIn(min = 48.dp).padding(vertical = 6.dp)) {
                                 Text(c.title, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                v.groupName(c)?.let { name ->
+                                    Text(name, style = MaterialTheme.typography.bodySmall, color = p.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
                                 Text(localAgo(c.updatedAt.toLong()), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                             }
                         }

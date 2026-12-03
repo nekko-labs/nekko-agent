@@ -7,8 +7,8 @@ import '../apps/desktop/src/renderer/styles.css';
 import '@xterm/xterm/css/xterm.css';
 
 // Synthetic tool calls only. No host, credentials, tools or network. Three
-// states of an agent command's terminal card (#3855): running with nothing
-// printed yet, running with a few lines, and finished.
+// states of an agent command's terminal card: a long command with no output,
+// enough streamed output to scroll, and a finished command.
 type Listener = (e: unknown) => void;
 const listeners: Listener[] = [];
 const answers: Record<string, unknown> = {};
@@ -21,12 +21,26 @@ Object.assign(window, {
 });
 // Each theme loads fresh, so xterm reads its colours from the theme it shows.
 document.documentElement.dataset.theme = new URLSearchParams(location.search).get('theme') || 'light';
-useStore.setState({ terminals: [], settings: { workspaces: [], showTips: false } } as any);
+const panels: string[] = [];
+Object.assign(window, { terminalCardEvidence: { panels } });
+useStore.setState({ terminals: [], settings: { workspaces: [], showTips: false }, openTerminalPane: (id: string) => panels.push(id) } as any);
 
-const quiet = { id: 'quiet', name: 'Bash', input: { command: 'pnpm lint:fix >/dev/null 2>&1; pnpm check 2>&1 | tail -6; pnpm test:unit 2>&1 | tail -8' } };
+const quiet = { id: 'quiet', name: 'Bash', input: { command: [
+  'cd /workspace/demo',
+  'npm run lint -- --quiet',
+  'npm run typecheck',
+  'npm run test:unit -- --changed',
+  'npm run test:integration -- --changed',
+  'npm run build -- --mode production',
+  'npm run docs -- --outDir /workspace/demo/dist/docs',
+  'npm run smoke -- --mode production --reporter verbose',
+  'npm run package -- --outDir /workspace/demo/dist/preview',
+  'find /workspace/demo/dist -type f -maxdepth 2 -print',
+  "printf '%s\\n' 'Checks complete'",
+].join(' && ') } };
 const chatty = { id: 'chatty', name: 'Bash', input: { command: 'pnpm test:unit' } };
 const done = { id: 'done', name: 'Bash', input: { command: 'git diff --stat' } };
-const lines = ' RUN  v3.2.4 /repo\r\n ✓ src/lib/server/devPanel.test.ts (12 tests) 41ms\r\n ✓ src/lib/chat/draft.test.ts (16 tests) 63ms\r\n';
+const lines = Array.from({ length: 16 }, (_, i) => ` ✓ Check ${i + 1} passed\r\n`).join('');
 
 function Label({ children }: { children: string }) {
   return <div className="mb-2 mt-6 text-2xs font-medium uppercase tracking-wide text-ink-faint">{children}</div>;
@@ -34,10 +48,10 @@ function Label({ children }: { children: string }) {
 
 createRoot(document.getElementById('root')!).render(
   <WatchSessionContext.Provider value="s1">
-    <main className="bg-paper text-sm text-ink" style={{ minHeight: '100vh', padding: 32, maxWidth: 860 }}>
+    <main className="bg-paper text-sm text-ink" style={{ minHeight: '100vh', padding: 20, maxWidth: 860 }}>
       <Label>Running, nothing printed yet</Label>
       <div data-state="quiet"><ToolShellCard call={quiet} live /></div>
-      <Label>Running, three lines so far</Label>
+      <Label>Running, 16 lines streamed</Label>
       <div data-state="chatty"><ToolShellCard call={chatty} live /></div>
       <Label>Finished</Label>
       <div data-state="done"><ToolShellCard call={done} result={{ toolCallId: 'done', output: ' src/lib/server/devPanel.server.ts | 14 +++++++++-----\n 1 file changed, 9 insertions(+), 5 deletions(-)' }} live={false} /></div>

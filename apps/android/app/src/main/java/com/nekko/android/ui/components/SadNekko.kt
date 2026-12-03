@@ -70,7 +70,7 @@ fun SadNekko(size: Dp = 56.dp, modifier: Modifier = Modifier) {
                 quadraticTo(40.5f, 42.5f, 43f, 45f)
                 quadraticTo(45.5f, 42.5f, 43f, 38.5f)
             }
-            drawPath(tear, p.running)
+            drawPath(tear, p.info)
         }
     }
 }

@@ -1,0 +1,197 @@
+//! Opt-in sync for the two things the composer can save for reuse. No paths,
+//! installation metadata, or unrelated settings are accepted from the wire.
+
+use super::{Cloud, e, lock, push_batches, records};
+use nekko_sync::{Keyring, object_id, seal_record};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::{collections::BTreeMap, sync::Arc};
+
+pub const COLLECTION: &str = "reusable";
+const MAX_BYTES: usize = 1 << 20;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum Item {
+    Prompt { id: String, name: String, body: String },
+    Skill { name: String, template: String },
+}
+
+impl Item {
+    pub fn key(&self) -> String {
+        match self {
+            Self::Prompt { id, .. } => format!("prompt:{id}"),
+            Self::Skill { name, .. } => format!("skill:{name}"),
+        }
+    }
+
+    pub fn valid(&self) -> bool {
+        match self {
+            Self::Prompt { id, name, body } => {
+                !id.is_empty()
+                    && id.len() <= 128
+                    && id.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
+                    && !name.trim().is_empty()
+                    && name.len() <= 256
+                    && !body.trim().is_empty()
+            }
+            Self::Skill { name, template } => {
+                name.len() <= 64
+                    && name.split('-').all(|part| {
+                        !part.is_empty() && part.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+                    })
+                    && !template.trim().is_empty()
+            }
+        }
+    }
+}
+
+pub trait Store: Send + Sync {
+    fn snapshot(&self) -> Result<BTreeMap<String, Item>, String>;
+    /// False when the entry changed since it was read or a local-only item owns this id.
+    fn compare_set(&self, id: &str, expected: Option<&Item>, next: Option<&Item>) -> Result<bool, String>;
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Synced {
+    /// Digest of the last cloud value (or None for a deletion), never the body.
+    digest: Option<String>,
+    key_id: u32,
+    #[serde(default)]
+    blocked: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Record {
+    id: String,
+    item: Option<Item>,
+}
+
+fn digest(item: Option<&Item>) -> Option<String> {
+    item.and_then(|v| serde_json::to_vec(v).ok()).map(|b| records::digest(&b))
+}
+
+impl Cloud {
+    pub fn attach_reusable(&self, store: Arc<dyn Store>) {
+        let _ = self.reusable.set(store);
+    }
+
+    pub(crate) fn apply_reusable(
+        &self,
+        keyring: &Keyring,
+        oid: &str,
+        rev: u64,
+        kid: u32,
+        plain: &[u8],
+    ) -> Result<(), String> {
+        let Some(store) = self.reusable.get() else { return Ok(()) };
+        if plain.len() > MAX_BYTES {
+            return Ok(());
+        }
+        let Ok(Record { id, item }) = serde_json::from_slice::<Record>(plain) else { return Ok(()) };
+        if id.len() > 135
+            || !(id.starts_with("prompt:") || id.starts_with("skill:"))
+            || object_id(keyring, COLLECTION, &id).as_deref() != Ok(oid)
+            || item.as_ref().is_some_and(|v| !v.valid() || v.key() != id)
+        {
+            return Ok(());
+        }
+        let prior = lock(&self.state).reusable.get(&id).cloned();
+        let current = store.snapshot()?.remove(&id);
+        let current_digest = digest(current.as_ref());
+        let remote_digest = digest(item.as_ref());
+        // Never discard an unsent edit, deletion or pre-existing entry. An unmodified
+        // entry adopts the cloud revision. A same-value revision only updates metadata.
+        let clean = prior.as_ref().map_or(current.is_none(), |p| p.digest == current_digest);
+        let mut blocked = false;
+        if clean && current_digest != remote_digest {
+            if store.compare_set(&id, current.as_ref(), item.as_ref())? {
+                let mut live = lock(&self.live);
+                live.reusable_version += 1;
+                live.pulled += 1;
+            } else if store.snapshot()?.remove(&id) == current {
+                // A local-only item can occupy this id. Never echo its absence as a deletion.
+                blocked = true;
+            }
+        }
+        self.edit(|s| {
+            s.reusable.insert(id, Synced { digest: remote_digest, key_id: kid, blocked });
+            s.revisions.insert(oid.into(), rev);
+        })
+    }
+
+    pub(crate) async fn push_reusable(&self, token: &str) -> Result<bool, String> {
+        let Some(store) = self.reusable.get() else { return Ok(false) };
+        let prior = {
+            let s = lock(&self.state);
+            if s.skips_collection(COLLECTION) {
+                return Ok(false);
+            }
+            s.reusable.clone()
+        };
+        let snapshot = store.snapshot()?;
+        let account = self.account_id()?;
+        let kid = self.key_id();
+        let ring = self.keyring(kid).ok_or("This device has no sync keys.")?;
+        let mut queue = Vec::new();
+        for id in snapshot.keys().chain(prior.keys().filter(|id| !snapshot.contains_key(*id))) {
+            let item = snapshot.get(id);
+            if item.is_some_and(|i| !i.valid() || i.key() != *id) {
+                continue;
+            }
+            let digest = digest(item);
+            if prior.get(id).is_some_and(|v| (v.blocked && item.is_none()) || (v.digest == digest && v.key_id == kid)) {
+                continue;
+            }
+            let plain =
+                serde_json::to_vec(&Record { id: id.clone(), item: item.cloned() }).map_err(|err| err.to_string())?;
+            if plain.len() > MAX_BYTES {
+                continue;
+            }
+            let oid = object_id(&ring, COLLECTION, id).map_err(|err| err.to_string())?;
+            let seen = lock(&self.state).revisions.get(&oid).copied().unwrap_or(0);
+            queue.push((id, oid, seen, plain, Synced { digest, key_id: kid, blocked: false }));
+        }
+        let sizes = queue.iter().map(|(_, _, _, plain, _)| plain.len()).collect::<Vec<_>>();
+        let mut again = false;
+        for range in push_batches(&sizes) {
+            if lock(&self.state).skips_collection(COLLECTION) {
+                break;
+            }
+            let batch = &queue[range];
+            let mut objects = Vec::new();
+            for (_, oid, seen, plain, _) in batch {
+                let revision = seen + 1;
+                let blob = seal_record(&ring, &account, kid, COLLECTION, oid, revision, plain)
+                    .map_err(|err| err.to_string())?;
+                objects.push(json!({"collection": COLLECTION, "objectId": oid, "revision": revision, "keyId": kid, "blob": blob}));
+            }
+            let result = self
+                .api
+                .send(token, reqwest::Method::POST, "/v1/sync/push", Some(json!({"objects": objects})))
+                .await
+                .map_err(e)?;
+            let results = result["results"].as_array().ok_or("Nekko Cloud did not confirm reusable sync.")?;
+            if results.len() != batch.len() {
+                return Err("Nekko Cloud did not confirm reusable sync.".into());
+            }
+            for ((id, oid, seen, _, synced), reply) in batch.iter().zip(results) {
+                match reply["status"].as_str() {
+                    Some("ok") => {
+                        lock(&self.live).pushed += 1;
+                        self.edit(|s| {
+                            s.revisions.insert(oid.clone(), seen + 1);
+                            s.reusable.insert((*id).clone(), synced.clone());
+                        })?;
+                    }
+                    Some("conflict") if reply["revision"].as_u64().unwrap_or(0) >= *seen => again = true,
+                    Some("stale-key") => again = true,
+                    _ => return Err("Nekko Cloud did not accept a saved prompt or skill.".into()),
+                }
+            }
+        }
+        Ok(again)
+    }
+}

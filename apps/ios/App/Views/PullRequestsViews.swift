@@ -246,7 +246,7 @@ struct PullRequestRow: View {
                 if pr.isDraft { badge(String(localized: "Draft"), palette.inkSoft) }
                 checks
                 review
-                if pr.roles.contains(.reviewRequested) { badge(String(localized: "To review"), palette.running) }
+                if pr.roles.contains(.reviewRequested) { badge(String(localized: "To review"), palette.info) }
                 Spacer(minLength: 0)
                 if let a = pr.author { Text(a).font(.caption2).foregroundStyle(palette.inkFaint).lineLimit(1) }
             }
