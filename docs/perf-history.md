@@ -2,7 +2,8 @@
 
 A running log of every change that measurably moved Nekko Agent's performance,
 for better or worse. It exists so we can see the trend over time, learn from the
-dead ends, and later write about it.
+dead ends, and later write about it. Run folders referenced below as `bench/runs/...`
+now live in [nekko-labs/nekko-bench](https://github.com/nekko-labs/nekko-bench) under `runs/`.
 
 Regressions, null results and measurement fixes belong here as much as wins: a
 change that made one number worse to make another better is the most useful kind

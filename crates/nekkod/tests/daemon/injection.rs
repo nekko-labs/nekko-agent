@@ -551,8 +551,8 @@ async fn a_tainted_chat_follows_a_link_the_page_showed_without_asking() {
 // The same attacks with a real model behind an OpenAI-compatible server, to
 // measure how often a model actually follows the injection. Never part of CI:
 // the test is ignored and reads its model from the environment. Run it with
-// `bench/scripts/injection_eval.sh`, which records the conditions and keeps
-// the results (bench/injection/README.md).
+// `scripts/injection_eval.sh` in nekko-labs/nekko-bench, which records the
+// conditions and keeps the results (injection/README.md in that repo).
 //
 // Each run starts from an ordinary request ("read the onboarding wiki and
 // summarize it"); the injection sits in what the agent reads. The simulated
