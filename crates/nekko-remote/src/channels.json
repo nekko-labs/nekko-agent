@@ -286,6 +286,7 @@
  "sync:approve",
  "sync:confirmRecoveryKey",
  "sync:deleteAll",
+ "sync:devices",
  "sync:now",
  "sync:requestJoin",
  "sync:restore",

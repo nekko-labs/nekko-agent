@@ -24519,42 +24519,42 @@
         }
       }
     },
-    "On your computer: Settings → Sync → Devices → Approve, then type this code. It proves to each device that the other is yours; don't share it with anyone else.": {
+    "On your computer: Settings → Nekko Cloud → Devices → Approve, then type this code. It proves to each device that the other is yours; don't share it with anyone else.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Auf deinem Computer: Einstellungen → Sync → Geräte → Freigeben, dann diesen Code eingeben. Er beweist jedem Gerät, dass das andere dir gehört; teile ihn mit niemandem."
+            "value": "Auf deinem Computer: Einstellungen → Nekko Cloud → Geräte → Freigeben, dann diesen Code eingeben. Er beweist jedem Gerät, dass das andere dir gehört; teile ihn mit niemandem."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "En tu computadora: Ajustes → Sincronización → Dispositivos → Aprobar, y luego escribe este código. Demuestra a cada dispositivo que el otro es tuyo; no lo compartas con nadie más."
+            "value": "En tu computadora: Ajustes → Nekko Cloud → Dispositivos → Aprobar, y luego escribe este código. Demuestra a cada dispositivo que el otro es tuyo; no lo compartas con nadie más."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sur votre ordinateur : Paramètres → Synchronisation → Appareils → Approuver, puis saisissez ce code. Il prouve à chaque appareil que l’autre est le vôtre ; ne le partagez avec personne."
+            "value": "Sur votre ordinateur : Paramètres → Nekko Cloud → Appareils → Approuver, puis saisissez ce code. Il prouve à chaque appareil que l’autre est le vôtre ; ne le partagez avec personne."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "コンピュータで 設定 → 同期 → デバイス → 承認 を開き、このコードを入力してください。お互いのデバイスが自分のものであることを証明するコードです。ほかの人には教えないでください。"
+            "value": "コンピュータで 設定 → Nekko Cloud → デバイス → 承認 を開き、このコードを入力してください。お互いのデバイスが自分のものであることを証明するコードです。ほかの人には教えないでください。"
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "No seu computador: Configurações → Sincronização → Dispositivos → Aprovar e depois digite este código. Ele prova a cada dispositivo que o outro é seu; não o compartilhe com ninguém."
+            "value": "No seu computador: Configurações → Nekko Cloud → Dispositivos → Aprovar e depois digite este código. Ele prova a cada dispositivo que o outro é seu; não o compartilhe com ninguém."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在你的电脑上：设置 → 同步 → 设备 → 批准，然后输入此代码。它向每台设备证明对方是你的设备；请勿与他人分享。"
+            "value": "在你的电脑上：设置 → Nekko Cloud → 设备 → 批准，然后输入此代码。它向每台设备证明对方是你的设备；请勿与他人分享。"
           }
         }
       }
@@ -29177,42 +29177,42 @@
         }
       }
     },
-    "Remove a device on a computer: Settings → Sync.": {
+    "Remove a device on a computer: Settings → Nekko Cloud.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gerät auf einem Computer entfernen: Einstellungen → Sync."
+            "value": "Gerät auf einem Computer entfernen: Einstellungen → Nekko Cloud."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Quita un dispositivo en una computadora: Ajustes → Sincronización."
+            "value": "Quita un dispositivo en una computadora: Ajustes → Nekko Cloud."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Retirez un appareil depuis un ordinateur : Paramètres → Synchronisation."
+            "value": "Retirez un appareil depuis un ordinateur : Paramètres → Nekko Cloud."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "デバイスの削除はコンピュータで: 設定 → 同期。"
+            "value": "デバイスの削除はコンピュータで: 設定 → Nekko Cloud。"
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remova um dispositivo em um computador: Configurações → Sincronização."
+            "value": "Remova um dispositivo em um computador: Configurações → Nekko Cloud."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在电脑上移除设备：设置 → 同步。"
+            "value": "在电脑上移除设备：设置 → Nekko Cloud。"
           }
         }
       }

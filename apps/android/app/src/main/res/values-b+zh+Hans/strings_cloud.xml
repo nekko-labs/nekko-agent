@@ -25,7 +25,7 @@
     <string name="cloud_join_header">或在电脑上批准</string>
     <string name="cloud_join_ask">请求加入</string>
     <string name="cloud_check_now">立即检查</string>
-    <string name="cloud_code_footer">在你的电脑上：设置 → 同步 → 设备 → 批准，然后输入此代码。它向每台设备证明对方是你的设备；请勿与他人分享。</string>
+    <string name="cloud_code_footer">在你的电脑上：设置 → Nekko Cloud → 设备 → 批准，然后输入此代码。它向每台设备证明对方是你的设备；请勿与他人分享。</string>
     <string name="cloud_chats_header">已同步的聊天</string>
     <string name="cloud_chats_empty">还没有同步任何内容。</string>
     <string name="cloud_chat_read_only">已同步副本 · 只读</string>
@@ -34,7 +34,7 @@
     <string name="cloud_approve">批准</string>
     <string name="cloud_approve_title">要批准 %1$s 吗？</string>
     <string name="cloud_approve_text">输入 %1$s 显示的代码。仅当它是你自己的设备时才批准：它将能读取你同步的所有内容。</string>
-    <string name="cloud_devices_footer">在电脑上移除设备：设置 → 同步。</string>
+    <string name="cloud_devices_footer">在电脑上移除设备：设置 → Nekko Cloud。</string>
     <string name="cloud_account_header">账户</string>
     <string name="cloud_plan_free">剩余</string>
     <string name="cloud_sign_out">退出登录</string>
@@ -49,9 +49,9 @@
     <string name="cloud_phase_needs_join">添加这部手机</string>
     <string name="cloud_phase_syncing">正在同步…</string>
     <string name="cloud_sub_needs_plan">同步是 Nekko Cloud Pro 和 Enterprise 的功能。</string>
-    <string name="cloud_sub_not_set_up">请先在电脑上打开 设置 → 同步 并开启。</string>
+    <string name="cloud_sub_not_set_up">请先在电脑上打开 设置 → Nekko Cloud 并开启同步。</string>
     <string name="cloud_sub_needs_join">使用你的恢复密钥，或在电脑上批准这部手机。</string>
-    <string name="cloud_sub_awaiting">在电脑的 设置 → 同步 中输入这部手机的代码。</string>
+    <string name="cloud_sub_awaiting">在电脑的 设置 → Nekko Cloud 中输入这部手机的代码。</string>
     <string name="cloud_sub_chats_one">%1$d 个聊天，端到端加密</string>
     <string name="cloud_sub_chats_other">%1$d 个聊天，端到端加密</string>
     <string name="cloud_synced_ago">%1$s前已同步</string>

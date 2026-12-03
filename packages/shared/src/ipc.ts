@@ -582,6 +582,7 @@ export const IpcChannels = {
   syncConfirmRecoveryKey: 'sync:confirmRecoveryKey',
   syncRestore: 'sync:restore',
   syncRequestJoin: 'sync:requestJoin',
+  syncDevices: 'sync:devices',
   syncApprove: 'sync:approve',
   syncRevoke: 'sync:revoke',
   syncNow: 'sync:now',
@@ -773,6 +774,8 @@ export interface NekkoApi {
   syncConfirmRecoveryKey(text: string): Promise<import('./cloud.js').CloudStatus>;
   syncRestore(text: string): Promise<import('./cloud.js').CloudStatus>;
   syncRequestJoin(): Promise<{ joinCode: string; status: import('./cloud.js').CloudStatus }>;
+  /** Reads the sync device list again (one call); the Nekko Cloud page polls it while open. */
+  syncDevices(): Promise<import('./cloud.js').CloudStatus>;
   /** Approve a device that asked to join, with the join code its screen shows. */
   syncApprove(deviceId: string, joinCode: string): Promise<import('./cloud.js').CloudStatus>;
   syncRevoke(deviceId: string): Promise<import('./cloud.js').CloudStatus>;

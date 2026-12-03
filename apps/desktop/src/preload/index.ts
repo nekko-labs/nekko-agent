@@ -126,6 +126,7 @@ const api: NekkoApi = {
   syncConfirmRecoveryKey: (text) => inv(IpcChannels.syncConfirmRecoveryKey, text),
   syncRestore: (text) => inv(IpcChannels.syncRestore, text),
   syncRequestJoin: () => inv(IpcChannels.syncRequestJoin),
+  syncDevices: () => inv(IpcChannels.syncDevices),
   syncApprove: (deviceId, joinCode) => inv(IpcChannels.syncApprove, deviceId, joinCode),
   syncRevoke: (deviceId) => inv(IpcChannels.syncRevoke, deviceId),
   syncNow: () => inv(IpcChannels.syncNow),

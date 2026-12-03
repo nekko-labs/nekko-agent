@@ -25,7 +25,7 @@
     <string name="cloud_join_header">またはコンピュータで承認</string>
     <string name="cloud_join_ask">参加をリクエスト</string>
     <string name="cloud_check_now">今すぐ確認</string>
-    <string name="cloud_code_footer">コンピュータで 設定 → 同期 → デバイス → 承認 を開き、このコードを入力してください。お互いのデバイスが自分のものであることを証明するコードです。ほかの人には教えないでください。</string>
+    <string name="cloud_code_footer">コンピュータで 設定 → Nekko Cloud → デバイス → 承認 を開き、このコードを入力してください。お互いのデバイスが自分のものであることを証明するコードです。ほかの人には教えないでください。</string>
     <string name="cloud_chats_header">同期済みチャット</string>
     <string name="cloud_chats_empty">同期されたものはまだありません。</string>
     <string name="cloud_chat_read_only">同期済みコピー · 読み取り専用</string>
@@ -34,7 +34,7 @@
     <string name="cloud_approve">承認</string>
     <string name="cloud_approve_title">%1$s を承認しますか？</string>
     <string name="cloud_approve_text">%1$s に表示されるコードを入力してください。自分のデバイスの場合のみ承認してください。同期するすべての内容を読み取れるようになります。</string>
-    <string name="cloud_devices_footer">デバイスの削除はコンピュータで: 設定 → 同期。</string>
+    <string name="cloud_devices_footer">デバイスの削除はコンピュータで: 設定 → Nekko Cloud。</string>
     <string name="cloud_account_header">アカウント</string>
     <string name="cloud_plan_free">空き</string>
     <string name="cloud_sign_out">サインアウト</string>
@@ -49,9 +49,9 @@
     <string name="cloud_phase_needs_join">このスマートフォンを追加</string>
     <string name="cloud_phase_syncing">同期中…</string>
     <string name="cloud_sub_needs_plan">同期は Nekko Cloud Pro と Enterprise に含まれます。</string>
-    <string name="cloud_sub_not_set_up">まずコンピュータで 設定 → 同期 を開き、オンにしてください。</string>
+    <string name="cloud_sub_not_set_up">まずコンピュータで 設定 → Nekko Cloud を開き、同期をオンにしてください。</string>
     <string name="cloud_sub_needs_join">リカバリーキーを使うか、コンピュータでこのスマートフォンを承認してください。</string>
-    <string name="cloud_sub_awaiting">コンピュータの 設定 → 同期 で、このスマートフォンのコードを入力してください。</string>
+    <string name="cloud_sub_awaiting">コンピュータの 設定 → Nekko Cloud で、このスマートフォンのコードを入力してください。</string>
     <string name="cloud_sub_chats_one">%1$d 件のチャット、エンドツーエンド暗号化</string>
     <string name="cloud_sub_chats_other">%1$d 件のチャット、エンドツーエンド暗号化</string>
     <string name="cloud_synced_ago">%1$s 前に同期</string>

@@ -25,7 +25,7 @@
     <string name="cloud_join_header">Ou approuvez-le sur un ordinateur</string>
     <string name="cloud_join_ask">Demander à rejoindre</string>
     <string name="cloud_check_now">Vérifier maintenant</string>
-    <string name="cloud_code_footer">Sur votre ordinateur : Paramètres → Synchronisation → Appareils → Approuver, puis saisissez ce code. Il prouve à chaque appareil que l’autre est le vôtre ; ne le partagez avec personne.</string>
+    <string name="cloud_code_footer">Sur votre ordinateur : Paramètres → Nekko Cloud → Appareils → Approuver, puis saisissez ce code. Il prouve à chaque appareil que l’autre est le vôtre ; ne le partagez avec personne.</string>
     <string name="cloud_chats_header">Discussions synchronisées</string>
     <string name="cloud_chats_empty">Rien de synchronisé pour l’instant.</string>
     <string name="cloud_chat_read_only">Copie synchronisée · lecture seule</string>
@@ -34,7 +34,7 @@
     <string name="cloud_approve">Approuver</string>
     <string name="cloud_approve_title">Approuver %1$s ?</string>
     <string name="cloud_approve_text">Saisissez le code affiché par %1$s. N’approuvez que s’il est à vous : il pourra lire tout ce que vous synchronisez.</string>
-    <string name="cloud_devices_footer">Retirez un appareil depuis un ordinateur : Paramètres → Synchronisation.</string>
+    <string name="cloud_devices_footer">Retirez un appareil depuis un ordinateur : Paramètres → Nekko Cloud.</string>
     <string name="cloud_account_header">Compte</string>
     <string name="cloud_plan_free">Libre</string>
     <string name="cloud_sign_out">Se déconnecter</string>
@@ -49,9 +49,9 @@
     <string name="cloud_phase_needs_join">Ajouter ce téléphone</string>
     <string name="cloud_phase_syncing">Synchronisation…</string>
     <string name="cloud_sub_needs_plan">La synchronisation fait partie de Nekko Cloud Pro et Enterprise.</string>
-    <string name="cloud_sub_not_set_up">Ouvrez d’abord Paramètres → Synchronisation sur votre ordinateur et activez-la.</string>
+    <string name="cloud_sub_not_set_up">Ouvrez d’abord Paramètres → Nekko Cloud sur votre ordinateur et activez la synchronisation.</string>
     <string name="cloud_sub_needs_join">Utilisez votre clé de récupération, ou approuvez ce téléphone sur un ordinateur.</string>
-    <string name="cloud_sub_awaiting">Saisissez le code de ce téléphone dans Paramètres → Synchronisation sur un ordinateur.</string>
+    <string name="cloud_sub_awaiting">Saisissez le code de ce téléphone dans Paramètres → Nekko Cloud sur un ordinateur.</string>
     <string name="cloud_sub_chats_one">%1$d discussion, chiffrée de bout en bout</string>
     <string name="cloud_sub_chats_other">%1$d discussions, chiffrées de bout en bout</string>
     <string name="cloud_synced_ago">synchronisé il y a %1$s</string>
