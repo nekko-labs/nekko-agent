@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomInt } from "node:crypto";
 import type { Db } from "./db.js";
 import { DEFAULT_SETTINGS, type BillingSettings } from "./offers.js";
 
@@ -18,9 +18,8 @@ export type MonthlyPrice = () => Promise<{ amount: number; currency: string }>;
 const ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
 
 export function newReferralCode(prefix = DEFAULT_SETTINGS.referral.prefix): string {
-  const bytes = randomBytes(8);
   let out = prefix;
-  for (const b of bytes) out += ALPHABET[b % ALPHABET.length];
+  for (let i = 0; i < 8; i++) out += ALPHABET[randomInt(ALPHABET.length)];
   return out;
 }
 
