@@ -11,9 +11,23 @@
 }
 /* Drawn at device pixels by PixelWaveBackground; its timer, not CSS, moves it. */
 .pixel-wave-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-/* Loading placeholder in the ASCII-pixel language (PixelSkeleton). Fills its container; the canvas draws at device pixels. */
-.pixel-skeleton { position: relative; display: block; overflow: hidden; background: var(--surface-2); }
-.pixel-skeleton > canvas { display: block; width: 100%; height: 100%; }
+/* Loading placeholder (HairlineSkeleton): a 1px outline, the mask cutting the fill down to its ring. Each piece types in
+   left to right, lights up in the accent as it starts, settles, holds, then clears; --i staggers a group's pieces in reading order. */
+.hairline-skeleton {
+  --skeleton-line: color-mix(in oklab, var(--ink) 14%, transparent);
+  display: block; padding: 1px; background: var(--skeleton-line);
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  animation: skeleton-type 3.2s var(--ease-out) infinite backwards, skeleton-light 3.2s ease-in-out infinite backwards;
+  animation-delay: calc(var(--i, 0) * 120ms);
+}
+/* A photo: an inset frame inside its card that draws top to bottom, like an image arriving. */
+.hairline-skeleton-image { border-radius: 8px; animation-name: skeleton-type-down, skeleton-light; }
+@keyframes skeleton-type { 0% { clip-path: inset(0 100% 0 0); } 35%, 80% { clip-path: inset(0); opacity: 1; } 100% { clip-path: inset(0); opacity: 0; } }
+@keyframes skeleton-type-down { 0% { clip-path: inset(0 0 100% 0); } 35%, 80% { clip-path: inset(0); opacity: 1; } 100% { clip-path: inset(0); opacity: 0; } }
+@keyframes skeleton-light { 0%, 30%, 100% { background-color: var(--skeleton-line); } 12% { background-color: var(--accent); } }
+/* Still, whole outlines: reduced motion, and an inactive app, whose global pause would otherwise freeze a piece mid-type or cleared. */
+html[data-app-inactive] .hairline-skeleton { animation: none; }
+@media (prefers-reduced-motion: reduce) { .hairline-skeleton { animation: none; } }
 /* A skeleton in the shape of what is loading (Skeleton.tsx) waits a beat, then fades in: a load that lands quickly never flashes one. */
 .skeleton-group { animation: skeleton-wait var(--dur-med) var(--ease-out) 120ms both; }
 @keyframes skeleton-wait { from { opacity: 0; } to { opacity: 1; } }

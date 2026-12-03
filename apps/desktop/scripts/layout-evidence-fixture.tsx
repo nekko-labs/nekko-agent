@@ -211,17 +211,15 @@ import('@nekko-agent/shared').then(async ({ summarizeSession }) => {
     useStore.setState({ providers: [provider], models: [{ id: 'gpt-fixture', providerId: 'fixture', name: 'GPT fixture', contextWindow: 500000 }], settings, activeSessionId: 'd' } as any);
     root.render(React.createElement('div', { style: { height: '100vh' } }, React.createElement(ChatPane, { sessionId: 'd', cleanStart: true })));
   }, showSkeletons: async () => {
-    const { PixelSkeleton } = await import('../src/renderer/components/PixelSkeleton');
-    const cards = [
-      { label: 'Wide card', style: { width: 480, height: 180 } },
-      { label: 'Square card', style: { width: 180, height: 180 } },
-      { label: 'Row card', style: { width: 480, height: 60 } },
-      { label: 'Tall card', style: { width: 240, height: 320 } },
-    ];
-    root.render(React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 24, padding: 32, background: 'var(--paper)', minHeight: '100vh', color: 'var(--ink)' } },
-      cards.map(({ label, style }) => React.createElement('div', { key: label, style: { display: 'grid', gap: 8 } },
-        React.createElement('span', { style: { fontSize: 11, opacity: 0.6 } }, label),
-        React.createElement(PixelSkeleton, { style: { ...style, borderRadius: 12 }, label })))));
+    const { TranscriptSkeleton, RowsSkeleton, LinesSkeleton } = await import('../src/renderer/components/Skeleton');
+    const { HairlineSkeleton } = await import('../src/renderer/components/HairlineSkeleton');
+    const h = React.createElement;
+    const box = (label: string, width: number, child: any) => h('div', { key: label, style: { display: 'grid', gap: 8, width, alignContent: 'start' } }, h('span', { style: { fontSize: 11, opacity: 0.6 } }, label), child);
+    root.render(h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 32, padding: 32, background: 'var(--paper)', minHeight: '100vh', color: 'var(--ink)' } },
+      box('Chat', 520, h(TranscriptSkeleton)),
+      box('Chat list', 260, h(RowsSkeleton, { label: 'Loading your chats', rows: 6 })),
+      box('File', 420, h(LinesSkeleton, { label: 'Loading this file', lines: 6 })),
+      box('Photo in a reply', 360, h('span', { className: 'artifact-card flex w-full flex-col overflow-hidden rounded-xl border' }, h('span', { className: 'flex p-3 min-h-[140px] w-full' }, h(HairlineSkeleton, { image: true, className: 'flex-1', label: 'Loading photo' }))))));
   }, showPlusMenu: async () => {
     const { CreateMenuRows } = await import('../src/renderer/components/CreateMenu');
     // On the base branch CreateMenuRows read `terminal` to gate the Terminal row (Simple mode hid it);

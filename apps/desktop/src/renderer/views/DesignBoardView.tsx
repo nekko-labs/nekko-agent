@@ -7,6 +7,7 @@ import { Modal } from '../components/primitives/index.js';
 import { ArtifactPreview, isolatedDocument } from '../components/ArtifactPreview.js';
 import { hasAppChrome } from '../chrome.js';
 import { DESIGN_GUIDE, PageGuideButton, PageIntro, usePageIntro } from '../components/PageIntro.js';
+import { HairlineSkeleton } from '../components/HairlineSkeleton.js';
 
 /**
  * Design board: create designs two ways, both first-class.
@@ -275,7 +276,8 @@ function BusyCard({ label, zoom }: { label: string; zoom: number }) {
   const H = Math.round(W * 0.64);
   return (
     <div className="card overflow-hidden p-0" style={{ width: W }}>
-      <div className="relative animate-pulse" style={{ height: H, background: 'var(--surface-2)' }}>
+      <div className="relative flex p-3" style={{ height: H }}>
+        <HairlineSkeleton image className="flex-1" />
         <div className="absolute inset-0 grid place-items-center">
           <div className="flex items-center gap-2 text-xs text-ink-faint">
             <span className="h-2 w-2 animate-pulse rounded-full bg-accent" /> Designing…
