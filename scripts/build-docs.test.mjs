@@ -616,7 +616,7 @@ test('pricing.js renders tiers and all comparison rows from a catalog object', (
   }
 });
 
-test('the plan catalog does not promise unshipped zero data retention or end-to-end encrypted sync (#3936)', () => {
+test('the plan catalog does not promise unshipped zero data retention or end-to-end encrypted sync', () => {
   const catalog = JSON.parse(readFileSync(new URL('../packages/shared/src/plan-catalog.json', import.meta.url), 'utf8'));
   const rows = catalog.groups.flatMap((g) => g.rows);
   const zdr = rows.find((r) => /zero data retention/i.test(r.feature));

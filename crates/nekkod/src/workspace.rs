@@ -14,6 +14,9 @@ use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+#[path = "project_icon_publish.rs"]
+mod project_icon_publish;
+
 /// Channels served here whatever the edition.
 pub const CHANNELS: &[&str] = &[
     "file:read",
@@ -33,7 +36,10 @@ pub const CHANNELS: &[&str] = &[
     "workspace:gitStatus",
     // A saved folder's own icon, for the project avatar on agent rows.
     "workspace:icon",
+    "workspace:projectKey",
     "workspace:chatProject",
+    "workspace:previewProjectIconPublish",
+    "workspace:publishProjectIcon",
     "pr:sessionList",
     "pr:sessionListMany",
     "pr:diff",
@@ -98,6 +104,7 @@ const DESIGN_TIMEOUT_MS: u64 = 10 * 60 * 1000;
 
 pub struct Workspace {
     data_dir: PathBuf,
+    project_device: std::sync::Mutex<Option<String>>,
     index: Arc<Index>,
     prs: Arc<Prs>,
     git: Git,
@@ -119,6 +126,7 @@ impl Workspace {
         let prs = Arc::new(Prs::new(&gh, &api));
         Self {
             data_dir,
+            project_device: Default::default(),
             index: Arc::new(Index::new()),
             git: Git::new(prs.clone()),
             ops: GitOps::default(),
@@ -228,11 +236,145 @@ fn title_folder(scope: &std::path::Path, title: &str) -> Option<PathBuf> {
         .map(|name| scope.join(name))
 }
 
+/// Stable IDs describe a repository, not its display name, clone path, or branch.
+fn remote_project_key(remote: &str) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let remote = remote.trim();
+    let scp;
+    let remote = if remote.contains("://") {
+        remote
+    } else {
+        let (host, path) = remote.split_once(':')?;
+        if !host.rsplit('@').next()?.contains('.') || path.starts_with('/') {
+            return None;
+        }
+        scp = format!("ssh://{host}/{path}");
+        &scp
+    };
+    let parsed = url::Url::parse(remote).ok()?;
+    if !matches!(parsed.scheme(), "https" | "http" | "ssh" | "git") {
+        return None;
+    }
+    let host = parsed.host_str()?.to_ascii_lowercase();
+    let path = parsed.path().trim_matches('/');
+    let path = path.strip_suffix(".git").unwrap_or(path);
+    if path.len() > 220
+        || !path.contains('/')
+        || !path.split('/').all(|part| {
+            !part.is_empty()
+                && !matches!(part, "." | "..")
+                && part.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+        })
+    {
+        return None;
+    }
+    match (host.as_str(), parsed.port()) {
+        ("github.com", None) | ("ssh.github.com", Some(443)) if path.split('/').count() == 2 => {
+            Some(format!("repo:github:{}", path.to_ascii_lowercase()))
+        }
+        ("gitlab.com", None) | ("altssh.gitlab.com", Some(443)) => {
+            Some(format!("repo:gitlab:{}", path.to_ascii_lowercase()))
+        }
+        _ => Some(format!(
+            "repo:remote:{:x}",
+            Sha256::digest(format!(
+                "{host}\n{}\n{path}",
+                parsed.port().filter(|p| !matches!(*p, 22 | 80 | 443 | 9418)).map_or(String::new(), |p| p.to_string())
+            ))
+        )),
+    }
+}
+
+impl Workspace {
+    fn local_project_key(&self, path: &std::path::Path) -> Option<String> {
+        use sha2::{Digest, Sha256};
+        // A machine-local checkout must not collide with a same-named clone on a
+        // different machine. Do not put either the filesystem path or home name on the chat.
+        let mut device = self.project_device.lock().unwrap_or_else(|e| e.into_inner());
+        if device.is_none() {
+            let file = self.data_dir.join("project-identity");
+            let id = std::fs::read_to_string(&file)
+                .ok()
+                .filter(|id| id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()));
+            *device = Some(match id {
+                Some(id) => id,
+                None => {
+                    let mut bytes = [0; 16];
+                    getrandom::fill(&mut bytes).ok()?;
+                    let id: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+                    nekko_js::fs::atomic_write(&file, id.as_bytes(), nekko_js::fs::AtomicWrite::PRIVATE).ok()?;
+                    id
+                }
+            });
+        }
+        let mut hash = Sha256::new();
+        hash.update(device.as_ref()?.as_bytes());
+        hash.update([0]);
+        hash.update(path.as_os_str().as_encoded_bytes());
+        Some(format!("local:{:x}", hash.finalize()))
+    }
+}
+
+async fn checkout_project_key(
+    ws: &Arc<Workspace>,
+    root: &std::path::Path,
+    repo: &Value,
+    read_origin: bool,
+) -> Option<String> {
+    if read_origin && root.join(".git").exists() {
+        let origin = nekko_workspace::proc::run(
+            "git",
+            &["config", "--local", "--get", "remote.origin.url"],
+            std::time::Duration::from_secs(2),
+            root.to_str(),
+            8192,
+        )
+        .await;
+        if origin.ok
+            && let Some(key) = remote_project_key(&origin.stdout)
+        {
+            return Some(key);
+        }
+    }
+    if let Some(host) = match repo["provider"].as_str() {
+        Some("github") => Some("github.com"),
+        Some("gitlab") => Some("gitlab.com"),
+        _ => None,
+    } && let Some(name) = repo["fullName"].as_str()
+        && let Some(key) = remote_project_key(&format!("https://{host}/{name}"))
+    {
+        return Some(key);
+    }
+    let (ws, root) = (ws.clone(), root.to_owned());
+    blocking(move || ws.local_project_key(&root.canonicalize().ok()?)).await.ok().flatten()
+}
+
+async fn saved_project(ctx: &Ctx, folder: &Value) -> Option<Value> {
+    let root = PathBuf::from(folder["path"].as_str()?);
+    let key = checkout_project_key(&ctx.workspace, &root, &folder["repo"], true).await?;
+    let icon = blocking(move || nekko_workspace::icon::cached_project_icon(&root)).await.ok()?;
+    Some(
+        json!({ "name": folder["name"], "workspaceId": folder["id"], "projectKey": key, "repo": folder["repo"], "nested": false, "icon": icon }),
+    )
+}
+
 /// A nested checkout a local chat actually used. Only the chat ID crosses the
 /// bridge; resolve the recorded path inside its saved primary folder here.
 async fn chat_project(ctx: &Ctx, sid: String) -> Option<Value> {
     let meta = session_meta(ctx, &sid).await;
-    let found = resolve_chat_project(ctx, &meta, sid.clone()).await;
+    // Imported/remote rows keep the source computer's identity, never one inferred from a local id.
+    if !meta["home"].is_null() {
+        return meta.get("chatProject").cloned().filter(|p| !p.is_null());
+    }
+    let mut found = resolve_chat_project(ctx, &meta, sid.clone()).await;
+    if found.is_none()
+        && meta["sandbox"].is_null()
+        && meta["sandboxRepos"].as_array().is_none_or(|repos| repos.is_empty())
+        && let Some(id) = meta["workspaceId"].as_str()
+        && let Some(folder) = folders(ctx).await.into_iter().find(|f| f["id"].as_str() == Some(id))
+    {
+        found = saved_project(ctx, &folder).await;
+    }
     // Kept on the chat, so it syncs to the user's other computers and lists
     // can draw it without asking. A small icon only: lists carry every chat.
     let mut kept = found.clone().unwrap_or(Value::Null);
@@ -249,15 +391,19 @@ async fn chat_project(ctx: &Ctx, sid: String) -> Option<Value> {
 /// The largest icon data URL a chat keeps with it.
 const KEPT_ICON_MAX: usize = 24_000;
 
-async fn resolve_chat_project(ctx: &Ctx, meta: &Value, sid: String) -> Option<Value> {
+async fn resolve_nested_checkout(
+    ctx: &Ctx,
+    meta: &Value,
+    sid: String,
+    saved: &[Value],
+) -> Option<(PathBuf, bool, bool)> {
     if !meta["sandbox"].is_null()
         || !meta["home"].is_null()
         || meta["sandboxRepos"].as_array().is_some_and(|repos| !repos.is_empty())
     {
         return None;
     }
-    let saved = folders(ctx).await;
-    let scope = folder_path(&saved, meta["workspaceId"].as_str()?)?;
+    let scope = folder_path(saved, meta["workspaceId"].as_str()?)?;
     let store = ctx.sessions.clone();
     let title = meta["title"].as_str().unwrap_or_default().to_string();
     let (scope, cwd, from_title) = blocking(move || {
@@ -285,7 +431,7 @@ async fn resolve_chat_project(ctx: &Ctx, meta: &Value, sid: String) -> Option<Va
     if !git.ok {
         return None;
     }
-    blocking(move || {
+    let (root, can_read_origin) = blocking(move || {
         let mut lines = git.stdout.lines();
         let checkout = PathBuf::from(lines.next()?).canonicalize().ok()?;
         if checkout == scope || !checkout.starts_with(&scope) || !cwd.starts_with(&checkout) {
@@ -299,23 +445,37 @@ async fn resolve_chat_project(ctx: &Ctx, meta: &Value, sid: String) -> Option<Va
             .filter(|p| p.starts_with(&scope) && *p != scope)
             .filter(|_| common.file_name().is_some_and(|name| name == ".git"))
             .unwrap_or(&checkout);
-        let name = root.file_name()?.to_str()?;
-        let workspace_id = saved
-            .iter()
-            .find(|folder| {
-                folder["path"].as_str().and_then(|p| PathBuf::from(p).canonicalize().ok()).as_deref() == Some(root)
-            })
-            .and_then(|folder| folder["id"].as_str());
-        Some(json!({
-            "name": name,
-            "workspaceId": workspace_id,
-            "icon": nekko_workspace::icon::cached_project_icon(root),
-            "fromTitle": from_title,
-        }))
+        Some((root.to_owned(), common.starts_with(&scope)))
     })
     .await
     .ok()
-    .flatten()
+    .flatten()?;
+    Some((root, can_read_origin, from_title))
+}
+
+async fn resolve_chat_project(ctx: &Ctx, meta: &Value, sid: String) -> Option<Value> {
+    let saved = folders(ctx).await;
+    let (root, can_read_origin, from_title) = resolve_nested_checkout(ctx, meta, sid, &saved).await?;
+    let (folder, icon) = {
+        let root = root.clone();
+        blocking(move || {
+            let folder = saved.into_iter().find(|folder| {
+                folder["path"].as_str().and_then(|p| PathBuf::from(p).canonicalize().ok()).as_deref() == Some(&root)
+            });
+            (folder.unwrap_or(Value::Null), nekko_workspace::icon::cached_project_icon(&root))
+        })
+        .await
+        .ok()?
+    };
+    let key = checkout_project_key(&ctx.workspace, &root, &folder["repo"], can_read_origin).await;
+    Some(json!({
+        "name": root.file_name()?.to_str()?,
+        "workspaceId": folder["id"],
+        "projectKey": key,
+        "repo": folder["repo"],
+        "icon": icon,
+        "fromTitle": from_title,
+    }))
 }
 
 /// The most chats one `pr:sessionListMany` answers for.
@@ -551,7 +711,18 @@ async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, 
             let Some(root) = folder_path(&folders(ctx).await, &text(&args, 0)) else { return Ok(Value::Null) };
             blocking(move || nekko_workspace::icon::cached_project_icon(std::path::Path::new(&root))).await
         }
+        "workspace:projectKey" => {
+            let id = text(&args, 0);
+            let Some(folder) = folders(ctx).await.into_iter().find(|f| f["id"].as_str() == Some(&id)) else {
+                return Ok(Value::Null);
+            };
+            let Some(path) = folder["path"].as_str() else { return Ok(Value::Null) };
+            Ok(json!(checkout_project_key(&ctx.workspace, std::path::Path::new(path), &folder["repo"], true).await))
+        }
         "workspace:chatProject" => Ok(chat_project(ctx, text(&args, 0)).await.unwrap_or(Value::Null)),
+        "workspace:previewProjectIconPublish" | "workspace:publishProjectIcon" => {
+            project_icon_publish::route(ctx, channel == "workspace:publishProjectIcon", &args).await
+        }
         "pr:sessionList" => {
             let id = text(&args, 0);
             let urls = session_pr_urls(ctx, &id).await;

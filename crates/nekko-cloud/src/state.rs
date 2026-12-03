@@ -101,6 +101,9 @@ pub struct RemoteFile {
 pub struct Synced {
     /// The chat's `updatedAt` when its record was made, to skip unchanged chats cheaply.
     pub updated_at: f64,
+    /// A detected project key can change without touching the chat timestamp.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project_key: Option<String>,
     /// A digest of the record's plaintext.
     pub digest: String,
     /// A tombstone was pushed or applied.
@@ -242,6 +245,11 @@ pub struct State {
     /// Other devices' current pin decisions: deviceId → chatId → PinsEntry.
     /// Built from pulled `pins` records; never includes this device's own.
     pub device_pins: BTreeMap<String, BTreeMap<String, PinsEntry>>,
+    /// Personal project icon decisions for `account` only. Never included in chats or fleet records.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub project_icons: BTreeMap<String, crate::project_icons::SavedIcon>,
+    #[serde(skip)]
+    pub project_icons_version: u64,
     /// The kinds of record turned off here (`chats`, `library`), each with the pull
     /// cursor it was turned off at. Absent means on, so an older state file syncs
     /// everything. While a kind is off nothing of it is pushed, and pulled records
@@ -268,7 +276,8 @@ impl State {
 
     pub fn save(&self, dir: &Path) -> Result<(), String> {
         let text = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
-        let opts = nekko_js::fs::AtomicWrite { create_dir: true, ..Default::default() };
+        let opts =
+            nekko_js::fs::AtomicWrite { mode: nekko_js::fs::Mode::Private, create_dir: true, ..Default::default() };
         nekko_js::fs::atomic_write(&Self::path(dir), &text, opts).map_err(|e| e.to_string())
     }
 
@@ -278,8 +287,15 @@ impl State {
         let kinds_off = self.kinds_off.keys().map(|k| (k.clone(), 0)).collect();
         let keep = (self.account.clone(), self.device_label.clone());
         let chat_groups = crate::chat_groups::keep_local(&mut self.chat_groups);
-        *self =
-            State { account: keep.0, device_label: keep.1, kinds_off, chat_groups, rewinds: self.rewinds + 1, ..State::default() };
+        *self = State {
+            account: keep.0,
+            device_label: keep.1,
+            kinds_off,
+            chat_groups,
+            rewinds: self.rewinds + 1,
+            project_icons_version: self.project_icons_version + 1,
+            ..State::default()
+        };
     }
 
     /// This kind of record syncs (see `kinds_off`).

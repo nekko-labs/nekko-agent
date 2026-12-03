@@ -28,7 +28,7 @@ Someone pressing Sign in to Nekko Cloud for the first time, or choosing to creat
 ## Paying (test mode until billing is live)
 
 - With billing switched on for the account ([plans and billing](plans-and-billing.md)), Pro opens the real Stripe Checkout in the browser and the walkthrough waits, checking again whenever the window comes back, until the plan changes.
-- Otherwise Pro runs a **test checkout** in the window: the Stripe test card (4242…) on a card that tips into place and types its number in, Pay, about a second and a half of paying, then a green check and "You're on Pro" with the line "Test mode: nothing was charged and your account's plan hasn't changed." There are no card fields, so nobody can type a real card into a page that charges nothing, and nothing is sent anywhere. The price shown is the draft Pro price ($12 a month).
+- Otherwise Pro runs a **test checkout** in the window: the Stripe test card (4242…) on a card that tips into place and types its number in, Pay, about a second and a half of paying, then a green check and "You're on Pro" with the line "Test mode: nothing was charged and your account's plan hasn't changed." There are no card fields, so nobody can type a real card into a page that charges nothing, and nothing is sent anywhere. There is no real price in the test checkout: it shows a "Test price" placeholder (the real Stripe price shows once billing is live).
 - Because the plan does not really change, a free account that "pays" in test mode skips Sync and All set says sync is waiting for Pro.
 
 ## v2 (#3190 to #3193)

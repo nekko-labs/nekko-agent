@@ -1962,6 +1962,37 @@ fn build_slot(h: &mut H) -> Arc<BuildSlot> {
     slot
 }
 
+#[test]
+fn the_build_counts_runner_vms_only_from_a_tick_begun_after_it_asked() {
+    let slot = BuildSlot::default();
+    slot.want(true);
+    assert!(slot.settled(), "no supervisor ticks, so none can be starting a VM");
+    slot.want(false);
+    let first = slot.begin_tick();
+    slot.end_tick(first);
+    let under_way = slot.begin_tick();
+    slot.want(true);
+    assert!(!slot.settled());
+    slot.end_tick(under_way);
+    assert!(!slot.settled(), "it began before the ask, so it may have started a VM after counting");
+    let next = slot.begin_tick();
+    slot.want(true);
+    slot.end_tick(next);
+    assert!(slot.settled(), "asking again between stages keeps the first ask");
+}
+
+#[tokio::test(start_paused = true)]
+async fn every_tick_settles_the_builds_count() {
+    let mut h = harness(vec![record("r1", Priority::RunnerFirst, 1)]);
+    let slot = build_slot(&mut h);
+    h.sup.start().await;
+    h.sup.tick().await;
+    slot.want(true);
+    assert!(!slot.settled());
+    h.sup.tick().await;
+    assert!(slot.settled());
+}
+
 #[tokio::test(start_paused = true)]
 async fn an_image_build_takes_an_idle_vms_place_at_once() {
     let mut h = harness(vec![record("r1", Priority::RunnerFirst, 2)]);
