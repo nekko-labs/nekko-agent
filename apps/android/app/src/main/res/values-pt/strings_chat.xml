@@ -89,6 +89,7 @@
     <string name="chat_remove_skill">Remover skill /%1$s</string>
     <string name="chat_remove_saved_prompt">Remover prompt salvo /%1$s</string>
     <string name="chat_message">Mensagem</string>
+    <string name="chat_privacy_marks">O Privacy Shield substitui %1$s antes que o modelo o leia</string>
     <string name="chat_add_details_for">Adicione detalhes para /%1$s (opcional)</string>
     <string name="chat_queue_follow_up">Coloque um acompanhamento na fila…</string>
     <string name="chat_do_it_here">Fazer aqui</string>
