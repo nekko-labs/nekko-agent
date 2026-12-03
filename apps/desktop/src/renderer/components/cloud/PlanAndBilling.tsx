@@ -186,6 +186,7 @@ export function planLabel(plan?: string) {
 }
 
 export function price(p: BillingPlan) {
+  if (p.placeholder) return p.placeholder;
   // Stripe counts in the currency's smallest unit: cents for USD, whole yen for JPY.
   const currency = p.currency.toUpperCase();
   const digits = new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2;

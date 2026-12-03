@@ -27,8 +27,9 @@ describe('Plan and billing (#2724)', () => {
   });
 
   it('formats Stripe amounts in the currency\'s smallest unit', () => {
-    expect(price({ id: 'pro', amount: 1200, currency: 'usd', interval: 'month' })).toMatch(/^\$12 a month$/);
-    expect(price({ id: 'pro', amount: 1250, currency: 'usd', interval: 'month' })).toMatch(/^\$12\.50 a month$/);
+    expect(price({ id: 'pro', amount: 900, currency: 'usd', interval: 'month' })).toMatch(/^\$9 a month$/);
+    expect(price({ id: 'pro', amount: 0, currency: 'usd', interval: 'month', placeholder: 'Test price' })).toBe('Test price');
+    expect(price({ id: 'pro', amount: 950, currency: 'usd', interval: 'month' })).toMatch(/^\$9\.50 a month$/);
     expect(price({ id: 'pro', amount: 1800, currency: 'jpy', interval: 'month' })).toMatch(/1,800 a month$/);
   });
 });

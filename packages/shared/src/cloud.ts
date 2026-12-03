@@ -299,7 +299,8 @@ export interface FleetStatus {
 }
 
 /** A plan on sale through Stripe (#2724); `amount` in the currency's smallest unit. */
-export interface BillingPlan { id: 'pro' | 'team'; amount: number; currency: string; interval: string }
+/** `placeholder` stands in for the amount in the test checkout, which has no real price. */
+export interface BillingPlan { id: 'pro' | 'team'; amount: number; currency: string; interval: string; placeholder?: string }
 
 /** Invite friends: this account's referral link and what it has earned. `eligible` is false on Free. */
 export type ReferralInfo =
