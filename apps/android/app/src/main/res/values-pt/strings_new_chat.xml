@@ -28,4 +28,26 @@
     <string name="model_dated_one">1 versão datada</string>
     <string name="model_dated_many">%1$d versões datadas</string>
     <string name="model_dated_hide">Ocultar versões datadas</string>
+    <string name="plan_check">Verifique seu plano</string>
+    <string name="plan_included_until">Incluído até %1$s</string>
+    <string name="plan_included">Incluído no seu plano</string>
+    <string name="plan_capped">Até %1$d%% do uso semanal</string>
+    <string name="plan_credits">Usa créditos de uso</string>
+    <string name="plan_not_in_plan">Não incluído no seu plano</string>
+    <string name="plan_seat">Depende do seu assento</string>
+    <string name="plan_needs_credits">Precisa de créditos de uso</string>
+    <string name="plan_near_limit">Você está perto do seu limite de %1$s desta semana (%2$d%% usado).</string>
+    <string name="plan_allowance_spent">A cota de %1$s do seu plano para esta semana acabou. A partir de agora, %2$s usa seus créditos de uso.</string>
+    <string name="plan_on_credits">No plano %1$s, %2$s usa seus créditos de uso em cada mensagem.</string>
+    <string name="row_limit_reached">Limite atingido</string>
+    <string name="row_limit_used_up">Seu limite de %1$s acabou.</string>
+    <string name="row_limit_used_up_resets">Seu limite de %1$s acabou; ele é redefinido %2$s.</string>
+    <string name="row_no_credits">Sua conta não tem mais créditos de uso para este modelo.</string>
+    <string name="plan_detail_unchecked">O que o plano %1$s inclui para este modelo foi verificado pela última vez em %2$s.</string>
+    <string name="plan_detail_included_until">Uma oferta de lançamento inclui este modelo no plano %1$s até %2$s. Depois disso, ele usa créditos de uso.</string>
+    <string name="plan_detail_included">Faz parte do uso do plano %1$s.</string>
+    <string name="plan_detail_capped">Incluído no plano %1$s até %2$d%% do seu uso semanal; depois, usa créditos de uso.</string>
+    <string name="plan_detail_credits">No plano %1$s, este modelo usa créditos de uso, não o uso incluído no plano.</string>
+    <string name="plan_detail_not_in_plan">O plano %1$s não inclui este modelo.</string>
+    <string name="plan_detail_seat">Assentos premium incluem este modelo até %1$d%% do uso semanal; assentos padrão usam créditos de uso.</string>
 </resources>

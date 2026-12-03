@@ -149,7 +149,7 @@ struct ConnectionStrip: View {
     private func color(_ tone: ConnectionNote.Tone) -> Color {
         switch tone {
         case .ok: palette.success
-        case .waiting: palette.running
+        case .waiting: palette.info
         case .off: palette.inkFaint
         case .warning: palette.warning
         case .danger: palette.danger

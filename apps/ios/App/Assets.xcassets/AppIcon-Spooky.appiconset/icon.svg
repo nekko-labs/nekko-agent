@@ -1,4 +1,4 @@
-<!-- The Spooky theme's limited fall icon (App/Platform/SpookyIcon.swift): the brand cat
+<!-- The Spooky theme's limited fall icon (App/Platform/SeasonalIcon.swift): the brand cat
      from ../AppIcon.appiconset/icon.svg on a harvest night of falling leaves and pumpkins.
      Full bleed and opaque. Render with apps/ios/scripts/render-icon.sh AppIcon-Spooky. -->
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 512 512">

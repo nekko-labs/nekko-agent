@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { AirllmCompression, EngineBackend, EngineMemory, GpuFit, LoadParams, LocalModel, PlacementPlan, Recommendation, SplitPreset } from '@nekko-agent/shared';
-import { engineKvDefault } from '@nekko-agent/shared';
+import { engineDraftsByDefault, engineKvDefault } from '@nekko-agent/shared';
 import { Toggle } from '../primitives/index.js';
 import { formatBytes, formatTokens } from '../runtimes/verdict.js';
 import { useStore } from '../../store.js';
@@ -201,6 +201,7 @@ export function EngineLoadDrawer({
   const sessions = sessionsOf(params);
   const ctxIndex = Math.max(0, stops.indexOf(nearest(stops, perSession)));
   const recommendedIndex = recommendedContext === undefined ? -1 : stops.indexOf(recommendedContext);
+  const showRecommendationTick = recommendedIndex >= 0 && recommendedIndex !== ctxIndex;
   const stopPosition = (index: number) => `${100 * index / Math.max(1, stops.length - 1)}%`;
   const setContext = (perSessionTokens: number) => {
     patch({ contextTokens: perSessionTokens * sessions }, split === 'coding' ? 'custom' : split);
@@ -270,9 +271,9 @@ export function EngineLoadDrawer({
           </div>
         </div>
         <div className="model-context-range" style={{ '--context-stop': stopPosition(ctxIndex),
-          '--context-recommended': recommendedIndex >= 0 ? stopPosition(recommendedIndex) : undefined } as CSSProperties}>
+          '--context-recommended': showRecommendationTick ? stopPosition(recommendedIndex) : undefined } as CSSProperties}>
           <div className="model-context-range__track" aria-hidden="true"><i /><i /><i />
-            {recommendedIndex >= 0 && <span className="model-context-range__marker" />}
+            {showRecommendationTick && <span className="model-context-range__marker" />}
           </div>
           <input id={contextId} type="range" min={0} max={stops.length - 1} step={1} value={ctxIndex}
             disabled={stops.length === 1} aria-valuetext={`${formatTokens(perSession)} tokens per session`}
@@ -282,7 +283,7 @@ export function EngineLoadDrawer({
         <div className="flex flex-wrap justify-between gap-x-2 gap-y-1 text-2xs text-ink-faint">
           <span>{formatTokens(stops[0])}</span>
           {recommendedIndex >= 0 && <span id={`${contextId}-recommendation`} data-context-recommendation className="text-accent">
-            <span aria-hidden="true">◆ </span>Recommended: {formatTokens(recommendedContext!)}
+            Recommended: {formatTokens(recommendedContext!)}
           </span>}
           <span>{formatTokens(stops[stops.length - 1])}{model.maxContext ? ' (model max)' : ''}</span>
         </div>
@@ -491,6 +492,7 @@ export function EngineLoadDrawer({
       )}
 
       {isStockDflash2Target(model) && <DraftModelRow model={model} value={params.speculative === false ? undefined : params.draftModelId}
+        byDefault={params.speculative !== false && model.format !== 'mlx' && engineDraftsByDefault()}
         onChange={(id) => patch({ draftModelId: id, speculative: id ? undefined : params.speculative })} />}
       <p className="mt-4 text-2xs text-ink-faint">{saveFailed ? 'Settings not saved.' : 'Changes are saved for this model.'}</p>
       {stale && (
@@ -853,8 +855,13 @@ function NumberInput({
   );
 }
 
-/** An explicit local selection; listing the models never chooses or fetches one. */
-function DraftModelRow({ model, value, onChange }: { model: LocalModel; value?: string; onChange: (id: string | undefined) => void }) {
+/**
+ * An explicit local selection; listing the models never chooses or fetches one.
+ * With `byDefault` (a stock target on an NVIDIA engine) the engine attaches the
+ * DFlash2 head when none is named, so the row shows it chosen, and None is
+ * saved as an empty id, which keeps it off.
+ */
+export function DraftModelRow({ model, value, byDefault = false, onChange }: { model: LocalModel; value?: string; byDefault?: boolean; onChange: (id: string | undefined) => void }) {
   const [models, setModels] = useState<LocalModel[] | null>(null);
   useEffect(() => {
     let live = true;
@@ -873,6 +880,8 @@ function DraftModelRow({ model, value, onChange }: { model: LocalModel; value?: 
   if (candidates.length === 0 && !value) return null;
   const heads = candidates.filter(dflash2DraftName);
   const mlx = model.format === 'mlx';
+  const automatic = byDefault && value === undefined && heads.length > 0;
+  const shown = automatic ? heads[0].id : value || undefined;
   return (
     <Row
       label="Draft model"
@@ -881,18 +890,20 @@ function DraftModelRow({ model, value, onChange }: { model: LocalModel; value?: 
       hint={heads.length
         ? mlx
           ? 'DFlash2 is experimental, slower in tests, and can change greedy output. Needs mlx-vlm 0.8.1. None uses usual MLX.'
+          : byDefault
+          ? 'On by default with an NVIDIA graphics card: about a third faster on long code in our tests. None turns it off.'
           : 'Stock Qwen3.8-27B only. Use Full (f16) cache, which matched greedy output in tests.'
         : 'A small model from the same family that guesses ahead. Optional; the guessing above needs none.'}
     >
       <select
         aria-label="Draft model"
         className={`input ${heads.length ? 'w-60 max-w-full' : 'w-40'} py-1 text-xs`}
-        value={value ?? ''}
-        onChange={(e) => onChange(e.target.value || undefined)}
+        value={shown ?? ''}
+        onChange={(e) => onChange(e.target.value || (byDefault ? '' : undefined))}
       >
         <option value="">None</option>
-        {value && !candidates.some((m) => m.id === value) && (
-          <option value={value} disabled>{models ? 'Saved draft unavailable' : 'Saved draft'}</option>
+        {shown && !candidates.some((m) => m.id === shown) && (
+          <option value={shown} disabled>{models ? 'Saved draft unavailable' : 'Saved draft'}</option>
         )}
         {candidates.map((m) => {
           const name = dflash2DraftName(m);

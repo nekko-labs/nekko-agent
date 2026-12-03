@@ -49,7 +49,8 @@
     if (typeof value !== 'string' || !value) return value;
     try {
       var url = new URL(value, window.location.origin);
-      return url.origin + url.pathname;
+      // /go/<code> carries a discount or referral code: it never leaves the browser.
+      return url.origin + (/^\/go\//.test(url.pathname) ? '/go' : url.pathname);
     } catch (_) {
       return value.split(/[?#]/)[0];
     }
@@ -67,6 +68,7 @@
         props[key].url = cleanUrl(props[key].url);
       }
     }
+    if (typeof props.$pathname === 'string' && /^\/go\//.test(props.$pathname)) props.$pathname = '/go';
     props.$geoip_disable = true;
     props.analytics_consent = 'accepted';
     props.analytics_schema_version = 2;
@@ -169,11 +171,14 @@
 
   function setChoice(choice) {
     if (choice !== 'accepted' && choice !== 'rejected') return;
+    if (choice === 'accepted' && privacySignal()) return;
     memoryChoice = choice;
     storageSet(CONSENT_KEY, choice);
-    if (choice === 'accepted' && !privacySignal()) loadPostHog();
+    if (choice === 'accepted') loadPostHog();
     else stopPostHog();
+    var restoreFocus = panel && panel.contains(document.activeElement);
     render(false);
+    if (restoreFocus && panel.hidden) manageButton.focus();
   }
 
   function syncStoredChoice(event) {
@@ -224,14 +229,14 @@
     var link = document.createElement('link');
     link.id = STYLE_ID;
     link.rel = 'stylesheet';
-    link.href = '/privacy-controls.css?v=1';
+    link.href = '/privacy-controls.css?v=2';
     document.head.appendChild(link);
   }
 
-  function button(label, action) {
+  function button(label, action, primary) {
     var el = document.createElement('button');
     el.type = 'button';
-    el.className = 'privacy-choice';
+    el.className = primary ? 'privacy-choice privacy-choice-primary' : 'privacy-choice';
     el.textContent = label;
     el.addEventListener('click', action);
     return el;
@@ -253,7 +258,7 @@
     if (first) first.focus();
   }
 
-  var t = window.NekkoSiteLanguage?.t || function (text, values) { return text.replace('{signal}', values?.signal || ''); };
+  var t = window.NekkoSiteLanguage?.t || function (text) { return text; };
 
   function render(open) {
     if (!root) return;
@@ -263,15 +268,15 @@
     var note = panel.querySelector('[data-privacy-note]');
     var actions = panel.querySelector('[data-privacy-actions]');
     var close = panel.querySelector('[data-privacy-close]');
-    note.hidden = choice === 'undecided';
+    note.hidden = choice === 'undecided' || choice === 'signal';
     actions.textContent = '';
     close.hidden = choice === 'undecided' || choice === 'signal';
 
     if (choice === 'signal') {
-      title.textContent = t('Your privacy signal is on');
-      copy.textContent = t('{signal} tells us to keep analytics off. No PostHog script is loaded and no analytics event is sent.', { signal: privacySignal() });
-      note.textContent = t('We never sell or share personal information for advertising.');
-      actions.appendChild(button(t('Got it'), closePanel));
+      title.textContent = t('Your privacy setting is respected');
+      copy.textContent = t('Your browser asked us not to collect website analytics, so we’ve kept them off.');
+      note.textContent = '';
+      actions.appendChild(button(t('Got it'), closePanel, true));
       manageButton.textContent = t('Privacy choices · analytics off');
     } else if (choice === 'accepted') {
       title.textContent = t('Analytics is on');
@@ -282,17 +287,17 @@
       manageButton.textContent = t('Privacy choices · analytics on');
     } else if (choice === 'rejected') {
       title.textContent = t('Analytics is off');
-      copy.textContent = t('No PostHog script is loaded and no analytics event is sent. The site works the same either way.');
+      copy.textContent = t('We’re not collecting website analytics. The site works the same either way.');
       note.textContent = t('We remember this choice on this browser. You can change it now.');
-      actions.appendChild(button(t('Keep analytics off'), closePanel));
-      actions.appendChild(button(t('Allow analytics'), function () { setChoice('accepted'); }));
+      actions.appendChild(button(t('Keep off'), closePanel));
+      actions.appendChild(button(t('Yes, enable analytics'), function () { setChoice('accepted'); }, true));
       manageButton.textContent = t('Privacy choices · analytics off');
     } else {
-      title.textContent = t('Help us improve Nekko Agent?');
-      copy.textContent = t('We never sell or share this data for advertising.');
+      title.textContent = t('Enable website analytics?');
+      copy.textContent = t('Optional analytics help us understand how people use the site. We never sell or share this data for advertising.');
       note.textContent = '';
-      actions.appendChild(button(t('Reject analytics'), function () { setChoice('rejected'); }));
-      actions.appendChild(button(t('Allow analytics'), function () { setChoice('accepted'); }));
+      actions.appendChild(button(t('Keep off'), function () { setChoice('rejected'); }));
+      actions.appendChild(button(t('Yes, enable analytics'), function () { setChoice('accepted'); }, true));
       manageButton.textContent = t('Privacy choices');
     }
 
@@ -306,7 +311,7 @@
     root.className = 'privacy-controls ph-no-capture';
     root.innerHTML = '<section class="privacy-panel" role="region" aria-labelledby="nekko-privacy-title">' +
       '<button class="privacy-close" type="button" data-privacy-close aria-label="Close privacy choices">Close</button>' +
-      '<p class="privacy-kicker">Your choice</p>' +
+      '<p class="privacy-kicker"></p>' +
       '<h2 id="nekko-privacy-title" data-privacy-title></h2>' +
       '<p data-privacy-copy></p>' +
       '<p class="privacy-note" data-privacy-note></p>' +
@@ -318,7 +323,7 @@
     var policy = root.querySelector('.privacy-policy-link');
     policy.textContent = t('Privacy details');
     policy.href = window.NekkoSiteLanguage?.path('/privacy#website-analytics') || '/privacy#website-analytics';
-    root.querySelector('.privacy-kicker').textContent = t('Your choice');
+    root.querySelector('.privacy-kicker').textContent = t('Website analytics');
     var close = root.querySelector('[data-privacy-close]');
     close.textContent = t('Close');
     close.setAttribute('aria-label', t('Close privacy choices'));

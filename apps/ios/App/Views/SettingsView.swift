@@ -88,7 +88,7 @@ struct ComputersView: View {
     private func dot(_ state: RelayState) -> Color {
         switch state {
         case .online: return palette.success
-        case .connecting: return palette.running
+        case .connecting: return palette.info
         case .offline: return palette.warning
         case .denied: return palette.danger
         case .idle: return palette.inkFaint
@@ -192,7 +192,7 @@ struct ComputerAvatarRow: View {
     private func dot(_ state: RelayState) -> Color {
         switch state {
         case .online: return palette.success
-        case .connecting: return palette.running
+        case .connecting: return palette.info
         case .offline: return palette.warning
         case .denied: return palette.danger
         case .idle: return palette.inkFaint
@@ -535,7 +535,7 @@ private struct ThemeList: View {
             Section {
                 ForEach(named.map(\.id), id: \.self, content: row)
             } header: { SectionHeader("Desktop themes") } footer: {
-                Text("Spooky also brings a fall app icon through Halloween.").foregroundStyle(palette.inkSoft)
+                Text("Spooky also brings a fall app icon in October, and Winter a snowy one from December through February.").foregroundStyle(palette.inkSoft)
             }
             Section {
                 ForEach(families, id: \.self) { f in

@@ -7,13 +7,13 @@ import { price } from './PlanAndBilling.js';
 
 export type PlanChoice = CatalogPlanId;
 
-/** Shown while Stripe isn't live: the draft Pro price (spec-web-and-hosted.md §6). */
-export const TEST_PRO: BillingPlan = { id: 'pro', amount: 1200, currency: 'usd', interval: 'month' };
+/** Shown while Stripe isn't live: no real price, just a placeholder. */
+export const TEST_PRO: BillingPlan = { id: 'pro', amount: 0, currency: 'usd', interval: 'month', placeholder: 'Test price' };
 const TEAM_EMAIL = 'mailto:hello@nekkoagent.com?subject=Nekko%20Cloud%20Enterprise';
 /** How long the test checkout pretends to talk to the bank. */
 export const TEST_PAY_MS = 1500;
 
-/** "$12" and "a month" from a Stripe price. */
+/** The amount and "a month" from a Stripe price. */
 function priceParts(p: BillingPlan): [string, string] {
   const s = price(p);
   const m = / (a \w+)$/.exec(s);

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Renders App/Assets.xcassets/<set>.appiconset/icon.svg (default AppIcon; also
-# AppIcon-Spooky) to the opaque 1024 px
+# AppIcon-Spooky, AppIcon-Winter) to the opaque 1024 px
 # AppIcon-1024.png with headless Chromium (no SVG delegate needed). App Store
 # icons must have no alpha channel; iOS applies the corner mask itself. The
 # window is taller than the icon because headless Chromium's viewport is

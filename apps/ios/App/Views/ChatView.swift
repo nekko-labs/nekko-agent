@@ -469,7 +469,7 @@ struct ChatView: View {
             }
             // Always there while the provider reports limits, quiet until they near (#2923).
             if !chat.isImageChat && chat.savedAt == nil {
-                ComputerLimitLine(providerId: chat.providerId) { showModels = true }.padding(.horizontal, 4)
+                ComputerLimitLine(providerId: chat.providerId, modelId: chat.modelId) { showModels = true }.padding(.horizontal, 4)
             }
             Composer(chat: chat, openTerminals: { showTerminals = true }, openFiles: { showFiles = true })
         }
@@ -1049,7 +1049,7 @@ struct ApprovalCard: View {
         switch approval.severity {
         case .high: return palette.danger
         case .medium: return palette.warning
-        case .low: return palette.running
+        case .low: return palette.info
         }
     }
 

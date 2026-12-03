@@ -92,6 +92,7 @@ mod routes;
 mod support;
 // The runner supervisor that calls into it lands with the VM pool (T211, T212).
 // Unix only: VMs run only on macOS, and the NAT is built on Unix sockets.
+mod reusable;
 #[cfg(unix)]
 #[allow(dead_code)]
 mod runner;
@@ -269,7 +270,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         let dir = data_dir.join("cloud");
         let publish_hub = hub.clone();
         let busy = running.clone();
-        nekko_cloud::Cloud::new(nekko_cloud::Options {
+        let cloud = nekko_cloud::Cloud::new(nekko_cloud::Options {
             // Tests: a test run writes nothing to the login keychain (as computers.rs).
             vault: if cfg!(debug_assertions) && std::env::var("NEKKO_FILE_VAULT").as_deref() == Ok("1") {
                 Box::new(nekko_cloud::vault::FileVault::new(dir.join("secrets.json")))
@@ -282,7 +283,9 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
             sessions: sessions.clone(),
             publish: Arc::new(move |status| publish_hub.publish(nekko_cloud::EVENT, status, false)),
             busy: Arc::new(move |id| busy.get().is_some_and(|t| t.running_sessions().iter().any(|s| s == id))),
-        })
+        });
+        cloud.attach_reusable(reusable::store(settings.store.clone(), data_dir.clone()));
+        cloud
     };
     // The messaging bridges.
     let messaging = {
@@ -381,6 +384,11 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     {
         let library = library.clone();
         tokio::spawn(async move { library.replan_untouched_presets().await });
+    }
+    // A stock Qwen3.8-27B already in the library gets its DFlash2 drafter on a CUDA engine, once.
+    {
+        let downloads = model_downloads.clone();
+        tokio::spawn(async move { downloads.fetch_default_drafter_once().await });
     }
     let server = model_server::Server::new(
         settings.clone(),

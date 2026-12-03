@@ -124,6 +124,8 @@ export function App() {
   // pane is a view of this; without it, switching workspaces unmounted the only
   // listener and the run's output went nowhere until the next event arrived.
   useEffect(() => startLiveRuns(), []);
+  // Dropped events may include a chat's title, status or end: read the list again (#2269).
+  useEffect(() => window.nekko.onEngineLagged?.(() => { void useStore.getState().refreshSessions(); }), []);
   // The other views load after first paint, one idle slice each, so a tab switch never waits on a fetch.
   useEffect(() => prefetchViews(), []);
   useEffect(() => {
@@ -182,6 +184,15 @@ export function App() {
     refreshSessions();
     refreshTerminals();
     useStore.getState().refreshSkills();
+    let reusableVersion = 0;
+    const stopReusable = window.nekko.onCloudStatus?.(({ sync }) => {
+      const version = sync.reusableVersion ?? 0;
+      if (version === reusableVersion) return;
+      reusableVersion = version;
+      if (!version) return;
+      void useStore.getState().refreshSettings(false);
+      void useStore.getState().refreshSkills();
+    });
     // Probe for Hypergate once at startup so the pairing is offered wherever
     // the user happens to be, not only after they open Settings.
     useStore.getState().refreshHypergate();
@@ -217,6 +228,7 @@ export function App() {
     window.addEventListener('keydown', onKey);
     return () => {
       stopLoad();
+      stopReusable?.();
       mq.removeEventListener('change', onChange);
       window.removeEventListener('keydown', onKey);
     };

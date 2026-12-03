@@ -728,6 +728,13 @@ export function phoneProviderResultView(result: unknown): Obj {
  * `account` is who a Claude subscription login is (`ProviderAccount`), so a phone tells one email's
  * personal plan and organization seat apart.
  */
+/**
+ * Per-chat fields of `sessions:summaries` a phone never reads. `recentTurns` and
+ * `agentPlan` were most of the list, so a long history passed the frame limit and
+ * the phone lost its models with it (#3913). A phone reads a chat's plan from `session:get`.
+ */
+export const PHONE_SUMMARY_OMIT = ['agentPlan', 'recentTurns'] as const;
+
 export const PHONE_PROVIDER_VIEW = ['account.email', 'account.name', 'account.plan', 'account.scope', 'account.signedIn', 'enabled', 'id', 'kind', 'label'] as const;
 
 /**
@@ -1359,6 +1366,10 @@ export function redactPhoneResult(channel: string, result: unknown): unknown {
       if (own(view, 'prompts')) view.prompts = phonePromptsView(view.prompts);
       return view;
     }
+    case 'sessions:summaries':
+      return Array.isArray(result)
+        ? result.map((s) => (isObj(s) ? Object.fromEntries(Object.entries(s).filter(([k]) => !(PHONE_SUMMARY_OMIT as readonly string[]).includes(k))) : s))
+        : result;
     case 'providers:list':
       return Array.isArray(result) ? result.map((p) => pick(p, PHONE_PROVIDER_VIEW)) : [];
     case 'skills:runnable':
@@ -1693,6 +1704,7 @@ export function phoneAccessPolicy() {
     settingsKeys: [...PHONE_SETTINGS_KEYS],
     settingsView: [...PHONE_SETTINGS_VIEW],
     providerView: [...PHONE_PROVIDER_VIEW],
+    summaryOmit: [...PHONE_SUMMARY_OMIT],
     providerKinds: [...PHONE_PROVIDER_KINDS],
     providerCloudKinds: [...PHONE_PROVIDER_CLOUD_KINDS],
     providerSaveKeys: [...PHONE_PROVIDER_SAVE_KEYS],

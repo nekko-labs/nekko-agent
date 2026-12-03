@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en" data-look="dark">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Website privacy and language · Nekko Agent</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --paper: #0b0c14; --surface: #1d1f2c; --ink: #f6edf4; --secondary: #c5becc;
+    --quiet: #a6a0b0; --line: #383747; --info: #80c6de; --accent: #ebbbd5;
+    --wash: #303043; --picked: #332637; --button: #371f34; --button-line: #a66186;
+    --shadow: 0 12px 32px #08091165; --radius: 16px; --pad: 20px;
+  }
+  [data-look='light'] {
+    color-scheme: light;
+    --paper: #f8f4f7; --surface: #fffafd; --ink: #281d2a; --secondary: #514456;
+    --quiet: #685c6d; --line: #ded3df; --info: #1f6680; --accent: #793d60;
+    --wash: #efe8f1; --picked: #f0e0eb; --button: #f0e0eb; --button-line: #a4668a;
+    --shadow: 0 12px 32px #46304624;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; color: var(--ink); background: var(--paper); font: 15px/1.5 system-ui, sans-serif; }
+  main { max-width: 1320px; margin: auto; padding: 40px clamp(16px, 4vw, 48px) 48px; }
+  h1, h2, h3, p, figure { margin: 0; }
+  h1 { font-size: clamp(29px, 5vw, 50px); font-weight: 690; letter-spacing: -.055em; line-height: 1.05; }
+  h2 { font-size: 20px; letter-spacing: -.025em; }
+  a { color: var(--accent); text-underline-offset: 4px; }
+  svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
+  button, summary { color: inherit; font: inherit; cursor: pointer; }
+  button { border: 0; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  .topline, .section-line { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .eyebrow, .frame-caption { font-size: 12px; font-weight: 600; color: var(--quiet); }
+  .intro { max-width: 650px; margin-top: 12px; color: var(--secondary); }
+  .theme-button, .reopen { padding: 8px 12px; border-radius: 8px; background: var(--wash); }
+  .theme-button { display: inline-flex; align-items: center; gap: 8px; flex: none; font-size: 13px; min-height: 40px; }
+  .proposals, .responsive { margin-top: 40px; }
+  .section-line { margin-bottom: 14px; }
+  .copy-grid, .posture-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+  figure { min-width: 0; }
+  .frame-caption { display: flex; align-items: center; gap: 8px; min-height: 24px; margin-bottom: 8px; }
+  .recommended { color: var(--info); }
+  .stage { display: grid; align-items: end; min-height: 216px; padding: 16px; border-radius: var(--radius); background: repeating-linear-gradient(135deg, var(--paper) 0 12px, color-mix(in srgb, var(--wash) 30%, var(--paper)) 12px 13px); border: 1px solid var(--line); }
+  .copy-panel { display: grid; gap: 8px; padding: var(--pad); background: var(--surface); border-radius: 14px; box-shadow: var(--shadow); }
+  .notice-title { display: flex; align-items: flex-start; gap: 8px; font-size: 18px; letter-spacing: -.028em; line-height: 1.25; }
+  .notice-title svg { color: var(--info); margin-top: 2px; }
+  .copy-panel p { font-size: 14px; line-height: 1.45; color: var(--secondary); }
+  .notice-actions { margin-top: 8px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; font-size: 13px; }
+  .ack { min-height: 36px; padding: 5px 12px; background: var(--button); border: 1px solid var(--button-line); border-radius: 8px; font-weight: 650; }
+  .ack:active, .theme-button:active { transform: scale(.97); }
+  .reopen { justify-self: end; font-size: 13px; }
+  .posture-grid { grid-template-columns: .86fr 1.15fr 1.25fr; }
+  .mini { position: relative; isolation: isolate; min-height: 232px; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); }
+  .mini::before { content: ''; position: absolute; z-index: -1; inset: 0; border-radius: inherit; background: radial-gradient(circle, var(--line) 1px, transparent 1px) 0 0 / 11px 11px; opacity: .45; }
+  .mini-header { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 12px; background: var(--surface); }
+  .brand { display: flex; align-items: center; gap: 6px; min-width: 0; margin-right: auto; font-size: 12px; font-weight: 780; white-space: nowrap; }
+  .brand svg { color: var(--accent); width: 19px; }
+  .icon, summary { display: grid; place-items: center; width: 34px; height: 36px; flex: none; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; }
+  summary { list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  .mini details { position: relative; z-index: 1; }
+  .lang-list { display: grid; gap: 4px; position: absolute; top: calc(100% + 8px); right: 0; width: 156px; border-radius: 12px; padding: 8px; background: var(--surface); box-shadow: var(--shadow); border: 1px solid var(--line); }
+  .lang-list span { padding-inline: 6px; color: var(--secondary); font-size: 11px; }
+  .lang-list button { display: flex; align-items: center; justify-content: space-between; text-align: start; padding: 3px 6px; min-height: 28px; background: transparent; border-radius: 7px; font-size: 12px; }
+  .lang-list button[aria-pressed='true'] { background: var(--picked); color: var(--accent); }
+  .lang-list button[aria-pressed='true']::after { content: '✓'; }
+  .mini-pop { position: absolute; bottom: 10px; right: 10px; max-width: calc(100% - 20px); padding: 6px 10px; border-radius: 8px; color: var(--info); background: var(--surface); font-size: 12px; }
+  .book::after, .tabletop::after { content: ''; position: absolute; z-index: -1; inset: 68px 50% 0 auto; border-inline-start: 1px dashed var(--line); }
+  .tabletop::after { inset: 49% 0 auto; border-inline: 0; border-block-start: 1px dashed var(--line); }
+  .tabletop .mini-pop { bottom: 10px; }
+  .foot { margin-top: 16px; color: var(--quiet); font-size: 12px; }
+  dialog { box-sizing: border-box; max-width: min(calc(100% - 32px), 400px); color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 20px; }
+  dialog::backdrop { background: var(--shadow); }
+  dialog p { margin: 8px 0 16px; color: var(--secondary); }
+  @media (max-width: 1000px) { .copy-grid { gap: 12px; } .stage { padding: 8px; } }
+  @media (max-width: 800px) { .copy-grid, .posture-grid { grid-template-columns: 1fr; } .stage { min-height: 0; padding: 12px; } .mini { max-width: 500px; } }
+  @media (max-width: 390px) { .topline { align-items: start; } .theme-button span { display: none; } .brand span { display: none; } }
+  @media (pointer: coarse) { .ack, .icon, summary, .lang-list button { min-height: 44px; } .icon, summary { width: 44px; } }
+</style>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+  <symbol id="shield" viewBox="0 0 24 24"><path d="M12 3 4 6v5c0 5 3.5 8 8 10 4.5-2 8-5 8-10V6l-8-3Z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></symbol>
+  <symbol id="moon" viewBox="0 0 24 24"><path d="M20.5 14A8.5 8.5 0 0 1 10 3.5 8.6 8.6 0 1 0 20.5 14Z"/></symbol>
+  <symbol id="menu" viewBox="0 0 24 24"><path d="M5 6h14M5 12h14M5 18h14"/></symbol>
+  <symbol id="cat" viewBox="0 0 24 24"><path d="M4 12V4l6 4h4l6-4v8a8 7 0 0 1-16 0Z"/><path d="M8 13h1m6 0h1m-5 3h2"/></symbol>
+</svg>
+<main>
+  <div class="topline"><p class="eyebrow">Nekko Agent website · Design preview</p><button type="button" class="theme-button" data-theme-toggle aria-label="Switch preview to light" aria-pressed="false"><svg aria-hidden="true"><use href="#moon"/></svg><span>Light preview</span></button></div>
+  <h1>Privacy notice &amp; language</h1>
+  <p class="intro">Lead with what happened, not the technical signal. Keep the language picker one tap away from anywhere on the site.</p>
+  <section class="proposals" aria-labelledby="copy-title">
+    <div class="section-line"><h2 id="copy-title">Privacy notice: three options</h2></div>
+    <div class="copy-grid">
+      <figure><figcaption class="frame-caption">01 · Outcome first <span class="recommended">Recommended</span></figcaption><div class="stage">
+        <section class="copy-panel" aria-labelledby="notice-a"><h3 id="notice-a" class="notice-title"><svg aria-hidden="true"><use href="#shield"/></svg>Website analytics are off</h3><p>We’re honoring your browser’s Global Privacy Control setting.</p><div class="notice-actions"><a href="#privacy-details">Privacy details</a><button type="button" class="ack">Got it</button></div></section><button type="button" class="reopen" hidden>Privacy choices</button>
+      </div></figure>
+      <figure><figcaption class="frame-caption">02 · Plain language</figcaption><div class="stage">
+        <section class="copy-panel" aria-labelledby="notice-b"><h3 id="notice-b" class="notice-title"><svg aria-hidden="true"><use href="#shield"/></svg>Your privacy setting is respected</h3><p>Your browser asked us not to collect website analytics, so we’ve kept them off.</p><div class="notice-actions"><a href="#privacy-details">Privacy details</a><button type="button" class="ack">Got it</button></div></section><button type="button" class="reopen" hidden>Privacy choices</button>
+      </div></figure>
+      <figure><figcaption class="frame-caption">03 · Name the setting</figcaption><div class="stage">
+        <section class="copy-panel" aria-labelledby="notice-c"><h3 id="notice-c" class="notice-title"><svg aria-hidden="true"><use href="#shield"/></svg>Global Privacy Control is active</h3><p>We won’t collect website analytics while this setting is on.</p><div class="notice-actions"><a href="#privacy-details">Privacy details</a><button type="button" class="ack">Got it</button></div></section><button type="button" class="reopen" hidden>Privacy choices</button>
+      </div></figure>
+    </div>
+    <p class="foot">The named setting becomes Do Not Track when that is the signal detected. Got it dismisses the notice without changing consent. No opt-in is shown while a signal is active.</p>
+  </section>
+  <section class="responsive" aria-labelledby="header-title">
+    <div class="section-line"><h2 id="header-title">Header: one tap to every language</h2></div>
+    <div class="posture-grid">
+      <figure><figcaption class="frame-caption">Folded · Compact header</figcaption><div class="mini folded" data-menu-open></div></figure>
+      <figure><figcaption class="frame-caption">Unfolded / desktop · Same placement</figcaption><div class="mini book" data-menu-open></div></figure>
+      <figure><figcaption class="frame-caption">Tabletop · Controls stay in their panes</figcaption><div class="mini tabletop"></div></figure>
+    </div>
+    <p class="foot">Fold lines are conceptual. When a browser reports a hinge, keep the dropdown in the segment with its trigger. In tabletop posture the header stays above the hinge, with the privacy notice below. Without segment data, use the available viewport.</p>
+  </section>
+</main>
+<dialog id="privacy-details" aria-labelledby="details-title"><h2 id="details-title">Website analytics</h2><p>We honor Global Privacy Control and Do Not Track. While either is active, we do not load PostHog or send website analytics. We never sell or share personal information for advertising.</p><form method="dialog"><button class="ack">Close</button></form></dialog>
+<template id="mini-template">
+  <header class="mini-header"><span class="brand"><svg aria-hidden="true"><use href="#cat"/></svg><span>Nekko Agent</span></span><span class="icon" aria-hidden="true"><svg><use href="#menu"/></svg></span><button type="button" class="icon" data-theme-toggle aria-label="Switch preview to light" aria-pressed="false"><svg aria-hidden="true"><use href="#moon"/></svg></button><details><summary aria-label="Language"><svg aria-hidden="true"><use href="#globe"/></svg></summary><div class="lang-list" role="group" aria-label="Language"><span aria-hidden="true">Language</span><button type="button" aria-pressed="true">Automatic</button><button type="button" aria-pressed="false" lang="en">English</button><button type="button" aria-pressed="false" lang="ja">日本語</button></div></details></header>
+  <p class="mini-pop">Website analytics are off</p>
+</template>
+<script>
+  for (const frame of document.querySelectorAll('.mini')) {
+    frame.append(document.querySelector('#mini-template').content.cloneNode(true));
+    const details = frame.querySelector('details');
+    details.open = frame.hasAttribute('data-menu-open');
+    frame.querySelector('.lang-list').addEventListener('click', (event) => {
+      if (!event.target.matches('button')) return;
+      frame.querySelector('.lang-list [aria-pressed="true"]').setAttribute('aria-pressed', 'false');
+      event.target.setAttribute('aria-pressed', 'true');
+      details.open = false;
+      details.querySelector('summary').focus();
+    });
+    details.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && details.open) { details.open = false; details.querySelector('summary').focus(); }
+    });
+  }
+  const toggles = document.querySelectorAll('[data-theme-toggle]');
+  for (const toggle of toggles) toggle.addEventListener('click', () => {
+    const light = document.documentElement.dataset.look !== 'light';
+    document.documentElement.dataset.look = light ? 'light' : 'dark';
+    for (const control of toggles) {
+      control.setAttribute('aria-pressed', String(light));
+      control.setAttribute('aria-label', light ? 'Switch preview to dark' : 'Switch preview to light');
+      if (control.querySelector('span')) control.querySelector('span').textContent = light ? 'Dark preview' : 'Light preview';
+    }
+  });
+  for (const stage of document.querySelectorAll('.stage')) {
+    const panel = stage.querySelector('.copy-panel');
+    const reopen = stage.querySelector('.reopen');
+    const ack = panel.querySelector('.ack');
+    ack.addEventListener('click', () => { panel.hidden = true; reopen.hidden = false; reopen.focus(); });
+    reopen.addEventListener('click', () => { reopen.hidden = true; panel.hidden = false; ack.focus(); });
+  }
+  for (const link of document.querySelectorAll('a[href="#privacy-details"]')) link.addEventListener('click', (event) => {
+    event.preventDefault(); document.querySelector('#privacy-details').showModal();
+  });
+</script>
+</html>

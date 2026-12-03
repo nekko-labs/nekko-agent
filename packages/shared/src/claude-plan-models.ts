@@ -27,6 +27,7 @@
  */
 
 import type { LimitWindow, SubscriptionLimits } from './limits.js';
+import { resolveModelAvailability } from './model-availability.js';
 
 /** How a plan pays for a model. */
 export type ClaudePlanAccess =
@@ -68,6 +69,8 @@ const LAUNCH_OFFER_5_2 = 'https://support.claude.com/en/articles/17506494-claude
  * above the general one it overrides. Instants are UTC: the Fable 5.2 Pro
  * offer ends 16 November 2026, 23:59 Pacific (PST, UTC-8).
  */
+// The iPhone (NekkoProtocol/ClaudePlan.swift) and Android (com.nekko.protocol.ClaudePlan) carry
+// copies; packages/shared/fixtures/claude-plan-models.json holds all three to the same catalog.
 export const CLAUDE_PLAN_RULES: readonly ClaudePlanRule[] = [
   { family: 'fable', plans: ['free'], access: 'not-in-plan', source: PLAN_PAGE, reviewedAt: '2026-11-10' },
   {
@@ -239,4 +242,42 @@ export function claudePlanUsageNotice(input: {
     return { kind: 'on-credits', text: `On the ${planName(subscriptionType!.trim().toLowerCase())} plan, ${name} uses your usage credits for every message.` };
   }
   return null;
+}
+
+/**
+ * Whether a model whose usage window is spent still runs, on usage credits: a
+ * Claude plan login whose own window for the model's family is spent, on an
+ * account with credits to spend. The picker keeps such a row selectable and
+ * says "Uses usage credits" instead of "Limit reached".
+ */
+export function claudeSpentRunsOnCredits(input: {
+  modelId: string;
+  subscriptionType?: string | null;
+  limits?: SubscriptionLimits | null;
+  now: number;
+}): boolean {
+  if (!input.subscriptionType) return false;
+  return claudePlanUsageNotice(input)?.kind === 'on-credits' && claudeCreditsAvailable(input.limits);
+}
+
+/** How a model's picker row reads from a provider's live limits. */
+export type ModelRowState = 'ready' | 'limit-reached' | 'needs-credits' | 'on-credits';
+
+/**
+ * The live-limits half of a picker row, as the desktop's ModelPicker and the
+ * phones' pickers read it (#2465): a spent window covering the model is
+ * "Limit reached" unless the plan runs it on credits; a family Claude Code
+ * refused for want of credits is "Needs usage credits". `subscriptionType` is
+ * the plan of a Claude plan login, else null.
+ */
+export function modelRowState(input: {
+  modelId: string;
+  subscriptionType?: string | null;
+  limits?: SubscriptionLimits | null;
+  now: number;
+}): ModelRowState {
+  const a = resolveModelAvailability({ model: { id: input.modelId, providerId: '', name: input.modelId }, limits: input.limits });
+  if (a.reason === 'rate-limited') return claudeSpentRunsOnCredits(input) ? 'on-credits' : 'limit-reached';
+  if (a.reason === 'needs-credits') return 'needs-credits';
+  return 'ready';
 }
