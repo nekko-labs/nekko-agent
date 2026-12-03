@@ -4765,6 +4765,16 @@ impl TurnTools {
         let Some(disk) = self.disk().await else {
             return error(id, "Session not found; the archive was not saved.");
         };
+        // Not while one of its sub-agents is still working: archiving would stop it.
+        let mut busy: std::collections::HashSet<String> = self.turns.running_sessions().into_iter().collect();
+        busy.extend(self.turns.pending.snapshot().as_object().into_iter().flat_map(|m| m.keys().cloned()));
+        let (st, sid) = (self.store.clone(), self.shared.session_id.clone());
+        let kids = tokio::task::spawn_blocking(move || crate::routes::working_subagents(&sid, &st.summaries(), &busy))
+            .await
+            .unwrap_or_default();
+        if !kids.is_empty() {
+            return error(id, crate::routes::subagents_working_message(&kids));
+        }
         let at = disk.get("archivedAt").filter(|v| !v.is_null()).cloned().unwrap_or(json!(nekko_js::now_ms()));
         let (st, sid) = (self.store.clone(), self.shared.session_id.clone());
         let saved = tokio::task::spawn_blocking(move || st.set_options(&sid, &json!({ "archivedAt": at }))).await.ok();
