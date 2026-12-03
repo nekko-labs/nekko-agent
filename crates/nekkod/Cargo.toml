@@ -17,6 +17,7 @@ dev-tools = []
 spike = []
 
 [dependencies]
+tempfile = "3"
 # Verifies the signed claudePolicy document (claude_policy.rs).
 ed25519-dalek = "2"
 chrono.workspace = true
@@ -100,7 +101,6 @@ libc.workspace = true
 nekko-acp = { path = "../nekko-acp", features = ["fake-agent"] }
 # Signs the Change proofs a phone sends in the relay itest (IO-33 FA-3).
 p256 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
-tempfile = "3"
 # start_paused: the runner supervisor's tests step its clock.
 tokio = { workspace = true, features = ["test-util"] }
 # The fake guest in tests/runner_net.rs: a DHCP client and UDP sockets on its own smoltcp interface.

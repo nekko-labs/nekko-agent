@@ -201,7 +201,7 @@ private fun workflowStatus(w: AutomationWorkflow): Pair<String, Color>? {
     return when (w.lastStatus) {
         "success" -> stringResource(R.string.settings_last_run_passed) to p.success
         "failure" -> stringResource(R.string.settings_last_run_failed) to p.danger
-        "running", "queued" -> stringResource(R.string.settings_running) to p.running
+        "running", "queued" -> stringResource(R.string.settings_running) to p.info
         "cancelled" -> stringResource(R.string.settings_last_run_cancelled) to p.inkSoft
         else -> null
     }

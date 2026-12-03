@@ -56,10 +56,7 @@ fn installed_draft_base(row: &Value, mlx: bool) -> bool {
                 "Qwen3.8-27B" | "Qwen3.8-27B-4bit" | "Qwen3.8-27B-8bit" | "Qwen3.8-27B-MLX-8bit" | "Qwen3.8-27B-bf16"
             )
     } else {
-        row["format"] != "mlx"
-            && row["architecture"] == "qwen35"
-            && row["layers"].as_f64() == Some(64.0)
-            && matches!(row["name"].as_str(), Some(n) if n.eq_ignore_ascii_case("Qwen3.8-27B") || n.eq_ignore_ascii_case("Qwen3.8 27B"))
+        crate::drafters::stock_dflash2_target(row)
     }
 }
 
@@ -86,7 +83,8 @@ impl Catalog {
         let id = gguf::repo_id(model["id"].as_str()?)?;
         let file = q["file"].as_str()?;
         let mlx = q["format"] == "mlx";
-        let known_draft = (mlx && id == MLX_DRAFT) || (!mlx && id == GGUF_DRAFT);
+        let known_draft =
+            (mlx && id == MLX_DRAFT) || (!mlx && (id == GGUF_DRAFT || id == crate::drafters::DFLASH2_REPO));
         let hinted = known_draft || model["dependent"] == true || q["dependent"] == true;
         let facts = if mlx {
             None

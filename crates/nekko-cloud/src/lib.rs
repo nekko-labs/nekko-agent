@@ -35,6 +35,7 @@ pub mod library;
 mod org_records;
 mod orgs;
 mod pace;
+mod project_icons;
 pub mod reach;
 pub mod records;
 pub mod relay_channel;
@@ -78,9 +79,13 @@ pub const CHANNELS: &[&str] = &[
     "cloud:cancelOAuth",
     "cloud:signOut",
     "cloud:deleteAccount",
+    "cloud:projectIcons",
+    "cloud:setProjectIcon",
     "cloud:billingPlans",
     "cloud:billingCheckout",
     "cloud:billingPortal",
+    "cloud:referral",
+    "cloud:referralAttribute",
     "cloud:teamFeatures",
     "cloud:setTeamFeature",
     "sync:turnOn",
@@ -332,12 +337,30 @@ impl Cloud {
             }
             "cloud:signOut" => self.sign_out().await,
             "cloud:deleteAccount" => self.delete_account().await,
+            "cloud:projectIcons" => Ok(self.project_icons()),
+            "cloud:setProjectIcon" => self.set_project_icon(args),
             // Plans and billing (#2724): the app opens the answered `url` in the browser.
             "cloud:billingPlans" => self.api.get(&self.token()?, "/v1/billing/plans").await.map_err(e),
             "cloud:billingCheckout" => {
-                let body = json!({ "plan": arg(args, 0) });
+                let mut body = json!({ "plan": arg(args, 0) });
+                // An offer code from a discount link and the yearly price; the API ignores a code it does not honour.
+                for (i, key) in [(1, "code"), (2, "interval")] {
+                    let v = arg(args, i);
+                    if !v.is_empty() {
+                        body[key] = json!(v);
+                    }
+                }
                 self.api
                     .send(&self.token()?, reqwest::Method::POST, "/v1/billing/checkout", Some(body))
+                    .await
+                    .map_err(e)
+            }
+            // Invite friends.
+            "cloud:referral" => self.api.get(&self.token()?, "/v1/referrals/me").await.map_err(e),
+            "cloud:referralAttribute" => {
+                let body = json!({ "code": arg(args, 0) });
+                self.api
+                    .send(&self.token()?, reqwest::Method::PUT, "/v1/referrals/attribution", Some(body))
                     .await
                     .map_err(e)
             }
@@ -618,9 +641,11 @@ impl Cloud {
 
     /// What Settings shows. Local only, no network.
     pub fn status(&self) -> Value {
-        let s = lock(&self.state).clone();
+        let (s, signed_in) = {
+            let s = lock(&self.state);
+            (s.clone(), self.signed_in_project_account(&s).is_some())
+        };
         let live = lock(&self.live);
-        let signed_in = s.account.is_some() && self.vault.get("token").is_some();
         let has_keys = s.key_id.is_some_and(|k| self.keyring(k).is_some());
         let remote_key = live.remote.as_ref().and_then(|r| r.get("currentKeyId")).and_then(Value::as_u64);
         let my_device = s.device_id.clone();
@@ -720,6 +745,9 @@ impl Cloud {
         };
         json!({
             "signedIn": signed_in,
+            "projectIcons": if signed_in {
+                s.account.as_ref().map(|a| json!({ "accountId": a.id, "version": s.project_icons_version }))
+            } else { None },
             // Decision 0116: the account channel, while this account may use Nekko Cloud Relay.
             "relay": if self.relay_included() { self.relay.status() } else { Value::Null },
             "account": s.account.as_ref().map(|a| json!({
@@ -776,7 +804,14 @@ impl Cloud {
         let token = self.token()?;
         let me = self.api.get(&token, "/v1/auth/me").await.map_err(e)?;
         let account = Account::from_api(&me["account"]);
-        self.edit(|s| s.account = Some(account))?;
+        {
+            let mut s = lock(&self.state);
+            if self.token().as_deref() != Ok(token.as_str()) || s.account.as_ref().is_some_and(|a| a.id != account.id) {
+                return Err("The Nekko Cloud account changed. Try again.".into());
+            }
+            s.account = Some(account);
+            s.save(&self.dir)?;
+        }
         let remote = self.api.get(&token, "/v1/sync/state").await.map_err(e)?;
         lock(&self.live).remote = Some(remote);
         lock(&self.full_read).done(&token, Instant::now());
@@ -911,15 +946,17 @@ impl Cloud {
             lock(&self.live).orgs = None;
             self.forget_keys();
         }
-        self.vault.set("token", &token)?;
-        self.edit(|s| {
-            if other_account {
+        {
+            let mut s = lock(&self.state);
+            if s.account.as_ref().is_some_and(|old| old.id != account.id) {
                 s.reset_sync();
                 s.chat_groups.clear();
             }
             s.account = Some(account);
             s.last_error = None;
-        })?;
+            s.save(&self.dir)?;
+            self.vault.set("token", &token)?;
+        }
         let _ = self.refresh().await;
         if self.ready() {
             self.kick();
@@ -934,7 +971,10 @@ impl Cloud {
         if let Some(token) = token {
             let _ = self.api.send(&token, reqwest::Method::DELETE, "/v1/auth/session", None).await;
         }
-        self.vault.delete("token");
+        {
+            let _state = lock(&self.state);
+            self.vault.delete("token");
+        }
         // The device key and keyrings stay: signing in again to the same account
         // picks sync up where it was. Another account's sign-in clears them.
         self.edit(|s| s.enabled = false)?;
@@ -1681,6 +1721,7 @@ impl Cloud {
                 eprintln!("nekkod: apply_merged_pins: {err}");
             }
             self.prove(token, self.key_id()).await?;
+            let icons_again = self.push_project_icons(token).await?;
             let chats_again = self.push(token).await?;
             let groups_again = self.push_chat_groups(token).await?;
             let library_again = self.push_library(token).await?;
@@ -1691,7 +1732,7 @@ impl Cloud {
             if let Err(err) = self.push_reach(token).await {
                 eprintln!("nekkod: {err}");
             }
-            if !chats_again && !groups_again && !library_again && !reusable_again && !pins_again {
+            if !chats_again && !groups_again && !library_again && !reusable_again && !pins_again && !icons_again {
                 return Ok(());
             }
         }
@@ -1923,6 +1964,7 @@ impl Cloud {
                         }
                         let synced = Synced {
                             updated_at: theirs,
+                            project_key: chat["chatProject"]["projectKey"].as_str().map(str::to_owned),
                             digest: records::digest(&plain),
                             deleted: false,
                             key_id: kid,
@@ -1956,6 +1998,7 @@ impl Cloud {
                                 id.clone(),
                                 Synced {
                                     updated_at: at,
+                                    project_key: None,
                                     digest: String::new(),
                                     deleted: true,
                                     key_id: kid,
@@ -1972,6 +2015,7 @@ impl Cloud {
             records::PICTURE => self.apply_picture(&keyring, account_id, kid, oid, rev, blob, seen_before)?,
             LIBRARY => self.apply_library(&keyring, account_id, kid, oid, rev, blob)?,
             records::PINS => self.apply_pins(&keyring, account_id, kid, oid, rev, blob)?,
+            project_icons::COLLECTION => self.apply_project_icon(&keyring, account_id, kid, oid, rev, blob)?,
             _ => {}
         }
         Ok(())
@@ -2337,7 +2381,14 @@ impl Cloud {
                 continue;
             }
             let known = st.chats.get(id).filter(|k| k.key_id == key_id);
-            if known.is_some_and(|k| !k.deleted && k.homed && k.pictured && k.updated_at == updated) {
+            let project_key = s["chatProject"]["projectKey"].as_str();
+            if known.is_some_and(|k| {
+                !k.deleted
+                    && k.homed
+                    && k.pictured
+                    && k.updated_at == updated
+                    && k.project_key.as_deref() == project_key
+            }) {
                 continue;
             }
             let Some(chat) = self.sessions.get(id) else { continue };
@@ -2364,6 +2415,7 @@ impl Cloud {
                         plain.bytes,
                         Synced {
                             updated_at: updated,
+                            project_key: chat["chatProject"]["projectKey"].as_str().map(str::to_owned),
                             digest,
                             deleted: false,
                             key_id,
@@ -2400,6 +2452,7 @@ impl Cloud {
                     records::tombstone(at),
                     Synced {
                         updated_at: at,
+                        project_key: None,
                         digest: String::new(),
                         deleted: true,
                         key_id,

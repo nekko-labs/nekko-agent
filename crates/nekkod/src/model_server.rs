@@ -35,6 +35,7 @@ pub const CHANNELS: &[&str] = &[
     "engine:unloadAll",
     "engine:memory",
     "engine:loadTimes",
+    "engine:runOptions",
 ];
 
 /// The daemon's own processes and router, as the policy drives them.
@@ -645,6 +646,13 @@ impl Server {
             "engine:loadedIds" => json!(self.model.loaded_ids()),
             "engine:unloadAll" => self.model.unload_all().await,
             "engine:loadTimes" => Value::Object(self.model.load_times()),
+            // The curated run options catalog, optionally filtered to a model key.
+            // arg(0) is the model key string (e.g. "qwen3.8-27b") or absent/null for all.
+            "engine:runOptions" => {
+                let model_key = arg(0);
+                let key = model_key.as_str().filter(|s| !s.is_empty());
+                nekko_engine::run_options::list(key)
+            }
             // What shutting the models down would free: their processes and
             // everything under them, and how many are mid-reply.
             "engine:memory" => {

@@ -34,6 +34,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
+import java.time.LocalDate
+import java.time.Month
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.sin
@@ -47,6 +49,9 @@ enum class SeasonalDecoration {
             "autumn" -> SPOOKY
             else -> NONE
         }
+
+        /** December 24 and 25: Winter's beanie wears a holly sprig, as on the desktop (`isChristmas`). */
+        fun isChristmas(date: LocalDate = LocalDate.now()) = date.month == Month.DECEMBER && date.dayOfMonth in 24..25
     }
 }
 
@@ -193,7 +198,7 @@ fun WinterSnow(modifier: Modifier = Modifier) {
 
 /** Hat on the existing 32 x 32 cat grid; eyes and touch target are unchanged. */
 @Composable
-fun MascotHat(decoration: SeasonalDecoration, modifier: Modifier = Modifier) {
+fun MascotHat(decoration: SeasonalDecoration, modifier: Modifier = Modifier, christmas: Boolean = SeasonalDecoration.isChristmas()) {
     val p = Nekko.palette
     Canvas(modifier.clearAndSetSemantics { }) {
         scale(size.width / 32, size.height / 32, pivot = Offset.Zero) {
@@ -206,7 +211,17 @@ fun MascotHat(decoration: SeasonalDecoration, modifier: Modifier = Modifier) {
                     drawPath(crown, p.ink.copy(alpha = 0.7f), style = Stroke(0.6f))
                     brim(p.ink, 3f, 9f, 26f, 4f)
                     for (x in 5..27 step 2) drawRect(p.paper.copy(alpha = 0.25f), Offset(x.toFloat(), 10f), Size(0.5f, 2f))
-                    translate(16f, 7f) { scale(2f, 2f, pivot = Offset.Zero) { drawPath(WinterFlakes.snowflake(), p.ink, style = Stroke(0.35f)) } }
+                    if (christmas) {
+                        // Holly on Christmas: two leaves and a berry where the snowflake sits.
+                        for (x in listOf(11.5f, 16.5f)) {
+                            drawOval(p.success, Offset(x, 5.6f), Size(4f, 2.2f))
+                            drawOval(p.ink.copy(alpha = 0.7f), Offset(x, 5.6f), Size(4f, 2.2f), style = Stroke(0.35f))
+                        }
+                        drawCircle(p.danger, 1.1f, Offset(16f, 7.3f))
+                        drawCircle(p.ink, 1.1f, Offset(16f, 7.3f), style = Stroke(0.35f))
+                    } else {
+                        translate(16f, 7f) { scale(2f, 2f, pivot = Offset.Zero) { drawPath(WinterFlakes.snowflake(), p.ink, style = Stroke(0.35f)) } }
+                    }
                 }
                 SeasonalDecoration.SPOOKY -> {
                     val crown = polygon(6f to 10f, 13f to 0.5f, 22f to 2f, 17f to 3f, 25f to 10f)

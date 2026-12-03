@@ -4,6 +4,7 @@ import { CloudWelcomeScene, type WelcomeScene } from './CloudWelcomeScene.js';
 import { PlanStep, TestCheckout } from './CloudWelcomePlan.js';
 import { RecoveryKeySteps } from './RecoveryKeyDialog.js';
 import { planLabel } from './PlanAndBilling.js';
+import { attributeSavedReferral, clearOffer, readOffer } from '../../offerCode.js';
 import './cloud.css';
 
 /** An emailed sign-in code waiting to be typed. */
@@ -144,11 +145,15 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
   });
 
   const afterPlan = () => go(canSync ? 'sync' : 'done');
-  const afterIn = () => go(planNeeded ? 'plan' : canSync ? 'sync' : 'done');
+  const afterIn = () => {
+    void attributeSavedReferral((c) => window.nekko.cloudReferralAttribute(c));
+    go(planNeeded ? 'plan' : canSync ? 'sync' : 'done');
+  };
 
   const startStripe = (p: BillingPlan) => run('checkout', async () => {
     setPlan(p);
-    const { url } = await window.nekko.cloudBillingCheckout('pro');
+    const { url, codeStatus } = await window.nekko.cloudBillingCheckout('pro', readOffer() ?? undefined);
+    if (codeStatus && codeStatus !== 'applied' && codeStatus !== 'none') clearOffer();
     await window.nekko.openPath(url);
     go('stripe');
   });
