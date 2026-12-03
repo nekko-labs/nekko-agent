@@ -220,6 +220,11 @@ impl Agent {
         self.proc.alive()
     }
 
+    /// The app's process id, while it runs.
+    pub fn pid(&self) -> Option<u32> {
+        self.proc.pid()
+    }
+
     pub fn kill(&mut self) {
         self.proc.kill_tree();
     }

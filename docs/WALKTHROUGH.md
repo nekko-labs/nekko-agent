@@ -377,10 +377,10 @@ Open **Settings**. Two layers keep Nekko Agent from doing something you didn't i
 
 | Mode | Behavior |
 | --- | --- |
-| Workspace jail *(default)* | File access confined to your added folders; symlinks and junctions that point outside them are refused |
+| Workspace jail *(default)* | Chats reach only their own folders (and the app's `scratch` and `attachments`). A path outside them asks first, and Allow covers it for that chat. In No restrictions the built-in agent is still confined: an outside path is refused with no prompt. Symlinks and junctions that point outside them are followed and checked |
 | Ask everything | Every write or command requires approval |
 | Docker | Run shell commands inside a container if Docker is present |
-| Off | No restrictions (power users) |
+| Off | Outside paths ask first, except in No restrictions, which has no folder limit (power users) |
 
 **Guardrails** classify risky shell commands and decide whether to **allow**, **ask**,
 or **deny**, per rule, each toggleable. Ships with sensible defaults: recursive
@@ -419,7 +419,8 @@ it is, never the value, so a search for "the deploy token ghp_…" does not leav
 
 The approval names the address or tool so you can tell whether you expected it. Ask
 mode already asks for all of these; No restrictions never asks. Files in your project folders do
-not count as outside content.
+not count as outside content. (Separately, a path outside the chat's folders asks in every mode
+except No restrictions; under the workspace jail No restrictions refuses it instead. See *Sandbox mode* above.)
 
 **Audit trail.** Right-click a chat and choose **Audit trail** to see what the agent did
 in it and who allowed it: each turn, each tool it ran and what that touched (a file, a

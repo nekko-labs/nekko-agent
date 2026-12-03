@@ -7,6 +7,8 @@ vi.hoisted(() => {
 
 const confirmation = vi.hoisted(() => vi.fn().mockResolvedValue(true));
 vi.mock('./components/DeleteConfirmation.js', () => ({ confirmDeletion: confirmation }));
+const stillWorking = vi.hoisted(() => vi.fn().mockResolvedValue(null));
+vi.mock('./components/SubagentsWorkingDialog.js', () => ({ showSubagentsWorking: stillWorking }));
 const { useStore } = await import('./store.js');
 const session: Session = { id: 's_test', title: 'Test chat', createdAt: 1, updatedAt: 1, messages: [{ id: 'm1', role: 'user', content: 'Fix the login bug', createdAt: 1 }] };
 const draft: Session = { id: 's_draft', title: 'New chat', createdAt: 1, updatedAt: 1, messages: [] };
@@ -29,8 +31,10 @@ beforeEach(() => {
 
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); });
 
-function engine(saved: Session | null) {
+function engine(saved: Session | null, running: string[] = []) {
   window.nekko = {
+    runningSessions: vi.fn().mockResolvedValue(running),
+    pendingInput: vi.fn().mockResolvedValue({}),
     abortChat: vi.fn().mockResolvedValue(undefined),
     updateSettings: vi.fn().mockResolvedValue({ showTips: true, completionTipSeen: true }),
     setSessionOptions: vi.fn().mockResolvedValue(saved),
@@ -157,6 +161,53 @@ describe('archiving a workspace', () => {
     expect(useStore.getState().archiveTipSessionId).toBeNull();
     expect(window.nekko.updateSettings).not.toHaveBeenCalled();
     expect(useStore.getState().toasts.at(-1)).toMatchObject({ kind: 'error', message: expect.stringContaining('engine did not save the archive') });
+  });
+});
+
+describe('archiving a chat whose sub-agent is still working', () => {
+  const kid: Session = { id: 's_kid', title: 'Fix the build', parentSessionId: session.id, createdAt: 2, updatedAt: 2, messages: [] };
+  beforeEach(() => { stillWorking.mockReset().mockResolvedValue(null); });
+
+  it('names the sub-agent in a popup and neither stops nor archives anything', async () => {
+    engine({ ...session, archivedAt: 123 }, [kid.id]);
+    useStore.setState({ sessions: [summarizeSession(session), summarizeSession(kid)] });
+    await useStore.getState().archiveChat(session.id);
+    expect(stillWorking).toHaveBeenCalledWith([expect.objectContaining({ id: kid.id, title: 'Fix the build' })]);
+    expect(window.nekko.abortChat).not.toHaveBeenCalled();
+    expect(window.nekko.setSessionOptions).not.toHaveBeenCalled();
+    expect(useStore.getState().workspaces).toHaveLength(1);
+  });
+
+  it('archives once the sub-agent has finished', async () => {
+    engine({ ...session, archivedAt: 123 });
+    useStore.setState({ sessions: [summarizeSession(session), summarizeSession(kid)] });
+    await useStore.getState().archiveChat(session.id);
+    expect(stillWorking).not.toHaveBeenCalled();
+    expect(window.nekko.setSessionOptions).toHaveBeenCalledWith(session.id, { archivedAt: expect.any(Number) });
+  });
+
+  it("closes a finished sub-agent's window with its parent, and leaves other chats open", async () => {
+    const old: Session = { ...session, id: 's_old', title: 'Another chat' };
+    engine({ ...session, archivedAt: 123 });
+    vi.mocked(window.nekko.listSessionSummaries).mockResolvedValue([summarizeSession({ ...session, archivedAt: 123 }), summarizeSession(old)]);
+    const pane = (id: string) => ({ id: `pane_${id}`, kind: 'chat' as const, refId: id });
+    useStore.setState({
+      sessions: [summarizeSession(session), summarizeSession(kid), summarizeSession(old)],
+      workspaces: [{ id: 'ws_test', anchor: { kind: 'chat', refId: session.id }, activePaneId: 'pane_s_test',
+        root: { id: 'split', dir: 'row', sizes: [0.5, 0.5], children: [pane(session.id), pane(kid.id)] } },
+      { id: 'ws_old', anchor: { kind: 'chat', refId: old.id }, root: pane(old.id), activePaneId: 'pane_s_old' }],
+      activeWorkspaceId: 'ws_test',
+    });
+    await useStore.getState().archiveChat(session.id);
+    expect(useStore.getState().workspaces.map((w) => w.id)).toEqual(['ws_old']);
+  });
+
+  it('archives nothing when it cannot tell what is running', async () => {
+    engine({ ...session, archivedAt: 123 });
+    vi.mocked(window.nekko.runningSessions).mockRejectedValue(new Error('engine away'));
+    await useStore.getState().archiveChat(session.id);
+    expect(window.nekko.abortChat).not.toHaveBeenCalled();
+    expect(useStore.getState().toasts.at(-1)).toMatchObject({ kind: 'error' });
   });
 });
 

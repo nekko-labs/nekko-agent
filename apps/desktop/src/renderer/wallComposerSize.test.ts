@@ -67,7 +67,8 @@ describe('saving the composer size when leaving the page', () => {
   it('flushes a change still inside the settle delay on unmount and on window close (source pin)', async () => {
     const { readFileSync } = await import('node:fs');
     const view = readFileSync(new URL('./views/CommandCenterView.tsx', import.meta.url), 'utf8');
-    expect(view).toMatch(/unsaved\.current = wall;/);
+    // The saved wall, never the immersed one a design or browser shows over it (#4004).
+    expect(view).toMatch(/unsaved\.current = saved;/);
     expect(view).toMatch(/window\.addEventListener\('beforeunload', flushWall\);\s*return \(\) => \{\s*window\.removeEventListener\('beforeunload', flushWall\);\s*flushWall\(\);\s*\};/);
   });
 });

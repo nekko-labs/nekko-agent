@@ -12,8 +12,8 @@ use crate::guardrails::{Action, NOT_READ_ONLY, Severity, classify_command_scoped
 use crate::js;
 use crate::nodefs;
 use crate::sandbox::{
-    asks_everything, assert_readable, assert_writable, first_workspace, process_cwd, resolve_path,
-    strip_doubled_workspace_prefix,
+    Access, Blocked, asks_everything, assert_command_paths, assert_readable, assert_writable, first_workspace,
+    grant_folders, process_cwd, resolve_path, strip_doubled_workspace_prefix,
 };
 use crate::search::{glob_files, grep_files};
 use crate::secrets::{Secrets, StreamRedactor};
@@ -30,13 +30,81 @@ const EDIT_MAX: u64 = 64 * 1024 * 1024;
 const GLOB_LIMIT: usize = 200;
 const GREP_LIMIT: usize = 100;
 
-type Outcome = Result<ToolResult, String>;
+type Outcome = Result<ToolResult, Blocked>;
 
 /// Run one built-in tool call. Names this crate does not implement (see
 /// [`crate::NOT_PORTED`]) get the TS host's `Unknown tool` error, so the
 /// caller routes those elsewhere first.
+///
+/// A path outside the chat's folders stops the call before it runs. The user
+/// is then asked (through the approver's `approve_folder`): if they allow it,
+/// that path is granted for the rest of the chat and the call runs once more;
+/// if not, the call's result is the refusal.
 pub async fn execute(call: &ToolCall, ctx: &ToolContext) -> ToolResult {
-    let outcome = match call.name.as_str() {
+    let outcome = match run(call, ctx).await {
+        Err(Blocked::Outside { paths, message }) => {
+            let reason = format!("{} reaches {} outside this chat's folders", call.name, paths.join(", "));
+            if approve_folder(call, ctx, &reason).await {
+                grant_folders(ctx, &paths);
+                match run(call, ctx).await {
+                    Err(Blocked::Outside { message, .. }) => Err(Blocked::Message(message)),
+                    other => other,
+                }
+            } else {
+                Err(Blocked::Message(message))
+            }
+        }
+        other => other,
+    };
+    outcome.unwrap_or_else(|blocked| ToolResult::err(call, String::from(blocked)))
+}
+
+/// Ask about a path outside the chat's folders; a cancel counts as a no.
+async fn approve_folder(call: &ToolCall, ctx: &ToolContext, reason: &str) -> bool {
+    tokio::select! {
+        ok = ctx.approver.approve_folder(call, reason, Severity::Medium) => ok,
+        _ = ctx.cancel.cancelled() => false,
+    }
+}
+
+/// The folder check a host tool (a picture tool) runs before it touches `paths`:
+/// `access` is [`assert_readable`] or [`assert_writable`]. A path outside the
+/// chat's folders gets the same prompt `execute` gives a built-in tool; an
+/// approval grants those paths for the rest of the chat. A refusal, a jail
+/// refusal with no prompt (yolo under WorkspaceJail), or a denied prompt is the
+/// error. Paths inside the folders pass.
+pub async fn gate_folders(
+    call: &ToolCall,
+    ctx: &ToolContext,
+    paths: &[String],
+    access: fn(&str, &ToolContext) -> Access,
+) -> Result<(), String> {
+    let mut outside: Vec<String> = Vec::new();
+    let mut message = String::new();
+    for path in paths {
+        match access(path, ctx) {
+            Ok(()) => {}
+            Err(Blocked::Message(m)) => return Err(m),
+            Err(Blocked::Outside { paths, message: m }) => {
+                outside.extend(paths);
+                message = m;
+            }
+        }
+    }
+    if outside.is_empty() {
+        return Ok(());
+    }
+    let reason = format!("{} reaches {} outside this chat's folders", call.name, outside.join(", "));
+    if approve_folder(call, ctx, &reason).await {
+        grant_folders(ctx, &outside);
+        Ok(())
+    } else {
+        Err(message)
+    }
+}
+
+async fn run(call: &ToolCall, ctx: &ToolContext) -> Outcome {
+    match call.name.as_str() {
         "read_file" => read_file(call, ctx),
         "write_file" => write_file(call, ctx).await,
         "edit_file" => edit_file(call, ctx).await,
@@ -48,8 +116,7 @@ pub async fn execute(call: &ToolCall, ctx: &ToolContext) -> ToolResult {
             crate::process::run_tool(call, ctx, ctx.processes.as_ref().expect("checked")).await
         }
         _ => Ok(ToolResult::err(call, format!("Unknown tool: {}", call.name))),
-    };
-    outcome.unwrap_or_else(|message| ToolResult::err(call, message))
+    }
 }
 
 fn arg<'a>(call: &'a ToolCall, key: &str) -> Option<&'a Value> {
@@ -209,7 +276,7 @@ async fn write_file(call: &ToolCall, ctx: &ToolContext) -> Outcome {
 /// never over an existing file. The path to write, or why not.
 pub async fn approve_new_file(call: &ToolCall, ctx: &ToolContext, path: Option<&Value>) -> Result<String, String> {
     let p = resolve_path(path, ctx)?;
-    assert_writable(&p, ctx)?;
+    gate_folders(call, ctx, std::slice::from_ref(&p), assert_writable).await?;
     if nodefs::exists(&p) {
         return Err(format!("{p} already exists; choose a new path."));
     }
@@ -230,7 +297,7 @@ pub async fn save_new_file(
     bytes: &[u8],
 ) -> Result<String, String> {
     let p = resolve_path(path, ctx)?;
-    assert_writable(&p, ctx)?;
+    gate_folders(call, ctx, std::slice::from_ref(&p), assert_writable).await?;
     if nodefs::exists(&p) {
         return Err(format!("{p} already exists; choose a new path."));
     }
@@ -404,9 +471,17 @@ async fn bash(call: &ToolCall, ctx: &ToolContext) -> Outcome {
         .map(|m| m.label.as_str())
         .collect::<Vec<_>>()
         .join(", ");
-    // A deny guardrail is a hard floor in every mode (even YOLO).
+    // A deny guardrail is a hard floor in every mode (even YOLO). It runs before
+    // the folder check, so a denied command never prompts for a folder or grants one.
     if decision.action == Action::Deny {
         return Ok(ToolResult::err(call, format!("Blocked by guardrail ({labels}).")));
+    }
+    // The shell can reach anything its words name: those must be in the chat's
+    // folders too. A path outside them stops the call here (`exec::execute` asks).
+    // No restrictions keeps HEAD's shell behaviour: its working directory and
+    // command paths were never checked, so yolo runs them as HEAD did.
+    if let (Ok(dir), false) = (&cwd, ctx.mode == ChatMode::Yolo) {
+        assert_command_paths(&command, dir, ctx)?;
     }
     // YOLO never prompts; Ask always prompts; Guardrails prompts unless every
     // command in it is read-only or allowed by a user rule (decision 0010).
@@ -456,6 +531,7 @@ async fn bash(call: &ToolCall, ctx: &ToolContext) -> Outcome {
                     cancel: &ctx.cancel,
                     on_output: &mirror,
                     env: &env,
+                    owner: ctx.session_id.as_deref(),
                 })
                 .await
         }

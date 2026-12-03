@@ -29,7 +29,7 @@ const shown = (html: string) => [...html.matchAll(/data-monitor="([a-zA-Z]+)"/g)
 const checked = (keys: MonitorKey[]) => Object.fromEntries(ALL.map((k) => [k, keys.includes(k)])) as Record<MonitorKey, boolean>;
 
 describe('Monitors in Simple and Detailed', () => {
-  const picks: MonitorKey[][] = [ALL, ['hardware', 'budget'], ['utilization', 'localModels'], ['automations']];
+  const picks: MonitorKey[][] = [ALL, ['hardware', 'budget'], ['utilization', 'running'], ['running']];
   for (const expert of [false, true]) {
     it.each(picks)(`shows exactly the checked monitors in ${expert ? 'Detailed' : 'Simple'} (%s ...)`, (...keys) => {
       mode.expert = expert;
@@ -40,7 +40,7 @@ describe('Monitors in Simple and Detailed', () => {
   }
 
   it('keeps the Configure checkboxes and the shown monitors the same set when the mode changes', () => {
-    const monitors = checked(['hardware', 'localModels', 'budget', 'utilization']);
+    const monitors = checked(['hardware', 'running', 'budget', 'utilization']);
     mode.expert = false;
     const simple = shown(render({ show: true, simpleShow: true, monitors }).html);
     mode.expert = true;

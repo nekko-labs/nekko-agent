@@ -283,8 +283,14 @@ body.wall-resizing .command-wall-content[data-focus-chat] .command-wall-primary,
 .hover-tip.hover-tip-rich { padding: 10px 12px; border-radius: 12px; white-space: normal; max-width: min(340px, calc(100vw - 16px)); }
 /* A tip with a control in it (the project avatar's) takes the pointer. */
 .hover-tip[data-interactive] { pointer-events: auto; }
-/* Collapsed: the controls hold the panel's corner so the way back is where it was. */
-.agent-panel-collapsed { display: flex; flex-shrink: 0; align-items: flex-start; padding: 4px 2px; }
+/* Collapsed: the controls hold the panel's corner so the way back is where it was.
+   It grows in as the panel slides out and shrinks away as it comes back, the
+   two in step, so the wall beside them moves one way only (#4004). Closed, its
+   negative margin cancels the flex gap it would otherwise add or drop at once. */
+.agent-panel-collapsed { display: flex; flex-shrink: 0; align-items: flex-start; padding: 4px 2px; width: max-content; overflow: clip; interpolate-size: allow-keywords; transition: width 220ms ease-out, padding 220ms ease-out, margin 220ms ease-out, opacity 220ms ease-out; }
+.agent-panel-collapsed[data-panel-open='false'] { width: 0; padding-inline: 0; margin-inline-end: calc(1px - var(--pane-gap)); opacity: 0; pointer-events: none; }
+@starting-style { .agent-panel-collapsed[data-panel-open='true'] { width: 0; padding-inline: 0; margin-inline-end: calc(1px - var(--pane-gap)); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .agent-panel-collapsed { transition: none; } }
 
 @media (prefers-reduced-motion: reduce) {
   .agent-panel-pill { transition: none; animation: none; }
@@ -331,12 +337,13 @@ body.wall-resizing .command-wall-content[data-focus-chat] .command-wall-primary,
 }
 
 /* Presence changes are reversible CSS transitions, never queued animations. */
-.wall-agents-presence { display: flex; flex: 0 0 auto; min-width: 0; min-height: 0; max-height: 100%; opacity: 1; transform: translateX(0); interpolate-size: allow-keywords; width: max-content; overflow: visible; clip-path: inset(0 -10px); transition: width 220ms ease-out, transform 220ms ease-out; }
+.wall-agents-presence { display: flex; flex: 0 0 auto; min-width: 0; min-height: 0; max-height: 100%; opacity: 1; transform: translateX(0); interpolate-size: allow-keywords; width: max-content; overflow: visible; clip-path: inset(0 -10px); transition: width 220ms ease-out, transform 220ms ease-out, margin-inline-end 220ms ease-out; }
 .wall-agents-presence > .agent-panel-host { min-height: 0; max-height: 100%; }
 .wall-agents-presence > .agent-panel-host > aside { min-height: 0; max-height: 100%; }
-.wall-agents-presence[data-panel-open='false'] { clip-path: inset(0); width: 0; transform: translateX(-100%); pointer-events: none; }
+/* At no width it takes no gap either, so leaving the layout at the end moves nothing. */
+.wall-agents-presence[data-panel-open='false'] { clip-path: inset(0); width: 0; margin-inline-end: calc(1px - var(--pane-gap)); transform: translateX(-100%); pointer-events: none; }
 @starting-style {
-  .wall-agents-presence[data-panel-open='true'] { width: 0; transform: translateX(-100%); }
+  .wall-agents-presence[data-panel-open='true'] { width: 0; margin-inline-end: calc(1px - var(--pane-gap)); transform: translateX(-100%); }
 }
 /* Below md the list is an absolute drawer (inset-y-0, z-30). The wrapper's
    transform made it the drawer's containing block (so the drawer was only as
@@ -346,7 +353,7 @@ body.wall-resizing .command-wall-content[data-focus-chat] .command-wall-primary,
    stacks above the windows. The slide only matters at md and up, where the
    list is a docked column. */
 @media (max-width: 767px) {
-  .wall-agents-presence, .wall-agents-presence[data-panel-open='true'] { position: static; width: auto; overflow: visible; clip-path: none; transform: none; transition: none; }
+  .wall-agents-presence, .wall-agents-presence[data-panel-open='true'] { position: static; width: auto; margin-inline-end: 0; overflow: visible; clip-path: none; transform: none; transition: none; }
   @starting-style { .wall-agents-presence[data-panel-open='true'] { transform: none; } }
 }
 @media (prefers-reduced-motion: reduce) { .wall-agents-presence { transition: none; transform: none; } }

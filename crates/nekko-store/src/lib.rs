@@ -26,7 +26,7 @@ pub use meta::Meta;
 
 pub use phase::loop_phase;
 pub use summary::summarize;
-pub use write::{STARTER_MODES, execution_mode};
+pub use write::{IMPORTED_READ_ONLY, ImportUndo, STARTER_MODES, execution_mode};
 
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};

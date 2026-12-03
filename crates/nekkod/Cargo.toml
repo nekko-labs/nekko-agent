@@ -55,6 +55,7 @@ nekko-messaging = { path = "../nekko-messaging" }
 nekko-native = { path = "../nekko-native" }
 nekko-net = { path = "../nekko-net" }
 nekko-sandbox = { path = "../nekko-sandbox" }
+nekko-import = { path = "../nekko-import" }
 nekko-store = { path = "../nekko-store" }
 nekko-term = { path = "../nekko-term" }
 nekko-tools = { path = "../nekko-tools" }
@@ -87,6 +88,10 @@ url = "2.5"
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true
 
+# The .exe's icon and version information (windows/nekkod.rc): the name Task Manager shows.
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"
+
 # The runner's GitHub App JWT is signed with Security.framework's RSA (runner/github.rs).
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3"
@@ -101,6 +106,8 @@ libc.workspace = true
 nekko-acp = { path = "../nekko-acp", features = ["fake-agent"] }
 # Signs the Change proofs a phone sends in the relay itest (IO-33 FA-3).
 p256 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
+# Builds the synthetic export archives the import itests read.
+zip = { version = "9.8", default-features = false, features = ["deflate-flate2"] }
 # start_paused: the runner supervisor's tests step its clock.
 tokio = { workspace = true, features = ["test-util"] }
 # The fake guest in tests/runner_net.rs: a DHCP client and UDP sockets on its own smoltcp interface.

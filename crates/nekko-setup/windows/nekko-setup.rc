@@ -4,8 +4,18 @@
 1 ICON "../../../apps/desktop/build/icon.ico"
 1 RT_MANIFEST "nekko-setup.manifest"
 
+// The version is the crate's, passed in by build.rs as SETUP_VERSION (a,b,c,0)
+// and SETUP_VERSION_STR, so Properties shows which release this installer is.
+// Keep the FileVersion string: readers that choose the string table by it
+// (.NET's FileVersionInfo, PowerShell's Get-Item) see none of these without it.
 1 VERSIONINFO
+FILEVERSION SETUP_VERSION
+PRODUCTVERSION SETUP_VERSION
+FILEFLAGSMASK 0x3f
+FILEFLAGS 0x0
+FILEOS 0x40004
 FILETYPE 0x1
+FILESUBTYPE 0x0
 BEGIN
   BLOCK "StringFileInfo"
   BEGIN
@@ -15,6 +25,8 @@ BEGIN
       VALUE "FileDescription", "Nekko Agent Setup"
       VALUE "ProductName", "Nekko Agent"
       VALUE "OriginalFilename", "NekkoAgent-Setup.exe"
+      VALUE "FileVersion", SETUP_VERSION_STR
+      VALUE "ProductVersion", SETUP_VERSION_STR
       VALUE "LegalCopyright", "Copyright (c) 2026 Nekko Labs"
     END
   END

@@ -151,9 +151,14 @@ describe('WizardShell', () => {
 });
 
 describe('onboarding step content', () => {
+  it('offers to bring chats in right after providers, connected or skipped, and lets the user skip it (#2259, Q5)', () => {
+    expect(at('import')).toBe(at('providers') + 1);
+    expect(SKIPPABLE_STEP_IDS.has('import')).toBe(true);
+  });
+
   it('offers local dictation separately and lets the user skip straight to integrations', () => {
     const index = at('dictation');
-    expect(index).toBe(at('providers') + 1);
+    expect(index).toBe(at('import') + 1);
     expect(SKIPPABLE_STEP_IDS.has('dictation')).toBe(true);
     expect(renderToStaticMarkup(<DictationStep />)).toContain('aria-label="Speech engines"');
     expect(renderToStaticMarkup(<IntegrationsStep />)).not.toContain('aria-label="Speech engines"');
