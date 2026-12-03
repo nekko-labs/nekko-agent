@@ -145,6 +145,8 @@
     <string name="chat_paste_as_plain_text">Pegar como texto sin formato</string>
     <string name="chat_pasted_as_text">Pegado como texto</string>
     <string name="chat_use_formatting">Usar formato</string>
+    <string name="chat_undo">Deshacer</string>
+    <string name="chat_redo">Rehacer</string>
     <string name="chat_add_row">Añadir fila</string>
     <string name="chat_add_column">Añadir columna</string>
     <string name="chat_format_bold">Negrita</string>

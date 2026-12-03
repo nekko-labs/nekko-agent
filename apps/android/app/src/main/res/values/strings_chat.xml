@@ -145,6 +145,8 @@
     <string name="chat_paste_as_plain_text">Paste as plain text</string>
     <string name="chat_pasted_as_text">Pasted as text</string>
     <string name="chat_use_formatting">Use formatting</string>
+    <string name="chat_undo">Undo</string>
+    <string name="chat_redo">Redo</string>
     <string name="chat_add_row">Add row</string>
     <string name="chat_add_column">Add column</string>
     <string name="chat_format_bold">Bold</string>

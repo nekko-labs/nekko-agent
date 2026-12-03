@@ -332,7 +332,7 @@ fun Composer(
                         .padding(horizontal = 8.dp, vertical = 12.dp)
                         .onFocusChanged { focused = it.hasFocus }
                         .markdownKeys(draft, { text }, setText)
-                        .markdownPaste(context, draft, { text }, setText)
+                        .markdownPaste(context, draft, { text }, setText, attach?.onPasteImages)
                         .semantics { contentDescription = messageLabel },
                     decorationBox = { inner ->
                         if (text.isEmpty()) {
@@ -618,6 +618,8 @@ class AttachUi(
     /** Videos going to the computer before the message (#2777). */
     val clips: com.nekko.android.chat.ClipTray.State = com.nekko.android.chat.ClipTray.State(),
     val onRemoveClip: (String) -> Unit = {},
+    /** Pictures pasted from the clipboard (the long-press menu's Paste on a copied image): added like picked photos. */
+    val onPasteImages: ((List<android.net.Uri>) -> Unit)? = null,
 )
 
 @Composable
