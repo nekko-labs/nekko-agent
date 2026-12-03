@@ -46,6 +46,8 @@ Basalt is NVIDIA's custom NVFP4 inference engine for Blackwell (RTX 50 series) G
 
 **When it runs.** Basalt requires an NVIDIA Blackwell GPU (RTX 5050 through 5090, RTX PRO Blackwell, or the DGX Spark's GB10). On other hardware, the engine shows "NVIDIA RTX 50 series only" and is not installed or used.
 
-**How Nekko Agent runs a pack.** Basalt takes a JSON config file (not CLI flags) that names the pack, the listening address, and the alias it advertises under `/v1/models`. Nekko Agent generates that config at load time, writes it to a temporary file, and passes it to `basalt serve --config <path>`. The CUDA 13 DLLs Basalt needs are reused from the llama.cpp CUDA build's bin directory, prepended to PATH at spawn time.
+**How Nekko Agent runs a pack.** Basalt takes a JSON config file (not CLI flags) that names the pack, the listening address, and the alias it advertises under `/v1/models`. Nekko Agent generates that config at load time, writes it to a temporary file, and passes it to `basalt serve --config <path>`. The CUDA 13 runtime Basalt needs is downloaded with it (a pinned, checksummed copy of llama.cpp's CUDA runtime, about 430 MB) into Basalt's own folder, so it works without llama.cpp installed and is put first on PATH when the pack starts. The Install button shows the whole download size first.
+
+**When it is used.** A `.basalt` pack always loads on Basalt, by its format, the way a Hugging Face safetensors folder loads on AirLLM. Basalt is never picked for speed or stability and never takes a GGUF: press **Use** on its row if you want it shown as the engine in use.
 
 **Tradeoffs.** Only `.basalt` packs run; GGUF, MLX and safetensors files are not supported. Packs currently exist only for selected models. NVFP4 quantisation gives high speed at a small quality cost versus full precision.

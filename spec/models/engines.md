@@ -41,7 +41,7 @@ An engine is the program that runs a model. Until this, which engine ran a model
 
 - oMLX ([#3494](https://github.com/nekko-labs/nekko-agent/issues/3494)) and squid5090 ([#3495](https://github.com/nekko-labs/nekko-agent/issues/3495)) are listed, and on a machine with the right hardware say "Not in this version of Nekko yet". They are never in use, never marked Fastest or Most stable, and have no button.
 - squid5090 publishes no downloads (a Zig and CUDA source build), so it starts as an engine you build and point Nekko at.
-- **Basalt is now a managed engine** `[implemented, #3495]`. On RTX 50 series hardware, Nekko can install Basalt v0.6.2 (Windows x64 and Linux x64), load `.basalt` packs from the library, and run them via `basalt serve --config <json>`. It is eligible for the automatic choice and carries the Fastest label on Blackwell machines that have it installed.
+- **Basalt is now a managed engine** `[implemented, #3495]`. On RTX 50 series hardware, Nekko can install Basalt v0.6.2 (Windows x64 and Linux x64), load `.basalt` packs from the library, and run them via `basalt serve --config <json>`. The install also fetches the pinned CUDA 13 runtime (llama.cpp b12751's cudart asset, sha256 checked) into Basalt's own folder. A `.basalt` pack always loads on Basalt by its format. Basalt is in neither the speed nor the stability order: it is never chosen automatically, never labelled Fastest or Most stable, and is the engine in use only when the person presses Use. The pinned pack is `jesdga/Qwen3.8-27B-Basalt` at commit `10c9a90e0bf9e0809c37ae439c735647b835b74e` (Apache-2.0). The Recommended, Fastest and Most reliable preference is a separate change (#3497).
 
 **Model options and run options catalog** `[partly implemented, #3496, #3987]`
 

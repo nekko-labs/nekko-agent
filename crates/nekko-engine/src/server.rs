@@ -910,8 +910,7 @@ impl ModelServer {
                     format!("{} is an MLX model, which runs on Apple Silicon Macs only.", text(model.get("name")))
                 }
             } else if basalt {
-                unsupported_load_reason(&model)
-                    .unwrap_or_else(|| "Install Basalt from Model Server to run this model.".into())
+                "Basalt runs this pack and is not installed. Install it from Engines (it needs an NVIDIA RTX 50 series card).".to_string()
             } else {
                 "No engine is installed.".to_string()
             };
@@ -1113,7 +1112,7 @@ impl ModelServer {
         let mut basalt_cudart_dir: Option<String> = None;
         if basalt {
             let Some((_, app_dir, cudart_dir)) = self.env.basalt_paths() else {
-                return reject("Install Basalt from Model Server to run this model.".into());
+                return reject("Basalt runs this pack and is not installed. Install it from Engines (it needs an NVIDIA RTX 50 series card).".into());
             };
             basalt_app_dir = Some(app_dir);
             basalt_cudart_dir = Some(cudart_dir);

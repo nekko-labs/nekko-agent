@@ -259,6 +259,7 @@ impl Env for Fake {
             "mlx" => "mlx_lm.server",
             "mlx-dflash2" => "mlx_vlm.server",
             "airllm" => "python",
+            "basalt" => "basalt.exe",
             _ => "llama-server.exe",
         };
         let on = self.case.get("bins").and_then(|b| b.get(runtime)) == Some(&Value::Bool(true));
@@ -301,6 +302,11 @@ impl Env for Fake {
     fn airllm_paths(&self) -> Option<(String, String)> {
         let dir = join(&[&self.root, "engine", "airllm"]);
         (self.case["bins"]["airllm"] == true).then(|| (join(&[&dir, "server.py"]), join(&[&dir, "layers"])))
+    }
+    fn basalt_paths(&self) -> Option<(String, String, String)> {
+        let dir = join(&[&self.root, "engine", "basalt"]);
+        (self.case["bins"]["basalt"] == true)
+            .then(|| (join(&[&dir, "bin", "basalt.exe"]), dir.clone(), join(&[&dir, "cudart"])))
     }
     fn disk_free(&self, _: &str) -> Option<f64> {
         self.case.get("diskFree").and_then(Value::as_f64)
@@ -1206,5 +1212,71 @@ async fn airllm_refuses_a_split_the_disk_cannot_hold_and_a_model_it_cannot_run()
     assert_eq!(server.load("llama70", json!({ "airllmCompression": "4bit" })).await["ok"], false);
     let wrong = server.load("qwen", json!({})).await;
     assert_eq!(wrong["message"], "AirLLM on a Mac runs Llama and Mistral-style models only.");
+    assert_eq!(spawned(&fake), 0);
+}
+
+fn basalt_rig(name: &str, installed: bool) -> (Arc<Fake>, Arc<ModelServer>) {
+    let (mut fake, server) = engine_rig(
+        name,
+        json!({ "source": "managed" }),
+        json!([
+            { "id": "pack", "name": "Qwen3.8-27B-QUASAR-NVFP4", "path": "<root>/models/Qwen3.8-27B-QUASAR-NVFP4.basalt", "format": "basalt",
+              "readable": false, "modality": "chat", "sizeBytes": 21.1e9 },
+            { "id": "gguf", "name": "Qwen3.8-27B", "path": "<root>/models/Qwen3.8-27B.gguf", "architecture": "qwen35", "modality": "chat" },
+        ]),
+    );
+    drop(server);
+    Arc::get_mut(&mut fake).unwrap().case["bins"] = json!({ "llama": true, "basalt": installed });
+    let server = ModelServer::new(fake.clone(), fake.clone(), false);
+    (fake, server)
+}
+
+#[tokio::test]
+async fn a_basalt_pack_loads_on_basalt_by_its_format_with_its_own_config_cwd_and_path() {
+    let (fake, server) = basalt_rig("basalt-load", true);
+    let result = server.load("pack", json!({})).await;
+    assert_eq!(result["ok"], true, "{result}");
+    let calls = fake.calls.lock().unwrap();
+    let spec = calls.iter().find_map(|c| c.get("spawn")).unwrap();
+    // The recorded spawn has the scratch root folded to <root> and separators to "/".
+    assert_eq!(spec["bin"], "<root>/engine/basalt.exe");
+    assert_eq!(spec["args"], json!(["serve", "--config", "{config}"]));
+    assert_eq!(spec["cwd"], "<root>/engine/basalt");
+    // Health is /v1/models and the router names the one model Basalt advertises.
+    assert_eq!(spec["healthPath"], "/v1/models");
+    assert_eq!(spec["upstreamModel"], "basalt");
+    // The config names the pack and takes the port as a bare number once the supervisor fills it in.
+    let config: Value = serde_json::from_str(&spec["configJson"].as_str().unwrap().replace("{port}", "40123")).unwrap();
+    let pack = config["models"][0]["model"].as_str().unwrap().replace('\\', "/");
+    assert!(
+        pack.ends_with("/models/Qwen3.8-27B-QUASAR-NVFP4.basalt") && pack.contains("local-model-server-basalt-load"),
+        "{pack}"
+    );
+    assert_eq!(config["models"][0]["alias"], "basalt");
+    assert_eq!(config["server"]["port"], 40123);
+    assert_eq!(config["server"]["host"], "127.0.0.1");
+    // Basalt's own CUDA 13 runtime comes first on PATH, ahead of whatever the daemon inherited.
+    let path = spec["env"]["PATH"].as_str().unwrap();
+    assert!(path.starts_with("<root>/engine/basalt/cudart"), "{path}");
+    // No llama.cpp flags, drafter or companion rode along.
+    assert!(!spec["args"].to_string().contains("--model"));
+    drop(calls);
+    assert_eq!(spawned(&fake), 1);
+}
+
+#[tokio::test]
+async fn a_gguf_stays_on_llama_cpp_even_with_basalt_installed_and_a_pack_without_basalt_is_refused() {
+    let (fake, server) = basalt_rig("basalt-split", true);
+    assert_eq!(server.load("gguf", json!({})).await["ok"], true);
+    {
+        let calls = fake.calls.lock().unwrap();
+        let spec = calls.iter().find_map(|c| c.get("spawn")).unwrap();
+        assert!(spec["bin"].as_str().unwrap().contains("llama-server"), "{spec}");
+        assert!(spec.get("cwd").is_none() && spec.get("configJson").is_none(), "{spec}");
+    }
+    let (fake, server) = basalt_rig("basalt-missing", false);
+    let refused = server.load("pack", json!({})).await;
+    assert_eq!(refused["ok"], false);
+    assert!(refused["message"].as_str().unwrap().contains("Basalt"), "{refused}");
     assert_eq!(spawned(&fake), 0);
 }

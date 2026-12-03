@@ -95,6 +95,46 @@ app.whenReady().then(async () => {
       await check('A PC without an RTX 50 series card says so', `${row('basalt')}.innerText.includes('NVIDIA RTX 50 series only') && ${row('squid5090')}.innerText.includes('NVIDIA RTX 5090 only')`);
       await capture('pc-open-dark', 1280, 1100, 'dark');
     }
+    // Basalt (#3495), in both runs: "before" is main's daemon (Basalt not built, no pack in the library).
+    await run(`fixture.legacy(${baseline})`);
+    const reopen = async (name, theme = 'dark') => {
+      await run(`fixture.machine(${js(name)}); fixture.theme(${js(theme)})`);
+      await wait("!!document.querySelector('[data-model-server]')");
+      await run(`${ENGINES}.open = true`);
+      await wait(`!!${row('llama')}`);
+      await sleep(600);
+    };
+    const tag = baseline ? 'before' : 'after';
+    for (const [theme, label] of [['dark', 'dark'], ['light', 'light']]) {
+      await reopen('windows5090', theme);
+      await capture(`basalt-${tag}-engines-${label}`, 1280, 1100, theme, 'engines');
+    }
+    await capture(`basalt-${tag}-engines-390-dark`, 390, 1100, 'dark', 'engines');
+    await reopen('windows5090');
+    await capture(`basalt-${tag}-library-dark`, 1280, 1100, 'dark', 'library');
+    if (!baseline) {
+      await check('Basalt on an RTX 5090 offers Install with the archive and the CUDA runtime in its size', `${row('basalt')}.dataset.engineState !== 'disabled' && [...${row('basalt')}.querySelectorAll('button')].some(b => b.textContent === 'Install') && ${row('basalt')}.querySelector('[data-engine-meta]').textContent.includes('497')`);
+      await check('Basalt is not marked Fastest or Most stable, and llama.cpp stays in use', `!${row('basalt')}.innerText.includes('Fastest') && !${row('basalt')}.innerText.includes('Most stable') && ${row('llama')}.dataset.engineState === 'in-use'`);
+      await run("[...document.querySelectorAll('[data-models-section=library] button')].find(b => b.textContent.includes('QUASAR')).click()");
+      await wait("!!document.querySelector('[data-library-row=qwen-basalt]')");
+      await sleep(400);
+      await capture('basalt-after-library-pack-dark', 1280, 1100, 'dark', 'library');
+      await check('A .basalt pack is listed as a Basalt pack, not as an unknown or unreadable GGUF', "(() => { const r = document.querySelector('[data-library-row=qwen-basalt]'); return !!r && r.innerText.includes('Basalt pack') && !r.innerText.includes('Unknown') && !r.innerText.includes('GGUF') && !r.querySelector('[data-model-fit=wont]'); })()");
+      await run("document.querySelector('[data-library-row=qwen-basalt] [data-model-row-toggle]').click()");
+      await wait("!!document.querySelector('[data-library-row=qwen-basalt] [data-basalt-pack]')");
+      await sleep(500);
+      await check('Its load drawer says Basalt runs it, offers Load, and has no llama.cpp placement controls', "(() => { const d = document.querySelector('[data-library-row=qwen-basalt] [data-engine-load-drawer]'); const t = d.innerText; return t.includes('Runs on Basalt') && !!d.querySelector('[data-load]') && !t.includes('Run on') && !t.includes('More controls') && !t.includes('Context'); })()");
+      await capture('basalt-after-load-drawer-dark', 1280, 1400, 'dark', 'library');
+      await check('No horizontal overflow with the drawer open', 'document.documentElement.scrollWidth <= window.innerWidth');
+      await capture('basalt-after-load-drawer-390-dark', 390, 1700, 'dark', 'library');
+      await check('No horizontal overflow at 390px with the drawer open', 'document.documentElement.scrollWidth <= window.innerWidth');
+      await reopen('windows5090-basalt');
+      await check('Installed Basalt offers Use and Uninstall', `[...${row('basalt')}.querySelectorAll('button')].some(b => b.textContent === 'Use') && !![...${row('basalt')}.querySelectorAll('button')].find(b => b.textContent === 'Uninstall' || b.getAttribute('aria-label')?.includes('Uninstall')) && ${row('basalt')}.querySelector('[data-engine-meta]').textContent.includes('basalt 0.6.2')`);
+      await capture('basalt-after-engines-installed-dark', 1280, 1100, 'dark', 'engines');
+      await run(`[...${row('basalt')}.querySelectorAll('button')].find(b => b.textContent === 'Use').click()`);
+      await check('Use puts Basalt in use and saves the choice', `${row('basalt')}.dataset.engineState === 'in-use' && ${row('llama')}.dataset.engineState === 'installed' && JSON.stringify(fixture.saves().at(-1)) === '{"chatEngine":"basalt"}'`);
+      await capture('basalt-after-engines-in-use-dark', 1280, 1100, 'dark', 'engines');
+    }
     report.window = { bounds: win.getBounds(), visible: win.isVisible(), focused: win.isFocused() };
   } catch (error) {
     report.errors.push(error.stack || String(error));

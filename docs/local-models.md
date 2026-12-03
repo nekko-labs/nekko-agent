@@ -123,7 +123,7 @@ An engine is the program that runs a model. **Models > Local model server > Engi
 - An engine your computer cannot run stays in the list with the reason: "macOS only", "NVIDIA RTX 50 series only", "NVIDIA RTX 5090 only".
 - **Fastest** and **Most stable** compare the engines your computer can run. They are a guide, not a measurement of your models. On a Mac, llama.cpp is marked Fastest because Nekko runs it with speculative decoding, which our [benchmarks](/docs/benchmarks) measured well ahead of MLX; MLX is marked Most stable. If you never choose, the fastest installed engine is in use.
 - oMLX and squid5090 are listed but cannot be started by Nekko yet; on a computer that could run them they say "Not in this version of Nekko yet".
-- Basalt is a fully managed engine on RTX 50 series hardware: Nekko installs it and runs `.basalt` packs from your library. See [Basalt](engines.md#basalt).
+- Basalt is a managed engine on RTX 50 series hardware: Install adds it (with its CUDA runtime) and it runs the `.basalt` packs in your library, listed as "Basalt pack". It is not part of Fastest or Most stable. See [Basalt](engines.md#basalt).
 - AirLLM (added by #3662 while this was open) is a row with Install and Uninstall only; it is never in use.
 
 Finding a new model follows the engine in use: press **Use** on MLX and **Find new models** opens on MLX checkpoints.

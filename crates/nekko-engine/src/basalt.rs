@@ -51,6 +51,31 @@ fn pinned_asset(platform: &str, arch: &str) -> Option<PinnedAsset> {
     }
 }
 
+/// The CUDA 13 runtime Basalt links against: llama.cpp's cudart companion
+/// asset at the pinned release tag (b12751), checked against the sha256 GitHub
+/// lists for it.
+struct PinnedRuntime {
+    url: &'static str,
+    sha256: &'static str,
+    size_bytes: u64,
+}
+
+fn pinned_cudart(platform: &str, arch: &str) -> Option<PinnedRuntime> {
+    match (platform, arch) {
+        ("win32", "x64") => Some(PinnedRuntime {
+            url: "https://github.com/ggml-org/llama.cpp/releases/download/b12751/cudart-llama-bin-win-cuda-13.5-x64.zip",
+            sha256: "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba",
+            size_bytes: 426_314_199,
+        }),
+        ("linux", "x64") => Some(PinnedRuntime {
+            url: "https://github.com/ggml-org/llama.cpp/releases/download/b12751/cudart-llama-b12751-bin-ubuntu-cuda-13.5-x64.tar.gz",
+            sha256: "fe797954bcfb5e9de3b18a14469dbdb11bacaebca82912682b5789328dea1353",
+            size_bytes: 444_078_943,
+        }),
+        _ => None,
+    }
+}
+
 fn is_file(p: &str) -> bool {
     std::fs::metadata(p).is_ok_and(|m| m.is_file())
 }
@@ -66,13 +91,7 @@ pub struct BasaltRuntime {
 }
 
 impl BasaltRuntime {
-    pub fn new(
-        dir: String,
-        platform: String,
-        arch: String,
-        io: Arc<dyn MlxIo>,
-        downloads: Downloads,
-    ) -> Arc<Self> {
+    pub fn new(dir: String, platform: String, arch: String, io: Arc<dyn MlxIo>, downloads: Downloads) -> Arc<Self> {
         Arc::new(Self { dir, platform, arch, io, downloads, last_error: Mutex::new(None) })
     }
 
@@ -138,24 +157,25 @@ impl BasaltRuntime {
                 "recommended": build,
             });
         }
-        let reason = self
-            .last_error
-            .lock()
-            .unwrap()
-            .clone()
-            .unwrap_or_else(|| "Basalt is not installed yet.".into());
+        let reason = self.last_error.lock().unwrap().clone().unwrap_or_else(|| "Basalt is not installed yet.".into());
         json!({ "available": [build], "recommended": build, "reason": reason })
     }
 
     pub fn preview(&self) -> Value {
         let Some(asset) = pinned_asset(&self.platform, &self.arch) else { return Value::Null };
         let name = asset.url.rsplit('/').next().unwrap_or("basalt");
+        let mut files = vec![json!({ "name": name, "sizeBytes": asset.size_bytes })];
+        let mut total = asset.size_bytes;
+        if let Some(rt) = pinned_cudart(&self.platform, &self.arch) {
+            files.push(json!({ "name": rt.url.rsplit('/').next().unwrap_or("cudart"), "sizeBytes": rt.size_bytes }));
+            total += rt.size_bytes;
+        }
         json!({
             "runtime": "basalt",
             "version": format!("basalt {BASALT_VERSION}"),
             "build": basalt_build(&self.platform, &self.arch),
-            "sizeBytes": asset.size_bytes,
-            "files": [{ "name": name, "sizeBytes": asset.size_bytes }],
+            "sizeBytes": total,
+            "files": files,
         })
     }
 
@@ -178,8 +198,7 @@ impl BasaltRuntime {
             let want = want_sha256.clone();
             Box::pin(async move {
                 let got = tokio::task::spawn_blocking(move || sha256_file(&p)).await.ok().flatten();
-                (got.as_deref() != Some(want.as_str()))
-                    .then(|| "Basalt archive checksum did not match.".to_string())
+                (got.as_deref() != Some(want.as_str())).then(|| "Basalt archive checksum did not match.".to_string())
             })
         });
         let me = self.clone();
@@ -215,29 +234,28 @@ impl BasaltRuntime {
     /// cudart at runtime; keeping it in its own folder avoids a dependency on
     /// llama.cpp being installed.
     async fn install_cudart(&self, signal: &Signal) -> Result<(), String> {
-        let (url, archive_name) = match self.platform.as_str() {
-            "win32" => (
-                "https://github.com/ggml-org/llama.cpp/releases/download/b12751/cudart-llama-bin-win-cuda-13.4-x64.zip",
-                "cudart-llama-bin-win-cuda-13.4-x64.zip",
-            ),
-            "linux" => (
-                "https://github.com/ggml-org/llama.cpp/releases/download/b12751/cudart-llama-b12751-bin-ubuntu-cuda-13.4-x64.tar.gz",
-                "cudart-llama-b12751-bin-ubuntu-cuda-13.4-x64.tar.gz",
-            ),
-            _ => return Ok(()),
-        };
+        let Some(rt) = pinned_cudart(&self.platform, &self.arch) else { return Ok(()) };
         if signal.aborted() {
             return Err("This operation was aborted".to_string());
         }
         nekko_net::check("models", "github.com")?;
-        let (status, body) = self.io.get(url.to_string(), Vec::new(), None).await?;
+        let (status, body) = self.io.get(rt.url.to_string(), Vec::new(), None).await?;
         if !(200..300).contains(&status) {
             return Err(format!("cudart download failed (HTTP {status})"));
         }
+        let archive_name = rt.url.rsplit('/').next().unwrap_or("cudart");
         let cudart_dir = self.cudart_dir();
         nekko_tools::nodefs::mkdir_p(&cudart_dir)?;
         let archive_path = path::join(&[&cudart_dir, archive_name]);
         std::fs::write(&archive_path, body).map_err(|e| e.to_string())?;
+        let got = {
+            let p = archive_path.clone();
+            tokio::task::spawn_blocking(move || sha256_file(&p)).await.ok().flatten()
+        };
+        if got.as_deref() != Some(rt.sha256) {
+            let _ = std::fs::remove_file(&archive_path);
+            return Err("The CUDA runtime download did not match its checksum.".into());
+        }
         self.extract(&archive_path, &cudart_dir).await
     }
 
@@ -251,9 +269,7 @@ impl BasaltRuntime {
         self.extract(file, &self.dir).await?;
         // Verify the binary landed where expected.
         if self.bin_path().is_none() {
-            return Err(
-                "Basalt installed but its binary was not found. The archive may have changed layout.".into()
-            );
+            return Err("Basalt installed but its binary was not found. The archive may have changed layout.".into());
         }
         aborted()?;
         // Download the CUDA 13 runtime into basalt's own cudart/ directory.
@@ -267,9 +283,7 @@ impl BasaltRuntime {
         if is_file(&req_path) {
             nekko_net::check("models", "pypi.org")?;
             let Some(uv_asset_name) = crate::uv::asset(&self.platform, &self.arch) else {
-                return Err(
-                    "Basalt Python requirements could not be installed: no uv build for this platform.".into()
-                );
+                return Err("Basalt Python requirements could not be installed: no uv build for this platform.".into());
             };
             let uv_asset = crate::uv::release_asset(self.io.as_ref(), uv_asset_name)
                 .await
@@ -278,8 +292,7 @@ impl BasaltRuntime {
             let uv_dir = path::join(&[&self.dir, "uv"]);
             nekko_tools::nodefs::mkdir_p(&uv_dir)?;
             // Download uv inline (small binary, a few MB) using the same HTTP client.
-            let uv_url =
-                uv_asset.get("browser_download_url").map(nekko_js::display).unwrap_or_default();
+            let uv_url = uv_asset.get("browser_download_url").map(nekko_js::display).unwrap_or_default();
             let (status, body) = self.io.get(uv_url, Vec::new(), None).await?;
             if !(200..300).contains(&status) {
                 return Err(format!("uv download failed (HTTP {status})"));
@@ -298,16 +311,10 @@ impl BasaltRuntime {
             .map(|(k, v)| (k.to_string(), v))
             .collect();
             let venv = path::join(&[&self.dir, "venv"]);
-            self.io
-                .exec(uv.clone(), vec![s("venv"), s("--python"), s("3.12"), venv], uv_env.clone())
-                .await?;
+            self.io.exec(uv.clone(), vec![s("venv"), s("--python"), s("3.12"), venv], uv_env.clone()).await?;
             aborted()?;
             self.io
-                .exec(
-                    uv,
-                    vec![s("pip"), s("install"), s("--python"), self.python(), s("-r"), req_path],
-                    uv_env,
-                )
+                .exec(uv, vec![s("pip"), s("install"), s("--python"), self.python(), s("-r"), req_path], uv_env)
                 .await?;
             // The package cache is only for installing.
             let _ = std::fs::remove_dir_all(path::join(&[&self.dir, "cache"]));
@@ -323,27 +330,26 @@ impl BasaltRuntime {
     async fn extract(&self, archive: &str, dest: &str) -> Result<(), String> {
         nekko_tools::nodefs::mkdir_p(dest)?;
         let s = |x: &str| x.to_string();
-        let attempts: Vec<(String, Vec<String>)> =
-            if archive.ends_with(".tar.gz") || archive.ends_with(".tgz") {
-                vec![(s("tar"), vec![s("-xzf"), s(archive), s("-C"), s(dest)])]
-            } else {
-                vec![
-                    (s("tar"), vec![s("-xf"), s(archive), s("-C"), s(dest)]),
-                    (s("unzip"), vec![s("-o"), s("-q"), s(archive), s("-d"), s(dest)]),
-                    (
-                        s("powershell"),
-                        vec![
-                            s("-NoProfile"),
-                            s("-Command"),
-                            format!(
-                                "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
-                                archive.replace('\'', "''"),
-                                dest.replace('\'', "''"),
-                            ),
-                        ],
-                    ),
-                ]
-            };
+        let attempts: Vec<(String, Vec<String>)> = if archive.ends_with(".tar.gz") || archive.ends_with(".tgz") {
+            vec![(s("tar"), vec![s("-xzf"), s(archive), s("-C"), s(dest)])]
+        } else {
+            vec![
+                (s("tar"), vec![s("-xf"), s(archive), s("-C"), s(dest)]),
+                (s("unzip"), vec![s("-o"), s("-q"), s(archive), s("-d"), s(dest)]),
+                (
+                    s("powershell"),
+                    vec![
+                        s("-NoProfile"),
+                        s("-Command"),
+                        format!(
+                            "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
+                            archive.replace('\'', "''"),
+                            dest.replace('\'', "''"),
+                        ),
+                    ],
+                ),
+            ]
+        };
         for (cmd, args) in attempts {
             if self.io.exec(cmd, args, vec![]).await.is_ok() {
                 let _ = std::fs::remove_file(archive);
@@ -408,8 +414,7 @@ mod tests {
         assert!(!tmpl.contains("\"port\":\"{port}\""));
         // Verify that substitution produces parseable JSON.
         let json_str = tmpl.replace("{port}", "11234");
-        let v: serde_json::Value =
-            serde_json::from_str(&json_str).expect("valid JSON after port substitution");
+        let v: serde_json::Value = serde_json::from_str(&json_str).expect("valid JSON after port substitution");
         assert_eq!(v["server"]["port"], 11234);
         assert_eq!(v["models"][0]["alias"], "basalt");
     }

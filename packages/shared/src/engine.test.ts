@@ -87,6 +87,9 @@ describe('unsupportedLoadReason', () => {
 
   it('sends a safetensors folder to AirLLM, with its own reason when it cannot run here', () => {
     expect(unsupportedLoadReason({ format: 'safetensors', name: 'Llama 3', airllmRunnable: true })).toBeUndefined();
+    // A Basalt pack is not a readable GGUF and must not be called one; the load names the install it needs.
+    expect(unsupportedLoadReason({ format: 'basalt', name: 'Qwen3.8-27B-QUASAR-NVFP4', readable: false, modality: 'chat' })).toBeUndefined();
+    expect(unsupportedLoadReason({ format: 'basalt', name: 'Pack', readable: false })).toBeUndefined();
     expect(unsupportedLoadReason({ format: 'safetensors', name: 'Qwen3', airllmRunnable: false, airllmNote: 'AirLLM on a Mac runs Llama and Mistral-style models only.' }))
       .toBe('AirLLM on a Mac runs Llama and Mistral-style models only.');
     expect(unsupportedLoadReason({ format: 'safetensors', name: 'Llama 3' }))

@@ -604,7 +604,7 @@ export function unsupportedLoadReason(model: {
   modality?: ModelModality;
   name?: string;
   readable?: boolean;
-  format?: ModelFormat;
+  format?: LocalModelFormat;
   mlxRunnable?: boolean;
   airllmRunnable?: boolean;
   airllmNote?: string;
@@ -613,6 +613,7 @@ export function unsupportedLoadReason(model: {
   if (model.format === 'mlx') {
     return model.mlxRunnable ? undefined : `${name} is an MLX model, which runs on Apple Silicon Macs only.`;
   }
+  if (model.format === 'basalt') return undefined; // Whether Basalt is here is the load's to say: it names the install.
   if (model.format === 'safetensors') {
     return model.airllmRunnable ? undefined
       : model.airllmNote ?? `${name} needs AirLLM, which runs on an NVIDIA GPU (Windows or Linux) or an Apple Silicon Mac.`;
@@ -738,8 +739,11 @@ export function engineForFormat(format: ModelFormat | undefined): EngineId {
   return format === 'mlx' ? 'mlx' : format === 'safetensors' ? 'airllm' : 'llamacpp';
 }
 
-/** What a model on disk is: a GGUF file, an MLX folder, a safetensors folder, or a Basalt pack. */
-export type ModelFormat = 'gguf' | 'mlx' | 'safetensors' | 'basalt';
+/** What a model in the catalog is: a GGUF file, an MLX folder, or a Hugging Face safetensors folder. */
+export type ModelFormat = 'gguf' | 'mlx' | 'safetensors';
+
+/** What a model on disk can be: a catalog format, or a Basalt pack (one `.basalt` file, run only by Basalt). */
+export type LocalModelFormat = ModelFormat | 'basalt';
 
 /** A model on disk (a GGUF file, or an MLX or safetensors model folder), with whatever it told us. */
 export interface LocalModel {
@@ -751,8 +755,8 @@ export interface LocalModel {
   name: string;
   /** The GGUF file, or for an MLX or safetensors model its folder. */
   path: string;
-  /** Absent means GGUF, which every row was before MLX. */
-  format?: ModelFormat;
+  /** Absent means GGUF, which every row was before MLX. `basalt` is a single `.basalt` pack: only Basalt runs it, and its header is not a GGUF's. */
+  format?: LocalModelFormat;
   /** For an MLX model: whether this machine can run it (Apple Silicon). */
   mlxRunnable?: boolean;
   /** For a safetensors model: whether this machine can run it with AirLLM. */

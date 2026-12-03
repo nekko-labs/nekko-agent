@@ -781,3 +781,33 @@ fn confirmed_mlx_removes_weights_and_links_without_following_them() {
     assert!(!plain.exists() && std::fs::symlink_metadata(&link).is_err());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn lists_a_basalt_pack_as_one_unreadable_chat_file_that_is_not_a_gguf() {
+    let dir = scratch("basalt-discovery");
+    let pack = dir.join("jesdga_Qwen3.8-27B-Basalt");
+    std::fs::create_dir_all(&pack).unwrap();
+    std::fs::write(pack.join("Qwen3.8-27B-QUASAR-NVFP4.basalt"), [7u8; 4096]).unwrap();
+    std::fs::write(pack.join("empty.basalt"), []).unwrap();
+    let cfg = LibraryConfig {
+        models_dir: dir.to_string_lossy().into_owned(),
+        folders: vec![],
+        mlx_runnable: false,
+        airllm: None,
+        now: 1.0,
+    };
+    let rows = library::list(&cfg).unwrap();
+    assert_eq!(rows.len(), 1, "an empty file is not a pack: {rows:?}");
+    let row = &rows[0];
+    assert_eq!(row["format"], "basalt");
+    assert_eq!(row["name"], "Qwen3.8-27B-QUASAR-NVFP4.basalt");
+    assert_eq!(row["modality"], "chat");
+    assert_eq!(row["readable"], false);
+    assert_eq!(row["sizeBytes"], 4096.0);
+    assert!(row["path"].as_str().unwrap().ends_with("Qwen3.8-27B-QUASAR-NVFP4.basalt"));
+    // A second scan keeps the same row and id.
+    let again = library::list(&cfg).unwrap();
+    assert_eq!(again.len(), 1);
+    assert_eq!(again[0]["id"], row["id"]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
