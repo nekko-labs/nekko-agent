@@ -1,6 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { CatalogModel, EngineBackend, EngineMemory, EngineSettings, ImageRecommendedOption, ModelFormat, Recommendations, ResidentModel } from '@nekko-agent/shared';
+import type { CatalogModel, EngineBackend, EngineMemory, EngineOption, EngineSettings, ImageRecommendedOption, ModelFormat, Recommendations, ResidentModel } from '@nekko-agent/shared';
+import { modelKeyOf } from '@nekko-agent/shared';
 import { ModelLibrary } from './ModelLibrary.js';
+import { EngineInUseLine } from './EngineInUseLine.js';
+import { RunOptionsSection } from './RunOptionsSection.js';
 import { ModelDetail } from './ModelDetail.js';
 import { RecommendedModels, imageFitText } from './RecommendedModels.js';
 import { CheckIcon, ChevronIcon, ListIcon, WarningIcon } from '../../icons.js';
@@ -17,11 +20,17 @@ import { ModelGpuFacts } from './ModelGpuFacts.js';
 /**
  * Models, in two halves the switch above them picks between.
  *
- * **On this machine** is what is downloaded: a filter (never a web search),
- * the families on disk, and for the one selected its variants, what it needs
- * on the GPU and how much context fits. A model with a problem (its last load
- * failed, it cannot run here, its projector is missing) wears a warning on its
- * row, never the check a healthy one would.
+ * **On this machine** is what is downloaded, in one column: the engine in use
+ * on a line above it, a filter (never a web search), and the families on disk.
+ * A family opens in place, under its own row, to its ways to run on that
+ * engine (where Nekko has measured them), its variants, what it needs on the
+ * GPU and its other builds. It used to open in a pane to the right, which took
+ * a second look and a second click in another column for every model (#4084).
+ * A model with a problem (its last load failed, it cannot run here, its
+ * projector is missing) wears a warning on its row, never the check a healthy
+ * one would.
+ *
+ * **Find new models** keeps the list and a details pane side by side.
  *
  * **Find new models** is getting one: the search covers Hugging Face, and the
  * picks for this machine are a tab after Video that shows them in place of the
@@ -108,6 +117,15 @@ export function familyLine(f: ModelFamily, mode: ModelsMode, memory: EngineMemor
   };
 }
 
+/** The run-options key of a family Nekko has measured ways to run for, from its name or any of its sources. */
+export function waysKeyOf(f: Pick<ModelFamily, 'name' | 'local' | 'catalog'>): string | null {
+  for (const id of [f.name, ...f.local.flatMap(m => [m.sourceRepo ?? '', m.name]), ...f.catalog.map(m => m.id)]) {
+    const key = id && modelKeyOf(id);
+    if (key) return key;
+  }
+  return null;
+}
+
 /** The names of the models in memory other than `selfId`, as the library reads them. */
 export function residentNames(resident: ResidentModel[], models: LibraryModel[], selfId: string): string[] {
   return resident.filter(r => r.id !== selfId).map(r => modelFamilyName(models.find(m => m.id === r.id)?.name ?? r.id));
@@ -128,8 +146,11 @@ export function ModelsHome({
   mlx = false,
   preferMlx = false,
   airllmBackend,
+  engines = [],
 }: {
   providerId: string;
+  /** The chat engines, for the line above the library and the order of each model's ways to run. */
+  engines?: EngineOption[];
   /** Which half of the page this is: what is on disk, or finding something new. */
   mode: ModelsMode;
   models: LibraryModel[];
@@ -287,10 +308,53 @@ export function ModelsHome({
 
   const emptyLibrary = mode === 'installed' && models.length === 0;
   const firstVariant = selected?.local.filter(m => !companionKind(m)).sort((a, b) => Number(b.loaded) - Number(a.loaded) || b.sizeBytes - a.sizeBytes)[0];
+  const using = engines.find(e => e.inUse);
+  const waysKey = selected ? waysKeyOf(selected) : null;
+
+  /**
+   * What an installed model opens to, under its own row: how it can run on the
+   * engine in use (when Nekko has measured it), the files on disk, what they
+   * need on the GPU, and the other sizes its publisher offers, folded.
+   */
+  const openFamily = (f: ModelFamily) => (
+    <section id={detailId} key={`${f.key}-open`} className="mb-(--q-group) min-w-0 px-2 pb-(--q-inline)" aria-label={`${setUpModelOf(f, picks)?.name ?? f.name} details`} data-model-family-open={f.key}>
+      {waysKey && <RunOptionsSection modelKey={waysKey} engine={using && { id: using.id, name: using.name }} />}
+      <h5 className={`${waysKey ? 'mt-(--q-group)' : 'mt-(--q-inline)'} quiet-group-label`}>{f.local.length === 1 ? 'On this machine' : `${f.local.length} variants on this machine`}</h5>
+      <div className="mt-(--q-heading)"><ModelLibrary key={f.key} providerId={providerId} models={f.local} companionsByBase={byBase} actions={actions} resident={resident} memory={memory} airllmBackend={airllmBackend} canLoad={canLoad} onChanged={onChanged} autoloadIds={new Set(settings.autoload ?? [])} sortBy={sortBy} /></div>
+      {firstVariant && <ModelGpuFacts key={firstVariant.id} providerId={providerId} model={firstVariant} resident={residentById.get(firstVariant.id)} others={residentNames(resident, models, firstVariant.id)} />}
+      {repositories.length > 0 && (
+        <details className="mt-(--q-group) text-xs" data-other-builds>
+          <summary className="cursor-pointer text-ink-faint hover:text-ink">Other sizes and builds</summary>
+          {repositories.length > 1 && <select id="model-source" aria-label="Builds from" className="quiet-field mt-(--q-inline) w-full text-xs" value={selectedRepo} onChange={e => setRepoId(e.target.value)}>{repositories.map(id => <option key={id} value={id}>{id}</option>)}</select>}
+          {selectedRepo && <ModelDetail key={selectedRepo} modelId={selectedRepo} installed={f.local.filter(m => m.sourceRepo === selectedRepo || m.id.includes(selectedRepo.replace('/', '_')))} memory={memory} onBack={() => selectFamily(null)} onQueued={onChanged} embedded runOptions={!waysKey} />}
+        </details>
+      )}
+    </section>
+  );
+
+  if (mode === 'installed' && !emptyLibrary) return (
+    <>
+    <RecommendedModels models={models} onQueued={onChanged} nudgesOnly />
+    <div className="min-w-0" data-models-library-list>
+      {engines.length > 0 && <EngineInUseLine engines={engines} memory={memory} onChanged={onChanged} />}
+      <div className="mt-(--q-inline) flex flex-wrap items-center gap-x-4 gap-y-2">
+        <input className="quiet-field min-w-0 flex-[1_1_14rem] text-xs" aria-label="Filter my models" placeholder="Filter my models" value={query} onChange={e => setQuery(e.target.value)} spellCheck={false} />
+        <KindFilter kind={kind} withBest={false} onChange={k => { setKind(k); setSelectedKey(null); }} />
+        <ModelSortSelect value={sortBy} onChange={setSortBy} />
+      </div>
+      {note && <p role="status" className="mt-(--q-inline) text-xs text-ink-soft" data-kind-note>{note}</p>}
+      <p className="mt-(--q-inline) text-xs text-ink-faint">{`${visible.length} model${visible.length === 1 ? '' : 's'} on this machine`}</p>
+      <div ref={listRef} className="mt-(--q-inline) px-2" aria-label="Models">
+        {main.flatMap(f => selected?.key === f.key ? [row(f), openFamily(f)] : [row(f)])}
+        {!visible.length && !note && <p className="py-4 text-xs text-ink-faint">Nothing on this machine matches. Try Find new models.</p>}
+      </div>
+    </div>
+    </>
+  );
 
   return (
     <>
-    {mode === 'installed' && <RecommendedModels models={models} onQueued={onChanged} nudgesOnly />}
+    {emptyLibrary && <RecommendedModels models={models} onQueued={onChanged} nudgesOnly />}
     {emptyLibrary ? (
       <div data-empty-library>
         {onFind && <button type="button" className="btn btn-primary mb-(--q-inline) py-1 text-xs" onClick={onFind}>Find a model for this machine</button>}
@@ -304,10 +368,7 @@ export function ModelsHome({
         {!showBest && <>
         {note && <p role="status" className="mt-(--q-inline) text-xs text-ink-soft" data-kind-note>{note}</p>}
         {(mlx || airllmBackend) && mode === 'find' && <select className="quiet-field mt-(--q-inline) text-xs" aria-label="Catalog format" value={format} onChange={e => setFormat(e.target.value as ModelFormat)}><option value="gguf">GGUF</option>{mlx && <option value="mlx">MLX</option>}{airllmBackend && <option value="safetensors">Safetensors (AirLLM)</option>}</select>}
-        <div className="mt-(--q-inline) flex items-center justify-between gap-3">
-          <p className="text-xs text-ink-faint">{mode === 'find' ? `${searching ? 'Searching…' : `${visible.length} models`} · Checkmarks mean downloaded` : `${visible.length} model${visible.length === 1 ? '' : 's'} on this machine`}</p>
-          {mode === 'installed' && <ModelSortSelect value={sortBy} onChange={setSortBy} />}
-        </div>
+        <p className="mt-(--q-inline) text-xs text-ink-faint">{searching ? 'Searching…' : `${visible.length} models`} · Checkmarks mean downloaded</p>
         {error && mode === 'find' && <p role="status" className="mt-(--q-inline) text-xs text-ink-faint">{error}</p>}
         <div ref={listRef} className="mt-(--q-inline) max-h-[65vh] overflow-y-auto px-2" aria-label="Models">
           {main.map(row)}
@@ -321,17 +382,7 @@ export function ModelsHome({
       {showBest ? <div className="min-w-0 lg:col-span-2" data-best-tab><RecommendedModels models={models} onQueued={onChanged} /></div> : <section id={detailId} className="min-w-0" aria-labelledby={`${detailId}-title`}>
         <h3 id={`${detailId}-title`} className="quiet-group-label mb-(--q-heading)">Model Details</h3>
         {selected ? <>
-          <h4 className="break-words text-xl font-semibold">
-            {mode === 'installed' ? (
-              <button type="button" data-model-family-header aria-expanded="true" className="inline-flex max-w-full items-center gap-1 text-left hover:text-accent" onClick={() => {
-                selectFamily(null);
-                listRef.current?.querySelector<HTMLButtonElement>(`[data-model-family="${CSS.escape(selected.key)}"]`)?.focus();
-              }}>
-                <span aria-hidden="true"><ChevronIcon className="h-4 w-4 shrink-0 rotate-90 text-ink-faint" /></span>
-                <span className="min-w-0">{setUpModelOf(selected, picks)?.name ?? selected.name}</span>
-              </button>
-            ) : setUpModelOf(selected, picks)?.name ?? selected.name}
-          </h4>
+          <h4 className="break-words text-xl font-semibold">{setUpModelOf(selected, picks)?.name ?? selected.name}</h4>
           <p className="mt-(--q-tight) text-xs text-ink-faint" data-family-summary>
             {[paramsLabel(selected.name, firstVariant?.parameterSize ?? selected.catalog.find(m => m.parameterSize)?.parameterSize),
               selected.local.length ? `${selected.local.length} variant${selected.local.length === 1 ? '' : 's'} on this machine, ${formatBytes(selected.local.reduce((n, m) => n + m.sizeBytes, 0))}` : 'Not downloaded yet',
@@ -339,7 +390,7 @@ export function ModelsHome({
           </p>
           {selected.local.length > 0 && <>
             <h5 className="mt-(--q-group) quiet-group-label">Variants on this machine</h5>
-            <div className="mt-(--q-heading)"><ModelLibrary key={selected.key} providerId={providerId} models={selected.local} companionsByBase={mode === 'installed' ? byBase : undefined} actions={actions} resident={resident} memory={memory} airllmBackend={airllmBackend} canLoad={canLoad} onChanged={onChanged} autoloadIds={new Set(settings.autoload ?? [])} sortBy={mode === 'installed' ? sortBy : undefined} /></div>
+            <div className="mt-(--q-heading)"><ModelLibrary key={selected.key} providerId={providerId} models={selected.local} actions={actions} resident={resident} memory={memory} airllmBackend={airllmBackend} canLoad={canLoad} onChanged={onChanged} autoloadIds={new Set(settings.autoload ?? [])} /></div>
             {firstVariant && <ModelGpuFacts key={firstVariant.id} providerId={providerId} model={firstVariant} resident={residentById.get(firstVariant.id)} others={residentNames(resident, models, firstVariant.id)} />}
           </>}
           {selected.local.length > 0 && repositories.length > 0 && <Rule />}

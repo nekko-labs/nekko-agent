@@ -146,7 +146,28 @@ function OptionRow({
   );
 }
 
-export function RunOptionsSection({ modelKey, onPrimary }: { modelKey: string; onPrimary?: (has: boolean) => void }) {
+/** A way's engine by the name people know it as. */
+function engineName(opt: RunOption, engines: EngineOption[]): string {
+  return engines.find((e) => (e.id as string) === opt.engine)?.name ?? (opt.engine === 'llama' ? 'llama.cpp' : opt.engine);
+}
+
+/**
+ * The ways on the engine in use, fastest measured first, and the rest kept for
+ * a fold. Without an engine, or when no way runs on it, every way leads as listed.
+ */
+export function waysForEngine<T extends { engine: string; runnable: boolean }>(options: T[], engineId: string | undefined, speed: (o: T) => number): { leading: T[]; rest: T[] } {
+  const here = engineId ? options.filter((o) => o.engine === engineId) : [];
+  if (!here.length) return { leading: options, rest: [] };
+  const rank = (list: T[]) => [...list].sort((a, b) => Number(b.runnable) - Number(a.runnable) || speed(b) - speed(a));
+  return { leading: rank(here), rest: rank(options.filter((o) => o.engine !== engineId)) };
+}
+
+export function RunOptionsSection({ modelKey, onPrimary, engine }: {
+  modelKey: string;
+  onPrimary?: (has: boolean) => void;
+  /** The engine in use: its ways lead, fastest first, and the others fold away under one line. */
+  engine?: { id: string; name: string };
+}) {
   const pushToast = useStore((s) => s.pushToast);
   const [options, setOptions] = useState<RunOption[]>([]);
   const [feed, setFeed] = useState<BenchFeed | null>(null);
@@ -224,11 +245,40 @@ export function RunOptionsSection({ modelKey, onPrimary }: { modelKey: string; o
 
   const risksOf = (opt: RunOption) => (feed?.combos[opt.id]?.risks ?? []).slice(0, 3);
   const withRisks = options.filter((o) => risksOf(o).length > 0);
+  const speed = (opt: RunOption) => measuredOf(opt)?.tps ?? -1;
+  const { leading, rest } = waysForEngine(options, engine?.id, speed);
+  const bestHere = Math.max(-1, ...leading.map(speed));
+  const fasterElsewhere = rest.find((o) => o.runnable && speed(o) > bestHere);
+
+  const renderRow = (opt: RunOption) => {
+    const baseOnDisk = opt.base.file ? onDisk.has(opt.base.file.toLowerCase()) : false;
+    const need = extraEngine(opt, engines);
+    const notes: string[] = [];
+    if (opt.runnable && need && !need.installed) {
+      const size = installSize[opt.engine];
+      notes.push(size ? `Installs ${need.name} first (${formatBytes(size)})` : `Installs ${need.name} first`);
+    }
+    if (baseOnDisk) notes.push('Base model already downloaded');
+    return (
+      <OptionRow
+        key={opt.id}
+        opt={opt}
+        tags={tagsFor(opt)}
+        measured={measuredOf(opt)}
+        isPrimary={opt.id === primaryId}
+        busy={busy === opt.id}
+        installNote={notes.length ? notes.join('. ') : null}
+        bytes={comboBytes(opt, baseOnDisk)}
+        onDownload={handleDownload}
+      />
+    );
+  };
 
   return (
-    <section className="mt-5" data-run-options={modelKey}>
+    <section className={engine ? 'mt-(--q-inline)' : 'mt-5'} data-run-options={modelKey}>
       <div className="flex flex-wrap items-baseline gap-x-2">
-        <h2 className="text-base font-semibold">Ways to run</h2>
+        {/* Inside an opened library row it is one group among the row's others, not a page section. */}
+        <h2 className={engine ? 'quiet-group-label' : 'text-base font-semibold'}>{engine && options.some((o) => o.engine === engine.id) ? `Ways to run on ${engine.name}` : 'Ways to run'}</h2>
         {anyMeasured && (
           <span className="text-xs text-ink-faint" data-run-options-measured>
             {approximate ? `Measured on ${anyMeasured.gpu}, not your GPU` : `Measured on ${anyMeasured.gpu}`}
@@ -248,31 +298,20 @@ export function RunOptionsSection({ modelKey, onPrimary }: { modelKey: string; o
         </a>
       </p>
 
-      <div className="mt-2 flex flex-col gap-y-1">
-        {options.map((opt) => {
-          const baseOnDisk = opt.base.file ? onDisk.has(opt.base.file.toLowerCase()) : false;
-          const need = extraEngine(opt, engines);
-          const notes: string[] = [];
-          if (opt.runnable && need && !need.installed) {
-            const size = installSize[opt.engine];
-            notes.push(size ? `Installs ${need.name} first (${formatBytes(size)})` : `Installs ${need.name} first`);
-          }
-          if (baseOnDisk) notes.push('Base model already downloaded');
-          return (
-            <OptionRow
-              key={opt.id}
-              opt={opt}
-              tags={tagsFor(opt)}
-              measured={measuredOf(opt)}
-              isPrimary={opt.id === primaryId}
-              busy={busy === opt.id}
-              installNote={notes.length ? notes.join('. ') : null}
-              bytes={comboBytes(opt, baseOnDisk)}
-              onDownload={handleDownload}
-            />
-          );
-        })}
-      </div>
+      <div className="mt-2 flex flex-col gap-y-1">{leading.map(renderRow)}</div>
+
+      {fasterElsewhere && (
+        <p className="mt-2 text-xs text-info-text" data-run-options-faster={fasterElsewhere.id}>
+          On {engineName(fasterElsewhere, engines)} this model runs at {Math.round(speed(fasterElsewhere))} tok/s{fasterElsewhere.drafter !== 'none' ? ` with ${fasterElsewhere.label.split('+').slice(1).join('+').trim()}` : ''}.
+        </p>
+      )}
+
+      {rest.length > 0 && (
+        <details className="mt-2 text-xs" data-run-options-other-engines>
+          <summary className="cursor-pointer text-ink-faint hover:text-ink">On other engines ({rest.length})</summary>
+          <div className="mt-1 flex flex-col gap-y-1">{rest.map(renderRow)}</div>
+        </details>
+      )}
 
       {withRisks.length > 0 && (
         <details className="mt-3 text-xs" data-run-options-risks>
