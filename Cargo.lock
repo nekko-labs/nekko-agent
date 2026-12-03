@@ -2416,6 +2416,7 @@ dependencies = [
  "nekko-sync",
  "nekko-vault",
  "p256",
+ "png 0.18.1",
  "reqwest",
  "serde",
  "serde_json",

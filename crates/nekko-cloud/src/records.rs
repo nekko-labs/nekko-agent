@@ -137,7 +137,29 @@ pub fn chat_plaintext(chat: &Value, device_id: &str, device: &str) -> Result<Cha
         pictures.borrow_mut().insert(name, Some(bytes));
         Some(reference)
     });
+    // A detected project icon travels with the chat. Keep only the bounded
+    // image field, not the whole object (other inline attachments stay stripped).
+    let icon = c
+        .pointer("/chatProject/icon/dataUrl")
+        .and_then(Value::as_str)
+        .filter(|s| {
+            s.len() <= 24_000
+                && ["png", "jpeg", "webp", "gif", "svg+xml"].iter().any(|mime| {
+                    s.strip_prefix(&format!("data:image/{mime};base64,")).is_some_and(|body| {
+                        use base64::Engine;
+                        !body.is_empty() && base64::engine::general_purpose::STANDARD.decode(body).is_ok()
+                    })
+                })
+        })
+        .map(str::to_owned);
     strip_inline_data(&mut c);
+    if let Some(slot) = c.pointer_mut("/chatProject/icon") {
+        if let Some(url) = icon {
+            slot["dataUrl"] = Value::String(url);
+        } else {
+            *slot = Value::Null;
+        }
+    }
     let bytes = serde_json::to_vec(&json!({ "v": 1, "chat": c })).unwrap_or_default();
     if bytes.len() > MAX_CHAT_BYTES {
         return Err(Skip::TooLarge);
@@ -446,6 +468,21 @@ impl AccountRecord {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn project_icon_survives_without_exempting_other_inline_data() {
+        use base64::Engine;
+        let url = format!(
+            "data:image/svg+xml;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(include_bytes!("../../../.github/icon.svg"))
+        );
+        assert!(url.len() > INLINE_DATA_MIN);
+        let chat = json!({"id":"s1", "chatProject":{"icon":{"file":".github/icon.svg","dataUrl":url}}, "other":url});
+        let plain = chat_plaintext(&chat, "a", "Desk").unwrap();
+        let decoded: Value = serde_json::from_slice(&plain.bytes).unwrap();
+        assert_eq!(decoded["chat"]["chatProject"]["icon"]["dataUrl"], url);
+        assert_eq!(decoded["chat"]["other"], IMAGE_NOTE);
+    }
 
     #[test]
     fn pictures_travel_apart_and_text_is_kept() {
