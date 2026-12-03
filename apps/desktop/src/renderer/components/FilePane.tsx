@@ -11,6 +11,7 @@ import type { HLJSApi } from 'highlight.js';
 import { detectLanguage, HIGHLIGHT_MAX_CHARS, highlightHtml, languageName, loadHighlighter } from '../codeHighlight.js';
 import { SlideToggle } from './library/SlideToggle.js';
 import { fileListed, locateMovedFile } from '../locateFile.js';
+import { LinesSkeleton } from './Skeleton.js';
 
 /** Fixed editor line height (px) so the comment gutter aligns row-for-row. */
 const LINE_H = 20;
@@ -581,7 +582,7 @@ function HostFilePane({ path, readOnly, onUnreadable }: { path: string; readOnly
 
         <div className="min-h-0 flex-1 overflow-auto">
           {!loaded ? (
-            <p className="p-4 text-xs text-ink-faint">Loading…</p>
+            <LinesSkeleton label="Loading this file" lines={10} />
           ) : image ? (
             <img src={image} alt={name} className="mx-auto max-h-full max-w-full object-contain p-4" />
           ) : binary ? (

@@ -2,6 +2,7 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { isServableHtml, type HtmlPreviewServed, type PreviewTextEdit } from '@nekko-agent/shared';
 import { readPreviewTextEdit } from './htmlTextEdit.js';
+import { LinesSkeleton } from './Skeleton.js';
 
 /** Untrusted documents get an opaque origin, no app bridge, and no network. */
 export function isolatedDocument(source: string): string {
@@ -114,7 +115,7 @@ function ServedPreview({ path, source, title, onTextEdit, reloadKey }: {
         // and each reload is served at a fresh address.
         ? <iframe ref={frame} key={served.url} title={title} src={served.url} sandbox={SERVED_PREVIEW_SANDBOX}
             referrerPolicy="no-referrer" style={{ width, height: '100%', minHeight: 480, border: 0, background: 'white' }} />
-        : <p className="p-4 text-xs text-ink-faint">Loading…</p>}
+        : <LinesSkeleton label="Loading the preview" />}
     </div>
   </div>;
 }

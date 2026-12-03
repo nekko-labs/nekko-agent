@@ -7,6 +7,7 @@ import { useShown } from '../simpleMode.js';
 import { subscribePrPolling } from '../prPolling.js';
 import { PrProgress } from './WorkProgress.js';
 import { BranchIcon, CheckIcon, CloseIcon } from '../icons.js';
+import { LinesSkeleton } from './Skeleton.js';
 
 /** Live PR polling: when a session has an open PR, keep its status fresh. */
 function usePrPolling(sessionId: string | undefined) {
@@ -221,7 +222,7 @@ export function PrPane({ url }: { url: string }) {
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
         {!loaded ? (
-          <p className="p-4 text-xs text-ink-faint">Loading diff…</p>
+          <LinesSkeleton label="Loading the diff" />
         ) : !diff || diff.files.length === 0 ? (
           <div className="grid h-full place-items-center px-6 text-center text-sm text-ink-faint">
             Couldn't load the diff. The PR may be private, or gh/GitHub isn't reachable — open it on GitHub instead.

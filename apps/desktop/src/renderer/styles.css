@@ -14,6 +14,11 @@
 /* Loading placeholder in the ASCII-pixel language (PixelSkeleton). Fills its container; the canvas draws at device pixels. */
 .pixel-skeleton { position: relative; display: block; overflow: hidden; background: var(--surface-2); }
 .pixel-skeleton > canvas { display: block; width: 100%; height: 100%; }
+/* A skeleton in the shape of what is loading (Skeleton.tsx) waits a beat, then fades in: a load that lands quickly never flashes one. */
+.skeleton-group { animation: skeleton-wait var(--dur-med) var(--ease-out) 120ms both; }
+@keyframes skeleton-wait { from { opacity: 0; } to { opacity: 1; } }
+/* The inactive-app pause (below) would hold a skeleton at opacity 0 for good: a launch behind another window, or a click away while loading, showed nothing. The fade runs once and is cheap. */
+html[data-app-inactive] .skeleton-group { animation-play-state: running !important; }
 
 /* Context menus remain neutral even when a preset gives the page a vivid tint. */
 .context-menu, .create-menu, .permissions-menu { background: #ffffff; color: #17191f; }
