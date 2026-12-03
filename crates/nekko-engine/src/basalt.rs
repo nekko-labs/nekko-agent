@@ -103,11 +103,17 @@ impl BasaltRuntime {
         self.supported() && is_file(&path::join(&[&self.dir, MARKER]))
     }
 
+    /// The archive's own `.venv`: `basalt serve` looks for exactly this folder at
+    /// the archive's top directory and runs its Python server with it.
+    fn venv(&self) -> String {
+        path::join(&[&self.archive_root().unwrap_or_else(|| self.dir.clone()), ".venv"])
+    }
+
     fn python(&self) -> String {
         if self.platform == "win32" {
-            path::join(&[&self.dir, "venv", "Scripts", "python.exe"])
+            path::join(&[&self.venv(), "Scripts", "python.exe"])
         } else {
-            path::join(&[&self.dir, "venv", "bin", "python"])
+            path::join(&[&self.venv(), "bin", "python"])
         }
     }
 
@@ -117,14 +123,19 @@ impl BasaltRuntime {
         Some(path::join(&[&self.dir, asset.folder]))
     }
 
+    /// The binary inside the extracted archive, installed or not yet.
+    fn bin_file(&self) -> Option<String> {
+        let asset = pinned_asset(&self.platform, &self.arch)?;
+        let bin = path::join(&[&self.dir, asset.folder, "bin", asset.bin_name]);
+        is_file(&bin).then_some(bin)
+    }
+
     /// The binary that serves model packs, once installed.
     pub fn bin_path(&self) -> Option<String> {
         if !self.installed() {
             return None;
         }
-        let asset = pinned_asset(&self.platform, &self.arch)?;
-        let bin = path::join(&[&self.dir, asset.folder, "bin", asset.bin_name]);
-        is_file(&bin).then_some(bin)
+        self.bin_file()
     }
 
     /// The app root (the extracted archive top-level folder), needed as the
@@ -268,7 +279,8 @@ impl BasaltRuntime {
         // Extract the basalt archive to the engine directory.
         self.extract(file, &self.dir).await?;
         // Verify the binary landed where expected.
-        if self.bin_path().is_none() {
+        // (The marker is written last, so ask the file, not `bin_path`.)
+        if self.bin_file().is_none() {
             return Err("Basalt installed but its binary was not found. The archive may have changed layout.".into());
         }
         aborted()?;
@@ -310,7 +322,7 @@ impl BasaltRuntime {
             .into_iter()
             .map(|(k, v)| (k.to_string(), v))
             .collect();
-            let venv = path::join(&[&self.dir, "venv"]);
+            let venv = self.venv();
             self.io.exec(uv.clone(), vec![s("venv"), s("--python"), s("3.12"), venv], uv_env.clone()).await?;
             aborted()?;
             self.io

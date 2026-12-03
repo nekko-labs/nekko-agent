@@ -1227,6 +1227,7 @@ fn basalt_rig(name: &str, installed: bool) -> (Arc<Fake>, Arc<ModelServer>) {
     );
     drop(server);
     Arc::get_mut(&mut fake).unwrap().case["bins"] = json!({ "llama": true, "basalt": installed });
+    Arc::get_mut(&mut fake).unwrap().case["gpuCapable"] = json!(false);
     let server = ModelServer::new(fake.clone(), fake.clone(), false);
     (fake, server)
 }
@@ -1258,6 +1259,8 @@ async fn a_basalt_pack_loads_on_basalt_by_its_format_with_its_own_config_cwd_and
     // Basalt's own CUDA 13 runtime comes first on PATH, ahead of whatever the daemon inherited.
     let path = spec["env"]["PATH"].as_str().unwrap();
     assert!(path.starts_with("<root>/engine/basalt/cudart"), "{path}");
+    // It is resident on the GPU even where llama.cpp has no GPU build installed.
+    assert_eq!(server.resident()[0]["loadedOn"], "gpu");
     // No llama.cpp flags, drafter or companion rode along.
     assert!(!spec["args"].to_string().contains("--model"));
     drop(calls);
@@ -1279,4 +1282,22 @@ async fn a_gguf_stays_on_llama_cpp_even_with_basalt_installed_and_a_pack_without
     assert_eq!(refused["ok"], false);
     assert!(refused["message"].as_str().unwrap().contains("Basalt"), "{refused}");
     assert_eq!(spawned(&fake), 0);
+}
+
+#[tokio::test]
+async fn the_server_starts_with_only_basalt_installed_and_says_so_with_nothing() {
+    let (mut fake, server) = engine_rig("basalt-start", json!({ "source": "managed" }), json!([]));
+    drop(server);
+    Arc::get_mut(&mut fake).unwrap().case["bins"] = json!({ "basalt": true });
+    *fake.serving.lock().unwrap() = false;
+    let server = ModelServer::new(fake.clone(), fake.clone(), false);
+    assert_eq!(server.start().await["ok"], true);
+    let (mut none, server) = engine_rig("basalt-start-none", json!({ "source": "managed" }), json!([]));
+    drop(server);
+    Arc::get_mut(&mut none).unwrap().case["bins"] = json!({});
+    *none.serving.lock().unwrap() = false;
+    let server = ModelServer::new(none.clone(), none.clone(), false);
+    let refused = server.start().await;
+    assert_eq!(refused["ok"], false);
+    assert!(refused["message"].as_str().unwrap().contains("No engine is installed yet"), "{refused}");
 }

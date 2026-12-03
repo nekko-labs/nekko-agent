@@ -404,6 +404,10 @@ fn placement_for(
             }),
         );
     }
+    // A Basalt pack runs on the GPU by construction, whatever llama.cpp's build here can do.
+    if model.get("format").and_then(Value::as_str) == Some("basalt") {
+        return (None, None, Some("gpu"));
+    }
     if !gpu_capable {
         return (total, Some(json!(0)), Some("cpu"));
     }
@@ -583,10 +587,13 @@ impl ModelServer {
             self.env.on_serving(format!("http://127.0.0.1:{}/v1", text(self.env.settings().get("port")))).await;
             return reply(true, "The engine is already running.");
         }
-        let bin = match self.env.bin("llama").await {
-            Some(b) => Some(b),
-            None => self.env.bin("diffusion").await,
-        };
+        // Any managed engine is enough to listen: a Basalt pack needs no llama.cpp.
+        let mut bin = None;
+        for runtime in ["llama", "diffusion", "basalt"] {
+            if bin.is_none() {
+                bin = self.env.bin(runtime).await;
+            }
+        }
         if bin.is_none() {
             return reply(false, "No engine is installed yet. Install one from the Models tab first.");
         }
