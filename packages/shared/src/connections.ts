@@ -32,9 +32,10 @@ export const CONNECTION_GROUPS: { id: ConnectionGroup; label: string; desc: stri
 ];
 
 export const CONNECTIONS: ConnectionInfo[] = [
-  { id: 'updates', label: 'App updates', group: 'background', where: 'github.com', desc: 'Looks for a new version at startup when App updates is on, and downloads it.' },
-  { id: 'model-lists', label: 'Provider model lists', group: 'background', where: 'Your model providers', desc: 'Re-reads each provider’s model list every 6 hours.' },
-  { id: 'skills-catalog', label: 'Skills catalog', group: 'background', where: 'raw.githubusercontent.com', desc: 'Refreshes the skills marketplace every 6 hours when switched on.' },
+  { id: ‘updates’, label: ‘App updates’, group: ‘background’, where: ‘github.com’, desc: ‘Looks for a new version at startup when App updates is on, and downloads it.’ },
+  { id: ‘model-lists’, label: ‘Provider model lists’, group: ‘background’, where: ‘Your model providers’, desc: ‘Re-reads each provider’s model list every 6 hours.’ },
+  { id: ‘skills-catalog’, label: ‘Skills catalog’, group: ‘background’, where: ‘raw.githubusercontent.com’, desc: ‘Refreshes the skills marketplace every 6 hours when switched on.’ },
+  { id: ‘benchmarks’, label: ‘Nekko benchmarks’, group: ‘background’, where: ‘raw.githubusercontent.com’, desc: ‘Refreshes the benchmarks feed from nekko-bench every 6 hours when switched on.’ },
   { id: 'cloud-sync', label: 'Nekko Cloud', group: 'background', where: 'nekko-agent-api.fly.dev', desc: 'Your account and end-to-end encrypted sync, every minute while sync is on.' },
   { id: 'phone-relay', label: 'Phone relay', group: 'background', where: 'nekko-agent-relay.fly.dev or your relay', desc: 'Keeps a connection open to the relay while remote access is on, so your phone can reach this computer.' },
   { id: 'connected-computers', label: 'Connected computers', group: 'background', where: 'The computers you connected', desc: 'Keeps a sealed link to each computer you connected, to show and run its agents.' },

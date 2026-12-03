@@ -4,6 +4,10 @@ How fast Nekko Agent runs a local model compared with plain llama.cpp, Ollama, L
 
 The numbers are from one machine per section. They are not a promise about yours; run the harness (below) to get your own. The runner, every run's raw data and the full report are in [`bench/`](../bench/README.md), for anyone to check and improve.
 
+## In the app
+
+The app shows benchmark numbers from `nekko-labs/nekko-bench` on the model page, next to each run option. The numbers are fetched live and cached under `benchmarks.json` in the app's data directory; a bundled snapshot is used when no network is available. The Benchmarks connection switch (Settings > Connections) controls live fetches.
+
 The benchmark itself is its own piece: [the official Nekko benchmark](../bench/README.md) holds the prompt sets and approaches (website, chat, code edit), one command to run them (`python bench/scripts/bench.py`), and a reference result for the RTX 5090. Add your own prompts by pull request or by URL.
 
 ## Apple Silicon, 2026-10-30

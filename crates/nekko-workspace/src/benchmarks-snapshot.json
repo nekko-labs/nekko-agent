@@ -1,0 +1,303 @@
+{
+  "schema": "nekko-bench/results/1",
+  "generatedAt": "2026-12-03T00:00:00Z",
+  "commit": "snapshot",
+  "models": {
+    "qwen3.8-27b": {
+      "name": "Qwen3.8-27B",
+      "baseRepo": "Qwen/Qwen3-8B",
+      "weights": "lmstudio-community/Qwen3.8-27B-GGUF Q4_K_M"
+    }
+  },
+  "combos": {
+    "qwen3.8-27b/llama/none": {
+      "model": "qwen3.8-27b",
+      "engine": "llama",
+      "drafter": "none",
+      "label": "Base",
+      "summary": "llama.cpp without speculative decoding, the most compatible choice.",
+      "risks": ["Slowest decode of the measured options."]
+    },
+    "qwen3.8-27b/llama/mtp": {
+      "model": "qwen3.8-27b",
+      "engine": "llama",
+      "drafter": "mtp",
+      "label": "Base + MTP",
+      "summary": "llama.cpp with the model's built-in MTP head and n-gram lookup for fast repetitive output.",
+      "risks": ["Uses roughly 1 GB more VRAM than the base run."]
+    },
+    "qwen3.8-27b/llama/dflash2": {
+      "model": "qwen3.8-27b",
+      "engine": "llama",
+      "drafter": "dflash2",
+      "label": "Base + DFlash 2",
+      "summary": "llama.cpp with the DFlash 2 block-drafter head for high decode throughput.",
+      "risks": ["Requires downloading the DFlash 2 head file (~2 GB extra).", "Uses roughly 3 GB more VRAM than the base run."]
+    },
+    "qwen3.8-27b/flyx/mtp": {
+      "model": "qwen3.8-27b",
+      "engine": "flyx",
+      "drafter": "mtp",
+      "label": "flyx + MTP",
+      "summary": "flyx with MTP for fast general-purpose inference.",
+      "risks": ["Requires flyx to be installed.", "Early-access engine; some edge cases unverified."]
+    },
+    "qwen3.8-27b/flyx/dflash2": {
+      "model": "qwen3.8-27b",
+      "engine": "flyx",
+      "drafter": "dflash2",
+      "label": "flyx + DFlash 2",
+      "summary": "flyx with the DFlash 2 head for very high decode throughput.",
+      "risks": ["Requires flyx and the DFlash 2 head file.", "Early-access engine; some edge cases unverified."]
+    },
+    "qwen3.8-27b/flyx/dspine": {
+      "model": "qwen3.8-27b",
+      "engine": "flyx",
+      "drafter": "dspine",
+      "label": "flyx + DSpine",
+      "summary": "The fastest measured combination for Qwen3.8-27B on RTX 50-series: flyx with the DSpine drafter.",
+      "risks": [
+        "Requires flyx and the DSpine checkpoint (~2 GB extra).",
+        "Early-access engine; some edge cases unverified.",
+        "Chat throughput lower than MTP variants (drafter context overhead)."
+      ]
+    },
+    "qwen3.8-27b/basalt/pack": {
+      "model": "qwen3.8-27b",
+      "engine": "basalt",
+      "drafter": "pack",
+      "label": "Basalt NVFP4",
+      "summary": "Basalt NVFP4 pack: very high decode throughput at reduced precision.",
+      "risks": [
+        "Requires a Basalt-compatible NVIDIA GPU with NVFP4 support (RTX 50-series).",
+        "NVFP4 quantization; output quality may differ from full-precision models.",
+        "Requires Basalt to be installed and a .basalt pack file."
+      ]
+    }
+  },
+  "results": [
+    {
+      "combo": "qwen3.8-27b/llama/none",
+      "hardware": {"gpu": "NVIDIA GeForce RTX 5090", "class": "nvidia-rtx-5090", "vramGb": 32, "os": "windows"},
+      "workload": "website",
+      "decodeTps": 72.8,
+      "wallS": 573.1,
+      "prompts": 3,
+      "tokens": 41720,
+      "kjPer10kTokens": 68.3,
+      "avgWatts": 497.1,
+      "passed": "3/3",
+      "run": "20261202T162203Z-website-dspine-qwen3.8-27b",
+      "date": "2026-12-03"
+    },
+    {
+      "combo": "qwen3.8-27b/llama/none",
+      "hardware": {"gpu": "NVIDIA GeForce RTX 5090", "class": "nvidia-rtx-5090", "vramGb": 32, "os": "windows"},
+      "workload": "code-edit",
+      "decodeTps": 72.8,
+      "wallS": 147.6,
+      "prompts": 3,
+      "tokens": null,
+      "kjPer10kTokens": 69.0,
+      "avgWatts": 492.0,
+      "passed": "2/3",
+      "run": "20261202T165735Z-code-edit-dspine-qwen3.8-27b",
+      "date": "2026-12-03"
+    },
+    {
+      "combo": "qwen3.8-27b/llama/mtp",
+      "hardware": {"gpu": "NVIDIA GeForce RTX 5090", "class": "nvidia-rtx-5090", "vramGb": 32, "os": "windows"},
+      "workload": "website",
+      "decodeTps": 182.2,
+      "wallS": 219.0,
+      "prompts": 3,
+      "tokens": 39747,
+      "kjPer10kTokens": 23.4,
+      "avgWatts": 424.8,
+      "passed": "3/3",
+      "run": "20261202T162203Z-website-dspine-qwen3.8-27b",
+      "date": "2026-12-03"
+    },
+    {
+      "combo": "qwen3.8-27b/llama/mtp",
+      "hardware": {"gpu": "NVIDIA GeForce RTX 5090", "class": "nvidia-rtx-5090", "vramGb": 32, "os": "windows"},
+      "workload": "code-edit",
+      "decodeTps": 755.0,
+      "wallS": 18.0,
+      "prompts": 3,
+      "tokens": null,
+      "kjPer10kTokens": 6.1,
+      "avgWatts": 357.0,
+      "passed": "2/3",
+      "run": "20261202T165735Z-code-edit-dspine-qwen3.8-27b",
+      "date": "2026-12-03"
+    },
+    {
+      "combo": "qwen3.8-27b/llama/dflash2",
+      "hardware": {"gpu": "NVIDIA GeForce RTX 5090", "class": "nvidia-rtx-5090", "vramGb": 32, "os": "windows"},
+      "workload": "website",
+      "decodeTps": 251.1,
+      "wallS": 147.8,
+      "prompts": 3,
+      "tokens": 37321,
+      "kjPer10kTokens": 16.2,
+      "avgWatts": 408.7,
+      "passed": "3/3",
+      "run": "20261202T162203Z-website-dspine-qwen3.8-27b",
+      "date": "2026-12-03"
+    },
+    {
+      "combo": "qwen3.8-27b/llama/dflash2",
+      "hardware": {"gpu": "NVIDIA GeForce RTX 5090", "class": "nvidia-rtx-5090", "vramGb": 32, "os": "windows"},
+      "workload": "code-edit",
+      "decodeTps": 765.0,
+      "wallS": 17.0,
+      "prompts": 3,
+      "tokens": null,
+      "kjPer10kTokens": 5.7,
+      "avgWatts": 350.0,
+      "passed": "2/3",
+      "run": "20261202T165735Z-code-edit-dspine-qwen3.8-27b",
+      "date": "2026-12-03"
+    },
+    {
+      "combo": "qwen3.8-27b/flyx/mtp",
+      "hardware": {"gpu": "NVIDIA GeForce RTX 5090", "class": "nvidia-rtx-5090", "vramGb": 32, "os": "windows"},
+      "workload": "website",
+      "decodeTps": 319.0,
+      "wallS": 131.8,
+      "prompts": 3,
+      "tokens": 41919,
+      "kjPer10kTokens": 15.7,
+      "avgWatts": 500.3,
+      "passed": "3/3",
+      "run": "20261202T162203Z-website-dspine-qwen3.8-27b",
+      "date": "2026-12-03"
+    },
+    {
+      "combo": "qwen3.8-27b/flyx/mtp",
+      "hardware": {"gpu": "NVIDIA GeForce RTX 5090", "class": "nvidia-rtx-5090", "vramGb": 32, "os": "windows"},
+      "workload": "code-edit",
+      "decodeTps": 844.0,
+      "wallS": 16.0,
+      "prompts": 3,
+      "tokens": null,
+      "kjPer10kTokens": 7.8,
+      "avgWatts": 522.0,
+      "passed": "2/3",
+      "run": "20261202T165735Z-code-edit-dspine-qwen3.8-27b",
+      "date": "2026-12-03"
+    },
+    {
+      "combo": "qwen3.8-27b/flyx/dflash2",
+      "hardware": {"gpu": "NVIDIA GeForce RTX 5090", "class": "nvidia-rtx-5090", "vramGb": 32, "os": "windows"},
+      "workload": "website",
+      "decodeTps": 307.7,
+      "wallS": 136.2,
+      "prompts": 3,
+      "tokens": 41919,
+      "kjPer10kTokens": 18.1,
+      "avgWatts": 555.5,
+      "passed": "3/3",
+      "run": "20261202T162203Z-website-dspine-qwen3.8-27b",
+      "date": "2026-12-03"
+    },
+    {
+      "combo": "qwen3.8-27b/flyx/dflash2",
+      "hardware": {"gpu": "NVIDIA GeForce RTX 5090", "class": "nvidia-rtx-5090", "vramGb": 32, "os": "windows"},
+      "workload": "code-edit",
+      "decodeTps": 835.0,
+      "wallS": 16.0,
+      "prompts": 3,
+      "tokens": null,
+      "kjPer10kTokens": 7.9,
+      "avgWatts": 528.0,
+      "passed": "2/3",
+      "run": "20261202T165735Z-code-edit-dspine-qwen3.8-27b",
+      "date": "2026-12-03"
+    },
+    {
+      "combo": "qwen3.8-27b/flyx/dspine",
+      "hardware": {"gpu": "NVIDIA GeForce RTX 5090", "class": "nvidia-rtx-5090", "vramGb": 32, "os": "windows"},
+      "workload": "website",
+      "decodeTps": 397.1,
+      "wallS": 104.9,
+      "prompts": 3,
+      "tokens": 41919,
+      "kjPer10kTokens": 13.6,
+      "avgWatts": 545.2,
+      "passed": "3/3",
+      "run": "20261202T162203Z-website-dspine-qwen3.8-27b",
+      "date": "2026-12-03"
+    },
+    {
+      "combo": "qwen3.8-27b/flyx/dspine",
+      "hardware": {"gpu": "NVIDIA GeForce RTX 5090", "class": "nvidia-rtx-5090", "vramGb": 32, "os": "windows"},
+      "workload": "code-edit",
+      "decodeTps": 841.0,
+      "wallS": 16.0,
+      "prompts": 3,
+      "tokens": null,
+      "kjPer10kTokens": 7.8,
+      "avgWatts": 520.0,
+      "passed": "2/3",
+      "run": "20261202T165735Z-code-edit-dspine-qwen3.8-27b",
+      "date": "2026-12-03"
+    },
+    {
+      "combo": "qwen3.8-27b/basalt/pack",
+      "hardware": {"gpu": "NVIDIA GeForce RTX 5090", "class": "nvidia-rtx-5090", "vramGb": 32, "os": "windows"},
+      "workload": "website",
+      "decodeTps": 352.8,
+      "wallS": 129.7,
+      "prompts": 3,
+      "tokens": 45284,
+      "kjPer10kTokens": 14.9,
+      "avgWatts": 519.3,
+      "passed": "3/3",
+      "run": "20261202T162203Z-website-dspine-qwen3.8-27b",
+      "date": "2026-12-03"
+    },
+    {
+      "combo": "qwen3.8-27b/basalt/pack",
+      "hardware": {"gpu": "NVIDIA GeForce RTX 5090", "class": "nvidia-rtx-5090", "vramGb": 32, "os": "windows"},
+      "workload": "code-edit",
+      "decodeTps": 952.0,
+      "wallS": 12.0,
+      "prompts": 3,
+      "tokens": null,
+      "kjPer10kTokens": 5.8,
+      "avgWatts": 504.0,
+      "passed": "2/3",
+      "run": "20261202T165735Z-code-edit-dspine-qwen3.8-27b",
+      "date": "2026-12-03"
+    }
+  ],
+  "picks": [
+    {
+      "model": "qwen3.8-27b",
+      "hardwareClass": "nvidia-rtx-5090",
+      "recommended": "qwen3.8-27b/flyx/dspine",
+      "fastest": "qwen3.8-27b/flyx/dspine",
+      "reliable": "qwen3.8-27b/llama/mtp",
+      "why": {
+        "recommended": "397 tok/s on the website workload with 3/3 prompts passed and 13.6 kJ/10k tokens; the fastest measured combination for this GPU.",
+        "reliable": "llama.cpp MTP is the most broadly compatible drafter option."
+      }
+    },
+    {
+      "model": "*",
+      "hardwareClass": "nvidia-rtx-5090",
+      "recommended": "flyx",
+      "fastest": "flyx",
+      "reliable": "llama"
+    },
+    {
+      "model": "*",
+      "hardwareClass": "nvidia-rtx-50",
+      "recommended": "flyx",
+      "fastest": "flyx",
+      "reliable": "llama"
+    }
+  ]
+}
