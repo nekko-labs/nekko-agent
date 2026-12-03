@@ -662,7 +662,7 @@ fun CreatePlus(create: CreateRows, modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
         PlusButton(open) { open = true }
-        PlusMenu(open = open, onDismiss = { open = false }, create = create.closing { open = false }, onDictate = null, attach = null, onPicked = {})
+        PlusMenu(open = open, onDismiss = { open = false }, create = create.closing { open = false }, onAddRepository = null, onDictate = null, attach = null, onPicked = {})
     }
 }
 
