@@ -7,6 +7,7 @@
 //! under it.
 
 use nekko_engine::airllm::AirLlmRuntime;
+use nekko_engine::basalt::BasaltRuntime;
 use nekko_engine::download::Downloads;
 use nekko_engine::install::{InstallIo, Installer, SystemIo, VcOptions};
 use nekko_engine::mlx::MlxRuntime;
@@ -22,6 +23,7 @@ pub struct Installs {
     diffusion: Arc<Installer>,
     mlx: Arc<MlxRuntime>,
     airllm: Arc<AirLlmRuntime>,
+    pub basalt: Arc<BasaltRuntime>,
     queue: Downloads,
     engine: Arc<crate::engine::Engine>,
 }
@@ -133,10 +135,17 @@ impl Installs {
             path::join(&[&engine_dir, "airllm"]),
             platform().into(),
             arch().into(),
+            io.clone(),
+            queue.clone(),
+        );
+        let basalt = BasaltRuntime::new(
+            path::join(&[&engine_dir, "basalt"]),
+            platform().into(),
+            arch().into(),
             io,
             queue.clone(),
         );
-        Arc::new(Self { llama, diffusion, mlx, airllm, queue, engine })
+        Arc::new(Self { llama, diffusion, mlx, airllm, basalt, queue, engine })
     }
 
     fn installer(&self, runtime: &str) -> &Arc<Installer> {
@@ -159,11 +168,17 @@ impl Installs {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// Basalt's binary and app directory, once it is installed.
+    pub fn basalt_paths(&self) -> Option<(String, String)> {
+        Some((self.basalt.bin_path()?, self.basalt.app_dir()?))
+    }
+
     /// One runtime's install state (`detect`).
     pub async fn detect(&self, runtime: &str) -> Value {
         match runtime {
             "mlx" => self.mlx.detect().await,
             "airllm" => self.airllm.detect(),
+            "basalt" => self.basalt.detect(),
             _ => self.installer(runtime).detect().await,
         }
     }
@@ -177,6 +192,7 @@ impl Installs {
                 match runtime {
                     "mlx" => self.mlx.install().await,
                     "airllm" => self.airllm.install().await,
+                    "basalt" => self.basalt.install().await,
                     _ => self.installer(runtime).install(build).await,
                 }
             }
@@ -185,6 +201,7 @@ impl Installs {
                 match runtime {
                     "mlx" => self.mlx.preview(),
                     "airllm" => self.airllm.preview(),
+                    "basalt" => self.basalt.preview(),
                     _ => self.installer(runtime).preview(build).await,
                 }
             }
@@ -211,6 +228,7 @@ impl Installs {
                 match runtime {
                     "mlx" => self.mlx.uninstall(),
                     "airllm" => self.airllm.uninstall(),
+                    "basalt" => self.basalt.uninstall(),
                     _ => self.installer(runtime).uninstall(),
                 }
             }
@@ -219,6 +237,7 @@ impl Installs {
             "engine:installedBin" => match text(0).unwrap_or("llama") {
                 "mlx" => json!(self.mlx.bin_path().await),
                 "airllm" => json!(self.airllm.bin_path()),
+                "basalt" => json!(self.basalt.bin_path()),
                 runtime => json!(self.installer(runtime).installed_bin().await),
             },
             other => return Err(format!("{other} is not an install channel")),

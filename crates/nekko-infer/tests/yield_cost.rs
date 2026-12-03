@@ -46,6 +46,8 @@ fn spec(bin: &str, model: &str) -> SpawnSpec {
         health_ready_log: None,
         upstream_model: None,
         budget_secs: Some(600),
+        cwd: None,
+        config_json: None,
     }
 }
 

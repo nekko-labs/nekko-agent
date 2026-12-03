@@ -216,16 +216,14 @@ pub const COMBOS: &[Combo] = &[
         drafter: "pack",
         label: "Basalt NVFP4 pack",
         base: Asset {
-            // Placeholder until the Basalt pack is published (#3495).
-            repo: "nekko-labs/qwen3.8-27b-basalt-pack",
-            revision: "",
-            file: None,
-            sha256: None,
-            size_bytes: 0,
+            repo: "jesdga/Qwen3.8-27B-Basalt",
+            revision: "main",
+            file: Some("Qwen3.8-27B-QUASAR-NVFP4.basalt"),
+            sha256: Some("5ec89e71b4bd461a5abf607825d3cd99e74d2476b8ba087fd690f09a067919ba"),
+            size_bytes: 21_149_505_930,
         },
         extra: None,
-        // Not runnable: Basalt is not yet integrated (#3495).
-        runnable: false,
+        runnable: true,
     },
 ];
 

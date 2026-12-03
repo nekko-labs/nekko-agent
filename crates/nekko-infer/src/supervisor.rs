@@ -57,6 +57,16 @@ pub struct SpawnSpec {
     pub upstream_model: Option<String>,
     #[serde(default)]
     pub budget_secs: Option<u64>,
+    /// Working directory for the server process. When absent the process
+    /// inherits the daemon's working directory.
+    #[serde(default)]
+    pub cwd: Option<String>,
+    /// JSON template written to a temp file before launch; `{port}` is
+    /// replaced with the actual port number, and `{config}` in `args` is
+    /// replaced with the resulting file path. Used by Basalt, whose server
+    /// takes a JSON config rather than CLI flags for the listening port.
+    #[serde(default)]
+    pub config_json: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -214,7 +224,29 @@ impl Supervisor {
             Ok(p) => p,
             Err(e) => return SpawnOutcome::Failed { message: format!("no free port: {e}"), log: vec![] },
         };
-        let args: Vec<String> = spec.args.iter().map(|a| a.replace(PORT_PLACEHOLDER, &port.to_string())).collect();
+        // When a JSON config template is provided, write it (with the actual
+        // port substituted) to a temp file and replace `{config}` in args.
+        let args: Vec<String> = if let Some(template) = &spec.config_json {
+            let content = template.replace(PORT_PLACEHOLDER, &port.to_string());
+            let safe_id = spec.model_id.replace(['/', '\\', ':', ' '], "_");
+            let cfg_path = std::env::temp_dir().join(format!("nekko-{safe_id}.json"));
+            if let Err(e) = std::fs::write(&cfg_path, &content) {
+                return SpawnOutcome::Failed {
+                    message: format!("could not write config: {e}"),
+                    log: vec![],
+                };
+            }
+            let cfg_str = cfg_path.to_string_lossy().into_owned();
+            spec.args
+                .iter()
+                .map(|a| {
+                    let a = a.replace(PORT_PLACEHOLDER, &port.to_string());
+                    a.replace("{config}", &cfg_str)
+                })
+                .collect()
+        } else {
+            spec.args.iter().map(|a| a.replace(PORT_PLACEHOLDER, &port.to_string())).collect()
+        };
         let mut cmd = Command::new(&spec.bin);
         cmd.args(&args)
             .envs(&spec.env)
@@ -222,6 +254,9 @@ impl Supervisor {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
+        if let Some(cwd) = &spec.cwd {
+            cmd.current_dir(cwd);
+        }
         #[cfg(windows)]
         {
             // No console window flashing up per model.

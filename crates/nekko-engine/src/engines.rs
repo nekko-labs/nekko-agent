@@ -61,8 +61,8 @@ const CATALOG: [Entry; 6] = [
         id: "basalt",
         name: "Basalt",
         detail: "Built for RTX 50 series cards. Runs its own model packs.",
-        runtime: None,
-        built: false,
+        runtime: Some("basalt"),
+        built: true,
     },
     Entry {
         id: "airllm",
@@ -373,7 +373,8 @@ mod tests {
     fn with_nothing_installed_the_fastest_installable_engine_is_the_one_to_get() {
         let none = json!({ "llama": { "available": [] }, "mlx": { "available": [] } });
         assert_eq!(in_use(&machine("darwin", "arm64", &[]), &none, None), "llama");
-        assert_eq!(in_use(&machine("linux", "x64", &["NVIDIA GeForce RTX 5090"]), &none, None), "llama");
+        // Basalt is now built; on a Blackwell machine it is the fastest installable engine.
+        assert_eq!(in_use(&machine("linux", "x64", &["NVIDIA GeForce RTX 5090"]), &none, None), "basalt");
         let rows = list(&machine("darwin", "arm64", &[]), &none, None);
         assert_eq!(ids(&rows)[0], "llama");
         assert!(by_id(&rows, "llama").get("installed").is_none());

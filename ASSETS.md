@@ -50,7 +50,8 @@ Thank you to everyone who built and maintains these.
 | whisper.cpp and Whisper Tiny.en | Nekko Voice. Downloaded on first use, with its own notice beside it. | v1.9.2 | MIT | - | [ggml-org/whisper.cpp](https://github.com/ggml-org/whisper.cpp) |
 | Ubuntu 24.04 cloud image | The Linux CI runner VM. Downloaded from Canonical onto your Mac when you set up Linux slots; not bundled. | 24.04 (noble, current release) | Ubuntu licensing (GPL-2.0 and other free licenses) | - | [cloud-images.ubuntu.com](https://cloud-images.ubuntu.com/noble/current/) |
 | Docker Engine | Containers inside Linux CI runner VMs, installed from Ubuntu's archive at setup; not bundled. | Ubuntu's docker.io | Apache-2.0 | - | [moby/moby](https://github.com/moby/moby) |
-| uv | Sets up the MLX runtime on Apple silicon and the AirLLM runtime. Downloaded when needed. | 0.12.21 | MIT OR Apache-2.0 | - | [astral-sh/uv](https://github.com/astral-sh/uv) |
+| uv | Sets up the MLX runtime on Apple silicon, the AirLLM runtime, and Basalt's Python requirements. Downloaded when needed. | 0.12.21 | MIT OR Apache-2.0 | - | [astral-sh/uv](https://github.com/astral-sh/uv) |
+| Basalt | Runs NVFP4 packs on NVIDIA Blackwell (RTX 50 series). Downloaded only if you add it; v0.6.2 Windows x64 (94.9 MB, SHA-256 e45980cdf510930a87d23b555529834fd3aaebc4120b9d1661c141bb91742dc7) and Linux x64 (97.1 MB, SHA-256 38bf309e4285b467b678baa8163281decb8a411e3da6b33e52019fc113e40af6). | 0.6.2 | MIT | - | [jesdga95/basalt](https://github.com/jesdga95/basalt) |
 | AirLLM | Runs models bigger than the graphics card, one layer at a time. Downloaded only if you add it. | 4.0.1 | Apache-2.0 | - | [lyogavin/airllm](https://github.com/lyogavin/airllm) |
 | PyTorch | What AirLLM runs on, installed with it (the build for this machine's NVIDIA driver, or the CPU one). | resolved at install | BSD-3-Clause | - | [pytorch.org](https://pytorch.org) |
 | Transformers and Accelerate | What AirLLM loads models with, installed with it. | resolved at install | Apache-2.0 | - | [huggingface/transformers](https://github.com/huggingface/transformers) |
@@ -58,6 +59,7 @@ Thank you to everyone who built and maintains these.
 | Laya decision models | Quick on-device decisions, converted to ONNX by Nekko Labs | decision-models-v1 | Apache-2.0 | scripts/decision-models/LICENSE | [convaiinnovations](https://huggingface.co/convaiinnovations) |
 | Qwen3.8-27B-DFlash2 (GGUF, z-lab) | The DFlash2 speculative-decoding head for stock Qwen3.8-27B on CUDA; downloaded automatically when the base model is in the library. 1.14 GB. | Q4_K_M (SHA-256 1a25c56858e1ebe93f2718ac1d49d1151f9323325c1bbfd6209370f4db131ebd) | Apache-2.0 | - | [z-lab/Qwen3.8-27B-DFlash2-GGUF](https://huggingface.co/z-lab/Qwen3.8-27B-DFlash2-GGUF) |
 | Qwen3.8-27B-DSpine-b16 (tencent) | The DSpine speculative-decoding drafter for Qwen3.8-27B on flyx; folder download, ~3.8 GB. | b16 | Apache-2.0 | - | [tencent/Qwen3.8-27B-DSpine-b16](https://huggingface.co/tencent/Qwen3.8-27B-DSpine-b16) |
+| Qwen3.8-27B-QUASAR-NVFP4 (jesdga) | A Basalt pack for Qwen3.8-27B; a single `.basalt` file (~19.7 GB, SHA-256 5ec89e71b4bd461a5abf607825d3cd99e74d2476b8ba087fd690f09a067919ba). Downloaded only when selected. | QUASAR-NVFP4 | Apache-2.0 | - | [jesdga/Qwen3.8-27B-Basalt](https://huggingface.co/jesdga/Qwen3.8-27B-Basalt) |
 
 ## GitHub contributor profile avatars
 

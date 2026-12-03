@@ -92,6 +92,10 @@ pub trait Env: Send + Sync {
     fn airllm_paths(&self) -> Option<(String, String)> {
         None
     }
+    /// Basalt's server binary and its app directory (must be the cwd when it runs).
+    fn basalt_paths(&self) -> Option<(String, String)> {
+        None
+    }
     /// Free bytes on the disk that holds `dir`.
     fn disk_free(&self, dir: &str) -> Option<f64> {
         let _ = dir;
@@ -815,6 +819,8 @@ impl ModelServer {
         let airllm = model.get("format").and_then(Value::as_str) == Some("safetensors");
         // Neither MLX nor AirLLM reads a GGUF: none of llama.cpp's rules apply.
         let mlx = airllm || model.get("format").and_then(Value::as_str) == Some("mlx");
+        // Basalt packs: a single binary that runs on NVIDIA Blackwell via its own server.
+        let basalt = model.get("format").and_then(Value::as_str) == Some("basalt");
         let reject = |message: String| {
             self.set_error(id, &message);
             reply(false, message)
@@ -881,6 +887,8 @@ impl ModelServer {
                 "airllm"
             } else if mlx {
                 "mlx"
+            } else if basalt {
+                "basalt"
             } else {
                 "llama"
             })
@@ -900,6 +908,9 @@ impl ModelServer {
                 } else {
                     format!("{} is an MLX model, which runs on Apple Silicon Macs only.", text(model.get("name")))
                 }
+            } else if basalt {
+                unsupported_load_reason(&model)
+                    .unwrap_or_else(|| "Install Basalt from Model Server to run this model.".into())
             } else {
                 "No engine is installed.".to_string()
             };
@@ -913,6 +924,7 @@ impl ModelServer {
         // What this engine makes of the file: the verdict the library rows carry too.
         if !image
             && !mlx
+            && !basalt
             && let Some(check) = load_check(&model, &in_use)
         {
             if check.level == Level::Blocked {
@@ -932,7 +944,7 @@ impl ModelServer {
         if existing.is_some() {
             self.unload(id).await;
         }
-        if !mlx {
+        if !mlx && !basalt {
             let copied = self.env.vc_runtime(&path::dirname(&bin));
             if !copied.is_empty() {
                 self.say(format!("Added the Visual C++ runtime beside the engine ({}).", copied.join(", ")));
@@ -948,7 +960,7 @@ impl ModelServer {
         // or video model counts its companion files and sd.cpp's working
         // allowance. Idle models go first, least recently used first; a model
         // kept resident (its own TTL of 0) never goes.
-        let need = if mlx {
+        let need = if mlx || basalt {
             None
         } else if image {
             image_needed_bytes(&model, &params)
@@ -1015,7 +1027,7 @@ impl ModelServer {
         // when the load names no draft and the head fits beside it (twice its
         // size: its weights and its own context).
         let mut default_head = None;
-        if !image && !mlx && !airllm && adapter_path.is_none() && draft_id.is_none() {
+        if !image && !mlx && !airllm && !basalt && adapter_path.is_none() && draft_id.is_none() {
             let library = self.env.list_models().await;
             if let Some(head) = crate::drafters::default_draft(&model, &params, in_use.backend.as_deref(), &library) {
                 let room = match (need, free) {
@@ -1033,7 +1045,7 @@ impl ModelServer {
             }
         }
 
-        let mut companions = if image || mlx {
+        let mut companions = if image || mlx || basalt {
             Companions::default()
         } else {
             match resolve_companions(&model, self.env.work_dir().as_deref(), self.env.companions_dir(id).as_deref()) {
@@ -1055,7 +1067,7 @@ impl ModelServer {
 
         // A llama.cpp load always names its context.
         let context =
-            if image || mlx {
+            if image || mlx || basalt {
                 params.get("contextTokens").cloned()
             } else {
                 Some(
@@ -1094,6 +1106,15 @@ impl ModelServer {
             }
             airllm_paths = Some((script, layers));
         }
+        // Basalt needs to know its app directory (the cwd the process runs in) and
+        // the pack path at spawn time. We resolve it once here.
+        let mut basalt_app_dir: Option<String> = None;
+        if basalt {
+            let Some((_, app_dir)) = self.env.basalt_paths() else {
+                return reject("Install Basalt from Model Server to run this model.".into());
+            };
+            basalt_app_dir = Some(app_dir);
+        }
         let args = if let Some((script, layers)) = &airllm_paths {
             Ok(crate::launch::airllm_args(&model, DAEMON_PORT, &params, script, layers))
         } else if image {
@@ -1111,6 +1132,10 @@ impl ModelServer {
             Ok(mlx_dflash2_args(&target_path, DAEMON_PORT, &text(draft.get("path")), output_ceiling(&model, &params)))
         } else if mlx {
             Ok(mlx_args(&model, DAEMON_PORT, &params, draft_path.as_deref()))
+        } else if basalt {
+            // Basalt takes a JSON config file, not CLI flags for the port.
+            // The supervisor writes the config and substitutes {config} in args.
+            Ok(vec!["serve".to_string(), "--config".to_string(), "{config}".to_string()])
         } else {
             let flags = self.env.flags(bin.clone()).await;
             companions.draft_model = draft_path.clone();
@@ -1176,10 +1201,27 @@ impl ModelServer {
             "bin": bin,
             "args": args,
             "kind": if image { "image" } else { "chat" },
-            "healthPath": if image { "/v1/models" } else { "/health" },
+            "healthPath": if image || basalt { "/v1/models" } else { "/health" },
         });
         let mut spec = spec.as_object().cloned().unwrap_or_default();
-        if dflash2.is_some() {
+        if basalt {
+            // Basalt uses a JSON config written to a temp file; {config} in args
+            // is replaced with the path, {port} inside the template becomes the port number.
+            spec.insert("upstreamModel".into(), json!("basalt"));
+            if let Some(app_dir) = &basalt_app_dir {
+                spec.insert("cwd".into(), json!(app_dir));
+                let pack_path = text(model.get("path"));
+                spec.insert("configJson".into(), json!(crate::basalt::config_template(&pack_path, "basalt")));
+            }
+            // Prepend the llama.cpp engine bin directory to PATH so the CUDA 13
+            // cudart DLLs that ship with the CUDA build are on Basalt's search path.
+            if let Some(llama_engine) = self.env.engine("llama").await {
+                let llama_bin_dir = path::dirname(&llama_engine.bin);
+                let path_sep = if cfg!(windows) { ";" } else { ":" };
+                let cur_path = std::env::var("PATH").unwrap_or_default();
+                spec.insert("env".into(), json!({ "PATH": format!("{llama_bin_dir}{path_sep}{cur_path}") }));
+            }
+        } else if dflash2.is_some() {
             // mlx-vlm reports HTTP 200 during background preload and will
             // report model_ready even if it fell back to target-only decoding.
             spec.insert("healthExpect".into(), json!("\"model_ready\":true"));
