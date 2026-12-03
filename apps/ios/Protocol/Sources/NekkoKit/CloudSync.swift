@@ -56,6 +56,9 @@ public final class CloudSync {
         public let title: String
         public let updatedAt: Double
         public let messages: [Message]
+        public var chatGroup: String? = nil
+        /// Whether this chat is pinned, merged from all devices' pins records (decision 0139).
+        public let pinned: Bool
     }
 
     public struct Message: Equatable, Sendable {
@@ -66,6 +69,11 @@ public final class CloudSync {
     public private(set) var account: Account?
     public private(set) var devices: [Device] = []
     public private(set) var chats: [Chat] = []
+    public func groupName(for chat: Chat) -> String? {
+        guard let id = chat.chatGroup else { return nil }
+        if id.range(of: "^g_[a-z0-9]{6,32}$", options: .regularExpression) != nil { return state.chatGroupNames?[id] }
+        return id.isEmpty ? nil : id // Older chats stored the name directly.
+    }
     public private(set) var syncing = false
     public private(set) var error: String?
     public private(set) var lastSyncAt: Date?
@@ -132,8 +140,14 @@ public final class CloudSync {
         var zCatchup: Bool?
         /// False/nil if this build still needs to backfill discarded or previously skipped reach records.
         var reachBackfilled: Bool?
+        var chatGroupsBackfilled: Bool?
+        var chatGroupNames: [String: String]?
         /// The account's `cloud-machines` switch, as last read, so the machines screens show from launch.
         var machines: Bool?
+        /// Other devices' pin decisions: deviceId → JSON string of { chatId: { pinned: Bool, at: Double } }.
+        /// Applied after each pull to merge pins across devices (decision 0139). Optional so a state
+        /// saved before this decodes: a missing key would otherwise throw, and the state would reset.
+        var devicePins: [String: String]?
     }
 
     /// - Parameter key: this iPhone's agreement key, made on first use (a Secure Enclave key on a device).
@@ -518,13 +532,13 @@ public final class CloudSync {
             // Older builds advanced the shared cursor without reach support, or cleared reach on sign-out.
             // Keep revision watermarks: a backfill must not accept rolled-back records.
             let backfillReach = state.reachBackfilled != true
-            if backfillReach { state.cursor = 0 }
+            let backfillChatGroups = state.chatGroupsBackfilled != true
+            if backfillReach || backfillChatGroups { state.cursor = 0 }
             for _ in 0..<3 {
                 if try await pull(token: t, backfillReach: backfillReach) {
-                    if backfillReach {
-                        state.reachBackfilled = true
-                        save()
-                    }
+                    state.reachBackfilled = true
+                    state.chatGroupsBackfilled = true
+                    save()
                     break
                 }
                 try await refresh()
@@ -626,6 +640,7 @@ public final class CloudSync {
         guard let accountId = account?.id else { return true }
         var byId = Dictionary(uniqueKeysWithValues: chats.map { ($0.id, $0) })
         defer {
+            applyMergedPins(into: &byId)
             chats = byId.values.sorted { $0.updatedAt > $1.updatedAt }
             files?.save("cloud", "chats", Self.encodeChats(chats))
             save()
@@ -651,7 +666,8 @@ public final class CloudSync {
               let kid = o.long("keyId").flatMap({ UInt32(exactly: $0) }), kid == state.keyId, o.str("blob") != nil else { return }
         if let seen = state.revisions[oid] {
             if seen > rev { return }
-            if seen == rev, !(backfillReach && collection == "reach" && reachByObject[oid] == nil) { return }
+            let backfillChat = state.chatGroupsBackfilled != true && collection == "chat"
+            if seen == rev, !backfillChat, !(backfillReach && collection == "reach" && reachByObject[oid] == nil) { return }
         }
         guard let kr = keyring(kid) else { return }
         switch collection {
@@ -676,6 +692,16 @@ public final class CloudSync {
             } else {
                 return
             }
+        case "chat-group":
+            guard let plain = try? SyncCrypto.openRecord(keyring: kr, account: accountId, keyId: kid, collection: collection,
+                                                          objectId: oid, revision: UInt64(rev), blob: o.str("blob") ?? ""),
+                  let v = try? JSONValue.parse(plain), v.long("v") == 1, let id = v.str("id"),
+                  id.range(of: "^g_[a-z0-9]{6,32}$", options: .regularExpression) != nil,
+                  (try? SyncCrypto.objectId(keyring: kr, collection: collection, localId: id)) == oid else { return }
+            var names = state.chatGroupNames ?? [:]
+            let name = v.str("name")?.trimmingCharacters(in: .whitespacesAndNewlines)
+            names[id] = v["deleted"]?.bool != true ? name.flatMap { (1...40).contains($0.unicodeScalars.count) ? $0 : nil } : nil
+            state.chatGroupNames = names
         case "reach":
             guard let plain = try? SyncCrypto.openRecord(keyring: kr, account: accountId, keyId: kid, collection: collection,
                                                          objectId: oid, revision: UInt64(rev), blob: o.str("blob") ?? ""),
@@ -694,10 +720,45 @@ public final class CloudSync {
             } else {
                 return
             }
+        case "pins":
+            // Per-device pins record (decision 0139): store other devices' pin decisions for LWW merge in pull.
+            guard let plain = try? SyncCrypto.openRecord(keyring: kr, account: accountId, keyId: kid, collection: collection,
+                                                         objectId: oid, revision: UInt64(rev), blob: o.str("blob") ?? ""),
+                  let v = try? JSONValue.parse(plain), v.long("v") == 1,
+                  let deviceId = v.str("deviceId"), !deviceId.isEmpty,
+                  (try? SyncCrypto.objectId(keyring: kr, collection: "pins", localId: "pins-\(deviceId)")) == oid else { return }
+            // Skip own device's pins record — built from summaries on the computer side.
+            if deviceId == state.deviceId { break }
+            if let pinsVal = v["pins"] { state.devicePins = (state.devicePins ?? [:]).merging([deviceId: pinsVal.serialized()]) { $1 } }
         default:
             return
         }
         state.revisions[oid] = rev
+    }
+
+    /// Merge every device's pins record last-writer-wins (newest `at`; larger deviceId on a tie)
+    /// and apply the winning `pinned` value to chats that exist in `byId` (decision 0139).
+    private func applyMergedPins(into byId: inout [String: Chat]) {
+        guard let devicePins = state.devicePins, !devicePins.isEmpty else { return }
+        // chatId -> (pinned, at, deviceId)
+        var merged: [String: (pinned: Bool, at: Double, deviceId: String)] = [:]
+        for (deviceId, json) in devicePins {
+            guard let v = try? JSONValue.parse(json), let entries = v.object else { continue }
+            for (chatId, entry) in entries {
+                guard let pinned = entry["pinned"]?.bool, let at = entry.dbl("at") else { continue }
+                if let cur = merged[chatId] {
+                    if at > cur.at || (at == cur.at && deviceId > cur.deviceId) {
+                        merged[chatId] = (pinned, at, deviceId)
+                    }
+                } else {
+                    merged[chatId] = (pinned, at, deviceId)
+                }
+            }
+        }
+        for (chatId, m) in merged {
+            guard let c = byId[chatId], c.pinned != m.pinned else { continue }
+            byId[chatId] = Chat(id: c.id, title: c.title, updatedAt: c.updatedAt, messages: c.messages, pinned: m.pinned)
+        }
     }
 
     // MARK: The account record
@@ -889,12 +950,14 @@ public final class CloudSync {
             guard !text.isEmpty else { return nil }
             return Message(role: m.str("role") ?? "assistant", text: text)
         }
-        return Chat(id: c.str("id") ?? "", title: c.str("title") ?? "Chat", updatedAt: c.dbl("updatedAt") ?? 0, messages: messages)
+        return Chat(id: c.str("id") ?? "", title: c.str("title") ?? "Chat", updatedAt: c.dbl("updatedAt") ?? 0,
+                    messages: messages, chatGroup: c.str("chatGroup"), pinned: c["pinned"]?.bool ?? false)
     }
 
     static func encodeChats(_ chats: [Chat]) -> JSONValue {
         .array(chats.map { c in
-            .object(["id": .string(c.id), "title": .string(c.title), "updatedAt": .double(c.updatedAt),
+            .object(["id": .string(c.id), "title": .string(c.title), "updatedAt": .double(c.updatedAt), "chatGroup": c.chatGroup.map(JSONValue.string) ?? .null,
+                     "pinned": .bool(c.pinned),
                      "messages": .array(c.messages.map { .object(["role": .string($0.role), "content": .string($0.text)]) })])
         })
     }

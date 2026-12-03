@@ -5,9 +5,9 @@ import { ModelPicker } from '../src/renderer/components/agent-console/ModelPicke
 import { useStore } from '../src/renderer/store';
 import '../src/renderer/styles.css';
 
-// Synthetic only: one saved agent app, installed apps that have no provider
-// yet, an app saved earlier that is no longer installed, a Claude login and a
-// local server. No host, no app process, no network.
+// Synthetic only: saved agent apps (the chat is on one), installed apps that
+// have no provider yet, a Claude login and a local server. The picker lists the
+// models and none of the apps. No host, no app process, no network.
 const saved: ProviderConfig[] = [
   { id: 'personal', kind: 'claude-code', label: 'Claude subscription', baseUrl: '', enabled: true },
   { id: 'lm', kind: 'lmstudio', label: 'LM Studio', baseUrl: 'http://127.0.0.1:1234/v1', enabled: true },
@@ -29,9 +29,10 @@ const catalog: Record<string, ModelInfo[]> = {
   'acp-hermes': [{ id: 'default', providerId: 'acp-hermes', name: 'Hermes Agent' }],
 };
 const calls: unknown[] = [];
+let acpAsked = 0;
 Object.assign(window, { nekko: {
   listModels: async (id: string) => catalog[id] ?? [],
-  acpApps: async () => apps,
+  acpApps: async () => { acpAsked += 1; return apps; },
   saveProvider: async (p: ProviderConfig) => { calls.push({ saved: p.id, kind: p.kind, appId: p.acpAgent?.appId }); (window as any).integration.addProvider(p); return [...saved, p]; },
   getLimits: async () => null,
   getLimitsProblem: async () => null,
@@ -48,7 +49,7 @@ function Fixture() {
   const [modelId, setModel] = useState('default');
   const [open, setOpen] = useState(true);
   const [list, setList] = useState(saved);
-  Object.assign(window, { integration: { calls, selection: () => ({ providerId, modelId }), open: () => setOpen(true), addProvider: (p: ProviderConfig) => setList((l) => [...l, p]) } });
+  Object.assign(window, { integration: { calls, get acpAsked() { return acpAsked; }, selection: () => ({ providerId, modelId }), open: () => setOpen(true), close: () => setOpen(false), addProvider: (p: ProviderConfig) => setList((l) => [...l, p]) } });
   return <main className="bg-paper text-ink" style={{ minHeight: '100vh', padding: 16, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end' }}>
     <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
       <ModelPicker open={open} onOpenChange={setOpen} providers={list} providerId={providerId} modelId={modelId} models={catalog[providerId] ?? []} recent={[]}

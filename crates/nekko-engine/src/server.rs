@@ -9,7 +9,7 @@
 use crate::capacity::{FitRequest, Hardware, PlanOptions, compute_fit};
 use crate::launch::{
     Companions, build_args, diffusion_args, explain_load_error, is_missing_dll_exit, lora_args, missing_dll_message,
-    mlx_args, mlx_dflash2_args, resolve_companions, unsupported_load_reason,
+    mlx_args, mlx_dflash2_args, output_ceiling, resolve_companions, unsupported_load_reason,
 };
 use crate::library::{
     default_context_tokens, dependent_weights, gguf_is_dependent_now, model_facts_for, validate_lora_pair,
@@ -79,6 +79,11 @@ pub trait Env: Send + Sync {
     /// where it cannot be read.
     fn ram_headroom(&self) -> BoxFuture<Option<f64>> {
         Box::pin(async { None })
+    }
+    /// Whether that headroom is Windows' commit limit (RAM plus page file)
+    /// rather than physical memory running out.
+    fn commit_bound(&self) -> BoxFuture<bool> {
+        Box::pin(async { false })
     }
     /// The flags a `llama-server` binary accepts.
     fn flags(&self, bin: String) -> BoxFuture<Arc<HashSet<String>>>;
@@ -238,6 +243,8 @@ pub fn overloaded(reserve: f64, before: Option<f64>, now: Option<f64>) -> bool {
 pub enum Overload {
     Graphics,
     System,
+    /// Windows' commit limit (RAM plus page file) ran short, with RAM to spare.
+    Commit,
 }
 
 /// The sentence a load stopped by overload protection ends with.
@@ -245,6 +252,13 @@ pub fn overload_message(name: &str, what: Overload, reserve: f64) -> String {
     let memory = match what {
         Overload::Graphics => "graphics memory",
         Overload::System => "system memory",
+        // Fewer GPU layers would not help: on Windows graphics memory counts against commit too.
+        Overload::Commit => {
+            return format!(
+                "Stopped loading {name}: Windows was about to run out of memory it can promise (RAM plus page file), with {} left. Graphics memory counts against it on Windows, so a model on the GPU uses it too. Close some apps or make the page file larger (Settings > System > About > Advanced system settings > Performance > Virtual memory), or turn off overload protection in the model server settings.",
+                mb(reserve)
+            );
+        }
     };
     format!(
         "Stopped loading {name} to keep {} of {memory} free. Try a shorter context or fewer GPU layers, or turn off overload protection in the model server settings.",
@@ -997,6 +1011,28 @@ impl ModelServer {
             freed += size;
         }
 
+        // Stock Qwen3.8-27B on an NVIDIA engine drafts with its DFlash2 head
+        // when the load names no draft and the head fits beside it (twice its
+        // size: its weights and its own context).
+        let mut default_head = None;
+        if !image && !mlx && !airllm && adapter_path.is_none() && draft_id.is_none() {
+            let library = self.env.list_models().await;
+            if let Some(head) = crate::drafters::default_draft(&model, &params, in_use.backend.as_deref(), &library) {
+                let room = match (need, free) {
+                    (Some(need), Some(free)) => {
+                        free + freed >= need + 2.0 * crate::drafters::DFLASH2_BYTES + self.overload_reserve().unwrap_or(0.0)
+                    }
+                    _ => true,
+                };
+                if room {
+                    self.say(format!("{id}: drafting with {} (DFlash2, the NVIDIA default).", text(head.get("name"))));
+                    default_head = Some(head.clone());
+                } else {
+                    self.say(format!("{id}: no room beside it for the DFlash2 drafter; loading without it."));
+                }
+            }
+        }
+
         let mut companions = if image || mlx {
             Companions::default()
         } else {
@@ -1007,7 +1043,7 @@ impl ModelServer {
         };
 
         // A draft model must be the same kind of file as its target.
-        let mut draft_path = None;
+        let mut draft_path = default_head.as_ref().map(|h| text(h.get("path")));
         if let Some(draft_id) = draft_id {
             match &draft {
                 Some(d) if (d.get("format").and_then(Value::as_str) == Some("mlx")) == mlx => {
@@ -1072,13 +1108,14 @@ impl ModelServer {
                 self.env.image_companions_dir().as_deref(),
             )
         } else if let Some(draft) = dflash2 {
-            Ok(mlx_dflash2_args(&target_path, DAEMON_PORT, &text(draft.get("path"))))
+            Ok(mlx_dflash2_args(&target_path, DAEMON_PORT, &text(draft.get("path")), output_ceiling(&model, &params)))
         } else if mlx {
             Ok(mlx_args(&model, DAEMON_PORT, &params, draft_path.as_deref()))
         } else {
             let flags = self.env.flags(bin.clone()).await;
             companions.draft_model = draft_path.clone();
-            companions.draft_arch = draft.as_ref().and_then(|d| d["architecture"].as_str()).map(str::to_string);
+            companions.draft_arch =
+                default_head.as_ref().or(draft.as_ref()).and_then(|d| d["architecture"].as_str()).map(str::to_string);
             let mut p = params.as_object().cloned().unwrap_or_default();
             match &context {
                 Some(c) if !c.is_null() => {
@@ -1322,7 +1359,7 @@ impl ModelServer {
                     return Overload::Graphics;
                 }
                 if ram_before.is_some() && overloaded(reserve, ram_before, self.env.ram_headroom().await) {
-                    return Overload::System;
+                    return if self.env.commit_bound().await { Overload::Commit } else { Overload::System };
                 }
             }
         }
@@ -1631,6 +1668,9 @@ mod tests {
             "Stopped loading Qwen3 8B to keep 500 MB of graphics memory free. Try a shorter context or fewer GPU layers, or turn off overload protection in the model server settings."
         );
         assert!(overload_message("M", Overload::System, 1536.0 * MIB).contains("1.5 GB of system memory"));
+        let commit = overload_message("M", Overload::Commit, 500.0 * MIB);
+        assert!(commit.contains("page file") && commit.contains("500 MB left"), "{commit}");
+        assert!(!commit.contains("fewer GPU layers"), "{commit}");
     }
 
     #[test]

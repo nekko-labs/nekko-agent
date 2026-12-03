@@ -348,6 +348,15 @@ pub fn headroom() -> u64 {
     commit().map_or(available, |(_, left)| available.min(left))
 }
 
+/// Whether [`headroom`] is set by Windows' commit limit (RAM plus page file)
+/// rather than by physical memory. On Windows every GPU allocation is charged
+/// to commit, so a model loading onto the GPU can run it out with RAM to spare.
+pub fn commit_bound() -> bool {
+    let mut sys = sysinfo::System::new();
+    sys.refresh_memory();
+    commit().is_some_and(|(_, left)| left < sys.available_memory())
+}
+
 /// Memory now. The process list is read only when memory is short, unless
 /// `detail` asks for it anyway.
 pub fn state(detail: bool) -> MemoryState {

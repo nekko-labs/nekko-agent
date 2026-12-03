@@ -888,3 +888,145 @@ async fn a_cloud_schedule_and_a_manual_run_do_not_wait() {
     assert_eq!(fake.turns.lock().unwrap().len(), 2);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/* ------------------- the Answer @nekko-agent template ------------------- */
+
+/// The template as the shared package builds it (written by its golden test).
+fn answer_mentions_workflow() -> Value {
+    let mut wf = golden("answer-mentions-template.json")["workflow"].clone();
+    wf["providerId"] = json!("local");
+    wf["modelId"] = json!("m");
+    wf["triggers"][0]["id"] = json!("t");
+    wf
+}
+
+fn mention_settings() -> Value {
+    let mut s = local_settings();
+    s["connectors"] = json!([{ "kind": "github", "connected": true, "token": "gh" }]);
+    s
+}
+
+fn mention(command: &str, text: &str, pr: Option<bool>) -> Value {
+    let mut payload = json!({ "comment_id": 9001, "number": 42, "is_pr": pr.is_some(), "command": command, "text": text,
+        "author": "alice", "author_association": "OWNER", "html_url": "https://github.com/o/r/pull/42#issuecomment-9001" });
+    if let Some(fork) = pr {
+        payload["is_fork"] = json!(fork);
+        payload["pr_author_association"] = json!(if fork { "CONTRIBUTOR" } else { "MEMBER" });
+        payload["title"] = json!("Add the thing");
+        payload["sha"] = json!("abc");
+    }
+    json!({ "kind": "connector", "connector": "github", "event": "github_mention", "repo": "o/r", "payload": payload })
+}
+
+/// The ops the run called, in order.
+fn ops(fake: &Fake) -> Vec<String> {
+    fake.actions.lock().unwrap().iter().map(|a| a["op"].as_str().unwrap().to_string()).collect()
+}
+
+/// Each step's recorded status, in order.
+fn step_statuses(run: &Value) -> Vec<(String, String)> {
+    run["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| (s["stepId"].as_str().unwrap().to_string(), s["status"].as_str().unwrap().to_string()))
+        .collect()
+}
+
+async fn answer(name: &str, event: Value, prime: impl FnOnce(&Fake)) -> (Value, Arc<Fake>) {
+    let (engine, fake, dir) = engine_with(&format!("mention-{name}"), mention_settings());
+    prime(&fake);
+    engine.create(&answer_mentions_workflow()).await.unwrap();
+    let runs = engine.dispatch_event(&event).await;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(runs.len(), 1, "{name}: {runs:?}");
+    (runs[0].clone(), fake)
+}
+
+#[tokio::test]
+async fn a_review_request_claims_reviews_in_a_checkout_and_replies_as_the_bot() {
+    let (run, fake) = answer("review", mention("review", "the SQL", Some(false)), |f| {
+        f.replies.lock().unwrap().push_back(json!({ "reply": "Looks right. One nit." }));
+    })
+    .await;
+    assert_eq!(run["status"], "success", "{run}");
+    assert_eq!(ops(&fake), ["github.claimComment", "github.upsertPRComment"]);
+    let actions = fake.actions.lock().unwrap().clone();
+    assert_eq!(actions[0]["params"], json!({ "repo": "o/r", "comment_id": "9001", "asBot": "true" }));
+    let reply = &actions[1]["params"];
+    assert_eq!(reply["marker"], "nekko-agent:reply:9001");
+    assert_eq!(reply["number"], "42");
+    assert_eq!(reply["asBot"], "true");
+    let body = reply["body"].as_str().unwrap();
+    assert!(body.starts_with("Looks right. One nit.\n"), "{body}");
+    assert!(body.contains("[this request](https://github.com/o/r/pull/42#issuecomment-9001)"), "{body}");
+    // The PR is checked out for the review, and the skill gets its number and the focus.
+    assert_eq!(fake.checkouts.lock().unwrap().len(), 1);
+    let text = fake.turns.lock().unwrap()[0]["text"].as_str().unwrap().to_string();
+    assert!(text.contains("Review PR 42 with"), "{text}");
+    assert!(text.contains("Their focus, if any: the SQL"), "{text}");
+    assert_eq!(
+        step_statuses(&run),
+        [
+            ("claim", "success"),
+            ("help", "skipped"),
+            ("fork", "skipped"),
+            ("not-yet", "skipped"),
+            ("not-a-pr", "skipped"),
+            ("review", "success"),
+            ("ask", "skipped"),
+            ("reply", "success")
+        ]
+        .map(|(a, b)| (a.to_string(), b.to_string()))
+    );
+}
+
+#[tokio::test]
+async fn a_question_is_answered_read_only() {
+    let (run, fake) = answer("ask", mention("ask", "where is the cursor kept?", None), |f| {
+        f.replies.lock().unwrap().push_back(json!({ "reply": "In `workflow-cursors.json`." }));
+    })
+    .await;
+    assert_eq!(run["status"], "success", "{run}");
+    assert_eq!(ops(&fake), ["github.claimComment", "github.upsertPRComment"]);
+    // An issue: nothing is checked out.
+    assert!(fake.checkouts.lock().unwrap().is_empty());
+    let text = fake.turns.lock().unwrap()[0]["text"].as_str().unwrap().to_string();
+    assert!(text.contains("alice asked you this on o/r#42"), "{text}");
+    assert!(text.contains("where is the cursor kept?"), "{text}");
+    assert_eq!(saves(&fake).last().unwrap()["allowedTools"], json!(["Read", "Grep", "Glob"]));
+    let body = fake.actions.lock().unwrap()[1]["params"]["body"].as_str().unwrap().to_string();
+    assert!(body.starts_with("In `workflow-cursors.json`.\n"), "{body}");
+}
+
+#[tokio::test]
+async fn help_a_fork_and_a_review_on_an_issue_get_one_line_and_no_model() {
+    for (name, event, want) in [
+        ("help", mention("help", "", Some(false)), "I answer people who can push to this repository"),
+        ("fork", mention("review", "", Some(true)), "branches of this repository"),
+        ("fork-ask", mention("ask", "what is this?", Some(true)), "branches of this repository"),
+        ("issue-review", mention("review", "", None), "Reviews work on pull requests"),
+        ("fix", mention("fix", "", Some(false)), "not answered from this computer yet"),
+    ] {
+        let (run, fake) = answer(name, event, |_| {}).await;
+        assert_eq!(run["status"], "success", "{name}: {run}");
+        assert_eq!(ops(&fake), ["github.claimComment", "github.upsertPRComment"], "{name}");
+        let body = fake.actions.lock().unwrap()[1]["params"]["body"].as_str().unwrap().to_string();
+        assert!(body.contains(want), "{name}: {body}");
+        assert!(fake.turns.lock().unwrap().is_empty(), "{name}: no model turn");
+    }
+    // A fork's code is never checked out, even to decline it.
+    let (_, fake) = answer("fork-checkout", mention("review", "", Some(true)), |_| {}).await;
+    assert!(fake.checkouts.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_request_another_computer_picked_up_ends_quietly() {
+    let (run, fake) = answer("claimed", mention("review", "", Some(false)), |f| {
+        f.action_results.lock().unwrap().push_back(json!({ "output": "Already picked up", "isError": true }));
+    })
+    .await;
+    assert_eq!(run["status"], "success", "{run}");
+    assert_eq!(ops(&fake), ["github.claimComment"]);
+    assert!(fake.turns.lock().unwrap().is_empty());
+}

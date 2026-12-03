@@ -133,9 +133,21 @@ fun PhoneLimitLine(limits: PhoneRateLimits?, modifier: Modifier = Modifier, swit
 /**
  * The limit line for a provider on the active computer: `limits:get`, asked again every 30 seconds
  * while it shows and only while the computer is online. Nothing until the computer reports a window.
+ * A Claude plan chat on Fable adds how the plan pays for it (#2465, the desktop's composer note):
+ * close to its weekly cap, or on usage credits. Informs; never blocks.
  */
 @Composable
-fun ComputerLimitLine(repo: ComputersRepository, providerId: String?, activeId: String?, online: Boolean, modifier: Modifier = Modifier, switchModel: (() -> Unit)? = null) {
+fun ComputerLimitLine(
+    repo: ComputersRepository,
+    providerId: String?,
+    activeId: String?,
+    online: Boolean,
+    modifier: Modifier = Modifier,
+    /** The chat's provider and model, for the plan note; null or Auto says nothing. */
+    provider: com.nekko.protocol.PublicProvider? = null,
+    modelId: String? = null,
+    switchModel: (() -> Unit)? = null,
+) {
     var limits by remember { mutableStateOf<ProviderLimits?>(null) }
     LaunchedEffect(activeId, providerId, online) {
         limits = null
@@ -154,6 +166,16 @@ fun ComputerLimitLine(repo: ComputersRepository, providerId: String?, activeId: 
     val line = LimitLine.tightest(limits)
     AnimatedVisibility(line != null, enter = fadeIn(), exit = fadeOut()) {
         line?.let { LimitLineView(it, modifier, switchModel) }
+    }
+    val notice = provider?.takeIf { com.nekko.protocol.ProviderAccounts.isClaudeLogin(it) && modelId != null && modelId != com.nekko.protocol.AUTO_MODEL_ID }
+        ?.let { com.nekko.protocol.ClaudePlan.notice(modelId!!, it.account?.plan, limits, System.currentTimeMillis()) }
+    notice?.let {
+        Text(
+            it.text(),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (it.kind == "near-limit") Nekko.palette.warning else Nekko.palette.inkSoft,
+            modifier = modifier.testTag("composer.planNotice"),
+        )
     }
 }
 

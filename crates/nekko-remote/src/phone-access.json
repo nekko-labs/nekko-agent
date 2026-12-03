@@ -414,6 +414,10 @@
   "kind",
   "label"
  ],
+ "summaryOmit": [
+  "agentPlan",
+  "recentTurns"
+ ],
  "providerKinds": [
   "anthropic",
   "openai",

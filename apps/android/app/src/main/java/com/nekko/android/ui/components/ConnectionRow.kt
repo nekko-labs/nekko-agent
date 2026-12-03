@@ -231,7 +231,7 @@ private fun wordColor(tone: Tone): Color {
         Tone.WARNING -> p.warning
         Tone.DANGER -> p.danger
         Tone.OK -> p.success
-        Tone.WAITING -> p.running
+        Tone.WAITING -> p.info
         Tone.OFF -> p.inkFaint
     }
 }
@@ -242,7 +242,7 @@ private fun StateDot(tone: Tone) {
     val p = Nekko.palette
     val color = when (tone) {
         Tone.OK -> p.success
-        Tone.WAITING -> p.running
+        Tone.WAITING -> p.info
         Tone.OFF -> p.inkFaint
         Tone.WARNING -> p.warning
         Tone.DANGER -> p.danger

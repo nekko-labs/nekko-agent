@@ -13,13 +13,13 @@ const parsed = parseAskRequest(call.id, call.input, 1);
 if ('error' in parsed) throw Error(parsed.error);
 const fixture: any = { answers: [], call, request: parsed.request };
 (window as any).ctaQuestionFixture = fixture;
-fixture.showQuestion = () => {
+fixture.showQuestion = (photo = false, single = false) => {
   let node = document.getElementById('question-fixture');
   if (!node) { node = document.createElement('div'); node.id = 'question-fixture'; document.body.append(node); }
   node.style.cssText = 'position:fixed;inset:0;z-index:999;background:var(--paper);color:var(--ink);padding:24px;overflow:auto';
   createRoot(node).render(<main style={{ maxWidth: 580, margin: 'auto' }}>
     <h1 className="mb-4 text-base font-medium">Before I start</h1>
-    <QuestionCard request={parsed.request} onAnswer={async a => { if (fixture.failNext) { fixture.failNext = false; throw Error('Synthetic offline host'); } fixture.answers.push(a); }} onSkip={async () => { fixture.answers.push([]); }} />
+    <QuestionCard request={{ ...parsed.request, ...(single ? { questions: parsed.request.questions.slice(0, 1) } : {}), ...(photo ? { photoReason: 'A screenshot would show which toolbar wraps.' } : {}) }} onAnswer={async a => { if (fixture.failNext) { fixture.failNext = false; throw Error('Synthetic offline host'); } fixture.answers.push(a); }} onSkip={async () => { fixture.answers.push([]); }} />
     <div className="mt-6 flex flex-wrap gap-2"><button className="btn btn-primary py-1! text-xs!">Create agent</button><button className="btn btn-outline py-1! text-xs!">Cancel</button><button className="btn btn-ghost h-6 w-6 p-0" aria-label="More actions">···</button></div>
   </main>);
 };

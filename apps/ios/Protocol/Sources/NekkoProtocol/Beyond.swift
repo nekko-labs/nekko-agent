@@ -359,25 +359,57 @@ public struct ProviderLimits: Equatable, Sendable {
         public let resetAt: Int64?
         /// `allowed`, `warning` or `rate_limited`.
         public let status: String
+        /// `session`, `weekly` or `model`; a `model` window covers only `modelFamily`.
+        public let scope: String?
+        /// The model family a `model` window covers (`fable`, `opus`).
+        public let modelFamily: String?
         public var limited: Bool { status == "rate_limited" }
 
-        public init(id: String, label: String, usedPercent: Double, resetAt: Int64?, status: String) {
+        public init(id: String, label: String, usedPercent: Double, resetAt: Int64?, status: String,
+                    scope: String? = nil, modelFamily: String? = nil) {
             self.id = id
             self.label = label
             self.usedPercent = usedPercent
             self.resetAt = resetAt
             self.status = status
+            self.scope = scope
+            self.modelFamily = modelFamily
         }
     }
 
     public let planType: String?
     public let windows: [Window]
     public let updatedAt: Int64?
+    /// Whether the account has usage credits it can still spend, as the computer read it (never the balance).
+    public let creditsAvailable: Bool
+    /// Model families the provider refused for want of usage credits (Claude Code's `credits_required`).
+    public let needsCredits: [String]
 
-    public init(planType: String?, windows: [Window], updatedAt: Int64?) {
+    public init(planType: String?, windows: [Window], updatedAt: Int64?, creditsAvailable: Bool = false, needsCredits: [String] = []) {
         self.planType = planType
         self.windows = windows
         self.updatedAt = updatedAt
+        self.creditsAvailable = creditsAvailable
+        self.needsCredits = needsCredits
+    }
+
+    /// Whether the provider refused this model for want of usage credits: a marked family
+    /// covers every version of it, as the desktop's `needsCredits`.
+    public func needsCredits(_ modelId: String) -> Bool {
+        let id = modelId.lowercased()
+        return needsCredits.contains { id.contains($0.lowercased()) }
+    }
+
+    /// The spent window that blocks this model, as the desktop's `resolveModelAvailability`: limited and
+    /// covering it (an account-wide window covers every model, a `model` window its family), the one
+    /// that frees up first.
+    public func spentWindow(_ modelId: String) -> Window? {
+        let id = modelId.lowercased()
+        return windows
+            .filter { w in
+                w.limited && (w.scope != "model" || (w.modelFamily.map { id.contains($0.lowercased()) } ?? false))
+            }
+            .min { ($0.resetAt.flatMap { $0 > 0 ? $0 : nil } ?? .max) < ($1.resetAt.flatMap { $0 > 0 ? $0 : nil } ?? .max) }
     }
 
     public static func from(_ v: JSONValue?) -> ProviderLimits? {
@@ -385,9 +417,12 @@ public struct ProviderLimits: Equatable, Sendable {
         let windows: [Window] = (v["windows"]?.array ?? []).compactMap { w in
             guard let id = w.str("id") else { return nil }
             return Window(id: id, label: w.str("label") ?? id, usedPercent: min(100, max(0, w.dbl("usedPercent") ?? 0)),
-                          resetAt: w.long("resetAt"), status: w.str("status") ?? "allowed")
+                          resetAt: w.long("resetAt"), status: w.str("status") ?? "allowed",
+                          scope: w.str("scope"), modelFamily: w.str("modelFamily"))
         }
-        return ProviderLimits(planType: v.str("planType"), windows: windows, updatedAt: v.long("updatedAt"))
+        let families = (v["needsCredits"]?.array ?? []).compactMap { $0.str("modelFamily") }.filter { !$0.isEmpty }
+        return ProviderLimits(planType: v.str("planType"), windows: windows, updatedAt: v.long("updatedAt"),
+                              creditsAvailable: v["creditsAvailable"]?.bool ?? false, needsCredits: families)
     }
 }
 

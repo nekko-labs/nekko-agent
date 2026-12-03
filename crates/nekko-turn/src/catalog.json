@@ -687,10 +687,14 @@
   },
   "askUser": {
    "name": "ask_user",
-   "description": "Stop and ask the user a small number of multiple-choice questions, then continue with their answers. Use this BEFORE doing the work when the request is genuinely ambiguous and the readings lead to materially different results: which of several things they meant, a product or scope decision that is theirs to make, or a choice you cannot recover from cheaply (a schema, a public API, deleting or overwriting something). Do NOT use it for anything you can find out yourself by reading the code, for permission to run a tool (the app already asks), to confirm a plan you are confident in, or to report progress. One round, at most 4 questions, each with 2-5 concrete options written as the real alternatives. If you would be fine picking an option yourself and saying so, do that instead.",
+   "description": "Stop and ask the user a small number of multiple-choice questions, then continue with their answers. Use this BEFORE doing the work when the request is genuinely ambiguous and the readings lead to materially different results: which of several things they meant, a product or scope decision that is theirs to make, or a choice you cannot recover from cheaply (a schema, a public API, deleting or overwriting something). Do NOT use it for anything you can find out yourself by reading the code, for permission to run a tool (the app already asks), to confirm a plan you are confident in, or to report progress. One round, at most 4 questions, each with 2-5 concrete options written as the real alternatives. If you would be fine picking an option yourself and saying so, do that instead. Do not ask for photos or screenshots as a routine follow-up, for visual verification you can do yourself, or when text or an existing attachment suffices. When a missing image would materially change the answer and only the user can provide it, use photoReason, not a question or choice asking for an upload. Always continue if the user declines.",
    "parameters": {
     "type": "object",
     "properties": {
+     "photoReason": {
+      "type": "string",
+      "description": "Usually omit. A short user-facing reason why one optional photo or screenshot would materially help with the first question. The app shows an optional picker. Do not include an upload instruction in the questions or options."
+     },
      "questions": {
       "type": "array",
       "description": "The questions, at most 4, most important first.",

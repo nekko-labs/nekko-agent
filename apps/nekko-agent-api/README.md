@@ -152,11 +152,25 @@ For loopback testing, generate design tokens with the website build, then start 
 - `/v1/billing/*`: **plans and billing on Stripe**. Present only with
   `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`, and every route but the webhook
   and the return page answers 404 unless the `billing` switch is on for the caller.
-  `GET /v1/billing/plans` (Bearer optional) -> `{plans: [{id, amount, currency, interval}]}`
-  (prices read from Stripe, cached an hour). `POST /v1/billing/checkout {plan: "pro"}`
-  -> `{url}` of a Stripe Checkout page (409 `already-subscribed` on a paid plan;
+  `GET /v1/billing/plans` (Bearer optional) -> `{plans: [{id, amount, currency, interval}], trialDays}`
+  (the monthly and, with `STRIPE_PRICE_PRO_YEARLY`, the yearly price, read from Stripe, cached an hour).
+  `POST /v1/billing/checkout {plan: "pro", interval?: "month"|"year", code?}`
+  -> `{url, trialDays, offer, codeStatus}`: a Stripe Checkout page with the trial (`NEKKO_BILLING_TRIAL_DAYS`,
+  none by default) and `allow_promotion_codes`, or the code from a discount link pre-applied as a Stripe
+  Promotion Code (`src/offers.ts`; its `trial_days` metadata lengthens the trial; an unknown, inactive,
+  expired or used-up code never blocks checkout, `codeStatus` says why). `GET /v1/offers/:code`
+  (Bearer optional) -> `{valid, kind, title, detail}` for a code Stripe or a referral says is valid, else 404 (409 `already-subscribed` on a paid plan;
   the first call makes the account's Stripe customer). `POST /v1/billing/portal` ->
   `{url}` of the Customer Portal (409 `no-billing-account` for a plan set by hand).
+  Referrals (same billing gate): `GET /v1/referrals/me` -> `{eligible, code, link, referred,
+  credited, creditedThisYear, capPerYear, creditCents, friendTrialDays}` (`{eligible: false}` on Free;
+  the code is made on first use); `PUT /v1/referrals/attribution {code}` -> `{result}`
+  (`attributed`, `already`, `self`, `unknown`). The webhook's `invoice.paid` (amount above zero) credits
+  the inviter's Stripe customer balance once per referred account, capped per year (`src/referrals.ts`).
+  Referrals are off until `NEKKO_REFERRALS_ENABLED=true`; their terms are `NEKKO_REFERRAL_TRIAL_DAYS`,
+  `NEKKO_REFERRAL_CREDIT_MONTHS` and `NEKKO_REFERRAL_CAP_PER_YEAR`, and the credit is that many months
+  of the monthly price (`STRIPE_PRICE_PRO`) as Stripe has it. No price, code or term is kept in the repo;
+  `scripts/stripe-setup.mjs --offers <private file>` creates the Stripe side.
   `GET /v1/billing/return?result=done|canceled|managed`: the page Stripe sends the
   browser back to. `POST /v1/billing/webhook`: Stripe's signed events (raw body,
   five-minute window); on `checkout.session.completed` and `customer.subscription.*`

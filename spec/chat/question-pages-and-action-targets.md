@@ -26,6 +26,10 @@ Tracked by #2079 (CTA sizing) and #2082 (questions and visible replies).
 - A sending card disables submission and preserves its data if the host rejects the answer. A failure presents a retryable error instead of dismissing the card. Resolved calls do not clear a newer question.
 - iOS Back/Skip retain 44pt hit targets; Android uses 48dp navigation targets.
 
+## Optional photo on the first page (#3923)
+
+Desktop and Local Web UI display a reason and **Attach photo** only for an explicit photo request. The picker opens only on click. One PNG or JPEG can be staged with a preview and removed before submitting. There is no upload on selection. Answer without a photo, or use Skip to clear both the first page and its staged photo. Back preserves a staged photo; the final button says when a photo will be sent. Blank photo reasons do not change the card, and the engine does not forward unsolicited photos or external photo URLs. Native phone cards still accept their existing no-photo answers.
+
 ## Answer visibility
 
 See [Clarification answers remain visible](clarification-answers-remain-visible-in-chat.md). Desktop live turns now project the same literal answer row as saved messages, so live-tail replacement cannot hide it. Projection is deduplicated by tool call and survives replay, retry, and settlement; it adds no model-facing message.

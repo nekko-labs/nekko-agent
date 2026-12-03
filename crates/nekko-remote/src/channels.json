@@ -25,6 +25,8 @@
  "chat:send",
  "chat:steer",
  "chat:suggest",
+ "chatGroups:change",
+ "chatGroups:list",
  "chatWorktrees:list",
  "chatWorktrees:remove",
  "cloud:beginOAuth",

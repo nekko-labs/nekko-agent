@@ -79,6 +79,14 @@ export interface SubscriptionLimits {
    * like an unlimited one.
    */
   creditsState?: 'unlimited' | 'balance' | 'disabled' | 'unknown';
+  /**
+   * Model families the provider refused because they need usage credits the
+   * account lacks (Claude Code's `credits_required`: Fable on a plan or seat
+   * that does not include it). Not a usage window: nothing in the plan is
+   * spent and every other model still runs. A mark lapses after half an hour
+   * (`NEEDS_CREDITS_MS` in nekko-usage), since adding credits reports nothing.
+   */
+  needsCredits?: Array<{ modelFamily: string; at: number }>;
   /** Epoch milliseconds when this snapshot was captured. */
   updatedAt: number;
   /** How long after `updatedAt` the snapshot should be considered stale. */

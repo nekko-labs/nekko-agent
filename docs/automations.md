@@ -16,6 +16,7 @@ CI on your machine, see [Local CI runner](git-runner.md).
 | Review every PR I open | Each pull request you open in a repo you pick (checked every 2 minutes) | GitHub connected, the `gh` CLI signed in, a default model |
 | Diagnose failed CI | Each failed GitHub Actions run in a repo you pick (checked every 2 minutes) | GitHub connected, a local model |
 | Review new PRs with a skill | Each new pull request in a repo you pick (checked every 2 minutes); new commits too if you turn on its second trigger | GitHub connected, a project folder that is a clone of the repo, a model (local if you leave **Local models only** on) |
+| Answer @nekko-agent | A new comment on an issue or PR in a repo you pick that asks `@nekko-agent` something (checked every minute) | GitHub connected, a project folder that is a clone of the repo, a model |
 | Nightly dependency check | Every night at a time you pick | A project folder, a default model |
 
 Each card marks what you already have. Click one to open its setup sheet:
@@ -58,6 +59,28 @@ Runs a skill on every new pull request in a repo and keeps its verdict in one co
   use your default model.
 
 How skills, plugins and the checkout work: [Scheduled tasks](workflows.md#skill-steps).
+
+## Answer @nekko-agent
+
+Lets the people working on a repo ask Nekko Agent things where they already talk: in a comment on
+an issue or a pull request. This computer checks the repo about once a minute while Nekko Agent
+runs and answers with its own models.
+
+- **What people write.** A line starting `@nekko-agent review` reviews the PR with the skill you
+  picked (the nyaa council when you have it), with anything after `review` as the focus. Any other
+  `@nekko-agent ...` is a question. `@nekko-agent help` lists what it can do. `/nekko review` at the
+  start of a comment works too.
+- **Who can ask.** Only people who can push to the repo. Everyone else, bots and edits of old
+  comments are ignored.
+- **Questions only read.** A question is answered by reading and searching the code; it cannot run
+  commands, change files or post anything itself.
+- **What they see.** An eyes reaction when this computer picks the request up, then one reply.
+  If two computers watch the same repo, the reaction decides which one answers.
+- **Who replies.** The `nekko-agent` bot, when this computer is signed in to Nekko Cloud and the
+  [nekko-agent GitHub App](https://github.com/apps/nekko-agent) is installed on the repo; otherwise
+  your own GitHub account.
+- **Not yet.** Pull requests from forks get a one-line reply and are not checked out. `fix` and
+  `update` say they are not answered from a computer yet, and `approve` reviews without approving.
 
 Digests read text other people wrote, such as notification titles or package advisories. So a
 fixed command fetches it first, and the agent that summarizes it has **no tools**: it can only

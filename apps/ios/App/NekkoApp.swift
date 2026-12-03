@@ -108,8 +108,7 @@ enum NativeFixtureRoute {
         let flags = ["-uiTestPermissionsSettings", "-uiTestNotificationStep", "-uiTestComputerSettingsEvidence", "-uiTestCloudProfileEvidence", "-uiTestChatRefresh", "-uiTestNewChat", "-uiTestMarkdownLab", "-uiTestChatStatus",
                      "-uiTestPreviews", "-uiTestPurposeGroups", "-uiTestReplyVoices", "-uiTestModelTabs",
                      "-uiTestTurnDetails", "-uiTestAttentionNotifications", "-uiTestSystemAttentionNotifications",
-                     "-uiTestSecurityEvidence", "-uiTestRunSettings", "-uiTestStarAsk", "-uiTestQuietReconnectEvidence",
-                     "-uiTestUsageHardware", "-uiTestUsageHardwareBaseline"]
+                     "-uiTestSecurityEvidence", "-uiTestRunSettings", "-uiTestStarAsk", "-uiTestQuietReconnectEvidence"]
         return flags.contains { ProcessInfo.processInfo.arguments.contains($0) }
         #else
         return false
@@ -129,14 +128,12 @@ private struct NativeAppContent: View {
     private static let splashOn = !NativeFixtureRoute.isolated && (UserDefaults.standard.object(forKey: "splash") as? Bool
         ?? !ProcessInfo.processInfo.arguments.contains("-uiTestReset"))
 
-    private var spooky: Bool { Prefs.preset(app.prefs.theme, computer: app.store.appearance)?.isSpooky == true }
+    private var iconPreset: String? { Prefs.preset(app.prefs.theme, computer: app.store.appearance)?.id }
 
     /// The app, or (Debug builds) a fixture the UI tests photograph.
     @ViewBuilder private var root: some View {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-uiTestPermissionsSettings") { NavigationStack { SettingsView() } } else
-        if ProcessInfo.processInfo.arguments.contains("-uiTestUsageHardwareBaseline") { BaselineHardwarePillFixture() } else
-        if ProcessInfo.processInfo.arguments.contains("-uiTestUsageHardware") { FloatingUsageHardwareFixture() } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestComputerSettingsEvidence") { ComputerSettingsEvidenceFixture() } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestCloudProfileEvidence") { CloudProfileEvidenceFixture() } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestVoiceConversation") { VoiceConversationFixture() } else
@@ -209,14 +206,14 @@ private struct NativeAppContent: View {
                     .id(run)
                 }
             }
-            .task(id: spooky) { if !NativeFixtureRoute.isolated { SpookyIcon.sync(spooky: spooky) } }
+            .task(id: iconPreset) { if !NativeFixtureRoute.isolated { SeasonalIcon.sync(preset: iconPreset) } }
         .onChange(of: phase) { _, p in
             guard !NativeFixtureRoute.isolated else { return }
             switch p {
             case .active:
                 app.didBecomeActive()
                 // The season may have ended since the last open.
-                SpookyIcon.sync(spooky: spooky)
+                SeasonalIcon.sync(preset: iconPreset)
             case .background:
                 app.didEnterBackground()
                 // Put the cat up while away, so the return opens on it rather than flashing the list first.
