@@ -15,9 +15,11 @@ use serde_json::{Value, json};
 /// Where the head is published. z-lab's, not incoai's: the incoai GGUFs are
 /// reported broken for vision.
 pub const DFLASH2_REPO: &str = "z-lab/Qwen3.8-27B-DFlash2-GGUF";
+/// Pinned commit on the main branch (HF API revision, 2026-08-24).
+pub const DFLASH2_REVISION: &str = "2d9571f8ce46e151f61c6499c99dee6079e1d610";
 pub const DFLASH2_QUANT: &str = "Q4_K_M";
 pub const DFLASH2_FILE: &str = "Qwen3.8-27B-DFlash2-Q4_K_M.gguf";
-/// The published file's SHA-256 (1,143,006,816 bytes).
+/// The published file's SHA-256 (LFS oid, 1,143,006,816 bytes).
 pub const DFLASH2_SHA256: &str = "1a25c56858e1ebe93f2718ac1d49d1151f9323325c1bbfd6209370f4db131ebd";
 /// The head's size, for the memory check before it is attached.
 pub const DFLASH2_BYTES: f64 = 1_143_006_816.0;
@@ -84,12 +86,19 @@ pub fn head_wanted(library: &[Value], backend: Option<&str>) -> bool {
 }
 
 /// The head's download, planned as `acquire::model_download_plan` plans any model.
+/// Downloads from the pinned revision so the sha256 check is meaningful.
 pub fn head_download_plan(models_dir: &str) -> Value {
     let model = json!({
         "name": "Qwen3.8-27B-DFlash2",
         "quants": [{ "label": DFLASH2_QUANT, "file": DFLASH2_FILE }],
     });
     let mut plan = model_download_plan(&model, DFLASH2_REPO, DFLASH2_QUANT, models_dir, &|_| false);
+    // Override the URL to pin the revision: the sha256 is of this exact commit's file.
+    if plan["ok"] == true {
+        plan["main"]["url"] = json!(format!(
+            "https://huggingface.co/{DFLASH2_REPO}/resolve/{DFLASH2_REVISION}/{DFLASH2_FILE}?download=true"
+        ));
+    }
     plan["message"] = json!("Downloading the DFlash2 drafter for Qwen3.8-27B (1.1 GB).");
     plan
 }

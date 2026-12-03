@@ -39,6 +39,20 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #3987 DFlash2 drafted by default on CUDA with stock Qwen3.8-27B (2026-12-03)
+Area: local inference
+Result: mixed (faster websites and code edits, slower chat)
+Conditions: RTX 5090 32 GB, Windows 11 26300, driver 621.40; Qwen3.8-27B Q4_K_M GGUF (lmstudio-community), 64K context, one session, thinking off, temperature 0; the `website` approach (three landing pages of about 14k tokens each) and the `code-edit` approach (three whole-file Rust renames), one run each. Numbers are from #3976 (`bench/runs/20261202T162203Z-website-dspine-qwen3.8-27b`).
+
+| Metric | Nekko default (MTP) | Nekko + DFlash 2 |
+|---|---|---|
+| Website decode (tok/s) | 182 | 251 (+38%) |
+| Website kJ / 10k tok | 23.4 | 16.2 (-31%) |
+| Chat decode (tok/s) | 143 | 129 (-10%, **regression**) |
+| Code edit decode (tok/s) | 755 | 765 (+1%) |
+
+Why: DFlash2 guesses multiple tokens at once, which pays on long structured output (the websites) and is worth little on the 128-token chat prompts -- on those it is slower than MTP because verifying its longer proposals takes cycles the target-only path skips. Chat decode went from 143 to 129 tok/s, a 10% regression. Code edits moved within noise. The head is downloaded once (1.1 GB) on the first stock Qwen3.8-27B download on NVIDIA, under the Connections switch; it is not fetched again even if the user deletes it. Source: #3987, numbers from #3976.
+
 ### #3976 DSpine (through flyx) against the Nekko engine (2026-12-03)
 Area: local inference
 Result: no effect (a measurement: nothing in Nekko changed)
