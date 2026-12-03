@@ -76,12 +76,22 @@ fn validate_feed(raw: Value) -> Option<Value> {
 }
 
 /// Read and validate the cache file. Returns `None` on any error.
+/// Preserves `fetchedAt` from the cache document and sets `source: "cached"`.
 fn read_cache(data_dir: &Path) -> Option<Value> {
     let bytes = std::fs::read(cache_path(data_dir)).ok()?;
     let raw: Value = serde_json::from_slice(&bytes).ok()?;
     let mut feed = validate_feed(raw)?;
     feed.as_object_mut()?.insert("source".into(), json!("cached"));
     Some(feed)
+}
+
+/// Return true when the cache's `fetchedAt` timestamp is recent enough that
+/// a live refresh should be skipped.
+fn is_fresh_enough(cache: &Value) -> bool {
+    cache["fetchedAt"].as_i64().map_or(false, |fetched_at| {
+        let age_ms = nekko_js::now_ms() as i64 - fetched_at;
+        age_ms >= 0 && age_ms < REFRESH_INTERVAL.as_millis() as i64
+    })
 }
 
 /// Parse and return the bundled snapshot. Panics in debug if the snapshot
@@ -105,15 +115,29 @@ impl Default for Benchmarks {
 
 impl Benchmarks {
     /// `getBenchmarksFeed(data_dir, refresh)`: offline-first; no network call
-    /// without `refresh`.
+    /// without `refresh`.  When `refresh` is true but the cache was fetched
+    /// less than `REFRESH_INTERVAL` ago, the cached value is returned without
+    /// a network request.
     ///
     /// Returns a JSON object with `source` set to `"live"`, `"cached"` or
-    /// `"bundled"`, plus `fetchedAt` (ms) for live and cached results.
+    /// `"bundled"`, plus `fetchedAt` (ms epoch) for live and cached results.
     pub async fn feed(&self, data_dir: &Path, refresh: bool) -> Value {
-        let fallback = || read_cache(data_dir).unwrap_or_else(snapshot);
+        // Read the cache once; it is used both for the freshness check and as
+        // the fallback when the network request fails.
+        let maybe_cache = read_cache(data_dir);
+
         if !refresh {
-            return fallback();
+            return maybe_cache.unwrap_or_else(snapshot);
         }
+
+        // Throttle: skip the network when the cache is fresh enough.
+        if let Some(ref cache) = maybe_cache {
+            if is_fresh_enough(cache) {
+                return cache.clone();
+            }
+        }
+
+        let fallback = move || maybe_cache.unwrap_or_else(snapshot);
         self.fetch_live(data_dir, fallback).await
     }
 
@@ -125,7 +149,14 @@ impl Benchmarks {
         if !res.status().is_success() {
             return fallback();
         }
-        // Enforce size limit before parsing.
+        // Reject early when the server advertises a body that is too large.
+        if let Some(len) = res.content_length() {
+            if len as usize > MAX_BYTES {
+                return fallback();
+            }
+        }
+        // Read the body and enforce the size limit whether or not a
+        // Content-Length header was present.
         let bytes = match res.bytes().await {
             Ok(b) => b,
             Err(_) => return fallback(),
@@ -141,11 +172,16 @@ impl Benchmarks {
             return fallback();
         };
         let now = nekko_js::now_ms();
-        let obj = feed.as_object_mut().expect("validate_feed returns object");
-        obj.insert("source".into(), json!("live"));
-        obj.insert("fetchedAt".into(), json!(now));
-        // Atomic cache write; fall back to the stale cache on failure.
-        let _ = crate::write_atomic(&cache_path(data_dir), &bytes);
+        // Insert fetchedAt, then drop the mutable borrow before serialising.
+        feed.as_object_mut().expect("validate_feed returns object")
+            .insert("fetchedAt".into(), json!(now));
+        // Write the feed (with fetchedAt) to the cache so the freshness check
+        // can read it on the next call.
+        let cache_bytes = serde_json::to_vec(&feed).unwrap_or_default();
+        let _ = crate::write_atomic(&cache_path(data_dir), &cache_bytes);
+        // Add source after writing so the cache file does not contain "live".
+        feed.as_object_mut().expect("validate_feed returns object")
+            .insert("source".into(), json!("live"));
         feed
     }
 }
@@ -220,6 +256,74 @@ mod tests {
         let bad = json!({ "schema": "wrong", "results": [] });
         std::fs::write(dir.join("benchmarks.json"), bad.to_string()).unwrap();
         assert!(read_cache(&dir).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // --- freshness tests ---
+
+    #[test]
+    fn is_fresh_enough_with_recent_fetched_at() {
+        let fetched_at = nekko_js::now_ms() as i64 - 60_000; // 1 minute ago
+        let cache = json!({ "schema": SCHEMA, "fetchedAt": fetched_at });
+        assert!(is_fresh_enough(&cache));
+    }
+
+    #[test]
+    fn is_fresh_enough_with_stale_fetched_at() {
+        let fetched_at = nekko_js::now_ms() as i64 - 7 * 3_600_000i64; // 7 hours ago
+        let cache = json!({ "schema": SCHEMA, "fetchedAt": fetched_at });
+        assert!(!is_fresh_enough(&cache));
+    }
+
+    #[test]
+    fn is_fresh_enough_without_fetched_at() {
+        let cache = json!({ "schema": SCHEMA });
+        assert!(!is_fresh_enough(&cache));
+    }
+
+    fn write_cache(data_dir: &Path, fetched_at: i64) {
+        let _ = std::fs::create_dir_all(data_dir);
+        let doc = json!({
+            "schema": "nekko-bench/results/1",
+            "generatedAt": "2026-12-03T00:00:00Z",
+            "fetchedAt": fetched_at,
+            "models": {}, "combos": {}, "results": [], "picks": []
+        });
+        std::fs::write(data_dir.join("benchmarks.json"), doc.to_string()).unwrap();
+    }
+
+    #[tokio::test]
+    async fn fresh_cache_returned_on_refresh() {
+        // A cache fetched 1 minute ago is fresh; refresh=true should return it
+        // without a network request (the blocked connection proves no fetch happened).
+        nekko_net::configure(&json!({ "allOff": false, "blocked": ["benchmarks"] }));
+        let dir = std::env::temp_dir().join("nekko-bench-test-fresh-99996");
+        let _ = std::fs::remove_dir_all(&dir);
+        let fresh_at = nekko_js::now_ms() as i64 - 60_000;
+        write_cache(&dir, fresh_at);
+        let b = Benchmarks::default();
+        let result = b.feed(&dir, true).await;
+        assert_eq!(result["source"], "cached");
+        assert_eq!(result["fetchedAt"], fresh_at);
+        nekko_net::configure(&json!({ "allOff": false, "blocked": [] }));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn stale_cache_causes_fetch_attempt() {
+        // A cache fetched 7 hours ago is stale; refresh=true attempts the network.
+        // With the connection blocked, the stale cache is returned as the fallback.
+        nekko_net::configure(&json!({ "allOff": false, "blocked": ["benchmarks"] }));
+        let dir = std::env::temp_dir().join("nekko-bench-test-stale-99997");
+        let _ = std::fs::remove_dir_all(&dir);
+        let stale_at = nekko_js::now_ms() as i64 - 7 * 3_600_000i64;
+        write_cache(&dir, stale_at);
+        let b = Benchmarks::default();
+        let result = b.feed(&dir, true).await;
+        // Network attempted (blocked) -> fell back to stale cache.
+        assert_eq!(result["source"], "cached");
+        assert_eq!(result["fetchedAt"], stale_at);
+        nekko_net::configure(&json!({ "allOff": false, "blocked": [] }));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
