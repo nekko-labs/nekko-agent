@@ -337,6 +337,108 @@ export interface ImportedSource {
   importedAt: number;
 }
 
+/** What `sessions:import` did with an export file. Counts only, never content. */
+export interface ImportReceipt {
+  provider: string;
+  /** Names this import for undo. */
+  batchId: string;
+  imported: number;
+  /** Chats already imported from the same source: left as they are. */
+  duplicates: number;
+  empty: number;
+  unreadable: number;
+  offBranchMessages: number;
+  otherSenderMessages: number;
+  missingAttachments: number;
+  /** Messages with no text of their own, such as tool steps: left out. */
+  noTextMessages: number;
+  /** Archive entries refused for where they point or what they are. */
+  rejectedEntries: number;
+  memoriesImported: number;
+  memoryDuplicates: number;
+}
+
+/** What `sessions:import` is asked to do. Kept with an import cut short, so Retry runs it again. */
+export interface ImportRequest {
+  path: string;
+  provider?: string;
+  only?: string[];
+  memories?: string[];
+  /** The answer to the preview's "Which account is this export from?". */
+  account?: string;
+}
+
+/** A ChatGPT account signed in here, to pick as the one an export is from. */
+export interface ImportConnectedAccount {
+  accountId: string | null;
+  email: string | null;
+}
+
+/** One chat in an export file, as a preview lists it: no message text. */
+export interface ImportPreviewChat {
+  externalId: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  /** How many messages would come in. */
+  messages: number;
+  /** Imported before and still here: importing it again writes nothing. */
+  alreadyImported: boolean;
+}
+
+/** One saved-memory entry in an export file: a proposal, never active until picked. */
+export interface ImportPreviewMemory {
+  externalId: string;
+  title: string;
+  body: string;
+  updatedAt: number | null;
+  alreadyImported: boolean;
+}
+
+/** What `sessions:previewImport` found in an export file. Nothing is written by a preview. */
+export interface ImportPreview {
+  provider: string;
+  /** The account the chats will be filed under, when it is settled. */
+  account: string | null;
+  /** The export's account email, shown to confirm it; never written into a chat. */
+  accountEmail?: string | null;
+  /** No account can be settled: ask "Which account is this export from?" (ChatGPT only). */
+  accountAsk?: boolean;
+  /** Whether the export's account is a ChatGPT account signed in here. */
+  accountMatch?: 'same' | 'different' | null;
+  connectedAccounts?: ImportConnectedAccount[];
+  chats: ImportPreviewChat[];
+  /** Saved memory in the file, with its text so each entry can be read before it is picked. */
+  memories: ImportPreviewMemory[];
+  /** Memory entries with nothing in them, or too long to take. */
+  memorySkipped: number;
+  empty: number;
+  unreadable: number;
+  /** Chats the file lists a second time: shown once. */
+  repeated: number;
+  rejectedEntries: number;
+}
+
+/** One earlier import whose chats or notes are still here. */
+export interface ImportBatch {
+  batchId: string;
+  provider: string;
+  importedAt: number;
+  chats: number;
+  memories: number;
+  /** Cut short and rolled back: nothing of it is here. Retry runs `request` again; undo dismisses it. */
+  interrupted?: boolean;
+  request?: ImportRequest;
+}
+
+/** What undoing an import did: `kept` chats were changed after the import and stay. */
+export interface ImportUndoResult {
+  removed: number;
+  kept: number;
+  memoriesRemoved: number;
+  memoriesKept: number;
+}
+
 export interface Session {
   connectivityNotices?: ConnectivityNotice[];
   id: string;

@@ -2,7 +2,7 @@
 
 import type { AppSettings, UsageSummary } from './settings.js';
 import type { ProviderConfig, ModelInfo } from './models.js';
-import type { Session, SendOptions, AgentEvent, PendingInput, ReplySuggestions } from './chat.js';
+import type { Session, SendOptions, AgentEvent, PendingInput, ReplySuggestions, ImportBatch, ImportPreview, ImportReceipt, ImportRequest, ImportUndoResult } from './chat.js';
 import type { TerminalInfo, TerminalSnapshot, ShellOption, SshHost } from './terminal.js';
 import type { ContextBundle } from './context.js';
 import type { MemoryEntry, MemoryScope } from './memory.js';
@@ -242,6 +242,10 @@ export const IpcChannels = {
   sessionTruncate: 'session:truncate',
   sessionsClear: 'sessions:clear',
   sessionsPurgeArchived: 'sessions:purgeArchived',
+  sessionsPreviewImport: 'sessions:previewImport',
+  sessionsImport: 'sessions:import',
+  sessionsUndoImport: 'sessions:undoImport',
+  sessionsImportBatches: 'sessions:importBatches',
   sessionsHistoryUsage: 'sessions:historyUsage',
   sessionsClearHistory: 'sessions:clearHistory',
   sessionFork: 'session:fork',
@@ -1179,6 +1183,15 @@ export interface NekkoApi {
   clearSessions(scope: import('./chat.js').ChatClearScope): Promise<number>;
   /** Compatibility no-op: archived history is retained indefinitely. */
   purgeExpiredArchives(): Promise<number>;
+  /** What an export file holds, read on this computer. Writes nothing. The file says whose export it is; `provider` is only for a caller that already knows. */
+  previewImport(request: { path: string; provider?: string }): Promise<ImportPreview>;
+  /** Bring another provider's export file in as read-only chats (#2259). `path` is a file the person picked.
+   *  `only`: the source chat ids to bring in; without it, every chat in the file. `memories`: the saved-memory entries to bring in; without it, none. */
+  importExport(request: ImportRequest): Promise<ImportReceipt>;
+  /** Take one import back out; chats changed since stay. */
+  undoImport(batchId: string): Promise<ImportUndoResult>;
+  /** Every import whose chats or notes are still here, newest first. */
+  importBatches(): Promise<ImportBatch[]>;
   /** All local chat JSON and command-log bytes; count is archived chats only. Symlinks are not followed. */
   getHistoryUsage(): Promise<{ bytes: number; count: number }>;
   /** Delete archived chats in the selected updatedAt range; returns how many were removed. */
