@@ -404,7 +404,7 @@ impl ModelDownloads {
     /// revision; sha256 and exact size are verified before the file is accepted.
     /// Returns `{ ok, message }`.
     async fn download_run_option(&self, combo_id: &str) -> Value {
-        use nekko_engine::run_options::{COMBOS, DSPINE_SAFETENSORS_SHA256, DSPINE_SAFETENSORS_BYTES};
+        use nekko_engine::run_options::{COMBOS, DSPINE_SAFETENSORS_BYTES, DSPINE_SAFETENSORS_SHA256};
 
         let Some(combo) = COMBOS.iter().find(|c| c.id == combo_id) else {
             return acquire::refusal("Unknown run option.");
@@ -498,10 +498,8 @@ impl ModelDownloads {
                             }
                             // Verify model.safetensors by LFS sha256 and exact size.
                             if main_file.ends_with("model.safetensors") {
-                                main_req.verify = Some(pinned_verify(
-                                    DSPINE_SAFETENSORS_SHA256,
-                                    DSPINE_SAFETENSORS_BYTES,
-                                ));
+                                main_req.verify =
+                                    Some(pinned_verify(DSPINE_SAFETENSORS_SHA256, DSPINE_SAFETENSORS_BYTES));
                             }
                             self.queue.start(main_req);
                             // Pin sidecar file URLs (config.json, plain git blob; no sha256 verify).
@@ -564,18 +562,13 @@ pub fn sweep_stale_parts(dir: &std::path::Path, now: std::time::SystemTime) -> u
 fn pinned_verify(sha: &'static str, size_bytes: u64) -> nekko_engine::download::Verify {
     std::sync::Arc::new(move |path: String| {
         Box::pin(async move {
-            if let Ok(meta) = std::fs::metadata(&path) {
-                if meta.len() != size_bytes {
-                    return Some(format!(
-                        "Size mismatch: expected {size_bytes} B, got {} B.",
-                        meta.len()
-                    ));
-                }
+            if let Ok(meta) = std::fs::metadata(&path)
+                && meta.len() != size_bytes
+            {
+                return Some(format!("Size mismatch: expected {size_bytes} B, got {} B.", meta.len()));
             }
-            let hash = tokio::task::spawn_blocking(move || nekko_engine::install::sha256_file(&path))
-                .await
-                .ok()
-                .flatten();
+            let hash =
+                tokio::task::spawn_blocking(move || nekko_engine::install::sha256_file(&path)).await.ok().flatten();
             (hash.as_deref() != Some(sha))
                 .then(|| format!("Checksum does not match the pinned value (expected sha256 {}).", &sha[..8]))
         }) as nekko_engine::BoxFuture<Option<String>>
@@ -605,17 +598,14 @@ mod stale_parts_tests {
 #[cfg(test)]
 mod run_option_verify_tests {
     use super::*;
-    use nekko_engine::run_options::{COMBOS, DSPINE_SAFETENSORS_SHA256, DSPINE_SAFETENSORS_BYTES};
+    use nekko_engine::run_options::{COMBOS, DSPINE_SAFETENSORS_BYTES, DSPINE_SAFETENSORS_SHA256};
 
     /// Every runnable combo that has a single-file asset carries a non-empty revision,
     /// a sha256 and an exact size. These are the values the verify closures check.
     #[test]
     fn all_runnable_single_file_assets_have_pinned_revision_sha256_and_size() {
         for combo in COMBOS.iter().filter(|c| c.runnable) {
-            for (role, asset) in [("base", &combo.base)]
-                .into_iter()
-                .chain(combo.extra.as_ref().map(|e| ("extra", e)))
-            {
+            for (role, asset) in [("base", &combo.base)].into_iter().chain(combo.extra.as_ref().map(|e| ("extra", e))) {
                 if asset.file.is_some() {
                     // Single-file asset: must be pinned.
                     assert!(
@@ -623,16 +613,8 @@ mod run_option_verify_tests {
                         "{} {role}: revision must be set for a single-file asset",
                         combo.id
                     );
-                    assert!(
-                        asset.sha256.is_some(),
-                        "{} {role}: sha256 must be set for a single-file asset",
-                        combo.id
-                    );
-                    assert!(
-                        asset.size_bytes > 0,
-                        "{} {role}: size_bytes must be > 0",
-                        combo.id
-                    );
+                    assert!(asset.sha256.is_some(), "{} {role}: sha256 must be set for a single-file asset", combo.id);
+                    assert!(asset.size_bytes > 0, "{} {role}: size_bytes must be > 0", combo.id);
                 }
             }
         }
@@ -645,12 +627,9 @@ mod run_option_verify_tests {
         let dspine = COMBOS.iter().find(|c| c.id == "qwen3.8-27b/flyx/dspine").unwrap();
         let extra = dspine.extra.as_ref().unwrap();
         assert!(extra.file.is_none(), "DSpine is a folder download (file must be None)");
-        assert!(
-            !extra.revision.is_empty(),
-            "DSpine folder asset must have a pinned revision"
-        );
+        assert!(!extra.revision.is_empty(), "DSpine folder asset must have a pinned revision");
         assert!(!DSPINE_SAFETENSORS_SHA256.is_empty(), "DSPINE_SAFETENSORS_SHA256 must be set");
-        assert!(DSPINE_SAFETENSORS_BYTES > 0, "DSPINE_SAFETENSORS_BYTES must be > 0");
+        const { assert!(DSPINE_SAFETENSORS_BYTES > 0, "DSPINE_SAFETENSORS_BYTES must be > 0") };
     }
 
     /// `pinned_verify` accepts a file with the right sha256 and size.
