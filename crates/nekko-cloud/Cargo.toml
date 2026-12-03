@@ -18,6 +18,7 @@ nekko-net = { path = "../nekko-net" }
 nekko-store = { path = "../nekko-store" }
 nekko-sync = { path = "../nekko-sync" }
 nekko-vault = { path = "../nekko-vault" }
+png = "0.18"
 # native-tls: Nekko Cloud and Supabase are HTTPS. It is the TLS stack reqwest already uses here.
 reqwest = { workspace = true, features = ["native-tls"] }
 serde.workspace = true

@@ -27,6 +27,9 @@ describe('local draft picker', () => {
     expect(dflash2DraftName(ggufHead)).toBe('Qwen3.8-27B-DFlash2');
     expect(pick({ ...gguf, name: 'Qwen3.8 27B' }, ggufHead)).toEqual(['local-head']);
     expect(pick(gguf, { ...ggufHead, format: undefined })).toEqual(['local-head']);
+    // LM Studio's conversion keeps the MTP layer as a 65th block and names itself Qwen_Qwen3.8 27B.
+    expect(pick({ ...gguf, name: 'Qwen_Qwen3.8 27B', layers: 65, mtpLayers: 1 }, ggufHead)).toEqual(['local-head']);
+    expect(pick({ ...gguf, name: 'Qwen_Qwen3.8 27B', layers: 65 }, ggufHead)).toEqual([]);
   });
 
   it.each(['Qwen3.8-27B GSQ-RCO', 'Qwen3.8-27B-abliterated', 'Huihui Qwen3.8-27B', 'Qwen3.5-27B', 'Qwen3.8-32B'])(

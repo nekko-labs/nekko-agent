@@ -167,15 +167,26 @@ final class ThemePresetTests: XCTestCase {
         XCTAssertTrue(ThemePreset.find("autumn")!.isSpooky)
     }
 
-    func testTheSpookyIconOnlyShowsInOctober() {
+    func testSeasonalIconsOnlyShowOnTheirThemeInTheirSeason() {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "UTC")!
-        func day(_ m: Int, _ d: Int) -> Date { cal.date(from: DateComponents(year: 2026, month: m, day: d, hour: 12))! }
-        XCTAssertTrue(SpookyIcon.inSeason(day(10, 1), calendar: cal))
-        XCTAssertTrue(SpookyIcon.inSeason(day(10, 31), calendar: cal))
-        XCTAssertFalse(SpookyIcon.inSeason(day(11, 1), calendar: cal))
-        XCTAssertFalse(SpookyIcon.inSeason(day(9, 30), calendar: cal))
-        XCTAssertNil(SpookyIcon.wanted(spooky: false, on: day(10, 15)))
+        func day(_ m: Int, _ d: Int, _ y: Int = 2026) -> Date { cal.date(from: DateComponents(year: y, month: m, day: d, hour: 12))! }
+        func icon(_ preset: String?, _ date: Date) -> String? { SeasonalIcon.wanted(preset: preset, on: date, calendar: cal) }
+        // Spooky: October only.
+        XCTAssertEqual(icon("autumn", day(10, 1)), "AppIcon-Spooky")
+        XCTAssertEqual(icon("autumn", day(10, 31)), "AppIcon-Spooky")
+        XCTAssertNil(icon("autumn", day(11, 1)))
+        XCTAssertNil(icon("autumn", day(9, 30)))
+        // Winter (#2411): December through February.
+        XCTAssertEqual(icon("winter", day(12, 1)), "AppIcon-Winter")
+        XCTAssertEqual(icon("winter", day(1, 15, 2027)), "AppIcon-Winter")
+        XCTAssertEqual(icon("winter", day(2, 28, 2027)), "AppIcon-Winter")
+        XCTAssertNil(icon("winter", day(11, 30)))
+        XCTAssertNil(icon("winter", day(3, 1, 2027)))
+        // Any other theme keeps the usual icon.
+        XCTAssertNil(icon("nebula", day(10, 15)))
+        XCTAssertNil(icon("nebula", day(12, 15)))
+        XCTAssertNil(icon(nil, day(12, 15)))
     }
 }
 

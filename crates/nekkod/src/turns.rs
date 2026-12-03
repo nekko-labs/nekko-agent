@@ -1085,6 +1085,11 @@ impl Turns {
         if !nekko_store::valid_id(&session_id) {
             return Err("Session not found.".into());
         }
+        // Every turn starts here, whatever asked for it: an imported chat is history from another
+        // provider (#2259) and its transcript is never sent to a model.
+        if store.is_imported(&session_id) {
+            return Err(nekko_store::IMPORTED_READ_ONLY.into());
+        }
         self.connectivity.forget(&session_id);
         let claude_code = spec.pointer("/facts/provider/kind").and_then(Value::as_str) == Some("claude-code");
         let (tx, rx) = mpsc::unbounded_channel();

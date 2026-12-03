@@ -56,6 +56,8 @@ Thank you to everyone who built and maintains these.
 | Transformers and Accelerate | What AirLLM loads models with, installed with it. | resolved at install | Apache-2.0 | - | [huggingface/transformers](https://github.com/huggingface/transformers) |
 | bitsandbytes | AirLLM's 4-bit and 8-bit compression on NVIDIA cards, installed with it. | resolved at install | MIT | - | [bitsandbytes-foundation/bitsandbytes](https://github.com/bitsandbytes-foundation/bitsandbytes) |
 | Laya decision models | Quick on-device decisions, converted to ONNX by Nekko Labs | decision-models-v1 | Apache-2.0 | scripts/decision-models/LICENSE | [convaiinnovations](https://huggingface.co/convaiinnovations) |
+| Qwen3.8-27B-DFlash2 (GGUF, z-lab) | The DFlash2 speculative-decoding head for stock Qwen3.8-27B on CUDA; downloaded automatically when the base model is in the library. 1.14 GB. | Q4_K_M (SHA-256 1a25c56858e1ebe93f2718ac1d49d1151f9323325c1bbfd6209370f4db131ebd) | Apache-2.0 | - | [z-lab/Qwen3.8-27B-DFlash2-GGUF](https://huggingface.co/z-lab/Qwen3.8-27B-DFlash2-GGUF) |
+| Qwen3.8-27B-DSpine-b16 (tencent) | The DSpine speculative-decoding drafter for Qwen3.8-27B on flyx; folder download, ~3.8 GB. | b16 | Apache-2.0 | - | [tencent/Qwen3.8-27B-DSpine-b16](https://huggingface.co/tencent/Qwen3.8-27B-DSpine-b16) |
 
 ## GitHub contributor profile avatars
 

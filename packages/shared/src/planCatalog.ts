@@ -30,38 +30,6 @@ export interface CatalogRow extends Record<CatalogPlanId, CatalogValue> {
 
 export interface CatalogGroup { name: string; rows: CatalogRow[] }
 
-/**
- * A discount link's offer (#3935). percent: that much off for `months` months
- * (a Stripe coupon, created by scripts/stripe-setup.mjs); trial: `trialDays`
- * free days in place of the standard trial.
- */
-export type CatalogOffer = {
-  /** The path of nekkoagent.com/go/<code>: lowercase letters, digits and hyphens. */
-  code: string;
-  /** An inactive offer is listed but not honoured: links and checkout fall back to the standard price. */
-  active: boolean;
-  title: string;
-  detail: string;
-  /** Who it is for; for Philip's review, never shown to customers. */
-  audience: string;
-  /** ISO date after which the offer is no longer honoured, or null. */
-  expires: string | null;
-} & ({ kind: 'percent'; percentOff: number; months: number } | { kind: 'trial'; trialDays: number });
+export interface PlanCatalog { plans: CatalogPlan[]; groups: CatalogGroup[] }
 
-export interface CatalogBilling {
-  /** The legal seller shown on invoices. */
-  entity: string;
-  currency: string;
-  pro: { monthlyCents: number; yearlyCents: number; trialDays: number };
-  linkBase: string;
-  referral: { enabled: boolean; prefix: string; referredTrialDays: number; referrerCreditMonths: number; capPerYear: number };
-  offers: CatalogOffer[];
-}
-
-export interface PlanCatalog { plans: CatalogPlan[]; groups: CatalogGroup[]; billing: CatalogBilling }
-
-export const PLAN_CATALOG: PlanCatalog = {
-  plans: catalog.plans as CatalogPlan[],
-  groups: catalog.groups as CatalogGroup[],
-  billing: catalog.billing as CatalogBilling,
-};
+export const PLAN_CATALOG: PlanCatalog = { plans: catalog.plans as CatalogPlan[], groups: catalog.groups as CatalogGroup[] };

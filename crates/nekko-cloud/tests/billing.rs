@@ -26,6 +26,8 @@ async fn stub() -> (String, Arc<Mutex<Vec<String>>>) {
                 "/v1/sync/state" => json!({ "devices": [] }),
                 "/v1/billing/checkout" => json!({ "url": "https://checkout.stripe.com/c/1" }),
                 "/v1/billing/portal" => json!({ "url": "https://billing.stripe.com/p/1" }),
+                "/v1/referrals/me" => json!({ "eligible": true, "code": "r-abcd2345", "link": "https://nekkoagent.com/go/r-abcd2345" }),
+                "/v1/referrals/attribution" => json!({ "result": "attributed" }),
                 _ => json!({ "features": { "billing": "team" } }),
             };
             axum::response::Response::builder()
@@ -80,6 +82,37 @@ async fn billing_channels_call_the_billing_routes() {
     assert_eq!(
         seen.lock().unwrap().as_slice(),
         [r#"POST /v1/billing/checkout {"plan":"pro"}"#, "POST /v1/billing/portal "]
+    );
+}
+
+#[tokio::test]
+async fn referral_channels_call_the_referral_routes() {
+    let (url, seen) = stub().await;
+    let dir = tempfile::tempdir().unwrap();
+    let cloud = signed_in(dir.path(), url);
+    let mine = cloud.route("cloud:referral", &[]).await.unwrap();
+    assert_eq!(mine["link"], "https://nekkoagent.com/go/r-abcd2345");
+    let out = cloud.route("cloud:referralAttribute", &[json!("r-abcd2345")]).await.unwrap();
+    assert_eq!(out["result"], "attributed");
+    assert_eq!(
+        seen.lock().unwrap().as_slice(),
+        ["GET /v1/referrals/me ", r#"PUT /v1/referrals/attribution {"code":"r-abcd2345"}"#]
+    );
+}
+
+#[tokio::test]
+async fn checkout_carries_an_offer_code_and_interval_only_when_given() {
+    let (url, seen) = stub().await;
+    let dir = tempfile::tempdir().unwrap();
+    let cloud = signed_in(dir.path(), url);
+    cloud.route("cloud:billingCheckout", &[json!("pro"), json!("card"), json!("year")]).await.unwrap();
+    cloud.route("cloud:billingCheckout", &[json!("pro"), json!(null), json!(null)]).await.unwrap();
+    assert_eq!(
+        seen.lock().unwrap().as_slice(),
+        [
+            r#"POST /v1/billing/checkout {"plan":"pro","code":"card","interval":"year"}"#,
+            r#"POST /v1/billing/checkout {"plan":"pro"}"#
+        ]
     );
 }
 
