@@ -39,7 +39,7 @@ import { dropAtY, dropSpace, type CardSlot, type DropAt } from './cardDragPrevie
 import { AgentPanelViewMenu } from '../components/AgentPanelViewMenu.js';
 import { refreshAgentData } from './refreshAgentData.js';
 import { AGENT_DRAG_TYPE, endAgentDrag, isAgentDrag, startAgentDrag, useAgentDrag } from '../agentDrag.js';
-import { assignChatGroupPlan, buildChatGroupIndex, chatGroupColorValue, chatGroupLabel, clusterByChatGroup, createChatGroup, deleteChatGroupPlan, emptyChatGroups, pageChatGroupClusters, renameChatGroupPlan, saveChatGroups, type ChatGroup, type ChatGroupCluster, type ChatGroupColor } from './chatGroups.js';
+import { assignChatGroupPlan, buildChatGroupIndex, chatGroupColorValue, chatGroupLabel, chatGroupSequence, clusterByChatGroup, createChatGroup, deleteChatGroupPlan, emptyChatGroups, moveChatGroup, pageChatGroupClusters, readChatGroupOrder, renameChatGroupPlan, saveChatGroupOrder, saveChatGroups, sortByChatGroupOrder, type ChatGroup, type ChatGroupCluster, type ChatGroupColor } from './chatGroups.js';
 import { freshSessionPrs, prefetchSessionPrs } from './prefetchSessionPrs.js';
 import { isLiveState, onLiveStateTick } from '../liveStateTicker.js';
 import { CARD_ATTR, flyMovedCards, measureCards, type CardSpot } from './agentCardMotion.js';
@@ -597,6 +597,12 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   // Manual order outside project grouping (and in the Terminals and media lists).
   const [panelOrder, setPanelOrderState] = useState<string[]>(readPanelOrder);
   const setPanelOrder = (next: string[]) => { setPanelOrderState(next); savePanelOrder(next); };
+  // The chat groups' own order: always manual, whatever the sort (see chatGroupSequence).
+  const [chatGroupOrder, setChatGroupOrderState] = useState<string[]>(readChatGroupOrder);
+  const setChatGroupOrder = (next: string[]) => { setChatGroupOrderState(next); saveChatGroupOrder(next); };
+  /** The chat group whose heading is being dragged, and where it would land. */
+  const [groupDrag, setGroupDrag] = useState<string | null>(null);
+  const [groupDropAt, setGroupDropAt] = useState<{ key: string; side: DropSide } | null>(null);
   const [mobileNav, setMobileNav] = useState(false);
   const archiveDestinationRef = useRef<HTMLButtonElement>(null);
   // Reveal the existing destination without expanding archived chats or taking focus.
@@ -895,7 +901,47 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   const chatIndex = useMemo(() => buildChatGroupIndex(sessions, definedGroups), [sessions, definedGroups]);
   /** What a card or archived row shows for a chat's group: the dot's colour and its accessible name. */
   const dotLabel = (g: ChatGroup) => (g.name ? `Group: ${g.name}` : chatGroupLabel(g));
-  const emptyGroups = shows === 'agents' ? emptyChatGroups(definedGroups, sessions) : [];
+  const groupSeq = chatGroupSequence(chatGroupOrder, chatIndex.groups);
+  const emptyGroups = shows === 'agents' ? sortByChatGroupOrder(emptyChatGroups(definedGroups, sessions), (g) => g.key, groupSeq) : [];
+  /**
+   * Dragging a chat group's heading moves the group among the others. The drag is
+   * the panel's own (no agent payload), so the chat drops around it ignore it.
+   */
+  const endGroupDrag = () => { setGroupDrag(null); setGroupDropAt(null); };
+  const groupReorder = (group: ChatGroup) => ({
+    handle: {
+      draggable: true,
+      title: 'Drag to move this group · right-click to edit',
+      onDragStart: (e: React.DragEvent) => {
+        e.stopPropagation();
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', group.key);
+        setGroupDrag(group.key);
+      },
+      onDragEnd: endGroupDrag,
+    },
+    target: groupDrag === null ? null : {
+      onDragOver: (e: React.DragEvent<HTMLElement>) => {
+        e.preventDefault();
+        claimDragOver(e);
+        e.dataTransfer.dropEffect = 'move';
+        const r = e.currentTarget.getBoundingClientRect();
+        const side: DropSide = e.clientY < r.top + r.height / 2 ? 'before' : 'after';
+        const at = group.key === groupDrag ? null : { key: group.key, side };
+        if (groupDropAt?.key !== at?.key || groupDropAt?.side !== at?.side) setGroupDropAt(at);
+      },
+      onDragLeave: (e: React.DragEvent<HTMLElement>) => { if (leftGroup(e.currentTarget, e.relatedTarget) && groupDropAt?.key === group.key) setGroupDropAt(null); },
+      onDrop: (e: React.DragEvent) => {
+        e.preventDefault(); e.stopPropagation();
+        if (groupDrag && groupDropAt?.key === group.key) setChatGroupOrder(moveChatGroup(groupSeq, groupDrag, group.key, groupDropAt.side));
+        endGroupDrag();
+      },
+    },
+    carried: groupDrag === group.key,
+    lineBefore: groupDropAt?.key === group.key && groupDropAt.side === 'before',
+    lineAfter: groupDropAt?.key === group.key && groupDropAt.side === 'after',
+  });
+  const groupDropLine = (show: boolean) => show && <div aria-hidden data-chat-group-drop-line className="mx-1 my-0.5 h-0.5 rounded-full" style={{ background: 'var(--accent)' }} />;
   const clusterCards = view.clusterChatGroups;
   // A card inside its group's box needs no dot: the coloured border already says
   // which group it is in. Every grouped chat sits in a box whenever clustering is
@@ -904,7 +950,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   const archivedGroupProps = (raw: string | null | undefined) => { const g = view.clusterChatGroups ? null : chatIndex.resolve(raw); return g ? { groupColor: groupColorOf(g), groupLabel: dotLabel(g) } : {}; };
   const ungrouped = <T,>(items: T[]): Array<ChatGroupCluster<T>> => [{ key: null, group: null, items, total: items.length }];
   const itemClusters = (g: PanelGroup) => pageChatGroupClusters(
-    clusterCards ? clusterByChatGroup(g.items, (e) => e.s?.chatGroup, chatIndex.resolve) : ungrouped(g.items),
+    clusterCards ? clusterByChatGroup(g.items, (e) => e.s?.chatGroup, chatIndex.resolve, groupSeq) : ungrouped(g.items),
     expandedGroups.has(g.key), holdsSelection);
   const visibleItems = (g: PanelGroup) => itemClusters(g).flatMap((c) => c.items);
   const clusterKeyOf = (groupKey: string, kind: 'a' | 'x', key: string) => `${groupKey}\u0000${kind}\u0000${key}`;
@@ -915,7 +961,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
     const open = g.archived.some((s) => s.id === selectedId);
     const keepId = open ? selectedId : showTips ? archiveTipSessionId : null;
     return pageChatGroupClusters(
-      view.clusterChatGroups ? clusterByChatGroup(g.archived, (s) => s.chatGroup, chatIndex.resolve) : ungrouped(g.archived),
+      view.clusterChatGroups ? clusterByChatGroup(g.archived, (s) => s.chatGroup, chatIndex.resolve, groupSeq) : ungrouped(g.archived),
       expandedArchived.has(g.key), (s) => s.id === keepId);
   };
   const toggleCluster = (key: string) =>
@@ -930,12 +976,22 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
       // A card carried into order passes through the box to its panel group, which
       // places it by the pointer (inside the box, it joins the box's group).
       const drop = kind === 'a' && reordersIn(groupKey) ? { active: false } : chatGroupDrop(group);
+      // While a group's heading is carried, the boxes take it instead of chats.
+      const move = groupReorder(group);
+      const handlers = move.target ?? {
+        onDragOver: 'onDragOver' in drop ? drop.onDragOver : undefined,
+        onDragLeave: 'onDragLeave' in drop ? drop.onDragLeave : undefined,
+        onDrop: 'onDrop' in drop ? drop.onDrop : undefined,
+      };
       return (
-        <div key={c.key} data-chat-group-cluster={group.name ?? chatGroupLabel(group)} data-chat-group-id={group.id ?? undefined} className={`rounded-lg p-1 ${drop.active ? 'bg-accent-soft ring-2 ring-accent/60' : ''}`}
+        <React.Fragment key={c.key}>
+        {groupDropLine(move.lineBefore)}
+        <div data-chat-group-cluster={group.name ?? chatGroupLabel(group)} data-chat-group-id={group.id ?? undefined} className={`rounded-lg p-1 ${drop.active ? 'bg-accent-soft ring-2 ring-accent/60' : ''} ${move.carried ? 'opacity-50' : ''}`}
           style={groupBorder(groupColorOf(group))}
-          onDragOver={'onDragOver' in drop ? drop.onDragOver : undefined} onDragLeave={'onDragLeave' in drop ? drop.onDragLeave : undefined} onDrop={'onDrop' in drop ? drop.onDrop : undefined}>
+          {...handlers}>
           <button
             type="button"
+            {...move.handle}
             onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setGroupMenu({ x: e.clientX, y: e.clientY, group }); }}
             className="flex w-full items-center gap-1 rounded-md px-2 py-1 text-left text-2xs font-medium text-ink-faint hover:bg-surface-2 hover:text-ink"
             aria-expanded={!closed}
@@ -956,6 +1012,8 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
             <div className="min-h-0 space-y-1 overflow-hidden">{c.items.map(renderRow)}</div>
           </div>
         </div>
+        {groupDropLine(move.lineAfter)}
+        </React.Fragment>
       );
     });
   /** Whether a group's archived rows are on show: the Archived group is its own fold, others fold under Show archived. */
@@ -1085,7 +1143,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
 
   /** A group's cards in the order they show: inside their chat-group boxes when clustered. */
   const shownSequence = (g: PanelGroup) =>
-    clusterCards ? clusterByChatGroup(g.items, (e) => e.s?.chatGroup, chatIndex.resolve).flatMap((c) => c.items) : g.items;
+    clusterCards ? clusterByChatGroup(g.items, (e) => e.s?.chatGroup, chatIndex.resolve, groupSeq).flatMap((c) => c.items) : g.items;
 
   /**
    * Grouped by project, a card dropped beside another (or at the end, when there is
@@ -1304,17 +1362,19 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
         {shows === 'files' && <SidebarFileBrowser folders={localFolders} openFiles={openFiles} activeFile={activeFile} onOpenFile={openFile} />}
         {emptyGroups.map((group) => {
           const drop = chatGroupDrop(group);
+          const move = groupReorder(group);
           const name = group.name;
           return (
+            <React.Fragment key={'empty:' + group.key}>
+            {groupDropLine(move.lineBefore)}
             <div
-              key={'empty:' + group.key}
               data-chat-group-empty={name ?? chatGroupLabel(group)}
-              className={`mb-1 rounded-lg p-1 ${drop.active ? 'bg-accent-soft ring-2 ring-accent/60' : ''}`}
+              className={`mb-1 rounded-lg p-1 ${drop.active ? 'bg-accent-soft ring-2 ring-accent/60' : ''} ${move.carried ? 'opacity-50' : ''}`}
               style={groupBorder(groupColorOf(group))}
-              onDragOver={drop.onDragOver} onDragLeave={drop.onDragLeave} onDrop={drop.onDrop}
+              {...(move.target ?? { onDragOver: drop.onDragOver, onDragLeave: drop.onDragLeave, onDrop: drop.onDrop })}
               onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setGroupMenu({ x: e.clientX, y: e.clientY, group }); }}
             >
-              <div className="flex w-full items-center gap-1 px-2 py-1 text-2xs font-medium text-ink-faint">
+              <div className="flex w-full items-center gap-1 px-2 py-1 text-2xs font-medium text-ink-faint" {...move.handle}>
                 <span className="h-2.5 w-2.5 shrink-0" aria-hidden />
                 {name
                   ? <span className="min-w-0 truncate" style={{ color: groupColorOf(group) }} title={name} dir="auto">{name}</span>
@@ -1322,6 +1382,8 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
                 <span className="ms-auto shrink-0 font-normal">Drag chats here</span>
               </div>
             </div>
+            {groupDropLine(move.lineAfter)}
+            </React.Fragment>
           );
         })}
         {shownGroups.map((b) => {
