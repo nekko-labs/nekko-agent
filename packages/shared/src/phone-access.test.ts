@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { IpcChannels } from './ipc.js';
 import {
+  COMPUTER_ACCESS,
   PHONE_UPLOAD,
   PHONE_AGENT_CHANNELS,
   PHONE_MAX_FRAME_BYTES,
@@ -125,6 +126,51 @@ describe('saved folders from a phone', () => {
       expect(dispatch).not.toHaveBeenCalled();
     });
   }
+});
+
+describe('repositories from a phone (decision 0136)', () => {
+  const repo = { provider: 'github', id: '1', fullName: 'acme/app', cloneUrl: 'https://github.com/acme/app.git', webUrl: 'https://github.com/acme/app', defaultBranch: 'main', private: true, description: 'App', updatedAt: '2026-12-01T00:00:00Z' };
+
+  it('lists the account\'s repositories as a read, with an optional bounded search', async () => {
+    expect(phoneChannelAllowed('repos:list')).toBe(true);
+    expect(phoneChannelClass('repos:list')).toBe('read');
+    const dispatch = vi.fn(() => ({ repos: [repo], providers: [{ kind: 'github' }] }));
+    await callFromPhone(dispatch, 'repos:list', []);
+    await callFromPhone(dispatch, 'repos:list', ['app']);
+    expect(dispatch).toHaveBeenLastCalledWith('repos:list', ['app']);
+    expect(code(() => screenPhoneCall('repos:list', [1]))).toBe('value-invalid');
+    expect(code(() => screenPhoneCall('repos:list', ['x'.repeat(201)]))).toBe('value-invalid');
+    expect(code(() => screenPhoneCall('repos:list', ['a\0b']))).toBe('value-invalid');
+    expect(code(() => screenPhoneCall('repos:list', ['a', 'b']))).toBe('option-denied');
+  });
+
+  it('clones only a repository shaped like repos:list returns it, behind a signed change', async () => {
+    expect(phoneChannelAllowed('repos:clone')).toBe(true);
+    expect(phoneChannelClass('repos:clone')).toBe('change');
+    expect(() => screenPhoneCall('repos:clone', [repo])).not.toThrow();
+    expect(() => screenPhoneCall('repos:clone', [repo, { sessionId: 's1' }])).not.toThrow();
+    expect(() => screenPhoneCall('repos:clone', [{ provider: 'gitlab', fullName: 'group/sub/app', cloneUrl: 'https://gitlab.com/group/sub/app.git' }])).not.toThrow();
+    const bad: [unknown[], string][] = [
+      [[], 'value-invalid'],
+      [[null], 'value-invalid'],
+      [[{ ...repo, provider: 'bitbucket' }], 'value-invalid'],
+      [[{ ...repo, fullName: 'app' }], 'value-invalid'],
+      [[{ ...repo, fullName: 'acme/../etc' }], 'value-invalid'],
+      [[{ ...repo, fullName: 'acme/my app' }], 'value-invalid'],
+      [[{ ...repo, cloneUrl: 'ssh://git@github.com/acme/app' }], 'value-invalid'],
+      [[{ ...repo, private: 'yes' }], 'value-invalid'],
+      [[{ ...repo, token: 'x' }], 'option-denied'],
+      [[repo, { sessionId: '' }], 'value-invalid'],
+      [[repo, { sessionId: 's1', path: '/tmp' }], 'option-denied'],
+      [[repo, {}, 'extra'], 'value-invalid'],
+    ];
+    for (const [args, expected] of bad) expect(code(() => screenPhoneCall('repos:clone', args)), JSON.stringify(args)).toBe(expected);
+  });
+
+  it('keeps cloning from paired computers refused, like adding a folder', () => {
+    expect(COMPUTER_ACCESS.refused).toContain('repos:clone');
+    expect(COMPUTER_ACCESS.refused).toContain('workspace:addByPath');
+  });
 });
 
 describe('settings from a phone', () => {

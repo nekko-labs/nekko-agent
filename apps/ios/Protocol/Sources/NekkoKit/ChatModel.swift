@@ -823,6 +823,51 @@ public final class ChatModel {
         await reload()
     }
 
+    // MARK: Environment: folders and repositories (#2415)
+
+    /// Adds a saved folder to this chat's supporting folders (the primary stays; a phone cannot
+    /// change it). Does nothing when the chat already has it.
+    private func include(folderId id: String) async throws {
+        guard let s = session else { throw RelayError("This chat isn’t loaded yet.") }
+        guard let ids = ChatEnvironment.supporting(adding: id, primary: s.workspaceId, supporting: s.supportingWorkspaceIds) else { return }
+        _ = try await store.call(change: Channels.sessionSetSupportingWorkspaces, [.string(sessionId), .array(ids.map(JSONValue.string))])
+        await reload()
+    }
+
+    private func requireOwnComputer() throws {
+        guard store.activeId == computerId else { throw RelayError("This chat belongs to another computer.") }
+        guard store.conn == .online else { throw RelayError("Connect to the computer to change this chat’s folders.") }
+    }
+
+    /// An `addFolder` option: saves the folder at `path` and adds it to this chat. Returns the note
+    /// for the answer, or "" when there is nothing to add (the chat has it, or it is a managed checkout).
+    public func addFolder(path: String) async throws -> String {
+        try requireOwnComputer()
+        if ChatEnvironment.isManagedCheckout(path) { return "" }
+        if let s = session, ChatEnvironment.isInChat(path: path, primary: s.workspaceId, supporting: s.supportingWorkspaceIds, folders: store.workspaces) { return "" }
+        guard let folder = try await store.addWorkspaceFolder(path: path) else {
+            throw RelayError("Couldn’t add \(path): the computer doesn’t list it as a folder.")
+        }
+        try await include(folderId: folder.id)
+        return ChatEnvironment.note(folder: folder.name, at: folder.path ?? path)
+    }
+
+    /// Clones (or reuses) a repository on the computer and adds it to this chat. Returns the note for
+    /// the answer. Throws `RepoFolderNeeded` when no repositories folder is chosen on the computer.
+    public func addRepository(_ repo: RemoteRepo) async throws -> String {
+        try requireOwnComputer()
+        switch try await store.cloneRepo(repo, sessionId: sessionId) {
+        case .needsFolder(let suggested):
+            throw RepoFolderNeeded(suggested: suggested)
+        case .sandbox:
+            await reload()
+            return ChatEnvironment.note(repository: repo.fullName, at: RepoText.sandboxPlace)
+        case .cloned(_, let folderId, let path, _):
+            if let folderId { try await include(folderId: folderId) }
+            return ChatEnvironment.note(repository: repo.fullName, at: path)
+        }
+    }
+
     public func answer(_ answers: [AskAnswer]) async throws {
         flushDeltas()
         guard store.activeId == computerId else { throw RelayError("This chat belongs to another computer.") }
