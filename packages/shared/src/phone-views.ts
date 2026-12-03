@@ -320,6 +320,21 @@ export function phoneContextView(bundle: unknown): Obj | null {
   return out;
 }
 
+/** Suggested follow-ups a phone receives: at most this many, each cut to `textChars`. */
+export const PHONE_SUGGESTION_OPTIONS = 4;
+
+/**
+ * `chat:suggest`: the model's likely next message (the composer's placeholder)
+ * and its follow-up choices, as plain text only. Anything else in the reply,
+ * or a reply that is not an object, shows nothing.
+ */
+export function phoneSuggestionsView(reply: unknown): Obj | null {
+  if (!isObj(reply)) return null;
+  const text = (v: unknown): string | null => (typeof v === 'string' && v.trim() !== '' ? cut(v, PHONE_VIEWS.textChars) : null);
+  const options = (Array.isArray(reply.options) ? reply.options : []).map(text).filter((s): s is string => s !== null);
+  return { next: text(reply.next), options: options.slice(0, PHONE_SUGGESTION_OPTIONS) };
+}
+
 /**
  * The computer's limits key for a provider a phone names by id (the phone
  * never sees keys or token references), or null when it has no limits to read.

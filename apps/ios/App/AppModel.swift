@@ -74,6 +74,15 @@ final class AppModel {
     var sharedText: String?
     /// `nekko-agent://new` (the Control Center control): open New chat once.
     var newChatRequested = false
+    /// What the requested New chat starts as (a photo or video chat from a chat's + menu); nil is an agent.
+    /// Taken by New chat when it opens, like `newChatRequested`.
+    var newChatKind: NewChatKind?
+
+    /// Open New chat once, as `kind`.
+    func requestNewChat(_ kind: NewChatKind = .agent) {
+        newChatKind = kind == .agent ? nil : kind
+        newChatRequested = true
+    }
     /// "Nekko, open settings" from a chat's dictation: show Settings once.
     var openSettings = false
     /// A tap on the banner's *Pair again* when the pairing key no longer

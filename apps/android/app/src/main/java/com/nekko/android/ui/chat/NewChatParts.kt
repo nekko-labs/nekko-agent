@@ -346,3 +346,41 @@ private fun CloseGlyph(label: String, onClick: () -> Unit, modifier: Modifier = 
         Icon(Icons.Outlined.Close, contentDescription = label, tint = Nekko.palette.inkSoft, modifier = Modifier.size(16.dp))
     }
 }
+
+private val GREETING_QUESTIONS = intArrayOf(
+    R.string.newchat_q_work_on, R.string.newchat_q_make, R.string.newchat_q_figure_out, R.string.newchat_q_mind,
+    R.string.newchat_q_fresh_eyes, R.string.newchat_q_explore, R.string.newchat_q_simpler, R.string.newchat_q_idea,
+    R.string.newchat_q_start, R.string.newchat_q_hand,
+)
+
+/**
+ * The desktop's clean-start greeting (CleanStartGreeting.tsx, the iPhone's `NewChatGreeting`):
+ * Nekko beside a question that turns every 8 s. It holds still while there's a draft
+ * ([paused]) or with animations off.
+ */
+@Composable
+fun NewChatGreeting(paused: Boolean, modifier: Modifier = Modifier) {
+    val p = Nekko.palette
+    val still = paused || com.nekko.android.ui.simple.rememberReduceMotion()
+    var index by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
+    LaunchedEffect(still) {
+        while (!still) {
+            delay(8_000)
+            index = (index + 1) % GREETING_QUESTIONS.size
+        }
+    }
+    Row(
+        modifier.fillMaxWidth().padding(start = 4.dp, top = 28.dp, bottom = 20.dp).testTag("newChat.greeting"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        PixelCat(Modifier.size(56.dp).clearAndSetSemantics {})
+        androidx.compose.animation.Crossfade(index, animationSpec = androidx.compose.animation.core.tween(600), label = "greeting") { i ->
+            Text(
+                stringResource(GREETING_QUESTIONS[i]),
+                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = p.ink,
+                modifier = Modifier.semantics { heading() },
+            )
+        }
+    }
+}

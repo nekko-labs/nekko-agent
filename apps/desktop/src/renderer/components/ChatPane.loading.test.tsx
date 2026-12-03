@@ -20,7 +20,7 @@ window.matchMedia ??= ((q: string) => ({ matches: false, media: q, addEventListe
 (SVGElement.prototype as unknown as Record<string, unknown>).setCurrentTime ??= () => {};
 Element.prototype.scrollTo ??= () => {};
 Element.prototype.scrollIntoView ??= () => {};
-// jsdom has no canvas: the skeleton's pixels have nothing to draw on.
+// jsdom has no canvas: canvas-drawn decoration has nothing to draw on.
 HTMLCanvasElement.prototype.getContext = (() => null) as never;
 
 const session = (): Session => ({

@@ -586,7 +586,7 @@ pub fn screen(channel: &str, args: &[Value]) -> Result<Screened, Denied> {
         "task:runNow" => id(0, "task id")?,
         "workflow:run" => id(0, "workflow id")?,
         "limits:get" => id(0, "provider id")?,
-        "context:preview" => id(0, "chat id")?,
+        "context:preview" | "chat:suggest" => id(0, "chat id")?,
         "model:load" | "model:unload" => {
             id(0, "provider id")?;
             id(1, "model id")?;
@@ -836,6 +836,7 @@ pub fn redact(channel: &str, result: Value) -> Value {
             view
         }
         "context:preview" => crate::phone_views::context(&result, &policy().views),
+        "chat:suggest" => crate::phone_views::suggestions(&result, &policy().views),
         "engine:settings" => pick(&result, &policy().model_server_view),
         "activity:state" => pick(&result, &policy().activity_view),
         "model:unload" => {
@@ -1042,6 +1043,7 @@ pub async fn call(run: &Dispatcher, channel: String, args: Value) -> Result<Valu
         "activity:state" => Vec::new(),
         // A chat's own context only: the phone never attaches a path.
         "context:preview" => vec![first.clone(), json!([])],
+        "chat:suggest" => vec![first.clone()],
         "model:unload" => vec![first.clone(), args[1].clone()],
         "session:fork" => match args.get(1) {
             None | Some(Value::Null) => vec![first.clone()],
@@ -3799,6 +3801,26 @@ mod tests {
             assert_eq!(calls, vec![json!(["context:preview", ["s1", []]])]);
             assert_eq!(
                 call_with(results, "context:preview", json!([""])).0.unwrap_err(),
+                denied("value-invalid", "chat id").to_string()
+            );
+        }
+
+        #[test]
+        fn suggests_a_next_message_as_text_only() {
+            assert!(has(&policy().read_channels, "chat:suggest"));
+            let reply = json!({ "chat:suggest": {
+                "next": "Run the tests", "options": ["Run the tests", "  ", 7, "Open the PR", "a", "b", "c"], "model": "secret",
+            }});
+            let (got, calls) = call_with(reply.clone(), "chat:suggest", json!(["s1", { "extra": true }]));
+            assert_eq!(
+                got.unwrap(),
+                json!({ "next": "Run the tests", "options": ["Run the tests", "Open the PR", "a", "b"] })
+            );
+            assert_eq!(calls, vec![json!(["chat:suggest", ["s1"]])]);
+            let (got, _) = call_with(json!({ "chat:suggest": { "next": "   " } }), "chat:suggest", json!(["s1"]));
+            assert_eq!(got.unwrap(), json!({ "next": null, "options": [] }));
+            assert_eq!(
+                call_with(reply, "chat:suggest", json!([""])).0.unwrap_err(),
                 denied("value-invalid", "chat id").to_string()
             );
         }
