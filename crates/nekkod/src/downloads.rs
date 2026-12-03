@@ -110,6 +110,11 @@ impl ModelDownloads {
         }
         let list = self.library.list().await?;
         let Some(model) = acquire::downloaded_model(&list, job) else { return Ok(()) };
+        // Stock Qwen3.8-27B on an NVIDIA engine drafts with DFlash2 by default:
+        // fetch the head with it.
+        if nekko_engine::drafters::stock_dflash2_target(&model) {
+            self.fetch_default_drafter(&list).await;
+        }
         // A picture model starts only with its text encoders and VAE: fetch
         // them now, wherever the download was started from, rather than at
         // the first prompt. Files already on disk are skipped.
@@ -135,6 +140,51 @@ impl ModelDownloads {
             self.library.save_preset(&id, preset).await?;
         }
         Ok(())
+    }
+
+    /// Queue the DFlash2 head when this library has a stock Qwen3.8-27B and
+    /// no head, on a CUDA engine. The file is checked against its published
+    /// SHA-256. Returns whether it was queued.
+    async fn fetch_default_drafter(&self, list: &[Value]) -> bool {
+        use nekko_engine::drafters;
+        // Reading the install records its backend.
+        let _ = self.library.host_state().await;
+        let backend = nekko_engine::capacity::engine_backend();
+        if !drafters::head_wanted(list, backend.as_deref()) {
+            return false;
+        }
+        let plan = drafters::head_download_plan(&self.library.models_dir());
+        if plan["ok"] != true || self.ours(plan["main"]["id"].as_str().unwrap_or_default()) {
+            return false;
+        }
+        let mut req = Request::from_value(&plan["main"]);
+        req.verify = Some(std::sync::Arc::new(|path: String| {
+            Box::pin(async move {
+                let hash = tokio::task::spawn_blocking(move || nekko_engine::install::sha256_file(&path))
+                    .await
+                    .ok()
+                    .flatten();
+                (hash.as_deref() != Some(drafters::DFLASH2_SHA256))
+                    .then(|| "The DFlash2 drafter does not match its published checksum.".to_string())
+            }) as nekko_engine::BoxFuture<Option<String>>
+        }));
+        self.queue.start(req);
+        crate::logs::note("nekkod: downloading the DFlash2 drafter for Qwen3.8-27B (the NVIDIA default)");
+        true
+    }
+
+    /// Once per data dir: a library that already has a stock Qwen3.8-27B gets
+    /// its head on an NVIDIA engine. Recorded in the engine settings
+    /// (`dflash2HeadQueued`) so a head someone deletes is not fetched again.
+    pub async fn fetch_default_drafter_once(&self) {
+        let engine = crate::library::engine_settings(&self.library.settings());
+        if nekko_js::truthy(engine.get("dflash2HeadQueued")) {
+            return;
+        }
+        let Ok(list) = self.library.list().await else { return };
+        if self.fetch_default_drafter(&list).await {
+            let _ = self.library.save_engine(json!({ "dflash2HeadQueued": true })).await;
+        }
     }
 
     fn hf_token(&self) -> Option<String> {

@@ -382,6 +382,11 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         let library = library.clone();
         tokio::spawn(async move { library.replan_untouched_presets().await });
     }
+    // A stock Qwen3.8-27B already in the library gets its DFlash2 drafter on a CUDA engine, once.
+    {
+        let downloads = model_downloads.clone();
+        tokio::spawn(async move { downloads.fetch_default_drafter_once().await });
+    }
     let server = model_server::Server::new(
         settings.clone(),
         cfg.data_dir.clone(),
