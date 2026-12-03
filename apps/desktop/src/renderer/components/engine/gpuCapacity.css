@@ -1,4 +1,5 @@
 .gpu-capacity-track {
+  position: relative;
   display: flex;
   height: 16px;
   overflow: hidden;
@@ -15,7 +16,8 @@
 [data-model-gpu-facts] [data-band=max] { background: var(--color-meter-max); }
 [data-model-gpu-facts] [data-band=free] { background: var(--color-meter-free); }
 [data-model-gpu-facts] [data-band=short] { background: repeating-linear-gradient(125deg, var(--color-meter-track) 0 4px, var(--color-meter-short) 4px 6px); }
-@media (prefers-reduced-motion: no-preference) {
-  .gpu-capacity-track { animation: gpu-capacity-in 160ms ease-out; }
-  @keyframes gpu-capacity-in { from { clip-path: inset(0 100% 0 0 round 6px); } to { clip-path: inset(0 0 0 0 round 6px); } }
-}
+/* Where available VRAM ends, captioned above the bar. */
+.gpu-capacity-edge { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--color-ink); pointer-events: none; }
+.gpu-capacity-mark { position: relative; height: 18px; margin-top: var(--q-inline); }
+.gpu-capacity-mark span { position: absolute; bottom: 3px; white-space: nowrap; font-size: 11px; line-height: 1; color: var(--color-ink); font-variant-numeric: tabular-nums; }
+.gpu-capacity-mark + .gpu-capacity-track { margin-top: 0; }
