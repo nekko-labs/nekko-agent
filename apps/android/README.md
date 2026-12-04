@@ -61,7 +61,11 @@ CI have been removed. Remaining native feature gaps below stay tracked separatel
   Security → Warn before YOLO* turns it back on), the long-press action (Archive or
   Delete) and delete confirmation; a long-press on a chat runs that action.
 
-- **The + menu:** left of the message box, Send on the right. **Dictate**,
+- **The + menu:** left of the message box, Send on the right. First the
+  desktop's create rows: **Agent**, **Photo** and **Video** (in New chat they set
+  what the chat is, replacing the old Chat / Image toggle; in a chat they open a
+  new chat of that kind) and, in a chat, **Terminal**. Then the formatting
+  toggle (*Aa*), **Dictate**,
   **Image from files** (system photo picker, no storage permission) and **Take
   photo** (the camera app, no camera permission). Up to 4 photos, scaled to
   1600 px JPEG in memory, go with the next message as `images`.

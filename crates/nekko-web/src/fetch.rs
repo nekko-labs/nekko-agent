@@ -461,6 +461,10 @@ pub enum FetchError {
     /// `url` (the first URL or a redirect hop) is on this computer or the
     /// local network, at `host`, and `host` was not approved.
     Local { url: String, host: String },
+    /// The request never got a whole reply: no connection, a timeout, a
+    /// reply cut off. Worded for the model; the caller may check whether the
+    /// computer itself is offline.
+    Unreachable(String),
     /// Anything else, worded for the model.
     Failed(String),
 }
@@ -477,7 +481,7 @@ impl std::fmt::Display for FetchError {
             FetchError::Local { url, host } => {
                 write!(f, "Not fetched: {url} is on this computer or the local network ({host}).")
             }
-            FetchError::Failed(e) => f.write_str(e),
+            FetchError::Unreachable(e) | FetchError::Failed(e) => f.write_str(e),
         }
     }
 }
@@ -506,7 +510,7 @@ pub async fn fetch_url(
             tokio::select! {
                 checked = check_before_proxy(&at, allowed_local) => checked?,
                 _ = tokio::time::sleep_until(deadline) => {
-                    return Err(format!("Fetching {url} took longer than {} s.", FETCH_TIMEOUT.as_secs()).into());
+                    return Err(FetchError::Unreachable(format!("Fetching {url} took longer than {} s.", FETCH_TIMEOUT.as_secs())));
                 }
                 _ = cancel.cancelled() => return Err(format!("Could not fetch {url}: This operation was aborted").into()),
             }
@@ -531,10 +535,10 @@ pub async fn fetch_url(
                     return Err(FetchError::Local { url: at.to_string(), host: netguard::host_key(&at) });
                 }
                 Err(e) if e.is_blocked() => return Err(format!("Could not fetch {url}: {e}").into()),
-                Err(_) => return Err(format!("Could not fetch {url}: fetch failed").into()),
+                Err(_) => return Err(FetchError::Unreachable(format!("Could not fetch {url}: fetch failed"))),
             },
             _ = tokio::time::sleep_until(deadline) => {
-                return Err(format!("Fetching {url} took longer than {} s.", FETCH_TIMEOUT.as_secs()).into());
+                return Err(FetchError::Unreachable(format!("Fetching {url} took longer than {} s.", FETCH_TIMEOUT.as_secs())));
             }
             _ = cancel.cancelled() => return Err(format!("Could not fetch {url}: This operation was aborted").into()),
         };
@@ -569,12 +573,12 @@ pub async fn fetch_url(
         loop {
             let next = tokio::select! {
                 n = stream.next() => n,
-                _ = tokio::time::sleep_until(deadline) => return Err(stop_message(Stop::Timeout).into()),
+                _ = tokio::time::sleep_until(deadline) => return Err(FetchError::Unreachable(stop_message(Stop::Timeout))),
                 _ = cancel.cancelled() => return Err(stop_message(Stop::Cancel).into()),
             };
             match next {
                 None => break,
-                Some(Err(_)) => return Err(FetchError::Failed("terminated".into())),
+                Some(Err(_)) => return Err(FetchError::Unreachable("terminated".into())),
                 Some(Ok(chunk)) => {
                     let room = FETCH_MAX_BYTES - reply.body.len();
                     reply.body.extend_from_slice(&chunk[..chunk.len().min(room)]);

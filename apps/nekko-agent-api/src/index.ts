@@ -10,12 +10,16 @@ import { resendMailer, retryConfirmations } from "./confirmations.js";
 import { purgeFeedbackScreenshots, purgeSignups } from "./retention.js";
 import { purgeLibraryHistory } from "./shares.js";
 import { Stripe } from "./billing.js";
+import { settingsFromEnv } from "./offers.js";
 import { parseSigningKey } from "./relay.js";
 import { buildServer, DEFAULT_ORIGINS, DEFAULT_PUBLIC_URL } from "./server.js";
 import { bridgeFromEnv } from "./hypergate-bridge.js";
 import { RelayPresence } from "./relay-presence.js";
 import { budgetForMachine, MemoryGate, memoryReport } from "./memory-gate.js";
+import { startWatchdog } from "./watchdog.js";
+import { supabaseProviderLookup } from "./auth-providers.js";
 import { supabaseAdminDeleter, supabaseVerifier } from "./supabase.js";
+import { githubAppConfigFromEnv } from "./github-app.js";
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -88,7 +92,7 @@ const allowedOrigins = process.env.ALLOWED_ORIGINS
 const supabaseUrl = process.env.SUPABASE_URL;
 const supabaseAnonKey = process.env.SUPABASE_ANON_KEY;
 const signIn = supabaseUrl && supabaseAnonKey
-  ? { supabaseUrl, supabaseAnonKey, verify: supabaseVerifier({ url: supabaseUrl, anonKey: supabaseAnonKey, jwtSecret: process.env.SUPABASE_JWT_SECRET || undefined }) }
+  ? { supabaseUrl, supabaseAnonKey, verify: supabaseVerifier({ url: supabaseUrl, anonKey: supabaseAnonKey, jwtSecret: process.env.SUPABASE_JWT_SECRET || undefined }), providers: supabaseProviderLookup({ url: supabaseUrl, anonKey: supabaseAnonKey }) }
   : undefined;
 if (!signIn) console.warn("SUPABASE_URL / SUPABASE_ANON_KEY not set: sign-in is off (the /v1/auth routes answer 503).");
 // Nekko Cloud machines run on Fly Machines when the app and token are set.
@@ -118,7 +122,7 @@ const orgsAllowedEmails = (process.env.NEKKO_ORGS_ALLOWED_EMAILS ?? "").split(",
 const stripeKey = process.env.STRIPE_SECRET_KEY;
 const stripeWebhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
 const stripe = stripeKey && stripeWebhookSecret
-  ? new Stripe({ secretKey: stripeKey, webhookSecret: stripeWebhookSecret, prices: { pro: process.env.STRIPE_PRICE_PRO || undefined } })
+  ? new Stripe({ secretKey: stripeKey, webhookSecret: stripeWebhookSecret, prices: { pro: process.env.STRIPE_PRICE_PRO || undefined }, yearly: { pro: process.env.STRIPE_PRICE_PRO_YEARLY || undefined }, settings: settingsFromEnv() })
   : undefined;
 if (!stripe) console.warn("STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET not set: billing is off (the /v1/billing routes are absent).");
 // Nekko Cloud Relay (decision 0116): tickets signed with this Ed25519 key; the relay is started with its public half.
@@ -149,8 +153,22 @@ if (relayPresence) console.log("fleet presence from the relay: on");
 const hypergateBridge = bridgeFromEnv(process.env);
 if (hypergateBridge) console.log(`hypergate bridge: on (${hypergateBridge.host})`);
 else console.warn("HYPERGATE_OAUTH_SECRET not set: the Hypergate bridge is off (nothing answers on its host).");
-const app = buildServer({ db, memoryGate, hypergateBridge, relayPresence, relay, accountsAllowedDomains, accountsAllowedEmails, stripe, staffEmails, privacyReviewers: parseList(process.env.NEKKO_PRIVACY_REVIEWER_SUBJECTS), fleetEnabled: process.env.NEKKO_FLEET_ENABLED === "1", orgsEnabled: process.env.NEKKO_ORGS_ENABLED === "1", orgsAllowedEmails, allowedOrigins, logger: true, signIn, machines, mailer, publicUrl: process.env.PUBLIC_URL || undefined, deleteAuthUser, alert });
-await app.listen({ host: "0.0.0.0", port: Number(process.env.PORT ?? 4320) });
+// GitHub App token broker (decision 0140 phase 3): replies post as nekko-agent[bot].
+// Requires NEKKO_GITHUB_APP_CLIENT_ID and NEKKO_GITHUB_APP_PRIVATE_KEY (PEM, \n as literal \n).
+let githubApp: ReturnType<typeof githubAppConfigFromEnv>;
+try {
+  githubApp = githubAppConfigFromEnv(process.env);
+  if (githubApp) console.log("github app broker: on");
+  else console.warn("NEKKO_GITHUB_APP_CLIENT_ID / NEKKO_GITHUB_APP_PRIVATE_KEY not set: GitHub App token broker is off.");
+} catch (err) {
+  console.error("NEKKO_GITHUB_APP_PRIVATE_KEY is set but invalid; the broker is off.", err instanceof Error ? err.message : err);
+  githubApp = undefined;
+}
+const app = buildServer({ db, memoryGate, hypergateBridge, relayPresence, relay, accountsAllowedDomains, accountsAllowedEmails, stripe, staffEmails, privacyReviewers: parseList(process.env.NEKKO_PRIVACY_REVIEWER_SUBJECTS), fleetEnabled: process.env.NEKKO_FLEET_ENABLED === "1", orgsEnabled: process.env.NEKKO_ORGS_ENABLED === "1", orgsAllowedEmails, allowedOrigins, logger: true, signIn, machines, mailer, publicUrl: process.env.PUBLIC_URL || undefined, deleteAuthUser, alert, githubApp });
+const port = Number(process.env.PORT ?? 4320);
+await app.listen({ host: "0.0.0.0", port });
+// A wedged process is killed so Fly restarts it: its health check alone never does (README "Liveness").
+if (startWatchdog(port)) console.log("watchdog: on");
 void (async () => {
   for (const job of startupJobs) await job();
 })();

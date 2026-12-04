@@ -63,7 +63,7 @@ struct SadNekko: View {
             tear.move(to: p(43, 38.5))
             tear.addQuadCurve(to: p(43, 45), control: p(40.5, 42.5))
             tear.addQuadCurve(to: p(43, 38.5), control: p(45.5, 42.5))
-            context.fill(tear, with: .color(palette.running))
+            context.fill(tear, with: .color(palette.info))
         }
         .frame(width: size * scale, height: size * scale)
         .accessibilityHidden(true)

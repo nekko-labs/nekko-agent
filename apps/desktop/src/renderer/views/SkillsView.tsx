@@ -692,7 +692,7 @@ function MarketplaceTab() {
               onSelect={setSelectedId}
               onOpenRepo={async (repo) => {
                 const res = await window.nekko.previewSkillUrl(repo);
-                if (!res.ok) return pushToast('error', res.message ?? `No skills found in ${repo}.`);
+                if (!res.ok) { pushToast('error', res.message ?? `No skills found in ${repo}.`); return; }
                 const added = remember(res.skills);
                 if (added[0]) setSelectedId(added[0].id);
                 setSearch((prev) => (prev ? { ...prev, skills: [...res.skills, ...prev.skills.filter((p) => !res.skills.some((r) => r.id === p.id))] } : prev));

@@ -34,6 +34,8 @@ pub struct Policy {
     pub settings_keys: Vec<String>,
     pub settings_view: Vec<String>,
     pub provider_view: Vec<String>,
+    /// `sessions:summaries`: the per-chat fields a phone never reads, dropped so a long history fits a frame (`PHONE_SUMMARY_OMIT`).
+    pub summary_omit: Vec<String>,
     /// `session:watches`: the fields of a watch a phone receives (`PHONE_WATCH_VIEW`).
     pub watch_view: Vec<String>,
     /// `machine:summary`: its top-level keys and the resident model fields (`PHONE_MACHINE_VIEW`).
@@ -165,6 +167,7 @@ pub fn policy() -> &'static Policy {
             settings_keys: strings(&v["settingsKeys"]),
             settings_view: strings(&v["settingsView"]),
             provider_view: strings(&v["providerView"]),
+            summary_omit: strings(&v["summaryOmit"]),
             watch_view: strings(&v["watchView"]),
             machine_view: strings(&v["machineView"]),
             machine_resident_view: strings(&v["machineResidentView"]),
@@ -491,6 +494,9 @@ pub fn screen(channel: &str, args: &[Value]) -> Result<Screened, Denied> {
             }
             setting_value("defaultWorkspaceIds", &args[1])?;
         }
+        // Decision 0136: the connected account's repositories, and cloning one onto this computer.
+        "repos:list" => crate::phone_repos::screen_list(args).map_err(|(code, what)| denied(code, what))?,
+        "repos:clone" => crate::phone_repos::screen_clone(args).map_err(|(code, what)| denied(code, what))?,
         "workspace:addByPath" | "workspace:remove" => {
             let what = if channel == "workspace:addByPath" { "folder path" } else { "workspace id" };
             if arg(0).as_str().is_none_or(|s| s.trim().is_empty() || s.contains('\0')) {
@@ -580,7 +586,7 @@ pub fn screen(channel: &str, args: &[Value]) -> Result<Screened, Denied> {
         "task:runNow" => id(0, "task id")?,
         "workflow:run" => id(0, "workflow id")?,
         "limits:get" => id(0, "provider id")?,
-        "context:preview" => id(0, "chat id")?,
+        "context:preview" | "chat:suggest" => id(0, "chat id")?,
         "model:load" | "model:unload" => {
             id(0, "provider id")?;
             id(1, "model id")?;
@@ -754,6 +760,17 @@ pub fn redact(channel: &str, result: Value) -> Value {
         }
         "engine:models" => crate::phone_image::models(&result),
         "chat:generateImage" => Value::Null,
+        "sessions:summaries" => match result {
+            Value::Array(mut list) => {
+                for s in list.iter_mut().filter_map(Value::as_object_mut) {
+                    for k in &policy().summary_omit {
+                        s.remove(k);
+                    }
+                }
+                Value::Array(list)
+            }
+            other => other,
+        },
         "providers:list" => match result {
             Value::Array(list) => Value::Array(list.iter().map(|p| pick(p, &policy().provider_view)).collect()),
             _ => json!([]),
@@ -819,6 +836,7 @@ pub fn redact(channel: &str, result: Value) -> Value {
             view
         }
         "context:preview" => crate::phone_views::context(&result, &policy().views),
+        "chat:suggest" => crate::phone_views::suggestions(&result, &policy().views),
         "engine:settings" => pick(&result, &policy().model_server_view),
         "activity:state" => pick(&result, &policy().activity_view),
         "model:unload" => {
@@ -1025,6 +1043,7 @@ pub async fn call(run: &Dispatcher, channel: String, args: Value) -> Result<Valu
         "activity:state" => Vec::new(),
         // A chat's own context only: the phone never attaches a path.
         "context:preview" => vec![first.clone(), json!([])],
+        "chat:suggest" => vec![first.clone()],
         "model:unload" => vec![first.clone(), args[1].clone()],
         "session:fork" => match args.get(1) {
             None | Some(Value::Null) => vec![first.clone()],
@@ -1873,6 +1892,19 @@ mod tests {
         for c in ["providers:save", "providers:remove", "providers:importCliAuth"] {
             assert!(!channel_allowed(c), "{c}");
         }
+    }
+
+    /// #3913: the chat list keeps every field but the two no phone reads, which made a long history too large to send.
+    #[test]
+    fn a_phones_chat_list_drops_recent_turns_and_the_plan() {
+        let raw = json!([
+            { "id": "s1", "title": "Fix login", "lastReplyText": "Done.", "recentTurns": [{ "text": "x" }], "agentPlan": [{ "step": "a" }] },
+            { "id": "s2", "title": "Docs" },
+        ]);
+        assert_eq!(
+            redact("sessions:summaries", raw),
+            json!([{ "id": "s1", "title": "Fix login", "lastReplyText": "Done." }, { "id": "s2", "title": "Docs" }])
+        );
     }
 
     /// `machine:summary` (2026-10-24): no arguments; the view pins the top-level
@@ -3769,6 +3801,26 @@ mod tests {
             assert_eq!(calls, vec![json!(["context:preview", ["s1", []]])]);
             assert_eq!(
                 call_with(results, "context:preview", json!([""])).0.unwrap_err(),
+                denied("value-invalid", "chat id").to_string()
+            );
+        }
+
+        #[test]
+        fn suggests_a_next_message_as_text_only() {
+            assert!(has(&policy().read_channels, "chat:suggest"));
+            let reply = json!({ "chat:suggest": {
+                "next": "Run the tests", "options": ["Run the tests", "  ", 7, "Open the PR", "a", "b", "c"], "model": "secret",
+            }});
+            let (got, calls) = call_with(reply.clone(), "chat:suggest", json!(["s1", { "extra": true }]));
+            assert_eq!(
+                got.unwrap(),
+                json!({ "next": "Run the tests", "options": ["Run the tests", "Open the PR", "a", "b"] })
+            );
+            assert_eq!(calls, vec![json!(["chat:suggest", ["s1"]])]);
+            let (got, _) = call_with(json!({ "chat:suggest": { "next": "   " } }), "chat:suggest", json!(["s1"]));
+            assert_eq!(got.unwrap(), json!({ "next": null, "options": [] }));
+            assert_eq!(
+                call_with(reply, "chat:suggest", json!([""])).0.unwrap_err(),
                 denied("value-invalid", "chat id").to_string()
             );
         }

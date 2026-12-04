@@ -25,6 +25,7 @@ pub mod phone_finder;
 pub mod phone_git;
 pub mod phone_image;
 pub mod phone_providers;
+pub mod phone_repos;
 pub mod phone_terminal;
 pub mod phone_thumbs;
 pub mod phone_views;

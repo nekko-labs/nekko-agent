@@ -35,9 +35,9 @@ pub trait Deps: Send + Sync + 'static {
     fn session(&self, id: &str) -> Fut<'_, Option<Value>>;
     /// A reply running, being admitted, or a compaction under way.
     fn is_running(&self, id: &str) -> Fut<'_, bool>;
-    /// Whether the provider is a Claude Agent (`claude-code`): Claude Code
-    /// keeps and compacts that chat's context itself, so it is left alone.
-    fn is_claude_code(&self, provider_id: &str) -> Fut<'_, bool>;
+    /// Whether the provider is an external agent (Claude Agent, an agent app):
+    /// the app keeps and compacts that chat's context itself, so it is left alone.
+    fn is_external_agent(&self, provider_id: &str) -> Fut<'_, bool>;
     /// The window last used for this chat's model.
     fn context_window(&self, provider_id: &str, model_id: &str) -> u64;
     fn compact(&self, id: &str) -> Fut<'_, Result<(), String>>;
@@ -120,11 +120,11 @@ impl<D: Deps> AutoContinue<D> {
     }
 
     /// The chat, when this daemon may compact and continue it: `eligible`, and
-    /// not a Claude Agent chat.
+    /// not an external agent's chat.
     async fn compactable(&self, id: &str) -> Option<Value> {
         let session = self.deps.session(id).await.filter(|s| eligible(Some(s)))?;
         let provider = session.get("providerId").and_then(Value::as_str).unwrap_or_default();
-        (!self.deps.is_claude_code(provider).await).then_some(session)
+        (!self.deps.is_external_agent(provider).await).then_some(session)
     }
 
     /// Wait for the ending turn to let go of the chat; false when it never does.
@@ -235,9 +235,11 @@ impl Deps for Daemon {
                 || crate::routes::running_chats(ctx).contains(&id)
         })
     }
-    fn is_claude_code(&self, provider_id: &str) -> Fut<'_, bool> {
+    fn is_external_agent(&self, provider_id: &str) -> Fut<'_, bool> {
         let id = provider_id.to_string();
-        Box::pin(async move { crate::providers::kind_of(&self.0, &id).await.as_deref() == Some("claude-code") })
+        Box::pin(async move {
+            crate::providers::kind_of(&self.0, &id).await.as_deref().is_some_and(nekko_agent::is_external_agent_kind)
+        })
     }
     fn context_window(&self, provider_id: &str, model_id: &str) -> u64 {
         crate::providers::known_context_window(&json!({ "id": provider_id }), model_id)
@@ -308,7 +310,7 @@ mod tests {
             let r = self.running.load(Ordering::SeqCst);
             Box::pin(async move { r })
         }
-        fn is_claude_code(&self, provider_id: &str) -> Fut<'_, bool> {
+        fn is_external_agent(&self, provider_id: &str) -> Fut<'_, bool> {
             let cc = provider_id == "cc";
             Box::pin(async move { cc })
         }

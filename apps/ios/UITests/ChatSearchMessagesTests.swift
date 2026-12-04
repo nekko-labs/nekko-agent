@@ -21,7 +21,7 @@ final class ChatSearchMessagesTests: XCTestCase {
         XCTAssertTrue(menu.waitForExistence(timeout: 10))
         menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let field = app.textFields["chats.search"]
-        XCTAssertTrue(app.buttons["chats.menu.search"].firstMatch.tapUntil { field.exists }, "the menu opens the search")
+        XCTAssertTrue(app.buttons["Search"].firstMatch.tapUntil { field.exists }, "the menu opens the search")
         field.tap()
         field.typeText(text)
     }

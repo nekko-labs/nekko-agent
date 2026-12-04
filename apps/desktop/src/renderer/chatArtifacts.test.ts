@@ -47,12 +47,21 @@ describe('chat artifacts', () => {
   it('ignores localhost and file URLs inside code', () => {
     expect(chatArtifacts('`http://localhost:3000` `[a](file:///C:/a.html)`\n```\nnpm run dev # http://localhost:5173\n[b](http://localhost:8080)\n```')).toEqual([]);
   });
+  it('marks a path the reply only names, and drops the mark when it also links it', () => {
+    const [named] = chatArtifacts('The app reads `icon.svg` first.', '/repo');
+    expect(named).toEqual({ path: '/repo/icon.svg', title: 'Icon', filename: 'icon.svg', named: true });
+    const [linked] = chatArtifacts('Made [the icon](icon.svg), see `icon.svg`.', '/repo');
+    expect(linked.named).toBeUndefined();
+    const [later] = chatArtifacts('See `icon.svg`, made as [the icon](icon.svg).', '/repo');
+    expect(later.named).toBeUndefined();
+  });
+
   it('treats a code span naming a page, image or PDF as a link to it', () => {
     const reply = '**Design:** `reports/ios-connection-strip-design.html`. It has mock phones. See also `docs/strip.png` and `out/spec.pdf`.';
     expect(chatArtifacts(reply, '/repo')).toEqual([
-      { path: '/repo/reports/ios-connection-strip-design.html', title: 'Ios connection strip design', filename: 'ios-connection-strip-design.html' },
-      { path: '/repo/docs/strip.png', title: 'Strip', filename: 'strip.png' },
-      { path: '/repo/out/spec.pdf', title: 'Spec', filename: 'spec.pdf' },
+      { path: '/repo/reports/ios-connection-strip-design.html', title: 'Ios connection strip design', filename: 'ios-connection-strip-design.html', named: true },
+      { path: '/repo/docs/strip.png', title: 'Strip', filename: 'strip.png', named: true },
+      { path: '/repo/out/spec.pdf', title: 'Spec', filename: 'spec.pdf', named: true },
     ]);
     expect(chatArtifacts('`C:\\work\\out\\page.htm`')[0].path).toBe('C:/work/out/page.htm');
     expect(chatArtifacts('`file:///tmp/page.html`')[0].path).toBe('/tmp/page.html');
@@ -64,7 +73,7 @@ describe('chat artifacts', () => {
     expect(chatArtifacts('`reports/a.html`')).toEqual([]);
   });
   it('picks up a bare output path in prose, but not a bare filename or part of a URL', () => {
-    expect(chatArtifacts('Saved the mock to nekko-designs/strip/index.html.', '/repo')).toEqual([{ path: '/repo/nekko-designs/strip/index.html', title: 'Strip', filename: 'index.html' }]);
+    expect(chatArtifacts('Saved the mock to nekko-designs/strip/index.html.', '/repo')).toEqual([{ path: '/repo/nekko-designs/strip/index.html', title: 'Strip', filename: 'index.html', named: true }]);
     expect(chatArtifacts('Edit index.html, then see https://example.com/docs/a.html and a.html.bak or x/reports/b.html5', '/repo')).toEqual([]);
   });
   it('lists files in the order the reply names them and counts each once', () => {

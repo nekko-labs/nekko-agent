@@ -1,8 +1,10 @@
 # Engines
 
-An engine (Nekko Agent also calls it a runtime) is the program that actually runs a local model. Nekko Agent manages three engines for text models. You install each from **Models › Model server › Configure › Runtimes** and nothing is downloaded until you press Install.
+An engine (Nekko Agent also calls it a runtime) is the program that actually runs a local model. Nekko Agent manages four engines for text models. You install each from **Models › Local model server › Engines**: an engine you do not have shows a download mark beside its size. Select it and Nekko Agent asks first, showing how much disk space it takes and what it downloads with it (AirLLM brings Python and PyTorch, for example). Nothing is downloaded until you press Install.
 
-**The engine follows the file.** A GGUF file runs in llama.cpp, an MLX folder in MLX-LM, and an original Hugging Face checkpoint (safetensors) in AirLLM. A model's **Load settings** start with an **Engine** row that shows which engine will run it. The other engines are listed there with the kind of file each one needs. The info icon beside each engine opens the comparison below.
+A drafter is a small companion model that works alongside the main one to speed up replies. The model's **Ways to run** section shows which drafters Nekko has tested and measured. See [Drafters](drafters.md) for the full explanation.
+
+**The engine follows the file.** A GGUF file runs in llama.cpp (or in flyx, once you choose it on an NVIDIA card), an MLX folder in MLX-LM, and an original Hugging Face checkpoint (safetensors) in AirLLM. A model's **Load settings** start with an **Engine** row that shows which engine will run it. The other engines are listed there with the kind of file each one needs. The info icon beside each engine opens the comparison below.
 
 Servers you already run (Ollama, LM Studio, vLLM) are not managed engines. Nekko Agent connects to them instead. See [Running models locally](local-models.md#servers-you-already-run).
 
@@ -29,6 +31,18 @@ Servers you already run (Ollama, LM Studio, vLLM) are not managed engines. Nekko
 **How it works in Nekko Agent.** Apple's MLX framework for Apple Silicon. Nekko Agent installs `mlx-lm` with a pinned `uv` into a Python of its own under the engine folder, and runs `mlx_lm.server` for each loaded model. It reads MLX folders, most often from `mlx-community` on Hugging Face.
 
 **Tradeoffs.** It's fast on a Mac and uses the shared memory directly. It runs on Apple Silicon only. Its cache stays at full precision (f16), and LoRA adapters and llama.cpp's tuning settings don't apply. DFlash2 for stock Qwen3.8-27B uses `mlx-vlm` instead ([details](local-models.md#use-dflash2-with-stock-qwen38-27b)).
+
+## flyx
+
+**How it works in Nekko Agent.** flyx (Apache-2.0, `enwove/flyx` v0.2.3) is a single-binary inference server for NVIDIA cards. Nekko Agent downloads the one pinned release file for your system (about 60 MB on Windows and Linux, x64), checks its SHA-256 and starts one `flyx serve` per loaded model. It needs an RTX 30 series card or newer (compute capability 8.0 or higher) and NVIDIA driver 580 or newer. A machine that falls short sees the reason on the engine's row ("NVIDIA RTX 30 series or newer" or "Requires NVIDIA driver 580 or newer").
+
+**What it runs.** GGUF files of the architectures flyx reads: Qwen3.5 and Qwen3.8 (`qwen35`), Qwen3 (`qwen3`), Qwen4Exp (`qwen4exp`) and Inkling 2 (`inkling2_loop`). A GGUF of any other architecture, such as a Llama or Gemma, loads on llama.cpp even while flyx is in use, and the log says so. Vision files, LoRA adapters and llama.cpp's tuning settings are not wired to flyx yet.
+
+**When a model loads on it.** Install it under **Models › Local model server › Engines**, then press **Use**. If you never choose, the fastest installed engine is in use, and flyx is faster than llama.cpp on a card that can run it. A load that carries a run option naming flyx (for example `qwen3.8-27b/flyx/dspine`) goes to flyx whichever engine is in use.
+
+**Drafting.** With nothing asked for, flyx runs its own default: the GGUF's built-in multi-token-prediction layer plus prompt lookup. Nekko attaches a separate drafter only when the load asks for one, either through a run option or by choosing a draft model, and only when it was made for that model. See [Use DSpine with Qwen3.8-27B](local-models.md#use-dspine-with-qwen38-27b). A drafter made for a different model is refused with the reason, and nothing is loaded.
+
+**Tradeoffs.** It is newer and far less tested than llama.cpp. It runs NVIDIA cards on Windows and Linux only.
 
 ## AirLLM
 

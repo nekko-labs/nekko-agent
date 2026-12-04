@@ -20,6 +20,8 @@ import {
   VAIZER_REPO,
   VAIZER_SNAPSHOT,
   WORKFLOW_ACTIONS,
+  WORKFLOW_TEMPLATES,
+  ANSWER_MENTIONS_TEMPLATE_ID,
   workModePrompts,
 } from './index.js';
 import { MODEL_PRICING_SNAPSHOT } from './model-pricing-snapshot.js';
@@ -88,6 +90,21 @@ describe('engine data from this package', () => {
     embedded('nekko-automation/src/catalog.json', {
       actions: WORKFLOW_ACTIONS.map((a) => ({ op: a.op, connector: a.connector ?? null })),
       connectors: CONNECTOR_CATALOG.map((c) => ({ kind: c.kind, label: c.label })),
+    });
+  });
+
+  it("the Answer @nekko-agent template, which the engine's tests run step by step", () => {
+    const t = WORKFLOW_TEMPLATES.find((x) => x.id === ANSWER_MENTIONS_TEMPLATE_ID)!;
+    const built = t.build({ repo: 'o/r', skill: 'nyaa:cr' });
+    embedded('nekko-automation/tests/golden/answer-mentions-template.json', {
+      workflow: {
+        name: t.name,
+        toolAccess: t.toolAccess,
+        prCheckout: t.prCheckout,
+        steps: built.steps,
+        // Trigger ids are random; the engine test names its own.
+        triggers: built.triggers.map(({ id: _id, ...rest }) => rest),
+      },
     });
   });
 });

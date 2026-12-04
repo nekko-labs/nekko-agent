@@ -193,7 +193,7 @@ struct MonitorsView: View {
     }
 
     private func riskChip(_ risk: Severity) -> some View {
-        let color = risk == .high ? palette.danger : risk == .medium ? palette.warning : palette.running
+        let color = risk == .high ? palette.danger : risk == .medium ? palette.warning : palette.info
         return Text(risk.rawValue.capitalized).font(.caption2.weight(.bold)).padding(.horizontal, 7).padding(.vertical, 2)
             .background(color.opacity(0.12), in: Capsule()).foregroundStyle(color)
     }

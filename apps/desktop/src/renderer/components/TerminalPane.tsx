@@ -57,7 +57,7 @@ const MONO = [
 ].join(', ');
 
 /** Build a terminal theme from the app's CSS variables (tracks light/dark). */
-function readTheme(): Record<string, string> {
+export function readTheme(): Record<string, string> {
   const cs = getComputedStyle(document.documentElement);
   const v = (name: string, fallback: string) => cs.getPropertyValue(name).trim() || fallback;
   const ink = v('--ink', '#17171d');

@@ -74,6 +74,7 @@ Nekko Cloud: Sync: each chat belongs to the computer that started it
 | Connected Computers | Pairing computers and phones, federation, running on another computer, computer names and icons |
 | CI Runners | The CI runner product: setup, images, VMs, jobs, the runner picker |
 | Nekko Cloud | Cloud API, accounts and sign-in, sync, Relay, the Cloud console, plans and billing |
+| Nekko App | The `nekko-agent` GitHub App, `@nekko-agent` mentions and their replies, and the chat-app surfaces (Slack, Teams, Discord) |
 | Optimizations | Speed, memory, CPU, GPU and load work, the perf harness and perf-history |
 | CI | This repo's CI and test health: failing or flaky tests, lint on `main`, workflows |
 | Releases | Versioning, release and packaging pipelines, nightly and TestFlight distribution |
@@ -99,6 +100,7 @@ Nekko Cloud: Sync: each chat belongs to the computer that started it
 | Usage & Limits | Usage, plan limits, continuing at a limit reset |
 | Telemetry | Analytics, consent, error reports, feedback |
 | Setup | First-run setup and page introductions |
+| Chat Import | Bringing chats and memory in from another assistant's data export |
 | Localization | Languages and translations |
 | Profiles | App profiles |
 | Orchestrate | Mode → Orchestrate, delegating to local and hosted workers |
@@ -164,9 +166,10 @@ the still-open linked issues of any PR merged in the last day (GitHub skips
 `Closes #n` on the bot's merges).
 `queue-repair.yml` picks up what is left: it merges `main` into a conflicting PR
 (settling conflicts in the append-only files by rule), and hands a code conflict
-or a `gate` still red after the re-run to Codex with a `@codex` comment. If Codex
-is not set up or does not push a fix within an hour, the PR gets the
-`needs-human` label; your next push clears it. (Both files keep their queue-era
+or a `gate` still red after the re-run to Nekko Agent: a brief comment from
+`nekko-agent[bot]` and the `needs-agent` label, which a machine running Nekko
+picks up ([Fix PR](nekko-fix-pr.md)). If Nekko
+does not push a fix within an hour, the PR gets the `needs-human` label; your next push clears it. (Both files keep their queue-era
 names.) To keep a ready PR from merging, mark it draft or label it `hold`: the
 auto-merge workflow turns auto-merge off for either, and back on when you mark it
 ready or remove `hold`.
@@ -276,8 +279,8 @@ below). "CI is still running" is never a reason to stay draft.
 - **No PR CI after a push** means a conflict with `main` (`mergeable_state:
   dirty`): GitHub computes no merge ref and triggers nothing. Merge `main` in,
   or let `queue-repair.yml` do it within 15 minutes.
-- **A `@codex` comment you did not write** is `queue-repair.yml` asking Codex to
-  fix the PR. Pushing your own fix first is fine: a new commit supersedes it.
+- **A `needs-agent` label or a "Nekko:" comment you did not write** is
+  `queue-repair.yml` handing the PR to Nekko Agent to fix. Pushing your own fix first is fine: a new commit supersedes it.
 - **Typecheck fails on a new import after merging `main`**: your worktree's
   `node_modules` is stale. Run `npm ci --ignore-scripts` before believing it.
 

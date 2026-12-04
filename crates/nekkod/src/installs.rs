@@ -8,6 +8,7 @@
 
 use nekko_engine::airllm::AirLlmRuntime;
 use nekko_engine::download::Downloads;
+use nekko_engine::flyx::FlyxRuntime;
 use nekko_engine::install::{InstallIo, Installer, SystemIo, VcOptions};
 use nekko_engine::mlx::MlxRuntime;
 use nekko_tools::path::native as path;
@@ -22,11 +23,12 @@ pub struct Installs {
     diffusion: Arc<Installer>,
     mlx: Arc<MlxRuntime>,
     airllm: Arc<AirLlmRuntime>,
+    flyx: Arc<FlyxRuntime>,
     queue: Downloads,
     engine: Arc<crate::engine::Engine>,
 }
 
-fn platform() -> &'static str {
+pub(crate) fn platform() -> &'static str {
     if cfg!(windows) {
         "win32"
     } else if cfg!(target_os = "macos") {
@@ -36,7 +38,7 @@ fn platform() -> &'static str {
     }
 }
 
-fn arch() -> &'static str {
+pub(crate) fn arch() -> &'static str {
     if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" }
 }
 
@@ -136,7 +138,9 @@ impl Installs {
             io,
             queue.clone(),
         );
-        Arc::new(Self { llama, diffusion, mlx, airllm, queue, engine })
+        let flyx =
+            FlyxRuntime::new(path::join(&[&engine_dir, "flyx"]), platform().into(), arch().into(), queue.clone());
+        Arc::new(Self { llama, diffusion, mlx, airllm, flyx, queue, engine })
     }
 
     fn installer(&self, runtime: &str) -> &Arc<Installer> {
@@ -147,10 +151,40 @@ impl Installs {
         self.mlx.dflash2_bin_path().await
     }
 
+    pub fn flyx_bin_path(&self) -> Option<String> {
+        self.flyx.bin_path()
+    }
+
     /// AirLLM's server script and its layers folder, once it is installed.
     pub fn airllm_paths(&self) -> Option<(String, String)> {
         self.airllm.bin_path()?;
         Some((self.airllm.script_path().ok()?, self.airllm.layers_dir()))
+    }
+
+    /// Whether every GPU on this machine meets flyx's hardware requirements
+    /// (Ampere / compute cap >= 8.0, driver >= 580). The first call runs
+    /// `nvidia-smi`; the result is cached for the process lifetime.
+    pub async fn flyx_hw_ok(&self) -> Option<bool> {
+        use nekko_engine::builds::{CUDA_QUERY, flyx_capable_from};
+        use std::sync::OnceLock;
+        static CACHE: OnceLock<Option<bool>> = OnceLock::new();
+        if let Some(cached) = CACHE.get() {
+            return *cached;
+        }
+        // A failed reading is not kept: ask again next time.
+        let io = nekko_engine::install::SystemIo { client: reqwest::Client::new(), github_api: None };
+        let result = nekko_engine::install::InstallIo::run(
+            &io,
+            "nvidia-smi".into(),
+            CUDA_QUERY.iter().map(|s| s.to_string()).collect(),
+            5000,
+        )
+        .await;
+        let capable = flyx_capable_from(result.as_deref());
+        if capable.is_some() {
+            CACHE.get_or_init(|| capable);
+        }
+        capable
     }
 
     /// Drop a deleted model's split layers: they can be as big as the model.
@@ -164,6 +198,7 @@ impl Installs {
         match runtime {
             "mlx" => self.mlx.detect().await,
             "airllm" => self.airllm.detect(),
+            "flyx" => self.flyx.detect(),
             _ => self.installer(runtime).detect().await,
         }
     }
@@ -177,6 +212,7 @@ impl Installs {
                 match runtime {
                     "mlx" => self.mlx.install().await,
                     "airllm" => self.airllm.install().await,
+                    "flyx" => self.flyx.install().await,
                     _ => self.installer(runtime).install(build).await,
                 }
             }
@@ -185,6 +221,7 @@ impl Installs {
                 match runtime {
                     "mlx" => self.mlx.preview(),
                     "airllm" => self.airllm.preview(),
+                    "flyx" => self.flyx.preview(),
                     _ => self.installer(runtime).preview(build).await,
                 }
             }
@@ -211,6 +248,7 @@ impl Installs {
                 match runtime {
                     "mlx" => self.mlx.uninstall(),
                     "airllm" => self.airllm.uninstall(),
+                    "flyx" => self.flyx.uninstall(),
                     _ => self.installer(runtime).uninstall(),
                 }
             }
@@ -219,6 +257,7 @@ impl Installs {
             "engine:installedBin" => match text(0).unwrap_or("llama") {
                 "mlx" => json!(self.mlx.bin_path().await),
                 "airllm" => json!(self.airllm.bin_path()),
+                "flyx" => json!(self.flyx.bin_path()),
                 runtime => json!(self.installer(runtime).installed_bin().await),
             },
             other => return Err(format!("{other} is not an install channel")),

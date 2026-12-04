@@ -4,12 +4,12 @@ import { syncedComputer, syncedHomes } from '../syncedComputers.js';
 import React, { memo, useMemo, useRef, useState } from 'react';
 import type { BlockedReason, PrInfo, SessionLane, SessionSummary, TerminalInfo, WorkspaceFolder } from '@nekko-agent/shared';
 import { getSessionWorkspaceIds, guessContextWindow, reportedClaudeCodeContext, shortModelName } from '@nekko-agent/shared';
-import { useStore, type Workspace } from '../store.js';
+import { isDraftChat, useStore, type Workspace } from '../store.js';
 import { useShown } from '../simpleMode.js';
 import { allPanes } from '../layout.js';
 import { useGitStatus } from '../useGitStatus.js';
 import {
-  ArchiveIcon, BranchIcon, CheckIcon, CloseIcon, CompactIcon, PencilIcon, QuestionIcon, RobotIcon, RocketIcon, SleepIcon, TerminalIcon,
+  ArchiveIcon, BranchIcon, CheckIcon, CloseIcon, CompactIcon, PencilIcon, QuestionIcon, RobotIcon, RocketIcon, SleepIcon, TerminalIcon, TrashIcon,
   WarningIcon, WorktreeIcon,
 } from '../icons.js';
 import { ARCHIVE_ROW_ATTR, archiveWithExit } from '../archiveExit.js';
@@ -22,6 +22,12 @@ import { ChatGroupDot } from './ChatGroupDot.js';
 import { cutTitle } from '../views/cutTitle.js';
 import { normalizeChatTags, visibleChatTags } from '../views/chatTags.js';
 import './chatTags.css';
+import { ProjectAvatar } from './ProjectAvatar.js';
+import { refreshProjectIcon } from '../useProjectIcon.js';
+import { useChatProject } from '../useChatProject.js';
+import { keptProject, projectOfChat, projectOfTerminal, type ProjectMatch } from '../projectOfChat.js';
+import { ProfileMark } from './profiles/ProfileMark.js';
+import { profileOfChat, profilesEnabled, profilesOf } from '../profiles.js';
 
 /**
  * One workspace, as a card in the left sidebar.
@@ -34,8 +40,11 @@ import './chatTags.css';
  * The card states them in a fixed order, so the same fact is always in the same
  * place and a column of cards can be read down rather than each one decoded:
  *
- * 1. **Who and how it is.** Status dot, title, when it last replied.
- * 2. **What is running it.** Which model it is ("Opus 5.5") and how full its
+ * 1. **Who and how it is.** Status dot, the project's avatar (its repo icon,
+ *    or a pattern and its first letter; `ProjectAvatar`), title, when it last
+ *    replied.
+ * 2. **Whose it is and what is running it.** The chat's profile mark (with
+ *    profiles on), the computer, then Which model it is ("Opus 5.5") and how full its
  *    context window is, with where the model comes from ("Claude") as subtext
  *    on the line under it, which the view menu can hide.
  * 3. **Where it works.** The branch (with the worktree glyph when it is a
@@ -188,6 +197,7 @@ function WorkspaceCardImpl({
   showUpdated = true,
   showComputer = true,
   showComputerIcons = true,
+  showProjectAvatar = true,
   zoneTint,
   chatGroupColor,
   chatGroupLabel,
@@ -227,6 +237,8 @@ function WorkspaceCardImpl({
   showComputer?: boolean;
   /** That computer's icon, when it has one. */
   showComputerIcons?: boolean;
+  /** The project's avatar before the title; off where the group heading already names the project. */
+  showProjectAvatar?: boolean;
   /** The colour of the zone showing this agent on the board; absent when it is not on the board. */
   zoneTint?: number;
   /** The colour (CSS) of the chat's group, shown as a dot before its title. */
@@ -261,6 +273,35 @@ function WorkspaceCardImpl({
   const remoteProviders = useStore((s) => (computer ? s.computerCatalogs[computer.id]?.providers : undefined));
   const provider = (remoteProviders ?? providers).find((p) => p.id === session?.providerId);
 
+  // The project this row belongs to, worked out from everything the chat records (projectOfChat.ts).
+  const parentChat = useStore((s) => (session?.parentSessionId ? s.sessions.find((c) => c.id === session.parentSessionId) : undefined));
+  const [projectIconRevision, refreshChatIcon] = React.useReducer((revision: number) => revision + 1, 0);
+  const asked = useChatProject(session && !computer && !home && !session.sandbox && !session.sandboxRepos?.length && session.workspaceId ? session : undefined, projectIconRevision);
+  // What the chat keeps draws at once, and is all a chat synced from another computer has.
+  const checkout = asked ?? session?.chatProject ?? null;
+  const projectMatch = useMemo<ProjectMatch | null>(() => {
+    // A workspace group still owns the chat for dragging and filtering, but
+    // a nested checkout isn't redundant with its parent folder's heading.
+    if (checkout) {
+      if (!showProjectAvatar && checkout.nested === false) return null;
+      return keptProject(checkout, !computer && !home && projects.some((p) => p.id === checkout.workspaceId));
+    }
+    if (!showProjectAvatar || computer || home) return null;
+    return session ? projectOfChat(session, projects, parentChat ? [parentChat] : []) : projectOfTerminal(terminal, projects);
+  }, [checkout, showProjectAvatar, session, terminal, projects, parentChat, computer, home]);
+  // Only a locally resolved nested checkout can use the chat route. Never
+  // substitute the parent folder or an identically named local repo for it.
+  const publishTarget = !projectMatch || computer || home ? null
+    : asked && asked.nested !== false && session ? { kind: 'chat' as const, id: session.id }
+    : (!checkout || checkout.nested === false) && projectMatch.canStart !== false ? { kind: 'workspace' as const, id: projectMatch.project.id }
+    : null;
+  // The chat's profile, before the computer, once profiles are on.
+  const appSettings = useStore((s) => s.settings);
+  const chatProfile = useMemo(
+    () => (session && profilesEnabled(appSettings) ? profileOfChat(profilesOf(appSettings), session.profileId) : null),
+    [session, appSettings],
+  );
+
   const folders = (session ? getSessionWorkspaceIds(session) : terminal?.workspaceId ? [terminal.workspaceId] : [])
     .map((id) => projects.find((w) => w.id === id))
     .filter((w): w is WorkspaceFolder => !!w);
@@ -292,6 +333,7 @@ function WorkspaceCardImpl({
   // A title cut from the first message says so, and the hover shows the whole message.
   const cut = session ? cutTitle(title, session.firstUserText) : null;
   const isChat = !!session;
+  const draft = !!session && isDraftChat([session], session.id);
   // Claude Code picks the version from the plan: when its `system/init` reports
   // a specific id for the alias we sent ("claude-opus-4-7" against our "opus"),
   // the card says that so a plan chat reads "Opus 4.7" rather than generic "opus".
@@ -318,7 +360,7 @@ function WorkspaceCardImpl({
   const contextShown = showContext && isChat && !session.archivedAt && statusGroupOf(session, status) !== 'status:done';
   const computerShown = showComputer && computersShown && isChat;
   const providerKind = showModel && provider && session?.chatType !== 'image' ? providerMarkKind(provider) : undefined;
-  const modelLine = computerShown || showModel ||(contextShown && (ctxUsed > 0 || compacting)) || (showPullRequests && !!terminal && !!terminalPrUrl(terminal));
+  const modelLine = !!chatProfile || computerShown || showModel ||(contextShown && (ctxUsed > 0 || compacting)) || (showPullRequests && !!terminal && !!terminalPrUrl(terminal));
   const spawnLine = (showSubagents && subAgentCount > 0) || (showWindows && windows > 1);
   // The PR chip rides the end of the card's last line: its bottom right.
   const prLine: 'title' | 'model' | 'git' | 'spawn' = !showMetadata
@@ -364,6 +406,13 @@ function WorkspaceCardImpl({
       <div className="agent-chip-heading flex items-center gap-2">
         {terminal ? <TerminalIcon className="h-3.5 w-3.5 shrink-0" /> : !(hideDoneGlyph && statusGroupOf(session, status) === 'status:done') && <StatusIcon status={status ?? (session ? agentStatusOfLane('idle', undefined, wakeSourcesOf(session)) : 'idle')} />}
         {/* The card has no description line, so the dot leads the title. */}
+        {projectMatch && <ProjectAvatar match={projectMatch} publishTarget={publishTarget} onPublished={() => {
+          if (publishTarget?.kind === 'workspace') refreshProjectIcon(publishTarget.id);
+          else if (publishTarget?.kind === 'chat') {
+            refreshChatIcon();
+            if (asked?.workspaceId) refreshProjectIcon(asked.workspaceId);
+          }
+        }} />}
         {chatGroupColor && chatGroupLabel && <ChatGroupDot color={chatGroupColor} name={chatGroupLabel} label={chatGroupLabel} />}
         {renaming && onRename
           ? <RenameField title={title} onDone={onRename} />
@@ -391,39 +440,44 @@ function WorkspaceCardImpl({
         {/* A chat card archives rather than closes: closing used to look like
             deleting and then the chat was nowhere to be found. Archived chats
             stay readable until explicitly deleted. A shell has nothing to keep, so it closes. */}
+        {/* A draft (nothing sent yet) has nothing to keep, so it deletes; the store's archive does the same. */}
         <button
           className="flex shrink-0 items-center rounded-sm p-0.5 text-ink-faint hover:text-ink"
-          title={isChat ? 'Archive this chat (kept until you delete it)' : 'Close this agent'}
-          aria-label={isChat ? `Archive ${title}` : `Close ${title}`}
+          title={draft ? 'Delete draft' : isChat ? 'Archive this chat (kept until you delete it)' : 'Close this agent'}
+          aria-label={draft ? `Delete ${title}` : isChat ? `Archive ${title}` : `Close ${title}`}
           onClick={async (e) => {
             e.stopPropagation();
             if (!session) return void onClose();
             await archiveWithExit(e.currentTarget.closest<HTMLElement>(`[${ARCHIVE_ROW_ATTR}]`), async () => {
               await onClose();
-              return useStore.getState().sessions.some((s) => s.id === session.id && s.archivedAt);
+              // Archived, or deleted outright as a draft is.
+              return !useStore.getState().sessions.some((s) => s.id === session.id && !s.archivedAt);
             });
           }}
         >
-          {isChat ? <ArchiveIcon className="h-3.5 w-3.5" /> : <CloseIcon className="h-3 w-3" />}
+          {draft ? <TrashIcon className="h-3 w-3" /> : isChat ? <ArchiveIcon className="h-3.5 w-3.5" /> : <CloseIcon className="h-3 w-3" />}
         </button>
         </span>
       </div>
 
       {terminalView && <div className="mt-0.5 truncate pl-3 text-2xs leading-[15px]" style={{ color: terminalView.tone }} title={terminalView.detail || terminalView.status}>{terminalView.status}{showMetadata && terminalView.detail ? ` · ${terminalView.detail}` : ''}</div>}
 
-      {/* Line 2: where and what is running it: the computer (once there is
+      {/* Line 2: whose it is, where and what is running it: the profile (with
+          profiles on), the computer (once there is
           more than one), the provider's logo and the model, then how full the
           context window is. The provider's name is in the tooltip. */}
       {showMetadata && <>
       {prLine === 'title' && tagsLine}
       {prLine === 'model' && tagsLine}
       {modelLine && <div className="mt-0.5 flex items-center gap-1 pl-3 text-2xs leading-[15px] text-ink-faint">
+        {chatProfile && <ProfileMark profile={chatProfile} size={12} title={`Profile: ${chatProfile.name}`} />}
+        {chatProfile && (computerShown || showModel) && <span aria-hidden>·</span>}
         {computerShown && <ComputerChip computer={computer ?? syncedHome} dim={!!computer && computer.state !== 'online'} showIcon={showComputerIcons} />}
         {computerShown && showModel && <span aria-hidden>·</span>}
         {showModel && <Fact
           grow
           tone={isChat ? 'var(--accent-2)' : 'var(--success)'}
-          icon={isChat ? providerKind && <ProviderMark kind={providerKind} inline /> : <TerminalIcon className="h-2.5 w-2.5 shrink-0" />}
+          icon={isChat ? providerKind && <ProviderMark kind={providerKind} inline label={provider?.label} /> : <TerminalIcon className="h-2.5 w-2.5 shrink-0" />}
           title={`${provider ? `${provider.label} / ` : ''}${session?.modelId ?? model}`}
         >
           {model}

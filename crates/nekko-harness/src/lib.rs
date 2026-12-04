@@ -33,6 +33,7 @@
 //!   (interrupt, then send).
 
 mod account;
+mod apps;
 mod auth;
 mod host_env;
 mod locate;
@@ -43,6 +44,7 @@ mod subagent_log;
 mod turn;
 
 pub use account::{MAX_ACCOUNT_LEN, account_config_dir, is_account_name};
+pub use apps::{Detected, SearchEnv, detect_app, find_in, parse_app_version, valid_bin_name};
 pub use auth::{AuthStatus, auth_status, parse_auth_status};
 pub use host_env::host_session_vars;
 pub use locate::{ClaudeBin, MIN_VERSION, locate, parse_version, pick_windows_candidate};
@@ -51,8 +53,8 @@ pub use map::{
 };
 pub use plan::{PLAN_TOOLS, PlanCall, plan_call};
 pub use session::{
-    LaunchSpec, PermissionMode, Session, SessionStart, control_error_line, interrupt_line, is_passive, launch_args,
-    new_session_id, user_line,
+    LaunchSpec, PendingControl, PermissionMode, Session, SessionStart, control_error_line, interrupt_line, is_passive,
+    launch_args, new_session_id, user_line,
 };
 pub use subagent_log::{
     agent_call, claude_config_dir, find_transcript, read_transcript, tool_call_ids, transcript_messages,

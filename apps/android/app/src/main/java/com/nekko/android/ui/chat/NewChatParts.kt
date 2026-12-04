@@ -133,9 +133,21 @@ fun PhoneLimitLine(limits: PhoneRateLimits?, modifier: Modifier = Modifier, swit
 /**
  * The limit line for a provider on the active computer: `limits:get`, asked again every 30 seconds
  * while it shows and only while the computer is online. Nothing until the computer reports a window.
+ * A Claude plan chat on Fable adds how the plan pays for it (#2465, the desktop's composer note):
+ * close to its weekly cap, or on usage credits. Informs; never blocks.
  */
 @Composable
-fun ComputerLimitLine(repo: ComputersRepository, providerId: String?, activeId: String?, online: Boolean, modifier: Modifier = Modifier, switchModel: (() -> Unit)? = null) {
+fun ComputerLimitLine(
+    repo: ComputersRepository,
+    providerId: String?,
+    activeId: String?,
+    online: Boolean,
+    modifier: Modifier = Modifier,
+    /** The chat's provider and model, for the plan note; null or Auto says nothing. */
+    provider: com.nekko.protocol.PublicProvider? = null,
+    modelId: String? = null,
+    switchModel: (() -> Unit)? = null,
+) {
     var limits by remember { mutableStateOf<ProviderLimits?>(null) }
     LaunchedEffect(activeId, providerId, online) {
         limits = null
@@ -154,6 +166,16 @@ fun ComputerLimitLine(repo: ComputersRepository, providerId: String?, activeId: 
     val line = LimitLine.tightest(limits)
     AnimatedVisibility(line != null, enter = fadeIn(), exit = fadeOut()) {
         line?.let { LimitLineView(it, modifier, switchModel) }
+    }
+    val notice = provider?.takeIf { com.nekko.protocol.ProviderAccounts.isClaudeLogin(it) && modelId != null && modelId != com.nekko.protocol.AUTO_MODEL_ID }
+        ?.let { com.nekko.protocol.ClaudePlan.notice(modelId!!, it.account?.plan, limits, System.currentTimeMillis()) }
+    notice?.let {
+        Text(
+            it.text(),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (it.kind == "near-limit") Nekko.palette.warning else Nekko.palette.inkSoft,
+            modifier = modifier.testTag("composer.planNotice"),
+        )
     }
 }
 
@@ -322,5 +344,43 @@ fun ConnectChecklistSheet(rows: List<ConnectChecklist.Row>, open: (ConnectCheckl
 private fun CloseGlyph(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     IconButton(onClick = onClick, modifier = modifier) {
         Icon(Icons.Outlined.Close, contentDescription = label, tint = Nekko.palette.inkSoft, modifier = Modifier.size(16.dp))
+    }
+}
+
+private val GREETING_QUESTIONS = intArrayOf(
+    R.string.newchat_q_work_on, R.string.newchat_q_make, R.string.newchat_q_figure_out, R.string.newchat_q_mind,
+    R.string.newchat_q_fresh_eyes, R.string.newchat_q_explore, R.string.newchat_q_simpler, R.string.newchat_q_idea,
+    R.string.newchat_q_start, R.string.newchat_q_hand,
+)
+
+/**
+ * The desktop's clean-start greeting (CleanStartGreeting.tsx, the iPhone's `NewChatGreeting`):
+ * Nekko beside a question that turns every 8 s. It holds still while there's a draft
+ * ([paused]) or with animations off.
+ */
+@Composable
+fun NewChatGreeting(paused: Boolean, modifier: Modifier = Modifier) {
+    val p = Nekko.palette
+    val still = paused || com.nekko.android.ui.simple.rememberReduceMotion()
+    var index by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
+    LaunchedEffect(still) {
+        while (!still) {
+            delay(8_000)
+            index = (index + 1) % GREETING_QUESTIONS.size
+        }
+    }
+    Row(
+        modifier.fillMaxWidth().padding(start = 4.dp, top = 28.dp, bottom = 20.dp).testTag("newChat.greeting"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        PixelCat(Modifier.size(56.dp).clearAndSetSemantics {})
+        androidx.compose.animation.Crossfade(index, animationSpec = androidx.compose.animation.core.tween(600), label = "greeting") { i ->
+            Text(
+                stringResource(GREETING_QUESTIONS[i]),
+                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = p.ink,
+                modifier = Modifier.semantics { heading() },
+            )
+        }
     }
 }

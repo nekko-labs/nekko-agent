@@ -92,7 +92,8 @@ pub fn home_of(chat: &Value) -> Option<&str> {
 
 /// The fields a copy of another computer's chat keeps from this computer when a newer copy
 /// arrives: how it is arranged here, which is this computer's business.
-pub const KEPT_HERE: [&str; 3] = ["pinned", "order", "archivedAt"];
+/// Pins are excluded: they are merged across devices via per-device `pins` records (decision 0139).
+pub const KEPT_HERE: [&str; 2] = ["order", "archivedAt"];
 
 /// A chat's record as it is pushed: its plaintext and the pictures it refers to.
 #[derive(Debug, Clone, PartialEq)]
@@ -136,7 +137,29 @@ pub fn chat_plaintext(chat: &Value, device_id: &str, device: &str) -> Result<Cha
         pictures.borrow_mut().insert(name, Some(bytes));
         Some(reference)
     });
+    // A detected project icon travels with the chat. Keep only the bounded
+    // image field, not the whole object (other inline attachments stay stripped).
+    let icon = c
+        .pointer("/chatProject/icon/dataUrl")
+        .and_then(Value::as_str)
+        .filter(|s| {
+            s.len() <= 24_000
+                && ["png", "jpeg", "webp", "gif", "svg+xml"].iter().any(|mime| {
+                    s.strip_prefix(&format!("data:image/{mime};base64,")).is_some_and(|body| {
+                        use base64::Engine;
+                        !body.is_empty() && base64::engine::general_purpose::STANDARD.decode(body).is_ok()
+                    })
+                })
+        })
+        .map(str::to_owned);
     strip_inline_data(&mut c);
+    if let Some(slot) = c.pointer_mut("/chatProject/icon") {
+        if let Some(url) = icon {
+            slot["dataUrl"] = Value::String(url);
+        } else {
+            *slot = Value::Null;
+        }
+    }
     let bytes = serde_json::to_vec(&json!({ "v": 1, "chat": c })).unwrap_or_default();
     if bytes.len() > MAX_CHAT_BYTES {
         return Err(Skip::TooLarge);
@@ -252,6 +275,92 @@ pub fn updated_at(chat: &Value) -> f64 {
     chat.get("updatedAt").and_then(Value::as_f64).unwrap_or(0.0)
 }
 
+// --- Per-device pins records (decision 0139) ---
+
+/// The sync collection for pins.
+pub const PINS: &str = "pins";
+
+/// A chat's pin and when it last changed: they travel together.
+pub const PIN_FIELDS: [&str; 2] = ["pinned", "pinChangedAt"];
+
+/// When a chat's pin last changed (ms), or 0 when it never did on a build that records it.
+pub fn pin_changed_at(chat: &Value) -> f64 {
+    chat.get("pinChangedAt").and_then(Value::as_f64).unwrap_or(0.0)
+}
+
+/// The local id for a device's pins record.
+pub fn pins_local_id(device_id: &str) -> String {
+    format!("pins-{device_id}")
+}
+
+/// One chat's pin decision from one device.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PinsEntry {
+    pub pinned: bool,
+    /// When this pin decision was recorded (ms since epoch). Used for LWW merge.
+    pub at: f64,
+}
+
+/// An opened pins record.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PinsRecord {
+    pub device_id: String,
+    /// Per chat id.
+    pub entries: std::collections::BTreeMap<String, PinsEntry>,
+}
+
+/// Build the plaintext for this device's pins record from a map of chat-id → (pinned, at).
+pub fn pins_plaintext(device_id: &str, entries: &std::collections::BTreeMap<String, PinsEntry>) -> Vec<u8> {
+    let pins: serde_json::Map<String, Value> =
+        entries.iter().map(|(id, e)| (id.clone(), json!({ "pinned": e.pinned, "at": e.at }))).collect();
+    serde_json::to_vec(&json!({ "v": 1, "deviceId": device_id, "pins": pins })).unwrap_or_default()
+}
+
+/// Open a pins record. Refused if the structure is wrong or the version is not 1.
+pub fn parse_pins(bytes: &[u8]) -> Option<PinsRecord> {
+    let v: Value = serde_json::from_slice(bytes).ok()?;
+    if v.get("v").and_then(Value::as_u64) != Some(1) {
+        return None;
+    }
+    let device_id = v.get("deviceId")?.as_str().filter(|d| !d.is_empty())?.to_string();
+    let entries = v
+        .get("pins")?
+        .as_object()?
+        .iter()
+        .filter_map(|(chat_id, e)| {
+            let pinned = e.get("pinned")?.as_bool()?;
+            let at = e.get("at")?.as_f64()?;
+            Some((chat_id.clone(), PinsEntry { pinned, at }))
+        })
+        .collect();
+    Some(PinsRecord { device_id, entries })
+}
+
+/// Merge pins from multiple devices: last-writer-wins per chat id.
+/// For equal `at`, the lexicographically largest device id wins (deterministic tiebreak).
+/// Returns the merged map of chat-id → (pinned, winning_at, winning_device_id).
+pub fn merge_pins<'a>(records: &'a [&'a PinsRecord]) -> std::collections::BTreeMap<String, (&'a PinsEntry, &'a str)> {
+    let mut merged: std::collections::BTreeMap<String, (&PinsEntry, &str)> = std::collections::BTreeMap::new();
+    for rec in records {
+        for (chat_id, entry) in &rec.entries {
+            match merged.entry(chat_id.clone()) {
+                std::collections::btree_map::Entry::Occupied(mut e) => {
+                    let (cur_entry, cur_dev) = *e.get();
+                    let wins =
+                        entry.at > cur_entry.at || (entry.at == cur_entry.at && rec.device_id.as_str() > cur_dev);
+                    if wins {
+                        e.insert((entry, rec.device_id.as_str()));
+                    }
+                }
+                std::collections::btree_map::Entry::Vacant(e) => {
+                    e.insert((entry, rec.device_id.as_str()));
+                }
+            }
+        }
+    }
+    merged
+}
+
 /// The capability a device lists in the sealed account record once it opens deflated chat records
 /// (blob version 2, decision 0124). A writer compresses only when every device lists it.
 pub const CAP_DEFLATE: &str = "z1";
@@ -359,6 +468,21 @@ impl AccountRecord {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn project_icon_survives_without_exempting_other_inline_data() {
+        use base64::Engine;
+        let url = format!(
+            "data:image/svg+xml;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(include_bytes!("../../../.github/icon.svg"))
+        );
+        assert!(url.len() > INLINE_DATA_MIN);
+        let chat = json!({"id":"s1", "chatProject":{"icon":{"file":".github/icon.svg","dataUrl":url}}, "other":url});
+        let plain = chat_plaintext(&chat, "a", "Desk").unwrap();
+        let decoded: Value = serde_json::from_slice(&plain.bytes).unwrap();
+        assert_eq!(decoded["chat"]["chatProject"]["icon"]["dataUrl"], url);
+        assert_eq!(decoded["chat"]["other"], IMAGE_NOTE);
+    }
 
     #[test]
     fn pictures_travel_apart_and_text_is_kept() {
@@ -484,5 +608,58 @@ mod tests {
         // The old format, or an epoch of 0, is refused.
         assert_eq!(AccountRecord::parse(br#"{"v":1,"recoveryPublic":"rp","devices":[]}"#), None);
         assert_eq!(AccountRecord::parse(br#"{"v":2,"epoch":0,"recoveryPublic":"rp","devices":[]}"#), None);
+    }
+
+    #[test]
+    fn pins_records_round_trip_and_merge_last_writer_wins() {
+        use std::collections::BTreeMap;
+        let mut entries_a: BTreeMap<String, PinsEntry> = BTreeMap::new();
+        entries_a.insert("chat-1".into(), PinsEntry { pinned: true, at: 100.0 });
+        entries_a.insert("chat-2".into(), PinsEntry { pinned: false, at: 50.0 });
+        let plain_a = pins_plaintext("dev-a", &entries_a);
+        let rec_a = parse_pins(&plain_a).unwrap();
+        assert_eq!(rec_a.device_id, "dev-a");
+        assert!(rec_a.entries["chat-1"].pinned);
+        assert_eq!(rec_a.entries["chat-1"].at, 100.0);
+        assert!(!rec_a.entries["chat-2"].pinned);
+
+        // Device B pins chat-2 later, unpins chat-1 earlier.
+        let mut entries_b: BTreeMap<String, PinsEntry> = BTreeMap::new();
+        entries_b.insert("chat-1".into(), PinsEntry { pinned: false, at: 60.0 });
+        entries_b.insert("chat-2".into(), PinsEntry { pinned: true, at: 200.0 });
+        let plain_b = pins_plaintext("dev-b", &entries_b);
+        let rec_b = parse_pins(&plain_b).unwrap();
+
+        // Merge: chat-1 at=100 (dev-a) beats at=60 (dev-b); chat-2 at=200 (dev-b) beats at=50 (dev-a).
+        let pair_ab = [&rec_a, &rec_b];
+        let merged = merge_pins(&pair_ab);
+        assert!(merged["chat-1"].0.pinned); // dev-a's pin wins
+        assert!(merged["chat-2"].0.pinned); // dev-b's pin wins
+
+        // Tie on timestamp: lexicographically larger device id wins.
+        let mut entries_c: BTreeMap<String, PinsEntry> = BTreeMap::new();
+        entries_c.insert("chat-3".into(), PinsEntry { pinned: true, at: 300.0 });
+        let plain_c = pins_plaintext("dev-c", &entries_c);
+        let rec_c = parse_pins(&plain_c).unwrap();
+        let mut entries_d: BTreeMap<String, PinsEntry> = BTreeMap::new();
+        entries_d.insert("chat-3".into(), PinsEntry { pinned: false, at: 300.0 });
+        let plain_d = pins_plaintext("dev-d", &entries_d);
+        let rec_d = parse_pins(&plain_d).unwrap();
+        // dev-d > dev-c lexicographically, so dev-d's unpin wins.
+        let pair_cd = [&rec_c, &rec_d];
+        let tie = merge_pins(&pair_cd);
+        assert!(!tie["chat-3"].0.pinned);
+        assert_eq!(tie["chat-3"].1, "dev-d");
+
+        // Tombstoned/absent chats: a chat not in the summaries is simply not applied; the record
+        // still round-trips and parses, pruning happens at apply time.
+        let no_entries: BTreeMap<String, PinsEntry> = BTreeMap::new();
+        let empty = pins_plaintext("dev-a", &no_entries);
+        assert!(parse_pins(&empty).is_some());
+
+        // Invalid records refused.
+        assert!(parse_pins(br#"{"v":2,"deviceId":"a","pins":{}}"#).is_none());
+        assert!(parse_pins(br#"{"v":1,"pins":{}}"#).is_none()); // no deviceId
+        assert!(parse_pins(br#"{"v":1,"deviceId":"","pins":{}}"#).is_none()); // empty deviceId
     }
 }

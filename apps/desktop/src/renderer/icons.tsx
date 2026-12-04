@@ -6,7 +6,7 @@ type P = { className?: string };
 /** Standard window-minimize minus, consistent with the app's line icons. */
 export const MinimizeIcon = (p: P) => <S {...p}><path d="M5 12h14" /></S>;
 export const FocusLayoutIcon = (p: P) => <S {...p}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M16 4v16M16 10h5M16 15h5" /><path d="m8 9 4 3-4 3z" /></S>;
-const S = (props: { children: React.ReactNode } & P) => (
+const S = (props: { children: React.ReactNode; 'aria-hidden'?: boolean } & P) => (
   <svg
     viewBox="0 0 24 24"
     fill="none"
@@ -15,6 +15,7 @@ const S = (props: { children: React.ReactNode } & P) => (
     strokeLinecap="round"
     strokeLinejoin="round"
     className={props.className}
+    aria-hidden={props['aria-hidden']}
     width="20"
     height="20"
   >
@@ -50,7 +51,10 @@ export const ShieldIcon = (p: P) => (<S {...p}><path d="M12 22s8-4 8-10V5l-8-3-8
 export const PanelLeftIcon = (p: P) => (<S {...p}><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M9 3v18" /></S>);
 /** A curved two-headed arrow swinging between a frame's left side and its top: move a panel between them. */
 export const PanelIcon = (p: P) => (<S {...p}><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M15 3v18" /></S>);
-export const PinIcon = (p: P) => (<S {...p}><path d="M12 17v5M9 3h6l-1 6 3 3H7l3-3z" /></S>);
+/** Tilted pushpin for the chat menu and Pinned heading. */
+export const PinIcon = (p: P) => (
+  <S {...p} aria-hidden><path d="m9 15-5 5m5-5-3-3 4-1 4-5-1-2 2-1 6 6-1 2-2-1-5 4-1 4Z" /></S>
+);
 export const FileIcon = (p: P) => (<S {...p}><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6" /></S>);
 export const GridIcon = (p: P) => (<S {...p}><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></S>);
 export const LayoutIcon = (p: P) => (<S {...p}><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 9h18M9 9v12" /></S>);

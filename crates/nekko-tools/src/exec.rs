@@ -11,7 +11,10 @@ use crate::gitguard::{harden_git_command, hardened_git_env, touches_git_config};
 use crate::guardrails::{Action, NOT_READ_ONLY, Severity, classify_command_scoped, default_guardrails};
 use crate::js;
 use crate::nodefs;
-use crate::sandbox::{asks_everything, assert_readable, assert_writable, first_workspace, process_cwd, resolve_path};
+use crate::sandbox::{
+    Access, Blocked, asks_everything, assert_command_paths, assert_readable, assert_writable, first_workspace,
+    grant_folders, process_cwd, resolve_path, strip_doubled_workspace_prefix,
+};
 use crate::search::{glob_files, grep_files};
 use crate::secrets::{Secrets, StreamRedactor};
 use serde_json::Value;
@@ -27,13 +30,81 @@ const EDIT_MAX: u64 = 64 * 1024 * 1024;
 const GLOB_LIMIT: usize = 200;
 const GREP_LIMIT: usize = 100;
 
-type Outcome = Result<ToolResult, String>;
+type Outcome = Result<ToolResult, Blocked>;
 
 /// Run one built-in tool call. Names this crate does not implement (see
 /// [`crate::NOT_PORTED`]) get the TS host's `Unknown tool` error, so the
 /// caller routes those elsewhere first.
+///
+/// A path outside the chat's folders stops the call before it runs. The user
+/// is then asked (through the approver's `approve_folder`): if they allow it,
+/// that path is granted for the rest of the chat and the call runs once more;
+/// if not, the call's result is the refusal.
 pub async fn execute(call: &ToolCall, ctx: &ToolContext) -> ToolResult {
-    let outcome = match call.name.as_str() {
+    let outcome = match run(call, ctx).await {
+        Err(Blocked::Outside { paths, message }) => {
+            let reason = format!("{} reaches {} outside this chat's folders", call.name, paths.join(", "));
+            if approve_folder(call, ctx, &reason).await {
+                grant_folders(ctx, &paths);
+                match run(call, ctx).await {
+                    Err(Blocked::Outside { message, .. }) => Err(Blocked::Message(message)),
+                    other => other,
+                }
+            } else {
+                Err(Blocked::Message(message))
+            }
+        }
+        other => other,
+    };
+    outcome.unwrap_or_else(|blocked| ToolResult::err(call, String::from(blocked)))
+}
+
+/// Ask about a path outside the chat's folders; a cancel counts as a no.
+async fn approve_folder(call: &ToolCall, ctx: &ToolContext, reason: &str) -> bool {
+    tokio::select! {
+        ok = ctx.approver.approve_folder(call, reason, Severity::Medium) => ok,
+        _ = ctx.cancel.cancelled() => false,
+    }
+}
+
+/// The folder check a host tool (a picture tool) runs before it touches `paths`:
+/// `access` is [`assert_readable`] or [`assert_writable`]. A path outside the
+/// chat's folders gets the same prompt `execute` gives a built-in tool; an
+/// approval grants those paths for the rest of the chat. A refusal, a jail
+/// refusal with no prompt (yolo under WorkspaceJail), or a denied prompt is the
+/// error. Paths inside the folders pass.
+pub async fn gate_folders(
+    call: &ToolCall,
+    ctx: &ToolContext,
+    paths: &[String],
+    access: fn(&str, &ToolContext) -> Access,
+) -> Result<(), String> {
+    let mut outside: Vec<String> = Vec::new();
+    let mut message = String::new();
+    for path in paths {
+        match access(path, ctx) {
+            Ok(()) => {}
+            Err(Blocked::Message(m)) => return Err(m),
+            Err(Blocked::Outside { paths, message: m }) => {
+                outside.extend(paths);
+                message = m;
+            }
+        }
+    }
+    if outside.is_empty() {
+        return Ok(());
+    }
+    let reason = format!("{} reaches {} outside this chat's folders", call.name, outside.join(", "));
+    if approve_folder(call, ctx, &reason).await {
+        grant_folders(ctx, &outside);
+        Ok(())
+    } else {
+        Err(message)
+    }
+}
+
+async fn run(call: &ToolCall, ctx: &ToolContext) -> Outcome {
+    match call.name.as_str() {
         "read_file" => read_file(call, ctx),
         "write_file" => write_file(call, ctx).await,
         "edit_file" => edit_file(call, ctx).await,
@@ -45,8 +116,7 @@ pub async fn execute(call: &ToolCall, ctx: &ToolContext) -> ToolResult {
             crate::process::run_tool(call, ctx, ctx.processes.as_ref().expect("checked")).await
         }
         _ => Ok(ToolResult::err(call, format!("Unknown tool: {}", call.name))),
-    };
-    outcome.unwrap_or_else(|message| ToolResult::err(call, message))
+    }
 }
 
 fn arg<'a>(call: &'a ToolCall, key: &str) -> Option<&'a Value> {
@@ -88,8 +158,16 @@ async fn record_original(ctx: &ToolContext, path: &str) -> Result<(), String> {
 }
 
 fn read_file(call: &ToolCall, ctx: &ToolContext) -> Outcome {
+    let raw_path = arg(call, "path").and_then(|v| v.as_str()).unwrap_or_default();
     let p = resolve_path(arg(call, "path"), ctx)?;
     assert_readable(&p, ctx)?;
+    let (p, path_note) = match strip_doubled_workspace_prefix(&p, raw_path, ctx, false) {
+        Some((stripped, note)) => {
+            assert_readable(&stripped, ctx)?;
+            (stripped, note)
+        }
+        None => (p, String::new()),
+    };
     if !nodefs::exists(&p) {
         return Ok(ToolResult::err(call, format!("File not found: {p}")));
     }
@@ -139,7 +217,7 @@ fn read_file(call: &ToolCall, ctx: &ToolContext) -> Outcome {
         } else {
             selected
         };
-        return Ok(ToolResult::ok(call, output));
+        return Ok(ToolResult::ok(call, format!("{path_note}{output}")));
     }
     if big {
         // Enough bytes for READ_CAP characters of any width.
@@ -147,7 +225,7 @@ fn read_file(call: &ToolCall, ctx: &ToolContext) -> Outcome {
         return Ok(ToolResult::ok(
             call,
             format!(
-                "{}\n\u{2026}(truncated: the file is {} MB; use start_line and end_line to read later lines)",
+                "{path_note}{}\n\u{2026}(truncated: the file is {} MB; use start_line and end_line to read later lines)",
                 js::slice16(&head, READ_CAP),
                 size / (1024 * 1024)
             ),
@@ -157,11 +235,11 @@ fn read_file(call: &ToolCall, ctx: &ToolContext) -> Outcome {
         call,
         if js::len16(&content) > READ_CAP {
             format!(
-                "{}\n\u{2026}(truncated; use start_line and end_line to read later lines)",
+                "{path_note}{}\n\u{2026}(truncated; use start_line and end_line to read later lines)",
                 js::slice16(&content, READ_CAP)
             )
         } else {
-            content
+            format!("{path_note}{content}")
         },
     ))
 }
@@ -172,8 +250,16 @@ fn dirname(p: &str) -> String {
 }
 
 async fn write_file(call: &ToolCall, ctx: &ToolContext) -> Outcome {
+    let raw_path = arg(call, "path").and_then(|v| v.as_str()).unwrap_or_default();
     let p = resolve_path(arg(call, "path"), ctx)?;
     assert_writable(&p, ctx)?;
+    let (p, path_note) = match strip_doubled_workspace_prefix(&p, raw_path, ctx, true) {
+        Some((stripped, note)) => {
+            assert_writable(&stripped, ctx)?;
+            (stripped, note)
+        }
+        None => (p, String::new()),
+    };
     if !write_approved(call, ctx, &p, "Write").await {
         return Ok(ToolResult::err(call, "Write not approved by user."));
     }
@@ -182,7 +268,7 @@ async fn write_file(call: &ToolCall, ctx: &ToolContext) -> Outcome {
     // String(a.content ?? '')
     let content = if js::nullish(arg(call, "content")) { String::new() } else { js::to_string(arg(call, "content")) };
     nodefs::write_utf8(&p, &content)?;
-    Ok(ToolResult::ok(call, format!("Wrote {p} ({} bytes)", js::len16(&content))))
+    Ok(ToolResult::ok(call, format!("{path_note}Wrote {p} ({} bytes)", js::len16(&content))))
 }
 
 /// Approve a new file a host tool will write later (a clip still being
@@ -190,7 +276,7 @@ async fn write_file(call: &ToolCall, ctx: &ToolContext) -> Outcome {
 /// never over an existing file. The path to write, or why not.
 pub async fn approve_new_file(call: &ToolCall, ctx: &ToolContext, path: Option<&Value>) -> Result<String, String> {
     let p = resolve_path(path, ctx)?;
-    assert_writable(&p, ctx)?;
+    gate_folders(call, ctx, std::slice::from_ref(&p), assert_writable).await?;
     if nodefs::exists(&p) {
         return Err(format!("{p} already exists; choose a new path."));
     }
@@ -211,7 +297,7 @@ pub async fn save_new_file(
     bytes: &[u8],
 ) -> Result<String, String> {
     let p = resolve_path(path, ctx)?;
-    assert_writable(&p, ctx)?;
+    gate_folders(call, ctx, std::slice::from_ref(&p), assert_writable).await?;
     if nodefs::exists(&p) {
         return Err(format!("{p} already exists; choose a new path."));
     }
@@ -225,8 +311,16 @@ pub async fn save_new_file(
 }
 
 async fn edit_file(call: &ToolCall, ctx: &ToolContext) -> Outcome {
+    let raw_path = arg(call, "path").and_then(|v| v.as_str()).unwrap_or_default();
     let p = resolve_path(arg(call, "path"), ctx)?;
     assert_writable(&p, ctx)?;
+    let (p, path_note) = match strip_doubled_workspace_prefix(&p, raw_path, ctx, false) {
+        Some((stripped, note)) => {
+            assert_writable(&stripped, ctx)?;
+            (stripped, note)
+        }
+        None => (p, String::new()),
+    };
     if !nodefs::exists(&p) {
         return Ok(ToolResult::err(call, format!("File not found: {p}")));
     }
@@ -247,7 +341,7 @@ async fn edit_file(call: &ToolCall, ctx: &ToolContext) -> Outcome {
         nodefs::write_utf8(&p, &updated)?;
         return Ok(ToolResult::ok(
             call,
-            format!("Edited {p} ({} replacements)", call.input["edits"].as_array().map_or(0, Vec::len)),
+            format!("{path_note}Edited {p} ({} replacements)", call.input["edits"].as_array().map_or(0, Vec::len)),
         ));
     }
     // `cur.split(old_string)`: undefined splits nothing off; anything else is
@@ -271,18 +365,27 @@ async fn edit_file(call: &ToolCall, ctx: &ToolContext) -> Outcome {
     // Preserve legacy coercion for explicitly supplied replacement values.
     let new = js::to_string(arg(call, "new_string"));
     nodefs::write_utf8(&p, &js::replace_first(&cur, &old, &new))?;
-    Ok(ToolResult::ok(call, format!("Edited {p}")))
+    Ok(ToolResult::ok(call, format!("{path_note}Edited {p}")))
 }
 
 fn list_dir(call: &ToolCall, ctx: &ToolContext) -> Outcome {
+    let raw_path = arg(call, "path").and_then(|v| v.as_str()).unwrap_or_default();
     let p = resolve_path(arg(call, "path"), ctx)?;
     assert_readable(&p, ctx)?;
+    let (p, path_note) = match strip_doubled_workspace_prefix(&p, raw_path, ctx, false) {
+        Some((stripped, note)) => {
+            assert_readable(&stripped, ctx)?;
+            (stripped, note)
+        }
+        None => (p, String::new()),
+    };
     if !nodefs::exists(&p) {
         return Ok(ToolResult::err(call, format!("Directory not found: {p}")));
     }
     let entries: Vec<String> =
         nodefs::read_dir(&p)?.into_iter().map(|e| if e.is_dir { format!("{}/", e.name) } else { e.name }).collect();
-    Ok(ToolResult::ok(call, if entries.is_empty() { "(empty)".to_string() } else { entries.join("\n") }))
+    let listing = if entries.is_empty() { "(empty)".to_string() } else { entries.join("\n") };
+    Ok(ToolResult::ok(call, format!("{path_note}{listing}")))
 }
 
 fn glob(call: &ToolCall, ctx: &ToolContext) -> Outcome {
@@ -344,6 +447,20 @@ async fn bash(call: &ToolCall, ctx: &ToolContext) -> Outcome {
     } else {
         Ok(ctx.default_cwd.clone().or_else(|| first_workspace(ctx).map(str::to_string)).unwrap_or_else(process_cwd))
     };
+    // A cwd that repeats the workspace folder's name (`cwd: "my-app"` inside
+    // `.../my-app`) means the workspace itself, as for the file tools (#3829).
+    // Settled before the guardrail scope, so approvals see the real folder.
+    let mut cwd_note = String::new();
+    let cwd = cwd.map(|c| {
+        let raw = arg(call, "cwd").and_then(Value::as_str).unwrap_or_default();
+        match strip_doubled_workspace_prefix(&c, raw, ctx, false) {
+            Some((stripped, note)) if !raw.is_empty() => {
+                cwd_note = note;
+                stripped
+            }
+            _ => c,
+        }
+    });
     let scope = crate::delete_guard::scope_for(ctx, cwd.clone().ok());
     let decision = classify_command_scoped(&command, rules, Dialect::host(), &scope);
     // "Not a read-only command" says nothing the prompt's own wording does not.
@@ -354,9 +471,17 @@ async fn bash(call: &ToolCall, ctx: &ToolContext) -> Outcome {
         .map(|m| m.label.as_str())
         .collect::<Vec<_>>()
         .join(", ");
-    // A deny guardrail is a hard floor in every mode (even YOLO).
+    // A deny guardrail is a hard floor in every mode (even YOLO). It runs before
+    // the folder check, so a denied command never prompts for a folder or grants one.
     if decision.action == Action::Deny {
         return Ok(ToolResult::err(call, format!("Blocked by guardrail ({labels}).")));
+    }
+    // The shell can reach anything its words name: those must be in the chat's
+    // folders too. A path outside them stops the call here (`exec::execute` asks).
+    // No restrictions keeps HEAD's shell behaviour: its working directory and
+    // command paths were never checked, so yolo runs them as HEAD did.
+    if let (Ok(dir), false) = (&cwd, ctx.mode == ChatMode::Yolo) {
+        assert_command_paths(&command, dir, ctx)?;
     }
     // YOLO never prompts; Ask always prompts; Guardrails prompts unless every
     // command in it is read-only or allowed by a user rule (decision 0010).
@@ -381,7 +506,12 @@ async fn bash(call: &ToolCall, ctx: &ToolContext) -> Outcome {
         if let (Some(sid), Some(log)) = (session(ctx), ctx.command_log.as_ref())
             && !text.is_empty()
         {
-            log.append(sid, workspace_id.as_deref(), &sanitize_for_terminal(text));
+            let sanitized = sanitize_for_terminal(text);
+            log.append(sid, workspace_id.as_deref(), &sanitized);
+            // Per-call event so the transcript card can stream this command's output.
+            if let Some(call_id) = ctx.tool_call_id.as_deref() {
+                log.append_for_call(sid, call_id, &sanitized);
+            }
         }
     };
     // The chat's secrets never reach the Agent commands terminal (#2594).
@@ -401,6 +531,7 @@ async fn bash(call: &ToolCall, ctx: &ToolContext) -> Outcome {
                     cancel: &ctx.cancel,
                     on_output: &mirror,
                     env: &env,
+                    owner: ctx.session_id.as_deref(),
                 })
                 .await
         }
@@ -435,10 +566,17 @@ async fn bash(call: &ToolCall, ctx: &ToolContext) -> Outcome {
             if outcome.stdout.is_empty() && outcome.stderr.is_empty() {
                 log_text("(no output)\n");
             }
-            ToolResult::ok(call, if output.is_empty() { "(no output)" } else { output })
+            let output = if output.is_empty() { "(no output)" } else { output };
+            ToolResult::ok(call, format!("{cwd_note}{output}"))
+        }
+        // A missing cwd makes the spawn itself fail as "spawn <shell> ENOENT",
+        // which reads as the shell or the program being missing. Say what is.
+        Some(Failure::Error(message)) if message.contains("ENOENT") && !nodefs::exists(&cwd) => {
+            log_text("[command failed]\n");
+            ToolResult::err(call, format!("{cwd_note}Directory not found: {cwd}"))
         }
         Some(Failure::Error(message)) => {
-            let output = format!("Command failed: {message}\n{}{}", outcome.stdout, outcome.stderr);
+            let output = format!("{cwd_note}Command failed: {message}\n{}{}", outcome.stdout, outcome.stderr);
             log_text("[command failed]\n");
             ToolResult::err(call, js::slice16(&output, cap))
         }

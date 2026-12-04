@@ -18,6 +18,7 @@ export const EXPERIMENTAL_FLAGS = [
   { key: 'resourceQueue', label: 'Developer resource queue', desc: 'Experimental outbound coordinator: register this machine and manually claim prompt jobs in Model Server. No automatic pickup.' },
   { key: 'training', label: 'Model training', desc: 'Show the Training tab: launch and watch data-scientist agent runs.' },
   { key: 'design', label: 'Design board', desc: 'Show the Design tab: sketch or describe a UI and generate live prototypes.' },
+  { key: 'profiles', label: 'Profiles', desc: 'Keep Personal, Work and other profiles, each with its own icon and colour, and switch from the sidebar. Chats are sorted by profile, but not isolated yet: models in one profile can still reach the others.' },
   { key: 'memory', label: 'Memory', desc: 'Show the Memory tab: browse and edit global and per-project memory.' },
   { key: 'workflowLoopbackListener', label: 'Scheduled task loopback listener', desc: 'Listen on 127.0.0.1:1441 for inbound scheduled task webhooks (desktop only).' },
 ] as const;
@@ -81,7 +82,7 @@ export const SETTINGS_PAGES: Array<{ group: string; label: string; keywords: str
   { group: 'support', label: 'Help out the Nekko Team', keywords: 'support star starred github improve usage crash reports telemetry privacy' },
   { group: 'cloud', label: 'Nekko Cloud', keywords: 'account sign in sign out plan billing sync chats library devices recovery key fleet management organization team share computers delete account' },
   { group: 'general', label: 'General', keywords: 'voice dictation notifications chat history chats archive complete idle delete confirm desktop behavior close window tray low memory language tips setup wizard' },
-    { group: 'customize', label: 'Appearance', keywords: 'customize view theme agents wall fun style fonts text size accessibility bigger larger smaller motion animation animations reduce simple mode expert detailed controls hide show developer screens desktops monitors new agents placement balanced main screen' },
+    { group: 'customize', label: 'Appearance', keywords: 'customize view theme agents wall fun style fonts text size accessibility bigger larger smaller motion animation animations reduce simple mode expert detailed controls working steps smart tool calls fold reasoning hide show developer screens desktops monitors new agents placement balanced main screen' },
   { group: 'agents', label: 'Agents', keywords: 'agent loop system prompt wrapper customization prompt size profiles hooks spec-driven development orchestration delegation routes automations' },
   { group: 'safety', label: 'Safety', keywords: 'chat modes default mode no restrictions yolo ask security step-up sandbox guardrails permissions' },
   { group: 'connections', label: 'Connections', keywords: 'network activity log all connections off' },

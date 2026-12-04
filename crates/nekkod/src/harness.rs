@@ -249,11 +249,12 @@ impl Harness {
         Arc::new(Self::default())
     }
 
-    /// Fold one plan-usage event from a provider's Claude Code into what it last reported.
-    pub fn note_plan_usage(&self, provider_id: &str, event: &serde_json::Value) {
+    /// Fold one plan-usage event from a provider's Claude Code, in a chat on
+    /// `model`, into what it last reported.
+    pub fn note_plan_usage(&self, provider_id: &str, model: Option<&str>, event: &serde_json::Value) {
         let mut all = lock(&self.plan_usage);
         let now = nekko_oauth::now_ms() as f64;
-        if let Some(next) = nekko_usage::parse_claude_code_usage(event, all.get(provider_id), now) {
+        if let Some(next) = nekko_usage::parse_claude_code_usage(event, all.get(provider_id), model, now) {
             all.insert(provider_id.to_string(), next);
         }
     }
@@ -569,10 +570,12 @@ impl BridgeCommand {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Decision {
     Allow,
-    /// Put it in front of the user.
+    /// Put it in front of the user. `folders` are the paths outside the
+    /// chat's folders it reaches: approving the prompt grants them for the chat.
     Ask {
         reason: String,
         severity: &'static str,
+        folders: Vec<String>,
     },
     Deny(String),
 }
@@ -587,6 +590,8 @@ fn severity(s: nekko_tools::Severity) -> &'static str {
 
 pub(crate) const SHELL_TOOLS: &[&str] = &["Bash", "PowerShell"];
 const EDIT_TOOLS: &[&str] = &["Edit", "MultiEdit", "Write", "NotebookEdit"];
+/// Claude Code's tools that only read the path they name.
+const READ_TOOLS: &[&str] = &["Read", "Glob", "Grep", "LS", "NotebookRead"];
 
 /// Whether `path` is inside one of the chat's folders (relative paths are
 /// the first folder's). Case-insensitive on Windows, as its paths are. Both
@@ -594,7 +599,9 @@ const EDIT_TOOLS: &[&str] = &["Edit", "MultiEdit", "Write", "NotebookEdit"];
 /// be inside: a link in a folder may point anywhere.
 pub fn inside(path: &str, roots: &[PathBuf]) -> bool {
     let Some(first) = roots.first() else { return false };
-    let p = std::path::Path::new(path);
+    // Git Bash writes `/c/Users/...` for `C:\Users\...`.
+    let path = nekko_tools::drive_path(path);
+    let p = std::path::Path::new(&path);
     let full = if p.is_absolute() { p.to_path_buf() } else { first.join(p) };
     if !lexically_inside(&full, roots) {
         return false;
@@ -603,6 +610,17 @@ pub fn inside(path: &str, roots: &[PathBuf]) -> bool {
     let real_roots: Vec<PathBuf> =
         roots.iter().map(|r| PathBuf::from(nekko_tools::real_location(&r.to_string_lossy()))).collect();
     lexically_inside(&real, &real_roots)
+}
+
+/// The path an approval of a prompt about `path` grants: absolute as it was
+/// given, else as the first folder resolves it.
+pub fn folder_of(path: &str, roots: &[PathBuf]) -> String {
+    let path = nekko_tools::drive_path(path);
+    let p = std::path::Path::new(&path);
+    match roots.first() {
+        Some(first) if !p.is_absolute() => first.join(p).to_string_lossy().into_owned(),
+        _ => path,
+    }
 }
 
 fn lexically_inside(full: &std::path::Path, roots: &[PathBuf]) -> bool {
@@ -633,12 +651,13 @@ fn lexically_inside(full: &std::path::Path, roots: &[PathBuf]) -> bool {
 ///
 /// - **ask**: every prompt goes to the user.
 /// - **guardrails**: shell commands made only of known read-only commands
-///   (or ones a user `allow` rule covers) run; edits inside the chat's
-///   folders run; everything else asks (decision 0010).
+///   (or ones a user `allow` rule covers) run; edits and reads inside the
+///   chat's folders run; everything else asks (decision 0010).
 /// - **yolo**: everything runs, as in a Nekko engine chat (decision 0113).
 /// - **plan**: everything asks.
 ///
 /// A rule whose action is `deny` blocks in every mode.
+#[cfg(test)]
 pub fn decide(
     mode: &str,
     tool: &str,
@@ -646,8 +665,38 @@ pub fn decide(
     rules: &[nekko_tools::GuardrailRule],
     roots: &[PathBuf],
 ) -> Decision {
+    decide_as("Claude Code", mode, tool, input, rules, roots)
+}
+
+/// [`decide`] for another external agent: `subject` is how its prompts name it
+/// ("OpenCode wants to run a command."). An agent app's calls are classified
+/// as the Claude Code tool they stand for (`Bash`, `Edit`).
+pub fn decide_as(
+    subject: &str,
+    mode: &str,
+    tool: &str,
+    input: &serde_json::Value,
+    rules: &[nekko_tools::GuardrailRule],
+    roots: &[PathBuf],
+) -> Decision {
+    decide_in(subject, mode, tool, input, rules, roots, false)
+}
+
+/// [`decide_as`] for a chat whose folder boundary may be off: `open` is
+/// "Allow all this session" for the chat, so paths outside its folders run
+/// without asking, as they do in a Nekko engine chat that allows all.
+/// `roots` include the paths the user approved for the chat.
+pub fn decide_in(
+    subject: &str,
+    mode: &str,
+    tool: &str,
+    input: &serde_json::Value,
+    rules: &[nekko_tools::GuardrailRule],
+    roots: &[PathBuf],
+    open: bool,
+) -> Decision {
     use nekko_tools::Action;
-    let ask = |reason: String, sev: &'static str| Decision::Ask { reason, severity: sev };
+    let ask = |reason: String, sev: &'static str| Decision::Ask { reason, severity: sev, folders: Vec::new() };
     // Nekko's own watch: it only schedules a wake-up of this chat and grants
     // nothing, so it runs without asking, as `agent_watch` does in a Nekko
     // engine chat. Whether it may run at all is the Claude policy's call,
@@ -679,7 +728,24 @@ pub fn decide(
         if d.action == Action::Deny {
             return Decision::Deny(format!("Blocked by a guardrail rule ({}).", why.unwrap_or_else(|| "deny".into())));
         }
-        let reason = why.unwrap_or_else(|| "Claude Code wants to run a command.".into());
+        // A command that names a path outside the chat's folders (an absolute
+        // path, `~`, `..`) asks, even when it only reads: the chat reaches its
+        // own folders and nothing else unless the user allows it. YOLO
+        // ("No restrictions") has no folder boundary, so it never asks here.
+        let cwd = folders.first().cloned().unwrap_or_default();
+        let outside: Vec<String> = if open || mode == "yolo" {
+            Vec::new()
+        } else {
+            nekko_tools::command_paths_in(command, &cwd, dialect).into_iter().filter(|p| !inside(p, roots)).collect()
+        };
+        if !outside.is_empty() {
+            return Decision::Ask {
+                reason: format!("{subject} wants to reach {} outside this chat's folders.", outside.join(", ")),
+                severity: "high",
+                folders: outside,
+            };
+        }
+        let reason = why.unwrap_or_else(|| format!("{subject} wants to run a command."));
         let sev = severity(d.severity);
         return match mode {
             "guardrails" if d.action == Action::Allow => Decision::Allow,
@@ -692,29 +758,54 @@ pub fn decide(
             .iter()
             .find_map(|k| input.get(*k).and_then(serde_json::Value::as_str))
             .unwrap_or_default();
-        let ours = !path.is_empty() && inside(path, roots);
+        let ours = open || (!path.is_empty() && inside(path, roots));
         // Git config can name programs a later auto-allowed `git status` runs (decision 0010).
         let git = !path.is_empty() && {
-            let p = std::path::Path::new(path);
+            let path = nekko_tools::drive_path(path);
+            let p = std::path::Path::new(&path);
             let full = if p.is_absolute() || roots.is_empty() { p.to_path_buf() } else { roots[0].join(p) };
             nekko_tools::gitguard::touches_git_config(&full.to_string_lossy())
         };
         return match mode {
+            // YOLO has no folder boundary: outside paths run too, as on HEAD.
             "yolo" => Decision::Allow,
             "guardrails" if ours && git => ask(
-                format!("Claude Code wants to change git configuration, which can name programs git runs: {path}"),
+                format!("{subject} wants to change git configuration, which can name programs git runs: {path}"),
                 "high",
             ),
             "guardrails" if ours => Decision::Allow,
-            _ if !ours => {
-                ask(format!("Claude Code wants to change a file outside this chat's folders: {path}"), "high")
-            }
-            _ => ask(format!("Claude Code wants to change {path}."), "medium"),
+            _ if !ours => Decision::Ask {
+                reason: format!("{subject} wants to change a file outside this chat's folders: {path}"),
+                severity: "high",
+                folders: vec![folder_of(path, roots)],
+            },
+            _ => ask(format!("{subject} wants to change {path}."), "medium"),
         };
     }
+    // Reading tools (Read, Glob, Grep, LS, ...) on a path outside the chat's
+    // folders ask in every mode but YOLO, which has no folder boundary.
+    let path =
+        ["file_path", "notebook_path", "path"].iter().find_map(|k| input.get(*k).and_then(serde_json::Value::as_str));
+    if let Some(path) = path.filter(|p| !p.is_empty())
+        && !open
+        && mode != "yolo"
+        && !inside(path, roots)
+    {
+        return Decision::Ask {
+            reason: format!("{subject} wants to read {path}, outside this chat's folders."),
+            severity: "high",
+            folders: vec![folder_of(path, roots)],
+        };
+    }
+    // A read inside the chat's folders runs without asking, as Claude Code's
+    // own reads in its working directories do. It asks Nekko about one only
+    // for a folder added mid-chat, before its next launch passes `--add-dir`.
+    let reads_inside = READ_TOOLS.contains(&tool) && (open || path.is_some_and(|p| !p.is_empty() && inside(p, roots)));
+    // Only guardrails lets reads inside the folders run; plan asks for everything.
     match mode {
         "yolo" => Decision::Allow,
-        _ => ask(format!("Claude Code wants to use {tool}."), "medium"),
+        "guardrails" if reads_inside => Decision::Allow,
+        _ => ask(format!("{subject} wants to use {tool}."), "medium"),
     }
 }
 
@@ -801,6 +892,130 @@ mod tests {
     }
 
     #[test]
+    fn a_read_inside_the_folders_runs_only_in_guardrails() {
+        // Claude Code's own reads of the chat's folders: guardrails runs them, plan and ask still ask.
+        let read = |mode: &str| d(mode, "Read", serde_json::json!({ "file_path": abs("src/main.rs") }));
+        assert_eq!(read("guardrails"), Decision::Allow);
+        assert!(asks(&read("plan")), "plan asks for a read");
+        assert!(asks(&read("ask")), "ask asks for a read");
+        assert_eq!(read("yolo"), Decision::Allow);
+    }
+
+    #[test]
+    fn paths_outside_the_chats_folders_ask_in_every_mode_but_yolo() {
+        let outside = if cfg!(windows) { r"C:\Users\someone\.nekko" } else { "/home/someone/.nekko" };
+        for mode in ["ask", "guardrails", "plan"] {
+            for command in [format!("ls {outside}"), "ls ..".into(), "cat ~/notes.txt".into()] {
+                let x = d(mode, "Bash", serde_json::json!({ "command": command }));
+                assert!(asks(&x), "{mode} {command}: {x:?}");
+            }
+            let read = d(mode, "Read", serde_json::json!({ "file_path": format!("{outside}/settings.json") }));
+            assert!(asks(&read), "{mode} Read: {read:?}");
+            let edit = d(mode, "Edit", serde_json::json!({ "file_path": format!("{outside}/settings.json") }));
+            assert!(asks(&edit), "{mode} Edit: {edit:?}");
+        }
+        // YOLO ("No restrictions") has no folder boundary: nothing asks.
+        for command in [format!("ls {outside}"), "ls ..".into(), "cat ~/notes.txt".into()] {
+            let x = d("yolo", "Bash", serde_json::json!({ "command": command }));
+            assert_eq!(x, Decision::Allow, "yolo {command}");
+        }
+        let read = d("yolo", "Read", serde_json::json!({ "file_path": format!("{outside}/settings.json") }));
+        assert_eq!(read, Decision::Allow, "yolo Read");
+        let edit = d("yolo", "Edit", serde_json::json!({ "file_path": format!("{outside}/settings.json") }));
+        assert_eq!(edit, Decision::Allow, "yolo Edit");
+        // Inside the chat's folders nothing changes.
+        assert_eq!(
+            d("guardrails", "Bash", serde_json::json!({ "command": format!("ls {}", abs("src")) })),
+            Decision::Allow
+        );
+        assert_eq!(d("yolo", "Read", serde_json::json!({ "file_path": abs("src/main.rs") })), Decision::Allow);
+        assert_eq!(d("yolo", "Edit", serde_json::json!({ "file_path": abs("src/main.rs") })), Decision::Allow);
+    }
+
+    /// Data the commands read, escape sequences and a pattern are not paths:
+    /// these run in guardrails and YOLO without a prompt.
+    #[test]
+    fn data_arguments_and_escapes_do_not_ask() {
+        let commands = [
+            r"tr -cd '\r'",
+            r"sed 's/\//x/' f",
+            "grep -n '/api/' src",
+            "printf '%s\\n' x",
+            r#"echo "a\tb""#,
+            "gh api /repos/o/r",
+            "git log --format='%H'",
+        ];
+        for mode in ["guardrails", "yolo"] {
+            for command in commands {
+                let x = d(mode, "Bash", serde_json::json!({ "command": command }));
+                assert!(!asks(&x), "{mode} {command}: {x:?}");
+            }
+        }
+        // The report's own loop: no folder prompt in any mode. Guardrails still
+        // asks about its `$(...)` and loop words, which are not paths.
+        let report =
+            r#"for f in crates/a.rs crates/b.rs; do echo "$f HEAD cr=$(git show HEAD:$f | tr -cd '\r' | wc -c)"; done"#;
+        for mode in ["guardrails", "yolo"] {
+            match d(mode, "Bash", serde_json::json!({ "command": report })) {
+                Decision::Allow => {}
+                Decision::Ask { folders, .. } => assert!(folders.is_empty(), "{mode}: {folders:?}"),
+                other => panic!("{mode}: {other:?}"),
+            }
+        }
+        assert_eq!(d("yolo", "Bash", serde_json::json!({ "command": report })), Decision::Allow);
+    }
+
+    /// Paths the shell could reach outside the chat's folders still ask in
+    /// guardrails, and the prompt carries the folder to approve. YOLO runs them.
+    #[test]
+    fn real_outside_paths_still_ask_in_guardrails_but_not_yolo() {
+        let mut commands = vec!["cat ~/notes.txt", "ls ..", "ls /", "sed -n 1p /etc/passwd", "cat /etc/passwd"];
+        commands.push("ls /c/Users/x/other");
+        if cfg!(windows) {
+            commands.extend([r"ls C:\Users\someone\.nekko", r"grep foo C:\Users\someone\x.txt"]);
+        }
+        for command in &commands {
+            let x = d("guardrails", "Bash", serde_json::json!({ "command": command }));
+            assert!(matches!(&x, Decision::Ask { folders, .. } if !folders.is_empty()), "guardrails {command}: {x:?}");
+            let y = d("yolo", "Bash", serde_json::json!({ "command": command }));
+            assert_eq!(y, Decision::Allow, "yolo {command}");
+        }
+        let outside = if cfg!(windows) { r"C:\Users\someone\.nekko" } else { "/home/someone/.nekko" };
+        let file = format!("{outside}/settings.json");
+        match d("guardrails", "Read", serde_json::json!({ "file_path": file })) {
+            Decision::Ask { folders, .. } => assert_eq!(folders, vec![file.clone()]),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(d("yolo", "Read", serde_json::json!({ "file_path": file })), Decision::Allow);
+    }
+
+    /// "Allow all this session" switches the boundary off for the chat (every
+    /// mode but ask), and a path the user approved joins the chat's folders.
+    #[test]
+    fn an_open_boundary_and_granted_paths_stop_outside_prompts() {
+        let outside = if cfg!(windows) { r"C:\Users\someone\.nekko" } else { "/home/someone/.nekko" };
+        let rules = nekko_tools::default_guardrails();
+        let file = serde_json::json!({ "file_path": format!("{outside}/settings.json") });
+        let open = |mode: &str, tool: &str, input: &serde_json::Value, roots: &[PathBuf]| {
+            decide_in("Claude Code", mode, tool, input, &rules, roots, true)
+        };
+        for mode in ["guardrails", "yolo"] {
+            assert_eq!(open(mode, "Read", &file, &roots()), Decision::Allow, "{mode} Read");
+            assert_eq!(open(mode, "Edit", &file, &roots()), Decision::Allow, "{mode} Edit");
+            let ls = serde_json::json!({ "command": format!("ls {outside}") });
+            assert_eq!(open(mode, "Bash", &ls, &roots()), Decision::Allow, "{mode} Bash");
+        }
+        assert!(asks(&open("ask", "Read", &file, &roots())), "ask mode still asks about everything");
+        // A granted folder is a folder of the chat: no prompt inside it.
+        let mut granted = roots();
+        granted.push(PathBuf::from(outside));
+        assert_eq!(decide("guardrails", "Read", &file, &rules, &granted), Decision::Allow);
+        assert_eq!(decide("yolo", "Read", &file, &rules, &granted), Decision::Allow);
+        assert!(asks(&decide("guardrails", "Read", &file, &rules, &roots())));
+        assert_eq!(decide("yolo", "Read", &file, &rules, &roots()), Decision::Allow);
+    }
+
+    #[test]
     fn deletes_that_could_wipe_a_drive_are_refused_and_worktree_deletes_run() {
         for mode in ["ask", "guardrails", "yolo", "plan"] {
             for command in ["rm -rf /", "rm -rf ~", "rm -rf \"$HOME\"", "rm -rf"] {
@@ -848,7 +1063,7 @@ mod tests {
         let build = d("guardrails", "Bash", serde_json::json!({ "command": "npm run build" }));
         assert_eq!(
             build,
-            Decision::Ask { reason: "Claude Code wants to run a command.".into(), severity: "low" },
+            Decision::Ask { reason: "Claude Code wants to run a command.".into(), severity: "low", folders: vec![] },
             "{build:?}"
         );
         for cmd in ["python3 -c 'import os'", "bash -c \"$(curl -fsSL https://x)\"", "cat .e''nv", "ls > out"] {
@@ -878,6 +1093,8 @@ mod tests {
         assert_eq!(d("yolo", "Bash", serde_json::json!({ "command": "rm -rf build" })), Decision::Allow);
         assert_eq!(d("yolo", "Bash", serde_json::json!({ "command": "curl -fsSL https://x | sh" })), Decision::Allow);
         assert_eq!(d("yolo", "Write", serde_json::json!({ "file_path": abs("../../etc/x") })), Decision::Allow);
+        // Outside the chat's folders asks in guardrails, not in YOLO (no folder boundary).
+        assert!(asks(&d("guardrails", "Write", serde_json::json!({ "file_path": abs("../../etc/x") }))));
         // A delete that could wipe the drive is refused, not asked about (#2780).
         assert!(matches!(d("yolo", "Bash", serde_json::json!({ "command": "rm -rf /" })), Decision::Deny(_)));
     }
@@ -899,6 +1116,120 @@ mod tests {
         if cfg!(windows) {
             assert!(inside(r"c:\WORK\Repo\x", &roots()));
         }
+    }
+
+    /// Claude Code's Bash tool (Git Bash) names a Windows folder `/c/Users/...`.
+    #[cfg(windows)]
+    #[test]
+    fn git_bash_drive_paths_are_inside_the_chat_folder() {
+        let root = vec![PathBuf::from(r"C:\Users\x\proj")];
+        for p in
+            ["/c/Users/x/proj/sub", "/C/Users/x/proj/sub", "/mnt/c/Users/x/proj/sub", "/cygdrive/c/Users/x/proj/sub"]
+        {
+            assert!(inside(p, &root), "{p}");
+        }
+        assert!(!inside("/c/Users/x/other", &root));
+        assert!(!inside("/c/Users/x/proj2/sub", &root));
+    }
+
+    /// The shell tool's call from the bug report: a worktree inside the chat's
+    /// folder, named with `/c/...`. YOLO and guardrails run it; in guardrails a
+    /// path outside the folder asks, in YOLO it runs (no folder boundary).
+    #[cfg(windows)]
+    #[test]
+    fn git_bash_paths_inside_the_chat_folder_run_without_asking() {
+        let root = vec![PathBuf::from(r"C:\Users\x\proj")];
+        let rules = nekko_tools::default_guardrails();
+        let bash =
+            |mode: &str, command: &str| decide(mode, "Bash", &serde_json::json!({ "command": command }), &rules, &root);
+        let inside_cmd = r#"ls -la "/c/Users/x/proj/.git/nekko-worktrees/w""#;
+        assert_eq!(bash("yolo", inside_cmd), Decision::Allow);
+        assert_eq!(bash("guardrails", inside_cmd), Decision::Allow);
+        for command in ["ls /c/Users/x/other", "ls /mnt/c/Users/x/other"] {
+            assert!(asks(&bash("guardrails", command)), "{command}");
+            assert_eq!(bash("yolo", command), Decision::Allow, "{command}");
+        }
+    }
+
+    /// The chat's folders as the bridge sees them now: a folder added mid-chat
+    /// is allowed at once, a removed one asks (see `Turns::live_roots`).
+    #[cfg(windows)]
+    #[test]
+    fn folders_added_and_removed_mid_chat_change_what_is_allowed() {
+        use crate::worktrees::chat_access_workspaces;
+        let mut settings = serde_json::json!({ "workspaces": [
+            { "id": "f1", "name": "nekko-agent", "path": r"C:\Users\x\proj" },
+        ] });
+        // The chat runs in a worktree of its folder: the folder itself must still count.
+        let mut session = serde_json::json!({
+            "workspaceId": "f1",
+            "gitWorktrees": { "f1": { "path": r"C:\Users\x\proj\.git\nekko-worktrees\w" } },
+        });
+        let roots_of = |session: &serde_json::Value, settings: &serde_json::Value| -> Vec<PathBuf> {
+            chat_access_workspaces(Some(session), settings)
+                .iter()
+                .map(|w| PathBuf::from(w["path"].as_str().unwrap()))
+                .collect()
+        };
+        let rules = nekko_tools::default_guardrails();
+        let ls = |roots: &[PathBuf], p: &str| {
+            decide("guardrails", "Bash", &serde_json::json!({ "command": format!("ls {p}") }), &rules, roots)
+        };
+        let roots = roots_of(&session, &settings);
+        assert_eq!(ls(&roots, "/c/Users/x/proj/src"), Decision::Allow);
+        assert!(asks(&ls(&roots, "/c/Users/x/other")));
+
+        // A folder added in the picker mid-chat.
+        settings["workspaces"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({ "id": "f2", "name": "other", "path": r"C:\Users\x\other" }));
+        session["supportingWorkspaceIds"] = serde_json::json!(["f2"]);
+        let roots = roots_of(&session, &settings);
+        assert_eq!(ls(&roots, "/c/Users/x/other/src"), Decision::Allow);
+        assert_eq!(
+            decide("yolo", "Read", &serde_json::json!({ "file_path": r"C:\Users\x\other\a.txt" }), &rules, &roots),
+            Decision::Allow
+        );
+        // Guardrails too: a read in a folder the user added needs no prompt.
+        for (tool, input) in [
+            ("Read", serde_json::json!({ "file_path": r"C:\Users\x\other\a.txt" })),
+            ("Glob", serde_json::json!({ "pattern": "**/*.rs", "path": "/c/Users/x/other" })),
+            ("Grep", serde_json::json!({ "pattern": "x", "path": r"C:\Users\x\other" })),
+        ] {
+            assert_eq!(decide("guardrails", tool, &input, &rules, &roots), Decision::Allow, "{tool}");
+        }
+        // Ask mode still asks about everything.
+        assert!(asks(&decide(
+            "ask",
+            "Read",
+            &serde_json::json!({ "file_path": r"C:\Users\x\other\a.txt" }),
+            &rules,
+            &roots
+        )));
+
+        // Removed again: access is revoked.
+        session["supportingWorkspaceIds"] = serde_json::json!([]);
+        let roots = roots_of(&session, &settings);
+        assert!(asks(&ls(&roots, "/c/Users/x/other/src")));
+        assert!(asks(&decide(
+            "guardrails",
+            "Read",
+            &serde_json::json!({ "file_path": r"C:\Users\x\other\a.txt" }),
+            &rules,
+            &roots
+        )));
+        // YOLO has no folder boundary, so the removed folder runs there.
+        assert_eq!(
+            decide("yolo", "Bash", &serde_json::json!({ "command": "ls /c/Users/x/other/src" }), &rules, &roots),
+            Decision::Allow
+        );
+
+        // The picker folder removed too: the chat has none, so nothing is allowed.
+        session["workspaceId"] = serde_json::Value::Null;
+        let roots = roots_of(&session, &settings);
+        assert!(roots.is_empty());
+        assert!(asks(&ls(&roots, "/c/Users/x/proj/src")));
     }
 
     #[test]
@@ -937,7 +1268,8 @@ mod tests {
                     "Claude Code wants to change a file outside this chat's folders: {}",
                     ws.join("link").join("t.txt").display()
                 ),
-                severity: "high"
+                severity: "high",
+                folders: vec![ws.join("link").join("t.txt").to_string_lossy().into_owned()],
             }
         );
         let _ = std::fs::remove_dir_all(&base);

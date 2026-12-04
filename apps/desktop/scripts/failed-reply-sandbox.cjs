@@ -83,6 +83,23 @@ app.whenReady().then(async () => {
     await check('Sign in again opens the ChatGPT sign-in in the notice', `[...${notice}.querySelectorAll('button')].some((b) => b.textContent.includes('Sign in with ChatGPT'))`);
     await capture('sign-in-expired-open');
 
+    await run('integration.claudeSignedOut()');
+    await sleep(800);
+    await check('a signed-out Claude Code is named Sign-in expired, not Reply failed', `${notice}?.textContent.includes('Sign-in expired') && !${notice}.textContent.includes('Reply failed')`);
+    await check('it says what to fix instead of the /login instructions', `${notice}.textContent.includes('Claude Code is signed out, or its sign-in expired.') && !${notice}.textContent.includes('/login')`);
+    await check('Sign in again leads, Retry follows', `${button('Sign in again')}?.classList.contains('btn-primary') && ${button('Retry')}?.classList.contains('btn-outline')`);
+    await capture('claude-signed-out');
+    await run(`${button('Sign in again')}.click()`);
+    await sleep(800);
+    await check("Sign in again runs Claude Code's login for the chat's account", "integration.calls().some((c) => c.createTerminal?.claudeAccount === 'work') && integration.calls().some((c) => c.runInTerminal?.[1] === 'claude auth login --claudeai')");
+    await check('the sign-in terminal opens under the notice', `!!${notice}.querySelector('[data-notice-sign-in-terminal]')`);
+    await capture('claude-sign-in-open');
+    await run('integration.claudeLogin()');
+    await sleep(3800);
+    await check('once Claude Code is signed in the terminal closes and the notice says who', `!${notice}.querySelector('[data-notice-sign-in-terminal]') && ${notice}.textContent.includes('signed in as philip@example.com')`);
+    await check('Retry is now the next step', `${button('Retry')}?.classList.contains('btn-primary') && !${button('Sign in again')}`);
+    await capture('claude-signed-in');
+
     await run('integration.badKey()');
     await sleep(800);
     await check('a refused API key offers Fix in Models', `${notice}?.textContent.includes('Sign-in expired') && !!${button('Fix in Models')}`);

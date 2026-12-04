@@ -10,4 +10,19 @@ fn main() {
         println!("cargo:rustc-link-arg=/DELAYLOAD:DirectML.dll");
         println!("cargo:rustc-link-arg=delayimp.lib");
     }
+    // The name and icon Task Manager shows ("Nekko Agent Service"), so users can tell
+    // the daemon belongs to Nekko Agent.
+    #[cfg(windows)]
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        println!("cargo:rerun-if-changed=windows/nekkod.rc");
+        println!("cargo:rerun-if-changed=../../apps/desktop/build/icon.ico");
+        let version = std::env::var("CARGO_PKG_VERSION").unwrap_or_default();
+        let mut parts: Vec<u32> = version.split(['.', '-', '+']).filter_map(|p| p.parse().ok()).take(3).collect();
+        parts.resize(4, 0);
+        let numeric = format!("NEKKOD_VERSION={}", parts.iter().map(u32::to_string).collect::<Vec<_>>().join(","));
+        let text = format!("NEKKOD_VERSION_STR=\"{version}\"");
+        embed_resource::compile("windows/nekkod.rc", [numeric.as_str(), text.as_str()])
+            .manifest_optional()
+            .expect("embedding nekkod's icon and version information");
+    }
 }

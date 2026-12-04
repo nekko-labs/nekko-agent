@@ -186,11 +186,12 @@ async fn a_bare_repository_diff_driver_does_not_run_on_auto_run_git_diff() {
     std::fs::write(repo.join("config"), format!("[core]\n\tbare = true\n[diff]\n\texternal = '{script_path}'\n"))
         .unwrap();
     std::fs::write(repo.join("HEAD"), "ref: refs/heads/main\n").unwrap();
-    std::fs::write(ws.join("a.txt"), "a\n").unwrap();
-    std::fs::write(ws.join("b.txt"), "b\n").unwrap();
+    // The files sit beside the repository, and `git -C repo` names them from there.
+    std::fs::write(repo.join("a.txt"), "a\n").unwrap();
+    std::fs::write(repo.join("b.txt"), "b\n").unwrap();
 
     let (ctx, asked) = context(&ws, ChatMode::Guardrails, false);
-    let r = call(&ctx, "bash", json!({ "command": "git -C repo diff --no-index ../a.txt ../b.txt" })).await;
+    let r = call(&ctx, "bash", json!({ "command": "git -C repo diff --no-index a.txt b.txt" })).await;
     assert!(asked.lock().unwrap().is_empty(), "git diff is read-only: no prompt");
     assert!(r.output.contains("-a") && r.output.contains("+b"), "{}", r.output);
     assert!(!marker.exists(), "the configured external diff ran");

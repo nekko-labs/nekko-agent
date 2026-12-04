@@ -1,6 +1,8 @@
 /** Chat / agent conversation types. */
 
 import type { EffortLevel } from './settings.js';
+import type { AutoQuality } from './model-select.js';
+import type { FusionStrategy } from './fusion.js';
 
 export type Role = 'system' | 'user' | 'assistant' | 'tool';
 
@@ -8,8 +10,11 @@ export interface ToolCall {
   id: string;
   name: string;
   input: Record<string, unknown>;
-  /** Set when Claude Code ran the call (a Claude Agent chat): shown, never run by Nekko. */
-  executedBy?: 'claude-code';
+  /**
+   * Set when an agent app ran the call (`claude-code`, or the catalog id of an
+   * ACP app such as `opencode`): shown, never run by Nekko.
+   */
+  executedBy?: string;
 }
 
 export interface ToolResult {
@@ -59,12 +64,36 @@ export interface AgentWatchView {
 
 /** The daemon's admitted strategy, not a claim that any tool or worker ran. */
 export interface TurnStrategy {
-  tools: 'code' | 'list' | 'none' | 'claude-code';
+  tools: 'code' | 'list' | 'none' | 'claude-code' | 'acp-agent';
   orchestration: 'direct' | 'coordinator' | 'worker' | 'external';
   reason?: 'not-needed' | 'requested' | 'separable' | 'unavailable' | 'off';
   modelId?: string;
   subagentModelId?: string;
   subagentsDeferred?: boolean;
+  providerId?: string;
+  /** The effort the turn was admitted with, when one was set. */
+  effort?: EffortLevel;
+  /** Tools offered to the model (code mode's `search_tools`/`run_code` count as theirs). */
+  toolCount?: number;
+  /** Tools code mode put behind `run_code` instead of offering them. */
+  codeTools?: number;
+  /** Where the turn's tools ran. Absent on an external harness. */
+  execution?: ExecutionMode;
+  /** How Auto or Fusion picked the model, when one of them did. */
+  route?: TurnRoute;
+}
+
+/** Auto's pick for one turn, as the sender resolved it (`SendOptions.route`). */
+export interface TurnRoute {
+  quality: AutoQuality;
+  /** Set when Fusion could switch providers for this turn. */
+  fusion?: FusionStrategy;
+  /** The prompt read as complex work. */
+  complex: boolean;
+  /** The pick moved the turn off the chat's own provider. */
+  switched?: boolean;
+  /** Auto's one-sentence reason, for the tooltip. */
+  reason?: string;
 }
 
 export interface ChatMessage {
@@ -294,6 +323,122 @@ export interface ConnectivityNotice {
   content: string;
 }
 
+/** The origin of an imported chat. Identifiers and times only, never credentials. */
+export interface ImportedSource {
+  provider: string;
+  /** The source account, when the export names one. */
+  account?: string;
+  /** The chat's id in the source. */
+  externalId: string;
+  /** The export format the parser read, e.g. `grok-export-2026-11`. */
+  format: string;
+  /** One import run: undo removes a batch. */
+  batchId: string;
+  importedAt: number;
+}
+
+/** What `sessions:import` did with an export file. Counts only, never content. */
+export interface ImportReceipt {
+  provider: string;
+  /** Names this import for undo. */
+  batchId: string;
+  imported: number;
+  /** Chats already imported from the same source: left as they are. */
+  duplicates: number;
+  empty: number;
+  unreadable: number;
+  offBranchMessages: number;
+  otherSenderMessages: number;
+  missingAttachments: number;
+  /** Messages with no text of their own, such as tool steps: left out. */
+  noTextMessages: number;
+  /** Archive entries refused for where they point or what they are. */
+  rejectedEntries: number;
+  memoriesImported: number;
+  memoryDuplicates: number;
+}
+
+/** What `sessions:import` is asked to do. Kept with an import cut short, so Retry runs it again. */
+export interface ImportRequest {
+  path: string;
+  provider?: string;
+  only?: string[];
+  memories?: string[];
+  /** The answer to the preview's "Which account is this export from?". */
+  account?: string;
+}
+
+/** A ChatGPT account signed in here, to pick as the one an export is from. */
+export interface ImportConnectedAccount {
+  accountId: string | null;
+  email: string | null;
+}
+
+/** One chat in an export file, as a preview lists it: no message text. */
+export interface ImportPreviewChat {
+  externalId: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  /** How many messages would come in. */
+  messages: number;
+  /** Imported before and still here: importing it again writes nothing. */
+  alreadyImported: boolean;
+}
+
+/** One saved-memory entry in an export file: a proposal, never active until picked. */
+export interface ImportPreviewMemory {
+  externalId: string;
+  title: string;
+  body: string;
+  updatedAt: number | null;
+  alreadyImported: boolean;
+}
+
+/** What `sessions:previewImport` found in an export file. Nothing is written by a preview. */
+export interface ImportPreview {
+  provider: string;
+  /** The account the chats will be filed under, when it is settled. */
+  account: string | null;
+  /** The export's account email, shown to confirm it; never written into a chat. */
+  accountEmail?: string | null;
+  /** No account can be settled: ask "Which account is this export from?" (ChatGPT only). */
+  accountAsk?: boolean;
+  /** Whether the export's account is a ChatGPT account signed in here. */
+  accountMatch?: 'same' | 'different' | null;
+  connectedAccounts?: ImportConnectedAccount[];
+  chats: ImportPreviewChat[];
+  /** Saved memory in the file, with its text so each entry can be read before it is picked. */
+  memories: ImportPreviewMemory[];
+  /** Memory entries with nothing in them, or too long to take. */
+  memorySkipped: number;
+  empty: number;
+  unreadable: number;
+  /** Chats the file lists a second time: shown once. */
+  repeated: number;
+  rejectedEntries: number;
+}
+
+/** One earlier import whose chats or notes are still here. */
+export interface ImportBatch {
+  batchId: string;
+  provider: string;
+  importedAt: number;
+  chats: number;
+  memories: number;
+  /** Cut short and rolled back: nothing of it is here. Retry runs `request` again; undo dismisses it. */
+  interrupted?: boolean;
+  request?: ImportRequest;
+}
+
+/** What undoing an import did: `kept` chats were changed after the import and stay. */
+export interface ImportUndoResult {
+  removed: number;
+  kept: number;
+  memoriesRemoved: number;
+  memoriesKept: number;
+}
+
 export interface Session {
   connectivityNotices?: ConnectivityNotice[];
   id: string;
@@ -308,6 +453,8 @@ export interface Session {
   /** Explicit dependent work, pinned when Continue as stacked PR is selected. */
   gitStackParent?: { workspaceId: string; url: string; branch: string; sha: string };
   gitWorktrees?: Record<string, { sourceRoot: string; root: string; path: string; branch: string; notice: string }>;
+  /** The repository nekkod found this chat working in (`workspace:chatProject`), kept so lists and synced copies can draw it without asking. */
+  chatProject?: import('./workspace.js').ChatProject;
   /** Additional context folders for this chat; workspaceId remains primary. */
   supportingWorkspaceIds?: string[];
   /**
@@ -349,6 +496,18 @@ export interface Session {
    */
   claudeCodeSessionId?: string;
   /**
+   * An agent-app chat's ACP session, with the app (`acpApp`, a catalog id) and
+   * folder (`acpCwd`) it belongs to, so the next turn after an idle reap or a
+   * restart asks the app to bring it back. Set by nekkod.
+   */
+  acpSessionId?: string;
+  acpApp?: string;
+  acpCwd?: string;
+  /** What the app reported when its session started (nekkod): its name and version, and the modes and models it offers. */
+  acpInfo?: { app: string; agent?: { name?: string; version?: string }; modes?: unknown; models?: unknown };
+  /** The agent app's own context figures after its last turn (`used` of `window` tokens), for the gauge. Trusted only while `modelId` matches the chat's. */
+  acpContext?: { used?: number; window?: number; modelId?: string };
+  /**
    * A Claude Agent chat's context as Claude Code reported it after its last
    * turn, set by nekkod. `used` is what its last main-thread model call sent
    * (input plus cache reads and writes: Claude Code's own system prompt and
@@ -371,6 +530,12 @@ export interface Session {
   specLinked?: boolean;
   /** Spec-driven methodology id for this chat (see SPEC_METHODOLOGIES). */
   specMethodology?: string;
+  /**
+   * The profile this chat belongs to (spec/platform/profiles.md). Set when it is
+   * made: the active profile, or a sub-agent's or fork's parent's. Unset means
+   * the first profile.
+   */
+  profileId?: string;
   /** When set, the chat picks the best model per turn (model auto-mode). */
   autoModel?: boolean;
   /**
@@ -460,6 +625,12 @@ export interface Session {
   incognito?: boolean;
   /** Keep this chat out of Nekko Cloud sync (it stays on this computer). Unset or false: it syncs. */
   syncOff?: boolean;
+  /**
+   * Where this chat came from, when it was brought in from another provider's export. Imported
+   * chats are read-only history: nothing can be sent to them and they are never archived for the
+   * user. Unset on chats made here.
+   */
+  imported?: ImportedSource;
   /**
    * The computer this chat belongs to, when it is another computer's chat synced here through
    * Nekko Cloud (#3143, decision 0112): a read-only copy, carried on only there or as a fork.
@@ -557,6 +728,16 @@ export interface CompactionProgress {
   error?: string;
 }
 
+export type BackgroundItemKind = 'agent' | 'command' | 'watch' | 'workflow' | 'task';
+export interface BackgroundItem {
+  id: string;
+  kind: BackgroundItemKind;
+  name: string;
+  status?: 'pending' | 'running' | 'paused' | 'completed' | 'failed' | 'killed' | 'stopped';
+  detail?: string;
+  duration_ms?: number;
+}
+
 export type AgentEvent =
   | { type: 'text'; sessionId: string; delta: string }
   | { type: 'reasoning'; sessionId: string; delta: string }
@@ -647,7 +828,7 @@ export type AgentEvent =
    * commands, sub-agents). It keeps working after the turn's `done` and wakes
    * on its own when one finishes, so the chat says so meanwhile.
    */
-  | { type: 'claude_code_background'; sessionId: string; tasks: number; names?: string[] }
+  | { type: 'claude_code_background'; sessionId: string; tasks: number; names?: string[]; items?: BackgroundItem[] }
   /**
    * What a Claude Agent chat's Claude Code is doing while it prints nothing:
    * starting up, running its session hooks, calling the model, thinking. Sent
@@ -665,7 +846,15 @@ export type AgentEvent =
    * it as the user asked (`turnFailure.continueAt`). The desktop shows it as a
    * reminder.
    */
-  | { type: 'limit_reset'; sessionId: string; continuing: boolean };
+  | { type: 'limit_reset'; sessionId: string; continuing: boolean }
+  /**
+   * A chunk of output from a native Nekko bash call, attributed to its tool
+   * call id. Emitted by the daemon while the command runs, so the transcript
+   * card can stream it live. Claude Code commands emit their output once at
+   * the end via `tool_result`; this event is not emitted for them.
+   */
+  | { type: 'tool_output_chunk'; sessionId: string; toolCallId: string; chunk: string }
+  | { type: 'tool_task_started'; sessionId: string; toolCallId: string; taskId: string };
 
 /**
  * What a session is waiting on a person for, right now.
@@ -863,6 +1052,8 @@ export interface SendOptions {
    * `unattended_runs` policy row for its auth (claude-policy.ts).
    */
   unattended?: boolean;
+  /** How Auto picked `modelId`, saved on the turn's strategy. Only when Auto picked it. */
+  route?: TurnRoute;
 }
 
 /**

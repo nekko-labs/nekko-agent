@@ -47,7 +47,8 @@
     }
   ],
   "rewrites": [
-    {"source": "/auth/openrouter/:port", "destination": "/auth/openrouter"}
+    {"source": "/auth/openrouter/:port", "destination": "/auth/openrouter"},
+    {"source": "/go/:code", "destination": "/go"}
   ],
   "redirects": [
     {

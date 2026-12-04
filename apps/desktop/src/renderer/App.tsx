@@ -1,7 +1,8 @@
 import React, { Suspense, useEffect, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { navOrder, moveNav, sidebarViewVisible } from './nav-order.js';
+import { navOrder, moveNav, rememberRail, rememberedRail, sidebarViewVisible } from './nav-order.js';
 import { useStore, viewEnabled, type View } from './store.js';
+import { isScreenWindow } from './displays.js';
 import { useModelCatalogVersion } from './modelCatalog.js';
 import { startLiveRuns } from './liveRuns.js';
 import { startSessionSummaryRefresh } from './sessionSummaryRefresh.js';
@@ -37,9 +38,14 @@ import { RelayPairing } from './components/RelayPairing.js';
 import { MergedWorktreeNotice } from './components/StorageAudit.js';
 import { LowDiskNotice } from './components/LowDiskNotice.js';
 import { openSettingsPage } from './settingsPage.js';
+import { ProfileSwitcher } from './components/profiles/ProfileSwitcher.js';
+import { profilesEnabled } from './profiles.js';
 import { DeepLinkListener } from './components/DeepLink.js';
 import { CustomizeExperience } from './components/CustomizeExperience.js';
 import { CommandCenterView } from './views/CommandCenterView.js';
+import { ViewSkeleton } from './components/Skeleton.js';
+import { readAgentPanel, WALL_STATE_KEY } from './commandWall.js';
+import { frameCommitted } from './framePainted.js';
 import {
   ArtifactsView, ConnectorsView, DesignBoardView, MemoryView, ModelsWorkspace, OnboardingView,
   SettingsView, SkillsView, TrainingView, WorkflowsView, prefetchViews,
@@ -97,7 +103,14 @@ export function App() {
   const [draggedNav, setDraggedNav] = useState<View | null>(null);
   const [dropNav, setDropNav] = useState<View | null>(null);
   const order = navOrder(NAV.map(n => n.view), settings?.navOrder);
-  const visibleNav = order.map(v => NAV.find(n => n.view === v)!).filter(n => viewEnabled(n.view, settings) && sidebarViewVisible(n.view, settings?.sidebarViews));
+  // Until settings arrive the rail is drawn as it last showed, so the frame paints at once and does not reshuffle.
+  const [railBeforeSettings] = useState(() => rememberedRail(NAV.map(n => n.view)));
+  const visibleNav = !settingsLoaded && railBeforeSettings
+    ? railBeforeSettings.map(v => NAV.find(n => n.view === v)!)
+    : order.map(v => NAV.find(n => n.view === v)!).filter(n => viewEnabled(n.view, settings) && sidebarViewVisible(n.view, settings?.sidebarViews));
+  const railKey = visibleNav.map(n => n.view).join(',');
+  useEffect(() => { if (settingsLoaded) rememberRail(railKey.split(',')); }, [settingsLoaded, railKey]);
+  const [agentPanelBeforeSettings] = useState(savedAgentPanelShown);
   const activeNavIndex = visibleNav.findIndex(n => n.view === (view === 'modelserver' ? 'models' : view));
   const reorder = async (from: View, to: View) => {
     const previous = settings;
@@ -107,6 +120,9 @@ export function App() {
     catch (e) { useStore.setState({ settings: previous }); useStore.getState().pushToast('error', (e as Error).message); }
   };
   const mobileNav = MOBILE_NAV.filter((v) => viewEnabled(v, settings));
+
+  // The frame is on screen: the launch cover can lift (main.tsx).
+  useEffect(() => frameCommitted(), []);
 
   // A guarded call the computer refuses `step-up-required` opens the step-up sheet (SK-4, SK-5).
   useEffect(() => installStepUpHandler(window.nekko), []);
@@ -121,6 +137,8 @@ export function App() {
   // pane is a view of this; without it, switching workspaces unmounted the only
   // listener and the run's output went nowhere until the next event arrived.
   useEffect(() => startLiveRuns(), []);
+  // Dropped events may include a chat's title, status or end: read the list again (#2269).
+  useEffect(() => window.nekko.onEngineLagged?.(() => { void useStore.getState().refreshSessions(); }), []);
   // The other views load after first paint, one idle slice each, so a tab switch never waits on a fetch.
   useEffect(() => prefetchViews(), []);
   useEffect(() => {
@@ -150,9 +168,14 @@ export function App() {
   // Waits for settings and the chat list so the user's choice is the one used.
   const sweepReady = useStore((s) => s.settingsLoaded && !!s.settings && s.sessions.length > 0);
   const autoArchiveSetting = useStore((s) => s.settings?.autoCompleteAfterDays);
+  const profilesOn = useStore((s) => profilesEnabled(s.settings));
   useEffect(() => {
     if (!sweepReady) return;
-    const sweep = () => void useStore.getState().autoArchiveIdle().catch(() => { /* retried next sweep */ });
+    const sweep = () => {
+      void useStore.getState().autoArchiveIdle().catch(() => { /* retried next sweep */ });
+      // Chats opened and never touched in an earlier run (a crash, a quit) are not kept.
+      if (!isScreenWindow) void useStore.getState().sweepEmptyChats({ staleOnly: true }).catch(() => { /* retried next sweep */ });
+    };
     sweep();
     const t = window.setInterval(sweep, 6 * 60 * 60 * 1000);
     return () => window.clearInterval(t);
@@ -174,6 +197,15 @@ export function App() {
     refreshSessions();
     refreshTerminals();
     useStore.getState().refreshSkills();
+    let reusableVersion = 0;
+    const stopReusable = window.nekko.onCloudStatus?.(({ sync }) => {
+      const version = sync.reusableVersion ?? 0;
+      if (version === reusableVersion) return;
+      reusableVersion = version;
+      if (!version) return;
+      void useStore.getState().refreshSettings(false);
+      void useStore.getState().refreshSkills();
+    });
     // Probe for Hypergate once at startup so the pairing is offered wherever
     // the user happens to be, not only after they open Settings.
     useStore.getState().refreshHypergate();
@@ -209,6 +241,7 @@ export function App() {
     window.addEventListener('keydown', onKey);
     return () => {
       stopLoad();
+      stopReusable?.();
       mq.removeEventListener('change', onChange);
       window.removeEventListener('keydown', onKey);
     };
@@ -276,12 +309,8 @@ export function App() {
       <ErrorBoundary label="What's new"><WhatsNewSheet /></ErrorBoundary>
       <ErrorBoundary label="Feedback"><FeedbackSheet /></ErrorBoundary>
 
-      {!settingsLoaded ? (
-        <div className="relative flex min-h-0 w-full flex-1 items-center justify-center">
-          <span className="text-ink-faint">Loading…</span>
-        </div>
-      ) : (
-        <>
+      {/* The frame paints straight away; until settings arrive, the view is its skeleton. */}
+      <>
           <div className="relative flex min-h-0 w-full flex-1">
             {/* Left rail: icon-only at rest, expands over the content on hover to
             reveal each destination's label. Hidden on phones (hover is useless on
@@ -311,7 +340,7 @@ export function App() {
                 key={v}
                 className={`nav-item ${(view === 'modelserver' ? 'models' : view) === v ? 'active' : ''}`}
                 aria-label={t(labelKey)}
-                draggable
+                draggable={settingsLoaded}
                 title={`${t(labelKey)}. Drag to reorder, or use Alt+Up / Alt+Down.`}
                 style={{ ...({ '--n': navIndex } as React.CSSProperties), ...(dropNav === v ? { boxShadow: 'inset 0 2px var(--accent)' } : draggedNav === v ? { opacity: 0.5 } : {}) }}
                 onDragStart={e => { e.dataTransfer.setData('text/plain', v); e.dataTransfer.effectAllowed = 'move'; setDraggedNav(v); }}
@@ -335,6 +364,7 @@ export function App() {
             {/* Not a destination: it opens the Send feedback sheet over the current view,
                 so a divider sets it apart below the last destination. */}
             <div className="rail-divider" aria-hidden="true" />
+            {profilesOn && <ErrorBoundary label="Profiles"><ProfileSwitcher label={(name) => `Profile: ${name}. Switch or edit profiles`} /></ErrorBoundary>}
             <button className="nav-item rail-feedback" aria-label={t('nav.feedback')} title={t('nav.feedback')} onClick={() => openFeedback('rail')} data-testid="rail-feedback">
               <span className="grid h-10 w-10 shrink-0 place-items-center text-ink-faint"><FeedbackIcon className="h-[18px] w-[18px]" /></span>
               <span className="rail-label text-sm font-medium">{t('nav.feedback')}</span>
@@ -347,8 +377,8 @@ export function App() {
         {/* Main (bottom padding on phones so the tab bar never covers content,
             the home indicator's inset included) */}
         <main className="relative flex min-w-0 flex-1 flex-col pb-[calc(4rem+env(safe-area-inset-bottom,0px))] md:pb-0">
-          <ErrorBoundary label="Worktree reminder"><MergedWorktreeNotice /></ErrorBoundary>
-          <ErrorBoundary label="Low disk"><LowDiskNotice openStorage={() => openSettingsPage('storage')} /></ErrorBoundary>
+          {settingsLoaded && <ErrorBoundary label="Worktree reminder"><MergedWorktreeNotice /></ErrorBoundary>}
+          {settingsLoaded && <ErrorBoundary label="Low disk"><LowDiskNotice openStorage={() => openSettingsPage('storage')} /></ErrorBoundary>}
           {providersLoaded && providers.length === 0 && view !== 'models' && view !== 'modelserver' && view !== 'settings' && (
             <button
               className="flex items-center justify-center gap-2 border-b border-line py-2 text-sm"
@@ -360,8 +390,9 @@ export function App() {
           )}
           {/* Keyed on the wizard too: setup writes wall prefs (the Monitors panel) the open view loaded before it. */}
           <ErrorBoundary key={`${view === 'modelserver' ? 'models' : view}${onboardingOpen ? ':setup' : ''}`} label={t(`nav.${view}`)}>
-          {/* No fallback: a view that is not loaded yet shows the empty main area for a frame, never a spinner. */}
-          <Suspense fallback={null}>
+          {!settingsLoaded ? <ViewSkeleton view={view} agentPanel={agentPanelBeforeSettings} /> : (
+          // A view whose code is not loaded yet shows its skeleton, which waits a beat so a quick load never flashes it.
+          <Suspense fallback={<ViewSkeleton view={view} />}>
           {view === 'command' && <CommandCenterView />}
           {view === 'artifacts' && <ArtifactsView />}
           {view === 'skills' && <SettingsDestination><SkillsView /></SettingsDestination>}
@@ -372,13 +403,13 @@ export function App() {
           {view === 'connectors' && <SettingsDestination><ConnectorsView /></SettingsDestination>}
           {view === 'memory' && <MemoryView />}
           {view === 'settings' && <SettingsView />}
-          </Suspense>
+          </Suspense>)}
           </ErrorBoundary>
         </main>
 
         {/* First-run setup wizard: covers nav + main but leaves the window's
             title bar (and its OS buttons) reachable above it. */}
-        {onboardingOpen && <ErrorBoundary label="Setup"><Suspense fallback={null}><OnboardingView /></Suspense></ErrorBoundary>}
+        {settingsLoaded && onboardingOpen && <ErrorBoundary label="Setup"><Suspense fallback={null}><OnboardingView /></Suspense></ErrorBoundary>}
       </div>
 
       {/* Phone bottom tab bar: the remote-control surface. The long tail of
@@ -405,7 +436,7 @@ export function App() {
         })}
       </nav>
 
-      </>)}
+      </>
 
       {/* Global overlays stay mounted even while settings load, so deep links,
           toasts, and update banners keep working on any settings failure. */}
@@ -423,6 +454,11 @@ export function App() {
       <ErrorBoundary label="Step-up"><StepUpSheet /></ErrorBoundary>
     </div>
   );
+}
+
+/** Whether the Agents wall last showed its chat list, for the skeleton drawn before settings arrive. */
+function savedAgentPanelShown(): boolean {
+  try { return readAgentPanel(JSON.parse(localStorage.getItem(WALL_STATE_KEY) ?? '{}')?.agentPanel).show; } catch { return true; }
 }
 
 /** Catalog pages remain reachable from the rail, with a clear route back to Settings. */

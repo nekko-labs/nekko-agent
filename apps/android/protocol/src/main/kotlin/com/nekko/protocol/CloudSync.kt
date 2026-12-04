@@ -97,7 +97,7 @@ class CloudSync(
     )
 
     data class Message(val role: String, val text: String)
-    data class Chat(val id: String, val title: String, val updatedAt: Double, val messages: List<Message>)
+    data class Chat(val id: String, val title: String, val updatedAt: Double, val messages: List<Message>, val chatGroup: String? = null, val pinned: Boolean = false)
 
     /** What the screens show. */
     data class View(
@@ -117,7 +117,12 @@ class CloudSync(
         val joinCode: String? = null,
         /** The account's computers that publish how to reach them (decision 0128); none while signed out. */
         val reach: List<Reach> = emptyList(),
-    )
+        val chatGroupNames: Map<String, String> = emptyMap(),
+    ) {
+        fun groupName(chat: Chat): String? = chat.chatGroup?.takeIf { it.isNotBlank() }?.let {
+            if (CHAT_GROUP_ID.matches(it)) chatGroupNames[it] else it // Legacy chats stored a name directly.
+        }
+    }
 
     /** What survives a relaunch, none of it secret (kept in the sealed store all the same). */
     @Serializable
@@ -131,7 +136,11 @@ class CloudSync(
         val accountRecord: String? = null,
         val cursor: Long = 0,
         val revisions: Map<String, Long> = emptyMap(),
+        val chatGroupsBackfilled: Boolean = false,
+        val chatGroupNames: Map<String, String> = emptyMap(),
         val waiting: Boolean = false,
+        /** Other devices' pin decisions: deviceId → JSON of { chatId: { pinned: Bool, at: Double } }. Applied after each pull (decision 0139). */
+        val devicePins: Map<String, String> = emptyMap(),
     )
 
     private val api = api.trimEnd('/')
@@ -186,6 +195,7 @@ class CloudSync(
     private fun publish() {
         mutable.value = View(
             account = state.account, signedIn = signedIn, phase = phase(), devices = devices, chats = chats, syncing = syncing,
+            chatGroupNames = if (signedIn) state.chatGroupNames else emptyMap(),
             error = error, lastSyncAt = lastSyncAt, accountSyncs = remoteKeyId != null, waitingForApproval = state.waiting, joinCode = joinCode,
             // Signing out takes the account's computers away; they come back from the kept records on the next sign-in.
             reach = if (signedIn && hasKeys) reachList() else emptyList(),
@@ -424,8 +434,15 @@ class CloudSync(
             val mine = state.keyId ?: 0
             if (remote < mine) throw CloudError("Nekko Cloud reports an older sync key than this phone holds. Nothing was synced.")
             if (remote > mine && !adopt(t, remote)) return
+            if (!state.chatGroupsBackfilled) state = state.copy(cursor = 0)
             for (attempt in 0 until 3) {
-                if (pull(t)) break
+                if (pull(t)) {
+                    if (!state.chatGroupsBackfilled) {
+                        state = state.copy(chatGroupsBackfilled = true)
+                        save()
+                    }
+                    break
+                }
                 refresh()
                 if (!adopt(t, remoteKeyId ?: 0)) return
             }
@@ -530,6 +547,7 @@ class CloudSync(
                 if (page.bool("more") != true || objects.isEmpty()) return true
             }
         } finally {
+            applyMergedPins(byId)
             chats = byId.values.sortedByDescending { it.updatedAt }
             if (reachDirty) {
                 reachDirty = false
@@ -547,7 +565,8 @@ class CloudSync(
         val rev = o.long("revision")?.takeIf { it >= 1 } ?: return
         val kid = o.epoch("keyId")?.takeIf { it == state.keyId } ?: return
         val blob = o.str("blob") ?: return
-        state.revisions[oid]?.let { if (it >= rev) return }
+        val backfillChat = !state.chatGroupsBackfilled && collection == "chat"
+        state.revisions[oid]?.let { if (it > rev || (it == rev && !backfillChat)) return }
         val kr = keyring(kid) ?: return
         when (collection) {
             "account" -> {
@@ -574,6 +593,16 @@ class CloudSync(
                     return
                 }
             }
+            "chat-group" -> {
+                val plain = runCatching { SyncCrypto.openRecord(kr, accountId, kid, collection, oid, rev, blob) }.getOrNull() ?: return
+                val v = runCatching { json.parseToJsonElement(plain.toString(Charsets.UTF_8)) as? JsonObject }.getOrNull() ?: return
+                val id = v.str("id")?.takeIf { CHAT_GROUP_ID.matches(it) } ?: return
+                if (v.long("v") != 1L || runCatching { SyncCrypto.objectId(kr, collection, id) }.getOrNull() != oid) return
+                val name = v.str("name")?.trim()?.takeIf { it.codePointCount(0, it.length) in 1..40 }
+                state = state.copy(chatGroupNames = if (name == null || v.bool("deleted") == true) {
+                    state.chatGroupNames - id
+                } else state.chatGroupNames + (id to name))
+            }
             "reach" -> {
                 // A computer's own record (decision 0128): it must open, be in shape, and hash back to the object id it is filed under.
                 val plain = runCatching { SyncCrypto.openRecord(kr, accountId, kid, collection, oid, rev, blob) }.getOrNull() ?: return
@@ -584,9 +613,45 @@ class CloudSync(
                 reachRecords = if (r.deleted) reachRecords - r.deviceId else reachRecords + (r.deviceId to plain.toString(Charsets.UTF_8))
                 reachDirty = true
             }
+            "pins" -> {
+                // Per-device pins record (decision 0139): store other devices' pin decisions for LWW merge in pull.
+                val plain = runCatching { SyncCrypto.openRecord(kr, accountId, kid, collection, oid, rev, blob) }.getOrNull() ?: return
+                val v = runCatching { json.parseToJsonElement(plain.toString(Charsets.UTF_8)) as? JsonObject }.getOrNull() ?: return
+                if (v.long("v") != 1L) return
+                val deviceId = v.str("deviceId")?.takeIf { it.isNotEmpty() } ?: return
+                if (runCatching { SyncCrypto.objectId(kr, "pins", "pins-$deviceId") }.getOrNull() != oid) return
+                // Skip own device's pins record — built from summaries on the computer side.
+                if (deviceId == state.deviceId) return
+                val pinsVal = v["pins"] as? JsonObject ?: return
+                state = state.copy(devicePins = state.devicePins + (deviceId to pinsVal.toString()))
+            }
             else -> return
         }
         state = state.copy(revisions = state.revisions + (oid to rev))
+    }
+
+    /** Merge every device's pins record last-writer-wins (newest `at`; larger deviceId on a tie) and apply the
+     *  winning `pinned` value to chats that exist in [byId] (decision 0139). */
+    private fun applyMergedPins(byId: MutableMap<String, Chat>) {
+        if (state.devicePins.isEmpty()) return
+        data class PinWinner(val pinned: Boolean, val at: Double, val deviceId: String)
+        val merged = mutableMapOf<String, PinWinner>()
+        for ((deviceId, pinJson) in state.devicePins) {
+            val entries = runCatching { json.parseToJsonElement(pinJson) as? JsonObject }.getOrNull() ?: continue
+            for ((chatId, entry) in entries) {
+                val e = entry as? JsonObject ?: continue
+                val pinned = e.bool("pinned") ?: continue
+                val at = (e["at"] as? JsonPrimitive)?.doubleOrNull ?: continue
+                val cur = merged[chatId]
+                if (cur == null || at > cur.at || (at == cur.at && deviceId > cur.deviceId)) {
+                    merged[chatId] = PinWinner(pinned, at, deviceId)
+                }
+            }
+        }
+        for ((chatId, m) in merged) {
+            val c = byId[chatId] ?: continue
+            if (c.pinned != m.pinned) byId[chatId] = c.copy(pinned = m.pinned)
+        }
     }
 
     // ---- The account record ----
@@ -870,19 +935,22 @@ class CloudSync(
             return Account(o?.str("id").orEmpty(), o?.str("email").orEmpty(), o?.str("plan") ?: "free", o?.bool("canSync") ?: false)
         }
 
+        private val CHAT_GROUP_ID = Regex("g_[a-z0-9]{6,32}")
+
         internal fun chat(c: JsonObject): Chat {
             val messages = c.arr("messages").mapNotNull { m ->
                 val o = m as? JsonObject ?: return@mapNotNull null
                 val text = o.str("content") ?: o.str("text") ?: ""
                 if (text.isEmpty()) null else Message(o.str("role") ?: "assistant", text)
             }
-            return Chat(c.str("id").orEmpty(), c.str("title") ?: "Chat", (c["updatedAt"] as? JsonPrimitive)?.doubleOrNull ?: 0.0, messages)
+            return Chat(c.str("id").orEmpty(), c.str("title") ?: "Chat", (c["updatedAt"] as? JsonPrimitive)?.doubleOrNull ?: 0.0, messages, c.str("chatGroup"), c.bool("pinned") ?: false)
         }
 
         internal fun encodeChats(chats: List<Chat>): String = buildJsonArray {
             chats.forEach { c ->
                 add(buildJsonObject {
-                    put("id", c.id); put("title", c.title); put("updatedAt", c.updatedAt)
+                    put("id", c.id); put("title", c.title); put("updatedAt", c.updatedAt); put("pinned", c.pinned)
+                    c.chatGroup?.let { put("chatGroup", it) }
                     put("messages", buildJsonArray { c.messages.forEach { m -> add(buildJsonObject { put("role", m.role); put("content", m.text) }) } })
                 })
             }

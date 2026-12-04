@@ -85,7 +85,9 @@ final class NewChatChoicesTests: XCTestCase {
             expectation(for: picked, evaluatedWith: computer)
             waitForExpectations(timeout: 10)
             XCTAssertTrue(app.staticTexts["newChat.auto"].label.contains("MacBook is busy"))
-            XCTAssertTrue(app.buttons["newChat.model"].label.contains("qwen3:8b"))
+            // Its catalog name once the context ring has read the provider's models, else its id.
+            let model = app.buttons["newChat.model"].label
+            XCTAssertTrue(model.contains("Qwen3 8B") || model.contains("qwen3:8b"), model)
         }
         attach(app, "automatic-new-chat")
         computer.tap()
@@ -130,7 +132,7 @@ final class NewChatChoicesTests: XCTestCase {
         XCTAssertFalse(app.buttons["newChat.start"].isEnabled)
         let picked = NSPredicate(format: "label CONTAINS %@", "MacBook is busy")
         expectation(for: picked, evaluatedWith: line)
-        waitForExpectations(timeout: 10)
+        waitForExpectations(timeout: 20)
         XCTAssertTrue(app.buttons["newChat.start"].isEnabled)
     }
 

@@ -41,6 +41,10 @@ public struct LiveTurn: Equatable, Sendable {
     public var rate: Double?
     /// When the overlay started (for Live Activities' elapsed time).
     public var startedAt: Int64?
+    /// Claude Code is compacting the chat's context: the status line says so until it ends.
+    public var compacting = false
+    /// Why Claude Code's last compaction in this turn failed, shown under the reply.
+    public var compactionError: String?
 
     public init(running: Bool = false, blocks: [Block] = [], approval: Approval? = nil, question: AskRequest? = nil,
                 error: String? = nil, rate: Double? = nil, startedAt: Int64? = nil) {
@@ -121,17 +125,24 @@ public enum Transcript {
             t.blocks = Array(t.blocks.prefix(keep))
         case .done:
             t.running = false
+            t.compacting = false
             t.approval = nil
             t.question = nil
             t.blocks = settle(t.blocks)
         case .error(_, let message):
             t.running = false
+            t.compacting = false
             t.approval = nil
             t.question = nil
             t.blocks = settle(t.blocks)
             // A user stop arrives as an error; it isn't one from the user's side.
             let m = message.lowercased()
             t.error = (m == "stopped" || m == "aborted") ? nil : message
+        case .claudeCodeCompacting(_, let state, let error):
+            // A compaction before the turn's first call opens the live run, as on the desktop.
+            t.compacting = state == .running
+            if state == .running { t.running = true; t.compactionError = nil }
+            if state == .failed { t.compactionError = error ?? "Claude Code could not compact the conversation." }
         case .other(_, "image_status"):
             t.running = true
         case .sessionMeta, .other:
@@ -321,7 +332,8 @@ public enum ActivityTracker {
         let next: Activity?
         switch e {
         case .approvalRequired, .question: next = .needsYou
-        case .text, .reasoning, .toolCall, .toolResult, .questionResolved, .other(_, "image_status"): next = .running
+        case .text, .reasoning, .toolCall, .toolResult, .questionResolved, .other(_, "image_status"),
+             .claudeCodeCompacting(_, .running, _): next = .running
         case .error: next = .failed
         case .done: next = activity[e.sessionId] == .failed ? .failed : nil
         default: return activity

@@ -126,6 +126,8 @@ Each setting now shows only its name and control; the explanation sits behind a 
 
 Under **Nekko router**, **Models run** sets the same thing by hand as the saved modes: click *Cloud only*, *Fusion* or *Local only*, and click the highlighted one again to stop pinning. *Local only* needs a local model and *Cloud only* a cloud one; when the chat's model doesn't fit, the panel says so and leaves the setting as it was, so pick the model first. A mode never includes your folders, and applying one that runs in a Sandbox opens the Sandbox setup first.
 
+Type `/` in the desktop or local web composer to see **Skills** and **Saved prompts** side by side. You can also open **Saved prompts** or **Skills** from the composer’s `+` menu. Picking a saved prompt from `+` adds editable text after your draft without sending it; picking a skill attaches it as a chip. Choose **Save prompt** or **Save as skill** in `/` or `+` to name and edit what you want to reuse without sending the draft. After three similar plain-text sends in the same window, Suggestions offers to save the prompt or let you decline. Incognito chats don't contribute to the count or offer saving.
+
 Under **Approach**, **Skills** holds the work modes: *Default*, *Better review*, *Design* and *Best output*. Picking one changes how the agent works in that chat and brings the matching skills with it (for example Better review applies `/review`, `/security-review` and `/review-council`), so you don't have to remember or type them. A work mode applies to that chat and is remembered for new chats, costs more tokens and time than Default, and never changes Permissions, tools, Offline or Incognito. Rows marked *Coming soon* (Model router under Nekko router, System prompt under Approach) are not available yet.
 
 **Orchestrate** under **Approach** opts this chat into coordinating work across agents and reviewing their results where delegation is available. It does not change approvals, routing permissions or whether the model uses a tool list or Code mode. Saved modes don’t store or reset it. On iPhone and Android, look in the chat’s model menu under **Run settings → Approach** in Detailed view.
@@ -375,10 +377,10 @@ Open **Settings**. Two layers keep Nekko Agent from doing something you didn't i
 
 | Mode | Behavior |
 | --- | --- |
-| Workspace jail *(default)* | File access confined to your added folders; symlinks and junctions that point outside them are refused |
+| Workspace jail *(default)* | Chats reach only their own folders (and the app's `scratch` and `attachments`). A path outside them asks first, and Allow covers it for that chat. In No restrictions the built-in agent is still confined: an outside path is refused with no prompt. Symlinks and junctions that point outside them are followed and checked |
 | Ask everything | Every write or command requires approval |
 | Docker | Run shell commands inside a container if Docker is present |
-| Off | No restrictions (power users) |
+| Off | Outside paths ask first, except in No restrictions, which has no folder limit (power users) |
 
 **Guardrails** classify risky shell commands and decide whether to **allow**, **ask**,
 or **deny**, per rule, each toggleable. Ships with sensible defaults: recursive
@@ -417,7 +419,8 @@ it is, never the value, so a search for "the deploy token ghp_…" does not leav
 
 The approval names the address or tool so you can tell whether you expected it. Ask
 mode already asks for all of these; No restrictions never asks. Files in your project folders do
-not count as outside content.
+not count as outside content. (Separately, a path outside the chat's folders asks in every mode
+except No restrictions; under the workspace jail No restrictions refuses it instead. See *Sandbox mode* above.)
 
 **Audit trail.** Right-click a chat and choose **Audit trail** to see what the agent did
 in it and who allowed it: each turn, each tool it ran and what that touched (a file, a

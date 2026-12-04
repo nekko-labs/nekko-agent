@@ -100,3 +100,45 @@ describe('store toasts', () => {
     expect(a.id).not.toBe(b.id);
   });
 });
+
+describe('toast actions (#2406)', () => {
+  beforeEach(() => { vi.useFakeTimers(); useStore.setState({ toasts: [] }); });
+  afterEach(() => vi.useRealTimers());
+
+  it('runs the action once, then ends the toast with reason action', () => {
+    const run = vi.fn();
+    const ends: string[] = [];
+    const id = useStore.getState().pushToast('success', 'Model removed', { action: { label: 'Undo', run }, onEnd: (r) => ends.push(r) });
+    expect(useStore.getState().toasts[0]).toMatchObject({ id, action: 'Undo' });
+    useStore.getState().runToastAction(id);
+    useStore.getState().runToastAction(id);
+    vi.advanceTimersByTime(TOAST_MS + TOAST_EXIT_MS);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(ends).toEqual(['action']);
+    expect(useStore.getState().toasts).toEqual([]);
+  });
+
+  it('says why it ended when no one pressed the action: timeout, close or overflow', () => {
+    const ends: Record<string, string[]> = { timeout: [], closed: [], pushed: [] };
+    const { pushToast } = useStore.getState();
+    pushToast('success', 'one', { action: { label: 'Undo', run: () => {} }, onEnd: (r) => ends.timeout.push(r) });
+    vi.advanceTimersByTime(TOAST_MS);
+    const closed = pushToast('success', 'two', { action: { label: 'Undo', run: () => {} }, onEnd: (r) => ends.closed.push(r) });
+    useStore.getState().dismissToast(closed);
+    pushToast('success', 'three', { action: { label: 'Undo', run: () => {} }, onEnd: (r) => ends.pushed.push(r) });
+    for (let i = 0; i < MAX_TOASTS; i++) pushToast('info', `newer ${i}`);
+    vi.advanceTimersByTime(TOAST_MS + TOAST_EXIT_MS);
+    expect(ends).toEqual({ timeout: ['timeout'], closed: ['dismissed'], pushed: ['overflow'] });
+  });
+
+  it('never folds an action toast into another, even with the same message', () => {
+    const { pushToast } = useStore.getState();
+    const a = pushToast('success', 'Model removed', { action: { label: 'Undo', run: () => {} } });
+    const b = pushToast('success', 'Model removed', { action: { label: 'Undo', run: () => {} } });
+    expect(a).not.toBe(b);
+    expect(useStore.getState().toasts.filter((x) => !x.leaving)).toHaveLength(2);
+    // A plain toast with that message does not fold into an action one either.
+    pushToast('success', 'Model removed');
+    expect(useStore.getState().toasts.filter((x) => !x.leaving).map((x) => x.count ?? 1)).toEqual([1, 1, 1]);
+  });
+});

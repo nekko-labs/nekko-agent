@@ -7,6 +7,8 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+mod agent_app;
+mod app_config;
 mod artifacts;
 mod assist;
 mod automation;
@@ -22,6 +24,7 @@ mod injection;
 mod lifecycle;
 mod native;
 mod orchestrate_fusion;
+mod project_icon_publish;
 mod remote;
 mod runner;
 mod sandbox;
@@ -36,4 +39,10 @@ mod wire;
 #[test]
 fn fake_claude() {
     claude_code::fake_claude();
+}
+
+/// Not a test of its own: with the env var set, this process is a fake `opencode acp`.
+#[test]
+fn fake_acp_agent() {
+    agent_app::fake_acp_agent();
 }

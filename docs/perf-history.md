@@ -2,7 +2,8 @@
 
 A running log of every change that measurably moved Nekko Agent's performance,
 for better or worse. It exists so we can see the trend over time, learn from the
-dead ends, and later write about it.
+dead ends, and later write about it. Run folders referenced below as `bench/runs/...`
+now live in [nekko-labs/nekko-bench](https://github.com/nekko-labs/nekko-bench) under `runs/`.
 
 Regressions, null results and measurement fixes belong here as much as wins: a
 change that made one number worse to make another better is the most useful kind
@@ -38,6 +39,103 @@ profiled diagnostics and full product gates separate. Do not infer causality fro
 single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
+
+### #4004 Wall motion: panels and windows stop jittering (2026-12-03)
+Area: renderer
+Result: improvement
+Conditions: Windows 11 desktop, hidden offscreen Electron window at 1440x900, default dark theme, the layout-evidence fixture on a two-agent Multi-agent wall (62/38 split) with both panels open; every painted frame sampled after the wall's own resize handling (`apps/desktop/scripts/immersive-view-sandbox.cjs`); one run each of `main` (533d43f4c) and the branch
+
+| Transition | Before: reversals / jumps / slowest frame | After |
+|---|---|---|
+| Hide the Agents panel | 18 / 1 / 18 ms | 0 / 0 / 19.4 ms |
+| Show the Agents panel | 14 / 1 / 18.3 ms | 0 / 0 / 18.1 ms |
+| Hide Monitors | 2 / 0 / 20.9 ms | 0 / 0 / 18.8 ms |
+| Show Monitors | 2 / 0 / 18.1 ms | 0 / 0 / 18.2 ms |
+| Open a design beside an agent | 0 / 4 / 19 ms (no layout change on `main`) | 0 / 0 / 19 ms (Single agent, both panels away) |
+| Close it | 0 / 0 / 18.6 ms | 0 / 0 / 19.4 ms |
+
+A reversal is a window or panel edge moving more than 1.5 px against its overall direction in one frame; a jump is one frame covering over 60% of a box's travel. No frame over 34 ms in any transition, before or after. The "jumps" on opening a design on `main` are every window dropping 37 px under the narrow-companion notice.
+
+Why: windows started a slide on every frame a panel resized the stage (so they lagged, overshot by the panel's width and slid back); the wall now ignores stage resizes for slides, renders in the frame its stage changes, and the collapsed panels' edge controls and gaps no longer pop in and out. Frame time did not change; this is smoothness, not speed. Source: #4004.
+
+### #3987 DFlash2 drafted by default on CUDA with stock Qwen3.8-27B (2026-12-03)
+Area: local inference
+Result: mixed (faster websites and code edits, slower chat)
+Conditions: RTX 5090 32 GB, Windows 11 26300, driver 621.40; Qwen3.8-27B Q4_K_M GGUF (lmstudio-community), 64K context, one session, thinking off, temperature 0; the `website` approach (three landing pages of about 14k tokens each) and the `code-edit` approach (three whole-file Rust renames), one run each. Numbers are from #3976 (`bench/runs/20261202T162203Z-website-dspine-qwen3.8-27b`).
+
+| Metric | Nekko default (MTP) | Nekko + DFlash 2 |
+|---|---|---|
+| Website decode (tok/s) | 182 | 251 (+38%) |
+| Website kJ / 10k tok | 23.4 | 16.2 (-31%) |
+| Chat decode (tok/s) | 143 | 129 (-10%, **regression**) |
+| Code edit decode (tok/s) | 755 | 765 (+1%) |
+
+Why: DFlash2 guesses multiple tokens at once, which pays on long structured output (the websites) and is worth little on the 128-token chat prompts -- on those it is slower than MTP because verifying its longer proposals takes cycles the target-only path skips. Chat decode went from 143 to 129 tok/s, a 10% regression. Code edits moved within noise. The head is downloaded once (1.1 GB) on the first stock Qwen3.8-27B download on NVIDIA, under the Connections switch; it is not fetched again even if the user deletes it. Source: #3987, numbers from #3976.
+
+### #3976 DSpine (through flyx) against the Nekko engine (2026-12-03)
+Area: local inference
+Result: no effect (a measurement: nothing in Nekko changed)
+Conditions: RTX 5090 32 GB, Windows 11 26300, driver 621.40; Qwen3.8-27B Q4_K_M GGUF, 64K context, one session, thinking off, temperature 0; the `website` approach (three landing pages of about 14k tokens each, then three 128-token chats) and the `code-edit` approach (three whole-file Rust renames), one run each, every engine loaded alone. Nekko is nekkod at 34b0cd2 on llama.cpp b12722. flyx is enwove/flyx v0.2.3 serving the same GGUF; DSpine is `tencent/Qwen3.8-27B-DSpine-b16`, DFlash 2 the same z-lab file Nekko uses.
+
+| Engine | Website decode (tok/s) | Website kJ / 10k tok | Chat decode (tok/s) | Code edit decode (tok/s) |
+|---|---|---|---|---|
+| llama.cpp plain | 73 | 68.3 | 75 | 73 |
+| Nekko default | 182 | 23.4 | 143 | 755 |
+| Nekko + DFlash 2 | 251 | 16.2 | 129 | 765 |
+| Nekko optimized (DFlash + ngram, n12, b12658) | 245 | 16.8 | 123 | crashed |
+| Basalt (NVFP4 pack) | 353 | 14.9 | 183 | 952 |
+| flyx (MTP default) | 319 | 15.7 | 182 | 844 |
+| flyx + DFlash 2 | 308 | 18.1 | 151 | 835 |
+| flyx + DSpine | 397 | 13.6 | 124 | 841 |
+
+Why: DSpine drafts 16-token blocks, which pays on long structured replies: on the same engine and GGUF it decodes the websites 29% faster than DFlash 2 (397 against 308) and uses the least energy per token of any engine. It does not help short chats (slowest flyx drafter there) or copy-heavy code edits, where prompt lookup does the work and all three flyx drafters land within 1%. Every engine passed 2 of 3 code edits, plain llama.cpp included, so the miss is the model's. Nekko optimized threw `bad allocation` and then `GGML_ASSERT(batch.slot_batched || batch.size() == 0)` on the first code edit (3,607 prompt tokens) with RAM to spare; it finished the websites. llama.cpp has no DSpine yet (ggml-org/llama.cpp#31941 is open), so Nekko cannot ship it without that. The engines also measured on 2026-12-02 moved by 3% or less in tok/s. Source: #3976, `bench/runs/20261202T162203Z-website-dspine-qwen3.8-27b`, `bench/runs/20261202T165735Z-code-edit-dspine-qwen3.8-27b`.
+
+### #3897 Google's Gemma 4 drafter runs as MTP instead of crashing (2026-12-02)
+Area: local inference
+Result: improvement
+Conditions: RTX 5090 32 GB, Windows 11 26300, driver 621.40; llama.cpp b12658 CUDA `llama-server` started directly with each flag set (not through the app's router); Gemma 4 E4B QAT q4_0 (`google/gemma-4-E4B-it-qat-q4_0-gguf`), 64K context, 3 runs; prose is llama-benchy tg, chat and code edit are distinct prompts per run (`bench/scripts/engine_sweep.py`). "Before" is the shipped CUDA launch (`--spec-default`, 2048 batches, f16 KV); "after" adds `--spec-draft-model mtp-gemma-4-E4B-it.gguf --spec-draft-ngl all --spec-type draft-mtp,ngram-mod --spec-draft-n-max 3`. Before this change that drafter could not be attached at all: Nekko passed it as `draft-simple` and llama.cpp aborted on load.
+
+| Metric | Before | After |
+|---|---|---|
+| Prose decode (tok/s) | 234.9 ± 1.2 | 340.2 ± 11.2 |
+| Chat decode (tok/s) | 244.0 | 300.0 |
+| Code edit decode (tok/s) | 1,530.8 | 1,929.6 |
+| Prompt (tok/s) | 25,474 | 25,843 |
+| GPU memory (MiB) | 7,466 | 7,824 |
+
+Why: Google's drafter reads the target's state, so it only runs as `draft-mtp`. With the n-gram drafter beside it, n-max 6 edited faster (2,069 tok/s) but lost prose (264.2) and chat (254.8) to n-max 3. The `simple-*` rows of the same sweep are empty: llama.cpp aborted on each. Source: #3897, `bench/runs/20261202T011755Z-sweep-all-b12658-gemma-4-e4b-qat` (before) and `bench/runs/20261202T020139Z-sweep-extra-b12658-gemma-4-e4b-qat` (after).
+
+### #3869 Winter theme runs on the compositor (2026-12-02)
+Area: renderer
+Result: improvement
+Conditions: MacBook Pro, macOS 27.2, Playwright Chromium (headed, 2056x1250, 120 Hz display), the Winter rules from styles.css with ten flakes and the aurora, one 5-second window per variant after 1.5 s settle, `Performance.getMetrics` deltas
+
+| Metric | Before | After |
+|---|---|---|
+| Style recalculations in 5 s, snow + aurora | 600 | 64 |
+| Style recalculations in 5 s, snow only | 600 | 0 |
+| Main-thread task time, snow + aurora | 7.5% | 1.2% |
+
+Why: Chromium restyles the page every frame for an animated inline `<svg>` and repaints a `background-position` animation, so each flake now moves on a `div` and the aurora slides by `transform`. The live app showed the cost as 25-45% renderer CPU at idle with Winter on, because each style pass covers the whole app; that figure is from `ps`, not re-measured in the app after the fix. Source: issue #3869 and its PR.
+
+### #3825 CUDA engine defaults: f16 KV, 2048-token batches, MTP drafting (2026-12-01)
+Area: local inference
+Result: improvement
+Conditions: RTX 5090 32 GB, Ryzen 9 9950X3D, Windows 11 26300, driver 621.40; llama.cpp b12658 CUDA 13.5 `llama-server` started directly with each flag set (not through the app's router); 64K context, one slot, `--jinja`, full offload; llama-benchy `ba30cee`, pp2048/tg128, 5 runs (mean ± sd); Qwen3.8-27B Q4_K_M and Gemma 4 E4B Q4_K_M (lmstudio-community). "Old" is the engine's previous argv (`--cache-type-k/v q8_0 --cache-reuse 256 --no-cache-idle-slots --spec-default` plus the vision projector); "new" swaps in an f16 cache, `-b 2048 -ub 2048`, and for Qwen `--spec-type draft-mtp,ngram-mod`.
+
+| Metric | Before | After |
+|---|---|---|
+| Qwen3.8-27B pp2048 (tok/s) | 3,610 ± 91 | 3,736 ± 23 |
+| Qwen3.8-27B tg128 (tok/s) | 70.7 ± 0.5 | 113.5 ± 7.4 |
+| Qwen3.8-27B tg128 at 8K depth (tok/s) | 68.2 ± 1.2 | 111.0 ± 6.6 |
+| Qwen3.8-27B GPU memory (MiB) | 19,453 | 23,318 |
+| Gemma 4 E4B pp2048 (tok/s) | 19,214 ± 1,125 | 24,045 ± 1,517 |
+| Gemma 4 E4B tg128 (tok/s) | 201.6 ± 5.8 | 217.6 ± 5.2 |
+| Gemma 4 E4B GPU memory (MiB) | 5,465 | 6,283 |
+
+Flag by flag on the same build: q8_0 against f16 with the rest new, Gemma decode 203.4 against 217.6 and Qwen 111.9 against 113.5; `-ub 2048 -b 2048` alone over plain llama-server, pp 3,399 to 3,813 (Qwen) and 20,078 to 24,100 (Gemma); MTP alone over plain, Qwen decode 72.7 to 117.9. Fixed-prompt decode with speculation is noisy (Gemma's old argv measured 602 ± 571) and is left out. Also seen: moving from the b11149 engine this machine had installed to b12658 took plain Gemma prompt processing from 14,040 to 20,078 tok/s, Ollama's level, which accounts for most of Ollama's lead on Gemma in the head-to-head (#3772).
+
+Why: q8_0 was the default because it sped up decode on Metal (#3325); on CUDA it slows it. Larger micro-batches fill the GPU during prefill, and Qwen3.8's MTP head drafts ordinary text that the n-gram drafter cannot. Source: #3825, runs kept with the head-to-head bench (`bench/exploratory/ablation`, b12658 rows).
 
 ## Strict native permission-return comparison (#2518, 2026-11-10)
 

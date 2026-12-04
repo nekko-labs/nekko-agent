@@ -14,7 +14,7 @@ const now = Date.now();
 const provider = { id: 'fixture', kind: 'openai', enabled: true, label: 'ChatGPT (subscription)', auth: 'subscription', tokenKey: 'fixture' };
 const session = (id: string, title: string, workspaceId?: string) => ({ id, title, createdAt: now, updatedAt: now - 3600e3, providerId: 'fixture', modelId: 'gpt-fixture', mode: 'agent', chatType: 'multimodal', workspaceId, messages: [], attachments: [], queuedPrompts: [] });
 const records = [session('a', 'Persist quota history'), session('b', 'Diagnose failed build'), session('c', 'Audit sandbox policy'), session('d', 'New chat')];
-const settings = { providers: [provider], workspaceFolders: [], workspaces: [], theme: 'dark', experimental: {}, agent: {}, ui: { onboarded: true }, onboarded: true, firstPromptIntroSeen: true, showTips: false, commandWall: { zonesIntro: true } };
+const settings = { providers: [provider], workspaceFolders: [], workspaces: [], theme: 'dark', experimental: {}, agent: {}, ui: { onboarded: true }, onboarded: true, firstPromptIntroSeen: true, showTips: false, commandWall: JSON.parse(localStorage.getItem('fixture.commandWall') ?? 'null') ?? { zonesIntro: true } };
 const agentListeners = new Set<(event: any) => void>();
 const emitAgent = (event: any) => { for (const listener of agentListeners) listener(event); };
 const bridge: any = {
@@ -77,8 +77,10 @@ import('@nekko-agent/shared').then(async ({ summarizeSession }) => {
       { id: 'a1', role: 'assistant', content: 'The brief calls for checking both ledgers before the audit.', createdAt: now - 5000 },
       { id: 'u2', role: 'user', content: 'What is the current review cycle?', createdAt: now - 4000, turnStrategy: direct },
       { id: 'a2', role: 'assistant', content: 'The current review cycle is 17 days.', createdAt: now - 3000 },
-      { id: 'u3', role: 'user', content: 'Delegate the ledger review and summarize the findings.', createdAt: now - 2000, turnStrategy: { tools: 'code', orchestration: 'coordinator', reason: 'requested', modelId: 'gpt-fixture', subagentModelId: 'gpt-fixture-mini' } },
+      { id: 'u3', role: 'user', content: 'Delegate the ledger review and summarize the findings.', createdAt: now - 2000, turnStrategy: { tools: 'code', orchestration: 'coordinator', reason: 'requested', modelId: 'gpt-fixture', subagentModelId: 'gpt-fixture-mini', providerId: 'fixture', effort: 'high', toolCount: 4, codeTools: 38, execution: 'worktree', route: { quality: 'normal', fusion: 'local-first', complex: true, switched: true, reason: 'Complex work, and no local model was ready.' } } },
       { id: 'a3', role: 'assistant', content: 'The two ledgers agree with the audit totals.', createdAt: now - 1000 },
+      { id: 'u4', role: 'user', content: 'Ship the fix.', createdAt: now - 800, turnStrategy: { tools: 'claude-code', orchestration: 'external', modelId: 'claude-opus-5-5', subagentModelId: 'sonnet' } },
+      { id: 'a4', role: 'assistant', content: 'Pushed and opened the pull request.', createdAt: now - 600 },
     ];
     putCachedSession(record);
     useStore.setState({ providers: [provider], models: [{ id: 'gpt-fixture', providerId: 'fixture', name: 'GPT fixture', contextWindow: 500000 }], settings, activeSessionId: 'a' } as any);
@@ -209,17 +211,15 @@ import('@nekko-agent/shared').then(async ({ summarizeSession }) => {
     useStore.setState({ providers: [provider], models: [{ id: 'gpt-fixture', providerId: 'fixture', name: 'GPT fixture', contextWindow: 500000 }], settings, activeSessionId: 'd' } as any);
     root.render(React.createElement('div', { style: { height: '100vh' } }, React.createElement(ChatPane, { sessionId: 'd', cleanStart: true })));
   }, showSkeletons: async () => {
-    const { PixelSkeleton } = await import('../src/renderer/components/PixelSkeleton');
-    const cards = [
-      { label: 'Wide card', style: { width: 480, height: 180 } },
-      { label: 'Square card', style: { width: 180, height: 180 } },
-      { label: 'Row card', style: { width: 480, height: 60 } },
-      { label: 'Tall card', style: { width: 240, height: 320 } },
-    ];
-    root.render(React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 24, padding: 32, background: 'var(--paper)', minHeight: '100vh', color: 'var(--ink)' } },
-      cards.map(({ label, style }) => React.createElement('div', { key: label, style: { display: 'grid', gap: 8 } },
-        React.createElement('span', { style: { fontSize: 11, opacity: 0.6 } }, label),
-        React.createElement(PixelSkeleton, { style: { ...style, borderRadius: 12 }, label })))));
+    const { TranscriptSkeleton, RowsSkeleton, LinesSkeleton } = await import('../src/renderer/components/Skeleton');
+    const { HairlineSkeleton } = await import('../src/renderer/components/HairlineSkeleton');
+    const h = React.createElement;
+    const box = (label: string, width: number, child: any) => h('div', { key: label, style: { display: 'grid', gap: 8, width, alignContent: 'start' } }, h('span', { style: { fontSize: 11, opacity: 0.6 } }, label), child);
+    root.render(h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 32, padding: 32, background: 'var(--paper)', minHeight: '100vh', color: 'var(--ink)' } },
+      box('Chat', 520, h(TranscriptSkeleton)),
+      box('Chat list', 260, h(RowsSkeleton, { label: 'Loading your chats', rows: 6 })),
+      box('File', 420, h(LinesSkeleton, { label: 'Loading this file', lines: 6 })),
+      box('Photo in a reply', 360, h('span', { className: 'artifact-card flex w-full flex-col overflow-hidden rounded-xl border' }, h('span', { className: 'flex p-3 min-h-[140px] w-full' }, h(HairlineSkeleton, { image: true, className: 'flex-1', label: 'Loading photo' }))))));
   }, showPlusMenu: async () => {
     const { CreateMenuRows } = await import('../src/renderer/components/CreateMenu');
     // On the base branch CreateMenuRows read `terminal` to gate the Terminal row (Simple mode hid it);

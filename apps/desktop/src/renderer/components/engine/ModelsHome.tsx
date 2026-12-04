@@ -23,9 +23,10 @@ import { ModelGpuFacts } from './ModelGpuFacts.js';
  * failed, it cannot run here, its projector is missing) wears a warning on its
  * row, never the check a healthy one would.
  *
- * **Find new models** is getting one: the picks for this machine lead until
- * a search starts, then the search covers Hugging Face. Models already on disk
- * still appear there with a check, so "do I have qwen" has one answer.
+ * **Find new models** is getting one: the search covers Hugging Face, and the
+ * picks for this machine are a tab after Video that shows them in place of the
+ * list (a search goes back to the list). Models already on disk still appear
+ * there with a check, so "do I have qwen" has one answer.
  *
  * One search box used to cover both, with installed and downloadable rows in
  * one scroll; that answered "do I have it" well and "what should I get" badly,
@@ -38,6 +39,9 @@ import { ModelGpuFacts } from './ModelGpuFacts.js';
  */
 export type ModelsMode = 'installed' | 'find';
 
+/** The tabs above the list: what a model makes, and in Find the picks for this machine in place of the list. */
+export type KindTab = 'all' | FamilyKind | 'best';
+
 /** The kind filter above the list: what a model makes. */
 export const KIND_FILTERS: { id: 'all' | FamilyKind; label: string }[] = [
   { id: 'all', label: 'All' },
@@ -46,10 +50,13 @@ export const KIND_FILTERS: { id: 'all' | FamilyKind; label: string }[] = [
   { id: 'video', label: 'Video' },
 ];
 
+/** The tab after the kinds in Find new models: the picks for this machine, shown under the tabs. */
+export const BEST_TAB = { id: 'best', label: 'Best for this machine' } as const;
+
 /** One line under the filter when it needs saying: what the list can and cannot do for that kind. */
-export function kindNote(kind: 'all' | FamilyKind, query: string, shown: number): string | null {
+export function kindNote(kind: KindTab, query: string, shown: number): string | null {
   if (kind === 'video') return 'Wan 2.2 TI2V 5B makes short clips in a Photo chat (experimental, needs a graphics card).';
-  if (kind === 'image' && !query.trim() && !shown) return 'No picture models here yet. Download one of the picks above, or search Hugging Face.';
+  if (kind === 'image' && !query.trim() && !shown) return 'No picture models here yet. Download one from Best for this machine, or search Hugging Face.';
   return null;
 }
 
@@ -111,7 +118,7 @@ const LINE_TONE ={ danger: 'text-danger-text', warning: 'text-warning-text', fai
 export function ModelsHome({
   providerId,
   mode,
-  models,
+  models: allModels,
   canLoad,
   memory,
   resident,
@@ -119,6 +126,7 @@ export function ModelsHome({
   onChanged,
   onFind,
   mlx = false,
+  preferMlx = false,
   airllmBackend,
 }: {
   providerId: string;
@@ -136,6 +144,8 @@ export function ModelsHome({
   onFind?: () => void;
   /** An Apple Silicon Mac, where the catalog also offers MLX checkpoints. */
   mlx?: boolean;
+  /** The engine in use reads MLX folders, so finding a model starts on those. */
+  preferMlx?: boolean;
   /** The AirLLM build for this machine, when AirLLM runs here: the catalog then offers original safetensors weights. */
   airllmBackend?: EngineBackend;
 }) {
@@ -145,16 +155,24 @@ export function ModelsHome({
   const [error, setError] = useState('');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [repoId, setRepoId] = useState<string | null>(null);
-  const [format, setFormat] = useState<ModelFormat>('gguf');
-  const [kind, setKind] = useState<'all' | FamilyKind>('all');
+  const [format, setFormat] = useState<ModelFormat>(mlx && preferMlx ? 'mlx' : 'gguf');
+  // The engine in use changed (or its first status arrived): offer its models first.
+  useEffect(() => { setFormat(mlx && preferMlx ? 'mlx' : 'gguf'); }, [mlx, preferMlx]);
+  const [kind, setKind] = useState<KindTab>('all');
+  // Best for this machine is a tab of Find only, and a search covers every kind.
+  const showBest = mode === 'find' && kind === 'best' && !query.trim();
+  const listKind: 'all' | FamilyKind = kind === 'best' ? 'all' : kind;
   const [recs, setRecs] = useState<Recommendations | null>(null);
   const [showMore, setShowMore] = useState(false);
   const [sortBy, setSortBy] = useState<ModelSort>('recent');
   const detailId = useId();
   const listRef = useRef<HTMLDivElement>(null);
+  const actions = useModelRowActions(providerId, onChanged);
+  // A model being deleted leaves the lists at once; Undo brings it back (#2406).
+  const models = useMemo(() => actions.removing.size ? allModels.filter(m => !actions.removing.has(m.id)) : allModels, [allModels, actions.removing]);
 
   // Each half keeps nothing of the other's search: a filter of the library is not a web search.
-  useEffect(() => { setQuery(''); setSelectedKey(null); setShowMore(false); }, [mode]);
+  useEffect(() => { setQuery(''); setSelectedKey(null); setShowMore(false); setKind(k => (k === 'best' ? 'all' : k)); }, [mode]);
 
   useEffect(() => {
     let live = true;
@@ -187,7 +205,7 @@ export function ModelsHome({
   const focusLoaded = !!focus && resident.some((r) => r.id === focus);
   const picks = useMemo(() => setUpPictureModels(recs), [recs]);
   // The starter list stays chat only: the picks join it under Pictures or Video, or once there is a search.
-  const shelves = useMemo(() => shelveCatalog(catalog, picks, models, kind !== 'all' || !!webQuery), [catalog, picks, models, kind, webQuery]);
+  const shelves = useMemo(() => shelveCatalog(catalog, picks, models, listKind !== 'all' || !!webQuery), [catalog, picks, models, listKind, webQuery]);
   const { byBase, pairedIds } = useMemo(() => installedCompanionPairs(models), [models]);
   const families = useMemo(() => {
     const topLevel = mode === 'installed' ? models.filter(m => !pairedIds.has(m.id)) : models;
@@ -197,7 +215,7 @@ export function ModelsHome({
   const matching = useMemo(() => {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     return families.filter(f => {
-      if (kind !== 'all' && familyKind(f) !== kind) return false;
+      if (listKind !== 'all' && familyKind(f) !== listKind) return false;
       const companions = mode === 'installed' ? f.local.flatMap(m => byBase.get(m.id) ?? []) : [];
       const searchable = [f.name,
         ...f.local.flatMap(m => [m.name, m.sourceRepo, m.quantization, m.folderProvider]),
@@ -206,7 +224,7 @@ export function ModelsHome({
       ].join(' ').toLowerCase();
       return words.every(word => searchable.includes(word));
     });
-  }, [families, query, kind, mode, byBase]);
+  }, [families, query, listKind, mode, byBase]);
   useEffect(() => {
     if (!focus || focusLoaded || mode !== 'installed') return;
     const family = families.find(f => f.local.some(m => m.id === focus || byBase.get(m.id)?.some(({ model }) => model.id === focus)));
@@ -227,7 +245,6 @@ export function ModelsHome({
   const selectedRepo = repositories.includes(repoId ?? '') ? repoId! : repositories[0];
   const residentById = useMemo(() => new Map(resident.map(r => [r.id, r])), [resident]);
 
-  const actions = useModelRowActions(providerId, onChanged);
   const row = (f: ModelFamily) => {
     const setUp = setUpModelOf(f, picks);
     const line = familyLine(f, mode, memory, setUp);
@@ -273,7 +290,6 @@ export function ModelsHome({
 
   return (
     <>
-    {mode === 'find' && !query.trim() && <div className="mb-(--q-section)"><RecommendedModels models={models} onQueued={onChanged} /></div>}
     {mode === 'installed' && <RecommendedModels models={models} onQueued={onChanged} nudgesOnly />}
     {emptyLibrary ? (
       <div data-empty-library>
@@ -284,7 +300,8 @@ export function ModelsHome({
     <div className="grid min-w-0 grid-cols-1 gap-5 lg:grid-cols-[minmax(240px,0.8fr)_minmax(0,1.6fr)]">
       <div className="min-w-0">
         <input className="quiet-field w-full text-xs" aria-label={mode === 'find' ? 'Search models' : 'Filter my models'} placeholder={mode === 'find' ? 'Search models and Hugging Face' : 'Filter my models'} value={query} onChange={e => setQuery(e.target.value)} spellCheck={false} />
-        <div className="mt-(--q-inline)"><KindFilter kind={kind} onChange={k => { setKind(k); setSelectedKey(null); }} /></div>
+        <div className="mt-(--q-inline)"><KindFilter kind={kind} withBest={mode === 'find'} onChange={k => { setKind(k); setSelectedKey(null); }} /></div>
+        {!showBest && <>
         {note && <p role="status" className="mt-(--q-inline) text-xs text-ink-soft" data-kind-note>{note}</p>}
         {(mlx || airllmBackend) && mode === 'find' && <select className="quiet-field mt-(--q-inline) text-xs" aria-label="Catalog format" value={format} onChange={e => setFormat(e.target.value as ModelFormat)}><option value="gguf">GGUF</option>{mlx && <option value="mlx">MLX</option>}{airllmBackend && <option value="safetensors">Safetensors (AirLLM)</option>}</select>}
         <div className="mt-(--q-inline) flex items-center justify-between gap-3">
@@ -299,8 +316,9 @@ export function ModelsHome({
           {showMore && extra.map(row)}
           {!searching && !visible.length && !extra.length && !note && <p className="py-4 text-xs text-ink-faint">{mode === 'find' ? 'No matching models. Try a shorter search.' : 'Nothing on this machine matches. Try Find new models.'}</p>}
         </div>
+        </>}
       </div>
-      <section id={detailId} className="min-w-0" aria-labelledby={`${detailId}-title`}>
+      {showBest ? <div className="min-w-0 lg:col-span-2" data-best-tab><RecommendedModels models={models} onQueued={onChanged} /></div> : <section id={detailId} className="min-w-0" aria-labelledby={`${detailId}-title`}>
         <h3 id={`${detailId}-title`} className="quiet-group-label mb-(--q-heading)">Model Details</h3>
         {selected ? <>
           <h4 className="break-words text-xl font-semibold">
@@ -328,7 +346,7 @@ export function ModelsHome({
           {repositories.length > 0 && <div className="mt-(--q-group)"><label className="block text-xs text-ink-faint" htmlFor="model-source">{selected.local.length ? 'Other builds from' : 'Variant provider / repository'}</label><select id="model-source" className="quiet-field mt-(--q-tight) w-full text-xs" value={selectedRepo} onChange={e => setRepoId(e.target.value)}>{repositories.map(id => <option key={id} value={id}>{id}</option>)}</select></div>}
           {selectedRepo && <ModelDetail key={selectedRepo} modelId={selectedRepo} installed={selected.local.filter(m => m.sourceRepo === selectedRepo || m.id.includes(selectedRepo.replace('/', '_')))} memory={memory} onBack={() => setSelectedKey(null)} onQueued={onChanged} embedded />}
         </> : <p className="py-8 text-sm text-ink-faint">Select a model to see its details and variants.</p>}
-      </section>
+      </section>}
     </div>
     )}
     </>
@@ -352,11 +370,12 @@ function ModelSortSelect({ value, onChange }: { value: ModelSort; onChange: (val
   );
 }
 
-/** What a model makes, as quiet tabs. */
-function KindFilter({ kind, onChange }: { kind: 'all' | FamilyKind; onChange: (k: 'all' | FamilyKind) => void }) {
+/** What a model makes, as quiet tabs, then in Find the picks for this machine. */
+function KindFilter({ kind, withBest, onChange }: { kind: KindTab; withBest: boolean; onChange: (k: KindTab) => void }) {
+  const tabs: { id: KindTab; label: string }[] = withBest ? [...KIND_FILTERS, BEST_TAB] : KIND_FILTERS;
   return (
     <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="Kind of model">
-      {KIND_FILTERS.map(k => <button key={k.id} type="button" role="radio" aria-checked={kind === k.id} data-kind-filter={k.id} className="quiet-tab" onClick={() => onChange(k.id)}>{k.label}</button>)}
+      {tabs.map(k => <button key={k.id} type="button" role="radio" aria-checked={kind === k.id} data-kind-filter={k.id} className="quiet-tab" onClick={() => onChange(k.id)}>{k.label}</button>)}
     </div>
   );
 }

@@ -94,6 +94,21 @@ pub fn fake_claude() {
                 .unwrap()
         })
     };
+    // A read of `path` outside the project, as Claude Code asks it through the bridge.
+    let ask_read = |id: &str, path: &str| -> Value {
+        rt.block_on(async {
+            reqwest::Client::new()
+                .post(format!("{url}/harness/approve"))
+                .bearer_auth(&token)
+                .json(&json!({ "tool_name": "Read", "input": { "file_path": path }, "tool_use_id": id }))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap()
+        })
+    };
     let init = || {
         json!({
             "type": "system", "subtype": "init", "session_id": session, "model": "claude-opus-5-5",
@@ -115,7 +130,12 @@ pub fn fake_claude() {
         // What nekkod wrote, and the user's own words in it: where the Claude
         // policy allows a context note, Nekko's notes follow the message.
         let raw = msg["message"]["content"].as_str().unwrap_or_default().to_string();
-        let text = raw.split("\n\nNekko design note: ").next().unwrap_or_default().to_string();
+        // A new session on a chat with messages: the handoff goes before them.
+        let (handoff, body) = match raw.strip_prefix("Nekko handoff note: ").and_then(|r| r.split_once("\n\n---\n\n")) {
+            Some((note, body)) => (Some(note.to_string()), body.to_string()),
+            None => (None, raw.clone()),
+        };
+        let text = body.split("\n\nNekko design note: ").next().unwrap_or_default().to_string();
         let lifecycle =
             |state: &str| json!({ "type": "command_lifecycle", "command_uuid": msg["uuid"], "state": state });
         if replay && msg["uuid"].is_string() {
@@ -346,6 +366,27 @@ pub fn fake_claude() {
             let reply = format!("done: {}", decision["behavior"].as_str().unwrap_or("?"));
             out(assistant("m2", json!([{ "type": "text", "text": reply }])));
             out(result(&reply, "completed"));
+        } else if text == "read outside" {
+            // One read per path the test lists in `outside-paths` (the project folder is this child's cwd).
+            let listed = std::fs::read_to_string(std::env::current_dir().unwrap().join("outside-paths")).unwrap();
+            let mut answers = Vec::new();
+            for (n, path) in listed.lines().filter(|l| !l.is_empty()).enumerate() {
+                let id = format!("toolu_out{n}");
+                out(assistant(
+                    &format!("m_out{n}"),
+                    json!([{ "type": "tool_use", "id": id, "name": "Read", "input": { "file_path": path } }]),
+                ));
+                let decision = ask_read(&id, path);
+                let allowed = decision["behavior"] == "allow";
+                out(json!({ "type": "user", "message": { "role": "user", "content": [{
+                    "type": "tool_result", "tool_use_id": id,
+                    "content": if allowed { "read" } else { "denied" }, "is_error": !allowed,
+                }] }, "parent_tool_use_id": null }));
+                answers.push(decision["behavior"].as_str().unwrap_or("?").to_string());
+            }
+            let reply = format!("done: {}", answers.join(" "));
+            out(assistant("m_outside", json!([{ "type": "text", "text": reply }])));
+            out(result(&reply, "completed"));
         } else if text == "delegate" || text == "delegate and stop" || text == "delegate in the background" {
             let background = text.ends_with("background");
             let sub = |content: Value, role: &str| {
@@ -555,6 +596,61 @@ pub fn fake_claude() {
             // bookkeeping line that lands between turns when the first was stopped.
             std::thread::sleep(std::time::Duration::from_millis(300));
             out(json!({ "type": "system", "subtype": "commands_changed", "session_id": session }));
+        } else if text == "task output" {
+            // Simulates a Claude Code bash task that streams output via get_task_output.
+            // The daemon should poll with control_requests and emit tool_output_chunk events.
+            let call_id = "toolu_task1";
+            let task_id = "t-stream-1";
+            out(assistant(
+                "m_to1",
+                json!([{ "type": "tool_use", "id": call_id, "name": "Bash", "input": { "command": "npm test" } }]),
+            ));
+            // task_started tells the daemon to begin polling get_task_output.
+            out(json!({ "type": "system", "subtype": "task_started", "task_id": task_id,
+                "tool_use_id": call_id, "description": "npm test", "session_id": session }));
+            // Respond to get_task_output polls as Claude Code 2.1.333 does: the
+            // payload under `response.response`, the last bytes of the output
+            // as `output` and the whole size as `total_bytes`. The third reply's
+            // window has rolled past "line 1" (a stand-in for the 8 KiB limit).
+            let mut written = String::new();
+            let mut polls = 0;
+            for line in lines.by_ref() {
+                let Ok(m) = serde_json::from_str::<Value>(&line.unwrap_or_default()) else { continue };
+                if m["type"] != "control_request" {
+                    continue;
+                }
+                let subtype = m["request"]["subtype"].as_str().unwrap_or_default();
+                if subtype == "get_task_output" {
+                    let req_id = m["request_id"].as_str().unwrap_or_default();
+                    polls += 1;
+                    written.push_str(&format!("line {polls}\n"));
+                    let window = if polls == 3 { written["line 1\n".len()..].to_string() } else { written.clone() };
+                    out(json!({
+                        "type": "control_response",
+                        "response": { "subtype": "success", "request_id": req_id, "response": {
+                            "output": window, "total_bytes": written.len(), "truncated": polls == 3 } }
+                    }));
+                    if polls == 3 {
+                        break;
+                    }
+                } else {
+                    // Any other control_request (stop, etc.): generic success.
+                    out(json!({ "type": "control_response",
+                        "response": { "subtype": "success", "request_id": m["request_id"], "response": {} } }));
+                }
+            }
+            // Task finished: notify and send the tool result.
+            out(json!({ "type": "system", "subtype": "task_notification",
+                "task_id": task_id, "tool_use_id": call_id, "status": "completed", "session_id": session }));
+            out(json!({ "type": "user", "message": { "role": "user", "content": [{
+                "type": "tool_result", "tool_use_id": call_id, "content": "2 passed",
+            }] }, "parent_tool_use_id": null }));
+            out(assistant("m_to2", json!([{ "type": "text", "text": "tests passed" }])));
+            out(result("tests passed", "completed"));
+        } else if text.starts_with("handoff probe") {
+            let probe = json!({ "handoff": handoff.is_some(), "note": handoff.unwrap_or_default() }).to_string();
+            out(assistant("m_h", json!([{ "type": "text", "text": probe }])));
+            out(result(&probe, "completed"));
         } else {
             let reply = format!("echo {}: {text}", std::process::id());
             out(assistant("m_e", json!([{ "type": "text", "text": reply }])));
@@ -1058,6 +1154,61 @@ async fn nekkos_watch_is_offered_to_claude_code_only_where_the_policy_allows() {
     assert_eq!(res.status().as_u16(), 403);
 }
 
+/// Reads outside the project come to the bridge as prompts. An approval holds
+/// for the rest of the chat: the same file is not asked again.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_approved_outside_read_stays_allowed_for_the_chat() {
+    let rig = rig("outside-grant", "guardrails", true);
+    let outside = rig.data.join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    let a = outside.join("a.txt");
+    std::fs::write(&a, "a").unwrap();
+    std::fs::write(rig.workspace.join("outside-paths"), format!("{0}\n{0}\n", a.display())).unwrap();
+    let (status, body) = post(rig.d.port, "chat:turn", json!([spec(&rig, "ccO", "read outside")]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let asked = wait_pending(rig.d.port, "s_cc", "approval", "toolu_out0").await;
+    assert_eq!(asked["call"]["name"], "Read");
+    assert!(asked["reason"].as_str().unwrap_or_default().contains("outside this chat's folders"), "{asked}");
+    let (status, body) = post(rig.d.port, "tool:approve", json!(["s_cc", "toolu_out0", true]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let (_, end) = turn_record(&rig, "ccO", "s_cc").await;
+    assert_eq!(end["aborted"], false, "{end}");
+    assert_eq!(assistant_texts(&saved(&rig)).last().unwrap(), "done: allow allow");
+    // Only the first read was asked; the second, the same file, ran on the grant.
+    let (_, trail) = post(rig.d.port, "audit:read", json!(["s_cc"]), Some(TOKEN)).await;
+    let decided: Vec<&Value> = trail.as_array().unwrap().iter().filter(|e| e["type"] == "permission").collect();
+    assert_eq!(decided.len(), 2, "{trail}");
+    assert_eq!(decided[0]["decision"], "approved");
+    assert_eq!(decided[1]["decision"], "allowed");
+    assert_eq!(decided[1]["by"], json!({ "via": "mode" }));
+}
+
+/// "Allow all this session" on an outside prompt opens the chat's other
+/// outside paths too, without another prompt.
+#[tokio::test(flavor = "multi_thread")]
+async fn allow_all_this_session_opens_the_chats_outside_paths() {
+    let rig = rig("outside-open", "guardrails", true);
+    let outside = rig.data.join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    let (a, b) = (outside.join("a.txt"), outside.join("b.txt"));
+    std::fs::write(&a, "a").unwrap();
+    std::fs::write(&b, "b").unwrap();
+    std::fs::write(rig.workspace.join("outside-paths"), format!("{}\n{}\n", a.display(), b.display())).unwrap();
+    let (status, body) = post(rig.d.port, "chat:turn", json!([spec(&rig, "ccP", "read outside")]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    wait_pending(rig.d.port, "s_cc", "approval", "toolu_out0").await;
+    let (status, body) =
+        post(rig.d.port, "tool:approve", json!(["s_cc", "toolu_out0", true, "session"]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let (_, end) = turn_record(&rig, "ccP", "s_cc").await;
+    assert_eq!(end["aborted"], false, "{end}");
+    assert_eq!(assistant_texts(&saved(&rig)).last().unwrap(), "done: allow allow");
+    let (_, trail) = post(rig.d.port, "audit:read", json!(["s_cc"]), Some(TOKEN)).await;
+    let decided: Vec<&Value> = trail.as_array().unwrap().iter().filter(|e| e["type"] == "permission").collect();
+    assert_eq!(decided.len(), 2, "{trail}");
+    assert_eq!(decided[1]["decision"], "allowed", "the other file runs with the boundary off");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn permission_prompts_reach_nekko_approvals() {
     let rig = rig("approve", "guardrails", true);
@@ -1465,6 +1616,44 @@ async fn a_failed_turn_is_saved_until_the_next_turn_starts() {
     assert!(saved(&rig).get("turnFailure").is_none());
 }
 
+/// Continue on a reply the internet cut off tells Claude Code to carry on,
+/// since its session already holds the prompt and the tools that ran; any
+/// other Retry sends the prompt as before.
+#[tokio::test(flavor = "multi_thread")]
+async fn continue_after_a_lost_connection_carries_on_instead_of_resending_the_prompt() {
+    const LOST: &str = "Internet reachability lost. Saved progress is retained; select Continue after reconnecting.";
+    let rig = rig("lost", "guardrails", true);
+    let (status, _) = post(rig.d.port, "chat:turn", json!([spec(&rig, "ccL1", "do the work")]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    turn_record(&rig, "ccL1", "s_cc").await;
+    let resume = |turn: &str| {
+        let mut s = spec(&rig, turn, "");
+        s["opts"]["resume"] = json!(true);
+        s
+    };
+    let fail_with = |message: &str| {
+        let last = saved(&rig)["messages"].as_array().unwrap().last().unwrap()["id"].clone();
+        json!(["s_cc", { "turnFailure": { "message": message, "afterMessageId": last } }])
+    };
+
+    let (status, _) = post(rig.d.port, "session:setOptions", fail_with(LOST), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    let (status, _) = post(rig.d.port, "chat:turn", json!([resume("ccL2")]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    turn_record(&rig, "ccL2", "s_cc").await;
+    let last = assistant_texts(&saved(&rig)).last().cloned().unwrap_or_default();
+    assert!(last.contains("The internet connection dropped before you finished"), "{last}");
+    assert!(!last.contains("do the work"), "{last}");
+
+    let (status, _) = post(rig.d.port, "session:setOptions", fail_with("HTTP 500"), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    let (status, _) = post(rig.d.port, "chat:turn", json!([resume("ccL3")]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    turn_record(&rig, "ccL3", "s_cc").await;
+    let last = assistant_texts(&saved(&rig)).last().cloned().unwrap_or_default();
+    assert!(last.ends_with(": do the work"), "{last}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn without_the_bridge_claude_code_never_starts() {
     let rig = rig("nobridge", "guardrails", false);
@@ -1569,7 +1758,7 @@ async fn a_wake_up_after_a_mode_change_still_reaches_the_chat() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn claude_adds_the_shared_directory_without_changing_its_cwd() {
+async fn claude_is_not_given_the_shared_directory_only_the_chats_folders() {
     let home = tempfile::tempdir().unwrap();
     let home_path = home.path().canonicalize().unwrap();
     let shared = home_path.join(".nekko");
@@ -1587,7 +1776,8 @@ async fn claude_adds_the_shared_directory_without_changing_its_cwd() {
     assert_eq!(end["stop"], "complete", "{end}");
     let msg = saved(&rig)["messages"].as_array().unwrap().last().unwrap().clone();
     let reply: Value = serde_json::from_str(msg["content"].as_str().unwrap()).unwrap();
-    assert_eq!(reply["directories"], json!([shared]));
+    // ~/.nekko is outside the chat's folders: Claude Code must ask for it.
+    assert_eq!(reply["directories"], json!([]));
     let cwd = Path::new(reply["cwd"].as_str().unwrap()).canonicalize().unwrap();
     assert_eq!(cwd, rig.workspace.canonicalize().unwrap());
 }
@@ -1634,6 +1824,59 @@ async fn a_second_account_runs_in_its_own_folder_and_a_switch_starts_afresh() {
     let log = launches(&default_dir);
     assert_eq!(log.lines().count(), 2, "{log}");
     assert!(log.lines().all(|l| l.starts_with("new ")), "{log}");
+    drop(rig);
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// A chat that switches Claude Code account hands its history to the new
+/// session where the Claude policy allows a context note (an API key here):
+/// the first message there quotes the chat so far and names its saved file;
+/// later messages, and a switch onto a Claude plan, carry nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_switch_hands_the_chat_over_where_the_policy_allows() {
+    let home = std::env::temp_dir().join(format!("nekkod-cc-handoff-home-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    std::fs::create_dir_all(&home).unwrap();
+    let h = home.to_string_lossy().into_owned();
+    let rig = rig_env("handoff", "guardrails", true, &[("HOME", Some(&h)), ("USERPROFILE", Some(&h))]);
+    let provider = |id: &str, cc: Value| json!({ "id": id, "kind": "claude-code", "label": "Claude Agent", "baseUrl": "", "enabled": true, "claudeCode": cc });
+    let key = provider("cc_key", json!({ "authSource": "nekko-anthropic-key" }));
+    let work_key = provider("cc_work_key", json!({ "authSource": "nekko-anthropic-key", "account": "work" }));
+    let plan = provider("cc", json!({}));
+    // The policy reads each provider's auth from the saved settings.
+    write_settings(&rig, json!({ "providers": [key.clone(), work_key.clone(), plan.clone()] })).await;
+    let probe = |rig: &Rig| -> Value { serde_json::from_str(assistant_texts(&saved(rig)).last().unwrap()).unwrap() };
+    let turn = |id: &'static str, text: &'static str, p: Value| {
+        let rig = &rig;
+        async move {
+            let (status, body) = post(rig.d.port, "chat:turn", json!([spec_on(rig, id, text, p)]), Some(TOKEN)).await;
+            assert_eq!(status, 200, "{body}");
+            turn_record(rig, id, "s_cc").await;
+        }
+    };
+
+    // The chat's first message has nothing to hand over.
+    turn("h1", "handoff probe first", key.clone()).await;
+    assert_eq!(probe(&rig)["handoff"], false, "{}", probe(&rig));
+
+    // Switched account: a new session, given the chat so far.
+    turn("h2", "handoff probe switched", work_key.clone()).await;
+    let got = probe(&rig);
+    assert_eq!(got["handoff"], true, "{got}");
+    let note = got["note"].as_str().unwrap();
+    assert!(note.contains("[User]\nhandoff probe first"), "{note}");
+    assert!(note.contains("[Assistant]\n{\"handoff\":false"), "{note}");
+    assert!(!note.contains("handoff probe switched"), "the message being sent is not quoted: {note}");
+    let file = rig.data.join("sessions").join("s_cc.json");
+    assert!(note.contains(&file.display().to_string()), "{note}");
+
+    // The same session carries on: nothing again.
+    turn("h3", "handoff probe again", work_key.clone()).await;
+    assert_eq!(probe(&rig)["handoff"], false, "{}", probe(&rig));
+
+    // Back onto a Claude plan (an unread sign-in): a new session, but the policy keeps Nekko's words out.
+    turn("h4", "handoff probe plan", plan).await;
+    assert_eq!(probe(&rig)["handoff"], false, "{}", probe(&rig));
     drop(rig);
     let _ = std::fs::remove_dir_all(&home);
 }
@@ -1701,9 +1944,12 @@ async fn background_tasks_are_counted_after_done() {
     tokio::time::sleep(Duration::from_millis(300)).await;
     let events: Vec<Value> = rig.events.lock().unwrap().iter().filter(|e| e["sessionId"] == "s_cc").cloned().collect();
     assert_eq!(kinds(&events).iter().filter(|k| *k == "done").count(), 2, "{:?}", kinds(&events));
-    let counts: Vec<&Value> =
-        events.iter().filter(|e| e["type"] == "claude_code_background").map(|e| &e["tasks"]).collect();
-    assert_eq!(counts, [&json!(1), &json!(0)]);
+    let background: Vec<&Value> = events.iter().filter(|e| e["type"] == "claude_code_background").collect();
+    let counts: Vec<&Value> = background.iter().map(|e| &e["tasks"]).collect();
+    // Started, then its notification marks it completed while it is still
+    // listed (the chat shows the finished row before it drops off, #3793), then none.
+    assert_eq!(counts, [&json!(1), &json!(1), &json!(0)]);
+    assert_eq!(background[1]["items"][0]["status"], "completed", "{:?}", background[1]);
     let (_, tasks) = post(rig.d.port, "claude:backgroundTasks", json!([]), Some(TOKEN)).await;
     assert_eq!(tasks, json!({}));
 }
@@ -1803,4 +2049,27 @@ async fn picture_tools_reach_claude_code_only_where_the_policy_allows_them() {
         }
     }
     post(rig.d.port, "engine:stop", json!([]), Some(TOKEN)).await;
+}
+
+/// The daemon polls get_task_output while a Claude Code bash task runs and
+/// publishes tool_output_chunk agent events with only the new bytes each time.
+/// When the task ends (task_notification) the events stop.
+#[tokio::test(flavor = "multi_thread")]
+async fn daemon_polls_task_output_and_emits_chunks() {
+    let rig = rig("task-output", "yolo", true);
+    let (status, body) = post(rig.d.port, "chat:turn", json!([spec(&rig, "to1", "task output")]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let (events, end) = turn_record(&rig, "to1", "s_cc").await;
+    assert_eq!(end["aborted"], false, "{end}");
+
+    // At least one tool_output_chunk event should have been published.
+    let chunks: Vec<&Value> = events.iter().filter(|e| e["type"] == "tool_output_chunk").collect();
+    assert!(!chunks.is_empty(), "expected tool_output_chunk events; got: {events:?}");
+    // All chunks must reference the same tool call id.
+    let call_ids: std::collections::HashSet<_> =
+        chunks.iter().map(|e| e["toolCallId"].as_str().unwrap_or_default()).collect();
+    assert_eq!(call_ids.len(), 1, "chunks mixed across calls: {call_ids:?}");
+    // Every line once, in order: nothing repeated when the window rolled.
+    let full: String = chunks.iter().filter_map(|e| e["chunk"].as_str()).collect();
+    assert_eq!(full, "line 1\nline 2\nline 3\n");
 }

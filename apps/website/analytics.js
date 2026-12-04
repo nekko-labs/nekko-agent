@@ -49,7 +49,8 @@
     if (typeof value !== 'string' || !value) return value;
     try {
       var url = new URL(value, window.location.origin);
-      return url.origin + url.pathname;
+      // /go/<code> carries a discount or referral code: it never leaves the browser.
+      return url.origin + (/^\/go\//.test(url.pathname) ? '/go' : url.pathname);
     } catch (_) {
       return value.split(/[?#]/)[0];
     }
@@ -67,6 +68,7 @@
         props[key].url = cleanUrl(props[key].url);
       }
     }
+    if (typeof props.$pathname === 'string' && /^\/go\//.test(props.$pathname)) props.$pathname = '/go';
     props.$geoip_disable = true;
     props.analytics_consent = 'accepted';
     props.analytics_schema_version = 2;
@@ -169,11 +171,14 @@
 
   function setChoice(choice) {
     if (choice !== 'accepted' && choice !== 'rejected') return;
+    if (choice === 'accepted' && privacySignal()) return;
     memoryChoice = choice;
     storageSet(CONSENT_KEY, choice);
-    if (choice === 'accepted' && !privacySignal()) loadPostHog();
+    if (choice === 'accepted') loadPostHog();
     else stopPostHog();
+    var restoreFocus = panel && panel.contains(document.activeElement);
     render(false);
+    if (restoreFocus && panel.hidden) manageButton.focus();
   }
 
   function syncStoredChoice(event) {
@@ -224,14 +229,14 @@
     var link = document.createElement('link');
     link.id = STYLE_ID;
     link.rel = 'stylesheet';
-    link.href = '/privacy-controls.css?v=1';
+    link.href = '/privacy-controls.css?v=2';
     document.head.appendChild(link);
   }
 
-  function button(label, action) {
+  function button(label, action, primary) {
     var el = document.createElement('button');
     el.type = 'button';
-    el.className = 'privacy-choice';
+    el.className = primary ? 'privacy-choice privacy-choice-primary' : 'privacy-choice';
     el.textContent = label;
     el.addEventListener('click', action);
     return el;
@@ -253,6 +258,8 @@
     if (first) first.focus();
   }
 
+  var t = window.NekkoSiteLanguage?.t || function (text) { return text; };
+
   function render(open) {
     if (!root) return;
     var choice = effectiveChoice();
@@ -261,37 +268,37 @@
     var note = panel.querySelector('[data-privacy-note]');
     var actions = panel.querySelector('[data-privacy-actions]');
     var close = panel.querySelector('[data-privacy-close]');
-    note.hidden = choice === 'undecided';
+    note.hidden = choice === 'undecided' || choice === 'signal';
     actions.textContent = '';
     close.hidden = choice === 'undecided' || choice === 'signal';
 
     if (choice === 'signal') {
-      title.textContent = 'Your privacy signal is on';
-      copy.textContent = privacySignal() + ' tells us to keep analytics off. No PostHog script is loaded and no analytics event is sent.';
-      note.textContent = 'We never sell or share personal information for advertising.';
-      actions.appendChild(button('Got it', closePanel));
-      manageButton.textContent = 'Privacy choices · analytics off';
-    } else if (choice === 'accepted') {
-      title.textContent = 'Analytics is on';
-      copy.textContent = 'PostHog measures visits, button clicks and Core Web Vitals with a random session identity.';
-      note.textContent = 'Session recording is disabled. You can withdraw now.';
-      actions.appendChild(button('Turn analytics off', function () { setChoice('rejected'); }));
-      actions.appendChild(button('Keep analytics on', closePanel));
-      manageButton.textContent = 'Privacy choices · analytics on';
-    } else if (choice === 'rejected') {
-      title.textContent = 'Analytics is off';
-      copy.textContent = 'No PostHog script is loaded and no analytics event is sent. The site works the same either way.';
-      note.textContent = 'We remember this choice on this browser. You can change it now.';
-      actions.appendChild(button('Keep analytics off', closePanel));
-      actions.appendChild(button('Allow analytics', function () { setChoice('accepted'); }));
-      manageButton.textContent = 'Privacy choices · analytics off';
-    } else {
-      title.textContent = 'Help us improve Nekko Agent?';
-      copy.textContent = 'We never sell or share this data for advertising.';
+      title.textContent = t('Your privacy setting is respected');
+      copy.textContent = t('Your browser asked us not to collect website analytics, so we’ve kept them off.');
       note.textContent = '';
-      actions.appendChild(button('Reject analytics', function () { setChoice('rejected'); }));
-      actions.appendChild(button('Allow analytics', function () { setChoice('accepted'); }));
-      manageButton.textContent = 'Privacy choices';
+      actions.appendChild(button(t('Got it'), closePanel, true));
+      manageButton.textContent = t('Privacy choices · analytics off');
+    } else if (choice === 'accepted') {
+      title.textContent = t('Analytics is on');
+      copy.textContent = t('PostHog measures visits, button clicks and Core Web Vitals with a random session identity.');
+      note.textContent = t('Session recording is disabled. You can withdraw now.');
+      actions.appendChild(button(t('Turn analytics off'), function () { setChoice('rejected'); }));
+      actions.appendChild(button(t('Keep analytics on'), closePanel));
+      manageButton.textContent = t('Privacy choices · analytics on');
+    } else if (choice === 'rejected') {
+      title.textContent = t('Analytics is off');
+      copy.textContent = t('We’re not collecting website analytics. The site works the same either way.');
+      note.textContent = t('We remember this choice on this browser. You can change it now.');
+      actions.appendChild(button(t('Keep off'), closePanel));
+      actions.appendChild(button(t('Yes, enable analytics'), function () { setChoice('accepted'); }, true));
+      manageButton.textContent = t('Privacy choices · analytics off');
+    } else {
+      title.textContent = t('Enable website analytics?');
+      copy.textContent = t('Optional analytics help us understand how people use the site. We never sell or share this data for advertising.');
+      note.textContent = '';
+      actions.appendChild(button(t('Keep off'), function () { setChoice('rejected'); }));
+      actions.appendChild(button(t('Yes, enable analytics'), function () { setChoice('accepted'); }, true));
+      manageButton.textContent = t('Privacy choices');
     }
 
     panel.hidden = !open && choice !== 'undecided' && choice !== 'signal';
@@ -304,7 +311,7 @@
     root.className = 'privacy-controls ph-no-capture';
     root.innerHTML = '<section class="privacy-panel" role="region" aria-labelledby="nekko-privacy-title">' +
       '<button class="privacy-close" type="button" data-privacy-close aria-label="Close privacy choices">Close</button>' +
-      '<p class="privacy-kicker">Your choice</p>' +
+      '<p class="privacy-kicker"></p>' +
       '<h2 id="nekko-privacy-title" data-privacy-title></h2>' +
       '<p data-privacy-copy></p>' +
       '<p class="privacy-note" data-privacy-note></p>' +
@@ -313,6 +320,13 @@
       '</section>' +
       '<button class="privacy-manage" type="button" aria-haspopup="true" hidden></button>';
     document.body.appendChild(root);
+    var policy = root.querySelector('.privacy-policy-link');
+    policy.textContent = t('Privacy details');
+    policy.href = window.NekkoSiteLanguage?.path('/privacy#website-analytics') || '/privacy#website-analytics';
+    root.querySelector('.privacy-kicker').textContent = t('Website analytics');
+    var close = root.querySelector('[data-privacy-close]');
+    close.textContent = t('Close');
+    close.setAttribute('aria-label', t('Close privacy choices'));
     panel = root.querySelector('.privacy-panel');
     manageButton = root.querySelector('.privacy-manage');
     panel.querySelector('[data-privacy-close]').addEventListener('click', closePanel);

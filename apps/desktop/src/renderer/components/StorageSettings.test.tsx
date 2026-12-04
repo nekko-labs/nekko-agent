@@ -6,6 +6,9 @@ import type { CloudStatus, IdlePreview, RunnerImage, StorageUsage } from '@nekko
 import { StorageSettings, formatBytes } from './StorageSettings.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+window.matchMedia ??= ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })) as never;
+// jsdom has no SMIL clock; the refresh icon's motion pauses it on mount.
+for (const m of ['pauseAnimations', 'unpauseAnimations', 'setCurrentTime']) (SVGElement.prototype as unknown as Record<string, unknown>)[m] ??= () => {};
 
 const GB = 1e9;
 const usage = (over: Partial<Record<string, number | null>> = {}): StorageUsage => ({
@@ -130,8 +133,84 @@ describe('Settings → Storage', () => {
     await click(host.querySelector('input[data-worktree="/r/.worktrees/p4-fleet"]')!);
     expect(host.textContent).toContain('2 of 3 selected · 2 GB');
     await click(button('Remove 2 worktrees'));
-    expect(a.removeWorktrees).toHaveBeenCalledWith(['/r/.worktrees/compact-agents-panel', '/r/.worktrees/merge-sweep']);
+    expect(a.removeWorktrees.mock.calls).toEqual([[['/r/.worktrees/compact-agents-panel']], [['/r/.worktrees/merge-sweep']]]);
     expect(a.getStorageUsage).toHaveBeenLastCalledWith(true);
+  });
+
+  it('shows that it is checking, right under the row, while the preview loads', async () => {
+    api({ previewIdleWorktrees: vi.fn(() => new Promise(() => {})) });
+    await mount();
+    await click(button('Remove idle worktrees…'));
+    expect(host.textContent).toContain('Checking which of your 158 worktrees are idle…');
+    expect(host.querySelector('[role=progressbar]')).not.toBeNull();
+    await click(button('Cancel'));
+    expect(host.textContent).not.toContain('Checking which');
+  });
+
+  it('removes one at a time with progress, keeps the result on screen, and names any it kept', async () => {
+    const pending: ((v: unknown) => void)[] = [];
+    const a = api({
+      removeWorktrees: vi.fn((roots: string[]) => new Promise((resolve) => pending.push(() => resolve(
+        roots[0].endsWith('p4-fleet')
+          ? { removed: [], freed: 0, failed: [{ root: roots[0], error: 'It has uncommitted changes.' }] }
+          : { removed: roots, freed: 2 * GB, failed: [] },
+      )))),
+    });
+    await mount();
+    await click(button('Remove idle worktrees…'));
+    await click(button('Remove 3 worktrees'));
+    expect(host.textContent).toContain('Removing 1 of 3…');
+    expect(host.querySelector('[data-worktree-state="removing"]')).not.toBeNull();
+    expect(button('Hide').disabled).toBe(true);
+    expect((host.querySelector('[data-storage-refresh]') as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => { pending.shift()!(undefined); });
+    expect(host.textContent).toContain('Removing 2 of 3…');
+    expect(host.textContent).toContain('2 GB freed so far');
+    await act(async () => { pending.shift()!(undefined); });
+    await act(async () => { pending.shift()!(undefined); });
+    await act(async () => {});
+    expect(host.textContent).toContain('Removed 2 worktrees, freed 4 GB.');
+    expect(host.textContent).toContain("1 worktree couldn't be removed and was kept");
+    expect(host.querySelector('[data-worktree-row="/r/.worktrees/p4-fleet"]')!.textContent).toContain('It has uncommitted changes.');
+    expect(a.getStorageUsage).toHaveBeenLastCalledWith(true);
+    await click(button('Done'));
+    expect(host.querySelector('[data-idle-worktrees]')).toBeNull();
+  });
+
+  it('stops after the worktree it is on when asked', async () => {
+    const pending: (() => void)[] = [];
+    const a = api({ removeWorktrees: vi.fn((roots: string[]) => new Promise((resolve) => pending.push(() => resolve({ removed: roots, freed: GB, failed: [] })))) });
+    await mount();
+    await click(button('Remove idle worktrees…'));
+    await click(button('Remove 3 worktrees'));
+    await click(button('Stop'));
+    expect(host.textContent).toContain('Stopping after this one…');
+    await act(async () => { pending.shift()!(); });
+    await act(async () => {});
+    expect(a.removeWorktrees).toHaveBeenCalledTimes(1);
+    expect(host.textContent).toContain('Removed 1 worktree, freed 1 GB.');
+    expect(host.textContent).toContain('Stopped with 2 not removed.');
+  });
+
+  it('says so when no worktree is idle', async () => {
+    api({ previewIdleWorktrees: vi.fn(async () => ({ idle: [], kept: { recent: 4 } })) });
+    await mount();
+    await click(button('Remove idle worktrees…'));
+    expect(host.textContent).toContain('No idle worktrees right now.');
+    expect(host.textContent).toContain('All 4 worktrees kept: 4 used in the last 3 days.');
+  });
+
+  it('measures again, with runner images and Nekko Cloud, from the refresh icon at the top', async () => {
+    const a = api();
+    await mount();
+    const refresh = host.querySelector('[data-storage-refresh]') as HTMLButtonElement;
+    expect(refresh.getAttribute('aria-label')).toBe('Measure again');
+    expect(refresh.closest('section')!.querySelector('h2')!.parentElement!.contains(refresh)).toBe(true);
+    a.getStorageUsage.mockClear(); a.listRunnerImages.mockClear(); a.cloudStatus.mockClear();
+    await click(refresh);
+    expect(a.getStorageUsage).toHaveBeenCalledWith(true);
+    expect(a.listRunnerImages).toHaveBeenCalled();
+    expect(a.cloudStatus).toHaveBeenCalled();
   });
 
   it('lists runner images and removes a leftover only after its own confirmation', async () => {

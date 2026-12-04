@@ -1,4 +1,4 @@
-// Hidden, isolated evidence for Plan & billing in Settings > Sync (#2724):
+// Hidden, isolated evidence for Plan & billing in Settings > Nekko Cloud (#2724):
 // billing off, Free with billing on for a team account (Upgrade and the team
 // switch), and Pro (Manage billing). Never contacts a host; Stripe is never opened.
 // NEKKO_LAYOUT_SANDBOX=billing-sandbox.cjs node apps/desktop/scripts/layout-evidence-integration.cjs
@@ -33,7 +33,7 @@ app.whenReady().then(async () => {
     for (const [name, s] of scenarios) {
       await run(`(() => { const f = layoutFixture; const s = ${js(s)};
         f.bridge.cloudStatus = async () => s; f.bridge.cloudRefresh = async () => s;
-        f.bridge.cloudBillingPlans = async () => ({ plans: [{ id: 'pro', amount: 1200, currency: 'usd', interval: 'month' }] });
+        f.bridge.cloudBillingPlans = async () => ({ plans: [{ id: 'pro', amount: 900, currency: 'usd', interval: 'month' }] });
         f.bridge.cloudTeamFeatures = async () => ({ features: { billing: 'team' }, available: ['billing'] });
         f.bridge.cloudBillingCheckout = async () => { window.checkout = true; return { url: 'https://checkout.stripe.com/c/test' }; };
         f.bridge.openPath = async (u) => { window.opened = u; };
@@ -47,7 +47,7 @@ app.whenReady().then(async () => {
         await check('no plan row or team switch while billing is off', "!document.querySelector('[data-testid=billing-plan]') && !document.querySelector('[data-testid=team-switches]')");
       }
       if (name === 'billing-team-free') {
-        await check('price shown', "document.querySelector('[data-testid=billing-price]')?.textContent === '$12 a month'");
+        await check('price shown', "document.querySelector('[data-testid=billing-price]')?.textContent === '$9 a month'");
         await check('team switch on Team only', "document.querySelector('[data-testid=team-switches] [aria-checked=true]')?.textContent === 'Team only'");
         await run("document.querySelector('[data-testid=billing-upgrade]').click()"); await sleep(300);
         await check('Upgrade opens Stripe Checkout in the browser', "window.checkout === true && window.opened === 'https://checkout.stripe.com/c/test'");

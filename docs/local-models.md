@@ -5,6 +5,8 @@ installed, or by driving a server you already run (Ollama, LM Studio, vLLM). Eit
 it loads a model with the settings you choose and tells you honestly whether it will fit
 before you wait through the load. This is what the Models page shows you and why.
 
+For supported models, the model's page shows **Ways to run**: a list of tested combinations of engine and drafter, each with our measured numbers. See [Drafters](drafters.md) for what a drafter is and how each one works.
+
 ## Create and edit photos
 
 Open **Photo** to make pictures from a prompt. If you do not have a picture model yet, choose one of the models picked for your computer and press **Download and set up**. Nekko handles the model and its supporting files; they are not separate models you need to choose yourself. The image engine is also installed when needed. Downloads are shared with **Models → Downloads**, where you can check progress or cancel.
@@ -105,12 +107,36 @@ Nekko's own engine daemon, need the Microsoft Visual C++ Runtime (`MSVCP140.dll`
 the engine before it starts. If an engine still dies for a missing DLL, the error says so
 and links Microsoft's 25 MB redistributable.
 
-**System models** is a separate section above the local library, even before you download a chat model. It holds the on-device speech engines for dictation. Selecting a speech engine here does not change your default chat model.
+### Engines
+
+An engine is the program that runs a model. **Models > Local model server > Engines** lists every engine Nekko knows, one group per kind of model. It starts folded and names the engine in use; click it, or **Engines** in the side menu, to open it.
+
+| Engine | Runs on | Runs |
+| --- | --- | --- |
+| llama.cpp | Every computer | Any GGUF model |
+| flyx | Windows or Linux with an NVIDIA RTX 30 series card or newer (driver 580 or newer) | GGUF models of the Qwen3.5, Qwen3.8, Qwen3, Qwen4Exp and Inkling 2 families; other GGUFs load on llama.cpp |
+| MLX | Apple Silicon Macs | MLX models |
+| oMLX | Apple Silicon Macs | MLX models, with batching and a prompt cache kept on disk |
+| Basalt | NVIDIA RTX 50 series cards | Its own model packs |
+| squid5090 | Linux with an NVIDIA RTX 5090 | Inkling 2 Mini |
+| stable-diffusion.cpp | Most computers | Photo and video models |
+
+- The engine **in use** has a green dot. Nekko loads a model on it whenever it can run that model; a model only another engine can run still loads on that one, so a GGUF file keeps working while MLX is in use.
+- **Use** switches to another installed engine. **Install** downloads one your computer can run, and shows the size first. **Uninstall** (on hover) removes an engine Nekko installed; your models stay.
+- An engine your computer cannot run stays in the list with the reason: "macOS only", "NVIDIA RTX 50 series only", "NVIDIA RTX 5090 only".
+- **Fastest** and **Most stable** compare the engines your computer can run. They are a guide, not a measurement of your models. On a Mac, llama.cpp is marked Fastest because Nekko runs it with speculative decoding, which our [benchmarks](/docs/benchmarks) measured well ahead of MLX; MLX is marked Most stable. If you never choose, the fastest installed engine is in use.
+- oMLX, Basalt and squid5090 are listed but cannot be started by Nekko yet; on a computer that could run them they say "Not in this version of Nekko yet".
+- AirLLM (added by #3662 while this was open) is a row with Install and Uninstall only; it is never in use.
+
+Finding a new model follows the engine in use: press **Use** on MLX and **Find new models** opens on MLX checkpoints.
+
+**System models** is a separate section below Engines and above the local library, even before you download a chat model. It holds the on-device speech engines for dictation. Selecting a speech engine here does not change your default chat model.
 
 **On this machine, or Find new models.** Under **Models**, the switch picks between the models you have and getting a new one from Hugging Face. Each installed row shows what it does, the parameter count when known, the disk size, and whether it fits on your GPU. A failed load shows a warning and its explanation. Use the **star** to put a model in your chat picker’s favorites, or the **check** to make a chat or vision model the default for new chats. The **trash** deletes files managed by Nekko that the engine can remove; files borrowed from another app stay untouched. When a family has more than one variant, choose the family and use the controls on the exact variant. Select a model for GPU and context details. Models currently in memory appear above the library under **Loaded models**. The agent server (for the CLI and MCP) is in **Settings > Server**.
 
-**Best for this machine.** Find new models opens on a pick per task (chat, coding, a
-small fast model for routing, embeddings, vision) made for this machine's GPU and memory.
+**Best for this machine.** In Find new models, the **Best for this machine** tab after
+**Video** shows a pick per task (chat, coding, a small fast model for routing, embeddings,
+vision) made for this machine's GPU and memory, in place of the model list.
 Each pick says what it costs before you download it: its parameters, the memory it takes out
 of what the machine has for models (a bar shows the weights and the context separately), the
 download size, how much context fits in what is left, and the speed to expect at the start
@@ -136,8 +162,40 @@ pointing the models folder at an existing library adopts everything in it.
 **One address, several models.** The engine serves on `http://127.0.0.1:11500/v1` by
 default, with a `llama-server` process per loaded model behind it. Several models stay
 resident; a request for one that is not loaded loads it; an idle one is evicted on a
-timer; and the address survives every load and unload. It is OpenAI-compatible, so point
-Claude Code, Cursor, Continue or anything else at it and name a model from `/v1/models`.
+timer; and the address survives every load and unload. It speaks three APIs on the same
+models: OpenAI chat completions (`/v1/chat/completions`, for Cursor, Continue and most
+tools), the OpenAI Responses API (`/v1/responses`, for Codex) and the Anthropic Messages
+API (`/v1/messages`, for Claude Code). Name a model from `/v1/models`. Responses and
+Messages are translated onto chat completions, so streaming, tool calls and images work as
+the model allows, but the hosted tools of those APIs (web search, computer use) and
+`previous_response_id` do not exist here.
+
+**Use Claude Code.** Claude Code adds `/v1/messages` itself, so the base URL has no `/v1`:
+
+```
+ANTHROPIC_BASE_URL=http://127.0.0.1:11500
+ANTHROPIC_AUTH_TOKEN=<the server's API key; any text when it has none>
+ANTHROPIC_MODEL=<a model id from /v1/models>
+```
+
+With no `ANTHROPIC_MODEL`, Claude Code asks for names like `claude-sonnet-...`. The server
+does not have those, so it answers with the model used most recently (and says which in an
+`x-nekko-model` header); with nothing loaded the request fails and names the setting to
+use. Set `ANTHROPIC_MODEL` (and `ANTHROPIC_DEFAULT_HAIKU_MODEL` for its small tasks) to pin
+a model, which also loads it on demand.
+
+**Use Codex.** Codex needs the Responses API. In `~/.codex/config.toml`:
+
+```toml
+model = "<a model id from /v1/models>"
+model_provider = "nekko"
+
+[model_providers.nekko]
+name = "Nekko Agent"
+base_url = "http://127.0.0.1:11500/v1"
+env_key = "NEKKO_API_KEY"   # the environment variable that holds the server's key
+wire_api = "responses"
+```
 
 **What stays loaded.** A model has to make room before it loads, in two ways:
 
@@ -164,13 +222,13 @@ saw in memory and the models your local chats used, newest first. **Load** uses 
 saved settings, or the recommended ones when it has none, and starts the engine if it is
 stopped.
 
-**Installed model cards.** **Format** and **Supports** show how each model is packaged and what it can do. The collapsed card previews estimated load memory or shows a striped comparison with the on-disk weights. Open the model name to see a single memory breakdown, followed by the context slider. Known context allocations resize as you change the setting; a dashed section means part or all of the estimate is unknown. **Load** still uses saved settings, and **Load when the engine starts** is in the expanded card.
+**Installed model cards.** **Format** and **Supports** show how each model is packaged and what it can do. The collapsed card previews estimated load memory or shows a striped comparison with the on-disk weights. Open the model name to see a single memory breakdown, followed by the context slider. A vertical bar marks the current setting; if it differs from the recommended value, a smaller tick marks the recommendation. Known context allocations resize as you change the setting; a dashed section means part or all of the estimate is unknown. **Load** still uses saved settings, and **Load when the engine starts** is in the expanded card.
 
 **Unreadable GGUF files.** If a file previously appeared unreadable but now has a valid header, the library can recover its model details on the next scan without redownloading the weights or resetting its saved settings.
 
 **Deleting models from another folder.** Check the source and path in the required confirmation: deleting a model may make it unavailable in the app that downloaded it. The action leaves shared companions alone. For a Hugging Face-style MLX cache, it removes weight links, not the files they point to. For Ollama, it removes only the selected tag manifest; use Ollama to manage the retained blobs if you need to reclaim disk space.
 
-**Reading the VRAM bar.** In a model family’s GPU facts, the bar starts with the model and adds the extra memory for minimum, recommended and maximum context. A plain tail is memory left after maximum context; a striped tail is memory the load would need beyond what is available. Hover a band or focus its label for the numbers.
+**Reading the VRAM bar.** In a model family’s GPU facts, the bar starts with the model and adds the extra memory for minimum, recommended and maximum context. When everything fits, a plain grey tail is memory left after maximum context. When the full context does not fit, a red striped **Required for full context** segment replaces Maximum and shows how much more VRAM it needs, and a white line labelled with the available memory shows where your free VRAM ends. Everything to the left of that line fits now. Hover a band or focus its label for the numbers.
 
 **Configuring a load.** A model's drawer leads with a **memory meter**: graphics memory
 (VRAM) and system memory (RAM) as two bars, each split into other apps, this model (its
@@ -209,15 +267,17 @@ fall back to `--override-tensor` patterns or are left out. Edits are saved for t
 
 DFlash2 is an optional second model that guesses several tokens at once for the main model to check. Use it only with the original `Qwen/Qwen3.8-27B` checkpoint (a quantized copy is fine), not a fine-tune, merge or different Qwen release. Use a target and draft from the same row:
 
+**On an NVIDIA card, Nekko downloads the DFlash2 drafter (1.1 GB) automatically** after you download a stock Qwen3.8-27B GGUF, and drafts with it by default. This happens once per library, under the **Connections** switch (turning Connections off or setting it to blocked prevents the download). To stop drafting with it, open the model’s load drawer and choose **None** under **Draft model**; the head stays in the library but is no longer used. Nekko will not re-download it even if you delete it manually -- it records the first fetch in the engine settings so a deletion is a deliberate choice.
+
 In the catalog, a verified draft or GGUF LoRA shows **Download draft only** or **Download adapter only**. If its verified base is not already in My models, **Download both** names the compatible build and shows the combined download size before you choose it. Neither action loads the model or changes its settings. If the catalog cannot verify a compatible installed or downloadable base, it explains why instead of offering a download. The publisher’s training checkpoint is not necessarily a downloadable build for the local runtime.
 
 | Format | Stock target | Matching draft | Runtime |
 | --- | --- | --- | --- |
-| GGUF | `Qwen3.8-27B-Q4_K_M.gguf` from [ggml-org/Qwen3.8-27B-GGUF](https://huggingface.co/ggml-org/Qwen3.8-27B-GGUF) | `Qwen3.8-27B-DFlash2-Q4_K_M.gguf` from [incoai/Qwen3.8-27B-DFlash2-GGUF](https://huggingface.co/incoai/Qwen3.8-27B-DFlash2-GGUF) | Use Model Server's pinned llama.cpp build `b12556`. The pair was verified with the standalone macOS arm64 Metal release of that build (`50518b64c`). |
-| MLX | The full [mlx-community/Qwen3.8-27B-4bit](https://huggingface.co/mlx-community/Qwen3.8-27B-4bit) folder | The full [incoai/Qwen3.8-27B-DFlash2](https://huggingface.co/incoai/Qwen3.8-27B-DFlash2) folder, with `config.json` beside its `.safetensors` weights | Apple Silicon only. Install `mlx-vlm==0.8.1` separately and put its `mlx_vlm.server` executable on the **Model Server daemon's** `PATH` before starting it. A terminal that finds it does not mean a GUI-launched daemon can. Model Server's regular MLX install (`mlx_lm.server`) is not this runtime. |
+| GGUF | `Qwen3.8-27B-Q4_K_M.gguf` from [lmstudio-community/Qwen3.8-27B-GGUF](https://huggingface.co/lmstudio-community/Qwen3.8-27B-GGUF) | `Qwen3.8-27B-DFlash2-Q4_K_M.gguf` from [z-lab/Qwen3.8-27B-DFlash2-GGUF](https://huggingface.co/z-lab/Qwen3.8-27B-DFlash2-GGUF) | On NVIDIA, Nekko downloads and uses this automatically (see above). On other hardware, download it manually and select it in the drawer. |
+| MLX | The full [mlx-community/Qwen3.8-27B-4bit](https://huggingface.co/mlx-community/Qwen3.8-27B-4bit) folder | The full [incoai/Qwen3.8-27B-DFlash2](https://huggingface.co/incoai/Qwen3.8-27B-DFlash2) folder, with `config.json` beside its `.safetensors` weights | Apple Silicon only. Install `mlx-vlm==0.8.1` separately and put its `mlx_vlm.server` executable on the **Model Server daemon’s** `PATH` before starting it. A terminal that finds it does not mean a GUI-launched daemon can. Model Server’s regular MLX install (`mlx_lm.server`) is not this runtime. |
 
 1. Download both yourself and place them under a folder the built-in engine scans. For example, use `<models folder>/chat/…` and `<models folder>/draft/…` for the GGUF files, or `<models folder>/vision/mlx-community_Qwen3.8-27B-4bit/` and `<models folder>/draft/incoai_Qwen3.8-27B-DFlash2/` for the MLX folders. Keep MLX model folders intact and keep their published names (or the managed `owner_repo` names); the daemon checks the target folder name and both configs. For an existing external library, add its parent folder instead of copying the weights. These are local paths, not Hugging Face repo IDs entered in the drawer.
-2. Open the **target's** load drawer in Model Server. Choose **Qwen3.8-27B-DFlash2** under **Draft model**. The draft is not a standalone chat model. If it isn't offered, check that both models are in the local library, in the same format, and have the names/metadata above.
+2. Open the **target’s** load drawer in Model Server. Choose **Qwen3.8-27B-DFlash2** under **Draft model**. The draft is not a standalone chat model. If it isn’t offered, check that both models are in the local library, in the same format, and have the names/metadata above.
 3. **Load model** (or **Reload with these settings**) applies the saved selection now. Future loads use it too. Choose **None** to stop using the head. Opening the drawer or loading a model with no head selected does not download either model or the DFlash2 runtime.
 
 The head needs extra memory; benefit depends on how often the main model accepts its guesses. For ordinary MLX loads, use **None** and the regular MLX runtime. Ordinary drafts still use the existing picker and load settings.
@@ -225,6 +285,18 @@ The head needs extra memory; benefit depends on how often the main model accepts
 **Measured GGUF behavior.** On a 64 GiB M1 Max with `b12556`, the draft raised aggregate decode from 12.10 to 19.59 tokens/s with **Full (f16)** cache, matching the target-only token IDs and text on all three short greedy prompts. With **Standard (q8_0)** cache, decode rose from 11.49 to 20.01 tokens/s, but the numbered-list reply differed from the target-only reply. Use Full (f16) to reproduce the parity check; neither result guarantees identical output on other prompts. This was a standalone server test, not a desktop or daemon test. See [the GGUF measurements](perf-history.md#follow-up-pinned-b12556-gguf-on-metal-3541-2026-11-27).
 
 **Measured MLX behavior.** On a 64 GiB M1 Max, the public stock 4-bit target streamed with both the full BF16 DFlash2 head and the [upstream-recommended](https://pypi.org/project/mlx-vlm/0.8.1/) 4-bit/group64 conversion. The converted head used 71.9% less disk space for its weights and accepted 233 of 380 proposed tokens. Across the three short prompts, it decoded at 4.306 tokens/s versus 4.340 for the full head and 12.890 and 16.950 for the two target-only runs. The heads agreed with each other, but neither matched target-only greedy text. Leave **Draft model** set to **None** for target-only speed and output on this setup. If experimenting with MLX DFlash2 to save weight storage, keep the converted folder named `Qwen3.8-27B-DFlash2` under a different parent from the full head. See [the conversion command and measurements](perf-history.md#follow-up-4-bitgroup64-mlx-dflash2-head-3541-2026-11-27).
+
+### Use DSpine with Qwen3.8-27B
+
+DSpine is a drafter from Tencent (`tencent/Qwen3.8-27B-DSpine-b16`, Apache-2.0, a folder of `config.json` and `model.safetensors`, about 4 GB) that runs on flyx. It guesses a block of tokens for the stock Qwen3.8-27B GGUF to check. On an RTX 5090 it is the fastest way we measured to run this model ([nekko-bench](https://github.com/nekko-labs/nekko-bench)).
+
+1. Install flyx (**Models › Local model server › Engines › flyx › Install**). It needs an RTX 30 series card or newer and driver 580 or newer.
+2. Download the Qwen3.8-27B GGUF and the DSpine folder (`config.json` and `model.safetensors`) from Hugging Face, and put the DSpine folder under a folder the engine scans, keeping its published name.
+3. Open the GGUF's load drawer, pick the DSpine folder under **Draft model**, and load. A load that carries the run option `qwen3.8-27b/flyx/dspine` does the same without the drawer.
+
+Nekko lists the DSpine folder as a draft, not a model, so it never appears as something to chat with. It attaches only when you ask for it and only to the model it was made for: a Qwen-family GGUF with the same number of blocks as the drafter's target (64 for Qwen3.8-27B). A mismatch is refused with the reason and nothing loads. With no drafter asked for, flyx runs on its own built-in default. Choosing **None** under **Draft model** returns to that default.
+
+**Google's Gemma 4 drafters.** Google publishes a small drafter for each Gemma 4 model (for example `mtp-gemma-4-E4B-it.gguf`, architecture `gemma4-assistant`). Put it in your models folder, open the Gemma 4 model's load drawer and choose it under **Draft model**. It runs only attached to that model. On an RTX 5090 it made Gemma 4 E4B about 45% faster on prose and 23% on chat. See [the measurements](perf-history.md#3897-googles-gemma-4-drafter-runs-as-mtp-instead-of-crashing-2026-12-02).
 
 **8-bit memory limit.** The pairing check recognizes the LM Studio basename `Qwen3.8-27B-MLX-8bit` when the configs match. This is not a guarantee the weights fit: on a 64 GiB M1 Max, the public 8-bit copy hit a macOS memory-pressure warning before the target finished loading. The draft was not started, and the user's installed LM Studio copy was not tested. See [the 8-bit preload record](perf-history.md#unmeasured).
 

@@ -222,11 +222,11 @@ pub(crate) const CLOUD_ONLY_REFUSAL: &str =
 /// `providerEndpoint` and `offlineProviderAllowed`, shared with the workflow engine (nekko-turn).
 pub(crate) use nekko_turn::providers::{cloud_provider_allowed, offline_provider_allowed, provider_endpoint};
 
-/// Whether a turn may run on this provider: one with a valid endpoint, or
-/// Claude Agent (`claude-code`), which runs the user's own Claude Code and has
-/// no URL at all.
+/// Whether a turn may run on this provider: one with a valid endpoint, or an
+/// external agent (Claude Agent, an agent app over ACP), which runs the user's
+/// own copy of the app and has no URL at all.
 pub(crate) fn turn_provider_allowed(provider: &Value) -> bool {
-    s(provider, "kind") == "claude-code" || provider_endpoint(provider).is_some()
+    nekko_agent::is_external_agent_kind(s(provider, "kind")) || provider_endpoint(provider).is_some()
 }
 
 /// `clampMaxOutputTokens`: no limit unless the user set one (unset, 0 or not
@@ -392,6 +392,13 @@ async fn synced_home(ctx: &Ctx, session_id: &str) -> Option<String> {
     Some(device.unwrap_or("another computer").to_string())
 }
 
+/// Whether a chat was imported from another provider's export (#2259): read-only history.
+async fn imported(ctx: &Ctx, session_id: &str) -> bool {
+    let store = ctx.sessions.clone();
+    let id = session_id.to_string();
+    tokio::task::spawn_blocking(move || store.is_imported(&id)).await.unwrap_or(false)
+}
+
 /// `sendChat(opts, ..., queued)`: admit and drive a turn and its chain; with
 /// `queued`, the turn runs that queue entry and claims it.
 async fn send_with(ctx: &Ctx, adm: &Arc<Admission>, opts: Value, queued: Option<Value>) -> Result<Value, String> {
@@ -400,6 +407,11 @@ async fn send_with(ctx: &Ctx, adm: &Arc<Admission>, opts: Value, queued: Option<
     // carries on only on the computer it belongs to, or here as a fork.
     if let Some(device) = synced_home(ctx, &session_id).await {
         return Err(format!("This chat belongs to {device}. Continue it here to reply on this computer."));
+    }
+    // An imported chat is history from another provider (#2259): its transcript is untrusted and
+    // is never sent to a model. It carries on only as a new chat.
+    if imported(ctx, &session_id).await {
+        return Err(nekko_store::IMPORTED_READ_ONLY.into());
     }
     let pending = adm.begin(&session_id)?;
     let attended = !crate::claude_policy::is_unattended(&opts);
@@ -537,6 +549,10 @@ async fn admit(
     crate::claude_policy::ensure_auth_status(ctx, &provider).await;
     if let Err(refusal) = ctx.claude_policy.gate_turn(&provider, &opts) {
         return ended(ctx, &session_id, refusal.message).await;
+    }
+    // The same for an agent app: its policy row decides whether it may run unattended.
+    if let Err(message) = crate::turns::agent_app::gate_turn(&provider, &opts) {
+        return ended(ctx, &session_id, &message).await;
     }
     let Some(mut session) = session else { return ended(ctx, &session_id, "Session not found.").await };
     if nekko_js::truthy(session.get("claudeCodeSubagent")) {
@@ -987,6 +1003,8 @@ mod tests {
         assert!(provider_endpoint(&p("mystery", "http://x")).is_none());
         assert!(provider_endpoint(&p("claude-code", "")).is_none());
         assert!(turn_provider_allowed(&p("claude-code", "")));
+        assert!(provider_endpoint(&p("acp-agent", "")).is_none());
+        assert!(turn_provider_allowed(&p("acp-agent", "")));
         assert!(!turn_provider_allowed(&p("mystery", "http://x")));
         assert!(turn_provider_allowed(&p("openai", "https://api.openai.com/v1")));
     }

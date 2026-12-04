@@ -1,15 +1,19 @@
 import { resolveThemeAppearance } from './themeMode.js';
 import { confirmDeletion } from './components/DeleteConfirmation.js';
+import { showSubagentsWorking } from './components/SubagentsWorkingDialog.js';
 import { needsProviderSetup } from './components/providers/providerSetup.js';
 import { create } from 'zustand';
 import { rememberSplashColours } from './splash.js';
 import type { AppSettings, ComputerCatalog, ComputerStatus, Session, SessionSummary, ProviderConfig, ProviderKind, ModelInfo, TerminalInfo, InstalledSkillRecord, SkillDef, PrInfo, HypergateInfo } from '@nekko-agent/shared';
-import { computerIdOf, AUTO_ARCHIVE_CHOICES, agentsToAutoArchive, autoArchiveDays, DEFAULT_IMAGE_CHAT_PARAMS, isArchived, getMarketSkill, marketToSkillDef, normalizeInstallTarget, summarizeSession } from '@nekko-agent/shared';
+import { computerIdOf, AUTO_ARCHIVE_CHOICES, agentsToAutoArchive, autoArchiveDays, DEFAULT_IMAGE_CHAT_PARAMS, isArchived, getMarketSkill, marketToSkillDef, normalizeInstallTarget, summarizeSession, withSubagents, workingSubagents } from '@nekko-agent/shared';
 import type { MascotMood } from './components/Mascot.js';
 import { setPageZoom, syncTitleBarOverlay } from './chrome.js';
 import { isScreenWindow } from './displays.js';
+import { closedChatIds, emptyChatsToDelete, EMPTY_CHAT_SETTLE_MS } from './emptyChats.js';
+import { draftSessionIds } from './composerDrafts.js';
 import { ENGINE_PROVIDER_ID } from './components/engine/localModelShortcuts.js';
 import { putCachedSession } from './sessionCache.js';
+import { clearDraft, loadDraft } from './composerDrafts.js';
 import { autoDismisses, overflowToasts, TOAST_EXIT_MS, TOAST_MS } from './toastQueue.js';
 import { loadLayout, maxIdSeq, pruneLayout, saveLayout } from './workspacePersist.js';
 import {
@@ -33,6 +37,17 @@ import {
 } from './layout.js';
 
 export type { Direction, PaneKind, WbNode, WbPane } from './layout.js';
+
+/**
+ * A chat nothing has been sent in yet. Archiving one would keep nothing worth
+ * restoring, so it is offered Delete instead, and archiving it deletes it.
+ * Subagents, task and training chats start empty and fill on their own, so
+ * they stay archivable.
+ */
+export function isDraftChat(sessions: SessionSummary[], sessionId: string): boolean {
+  const s = sessions.find((x) => x.id === sessionId);
+  return !!s && s.messageCount === 0 && !s.archivedAt && !s.parentSessionId && !s.taskId && !s.trainingRunId;
+}
 
 export type View = 'command' | 'artifacts' | 'models' | 'modelserver' | 'connectors' | 'memory' | 'settings' | 'design' | 'skills' | 'training' | 'workflows';
 
@@ -111,6 +126,21 @@ export interface Toast {
   count?: number;
   /** Dismissed and playing its exit; removed once that ends. */
   leaving?: boolean;
+  /** A button on the toast, such as Undo (#2406). Its handler is kept outside the state. */
+  action?: string;
+}
+
+/** Why a toast left: its action was used, it timed out, it was closed, or newer ones pushed it out. */
+export type ToastEnd = 'action' | 'timeout' | 'dismissed' | 'overflow';
+
+export interface ToastOptions {
+  /** A button on the toast. Pressing it runs `run`, then the toast leaves with reason `action`. */
+  action?: { label: string; run: () => void };
+  /**
+   * Called once when the toast leaves, with why. A removal that offers Undo does its real work
+   * here unless the reason is `action`, so Undo only has to cancel a wait.
+   */
+  onEnd?: (reason: ToastEnd) => void;
 }
 
 /**
@@ -181,6 +211,8 @@ const newWorkspaceId = () => `ws_${(++wsSeq).toString(36)}`;
 let toastSeq = 0;
 /** Pending auto-dismiss timers by toast id, so a repeated message can restart its own. */
 const toastTimers = new Map<string, ReturnType<typeof setTimeout>>();
+/** Each action toast's handlers, by id; they do not belong in the store's state. */
+const toastHandlers = new Map<string, ToastOptions>();
 
 interface UiState {
   archiveTipSessionId: string | null;
@@ -196,6 +228,8 @@ interface UiState {
    * its own transcript through the session cache.
    */
   sessions: SessionSummary[];
+  /** The chat list has arrived at least once: until then an empty list means "not here yet", not "none". */
+  sessionsLoaded: boolean;
   sessionCtxEstimate: Record<string, number>;
   setSessionCtxEstimate: (sessionId: string, tokens: number | null) => void;
   activeSessionId: string | null;
@@ -307,8 +341,11 @@ interface UiState {
   setSessionDraft: (sessionId: string, text: string) => void;
 
   setActiveProject: (id: string | null) => void;
-  pushToast: (kind: Toast['kind'], message: string) => void;
-  dismissToast: (id: string) => void;
+  /** Shows a toast and returns its id. A toast with an action never folds into another. */
+  pushToast: (kind: Toast['kind'], message: string, options?: ToastOptions) => string;
+  dismissToast: (id: string, reason?: ToastEnd) => void;
+  /** Runs a toast's action, then dismisses it with reason `action`. */
+  runToastAction: (id: string) => void;
   setPaletteOpen: (open: boolean) => void;
   chatFinderOpen: boolean;
   newChat: (workspaceId?: string) => Promise<void>;
@@ -348,9 +385,18 @@ interface UiState {
   /** A provider kind the Models page should open Add provider on (a notice's action), consumed once. */
   addProviderKind: ProviderKind | null;
   openAddProvider: (kind: ProviderKind) => void;
+  /** A section of the Models page to scroll to once it shows (the Agent apps page, #3775), consumed once. */
+  modelsJump: string | null;
+  openModelsSection: (section: string) => void;
+  clearModelsJump: () => void;
   /** Open a Nekko terminal running the user's `claude`, where they sign in with /login. */
   /** A Nekko terminal running `claude` to sign in, on `account`'s folder when one is named. */
   openClaudeCodeSignIn: (account?: string) => Promise<void>;
+  /**
+   * A visible Nekko terminal that runs `command` (an agent app's install or the app itself), on a
+   * click only. `agentEnv` points the app at the Model Server on that terminal alone.
+   */
+  runInNekkoTerminal: (run: { title: string; command: string; workspaceId?: string; cwd?: string; agentEnv?: { vars: Record<string, string>; model?: string } }) => Promise<boolean>;
   openChatPane: (sessionId: string) => void;
   openTerminalPane: (terminalId: string) => void;
   openFilePane: (path: string, sessionId?: string) => void;
@@ -386,15 +432,26 @@ interface UiState {
    * until the retention window runs out. A terminal workspace just closes.
    */
   archiveWorkspace: (id: string) => Promise<void>;
-  /** Archive one chat by id (and close any workspace showing it). */
+  /** Archive one chat by id (and close any workspace showing it). A draft chat is deleted instead. */
   archiveChat: (sessionId: string) => Promise<void>;
+  /**
+   * Delete a draft chat: without asking when its composer is empty too, since
+   * nothing is lost, and with the usual confirmation when unsent text is waiting.
+   */
+  discardDraftChat: (sessionId: string) => Promise<void>;
   /**
    * Archive agents idle past Settings → Archive idle agents after (default
    * a month). Returns how many it archived. Quiet: one toast for the batch.
    */
   autoArchiveIdle: (now?: number) => Promise<number>;
-  /** Bring an archived chat back to the workspace list and open it. */
-  restoreChat: (sessionId: string) => Promise<void>;
+  /**
+   * Delete chats nobody touched (see emptyChats.ts): `only` limits it to chats just closed,
+   * `staleOnly` leaves recent ones (a leftover sweep). Never one that is open, has a composer
+   * draft, or is running. Returns how many it deleted.
+   */
+  sweepEmptyChats: (opts?: { only?: ReadonlySet<string>; staleOnly?: boolean }) => Promise<number>;
+  /** Bring an archived chat back to the workspace list and, unless `open` is false (a batch restore), open it. */
+  restoreChat: (sessionId: string, open?: boolean) => Promise<void>;
   /** Delete an archived chat for good. */
   deleteChatForever: (sessionId: string, confirmed?: boolean) => Promise<void>;
   /**
@@ -620,6 +677,16 @@ export function addCreatedSession(s: Session): void {
   useStore.setState((state) => ({ sessions: [summarizeSession(s), ...state.sessions.filter((x) => x.id !== s.id)] }));
 }
 
+/** Every chat shown in a window or pane of the layout. */
+export function openChatIds(workspaces: ReadonlyArray<{ anchor: { kind: string; refId: string }; root: Parameters<typeof allPanes>[0] }>): Set<string> {
+  const ids = new Set<string>();
+  for (const w of workspaces) {
+    if (w.anchor.kind === 'chat') ids.add(w.anchor.refId);
+    for (const p of allPanes(w.root)) if (p.kind === 'chat') ids.add(p.refId);
+  }
+  return ids;
+}
+
 // Reserve the first-archive tip while its persistent seen flag is being saved.
 let archiveTipPending = false;
 
@@ -665,6 +732,7 @@ export const useStore = create<UiState>((set, get) => ({
   settings: null,
   view: 'command',
   sessions: [],
+  sessionsLoaded: false,
   sessionCtxEstimate: {},
   setSessionCtxEstimate: (sessionId, tokens) => set((state) => {
     if (tokens == null) {
@@ -698,6 +766,7 @@ export const useStore = create<UiState>((set, get) => ({
   setRepoFolderOffer: (offer) => set({ repoFolderOffer: offer }),
   claudePlanSheet: false,
   addProviderKind: null,
+  modelsJump: null,
   paletteOpen: false,
   activeProjectId: readLastFolder(),
   terminals: [],
@@ -723,26 +792,42 @@ export const useStore = create<UiState>((set, get) => ({
     try { localStorage.setItem(LAST_FOLDER_KEY, JSON.stringify(id)); } catch { /* private mode */ }
     set({ activeProjectId: id });
   },
-  pushToast: (kind, message) => {
+  pushToast: (kind, message, options) => {
     // The same message again folds into the one already showing: it moves to
-    // the newest spot with a count instead of stacking a copy.
-    const same = get().toasts.find((t) => t.kind === kind && t.message === message && !t.leaving);
+    // the newest spot with a count instead of stacking a copy. A toast with its
+    // own action or end handler stands alone: each one undoes its own change.
+    const own = !!(options?.action || options?.onEnd);
+    const same = own ? undefined : get().toasts.find((t) => t.kind === kind && t.message === message && !t.leaving && !toastHandlers.has(t.id));
     const id = same?.id ?? `t_${Date.now().toString(36)}_${(toastSeq++).toString(36)}`;
-    const toast: Toast = same ? { ...same, count: (same.count ?? 1) + 1 } : { id, kind, message };
+    const toast: Toast = same ? { ...same, count: (same.count ?? 1) + 1 } : { id, kind, message, ...(options?.action ? { action: options.action.label } : {}) };
+    if (own) toastHandlers.set(id, options!);
     set((s) => ({ toasts: [...s.toasts.filter((t) => t.id !== id), toast] }));
     // At most a few on screen: older ones leave as a new one arrives.
-    for (const old of overflowToasts(get().toasts)) get().dismissToast(old);
+    for (const old of overflowToasts(get().toasts)) get().dismissToast(old, 'overflow');
     if (autoDismisses(kind)) {
       // A repeat restarts the timeout, so it stays 5 s from the latest arrival.
       clearTimeout(toastTimers.get(id));
-      toastTimers.set(id, setTimeout(() => { toastTimers.delete(id); get().dismissToast(id); }, TOAST_MS));
+      toastTimers.set(id, setTimeout(() => { toastTimers.delete(id); get().dismissToast(id, 'timeout'); }, TOAST_MS));
     }
+    return id;
   },
-  dismissToast: (id) => {
+  dismissToast: (id, reason = 'dismissed') => {
     if (!get().toasts.some((t) => t.id === id && !t.leaving)) return;
+    clearTimeout(toastTimers.get(id));
+    toastTimers.delete(id);
     // Mark it leaving so it plays its exit, then drop it.
     set((s) => ({ toasts: s.toasts.map((t) => (t.id === id ? { ...t, leaving: true } : t)) }));
     setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), TOAST_EXIT_MS);
+    // Exactly once, whatever ended it.
+    const handlers = toastHandlers.get(id);
+    toastHandlers.delete(id);
+    handlers?.onEnd?.(reason);
+  },
+  runToastAction: (id) => {
+    const handlers = toastHandlers.get(id);
+    if (!handlers?.action || !get().toasts.some((t) => t.id === id && !t.leaving)) return;
+    handlers.action.run();
+    get().dismissToast(id, 'action');
   },
   setPaletteOpen: (open) => set({ paletteOpen: open }),
   monitorDockRect: null,
@@ -842,7 +927,7 @@ export const useStore = create<UiState>((set, get) => ({
     const kept = get().sessions.filter((x) => !ids.has(x.id) && (createdAtSeq.get(x.id) ?? -1) >= asked);
     for (const [id, seq] of createdAtSeq) if (ids.has(id) || seq < asked) createdAtSeq.delete(id);
     const sessions = reuseSessions(get().sessions, kept.length ? [...kept, ...listed] : listed);
-    if (sessions !== get().sessions) set({ sessions });
+    if (sessions !== get().sessions || !get().sessionsLoaded) set({ sessions, sessionsLoaded: true });
     // A restored layout can point at chats that were archived or deleted since
     // (another client, the retention purge). Drop those windows now that the
     // truth is known; terminals are pruned in refreshTerminals.
@@ -1070,6 +1155,11 @@ export const useStore = create<UiState>((set, get) => ({
     get().setView('models');
     set({ addProviderKind: kind });
   },
+  openModelsSection: (section) => {
+    get().setView('models');
+    set({ modelsJump: section });
+  },
+  clearModelsJump: () => set({ modelsJump: null }),
 
   // Sign-in stays inside Claude Code: this only starts `claude` in a terminal
   // the user can see and type into; Nekko never touches the login itself.
@@ -1086,6 +1176,20 @@ export const useStore = create<UiState>((set, get) => ({
       await window.nekko.runInTerminal(t.id, 'claude');
     } catch (e) {
       get().pushToast('error', `Could not open Claude Code: ${String(e)}`);
+    }
+  },
+
+  runInNekkoTerminal: async ({ title, command, workspaceId, cwd, agentEnv }) => {
+    try {
+      const t = await window.nekko.createTerminal({ title, workspaceId: workspaceId ?? (cwd ? undefined : get().activeProjectId ?? undefined), cwd, agentEnv });
+      await get().refreshTerminals();
+      set({ view: 'command' });
+      get().openTerminalPane(t.id);
+      await window.nekko.runInTerminal(t.id, command);
+      return true;
+    } catch (e) {
+      get().pushToast('error', `Could not open a terminal: ${String(e).replace(/^Error: /, '')}`);
+      return false;
     }
   },
 
@@ -1342,6 +1446,24 @@ export const useStore = create<UiState>((set, get) => ({
   },
 
   archiveChat: async (sessionId) => {
+    if (isDraftChat(get().sessions, sessionId)) return get().discardDraftChat(sessionId);
+    // Archiving takes the sub-agents with it and stops them, so one still
+    // working blocks it. Checked before the abort below, which stops them too.
+    const [running, pending] = await Promise.all([
+      window.nekko.runningSessions().catch(() => null),
+      window.nekko.pendingInput().catch(() => null),
+    ]);
+    if (!running || !pending) {
+      get().pushToast('error', 'Could not archive the chat: could not check whether its sub-agents are still working. Try again.');
+      return;
+    }
+    const busy = new Set([...running, ...Object.keys(pending)]);
+    const working = workingSubagents(sessionId, get().sessions, (id) => busy.has(id));
+    if (working.length) {
+      const openId = await showSubagentsWorking(working);
+      if (openId) get().openChatPane(openId);
+      return;
+    }
     try {
       // Stop a run first: an archived chat is read-only, and a turn still
       // writing to it would contradict that.
@@ -1351,19 +1473,26 @@ export const useStore = create<UiState>((set, get) => ({
       const saved = await window.nekko.setSessionOptions(sessionId, { archivedAt: Date.now() });
       if (!saved || !isArchived(saved)) throw new Error('The engine did not save the archive. Restart with an updated engine and try again.');
       // Only close the workspace once the engine confirms the archive was saved.
+      // The sub-agents it archived with it (#3958) close with it.
+      const gone = new Set(withSubagents([sessionId], get().sessions));
       set((s) => {
         const workspaces = s.workspaces
-          .filter((w) => !(w.anchor.kind === 'chat' && w.anchor.refId === sessionId))
+          .filter((w) => !(w.anchor.kind === 'chat' && gone.has(w.anchor.refId)))
           .map((w) => {
-            const pane = findPaneByRef(w.root, 'chat', sessionId);
-            return pane ? { ...w, root: removePane(w.root, pane.id), activePaneId: w.activePaneId === pane.id ? null : w.activePaneId } : w;
+            let root = w.root;
+            let activePaneId = w.activePaneId;
+            for (const id of gone) {
+              const pane = root && findPaneByRef(root, 'chat', id);
+              if (pane) { root = removePane(root, pane.id); if (activePaneId === pane.id) activePaneId = null; }
+            }
+            return root === w.root ? w : { ...w, root, activePaneId };
           })
           .filter((w) => w.root !== null)
           .map((w) => ({ ...w, activePaneId: w.activePaneId ?? allPanes(w.root)[0]?.id ?? null }));
         return {
           workspaces,
           activeWorkspaceId: workspaces.some((w) => w.id === s.activeWorkspaceId) ? s.activeWorkspaceId : workspaces[workspaces.length - 1]?.id ?? null,
-          activeSessionId: s.activeSessionId === sessionId ? null : s.activeSessionId,
+          activeSessionId: s.activeSessionId && gone.has(s.activeSessionId) ? null : s.activeSessionId,
         };
       });
       if (!archiveTipPending && get().settings?.showTips !== false && !get().settings?.completionTipSeen) {
@@ -1379,6 +1508,13 @@ export const useStore = create<UiState>((set, get) => ({
       get().pushToast('error', `Could not archive the chat: ${(e as Error).message}`);
     }
     await get().refreshSessions();
+  },
+
+  discardDraftChat: async (sessionId) => {
+    const typed = loadDraft(sessionId);
+    const unsent = !!typed && (!!typed.text.trim() || typed.images.length > 0 || typed.videos.length > 0 || typed.paths.length > 0);
+    await get().deleteChatForever(sessionId, !unsent);
+    if (!get().sessions.some((s) => s.id === sessionId)) clearDraft(sessionId);
   },
 
   autoArchiveIdle: async (now = Date.now()) => {
@@ -1400,7 +1536,8 @@ export const useStore = create<UiState>((set, get) => ({
       } catch { /* left for the next sweep */ }
     }
     if (!done.length) return 0;
-    const gone = new Set(done);
+    // Their sub-agents were archived with them (#3958): their windows close too.
+    const gone = new Set(withSubagents(done, get().sessions));
     set((s) => {
       const workspaces = s.workspaces
         .filter((w) => !(w.anchor.kind === 'chat' && gone.has(w.anchor.refId)))
@@ -1422,6 +1559,34 @@ export const useStore = create<UiState>((set, get) => ({
     return done.length;
   },
 
+  sweepEmptyChats: async (opts) => {
+    const [running, pending] = await Promise.all([
+      window.nekko.runningSessions().catch(() => null),
+      window.nekko.pendingInput().catch(() => null),
+    ]);
+    // Without knowing what is running, deleting anything could drop a chat being sent.
+    if (!running || !pending) return 0;
+    const ids = emptyChatsToDelete({
+      sessions: get().sessions,
+      openIds: openChatIds(get().workspaces),
+      draftIds: draftSessionIds(),
+      busyIds: new Set([...running, ...Object.keys(pending)]),
+      ...opts,
+    });
+    let deleted = 0;
+    for (const id of ids) {
+      try {
+        await window.nekko.deleteSession(id);
+        deleted++;
+      } catch { /* left for the next sweep */ }
+    }
+    if (deleted) {
+      set((s) => (s.activeSessionId && ids.includes(s.activeSessionId) ? { activeSessionId: null } : {}));
+      await get().refreshSessions();
+    }
+    return deleted;
+  },
+
   archiveWorkspace: async (id) => {
     const ws = get().workspaces.find((w) => w.id === id);
     if (!ws) return;
@@ -1430,7 +1595,7 @@ export const useStore = create<UiState>((set, get) => ({
     // archiveChat closes the whole anchored workspace only after saving.
   },
 
-  restoreChat: async (sessionId) => {
+  restoreChat: async (sessionId, open = true) => {
     try {
       await window.nekko.setSessionOptions(sessionId, { archivedAt: null });
     } catch (e) {
@@ -1438,7 +1603,7 @@ export const useStore = create<UiState>((set, get) => ({
       return;
     }
     await get().refreshSessions();
-    get().openChatPane(sessionId);
+    if (open) get().openChatPane(sessionId);
   },
 
   deleteChatForever: async (sessionId, confirmed = false) => {
@@ -1619,4 +1784,16 @@ if (typeof window !== 'undefined') {
     timer = setTimeout(persist, 300);
   });
   window.addEventListener?.('beforeunload', persist);
+
+  // A chat that was closed without ever being touched is not kept (emptyChats.ts).
+  // Waits a beat: the composer parks its draft as it unmounts. The main window only,
+  // so a second screen never deletes a chat the first one still shows.
+  if (!isScreenWindow) {
+    useStore.subscribe((s, prev) => {
+      if (s.workspaces === prev.workspaces) return;
+      const closed = closedChatIds(openChatIds(prev.workspaces), openChatIds(s.workspaces));
+      if (!closed.size) return;
+      setTimeout(() => void useStore.getState().sweepEmptyChats({ only: closed }).catch(() => { /* next sweep */ }), EMPTY_CHAT_SETTLE_MS);
+    });
+  }
 }

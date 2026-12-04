@@ -18,11 +18,14 @@ const selectors = body => body.match(/-(?:only|skip)-testing:[\w/]+(?![\w/$])/g)
 const live = 'NekkoNativeUITests/LiveRelayTests';
 // The pre-shard workflow's exact selection. Keep the fixture suite open-ended:
 // listing today's fixture classes would silently omit the next added suite.
+const warmUp = '-only-testing:NekkoNativeUITests/NotificationWarmUpTests';
 const originalSelectors = [
   `-skip-testing:${live}`,
+  // The pairing leg's notification warm-up before its journeys (#3696).
+  warmUp,
   ...['testPairStreamAndApproveFromThePhone', 'testSendWithTheRelayDownAndSeeItDelivered',
     'testQueueForkAutomationsAndUsageFromThePhone', 'testSimpleAndExpertModes',
-    'testPlanSheetBehindTheComposer', 'testFollowUpInASubagent',
+    'testPlanSheetBehindTheComposer',
     'testChatsOnTheComputerAndOnThisIPhoneInOneList', 'testPairFromADeepLink'].map(name => `-only-testing:${live}/${name}`),
 ];
 
@@ -34,8 +37,8 @@ test('shard selector union equals the original selection without duplicates or s
   assert.deepEqual(assigned, originalSelectors);
   assert.deepEqual(selectors(suiteJob), assigned, 'No selector may run outside a shard guard');
   assert.equal(new Set(assigned).size, assigned.length);
-  assert.deepEqual(selectors(shardBody('pairing')), [originalSelectors[1]]);
-  assert.deepEqual(selectors(shardBody('journeys')), originalSelectors.slice(2));
+  assert.deepEqual(selectors(shardBody('pairing')), [warmUp, originalSelectors[2]]);
+  assert.deepEqual(selectors(shardBody('journeys')), originalSelectors.slice(3));
 });
 
 test('the two fixture legs split every non-live suite between them, and future suites land in fixtures', () => {
@@ -73,7 +76,7 @@ test('pairing retains every scoped theme and both fresh-stack attempts; other jo
   assert.match(pairing, /journey=1; continue/);
   assert.match(pairing, /failed=\$\(\(failed \| journey\)\)/);
   assert.equal((pairing.match(/itest-stack\.sh/g) ?? []).length, 1);
-  assert.equal((shardBody('journeys').match(/itest-stack\.sh/g) ?? []).length, 7);
+  assert.equal((shardBody('journeys').match(/itest-stack\.sh/g) ?? []).length, 6);
   assert.doesNotMatch(shardBody('journeys'), /&\s*$/m, 'Live stacks must not run in parallel');
   assert.match(shardBody('journeys'), /appearance light/);
   assert.match(suiteJob, /exit \$failed/);

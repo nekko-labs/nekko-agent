@@ -388,6 +388,33 @@ class CloudSyncTest {
         assertEquals("After the rotation", p.text("s_1"))
     }
 
+    @Test fun `encrypted group names update independently of the chat`() = runBlocking {
+        val fake = FakeCloud()
+        val mac = computer(fake)
+        val p = phone(fake)
+        val id = "g_abcdefghij"
+        fun add(collection: String, localId: String, rev: Long, json: String) {
+            val oid = SyncCrypto.objectId(mac.keyring, collection, localId)
+            fake.add(collection, oid, rev, mac.epoch, SyncCrypto.sealRecord(mac.keyring, fake.account, mac.epoch, collection, oid, rev, json.toByteArray()))
+        }
+        add("chat", "s_group", 1, """{"v":1,"chat":{"id":"s_group","title":"Chat","chatGroup":"$id","updatedAt":30,"messages":[]}}""")
+        add("chat-group", id, 1, """{"v":1,"id":"$id","name":"Project","color":2}""")
+        p.verifyCode("ada@example.com", "123456")
+        p.restore(mac.recovery.text)
+        val chat = p.view.value.chats.single { it.id == "s_group" }
+        assertEquals("Project", p.view.value.groupName(chat))
+        assertEquals(chat, CloudSync.decodeChats(CloudSync.encodeChats(listOf(chat))).single())
+        add("chat-group", id, 2, """{"v":1,"id":"$id","name":"Release","color":"#b84fd6"}""")
+        p.sync()
+        assertEquals("Release", p.view.value.groupName(chat))
+        add("chat-group", id, 3, """{"v":1,"id":"$id","deleted":true}""")
+        p.sync()
+        assertEquals(null, p.view.value.groupName(chat))
+        add("chat-group", id, 1, """{"v":1,"id":"$id","name":"Old name","color":2}""")
+        p.sync()
+        assertEquals(null, p.view.value.groupName(chat))
+    }
+
     @Test fun `tampered, swapped and rolled back records are ignored`() = runBlocking {
         val fake = FakeCloud()
         val mac = computer(fake)

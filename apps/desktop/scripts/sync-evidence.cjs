@@ -1,4 +1,4 @@
-// Visual evidence for Settings → Sync and the Nekko Cloud sign-in screen,
+// Visual evidence for Settings → Nekko Cloud and the Nekko Cloud sign-in screen,
 // against the real engine and API: the local dev API (apps/nekko-agent-api,
 // PGlite + fake Supabase Auth) and three `nekko-cloud` bridges, one per
 // "computer". The renderer's window.nekko calls go to a bridge over HTTP;

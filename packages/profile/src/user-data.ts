@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, statfsSync, chmodSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, statSync, statfsSync, chmodSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { brandEnv, CLI_LINK_FILE, modelModality } from '@nekko-agent/shared';
@@ -41,13 +41,18 @@ export const LEGACY_PROFILE_ENTRIES: ReadonlySet<string> = new Set([
   'settings-keystore.json', 'tokens-keystore.json', 'keystore.json',
   'comments.json', 'design.json', 'display-windows.json', 'machine-profile.json',
   'recommendations-seen.json', 'remote-activity.json', 'remote-hello-keys.json',
-  'replies.jsonl', 'run', 'runners', 'vaizer.json', 'window-state.json',
+  'replies.jsonl', 'run', 'runners', 'vaizer.json', 'benchmarks.json', 'window-state.json',
   'claude-policy.json', 'dojo.json', 'measured-speeds.json', 'messaging-state.json',
   'provider-seal.key',
 ]);
 
 // The running Electron instance may already own these at the destination.
 const BROWSER_STARTUP_FILES = new Set(['lockfile', 'SingletonLock', 'SingletonCookie', 'SingletonSocket']);
+// Disposable HTTP, code, GPU and shader caches the running browser holds open.
+// Windows refuses to rename a folder with open handles (EPERM), so when the new
+// profile already has one, it stays and the old copy is left behind; Chromium rebuilds it.
+const BROWSER_RUNTIME_CACHES = new Set(['Cache', 'Code Cache', 'GPUCache', 'GPUPersistentCache', 'GrShaderCache', 'ShaderCache', 'DawnCache', 'DawnGraphiteCache', 'DawnWebGPUCache']);
+const LOCKED_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
 
 function inside(path: string, root: string): boolean {
   const rel = relative(resolve(root), resolve(path));
@@ -98,7 +103,7 @@ function browserMoves(source: string, target: string, skipSource?: string): Move
   if (!src?.isDirectory() || (dest && !dest.isDirectory())) throw new Error('Migration requires real desktop profile folders.');
   return readdirSync(source, { withFileTypes: true }).flatMap(entry => {
     const from = join(source, entry.name), to = join(target, entry.name);
-    if (from === skipSource || BROWSER_STARTUP_FILES.has(entry.name) || (entry.name === 'Local State' && entryAt(to))) return [];
+    if (from === skipSource || BROWSER_STARTUP_FILES.has(entry.name) || ((entry.name === 'Local State' || BROWSER_RUNTIME_CACHES.has(entry.name)) && entryAt(to))) return [];
     if (entry.isSymbolicLink()) throw new Error('Migration refuses symbolic links in the desktop profile.');
     return [{ from, to }];
   });
@@ -170,7 +175,15 @@ export function migrateUserData(source: string, destination: string, desktopProf
   // aside under backups/, never deleted.
   const aside = join(to, 'backups', `desktop-before-move-${new Date().toISOString().replace(/[:.]/g, '-')}`);
   for (const move of browser) {
-    if (entryAt(move.to)) { mkdirSync(aside, { recursive: true, mode: 0o700 }); renameSync(move.to, join(aside, basename(move.to))); }
+    if (entryAt(move.to)) {
+      mkdirSync(aside, { recursive: true, mode: 0o700 });
+      try { renameSync(move.to, join(aside, basename(move.to))); }
+      catch (e) {
+        if (readdirSync(aside).length === 0) rmdirSync(aside);
+        if (!LOCKED_CODES.has((e as NodeJS.ErrnoException).code ?? '')) throw e;
+        throw new Error(`${basename(move.to)} in ${profileTarget} is in use by another program, so it could not be set aside. Close every Nekko Agent window and try again; the move resumes where it stopped and nothing was overwritten.`);
+      }
+    }
     renameSync(move.from, move.to);
   }
   saveJournal('references');

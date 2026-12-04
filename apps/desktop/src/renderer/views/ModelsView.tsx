@@ -21,6 +21,7 @@ import { ModelRowName } from './ModelRowName.js';
 import { ProviderMark, providerMarkKind } from '../components/providers/ProviderMark.js';
 import { ProviderBillingBadge } from '../components/providers/ProviderBillingBadge.js';
 import { ProviderFamilies } from './ProviderFamilies.js';
+import { ImportOffer } from '../components/ImportChatsSection.js';
 
 const isLocal = (k: ProviderKind) => isLocalProvider(k);
 
@@ -79,6 +80,8 @@ export function ModelsView({ localOnly = false }: { localOnly?: boolean }) {
   }, [adding]);
   // A notice action ("Use my subscription", "Add API key") opens the form on a kind.
   const [addKind, setAddKind] = useState<ProviderSetupKind | undefined>();
+  // The kind just connected, for the offer to bring that assistant's chats in (#2259, Q5).
+  const [connectedKind, setConnectedKind] = useState<ProviderSetupKind | undefined>();
   const requestedKind = useStore((s) => s.addProviderKind);
   // The local and cloud sections share one page, so the form may open below the fold.
   const reveal = useRef(false);
@@ -113,7 +116,7 @@ export function ModelsView({ localOnly = false }: { localOnly?: boolean }) {
   };
 
   const visible = providers.filter((p) => p.kind !== 'llamacpp' && isLocal(p.kind) === localOnly);
-  const openAdd = (kind?: ProviderSetupKind) => { setAddKind(kind); setAdding((open) => !(open && kind === addKind)); };
+  const openAdd = (kind?: ProviderSetupKind) => { setConnectedKind(undefined); setAddKind(kind); setAdding((open) => !(open && kind === addKind)); };
 
   if (firstSetup && !localOnly) return <div className="h-full overflow-y-auto"><FirstProviderSetup /></div>;
 
@@ -127,8 +130,9 @@ export function ModelsView({ localOnly = false }: { localOnly?: boolean }) {
       </button>}
       {adding && <div ref={setupRef} className="provider-setup" data-provider-setup={addKind ?? 'any'}>
         <button type="button" className="provider-setup-close" aria-label="Close provider setup" title="Close" onClick={() => setAdding(false)}><CloseIcon className="h-4 w-4" /></button>
-        <AddProvider scope={localOnly ? 'local' : 'cloud'} key={addKind ?? 'any'} fixedKind={addKind} onDone={() => { setAdding(false); setAddKind(undefined); refreshProviders(); }} />
+        <AddProvider scope={localOnly ? 'local' : 'cloud'} key={addKind ?? 'any'} fixedKind={addKind} onDone={() => { setConnectedKind(addKind); setAdding(false); setAddKind(undefined); refreshProviders(); }} />
       </div>}
+      {!adding && connectedKind && !localOnly && <ImportOffer kind={connectedKind} />}
       {localOnly
         ? <div className="models-provider-grid">
           {visible.map((p) => <div key={p.id} id={`provider-${p.id}`}><ProviderCard provider={p} onChanged={refreshProviders} /></div>)}
@@ -136,7 +140,7 @@ export function ModelsView({ localOnly = false }: { localOnly?: boolean }) {
         // Cloud providers read as families with their accounts and models (quiet surfaces).
         : <ProviderFamilies
           providers={visible}
-          onAdd={(kind) => { reveal.current = true; setAddKind(kind); setAdding(true); }}
+          onAdd={(kind) => { reveal.current = true; setConnectedKind(undefined); setAddKind(kind); setAdding(true); }}
           renderDetails={(p) => <ProviderCard provider={p} onChanged={refreshProviders} embedded />}
         />}
     </section>
@@ -153,6 +157,7 @@ const CLOUD_SHORTCUTS: { kind: ProviderSetupKind; label: string }[] = [
 const MORE_SHORTCUTS: { kind: ProviderSetupKind; label: string }[] = [
   { kind: 'vertex', label: 'Claude on Vertex AI' },
   { kind: 'ollama-cloud', label: 'Ollama Cloud' },
+  { kind: 'openclaw', label: 'OpenClaw gateway' },
   { kind: 'openai-compat', label: 'OpenAI-compatible' },
 ];
 const LOCAL_SHORTCUTS: { kind: ProviderSetupKind; label: string }[] = [
@@ -549,7 +554,7 @@ function ProviderCardContent({ provider, onChanged, embedded = false, claudeStat
       <div className="flex items-start justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <ProviderMark kind={providerMarkKind(provider)} tile />
+            <ProviderMark kind={providerMarkKind(provider)} tile label={provider.label} />
             <h3 className={`text-sm font-semibold ${enabled ? '' : 'text-ink-faint'}`}>{provider.label}</h3>
             {!enabled && <span className="chip">disabled</span>}
             {enabled && conn.state === 'ok' && (

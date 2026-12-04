@@ -35,6 +35,7 @@ pub const CHANNELS: &[&str] = &[
     "engine:unloadAll",
     "engine:memory",
     "engine:loadTimes",
+    "engine:runOptions",
 ];
 
 /// The daemon's own processes and router, as the policy drives them.
@@ -77,6 +78,23 @@ impl Daemon for Processes {
     fn list(&self) -> BoxFuture<Vec<Value>> {
         let list = self.0.supervisor.list().into_iter().filter_map(|c| serde_json::to_value(c).ok()).collect();
         Box::pin(async move { list })
+    }
+}
+
+/// This machine as the Engines block and the load policy see it: platform,
+/// graphics cards, and whether they meet flyx's driver and compute floor.
+async fn engine_machine(installs: &Installs, gpu: Option<&Value>) -> nekko_engine::engines::Machine {
+    nekko_engine::engines::Machine {
+        platform: crate::installs::platform().into(),
+        arch: crate::installs::arch().into(),
+        gpus: gpu
+            .and_then(|g| g.get("devices"))
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|d| d.get("name").and_then(Value::as_str).map(str::to_string))
+            .collect(),
+        flyx_hw_ok: installs.flyx_hw_ok().await,
     }
 }
 
@@ -155,6 +173,9 @@ impl Env for Surroundings {
             tokio::task::spawn_blocking(|| nekko_machine::memory::headroom() as f64).await.ok().filter(|b| *b > 0.0)
         })
     }
+    fn commit_bound(&self) -> BoxFuture<bool> {
+        Box::pin(async { tokio::task::spawn_blocking(nekko_machine::memory::commit_bound).await.unwrap_or(false) })
+    }
     fn flags(&self, bin: String) -> BoxFuture<Arc<HashSet<String>>> {
         // Read once per binary: the engine is installed once and kept. A build
         // we cannot ask knows none of the newer flags.
@@ -173,6 +194,27 @@ impl Env for Surroundings {
     }
     fn airllm_paths(&self) -> Option<(String, String)> {
         self.installs.airllm_paths()
+    }
+    fn preferred_gguf_runtime(&self) -> nekko_engine::BoxFuture<Option<String>> {
+        let installs = self.installs.clone();
+        let settings = self.settings.clone();
+        let machine = self.machine.clone();
+        Box::pin(async move {
+            // The same answer the Engines block shows as "in use": the saved
+            // choice, else the fastest installed engine on this machine.
+            let gpu = machine.gpu_stats().await.map(|s| s.to_value());
+            let m = engine_machine(&installs, gpu.as_ref()).await;
+            let found = json!({
+                "llama": installs.detect("llama").await,
+                "mlx": installs.detect("mlx").await,
+                "flyx": installs.detect("flyx").await,
+            });
+            let chosen =
+                engine_settings(&settings.store.get()).get("chatEngine").and_then(Value::as_str).map(str::to_string);
+            (nekko_engine::engines::in_use(&m, &found, chosen.as_deref()) == "flyx"
+                && installs.flyx_bin_path().is_some())
+            .then(|| "flyx".to_string())
+        })
     }
     fn disk_free(&self, dir: &str) -> Option<f64> {
         let _ = std::fs::create_dir_all(dir);
@@ -328,16 +370,29 @@ impl Server {
         let gpu = self.machine.gpu_stats().await.map(|s| s.to_value());
         let (total, _) = nekko_machine::probe::memory_now();
         let mut m = Map::new();
+        let mlx = self.installs.detect("mlx").await;
+        let airllm = self.installs.detect("airllm").await;
+        let flyx = self.installs.detect("flyx").await;
+        let settings = engine_settings(&self.library.settings());
+        // The Engines block's rows: what this machine can run, and which is in use.
+        let machine = engine_machine(&self.installs, gpu.as_ref()).await;
+        let engines = nekko_engine::engines::list(
+            &machine,
+            &json!({ "llama": install, "mlx": mlx, "airllm": airllm, "flyx": flyx }),
+            settings.get("chatEngine").and_then(Value::as_str),
+        );
         m.insert("install".into(), install);
         m.insert("diffusionInstall".into(), self.installs.detect("diffusion").await);
-        m.insert("mlxInstall".into(), self.installs.detect("mlx").await);
-        m.insert("airllmInstall".into(), self.installs.detect("airllm").await);
+        m.insert("mlxInstall".into(), mlx);
+        m.insert("airllmInstall".into(), airllm);
+        m.insert("flyxInstall".into(), flyx);
+        m.insert("engines".into(), engines);
         for k in ["running", "startedAt", "resident", "loading", "log", "port"] {
             if let Some(v) = state.get(k) {
                 m.insert(k.into(), v.clone());
             }
         }
-        m.insert("settings".into(), Value::Object(engine_settings(&self.library.settings())));
+        m.insert("settings".into(), Value::Object(settings));
         m.insert("memory".into(), launch::engine_memory(gpu.as_ref(), total));
         Value::Object(m)
     }
@@ -620,6 +675,13 @@ impl Server {
             "engine:loadedIds" => json!(self.model.loaded_ids()),
             "engine:unloadAll" => self.model.unload_all().await,
             "engine:loadTimes" => Value::Object(self.model.load_times()),
+            // The curated run options catalog, optionally filtered to a model key.
+            // arg(0) is the model key string (e.g. "qwen3.8-27b") or absent/null for all.
+            "engine:runOptions" => {
+                let model_key = arg(0);
+                let key = model_key.as_str().filter(|s| !s.is_empty());
+                nekko_engine::run_options::list(key)
+            }
             // What shutting the models down would free: their processes and
             // everything under them, and how many are mid-reply.
             "engine:memory" => {

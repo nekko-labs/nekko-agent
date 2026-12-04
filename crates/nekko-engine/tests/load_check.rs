@@ -6,7 +6,7 @@ use nekko_engine::load_check::{Cause, EngineInUse, Level, LoadCheck, Source, loa
 use serde_json::{Value, json};
 
 fn engine(source: Source, version: Option<&str>) -> EngineInUse {
-    EngineInUse { source, version: version.map(str::to_string) }
+    EngineInUse { source, version: version.map(str::to_string), backend: None }
 }
 
 fn plain() -> Value {

@@ -8,8 +8,8 @@
 
 use crate::capacity::{FitRequest, Hardware, PlanOptions, compute_fit};
 use crate::launch::{
-    Companions, build_args, diffusion_args, explain_load_error, is_missing_dll_exit, lora_args, missing_dll_message,
-    mlx_args, mlx_dflash2_args, resolve_companions, unsupported_load_reason,
+    Companions, build_args, diffusion_args, explain_load_error, flyx_args, is_missing_dll_exit, lora_args,
+    missing_dll_message, mlx_args, mlx_dflash2_args, output_ceiling, resolve_companions, unsupported_load_reason,
 };
 use crate::library::{
     default_context_tokens, dependent_weights, gguf_is_dependent_now, model_facts_for, validate_lora_pair,
@@ -22,6 +22,11 @@ use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
+
+/// GGUF architectures that flyx supports natively. Any GGUF outside this list
+/// falls back to llama.cpp even when flyx is the preferred GGUF runtime.
+/// Source: flyx docs/models.md at v0.2.3.
+const FLYX_GGUF_ARCHES: &[&str] = &["qwen35", "qwen3", "qwen4exp", "inkling2_loop"];
 
 /// A cold start of a large model off a slow disk is genuinely slow.
 const LOAD_BUDGET_SECS: u64 = 600;
@@ -80,12 +85,22 @@ pub trait Env: Send + Sync {
     fn ram_headroom(&self) -> BoxFuture<Option<f64>> {
         Box::pin(async { None })
     }
+    /// Whether that headroom is Windows' commit limit (RAM plus page file)
+    /// rather than physical memory running out.
+    fn commit_bound(&self) -> BoxFuture<bool> {
+        Box::pin(async { false })
+    }
     /// The flags a `llama-server` binary accepts.
     fn flags(&self, bin: String) -> BoxFuture<Arc<HashSet<String>>>;
     fn work_dir(&self) -> Option<String>;
     /// AirLLM's server script and the folder every model's split layers live in.
     fn airllm_paths(&self) -> Option<(String, String)> {
         None
+    }
+    /// The user-preferred GGUF runtime when it overrides llama.cpp: `Some("flyx")` when
+    /// the setting names flyx and flyx is installed; `None` otherwise (use llama.cpp).
+    fn preferred_gguf_runtime(&self) -> BoxFuture<Option<String>> {
+        Box::pin(async { None })
     }
     /// Free bytes on the disk that holds `dir`.
     fn disk_free(&self, dir: &str) -> Option<f64> {
@@ -238,6 +253,8 @@ pub fn overloaded(reserve: f64, before: Option<f64>, now: Option<f64>) -> bool {
 pub enum Overload {
     Graphics,
     System,
+    /// Windows' commit limit (RAM plus page file) ran short, with RAM to spare.
+    Commit,
 }
 
 /// The sentence a load stopped by overload protection ends with.
@@ -245,6 +262,13 @@ pub fn overload_message(name: &str, what: Overload, reserve: f64) -> String {
     let memory = match what {
         Overload::Graphics => "graphics memory",
         Overload::System => "system memory",
+        // Fewer GPU layers would not help: on Windows graphics memory counts against commit too.
+        Overload::Commit => {
+            return format!(
+                "Stopped loading {name}: Windows was about to run out of memory it can promise (RAM plus page file), with {} left. Graphics memory counts against it on Windows, so a model on the GPU uses it too. Close some apps or make the page file larger (Settings > System > About > Advanced system settings > Performance > Virtual memory), or turn off overload protection in the model server settings.",
+                mb(reserve)
+            );
+        }
     };
     format!(
         "Stopped loading {name} to keep {} of {memory} free. Try a shorter context or fewer GPU layers, or turn off overload protection in the model server settings.",
@@ -568,6 +592,11 @@ impl ModelServer {
             Some(b) => Some(b),
             None => self.env.bin("diffusion").await,
         };
+        // flyx alone is an engine: a machine may run GGUFs on it without llama.cpp.
+        let bin = match bin {
+            Some(b) => Some(b),
+            None => self.env.bin("flyx").await,
+        };
         if bin.is_none() {
             return reply(false, "No engine is installed yet. Install one from the Models tab first.");
         }
@@ -798,7 +827,7 @@ impl ModelServer {
             return reply(false, format!("{id} is not in the library."));
         };
         let image = model.get("modality").and_then(Value::as_str) == Some("image");
-        let airllm = model.get("format").and_then(Value::as_str) == Some("safetensors");
+        let airllm = model.get("format").and_then(Value::as_str) == Some("safetensors") && !is_dspine(&model);
         // Neither MLX nor AirLLM reads a GGUF: none of llama.cpp's rules apply.
         let mlx = airllm || model.get("format").and_then(Value::as_str) == Some("mlx");
         let reject = |message: String| {
@@ -825,7 +854,7 @@ impl ModelServer {
             _ => return reject("Select a distinct LoRA adapter by its library ID.".into()),
         };
         let is_dflash2 = |m: &Value| m["format"] == "mlx" && m["modality"] == "draft";
-        if is_dflash2(&model) {
+        if is_dflash2(&model) || is_dspine(&model) {
             let message = unsupported_load_reason(&model).expect("draft models are not standalone");
             self.set_error(id, &message);
             return reply(false, message);
@@ -857,6 +886,29 @@ impl ModelServer {
             self.set_error(id, message);
             return reply(false, message);
         }
+        // flyx runs a GGUF when the person chose it as the chat engine or the
+        // load's run option names it, and only for the architectures it reads.
+        let run_option = run_option_combo(&params);
+        let wants_flyx = run_option.is_some_and(|c| c.engine == "flyx")
+            || self.env.preferred_gguf_runtime().await.as_deref() == Some("flyx");
+        let flyx_reads =
+            model.get("architecture").and_then(Value::as_str).is_some_and(|a| FLYX_GGUF_ARCHES.contains(&a));
+        if wants_flyx && !flyx_reads && !image && !mlx && !airllm {
+            self.say(format!("{id}: flyx does not read this GGUF architecture; loading on llama.cpp."));
+        }
+        let prefer_flyx = !image && !mlx && !airllm && dflash2.is_none() && wants_flyx && flyx_reads;
+        // A drafter goes on flyx only when the load asks for it: the run
+        // option's combo or an explicit draft model. Otherwise flyx runs its
+        // own default (the GGUF's MTP layer plus prompt lookup).
+        let flyx_drafter = if prefer_flyx && params["speculative"] != false {
+            let library = self.env.list_models().await;
+            match flyx_drafter(&model, run_option.map(|c| c.drafter), draft.as_ref(), &library) {
+                Ok(d) => d,
+                Err(e) => return reject(e),
+            }
+        } else {
+            None
+        };
         let engine = self
             .env
             .engine(if image {
@@ -867,6 +919,8 @@ impl ModelServer {
                 "airllm"
             } else if mlx {
                 "mlx"
+            } else if prefer_flyx {
+                "flyx"
             } else {
                 "llama"
             })
@@ -886,6 +940,8 @@ impl ModelServer {
                 } else {
                     format!("{} is an MLX model, which runs on Apple Silicon Macs only.", text(model.get("name")))
                 }
+            } else if prefer_flyx {
+                "Install flyx from Model Server to run this GGUF model.".to_string()
             } else {
                 "No engine is installed.".to_string()
             };
@@ -997,6 +1053,29 @@ impl ModelServer {
             freed += size;
         }
 
+        // Stock Qwen3.8-27B on an NVIDIA engine drafts with its DFlash2 head
+        // when the load names no draft and the head fits beside it (twice its
+        // size: its weights and its own context).
+        let mut default_head = None;
+        if !image && !mlx && !airllm && !prefer_flyx && adapter_path.is_none() && draft_id.is_none() {
+            let library = self.env.list_models().await;
+            if let Some(head) = crate::drafters::default_draft(&model, &params, in_use.backend.as_deref(), &library) {
+                let room = match (need, free) {
+                    (Some(need), Some(free)) => {
+                        free + freed
+                            >= need + 2.0 * crate::drafters::DFLASH2_BYTES + self.overload_reserve().unwrap_or(0.0)
+                    }
+                    _ => true,
+                };
+                if room {
+                    self.say(format!("{id}: drafting with {} (DFlash2, the NVIDIA default).", text(head.get("name"))));
+                    default_head = Some(head.clone());
+                } else {
+                    self.say(format!("{id}: no room beside it for the DFlash2 drafter; loading without it."));
+                }
+            }
+        }
+
         let mut companions = if image || mlx {
             Companions::default()
         } else {
@@ -1007,10 +1086,10 @@ impl ModelServer {
         };
 
         // A draft model must be the same kind of file as its target.
-        let mut draft_path = None;
-        if let Some(draft_id) = draft_id {
+        let mut draft_path = default_head.as_ref().map(|h| text(h.get("path")));
+        if let Some(draft_id) = draft_id.filter(|_| !prefer_flyx) {
             match &draft {
-                Some(d) if (d.get("format").and_then(Value::as_str) == Some("mlx")) == mlx => {
+                Some(d) if !is_dspine(d) && (d.get("format").and_then(Value::as_str) == Some("mlx")) == mlx => {
                     draft_path = Some(text(d.get("path")));
                 }
                 _ => self.say(format!("Draft model {draft_id} is not usable with {id}; loading without it.")),
@@ -1072,13 +1151,17 @@ impl ModelServer {
                 self.env.image_companions_dir().as_deref(),
             )
         } else if let Some(draft) = dflash2 {
-            Ok(mlx_dflash2_args(&target_path, DAEMON_PORT, &text(draft.get("path"))))
+            Ok(mlx_dflash2_args(&target_path, DAEMON_PORT, &text(draft.get("path")), output_ceiling(&model, &params)))
         } else if mlx {
             Ok(mlx_args(&model, DAEMON_PORT, &params, draft_path.as_deref()))
+        } else if prefer_flyx {
+            let drafter = flyx_drafter.as_ref().map(|(kind, path)| (*kind, path.as_str()));
+            Ok(flyx_args(&model, DAEMON_PORT, &params, drafter))
         } else {
             let flags = self.env.flags(bin.clone()).await;
             companions.draft_model = draft_path.clone();
-            companions.draft_arch = draft.as_ref().and_then(|d| d["architecture"].as_str()).map(str::to_string);
+            companions.draft_arch =
+                default_head.as_ref().or(draft.as_ref()).and_then(|d| d["architecture"].as_str()).map(str::to_string);
             let mut p = params.as_object().cloned().unwrap_or_default();
             match &context {
                 Some(c) if !c.is_null() => {
@@ -1092,8 +1175,15 @@ impl ModelServer {
                 // Automatic speculation was not validated with a LoRA attached.
                 p.insert("speculative".into(), Value::Bool(false));
             }
-            let mut args =
-                build_args(&model, DAEMON_PORT, &Value::Object(p), &companions, &|f| flags.contains(f), caching);
+            let mut args = build_args(
+                &model,
+                DAEMON_PORT,
+                &Value::Object(p),
+                &companions,
+                &|f| flags.contains(f),
+                caching,
+                in_use.backend.as_deref(),
+            );
             args.extend(adapter_args.into_iter().flatten());
             Ok(args)
         };
@@ -1315,7 +1405,7 @@ impl ModelServer {
                     return Overload::Graphics;
                 }
                 if ram_before.is_some() && overloaded(reserve, ram_before, self.env.ram_headroom().await) {
-                    return Overload::System;
+                    return if self.env.commit_bound().await { Overload::Commit } else { Overload::System };
                 }
             }
         }
@@ -1575,6 +1665,91 @@ impl ModelServer {
     }
 }
 
+/// A DSpine drafter folder: listed as a safetensors folder of `draft` modality.
+fn is_dspine(m: &Value) -> bool {
+    m.get("format").and_then(Value::as_str) == Some("safetensors")
+        && m.get("modality").and_then(Value::as_str) == Some("draft")
+}
+
+/// The catalog combo a load's `runOption` preset key names, if it is one.
+fn run_option_combo(params: &Value) -> Option<&'static crate::run_options::Combo> {
+    let id = params.get("runOption").and_then(Value::as_str)?;
+    crate::run_options::COMBOS.iter().find(|c| c.id == id)
+}
+
+/// A DSpine drafter is made for one target: a Qwen-family architecture with
+/// the block count the drafter was trained against (`num_target_layers`; a
+/// conversion that kept the MTP layer counts one more).
+fn dspine_fits(drafter: &Value, target: &Value) -> Result<(), String> {
+    let name = text(drafter.get("name"));
+    let arch = target.get("architecture").and_then(Value::as_str).unwrap_or("");
+    if !matches!(arch, "qwen35" | "qwen3" | "qwen4exp") {
+        return Err(format!("{name} is a DSpine drafter for Qwen models; this model's architecture is {arch:?}."));
+    }
+    let want = drafter.get("draftTargetLayers").and_then(Value::as_f64);
+    let layers = target.get("layers").and_then(Value::as_f64);
+    let (Some(want), Some(layers)) = (want, layers) else {
+        return Err(format!("Cannot confirm that {name} was made for {}.", text(target.get("name"))));
+    };
+    let mtp = target.get("mtpLayers").and_then(Value::as_f64).unwrap_or(0.0);
+    if layers != want && layers - mtp != want {
+        return Err(format!(
+            "{name} was made for a model with {want} blocks; {} has {layers}.",
+            text(target.get("name"))
+        ));
+    }
+    Ok(())
+}
+
+/// The drafter flyx is asked to attach: `(kind, path)`, or none for flyx's
+/// own default. `asked` is the run option's drafter; an explicit draft model
+/// names its own. A drafter that does not match the target is refused.
+fn flyx_drafter(
+    model: &Value,
+    asked: Option<&str>,
+    draft: Option<&Value>,
+    library: &[Value],
+) -> Result<Option<(&'static str, String)>, String> {
+    let kind = match (draft, asked) {
+        (Some(d), _) if is_dspine(d) => Some("dspine"),
+        (Some(d), _) if d.get("architecture").and_then(Value::as_str) == Some("dflash") => Some("dflash2"),
+        (Some(d), _) => {
+            return Err(format!("{} cannot be attached to flyx as a drafter.", text(d.get("name"))));
+        }
+        (None, Some(k @ ("dspine" | "dflash2"))) => Some(if k == "dspine" { "dspine" } else { "dflash2" }),
+        (None, _) => None,
+    };
+    let target = text(model.get("name"));
+    match kind {
+        Some("dspine") => {
+            let found = match draft {
+                Some(d) => Some(d),
+                None => library.iter().find(|m| is_dspine(m) && dspine_fits(m, model).is_ok()),
+            };
+            let Some(d) = found else {
+                return Err(format!(
+                    "No DSpine drafter in the library fits {target}. Download it from the model page, then load again."
+                ));
+            };
+            dspine_fits(d, model)?;
+            Ok(Some(("dspine", text(d.get("path")))))
+        }
+        Some(_) => {
+            if !crate::drafters::stock_dflash2_target(model) {
+                return Err(format!("The DFlash2 drafter is made for stock Qwen3.8-27B; {target} is not."));
+            }
+            let found = draft.or_else(|| library.iter().find(|m| crate::drafters::dflash2_head(m)));
+            let Some(d) = found else {
+                return Err(format!(
+                    "No DFlash2 drafter in the library for {target}. Download it from the model page, then load again."
+                ));
+            };
+            Ok(Some(("dflash2", text(d.get("path")))))
+        }
+        None => Ok(None),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1624,6 +1799,9 @@ mod tests {
             "Stopped loading Qwen3 8B to keep 500 MB of graphics memory free. Try a shorter context or fewer GPU layers, or turn off overload protection in the model server settings."
         );
         assert!(overload_message("M", Overload::System, 1536.0 * MIB).contains("1.5 GB of system memory"));
+        let commit = overload_message("M", Overload::Commit, 500.0 * MIB);
+        assert!(commit.contains("page file") && commit.contains("500 MB left"), "{commit}");
+        assert!(!commit.contains("fewer GPU layers"), "{commit}");
     }
 
     #[test]

@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One-click installer v2</title>
+<style>
+:root{
+  --canvas:#ececf2;--ink:#17171d;--ink-soft:#52525e;--ink-faint:#6c6c77;--line:#e8e8ef;--paper:#fbfbfd;
+  /* Card: ink edges fading into a diffused, rectangular plum centre. */
+  --edge:#0e0c11;--plum:#3a1438;--plum-deep:#24102a;
+  --card-ink:#f6f1f5;--card-soft:#c9b6c5;--card-faint:#9c8a99;
+  --track:rgba(255,255,255,.16);--fill:#ffffff;
+  /* The app's primary button (dark theme --accent / .btn-primary). */
+  --primary:#c084b5;--on-primary:#190019;--danger:#ff8a7e;
+}
+@media (prefers-color-scheme:dark){:root{--canvas:#05060b;--ink:#eaeaf4;--ink-soft:#a3a4b6;--ink-faint:#87899b;--line:#252735;--paper:#0b0c14}}
+*{box-sizing:border-box}
+body{margin:0;padding:24px 16px 48px;background:var(--canvas);color:var(--ink);font:14px/1.45 Geist,system-ui,-apple-system,"Segoe UI",sans-serif}
+header.top{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 20px;margin:0 0 24px}
+header.top h1{font-size:20px;font-weight:600;margin:0}
+header.top p{margin:0;color:var(--ink-faint);font-size:12px}
+h2.row-title{font-size:13px;font-weight:600;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.06em;margin:40px 0 12px}
+h2.row-title:first-of-type{margin-top:0}
+.canvas{display:flex;flex-wrap:wrap;gap:32px;align-items:flex-start}
+figure{margin:0;max-width:100%}
+figcaption{font-size:12px;color:var(--ink-soft);margin:0 0 8px;max-width:640px;min-height:36px}
+figcaption b{color:var(--ink);font-weight:500}
+.act{font:inherit;font-size:12px;font-weight:500;border:0;background:none;color:#8a4a7f;cursor:pointer;padding:0;margin-left:6px}
+
+/* ---------- the installer card ---------- */
+.card{position:relative;width:640px;height:440px;max-width:100%;border-radius:10px;overflow:hidden;color:var(--card-ink);isolation:isolate;
+  background:var(--edge);
+  box-shadow:0 0 0 1px rgba(255,255,255,.07) inset,0 24px 60px rgba(10,0,10,.35),0 2px 6px rgba(10,0,10,.2);
+  font-family:Geist,system-ui,-apple-system,"Segoe UI",sans-serif;user-select:none}
+/* The plum glow is a blurred rounded rectangle, so it spreads with the card's shape rather than as a circle. */
+.card::before{content:"";position:absolute;inset:22% 16%;border-radius:48px;background:var(--plum);filter:blur(64px);z-index:-1}
+.card::after{content:"";position:absolute;inset:34% 30%;border-radius:40px;background:#4a1a47;filter:blur(56px);opacity:.55;z-index:-1}
+.card.mac{border-radius:12px}
+.card.linux{border-radius:14px}
+.tb{position:absolute;top:0;left:0;right:0;height:44px;display:flex;align-items:center;padding:0 6px}
+.tb.win{justify-content:flex-end}
+.tb.win i{width:46px;height:32px;display:grid;place-items:center;border-radius:6px;color:var(--card-soft)}
+.tb.win i:hover{background:rgba(255,255,255,.07)}
+.tb.win i.x:hover{background:#c42b1c;color:#fff}
+.tb.mac{gap:8px;padding:0 16px}
+.tb.mac i{width:12px;height:12px;border-radius:50%;background:#ff5f57;box-shadow:0 0 0 .5px rgba(0,0,0,.25) inset}
+.tb.mac i:nth-child(2),.tb.mac i:nth-child(3){background:#3b3740}
+.tb.linux{justify-content:flex-end;padding:0 10px}
+.tb.linux i{width:24px;height:24px;border-radius:50%;background:rgba(255,255,255,.09);display:grid;place-items:center;color:var(--card-soft)}
+/* hero: the bare mark, then the website wordmark */
+.hero{position:absolute;left:0;right:0;top:92px;display:flex;flex-direction:column;align-items:center;gap:30px}
+.mark{width:116px;position:relative;filter:drop-shadow(0 6px 26px rgba(192,132,181,.45))}
+.mark svg{width:100%;height:auto;display:block}
+.mark .ok{position:absolute;right:-14px;bottom:-8px;width:30px;height:30px;border-radius:50%;background:#fff;display:grid;place-items:center;
+  box-shadow:0 0 0 4px var(--plum-deep);transform:scale(0);transition:transform .35s cubic-bezier(.3,1.6,.5,1)}
+.card.done .mark .ok,.card.s-done .mark .ok{transform:scale(1)}
+.word{height:19px;width:210px}
+.word svg{height:19px;width:210px;display:block}
+/* footer: progress, replaced by the Open button */
+.foot{position:absolute;left:0;right:0;bottom:50px;height:90px}
+.prog,.ready{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;transition:opacity .35s,transform .35s}
+.ready{opacity:0;transform:translateY(8px);pointer-events:none}
+.card.done .prog,.card.s-done .prog{opacity:0;transform:translateY(-6px)}
+.card.done .ready,.card.s-done .ready,.ready.show{opacity:1;transform:none;pointer-events:auto}
+.bar{width:80%;height:5px;border-radius:3px;background:var(--track);overflow:hidden;margin-top:14px}
+.bar span{display:block;height:100%;width:0;border-radius:3px;background:var(--fill);transition:width .25s linear}
+.label{margin-top:22px;font-size:15px;color:var(--card-ink);font-variant-numeric:tabular-nums}
+.sub{margin-top:14px;font-size:13px;color:var(--card-soft)}
+.open{font:inherit;font-size:15px;font-weight:600;height:44px;min-width:184px;padding:0 28px;border:0;border-radius:22px;background:var(--primary);color:var(--on-primary);cursor:pointer;
+  box-shadow:0 8px 26px rgba(192,132,181,.32)}
+.open:hover{filter:brightness(1.06)}
+.err{color:var(--danger)}
+.lnk{color:var(--card-soft);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+
+/* ---------- DMG window ---------- */
+.finder{width:640px;max-width:100%;height:400px;border-radius:12px;overflow:hidden;position:relative;color:#f2e9f1;
+  background:#1d0b1c;background-image:linear-gradient(rgba(255,255,255,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.035) 1px,transparent 1px);background-size:20px 20px;
+  box-shadow:0 24px 60px rgba(10,0,10,.3),0 0 0 1px rgba(0,0,0,.2)}
+.finder .chrome{height:28px;background:#2a2430;display:flex;align-items:center;gap:8px;padding:0 12px;font-size:12px;color:#cfc8d3}
+.finder .chrome i{width:12px;height:12px;border-radius:50%;background:#ff5f57}.finder .chrome i+i{background:#febc2e}.finder .chrome i+i+i{background:#28c840}
+.finder .chrome span{margin:0 auto;transform:translateX(-30px)}
+.finder .t{font:600 16px/1 "Geist Mono",ui-monospace,Menlo,monospace;letter-spacing:.1em;text-align:center;margin-top:48px}
+.finder .ico{position:absolute;left:50%;top:150px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:10px;font-size:13px}
+.finder .ico .tile{width:100px;height:100px;border-radius:23px;background:linear-gradient(90deg,#190019,#3A1438);display:grid;place-items:center;box-shadow:0 0 0 1px rgba(255,255,255,.12) inset,0 8px 24px rgba(0,0,0,.35)}
+.finder .ico .tile svg{width:72px}
+.finder .ico em{font-style:normal;background:#2f6fe4;color:#fff;padding:1px 6px;border-radius:4px}
+.finder .fine{position:absolute;bottom:18px;left:0;right:0;text-align:center;font-size:12px;color:#a8929f}
+
+/* ---------- flow ---------- */
+.flow{display:flex;flex-wrap:wrap;align-items:center;gap:10px;font-size:13px}
+.flow .step{background:var(--paper);border-radius:10px;padding:10px 14px;box-shadow:0 1px 0 var(--line);min-width:120px}
+.flow .step b{display:block;font-weight:600}
+.flow .step span{font-size:12px;color:var(--ink-faint)}
+.flow .step.warn{outline:1.5px dashed #c9871f}
+.flow .arr{color:var(--ink-faint)}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="mark" viewBox="2.049 1.416 19.902 15.19"><path fill="#fff" fill-rule="evenodd" d="M4.059,10.357C4.034,10.285 4.015,10.212 4.003,10.138L3.007,4.165L2.649,2.016L9.117,5.897C11.039,5.29 12.961,5.29 14.883,5.897L21.351,2.016L20.005,10.088C19.987,10.199 19.959,10.308 19.921,10.415L19.921,10.416C18.733,13.756 15.551,16.006 12,16.006C8.428,16.006 5.23,13.729 4.059,10.357L4.059,10.357ZM5.009,10.027C6.04,12.996 8.856,15 12,15C15.126,15 17.927,13.019 18.973,10.079C18.991,10.028 19.004,9.976 19.013,9.923L20,4L15,7C13,6.267 11,6.267 9,7L4,4L4.995,9.972C4.999,9.991 5.003,10.009 5.009,10.027Z"/></symbol>
+  <!-- NEKKO AGENT, the website wordmark (apps/website/brand/nekko-agent-lockup-white.svg): Inter Tight outlines. -->
+  <symbol id="wordmark" viewBox="84 -1510 16931 1530"><path fill="#fff" d="M1351 -1490L1351 0L1047 0L454 -860L443 -860L443 0L84 0L84 -1490L394 -1490L980 -632L992 -632L992 -1490ZM1806 0L1806 -1490L2845 -1490L2845 -1197L2165 -1197L2165 -896L2791 -896L2791 -610L2165 -610L2165 -293L2844 -293L2844 0ZM3299 0L3299 -1490L3658 -1490L3658 -860L3678 -860L4170 -1490L4595 -1490L4067 -824L4604 0L4173 0L3803 -585L3658 -404L3658 0ZM4967 0L4967 -1490L5326 -1490L5326 -860L5346 -860L5838 -1490L6263 -1490L5735 -824L6272 0L5841 0L5471 -585L5326 -404L5326 0ZM7241 20Q7040 20 6878 -69Q6717 -158 6623 -328Q6530 -499 6530 -744Q6530 -990 6623 -1161Q6717 -1333 6878 -1421Q7040 -1510 7241 -1510Q7441 -1510 7602 -1421Q7763 -1333 7857 -1161Q7951 -990 7951 -744Q7951 -499 7857 -328Q7763 -157 7602 -68Q7441 20 7241 20ZM7241 -295Q7348 -295 7425 -347Q7502 -399 7543 -499Q7584 -599 7584 -744Q7584 -890 7543 -990Q7502 -1091 7425 -1143Q7348 -1195 7241 -1195Q7134 -1195 7057 -1143Q6980 -1091 6938 -990Q6897 -890 6897 -744Q6897 -599 6938 -499Q6980 -399 7057 -347Q7134 -295 7241 -295ZM9381 0L8994 0L9498 -1490L9976 -1490L10479 0L10093 0L9743 -1115L9731 -1115ZM9331 -587L10140 -587L10140 -313L9331 -313ZM11491 20Q11278 20 11116 -72Q10955 -165 10865 -336Q10775 -507 10775 -742Q10775 -986 10870 -1158Q10966 -1330 11127 -1420Q11288 -1510 11487 -1510Q11617 -1510 11728 -1473Q11839 -1436 11925 -1368Q12012 -1300 12065 -1207Q12119 -1114 12133 -1003L11769 -1003Q11757 -1048 11733 -1084Q11709 -1120 11673 -1144Q11638 -1169 11593 -1182Q11548 -1195 11494 -1195Q11387 -1195 11307 -1142Q11228 -1090 11185 -989Q11142 -889 11142 -747Q11142 -604 11184 -503Q11226 -402 11304 -348Q11383 -295 11495 -295Q11594 -295 11662 -327Q11731 -360 11766 -420Q11802 -480 11802 -561L11869 -552L11507 -552L11507 -814L12149 -814L12149 -618Q12149 -418 12064 -275Q11980 -132 11831 -56Q11683 20 11491 20ZM12590 0L12590 -1490L13629 -1490L13629 -1197L12949 -1197L12949 -896L13575 -896L13575 -610L12949 -610L12949 -293L13628 -293L13628 0ZM15350 -1490L15350 0L15046 0L14453 -860L14442 -860L14442 0L14083 0L14083 -1490L14393 -1490L14979 -632L14991 -632L14991 -1490ZM15757 -1197L15757 -1490L17015 -1490L17015 -1197L16563 -1197L16563 0L16209 0L16209 -1197Z"/></symbol>
+  <symbol id="check" viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="#190019" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="min" viewBox="0 0 10 10"><path d="M0 5h10" stroke="currentColor" stroke-width="1"/></symbol>
+  <symbol id="x" viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10" stroke="currentColor" stroke-width="1"/></symbol>
+</svg>
+
+<header class="top">
+  <h1>One-click installer · v2</h1>
+  <p>Ink edges into a plum centre, the bare mark, the website wordmark, the app's primary button. Version and sizes illustrative.</p>
+</header>
+
+<h2 class="row-title">Windows · NekkoAgent-Setup.exe</h2>
+<div class="canvas">
+
+<figure>
+<figcaption><b>01 · Installing.</b> Starts the moment the .exe opens: no wizard, no UAC (per-user, as today). Getting ready, Copying files, Adding to the Start menu. <button class="act" id="replay" type="button">Replay</button></figcaption>
+<div class="card" id="live">
+  <div class="tb win"><i><svg width="10" height="10"><use href="#min"/></svg></i><i class="x"><svg width="10" height="10"><use href="#x"/></svg></i></div>
+  <div class="hero"><div class="mark"><svg viewBox="0 0 19.902 15.19"><use href="#mark"/></svg><span class="ok"><svg width="16" height="16"><use href="#check"/></svg></span></div><div class="word"><svg viewBox="0 0 16931 1530"><use href="#wordmark"/></svg></div></div>
+  <div class="foot">
+    <div class="prog"><div class="bar"><span id="fill"></span></div><div class="label" id="lbl">Getting ready…</div></div>
+    <div class="ready"><button class="open" type="button">Open</button><div class="sub">Nekko is ready. Let's make something great!</div></div>
+  </div>
+</div>
+</figure>
+
+<figure>
+<figcaption><b>02 · Ready.</b> The bar folds away, a check lands on the mark, and the one action is Open.</figcaption>
+<div class="card s-done">
+  <div class="tb win"><i><svg width="10" height="10"><use href="#min"/></svg></i><i class="x"><svg width="10" height="10"><use href="#x"/></svg></i></div>
+  <div class="hero"><div class="mark"><svg viewBox="0 0 19.902 15.19"><use href="#mark"/></svg><span class="ok"><svg width="16" height="16"><use href="#check"/></svg></span></div><div class="word"><svg viewBox="0 0 16931 1530"><use href="#wordmark"/></svg></div></div>
+  <div class="foot"><div class="ready"><button class="open" type="button">Open</button><div class="sub">Nekko is ready. Let's make something great!</div></div></div>
+</div>
+</figure>
+
+<figure>
+<figcaption><b>03 · Already open.</b> Installing over a running copy. The button closes Nekko Agent cleanly, then the card carries on to 01.</figcaption>
+<div class="card">
+  <div class="tb win"><i><svg width="10" height="10"><use href="#min"/></svg></i><i class="x"><svg width="10" height="10"><use href="#x"/></svg></i></div>
+  <div class="hero"><div class="mark"><svg viewBox="0 0 19.902 15.19"><use href="#mark"/></svg></div><div class="word"><svg viewBox="0 0 16931 1530"><use href="#wordmark"/></svg></div></div>
+  <div class="foot"><div class="ready show"><button class="open" type="button">Close and update</button><div class="sub">Nekko Agent 0.10.4 is open. Your chats are saved; it reopens on 0.11.0.</div></div></div>
+</div>
+</figure>
+
+<figure>
+<figcaption><b>04 · Could not finish.</b> One sentence, the fix, Try again. Details one click away. Anything half copied is rolled back first.</figcaption>
+<div class="card">
+  <div class="tb win"><i><svg width="10" height="10"><use href="#min"/></svg></i><i class="x"><svg width="10" height="10"><use href="#x"/></svg></i></div>
+  <div class="hero"><div class="mark" style="opacity:.55;filter:none"><svg viewBox="0 0 19.902 15.19"><use href="#mark"/></svg></div><div class="word"><svg viewBox="0 0 16931 1530"><use href="#wordmark"/></svg></div></div>
+  <div class="foot"><div class="ready show"><button class="open" type="button">Try again</button><div class="sub"><span class="err">Not enough space on C:.</span> Free up 600 MB and try again. <span class="lnk">Copy details</span></div></div></div>
+</div>
+</figure>
+
+</div>
+
+<h2 class="row-title">macOS · NekkoAgent.dmg</h2>
+<div class="canvas">
+
+<figure>
+<figcaption><b>05 · The disk image.</b> One icon to double-click instead of dragging. The app itself sits in an install folder beside it for anyone who would rather drag.</figcaption>
+<div class="finder">
+  <div class="chrome"><i></i><i></i><i></i><span>Nekko Agent</span></div>
+  <div class="t">DOUBLE-CLICK TO INSTALL</div>
+  <div class="ico"><div class="tile"><svg viewBox="0 0 19.902 15.19"><use href="#mark"/></svg></div><em>Install Nekko Agent</em></div>
+  <div class="fine">Prefer to drag it yourself? The app is in the install folder.</div>
+</div>
+</figure>
+
+<figure>
+<figcaption><b>06 · Installing on a Mac.</b> Same card, close-only traffic light. Copies into Applications (or ~/Applications), then ejects the disk image.</figcaption>
+<div class="card mac">
+  <div class="tb mac"><i></i><i></i><i></i></div>
+  <div class="hero"><div class="mark"><svg viewBox="0 0 19.902 15.19"><use href="#mark"/></svg></div><div class="word"><svg viewBox="0 0 16931 1530"><use href="#wordmark"/></svg></div></div>
+  <div class="foot"><div class="prog"><div class="bar"><span style="width:58%"></span></div><div class="label">Copying to Applications… 58%</div></div></div>
+</div>
+</figure>
+
+<figure>
+<figcaption><b>07 · Ready on a Mac.</b> Notarized, so it opens with no Gatekeeper prompt.</figcaption>
+<div class="card mac s-done">
+  <div class="tb mac"><i></i><i></i><i></i></div>
+  <div class="hero"><div class="mark"><svg viewBox="0 0 19.902 15.19"><use href="#mark"/></svg><span class="ok"><svg width="16" height="16"><use href="#check"/></svg></span></div><div class="word"><svg viewBox="0 0 16931 1530"><use href="#wordmark"/></svg></div></div>
+  <div class="foot"><div class="ready"><button class="open" type="button">Open</button><div class="sub">Nekko is ready. Let's make something great!</div></div></div>
+</div>
+</figure>
+
+</div>
+
+<h2 class="row-title">Linux · NekkoAgent.AppImage</h2>
+<div class="canvas">
+
+<figure>
+<figcaption><b>08 · Installing on Linux.</b> First run from Downloads: moves into ~/.local/share/nekko-agent and adds the app menu entry, no sudo. The .deb is unchanged.</figcaption>
+<div class="card linux">
+  <div class="tb linux"><i><svg width="9" height="9"><use href="#x"/></svg></i></div>
+  <div class="hero"><div class="mark"><svg viewBox="0 0 19.902 15.19"><use href="#mark"/></svg></div><div class="word"><svg viewBox="0 0 16931 1530"><use href="#wordmark"/></svg></div></div>
+  <div class="foot"><div class="prog"><div class="bar"><span style="width:82%"></span></div><div class="label">Adding to your apps… 82%</div></div></div>
+</div>
+</figure>
+
+<figure>
+<figcaption><b>09 · Ready on Linux.</b> Later launches from the app menu skip the card.</figcaption>
+<div class="card linux s-done">
+  <div class="tb linux"><i><svg width="9" height="9"><use href="#x"/></svg></i></div>
+  <div class="hero"><div class="mark"><svg viewBox="0 0 19.902 15.19"><use href="#mark"/></svg><span class="ok"><svg width="16" height="16"><use href="#check"/></svg></span></div><div class="word"><svg viewBox="0 0 16931 1530"><use href="#wordmark"/></svg></div></div>
+  <div class="foot"><div class="ready"><button class="open" type="button">Open</button><div class="sub">Nekko is ready. Let's make something great!</div></div></div>
+</div>
+</figure>
+
+</div>
+
+<h2 class="row-title">The whole path</h2>
+<figure>
+<figcaption><b>10 · Download to first chat.</b> Dashed: SmartScreen shows before our card until Windows builds are signed.</figcaption>
+<div class="flow">
+  <div class="step"><b>Download</b><span>nekkoagent.com picks the OS</span></div><span class="arr">→</span>
+  <div class="step warn"><b>SmartScreen</b><span>Windows, until signed</span></div><span class="arr">→</span>
+  <div class="step"><b>01 Installing</b><span>about 10 to 20 s</span></div><span class="arr">→</span>
+  <div class="step"><b>02 Open</b><span>one click</span></div><span class="arr">→</span>
+  <div class="step"><b>Welcome</b><span>existing onboarding</span></div>
+</div>
+</figure>
+
+<script>
+const card=document.getElementById('live'),fill=document.getElementById('fill'),lbl=document.getElementById('lbl');
+let t=null;
+function run(){
+  clearInterval(t);card.classList.remove('done');let p=0;fill.style.width='0%';lbl.textContent='Getting ready…';
+  t=setInterval(()=>{
+    p+= p<6?0.6 : p<90?1.6 : 0.9;
+    if(p>=100){p=100;clearInterval(t);setTimeout(()=>card.classList.add('done'),350)}
+    const n=Math.floor(p);fill.style.width=n+'%';
+    lbl.textContent= n<6?'Getting ready…' : n<92?'Copying files… '+n+'%' : 'Adding to the Start menu…';
+  },60);
+}
+document.getElementById('replay').addEventListener('click',run);
+run();
+</script>
+</body>
+</html>

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { BASELINE_WINDOW_MS, CODEX_BUDGET, CODEX_WAIT_MS, RETRY_BUDGET, baselineJobs, codexPrompt, decide, latestCiRuns, marker, mergeMain, onlyBaseline, readMarkers, retryBaseline, ruleFor } from './queue-repair.mjs';
+import { BASELINE_WINDOW_MS, AGENT_BUDGET, AGENT_WAIT_MS, RETRY_BUDGET, baselineJobs, agentPrompt, decide, latestCiRuns, marker, mergeMain, onlyBaseline, readMarkers, retryBaseline, ruleFor } from './queue-repair.mjs';
 
 const HEAD = 'a'.repeat(40);
 const OLD = 'b'.repeat(40);
@@ -24,13 +24,18 @@ test('rules cover only files that need no judgment', () => {
 test('markers are read from both the repair and the sweeper comments', () => {
   const comments = [
     { body: `Queue sweeper: re-queued. <!-- queue-sweeper:enqueued:${HEAD} -->`, createdAt: '2026-11-04T00:00:00Z' },
-    { body: `@codex fix it\n\n${marker('codex-ci', OLD)}`, createdAt: '2026-11-04T01:00:00Z' },
+    { body: `Nekko: fix it\n\n${marker('agent-ci', OLD)}`, createdAt: '2026-11-04T01:00:00Z' },
     { body: 'no marker here', createdAt: '2026-11-04T02:00:00Z' },
   ];
   assert.deepEqual(readMarkers(comments), [
     { kind: 'sweeper-enqueued', sha: HEAD, at: Date.parse('2026-11-04T00:00:00Z') },
-    { kind: 'codex-ci', sha: OLD, at: Date.parse('2026-11-04T01:00:00Z') },
+    { kind: 'agent-ci', sha: OLD, at: Date.parse('2026-11-04T01:00:00Z') },
   ]);
+});
+
+test('Codex markers from before decision 0130 count as agent requests', () => {
+  const comments = [{ body: `@codex fix it\n\n<!-- queue-repair:codex-conflict:${HEAD} -->`, createdAt: '2026-11-04T01:00:00Z' }];
+  assert.deepEqual(readMarkers(comments), [{ kind: 'agent-conflict', sha: HEAD, at: Date.parse('2026-11-04T01:00:00Z') }]);
 });
 
 test('drafts, forks and holds are left alone', () => {
@@ -44,20 +49,20 @@ test('a conflicting or not-yet-computed PR is merged locally', () => {
   assert.equal(decide(pr({ mergeable: 'UNKNOWN' })).action, 'merge');
 });
 
-test('a red gate goes to Codex only after the sweeper re-ran it', () => {
+test('a red gate goes to Nekko only after the sweeper re-ran it', () => {
   assert.equal(decide(pr({ gate: 'FAILURE', gateAttempt: 1 })).action, 'skip');
-  assert.deepEqual(decide(pr({ gate: 'FAILURE', gateAttempt: 2 })), { action: 'codex', kind: 'ci', why: "gate is FAILURE after the sweeper's re-run" });
+  assert.deepEqual(decide(pr({ gate: 'FAILURE', gateAttempt: 2 })), { action: 'agent', kind: 'ci', why: "gate is FAILURE after the sweeper's re-run" });
 });
 
-test('old merge-queue markers no longer hand a green PR to Codex', () => {
+test('old merge-queue markers no longer hand a green PR to Nekko', () => {
   for (const markers of [[mark('sweeper-enqueued')], [mark('baseline-queue')]]) assert.equal(decide(pr({ markers })).action, 'skip', JSON.stringify(markers));
 });
 
-test('Codex gets an hour per request, then a person is asked', () => {
-  const now = 10 * CODEX_WAIT_MS;
-  const waiting = pr({ mergeable: 'CONFLICTING', markers: [mark('codex-conflict', HEAD, now - 1000)] });
-  assert.equal(decide(waiting, now).why, 'waiting for Codex');
-  const stale = pr({ markers: [mark('codex-conflict', HEAD, now - CODEX_WAIT_MS - 1)] });
+test('Nekko gets an hour per request, then a person is asked', () => {
+  const now = 10 * AGENT_WAIT_MS;
+  const waiting = pr({ mergeable: 'CONFLICTING', markers: [mark('agent-conflict', HEAD, now - 1000)] });
+  assert.equal(decide(waiting, now).why, 'waiting for Nekko');
+  const stale = pr({ markers: [mark('agent-conflict', HEAD, now - AGENT_WAIT_MS - 1)] });
   assert.equal(decide(stale, now).action, 'needs-human');
 });
 
@@ -66,18 +71,18 @@ test('a PR given to a person stays with them until a new push', () => {
   assert.equal(decide(pr({ mergeable: 'CONFLICTING', markers: [mark('needs-human', OLD)] })).action, 'merge');
 });
 
-test('Codex is asked at most CODEX_BUDGET times per PR', () => {
-  const spent = Array.from({ length: CODEX_BUDGET }, (_, i) => mark('codex-ci', String(i).repeat(40)));
+test('Nekko is asked at most AGENT_BUDGET times per PR', () => {
+  const spent = Array.from({ length: AGENT_BUDGET }, (_, i) => mark('agent-ci', String(i).repeat(40)));
   assert.equal(decide(pr({ gate: 'FAILURE', gateAttempt: 2, markers: spent })).action, 'needs-human');
 });
 
-test('the Codex request names the work and the house rules', () => {
-  const conflict = codexPrompt('conflict', { branch: 'feat/x', head: HEAD, files: ['apps/a.ts'] });
-  assert.match(conflict, /^@codex Merge `main`/);
+test('the Nekko request names the work and the house rules', () => {
+  const conflict = agentPrompt('conflict', { branch: 'feat/x', head: HEAD, files: ['apps/a.ts'] });
+  assert.match(conflict, /^Nekko: merge `main`/);
   assert.match(conflict, /- `apps\/a\.ts`/);
   assert.match(conflict, /no AI attribution/);
   assert.match(conflict, /`feat\/x`/);
-  const ci = codexPrompt('ci', { branch: 'feat/x', head: HEAD, jobs: [{ name: 'daemon (windows)', url: 'https://x/1' }] });
+  const ci = agentPrompt('ci', { branch: 'feat/x', head: HEAD, jobs: [{ name: 'daemon (windows)', url: 'https://x/1' }] });
   assert.match(ci, /\[daemon \(windows\)\]\(https:\/\/x\/1\)/);
   assert.match(ci, /Never weaken a test/);
 });
@@ -173,7 +178,7 @@ test('before the task log moved, both sides keep their TASKS.md entries', () => 
   }
 });
 
-test('a conflict in code is left for Codex, and the merge is aborted', () => {
+test('a conflict in code is left for Nekko, and the merge is aborted', () => {
   const { dir, git, head } = hotFileRepo({ mainDropsTaskLog: true, codeConflict: true });
   const workdir = path.join(os.tmpdir(), `queue-repair-wt-${process.pid}-3`);
   try {
@@ -208,7 +213,7 @@ test("a job failing in other PRs' CI runs is main's, not this PR's", () => {
   assert.equal(onlyBaseline([], base), false, 'no failed job found is not a baseline failure');
 });
 
-test('a PR waiting on main is not handed to Codex, and is retried a bounded number of times', () => {
+test('a PR waiting on main is not handed to Nekko, and is retried a bounded number of times', () => {
   const waiting = decide(pr({ gate: 'FAILURE', gateAttempt: 2, markers: [mark('baseline-ci')] }));
   assert.deepEqual(waiting, { action: 'baseline', kind: 'ci', retries: 0 });
   const retried = decide(pr({ gate: 'FAILURE', gateAttempt: 2, markers: [mark('baseline-ci'), ...Array.from({ length: RETRY_BUDGET }, () => mark('retried'))] }));
@@ -367,4 +372,30 @@ test('merged PRs with empty PR metadata retain newer green evidence under branch
   }
   const failures = [{ pr: 'repo:feature', branch: 'feature', at: now, failed: ['build'] }, { pr: 2, branch: 'other', at: now, failed: ['build'] }];
   assert.deepEqual([...baselineJobs(failures, 1, now, 'feature')], [], 'own branch never supplies independent baseline evidence');
+});
+
+// #2470: the queue sweeper reads every `gate` on a head, not the last one.
+test('queue-sweeper: waits while a gate runs, re-runs a red gate beside a green one, arms on all green', () => {
+  const yml = fs.readFileSync(new URL('../.github/workflows/queue-sweeper.yml', import.meta.url), 'utf8');
+  const filter = yml.match(/--jq '(\.data\.repository\.pullRequests\.nodes\[\][\s\S]*?\| @json)'/)[1];
+  const gate = (status, conclusion, run) => ({ name: 'gate', status, conclusion, checkSuite: { workflowRun: { databaseId: run } } });
+  const pr = (number, gates) => ({ id: String(number), number, isDraft: false, headRefOid: `sha${number}`, mergeable: 'MERGEABLE', labels: { nodes: [] }, autoMergeRequest: null,
+    commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: gates } } } }] } });
+  const input = { data: { repository: { pullRequests: { nodes: [
+    pr(1, [gate('COMPLETED', 'FAILURE', 20), gate('COMPLETED', 'SUCCESS', 10)]),
+    pr(2, [gate('COMPLETED', 'CANCELLED', 30), gate('IN_PROGRESS', null, 31)]),
+    pr(3, [gate('COMPLETED', 'SUCCESS', 40), gate('COMPLETED', 'SKIPPED', 41)]),
+    pr(4, []),
+  ] } } } };
+  const out = execFileSync('jq', ['-c', filter], { input: JSON.stringify(input), encoding: 'utf8' })
+    .trim().split('\n').map((line) => JSON.parse(JSON.parse(line)));
+  const seen = Object.fromEntries(out.map((p) => [p.number, [p.gate?.conclusion ?? null, p.gate?.checkSuite?.workflowRun?.databaseId ?? null]]));
+  assert.deepEqual(seen, {
+    1: ['FAILURE', 20], // the red one is re-run even though another gate is green
+    2: ['PENDING', null], // a gate still running: nothing is re-run, as that would cancel it
+    3: ['SUCCESS', null], // green and skipped (a label run) count as passed
+    4: [null, null],
+  });
+  // And before a re-run, it checks no other CI run on the head is still going.
+  assert.match(yml, /gh run list --workflow ci\.yml --commit "\$head"[\s\S]*?select\(\.status != "completed"\)/);
 });

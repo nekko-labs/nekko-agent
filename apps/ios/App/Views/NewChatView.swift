@@ -14,6 +14,8 @@ struct NewChatView: View {
     @Environment(ComputersStore.self) private var store
     @Environment(\.palette) private var palette
     @State private var imageChat = false
+    /// A video chat: a normal text chat made with chatType `video` (the desktop's). Never with `imageChat`.
+    @State private var videoChat = false
     @State private var imageParams = ImageChatParams()
     @State private var showImageSettings = false
     @State private var model: (String, String)?
@@ -65,6 +67,8 @@ struct NewChatView: View {
     @State private var autoRun = 0
     /// Auto set the model (a local one), on the computer it moved to.
     @State private var autoChoseModel = false
+    /// What a chat on this computer starts with (`context:preview` for a chat that doesn't exist yet).
+    @State private var startContext: ContextUsage?
 
     private var selectedEffort: Effort {
         let id = model?.1 ?? ""
@@ -102,11 +106,11 @@ struct NewChatView: View {
         ScrollView {
             VStack(spacing: 14) {
                 if offline {
-                    if !imageChat && supportingFolders.isEmpty {
+                    if !imageChat && !videoChat && supportingFolders.isEmpty {
                         ReconnectingNotice(name: store.active?.name ?? "Your computer")
                             .accessibilityIdentifier("newChat.offlineNote")
                     } else {
-                        note(Label(imageChat ? "Reconnect to generate images. Your image-chat draft stays here and will not be queued as text." : "Reconnect to start with your starred supporting folders. They require confirmation on this iPhone; your draft stays here.",
+                        note(Label(imageChat ? "Reconnect to generate images. Your image-chat draft stays here and will not be queued as text." : videoChat ? "Reconnect to start a video chat. Your draft stays here and will not be queued as text." : "Reconnect to start with your starred supporting folders. They require confirmation on this iPhone; your draft stays here.",
                                    systemImage: "tray.and.arrow.up"), color: palette.inkSoft)
                             .accessibilityIdentifier("newChat.offlineNote")
                     }
@@ -178,11 +182,14 @@ struct NewChatView: View {
             loadingPhotos = false
         }
         .onAppear(perform: restoreDraft)
+        .onAppear(perform: takeKind)
+        .onChange(of: app.newChatKind) { _, _ in takeKind() }
         .onAppear(perform: pickDefault)
         .onAppear(perform: pickPlace)
         .onAppear(perform: takeShared)
         .onAppear { autoOn = app.prefs.chatsFilter == nil }
         .task(id: autoRun) { await runAuto() }
+        .task(id: "\(store.activeId ?? "") \(store.conn == .online)") { await loadStartContext() }
         .task(id: cloud.fleetRefreshKey) {
             guard cloud.fleetEnabled, cloud.signedIn else { return }
             try? await cloud.loadMachines()
@@ -191,6 +198,7 @@ struct NewChatView: View {
         .onChange(of: isLocal) { _, local in if local && autoPick == nil && !autoFinding { autoRun += 1 } }
         // Kept on the phone like a chat's composer: text, photos, model, folder and tool policy.
         .onChange(of: imageChat) { _, _ in saveDraft() }
+        .onChange(of: videoChat) { _, _ in saveDraft() }
         .onChange(of: imageParams) { _, _ in saveDraft() }
         .onChange(of: text) { _, _ in saveDraft() }
         .onChange(of: images) { _, _ in saveDraft() }
@@ -235,7 +243,7 @@ struct NewChatView: View {
 
     private var connectShown: ConnectChecklist.Shown {
         // Until the chat list is read, someone who already chatted would see the checklist for a moment.
-        guard !imageChat, store.computers.isEmpty || store.summariesLoaded else { return .nothing }
+        guard !imageChat, !videoChat, store.computers.isEmpty || store.summariesLoaded else { return .nothing }
         return ConnectChecklist.shown(computer: connectedComputer, folder: store.computers.isEmpty ? nil : store.workspaces.first?.name,
                                       git: connectors.gitProvider?.label, tasks: connectors.tasks.first?.label,
                                       sentBefore: sentBefore, closed: app.prefs.connectChecklistClosed)
@@ -276,18 +284,10 @@ struct NewChatView: View {
         }
     }
 
-    /// The message, photos, actions and compact options, without a surrounding card.
+    /// The photos, message, actions and compact options, in the desktop composer's panel.
     private var composer: some View {
         VStack(alignment: .leading, spacing: 10) {
-            // Chat or Image: icons only, at the box's top right (#2448).
-            HStack {
-                Spacer(minLength: 0)
-                ChatKindToggle(image: $imageChat)
-            }
-            .padding(.bottom, -6)
-            MarkdownComposerField(text: $text, focused: $typing,
-                                  placeholder: imageChat ? "Describe an image to generate" : onPhone ? "Ask anything" : "What should your computer do?",
-                                  identifier: "newChat.prompt", onPasteImages: pasteImages, boxed: false)
+            // Photos sit above the message, as in a chat's box.
             if loadingPhotos {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small)
@@ -300,44 +300,93 @@ struct NewChatView: View {
                     photos = []
                 }
             }
-            HStack(spacing: 6) {
-                Menu {
-                    Button { pickingPhotos = true } label: { Label("Photos", systemImage: "photo.on.rectangle") }
-                    // Asked for by the user, so iOS shows its paste prompt only then.
-                    Button { pasteImages() } label: { Label("Paste image", systemImage: "doc.on.clipboard") }
-                        .disabled(!UIPasteboard.general.hasImages)
-                } label: {
-                    ComposerGlyph(name: "plus").foregroundStyle(palette.inkSoft)
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
-                }
-                .accessibilityLabel("Add")
-                .accessibilityIdentifier("newChat.add")
-                .disabled(imageChat || (onPhone && phoneModel.map { !phone.acceptsImages(providerId: $0.0, modelId: $0.1) } == true))
-                // The desktop composer's order (#2448): +, the folder, then Simple's asks-first icon; mic and Start at the right.
-                if !onPhone && !imageChat {
-                    folderMenu
-                    if !app.prefs.expertMode && app.prefs.shows("asks") { toolsPicker(iconOnly: true) }
-                }
-                Spacer(minLength: 0)
-                VoiceConversationButton(makeTarget: makeVoiceTarget, finished: { target in
-                    switch target {
-                    case .computer(let chat, _): chat.stop(); opened(chat.sessionId)
-                    case .phone(let id): opened(id)
-                    }
-                })
-                .disabled(imageChat)
-                startButton
-            }
+            MarkdownComposerField(text: $text, focused: $typing,
+                                  placeholder: imageChat ? "Describe an image to generate" : videoChat ? "What story should we make?" : onPhone ? "Ask anything" : "What should your computer do?",
+                                  identifier: "newChat.prompt", onPasteImages: pasteImages, boxed: false)
+            actionRow
             // The model, effort and where the chat runs: the box's bottom rows, never below it (#1599).
             options
         }
         .padding(12)
+        .composerPanel(.glass)
+    }
+
+    /// +, the folder and the mode, the action row's left end.
+    private func leading(modeNamed: Bool) -> some View {
+        HStack(spacing: 6) {
+            Menu {
+                // The desktop's create rows (CreateMenu.tsx), then what to attach. The current kind has the check.
+                ForEach([NewChatKind.agent, .photo, .video], id: \.self) { k in
+                    Button { choose(k) } label: {
+                        Label(k.title, systemImage: kind == k ? "checkmark" : k.symbol)
+                    }
+                    .accessibilityAddTraits(kind == k ? .isSelected : [])
+                    .accessibilityIdentifier("newChat.kind.\(k.rawValue)")
+                }
+                Divider()
+                Button { pickingPhotos = true } label: { Label("Photos", systemImage: "photo.on.rectangle") }
+                    .disabled(attachmentsOff)
+                // Asked for by the user, so iOS shows its paste prompt only then.
+                Button { pasteImages() } label: { Label("Paste image", systemImage: "doc.on.clipboard") }
+                    .disabled(!UIPasteboard.general.hasImages || attachmentsOff)
+            } label: {
+                ComposerGlyph(name: "plus").foregroundStyle(palette.inkSoft)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .accessibilityLabel("Add")
+            .accessibilityIdentifier("newChat.add")
+            // The desktop composer's order: +, the folder, the mode by name (its icon alone when the
+            // whole row is narrow), in Simple and Expert alike; mic and Start at the right.
+            if !onPhone && !imageChat {
+                folderMenu
+                if app.prefs.shows("asks") { toolsPicker(iconOnly: !modeNamed) }
+            }
+        }
+    }
+
+    private var kind: NewChatKind { imageChat ? .photo : videoChat ? .video : .agent }
+
+    private func choose(_ kind: NewChatKind) {
+        imageChat = kind == .photo
+        videoChat = kind == .video
+    }
+
+    /// A kind asked for from a chat's + menu (`AppModel.requestNewChat`).
+    private func takeKind() {
+        guard let asked = app.newChatKind else { return }
+        app.newChatKind = nil
+        choose(asked)
+    }
+
+    /// Photos cannot go in an image chat, or to a phone model that does not read them.
+    private var attachmentsOff: Bool {
+        imageChat || (onPhone && phoneModel.map { !phone.acceptsImages(providerId: $0.0, modelId: $0.1) } == true)
+    }
+
+    /// The box's action row: +, the folder and the mode at the left, mic and Start at the right.
+    private var actionRow: some View {
+        HStack(spacing: 6) {
+            // The mode goes by name when the row has room for it, else as its icon.
+            ViewThatFits(in: .horizontal) {
+                leading(modeNamed: true)
+                leading(modeNamed: false)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            VoiceConversationButton(makeTarget: makeVoiceTarget, finished: { target in
+                switch target {
+                case .computer(let chat, _): chat.stop(); opened(chat.sessionId)
+                case .phone(let id): opened(id)
+                }
+            })
+            .disabled(imageChat || videoChat)
+            startButton
+        }
     }
 
     @ViewBuilder private var startButton: some View {
         if offline {
             Button(action: start) {
-                Text(imageChat ? "Connect to generate" : supportingFolders.isEmpty ? "Start when online" : "Connect to start").font(.footnote.weight(.semibold)).lineLimit(1)
+                Text(imageChat ? "Connect to generate" : videoChat ? "Connect to start" : supportingFolders.isEmpty ? "Start when online" : "Connect to start").font(.footnote.weight(.semibold)).lineLimit(1)
                     .padding(.horizontal, 12).frame(minHeight: 36)
                     .background(canStart ? palette.accent : palette.surface2, in: Capsule())
                     .foregroundStyle(canStart ? palette.onAccent : palette.inkFaint)
@@ -364,39 +413,71 @@ struct NewChatView: View {
     /// The model and effort, where the chat runs and what it may do: computer, Nekko Cloud, folder and tool policy.
     private var options: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if imageChat {
-                Menu {
-                    ForEach(store.computers) { computer in
-                        Button(computer.name) { onPhone = false; place(computer.id) }
-                    }
-                } label: { chip(onPhone ? "Choose a computer" : store.active?.name ?? "Choose a computer", icon: "desktopcomputer") }
+            if videoChat && onPhone {
+                computerMenu
+                Text("Video chats run on a paired computer, not this iPhone. Choose Agent to chat here.")
+                    .font(.caption).foregroundStyle(palette.inkSoft)
+            } else if imageChat {
+                computerMenu
                 Button { showImageSettings = true } label: {
                     chip(imageParams.modelId ?? "Choose an image model", icon: "photo.badge.plus", faint: imageParams.modelId == nil)
                 }.accessibilityIdentifier("newChat.imageSettings")
                 Text("\(imageParams.width)×\(imageParams.height) · \(imageParams.steps) steps · CFG \(imageParams.cfgScale, specifier: "%.1f")")
                     .font(.caption).foregroundStyle(palette.inkSoft)
-                Text(onPhone ? "Image chats run on a paired computer, not this iPhone. Switch to Chat to choose a computer first." : !store.imageGeneration ? "Connect to an image-capable host. Older hosts need an update." : "Text prompts only · local image model · Change confirmation required")
+                Text(onPhone ? "Image chats run on a paired computer, not this iPhone. Choose a computer above, or pick Agent to chat here." : !store.imageGeneration ? "Connect to an image-capable host. Older hosts need an update." : "Text prompts only · local image model · Change confirmation required")
                     .font(.caption).foregroundStyle(palette.inkSoft)
             } else { textOptions }
         }
     }
 
-    /// How much of the model ⟶ device line fits (#2922): the provider goes first, then effort's word, then both names shorten.
-    private enum LineFit { case full, noProvider, gauge, squeezed }
+    private var computerMenu: some View {
+        Menu {
+            ForEach(store.computers) { computer in
+                Button(computer.name) { onPhone = false; place(computer.id) }
+            }
+        } label: { chip(onPhone ? "Choose a computer" : store.active?.name ?? "Choose a computer", icon: "desktopcomputer") }
+    }
+
+    /// How much of the model ⟶ device line fits (#2922): the provider goes first, then both names shorten.
+    private enum LineFit { case full, noProvider, squeezed }
+
+    /// The ring before the chat exists: the computer's starting context, the catalog's window
+    /// for the picked model when it reports one, and the draft.
+    private var startReading: ContextReading? {
+        let catalog = model.flatMap { m in store.models[m.0]?.first { $0.id == m.1 }?.contextLength }
+        return ContextReading(usage: startContext, catalogWindow: catalog, draft: ContextReading.draftTokens(text))
+    }
+
+    private func loadStartContext() async {
+        guard !onPhone, store.conn == .online, let r = try? store.remote(),
+              let raw = try? await r.call(MonitorChannels.contextPreview, [.string(Self.startContextId)]) else { return }
+        if !Task.isCancelled { startContext = ContextUsage.from(raw) }
+    }
+
+    /// No chat has this id, so the computer counts what a new chat starts with.
+    static let startContextId = "new-chat"
 
     private var textOptions: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ViewThatFits(in: .horizontal) {
-                placeLine(.full)
-                placeLine(.noProvider)
-                placeLine(.gauge)
-                placeLine(.squeezed)
+            // The desktop's details row: effort and model ⟶ computer, and the context ring at the right.
+            HStack(spacing: 0) {
+                ViewThatFits(in: .horizontal) {
+                    placeLine(.full)
+                    placeLine(.noProvider)
+                    placeLine(.squeezed)
+                }
+                Spacer(minLength: 0)
+                if !onPhone && app.prefs.shows("context") {
+                    ContextGauge(reading: startReading, countShown: app.prefs.expertMode).fixedSize()
+                        // The catalog's window for the picked model, read once per provider.
+                        .task(id: model?.0) { if let p = model?.0 { _ = try? await store.loadModels(p) } }
+                }
             }
             // The chosen provider's limits, whenever the computer reports them (#2923).
             if onPhone, let provider = phoneModel?.0 {
                 PhoneLimitLine(providerId: provider) { pickingPhoneModel = true }.padding(.horizontal, 4)
             } else if !onPhone, let provider = model?.0 {
-                ComputerLimitLine(providerId: provider) { showModels = true }.padding(.horizontal, 4)
+                ComputerLimitLine(providerId: provider, modelId: model?.1) { showModels = true }.padding(.horizontal, 4)
             }
             if autoShown, let line = autoLine {
                 Label(line, systemImage: autoFinding ? "ellipsis" : "sparkles")
@@ -422,20 +503,18 @@ struct NewChatView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Model ⟶ device, then effort and (in Expert) the tool policy, on one line.
+    /// Effort's dial and the model ⟶ device, on one line.
     private func placeLine(_ fit: LineFit) -> some View {
         let squeezed = fit == .squeezed
         // Simple mode may hide the model; with none chosen yet the picker stays.
         let showsModel = onPhone || app.prefs.shows("model") || model == nil
         return HStack(spacing: 2) {
+            if !onPhone, let model, app.prefs.shows("effort") { effortMenu(model, word: false) }
             if showsModel {
                 modelButton(provider: fit == .full)
                 PlaceConnector()
             }
             placeMenu.layoutPriority(1)
-            if !onPhone, let model, app.prefs.shows("effort") { effortMenu(model, word: fit == .full || fit == .noProvider) }
-            // Expert keeps it beside the model with its name, as the desktop's new-chat row does.
-            if !onPhone && app.prefs.expertMode && app.prefs.shows("asks") { toolsPicker(iconOnly: false) }
         }
         .fixedSize(horizontal: !squeezed, vertical: false)
     }
@@ -455,10 +534,14 @@ struct NewChatView: View {
                 } else {
                     Text("Choose a model")
                 }
-            } icon: { Image(systemName: "cpu") }
+            } icon: {
+                // Effort's dial stands before the model when it shows, as the desktop's EffortChipGauge.
+                if onPhone || model == nil || !app.prefs.shows("effort") { Image(systemName: "cpu") }
+            }
             .font(.footnote.weight(.medium)).lineLimit(1).truncationMode(.middle)
             .foregroundStyle(parts == nil ? palette.inkSoft : palette.ink)
-            .padding(.horizontal, 4).frame(minHeight: 44).contentShape(Rectangle())
+            // Squeezed, the computer's name has priority: the model shortens but stays a 44 pt-wide target.
+            .padding(.horizontal, 4).frame(minWidth: 64, minHeight: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(parts.map { "\($0.name) · \($0.provider)" } ?? String(localized: "Choose a model"))
@@ -610,6 +693,7 @@ struct NewChatView: View {
     }
 
     private var canStart: Bool {
+        if videoChat && (onPhone || offline) { return false }
         if imageChat {
             return !busy && !offline && !onPhone && store.imageGeneration && imageParams.valid
                 && imageParams.modelId != nil && images.isEmpty && !loadingPhotos
@@ -814,7 +898,7 @@ struct NewChatView: View {
     }
 
     private var current: Draft {
-        Draft(text: text, images: images, providerId: model?.0, modelId: model?.1, workspaceId: folder, mode: selectedTools.rawValue, effort: selectedEffort.rawValue, refusal: refusal, useDefaultFolders: !choseFolder, supportingWorkspaceIds: supportingFolders, imageParams: imageChat ? imageParams : nil)
+        Draft(text: text, images: images, providerId: model?.0, modelId: model?.1, workspaceId: folder, mode: selectedTools.rawValue, effort: selectedEffort.rawValue, refusal: refusal, useDefaultFolders: !choseFolder, supportingWorkspaceIds: supportingFolders, imageParams: imageChat ? imageParams : nil, chatType: videoChat ? "video" : nil)
     }
 
     private func restoreDraft() {
@@ -839,6 +923,7 @@ struct NewChatView: View {
 
     private func apply(_ d: Draft) {
         imageChat = d.imageParams != nil
+        videoChat = d.imageParams == nil && d.chatType == "video"
         if let params = d.imageParams { imageParams = params }
         if let defaults = d.useDefaultFolders {
             choseFolder = !defaults
@@ -864,7 +949,7 @@ struct NewChatView: View {
     }
 
     private func makeVoiceTarget() async throws -> ConversationTarget {
-        guard !imageChat else { throw RelayError("Image chats accept typed text prompts only.") }
+        guard !imageChat, !videoChat else { throw RelayError("Image and video chats accept typed text prompts only.") }
         if onPhone {
             guard let picked = phoneModel else { throw RelayError("Choose a phone model before starting voice.") }
             return .phone(phone.create(providerId: picked.0, modelId: picked.1, first: ""))
@@ -914,7 +999,8 @@ struct NewChatView: View {
         error = nil
         Task {
             do {
-                let id = try await store.createChat(providerId: p, modelId: m, workspaceId: folder, mode: selectedTools, effort: selectedEffort, supportingWorkspaceIds: supporting)
+                let id = try await store.createChat(providerId: p, modelId: m, workspaceId: folder, mode: selectedTools, effort: selectedEffort, supportingWorkspaceIds: supporting,
+                                                    chatType: videoChat ? "video" : nil)
                 store.drafts.clear(DraftStore.newChat)
                 // The chat's own model sends the first message, so a failure shows
                 // there and the text comes back in its composer.
@@ -1204,25 +1290,56 @@ struct ModelPicker: View {
         return (String(f[..<r.lowerBound]), String(f[r.upperBound...]))
     }
 
+    /// What a row says beside a model from its provider's limits and plan, as the desktop's picker
+    /// (#2465): a spent window ("Limit reached") or a family Claude Code refused for want of usage
+    /// credits ("Needs usage credits") blocks it; a Claude plan login also says what the plan includes
+    /// for it ("Uses usage credits" for Fable on Pro). `detail` is the desktop's tooltip sentence.
+    private func planWords(_ p: String, _ m: String) -> (note: String?, detail: String?, blocked: Bool) {
+        let provider = store.providers.first { $0.id == p }
+        let plan = provider?.isClaudeLogin == true ? provider?.account?.plan : nil
+        let now = Date()
+        let ms = Int64(now.timeIntervalSince1970 * 1000)
+        let state = ClaudePlan.rowState(modelId: m, plan: plan, limits: limits[p], now: ms)
+        if let words = state.words(now: now) { return (words.label, words.detail, state.blocked) }
+        guard let plan, let note = ClaudePlan.note(modelId: m, plan: plan, now: ms) else { return (nil, nil, false) }
+        return (note.label, note.detail(plan: plan), false)
+    }
+
     /// `provider` names the account beside a starred model, so the same model starred on two Claude accounts reads apart.
     private func row(_ p: String, _ m: String, _ name: String, loaded: Bool = false, provider: String? = nil, meta: String? = nil) -> some View {
         let detail = [name != m ? m : nil, provider].compactMap { $0 }.joined(separator: " · ")
+        let plan = planWords(p, m)
         return Button {
             pick(p, m)
             dismiss()
         } label: {
             HStack {
                 VStack(alignment: .leading) {
-                    Text(name).foregroundStyle(palette.ink)
+                    Text(name).foregroundStyle(plan.blocked ? palette.inkFaint : palette.ink)
                     if !detail.isEmpty { Text(detail).font(.caption2).foregroundStyle(palette.inkFaint) }
+                    // The desktop shows this on hover; a phone has none, so it sits under the name.
+                    if let why = plan.detail {
+                        Text(why).font(.caption2).foregroundStyle(palette.inkSoft).fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("modelPicker.planDetail.\(m)")
+                    }
                 }
                 Spacer()
-                // Size or context (#2925): only what the provider reported.
-                if let meta { Text(verbatim: meta).font(.caption.monospacedDigit()).foregroundStyle(palette.inkSoft).lineLimit(1) }
+                if plan.blocked, let blocked = plan.note {
+                    Text(blocked).font(.caption).foregroundStyle(palette.danger).lineLimit(1)
+                        .accessibilityIdentifier("modelPicker.blocked.\(m)")
+                } else if let note = plan.note {
+                    // In place of the context, as the desktop puts it in place of the price.
+                    Text(note).font(.caption).foregroundStyle(palette.inkSoft).lineLimit(1)
+                        .accessibilityIdentifier("modelPicker.planNote.\(m)")
+                } else if let meta {
+                    // Size or context (#2925): only what the provider reported.
+                    Text(verbatim: meta).font(.caption.monospacedDigit()).foregroundStyle(palette.inkSoft).lineLimit(1)
+                }
                 if loaded { Text("Loaded").font(.caption2).foregroundStyle(palette.success) }
                 if selected.0 == p && selected.1 == m { Image(systemName: "checkmark").foregroundStyle(palette.accent) }
             }
         }
+        .disabled(plan.blocked)
         .accessibilityAddTraits(selected.0 == p && selected.1 == m ? .isSelected : [])
     }
 }

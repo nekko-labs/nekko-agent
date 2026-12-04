@@ -13,6 +13,7 @@ import { fixedWindowBounds, initialWindowBounds, loadWindowBounds, MIN_WINDOW, s
 import { registerDevLaunch, reportDevReady, reportDevStatus, type DevActivity } from './devLaunchProcess.js';
 import { preservePackagedProfile } from './appIdentity.js';
 import { resolveAppIcon } from './appIcon.js';
+import { handOverToInstaller, shouldHandOver } from './linuxSetup.js';
 import { desktopVersion } from './appVersion.js';
 import { EngineProcess } from './engine-process.js';
 import { startAppLog } from './appLog.js';
@@ -111,6 +112,13 @@ if (process.env.ELECTRON_RUN_AS_NODE) {
   // plainly instead.
   console.error('ELECTRON_RUN_AS_NODE is set: Nekko Agent must run as Electron, not Node. Unset it and retry.');
   process.exit(1);
+}
+
+// Linux: an AppImage's first run from Downloads installs itself through the
+// installer card, which opens the installed copy (linuxSetup.ts).
+if (shouldHandOver({ platform: process.platform, packaged: app.isPackaged, env: process.env, argv: process.argv }) && handOverToInstaller(process.resourcesPath, process.env.APPIMAGE!)) {
+  // Nothing has started yet (no window, no engine), so there is nothing to close.
+  process.exit(0);
 }
 
 const appVersion = desktopVersion({ isPackaged: app.isPackaged, version: app.getVersion(), appPath: app.getAppPath() });

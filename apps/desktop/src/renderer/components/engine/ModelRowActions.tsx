@@ -4,6 +4,7 @@ import { CheckIcon, StarIcon, TrashIcon } from '../../icons.js';
 import { useStore } from '../../store.js';
 import { notifyModelsChanged } from '../../modelCatalog.js';
 import { confirmDeletion } from '../DeleteConfirmation.js';
+import { removeWithUndo } from '../../undoableRemoval.js';
 import { companionKind } from './installedCompanions.js';
 import { nextFavoriteModels } from '../agent-console/modelPickerInteractions.js';
 
@@ -18,6 +19,11 @@ function deletionPrompt(model: LocalModel) {
       : 'This deletes the model file (including any numbered shards) or cache link.';
   const warning = model.managed === false && model.folderProvider !== 'ollama' ? ' Other apps may no longer be able to use it.' : '';
   return `Delete ${model.name}? ${source}${effect}${warning} Double-check this is the model you want to delete.\n\n${model.path}`;
+}
+
+/** A model whose files Nekko did not download, or a folder of weights: deleting it asks first, with its path. */
+export function needsConfirmedPath(model: LocalModel): boolean {
+  return model.managed === false || model.format === 'mlx' || model.format === 'safetensors';
 }
 
 export function chatDefaultEligible(model: LocalModel): boolean {
@@ -43,27 +49,57 @@ export function useModelRowActions(providerId: string, onChanged: () => void | P
     useStore.setState({ settings: next });
   };
   const key = (m: LocalModel) => `${providerId}::${m.id}`;
+  // Models on their way out: hidden from the lists until their Undo toast leaves (#2406).
+  const [removing, setRemoving] = useState<ReadonlySet<string>>(() => new Set());
+  const hide = (id: string, hidden: boolean) => setRemoving((prev) => {
+    if (prev.has(id) === hidden) return prev;
+    const next = new Set(prev);
+    if (hidden) next.add(id); else next.delete(id);
+    return next;
+  });
+  /** The deletion itself, then what pointed at the model: the favorites and the default. */
+  const deleteModel = async (m: LocalModel, confirmedPath?: string) => {
+    const result = await window.nekko.engineDeleteModel(m.id, confirmedPath);
+    if (!result.ok) return result;
+    notifyModelsChanged();
+    await onChanged();
+    const current = useStore.getState().settings;
+    const patch: Partial<AppSettings> = {};
+    if (current?.favoriteModels?.includes(key(m))) patch.favoriteModels = current.favoriteModels.filter(favorite => favorite !== key(m));
+    if (current?.defaultProviderId === providerId && current.defaultModelId === m.id) patch.defaultModelId = AUTO_MODEL_ID;
+    if (Object.keys(patch).length) await save(patch);
+    return result;
+  };
   return {
     busy,
+    removing,
     ready: !!settings,
     isFavorite: (m: LocalModel) => settings?.favoriteModels?.includes(key(m)) ?? false,
     isDefault: (m: LocalModel) => settings?.defaultProviderId === providerId && settings.defaultModelId === m.id,
     favorite: (m: LocalModel) => run(() => save({ favoriteModels: nextFavoriteModels(useStore.getState().settings?.favoriteModels, key(m)) })),
     setDefault: (m: LocalModel) => run(() => save({ defaultProviderId: providerId, defaultModelId: m.id })),
-    remove: (m: LocalModel) => run(async () => {
-      const required = m.managed === false || m.format === 'mlx' || m.format === 'safetensors';
-      if (!await confirmDeletion(deletionPrompt(m), { required })) return;
-      const result = await window.nekko.engineDeleteModel(m.id, required ? m.path : undefined);
-      useStore.getState().pushToast(result.ok ? 'success' : 'error', result.message);
-      if (!result.ok) return;
-      notifyModelsChanged();
-      await onChanged();
-      const current = useStore.getState().settings;
-      const patch: Partial<AppSettings> = {};
-      if (current?.favoriteModels?.includes(key(m))) patch.favoriteModels = current.favoriteModels.filter(favorite => favorite !== key(m));
-      if (current?.defaultProviderId === providerId && current.defaultModelId === m.id) patch.defaultModelId = AUTO_MODEL_ID;
-      if (Object.keys(patch).length) await save(patch);
-    }),
+    remove: async (m: LocalModel) => {
+      // Folders and files another app or the user owns still ask first, naming the path.
+      if (needsConfirmedPath(m)) {
+        return run(async () => {
+          if (!await confirmDeletion(deletionPrompt(m), { required: true })) return;
+          const result = await deleteModel(m, m.path);
+          useStore.getState().pushToast(result.ok ? 'success' : 'error', result.message);
+        });
+      }
+      // A model Nekko downloaded: gone from the list at once, deleted once its Undo toast leaves.
+      if (removing.has(m.id)) return;
+      removeWithUndo({
+        message: `Deleted ${m.name} from this computer.`,
+        hide: (hidden) => hide(m.id, hidden),
+        commit: async () => {
+          const result = await deleteModel(m);
+          if (!result.ok) return result.message;
+          // The refreshed list no longer has it; nothing left to hide.
+          hide(m.id, false);
+        },
+      });
+    },
   };
 }
 export type ModelRowControl = ReturnType<typeof useModelRowActions>;

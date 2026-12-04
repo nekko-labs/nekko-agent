@@ -74,8 +74,9 @@ pub fn model_modality(
         ) {
             return "audio";
         }
-        // A DFlash drafter's GGUF says `dflash`, with no "draft" in it.
-        if test(regex!(r"draft|dflash|eagle|medusa|lookahead|speculative"), arch) {
+        // A DFlash drafter's GGUF says `dflash`, with no "draft" in it, and
+        // Google's Gemma 4 drafter `gemma4-assistant` (not a vision model).
+        if test(regex!(r"draft|dflash|eagle|medusa|lookahead|speculative|-assistant$"), arch) {
             return "draft";
         }
         if test(embedding_archs(), arch) {
@@ -440,9 +441,10 @@ fn recover_unreadable(root: &Root, p: &str, name: Option<&str>, row: &mut Map<St
 }
 
 /// Which header checks a stored row has been through. Bump it when a check is
-/// added (an unknown tensor type and a minimum engine build are the first):
+/// added (an unknown tensor type and a minimum engine build are the first, an
+/// MTP head the third):
 /// rows below it are read once more, and then carry the answer in the index.
-const HEADER_CHECKS: u64 = 2;
+const HEADER_CHECKS: u64 = 3;
 
 /// A row described before the header checks existed (or before the latest one)
 /// gets their answers once, from its header, and is marked so it is not read
@@ -478,6 +480,7 @@ fn refresh_header_checks(stored: &mut Map<String, Value>, p: &str) -> bool {
 fn put_header_checks(row: &mut Map<String, Value>, meta: &GgufMetadata) {
     assign(row, "unknownWeightType", meta.unknown_weight_type.map(|t| num(f64::from(t))));
     assign(row, "minEngineBuild", meta.min_engine_build.map(|b| num(f64::from(b))));
+    assign(row, "mtpLayers", meta.mtp_layers.map(num));
     assign(row, "companion", meta.lora.then(|| lora_companion(meta.adapter_base_repo.as_deref())));
     assign(row, "dependentWeights", (meta.dependent_adapter && !meta.lora).then_some(json!(true)));
     assign(row, "loraBaseRepo", meta.source_repo.as_ref().filter(|_| !meta.dependent_adapter).map(|r| json!(r)));
@@ -786,6 +789,10 @@ pub struct MlxInfo {
     pub kv_bytes_per_token: Option<u64>,
     pub vision: bool,
     pub dflash2: bool,
+    /// A DSpine block drafter folder (`architectures` contains `DSpineDraftModel`).
+    pub dspine: bool,
+    /// A DSpine drafter's `num_target_layers`: the block count of the target it was made for.
+    pub dspine_target_layers: Option<f64>,
     /// A plain Hugging Face transformers checkpoint (not MLX), for AirLLM.
     pub transformers: bool,
     pub layers: Option<Value>,
@@ -854,6 +861,8 @@ pub fn read_mlx_model(dir: &str) -> Option<MlxInfo> {
             kv_bytes_per_token: None,
             vision: false,
             dflash2: false,
+            dspine: false,
+            dspine_target_layers: None,
             transformers: false,
             layers: None,
             companion: lora.then(|| lora_companion(base_repo)),
@@ -878,7 +887,8 @@ pub fn read_mlx_model(dir: &str) -> Option<MlxInfo> {
     let near: Vec<&str> = dir.split(['\\', '/']).filter(|s| !s.is_empty()).collect();
     let near = near[near.len().saturating_sub(2)..].join("/");
     let dflash2 = is_dflash2_config(&config);
-    let mlx = dflash2 || mlx_quant || test(regex!("mlx"), &near);
+    let dspine = is_dspine_config(&config);
+    let mlx = dflash2 || dspine || mlx_quant || test(regex!("mlx"), &near);
     let causal_lm = field(&config, "architectures")
         .and_then(|a| a.as_array().cloned())
         .is_some_and(|a| a.iter().any(|x| x.as_str().is_some_and(|x| x.ends_with("ForCausalLM"))));
@@ -905,7 +915,9 @@ pub fn read_mlx_model(dir: &str) -> Option<MlxInfo> {
         kv_bytes_per_token: mlx_kv_bytes_per_token(&config),
         vision: nekko_js::truthy(field(&config, "vision_config").as_ref()),
         dflash2,
-        transformers: !mlx,
+        dspine,
+        dspine_target_layers: dspine.then(|| field(&config, "num_target_layers").and_then(|v| v.as_f64())).flatten(),
+        transformers: !mlx && !dspine,
         layers: field(&config, "num_hidden_layers")
             .filter(Value::is_number)
             .or_else(|| field(&text, "num_hidden_layers").filter(Value::is_number)),
@@ -921,6 +933,11 @@ fn is_dflash2_config(config: &Value) -> bool {
             .get("architectures")
             .and_then(Value::as_array)
             .is_some_and(|a| a.iter().any(|v| v == "DFlash2DraftModel"))
+}
+
+/// A DSpine block drafter folder: `architectures` contains `DSpineDraftModel`.
+fn is_dspine_config(config: &Value) -> bool {
+    config.get("architectures").and_then(Value::as_array).is_some_and(|a| a.iter().any(|v| v == "DSpineDraftModel"))
 }
 
 /// Only the published stock Qwen3.8-27B pair is supported. The target shares
@@ -1184,7 +1201,10 @@ pub fn list(cfg: &LibraryConfig) -> Result<Vec<Value>, String> {
                     m.insert("id".into(), json!(id_for(root, &dir)));
                     m.insert("name".into(), json!(path::basename(&dir)));
                     m.insert("file".into(), json!(dir));
-                    m.insert("format".into(), json!(if info.transformers { "safetensors" } else { "mlx" }));
+                    m.insert(
+                        "format".into(),
+                        json!(if info.transformers || info.dspine { "safetensors" } else { "mlx" }),
+                    );
                     m.insert("folderId".into(), root.id.clone());
                     put(&mut m, "folderProvider", root.provider.clone());
                     put(&mut m, "architecture", info.architecture.clone().map(Value::String));
@@ -1207,7 +1227,7 @@ pub fn list(cfg: &LibraryConfig) -> Result<Vec<Value>, String> {
             assign(&mut row, "dependentWeights", info.dependent_weights.then_some(json!(true)));
             let modality = if row.contains_key("companion") || info.dependent_weights {
                 "unknown"
-            } else if info.dflash2 {
+            } else if info.dflash2 || info.dspine {
                 "draft"
             } else if info.vision {
                 "vision"
@@ -1215,8 +1235,11 @@ pub fn list(cfg: &LibraryConfig) -> Result<Vec<Value>, String> {
                 "chat"
             };
             row.insert("modality".into(), json!(modality));
-            row.insert("hasProjector".into(), json!(info.vision && !info.dflash2));
-            if info.transformers {
+            row.insert("hasProjector".into(), json!(info.vision && !info.dflash2 && !info.dspine));
+            if info.dspine {
+                // A drafter, not a model: never AirLLM's, and flyx reads it as a folder.
+                put(&mut row, "draftTargetLayers", info.dspine_target_layers.map(num));
+            } else if info.transformers {
                 let platform = cfg.airllm.as_deref().unwrap_or_default();
                 let runs = crate::airllm::runs_architecture(platform, info.architecture.as_deref());
                 row.insert("airllmRunnable".into(), json!(runs.is_ok()));

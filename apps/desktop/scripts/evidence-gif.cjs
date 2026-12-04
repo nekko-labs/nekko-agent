@@ -2,6 +2,7 @@
 const fs = require('node:fs');
 const { PNG } = require('pngjs');
 const { GifWriter } = require('omggif');
+// `delay` is in hundredths of a second: one for every frame, or one per frame (live recordings paint unevenly).
 module.exports = function writeGif(file, buffers, delay = 8) {
   const frames = buffers.map(b => PNG.sync.read(b));
   const counts = new Map();
@@ -16,7 +17,7 @@ module.exports = function writeGif(file, buffers, delay = 8) {
   const cache = new Map();
   const buffer = Buffer.alloc(frames[0].width * frames[0].height * frames.length * 2);
   const gif = new GifWriter(buffer, frames[0].width, frames[0].height, { palette, loop: 0 });
-  for (const f of frames) {
+  for (const [n, f] of frames.entries()) {
     const pixels = new Uint8Array(f.width * f.height);
     for (let i = 0; i < pixels.length; i++) {
       const c = (f.data[i * 4] << 16) | (f.data[i * 4 + 1] << 8) | f.data[i * 4 + 2];
@@ -31,7 +32,7 @@ module.exports = function writeGif(file, buffers, delay = 8) {
       }
       pixels[i] = cache.get(c);
     }
-    gif.addFrame(0, 0, f.width, f.height, pixels, { delay });
+    gif.addFrame(0, 0, f.width, f.height, pixels, { delay: Array.isArray(delay) ? delay[n] : delay });
   }
   fs.writeFileSync(file, buffer.subarray(0, gif.end()));
 };

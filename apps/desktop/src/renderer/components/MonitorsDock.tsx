@@ -9,19 +9,18 @@ import { stableSelector } from '../selectStable.js';
 import { useProviderLimitsPortfolio } from '../useLimits.js';
 import { accountEmailOf, useAccountEmails } from '../accountEmails.js';
 import { BUDGET_RANGE_LABEL, attributionRange, budgetRange, localRuntimeMetrics, utilizationProviders } from './monitorMetrics.js';
-import { AutomationsPane } from './AutomationsPane.js';
+import { RunningMonitor } from './RunningMonitor.js';
 import { RangeToggles } from './RangeToggles.js';
 import type { InsightRange } from '../insightRanges.js';
 import { MonitorComputerSwitch, useMonitors, useResourceSample, useWatchedComputer } from './ResourceMonitor.js';
 import { BackgroundChip, useBackgroundState } from './BackgroundChip.js';
-import { ServerIcon, MoneyIcon, SlidersIcon, CubeIcon, PanelIcon } from '../icons.js';
+import { ServerIcon, MoneyIcon, SlidersIcon, PanelIcon } from '../icons.js';
 import { ENGINE_PROVIDER_ID, loadLocalModel, localModelShortcuts, noteLocalModelsUsed, readRecentLocalModels } from './engine/localModelShortcuts.js';
 import { GfBarChartHorizontalIcon, GfBeachIcon, GfBoltIcon, GfCloseIcon, GfMinusIcon, GfPlayCircleIcon, SettingsIcon } from '../gentleface-icons.js';
 import { ProviderMark, providerMarkKind } from './providers/ProviderMark.js';
 import { formatBytes, formatTokens, placementLabel, placementTitle } from './runtimes/verdict.js';
 import { HoverTip } from './HoverTip.js';
 import './monitorsDock.css';
-import { SimulatorRows } from './Simulators.js';
 import type { OAuthStatus } from '@nekko-agent/shared';
 import { SubscriptionSignIn } from './SubscriptionSignIn.js';
 import { SUBSCRIPTION_KINDS, reconnectProviderConfig } from './providers/AddProvider.js';
@@ -30,7 +29,7 @@ import { dockMinimizeTransition } from './dockMinimize.js';
 import { useExpertMode } from '../simpleMode.js';
 import { EASE_OUT } from '../easing.js';
 
-const MONITOR_ICONS: Record<MonitorKey, (p: { className?: string }) => React.ReactElement> = { automations: GfBoltIcon, utilization: GfBarChartHorizontalIcon, budget: MoneyIcon, hardware: ServerIcon, localModels: CubeIcon };
+const MONITOR_ICONS: Record<MonitorKey, (p: { className?: string }) => React.ReactElement> = { running: GfBoltIcon, utilization: GfBarChartHorizontalIcon, budget: MoneyIcon, hardware: ServerIcon };
 
 export interface MonitorsDockProps {
   state: CommandWallState;
@@ -81,6 +80,8 @@ export function MonitorsDock(props: MonitorsDockProps) {
   const dock = { ...state.dock, show: expert ? state.dock.show : !!state.dock.simpleShow };
   const background = useBackgroundState();
   const present = usePanelPresence(dock.show);
+  // The show control stays for its own exit, shrinking away as the dock slides back.
+  const controlPresent = usePanelPresence(!dock.show);
   const reorderDrag = useRef<MonitorKey | null>(null);
   const pickup = useRef(monitorPickup()).current;
   useEffect(() => {
@@ -246,8 +247,8 @@ export function MonitorsDock(props: MonitorsDockProps) {
   const setShow = (show: boolean) => setState((s) => ({ ...s, dock: { ...s.dock, ...(expert ? { show } : { simpleShow: show }) } }));
   // Hidden, the dock leaves only its own show button where it was, the way the
   // agent panel leaves its controls, so the way back is where it went.
-  const collapsed = !dock.show && (
-    <div className="monitors-dock-collapsed" data-dock-side={dock.side}>
+  const collapsed = controlPresent && (
+    <div className="monitors-dock-collapsed" data-dock-side={dock.side} data-panel-open={!dock.show} inert={dock.show} aria-hidden={dock.show || undefined}>
       <MonitorsToggle show={false} side={dock.side} onToggle={() => setShow(true)} />
     </div>
   );
@@ -380,12 +381,11 @@ export function MonitorsDock(props: MonitorsDockProps) {
               const target = expandedMonitors[expandedMonitors.findIndex(m => m.key === p.key) + (e.key === 'ArrowDown' ? 1 : -1)];
               if (target) reorder(p.key, target.key);
             }}><span aria-hidden="true" title="Drag to reorder" className="text-ink-faint">⠿</span><span className="monitors-dock__monitor-icon">{React.createElement(MONITOR_ICONS[p.key], { className: 'monitors-dock__icon' })}</span><h2>{p.label}</h2><button type="button" title={`Minimize ${p.label}`} aria-label={`Minimize ${p.label} monitor`} aria-expanded={true} disabled={collapsing !== null} onClick={() => minimize(p.key, true)}><GfMinusIcon className="monitors-dock__icon" /></button><button type="button" title={`Remove ${p.label}`} aria-label={`Remove ${p.label} monitor`} onClick={() => toggleMonitor(p.key, false)}><GfCloseIcon className="monitors-dock__icon" /></button></header>
-          <ResizableMonitorBody label={p.label}>
-            {p.key === 'automations' && <div className="monitors-dock__app"><AutomationsPane tasks={props.tasks} running={props.running} now={props.now} onOpen={props.onOpenChat} /></div>}
+          <ResizableMonitorBody label={p.label} fit={p.key === 'running'}>
+            {p.key === 'running' && <RunningMonitor tasks={props.tasks} running={props.running} now={props.now} onOpenChat={props.onOpenChat} />}
             {p.key === 'utilization' && <Utilization providers={props.providers} usage={props.usage} now={props.now} onOpenModels={props.onOpenModels} />}
             {p.key === 'budget' && <Budget usage={props.usage} sessions={props.sessions} onOpenChat={props.onOpenChat} now={props.now} />}
             {p.key === 'hardware' && <Hardware providers={props.providers} />}
-            {p.key === 'localModels' && <LocalModels />}
           </ResizableMonitorBody>
         </section>
           </React.Fragment>;
@@ -409,7 +409,8 @@ function LandingZone({ open, height }: { open: boolean; height: number }) {
 }
 
 /** Measure natural content independently of the viewport so expansion stops at its end. */
-function ResizableMonitorBody({ label, children }: { label: string; children: React.ReactNode }) {
+/** A monitor's body, as tall as its content up to 420px (or the height dragged); `fit` follows the content until dragged (Running, whose lines open and close). */
+function ResizableMonitorBody({ label, fit = false, children }: { label: string; fit?: boolean; children: React.ReactNode }) {
   const content = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   // Dragging writes the height straight onto the viewport and commits once on release.
@@ -426,10 +427,11 @@ function ResizableMonitorBody({ label, children }: { label: string; children: Re
     return () => observer.disconnect();
   }, []);
   const min = Math.min(96, natural);
-  const height = Math.max(min, Math.min(requested ?? 420, natural));
+  const height = fit && requested == null ? natural : Math.max(min, Math.min(requested ?? 420, natural));
   const resize = (value: number) => setRequested(Math.max(min, Math.min(natural, value)));
   return <>
-    <div ref={viewport} className="monitors-dock__body" style={{ height }}><div ref={content}>{children}</div></div>
+    {/* Fitting, it is as tall as its content, so no scrollbar flashes while a line opens and the height catches up a frame later. */}
+    <div ref={viewport} className="monitors-dock__body" style={{ height, overflowY: fit && requested == null ? 'hidden' : undefined }}><div ref={content}>{children}</div></div>
     <div className="monitors-dock__monitor-resize" role="separator" tabIndex={0} aria-label={`Resize ${label} monitor height`} aria-orientation="horizontal" aria-valuemin={min} aria-valuemax={natural} aria-valuenow={height} title="Drag to resize; double-click to fit content"
       onPointerDown={(e) => { drag.current = { y: e.clientY, height: viewport.current?.clientHeight ?? height }; e.currentTarget.setPointerCapture(e.pointerId); }}
       onPointerMove={(e) => {
@@ -527,10 +529,14 @@ function Utilization({ providers, usage: localUsage, now, onOpenModels }: Pick<M
         : windows.length === 0 ? 'No quota windows reported.' : null;
       const needsSignIn = problem?.kind === 'auth_expired' || problem?.kind === 'signed_out';
       const email = accountEmailOf(provider, accountEmails);
+      // Shorten the billing descriptor, not the account name after the dot.
+      const label = provider.auth === 'subscription' || provider.kind === 'claude-code'
+        ? provider.label.replace(/^([^·]*?)(?:\s+subscription|\s*\(subscription\))(?=\s*(?:·|$))/i, '$1 (sub)')
+        : provider.label;
       return <div key={provider.id} className="monitors-dock__provider" data-limits-problem={problem?.kind}>
         <div className="monitors-dock__provider-head">
-          <ProviderMark kind={providerMarkKind(provider)} tile />
-          <strong className="monitors-dock__provider-name" title={email ? `${provider.label} · ${email}` : undefined}>{provider.label}{email && <span className="monitors-dock__account" data-account-email> · {email}</span>}</strong>
+          <ProviderMark kind={providerMarkKind(provider)} inline label={label} />
+          <strong className="monitors-dock__provider-name" title={email ? `${label} · ${email}` : undefined}>{label}{email && <span className="monitors-dock__account" data-account-email> · {email}</span>}</strong>
         </div>
         {status && <p role={problem ? 'status' : undefined} style={problem ? { color: needsSignIn ? 'var(--danger)' : 'var(--warning)' } : undefined}>{needsSignIn ? signInStatus(problem!.kind) : status}</p>}
         {/* An expired or missing sign-in is fixed right here, with the same
@@ -542,7 +548,7 @@ function Utilization({ providers, usage: localUsage, now, onOpenModels }: Pick<M
           const meaning = showRemaining ? 'left' : 'used';
           return <div className="monitors-dock__quota" key={`${w.label}-${i}`}>
           <div className="monitors-dock__metric-row"><span>{w.label}</span><strong>{Number.isFinite(percent) ? `${Math.round(percent)}% ${meaning}` : 'Unavailable'}</strong></div>
-          {Number.isFinite(percent) && <div className="monitors-dock__bar" role="meter" aria-label={`${provider.label} ${w.label} ${meaning}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{ width: `${percent}%`, background: used >= 80 ? 'var(--danger)' : used > 60 ? 'var(--warning)' : 'var(--success)' }} /></div>}
+          {Number.isFinite(percent) && <div className="monitors-dock__bar" role="meter" aria-label={`${label} ${w.label} ${meaning}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{ width: `${percent}%`, background: used >= 80 ? 'var(--danger)' : used > 60 ? 'var(--warning)' : 'var(--success)' }} /></div>}
           <p className="monitors-dock__note">{w.resetAt ? w.resetAt <= now ? 'Reset due · awaiting refresh' : `Resets in ${resetPeriod(w.resetAt - now)} · ${new Date(w.resetAt).toLocaleString()}` : 'Reset time unavailable'}</p>
         </div>;
         })}
@@ -898,8 +904,6 @@ function Hardware({ providers }: { providers: ProviderConfig[] }) {
   const monitors = useMonitors();
   const { system, gpu } = useResourceSample();
   const rows = hardwareRows(monitors, system, gpu);
-  // Simulators run on this computer only: a connected computer's are not read.
-  const watched = useWatchedComputer();
   return <div className="monitors-dock__metrics monitors-dock__hardware">
     {rows.map((row) => <div className="monitors-dock__meter" key={row.label}>
       <div className="monitors-dock__meter-head"><strong>{row.label}</strong>{formatTemperature(row.temp) && <span className="monitors-dock__temp" data-temp-tone={temperatureTone(row.temp!)} style={{ color: TEMP_COLOR[temperatureTone(row.temp!)] }} aria-label={`${row.label} temperature ${formatTemperature(row.temp)}`} title="Sensor temperature"><ThermometerGlyph />{formatTemperature(row.temp)}</span>}</div>
@@ -907,7 +911,6 @@ function Hardware({ providers }: { providers: ProviderConfig[] }) {
         {row.value != null && <span style={{ width: `${Math.max(0, Math.min(100, row.value))}%`, background: row.color }} />}
       </div><span className="monitors-dock__reading">{row.text}</span>
     </div>)}
-    {!watched && <SimulatorRows />}
   </div>;
 }
 

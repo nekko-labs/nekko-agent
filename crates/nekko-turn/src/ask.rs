@@ -92,7 +92,12 @@ pub fn parse_ask_request(call_id: &str, input: &Value, now: u64) -> Result<Value
         }
         questions.push(Value::Object(entry));
     }
-    Ok(json!({ "callId": call_id, "questions": questions, "askedAt": now }))
+    let mut request = json!({ "callId": call_id, "questions": questions, "askedAt": now });
+    let reason = trimmed_str(input.get("photoReason"));
+    if !reason.is_empty() {
+        request["photoReason"] = json!(js::slice16(&reason, 240));
+    }
+    Ok(request)
 }
 
 /// `formatAskAnswers(request, answers)`: the answers as the model reads them back.

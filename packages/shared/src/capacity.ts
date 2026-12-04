@@ -17,11 +17,39 @@ export type KvCacheDtype = 'f16' | 'q8_0' | 'q4_0' | 'fp8';
 
 /**
  * The KV cache the built-in engine (llama.cpp) loads with unless told
- * otherwise; mirrors `ENGINE_KV_CACHE_DTYPE` in crates/nekko-engine/src/capacity.rs.
- * Half the memory of f16 and the same answers in our measurements (#3325).
+ * otherwise, on every backend but CUDA; mirrors `ENGINE_KV_CACHE_DTYPE` in
+ * crates/nekko-engine/src/capacity.rs. Half the memory of f16 and the same
+ * answers in our measurements (#3325, Metal). Read it through `engineKvDefault`.
  * Other runtimes set their cache server-wide and keep `DEFAULT_FIT_REQUEST`'s f16.
  */
 export const ENGINE_KV_CACHE_DTYPE: KvCacheDtype = 'q8_0';
+
+let engineBackend: string | undefined;
+
+/**
+ * Record the installed engine's backend (`EngineStatus.install.backend`), which
+ * its defaults follow. Set wherever the renderer reads the engine status.
+ */
+export function setEngineBackend(backend: string | undefined): void {
+  engineBackend = backend;
+}
+
+/**
+ * The KV cache the built-in engine loads with on `backend` unless told
+ * otherwise: f16 on CUDA, where q8_0 cost up to 7% of decode speed (#3825), else
+ * `ENGINE_KV_CACHE_DTYPE`. Mirrors `engine_kv_default_for` in capacity.rs.
+ */
+export function engineKvDefault(backend: string | undefined = engineBackend): KvCacheDtype {
+  return backend === 'cuda' ? 'f16' : ENGINE_KV_CACHE_DTYPE;
+}
+
+/**
+ * Whether the built-in engine attaches a stock model's DFlash2 drafter when a
+ * load names no draft: on CUDA only (`crates/nekko-engine/src/drafters.rs`).
+ */
+export function engineDraftsByDefault(backend: string | undefined = engineBackend): boolean {
+  return backend === 'cuda';
+}
 
 /** What we know about a model, normalized across runtimes. */
 export interface ModelFacts {

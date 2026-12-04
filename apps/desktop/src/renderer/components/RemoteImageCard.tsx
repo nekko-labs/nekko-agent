@@ -1,6 +1,6 @@
 import React from 'react';
 import { ChatImages, imageHost, PreviewImageAutoload, useNearViewport, useRemoteImage, type ChatImageItem } from '../remoteImages.js';
-import { PixelSkeleton } from './PixelSkeleton.js';
+import { HairlineSkeleton } from './HairlineSkeleton.js';
 
 /**
  * A photo loaded through the host (`image:fetch`). A document preview uses its
@@ -68,7 +68,8 @@ export function RemoteImageCard({ url, alt, items, index = 0, tile = false }: {
       </span>
     );
   } else {
-    body = <PixelSkeleton className={frame} label={`Loading ${label}`} />;
+    // Inset inside the card's own border, so the drawing frame reads as the picture arriving.
+    body = <span className={`flex p-3 ${frame}`}><HairlineSkeleton image className="flex-1" label={`Loading ${label}`} /></span>;
   }
 
   return (

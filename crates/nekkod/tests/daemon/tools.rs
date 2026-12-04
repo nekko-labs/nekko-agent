@@ -294,13 +294,10 @@ async fn a_daemon_turn_drives_its_sub_agent_and_answers_with_it() {
         "id": "s_turn_p", "title": "Named", "workspaceId": "w1", "messages": [], "createdAt": 1, "updatedAt": 1,
         "privacy": { "mode": "redact", "allow": ["a@b.io"] },
     });
-    let home = tempfile::tempdir().unwrap();
-    let home_path = home.path().canonicalize().unwrap();
-    let shared = home_path.join(".nekko/other-product");
-    std::fs::create_dir_all(&shared).unwrap();
-    let path = shared.join("child.txt");
-    let home_var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-    let rig = turn_rig_env("spawn", session, json!({}), &[(home_var, home_path.to_str())]);
+    // The sub-agent works in the parent chat's folder: ~/.nekko is outside it
+    // and would ask (crates/nekko-tools/tests/app_folder.rs covers that).
+    let rig = turn_rig("spawn", session);
+    let path = rig.workspace.join("child.txt");
     let model = scripted_model(vec![
         call_tool("c_spawn", "spawn_agent", json!({ "task": "count the files" })),
         call_tool("c_child_write", "write_file", json!({ "path": path, "content": "delegated shared write" })),
@@ -741,7 +738,14 @@ async fn orchestrate_uses_direct_tools_for_simple_turns_and_saves_actual_strateg
         if coord {
             strategy["subagentsDeferred"] = json!(true);
         }
-        assert_eq!(user["turnStrategy"], strategy);
+        let mut saved = user["turnStrategy"].clone();
+        let tools = saved.as_object_mut().unwrap().remove("toolCount").and_then(|n| n.as_u64()).unwrap();
+        assert!(tools > 0, "{saved}");
+        strategy["providerId"] = json!("p1");
+        strategy["effort"] = saved["effort"].clone();
+        assert!(saved["effort"].is_string(), "{saved}");
+        strategy["execution"] = json!("worktree");
+        assert_eq!(saved, strategy);
     }
 }
 

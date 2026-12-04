@@ -152,11 +152,25 @@ For loopback testing, generate design tokens with the website build, then start 
 - `/v1/billing/*`: **plans and billing on Stripe**. Present only with
   `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`, and every route but the webhook
   and the return page answers 404 unless the `billing` switch is on for the caller.
-  `GET /v1/billing/plans` (Bearer optional) -> `{plans: [{id, amount, currency, interval}]}`
-  (prices read from Stripe, cached an hour). `POST /v1/billing/checkout {plan: "pro"}`
-  -> `{url}` of a Stripe Checkout page (409 `already-subscribed` on a paid plan;
+  `GET /v1/billing/plans` (Bearer optional) -> `{plans: [{id, amount, currency, interval}], trialDays}`
+  (the monthly and, with `STRIPE_PRICE_PRO_YEARLY`, the yearly price, read from Stripe, cached an hour).
+  `POST /v1/billing/checkout {plan: "pro", interval?: "month"|"year", code?}`
+  -> `{url, trialDays, offer, codeStatus}`: a Stripe Checkout page with the trial (`NEKKO_BILLING_TRIAL_DAYS`,
+  none by default) and `allow_promotion_codes`, or the code from a discount link pre-applied as a Stripe
+  Promotion Code (`src/offers.ts`; its `trial_days` metadata lengthens the trial; an unknown, inactive,
+  expired or used-up code never blocks checkout, `codeStatus` says why). `GET /v1/offers/:code`
+  (Bearer optional) -> `{valid, kind, title, detail}` for a code Stripe or a referral says is valid, else 404 (409 `already-subscribed` on a paid plan;
   the first call makes the account's Stripe customer). `POST /v1/billing/portal` ->
   `{url}` of the Customer Portal (409 `no-billing-account` for a plan set by hand).
+  Referrals (same billing gate): `GET /v1/referrals/me` -> `{eligible, code, link, referred,
+  credited, creditedThisYear, capPerYear, creditCents, friendTrialDays}` (`{eligible: false}` on Free;
+  the code is made on first use); `PUT /v1/referrals/attribution {code}` -> `{result}`
+  (`attributed`, `already`, `self`, `unknown`). The webhook's `invoice.paid` (amount above zero) credits
+  the inviter's Stripe customer balance once per referred account, capped per year (`src/referrals.ts`).
+  Referrals are off until `NEKKO_REFERRALS_ENABLED=true`; their terms are `NEKKO_REFERRAL_TRIAL_DAYS`,
+  `NEKKO_REFERRAL_CREDIT_MONTHS` and `NEKKO_REFERRAL_CAP_PER_YEAR`, and the credit is that many months
+  of the monthly price (`STRIPE_PRICE_PRO`) as Stripe has it. No price, code or term is kept in the repo;
+  `scripts/stripe-setup.mjs --offers <private file>` creates the Stripe side.
   `GET /v1/billing/return?result=done|canceled|managed`: the page Stripe sends the
   browser back to. `POST /v1/billing/webhook`: Stripe's signed events (raw body,
   five-minute window); on `checkout.session.completed` and `customer.subscription.*`
@@ -387,7 +401,7 @@ fly secrets set STRIPE_SECRET_KEY='sk_…' STRIPE_WEBHOOK_SECRET='whsec_…' STR
 ```
 
 Then sign in to Nekko Cloud in the app with a team email, set billing to **Team**
-under Settings > Sync, and try a checkout with Stripe's test card. Set it to
+under Settings > Nekko Cloud, and try a checkout with Stripe's test card. Set it to
 **On** to launch; **Off** hides it again (subscriptions keep running).
 
 Account deletion deletes the Stripe customer first, which cancels the subscription;
@@ -485,8 +499,10 @@ when dispatched by hand (Actions > Deploy cloud > Run workflow, pick `api` or
 
 ## Memory
 
-The API runs on one small machine (`fly.toml`: `shared-cpu-1x`, 256 MB, about
-210 MB usable), so two things keep it inside that (issue #3342):
+The API runs on one small machine (`fly.toml`: `shared-cpu-1x`, 512 MB, about
+462 MB usable), so two things keep it inside that (issue #3342). It ran on
+256 MB (210 MB usable) until 2026-11-30, when it ran out of room twice in an
+hour and the whole VM stalled (issue #3765); don't go back below 512 MB.
 
 **The heap cap follows the machine.** The Dockerfile starts the API with
 `start.sh`, never `node` directly. At every start it reads `MemTotal` from
@@ -507,7 +523,7 @@ with no change here. To change the share, set an env var (an `[env]` line in
 **Big requests queue for memory** (`src/memory-gate.ts`). A request whose body
 is over 64 KB, and every sync pull page or single blob it sends back, first
 takes an estimate of its peak memory from a budget: the machine's memory less
-112 MB for the idle process (about 98 MB on the 256 MB machine), so it too
+112 MB for the idle process (about 350 MB on the 512 MB machine), so it too
 follows `fly scale memory`. The estimates are measured: a push body peaks at
 about 3 times its size, a page of stored blobs at about 7 times. When the
 budget is spent, requests wait in order (an upload's body stays in the socket
@@ -537,7 +553,7 @@ destroyed, not reused. The service listens as soon as migrations are applied;
 the purge and retry jobs run afterwards in the background.
 
 Every start logs both numbers, for example
-`memory: machine 210 MB, heap limit 104 MB (50%), request budget 98 MB`. If
+`memory: machine 462 MB, heap limit 231 MB (50%), request budget 350 MB`. If
 the heap limit is over 75% of the machine (the cap was lost, say a Dockerfile
 that runs `node` directly), it also logs a warning and sends the error alert.
 After a deploy or a `fly scale`, check that line in `fly logs`.
@@ -550,11 +566,34 @@ dist/dev/load-probe.js --measure` prints peak RSS for one pull page and push
 latency at 50 and 200 objects (PGlite has no network round trip, so latencies
 understate Neon's).
 
+## Liveness
+
+The machine never stops on its own (`fly.toml`: `auto_stop_machines = "off"`,
+`min_machines_running = 1`): the machine sweeps run on timers in this process.
+
+Fly's health check (`GET /healthz` every 30s) only takes a failing machine out
+of routing. It never restarts it, and the restart policy (`on-failure`) fires
+only when the process exits. On 2026-11-30 the process wedged near its heap cap:
+pulls slowed from 2s to 5s, then nothing answered, the check went critical, and
+every request got a 503 from Fly's proxy until the machine was restarted by hand.
+
+So `src/watchdog.ts` runs a worker thread that asks `/healthz` on
+`127.0.0.1` every 15s (10s timeout), starting 60s after boot. After 4 misses in
+a row it writes `watchdog: /healthz failed 4 times in a row; killing the
+process so Fly restarts it` to stderr and kills the process with SIGKILL; the
+restart policy starts it again. A wedge costs about a minute and a half instead
+of an outage. The worker has its own event loop, so a blocked main thread can't
+stop it. `NEKKO_WATCHDOG=0` turns it off. `/healthz` isn't logged, so neither
+probe fills the request log.
+
+To look for a watchdog restart: `fly logs -a nekko-agent-api | grep watchdog`,
+and `fly machine status <id> -d` lists the exit in its events.
+
 ## Cost
 
 Fly has no spending cap or billing alert; usage past the credits is billed to
-the card. So `fly.toml` holds the ceiling instead: one `shared-cpu-1x` 256 MB
-machine, auto-stopped when idle, no autoscaler, no volume, and the shared IPv4
+the card. So `fly.toml` holds the ceiling instead: one `shared-cpu-1x` 512 MB
+machine, never auto-stopped (README "Liveness"), no autoscaler, no volume, and the shared IPv4
 (do not `fly ips allocate-v4`, a dedicated one is $2/month). Always on, that is
-about $2/month plus bandwidth. For a hard $100 stop, put Fly on a card with a
+about $3.20/month plus bandwidth. For a hard $100 stop, put Fly on a card with a
 $100 monthly limit.

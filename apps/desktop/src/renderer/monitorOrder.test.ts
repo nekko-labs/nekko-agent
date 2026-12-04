@@ -9,45 +9,47 @@ describe('monitor order', () => {
       expect(normalizeMonitorOrder(raw)).toEqual(defaults);
     }
     expect(normalizeMonitorOrder(['hardware', 'alien', 'hardware', null, 'budget']))
-      .toEqual(['hardware', 'budget', 'localModels', 'utilization', 'automations']);
+      .toEqual(['hardware', 'budget', 'running', 'utilization']);
     expect(sanitizeMonitorsDock({}).monitorOrder).toEqual(defaults);
-    // The retired Vitals and Insights panels drop out of a saved order; Hardware leads by default.
-    expect(normalizeMonitorOrder(['vitals', 'insights', 'budget'])).toEqual(['budget', 'hardware', 'localModels', 'utilization', 'automations']);
-    expect(defaults[0]).toBe('hardware');
-    expect(defaults[1]).toBe('localModels');
-    // A dock saved before Local models existed keeps its order; the new monitor joins at the end, switched on.
+    // The retired Vitals and Insights panels drop out of a saved order; Running leads by default.
+    expect(normalizeMonitorOrder(['vitals', 'insights', 'budget'])).toEqual(['budget', 'running', 'hardware', 'utilization']);
+    expect(defaults).toEqual(['running', 'hardware', 'utilization', 'budget']);
+    // Local models and Automations become Running, in the first one's place, once.
+    expect(normalizeMonitorOrder(['budget', 'hardware', 'localModels', 'utilization', 'automations']))
+      .toEqual(['budget', 'hardware', 'running', 'utilization']);
+    // A dock saved before Running existed: on, because a monitor it replaced was.
     const legacy = sanitizeMonitorsDock({ monitorOrder: ['budget', 'hardware', 'utilization', 'automations'], monitors: { hardware: true, utilization: true, budget: true, automations: true } });
-    expect(legacy.monitorOrder).toEqual(['budget', 'hardware', 'utilization', 'automations', 'localModels']);
-    expect(legacy.monitors.localModels).toBe(true);
-    expect(legacy.minimized.localModels).toBe(false);
+    expect(legacy.monitorOrder).toEqual(['budget', 'hardware', 'utilization', 'running']);
+    expect(legacy.monitors.running).toBe(true);
+    expect(legacy.minimized.running).toBe(false);
   });
 
   it('moves in either direction, keeps all panels, and does not mutate input', () => {
     const original = [...defaults];
-    expect(reorderMonitor(original, 'automations', 'utilization'))
-      .toEqual(['hardware', 'localModels', 'automations', 'utilization', 'budget']);
-    expect(reorderMonitor(original, 'hardware', 'automations'))
-      .toEqual(['localModels', 'utilization', 'budget', 'automations', 'hardware']);
+    expect(reorderMonitor(original, 'running', 'utilization'))
+      .toEqual(['hardware', 'utilization', 'running', 'budget']);
+    expect(reorderMonitor(original, 'budget', 'running'))
+      .toEqual(['budget', 'running', 'hardware', 'utilization']);
     expect(reorderMonitor(original, 'budget', 'budget')).toEqual(original);
     expect(original).toEqual(defaults);
-    expect(new Set(reorderMonitor(['hardware', 'hardware'], 'hardware', 'automations')).size).toBe(defaults.length);
+    expect(new Set(reorderMonitor(['hardware', 'hardware'], 'hardware', 'running')).size).toBe(defaults.length);
   });
 
   it('places a dropped panel before or after the landing zone anchor', () => {
     const original = [...defaults];
-    expect(placeMonitor(original, 'automations', 'budget', 'before'))
-      .toEqual(['hardware', 'localModels', 'utilization', 'automations', 'budget']);
-    expect(placeMonitor(original, 'utilization', 'automations', 'after'))
-      .toEqual(['hardware', 'localModels', 'budget', 'automations', 'utilization']);
-    expect(placeMonitor(original, 'automations', 'hardware', 'before'))
-      .toEqual(['automations', 'hardware', 'localModels', 'utilization', 'budget']);
+    expect(placeMonitor(original, 'running', 'budget', 'before'))
+      .toEqual(['hardware', 'utilization', 'running', 'budget']);
+    expect(placeMonitor(original, 'hardware', 'budget', 'after'))
+      .toEqual(['running', 'utilization', 'budget', 'hardware']);
+    expect(placeMonitor(original, 'budget', 'running', 'before'))
+      .toEqual(['budget', 'running', 'hardware', 'utilization']);
     expect(placeMonitor(original, 'budget', 'budget', 'after')).toEqual(original);
     expect(original).toEqual(defaults);
   });
 
   it('round-trips order through both persistence paths, preserving visibility and minimization', () => {
     const dock = sanitizeMonitorsDock({ side: 'left', monitorOrder: ['hardware', 'budget'], panels: { hardware: false, budget: true }, minimized: { budget: true, utilization: true } });
-    const state = { ...DEFAULT_WALL_STATE, dock: { ...dock, monitorOrder: reorderMonitor(dock.monitorOrder, 'automations', 'hardware') } };
+    const state = { ...DEFAULT_WALL_STATE, dock: { ...dock, monitorOrder: reorderMonitor(dock.monitorOrder, 'running', 'hardware') } };
     let saved = '';
     const storage = { getItem: () => saved, setItem: (_key: string, value: string) => { saved = value; } };
     saveWallState(storage, state);

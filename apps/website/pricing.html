@@ -21,6 +21,9 @@
       .pr-hero h1 { font-size: clamp(28px, 4.5vw, 48px); font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; margin: 0 0 12px; color: var(--ink); }
       .pr-hero p { font-size: 16px; color: var(--muted); margin: 0 auto; max-width: 520px; }
       .pr-banner { display: inline-block; margin-top: 20px; font-size: 13px; color: #1f6680; padding: 6px 16px; border-radius: 99px; background: rgba(31, 102, 128, 0.1); }
+      .pr-offer { display: block; width: fit-content; margin: 16px auto 0; font-size: 14px; color: var(--ink); padding: 8px 16px; border-radius: 12px; background: rgba(169, 101, 156, 0.12); }
+      .pr-offer[hidden] { display: none; }
+      .pr-forget { margin-left: 8px; border: 0; background: none; font: 13px var(--sans); color: var(--muted); text-decoration: underline; cursor: pointer; }
       :root[data-theme='dark'] .pr-banner { color: #6bb8d4; background: rgba(107, 184, 212, 0.12); }
 
       /* ---- Tier cards ---- */
@@ -131,6 +134,8 @@
       /* ---- stripe note ---- */
       .pr-note { margin-top: 32px; text-align: center; }
     </style>
+    <link rel="stylesheet" href="/website-language.css">
+    <script src="/website-language.js"></script>
   </head>
   <body>
     <header class="nav">
@@ -148,6 +153,7 @@
         <div class="pr-hero">
           <h1>Free on your computer.<br>Pro everywhere else.</h1>
           <p>Nekko Agent is free and open source. Nekko Cloud brings your way of working to every device.</p>
+          <div class="pr-offer" data-offer hidden></div>
           <div class="pr-banner" data-not-yet>Nekko Cloud plans aren't on sale yet. During the beta, Nekko Agent is free.</div>
         </div>
 
@@ -202,8 +208,8 @@
                   <div class="pr-table-head"><span></span><span>Free</span><span class="pr-col-hl">Pro</span><span>Enterprise</span></div>
                   <div class="pr-table-group"><span>On your computer</span><span></span><span class="pr-col-hl"></span><span></span></div>
                   <div class="pr-table-row"><span>Desktop app, Local Web UI and Docker</span><span><svg width="13" height="13" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.3l2.3 2.3 4.7-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="pr-col-hl"><svg width="13" height="13" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.3l2.3 2.3 4.7-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span><svg width="13" height="13" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.3l2.3 2.3 4.7-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
-                  <div class="pr-table-row"><span>Chats on every device, end-to-end encrypted</span><span class="pr-no">–</span><span class="pr-col-hl"><svg width="13" height="13" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.3l2.3 2.3 4.7-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span><svg width="13" height="13" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.3l2.3 2.3 4.7-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
-                  <div class="pr-table-row"><span>Encrypted storage</span><span class="pr-no">–</span><span class="pr-col-hl pr-val">5 GB</span><span class="pr-val">20 GB</span></div>
+                  <div class="pr-table-row"><span>Chats on every device</span><span class="pr-no">–</span><span class="pr-col-hl"><svg width="13" height="13" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.3l2.3 2.3 4.7-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span><svg width="13" height="13" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.3l2.3 2.3 4.7-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
+                  <div class="pr-table-row"><span>Cloud storage</span><span class="pr-no">–</span><span class="pr-col-hl pr-val">5 GB</span><span class="pr-val">20 GB</span></div>
                 </div>
               </div>
             </div>
@@ -253,8 +259,9 @@
       <a href="/status">Status</a>
       <a href="/privacy">Privacy</a>
     </footer>
-    <script src="pricing.js?v=2"></script>
+    <script src="/offers.js?v=1"></script>
+    <script src="pricing.js?v=3"></script>
     <script src="/analytics-config.js?v=1" defer></script>
-    <script src="/analytics.js?v=4" defer></script>
+    <script src="/analytics.js?v=5" defer></script>
   </body>
 </html>

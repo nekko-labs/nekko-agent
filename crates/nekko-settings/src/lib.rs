@@ -389,10 +389,44 @@ impl SettingsStore {
 
     /// `saveSettings(patch)`: the new settings, or what it would throw.
     pub fn update(&self, patch: &Value) -> Result<Value, String> {
+        self.update_checked(patch, None)
+    }
+
+    /// The prompt editor can reject a stale replacement after another window or sync added entries.
+    pub fn update_checked(&self, patch: &Value, expected_prompts: Option<&Vec<Value>>) -> Result<Value, String> {
         let mut cache = self.lock();
         let current = self.current(&mut cache);
+        if let Some(expected) = expected_prompts {
+            let matches = match current.get("prompts") {
+                None => expected.is_empty(),
+                Some(Value::Array(existing)) => existing == expected,
+                _ => false,
+            };
+            if !matches {
+                return Err("Saved prompts changed. Try saving again.".into());
+            }
+        }
         let next = merge(current.as_object().unwrap_or(&Map::new()), patch)?;
         self.commit(&mut cache, next)
+    }
+
+    /// Update just the saved prompt list under the settings lock. A refusal or
+    /// identical list leaves the file alone.
+    pub fn edit_prompts(&self, f: impl FnOnce(&mut Vec<Value>) -> bool) -> Result<bool, String> {
+        let mut cache = self.lock();
+        let current = self.current(&mut cache);
+        let mut prompts = match current.get("prompts") {
+            None => Vec::new(),
+            Some(Value::Array(list)) => list.clone(),
+            Some(_) => return Ok(false),
+        };
+        if !f(&mut prompts) {
+            return Ok(false);
+        }
+        let mut next = current.as_object().cloned().unwrap_or_default();
+        next.insert("prompts".into(), Value::Array(prompts));
+        self.commit(&mut cache, next)?;
+        Ok(true)
     }
 
     /// `resetSettings()`. The vault's secrets go too.

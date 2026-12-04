@@ -2,7 +2,7 @@
 
 use crate::locate::{ClaudeBin, command};
 use serde_json::{Value, json};
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -15,7 +15,26 @@ use tokio::sync::mpsc;
 /// How many stderr lines are kept for an exit's error message.
 const STDERR_TAIL: usize = 40;
 
+/// How often to poll Claude Code for running task output.
+const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
+
 static REQUEST_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// A pending control request from the UI (stop_task or background_tasks),
+/// waiting to be sent to Claude Code on the next poll tick.
+#[derive(Debug)]
+pub enum PendingControl {
+    StopTask { tool_use_id: String },
+    BackgroundTask { tool_use_id: String },
+}
+
+/// An outstanding `get_task_output` poll: maps the request_id back to the
+/// task and tool_use_id so the response can be diffed and published.
+struct TaskPoll {
+    #[allow(dead_code)]
+    task_id: String,
+    tool_use_id: String,
+}
 
 /// Claude Code's permission mode for the chat. There is deliberately no
 /// `bypassPermissions`: every prompt Nekko does not auto-allow reaches the
@@ -151,6 +170,28 @@ pub fn control_error_line(request_id: &str, error: &str) -> Value {
     json!({ "type": "control_response", "response": { "subtype": "error", "request_id": request_id, "error": error } })
 }
 
+/// Callback type for background-task count and item changes.
+type BackgroundCallback = Box<dyn Fn(usize, usize, &[serde_json::Value]) + Send + Sync>;
+/// Told two ids about a shell task: (tool_use_id, chunk) or (tool_use_id, task_id).
+type TaskCallback = Box<dyn Fn(&str, &str) + Send + Sync>;
+
+/// What a `get_task_output` reply adds to what was already published: `output`
+/// is the last (at most 8 KiB) of `total` bytes the command wrote, and `seen`
+/// bytes went out before. `None` when nothing is new. When more is new than the
+/// window holds, the window is all that can be shown; a cut through a UTF-8
+/// character moves to the next character.
+pub fn new_output(output: &str, total: u64, seen: u64) -> Option<&str> {
+    let fresh = total.saturating_sub(seen);
+    if fresh == 0 || output.is_empty() {
+        return None;
+    }
+    let mut start = output.len().saturating_sub(usize::try_from(fresh).unwrap_or(usize::MAX));
+    while !output.is_char_boundary(start) {
+        start += 1;
+    }
+    Some(&output[start..]).filter(|chunk| !chunk.is_empty())
+}
+
 /// A running `claude -p` child.
 pub struct Session {
     child: Child,
@@ -161,14 +202,20 @@ pub struct Session {
     peeked: Option<String>,
     /// Background tasks Claude Code says are running (`background_tasks_changed`).
     background: usize,
-    /// What Claude Code calls each of them, for the chat to name.
-    background_names: Vec<String>,
+    /// Ordered task ids from the latest `background_tasks_changed` (non-agent, non-ambient).
+    task_order: Vec<String>,
+    /// Per-task state: kind, name, status, detail, duration_ms.
+    task_meta: HashMap<String, serde_json::Value>,
+    /// When the last progress-driven report fired (for 1-second throttle).
+    last_progress_at: Option<std::time::Instant>,
+    /// Bumped on every membership change so report() fires even when counts stay the same.
+    items_epoch: u64,
     /// The calls that started a background watcher ([`is_watcher`]), until they end.
     watchers: HashSet<String>,
-    /// The tasks and watchers last told to [`Session::on_background_change`].
-    reported: (usize, usize),
+    /// The tasks, watchers, and epoch last told to [`Session::on_background_change`].
+    reported: (usize, usize, u64),
     /// Told the new counts whenever they change ([`Session::on_background_change`]).
-    on_background: Option<Box<dyn Fn(usize, usize, &[String]) + Send + Sync>>,
+    on_background: Option<BackgroundCallback>,
     /// Whether this child has reported a `command_lifecycle` for a message.
     reports_commands: bool,
     stderr: Arc<Mutex<VecDeque<String>>>,
@@ -176,6 +223,29 @@ pub struct Session {
     pub claude_session_id: String,
     /// What it was launched with, so a change (model, mode) relaunches.
     pub spec: LaunchSpec,
+    /// When to send the next round of `get_task_output` polls (None = no tasks).
+    poll_next: Option<tokio::time::Instant>,
+    /// Outstanding `get_task_output` requests: request_id -> TaskPoll.
+    poll_pending: std::collections::HashMap<String, TaskPoll>,
+    /// How many bytes of each tool_use_id's output were already published
+    /// (`get_task_output`'s `total_bytes`), so a poll publishes only what is new
+    /// even after the 8 KiB window it returns has rolled.
+    poll_tails: std::collections::HashMap<String, u64>,
+    /// Outstanding stop_task / background_tasks requests, whose acknowledgements
+    /// are bookkeeping no turn needs to see.
+    control_pending: HashSet<String>,
+    /// Claude Code shell tasks a tool call started and that still run:
+    /// task_id to tool_use_id. Kept apart from `task_meta`, which
+    /// `background_tasks_changed` replaces whole and which never lists a
+    /// foreground command.
+    shell_tasks: HashMap<String, String>,
+    /// Called with (tool_use_id, chunk) when new task output arrives via polling.
+    task_output_cb: Option<TaskCallback>,
+    /// Called with (tool_use_id, task_id) when a `task_started` event arrives.
+    on_task_started: Option<TaskCallback>,
+    /// Pending stop_task / background_tasks requests from the UI.
+    /// Drained and sent on each poll tick.
+    pub pending_controls: Arc<Mutex<VecDeque<PendingControl>>>,
 }
 
 impl Session {
@@ -233,14 +303,25 @@ impl Session {
             lines,
             peeked: None,
             background: 0,
-            background_names: Vec::new(),
+            task_order: Vec::new(),
+            task_meta: HashMap::new(),
+            last_progress_at: None,
+            items_epoch: 0,
             watchers: HashSet::new(),
-            reported: (0, 0),
+            reported: (0, 0, 0),
             on_background: None,
             reports_commands: false,
             stderr,
             claude_session_id,
             spec,
+            poll_next: None,
+            poll_pending: std::collections::HashMap::new(),
+            poll_tails: std::collections::HashMap::new(),
+            control_pending: HashSet::new(),
+            shell_tasks: HashMap::new(),
+            task_output_cb: None,
+            on_task_started: None,
+            pending_controls: Arc::new(Mutex::new(VecDeque::new())),
         })
     }
 
@@ -279,12 +360,36 @@ impl Session {
     /// Hear the number of background tasks, and how many of them are watchers,
     /// each time either changes, and 0 when the child ends with some still
     /// counted (they end with it).
-    pub fn on_background_change(&mut self, f: impl Fn(usize, usize, &[String]) + Send + Sync + 'static) {
+    pub fn on_background_change(&mut self, f: impl Fn(usize, usize, &[serde_json::Value]) + Send + Sync + 'static) {
         self.on_background = Some(Box::new(f));
     }
 
     fn note(&mut self, line: &str) {
-        const NOTED: [&str; 4] = ["background_tasks_changed", "task_notification", "run_in_background", "\"Monitor\""];
+        const NOTED: &[&str] = &[
+            "background_tasks_changed",
+            "task_notification",
+            "task_started",
+            "task_progress",
+            "task_updated",
+            "run_in_background",
+            "\"Monitor\"",
+        ];
+        // A foreground command can end with only its tool_result: stop polling it.
+        if !self.shell_tasks.is_empty()
+            && line.contains("\"tool_result\"")
+            && let Ok(v) = serde_json::from_str::<Value>(line)
+        {
+            let blocks = v.pointer("/message/content").and_then(Value::as_array);
+            let done: Vec<String> = blocks
+                .into_iter()
+                .flatten()
+                .filter(|b| b["type"] == "tool_result")
+                .filter_map(|b| b["tool_use_id"].as_str().map(str::to_string))
+                .collect();
+            for uid in done {
+                self.end_shell_task(&uid);
+            }
+        }
         if !NOTED.iter().any(|word| line.contains(word)) {
             return;
         }
@@ -292,15 +397,99 @@ impl Session {
         match v.get("subtype").and_then(Value::as_str) {
             Some("background_tasks_changed") => {
                 let tasks = v.get("tasks").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
-                // Sub-agents are named by their own chats.
-                let named = tasks.iter().filter(|t| !t["task_type"].as_str().is_some_and(|k| k.contains("agent")));
-                self.background_names =
-                    named.filter_map(|t| t.get("description")?.as_str().map(str::to_string)).collect();
+                // Keep state for tasks already tracked; build fresh meta for new ones.
+                let mut new_meta: HashMap<String, Value> = HashMap::new();
+                let mut new_order: Vec<String> = Vec::new();
+                for t in tasks
+                    .iter()
+                    .filter(|t| t["ambient"].as_bool() != Some(true))
+                    .filter(|t| !t["task_type"].as_str().is_some_and(|k| k.contains("agent")))
+                {
+                    let id = t["task_id"].as_str().unwrap_or("").to_string();
+                    let existing = self.task_meta.get(&id);
+                    let status = existing.and_then(|e| e["status"].as_str()).unwrap_or("running");
+                    let mut item = json!({
+                        "id": &id,
+                        "kind": background_kind(t),
+                        "name": t["description"].as_str().unwrap_or("Working"),
+                        "status": status,
+                    });
+                    if let Some(d) = existing.and_then(|e| e["detail"].as_str()) {
+                        item["detail"] = json!(d);
+                    }
+                    if let Some(dur) = existing.and_then(|e| e["duration_ms"].as_u64()) {
+                        item["duration_ms"] = json!(dur);
+                    }
+                    new_order.push(id.clone());
+                    new_meta.insert(id, item);
+                }
+                self.task_order = new_order;
+                self.task_meta = new_meta;
+                self.items_epoch += 1;
                 self.set_background(tasks.len());
             }
+            Some("task_started") => {
+                let task_id = v["task_id"].as_str().unwrap_or("").to_string();
+                if let Some(meta) = self.task_meta.get_mut(&task_id) {
+                    meta["status"] = json!("running");
+                    self.items_epoch += 1;
+                    self.report();
+                }
+                // A shell or Monitor task a tool call started: poll its output.
+                // A sub-agent's task (subagent_type) has none to read.
+                if let Some(tool_use_id) = v.get("tool_use_id").and_then(Value::as_str)
+                    && v.get("subagent_type").is_none()
+                    && !task_id.is_empty()
+                {
+                    self.shell_tasks.insert(task_id.clone(), tool_use_id.to_string());
+                    if let Some(cb) = &self.on_task_started {
+                        cb(tool_use_id, &task_id);
+                    }
+                    if self.poll_next.is_none() {
+                        self.poll_next = Some(tokio::time::Instant::now() + POLL_INTERVAL);
+                    }
+                }
+            }
+            Some("task_progress") => {
+                let task_id = v["task_id"].as_str().unwrap_or("").to_string();
+                if let Some(meta) = self.task_meta.get_mut(&task_id) {
+                    apply_task_progress(meta, &v);
+                    // Throttle progress reports to about once per second.
+                    let throttled = self
+                        .last_progress_at
+                        .map(|t| t.elapsed() < std::time::Duration::from_millis(1000))
+                        .unwrap_or(false);
+                    if !throttled {
+                        self.items_epoch += 1;
+                        self.last_progress_at = Some(std::time::Instant::now());
+                        self.report();
+                    }
+                }
+            }
+            Some("task_updated") => {
+                let task_id = v["task_id"].as_str().unwrap_or("").to_string();
+                if let Some(meta) = self.task_meta.get_mut(&task_id) {
+                    apply_task_updated(meta, &v);
+                    self.items_epoch += 1;
+                    self.report();
+                }
+            }
             Some("task_notification") => {
-                if let Some(id) = v.get("tool_use_id").and_then(Value::as_str) {
-                    self.watchers.remove(id);
+                // The task ended: stop polling it.
+                let task_id = v["task_id"].as_str().unwrap_or("").to_string();
+                if let Some(uid) = self.shell_tasks.get(&task_id).cloned() {
+                    self.watchers.remove(&uid);
+                    self.end_shell_task(&uid);
+                }
+                // If the event carries tool_use_id directly, also clean up watchers.
+                if let Some(uid) = v.get("tool_use_id").and_then(Value::as_str) {
+                    self.watchers.remove(uid);
+                }
+                // Update the task's final status from the notification.
+                let notif_status = v["status"].as_str().unwrap_or("completed");
+                if let Some(meta) = self.task_meta.get_mut(&task_id) {
+                    meta["status"] = json!(notif_status);
+                    self.items_epoch += 1;
                 }
                 self.report();
             }
@@ -324,20 +513,28 @@ impl Session {
         }
         self.background = n;
         if n == 0 {
-            self.background_names.clear();
+            self.task_meta.clear();
+            self.task_order.clear();
         }
         self.report();
     }
 
     /// Say the counts if they changed. A watcher counts once its task runs.
     fn report(&mut self) {
-        let now = (self.background, self.watchers.len().min(self.background));
-        if now != self.reported {
-            self.reported = now;
-            if let Some(f) = &self.on_background {
-                f(now.0, now.1, &self.background_names);
-            }
+        let now = (self.background, self.watchers.len().min(self.background), self.items_epoch);
+        if now == self.reported {
+            return;
         }
+        self.reported = now;
+        let items: Vec<Value> = self.task_order.iter().filter_map(|id| self.task_meta.get(id)).cloned().collect();
+        if let Some(f) = &self.on_background {
+            f(now.0, now.1, &items);
+        }
+    }
+
+    /// The spawned process's id (on Windows the `cmd` shim), while it runs.
+    pub fn pid(&self) -> Option<u32> {
+        self.pid
     }
 
     /// Whether the child is still running.
@@ -353,6 +550,148 @@ impl Session {
             kill_tree(pid);
         }
         let _ = self.child.start_kill();
+    }
+
+    /// The `task_id` Claude Code assigned to the shell task started by the
+    /// tool call with `tool_use_id`, if that task is still running.
+    pub fn task_id_for_call(&self, tool_use_id: &str) -> Option<&str> {
+        self.shell_tasks.iter().find(|(_, uid)| uid.as_str() == tool_use_id).map(|(task_id, _)| task_id.as_str())
+    }
+
+    /// Forget a shell task's polling state (it ended, or its call has its
+    /// result), and stop the poll timer once none is left.
+    fn end_shell_task(&mut self, tool_use_id: &str) {
+        self.shell_tasks.retain(|_, uid| uid != tool_use_id);
+        self.poll_tails.remove(tool_use_id);
+        self.poll_pending.retain(|_, p| p.tool_use_id != tool_use_id);
+        if self.shell_tasks.is_empty() {
+            self.poll_next = None;
+        }
+    }
+
+    /// Register a callback for live Claude Code task output chunks.
+    /// Called with (tool_use_id, chunk) for each new output segment from polling.
+    pub fn on_task_output(&mut self, f: impl Fn(&str, &str) + Send + Sync + 'static) {
+        self.task_output_cb = Some(Box::new(f));
+    }
+
+    /// Register a callback for `task_started` events from Claude Code.
+    /// Called with (tool_use_id, task_id) so the daemon can publish the event.
+    pub fn on_task_started_event(&mut self, f: impl Fn(&str, &str) + Send + Sync + 'static) {
+        self.on_task_started = Some(Box::new(f));
+    }
+
+    /// If `line` is a control_response to a `get_task_output` poll, diff the
+    /// output, call the callback with any new bytes, and return true so recv()
+    /// can skip the line (the turn loop never sees poll responses).
+    fn handle_poll_response(&mut self, line: &str) -> bool {
+        let Ok(v) = serde_json::from_str::<Value>(line) else { return false };
+        if v.get("type").and_then(Value::as_str) != Some("control_response") {
+            return false;
+        }
+        let Some(resp) = v.get("response") else { return false };
+        let Some(req_id) = resp.get("request_id").and_then(Value::as_str) else { return false };
+        if self.control_pending.remove(req_id) {
+            return true;
+        }
+        let Some(poll) = self.poll_pending.remove(req_id) else { return false };
+        // Claude Code puts the payload under `response.response`:
+        // `{ output, total_bytes, truncated }` (an error reply has none).
+        let payload = resp.get("response").unwrap_or(&Value::Null);
+        let output = payload.get("output").and_then(Value::as_str).unwrap_or_default();
+        let total = payload.get("total_bytes").and_then(Value::as_u64).unwrap_or(output.len() as u64);
+        let seen = self.poll_tails.get(&poll.tool_use_id).copied().unwrap_or(0);
+        if let Some(chunk) = new_output(output, total, seen)
+            && let Some(cb) = &self.task_output_cb
+        {
+            cb(&poll.tool_use_id, chunk);
+        }
+        self.poll_tails.insert(poll.tool_use_id, total.max(seen));
+        true
+    }
+
+    /// Send `line` to Claude Code's stdin.
+    async fn send_line(&mut self, line: Value) -> io::Result<()> {
+        let stdin = self.stdin.as_mut().ok_or_else(|| io::Error::new(io::ErrorKind::BrokenPipe, "stdin closed"))?;
+        let mut bytes = serde_json::to_vec(&line).map_err(io::Error::other)?;
+        bytes.push(b'\n');
+        stdin.write_all(&bytes).await?;
+        stdin.flush().await
+    }
+
+    /// Send `get_task_output` for each running task with no outstanding poll,
+    /// and drain any pending stop_task / background_tasks controls from the UI.
+    async fn try_send_task_polls(&mut self) {
+        let controls: Vec<PendingControl> = {
+            let mut q = self.pending_controls.lock().unwrap_or_else(|e| e.into_inner());
+            q.drain(..).collect()
+        };
+        for ctrl in controls {
+            let req_id = format!("ctrl-{}", REQUEST_SEQ.fetch_add(1, Ordering::Relaxed) + 1);
+            let line = match &ctrl {
+                PendingControl::StopTask { tool_use_id } => {
+                    self.task_id_for_call(tool_use_id).map(|task_id| Self::stop_task_line(task_id, &req_id))
+                }
+                PendingControl::BackgroundTask { tool_use_id } => {
+                    Some(Self::background_tasks_line(&req_id, Some(tool_use_id)))
+                }
+            };
+            if let Some(line) = line
+                && self.send_line(line).await.is_ok()
+            {
+                self.control_pending.insert(req_id);
+            }
+        }
+        let outstanding: std::collections::HashSet<&str> =
+            self.poll_pending.values().map(|p| p.tool_use_id.as_str()).collect();
+        // Every running shell task with no poll outstanding.
+        let tasks_to_poll: Vec<(String, String)> = self
+            .shell_tasks
+            .iter()
+            .filter(|(_, uid)| !outstanding.contains(uid.as_str()))
+            .map(|(task_id, uid)| (uid.clone(), task_id.clone()))
+            .collect();
+        for (tool_use_id, task_id) in tasks_to_poll {
+            let req_id = format!("poll-{}", REQUEST_SEQ.fetch_add(1, Ordering::Relaxed) + 1);
+            let line = Self::get_task_output_line(&task_id, &req_id);
+            if self.send_line(line).await.is_err() {
+                break;
+            }
+            self.poll_pending.insert(req_id, TaskPoll { task_id, tool_use_id });
+        }
+        self.poll_next = Some(tokio::time::Instant::now() + POLL_INTERVAL);
+    }
+
+    /// A `get_task_output` control-request line, ready to send to Claude Code.
+    pub fn get_task_output_line(task_id: &str, request_id: &str) -> Value {
+        json!({
+            "type": "control_request",
+            "request_id": request_id,
+            "request": { "subtype": "get_task_output", "task_id": task_id }
+        })
+    }
+
+    /// A `stop_task` control-request line, ready to send to Claude Code.
+    pub fn stop_task_line(task_id: &str, request_id: &str) -> Value {
+        json!({
+            "type": "control_request",
+            "request_id": request_id,
+            "request": { "subtype": "stop_task", "task_id": task_id }
+        })
+    }
+
+    /// A `background_tasks` control-request line. With `tool_use_id`, targets
+    /// only that foreground shell call; without it (Ctrl+B semantics), all.
+    pub fn background_tasks_line(request_id: &str, tool_use_id: Option<&str>) -> Value {
+        let mut req = json!({ "subtype": "background_tasks" });
+        if let Some(id) = tool_use_id {
+            req["tool_use_id"] = json!(id);
+        }
+        json!({
+            "type": "control_request",
+            "request_id": request_id,
+            "request": req,
+        })
     }
 }
 
@@ -376,9 +715,32 @@ impl crate::turn::Transport for Session {
         if let Some(line) = self.peeked.take() {
             return Some(line);
         }
-        let line = self.lines.recv().await?;
-        self.note(&line);
-        Some(line)
+        loop {
+            // Fire pending polls when the interval expires.
+            let now = tokio::time::Instant::now();
+            if self.poll_next.is_some_and(|t| now >= t) {
+                self.try_send_task_polls().await;
+            }
+            let line = if self.poll_next.is_some() {
+                if let Some(next) = self.poll_next {
+                    tokio::select! {
+                        biased;
+                        line = self.lines.recv() => line,
+                        _ = tokio::time::sleep_until(next) => { continue; }
+                    }
+                } else {
+                    self.lines.recv().await
+                }
+            } else {
+                self.lines.recv().await
+            };
+            let line = line?;
+            self.note(&line);
+            if self.handle_poll_response(&line) {
+                continue;
+            }
+            return Some(line);
+        }
     }
 
     fn reports_commands(&self) -> bool {
@@ -426,6 +788,39 @@ pub fn is_passive(line: &str) -> bool {
         Some("command_lifecycle" | "rate_limit_event") => true,
         Some("system") => !matches!(v.get("subtype").and_then(Value::as_str), Some("init" | "task_notification")),
         _ => false,
+    }
+}
+
+/// Update task metadata when `task_progress` arrives.
+fn apply_task_progress(meta: &mut Value, v: &Value) {
+    if let Some(summary) = v["summary"].as_str() {
+        meta["detail"] = json!(summary);
+    } else if let Some(tool) = v["last_tool_name"].as_str() {
+        meta["detail"] = json!(tool);
+    }
+    if let Some(dur) = v.pointer("/usage/duration_ms").and_then(Value::as_u64) {
+        meta["duration_ms"] = json!(dur);
+    }
+}
+
+/// Update task metadata when `task_updated` arrives.
+fn apply_task_updated(meta: &mut Value, v: &Value) {
+    if let Some(status) = v.pointer("/patch/status").and_then(Value::as_str) {
+        meta["status"] = json!(status);
+    }
+    if let Some(error) = v.pointer("/patch/error").and_then(Value::as_str) {
+        meta["detail"] = json!(error);
+    }
+}
+
+/// The UI kind label for a background task item, derived from its `task_type`.
+fn background_kind(task: &Value) -> &'static str {
+    match task["task_type"].as_str().unwrap_or("") {
+        t if t.contains("agent") => "agent",
+        "local_bash" => "command",
+        t if t.contains("monitor") => "watch",
+        "local_workflow" => "workflow",
+        _ => "task",
     }
 }
 
@@ -478,6 +873,23 @@ fn kill_tree(pid: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn task_output_polls_publish_only_new_bytes_even_after_the_window_rolls() {
+        // First read, then growth inside the window.
+        assert_eq!(new_output("abc", 3, 0), Some("abc"));
+        assert_eq!(new_output("abcdef", 6, 3), Some("def"));
+        assert_eq!(new_output("abcdef", 6, 6), None);
+        // A rolled 8 KiB window: only the last `total - seen` bytes are new,
+        // not the whole window again.
+        let window = "x".repeat(8192 - 4) + "tail";
+        assert_eq!(new_output(&window, 20_000, 19_996), Some("tail"));
+        // More new output than the window holds: the window is all there is.
+        assert_eq!(new_output("window", 50_000, 10), Some("window"));
+        // A cut through a character moves to the next one.
+        assert_eq!(new_output("aé!", 4, 2), Some("!"));
+        assert_eq!(new_output("", 10, 0), None);
+    }
 
     fn spec(session: SessionStart) -> LaunchSpec {
         LaunchSpec {
@@ -582,6 +994,26 @@ mod tests {
     }
 
     #[test]
+    fn task_control_request_builders() {
+        let got = Session::get_task_output_line("tid-1", "r42");
+        assert_eq!(got["type"], "control_request");
+        assert_eq!(got["request_id"], "r42");
+        assert_eq!(got["request"]["subtype"], "get_task_output");
+        assert_eq!(got["request"]["task_id"], "tid-1");
+
+        let stop = Session::stop_task_line("tid-2", "r43");
+        assert_eq!(stop["request"]["subtype"], "stop_task");
+        assert_eq!(stop["request"]["task_id"], "tid-2");
+
+        let bg_all = Session::background_tasks_line("r44", None);
+        assert_eq!(bg_all["request"]["subtype"], "background_tasks");
+        assert!(bg_all["request"].get("tool_use_id").is_none() || bg_all["request"]["tool_use_id"].is_null());
+
+        let bg_one = Session::background_tasks_line("r45", Some("tu-abc"));
+        assert_eq!(bg_one["request"]["tool_use_id"], "tu-abc");
+    }
+
+    #[test]
     fn only_a_task_that_waits_on_something_is_a_watcher() {
         let shell = |command: &str| {
             json!({ "type": "tool_use", "id": "t", "name": "Bash",
@@ -625,5 +1057,33 @@ mod tests {
         ] {
             assert!(!is_passive(line), "{line}");
         }
+    }
+
+    #[test]
+    fn task_progress_updates_detail_and_duration() {
+        let mut meta = json!({ "id": "b1", "kind": "command", "name": "Run tests", "status": "running" });
+        let with_summary = json!({ "task_id": "b1", "summary": "Running 42 tests", "usage": { "duration_ms": 5000 } });
+        apply_task_progress(&mut meta, &with_summary);
+        assert_eq!(meta["detail"], "Running 42 tests");
+        assert_eq!(meta["duration_ms"], 5000);
+
+        let with_tool = json!({ "task_id": "b1", "last_tool_name": "Bash", "usage": { "duration_ms": 7000 } });
+        let mut meta2 = json!({ "id": "b2", "kind": "command", "name": "Run tests", "status": "running" });
+        apply_task_progress(&mut meta2, &with_tool);
+        assert_eq!(meta2["detail"], "Bash");
+        assert_eq!(meta2["duration_ms"], 7000);
+    }
+
+    #[test]
+    fn task_updated_sets_status_and_error() {
+        let mut meta = json!({ "id": "b1", "kind": "command", "name": "Run tests", "status": "running" });
+        let completed = json!({ "patch": { "status": "completed" } });
+        apply_task_updated(&mut meta, &completed);
+        assert_eq!(meta["status"], "completed");
+
+        let failed = json!({ "patch": { "status": "failed", "error": "exit code 1" } });
+        apply_task_updated(&mut meta, &failed);
+        assert_eq!(meta["status"], "failed");
+        assert_eq!(meta["detail"], "exit code 1");
     }
 }

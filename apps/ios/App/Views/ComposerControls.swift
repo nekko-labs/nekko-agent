@@ -12,43 +12,79 @@ struct ComposerGlyph: View {
     }
 }
 
-/// Chat or Image as two icons at the composer's top right (#2448). The one on shows in the
-/// theme's accent on a raised pill that slides between them; the other rests in soft ink.
-struct ChatKindToggle: View {
-    @Binding var image: Bool
+/// What a new chat is: the desktop's create menu rows (CreateMenu.tsx). A video chat is a chat whose
+/// `chatType` is `video`; a photo chat is an image chat.
+enum NewChatKind: String, Equatable {
+    case agent, photo, video
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .agent: "Agent"
+        case .photo: "Photo"
+        case .video: "Video"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .agent: "bubble.left"
+        case .photo: "photo"
+        case .video: "video"
+        }
+    }
+}
+
+/// The desktop composer's panel: a continuous radius-18 rounded rectangle with a soft diffuse shadow
+/// instead of a hard edge. `.glass` is the new chat's clean start (translucent over a blur); `.solid`
+/// is the box inside a chat. Reduce Transparency makes the glass solid.
+struct ComposerPanel: ViewModifier {
+    enum Style { case glass, solid }
+    var style: Style
     @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Namespace private var pill
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
-    var body: some View {
-        HStack(spacing: 0) {
-            segment(false, glyph: "chat", label: "Chat", id: "newChat.kind.chat")
-            segment(true, glyph: "photo", label: "Image", id: "newChat.kind.image")
-        }
-        .padding(2)
-        .background(palette.surface2, in: Capsule())
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: image)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Chat kind")
-        .accessibilityIdentifier("newChat.kind")
-    }
+    static let radius: CGFloat = 18
 
-    private func segment(_ value: Bool, glyph: String, label: LocalizedStringKey, id: String) -> some View {
-        let on = image == value
-        return Button { image = value } label: {
-            ComposerGlyph(name: glyph, size: 16)
-                .foregroundStyle(on ? palette.accent : palette.inkSoft)
-                .frame(width: 44, height: 30)
-                .background {
-                    if on { Capsule().fill(palette.surface).matchedGeometryEffect(id: "pill", in: pill) }
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
+        let dark = scheme == .dark
+        let glass = style == .glass && !reduceTransparency
+        // The desktop's two layers: a wide soft one (the accent's glow for the clean start, ink in a
+        // chat), then a tight one that grounds the edge. SwiftUI has no negative spread, so the wide
+        // layer is a little fainter than the desktop's.
+        let wide: Color = style == .glass
+            ? palette.accent.opacity(dark ? 0.32 : 0.26)
+            : Color.black.opacity(dark ? 0.5 : 0.10)
+        let tight: Color = Color.black.opacity(style == .glass ? (dark ? 0.30 : 0.10) : (dark ? 0.30 : 0.05))
+        content.background {
+            ZStack {
+                // Only the panel casts the shadow (never the text and buttons on it), and it is cut away
+                // under the panel so the glass shows what is behind it, not its own shadow.
+                shape.fill(Color.black)
+                    .shadow(color: wide, radius: style == .glass ? 25 : 8, y: style == .glass ? 18 : 8)
+                    .shadow(color: tight, radius: 2, y: 2)
+                    .mask {
+                        ZStack {
+                            Rectangle().padding(-80)
+                            shape.blendMode(.destinationOut)
+                        }
+                        .compositingGroup()
+                    }
+                    .allowsHitTesting(false)
+                if glass {
+                    shape.fill(.ultraThinMaterial)
+                    shape.fill(palette.surface.opacity(dark ? 0.58 : 0.62))
+                } else {
+                    shape.fill(palette.surface)
                 }
-                .contentShape(Rectangle())
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text(label))
-        .accessibilityAddTraits(on ? .isSelected : [])
-        .accessibilityIdentifier(id)
     }
+}
+
+extension View {
+    func composerPanel(_ style: ComposerPanel.Style) -> some View { modifier(ComposerPanel(style: style)) }
 }
 
 /// The chat's folder after +, where the desktop composer has its folder picker. A phone can't

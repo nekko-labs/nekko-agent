@@ -4095,6 +4095,46 @@
         }
       }
     },
+    "Agent": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agente"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "エージェント"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agente"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "代理"
+          }
+        }
+      }
+    },
     "Agent on %@": {
       "localizations": {
         "de": {
@@ -7175,6 +7215,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "代码模式"
+          }
+        }
+      }
+    },
+    "Compacting context": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kontext wird komprimiert"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compactando el contexto"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compactage du contexte"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コンテキストを圧縮中"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compactando o contexto"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在压缩上下文"
+          }
+        }
+      }
+    },
+    "Compaction failed: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Komprimierung fehlgeschlagen: %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Falló la compactación: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Échec du compactage : %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "圧縮に失敗しました: %@"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Falha na compactação: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "压缩失败：%@"
           }
         }
       }
@@ -18159,46 +18279,6 @@
         }
       }
     },
-    "Keep your chats on every device, end-to-end encrypted. Nekko Labs can't read them.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Behalte deine Chats auf jedem Gerät, Ende-zu-Ende-verschlüsselt. Nekko Labs kann sie nicht lesen."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mantén tus chats en todos tus dispositivos, cifrados de extremo a extremo. Nekko Labs no puede leerlos."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gardez vos discussions sur tous vos appareils, chiffrées de bout en bout. Nekko Labs ne peut pas les lire."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "チャットをすべてのデバイスでエンドツーエンド暗号化したまま保持します。Nekko Labs は内容を読めません。"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mantenha seus chats em todos os dispositivos, com criptografia de ponta a ponta. A Nekko Labs não consegue lê-los."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "让你的聊天出现在每台设备上，并经过端到端加密。Nekko Labs 无法读取。"
-          }
-        }
-      }
-    },
     "Kept in this iPhone’s Keychain, on this device only.": {
       "localizations": {
         "de": {
@@ -24519,42 +24599,42 @@
         }
       }
     },
-    "On your computer: Settings → Sync → Devices → Approve, then type this code. It proves to each device that the other is yours; don't share it with anyone else.": {
+    "On your computer: Settings → Nekko Cloud → Devices → Approve, then type this code. It proves to each device that the other is yours; don't share it with anyone else.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Auf deinem Computer: Einstellungen → Sync → Geräte → Freigeben, dann diesen Code eingeben. Er beweist jedem Gerät, dass das andere dir gehört; teile ihn mit niemandem."
+            "value": "Auf deinem Computer: Einstellungen → Nekko Cloud → Geräte → Freigeben, dann diesen Code eingeben. Er beweist jedem Gerät, dass das andere dir gehört; teile ihn mit niemandem."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "En tu computadora: Ajustes → Sincronización → Dispositivos → Aprobar, y luego escribe este código. Demuestra a cada dispositivo que el otro es tuyo; no lo compartas con nadie más."
+            "value": "En tu computadora: Ajustes → Nekko Cloud → Dispositivos → Aprobar, y luego escribe este código. Demuestra a cada dispositivo que el otro es tuyo; no lo compartas con nadie más."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sur votre ordinateur : Paramètres → Synchronisation → Appareils → Approuver, puis saisissez ce code. Il prouve à chaque appareil que l’autre est le vôtre ; ne le partagez avec personne."
+            "value": "Sur votre ordinateur : Paramètres → Nekko Cloud → Appareils → Approuver, puis saisissez ce code. Il prouve à chaque appareil que l’autre est le vôtre ; ne le partagez avec personne."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "コンピュータで 設定 → 同期 → デバイス → 承認 を開き、このコードを入力してください。お互いのデバイスが自分のものであることを証明するコードです。ほかの人には教えないでください。"
+            "value": "コンピュータで 設定 → Nekko Cloud → デバイス → 承認 を開き、このコードを入力してください。お互いのデバイスが自分のものであることを証明するコードです。ほかの人には教えないでください。"
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "No seu computador: Configurações → Sincronização → Dispositivos → Aprovar e depois digite este código. Ele prova a cada dispositivo que o outro é seu; não o compartilhe com ninguém."
+            "value": "No seu computador: Configurações → Nekko Cloud → Dispositivos → Aprovar e depois digite este código. Ele prova a cada dispositivo que o outro é seu; não o compartilhe com ninguém."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在你的电脑上：设置 → 同步 → 设备 → 批准，然后输入此代码。它向每台设备证明对方是你的设备；请勿与他人分享。"
+            "value": "在你的电脑上：设置 → Nekko Cloud → 设备 → 批准，然后输入此代码。它向每台设备证明对方是你的设备；请勿与他人分享。"
           }
         }
       }
@@ -29177,42 +29257,42 @@
         }
       }
     },
-    "Remove a device on a computer: Settings → Sync.": {
+    "Remove a device on a computer: Settings → Nekko Cloud.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gerät auf einem Computer entfernen: Einstellungen → Sync."
+            "value": "Gerät auf einem Computer entfernen: Einstellungen → Nekko Cloud."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Quita un dispositivo en una computadora: Ajustes → Sincronización."
+            "value": "Quita un dispositivo en una computadora: Ajustes → Nekko Cloud."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Retirez un appareil depuis un ordinateur : Paramètres → Synchronisation."
+            "value": "Retirez un appareil depuis un ordinateur : Paramètres → Nekko Cloud."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "デバイスの削除はコンピュータで: 設定 → 同期。"
+            "value": "デバイスの削除はコンピュータで: 設定 → Nekko Cloud。"
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remova um dispositivo em um computador: Configurações → Sincronização."
+            "value": "Remova um dispositivo em um computador: Configurações → Nekko Cloud."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在电脑上移除设备：设置 → 同步。"
+            "value": "在电脑上移除设备：设置 → Nekko Cloud。"
           }
         }
       }
@@ -33143,42 +33223,42 @@
         }
       }
     },
-    "Spooky also brings a fall app icon through Halloween.": {
+    "Spooky also brings a fall app icon in October, and Winter a snowy one from December through February.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Spooky bringt bis Halloween auch ein herbstliches App-Symbol mit."
+            "value": "Spooky bringt im Oktober auch ein herbstliches App-Symbol, Winter von Dezember bis Februar ein verschneites."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Spooky también trae un ícono de otoño hasta Halloween."
+            "value": "Spooky también trae un ícono de otoño en octubre, y Winter uno nevado de diciembre a febrero."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Spooky apporte aussi une icône d’automne jusqu’à Halloween."
+            "value": "Spooky apporte aussi une icône d’automne en octobre, et Winter une icône enneigée de décembre à février."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Spooky を選ぶと、ハロウィンまで秋のアプリアイコンになります。"
+            "value": "Spooky を選ぶと 10 月は秋のアプリアイコン、Winter を選ぶと 12 月から 2 月は雪のアイコンになります。"
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Spooky também traz um ícone de outono até o Halloween."
+            "value": "Spooky também traz um ícone de outono em outubro, e Winter um ícone com neve de dezembro a fevereiro."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Spooky 还会在万圣节前带来秋季应用图标。"
+            "value": "Spooky 会在 10 月带来秋季应用图标，Winter 会在 12 月至 2 月带来雪景图标。"
           }
         }
       }
@@ -38675,6 +38755,46 @@
         }
       }
     },
+    "Use suggestion": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vorschlag verwenden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar sugerencia"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utiliser la suggestion"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "提案を使う"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar sugestão"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用建议"
+          }
+        }
+      }
+    },
     "Use Whisper on the computer when available": {
       "localizations": {
         "de": {
@@ -38831,6 +38951,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "使用我的恢复密钥"
+          }
+        }
+      }
+    },
+    "Video": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vídeo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vidéo"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "動画"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vídeo"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "视频"
           }
         }
       }
@@ -42049,126 +42209,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "无法更改"
-          }
-        }
-      }
-    },
-    "Here uses more context": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hier wird mehr Kontext verbraucht"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aquí usa más contexto"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ici consomme plus de contexte"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ここで実行するとコンテキストを多く使います"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aqui usa mais contexto"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在此处会占用更多上下文"
-          }
-        }
-      }
-    },
-    "Do it here": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hier erledigen"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hacerlo aquí"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Le faire ici"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ここで実行"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fazer aqui"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在此处执行"
-          }
-        }
-      }
-    },
-    "In a subagent": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "In einem Subagenten"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "En un subagente"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dans un sous-agent"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "サブエージェントで"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Em um subagente"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在子代理中"
           }
         }
       }
@@ -45533,42 +45573,42 @@
         }
       }
     },
-    "Keep your chats on every device, end-to-end encrypted.": {
+    "Keep your chats on every device.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Deine Chats auf jedem Gerät, Ende-zu-Ende-verschlüsselt."
+            "value": "Behalte deine Chats auf jedem Gerät."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tus chats en todos tus dispositivos, con cifrado de extremo a extremo."
+            "value": "Mantén tus chats en todos tus dispositivos."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vos discussions sur tous vos appareils, chiffrées de bout en bout."
+            "value": "Gardez vos discussions sur tous vos appareils."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "チャットをすべてのデバイスで、エンドツーエンド暗号化で。"
+            "value": "チャットをすべてのデバイスで保持します。"
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Seus chats em todos os dispositivos, com criptografia de ponta a ponta."
+            "value": "Mantenha seus chats em todos os dispositivos."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在每台设备上保留你的聊天,端到端加密。"
+            "value": "让你的聊天出现在每台设备上。"
           }
         }
       }
@@ -46049,6 +46089,1246 @@
           "stringUnit": {
             "state": "translated",
             "value": "或在此 iPhone 上试用模型服务商（测试版）"
+          }
+        }
+      }
+    },
+    "Check your plan": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prüfe deinen Plan"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revisa tu plan"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérifiez votre forfait"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プランを確認してください"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifique seu plano"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请查看你的方案"
+          }
+        }
+      }
+    },
+    "Included until %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inklusive bis %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incluido hasta el %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inclus jusqu’au %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@まで含まれます"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incluído até %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@前包含在内"
+          }
+        }
+      }
+    },
+    "Included in your plan": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In deinem Plan enthalten"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incluido en tu plan"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inclus dans votre forfait"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プランに含まれます"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incluído no seu plano"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "包含在你的方案中"
+          }
+        }
+      }
+    },
+    "Up to %lld%% of weekly usage": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bis zu %lld %% der Wochennutzung"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hasta el %lld %% del uso semanal"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jusqu’à %lld %% de l’utilisation hebdomadaire"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "週間使用量の%lld%%まで"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Até %lld%% do uso semanal"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最多占每周用量的 %lld%%"
+          }
+        }
+      }
+    },
+    "Uses usage credits": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nutzt Nutzungsguthaben"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa créditos de uso"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utilise des crédits d’utilisation"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "利用クレジットを使用"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa créditos de uso"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用用量额度"
+          }
+        }
+      }
+    },
+    "Not in your plan": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht in deinem Plan"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No incluido en tu plan"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non inclus dans votre forfait"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プランに含まれません"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não incluído no seu plano"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不在你的方案中"
+          }
+        }
+      }
+    },
+    "Depends on your seat": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hängt von deinem Platz ab"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Depende de tu puesto"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dépend de votre siège"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "シートによって異なります"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Depende do seu assento"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取决于你的席位"
+          }
+        }
+      }
+    },
+    "Needs usage credits": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Braucht Nutzungsguthaben"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Necesita créditos de uso"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nécessite des crédits d’utilisation"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "利用クレジットが必要です"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Precisa de créditos de uso"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要用量额度"
+          }
+        }
+      }
+    },
+    "You're close to your %@ limit for this week (%lld%% used).": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du bist nah an deinem %1$@-Limit für diese Woche (%2$lld %% genutzt)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estás cerca de tu límite de %1$@ de esta semana (%2$lld %% usado)."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous approchez de votre limite %1$@ pour cette semaine (%2$lld %% utilisés)."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今週の%1$@の上限に近づいています（%2$lld%%使用済み）。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você está perto do seu limite de %1$@ desta semana (%2$lld%% usado)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你本周的 %1$@ 用量接近上限（已用 %2$lld%%）。"
+          }
+        }
+      }
+    },
+    "Your plan's %@ allowance for this week is used up. From here %@ uses your usage credits.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das %1$@-Kontingent deines Plans für diese Woche ist aufgebraucht. Ab jetzt nutzt %2$@ dein Nutzungsguthaben."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La asignación de %1$@ de tu plan para esta semana se agotó. A partir de ahora, %2$@ usa tus créditos de uso."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’allocation %1$@ de votre forfait pour cette semaine est épuisée. Désormais, %2$@ utilise vos crédits d’utilisation."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今週のプランの%1$@の割り当てを使い切りました。ここからは%2$@に利用クレジットが使われます。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A cota de %1$@ do seu plano para esta semana acabou. A partir de agora, %2$@ usa seus créditos de uso."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你方案本周的 %1$@ 额度已用完。从现在起，%2$@ 将使用你的用量额度。"
+          }
+        }
+      }
+    },
+    "On the %@ plan, %@ uses your usage credits for every message.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Im %1$@-Plan nutzt %2$@ für jede Nachricht dein Nutzungsguthaben."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En el plan %1$@, %2$@ usa tus créditos de uso en cada mensaje."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avec le forfait %1$@, %2$@ utilise vos crédits d’utilisation à chaque message."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@プランでは、%2$@はメッセージごとに利用クレジットを使います。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No plano %1$@, %2$@ usa seus créditos de uso em cada mensagem."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %1$@ 方案中，%2$@ 的每条消息都会使用你的用量额度。"
+          }
+        }
+      }
+    },
+    "Limit reached": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limit erreicht"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Límite alcanzado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limite atteinte"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上限に達しました"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limite atingido"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已达到限额"
+          }
+        }
+      }
+    },
+    "Your %@ limit is used up.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein %@-Limit ist aufgebraucht."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu límite de %@ se agotó."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre limite %@ est épuisée."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@の上限を使い切りました。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu limite de %@ acabou."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的%@限额已用完。"
+          }
+        }
+      }
+    },
+    "Your %@ limit is used up, it resets %@.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein %1$@-Limit ist aufgebraucht, es setzt sich %2$@ zurück."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu límite de %1$@ se agotó; se restablece %2$@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre limite %1$@ est épuisée ; elle se réinitialise %2$@."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@の上限を使い切りました。リセットは%2$@です。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu limite de %1$@ acabou; ele é redefinido %2$@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的%1$@限额已用完，将于%2$@重置。"
+          }
+        }
+      }
+    },
+    "Your account has no usage credits left for it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Konto hat dafür kein Nutzungsguthaben mehr."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu cuenta no tiene créditos de uso para este modelo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre compte n’a plus de crédits d’utilisation pour ce modèle."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アカウントにこのモデル用の利用クレジットが残っていません。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua conta não tem mais créditos de uso para este modelo."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的账户已没有可用于此模型的用量额度。"
+          }
+        }
+      }
+    },
+    "What the %@ plan includes for this model was last checked on %@.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Was der %1$@-Plan für dieses Modell enthält, wurde zuletzt am %2$@ geprüft."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lo que incluye el plan %1$@ para este modelo se comprobó por última vez el %2$@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce que le forfait %1$@ inclut pour ce modèle a été vérifié pour la dernière fois le %2$@."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@プランでこのモデルに含まれる内容の最終確認日は%2$@です。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O que o plano %1$@ inclui para este modelo foi verificado pela última vez em %2$@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 方案对此模型的包含内容最后核对于 %2$@。"
+          }
+        }
+      }
+    },
+    "A launch offer includes this model in the %@ plan until %@. After that it uses usage credits.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein Einführungsangebot enthält dieses Modell bis %2$@ im %1$@-Plan. Danach nutzt es Nutzungsguthaben."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una oferta de lanzamiento incluye este modelo en el plan %1$@ hasta el %2$@. Después usa créditos de uso."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une offre de lancement inclut ce modèle dans le forfait %1$@ jusqu’au %2$@. Ensuite, il utilise des crédits d’utilisation."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "発売記念オファーにより、このモデルは%2$@まで%1$@プランに含まれます。その後は利用クレジットを使います。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uma oferta de lançamento inclui este modelo no plano %1$@ até %2$@. Depois disso, ele usa créditos de uso."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "首发优惠在 %2$@ 前将此模型包含在 %1$@ 方案中。之后将使用用量额度。"
+          }
+        }
+      }
+    },
+    "Part of the %@ plan's usage.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Teil der Nutzung des %@-Plans."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forma parte del uso del plan %@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fait partie de l’utilisation du forfait %@."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@プランの使用量に含まれます。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Faz parte do uso do plano %@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "计入 %@ 方案的用量。"
+          }
+        }
+      }
+    },
+    "Included in the %@ plan for up to %lld%% of your weekly usage, then it uses usage credits.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Im %1$@-Plan für bis zu %2$lld %% deiner Wochennutzung enthalten, danach nutzt es Nutzungsguthaben."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incluido en el plan %1$@ hasta el %2$lld %% de tu uso semanal; después usa créditos de uso."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inclus dans le forfait %1$@ jusqu’à %2$lld %% de votre utilisation hebdomadaire, puis il utilise des crédits d’utilisation."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@プランでは週間使用量の%2$lld%%まで含まれ、その後は利用クレジットを使います。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incluído no plano %1$@ até %2$lld%% do seu uso semanal; depois, usa créditos de uso."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %1$@ 方案中最多包含你每周用量的 %2$lld%%，之后使用用量额度。"
+          }
+        }
+      }
+    },
+    "On the %@ plan this model runs on usage credits, not on the plan's included usage.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Im %@-Plan läuft dieses Modell über Nutzungsguthaben, nicht über die im Plan enthaltene Nutzung."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En el plan %@, este modelo usa créditos de uso, no el uso incluido en el plan."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avec le forfait %@, ce modèle utilise des crédits d’utilisation, pas l’utilisation incluse dans le forfait."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@プランでは、このモデルはプランに含まれる使用量ではなく利用クレジットで動作します。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No plano %@, este modelo usa créditos de uso, não o uso incluído no plano."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %@ 方案中，此模型使用用量额度，而不是方案包含的用量。"
+          }
+        }
+      }
+    },
+    "The %@ plan does not include this model.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der %@-Plan enthält dieses Modell nicht."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El plan %@ no incluye este modelo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le forfait %@ n’inclut pas ce modèle."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@プランにはこのモデルは含まれません。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O plano %@ não inclui este modelo."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 方案不包含此模型。"
+          }
+        }
+      }
+    },
+    "Premium seats include this model up to %lld%% of weekly usage; standard seats run it on usage credits.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Premium-Plätze enthalten dieses Modell bis zu %lld %% der Wochennutzung; Standardplätze nutzen dafür Nutzungsguthaben."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los puestos premium incluyen este modelo hasta el %lld %% del uso semanal; los puestos estándar usan créditos de uso."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les sièges premium incluent ce modèle jusqu’à %lld %% de l’utilisation hebdomadaire ; les sièges standard utilisent des crédits d’utilisation."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プレミアムシートでは週間使用量の%lld%%までこのモデルが含まれ、スタンダードシートでは利用クレジットを使います。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Assentos premium incluem este modelo até %lld%% do uso semanal; assentos padrão usam créditos de uso."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "高级席位最多包含每周用量的 %lld%%；标准席位使用用量额度。"
+          }
+        }
+      }
+    },
+    "Repositories": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repositories"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repositorios"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dépôts"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リポジトリ"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repositórios"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仓库"
+          }
+        }
+      }
+    },
+    "Search repositories": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repositories durchsuchen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscar repositorios"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechercher des dépôts"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リポジトリを検索"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pesquisar repositórios"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜索仓库"
+          }
+        }
+      }
+    },
+    "Add repository": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repository hinzufügen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añadir repositorio"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajouter un dépôt"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リポジトリを追加"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar repositório"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加仓库"
+          }
+        }
+      }
+    },
+    "Adding…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wird hinzugefügt …"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añadiendo…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajout…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "追加中…"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionando…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在添加…"
+          }
+        }
+      }
+    },
+    "Private": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privat"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privé"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "非公開"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privado"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "私有"
+          }
+        }
+      }
+    },
+    "No repositories found.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Repositories gefunden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se encontraron repositorios."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun dépôt trouvé."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リポジトリが見つかりません。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum repositório encontrado."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到仓库。"
+          }
+        }
+      }
+    },
+    "Connect GitHub or GitLab in Connectors on your computer.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbinde GitHub oder GitLab in den Connectors auf deinem Computer."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conecta GitHub o GitLab en Conectores en tu computadora."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connectez GitHub ou GitLab dans Connecteurs sur votre ordinateur."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "パソコンのコネクタで GitHub または GitLab を接続してください。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conecte o GitHub ou o GitLab em Conectores no seu computador."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在电脑上的“连接器”中连接 GitHub 或 GitLab。"
+          }
+        }
+      }
+    },
+    "Choose where repositories sync on your computer first: Settings › General › Repositories folder.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle zuerst auf deinem Computer aus, wohin Repositories synchronisiert werden: Einstellungen › Allgemein › Repositories-Ordner."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Primero elige en tu computadora dónde se sincronizan los repositorios: Ajustes › General › Carpeta de repositorios."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez d’abord sur votre ordinateur où synchroniser les dépôts : Réglages › Général › Dossier des dépôts."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "まずパソコンで、リポジトリの同期先を選んでください：設定 › 一般 › リポジトリのフォルダ。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha primeiro no seu computador onde os repositórios são sincronizados: Ajustes › Geral › Pasta de repositórios."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先在电脑上选择仓库的同步位置：设置 › 通用 › 仓库文件夹。"
+          }
+        }
+      }
+    },
+    "Added %@ to this chat": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ zu diesem Chat hinzugefügt"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se añadió %@ a este chat"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ajouté à cette discussion"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ をこのチャットに追加しました"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ adicionado a este chat"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已将 %@ 添加到此聊天"
           }
         }
       }

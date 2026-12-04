@@ -94,6 +94,7 @@ export function CommandPalette() {
       go('skills', 'Go to Skills', 'Installed skills and the skill catalog'),
       go('models', 'Go to Models', 'Local and cloud models, providers and downloads'),
       go('modelserver', 'Go to Model Server', 'Run local models for other apps on this machine'),
+      { id: 'go-agent-apps', label: 'Go to Agent apps', description: 'Find, install and open Codex, OpenCode, Hermes and the other coding agents', hint: 'Go to', run: () => useStore.getState().openModelsSection('apps') },
       go('connectors', 'Go to Connectors', 'MCP servers and app integrations'),
       // Experimental destinations stay out of the palette while their flag is off.
       ...(viewEnabled('memory', settings) ? [go('memory', 'Go to Memory', 'Global and per-project memory')] : []),
@@ -222,10 +223,8 @@ export function CommandPalette() {
   if (!paletteOpen) return null;
 
   const openChat = (id: string, findText?: string) => {
-    const s = useStore.getState();
     if (findText) useStore.setState({ findSeed: { sessionId: id, query: findText } });
-    if (s.view !== 'command') setView('command');
-    s.openChatPane(id);
+    useStore.getState().focusChatOnWall(id);
   };
 
   /** Commands and chats run and close; a setting changes in place and the palette stays. */

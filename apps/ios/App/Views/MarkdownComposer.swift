@@ -19,8 +19,21 @@ struct MarkdownComposerField: View {
     var onPasteImages: () -> Void = {}
     /// Draws its own card; false when it sits in a box that holds its buttons too (the chat's composer).
     var boxed = true
+    /// The ghost suggestion's "use it" (the placeholder is the suggestion): fills the box with it.
+    var useSuggestion: (() -> Void)?
     @State private var editor = MarkdownEditorState()
     @Environment(\.palette) private var palette
+
+    /// How long the paste chip stays: 4 s (MD-4). A UI test on a loaded runner can ask for
+    /// longer with `-pasteOfferSeconds`: reading the box back there took 6 s, and the chip
+    /// was gone before the test looked for it (#3735).
+    private static var offerSeconds: Double {
+        #if DEBUG
+        let asked = UserDefaults.standard.double(forKey: "pasteOfferSeconds")
+        if asked > 0 { return asked }
+        #endif
+        return 4
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -36,16 +49,28 @@ struct MarkdownComposerField: View {
                 .accessibilityLabel("Pasted as text. Use formatting")
                 .accessibilityIdentifier("composer.useFormatting")
                 .task(id: offer.id) {
-                    try? await Task.sleep(nanoseconds: 4_000_000_000)
+                    try? await Task.sleep(for: .seconds(Self.offerSeconds))
                     if editor.pasteOffer?.id == offer.id { editor.pasteOffer = nil }
                 }
             }
             ZStack(alignment: .topLeading) {
                 if text.isEmpty {
                     Text(placeholder).foregroundStyle(palette.inkFaint).allowsHitTesting(false).accessibilityHidden(true)
+                        .padding(.trailing, useSuggestion == nil ? 0 : 44)
                 }
                 MarkdownEditor(text: $text, focused: $focused, editor: editor, placeholder: placeholder,
                                identifier: identifier, onPasteImages: onPasteImages)
+            }
+            .overlay(alignment: .trailing) {
+                if text.isEmpty, let useSuggestion {
+                    Button(action: useSuggestion) {
+                        Image(systemName: "arrow.right").font(.body.weight(.semibold)).foregroundStyle(palette.accent)
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Use suggestion")
+                    .accessibilityIdentifier("composer.useSuggestion")
+                }
             }
         }
         .padding(.horizontal, boxed ? 12 : 0).padding(.vertical, boxed ? 8 : 0)

@@ -176,6 +176,19 @@ class WireTest {
         assertNull(AgentEvent.from(json("""{"type":"text"}""")))
     }
 
+    @Test fun `claude code compaction decodes with its state and reason`() {
+        assertEquals(
+            AgentEvent.ClaudeCodeCompacting("s", CompactingState.RUNNING, null),
+            AgentEvent.from(json("""{"type":"claude_code_compacting","sessionId":"s","state":"running"}""")),
+        )
+        assertEquals(
+            AgentEvent.ClaudeCodeCompacting("s", CompactingState.FAILED, "Too long"),
+            AgentEvent.from(json("""{"type":"claude_code_compacting","sessionId":"s","state":"failed","error":"Too long"}""")),
+        )
+        // An unknown state is not a compaction at all.
+        assertNull(AgentEvent.from(json("""{"type":"claude_code_compacting","sessionId":"s","state":"paused"}""")))
+    }
+
     @Test fun `answers encode like shared AskAnswer`() {
         assertEquals("""{"questionId":"q1","labels":["A"],"note":"more"}""", AskAnswer("q1", listOf("A"), "more").toJson().toString())
         assertEquals("""{"questionId":"q1","labels":[]}""", AskAnswer("q1", emptyList(), " ").toJson().toString())

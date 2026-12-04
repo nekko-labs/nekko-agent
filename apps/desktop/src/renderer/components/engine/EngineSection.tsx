@@ -3,6 +3,7 @@ import { EngineUpdateStatus } from './EngineUpdateStatus.js';
 import { engineNotice, engineUpdateText, modelsNeedingNewerEngine } from './engineNotice.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DownloadJob, EngineStatus, LocalModel } from '@nekko-agent/shared';
+import { setEngineBackend } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
 import { Toggle } from '../primitives/index.js';
 import { CheckIcon, ChevronIcon, CopyIcon } from '../../icons.js';
@@ -15,9 +16,9 @@ import { QuietTabs } from '../primitives/index.js';
 import { DownloadsPanel } from './DownloadsPanel.js';
 import { groupDownloads, isActive } from './downloadGroups.js';
 import { EngineServerSettings } from './EngineServerSettings.js';
+import { UseWithOpenClaw } from './UseWithOpenClaw.js';
 import { ModelFolders } from './ModelFolders.js';
-import { DiffusionInstallCard } from './DiffusionInstallCard.js';
-import { AirllmInstallCard, MlxInstallCard } from './MlxInstallCard.js';
+import { prefersMlx } from './engineRows.js';
 import { DecisionModels } from './DecisionModels.js';
 import { ServerPowerSwitch } from '../server/ServerPowerSwitch.js';
 import { ServiceLoadState } from '../ServiceLoadState.js';
@@ -48,7 +49,10 @@ type Tab = ModelsMode | 'downloads' | 'folders';
 export function EngineSection({
   onProvidersChanged,
   onOpenModel,
+  refreshKey = 0,
 }: {
+  /** Changes when the Engines block above changed something this section shows. */
+  refreshKey?: number;
   onProvidersChanged: () => void;
   /** Open one catalog model's own page, which the whole view takes over for. */
   onOpenModel: (id: string) => void;
@@ -90,7 +94,10 @@ export function EngineSection({
         return jobs;
       }),
     ]);
-    if (s.status === 'fulfilled') setStatus(s.value);
+    if (s.status === 'fulfilled') {
+      setEngineBackend(s.value.install?.backend);
+      setStatus(s.value);
+    }
     if (m.status === 'fulfilled') setModels(m.value);
     if (d.status === 'fulfilled') setJobs(d.value);
     const failure = [s, m, d].find((result) => result.status === 'rejected');
@@ -101,7 +108,7 @@ export function EngineSection({
     refresh();
     const t = setInterval(refresh, POLL_MS);
     return () => clearInterval(t);
-  }, [refresh]);
+  }, [refresh, refreshKey]);
 
   // Progress arrives as events, so the panel stays live between polls; a finished
   // download also means a new model, hence the library refresh.
@@ -214,6 +221,7 @@ export function EngineSection({
         {!serverOpen && status.resident.length > 0 && <span className="text-xs text-ink-faint">{status.resident.length} loaded</span>}
         <div className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-2">
           {installed && running && <AddressPill address={address} />}
+          {installed && <UseWithOpenClaw />}
           <ServerPowerSwitch
             running={running}
             busy={busy !== null}
@@ -235,7 +243,7 @@ export function EngineSection({
         </div>
       </div>
 
-      {/* Server settings, runtimes and logs: what you reach for when setting
+      {/* Server settings and logs: what you reach for when setting
           the server up or when a start fails, folded behind Configure. It
           opens itself when a start fails, on the logs. */}
       <div id="model-server-configure" className="library-fold" data-open={configOpen ? '' : undefined} inert={!configOpen}>
@@ -249,17 +257,6 @@ export function EngineSection({
                 </div>
               </section>
             </Shown>
-            {/* Which image, MLX and AirLLM runtimes are installed matters to few
-                people. The first card's divider would sit right under the
-                label, so it goes. */}
-            <section>
-              <h3 className="quiet-group-label">Runtimes</h3>
-              <div className="[&>div:first-child]:mt-(--q-heading) [&>div:first-child]:border-t-0 [&>div:first-child]:pt-0">
-                <ErrorBoundary label="Image runtime"><DiffusionInstallCard install={status.diffusionInstall} onChanged={refresh} /></ErrorBoundary>
-                <ErrorBoundary label="MLX runtime"><MlxInstallCard install={status.mlxInstall} onChanged={refresh} /></ErrorBoundary>
-                <ErrorBoundary label="AirLLM runtime"><AirllmInstallCard install={status.airllmInstall} onChanged={refresh} /></ErrorBoundary>
-              </div>
-            </section>
             {/* The engine's own output: when a start fails this is where you look. */}
             <section ref={logRef}>
               <h3 className="quiet-group-label">Server logs</h3>
@@ -384,6 +381,7 @@ export function EngineSection({
               onOpenModel={onOpenModel}
               onFind={() => setTab('find')}
               mlx={Boolean(status.mlxInstall?.available.length)}
+              preferMlx={prefersMlx(status)}
               airllmBackend={status.airllmInstall?.available[0]?.backend}
             />
           )}
