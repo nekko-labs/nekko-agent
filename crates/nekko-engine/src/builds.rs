@@ -13,7 +13,7 @@ pub const CUDA_FASTER: &str = "Roughly 15-20% faster";
 /// The pinned releases (`RUNTIME_RELEASES`): `(repo, tag)`.
 pub fn release_pin(runtime: &str) -> (&'static str, &'static str) {
     match runtime {
-        "diffusion" => ("leejet/stable-diffusion.cpp", "master-1141-e637c7b"),
+        "diffusion" => ("leejet/stable-diffusion.cpp", "master-1145-dee497f"),
         "flyx" => ("enwove/flyx", "v0.2.3"),
         _ => ("ggml-org/llama.cpp", "b12969"),
     }
