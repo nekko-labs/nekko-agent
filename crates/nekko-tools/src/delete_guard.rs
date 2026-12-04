@@ -631,16 +631,23 @@ fn in_root(root: &str, p: &str, strictly: bool) -> bool {
 /// in a place projects keep worktrees (`<repo>/.worktrees/<name>`,
 /// `<repo>/.claude/worktrees/<name>`, Nekko's `<repo>/.git/nekko-worktrees/<name>`)
 /// of a real repository, with no `.git` of its own, that the repository no
-/// longer lists as a worktree. `git worktree remove` refuses a worktree with
-/// uncommitted or untracked work, so what such a folder still holds is what
-/// git ignores (build output, `node_modules`), left when the remove could not
-/// finish. A worktree git still knows is not one of these: it may hold work.
+/// longer lists as a worktree. Such a folder is what a removal that could not
+/// finish leaves (locked files, long paths): build output, `node_modules`, and
+/// sometimes part of the checkout. `git worktree remove` refuses a worktree
+/// with uncommitted or untracked work, so short of `--force` or a hand-deleted
+/// `.git` there is nothing in it git does not have. A worktree git still knows
+/// is not one of these: it may hold work. A dot folder (`.worktrees/.cargo`)
+/// is shared config, never one.
 fn released_worktree(p: &str) -> Option<String> {
     let lower = |s: Option<&std::ffi::OsStr>| s.map(|n| n.to_string_lossy().to_ascii_lowercase());
     let path = PathBuf::from(native::resolve(&[p]));
     path.ancestors().find_map(|w| {
         let slot = w.parent()?;
         let above = slot.parent()?;
+        // A dot folder there is shared config, not a worktree (`.worktrees/.cargo`).
+        if w.file_name().is_none_or(|n| n.to_string_lossy().starts_with('.')) {
+            return None;
+        }
         let git_dir = match (lower(slot.file_name()).as_deref(), lower(above.file_name()).as_deref()) {
             (Some(".worktrees"), _) => above.join(".git"),
             (Some("worktrees"), Some(".claude")) => above.parent()?.join(".git"),
@@ -838,13 +845,17 @@ mod tests {
         // Looks like a worktree folder, but not in a repository.
         let stray = dir.join("not-a-repo").join(".worktrees").join("x");
         std::fs::create_dir_all(&stray).unwrap();
+        // Shared config beside the worktrees.
+        let cargo = wts.join(".cargo");
+        std::fs::create_dir_all(&cargo).unwrap();
+        std::fs::write(cargo.join("config.toml"), "[build]\nincremental = false\n").unwrap();
 
         let p = |b: &PathBuf| real_location(&b.to_string_lossy());
         let act = |cmd: &str, d: Dialect| {
             classify_command_scoped(cmd, &default_guardrails(), d, &DeleteScope::default()).action
         };
-        let (done, live, listed, claude, stray, wts, src) =
-            (p(&done), p(&live), p(&listed), p(&claude), p(&stray), p(&wts), p(&repo.join("src")));
+        let (done, live, listed, claude, stray, wts, src, cargo) =
+            (p(&done), p(&live), p(&listed), p(&claude), p(&stray), p(&wts), p(&repo.join("src")), p(&cargo));
 
         assert_eq!(act(&format!("rm -rf {}", sh(&done)), Dialect::Posix), Action::Allow);
         assert_eq!(act(&format!("rm -rf {}/target", sh(&done)), Dialect::Posix), Action::Allow);
@@ -857,6 +868,7 @@ mod tests {
             format!("rm -rf {}", sh(&listed)),
             format!("rm -rf {}", sh(&wts)),
             format!("rm -rf {}", sh(&stray)),
+            format!("rm -rf {}", sh(&cargo)),
             format!("rm -rf {} {}", sh(&done), sh(&src)),
         ] {
             assert_eq!(act(&cmd, Dialect::Posix), Action::Ask, "{cmd}");
