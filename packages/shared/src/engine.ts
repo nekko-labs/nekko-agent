@@ -645,6 +645,21 @@ export function unsupportedLoadReason(model: {
 }
 
 /**
+ * The vocab-only probe's verdict for one model, stored as `engineReads` on
+ * the library row. The probe runs `llama-tokenize` against the first shard
+ * after each model group finishes downloading; `version` is the engine build
+ * tag at the time, so a stale verdict from an older engine is ignored.
+ */
+export interface EngineReads {
+  /** The llama.cpp build tag this verdict was taken with, e.g. `b12969`. */
+  version: string;
+  /** Whether the engine could read the model's tokenizer. */
+  ok: boolean;
+  /** User-visible reason when `!ok`; empty string when `ok`. */
+  reason: string;
+}
+
+/**
  * What the engine in use makes of a model (the engine's `load_check`): the
  * verdict that depends on which llama.cpp this is, as the model server's load
  * gate gives it. `blocked` is refused on every path that loads (the button,
@@ -661,6 +676,22 @@ export interface ModelLoadCheck {
 /** Blocked only because the engine is older than the file needs: updating the engine fixes it. */
 export function needsNewerEngine(model: { loadCheck?: ModelLoadCheck }): boolean {
   return model.loadCheck?.level === 'blocked' && model.loadCheck.cause === 'engineAge';
+}
+
+/**
+ * How many models failed the vocab-only probe at exactly `version`.
+ *
+ * When the managed engine is at the pinned build (`install.outdated` is
+ * absent) and this count is positive, there is no standard Update path: the
+ * model needs a build newer than the app ships. The Model server card shows a
+ * "Get newest llama.cpp" offer for this case.
+ */
+export function modelsProbeFailedAtVersion(
+  models: readonly { engineReads?: EngineReads }[],
+  version: string,
+): number {
+  if (!version) return 0;
+  return models.filter((m) => m.engineReads && !m.engineReads.ok && m.engineReads.version === version).length;
 }
 
 /**
@@ -800,6 +831,13 @@ export interface LocalModel {
    * server with each listing, since it depends on the engine, not the file.
    */
   loadCheck?: ModelLoadCheck;
+  /**
+   * The vocab-only probe verdict for this model, stored after every install.
+   * The daemon's `load_check` already derives `loadCheck` from it, so the UI
+   * uses `loadCheck` for blocking logic and `engineReads` only when it needs
+   * to distinguish the at-pin case (probe failed, no update available).
+   */
+  engineReads?: EngineReads;
   /**
    * Whether the engine in use is new enough for `minEngineBuild`, when both are
    * known. `loadCheck` names only the weight format when that also blocks a

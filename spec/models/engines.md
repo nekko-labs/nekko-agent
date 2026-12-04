@@ -88,3 +88,27 @@ An engine is the program that runs a model. Until this, which engine ran a model
 - Pressing Use on MLX moves "In use" to it, saves the choice, survives a restart of the daemon, and Find new models then opens on MLX checkpoints.
 - On Linux or Windows the Mac engines say "macOS only"; on Windows with an RTX 5090, squid5090 says "Linux only".
 - Model server > Configure no longer has a Runtimes group; installing and removing MLX and the image engine happen in the Engines block.
+
+## The engine checks a new model at install (#4170)
+
+`[implemented 2026-12-05; engine and daemon tests (probe, verdict, auto-update inside the model's download group, re-check after an engine install, newest-release install past decoy tags), renderer unit tests, hidden-window evidence; the vocab-only probe run on real hardware against b12658 (fails on Qwen4) and b12969 (reads it); not yet run end to end through a real Hugging Face download and engine update]`
+
+**User intent.** A model newer than the engine should not install cleanly and then fail at load with an unrelated error (Qwen4 35B A3B on b12658 was blamed on a "missing" file, #4163). Installing a model should check whether the engine can run it and, when an engine update fixes that, make the update part of the install.
+
+**What ships.**
+
+- **The check.** When every file of a model download is on disk, the managed llama.cpp engine runs a vocab-only load of the model (`llama-tokenize -m <first file> -p hi --ids --verbose`): the header, architecture and tokenizer, no weights, about a second on the CPU. It waits for the whole group because the load opens every shard. The verdict is kept on the library row with the engine version it was taken with (`engineReads: { version, ok, reason }`).
+- **Older engine: updated as part of the install.** If the engine cannot read the model and is older than the app's pinned llama.cpp build, the engine update joins the model's own download group ("Updating the engine for <model>"), so the model reads as installing until the engine is ready. The model is checked again once it lands.
+- **Pinned engine still cannot read it: explained, and offered.** The Model server card says the model needs a llama.cpp build newer than Nekko Agent ships and offers **Get newest llama.cpp**: the newest published `b<number>` release with a build for this machine, newer than the installed one (never a pre-release or another tag). It is never installed automatically, because it has not had the seven days of use the runtime updater waits for. The model is checked again once it lands; if that build cannot read it either, the row keeps saying so.
+- **Load and rows.** A failing verdict taken with the engine now in use blocks the load (the Load button, loads on start, the phone and the CLI) with a reason that names the fix: Update when the engine is behind the pin, the newest-release offer when it is not. A verdict from another engine version is ignored. After any engine install, models with a failing verdict are checked again, so they clear on their own.
+
+**Boundaries.** Only the managed engine is checked or updated; a `llama-server` the user supplied may be a fork and is left alone. Only chat, vision, embedding and draft rows are checked; image, audio and other runtimes never are. A check that cannot run (no `llama-tokenize` beside the server, a spawn failure, a timeout) records nothing and blocks nothing. Nothing leaves the machine except the GitHub requests an engine install already makes.
+
+**Acceptance.**
+
+- b12658 with Qwen4 35B A3B: the verdict fails with the unknown pre-tokenizer reason, and the engine update is queued inside the model's download group.
+- After the update to a build that reads it, the verdict clears and the model loads.
+- At the pin, a model the engine cannot read offers the newest release; installing it records that release's tag in `engine.json` and clears the verdict.
+- An image or audio model, an external engine, or a check that could not run never blocks a model or starts an engine update.
+
+Design record: [decision 0146](../../docs/decisions/0146-engine-as-authority-probe-on-model-install.md).

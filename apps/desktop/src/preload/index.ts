@@ -158,6 +158,7 @@ const api: NekkoApi = {
   voicePermission: (action) => inv(IpcChannels.voicePermission, action),
   engineStatus: heldWhileHidden(() => inv(IpcChannels.engineStatus), pageHidden),
   engineInstall: (buildId, runtime) => inv(IpcChannels.engineInstall, buildId, runtime),
+  engineInstallLatest: (runtime) => inv(IpcChannels.engineInstallLatest, runtime),
   engineUninstall: (runtime) => inv(IpcChannels.engineUninstall, runtime),
   engineInstallPreview: (runtime, buildId) => inv(IpcChannels.engineInstallPreview, runtime, buildId),
   engineGenerateImage: (request) => inv(IpcChannels.engineGenerateImage, request),

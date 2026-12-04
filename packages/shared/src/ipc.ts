@@ -88,6 +88,7 @@ export const IpcChannels = {
   engineInstallPreview: 'engine:installPreview',
   engineGenerateImage: 'engine:generateImage',
   engineInstall: 'engine:install',
+  engineInstallLatest: 'engine:installLatest',
   engineUninstall: 'engine:uninstall',
   engineSettingsSave: 'engine:settings',
   engineModels: 'engine:models',
@@ -912,6 +913,8 @@ export interface NekkoApi {
   engineStatus(): Promise<import('./engine.js').EngineStatus>;
   /** Download and unpack a llama.cpp build. Always user-initiated. */
   engineInstall(buildId?: string, runtime?: import('./engine.js').EngineRuntime): Promise<{ ok: boolean; message: string; jobId?: string }>;
+  /** Install the newest published llama.cpp release (GitHub /releases/latest). */
+  engineInstallLatest(runtime?: import('./engine.js').EngineRuntime): Promise<{ ok: boolean; message: string; jobId?: string }>;
   engineInstallPreview(runtime: import('./engine.js').EngineRuntime, buildId?: string): Promise<import('./engine.js').EngineInstallPreview | null>;
   engineGenerateImage(request: import('./engine.js').ImageGenerationRequest): Promise<import('./engine.js').ImageGenerationResult>;
   /** Remove a managed engine install. An external binary is never touched. */

@@ -477,6 +477,7 @@ function makeWebClient(): NekkoApi {
   voicePermission: async () => ({ status: 'Use browser microphone permissions', platform: 'web' }),
   engineStatus: () => call(IpcChannels.engineStatus),
     engineInstall: (buildId, runtime) => call(IpcChannels.engineInstall, buildId, runtime),
+    engineInstallLatest: (runtime) => call(IpcChannels.engineInstallLatest, runtime),
     engineUninstall: (runtime) => call(IpcChannels.engineUninstall, runtime),
     engineInstallPreview: (runtime, buildId) => call(IpcChannels.engineInstallPreview, runtime, buildId),
     engineRunOptions: (modelKey) => call(IpcChannels.engineRunOptions, modelKey),
