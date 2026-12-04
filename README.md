@@ -1,6 +1,6 @@
 # Nekko Agent
 
-**The personal, local AI agent you can trust.**
+**[nekkoagent.com](https://nekkoagent.com)** · The personal, local AI agent you can trust: private local AI and a built-in model server in one free, open-source app.
 
 ![Nekko Agent](docs/brand/nekko-banner-1280x640.png)
 
