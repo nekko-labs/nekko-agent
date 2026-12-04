@@ -114,7 +114,11 @@ pub fn model_price(model_id: &str) -> Option<Price> {
 
 fn lookup(model_id: &str) -> Option<Price> {
     let t = tables();
-    let lower = model_id.to_lowercase();
+    let mut lower = model_id.to_lowercase();
+    // Claude Code records the alias it was started with ("opus", "sonnet[1m]") when no full id was chosen.
+    if matches!(lower.strip_suffix("[1m]").unwrap_or(&lower), "opus" | "sonnet" | "haiku" | "fable") {
+        lower = format!("claude-{lower}");
+    }
     let id = replace_first(&lower, &t.claude, &["-", ".", ""]);
     let id = replace_first(&id, &t.local, &["-", ""]);
     if let Some(p) = t.published.get(&id) {
@@ -176,5 +180,8 @@ mod tests {
         assert_eq!(model_price("qwen3:32b"), model_price("qwen3-32b"));
         assert!(model_price("gpt-5.9-unreleased").is_none(), "an unpublished GPT-5 id gets no base price");
         assert!(model_price("").is_none());
+        assert_eq!(model_price("opus"), model_price("claude-opus"), "Claude Code's bare alias prices as its family");
+        assert_eq!(model_price("Sonnet[1m]"), model_price("claude-sonnet"));
+        assert!(model_price("opusplan").is_none());
     }
 }

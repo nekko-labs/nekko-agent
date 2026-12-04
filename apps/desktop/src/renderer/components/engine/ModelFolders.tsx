@@ -4,7 +4,7 @@ import { MODEL_FOLDER_PROVIDERS } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
 import { Toggle } from '../primitives/index.js';
 import { MiddleTruncate } from '../primitives/MiddleTruncate.js';
-import { ChevronIcon, PlusIcon, TrashIcon } from '../../icons.js';
+import { ChevronIcon, CloseIcon, PlusIcon } from '../../icons.js';
 import { formatBytes } from '../runtimes/verdict.js';
 
 /**
@@ -116,11 +116,8 @@ export function ModelFolders({ models, onChanged }: { models: LocalModel[]; onCh
 
       {open && (
         <div id="model-folders-list" className="models-open-in mt-(--q-tight) pl-5">
-          <p className="text-xs text-ink-faint">
-            Scanned for models. Ones found outside Nekko Agent's own folder can be loaded, never deleted from here.
-          </p>
-          {!report && <p className="mt-(--q-inline) text-xs text-ink-faint">Reading folders…</p>}
-          <div className="mt-(--q-inline)">
+          {!report && <p className="text-xs text-ink-faint">Reading folders…</p>}
+          <div>
             {folders.map((folder) => (
               <FolderRow
                 key={folder.id}
@@ -231,7 +228,7 @@ function FolderRow({
           <>
             <Toggle value={!off} disabled={busy} onChange={onToggle} label={`Scan ${label}`} title={off ? 'Scan this folder again' : 'Keep the row, stop scanning it'} />
             <button className="btn btn-ghost shrink-0 px-2 py-1 text-ink-faint hover:text-ink" title="Remove this folder from the list" aria-label={`Remove ${label}`} disabled={busy} onClick={onRemove}>
-              <TrashIcon className="h-3.5 w-3.5" />
+              <CloseIcon className="h-3.5 w-3.5" />
             </button>
           </>
         )}

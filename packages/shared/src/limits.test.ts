@@ -31,6 +31,13 @@ describe('MODEL_PRICING', () => {
     expect(mini).toBeLessThan(fourO);
   });
 
+  it('prices the bare aliases Claude Code records as their family', () => {
+    expect(getModelPrice('opus')).toEqual(getModelPrice('claude-opus'));
+    expect(getModelPrice('Sonnet[1m]')).toEqual(getModelPrice('claude-sonnet'));
+    expect(getModelPrice('opus')).toBeTruthy();
+    expect(getModelPrice('opusplan')).toBeUndefined();
+  });
+
   it('lists Claude prices with cache where published', () => {
     const sonnet = getModelPrice('claude-sonnet-4-6');
     expect(sonnet).toBeTruthy();

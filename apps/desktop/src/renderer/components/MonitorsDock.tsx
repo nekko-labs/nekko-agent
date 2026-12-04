@@ -632,7 +632,6 @@ function UsageAttributionRows({ a, compact }: { a: NonNullable<ReturnType<typeof
     {row('subagent', 'Subagents', 'Delegated sub-agents\' turns (a Claude chat reports its sub-agents in its own turns)', tokens(a.subagent), share(tokens(a.subagent)))}
     {row('cache-read', 'Cache reads', 'Input read back from the prompt cache, billed at a fraction of new input', cache.read, inShare(cache.read))}
     {row('new-input', 'New input', 'Input sent fresh, including cache writes', cache.fresh + cache.write, inShare(cache.fresh + cache.write))}
-    {!a.covered && <p className="monitors-dock__note">Split since {a.since}; earlier usage is in the totals only.</p>}
   </dl>;
 }
 
@@ -685,7 +684,7 @@ function Budget({ usage, now, sessions, onOpenChat }: Pick<MonitorsDockProps, 'u
       <p className="monitors-dock__note">{formatUSD(atApiPrices!)} at API prices · {Math.round(meteredShare)}% metered</p>
     </div>}
     <dl className="monitors-dock__breakdown" aria-label={`Budget breakdown, ${BUDGET_RANGE_LABEL[range].toLowerCase()}`}>
-      <div data-row="local"><dt>Local model savings</dt><dd>{avoided ? formatUSD(avoided.local) : 'Unavailable'}{ranged?.localTokens != null && <small>{ranged.localTokens.toLocaleString()} tokens</small>}</dd></div>
+      <div data-row="local"><dt>Local model savings</dt><dd title={ranged?.localTokens != null ? `${ranged.localTokens.toLocaleString()} tokens` : undefined}>{avoided ? formatUSD(avoided.local) : 'Unavailable'}{ranged?.localTokens != null && <small>{compact(ranged.localTokens)} tokens</small>}</dd></div>
       <div data-row="subscription"><dt>Plan usage value</dt><dd>{avoided ? formatUSD(avoided.subscription) : 'Unavailable'}</dd></div>
       {ranged && ranged.pictures > 0 && <div data-row="pictures"><dt>Paid pictures</dt><dd>{formatUSD(ranged.pictureCost)}<small>{ranged.pictures === 1 ? '1 picture' : `${ranged.pictures.toLocaleString()} pictures`}</small></dd></div>}
       <div data-row="top"><dt>Top paid agent</dt><dd>{topSpend != null ? <>{topChat
@@ -694,7 +693,6 @@ function Budget({ usage, now, sessions, onOpenChat }: Pick<MonitorsDockProps, 'u
       <div data-row="tokens"><dt>Tokens</dt><dd title={ranged ? `${ranged.input.toLocaleString()} in · ${ranged.output.toLocaleString()} out` : undefined}>{ranged ? `${compact(ranged.input)} in · ${compact(ranged.output)} out` : 'Unavailable'}</dd></div>
     </dl>
     {ranged?.attribution && <UsageAttributionRows a={ranged.attribution} compact={compact} />}
-    <p className="monitors-dock__note">{BUDGET_RANGE_LABEL[range]} · UTC. Savings compare the same tokens at API prices, before plan fees, hardware and electricity.</p>
     <details><summary>Cloud pricing comparison</summary>
       <label className="monitors-dock__benchmark">Fallback when local models lack a paid price
         <select value={benchmark} disabled={saving} onChange={(e) => void changeBenchmark(e.target.value)}>
