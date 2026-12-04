@@ -332,6 +332,23 @@
           "description": "Machine-readable docs (llms.txt, Markdown pages) and the files an agent should read before changing the code."
         }
       ]
+    },
+    {
+      "title": "Compare",
+      "pages": [
+        {
+          "slug": "nekko-agent-vs-ollama",
+          "title": "Nekko Agent vs Ollama",
+          "source": "docs/hub/compare-nekko-agent-vs-ollama.md",
+          "description": "Benchmarks, feature differences and when to pick Ollama over Nekko Agent for local AI on your computer."
+        },
+        {
+          "slug": "nekko-agent-vs-lm-studio",
+          "title": "Nekko Agent vs LM Studio",
+          "source": "docs/hub/compare-nekko-agent-vs-lm-studio.md",
+          "description": "Benchmarks, feature differences and when to pick LM Studio over Nekko Agent for local AI on your computer."
+        }
+      ]
     }
   ]
 }
