@@ -499,6 +499,8 @@ interface UiState {
   newTerminalInPane: (paneId: string, dir: Direction) => Promise<void>;
   /** Point an open window at something else (an explorer at another folder). */
   retargetPane: (paneId: string, refId: string) => void;
+  /** Show chat `toId` wherever chat `fromId` is open (windows, workspace anchors), with its draft. */
+  swapChat: (fromId: string, toId: string) => void;
   /** Drag a window onto a side of another one, anywhere in the same workspace. */
   movePane: (paneId: string, targetPaneId: string, dir: Direction) => void;
   /** Trade two windows' places, leaving the workspace's shape alone. */
@@ -1690,6 +1692,28 @@ export const useStore = create<UiState>((set, get) => ({
       const ws = s.workspaces.find((w) => allPanes(w.root).some((p) => p.id === paneId));
       if (!ws) return {};
       return updateWorkspace(s, ws.id, (w) => ({ ...w, root: retargetInTree(w.root, paneId, refId) }));
+    });
+  },
+
+  swapChat: (fromId, toId) => {
+    set((s) => {
+      let changed = false;
+      const workspaces = s.workspaces.map((w) => {
+        let root = w.root;
+        for (const p of allPanes(w.root)) {
+          if (p.kind === 'chat' && p.refId === fromId) root = retargetInTree(root, p.id, toId);
+        }
+        const anchor = w.anchor.kind === 'chat' && w.anchor.refId === fromId ? { ...w.anchor, refId: toId } : w.anchor;
+        if (root === w.root && anchor === w.anchor) return w;
+        changed = true;
+        return { ...w, root, anchor };
+      });
+      const draft = s.draftBySession[fromId];
+      return {
+        ...(changed ? { workspaces } : {}),
+        ...(draft && !s.draftBySession[toId] ? { draftBySession: { ...s.draftBySession, [toId]: draft } } : {}),
+        ...(s.activeSessionId === fromId ? { activeSessionId: toId } : {}),
+      };
     });
   },
 
