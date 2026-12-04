@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { TELEMETRY_PROMISES, supportCode, telemetryChoice, type AppSettings } from '@nekko-agent/shared';
+import { TELEMETRY_PROMISES, acceptTelemetryTerms, supportCode, telemetryChoice, telemetryTermsOutdated, type AppSettings } from '@nekko-agent/shared';
 import { Toggle } from './primitives/Toggle.js';
 import { SettingsSection } from './SettingsSection.js';
 import { useCloudAccountEmail } from './cloud/useCloudAccountEmail.js';
@@ -13,13 +13,21 @@ export function UsageReportsSection({ settings, update }: { settings: AppSetting
   }, []);
   const code = on ? supportCode(settings.telemetry?.installId) : null;
   const signedIn = useCloudAccountEmail() !== '';
+  const outdated = telemetryTermsOutdated(settings.telemetry);
   return (
     <SettingsSection
       id="usage-reports"
       title="Help improve Nekko Agent"
-      help={<>Send anonymous usage and crash reports. Every send shows in Settings &gt; Connections.</>}
-      actions={<Toggle label="Send anonymous usage and crash reports" value={on} onChange={(v) => update({ telemetry: telemetryChoice(v) })} />}
+      help={<>Send usage and crash reports. Never your chats or files. Every send shows in Settings &gt; Connections.</>}
+      actions={<Toggle label="Send usage and crash reports" value={on} onChange={(v) => update({ telemetry: telemetryChoice(v) })} />}
     >
+      {outdated && (
+        <div className="mt-(--q-inline) rounded-lg border p-3 text-xs" style={{ borderColor: 'var(--line)' }} role="status" data-testid="telemetry-terms">
+          <p className="text-ink">Usage reports now also include your approximate location (city and country) and time zone.</p>
+          <p className="mt-1 text-ink-faint">Until you accept, yours are sent without them, as you agreed before. Or turn reports off above.</p>
+          <button type="button" className="btn btn-outline btn-sm mt-2" onClick={() => update({ telemetry: acceptTelemetryTerms(settings.telemetry ?? {}) })}>Accept the updated reports</button>
+        </div>
+      )}
       <ul className="mt-(--q-inline) list-disc space-y-2 pl-5 text-xs text-ink-faint">
         {TELEMETRY_PROMISES.map((p) => <li key={p}>{p}</li>)}
       </ul>

@@ -21,6 +21,8 @@ tempfile = "3"
 # Verifies the signed claudePolicy document (claude_policy.rs).
 ed25519-dalek = "2"
 chrono.workspace = true
+# The system time zone (`Asia/Tokyo`) for usage reports a person accepted location for (telemetry.rs).
+iana-time-zone = "0.1"
 anyhow.workspace = true
 axum.workspace = true
 base64.workspace = true

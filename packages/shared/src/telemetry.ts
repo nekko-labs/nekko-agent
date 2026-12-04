@@ -1,16 +1,31 @@
 /**
  * Opt-in usage and crash reports (crates/nekkod/src/telemetry.rs). The words
  * shown wherever someone is asked, so onboarding and Settings promise the same.
+ *
+ * The line they draw: we never see what people do in the app (chats, prompts,
+ * files, replies); we do see how the app is used, roughly where and when, and
+ * who someone is only when they link their Nekko Cloud account.
  */
 export const TELEMETRY_PROMISES = [
   'Off unless you turn it on. Turn it off any time in Settings.',
-  'Anonymous: a random id, your app version, OS and hardware, and which features, models and modes you use. No name, email, IP location or account, unless you choose to link your Nekko Cloud account in Settings.',
+  'Includes a random id, your approximate location (city and country, looked up from your IP address, which is not kept), your time zone and when you use the app, your app version, OS and hardware, and which features, models and modes you use.',
   'Never your chats, prompts, files, folder names or model replies.',
   'Error reports are scrubbed of secrets, personal details and file paths.',
-  'Never sold or shared. Used only to fix bugs and decide what to build.',
+  'Not tied to your name or email unless you link your Nekko Cloud account in Settings, so we can contact you about a problem.',
+  'Never sold or shared. Used only to fix bugs, help you with problems and decide what to build.',
 ];
 
-/** The settings once someone turns reports on or off. A new id each time it is turned on. */
+/**
+ * The version of the terms above. 2 added the approximate location and time
+ * zone (version 1 promised "no IP location"). Someone who turned reports on
+ * under an older version keeps its terms, and the engine sends what those
+ * allowed, until they accept these in Settings (`LOCATION_TERMS` in
+ * crates/nekkod/src/telemetry.rs).
+ */
+export const TELEMETRY_TERMS = 2;
+
+type TelemetrySettings = { enabled?: boolean; installId?: string; linkAccount?: boolean; terms?: number };
+
 /**
  * The install id as a person can read it out: its first ten hex digits,
  * `7F3A9-0C21B`. Reports carry it as `anonymous_id`, Settings shows it, and
@@ -24,6 +39,17 @@ export function supportCode(installId: string | undefined | null): string | null
   return `${up.slice(0, 5)}-${up.slice(5)}`;
 }
 
-export function telemetryChoice(on: boolean): { enabled: boolean; installId?: string } {
-  return on ? { enabled: true, installId: crypto.randomUUID() } : { enabled: false };
+/** The settings once someone turns reports on or off: a new id and the current terms each time it is turned on. */
+export function telemetryChoice(on: boolean): { enabled: boolean; installId?: string; terms?: number } {
+  return on ? { enabled: true, installId: crypto.randomUUID(), terms: TELEMETRY_TERMS } : { enabled: false };
+}
+
+/** Reports are on under older terms than the ones shown now. */
+export function telemetryTermsOutdated(t: TelemetrySettings | undefined): boolean {
+  return t?.enabled === true && (t.terms ?? 1) < TELEMETRY_TERMS;
+}
+
+/** The same reports, the same id, under the current terms. */
+export function acceptTelemetryTerms<T extends TelemetrySettings>(t: T): T & { terms: number } {
+  return { ...t, terms: TELEMETRY_TERMS };
 }

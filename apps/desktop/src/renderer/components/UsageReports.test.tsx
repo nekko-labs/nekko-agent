@@ -18,6 +18,20 @@ describe('Settings > Help improve Nekko Agent', () => {
     expect(off).not.toContain('data-testid="link-account"');
   });
 
+  it('asks people who agreed to the older terms to accept the updated reports, and nobody else', () => {
+    const id = '7f3a90c2-1b4d-4e5f-8a9b-0c1d2e3f4a5b';
+    expect(render({ enabled: true, installId: id })).toContain('data-testid="telemetry-terms"');
+    expect(render({ enabled: true, installId: id })).toContain('Accept the updated reports');
+    expect(render({ enabled: true, installId: id, terms: 2 })).not.toContain('data-testid="telemetry-terms"');
+    expect(render({ enabled: false })).not.toContain('data-testid="telemetry-terms"');
+  });
+
+  it('never calls the reports anonymous, and says they never hold your content', () => {
+    const html = render({ enabled: true, installId: '7f3a90c2-1b4d-4e5f-8a9b-0c1d2e3f4a5b', terms: 2 });
+    expect(html).not.toMatch(/anonymous/i);
+    expect(html).toContain('Never your chats, prompts, files, folder names or model replies.');
+  });
+
   it('leaves the account link off unless it was chosen', () => {
     const toggle = (html: string) => /<[^>]*aria-label="Link reports to my Nekko Cloud account"[^>]*>/.exec(html)?.[0] ?? '';
     expect(toggle(render({ enabled: true, installId: '7f3a90c2-1b4d-4e5f-8a9b-0c1d2e3f4a5b' }))).toContain('aria-checked="false"');

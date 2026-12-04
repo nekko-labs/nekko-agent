@@ -6,7 +6,11 @@
 //!   `distinct_id` and again as `anonymous_id` in the readable form Settings
 //!   shows and Send feedback includes ([`support_code_of`]), the app
 //!   version, edition, OS, OS version and CPU type, the UTC occurrence time,
-//!   and the local hour and weekday it happened (never the time zone);
+//!   and the local hour and weekday it happened;
+//! - once the person accepted the reports' second terms ([`LOCATION_TERMS`]):
+//!   the system time zone, and PostHog's GeoIP lookup of the city and country
+//!   (the project discards the IP itself before storing anything). Under the
+//!   first terms, which promised no location, neither;
 //! - the machine at start ([`hardware`]): CPU model and cores, RAM, GPU name
 //!   and VRAM, rounded to whole gigabytes;
 //! - which features, models and modes get used ([`EVENTS`]), with the few
@@ -26,7 +30,7 @@
 //! chose to link their reports to their account (`telemetry.linkAccount`, a
 //! second switch, off by default) has each event carry their Nekko Cloud
 //! account id as `account_id` ([`mark_account`]), never their email. PostHog is told not to look up the IP's location and not to
-//! build a person profile. Everything goes through Settings > Connections as
+//! build a person profile (no location under the first terms). Everything goes through Settings > Connections as
 //! `telemetry`, so All connections off stops it and its log shows every send.
 
 use crate::routes::Ctx;
@@ -174,6 +178,13 @@ const EVENTS: &[(&str, &[&str])] = &[
     ("error", &["source", "message", "stack"]),
 ];
 
+/// The version of the reports' terms that added the approximate location
+/// (PostHog's GeoIP city and country) and the time zone. Someone who turned
+/// reports on under version 1 ("no IP location") keeps version 1 until they
+/// accept the new terms in the app (`TELEMETRY_TERMS` in
+/// packages/shared/src/telemetry.ts).
+const LOCATION_TERMS: u64 = 2;
+
 /// Events only the engine sends; `telemetry:capture` refuses them from the UI.
 const ENGINE_ONLY: &[&str] = &["app_started", "turn_started", "voice_used", "runner_job"];
 
@@ -188,6 +199,8 @@ struct State {
     internal: bool,
     /// The person chose to link their reports to their Nekko Cloud account.
     link_account: bool,
+    /// Which version of the reports' terms the person accepted (`settings.telemetry.terms`; absent: 1).
+    terms: u64,
     /// The signed-in account's id, read at each send; None when signed out.
     account_id: Option<String>,
 }
@@ -216,6 +229,7 @@ pub fn configure(settings: &Value) {
     let mut s = state();
     s.enabled = t["enabled"].as_bool() == Some(true) && !id.is_empty();
     s.link_account = s.enabled && t["linkAccount"].as_bool() == Some(true);
+    s.terms = t["terms"].as_u64().unwrap_or(1);
     s.install_id = id;
     if !s.enabled {
         s.queue.clear();
@@ -282,7 +296,14 @@ fn push(event: &str, props: &Value, mut s: std::sync::MutexGuard<'static, State>
         p.insert("anonymous_id".into(), json!(code));
     }
     p.insert("$process_person_profile".into(), json!(false));
-    p.insert("$geoip_disable".into(), json!(true));
+    if s.terms >= LOCATION_TERMS {
+        // Accepted: PostHog looks up the city and country, and the zone gives local time.
+        if let Ok(zone) = iana_time_zone::get_timezone() {
+            p.insert("timezone".into(), json!(zone));
+        }
+    } else {
+        p.insert("$geoip_disable".into(), json!(true));
+    }
     let ev = json!({
         "event": event,
         "distinct_id": s.install_id,
@@ -661,7 +682,8 @@ mod tests {
         assert_eq!(p["screen"], "settings");
         assert!(p.get("path").is_none() && p.get("chat").is_none());
         assert_eq!(p["$process_person_profile"], false);
-        assert_eq!(p["$geoip_disable"], true);
+        assert_eq!(p["$geoip_disable"], true, "first terms: no location");
+        assert!(p.get("timezone").is_none(), "first terms: no time zone");
         assert!(p["local_hour"].as_u64().is_some_and(|h| h < 24), "{p}");
         assert_eq!(p["weekday"].as_str().map(str::len), Some(3));
 
@@ -693,6 +715,13 @@ mod tests {
         assert_eq!(c["distinct_id"], "7f3a90c2-1b4d-4e5f-8a9b-0c1d2e3f4a5b");
         assert_eq!(c["properties"]["anonymous_id"], "7F3A9-0C21B");
         assert_eq!(support_code().as_deref(), Some("7F3A9-0C21B"));
+        configure(
+            &json!({ "telemetry": { "enabled": true, "installId": "7f3a90c2-1b4d-4e5f-8a9b-0c1d2e3f4a5b", "terms": 2 } }),
+        );
+        capture("click", &json!({ "screen": "chat", "control": "send" }));
+        let located = state().queue.pop().unwrap();
+        assert!(located["properties"].get("$geoip_disable").is_none(), "second terms: PostHog may look up the city");
+        assert_eq!(located["properties"]["$process_person_profile"], false);
         configure(&json!({ "telemetry": { "enabled": false, "installId": "7f3a90c2-1b4d-4e5f-8a9b-0c1d2e3f4a5b" } }));
         assert_eq!(support_code(), None, "no code while reports are off");
     }

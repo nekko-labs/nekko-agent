@@ -4,6 +4,7 @@ import { navOrder, moveNav, rememberRail, rememberedRail, sidebarViewVisible } f
 import { useStore, viewEnabled, type View } from './store.js';
 import { isScreenWindow } from './displays.js';
 import { startCrashHelp } from './crashHelp.js';
+import { startTelemetryTermsReminder } from './telemetryTerms.js';
 import { useModelCatalogVersion } from './modelCatalog.js';
 import { startLiveRuns } from './liveRuns.js';
 import { startSessionSummaryRefresh } from './sessionSummaryRefresh.js';
@@ -157,6 +158,8 @@ export function App() {
   useEffect(() => startDesktopNotifications(), []);
   // The engine crashed and came back: offer to send the team a report.
   useEffect(() => startCrashHelp(), []);
+  // Reports on under older terms: say once a week that there are new ones to accept.
+  useEffect(() => startTelemetryTermsReminder(), []);
   // Hold looping decorations still while the window is unfocused or hidden.
   useEffect(() => syncAppActivity(), []);
   // Step the looping decorations on a clock of their own, not every frame.

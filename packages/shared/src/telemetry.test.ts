@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { supportCode, telemetryChoice } from './telemetry.js';
+import { TELEMETRY_TERMS, acceptTelemetryTerms, supportCode, telemetryChoice, telemetryTermsOutdated } from './telemetry.js';
 
 describe('telemetry choice', () => {
   it('gives a fresh random id each time it is turned on, and none when off', () => {
@@ -23,5 +23,21 @@ describe('support code', () => {
     expect(supportCode('i-1')).toBeNull();
     expect(supportCode(undefined)).toBeNull();
     expect(supportCode('zzzzzzzzzzzz')).toBeNull();
+  });
+});
+
+describe('the terms reports were accepted under', () => {
+  it('turning reports on accepts the current terms', () => {
+    expect(telemetryChoice(true).terms).toBe(TELEMETRY_TERMS);
+  });
+
+  it('reports on under older terms ask again, and accepting keeps the id', () => {
+    const old = { enabled: true, installId: 'a', linkAccount: true };
+    expect(telemetryTermsOutdated(old)).toBe(true);
+    expect(telemetryTermsOutdated({ enabled: false })).toBe(false);
+    expect(telemetryTermsOutdated(undefined)).toBe(false);
+    const accepted = acceptTelemetryTerms(old);
+    expect(accepted).toEqual({ enabled: true, installId: 'a', linkAccount: true, terms: TELEMETRY_TERMS });
+    expect(telemetryTermsOutdated(accepted)).toBe(false);
   });
 });

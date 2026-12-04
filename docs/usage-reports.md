@@ -1,6 +1,6 @@
 # Usage and crash reports
 
-Nekko Agent can send anonymous reports of which features get used and what goes wrong, to help fix bugs and decide what to build. **It is off unless you turn it on.**
+Nekko Agent can send reports of which features get used and what goes wrong, to help fix bugs, help you with problems and decide what to build. They never include your chats, prompts, files or model replies. **It is off unless you turn it on.**
 
 ## Turning it on or off
 
@@ -22,14 +22,17 @@ A second switch on the same card, **Link reports to my Nekko Cloud account**, is
 ## What we promise
 
 - Off unless you turn it on. Turn it off any time in Settings.
-- Anonymous: a random id, your app version, OS and hardware, and which features, models and modes you use. No name, email, IP location or account, unless you choose to link your Nekko Cloud account in Settings.
+- Includes a random id, your approximate location (city and country, looked up from your IP address, which is not kept), your time zone and when you use the app, your app version, OS and hardware, and which features, models and modes you use.
 - Never your chats, prompts, files, folder names or model replies.
 - Error reports are scrubbed of secrets, personal details and file paths.
-- Never sold or shared. Used only to fix bugs and decide what to build.
+- Not tied to your name or email unless you link your Nekko Cloud account in Settings, so we can contact you about a problem.
+- Never sold or shared. Used only to fix bugs, help you with problems and decide what to build.
 
 ## What a report contains
 
-Every report carries the app version, edition, OS and CPU type. Its UTC timestamp is recorded when the event happens, not when the batch is later sent; it also carries the local hour and weekday for that same instant (not your time zone).
+Every report carries the app version, edition, OS and CPU type. Its UTC timestamp is recorded when the event happens, not when the batch is later sent; it also carries the local hour and weekday for that same instant, and your time zone (such as `Asia/Tokyo`). PostHog looks up the approximate location (city and country) from the IP address the report arrives from, and our PostHog project discards the IP address itself before storing anything.
+
+If you turned reports on before 4 December 2026, you agreed to reports without location. Yours stay that way until you choose **Accept the updated reports** in Settings, or turn reports off.
 
 - **App started:** your hardware: CPU model and cores, RAM, GPU name and video memory (in whole gigabytes), whether memory is shared, and which compute backends work.
 - **App opened and closed:** and how long it ran, in seconds.

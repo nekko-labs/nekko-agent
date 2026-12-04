@@ -546,8 +546,9 @@ export interface AppSettings {
   /**
    * Opt-in usage and crash reports (crates/nekkod/src/telemetry.rs). Off unless turned on; `installId` is random and replaced each time it is turned on.
    * `linkAccount`: a second choice, off by default and reset whenever reports are turned off or on, to have each report carry the signed-in Nekko Cloud account id (`account_id`).
+   * `terms`: the version of the promises accepted (`TELEMETRY_TERMS`); absent means 1, which allowed no location.
    */
-  telemetry?: { enabled?: boolean; installId?: string; linkAccount?: boolean };
+  telemetry?: { enabled?: boolean; installId?: string; linkAccount?: boolean; terms?: number };
 }
 
 /**
