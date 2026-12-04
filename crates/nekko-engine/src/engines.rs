@@ -23,6 +23,9 @@ pub struct Machine {
     /// Whether every NVIDIA GPU here meets flyx's compute-cap (>= 8.0, Ampere)
     /// and driver (>= 580) requirements. `None` means nvidia-smi did not answer.
     pub flyx_hw_ok: Option<bool>,
+    /// Whether every NVIDIA GPU here is Blackwell (compute cap >= 12.0) on driver >= 580,
+    /// which Basalt needs. `None` means nvidia-smi did not answer.
+    pub basalt_hw_ok: Option<bool>,
 }
 
 struct Entry {
@@ -64,8 +67,8 @@ const CATALOG: [Entry; 7] = [
         id: "basalt",
         name: "Basalt",
         detail: "Built for RTX 50 series cards. Runs its own model packs.",
-        runtime: None,
-        built: false,
+        runtime: Some("basalt"),
+        built: true,
     },
     Entry {
         id: "airllm",
@@ -96,15 +99,21 @@ const CATALOG: [Entry; 7] = [
 /// decoding on, llama.cpp returned a code edit 4.6x sooner than mlx-lm and
 /// decoded chat 1.6x to 6.7x faster, where plain mlx-lm is 13 to 16% ahead of
 /// plain llama.cpp (`docs/benchmarks.md`, Apple M5 Max). The rest is not
-/// measured by us: squid5090 and Basalt lead on what each is built for and
-/// reports on its one GPU family, flyx is placed ahead of llama.cpp on NVIDIA
-/// (it runs GGUF inference with a streaming CUDA path), and oMLX sits with MLX
-/// until it is benchmarked the same way.
-pub const SPEED: [&str; 6] = ["squid5090", "basalt", "flyx", "llama", "omlx", "mlx"];
+/// measured by us: squid5090 leads on what it is built for and reports on its
+/// one GPU family, flyx is placed ahead of llama.cpp on NVIDIA (it runs GGUF
+/// inference with a streaming CUDA path), and oMLX sits with MLX until it is
+/// benchmarked the same way. Basalt is in neither list: it runs only its own
+/// packs, so it is never chosen for speed or stability.
+pub const SPEED: [&str; 5] = ["squid5090", "flyx", "llama", "omlx", "mlx"];
 
 /// Most stable first: the two that have run the most models for the longest,
 /// then the newer ones in the order they have settled.
-pub const STABILITY: [&str; 6] = ["mlx", "llama", "flyx", "omlx", "basalt", "squid5090"];
+pub const STABILITY: [&str; 5] = ["mlx", "llama", "flyx", "omlx", "squid5090"];
+
+/// Engines that can be explicitly chosen via "Use" but are never picked
+/// automatically for speed or stability. Basalt is format-driven (only .basalt
+/// packs) and not yet benchmarked against the ranked engines.
+const CHOOSABLE_NOT_RANKED: &[&str] = &["basalt"];
 
 /// Engines that are installed and run models on request but are never picked
 /// for speed or stability, and never the engine in use: AirLLM streams layers
@@ -165,7 +174,15 @@ pub fn unsupported_reason(id: &str, m: &Machine) -> Option<&'static str> {
         }
         "airllm" => (!crate::airllm::supported(&m.platform, &m.arch)).then_some("Windows, Linux or Apple Silicon only"),
         // Linux and Windows builds exist; the card is what decides.
-        "basalt" => (mac || !m.gpus.iter().any(|g| is_blackwell(g))).then_some("NVIDIA RTX 50 series only"),
+        "basalt" => {
+            if mac || !m.gpus.iter().any(|g| is_blackwell(g)) {
+                Some("NVIDIA RTX 50 series only")
+            } else if m.basalt_hw_ok == Some(false) {
+                Some("Requires NVIDIA driver 580 or newer")
+            } else {
+                None
+            }
+        }
         "flyx" => {
             if mac || m.arch != "x64" || !m.gpus.iter().any(|g| is_flyx_capable(g)) {
                 Some("NVIDIA RTX 30 series or newer")
@@ -203,9 +220,11 @@ fn usable(e: &Entry, m: &Machine) -> bool {
 ///
 /// A choice that is not installed (removed since, or synced from another
 /// computer's settings) waits rather than leaving nothing in use.
+/// Engines in CHOOSABLE_NOT_RANKED can be explicitly chosen, but are never
+/// the automatic selection.
 pub fn in_use(m: &Machine, installs: &Value, chosen: Option<&str>) -> &'static str {
     let ranked = || SPEED.iter().filter_map(|id| entry(id)).filter(|e| usable(e, m));
-    if let Some(e) = chosen.and_then(entry).filter(|e| is_ranked(e.id))
+    if let Some(e) = chosen.and_then(entry).filter(|e| is_ranked(e.id) || CHOOSABLE_NOT_RANKED.contains(&e.id))
         && usable(e, m)
         && install_of(e, installs).is_some()
     {
@@ -300,6 +319,7 @@ mod tests {
             arch: arch.into(),
             gpus: gpus.iter().map(|g| g.to_string()).collect(),
             flyx_hw_ok: None,
+            basalt_hw_ok: None,
         }
     }
 
@@ -368,6 +388,7 @@ mod tests {
             arch: "x64".into(),
             gpus: vec!["NVIDIA GeForce RTX 3080".into()],
             flyx_hw_ok: Some(false),
+            basalt_hw_ok: None,
         };
         assert_eq!(unsupported_reason("flyx", &m), Some("Requires NVIDIA driver 580 or newer"));
         // Same GPU but driver 580 → ok.
@@ -376,6 +397,27 @@ mod tests {
         // nvidia-smi absent → flyx_hw_ok is None → fall through to GPU name check only.
         let m_none = Machine { flyx_hw_ok: None, ..m_ok };
         assert_eq!(unsupported_reason("flyx", &m_none), None);
+    }
+
+    #[test]
+    fn basalt_on_an_old_driver_says_so_and_is_not_usable() {
+        let m = Machine { basalt_hw_ok: Some(false), ..machine("win32", "x64", &["NVIDIA GeForce RTX 5090"]) };
+        assert_eq!(unsupported_reason("basalt", &m), Some("Requires NVIDIA driver 580 or newer"));
+        let rows = list(&m, &json!({}), None);
+        let basalt = by_id(&rows, "basalt");
+        assert_eq!((basalt["state"].clone(), basalt["reason"].clone()), (json!("unsupported"), json!("Requires NVIDIA driver 580 or newer")));
+        assert!(basalt.get("runtime").is_none(), "no Install on a machine that cannot run it");
+        // Choosing it does not help: an unusable engine is never in use.
+        let installed = json!({ "basalt": { "binPath": "/e/basalt" }, "llama": { "binPath": "/e/llama" } });
+        assert_eq!(in_use(&m, &installed, Some("basalt")), "llama");
+        // A current driver, or no nvidia-smi answer, leaves the card name to decide.
+        assert_eq!(unsupported_reason("basalt", &Machine { basalt_hw_ok: Some(true), ..m.clone() }), None);
+        assert_eq!(unsupported_reason("basalt", &Machine { basalt_hw_ok: None, ..m.clone() }), None);
+        // An RTX 40 series card is a Basalt "50 series only" case whatever the driver.
+        assert_eq!(
+            unsupported_reason("basalt", &Machine { basalt_hw_ok: Some(true), ..machine("linux", "x64", &["NVIDIA GeForce RTX 4090"]) }),
+            Some("NVIDIA RTX 50 series only")
+        );
     }
 
     #[test]
@@ -437,6 +479,15 @@ mod tests {
         let with_airllm =
             json!({ "llama": { "binPath": "/e/llama-server" }, "airllm": { "binPath": "/e/airllm/venv/bin/python" } });
         assert_eq!(in_use(&m, &with_airllm, Some("airllm")), "llama");
+        // Basalt can be explicitly chosen on Blackwell hardware when installed.
+        let blackwell = machine("linux", "x64", &["NVIDIA GeForce RTX 5090"]);
+        let with_basalt = json!({
+            "llama": { "binPath": "/e/llama-server" },
+            "basalt": { "binPath": "/e/basalt/basalt", "appDir": "/e/basalt", "source": "managed", "version": "basalt 0.6.2" }
+        });
+        assert_eq!(in_use(&blackwell, &with_basalt, Some("basalt")), "basalt");
+        // But basalt is never auto-selected; llama wins when no choice is set.
+        assert_eq!(in_use(&blackwell, &with_basalt, None), "llama");
     }
 
     #[test]
@@ -462,7 +513,7 @@ mod tests {
         let none = json!({ "llama": { "available": [] }, "mlx": { "available": [] } });
         // On a Mac with nothing installed, llama.cpp is the fastest to get.
         assert_eq!(in_use(&machine("darwin", "arm64", &[]), &none, None), "llama");
-        // On Linux with an RTX 5090 (flyx capable) and nothing installed, flyx is fastest.
+        // On Linux with an RTX 5090 (flyx capable) and nothing installed, flyx is fastest; Basalt is never ranked.
         assert_eq!(in_use(&machine("linux", "x64", &["NVIDIA GeForce RTX 5090"]), &none, None), "flyx");
         // On Linux with an RTX 2080 (not flyx capable), llama is fastest.
         assert_eq!(in_use(&machine("linux", "x64", &["NVIDIA GeForce RTX 2080"]), &none, None), "llama");

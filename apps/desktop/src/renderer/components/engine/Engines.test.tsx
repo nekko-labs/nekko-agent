@@ -78,6 +78,23 @@ describe('the Engines block', () => {
     expect(llama).toMatchObject({ removable: false, meta: 'b12000 · your own install' });
   });
 
+  it('offers Install, then Use and Uninstall, on Basalt on an RTX 50 series machine, and never ranks or labels it', () => {
+    const llama = option('llama', 'llama.cpp', { runtime: 'llama', installed: true, version: 'b12751', source: 'managed', inUse: true });
+    const rtx = (basalt: Partial<EngineOption>) => [llama, option('basalt', 'Basalt', { runtime: 'basalt', ...basalt }), off('squid5090', 'squid5090', 'NVIDIA RTX 5090 only')];
+    const [, missing] = chat(rtx({}));
+    expect(missing).toMatchObject({ id: 'basalt', disabled: false, runtime: 'basalt', action: 'install', installed: false, labels: [], inUse: false, removable: false });
+    // Never the page's primary Install while llama.cpp is in use: it is the faster engine only by the daemon's listing order.
+    const [, here] = chat(rtx({ installed: true, version: 'basalt 0.6.2', source: 'managed' }));
+    expect(here).toMatchObject({ action: 'use', installed: true, meta: 'basalt 0.6.2', removable: true, runtime: 'basalt' });
+    // Chosen with Use: it is in use, llama.cpp offers Use, and Basalt has nothing left to offer but Uninstall.
+    const chosen = chat([{ ...llama, inUse: undefined }, option('basalt', 'Basalt', { runtime: 'basalt', installed: true, source: 'managed', inUse: true })]);
+    expect(chosen.map((r) => r.action)).toEqual(['use', null]);
+    const html = render(rtx({ installed: true, version: 'basalt 0.6.2', source: 'managed' }));
+    expect(html).toContain('data-engine="basalt" data-engine-state="installed"');
+    expect(html.match(/>Uninstall<\/button>/g)).toHaveLength(2);
+    expect(html).toContain('>Use</button>');
+  });
+
   it('gives image models their own group, hidden on a machine with no build for it', () => {
     expect(engineGroups({ engines: mac }).map((g) => g.id)).toEqual(['chat']);
     expect(engineGroups({ engines: mac, diffusionInstall: { available: [] } }).map((g) => g.id)).toEqual(['chat']);

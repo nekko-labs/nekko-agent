@@ -53,3 +53,15 @@ Servers you already run (Ollama, LM Studio, vLLM) are not managed engines. Nekko
 **Compression.** 4-bit and 8-bit shrink the weights for a faster and smaller split, with a small cost in quality. They need an NVIDIA card. On a Mac, AirLLM runs uncompressed.
 
 **Tradeoffs.** Every new token reads the whole model from disk again, so replies take seconds to minutes per token. A fast NVMe drive helps most. That suits background automations and batch jobs, not live chat. It generates one reply at a time. On a Mac it runs Llama and Mistral-style models only and doesn't stream. Pictures in a message are dropped. On a machine without an NVIDIA card it falls back to the CPU, which is slower still. Nekko Agent hasn't measured its speed yet.
+
+## Basalt
+
+Basalt is NVIDIA's custom NVFP4 inference engine for Blackwell (RTX 50 series) GPUs. It runs `.basalt` packs: single-file bundles that bake weights, tokenizer, and a speculative-decoding drafter into one binary. Nekko Agent downloads Basalt v0.6.2 and installs it under its engine folder.
+
+**When it runs.** Basalt requires an NVIDIA Blackwell GPU (RTX 5050 through 5090, RTX PRO Blackwell, or the DGX Spark's GB10). On other hardware, the engine shows "NVIDIA RTX 50 series only" and is not installed or used.
+
+**How Nekko Agent runs a pack.** Basalt takes a JSON config file (not CLI flags) that names the pack, the listening address, and the alias it advertises under `/v1/models`. Nekko Agent generates that config at load time, writes it to a temporary file, and passes it to `basalt serve --config <path>`. The CUDA 13 runtime Basalt needs is downloaded with it (a pinned, checksummed copy of llama.cpp's CUDA runtime, about 430 MB) into Basalt's own folder, so it works without llama.cpp installed and is put first on PATH when the pack starts. The Install button shows the whole download size first.
+
+**When it is used.** A `.basalt` pack always loads on Basalt, by its format, the way a Hugging Face safetensors folder loads on AirLLM. Basalt is never picked for speed or stability and never takes a GGUF: press **Use** on its row if you want it shown as the engine in use.
+
+**Tradeoffs.** Only `.basalt` packs run; GGUF, MLX and safetensors files are not supported. Packs currently exist only for selected models. NVFP4 quantisation gives high speed at a small quality cost versus full precision.

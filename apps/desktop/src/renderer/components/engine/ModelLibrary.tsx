@@ -566,7 +566,7 @@ function locationOf(m: LocalModel): string {
       : 'Another folder';
 }
 
-const FORMAT_LABELS = { gguf: 'GGUF', mlx: 'MLX', safetensors: 'Safetensors' } as const;
+const FORMAT_LABELS = { gguf: 'GGUF', mlx: 'MLX', safetensors: 'Safetensors', basalt: 'Basalt pack' } as const;
 
 function ModelFactChips({ model }: { model: LocalModel }) {
   const modality = model.modality ?? modelModality(model);

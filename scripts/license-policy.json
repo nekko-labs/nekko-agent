@@ -29,6 +29,7 @@
     "caniuse-lite": "CC-BY-4.0. Build-time browser data, not shipped.",
     "exif-parser": "MIT: the license file says so, package.json just omits the field. Build tool, not shipped.",
     "truncate-utf8-bytes": "WTFPL. Build tool (electron-builder), not shipped.",
-    "Ubuntu 24.04 cloud image": "Mixed free licenses, GPL-2.0 among them. Downloaded from Canonical onto the owner's Mac at their request and never bundled or redistributed by Nekko, like the macOS restore image. Philip approved shipping it this way (2026-11-05)."
+    "Ubuntu 24.04 cloud image": "Mixed free licenses, GPL-2.0 among them. Downloaded from Canonical onto the owner's Mac at their request and never bundled or redistributed by Nekko, like the macOS restore image. Philip approved shipping it this way (2026-11-05).",
+    "NVIDIA CUDA 13 runtime (cudart, via llama.cpp's cudart companion)": "NVIDIA CUDA Toolkit EULA, not open source. cudart and cuBLAS are redistributable runtime files under its Attachment A (section 2.6). Downloaded at install time from llama.cpp's GitHub release, pinned by SHA-256, unmodified, kept in Basalt's own folder, used only by Basalt and only on NVIDIA GPUs, never bundled in Nekko's installers. The llama.cpp and stable-diffusion.cpp CUDA installs already download the same companion assets. Philip approved shipping it this way (2026-12-04)."
   }
 }

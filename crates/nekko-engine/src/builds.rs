@@ -269,6 +269,20 @@ pub fn cuda_support_from(stdout: Option<&str>) -> Option<Value> {
 /// or unparseable (flyx's own binary check will catch hardware mismatches at
 /// load time).
 pub fn flyx_capable_from(stdout: Option<&str>) -> Option<bool> {
+    // Ampere = compute cap 8.0 (RTX 30 series). Turing (7.5) is not enough.
+    cuda_floor_from(stdout, 8.0, 580.0)
+}
+
+/// Whether every GPU is Blackwell (compute capability 12.0, sm_120) on driver
+/// 580 or newer, as Basalt needs; same reading and same `None` as
+/// [`flyx_capable_from`].
+pub fn basalt_capable_from(stdout: Option<&str>) -> Option<bool> {
+    cuda_floor_from(stdout, 12.0, 580.0)
+}
+
+/// The shared reading of `nvidia-smi --query-gpu=compute_cap,driver_version`:
+/// `Some(true)` when every GPU is at or above both floors.
+fn cuda_floor_from(stdout: Option<&str>, min_cap: f64, min_driver: f64) -> Option<bool> {
     let rows: Vec<(f64, f64)> = nekko_js::trim(stdout.unwrap_or(""))
         .split('\n')
         .map(|line| line.strip_suffix('\r').unwrap_or(line))
@@ -284,8 +298,7 @@ pub fn flyx_capable_from(stdout: Option<&str>) -> Option<bool> {
     if rows.is_empty() {
         return None;
     }
-    // Ampere = compute cap 8.0 (RTX 30 series). Turing (7.5) is not enough.
-    Some(rows.iter().all(|(cap, driver)| *cap >= 8.0 && *driver >= 580.0))
+    Some(rows.iter().all(|(cap, driver)| *cap >= min_cap && *driver >= min_driver))
 }
 
 /// The CUDA build, for an NVIDIA machine on a managed build of something
@@ -458,5 +471,19 @@ mod flyx_tests {
         assert_eq!(flyx_capable_from(None), None);
         assert_eq!(flyx_capable_from(Some("")), None);
         assert_eq!(flyx_capable_from(Some("gibberish")), None);
+    }
+
+    #[test]
+    fn basalt_capable_from_requires_blackwell_and_driver_580() {
+        // RTX 5090 (12.0) on driver 621 is fine; the same card on an R575 driver is not.
+        assert_eq!(basalt_capable_from(Some("12.0, 621.40")), Some(true));
+        assert_eq!(basalt_capable_from(Some("12.0, 575.51")), Some(false));
+        // Ada (8.9) and Ampere (8.6) are new enough for flyx and too old for Basalt.
+        assert_eq!(basalt_capable_from(Some("8.9, 621.40")), Some(false));
+        assert_eq!(flyx_capable_from(Some("8.9, 621.40")), Some(true));
+        // Every GPU must qualify; no reading says nothing.
+        assert_eq!(basalt_capable_from(Some("12.0, 621.40
+8.9, 621.40")), Some(false));
+        assert_eq!(basalt_capable_from(None), None);
     }
 }

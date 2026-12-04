@@ -509,6 +509,17 @@ async fn status_lists_the_engines_and_keeps_the_chosen_one() {
         assert!(r.get("inUse").is_none() && r.get("labels").is_none(), "{r}");
     }
     assert_eq!(rows.iter().filter(|r| r["inUse"] == true).count(), 1, "{s}");
+    // Basalt is a managed engine on an RTX 50 series card and says why not elsewhere. It is never ranked,
+    // so it is never labelled and never in use unless the person chose it.
+    let basalt = row("basalt");
+    if basalt["state"] == "usable" {
+        assert_eq!((basalt["runtime"].clone(), basalt["installed"].clone()), (json!("basalt"), json!(null)), "{s}");
+        assert!(basalt.get("labels").is_none() && basalt.get("inUse").is_none(), "{basalt}");
+        assert!(s["basaltInstall"]["available"].as_array().is_some_and(|a| !a.is_empty()), "{s}");
+    } else {
+        assert_eq!(basalt["reason"], "NVIDIA RTX 50 series only", "{basalt}");
+    }
+    assert!(s.get("basaltInstall").is_some(), "{s}");
 
     let (_, saved) = post(d.port, "engine:settings", json!([{ "chatEngine": "llama" }]), Some(TOKEN)).await;
     assert_eq!(saved["chatEngine"], "llama", "{saved}");

@@ -96,6 +96,8 @@ export function EngineLoadDrawer({
   const mlx = model.format === 'mlx';
   // AirLLM streams layers from disk: none of llama.cpp's placement or memory controls apply.
   const air = model.format === 'safetensors';
+  // A Basalt pack carries its weights, tokenizer and drafter, and Basalt sets its own placement.
+  const basalt = model.format === 'basalt';
   const contextId = useId();
   const recommendedContext = rec?.request.contextTokens;
   const stops = useMemo(() => contextStops(model.maxContext, recommendedContext), [model.maxContext, recommendedContext]);
@@ -129,7 +131,7 @@ export function EngineLoadDrawer({
   // The recommendation, once per open. With no saved settings it is applied
   // straight away, so a model opened for the first time shows a setup that fits.
   useEffect(() => {
-    if (mlx || air) return; // The placement planner doesn't model the MLX or AirLLM runtimes.
+    if (mlx || air || basalt) return; // The placement planner doesn't model the MLX, AirLLM or Basalt runtimes.
     let live = true;
     window.nekko
       .runtimeRecommend(providerId, model.id, { goal: 'speed' })
@@ -143,7 +145,7 @@ export function EngineLoadDrawer({
       live = false;
     };
     // Re-solving on every params change would chase the user's own edits.
-  }, [providerId, model.id, mlx, air]);
+  }, [providerId, model.id, mlx, air, basalt]);
 
   const runOn = runOnOf(params, layers);
   const unified = hardware?.unified ?? false;
@@ -209,6 +211,26 @@ export function EngineLoadDrawer({
   const setSessions = (n: number) => patch({ contextTokens: perSession * n, parallelSlots: n > 1 ? n : undefined });
   const keep = keepOf(params);
 
+  if (basalt) {
+    return (
+      <div className={attached ? undefined : 'mt-2 rounded-xl border border-line p-4'} data-engine-load-drawer data-basalt-pack>
+        {!attached && <div className="min-w-0">
+          <p className="truncate text-sm font-medium">{model.name}</p>
+          <p className="text-xs text-ink-faint">Basalt pack · {formatBytes(model.sizeBytes)}</p>
+        </div>}
+        <p className="mt-3 text-xs text-ink-faint" data-basalt-note>
+          Runs on Basalt, which needs an RTX 50 series card. The pack holds its own weights, tokenizer and drafter, so there is nothing to place or tune here.
+        </p>
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <button className="btn btn-primary py-1 text-xs" onClick={load} disabled={loading} data-load>
+            {loading ? 'Loading…' : model.loaded ? 'Reload' : 'Load model'}
+          </button>
+          <button className="btn btn-ghost py-1 text-xs" onClick={onClose}>Close</button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className={attached ? undefined : 'mt-2 rounded-xl border border-line p-4'} data-engine-load-drawer>
       <div className="flex flex-wrap items-start justify-end gap-2">
@@ -230,7 +252,7 @@ export function EngineLoadDrawer({
         {plan && plan.verdict !== 'unknown' && <VerdictChip plan={plan} />}
       </div>
 
-      <EnginePicker format={model.format}>
+      <EnginePicker format={model.format === 'basalt' ? undefined : model.format}>
         {air && <p className="mt-1 text-xs text-ink-faint" data-airllm-note>
           Reads the whole model from disk for every token, so replies take seconds to minutes per token. The first load
           splits the model into layers once; it needs about the model’s size in free disk.

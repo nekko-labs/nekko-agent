@@ -3,6 +3,7 @@
 
 pub mod acquire;
 pub mod airllm;
+pub mod basalt;
 pub mod builds;
 pub mod capacity;
 pub mod catalog;

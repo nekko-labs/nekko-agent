@@ -48,10 +48,11 @@ An engine is the program that runs a model. Until this, which engine ran a model
 - **In use is a preference, not a switch.** Nekko loads a model on the engine in use whenever that engine can run it. A model only another engine can run still loads on that one: a GGUF file runs on llama.cpp while MLX is in use.
 - What follows the engine in use today: **Find new models** opens on MLX checkpoints when it is MLX (or oMLX), on GGUF otherwise. On a Mac that never chose, llama.cpp is in use, so nothing changes for anyone until they press Use on MLX.
 
-**Engines Nekko cannot start yet** `[planned]`
+**Engines Nekko cannot start yet** `[partly implemented]`
 
-- oMLX ([#3494](https://github.com/nekko-labs/nekko-agent/issues/3494)), Basalt and squid5090 ([#3495](https://github.com/nekko-labs/nekko-agent/issues/3495)) are listed, and on a machine with the right hardware say "Not in this version of Nekko yet". They are never in use, never marked Fastest or Most stable, and have no button.
-- squid5090 publishes no downloads (a Zig and CUDA source build), so it starts as an engine you build and point Nekko at. Basalt and squid5090 stay out of the automatic choice until they have been run on a Blackwell machine.
+- oMLX ([#3494](https://github.com/nekko-labs/nekko-agent/issues/3494)) and squid5090 ([#3495](https://github.com/nekko-labs/nekko-agent/issues/3495)) are listed, and on a machine with the right hardware say "Not in this version of Nekko yet". They are never in use, never marked Fastest or Most stable, and have no button.
+- squid5090 publishes no downloads (a Zig and CUDA source build), so it starts as an engine you build and point Nekko at.
+- **Basalt is now a managed engine** `[implemented, #3495]`. On RTX 50 series hardware, Nekko can install Basalt v0.6.2 (Windows x64 and Linux x64), load `.basalt` packs from the library, and run them via `basalt serve --config <json>`. The install also fetches the pinned CUDA 13 runtime (llama.cpp b12751's cudart asset, sha256 checked) into Basalt's own folder. A `.basalt` pack always loads on Basalt by its format. Basalt is in neither the speed nor the stability order: it is never chosen automatically, never labelled Fastest or Most stable, and is the engine in use only when the person presses Use. The pinned pack is `jesdga/Qwen3.8-27B-Basalt` at commit `10c9a90e0bf9e0809c37ae439c735647b835b74e` (Apache-2.0). The Recommended, Fastest and Most reliable preference is a separate change (#3497).
 
 **Model options and run options catalog** `[partly implemented, #3496, #3987]`
 
@@ -66,7 +67,7 @@ An engine is the program that runs a model. Until this, which engine ran a model
   | `qwen3.8-27b/flyx/mtp` | Base + MTP (flyx) | Yes |
   | `qwen3.8-27b/flyx/dflash2` | Base + DFlash2 (flyx) | Yes |
   | `qwen3.8-27b/flyx/dspine` | Base + DSpine | Yes |
-  | `qwen3.8-27b/basalt/pack` | Basalt NVFP4 pack | No (Basalt not yet integrated, #3495) |
+  | `qwen3.8-27b/basalt/pack` | Basalt NVFP4 pack | Yes (requires Basalt installed and RTX 50 series) |
 
   DSpine (`tencent/Qwen3.8-27B-DSpine-b16`, Apache-2.0, folder download, ~3.8 GB) is declared in the catalog; it runs on flyx (#3988).
 - **DFlash2 auto-attach on CUDA** `[implemented, #3987 PR 1]` A GGUF load on a CUDA engine that names no draft model and whose stock Qwen3.8-27B target is fully on the GPU attaches the DFlash2 head automatically when it is in the library and there is room for it. Choosing **None** in the load drawer (saving `draftModelId: ""`) keeps it off. The daemon also downloads the head (1.1 GB) in the background after the first stock Qwen3.8-27B model download, once per library that lacks the head; the download goes through the "models" connection so the **Connections** switch (or a blocked setting) suppresses it. After the first queue attempt the daemon records `dflash2HeadQueued: true` in engine settings and will not re-download even if the user deletes the head -- that deletion is treated as a deliberate choice. The LM Studio-converted variant (`Qwen_Qwen3.8 27B`, 65 layers with the MTP layer kept) is recognised as the same target.
