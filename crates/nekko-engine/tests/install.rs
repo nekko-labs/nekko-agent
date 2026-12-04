@@ -351,7 +351,7 @@ async fn installs_runtimes_as_the_host_does() {
                 "installedBin" => json!(installer.installed_bin().await),
                 "uninstall" => installer.uninstall(),
                 "install" => {
-                    let res = installer.install(build_id).await;
+                    let res = installer.install(build_id, None, None, None).await;
                     match res.get("jobId") {
                         Some(id) => {
                             let job = settle(&downloads, id).await;

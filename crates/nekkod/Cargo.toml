@@ -116,5 +116,8 @@ tokio = { workspace = true, features = ["test-util"] }
 smoltcp = { workspace = true, features = ["socket-dhcpv4", "socket-udp"] }
 
 [[example]]
+name = "fake_llama_tokenize"
+
+[[example]]
 name = "runner_vm_spike"
 required-features = ["spike"]

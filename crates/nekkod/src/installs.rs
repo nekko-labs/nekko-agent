@@ -16,8 +16,14 @@ use nekko_tools::path::native as path;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-pub const CHANNELS: &[&str] =
-    &["engine:install", "engine:uninstall", "engine:installPreview", "engine:detect", "engine:installedBin"];
+pub const CHANNELS: &[&str] = &[
+    "engine:install",
+    "engine:installLatest",
+    "engine:uninstall",
+    "engine:installPreview",
+    "engine:detect",
+    "engine:installedBin",
+];
 
 pub struct Installs {
     pub llama: Arc<Installer>,
@@ -237,8 +243,20 @@ impl Installs {
                     "airllm" => self.airllm.install().await,
                     "basalt" => self.basalt.install().await,
                     "flyx" => self.flyx.install().await,
-                    _ => self.installer(runtime).install(build).await,
+                    _ => self.installer(runtime).install(build, None, None, None).await,
                 }
+            }
+            "engine:installLatest" => {
+                // Installs the newest published llama.cpp release (GitHub /releases/latest).
+                // Used when the engine is already at the pinned release but a probe found
+                // an incompatibility; the user clicks "Get newest llama.cpp".
+                // Re-use the installed build variant so the latest release stays on the
+                // same backend (CPU/CUDA/Vulkan/Metal) the user already has installed.
+                let runtime = text(0).unwrap_or("llama");
+                let installer = self.installer(runtime);
+                let build_id_owned = installer.installed_build_id();
+                let build_id = build_id_owned.as_deref();
+                installer.install_tag("latest", build_id, None, None, None).await
             }
             "engine:installPreview" => {
                 let (runtime, build) = (text(0).unwrap_or("llama"), text(1));
