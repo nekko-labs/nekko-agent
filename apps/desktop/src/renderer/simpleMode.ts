@@ -1,25 +1,33 @@
 import { createContext, useContext, useSyncExternalStore } from 'react';
 import { useStore } from './store.js';
-import { localModelHost, localModelRunning, parseSimpleChoices, parseWorkingSteps, simpleShown, stepsFolded, type SimpleChoices, type SimpleContext, type SimpleVisibility, type WorkingSteps } from '@nekko-agent/shared';
+import { everyPieceOn, localModelHost, localModelRunning, migrateModeChoices, parseSimpleChoices, parseWorkingSteps, simpleShown, stepsFolded, type SimpleChoices, type SimpleContext, type SimpleVisibility, type WorkingSteps } from '@nekko-agent/shared';
 
 /*
- * Simple and Expert (decision 0041, spec desktop/desktop-simple-and-expert-modes). Simple is
- * the cleaner, more focused view; Expert shows every control. In both, a
- * control that means nothing right now stays out of sight. Settings > Simple
- * mode chooses where each control shows. Both are kept on this computer and
- * shared by every window; a new install starts in Simple.
+ * What shows (decision 0144, spec desktop/show-or-hide-each-piece): one Show or
+ * Hide switch per piece of the chat and app, chosen in Settings > Customize >
+ * What shows. Kept on this computer and shared by every window. Simple and
+ * Detailed are gone; a setup from before is carried over once, so nobody's
+ * screen changes.
  */
 
-const MODE_KEY = 'nekko.chatMode';
-const CHOICES_KEY = 'nekko.simpleChoices';
-const modeListeners = new Set<() => void>();
-const subscribe = (fn: () => void) => { modeListeners.add(fn); return () => { modeListeners.delete(fn); }; };
-const notify = () => { for (const l of modeListeners) l(); };
-const readExpert = () => {
-  try { return window.localStorage.getItem(MODE_KEY) === 'expert'; } catch { return false; }
-};
+const CHOICES_KEY = 'nekko.pieces';
+/** Before 2026-12-04: the mode and the per-mode choices, read once to carry them over. */
+const OLD_MODE_KEY = 'nekko.chatMode';
+const OLD_CHOICES_KEY = 'nekko.simpleChoices';
+const listeners = new Set<() => void>();
+const subscribe = (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
+const notify = () => { for (const l of listeners) l(); };
+
+/** Writes the carried-over choices the first time this build runs. */
+function migrated(): string {
+  const saved = window.localStorage.getItem(CHOICES_KEY);
+  if (saved !== null) return saved;
+  const next = JSON.stringify(migrateModeChoices(window.localStorage.getItem(OLD_MODE_KEY) === 'expert', window.localStorage.getItem(OLD_CHOICES_KEY)));
+  window.localStorage.setItem(CHOICES_KEY, next);
+  return next;
+}
 const readChoicesRaw = () => {
-  try { return window.localStorage.getItem(CHOICES_KEY) ?? ''; } catch { return ''; }
+  try { return migrated(); } catch { return ''; }
 };
 // One parsed object per saved string, so useSyncExternalStore sees a stable value.
 let choicesCache: { raw: string; value: SimpleChoices } = { raw: '', value: {} };
@@ -29,32 +37,48 @@ const readChoices = (): SimpleChoices => {
   return choicesCache.value;
 };
 
-/** Expert mode, saved on this machine and shared by every open chat. */
-export function useExpertMode(): [boolean, (on: boolean) => void] {
-  // Without a window (static rendering in tests) nothing is saved: show every control.
-  const expert = useSyncExternalStore(subscribe, readExpert, () => true);
-  const set = (on: boolean) => {
-    try { window.localStorage.setItem(MODE_KEY, on ? 'expert' : 'simple'); } catch { /* best effort */ }
-    notify();
-  };
-  return [expert, set];
-}
+/** Static rendering (tests, no window) has nothing saved: every piece shows. */
+const SERVER_CHOICES: SimpleChoices = everyPieceOn();
 
-/** The person's Settings > Simple mode choices, and a setter for one control. */
+/** The person's Show and Hide choices, and a setter for one piece (null goes back to its default). */
 export function useSimpleChoices(): [SimpleChoices, (id: string, v: SimpleVisibility | null) => void] {
-  const choices = useSyncExternalStore(subscribe, readChoices, () => choicesCache.value);
-  const set = (id: string, v: SimpleVisibility | null) => {
-    const next: Record<string, SimpleVisibility> = { ...readChoices() };
-    if (v) next[id] = v; else delete next[id];
-    try { window.localStorage.setItem(CHOICES_KEY, JSON.stringify(parseSimpleChoices(next))); } catch { /* best effort */ }
-    notify();
-  };
-  return [choices, set];
+  const choices = useSyncExternalStore(subscribe, readChoices, () => SERVER_CHOICES);
+  return [choices, setChoice];
 }
 
-/** Whether a listed control is on screen now, read once (for menus that mount when opened). */
+export function setChoice(id: string, v: SimpleVisibility | null) {
+  const next: Record<string, SimpleVisibility> = { ...readChoices() };
+  if (v) next[id] = v; else delete next[id];
+  try { window.localStorage.setItem(CHOICES_KEY, JSON.stringify(parseSimpleChoices(next))); } catch { /* best effort */ }
+  notify();
+}
+
+/**
+ * Whether this computer was in Detailed before modes went. Read only where an
+ * old per-mode state has to pick its side (the Monitors panel's open state),
+ * so an upgrade changes nothing on screen.
+ */
+export function wasDetailed(): boolean {
+  try { return window.localStorage.getItem(OLD_MODE_KEY) === 'expert'; } catch { return false; }
+}
+
+/** `wasDetailed` for a component; static rendering reads Detailed's side, as it always has. */
+export function useWasDetailed(): boolean {
+  return useSyncExternalStore(subscribe, wasDetailed, () => true);
+}
+
+/** Replaces every choice at once (a setup preset); `{}` puts every piece back to its default. */
+export function replaceChoices(next: SimpleChoices) {
+  try { window.localStorage.setItem(CHOICES_KEY, JSON.stringify(parseSimpleChoices(next))); } catch { /* best effort */ }
+  notify();
+}
+
+/** Every piece back to its default. */
+export const resetChoices = () => replaceChoices({});
+
+/** Whether a listed piece is on screen now, read once (for menus that mount when opened). */
 export function shownNow(id: string, context?: SimpleContext): boolean {
-  return typeof window === 'undefined' || simpleShown(id, readExpert(), readChoices(), { localModel: localLoaded, ...context });
+  return typeof window === 'undefined' || simpleShown(id, readChoices(), { localModel: localLoaded, ...context });
 }
 
 // Whether a local model is running here or on a connected computer: monitors
@@ -101,18 +125,16 @@ export function useLocalModelHost() {
   return useSyncExternalStore(subscribeLocal, () => localHost, () => null);
 }
 
-/** Whether a listed control is on screen now, in the current mode. `context` says what is true of this chat. */
+/** Whether a listed piece is on screen now. `context` says what is true of this chat. */
 export function useShown(id: string, context?: SimpleContext): boolean {
-  const [expert] = useExpertMode();
   const [choices] = useSimpleChoices();
   const localModel = useLocalModelLoaded();
-  return simpleShown(id, expert, choices, { localModel, ...context });
+  return simpleShown(id, choices, { localModel, ...context });
 }
 
 /*
  * Working steps (spec chat/smart-working-steps): Smart, Always show or Always
- * fold, kept on this computer beside the mode. A setting nobody has chosen is
- * Smart.
+ * fold, kept on this computer. A setting nobody has chosen is Smart.
  */
 const STEPS_KEY = 'nekko.workingSteps';
 const readSteps = (): WorkingSteps => {

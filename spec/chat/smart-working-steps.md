@@ -17,15 +17,17 @@ area: chat
 
 ## Working steps: Smart, Always show, Always fold
 
-Settings > Appearance > **Working steps**, and Customize > Experience under Agent output detail. Kept on this computer (`nekko.workingSteps`); an unset or unknown value is **Smart**, so every install gets Smart from now on.
+Settings > Appearance > **Working steps**, and Customize > Experience. Kept on this computer (`nekko.workingSteps`); an unset or unknown value is **Smart**, so every install gets Smart from now on.
 
-- **Smart:** a project chat shows its steps exactly as Simple or Detailed does. A conversation folds them: each step group stays closed even while the reply runs, and reasoning rows are out of sight. The group still opens with a click.
+- **Smart:** a project chat shows its steps. A conversation folds them: each step group stays closed even while the reply runs, and reasoning rows are out of sight. The group still opens with a click.
 - **Always show:** the behavior before 2026-12-01.
 - **Always fold:** every chat folds, as a conversation does under Smart.
 
-A chat is a project (`isProjectChat`, `packages/shared/src/working-steps.ts`) when any of these holds: its folder is inside a git repository; it has changed files; it has a pull request; its sandbox has repositories; or its folder has three or more chats (`PROJECT_FOLDER_CHATS`), the "consistently worked on" signal. A chat can become a project mid-turn (its first file change), and its steps open from then on.
+A chat is a project (`isProjectChat`, `packages/shared/src/working-steps.ts`) when any of these holds: its folder is inside a git repository; it has changed files; it has a pull request; or its sandbox has repositories. A chat can become a project mid-turn (its first file change), and its steps open from then on.
 
-Simple and Detailed still decide which controls show; Working steps decides only how much of a reply's work is on screen.
+**Folder chat count dropped (2026-12-04, #4088).** Until then a folder with three or more chats (`PROJECT_FOLDER_CHATS`) also counted, as the "consistently worked on" signal. Philip's plain "hello", asked in a folder that holds many repositories (and so many chats), showed its steps open as project work. A folder many chats share is not a project by itself, and a folder truly worked on again and again is nearly always a repository, which still counts.
+
+[What shows](../desktop/show-or-hide-each-piece.md) decides which pieces show (its **Reasoning** switch is the thinking inside the steps); Working steps decides only how much of a reply's work is open.
 
 ## Not done
 

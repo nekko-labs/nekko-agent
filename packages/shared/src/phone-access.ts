@@ -86,6 +86,7 @@ import {
   phoneEngineView,
   phoneGpuView,
   phoneSystemView,
+  phoneSuggestionsView,
   phoneLimitsKey,
   phoneLimitsView,
   phoneMachineView,
@@ -156,6 +157,7 @@ export const PHONE_CHANNELS = [
   'chat:queue',
   'chat:send',
   'chat:steer',
+  'chat:suggest',
   'context:preview',
   'device:signOut',
   'engine:models',
@@ -200,6 +202,8 @@ export const PHONE_CHANNELS = [
   'providers:sealKey',
   'providers:setEnabled',
   'remote:stop',
+  'repos:clone',
+  'repos:list',
   'security:challenge',
   'session:cancelWatch',
   'session:create',
@@ -360,7 +364,7 @@ export const COMPUTER_ACCESS = {
    * ID; a computer signs with no presence check, so what a phone reaches behind
    * that prompt, a shell above all, is not the computer's by inheritance.
    */
-  refused: ['providers:saveSealed', 'providers:setEnabled', 'ssh:open', 'terminal:close', 'terminal:create', 'terminal:open', 'terminal:signal', 'workspace:addByPath'],
+  refused: ['providers:saveSealed', 'providers:setEnabled', 'ssh:open', 'terminal:close', 'terminal:create', 'terminal:open', 'terminal:signal', 'workspace:addByPath', 'repos:clone'],
   // `model:next` and `model:cancel` carry a reply `model:open` already started: not logged per piece.
   read: ['agent:replay', 'chat:running', 'model:cancel', 'model:next', 'session:images', 'session:page'],
   agent: ['attachment:import', 'changes:accept', 'changes:acceptAll', 'chat:cancelCompaction', 'chat:compact', 'chat:dequeue', 'model:open', 'session:setAttachments', 'session:truncate'],
@@ -388,6 +392,8 @@ export const PHONE_CHAT_READ_CHANNELS: readonly string[] = [
   'audit:read',
   'changes:list',
   'chat:pending',
+  // The model's likely next message and follow-up choices, for the composer's placeholder (#4027).
+  'chat:suggest',
   'engine:models',
   // Each organization's computers that run CI runners, and their runners' state (decision 0064).
   'fleet:runners',
@@ -398,6 +404,8 @@ export const PHONE_CHAT_READ_CHANNELS: readonly string[] = [
   'pr:sessionList',
   'providers:list',
   'providers:sealKey',
+  // The connected GitHub or GitLab account's repositories, for a chat's environment (decision 0136).
+  'repos:list',
   'session:get',
   'session:photo',
   'session:watches',
@@ -500,6 +508,8 @@ export const PHONE_CHANGE_CHANNELS: readonly string[] = [
   'session:setSupportingWorkspaces',
   'workspace:addByPath',
   'workspace:remove',
+  // Clone (or reuse) a repository on the computer and save it as a folder (decision 0136).
+  'repos:clone',
   ...PHONE_PROVIDER_CHANGE_CHANNELS,
   ...PHONE_GIT_CHANGE_CHANNELS,
   ...PHONE_FILES_CHANGE_CHANNELS,
@@ -846,6 +856,24 @@ export const PHONE_TOOL_VIEW = ['description', 'name'] as const;
 
 /** What a phone receives of a fleet computer that runs CI runners (`fleet:runners`, decision 0064), and of each runner. */
 export const PHONE_FLEET_COMPUTER_VIEW = ['deviceId', 'name', 'online', 'os', 'seenAt', 'you'] as const;
+
+/**
+ * Repositories from a phone (decision 0136). `repos:list` takes an optional
+ * search; `repos:clone` takes a repository as `repos:list` returned it, and
+ * optionally the chat it is for (a sandbox chat keeps it in its sandbox). The
+ * daemon still checks the clone address against the connected provider, so
+ * the connector's token never goes anywhere else.
+ */
+export const PHONE_REPO_POLICY = {
+  providers: ['github', 'gitlab'],
+  keys: ['cloneUrl', 'defaultBranch', 'description', 'fullName', 'id', 'private', 'provider', 'updatedAt', 'webUrl'],
+  textKeys: ['defaultBranch', 'description', 'id', 'updatedAt', 'webUrl'],
+  queryChars: 200,
+  fullNameChars: 256,
+  urlChars: 2048,
+  textChars: 2048,
+  sessionIdChars: 128,
+} as const;
 export const PHONE_FLEET_RUNNER_VIEW = ['busy', 'label', 'slots', 'state'] as const;
 
 /**
@@ -1115,6 +1143,26 @@ export function screenPhoneCall(
       if (args.length !== 2 || typeof args[0] !== 'string' || !args[0]) throw new PhoneAccessError('value-invalid', 'session id');
       settingValue('defaultWorkspaceIds', args[1]);
       return {};
+    case 'repos:list':
+      if (args.length > 1) throw new PhoneAccessError('option-denied', 'extra argument');
+      if (args[0] !== undefined && (typeof args[0] !== 'string' || args[0].length > PHONE_REPO_POLICY.queryChars || args[0].includes('\0'))) {
+        throw new PhoneAccessError('value-invalid', 'search');
+      }
+      return {};
+    case 'repos:clone': {
+      if (args.length < 1 || args.length > 2) throw new PhoneAccessError('value-invalid', 'repository');
+      phoneRepo(args[0]);
+      if (args.length === 2) {
+        const opts = args[1];
+        if (!isObj(opts)) throw new PhoneAccessError('value-invalid', 'repos:clone options');
+        for (const key of Object.keys(opts)) if (key !== 'sessionId') throw new PhoneAccessError('option-denied', key);
+        const id = opts.sessionId;
+        if (own(opts, 'sessionId') && (typeof id !== 'string' || !id || id.length > PHONE_REPO_POLICY.sessionIdChars)) {
+          throw new PhoneAccessError('value-invalid', 'session id');
+        }
+      }
+      return {};
+    }
     case 'workspace:addByPath':
     case 'workspace:remove':
       if (typeof args[0] !== 'string' || args[0].trim() === '' || args[0].includes('\0')) {
@@ -1218,6 +1266,7 @@ export function screenPhoneCall(
       if (typeof args[0] !== 'string' || args[0] === '') throw new PhoneAccessError('value-invalid', 'provider id');
       return {};
     case 'context:preview':
+    case 'chat:suggest':
       if (typeof args[0] !== 'string' || args[0] === '') throw new PhoneAccessError('value-invalid', 'chat id');
       return {};
     case 'settings:update':
@@ -1274,6 +1323,29 @@ export function screenPhoneCall(
 }
 
 /** A phone's `clientMessageId`, when it sent one, must be a short id (a UUID). */
+/** A repository a phone asks to clone: `repos:list`'s fields only, provider and name always, bounded strings. */
+function phoneRepo(repo: unknown): void {
+  const p = PHONE_REPO_POLICY;
+  if (!isObj(repo)) throw new PhoneAccessError('value-invalid', 'repository');
+  for (const key of Object.keys(repo)) {
+    if (!(p.keys as readonly string[]).includes(key)) throw new PhoneAccessError('option-denied', key);
+  }
+  if (!(p.providers as readonly unknown[]).includes(repo.provider)) throw new PhoneAccessError('value-invalid', 'provider');
+  const full = repo.fullName;
+  const parts = typeof full === 'string' ? full.split('/') : [];
+  if (typeof full !== 'string' || full.length > p.fullNameChars || parts.length < 2
+    || parts.some((part) => !part || part === '.' || part === '..' || /[\s\\\0]/.test(part))) {
+    throw new PhoneAccessError('value-invalid', 'fullName');
+  }
+  const url = repo.cloneUrl;
+  if (typeof url !== 'string' || !url.startsWith('https://') || url.length > p.urlChars) throw new PhoneAccessError('value-invalid', 'cloneUrl');
+  for (const key of p.textKeys) {
+    const v = repo[key];
+    if (own(repo, key) && (typeof v !== 'string' || v.length > p.textChars)) throw new PhoneAccessError('value-invalid', key);
+  }
+  if (own(repo, 'private') && typeof repo.private !== 'boolean') throw new PhoneAccessError('value-invalid', 'private');
+}
+
 function phoneClientMessageId(o: Obj): void {
   if (own(o, 'clientMessageId') && !clientMessageIdOf(o.clientMessageId)) throw new PhoneAccessError('value-invalid', 'clientMessageId');
 }
@@ -1430,6 +1502,8 @@ export function redactPhoneResult(channel: string, result: unknown): unknown {
     }
     case 'context:preview':
       return phoneContextView(result);
+    case 'chat:suggest':
+      return phoneSuggestionsView(result);
     case 'model:unload':
       return isObj(result) ? pick(result, ['message', 'ok']) : null;
     case 'terminals:list':
@@ -1650,6 +1724,7 @@ export async function callFromPhone(
   if (channel === 'activity:state') callArgs = [];
   // A chat's own context only: the phone never attaches a path.
   if (channel === 'context:preview') callArgs = [args[0], []];
+  if (channel === 'chat:suggest') callArgs = [args[0]];
   if (channel === 'model:unload') callArgs = [args[0], args[1]];
   if (channel === 'session:fork') callArgs = args[1] == null ? [args[0]] : [args[0], args[1]];
   if (channel === 'chat:editQueued') callArgs = [args[0], args[1], pick(args[2], PHONE_QUEUE_EDIT_KEYS)];
@@ -1688,6 +1763,7 @@ export async function callFromPhone(
 export function phoneAccessPolicy() {
   return {
     image: PHONE_IMAGE_POLICY,
+    repo: PHONE_REPO_POLICY,
     channels: [...PHONE_CHANNELS],
     alwaysDenied: PHONE_ALWAYS_DENIED,
     readChannels: [...PHONE_READ_CHANNELS],

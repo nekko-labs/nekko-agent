@@ -1,6 +1,6 @@
-import type { WorkProfile } from '@nekko-agent/shared';
+import { SIMPLE_ITEMS, everyPieceOn, pieceOn, type SimpleChoices, type WorkProfile } from '@nekko-agent/shared';
 
-/** How much a reply shows. Minimal and Regular are Simple mode; Detailed is Detailed mode. */
+/** How much a reply shows: a starting point for Settings > Customize > What shows. */
 export type DetailLevel = 'minimal' | 'regular' | 'detailed';
 
 export interface ProfileCard {
@@ -33,11 +33,23 @@ export const levelForProfile = (profile?: WorkProfile | null): DetailLevel =>
 export const monitorsDefault = (level: DetailLevel) => level === 'detailed';
 
 /**
- * Simple mode choices Minimal adds on top of Simple: the Changes chip, prompt
- * tips and the usage ring leave the screen. Regular and Detailed clear them,
- * so moving between levels never leaves one stuck.
+ * What Minimal hides on top of the defaults: the Changes chip, prompt tips and
+ * the usage ring leave the screen.
  */
 export const MINIMAL_HIDES = ['changes', 'suggest', 'context'] as const;
+
+const DESKTOP = SIMPLE_ITEMS.filter((i) => i.platforms.includes('desktop'));
+
+/**
+ * The What shows choices a level stands for. Regular is the defaults, Minimal
+ * hides a little more, Detailed turns every piece on. Each replaces the whole
+ * set, so moving between levels never leaves a choice stuck.
+ */
+export function levelChoices(level: DetailLevel): SimpleChoices {
+  if (level === 'regular') return {};
+  if (level === 'minimal') return Object.fromEntries(MINIMAL_HIDES.map((id) => [id, 'hide']));
+  return everyPieceOn('desktop');
+}
 
 /** What the setup wizard's email field accepts, matching Nekko Cloud's own check. */
 export const validEmail = (email: string) => {
@@ -45,8 +57,8 @@ export const validEmail = (email: string) => {
   return e.length <= 320 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 };
 
-/** The level the saved mode and Simple choices amount to, for a step opened a second time. */
-export function currentLevel(expert: boolean, choices: Record<string, string>): DetailLevel {
-  if (expert) return 'detailed';
+/** The level the saved choices amount to, for a step opened a second time. */
+export function currentLevel(choices: SimpleChoices): DetailLevel {
+  if (DESKTOP.every((i) => pieceOn(i.id, choices))) return 'detailed';
   return MINIMAL_HIDES.every((id) => choices[id] === 'hide') ? 'minimal' : 'regular';
 }

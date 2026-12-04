@@ -6,8 +6,8 @@ import { SHORTCUTS } from '../shortcuts.js';
 import { Modal } from './primitives/index.js';
 import { openFeedback } from './FeedbackSheet.js';
 import { openWhatsNew } from '../whatsNew.js';
-import { SIMPLE_ITEMS, simpleShown, simpleVisibility } from '@nekko-agent/shared';
-import { useExpertMode, useLocalModelLoaded, useSimpleChoices } from '../simpleMode.js';
+import { SIMPLE_ITEMS, pieceChoice, pieceOn } from '@nekko-agent/shared';
+import { setChoice, useSimpleChoices } from '../simpleMode.js';
 import { Toggle } from './primitives/Toggle.js';
 import { openSettingsGroup, saveSettings, SETTINGS_INDEX, SETTINGS_PAGES, type SettingEntry } from '../settingsIndex.js';
 import { finderAge, findTextFor } from '../views/chatFinder.js';
@@ -78,9 +78,7 @@ export function CommandPalette() {
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const listId = useId();
-  const [expert, setExpert] = useExpertMode();
   const [choices] = useSimpleChoices();
-  const localLoaded = useLocalModelLoaded();
   const workspaces = settings?.workspaces ?? EMPTY;
   // Commands and settings answer every keystroke; the chat search can lag a frame behind.
   const deferredQuery = useDeferredValue(query);
@@ -102,17 +100,12 @@ export function CommandPalette() {
       { id: 'toggle-context', label: 'Toggle context panel', description: 'Show or hide the panel beside the chat', run: () => toggleContextPanel() },
       { id: 'feedback', label: 'Send feedback', description: 'Report a bug or share an idea with the Nekko team', hint: 'Help', run: () => openFeedback('palette') },
       { id: 'whats-new', label: "What's new", description: 'The changes in this version, and the full release notes', hint: 'Help', run: openWhatsNew },
-      { id: 'mode', label: expert ? 'Switch to Simple' : 'Switch to Detailed', description: expert ? 'Everyday controls only' : 'Show every control', run: () => setExpert(!expert) },
-      { id: 'simple-settings', label: 'Choose what Simple shows', description: 'Pick the controls Simple mode keeps', hint: 'Settings', run: () => openSettingsGroup('simple') },
-      // Controls out of sight in this mode stay findable: Detailed-only ones
-      // switch to Detailed, the rest open the setting that decides. One that
-      // only waits for something to show (a change, a PR) is not out of sight.
-      ...SIMPLE_ITEMS.filter((i) => i.platforms.includes('desktop') && !simpleShown(i.id, expert, choices, { localModel: localLoaded, changes: true, pr: true })).map((i): Command => {
-        const v = simpleVisibility(i.id, choices);
-        return v === 'expert'
-          ? { id: `simple-${i.id}`, label: i.label, description: 'Shown in Detailed', run: () => setExpert(true) }
-          : { id: `simple-${i.id}`, label: i.label, description: v === 'hide' ? 'Hidden in Settings' : 'Shows when relevant', run: () => openSettingsGroup('simple') };
-      }),
+      { id: 'what-shows', label: 'Choose what shows', description: 'Show or hide each part of a chat', hint: 'Settings', run: () => openSettingsGroup('what-shows') },
+      // Hidden pieces stay findable: each one shows again from here. One that
+      // only waits for something to show (a change, a PR) is not hidden.
+      ...SIMPLE_ITEMS.filter((i) => i.platforms.includes('desktop') && !pieceOn(i.id, choices)).map((i): Command => (
+        { id: `show-${i.id}`, label: `Show ${i.label.charAt(0).toLowerCase()}${i.label.slice(1)}`, description: i.hint, hint: 'Hidden', run: () => setChoice(i.id, pieceChoice(i, true)) }
+      )),
       // Only when there is a daemon to reach: an entry that can only fail is
       // worse than no entry. Connected, it is the way back to the tab.
       ...(hypergate
@@ -128,7 +121,7 @@ export function CommandPalette() {
           }]
         : []),
     ];
-  }, [setView, newChat, newTerminal, toggleContextPanel, hypergate, hypergateConnected, settings, expert, choices, localLoaded]);
+  }, [setView, newChat, newTerminal, toggleContextPanel, hypergate, hypergateConnected, settings, choices]);
 
   // Commands, Settings groups and settings: a fixed list, cheap to rebuild.
   const appDocs = useMemo<Doc[]>(() => {
@@ -223,10 +216,8 @@ export function CommandPalette() {
   if (!paletteOpen) return null;
 
   const openChat = (id: string, findText?: string) => {
-    const s = useStore.getState();
     if (findText) useStore.setState({ findSeed: { sessionId: id, query: findText } });
-    if (s.view !== 'command') setView('command');
-    s.openChatPane(id);
+    useStore.getState().focusChatOnWall(id);
   };
 
   /** Commands and chats run and close; a setting changes in place and the palette stays. */

@@ -36,6 +36,7 @@ mod computers;
 mod config;
 mod connections;
 mod connectivity;
+mod connectivity_resume;
 mod connectors;
 mod context;
 mod datalock;

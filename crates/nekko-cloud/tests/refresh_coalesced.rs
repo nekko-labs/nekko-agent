@@ -1,4 +1,4 @@
-//! `cloud:refresh` is asked for by Settings > Sync on every mount, by sign-in and
+//! `cloud:refresh` is asked for by Settings > Nekko Cloud on every mount, by sign-in and
 //! by Plan on every window focus: calls within a few seconds share one read of the
 //! account and sync state. Against a stub Nekko Cloud that counts calls.
 

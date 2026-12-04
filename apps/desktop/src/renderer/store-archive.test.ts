@@ -81,6 +81,27 @@ describe('deleting an open chat', () => {
     expect(useStore.getState().activeWorkspaceId).toBe('ws_other');
   });
 
+  it("names the sub-agents in the question and closes their windows with the parent's", async () => {
+    deletion();
+    const kid: Session = { id: 's_kid', title: 'Fix the build', parentSessionId: session.id, createdAt: 2, updatedAt: 2, messages: [] };
+    const grandkid: Session = { ...kid, id: 's_grandkid', parentSessionId: kid.id };
+    const other: Session = { ...session, id: 's_other' };
+    const pane = (id: string) => ({ id: `pane_${id}`, kind: 'chat' as const, refId: id });
+    useStore.setState({
+      sessions: [session, kid, grandkid, other].map(summarizeSession),
+      workspaces: [{ id: 'ws_kid', anchor: { kind: 'chat', refId: kid.id }, root: pane(kid.id), activePaneId: 'pane_s_kid' },
+        { id: 'ws_other', anchor: { kind: 'chat', refId: other.id }, activePaneId: 'pane_s_other',
+          root: { id: 'split', dir: 'row', sizes: [0.5, 0.5], children: [pane(other.id), pane(grandkid.id)] } }],
+      activeWorkspaceId: 'ws_kid', activeSessionId: kid.id,
+    });
+    vi.mocked(window.nekko.listSessionSummaries).mockResolvedValue([summarizeSession(other)]);
+    await useStore.getState().deleteChatForever(session.id);
+    expect(confirmation).toHaveBeenLastCalledWith(expect.stringContaining('its 2 sub-agents'));
+    expect(window.nekko.deleteSession).toHaveBeenCalledOnce();
+    expect(useStore.getState().workspaces).toMatchObject([{ id: 'ws_other', root: pane(other.id) }]);
+    expect(useStore.getState().activeSessionId).toBe(other.id);
+  });
+
   it('preserves open panes and reports failed deletion', async () => {
     deletion(true);
     await useStore.getState().deleteChatForever(session.id);

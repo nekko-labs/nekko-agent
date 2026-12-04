@@ -1,53 +1,23 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { formatTemperature, temperatureTone } from '@nekko-agent/shared';
-import { useExpertMode, useLocalModelHost, useShown } from '../simpleMode.js';
-import { ChatIcon, CodeIcon, CubeIcon } from '../icons.js';
+import { useLocalModelHost, useShown } from '../simpleMode.js';
+import { CubeIcon } from '../icons.js';
 import { useFloatingMenu } from './floatingMenu.js';
 import { hardwareRows, LocalModels } from './MonitorsDock.js';
 import { useMonitors, useResourceSample, watchComputer } from './ResourceMonitor.js';
 
 /*
- * Simple and Detailed (decision 0041, spec desktop/desktop-simple-and-expert-modes).
- * Simple is the cleaner, more focused view; Detailed shows every control. In
- * both, a control that means nothing right now stays out of sight. Settings >
- * Simple mode chooses where each control shows. Both are kept on this computer
- * and shared by every window; a new install starts in Simple.
+ * What shows (decision 0144, spec desktop/show-or-hide-each-piece): one Show or
+ * Hide switch per piece, chosen in Settings > Customize > What shows. A shown
+ * piece that means nothing right now still stays out of sight.
  */
 
-export { useExpertMode, useShown, useSimpleChoices } from '../simpleMode.js';
+export { useShown, useSimpleChoices } from '../simpleMode.js';
 
-/** Renders its children only while the listed control is on screen. */
+/** Renders its children only while the listed piece is on screen. */
 export function Shown({ id, children }: { id: string; children: React.ReactNode }) {
   return useShown(id) ? <>{children}</> : null;
-}
-
-/**
- * The switch: a chat bubble for Simple and angle brackets for Detailed. It
- * changes the whole app, so it sits in the title bar (in a chat's header where
- * there is no title bar, as in the browser builds).
- */
-export function ModeSwitch({ labels = false }: { labels?: boolean }) {
-  const [expert, setExpert] = useExpertMode();
-  return (
-    <div className={`mode-seg ${labels ? 'mode-seg-labels' : ''}`} role="radiogroup" aria-label="Mode" data-chat-mode={expert ? 'expert' : 'simple'}>
-      {([false, true] as const).map((on) => (
-        <button
-          key={String(on)}
-          type="button"
-          role="radio"
-          aria-checked={expert === on}
-          aria-label={on ? 'Detailed: every control' : 'Simple: everyday controls'}
-          title={on ? 'Detailed: every control' : 'Simple: everyday controls'}
-          className={expert === on ? 'on' : ''}
-          onClick={() => setExpert(on)}
-        >
-          {on ? <CodeIcon className="h-3.5 w-3.5" /> : <ChatIcon className="h-3.5 w-3.5" />}
-          {labels && <span>{on ? 'Detailed' : 'Simple'}</span>}
-        </button>
-      ))}
-    </div>
-  );
 }
 
 /** A popover in a portal that closes on an outside click or Escape. */
@@ -126,7 +96,7 @@ export function RingDial({ pct, value, label, temp, size = 40 }: { pct: number |
   );
 }
 
-/* ── Detailed monitor ─────────────────────────────────────────────────────── */
+/* ── Hardware strip ───────────────────────────────────────────────────────── */
 
 /** The Hardware monitor's rows as dials: short labels, a percent in the middle. */
 function useDials() {
@@ -155,10 +125,11 @@ function useLoadedCount(): number | null {
 }
 
 /**
- * Detailed mode's strip under the chat's header: the hardware as small dials and
- * how many models the Model Server holds. Click for larger dials and the models.
+ * The strip under the chat's header (the `hardware` piece): the hardware as
+ * small dials and how many models the Model Server holds. Click for larger
+ * dials and the models.
  */
-export function ExpertMonitor() {
+export function HardwareStrip() {
   const dials = useDials();
   const host = useLocalModelHost();
   const localCount = useLoadedCount();

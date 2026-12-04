@@ -619,9 +619,9 @@ mod tests {
         let plain_a = pins_plaintext("dev-a", &entries_a);
         let rec_a = parse_pins(&plain_a).unwrap();
         assert_eq!(rec_a.device_id, "dev-a");
-        assert_eq!(rec_a.entries["chat-1"].pinned, true);
+        assert!(rec_a.entries["chat-1"].pinned);
         assert_eq!(rec_a.entries["chat-1"].at, 100.0);
-        assert_eq!(rec_a.entries["chat-2"].pinned, false);
+        assert!(!rec_a.entries["chat-2"].pinned);
 
         // Device B pins chat-2 later, unpins chat-1 earlier.
         let mut entries_b: BTreeMap<String, PinsEntry> = BTreeMap::new();
@@ -633,8 +633,8 @@ mod tests {
         // Merge: chat-1 at=100 (dev-a) beats at=60 (dev-b); chat-2 at=200 (dev-b) beats at=50 (dev-a).
         let pair_ab = [&rec_a, &rec_b];
         let merged = merge_pins(&pair_ab);
-        assert_eq!(merged["chat-1"].0.pinned, true); // dev-a's pin wins
-        assert_eq!(merged["chat-2"].0.pinned, true); // dev-b's pin wins
+        assert!(merged["chat-1"].0.pinned); // dev-a's pin wins
+        assert!(merged["chat-2"].0.pinned); // dev-b's pin wins
 
         // Tie on timestamp: lexicographically larger device id wins.
         let mut entries_c: BTreeMap<String, PinsEntry> = BTreeMap::new();
@@ -648,7 +648,7 @@ mod tests {
         // dev-d > dev-c lexicographically, so dev-d's unpin wins.
         let pair_cd = [&rec_c, &rec_d];
         let tie = merge_pins(&pair_cd);
-        assert_eq!(tie["chat-3"].0.pinned, false);
+        assert!(!tie["chat-3"].0.pinned);
         assert_eq!(tie["chat-3"].1, "dev-d");
 
         // Tombstoned/absent chats: a chat not in the summaries is simply not applied; the record

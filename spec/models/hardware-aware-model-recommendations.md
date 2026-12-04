@@ -62,6 +62,8 @@ The engine router hears how fast each local chat or completion reply decoded: ll
 
 **Updated 2026-11-20** `[implemented; unit- and daemon-tested, renderer-verified in the isolated fixture]`. Best for this machine now leads **Find new models** (the Models page's second half) as plain rows, always open, and is not shown on On this machine; it is gone once a search starts. Each row adds what the user asked to see before a download:
 
+**Updated 2026-12-03** `[implemented; unit-tested]`. Best for this machine is no longer above the search in Find new models: it is a tab after **Video** in the kind tabs (All, Chat, Pictures, Video, Best for this machine), offered in Find only. Choosing it shows the picks under the tabs, full width, in place of the model list and Model Details; typing a search shows the list again. Find opens on **All**.
+
 - **Parameters**, read from the model's name ("27B parameters", "30B parameters, 3B active" for a mixture of experts, "4B effective parameters" for Gemma's E models), left out when the name does not say.
 - **A memory meter** against the budget: the weights in the accent colour, then the context and working buffers in Petrol, with "18.3 GB of 30.8 GB at 16k context".
 - **The context that fits**: "Context: Up to 88k fits in this GPU · 256k max", or "All of it fits" when the model's whole window does. The daemon answers it per quant (`fitContextTokens`: the longest context, in whole thousands and at most the model's own `maxContextTokens`, whose weights + KV cache + buffers stay within the budget, by the same memory formula as the pick).

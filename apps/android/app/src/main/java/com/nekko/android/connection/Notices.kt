@@ -343,6 +343,7 @@ class Notices(private val context: Context) {
     private fun step(step: String): String = when (step) {
         "Writing…" -> context.getString(R.string.chat_card_writing)
         "Thinking…" -> context.getString(R.string.chat_card_thinking)
+        "Compacting context" -> context.getString(R.string.chat_compacting)
         else -> LiveChatState.entries.firstOrNull { LiveCards.generic(it) == step }?.let(::generic) ?: step
     }
 

@@ -1,11 +1,11 @@
 ---
-title: "Full-pane dot wave and pixel skeletons"
+title: "Full-pane dot wave and loading skeletons"
 area: desktop
 ---
 
-# Full-pane dot wave and pixel skeletons
+# Full-pane dot wave and loading skeletons
 
-[Dot wave implemented 2026-11-02; pixel skeletons implemented 2026-11-04. Verified in the isolated hidden Electron fixture on Windows at 125% scaling. Packaged builds, macOS and Linux unverified.]
+[Dot wave implemented 2026-11-02; pixel skeletons implemented 2026-11-04, replaced by hairline skeletons 2026-12-04. Verified in the isolated hidden Electron fixture on Windows at 125% scaling. Packaged builds, macOS and Linux unverified.]
 
 ## Empty-agent dot wave
 
@@ -18,14 +18,14 @@ Supersedes the bounded-texture paragraph of [Quiet empty-agent decoration](../br
 - The dot colour runs `from` to `to` across the pane and stays put while the wave moves through it. Each dot column is painted in its own slice of that gradient, so a frame touches only the dots: no full-canvas pass. This keeps a frame to about a third of the raster work of #1663's per-dot tint, measured in a microbenchmark (see `docs/perf-history.md`).
 - It still stops while the app is unfocused or hidden, while the pane is hidden or scrolled out of view, and under reduced motion (where it holds one still frame). The Background animation switch still removes it.
 
-## Pixel skeletons
+## Loading skeletons
 
-User intent: a loading placeholder should read as part of the same house style as the empty-agent wave (chunky ASCII-art pixels), not as a shimmering gradient row. The earlier page-level cover on rail-view switches was wrong on two counts: it treated a tab change as a page transition when the destinations load quickly, and it covered the whole main area when only specific panels are actually waiting for data.
+`[Revised 2026-12-04: hairline outlines that type in replace the pixel dissolve.]` User intent: the pixel dissolve read as static noise fighting the text it stood in for. Philip picked option "7 + 8d" from [the options canvas](../../nekko-designs/skeleton-loaders-design-v2.html): outlines that type in, each lighting up in the accent as it starts. The earlier page-level cover on rail-view switches is still gone: each view mounts directly, and any panel still waiting for its data shows its own skeleton where that data will go.
 
-- A rail-view switch no longer plays any full-pane cover. Each view mounts directly, and any panel that is still waiting for its data shows its own skeleton where that data will go.
-- The skeleton uses the same block language as the wave, at a finer, fainter grain: 8px cells held at about half opacity so the placeholder sits back (halved from 16px at near-full strength on 2026-11-07, after Philip found it "a little bit strong"), four ASCII-art shades (█ ▓ ▒ ░), the fuller two in the page's paper colour and the lighter two tinted with the theme accent over a faint radial glow. Cells are weighted toward the fuller shades so the card reads as a filled surface.
-- On mount, the blocks dissolve in from clear over about 320ms, then stay still. Nothing animates while the skeleton is idle, so a wall of them stays cheap. When the data arrives, the caller swaps the skeleton for the real content.
-- Reduced motion skips the dissolve-in and paints the resting pattern at once. The skeleton fills its container (devicePixelRatio and resizes handled), so the caller controls the frame.
-- Used anywhere a shimmering gradient card used to sit: a remote photo that is loading, a model-placement plan being computed, a runtime-fit bar being measured.
+- Every loading placeholder is a 1px outline in the shape of what is loading (the bubbles and lines of a chat, rows of a list, lines of a file), in the ink colour at 14%, so it is faint on every theme.
+- Each piece types in left to right, flashes the theme accent as it starts, settles back to the hairline, holds, then clears and goes again on a 3.2s cycle. The pieces of one skeleton start 120ms apart in reading order, so a chat types in question, then reply, then the next exchange.
+- A picture that is loading (a photo in a reply, a Library tile preview, a design being generated, an image being generated) is an inset outline inside its card that draws top to bottom instead, with the same accent flash.
+- Reduced motion, and an inactive app, show the whole outline standing still. It is pure CSS, no canvas: nothing is measured or drawn per frame by script.
+- Used for: the view skeletons before settings or a view's code arrive, the chat list, a chat transcript, the file, diff, PR diff, preview and design panes, worktrees in Settings, the runtime-fit bar, the Library's first-visit rows and tiles, remote photos, design-board concepts and image generation.
 
-Acceptance: an empty agent in a 460px-wide pane shows dots top to bottom; dots are crisp at 125% scaling; the wave flows while focused and freezes on blur, hidden pane and reduced motion; a rail-view switch mounts the new view directly with no page cover; a panel that is still loading shows a pixel skeleton in its place that dissolves in under 320ms. No settings, permissions, network access or stored data change.
+Acceptance: an empty agent in a 460px-wide pane shows dots top to bottom; dots are crisp at 125% scaling; the wave flows while focused and freezes on blur, hidden pane and reduced motion; a rail-view switch mounts the new view directly with no page cover; a panel that is still loading shows hairline outlines in its place that type in, piece by piece, and stand still under reduced motion or while the app is inactive. No settings, permissions, network access or stored data change.

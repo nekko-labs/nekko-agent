@@ -39,6 +39,19 @@ export function ignoredError(message: unknown): boolean {
 }
 
 /**
+ * A call the engine socket failed because the engine went away mid-call
+ * (preload/engine-socket.ts): every call in flight fails at once, so one
+ * engine restart was several reports ("sessions:summaries: the engine
+ * restarted before it answered" was the top error in December 2026). Not
+ * reported from the UI; main reports the engine's own exit, once
+ * (`onRecovered` in main/engine-process.ts).
+ */
+export function engineLostReason(reason: unknown): boolean {
+  const message = (reason as { message?: unknown } | null | undefined)?.message ?? reason;
+  return typeof message === 'string' && /^[\w:.-]+: the engine (?:restarted|stopped responding) before it answered$/.test(message);
+}
+
+/**
  * Queue one opt-in report, only while reports are on. The engine also drops it
  * when they are off, keeps only the event's allowed fields and scrubs every
  * string (crates/nekkod/src/telemetry.rs).
@@ -64,5 +77,5 @@ export function startTelemetry(): void {
     if (control) capture('click', { screen: useStore.getState().view, control });
   }, { capture: true, passive: true });
   window.addEventListener('error', (e) => { if (!ignoredError(e.message)) capture('error', errorReport(e.error ?? e.message)); });
-  window.addEventListener('unhandledrejection', (e) => capture('error', errorReport(e.reason)));
+  window.addEventListener('unhandledrejection', (e) => { if (!engineLostReason(e.reason)) capture('error', errorReport(e.reason)); });
 }

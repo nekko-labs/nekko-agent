@@ -249,7 +249,12 @@ impl Cloud {
             lock(&self.live).fleet_targets.clear();
             return None;
         }
-        lock(&self.live).fleet_targets.get(&target_key(org_id, device_id)).cloned()
+        let live = lock(&self.live);
+        // An empty org is the account itself (decision 0128): its `reach` records.
+        if org_id.is_empty() {
+            return live.account_computers.get(device_id).cloned();
+        }
+        live.fleet_targets.get(&target_key(org_id, device_id)).cloned()
     }
 
     /// This device's id in the account (what a fleet link is named after), once unlocked.

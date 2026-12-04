@@ -145,6 +145,8 @@ final class RunActivities {
                                                    alwaysAllow: ChatModel.offersAlwaysAllow(a.call))
         case .question(_, let q): running(q.questions.first?.question ?? String(localized: "A question for you"))
         case .toolResult, .questionResolved: running(String(localized: "Working…"))
+        case .claudeCodeCompacting(_, .running, _): running(String(localized: "Compacting context"))
+        case .claudeCodeCompacting: running(String(localized: "Working…"))
         case .done: finish(.done, String(localized: "Finished"))
         case .error(_, let message):
             let stopped = ["stopped", "aborted"].contains(message.lowercased())

@@ -120,7 +120,7 @@ export function WorkflowsView() {
     if (ciRunnersFocus) setSection('ci');
   }, [ciRunnersFocus]);
 
-  // A connected runner makes the section relevant in Simple; so does a daemon with no runner channel (not a Mac), whose page says where runners live.
+  // A connected runner makes the section relevant; so does a daemon with no runner channel (not a Mac), whose page says where runners live.
   useEffect(() => watchRunnerPresence(window.nekko, setRunners), []);
 
   // Re-read each time a sheet opens: a plugin enabled meanwhile shows up.

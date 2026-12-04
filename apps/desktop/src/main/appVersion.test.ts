@@ -29,7 +29,7 @@ describe('desktop build identity', () => {
   it('keeps the stamped installer version without requiring Git', () => {
     expect(desktopVersion({ isPackaged: true, version: '0.9.3', appPath: '/does-not-exist' })).toBe('0.9.3');
   });
-  it('uses the newest numeric stable release and source distance, not the manifest', () => {
+  it('uses the newest numeric stable release, plain, not the manifest', () => {
     const { git, read } = repo();
     git('tag', 'v0.9.2');
     git('tag', 'v0.9.10');
@@ -37,12 +37,15 @@ describe('desktop build identity', () => {
     git('tag', 'nightly/desktop/v0.9.99');
     git('tag', 'pr-media-99');
     git('commit', '--allow-empty', '-m', 'new code');
-    expect(read()).toBe(`0.9.10-dev.1+g${git('rev-parse', '--short=8', 'HEAD')}`);
+    expect(read()).toBe('0.9.10');
   });
-  it('normalizes short release tags and still identifies an unpackaged build at a release commit', () => {
+  it('expands short release tags to the line release', () => {
     const { git, read } = repo();
+    git('tag', 'v0.9');
+    expect(read()).toBe('0.9.0');
+    git('commit', '--allow-empty', '-m', 'next line');
     git('tag', 'v0.10');
-    expect(read()).toMatch(/^0\.10\.0-dev\.0\+g[0-9a-f]+$/);
+    expect(read()).toBe('0.10.1000');
   });
   it('does not claim a release from an unrelated branch', () => {
     const { git, read } = repo();
@@ -51,23 +54,19 @@ describe('desktop build identity', () => {
     git('commit', '--allow-empty', '-m', 'future');
     git('tag', 'v5.0.0');
     git('checkout', 'main');
-    expect(read()).toMatch(/^0\.9\.1-dev\.0\+g/);
+    expect(read()).toBe('0.9.1');
   });
-  it('marks tracked local edits but ignores untracked scratch files', () => {
+  it('adds no suffix for local edits', () => {
     const { dir, git, read } = repo();
     writeFileSync(join(dir, 'source'), 'before');
     git('add', 'source');
     git('commit', '-m', 'source');
-    git('tag', 'v0.9.1');
-    writeFileSync(join(dir, 'scratch'), 'untracked');
-    expect(read()).not.toContain('dirty');
+    git('tag', 'v0.10.1024');
     writeFileSync(join(dir, 'source'), 'after');
-    expect(read()).toMatch(/\.dirty$/);
+    expect(read()).toBe('0.10.1024');
   });
-  it('labels a checkout without tags as development', () => {
-    expect(repo().read()).toMatch(/^0\.8\.2-dev\.1\+g/);
-  });
-  it('labels unavailable source identity explicitly without preventing launch', () => {
-    expect(desktopVersion({ isPackaged: false, version: '0.8.2', appPath: '/does-not-exist' })).toBe('0.8.2-dev.unknown');
+  it('falls back to the manifest version without tags or Git', () => {
+    expect(repo().read()).toBe('0.8.2');
+    expect(desktopVersion({ isPackaged: false, version: '0.8.2', appPath: '/does-not-exist' })).toBe('0.8.2');
   });
 });

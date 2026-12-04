@@ -77,6 +77,7 @@ pub const CHANNELS: &[&str] = &[
     "cloud:verifyCode",
     "cloud:beginOAuth",
     "cloud:cancelOAuth",
+    "cloud:providers",
     "cloud:signOut",
     "cloud:deleteAccount",
     "cloud:projectIcons",
@@ -92,6 +93,7 @@ pub const CHANNELS: &[&str] = &[
     "sync:confirmRecoveryKey",
     "sync:restore",
     "sync:requestJoin",
+    "sync:devices",
     "sync:approve",
     "sync:revoke",
     "sync:now",
@@ -119,6 +121,15 @@ pub const EVENT: &str = "cloud:status";
 
 /// The OAuth providers offered next to the emailed code.
 pub const OAUTH_PROVIDERS: &[&str] = &["github", "google", "apple"];
+
+/// The providers listed in `/v1/auth/config`'s `providers`, limited to ones this engine can start.
+fn enabled_providers(cfg: &Value) -> Vec<&'static str> {
+    OAUTH_PROVIDERS
+        .iter()
+        .copied()
+        .filter(|p| cfg["providers"].as_array().is_some_and(|l| l.iter().any(|v| v.as_str() == Some(p))))
+        .collect()
+}
 
 const PUSH_BATCH: usize = 50;
 /// Plaintext per push request; a chat bigger than this goes alone. Base64 of a full batch, or of
@@ -181,6 +192,11 @@ struct Live {
     /// Computers of this account that can be reached, from the last fleet
     /// lists (`org/device`), with how to reach them (decision 0102).
     fleet_targets: BTreeMap<String, fleet_link::FleetTarget>,
+    /// The account's other computers, from their `reach` records (decision 0128),
+    /// by account device id. Holds room secrets: memory only, never saved.
+    account_computers: BTreeMap<String, fleet_link::FleetTarget>,
+    /// When every `reach` record was last read straight from the store.
+    reach_read_at: Option<std::time::Instant>,
     /// A fleet HELLO named a device or epoch this computer hadn't heard of: reading the account again.
     fleet_catching_up: bool,
     /// Library files the last pass could not sync, per path, and why (`tooLarge`, `unreadable`).
@@ -335,6 +351,7 @@ impl Cloud {
                 }
                 Ok(self.changed())
             }
+            "cloud:providers" => Ok(self.providers().await),
             "cloud:signOut" => self.sign_out().await,
             "cloud:deleteAccount" => self.delete_account().await,
             "cloud:projectIcons" => Ok(self.project_icons()),
@@ -386,6 +403,7 @@ impl Cloud {
             "sync:confirmRecoveryKey" => self.confirm_recovery_key(&arg(args, 0)),
             "sync:restore" => self.restore(&arg(args, 0)).await,
             "sync:requestJoin" => self.request_join().await,
+            "sync:devices" => self.read_devices().await,
             "sync:approve" => self.approve(&arg(args, 0), &arg(args, 1)).await,
             "sync:revoke" => self.revoke(&arg(args, 0)).await,
             "sync:now" => {
@@ -785,8 +803,30 @@ impl Cloud {
         })
     }
 
+    /// `sync:devices`: the Nekko Cloud page reads the device list again every few seconds while it
+    /// is open, so a device that asks to join shows up with Approve without a Sync now (#4031). One
+    /// call (`/v1/sync/state`, not the account); the status is published only when the list changed.
+    async fn read_devices(&self) -> Result<Value, String> {
+        let token = self.token()?;
+        let remote = self.api.get(&token, "/v1/sync/state").await.map_err(e)?;
+        let moved = {
+            let mut live = lock(&self.live);
+
+            // Signed out (or into another account) during the read: sign-out already cleared this.
+            if self.token().as_deref() != Ok(token.as_str()) {
+                return Err("The Nekko Cloud account changed. Try again.".into());
+            }
+
+            let before = live.remote.as_ref().and_then(|r| r.get("devices")).cloned();
+            let moved = before.as_ref() != remote.get("devices");
+            live.remote = Some(remote);
+            moved
+        };
+        Ok(if moved { self.changed() } else { self.status() })
+    }
+
     /// `cloud:refresh` from a window: the account and sync state are read again unless a refresh
-    /// finished in the last few seconds (Settings > Sync on every mount, sign-in and Plan on every
+    /// finished in the last few seconds (Settings > Nekko Cloud on every mount, sign-in and Plan on every
     /// window focus all ask), and callers that arrive together share one.
     async fn refresh_coalesced(&self) -> Result<(), String> {
         let token = self.token()?;
@@ -842,6 +882,16 @@ impl Cloud {
         }
         *cached = Some(s.clone());
         Ok(s)
+    }
+
+    /// The OAuth providers Nekko Cloud says are switched on in Supabase (`providers` in its auth
+    /// config, which reads Supabase's public settings). Anything that goes wrong, and an API that
+    /// does not list them yet, gives none: the emailed code alone, never a button that cannot work.
+    async fn providers(&self) -> Value {
+        match self.api.config().await {
+            Ok(cfg) => json!(enabled_providers(&cfg)),
+            Err(_) => json!([]),
+        }
     }
 
     async fn send_code(&self, email: &str) -> Result<Value, String> {
@@ -984,6 +1034,8 @@ impl Cloud {
             live.orgs = None;
             // How to reach this account's computers goes with the sign-in.
             live.fleet_targets.clear();
+            live.account_computers.clear();
+            live.reach_read_at = None;
         }
         Ok(self.changed())
     }
@@ -1857,6 +1909,7 @@ impl Cloud {
         let Some(keyring) = self.keyring(kid) else { return Ok(()) };
         match collection {
             chat_groups::COLLECTION => self.apply_chat_group(account_id, &keyring, kid, oid, rev, blob)?,
+            reach::REACH => self.apply_reach(&keyring, account_id, kid, oid, rev, blob)?,
             records::ACCOUNT => {
                 if Self::account_oid(&keyring, kid).as_deref() != Ok(oid) {
                     return Ok(());
@@ -2969,5 +3022,20 @@ mod push_batch_tests {
         assert_eq!(push_batches(&[2 * mb, 3 * mb, 2 * mb, 15 * mb, mb]), vec![0..2, 2..3, 3..4, 4..5]);
         // Never an empty request, whatever the sizes.
         assert!(push_batches(&[20 * mb, 20 * mb]).iter().all(|r| !r.is_empty()));
+    }
+}
+
+#[cfg(test)]
+mod provider_tests {
+    use super::*;
+
+    #[test]
+    fn only_listed_providers_show_and_none_without_the_field() {
+        assert_eq!(enabled_providers(&json!({ "providers": ["google", "apple", "azure"] })), vec!["google", "apple"]);
+        assert_eq!(enabled_providers(&json!({ "providers": ["apple", "github"] })), vec!["github", "apple"]);
+        // An API that does not list providers yet, or a bad body: the emailed code alone.
+        assert!(enabled_providers(&json!({ "supabaseUrl": "https://x" })).is_empty());
+        assert!(enabled_providers(&json!({ "providers": "google" })).is_empty());
+        assert!(enabled_providers(&Value::Null).is_empty());
     }
 }

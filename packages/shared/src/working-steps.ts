@@ -2,17 +2,21 @@
  * How much of a reply's working steps a chat shows (spec chat/smart-working-steps).
  *
  * Smart, the default, decides per chat: work on a project (a git repository,
- * files the agent changed, a pull request, or a folder the person keeps coming
- * back to) shows its steps as Simple or Detailed always has. A conversation
- * (research, questions, "how much storage am I using?") folds them, so the one
- * status line under the conversation says what is happening.
+ * files the agent changed, a pull request, or repositories in its sandbox)
+ * shows its steps. A conversation (a greeting, research, questions, "how much
+ * storage am I using?") folds them, so the one status line under the
+ * conversation says what is happening.
+ *
+ * How many chats share a folder is not a signal (2026-12-04): a folder that
+ * holds many repositories, or the one every quick question starts in, gathers
+ * chats without being a project, and turned a plain "hello" into project work.
  */
 
 export type WorkingSteps = 'smart' | 'show' | 'fold';
 
 export const WORKING_STEPS: ReadonlyArray<{ id: WorkingSteps; label: string; detail: string }> = [
   { id: 'smart', label: 'Smart', detail: 'Show the steps when the agent works on a project: a repository, changed files or a pull request. Fold them in conversations, research and questions.' },
-  { id: 'show', label: 'Always show', detail: 'Every chat shows its steps, as Simple or Detailed decides.' },
+  { id: 'show', label: 'Always show', detail: 'Every chat shows its steps.' },
   { id: 'fold', label: 'Always fold', detail: 'Every chat folds its steps behind one summary line. Open it to see them.' },
 ];
 
@@ -32,17 +36,11 @@ export interface ProjectSignals {
   prs?: number;
   /** Repositories set up in this chat's sandbox. */
   sandboxRepos?: number;
-  /** Other chats in the same folder: a folder worked on again and again is a project. */
-  folderChats?: number;
 }
-
-/** Chats in one folder, counting this one, before it counts as consistently worked on. */
-export const PROJECT_FOLDER_CHATS = 3;
 
 /** Whether a chat is work on a project rather than a conversation. */
 export function isProjectChat(s: ProjectSignals): boolean {
-  return !!s.repo || (s.changedFiles ?? 0) > 0 || (s.prs ?? 0) > 0 || (s.sandboxRepos ?? 0) > 0
-    || (s.folderChats ?? 0) >= PROJECT_FOLDER_CHATS;
+  return !!s.repo || (s.changedFiles ?? 0) > 0 || (s.prs ?? 0) > 0 || (s.sandboxRepos ?? 0) > 0;
 }
 
 /** Whether a chat's steps start folded. */

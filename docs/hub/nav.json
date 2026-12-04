@@ -65,9 +65,9 @@
         },
         {
           "slug": "simple-and-expert",
-          "title": "Simple and Detailed",
+          "title": "What shows",
           "source": "docs/simple-and-expert.md",
-          "description": "Switch between the everyday app and every control, and choose what Simple shows."
+          "description": "Turn each piece of a chat on or off beside a sample chat, and what the phones keep of Simple and Detailed."
         },
         {
           "slug": "fonts-and-text",
@@ -134,6 +134,12 @@
           "title": "Engines",
           "source": "docs/engines.md",
           "description": "Compare the engines Nekko Agent manages for local models: llama.cpp, MLX-LM and AirLLM, what each runs, where, and the tradeoffs."
+        },
+        {
+          "slug": "drafters",
+          "title": "Drafters",
+          "source": "docs/drafters.md",
+          "description": "What a drafter is and how it speeds up replies: MTP, DFlash 2, DSpine and Basalt packs, the engine each one needs, our measured numbers and the risks of each."
         },
         {
           "slug": "openclaw",
@@ -211,7 +217,7 @@
           "slug": "sync-encryption",
           "title": "Encrypted sync",
           "source": "docs/SYNC-ENCRYPTION.md",
-          "description": "How Pro and Enterprise sync your chats without Nekko Cloud being able to read them."
+          "description": "The design of chat sync on Pro and Enterprise, and its status."
         },
         {
           "slug": "cli",

@@ -25,7 +25,7 @@ const originalSelectors = [
   warmUp,
   ...['testPairStreamAndApproveFromThePhone', 'testSendWithTheRelayDownAndSeeItDelivered',
     'testQueueForkAutomationsAndUsageFromThePhone', 'testSimpleAndExpertModes',
-    'testPlanSheetBehindTheComposer', 'testFollowUpInASubagent',
+    'testPlanSheetBehindTheComposer',
     'testChatsOnTheComputerAndOnThisIPhoneInOneList', 'testPairFromADeepLink'].map(name => `-only-testing:${live}/${name}`),
 ];
 
@@ -76,7 +76,7 @@ test('pairing retains every scoped theme and both fresh-stack attempts; other jo
   assert.match(pairing, /journey=1; continue/);
   assert.match(pairing, /failed=\$\(\(failed \| journey\)\)/);
   assert.equal((pairing.match(/itest-stack\.sh/g) ?? []).length, 1);
-  assert.equal((shardBody('journeys').match(/itest-stack\.sh/g) ?? []).length, 7);
+  assert.equal((shardBody('journeys').match(/itest-stack\.sh/g) ?? []).length, 6);
   assert.doesNotMatch(shardBody('journeys'), /&\s*$/m, 'Live stacks must not run in parallel');
   assert.match(shardBody('journeys'), /appearance light/);
   assert.match(suiteJob, /exit \$failed/);

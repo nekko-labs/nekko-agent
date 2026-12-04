@@ -17,8 +17,38 @@ function mergePrs(branchPr: PrInfo | undefined, mentioned: PrInfo[] | undefined)
   return [...out.values()];
 }
 
-/** A compact tree per parent. The setting chooses its initial disclosure state. */
-export function SubagentList({ children, statuses, selectedId, expandByDefault, activeRowRef, onOpen }: {
+/**
+ * Each parent's Show more / Show less, kept across leaving the panel and restarts.
+ * An entry records the setting it was made under, so changing the setting
+ * (Expand sub-agents) applies to every list again.
+ */
+export const SUBAGENT_LIST_EXPANDED_KEY = 'nekko.subagentListExpanded';
+type SavedExpansion = Record<string, { expanded: boolean; byDefault: boolean }>;
+
+function readExpansions(): SavedExpansion {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SUBAGENT_LIST_EXPANDED_KEY) ?? '{}');
+    if (saved && typeof saved === 'object' && !Array.isArray(saved)) return saved as SavedExpansion;
+  } catch { /* private mode or bad JSON */ }
+  return {};
+}
+
+function savedExpansion(parentId: string | undefined, byDefault: boolean): boolean {
+  const entry = parentId ? readExpansions()[parentId] : undefined;
+  return entry && entry.byDefault === byDefault && typeof entry.expanded === 'boolean' ? entry.expanded : byDefault;
+}
+
+function saveExpansion(parentId: string, expanded: boolean, byDefault: boolean): void {
+  const all = readExpansions();
+  if (expanded === byDefault) delete all[parentId];
+  else all[parentId] = { expanded, byDefault };
+  try { localStorage.setItem(SUBAGENT_LIST_EXPANDED_KEY, JSON.stringify(all)); } catch { /* private mode */ }
+}
+
+/** A compact tree per parent. The setting chooses its initial disclosure state; a parent's own choice then sticks. */
+export function SubagentList({ parentId, children, statuses, selectedId, expandByDefault, activeRowRef, onOpen }: {
+  /** The parent chat, so its Show more is remembered. */
+  parentId?: string;
   children: SessionSummary[];
   statuses: Map<string, AgentStatus>;
   selectedId?: string | null;
@@ -26,9 +56,13 @@ export function SubagentList({ children, statuses, selectedId, expandByDefault, 
   activeRowRef?: Ref<HTMLDivElement>;
   onOpen: (id: string) => void;
 }) {
-  const [expanded, setExpanded] = useState(expandByDefault);
+  const [expanded, setExpandedState] = useState(() => savedExpansion(parentId, expandByDefault));
+  const setExpanded = (next: boolean) => {
+    setExpandedState(next);
+    if (parentId) saveExpansion(parentId, next, expandByDefault);
+  };
   const restId = useId();
-  useEffect(() => setExpanded(expandByDefault), [expandByDefault]);
+  useEffect(() => setExpandedState(savedExpansion(parentId, expandByDefault)), [parentId, expandByDefault]);
   const rows = subagentRows(children);
   const extra = rows.length - 2;
   if (!rows.length) return null;
@@ -49,7 +83,7 @@ export function SubagentList({ children, statuses, selectedId, expandByDefault, 
       </div>
       <button type="button" data-subagent-toggle aria-expanded={expanded} aria-controls={restId}
         className="flex w-full items-center gap-1 rounded-md py-1 pl-11 pr-2 text-left text-2xs text-ink-soft transition-colors duration-(--dur-fast) hover:bg-surface-2 hover:text-ink"
-        onClick={() => setExpanded(value => !value)}>
+        onClick={() => setExpanded(!expanded)}>
         <ChevronIcon className={`h-3 w-3 transition-transform duration-(--dur-med) ${expanded ? '-rotate-90' : 'rotate-90'}`} />
         {expanded ? 'Show less' : `Show more (${extra})`}
       </button>
