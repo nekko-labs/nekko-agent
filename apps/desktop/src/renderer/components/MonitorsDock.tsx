@@ -300,7 +300,7 @@ export function MonitorsDock(props: MonitorsDockProps) {
         <MonitorComputerSwitch />
         <span role="status" aria-live="polite" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clipPath: 'inset(50%)' }}>{reorderAnnouncement}</span>
         <div className="monitors-dock__configure" ref={configureRef}>
-          <button type="button" ref={configureButton} aria-expanded={configure} onClick={() => setConfigure((v) => !v)} title="Configure monitors" aria-label="Configure monitors"><SlidersIcon className="monitors-dock__icon" /> Configure</button>
+          <button type="button" ref={configureButton} aria-expanded={configure} onClick={() => setConfigure((v) => !v)} title="Configure monitors" aria-label="Configure monitors"><SlidersIcon className="monitors-dock__icon" /><span className="monitors-dock__configure-label">Configure</span></button>
           {configure && <div ref={configurePopover} popover="manual" className="monitors-dock__popover" role="group" aria-label="Monitors configuration">
             <fieldset><legend>Position</legend><div className="monitors-dock__positions">
               {(['left', 'right', 'top', 'bottom'] as const).map((side) => <button type="button" key={side} aria-pressed={dock.side === side} onClick={() => patch({ side })}>{side[0].toUpperCase() + side.slice(1)}</button>)}
