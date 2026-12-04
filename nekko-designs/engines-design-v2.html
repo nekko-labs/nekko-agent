@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Engines v2 · install asks first</title>
+<style>
+:root{font:14px/1.4 Geist,system-ui,sans-serif;color:#2e2330;background:#f3edf3;--paper:#fcf8fb;--line:#e5d7e3;--ink:#2e2330;--soft:#6e5d6f;--faint:#9a8a9b;--accent:#773460;--wash:#f4eaf2;--info:#1f6680;--success:#2f7d57;--danger:#a23a3a}
+*{box-sizing:border-box}body{margin:24px}h1{font-size:22px;margin:0 0 4px}.lede{color:var(--soft);margin:0 0 24px;max-width:860px}
+.canvas{display:flex;flex-wrap:wrap;gap:32px;align-items:flex-start}
+figure{margin:0;width:620px}figure.narrow{width:390px}figure.wide{width:760px}
+figcaption{font-size:12px;font-weight:600;color:var(--soft);margin:0 0 8px}
+figcaption small{display:block;font-weight:400;color:var(--faint);margin-top:2px}
+article{background:var(--paper);border-radius:14px;padding:20px;box-shadow:0 1px 0 var(--line)}
+.fold{border:1px solid var(--line);border-radius:12px;padding:12px 16px}
+.fold+.fold{margin-top:12px}
+.sum{display:flex;align-items:center;gap:8px;font-size:16px;font-weight:600}
+.sum .chev{width:14px;color:var(--faint);font-size:11px}
+.sum .inuse{margin-left:auto;font-size:12px;font-weight:400;color:var(--faint)}
+.group{font-size:12px;font-weight:500;color:var(--soft);margin:20px 0 8px}
+.group:first-of-type{margin-top:12px}
+.help{font-size:12px;color:var(--faint);margin:4px 0 0}
+.row{display:flex;align-items:center;gap:8px;min-height:40px;padding:8px;margin:0 -8px;border-radius:8px}
+.row:hover{background:var(--wash)}
+.row .main{flex:1;min-width:0}
+.row .name{font-weight:500}
+.row .detail{font-size:12px;color:var(--faint);margin-top:4px}
+.row.on .name{color:var(--accent)}
+.row.off .name{color:var(--faint)}
+.row.off:hover{background:none}
+.tag{margin-left:8px;font-size:12px;font-weight:400;color:var(--info)}
+.use{margin-left:8px;font-size:12px;font-weight:400;color:var(--soft)}
+.use::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--success);margin-right:6px}
+.meta{font:12px "Geist Mono",ui-monospace,monospace;color:var(--faint)}
+button{font:500 12px inherit;height:28px;padding:0 12px;border:0;border-radius:8px;background:var(--wash);color:var(--ink)}
+button.primary{background:var(--accent);color:#fff}
+button.quiet{background:none;color:var(--faint)}
+button.danger{background:none;color:var(--danger)}
+.bar{height:4px;border-radius:2px;background:var(--line);width:120px;overflow:hidden}.bar i{display:block;height:100%;width:42%;background:var(--accent)}
+.page h2{font-size:16px;margin:0 0 12px}.page .muted{color:var(--faint);font-size:12px}
+.note{font-size:12px;color:var(--soft);margin:10px 2px 0;max-width:620px}
+.drawer h3{font-size:14px;margin:0 0 4px}.drawer .line{display:flex;align-items:center;gap:12px;min-height:40px}
+.drawer .line .main{flex:1}.switch{width:36px;height:20px;border-radius:10px;background:var(--accent);position:relative}.switch::after{content:"";position:absolute;right:2px;top:2px;width:16px;height:16px;border-radius:50%;background:#fff}
+.switch.offs{background:var(--line)}.switch.offs::after{right:auto;left:2px}
+table{border-collapse:collapse;font-size:12px;width:100%}td,th{text-align:left;padding:6px 8px;border-top:1px solid var(--line);vertical-align:top}th{color:var(--soft);font-weight:500;border-top:0}
+</style>
+<style>
+.dl{width:28px;padding:0;display:inline-flex;align-items:center;justify-content:center;background:none;color:var(--soft)}
+.dl.primary{background:var(--accent);color:#fff}
+.row.pick{cursor:pointer}
+.scrim{background:rgba(0,0,0,.4);border-radius:14px;padding:40px 24px;display:flex;justify-content:center}
+.dialog{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:20px;width:100%;max-width:420px;box-shadow:0 12px 32px rgba(0,0,0,.18)}
+.dialog h3{font-size:16px;margin:0}.dialog .space{color:var(--soft);margin:8px 0 0}
+.dialog .part{display:flex;gap:16px;align-items:baseline;padding:4px 0}.dialog .part span:first-child{flex:1}
+.dialog .foot{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
+.busy{font-size:12px;color:var(--faint)}
+</style>
+<h1>Engines v2 · a download mark, and install asks first</h1>
+<p class="lede">Builds on engines-design.html. An engine this machine can run and does not have shows a download mark beside its size. Selecting the row or the mark opens a confirmation with the disk space and what comes with it, all read from the install preview. An installed engine that is not in use is selected to put it in use.</p>
+<div class="canvas">
+<figure class=""><figcaption>01 / Windows with an RTX 5090, nothing extra installed<small>The fastest missing engine has the page's one primary button; the others are quiet marks.</small></figcaption><article><div class="fold"><div class="sum"><span class="chev">▾</span>Engines</div><p class="help">What runs your models. Nekko loads a model on the engine in use whenever that engine can run it.</p><div class="group">Chat models</div><div class="row pick"><div class="main"><div class="name">flyx<span class="tag">Fastest</span></div><div class="detail">An NVIDIA inference engine for GGUF models. Runs on RTX 30 series and newer.</div></div><span class="meta">57 MB</span><button class="dl primary" aria-label="Install"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 1.5V10.5"/><path d="M3.5 6.5L7.5 10.5L11.5 6.5"/><path d="M1.5 9.5V13C1.5 13.28 1.72 13.5 2 13.5H13C13.28 13.5 13.5 13.28 13.5 13V9.5"/></svg></button></div><div class="row on"><div class="main"><div class="name">llama.cpp<span class="tag">Most stable</span><span class="use">In use</span></div><div class="detail">Runs any GGUF model, on every computer.</div></div><span class="meta">b12532</span></div><div class="row pick"><div class="main"><div class="name">AirLLM</div><div class="detail">Reads a model too big for this computer one layer at a time. Slow, for background work.</div></div><span class="meta">2.5 GB</span><button class="dl  " aria-label="Install"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 1.5V10.5"/><path d="M3.5 6.5L7.5 10.5L11.5 6.5"/><path d="M1.5 9.5V13C1.5 13.28 1.72 13.5 2 13.5H13C13.28 13.5 13.5 13.28 13.5 13V9.5"/></svg></button></div><div class="row off"><div class="main"><div class="name">Basalt</div><div class="detail">Not in this version of Nekko yet</div></div></div><div class="row off"><div class="main"><div class="name">MLX</div><div class="detail">macOS only</div></div></div></div></article></figure>
+<figure class=""><figcaption>02 / Selecting AirLLM<small>Disk space, version, each part it downloads, and one line on the dependencies.</small></figcaption><div class="scrim"><div class="dialog"><h3>Install AirLLM?</h3><p class="space">About 2.5 GB of disk space, airllm 4.0.1 (uv 0.12.21).</p><div class="group">Downloads</div><div class="part"><span>uv-x86_64-pc-windows-msvc.zip</span><span class="meta">17 MB</span></div><div class="part"><span>Python, PyTorch and airllm 4.0.1</span><span class="meta">2.5 GB</span></div><p class="help" style="margin-top:8px">AirLLM and the dependencies it needs go into Nekko's own folder. Uninstall removes them all.</p><div class="foot"><button class="quiet">Cancel</button><button class="primary">Install</button></div></div></div><p class="note">Install has focus. Cancel, Escape or a click on the scrim closes it, and nothing is downloaded.</p></figure>
+<figure class=""><figcaption>03 / Selecting flyx<small>One file: the line says so instead of listing dependencies.</small></figcaption><div class="scrim"><div class="dialog"><h3>Install flyx?</h3><p class="space">About 57 MB of disk space, flyx 0.2.3.</p><div class="group">Downloads</div><div class="part"><span>flyx-0.2.3-windows-x86_64-cuda13.exe</span><span class="meta">57 MB</span></div><p class="help" style="margin-top:8px">One download, into Nekko's own folder. Uninstall removes it.</p><div class="foot"><button class="quiet">Cancel</button><button class="primary">Install</button></div></div></div></figure>
+<figure class=""><figcaption>04 / Installing<small>The mark gives way to the word until the download lands; progress shows under the row as before.</small></figcaption><article><div class="fold"><div class="sum"><span class="chev">▾</span>Engines</div><p class="help">What runs your models. Nekko loads a model on the engine in use whenever that engine can run it.</p><div class="group">Chat models</div><div class="row "><div class="main"><div class="name">flyx<span class="tag">Fastest</span></div><div class="detail">An NVIDIA inference engine for GGUF models. Runs on RTX 30 series and newer.</div></div><span class="meta">57 MB</span><span class="busy">Downloading…</span></div><div class="bar" style="margin:-4px 0 8px"><i></i></div><div class="row on"><div class="main"><div class="name">llama.cpp<span class="tag">Most stable</span><span class="use">In use</span></div><div class="detail">Runs any GGUF model, on every computer.</div></div><span class="meta">b12532</span></div></div></article></figure>
+<figure class=""><figcaption>05 / Installed, then selected<small>An installed engine is one click from in use: the row or Use. AirLLM has no Use: a checkpoint loads on it by its format.</small></figcaption><article><div class="fold"><div class="sum"><span class="chev">▾</span>Engines</div><p class="help">What runs your models. Nekko loads a model on the engine in use whenever that engine can run it.</p><div class="group">Chat models</div><div class="row on"><div class="main"><div class="name">flyx<span class="tag">Fastest</span><span class="use">In use</span></div><div class="detail">An NVIDIA inference engine for GGUF models. Runs on RTX 30 series and newer.</div></div><span class="meta">flyx 0.2.3</span></div><div class="row pick"><div class="main"><div class="name">llama.cpp<span class="tag">Most stable</span></div><div class="detail">Runs any GGUF model, on every computer.</div></div><span class="meta">b12532</span><button>Use</button></div><div class="row "><div class="main"><div class="name">AirLLM</div><div class="detail">Reads a model too big for this computer one layer at a time. Slow, for background work.</div></div><span class="meta">airllm 4.0.1</span></div></div></article></figure>
+</div>
+</html>

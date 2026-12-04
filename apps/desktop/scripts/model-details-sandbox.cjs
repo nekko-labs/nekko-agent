@@ -29,7 +29,7 @@ app.whenReady().then(async () => {
     await wait(270);
     await run(`document.querySelector('[data-model-row-toggle]').click()`);
     await wait(640);
-    await verify('installed model details and context estimate visible', `${ctx}.innerText.includes('256k') && ${allocation}.innerText.includes('Unified memory') && !!document.querySelector('#model-source')`);
+    await verify('installed model details and context estimate visible', `${ctx}.innerText.includes('256k') && ${allocation}.innerText.includes('Unified memory') && !!document.querySelector('[data-other-builds]')`);
     await capture('models-details-dark');
     await run(`detailFixture.theme('light')`);
     await wait(170);
@@ -38,7 +38,7 @@ app.whenReady().then(async () => {
       const reset = `${ctx}.querySelector('[data-context-reset]')`;
       const marker = `${ctx}.querySelector('[data-context-recommendation]')`;
       const key = k => { win.webContents.sendInputEvent({ type: 'keyDown', keyCode: k }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: k }); };
-      await verify('details heading, related builds rule, and a selected recommendation', `[...document.querySelectorAll('h3')].some(h=>h.textContent === 'Model Details') && !!document.querySelector('#model-source').closest('div').previousElementSibling.matches('hr') && ${marker} && ${reset}.disabled`);
+      await verify('the model opens in place with its other builds folded, and a selected recommendation', `!!document.querySelector('[data-model-family-open]') && !document.querySelector('[data-other-builds]').open && ${marker} && ${reset}.disabled`);
       await run(`${slider}.focus()`); key('Left'); await wait(400);
       await verify('keyboard edit leaves marker and enables context reset', `${slider}.getAttribute('aria-valuetext').includes('128k') && ${marker}.textContent.includes('Recommended') && !${reset}.disabled`);
       await run(`${reset}.click()`); await wait(400);

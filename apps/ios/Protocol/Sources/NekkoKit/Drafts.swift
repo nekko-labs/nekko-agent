@@ -32,9 +32,11 @@ public struct Draft: Equatable, Sendable {
     /// Why the computer turned this prompt down, when it came back from the outbox.
     public var refusal: String?
     public var imageParams: ImageChatParams? = nil
+    /// New chat only: `video` for a video chat (an image chat keeps its `imageParams`); nil for an ordinary one.
+    public var chatType: String? = nil
 
     public init(text: String = "", skill: SkillSummary? = nil, images: [String] = [], providerId: String? = nil,
-                modelId: String? = nil, workspaceId: String? = nil, mode: String? = nil, effort: String? = nil, refusal: String? = nil, useDefaultFolders: Bool? = nil, supportingWorkspaceIds: [String] = [], imageParams: ImageChatParams? = nil) {
+                modelId: String? = nil, workspaceId: String? = nil, mode: String? = nil, effort: String? = nil, refusal: String? = nil, useDefaultFolders: Bool? = nil, supportingWorkspaceIds: [String] = [], imageParams: ImageChatParams? = nil, chatType: String? = nil) {
         self.text = text
         self.skill = skill
         self.images = images
@@ -47,13 +49,14 @@ public struct Draft: Equatable, Sendable {
         self.effort = effort
         self.refusal = refusal
         self.imageParams = imageParams
+        self.chatType = chatType
     }
 
     /// Nothing worth keeping: no words, skill or photos, and no New chat choices.
     public var isEmpty: Bool {
         text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && skill == nil && images.isEmpty
             && providerId == nil && modelId == nil && workspaceId == nil && mode == nil && effort == nil && refusal == nil
-            && useDefaultFolders != false && supportingWorkspaceIds.isEmpty && imageParams == nil
+            && useDefaultFolders != false && supportingWorkspaceIds.isEmpty && imageParams == nil && chatType == nil
     }
 
     /// Something to send: words, a skill or a photo.
@@ -77,6 +80,7 @@ public struct Draft: Equatable, Sendable {
         out.effort = effort ?? back.effort
         out.refusal = back.refusal ?? refusal
         out.imageParams = imageParams ?? back.imageParams
+        out.chatType = chatType ?? back.chatType
         return out
     }
 
@@ -96,6 +100,7 @@ public struct Draft: Equatable, Sendable {
         if let effort { o["effort"] = .string(effort) }
         if let refusal { o["refusal"] = .string(refusal) }
         if let imageParams { o["imageParams"] = imageParams.json }
+        if let chatType { o["chatType"] = .string(chatType) }
         return .object(o)
     }
 
@@ -106,7 +111,7 @@ public struct Draft: Equatable, Sendable {
                      modelId: v.str("modelId"), workspaceId: v.str("workspaceId"), mode: v.str("mode"),
                      effort: v.str("effort"), refusal: v.str("refusal"), useDefaultFolders: v["useDefaultFolders"]?.bool,
                      supportingWorkspaceIds: (v["supportingWorkspaceIds"]?.array ?? []).compactMap(\.string),
-                      imageParams: ImageChatParams.from(v["imageParams"]))
+                     imageParams: ImageChatParams.from(v["imageParams"]), chatType: v.str("chatType"))
     }
 }
 

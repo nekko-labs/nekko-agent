@@ -91,9 +91,6 @@
     <string name="chat_message">消息</string>
     <string name="chat_add_details_for">为 /%1$s 添加详情（可选）</string>
     <string name="chat_queue_follow_up">排队发送后续消息…</string>
-    <string name="chat_do_it_here">在此处执行</string>
-    <string name="chat_here_uses_more_context">在此处会占用更多上下文</string>
-    <string name="chat_in_a_subagent">在子代理中</string>
     <string name="chat_message_slash_skills">消息，输入 / 使用技能</string>
     <string name="chat_message_your_computer">给你的电脑发消息</string>
     <string name="chat_hide_formatting">隐藏格式</string>
@@ -145,6 +142,8 @@
     <string name="chat_paste_as_plain_text">粘贴为纯文本</string>
     <string name="chat_pasted_as_text">已粘贴为文本</string>
     <string name="chat_use_formatting">使用格式</string>
+    <string name="chat_undo">撤销</string>
+    <string name="chat_redo">重做</string>
     <string name="chat_add_row">添加行</string>
     <string name="chat_add_column">添加列</string>
     <string name="chat_format_bold">粗体</string>
@@ -358,4 +357,11 @@
     <string name="chat_clip_cancel_watch">取消片段</string>
     <string name="chat_clip_cancelling">正在取消…</string>
     <string name="chat_clip_cancel_failed">无法取消片段：%1$s</string>
+    <string name="chat_use_suggestion">使用建议</string>
+    <string name="chat_hide_keyboard">隐藏键盘</string>
+    <string name="chat_kind_agent">智能体</string>
+    <string name="chat_kind_photo">照片</string>
+    <string name="chat_kind_video">视频</string>
+    <string name="chat_story_prompt">我们来制作什么故事?</string>
+    <string name="chat_video_offline">请重新连接后再制作视频。视频在你的电脑上制作,不会排队等待稍后发送。</string>
 </resources>

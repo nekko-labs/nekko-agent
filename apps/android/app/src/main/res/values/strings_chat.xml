@@ -91,9 +91,6 @@
     <string name="chat_message">Message</string>
     <string name="chat_add_details_for">Add details for /%1$s (optional)</string>
     <string name="chat_queue_follow_up">Queue a follow-up…</string>
-    <string name="chat_do_it_here">Do it here</string>
-    <string name="chat_here_uses_more_context">Here uses more context</string>
-    <string name="chat_in_a_subagent">In a subagent</string>
     <string name="chat_message_slash_skills">Message, / for skills</string>
     <string name="chat_message_your_computer">Message your computer</string>
     <string name="chat_hide_formatting">Hide formatting</string>
@@ -145,6 +142,8 @@
     <string name="chat_paste_as_plain_text">Paste as plain text</string>
     <string name="chat_pasted_as_text">Pasted as text</string>
     <string name="chat_use_formatting">Use formatting</string>
+    <string name="chat_undo">Undo</string>
+    <string name="chat_redo">Redo</string>
     <string name="chat_add_row">Add row</string>
     <string name="chat_add_column">Add column</string>
     <string name="chat_format_bold">Bold</string>
@@ -368,4 +367,11 @@
     <string name="chat_clip_cancel_watch">Cancel clip</string>
     <string name="chat_clip_cancelling">Cancelling…</string>
     <string name="chat_clip_cancel_failed">Couldn\'t cancel the clip: %1$s</string>
+    <string name="chat_use_suggestion">Use suggestion</string>
+    <string name="chat_hide_keyboard">Hide keyboard</string>
+    <string name="chat_kind_agent">Agent</string>
+    <string name="chat_kind_photo">Photo</string>
+    <string name="chat_kind_video">Video</string>
+    <string name="chat_story_prompt">What story should we make?</string>
+    <string name="chat_video_offline">Reconnect to make a video. Videos are made on your computer and are never queued for later.</string>
 </resources>

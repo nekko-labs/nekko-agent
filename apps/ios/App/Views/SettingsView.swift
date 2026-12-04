@@ -143,7 +143,7 @@ struct ProfileRow: View {
     }
 
     private var detail: String {
-        guard let account = cloud.account, cloud.signedIn else { return String(localized: "Keep your chats on every device, end-to-end encrypted.") }
+        guard let account = cloud.account, cloud.signedIn else { return String(localized: "Keep your chats on every device.") }
         let plan = account.plan == "team" ? String(localized: "Enterprise") : account.plan == "pro" ? String(localized: "Pro") : String(localized: "Free")
         let sync: String
         switch cloud.phase {

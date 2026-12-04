@@ -46,6 +46,21 @@ const LIST_TTL: Duration = Duration::from_secs(60 * 60);
 const LIST_TIMEOUT: Duration = Duration::from_secs(20);
 const IMAGE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
+/// A request that got no reply from OpenRouter.
+const UNREACHABLE: &str = "OpenRouter could not be reached.";
+/// Said after a paid request was lost on the way: it may have arrived.
+const MAY_BE_CHARGED: &str = " If it reached OpenRouter before the connection dropped, it may still be charged.";
+
+/// Why a paid request got no reply: this computer's lost connection when the
+/// probes confirm it (connectivity.rs), otherwise OpenRouter being unreachable.
+async fn unreachable(ctx: &Ctx, what: &str) -> String {
+    if ctx.turns.connectivity().confirm_offline().await {
+        format!("{}{MAY_BE_CHARGED}", crate::connectivity::tool_lost(what))
+    } else {
+        UNREACHABLE.into()
+    }
+}
+
 /// The id an agent names a cloud model by: `openrouter:<provider id>:<model id>`.
 pub fn cloud_id(provider_id: &str, model: &str) -> String {
     format!("openrouter:{provider_id}:{model}")
@@ -244,16 +259,14 @@ async fn image(ctx: &Ctx, req: &Value) -> Result<Value, String> {
     if !refs.is_empty() {
         body["input_references"] = Value::Array(refs);
     }
-    let res = client()
-        .post(format!("{base}/images"))
-        .bearer_auth(key)
-        .json(&body)
-        .timeout(IMAGE_TIMEOUT)
-        .send()
-        .await
-        .map_err(|_| "OpenRouter could not be reached.".to_string())?;
+    let res = client().post(format!("{base}/images")).bearer_auth(key).json(&body).timeout(IMAGE_TIMEOUT).send().await;
+    let Ok(res) = res else { return Err(unreachable(ctx, "the picture request").await) };
     let status = res.status();
-    let answer: Value = res.json().await.map_err(|e| e.to_string())?;
+    let answer: Value = match res.json().await {
+        Ok(a) => a,
+        Err(e) if e.is_decode() => return Err(e.to_string()),
+        Err(_) => return Err(unreachable(ctx, "the picture request").await),
+    };
     let first = answer.get("data").and_then(Value::as_array).and_then(|d| d.first());
     let Some(b64) = first.and_then(|d| d.get("b64_json")).and_then(Value::as_str).filter(|_| status.is_success())
     else {
@@ -400,16 +413,14 @@ async fn video_start(ctx: &Ctx, req: &Value) -> Result<Value, String> {
     if let Some(f) = req.get("firstFrame").and_then(Value::as_str) {
         body["frame_images"] = json!([{ "type": "image_url", "image_url": { "url": f }, "frame_type": "first_frame" }]);
     }
-    let res = client()
-        .post(format!("{base}/videos"))
-        .bearer_auth(key)
-        .json(&body)
-        .timeout(LIST_TIMEOUT)
-        .send()
-        .await
-        .map_err(|_| "OpenRouter could not be reached.".to_string())?;
+    let res = client().post(format!("{base}/videos")).bearer_auth(key).json(&body).timeout(LIST_TIMEOUT).send().await;
+    let Ok(res) = res else { return Err(unreachable(ctx, "the clip request").await) };
     let status = res.status();
-    let answer: Value = res.json().await.map_err(|e| e.to_string())?;
+    let answer: Value = match res.json().await {
+        Ok(a) => a,
+        Err(e) if e.is_decode() => return Err(e.to_string()),
+        Err(_) => return Err(unreachable(ctx, "the clip request").await),
+    };
     match answer.get("id").and_then(Value::as_str).filter(|_| status.is_success()) {
         Some(job) => Ok(json!({ "jobId": cloud_id(provider, job) })),
         None => {
@@ -430,7 +441,7 @@ async fn video_poll(ctx: &Ctx, req: &Value) -> Result<Value, String> {
         .timeout(LIST_TIMEOUT)
         .send()
         .await
-        .map_err(|_| "OpenRouter could not be reached.".to_string())?;
+        .map_err(|_| UNREACHABLE.to_string())?;
     let answer: Value = res.json().await.map_err(|e| e.to_string())?;
     Ok(json!({
         "status": answer.get("status").cloned().unwrap_or(Value::Null),
@@ -451,7 +462,7 @@ async fn video_fetch(ctx: &Ctx, req: &Value) -> Result<Value, String> {
         .timeout(IMAGE_TIMEOUT)
         .send()
         .await
-        .map_err(|_| "OpenRouter could not be reached.".to_string())?;
+        .map_err(|_| UNREACHABLE.to_string())?;
     if !res.status().is_success() {
         return Err(format!("OpenRouter would not hand over the clip (HTTP {}).", res.status().as_u16()));
     }

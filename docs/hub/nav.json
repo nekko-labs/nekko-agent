@@ -65,9 +65,9 @@
         },
         {
           "slug": "simple-and-expert",
-          "title": "Simple and Detailed",
+          "title": "What shows",
           "source": "docs/simple-and-expert.md",
-          "description": "Switch between the everyday app and every control, and choose what Simple shows."
+          "description": "Turn each piece of a chat on or off beside a sample chat, and what the phones keep of Simple and Detailed."
         },
         {
           "slug": "fonts-and-text",
@@ -217,7 +217,7 @@
           "slug": "sync-encryption",
           "title": "Encrypted sync",
           "source": "docs/SYNC-ENCRYPTION.md",
-          "description": "How Pro and Enterprise sync your chats without Nekko Cloud being able to read them."
+          "description": "The design of chat sync on Pro and Enterprise, and its status."
         },
         {
           "slug": "cli",

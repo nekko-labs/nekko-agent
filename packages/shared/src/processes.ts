@@ -18,20 +18,29 @@ export interface ProcessRow {
   pid: number;
   /** The executable without `.exe` (`esbuild`, `node`). */
   name: string;
-  /** Resident memory (the working set on Windows). */
+  /**
+   * The memory it holds on its own: the private working set on Windows (Task
+   * Manager's Memory column), the physical footprint on macOS, `RssAnon` on
+   * Linux. Pages shared with other processes are not counted.
+   */
   bytes: number;
   /** Percent of the whole machine, all cores together, as Task Manager shows it. */
   cpu: number;
+  /** Percent of the busiest GPU engine (Windows); absent when idle or unread. */
+  gpu?: number;
   /** The command line, secrets redacted and cut short. */
   command?: string;
   /** The process its owner was started as (a chat's agent app, a model server). */
   root: boolean;
+  /** The pid of the browser this process is part of, when it is one (its first process). */
+  browser?: number;
 }
 
 /** Several processes counted together. */
 export interface ProcessTotal {
   bytes: number;
   cpu: number;
+  gpu?: number;
   count: number;
 }
 
@@ -59,10 +68,19 @@ export interface ProcessesState {
   view: ProcessesView;
 }
 
+/** Several totals (or processes, each counting one) added up. */
+export function sumTotals(parts: ReadonlyArray<{ bytes: number; cpu: number; gpu?: number; count?: number }>): Required<ProcessTotal> {
+  return parts.reduce<Required<ProcessTotal>>((t, p) => ({ bytes: t.bytes + p.bytes, cpu: t.cpu + p.cpu, gpu: t.gpu + (p.gpu ?? 0), count: t.count + (p.count ?? 1) }), { bytes: 0, cpu: 0, gpu: 0, count: 0 });
+}
+
 /** What Nekko uses in all: the window, the service and every group. */
-export function processesTotal(view: ProcessesView): ProcessTotal {
-  const parts: ProcessTotal[] = [view.service, ...view.groups, ...(view.window ? [view.window] : [])];
-  return parts.reduce((t, p) => ({ bytes: t.bytes + p.bytes, cpu: t.cpu + p.cpu, count: t.count + p.count }), { bytes: 0, cpu: 0, count: 0 });
+export function processesTotal(view: ProcessesView): Required<ProcessTotal> {
+  return sumTotals([view.service, ...view.groups, ...(view.window ? [view.window] : [])]);
+}
+
+/** The app itself: the window, the service, terminals and connectors, without what agents and models run. */
+export function appTotal(view: ProcessesView): Required<ProcessTotal> {
+  return sumTotals([view.service, ...(view.window ? [view.window] : []), ...view.groups.filter((g) => g.owner.kind === 'terminal' || g.owner.kind === 'connector')]);
 }
 
 /** A chat's groups, keyed by its id (the Agents section and agent cards read this). */
@@ -70,6 +88,112 @@ export function chatGroups(view: ProcessesView): Map<string, ProcessGroup> {
   const out = new Map<string, ProcessGroup>();
   for (const g of view.groups) if (g.owner.kind === 'chat') out.set(g.owner.sessionId, g);
   return out;
+}
+
+const SHELLS = new Set(['bash', 'sh', 'zsh', 'fish', 'dash', 'pwsh', 'powershell', 'cmd', 'conhost', 'nu']);
+
+/** A shell, which agents start by the handful and nobody needs one by one. */
+export function isShell(name: string): boolean {
+  return SHELLS.has(name.toLowerCase());
+}
+
+/** A browser by what it is: `Chromium (Playwright)`, `Chrome for Testing`, `Edge`, with `, headless` when it draws no window. */
+export function browserName(root: Pick<ProcessRow, 'name' | 'command'>): string {
+  const n = root.name.toLowerCase();
+  const cmd = root.command ?? '';
+  const base = /ms-playwright/i.test(cmd) ? 'Chromium (Playwright)'
+    : /chrome[- ]for[- ]testing/i.test(cmd) ? 'Chrome for Testing'
+    : n.includes('headless') ? 'Chrome'
+    : n.startsWith('msedge') || n.startsWith('microsoft edge') ? 'Edge'
+    : n.startsWith('firefox') ? 'Firefox'
+    : n.startsWith('brave') ? 'Brave'
+    : n.startsWith('chromium') ? 'Chromium'
+    : 'Chrome';
+  return /--headless\b/.test(cmd) || n.includes('headless') ? `${base}, headless` : base;
+}
+
+/** A browser one of Nekko's groups started: its first process and its helpers. */
+export interface RunningBrowser extends Required<ProcessTotal> {
+  /** Its first process; Stop ends it and everything under it. */
+  pid: number;
+  name: string;
+  owner: ProcessOwner;
+}
+
+/** Every browser Nekko's groups started, largest first. */
+export function runningBrowsers(view: ProcessesView): RunningBrowser[] {
+  const out: RunningBrowser[] = [];
+  for (const g of view.groups) {
+    const by = new Map<number, ProcessRow[]>();
+    for (const p of g.processes) if (p.browser != null) by.set(p.browser, [...(by.get(p.browser) ?? []), p]);
+    for (const [pid, rows] of by) {
+      const root = rows.find((r) => r.pid === pid) ?? rows[0];
+      out.push({ pid, name: browserName(root), owner: g.owner, ...sumTotals(rows) });
+    }
+  }
+  return out.sort((a, b) => b.bytes - a.bytes);
+}
+
+/** One line of an agent's processes, named for what it is. */
+export interface ProcessLine extends Required<ProcessTotal> {
+  key: string;
+  /** `Claude Code`, `Nekko MCP server`, `Shells · 3`, `Chromium (Playwright)`, `esbuild`. */
+  label: string;
+  kind: 'app' | 'mcp' | 'shells' | 'browser' | 'process';
+  /** The one process Stop ends; absent where Stop does not apply (the agent app, shells together). */
+  pid?: number;
+  /** The command line, or the names counted together. */
+  title?: string;
+}
+
+const isMcp = (p: ProcessRow) => /(^|[\s/\\-])mcp(\b|$)/i.test(p.command ?? '') || /mcp/i.test(p.name);
+const isNekko = (p: ProcessRow) => /nekko/i.test(p.name) || /nekko/i.test(p.command ?? '');
+
+/**
+ * A chat's processes as lines: the agent app it runs in (with its launcher
+ * shell), the MCP servers it started, its shells counted together, each
+ * browser as one line, then everything else one by one. The agent app
+ * first, the rest largest first.
+ */
+export function processLines(group: ProcessGroup): ProcessLine[] {
+  const app = group.app;
+  const appWord = app?.split(/\s+/)[0]?.toLowerCase();
+  const merged = new Map<string, { key: string; label: string; kind: ProcessLine['kind']; rows: ProcessRow[] }>();
+  const add = (key: string, label: string, kind: ProcessLine['kind'], p: ProcessRow) => {
+    const line = merged.get(key) ?? { key, label, kind, rows: [] };
+    line.rows.push(p);
+    merged.set(key, line);
+  };
+  for (const p of group.processes) {
+    const name = p.name.toLowerCase();
+    if (app && (name === appWord || (p.root && isShell(p.name)))) add('app', app, 'app', p);
+    else if (p.browser != null) add(`browser:${p.browser}`, '', 'browser', p);
+    else if (isMcp(p) || (isNekko(p) && !p.root)) add(isNekko(p) ? 'mcp:nekko' : `mcp:${p.pid}`, isNekko(p) ? 'Nekko MCP server' : `${p.name} MCP server`, 'mcp', p);
+    else if (isShell(p.name)) add('shells', 'Shells', 'shells', p);
+    else add(`pid:${p.pid}`, p.name, 'process', p);
+  }
+  const lines: ProcessLine[] = [...merged.values()].map(({ rows, ...line }) => {
+    const total = sumTotals(rows);
+    if (line.kind === 'browser') {
+      const root = rows.find((r) => r.pid === rows[0].browser) ?? rows[0];
+      return { ...line, ...total, label: browserName(root), pid: root.pid, title: root.command ?? root.name };
+    }
+    const one = rows.length === 1 ? rows[0] : undefined;
+    return {
+      ...line,
+      ...total,
+      label: line.kind === 'shells' || (line.kind === 'mcp' && rows.length > 1) ? `${line.label} · ${rows.length}` : line.label,
+      pid: line.kind === 'app' || line.kind === 'shells' || !one ? undefined : one.pid,
+      title: one ? one.command ?? one.name : rows.map((r) => r.name).join(', '),
+    };
+  });
+  return lines.sort((a, b) => (a.kind === 'app' ? -1 : b.kind === 'app' ? 1 : b.bytes - a.bytes));
+}
+
+/** GPU as the monitors write it: `GPU 12%`, `GPU <1%`, or nothing when idle. */
+export function formatProcessGpu(gpu: number | undefined): string {
+  if (!(gpu && gpu > 0)) return '';
+  return gpu < 1 ? 'GPU <1%' : `GPU ${Math.round(gpu)}%`;
 }
 
 /** CPU as the monitors write it: `12%`, `0.4%`, `<0.1%`, or nothing when idle. */

@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { FUSION_STRATEGIES, type TurnStrategy } from '@nekko-agent/shared';
-import { GfIcon, WorkflowIcon } from '../../gentleface-icons.js';
+import { BrainGearIcon, GfIcon } from '../../gentleface-icons.js';
 import { useStore } from '../../store.js';
 
 const tools: Record<TurnStrategy['tools'], string> = { code: 'Code mode', list: 'Tool list', none: 'No tools', 'claude-code': 'Claude Code', 'acp-agent': 'Agent app' };
@@ -65,7 +65,7 @@ export function TurnStrategyRow({ strategy }: { strategy: TurnStrategy }) {
         aria-controls={detailId}
         title={open ? undefined : sub ? `${summary} · sub-agents: ${sub}` : summary}
       >
-        <WorkflowIcon className="h-3.5 w-3.5 shrink-0 text-ink-soft" />
+        <BrainGearIcon className="h-3.5 w-3.5 shrink-0 text-ink-soft" />
         <span className="min-w-0 truncate" data-strategy-summary>
           {summary}
           {sub && <> · <GfIcon name="bots" still className="inline-block h-3 w-3 align-[-2px]" /> {sub}</>}

@@ -113,7 +113,7 @@ final class PaletteTests: XCTestCase {
         let light = [0xFBFBFD, 0xFFFFFF, 0xF2F2F7, wash(0xFBFBFD, 0x5A2352, AppBackdrop.lightWash)]
         let dark = [0x0B0C14, 0x14151F, 0x1D1F2C, wash(0x0B0C14, 0xC084B5, AppBackdrop.darkWash)]
         for bg in light {
-            for ink in [0x17171D, 0x52525E, 0x5E5E6A, 0x5A2352, 0xB23A2D, 0x8A5A0C, 0xA84C0A, 0x1F6680, 0x226F49] {
+            for ink in [0x17171D, 0x52525E, 0x5E5E6A, 0x5A2352, 0xAF392C, 0x87580C, 0xA0490A, 0x1F6680, 0x226F49] {
                 XCTAssertGreaterThanOrEqual(Palette.contrast(ink, bg), 4.5, String(format: "%06X on %06X", ink, bg))
             }
         }

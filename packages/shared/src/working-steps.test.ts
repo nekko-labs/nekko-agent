@@ -2,10 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { isProjectChat, parseWorkingSteps, stepsFolded } from './working-steps.js';
 
 describe('smart working steps', () => {
-  it('treats a repository, changed files, a PR, sandbox repos or a folder in steady use as a project', () => {
+  it('treats a repository, changed files, a PR or sandbox repos as a project', () => {
     expect(isProjectChat({})).toBe(false);
-    expect(isProjectChat({ folderChats: 2 })).toBe(false);
-    expect(isProjectChat({ folderChats: 3 })).toBe(true);
     expect(isProjectChat({ repo: true })).toBe(true);
     expect(isProjectChat({ changedFiles: 1 })).toBe(true);
     expect(isProjectChat({ prs: 1 })).toBe(true);
