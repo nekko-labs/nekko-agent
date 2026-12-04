@@ -571,6 +571,55 @@ pub fn finished_model_jobs(jobs: &[Value], seen: &mut HashMap<String, String>) -
     finished
 }
 
+/// Model download groups whose ALL jobs just became done: `(group_id, first_shard_dest)`.
+///
+/// A group is identified by the `group` field shared by all its jobs. The
+/// main job (`id == group`, 3-segment id) carries the first shard's `dest`.
+/// A group is finished when every model job in it is `done` and at least one
+/// of them has a non-empty `dest` (the main shard path).
+///
+/// `seen_groups` tracks each group's last completion state so a group is
+/// reported exactly once per done→not-done→done cycle.
+pub fn finished_model_groups(jobs: &[Value], seen_groups: &mut HashMap<String, bool>) -> Vec<(String, String)> {
+    // group_id → (all_done, first_shard_dest)
+    let mut groups: HashMap<String, (bool, String)> = HashMap::new();
+    for j in jobs {
+        let kind = j.get("kind").and_then(Value::as_str).unwrap_or_default();
+        if kind != "model" {
+            continue;
+        }
+        let group = j.get("group").and_then(Value::as_str).unwrap_or_default();
+        if group.is_empty() {
+            continue;
+        }
+        let state = j.get("state").and_then(Value::as_str).unwrap_or_default();
+        let id = j.get("id").and_then(Value::as_str).unwrap_or_default();
+        let dest = j.get("dest").and_then(Value::as_str).unwrap_or_default();
+
+        let entry = groups.entry(group.to_string()).or_insert((true, String::new()));
+        if state != "done" {
+            entry.0 = false;
+        }
+        // The main job (id == group, 3 colon-separated segments) holds the first shard.
+        if id == group && id.split(':').count() == 3 && !dest.is_empty() {
+            entry.1 = dest.to_string();
+        }
+    }
+
+    // Drop groups no longer in the job list (dismissed / removed).
+    seen_groups.retain(|id, _| groups.contains_key(id));
+
+    let mut result = Vec::new();
+    for (group_id, (all_done, first_dest)) in &groups {
+        let was_done = seen_groups.get(group_id).copied().unwrap_or(false);
+        seen_groups.insert(group_id.clone(), *all_done);
+        if *all_done && !was_done && !first_dest.is_empty() {
+            result.push((group_id.clone(), first_dest.clone()));
+        }
+    }
+    result
+}
+
 /// The library row a finished download created, matched on where it landed (`downloadedModel`).
 pub fn downloaded_model(list: &[Value], job: &Value) -> Option<Value> {
     let dest = path::resolve(&[&text(job.get("dest"))]);

@@ -52,6 +52,10 @@ pub struct ModelDownloads {
     host_jobs: Mutex<Vec<Value>>,
     /// Every job's last state, so a finished model is followed up once.
     seen: Mutex<HashMap<String, String>>,
+    /// Per-group completion state, so a probe runs once per done group.
+    seen_groups: Mutex<HashMap<String, bool>>,
+    /// Engine job states, to detect when an install just completed.
+    seen_engine: Mutex<HashMap<String, String>>,
 }
 
 fn landed(p: &str) -> bool {
@@ -67,7 +71,16 @@ impl ModelDownloads {
                     me.changed(jobs);
                 }
             });
-            ModelDownloads { queue, library, catalog, hub, host_jobs: Mutex::default(), seen: Mutex::default() }
+            ModelDownloads {
+                queue,
+                library,
+                catalog,
+                hub,
+                host_jobs: Mutex::default(),
+                seen: Mutex::default(),
+                seen_groups: Mutex::default(),
+                seen_engine: Mutex::default(),
+            }
         })
     }
 
@@ -84,21 +97,55 @@ impl ModelDownloads {
         self.hub.publish("downloads:updated", Value::Array(self.merged(ours)), false);
     }
 
-    /// The queue changed: tell the UI, and follow up finished models.
+    /// The queue changed: tell the UI, follow up finished models, and run
+    /// engine-compat probes when a whole download group lands.
     fn changed(self: &Arc<Self>, jobs: Vec<Value>) {
         let finished = acquire::finished_model_jobs(&jobs, &mut self.seen.lock().unwrap());
+        let finished_groups = acquire::finished_model_groups(&jobs, &mut self.seen_groups.lock().unwrap());
+        let engine_installed = self.engine_jobs_just_done(&jobs);
         self.publish(jobs);
-        if finished.is_empty() {
-            return;
-        }
+
         let me = self.clone();
-        tokio::spawn(async move {
-            for job in finished {
-                if let Err(e) = me.on_model_downloaded(&job).await {
-                    eprintln!("nekkod: after downloading {}: {e}", job["id"]);
+        if !finished.is_empty() || !finished_groups.is_empty() || engine_installed {
+            tokio::spawn(async move {
+                for job in &finished {
+                    if let Err(e) = me.on_model_downloaded(job).await {
+                        eprintln!("nekkod: after downloading {}: {e}", job["id"]);
+                    }
                 }
+                for (group_id, first_shard) in &finished_groups {
+                    if let Err(e) = me.probe_model_group(group_id, first_shard).await {
+                        eprintln!("nekkod: probe after group {group_id}: {e}");
+                    }
+                }
+                if engine_installed {
+                    me.reprobe_failing_models().await;
+                }
+            });
+        }
+    }
+
+    /// Whether any engine install job just transitioned to `done`.
+    fn engine_jobs_just_done(&self, jobs: &[Value]) -> bool {
+        let mut seen = self.seen_engine.lock().unwrap();
+        let present: std::collections::HashSet<String> =
+            jobs.iter().filter_map(|j| j.get("id").and_then(Value::as_str).map(str::to_string)).collect();
+        seen.retain(|id, _| present.contains(id));
+        let mut any = false;
+        for j in jobs {
+            let kind = j.get("kind").and_then(Value::as_str).unwrap_or_default();
+            if kind != "engine" {
+                continue;
             }
-        });
+            let id = j.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+            let state = j.get("state").and_then(Value::as_str).unwrap_or_default().to_string();
+            let prev = seen.get(&id).map(String::as_str).unwrap_or_default();
+            if state == "done" && prev != "done" {
+                any = true;
+            }
+            seen.insert(id, state);
+        }
+        any
     }
 
     /// What finishing a model download sets up for free: the engine starts
@@ -141,6 +188,110 @@ impl ModelDownloads {
             self.library.save_preset(&id, preset).await?;
         }
         Ok(())
+    }
+
+    /// Run a vocab-only probe after all jobs in a download group land, and
+    /// save the verdict on the library row (`engineReads`).
+    ///
+    /// If the probe fails and the installed engine is behind the pinned build,
+    /// queue an engine update. After the update completes, `reprobe_failing_models`
+    /// runs and clears the outdated verdict.
+    async fn probe_model_group(&self, _group_id: &str, first_shard: &str) -> Result<(), String> {
+        use nekko_engine::load_check::{EngineInUse, Source};
+        use nekko_engine::probe::probe_tokenizer;
+
+        let (_, _, install) = self.library.host_state().await;
+        let Some(install) = install else { return Ok(()) };
+        let engine = EngineInUse::from_install(&install);
+
+        // Only the managed engine: external engines are the user's concern.
+        if engine.source != Source::Managed {
+            return Ok(());
+        }
+        let Some(bin_path) = install.get("binPath").and_then(Value::as_str) else { return Ok(()) };
+        let Some(version) = install.get("version").and_then(Value::as_str).filter(|v| !v.is_empty()) else {
+            return Ok(());
+        };
+
+        // Skip non-llama modalities (image, MLX, flyx, basalt, diffusion):
+        // the probe is for GGUF/llama.cpp models only. We detect this by looking
+        // at the shard extension rather than the library row (the row may not exist
+        // yet during the first listing after a download).
+        let shard_path = nekko_tools::path::native::resolve(&[first_shard]);
+        if !shard_path.to_lowercase().ends_with(".gguf") {
+            return Ok(());
+        }
+
+        let io = nekko_engine::install::SystemIo { client: reqwest::Client::new(), github_api: None };
+        let verdict = probe_tokenizer(bin_path, &shard_path, version, &io).await;
+
+        // No tokenize binary next to the server → no verdict, skip.
+        let Some(verdict) = verdict else { return Ok(()) };
+
+        // Find the library row matched by the shard's location.
+        let list = self.library.list().await?;
+        let model_id = acquire::downloaded_model(&list, &serde_json::json!({ "dest": first_shard }))
+            .and_then(|m| m.get("id").and_then(Value::as_str).map(str::to_string));
+
+        let Some(model_id) = model_id else { return Ok(()) };
+
+        self.library.save_engine_reads(&model_id, Some(verdict.to_value())).await?;
+
+        // If the probe failed and the engine is behind the pin, queue an update.
+        if !verdict.ok {
+            if let Some(installed_version) = install.get("version").and_then(Value::as_str) {
+                if nekko_engine::builds::outdated_llama("llama", installed_version).is_some() {
+                    if let Some(installs) = self.library.get_installs() {
+                        let result = installs.llama.install(None).await;
+                        crate::logs::note(&format!(
+                            "nekkod: engine probe failed for {model_id}, queuing engine update: {}",
+                            result["message"].as_str().unwrap_or_default()
+                        ));
+                    }
+                }
+            }
+        }
+
+        Ok(())
+    }
+
+    /// After an engine install lands, re-probe every model whose `engineReads`
+    /// verdict is failing. The new verdict uses the updated engine version and
+    /// will clear the block if the update fixed the incompatibility.
+    async fn reprobe_failing_models(&self) {
+        use nekko_engine::load_check::{EngineInUse, Source};
+        use nekko_engine::probe::probe_tokenizer;
+
+        let (_, _, install) = self.library.host_state().await;
+        let Some(install) = install else { return };
+        let engine = EngineInUse::from_install(&install);
+        if engine.source != Source::Managed {
+            return;
+        }
+        let Some(bin_path) = install.get("binPath").and_then(Value::as_str) else { return };
+        let Some(version) = install.get("version").and_then(Value::as_str).filter(|v| !v.is_empty()) else {
+            return;
+        };
+
+        let Ok(list) = self.library.list().await else { return };
+        let io = nekko_engine::install::SystemIo { client: reqwest::Client::new(), github_api: None };
+        for row in &list {
+            // Only re-probe models with a failing verdict from a different engine version.
+            let reads = row.get("engineReads");
+            let needs_reprobe = reads.and_then(|r| r.get("ok")).and_then(Value::as_bool) == Some(false)
+                && reads.and_then(|r| r.get("version")).and_then(Value::as_str) != Some(version);
+            if !needs_reprobe {
+                continue;
+            }
+            let Some(path) = row.get("path").and_then(Value::as_str) else { continue };
+            let id = row.get("id").map(nekko_js::display).unwrap_or_default();
+            if let Some(verdict) = probe_tokenizer(bin_path, path, version, &io).await {
+                let v = verdict.to_value();
+                if let Err(e) = self.library.save_engine_reads(&id, Some(v)).await {
+                    eprintln!("nekkod: reprobe save for {id}: {e}");
+                }
+            }
+        }
     }
 
     /// Queue the DFlash2 head when this library has a stock Qwen3.8-27B and

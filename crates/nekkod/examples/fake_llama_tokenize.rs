@@ -10,12 +10,7 @@
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let model = args
-        .iter()
-        .position(|a| a == "-m")
-        .and_then(|i| args.get(i + 1))
-        .cloned()
-        .unwrap_or_default();
+    let model = args.iter().position(|a| a == "-m").and_then(|i| args.get(i + 1)).cloned().unwrap_or_default();
 
     if model.is_empty() {
         eprintln!("fake_llama_tokenize: missing -m argument");

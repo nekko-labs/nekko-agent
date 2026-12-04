@@ -181,6 +181,12 @@ impl Library {
         let _ = self.installs.set(installs);
     }
 
+    /// The runtime installers, if set. Used to queue an engine update from the
+    /// probe path after a failed vocab check.
+    pub fn get_installs(&self) -> Option<Arc<crate::installs::Installs>> {
+        self.installs.get().cloned()
+    }
+
     /// The third value is the llama.cpp install report (`binPath`, `source`, `version`),
     /// when the daemon can read one.
     pub async fn host_state(&self) -> (HashSet<String>, Map<String, Value>, Option<Value>) {
