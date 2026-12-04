@@ -9,7 +9,7 @@ const out = process.env.NEKKO_INTEGRATION_OUT;
 const baseline = process.env.NEKKO_TEST_LABEL === 'models-one-list-before';
 app.setPath('userData', fs.mkdtempSync(path.join(out, 'profile-')));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const js = v => JSON.stringify(v);
+const js = v => JSON.stringify(v).replace(/[<>\/  ]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 app.whenReady().then(async () => {
   const report = { captures: [], checks: [], errors: [] };
   session.defaultSession.webRequest.onBeforeRequest((req, done) => done({ cancel: !/^(file:|data:|blob:)/.test(req.url) }));
