@@ -15,7 +15,7 @@ pub fn release_pin(runtime: &str) -> (&'static str, &'static str) {
     match runtime {
         "diffusion" => ("leejet/stable-diffusion.cpp", "master-1111-6874e49"),
         "flyx" => ("enwove/flyx", "v0.2.3"),
-        _ => ("ggml-org/llama.cpp", "b12757"),
+        _ => ("ggml-org/llama.cpp", "b12808"),
     }
 }
 
