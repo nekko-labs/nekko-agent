@@ -1609,7 +1609,13 @@ export const useStore = create<UiState>((set, get) => ({
   },
 
   deleteChatForever: async (sessionId, confirmed = false) => {
-    if (!confirmed && !await confirmDeletion('Delete this chat forever? It cannot be recovered.')) return;
+    // The engine deletes the chat's sub-agents, at any depth, with it.
+    const gone = new Set(withSubagents([sessionId], get().sessions));
+    const kids = gone.size - 1;
+    const question = kids
+      ? `Delete this chat and its ${kids === 1 ? 'sub-agent' : `${kids} sub-agents`} forever? They cannot be recovered.`
+      : 'Delete this chat forever? It cannot be recovered.';
+    if (!confirmed && !await confirmDeletion(question)) return;
     try {
       await window.nekko.abortChat(sessionId);
     } catch { /* nothing running */ }
@@ -1621,16 +1627,16 @@ export const useStore = create<UiState>((set, get) => ({
     }
     // Remove open views only after the host confirms permanent deletion.
     for (const ws of get().workspaces) {
-      if (ws.anchor.kind === 'chat' && ws.anchor.refId === sessionId) {
+      if (ws.anchor.kind === 'chat' && gone.has(ws.anchor.refId)) {
         get().closeWorkspace(ws.id);
       } else {
         for (const pane of allPanes(ws.root)) {
-          if (pane.kind === 'chat' && pane.refId === sessionId) get().closePane(pane.id);
+          if (pane.kind === 'chat' && gone.has(pane.refId)) get().closePane(pane.id);
         }
       }
     }
     set((s) => ({
-      ...(s.activeSessionId === sessionId ? { activeSessionId: null } : {}),
+      ...(s.activeSessionId && gone.has(s.activeSessionId) ? { activeSessionId: null } : {}),
     }));
     await get().refreshSessions();
   },
