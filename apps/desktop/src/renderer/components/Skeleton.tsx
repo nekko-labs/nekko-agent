@@ -64,22 +64,11 @@ export function LinesSkeleton({ label, lines = 6, className }: { label: string; 
 }
 
 /**
- * A whole destination still loading: the Agents wall as its chat list beside a
- * transcript, every other page as a title over two groups of rows.
+ * A whole page still loading, as a title over two groups of rows. The Agents
+ * page never uses it: its own frame paints at once, with only the chat list and
+ * each chat loading.
  */
-export function ViewSkeleton({ view, agentPanel = true }: { view: string; agentPanel?: boolean }) {
-  if (view === 'command') {
-    return (
-      <SkeletonGroup label="Loading your agents" className="flex min-h-0 flex-1 gap-5 p-5">
-        {agentPanel && <div className="hidden w-64 shrink-0 flex-col md:flex">
-          {Array.from({ length: 6 }, (_, i) => <Row key={i} index={i} />)}
-        </div>}
-        <div className="flex min-w-0 flex-1 justify-center pt-10">
-          <div className="flex w-full max-w-[720px] flex-col gap-5"><Exchanges count={2} /></div>
-        </div>
-      </SkeletonGroup>
-    );
-  }
+export function ViewSkeleton() {
   return (
     <SkeletonGroup label="Loading this page" className="mx-auto flex w-full max-w-[720px] flex-col gap-5 p-5">
       <HairlineSkeleton className="h-6 w-40 rounded-md" />

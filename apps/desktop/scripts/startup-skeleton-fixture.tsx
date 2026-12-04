@@ -29,7 +29,11 @@ const bridge: any = {
 Object.assign(window, { nekko: new Proxy(bridge, { get(t, k: string) { if (k in t) return t[k]; if (k.startsWith('on')) return () => () => {}; return () => Promise.resolve(null); } }) });
 import('@nekko-agent/shared').then(async ({ summarizeSession }) => {
   bridge.listSessionSummaries = () => later(SETTINGS_MS, () => records.map(summarizeSession));
-  const [{ createRoot }, React, { App }, { UpdateProvider }] = await Promise.all([import('react-dom/client'), import('react'), import('../src/renderer/App'), import('../src/renderer/components/UpdateBanner')]);
+  const [{ createRoot }, React, { App }, { UpdateProvider }, wallState] = await Promise.all([import('react-dom/client'), import('react'), import('../src/renderer/App'), import('../src/renderer/components/UpdateBanner'), import('../src/renderer/commandWall')]);
+  // A returning user (#4133): the wall, one chat window on it, saved in this browser and in settings alike.
+  const wall = wallState.openWallPane(wallState.DEFAULT_WALL_STATE, 'chat', 'a');
+  wallState.saveWallState(localStorage, wall);
+  (settings as any).commandWall = wallState.toWallSetting(wall);
   await import('@fontsource-variable/geist');
   await import('@fontsource-variable/geist-mono');
   await import('../src/renderer/styles.css');

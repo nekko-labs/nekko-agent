@@ -24,12 +24,8 @@ describe('loading skeletons', () => {
     expect(count(renderToStaticMarkup(<LinesSkeleton label="Loading" lines={4} />), 'class="hairline-skeleton')).toBe(4);
   });
 
-  it('shows the Agents wall as its chat list beside a transcript, unless the list was hidden', () => {
-    const withPanel = renderToStaticMarkup(<ViewSkeleton view="command" />);
-    expect(withPanel).toContain('aria-label="Loading your agents"');
-    expect(withPanel).toContain('w-64');
-    expect(renderToStaticMarkup(<ViewSkeleton view="command" agentPanel={false} />)).not.toContain('w-64');
-    expect(renderToStaticMarkup(<ViewSkeleton view="settings" />)).toContain('aria-label="Loading this page"');
+  it('shows a page as a title over groups of rows', () => {
+    expect(renderToStaticMarkup(<ViewSkeleton />)).toContain('aria-label="Loading this page"');
   });
 
   it('waits a beat before fading in, so a quick load never flashes one', () => {
