@@ -89,8 +89,12 @@ for (const theme of ['light', 'dark'] as const) for (const width of [1200, 400])
       });
       await openList();
       const create = async (label: string) => {
-        await page.locator('[data-agent-panel]').getByRole('button', { name: 'New agent', exact: true }).dispatchEvent('focusin');
-        await page.locator('.create-row', { hasText: label }).first().click();
+        // The previous create re-renders the panel and can close the menu mid-click
+        // (seen on macOS CI), so open it again until the click lands.
+        await expect(async () => {
+          await page.locator('[data-agent-panel]').getByRole('button', { name: 'New agent', exact: true }).dispatchEvent('focusin');
+          await page.locator('.create-row', { hasText: label }).first().click({ timeout: 2000 });
+        }).toPass({ timeout: 20_000 });
         expect(await state<string>('(i) => i.state().view'), `${label} stays in Agents`).toBe('command');
       };
       const creates = () => state<number>(`(i) => i.calls.filter((c) => c.method === 'create').length`);

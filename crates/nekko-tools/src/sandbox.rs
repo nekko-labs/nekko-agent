@@ -408,7 +408,8 @@ fn script_file_path(name: &str, cwd: &str) -> Option<String> {
     }
     let expanded = drive_path(name);
     if native::is_absolute(&expanded) {
-        return Some(native::resolve(&[&expanded]));
+        // Against `cwd`: a rooted path with no drive (`\foo`) is on the drive the command runs in.
+        return Some(native::resolve(&[cwd, &expanded]));
     }
     Some(native::resolve(&[cwd, name]))
 }
@@ -806,7 +807,8 @@ fn word_path(text: &str, cwd: &str, dialect: Dialect) -> Option<String> {
         if !cmd && expanded.starts_with('\\') && !has_drive(&expanded) && segments < 2 {
             return None;
         }
-        return Some(native::resolve(&[&expanded]));
+        // Against `cwd`, which supplies the drive of a rooted path that has none.
+        return Some(native::resolve(&[cwd, &expanded]));
     }
     if expanded.split(['/', '\\']).any(|segment| segment == "..") {
         return Some(native::resolve(&[cwd, &expanded]));
@@ -1050,6 +1052,9 @@ mod tests {
         assert_eq!(command_paths_in("dir \\", ROOT, Dialect::Cmd), vec![r"C:\".to_string()]);
         assert_eq!(command_paths_in(r"type \foo", ROOT, Dialect::Cmd), vec![r"C:\foo".to_string()]);
         assert_eq!(command_paths_in(r"dir \\server\share", ROOT, Dialect::Cmd), vec![r"\\server\share\".to_string()]);
+        // The drive is the command's, not this process's: a command running in D:\ names D:\.
+        assert_eq!(command_paths_in(r"type \foo", r"D:\work", Dialect::Cmd), vec![r"D:\foo".to_string()]);
+        assert_eq!(command_paths_in(r"type E:\foo", r"D:\work", Dialect::Cmd), vec![r"E:\foo".to_string()]);
     }
 
     #[test]
