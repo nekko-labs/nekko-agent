@@ -116,6 +116,6 @@ Full docs in one file: https://nekkoagent.com/llms-full.txt. Each page is also a
 
 ### Compare
 
-- [Nekko Agent vs Ollama](https://nekkoagent.com/docs/nekko-agent-vs-ollama.md): Benchmarks, feature differences and when to pick Ollama over Nekko Agent for local AI on your computer.
-- [Nekko Agent vs LM Studio](https://nekkoagent.com/docs/nekko-agent-vs-lm-studio.md): Benchmarks, feature differences and when to pick LM Studio over Nekko Agent for local AI on your computer.
+- [Nekko Agent vs Ollama](https://nekkoagent.com/docs/nekko-agent-vs-ollama.md): Use Ollama with a project agent, compare local engines, and rerun the code edit with Nekko Bench.
+- [Nekko Agent vs LM Studio](https://nekkoagent.com/docs/nekko-agent-vs-lm-studio.md): Compare project workflows, keep your LM Studio models, and test both local engines with Nekko Bench.
 <!-- docs:end -->

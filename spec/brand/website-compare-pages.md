@@ -11,17 +11,10 @@ nekkoagent.com/docs/nekko-agent-vs-lm-studio, targeting searches such as
 
 ## Acceptance criteria
 
-- Each page has a one-paragraph intro for each tool (who it is for, what it does).
-- A comparison table covers: local model server, agent/tools, desktop GUI, MCP, cloud
-  models, phone remote, platforms, license, price and engine.
-- Benchmark numbers are quoted exactly from `docs/benchmarks.md` with their conditions,
-  linked back to `/docs/benchmarks`.
-- Each page has a "where Nekko Agent is not ahead" section (plain decode, MLX plain decode
-  on Apple Silicon, first turn of a fresh long context for Ollama, speculative decoding
-  overhead).
-- Each page has a "when to choose X instead" section that is honest and fair.
-- Each page mentions that Nekko Agent can connect to Ollama and LM Studio, with a link to
-  `/docs/local-models`.
+- Lead with a distinct reader decision: adding an agent to Ollama, or choosing a project workflow alongside LM Studio. Show what the reader can do and when to keep the other tool.
+- Link to the existing-server setup and describe concrete differences rather than scoring feature checklists.
+- Use workload-specific results from `docs/benchmarks.md`, with conditions and a relevant limitation or competitor win. Distinguish model serving from agent quality.
+- Name and link Nekko Bench on each page. Give the workload, endpoints, run settings and reporting step needed to repeat the Mac edit.
 - Competitor facts come from their official sites as of December 2026; facts that could
   not be verified are omitted or flagged for Philip.
 - Tone is plain and factual; no superlatives without a measured number.
