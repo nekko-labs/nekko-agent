@@ -3877,17 +3877,8 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
   55% { opacity: .9; }
   to { clip-path: inset(var(--collapse-inset, 40% max(24px, calc(50% - 360px)) 40%) round 18px); opacity: 0; }
 }
-/* Focused: after the first send, the centred composer expands into the full
-   chat. The chat body is revealed out of the composer's rectangle (a clip-path,
-   the mirror of the collapse above), so its text is never squashed and no
-   radius repaints; 260ms, since the send came from the keyboard. */
-[data-chat-expanding] > section { animation: composer-expand-in 260ms var(--ease-out) both; }
-@keyframes composer-expand-in {
-  from { clip-path: inset(var(--collapse-inset, 40% max(24px, calc(50% - 360px)) 40%) round 18px); opacity: .6; }
-  to { clip-path: inset(0 round var(--pane-radius, 12px)); opacity: 1; }
-}
 @media (prefers-reduced-motion: reduce) {
-  .command-wall-layout[data-wall-layout='focus'] .command-wall-window[data-wall-entering] > .panel, .command-wall-window[data-wall-leaving] > .panel, [data-chat-expanding] > section { animation: none; }
+  .command-wall-layout[data-wall-layout='focus'] .command-wall-window[data-wall-entering] > .panel, .command-wall-window[data-wall-leaving] > .panel { animation: none; }
   .command-wall-window[data-wall-parked][data-wall-leaving] { content-visibility: hidden; }
 }
 .command-wall-layout[data-wall-layout='focus'] .composer, .command-wall-layout[data-wall-layout='focus'] .composer:focus-within { box-shadow: none; }
