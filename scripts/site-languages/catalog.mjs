@@ -14,7 +14,7 @@ export const catalogDir = join(root, 'docs/hub/translations');
 const language = createRequire(import.meta.url)('../../apps/website/website-language.js');
 export const locales = language.shipped.filter((tag) => tag !== 'en');
 export const authoringLocales = Object.keys(language.languages).filter((tag) => tag !== 'en');
-export const sourcePages = ['index', 'download', 'pricing', 'beta', 'privacy', 'status'];
+export const sourcePages = ['index', 'download', 'pricing', 'beta', 'privacy', 'status', 'video'];
 const origin = 'https://nekkoagent.com';
 const copyAttributes = new Set(['alt', 'title', 'aria-label', 'aria-description', 'aria-roledescription', 'placeholder', 'data-alt']);
 const excluded = new Set(['code', 'pre', 'kbd', 'samp', 'var', 'script', 'style', 'svg', 'link']);
