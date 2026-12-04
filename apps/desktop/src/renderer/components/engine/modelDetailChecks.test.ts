@@ -29,8 +29,12 @@ describe('the builds of a repo, as the engine in use sees them', () => {
     expect(picks(ladder, mac, {})).toEqual(['Q4_K_M', 'Q8_0']); // BF16 fits too, but Q8_0 is the same answers at half the size
     expect(picks(ladder, { kind: 'vram', budgetBytes: 40e9 }, {})).toEqual(['Q4_K_M', 'Q4_K_M']); // nothing bigger fits: one pick
     expect(picks(ladder, { kind: 'vram', budgetBytes: 25e9 }, {})).toEqual(['IQ2_M', 'IQ2_M']); // Q4_K_M too big: what fits
-    expect(picks(ladder, { kind: 'vram', budgetBytes: 8e9 }, {})).toEqual(['Q4_K_M', null]); // nothing fits: the usual choice
-    expect(picks(ladder, undefined, {})).toEqual(['Q4_K_M', null]);
+    expect(picks(ladder, { kind: 'vram', budgetBytes: 16e9 }, {})).toEqual(['IQ2_M', 'IQ2_M']); // no room to spare: the largest that still runs
+    expect(picks(ladder, { kind: 'vram', budgetBytes: 8e9 }, {})).toEqual([null, null]); // all too big: no pick, not Q4_K_M
+    expect(picks(ladder, undefined, {})).toEqual(['Q4_K_M', null]); // memory unknown: the usual choice
+    // A 35B MoE on a 32 GB card: only the 1-bit and 2-bit builds run, Q4_K_M (32.8 GB) does not.
+    const moe = [q('IQ1_S', 19.8e9), q('IQ1_M', 20.8e9), q('IQ2_XXS', 21.8e9), q('IQ2_XS', 22.8e9), q('Q4_K_M', 32.8e9), q('Q8_K_XL', 58e9)];
+    expect(picks(moe, { kind: 'vram', budgetBytes: 31.8e9 }, {})).toEqual(['IQ2_XXS', 'IQ2_XXS']);
     expect(picks([q('F16', 1e9), q('BF16', 1.1e9)], mac, {})).toEqual(['BF16', 'BF16']); // only unquantized: still a pick
     // Only the newest release (listed first) is a candidate.
     const releases = [{ ...q('v3 Q4_K_M', 16.6e9), variant: 'v3' }, { ...q('v2.1 Q8_0', 25.9e9), variant: 'v2.1' }];
