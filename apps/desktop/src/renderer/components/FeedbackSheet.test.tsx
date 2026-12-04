@@ -2,7 +2,7 @@ import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { FEEDBACK_CONTRIBUTING_URL, FEEDBACK_ISSUES_URL } from '@nekko-agent/shared';
-import { FeedbackBody, FeedbackSheet, OtherWays, feedbackLinkSource } from './FeedbackSheet.js';
+import { FeedbackBody, FeedbackSheet, OtherWays, feedbackLinkSource, feedbackOpening } from './FeedbackSheet.js';
 
 // The real Modal portals into document.body, which server rendering has none of.
 vi.mock('./primitives/index.js', async (original) => ({
@@ -54,6 +54,20 @@ describe('Send feedback sheet', () => {
     expect(html()).not.toContain('data-testid="feedback-fields"');
     expect(html()).not.toContain('data-testid="feedback-send"');
     expect(html()).not.toContain('Include app info');
+  });
+
+  it('opens from the crash offer with the crash filled in and the app info on', () => {
+    const crash = renderToStaticMarkup(<FeedbackBody onClose={() => {}} draft={{ kind: 'improve', summary: "Nekko's engine stopped unexpectedly (0xC0000409)", includeInfo: true }} />);
+    expect(crash).toContain('data-testid="feedback-fields"');
+    expect(crash).toContain('value="Nekko&#x27;s engine stopped unexpectedly (0xC0000409)"');
+    expect(crash).toMatch(/aria-checked="true"[^>]*aria-label="Include app info"|aria-label="Include app info"[^>]*aria-checked="true"/);
+  });
+
+  it('reads the way in and any draft from the open event', () => {
+    expect(feedbackOpening('rail')).toEqual({ source: 'rail' });
+    expect(feedbackOpening('made-up')).toEqual({ source: 'link' });
+    const draft = { kind: 'improve' as const, summary: 'x', includeInfo: true };
+    expect(feedbackOpening({ source: 'crash', draft })).toEqual({ source: 'crash', draft });
   });
 
   it('names the way in from the link the menu, the tray or another app sent', () => {

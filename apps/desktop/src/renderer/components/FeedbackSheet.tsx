@@ -14,11 +14,26 @@ import { useStore } from '../store.js';
 import { capture } from '../telemetry.js';
 
 /** The ways into the sheet, as the opt-in `feedback_opened` report names them. */
-export const FEEDBACK_SOURCES = ['rail', 'palette', 'about', 'menu', 'tray', 'link'] as const;
+export const FEEDBACK_SOURCES = ['rail', 'palette', 'about', 'menu', 'tray', 'link', 'crash'] as const;
 export type FeedbackSource = typeof FEEDBACK_SOURCES[number];
 
+/** What a way in fills in before the sheet opens (the engine-crash offer, crashHelp.ts). */
+export interface FeedbackDraft {
+  kind: FeedbackKind;
+  summary: string;
+  includeInfo?: boolean;
+}
+
 /** Opens the sheet from anywhere: the rail button, the command palette, Help → Send feedback…. */
-export const openFeedback = (source: FeedbackSource) => window.dispatchEvent(new CustomEvent('nekko:feedback', { detail: source }));
+export const openFeedback = (source: FeedbackSource, draft?: FeedbackDraft) =>
+  window.dispatchEvent(new CustomEvent('nekko:feedback', { detail: draft ? { source, draft } : source }));
+
+/** The way in and draft an `nekko:feedback` event carries: a bare source, or both. */
+export function feedbackOpening(detail: unknown): { source: FeedbackSource; draft?: FeedbackDraft } {
+  const o = typeof detail === 'object' && detail !== null ? detail as { source?: unknown; draft?: FeedbackDraft } : { source: detail };
+  const source = FEEDBACK_SOURCES.includes(o.source as FeedbackSource) ? o.source as FeedbackSource : 'link';
+  return o.draft ? { source, draft: o.draft } : { source };
+}
 
 /** `nekko-agent://feedback`, with `?from=menu` or `?from=tray` when the app's own menu or tray sent it; null for any other link. */
 export function feedbackLinkSource(url: string): FeedbackSource | null {
@@ -51,18 +66,18 @@ const PROMPTS: Record<FeedbackKind, { summary: string; description: string; sent
  * over whatever view is showing, like About, so it needs no route of its own.
  */
 export function FeedbackSheet() {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<{ draft?: FeedbackDraft } | null>(null);
   useEffect(() => {
     const show = (e: Event) => {
-      const source = (e as CustomEvent<unknown>).detail;
-      capture('feedback_opened', { source: FEEDBACK_SOURCES.includes(source as FeedbackSource) ? source as FeedbackSource : 'link' });
-      setOpen(true);
+      const { source, draft } = feedbackOpening((e as CustomEvent<unknown>).detail);
+      capture('feedback_opened', { source });
+      setOpen({ draft });
     };
     window.addEventListener('nekko:feedback', show);
     return () => window.removeEventListener('nekko:feedback', show);
   }, []);
   if (!open) return null;
-  return <FeedbackBody onClose={() => setOpen(false)} />;
+  return <FeedbackBody draft={open.draft} onClose={() => setOpen(null)} />;
 }
 
 function ExternalLink({ url, className, testId, children }: { url: string; className?: string; testId?: string; children: React.ReactNode }) {
@@ -165,10 +180,10 @@ function KindTile({ value, chosen, onChoose, inputRef, icon, title, hint }: {
   );
 }
 
-export function FeedbackBody({ onClose }: { onClose: () => void }) {
+export function FeedbackBody({ onClose, draft }: { onClose: () => void; draft?: FeedbackDraft }) {
   const [info, setInfo] = useState<FeedbackAppInfo | null>(null);
-  const [kind, setKind] = useState<FeedbackKind | null>(null);
-  const [summary, setSummary] = useState('');
+  const [kind, setKind] = useState<FeedbackKind | null>(draft?.kind ?? null);
+  const [summary, setSummary] = useState(draft?.summary ?? '');
   const [description, setDescription] = useState('');
   const settings = useStore(s => s.settings);
   const saved = savedFeedbackContact(settings);
@@ -180,7 +195,7 @@ export function FeedbackBody({ onClose }: { onClose: () => void }) {
   const name = nameDraft ?? saved.name;
   const email = emailDraft ?? defaultEmail;
   const [includeContact, setIncludeContact] = useState(true);
-  const [includeInfo, setIncludeInfo] = useState(false);
+  const [includeInfo, setIncludeInfo] = useState(draft?.includeInfo ?? false);
   const [attempted, setAttempted] = useState(false);
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState<FeedbackKind | null>(null);
@@ -402,7 +417,9 @@ export function FeedbackBody({ onClose }: { onClose: () => void }) {
                         <span className="text-ink">Include app info</span>
                         <span className="block text-2xs text-ink-faint">
                           App, version, OS and version, and CPU type. Nothing that identifies you.
+                          {info?.supportCode && ' With your support code, so we can find your error reports.'}
                           {includeInfo && info && <span className="mt-0.5 block font-mono text-ink-soft">{appInfoLine(info).replace(/^App: /, '')}</span>}
+                          {includeInfo && info?.supportCode && <span className="block font-mono text-ink-soft" data-testid="feedback-support-code">Support code {info.supportCode}</span>}
                         </span>
                       </span>
                       <Toggle value={includeInfo} onChange={setIncludeInfo} label="Include app info" />

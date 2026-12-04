@@ -54,6 +54,7 @@ The same text on every app (`packages/shared/src/feedback.ts` is the reference; 
 
 - `message`: trimmed, 1-4,000 characters (code points).
 - `app`: present only when the switch is on. `app` is one of `desktop`, `web`, `ios`, `android`; `version` and `os` are required, `osVersion` and `arch` optional; every value is 1-32 characters (`arch` 16) of letters, digits, space and `._+-`. Any other key is dropped; a value outside these rules fails the whole note.
+- `[added 2026-12-04; unit-tested, not yet seen against the deployed endpoint]` `app.supportCode`: the install's support code (`7F3A9-0C21B`, five hex digits, a dash, five more), present only while that install's usage and crash reports are on ([opt-in-usage-and-crash-reports.md](opt-in-usage-and-crash-reports.md)). It is the same random id those reports carry as `anonymous_id`, so the team can find the errors behind a note. `nekkod` adds it to `feedback:info` itself; the sheet shows it under the app info line when the switch is on, and says the code is included. A malformed code is dropped, not refused. Never in the copied agent prompt or `appInfoLine`, which can end up in a public GitHub issue. A Nekko Cloud from before this drops it like any unknown key.
 - Answers: `202 {"ok":true}`; `400 {"error":"bad-feedback"}` (also when the body has a `screenshots` key, so images are never dropped silently); `429 {"error":"rate-limited"}` after 10 notes per IP per hour.
 
 ### With screenshots
@@ -75,7 +76,7 @@ Unused while the desktop form hides screenshots (see above); the route and `nekk
 
 ## Privacy boundary
 
-- No account, token, device id, device name or model, locale, IP, chat content or file path is automatically sent or stored, apart from what a person includes in their note or chosen screenshots. Optional name and email are sent only when typed into those fields, as part of the note, for feedback follow-up only (no marketing/signup). The request is unauthenticated even when someone is signed in.
+- No account, token, device id, device name or model, locale, IP, chat content or file path is automatically sent or stored (the support code is not a device id: it is the random usage-reports id, which changes each time reports are turned on, and goes only inside the app info a person switched on), apart from what a person includes in their note or chosen screenshots. Optional name and email are sent only when typed into those fields, as part of the note, for feedback follow-up only (no marketing/signup). The request is unauthenticated even when someone is signed in.
 - Notes, optional contact details, and screenshots may identify their sender. When screenshots are enabled, the sheet says so beside the picker. Nekko Cloud strips image metadata, such as location in a phone photo, before storing a screenshot, never stores its file name, and deletes it after 90 days.
 - The server does not request-log the route, keeps rate-limit counts in memory only, and stores each note with only the day it arrived (`feedback` table: `message`, `app_info`, `received_on`; screenshots hang off the note and add no time or sender), so a note can't be lined up with account activity by time.
 - People are told what app info contains before they switch it on.

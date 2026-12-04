@@ -2,7 +2,9 @@
 //! unless the person turns it on in onboarding or Settings.
 //!
 //! What a report may hold, and nothing else:
-//! - a random install id (a new one each time it is turned on), the app
+//! - a random install id (a new one each time it is turned on), as PostHog's
+//!   `distinct_id` and again as `anonymous_id` in the readable form Settings
+//!   shows and Send feedback includes ([`support_code_of`]), the app
 //!   version, edition, OS, OS version and CPU type, the UTC occurrence time,
 //!   and the local hour and weekday it happened (never the time zone);
 //! - the machine at start ([`hardware`]): CPU model and cores, RAM, GPU name
@@ -43,6 +45,29 @@ fn chat_pseudonym(install_id: &str, session_id: &str) -> String {
     hash.update([0]);
     hash.update(session_id.as_bytes());
     format!("{:x}", hash.finalize())
+}
+
+/// The install id as a person can read it out: its first ten hex digits,
+/// `7F3A9-0C21B`. Every event carries it as `anonymous_id`, Settings shows it,
+/// and Send feedback includes it with the app info, so a note can be matched
+/// to its install's error reports. The same as `supportCode` in
+/// `packages/shared/src/telemetry.ts`. None for an id that is not a UUID.
+pub(crate) fn support_code_of(install_id: &str) -> Option<String> {
+    let hex: String = install_id.chars().filter(|c| *c != '-').take(10).collect();
+    if hex.len() < 10 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let hex = hex.to_ascii_uppercase();
+    Some(format!("{}-{}", &hex[..5], &hex[5..]))
+}
+
+/// This install's support code while reports are on.
+pub fn support_code() -> Option<String> {
+    let s = state();
+    if !s.enabled {
+        return None;
+    }
+    support_code_of(&s.install_id)
 }
 
 fn path_shaped_model_id(id: &str) -> bool {
@@ -244,6 +269,10 @@ fn push(event: &str, props: &Value, mut s: std::sync::MutexGuard<'static, State>
     let local = occurred_at.with_timezone(&chrono::Local);
     p.insert("local_hour".into(), json!(chrono::Timelike::hour(&local)));
     p.insert("weekday".into(), json!(local.format("%a").to_string()));
+    // The install id again, as a named property in the form a person quotes.
+    if let Some(code) = support_code_of(&s.install_id) {
+        p.insert("anonymous_id".into(), json!(code));
+    }
     p.insert("$process_person_profile".into(), json!(false));
     p.insert("$geoip_disable".into(), json!(true));
     let ev = json!({
@@ -449,7 +478,8 @@ pub async fn route(channel: &str, args: &[Value]) -> Result<Value, String> {
         }
         "telemetry:status" => {
             let s = state();
-            Ok(json!({ "enabled": s.enabled, "configured": !key().is_empty(), "queued": s.queue.len() }))
+            let code = if s.enabled { support_code_of(&s.install_id) } else { None };
+            Ok(json!({ "enabled": s.enabled, "configured": !key().is_empty(), "queued": s.queue.len(), "supportCode": code }))
         }
         _ => Err(format!("unknown channel {channel}")),
     }
@@ -615,8 +645,26 @@ mod tests {
             capture("feature_used", &json!({ "feature": "x" }));
         }
         assert_eq!(state().queue.len(), QUEUE_MAX);
+        assert!(state().queue.iter().all(|e| e["properties"].get("anonymous_id").is_none()), "not a UUID: no code");
         configure(&json!({ "telemetry": { "enabled": false, "installId": "i-1" } }));
         assert!(state().queue.is_empty(), "turning it off forgets what was queued");
+
+        configure(&json!({ "telemetry": { "enabled": true, "installId": "7f3a90c2-1b4d-4e5f-8a9b-0c1d2e3f4a5b" } }));
+        capture("click", &json!({ "screen": "chat", "control": "send" }));
+        let c = state().queue.pop().unwrap();
+        assert_eq!(c["distinct_id"], "7f3a90c2-1b4d-4e5f-8a9b-0c1d2e3f4a5b");
+        assert_eq!(c["properties"]["anonymous_id"], "7F3A9-0C21B");
+        assert_eq!(support_code().as_deref(), Some("7F3A9-0C21B"));
+        configure(&json!({ "telemetry": { "enabled": false, "installId": "7f3a90c2-1b4d-4e5f-8a9b-0c1d2e3f4a5b" } }));
+        assert_eq!(support_code(), None, "no code while reports are off");
+    }
+
+    #[test]
+    fn a_support_code_is_the_install_ids_first_ten_hex_digits() {
+        assert_eq!(support_code_of("7f3a90c2-1b4d-4e5f-8a9b-0c1d2e3f4a5b").as_deref(), Some("7F3A9-0C21B"));
+        assert_eq!(support_code_of("i-1"), None);
+        assert_eq!(support_code_of("zzzzzzzzzzzz"), None);
+        assert_eq!(support_code_of(""), None);
     }
 
     #[test]

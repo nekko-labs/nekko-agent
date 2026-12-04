@@ -102,6 +102,13 @@ export interface FeedbackAppInfo {
   os: string;
   osVersion?: string;
   arch?: string;
+  /**
+   * The install's support code (`7F3A9-0C21B`), only while usage reports are
+   * on: the same random id the reports carry, so the team can find the errors
+   * behind a note. Never in `appInfoLine` or `agentPrompt`, which can end
+   * up in a public GitHub issue.
+   */
+  supportCode?: string;
 }
 
 /** `App: Nekko Agent 1.4.0 (desktop, macOS 15.1, arm64)`. */

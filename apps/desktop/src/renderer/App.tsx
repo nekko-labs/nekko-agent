@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { navOrder, moveNav, rememberRail, rememberedRail, sidebarViewVisible } from './nav-order.js';
 import { useStore, viewEnabled, type View } from './store.js';
 import { isScreenWindow } from './displays.js';
+import { startCrashHelp } from './crashHelp.js';
 import { useModelCatalogVersion } from './modelCatalog.js';
 import { startLiveRuns } from './liveRuns.js';
 import { startSessionSummaryRefresh } from './sessionSummaryRefresh.js';
@@ -156,6 +157,8 @@ export function App() {
   useEffect(() => startCompactionStatus(), []);
   // An OS notification when a chat you are not looking at finishes or needs you.
   useEffect(() => startDesktopNotifications(), []);
+  // The engine crashed and came back: offer to send the team a report.
+  useEffect(() => startCrashHelp(), []);
   // Hold looping decorations still while the window is unfocused or hidden.
   useEffect(() => syncAppActivity(), []);
   // Step the looping decorations on a clock of their own, not every frame.

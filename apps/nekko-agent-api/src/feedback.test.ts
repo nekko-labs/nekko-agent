@@ -42,6 +42,16 @@ describe("parseFeedback", () => {
     });
   });
 
+  it("keeps a well-formed support code and drops any other", () => {
+    expect(parseFeedback({ message: "hi", app: { ...APP, supportCode: "7F3A9-0C21B" } })).toEqual({
+      ok: true,
+      value: { message: "hi", appInfo: { ...APP, supportCode: "7F3A9-0C21B" } },
+    });
+    for (const supportCode of ["7f3a9-0c21b", "7F3A90C21B", "bob@example.com", 42]) {
+      expect(parseFeedback({ message: "hi", app: { ...APP, supportCode } }), String(supportCode)).toEqual({ ok: true, value: { message: "hi", appInfo: APP } });
+    }
+  });
+
   it("rejects app info it can't vouch for", () => {
     for (const app of [
       { ...APP, app: "watch" },
