@@ -7,7 +7,8 @@ import Foundation
 
 /// Something the app does when the person answers with an option (`AskAction` in shared/ask.ts).
 public enum AskAction: Equatable, Sendable, Hashable {
-    /// The desktop opens a folder picker; a phone has no way to browse the computer, so it stays a plain answer.
+    /// The desktop opens a folder picker. A phone cannot browse the computer's disk, so it offers
+    /// the folders saved there, or a typed path (`ChatEnvironment.pickable`).
     case pickFolder
     case addFolder(path: String)
     case connectRepo
@@ -25,8 +26,6 @@ public enum AskAction: Equatable, Sendable, Hashable {
         }
     }
 
-    /// Whether a phone runs it: `pickFolder` is left as a plain answer.
-    public var runsOnPhone: Bool { self != .pickFolder }
 }
 
 public enum RepoProvider: String, Equatable, Sendable {
@@ -190,9 +189,16 @@ public enum ChatEnvironment {
         public init(label: String, note: String) { self.label = label; self.note = note }
     }
 
-    /// The option of `q` picked whose action has not run yet (`pendingAction`): `pickFolder` stays a plain answer.
+    /// What "Choose the folder…" (`pickFolder`) offers from a phone: the computer's saved folders
+    /// the chat does not have yet, managed checkouts left out, by name.
+    public static func pickable(_ saved: [WorkspaceFolder], primary: String?, supporting: [String]) -> [WorkspaceFolder] {
+        saved.filter { f in f.id != primary && !supporting.contains(f.id) && f.path.map(isManagedCheckout) != true }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    /// The option of `q` picked whose action has not run yet (`pendingAction`).
     public static func pendingAction(_ q: AskQuestion, chosen: Set<String>, done: [String: ActionNote]) -> AskOption? {
-        guard let opt = q.options.first(where: { $0.action?.runsOnPhone == true && chosen.contains($0.label) }) else { return nil }
+        guard let opt = q.options.first(where: { $0.action != nil && chosen.contains($0.label) }) else { return nil }
         return done[q.id]?.label == opt.label ? nil : opt
     }
 

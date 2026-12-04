@@ -1397,6 +1397,17 @@ public final class ComputersStore {
         return workspaces.first { f in f.path.map { ChatEnvironment.samePath($0, path) } == true }
     }
 
+    /// The computer's saved folders, read fresh (`workspace:list`, a Read).
+    public func refreshWorkspaces() async throws -> [WorkspaceFolder] {
+        guard conn == .online else { throw RelayError("Connect to the computer to see its folders.") }
+        let c = try remote()
+        let list = WorkspaceFolder.list(try await call(read: Channels.workspaceList, []))
+        guard client === c else { return list }
+        workspaces = list
+        saveList()
+        return list
+    }
+
     /// Removes only the saved entry. The computer never deletes the folder on disk.
     public func removeWorkspace(_ id: String) async throws {
         try await changeWorkspace(Channels.workspaceRemove, id, refreshSummaries: true)
