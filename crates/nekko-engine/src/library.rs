@@ -1574,6 +1574,22 @@ pub fn save_preset(cfg: &LibraryConfig, id: &str, preset: &Value) -> Result<(), 
     index.write(cfg)
 }
 
+/// Save the engine-probe verdict for a model (`saveEngineReads`); an unknown
+/// id is ignored. Pass `None` to clear a stale verdict.
+pub fn save_engine_reads(cfg: &LibraryConfig, id: &str, reads: Option<&Value>) -> Result<(), String> {
+    let mut index = Index::read(cfg);
+    let Some(Value::Object(stored)) = index.models().get_mut(id) else { return Ok(()) };
+    match reads {
+        Some(v) => {
+            stored.insert("engineReads".into(), v.clone());
+        }
+        None => {
+            stored.shift_remove("engineReads");
+        }
+    }
+    index.write(cfg)
+}
+
 /// What each configured folder holds (`folderReport`).
 pub fn folder_report(cfg: &LibraryConfig) -> Result<Vec<Value>, String> {
     let models = list(cfg)?;

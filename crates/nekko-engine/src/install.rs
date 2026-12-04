@@ -28,6 +28,19 @@ pub trait InstallIo: Send + Sync {
     ) -> BoxFuture<Result<(u16, Vec<u8>), String>>;
     /// `execFile`: stdout then stderr when it exited 0, else `None`.
     fn run(&self, cmd: String, args: Vec<String>, timeout_ms: u64) -> BoxFuture<Option<String>>;
+    /// Like [`run`] but returns the exit code and combined stdout+stderr
+    /// regardless of success or failure. Callers that need to distinguish a
+    /// non-zero exit (probe failure) from a spawn/timeout error use this.
+    /// The default delegates to `run`, returning 0 on success and 1 otherwise.
+    fn run_with_status(&self, cmd: String, args: Vec<String>, timeout_ms: u64) -> BoxFuture<(i32, String)> {
+        let fut = self.run(cmd, args, timeout_ms);
+        Box::pin(async move {
+            match fut.await {
+                Some(out) => (0, out),
+                None => (1, String::new()),
+            }
+        })
+    }
     /// `where <name>` on Windows, `which <name>` elsewhere (`finder`): what it
     /// prints, or `None` when nothing is found.
     fn find_on_path(&self, finder: String, name: String) -> BoxFuture<Option<String>> {
@@ -86,6 +99,24 @@ impl InstallIo for SystemIo {
             let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
             text.push_str(&String::from_utf8_lossy(&out.stderr));
             Some(text)
+        })
+    }
+
+    fn run_with_status(&self, cmd: String, args: Vec<String>, timeout_ms: u64) -> BoxFuture<(i32, String)> {
+        Box::pin(async move {
+            let mut c = tokio::process::Command::new(&cmd);
+            c.args(&args).stdin(std::process::Stdio::null()).kill_on_drop(true);
+            #[cfg(windows)]
+            c.creation_flags(0x0800_0000);
+            match tokio::time::timeout(Duration::from_millis(timeout_ms), c.output()).await {
+                Ok(Ok(out)) => {
+                    let code = out.status.code().unwrap_or(1);
+                    let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+                    text.push_str(&String::from_utf8_lossy(&out.stderr));
+                    (code, text)
+                }
+                _ => (1, String::new()), // spawn error or timeout
+            }
         })
     }
 

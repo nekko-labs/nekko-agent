@@ -88,3 +88,34 @@ An engine is the program that runs a model. Until this, which engine ran a model
 - Pressing Use on MLX moves "In use" to it, saves the choice, survives a restart of the daemon, and Find new models then opens on MLX checkpoints.
 - On Linux or Windows the Mac engines say "macOS only"; on Windows with an RTX 5090, squid5090 says "Linux only".
 - Model server > Configure no longer has a Runtimes group; installing and removing MLX and the image engine happen in the Engines block.
+
+## Engine-as-authority probe on model install (#4170)
+
+**Intent.** When a model group finishes downloading, check whether the installed engine can actually read it, using the engine itself as the authority rather than a hand-kept table.
+
+**Why.** Qwen4 35B A3B failed on llama.cpp b12658 with `unknown pre-tokenizer type: 'qwen4'` even though the GGUF header had no `minEngineBuild` key and the app table did not cover it. The probe catches incompatibilities the table misses, without requiring app updates for every new tokenizer type.
+
+**Probe.** After every model group download, run `llama-tokenize -m <first_shard> -p hi --ids --verbose` (timeout 30s, no window). Exit 0 = engine can read it. Non-zero = cannot; `--verbose` output has the reason. The result is stored on the library row as `engineReads: { version, ok, reason }`.
+
+- Skip when: non-llama modalities (image, audio, diffusion, Basalt, flyx, MLX), no engine installed, `llama-tokenize` absent next to the server binary, or external engine.
+- ALL shards must be on disk before the probe runs (the probe binary may open later shards).
+
+**On failure — engine older than pin.** If `engineReads.ok == false` and `builds::outdated_llama` says the installed engine is behind the pin, queue an engine-update job in the same download group ("Updating the engine for this model"). Re-probe when done. The group does not read as finished while the engine job runs.
+
+**On failure — even pin fails.** If `engineReads.ok == false` on an engine at or newer than the pin, block the load with `Cause::EngineAge` and offer a one-click install of the newest llama.cpp release (not through the soak). Re-probe when done. If the newest release still fails, say so plainly.
+
+**Verdict feeds load_check.** `load_check` rule 3: `engineReads.ok == false` with matching `engineReads.version` blocks a managed engine. A verdict from a different engine version is ignored. After any engine install, re-probe all models whose verdict is failing so rows clear themselves.
+
+**Renderer.** Existing `engineAge` UI shows the probe verdict. Download group shows the engine-update step when it runs.
+
+`[PR 1 (engine crate): implemented 2026-12-05, #4170 — probe function, EngineReads type, run_with_status on InstallIo, load_check rule 3, save_engine_reads in library, fake_llama_tokenize example binary, unit tests + real-hardware probe]`
+`[PR 2 (daemon): probe on group completion, auto-update to pin, newest-release path — unimplemented]`
+`[PR 3 (renderer + shared types): verdict in UI, engine-update step in downloads — unimplemented]`
+
+### Acceptance
+
+- b12658 + Qwen4 → `engineReads.ok = false`; model row blocked with `Cause::EngineAge`.
+- b12969 + Qwen4 → `engineReads.ok = true`; model row unblocked.
+- A verdict from a different engine version does not block the load.
+- Probe skipped for image/MLX/Basalt/flyx models and external engines.
+- After an engine update, failing verdicts are re-probed and clear themselves.

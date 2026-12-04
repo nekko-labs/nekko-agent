@@ -20,6 +20,7 @@ pub mod library;
 pub mod load_check;
 pub mod mlx;
 pub mod placement;
+pub mod probe;
 pub mod run_options;
 pub mod runtimes;
 pub mod server;

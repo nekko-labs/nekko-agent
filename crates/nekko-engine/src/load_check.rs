@@ -114,6 +114,7 @@ pub fn load_check(model: &Value, engine: &EngineInUse) -> Option<LoadCheck> {
     let mut found = Vec::new();
     found.extend(weight_format(model, &name, engine));
     found.extend(engine_age(model, &name, engine));
+    found.extend(engine_reads_check(model, engine));
     let blocked = found.iter().position(LoadCheck::blocked);
     match blocked {
         Some(i) => Some(found.swap_remove(i)),
@@ -213,4 +214,29 @@ fn engine_age(model: &Value, name: &str, engine: &EngineInUse) -> Option<LoadChe
             ),
         }),
     }
+}
+
+/// Rule 3: the probe verdict from `llama-tokenize` says the engine cannot read
+/// this model's vocab. Only applies to a managed engine and only when the
+/// stored verdict was taken with the same version that is running now;
+/// a verdict from a different version is ignored (re-probe after the update
+/// will clear it).
+fn engine_reads_check(model: &Value, engine: &EngineInUse) -> Option<LoadCheck> {
+    // Only the managed engine is blocked; external engines get the last word.
+    if engine.source != Source::Managed {
+        return None;
+    }
+    let engine_version = engine.version.as_deref()?;
+    let reads = model.get("engineReads")?.as_object()?;
+    let verdict_version = reads.get("version")?.as_str()?;
+    // Verdict is for a different engine version: ignore it.
+    if verdict_version != engine_version {
+        return None;
+    }
+    // ok == true: the engine can read it.
+    if reads.get("ok").and_then(Value::as_bool).unwrap_or(true) {
+        return None;
+    }
+    let reason = reads.get("reason").and_then(Value::as_str).unwrap_or_default();
+    Some(LoadCheck { level: Level::Blocked, cause: Cause::EngineAge, reason: reason.to_string() })
 }
