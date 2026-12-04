@@ -113,4 +113,9 @@ Full docs in one file: https://nekkoagent.com/llms-full.txt. Each page is also a
 ### For AI agents
 
 - [Docs for AI agents](https://nekkoagent.com/docs/for-agents.md): Machine-readable docs (llms.txt, Markdown pages) and the files an agent should read before changing the code.
+
+### Compare
+
+- [Nekko Agent vs Ollama](https://nekkoagent.com/docs/nekko-agent-vs-ollama.md): Use Ollama with a project agent, compare local engines, and rerun the code edit with Nekko Bench.
+- [Nekko Agent vs LM Studio](https://nekkoagent.com/docs/nekko-agent-vs-lm-studio.md): Compare project workflows, keep your LM Studio models, and test both local engines with Nekko Bench.
 <!-- docs:end -->
