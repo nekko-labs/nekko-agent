@@ -86,6 +86,16 @@ private final class PhotoFixtureConnection: RemoteConnection, @unchecked Sendabl
                                     "messages": .array(messages), "queue": [], "clientMessageIds": .array(ids)] }
         // The chat's folder, shown after + in the composer (#2448).
         case Channels.workspaceList: return [["id": "app", "name": "nekko-agent", "path": "/code/nekko-agent"]]
+        // A model whose window the catalog reports, and the context the ring counts (phone-shaped
+        // `context:preview` totals): the chat's, or what a new chat starts with.
+        case Channels.providersList: return [["id": "fixture", "kind": "anthropic", "label": "Claude API", "enabled": true]]
+        case Channels.modelsList: return [["id": "fixture", "name": "Opus 5.5", "contextLength": 200000]]
+        case MonitorChannels.contextPreview:
+            if args.first?.string == "photo-fixture" {
+                return ["usedTokens": 128400, "contextWindow": 200000,
+                        "sources": ["conversation": 82100, "attached-file": 18300, "system": 14200, "guideline": 8600, "memory": 3900, "connector": 1300]]
+            }
+            return ["usedTokens": 11200, "contextWindow": 128000, "sources": ["system": 7200, "guideline": 2800, "memory": 1200]]
         case Channels.chatSend:
             let prompt = args.first ?? .null
             lock.withLock {

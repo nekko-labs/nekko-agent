@@ -91,9 +91,6 @@
     <string name="chat_message">メッセージ</string>
     <string name="chat_add_details_for">/%1$s の詳細を追加（任意）</string>
     <string name="chat_queue_follow_up">フォローアップをキューに追加…</string>
-    <string name="chat_do_it_here">ここで実行</string>
-    <string name="chat_here_uses_more_context">ここで実行するとコンテキストを多く使います</string>
-    <string name="chat_in_a_subagent">サブエージェントで</string>
     <string name="chat_message_slash_skills">メッセージ、/ でスキル</string>
     <string name="chat_message_your_computer">コンピュータにメッセージ</string>
     <string name="chat_hide_formatting">書式を隠す</string>
@@ -358,4 +355,11 @@
     <string name="chat_clip_cancel_watch">クリップをキャンセル</string>
     <string name="chat_clip_cancelling">キャンセル中…</string>
     <string name="chat_clip_cancel_failed">クリップをキャンセルできませんでした: %1$s</string>
+    <string name="chat_use_suggestion">提案を使う</string>
+    <string name="chat_hide_keyboard">キーボードを閉じる</string>
+    <string name="chat_kind_agent">エージェント</string>
+    <string name="chat_kind_photo">写真</string>
+    <string name="chat_kind_video">動画</string>
+    <string name="chat_story_prompt">どんなストーリーを作りましょうか?</string>
+    <string name="chat_video_offline">動画を作るには再接続してください。動画はお使いのコンピュータで作られ、後回しにはされません。</string>
 </resources>

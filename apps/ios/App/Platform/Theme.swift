@@ -31,6 +31,8 @@ struct Palette {
     /// a quiet state (watching).
     var success, danger, warning, attention, info, neutral: Color
     var userBubble, userInk, code: Color
+    /// The desktop's `--cat-guideline` and `--cat-index`, for the context breakdown's sources.
+    var catGuideline, catIndex: Color
 
     static func make(dark: Bool, accent: UInt32?, preset: ThemePreset? = nil) -> Palette {
         let base = dark ? 0xC084B5 : 0x5A2352
@@ -49,14 +51,16 @@ struct Palette {
                         success: Color(hex: 0x4EC98A), danger: Color(hex: 0xEF6A5D), warning: Color(hex: 0xE0A44A),
                         attention: Color(hex: 0xF58A3A), info: Color(hex: 0x6BB8D4), neutral: Color(hex: 0x8A8F98),
                         userBubble: tinted == nil ? Color(hex: 0x3A1438) : Color(hex: a).opacity(0.28),
-                        userInk: Color(hex: 0xEAEAF4), code: Color(hex: 0x101016))
+                        userInk: Color(hex: 0xEAEAF4), code: Color(hex: 0x101016),
+                        catGuideline: Color(hex: 0xC08ADB), catIndex: Color(hex: 0x5BC8C0))
         } else {
             p = Palette(paper: Color(hex: 0xFBFBFD), surface: .white, surface2: Color(hex: 0xF2F2F7),
                         line: Color(hex: 0xE8E8EF), ink: Color(hex: 0x17171D), inkSoft: Color(hex: 0x52525E),
                         inkFaint: Color(hex: 0x5E5E6A), accent: Color(hex: a), onAccent: onAccent,
                         success: Color(hex: 0x226F49), danger: Color(hex: 0xAF392C), warning: Color(hex: 0x87580C),
                         attention: Color(hex: 0xA0490A), info: Color(hex: 0x1F6680), neutral: Color(hex: 0x8A8F98),
-                        userBubble: Color(hex: a), userInk: onAccent, code: Color(hex: 0xF2F2F7))
+                        userBubble: Color(hex: a), userInk: onAccent, code: Color(hex: 0xF2F2F7),
+                        catGuideline: Color(hex: 0xA06FBF), catIndex: Color(hex: 0x3F9E97))
         }
         // A preset's surfaces only fit the mode it was drawn for.
         guard let preset, (preset.mode == .dark) == dark else { return p }

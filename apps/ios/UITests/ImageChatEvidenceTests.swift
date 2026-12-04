@@ -6,8 +6,12 @@ final class ImageChatEvidenceTests: XCTestCase {
     @MainActor
     func testImageChatControlsGenerationAndExistingPhotoViewer() throws {
         let app = launch()
-        let kind = app.buttons["newChat.kind.image"]
-        XCTAssertTrue(kind.waitForExistence(timeout: 10))
+        // The + menu's create rows pick the kind (the Chat/Image toggle is gone).
+        let add = app.buttons["newChat.add"]
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        add.tap()
+        let kind = app.buttons["newChat.kind.photo"]
+        XCTAssertTrue(kind.waitForExistence(timeout: 5))
         kind.tap()
         capture("ImageChat-kind-local-only", app)
         app.buttons["newChat.imageSettings"].tap()
@@ -31,8 +35,12 @@ final class ImageChatEvidenceTests: XCTestCase {
     @MainActor
     func testEditAMadePicture() throws {
         let app = launch()
-        let kind = app.buttons["newChat.kind.image"]
-        XCTAssertTrue(kind.waitForExistence(timeout: 10))
+        // The + menu's create rows pick the kind (the Chat/Image toggle is gone).
+        let add = app.buttons["newChat.add"]
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        add.tap()
+        let kind = app.buttons["newChat.kind.photo"]
+        XCTAssertTrue(kind.waitForExistence(timeout: 5))
         kind.tap()
         app.buttons["newChat.imageSettings"].tap()
         let model = app.buttons["imageChat.model"]
@@ -60,8 +68,12 @@ final class ImageChatEvidenceTests: XCTestCase {
     @MainActor
     func testOlderHostExplicitlyDisallowsImageGeneration() throws {
         let app = launch(["-imageOldHost"])
-        let kind = app.buttons["newChat.kind.image"]
-        XCTAssertTrue(kind.waitForExistence(timeout: 10))
+        // The + menu's create rows pick the kind (the Chat/Image toggle is gone).
+        let add = app.buttons["newChat.add"]
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        add.tap()
+        let kind = app.buttons["newChat.kind.photo"]
+        XCTAssertTrue(kind.waitForExistence(timeout: 5))
         kind.tap()
         XCTAssertFalse(app.buttons["newChat.start"].isEnabled)
         app.buttons["newChat.imageSettings"].tap()

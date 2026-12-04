@@ -406,6 +406,27 @@ pub fn context(bundle: &Value, views: &Views) -> Value {
     Value::Object(out)
 }
 
+/// `PHONE_SUGGESTION_OPTIONS`: follow-up choices a phone receives at most.
+const SUGGESTION_OPTIONS: usize = 4;
+
+/// `phoneSuggestionsView` (`chat:suggest`): the likely next message and the
+/// follow-up choices, as plain text only, each cut to `textChars`.
+pub fn suggestions(reply: &Value, views: &Views) -> Value {
+    let Some(o) = reply.as_object() else { return Value::Null };
+    let text = |v: &Value| {
+        v.as_str().filter(|s| !nekko_js::trim(s).is_empty()).map(|s| json!(crate::hello::cut16(s, views.text_chars)))
+    };
+    let options: Vec<Value> = o
+        .get("options")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(text)
+        .take(SUGGESTION_OPTIONS)
+        .collect();
+    json!({ "next": o.get("next").and_then(text).unwrap_or(Value::Null), "options": options })
+}
+
 /// A whole count as an integer, as JSON.stringify writes it.
 fn number(n: f64) -> Value {
     if n.fract() == 0.0 && n.abs() < 9.0e15 { json!(n as i64) } else { json!(n) }
