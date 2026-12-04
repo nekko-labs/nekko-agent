@@ -74,6 +74,7 @@
     <string name="chats_no_match">「%1$s」に一致するチャットはありません。</string>
     <string name="chats_empty_offline">コンピュータがオンラインになると、ここにチャットが表示されます。</string>
     <string name="chats_loading">チャットを読み込み中…</string>
+    <string name="chats_chat_loading">このチャットを読み込み中</string>
     <string name="chats_empty">チャットはまだありません。「新しいチャット」で始めましょう。</string>
     <string name="chats_needs_you">対応が必要</string>
     <string name="chats_no_active_agents">アクティブなエージェントはありません</string>

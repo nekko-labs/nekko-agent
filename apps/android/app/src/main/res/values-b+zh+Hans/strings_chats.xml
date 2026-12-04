@@ -74,6 +74,7 @@
     <string name="chats_no_match">没有与“%1$s”匹配的聊天。</string>
     <string name="chats_empty_offline">你的电脑上线后，聊天会显示在这里。</string>
     <string name="chats_loading">正在加载聊天…</string>
+    <string name="chats_chat_loading">正在加载此聊天</string>
     <string name="chats_empty">还没有聊天。点按“新聊天”开始一个。</string>
     <string name="chats_needs_you">需要你</string>
     <string name="chats_no_active_agents">没有活跃的智能体</string>
