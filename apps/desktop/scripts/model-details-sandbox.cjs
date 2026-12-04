@@ -17,12 +17,24 @@ app.whenReady().then(async () => {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   const run = source => win.webContents.executeJavaScript(source);
   const verify = async (name, source) => { assert(await run(source), name); console.log(name); };
-  const capture = async name => { const img = await win.capturePage(undefined, { stayHidden: true, stayAwake: false }); assert(!img.isEmpty()); fs.writeFileSync(path.join(out, `${name}.png`), img.toPNG()); };
+  // A hidden window can hand back the frame before the last change, so the
+  // slider journey reads stale. NEKKO_EVIDENCE_SHOW_INACTIVE=1 maps it off every
+  // monitor, unfocused (visual-evidence runbook), and captures that; never on
+  // macOS, which moves an off-screen window back onto a display. Viz can refuse
+  // the first grab of a freshly mapped window, so it backs off and retries.
+  const grab = async (tries = 4) => { for (let i = 1; ; i++) { await wait(300 * i); try { return await (process.env.NEKKO_EVIDENCE_SHOW_INACTIVE ? win.capturePage() : win.capturePage(undefined, { stayHidden: true, stayAwake: false })); } catch (e) { console.log('capture retry', i, String(e)); if (i >= tries) throw e; } } };
+  const capture = async name => { const img = await grab(); assert(!img.isEmpty()); fs.writeFileSync(path.join(out, `${name}.png`), img.toPNG()); };
   const ctx = `document.querySelector('[data-context-control]')`;
   const slider = `${ctx}.querySelector('input')`;
   const allocation = `document.querySelector('[data-allocation-bar]')`;
   try {
     assert(!win.isVisible() && !win.isFocused());
+    if (process.env.NEKKO_EVIDENCE_SHOW_INACTIVE) {
+      assert(process.platform !== 'darwin', 'macOS moves an off-screen window onto a display; capture hidden there');
+      win.showInactive();
+      const b = win.getBounds();
+      assert(!win.isFocused() && screen.getAllDisplays().every(d => b.x + b.width <= d.bounds.x || b.y + b.height <= d.bounds.y), 'the mapped window must stay off every monitor');
+    }
     await win.loadFile(path.join(out, 'index.html'));
     await wait(250);
     await run(`document.querySelector('[data-model-family]').click()`);
@@ -40,7 +52,12 @@ app.whenReady().then(async () => {
       const key = k => { win.webContents.sendInputEvent({ type: 'keyDown', keyCode: k }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: k }); };
       await verify('the model opens in place with its other builds folded, and a selected recommendation', `!!document.querySelector('[data-model-family-open]') && !document.querySelector('[data-other-builds]').open && ${marker} && ${reset}.disabled`);
       await run(`${slider}.focus()`); key('Left'); await wait(400);
-      await verify('keyboard edit leaves marker and enables context reset', `${slider}.getAttribute('aria-valuetext').includes('128k') && ${marker}.textContent.includes('Recommended') && !${reset}.disabled`);
+      // The slider steps by 10k; the 260k stop beside a 256k recommendation gives way to it.
+      await verify('keyboard edit leaves marker and enables context reset', `${slider}.getAttribute('aria-valuetext').includes('250k') && ${marker}.textContent.includes('Recommended') && !${reset}.disabled`);
+      await verify('an enabled reset shows the pointer', `getComputedStyle(${reset}).cursor === 'pointer'`);
+      await capture('models-details-stepped');
+      key('Right'); key('Right'); await wait(400);
+      await verify('two steps right pass the recommendation to the next 10k', `${slider}.getAttribute('aria-valuetext').includes('270k')`);
       await run(`${reset}.click()`); await wait(400);
       await verify('reset restores context only', `${slider}.getAttribute('aria-valuetext').includes('256k') && ${reset}.disabled`);
       await run(`detailFixture.theme('dark'); document.querySelector('[data-fold=more]').click()`);

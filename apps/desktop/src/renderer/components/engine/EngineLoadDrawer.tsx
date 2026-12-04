@@ -287,7 +287,7 @@ export function EngineLoadDrawer({
             <span className="font-mono text-2xs" data-context-label>
               {formatTokens(perSession)} per session{sessions > 1 ? ` · ${formatTokens(perSession * sessions)} total` : ''}
             </span>
-            {recommendedContext !== undefined && <button type="button" data-context-reset className="btn btn-ghost px-2 py-0.5 text-2xs"
+            {recommendedContext !== undefined && <button type="button" data-context-reset className="btn btn-ghost cursor-pointer px-2 py-0.5 text-2xs"
               aria-label="Reset context to recommended" title="Reset context only; other settings stay as set"
               disabled={perSession === recommendedContext} onClick={() => setContext(recommendedContext)}>Reset</button>}
           </div>

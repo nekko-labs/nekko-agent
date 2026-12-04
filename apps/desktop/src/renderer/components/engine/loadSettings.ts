@@ -26,19 +26,29 @@ export const PRECISIONS: Array<{ dtype: KvCacheDtype; label: string }> = [
   { dtype: 'q4_0', label: 'Compact' },
 ];
 export const KEEP_LABELS = ['Load when needed', 'Keep loaded', 'Pin in memory'];
-const CONTEXT_STOPS = [4096, 8192, 16384, 32768, 65536, 131072, 262144];
+/** The context slider moves in steps of this many tokens: 10k as `formatTokens` writes it. */
+export const CONTEXT_STEP = 10 * 1024;
+const CONTEXT_MIN = 4096;
 const MIB = 1024 * 1024;
 
 export const isMoe = (m: Pick<LocalModel, 'weightLayout'>) => (m.weightLayout?.expertShare ?? 0) > 0;
 export const hasTables = (m: Pick<LocalModel, 'weightLayout'>) => (m.weightLayout?.tableShare ?? 0) > 0;
 
-/** Context stops this model can be asked for, its own maximum last. */
+/**
+ * Context stops this model can be asked for: 4k, then every 10k, its own
+ * maximum last. The recommendation is a stop of its own and the only one the
+ * slider sticks to: a 10k stop within half a step of it, or of the maximum,
+ * is left out, so the slider lands on 256k rather than on a 260k beside it.
+ */
 export function contextStops(maxContext?: number, recommended?: number): number[] {
   const max = maxContext ?? 131072;
-  const stops = CONTEXT_STOPS.filter((s) => s <= max);
-  if (stops.at(-1) !== max) stops.push(max);
-  if (recommended !== undefined && recommended > 0 && recommended < max && !stops.includes(recommended)) stops.push(recommended);
-  return stops.sort((a, b) => a - b);
+  const rec = recommended !== undefined && recommended > 0 && recommended < max ? recommended : undefined;
+  const near = (s: number, to: number | undefined) => to !== undefined && s !== to && Math.abs(s - to) < CONTEXT_STEP / 2;
+  const stops = [Math.min(CONTEXT_MIN, max)];
+  for (let s = CONTEXT_STEP; s < max; s += CONTEXT_STEP) if (!near(s, rec) && !near(s, max)) stops.push(s);
+  stops.push(max);
+  if (rec !== undefined) stops.push(rec);
+  return [...new Set(stops)].sort((a, b) => a - b);
 }
 
 export function sessionsOf(p: LoadParams): number {

@@ -227,7 +227,7 @@ saw in memory and the models your local chats used, newest first. **Load** uses 
 saved settings, or the recommended ones when it has none, and starts the engine if it is
 stopped.
 
-**Installed model cards.** **Format** and **Supports** show how each model is packaged and what it can do. The collapsed card previews estimated load memory or shows a striped comparison with the on-disk weights. Open the model name to see a single memory breakdown, followed by the context slider. A vertical bar marks the current setting; if it differs from the recommended value, a smaller tick marks the recommendation. Known context allocations resize as you change the setting; a dashed section means part or all of the estimate is unknown. **Load** still uses saved settings, and **Load when the engine starts** is in the expanded card.
+**Installed model cards.** **Format** and **Supports** show how each model is packaged and what it can do. The collapsed card previews estimated load memory or shows a striped comparison with the on-disk weights. Open the model name to see a single memory breakdown, followed by the context slider, which moves in 10k steps and also stops at the recommended value. A vertical bar marks the current setting; if it differs from the recommended value, a smaller tick marks the recommendation. Known context allocations resize as you change the setting; a dashed section means part or all of the estimate is unknown. **Load** still uses saved settings, and **Load when the engine starts** is in the expanded card.
 
 **Unreadable GGUF files.** If a file previously appeared unreadable but now has a valid header, the library can recover its model details on the next scan without redownloading the weights or resetting its saved settings.
 
