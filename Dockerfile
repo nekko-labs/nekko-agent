@@ -60,6 +60,13 @@ ENV NODE_ENV=production \
     NEKKO_HOST=0.0.0.0 \
     NEKKO_PORT=1440 \
     NEKKO_DATA_DIR=/data
+# Static OCI labels; docker.yml overrides url/vendor/source/version/revision at build time.
+LABEL org.opencontainers.image.title="Nekko Agent" \
+      org.opencontainers.image.description="AI agent for coding and everyday work, with local and cloud model support" \
+      org.opencontainers.image.url="https://nekkoagent.com/" \
+      org.opencontainers.image.documentation="https://nekkoagent.com/docs" \
+      org.opencontainers.image.vendor="Nekko Labs" \
+      org.opencontainers.image.licenses="MIT"
 
 # Copy the pruned install + build outputs, preserving the workspace layout the
 # server expects (apps/local-web-ui/dist resolves ../../desktop/out/renderer).
