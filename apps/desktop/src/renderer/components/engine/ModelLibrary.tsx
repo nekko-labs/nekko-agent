@@ -307,7 +307,7 @@ export function ModelLibrary({
 
       {models.length === 0 ? (
         <p className="mt-(--q-inline) text-xs text-ink-faint">
-          Nothing here yet. Get one under <strong>Find new models</strong>, open <strong>Folders</strong> to point at a
+          Nothing here yet. Search above for one, open <strong>Model folders</strong> to point at a
           folder another app already fills, or add a GGUF you have.
         </p>
       ) : visible.length === 0 ? (

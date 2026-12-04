@@ -21,11 +21,11 @@ import { contextFitText, memorySplit, paramsLabel } from './modelFacts.js';
  * labelled by how sure it is. Quants opens every quant of that model with the
  * same figures, so a bigger or smaller build is one click away.
  *
- * It leads Find new models, the half of the Models page about getting a model;
- * an upgrade (a new GPU, or a newer list, ranking a better model above the one
- * the user has) is said above it.
+ * It is the Models list's Best for this machine tab, and what an empty library
+ * shows; an upgrade (a new GPU, or a newer list, ranking a better model above
+ * the one the user has) is said above it.
  */
-export function RecommendedModels({ models, onQueued, nudgesOnly = false }: { models: LocalModel[]; onQueued: () => void; /** On this machine: only an upgrade, the picks stay in Find. */ nudgesOnly?: boolean }) {
+export function RecommendedModels({ models, onQueued, nudgesOnly = false }: { models: LocalModel[]; onQueued: () => void; /** Above the list: only an upgrade, the picks stay in their tab. */ nudgesOnly?: boolean }) {
   const [recs, setRecs] = useState<Recommendations | null>(null);
   const [failed, setFailed] = useState(false);
   const [checking, setChecking] = useState(false);

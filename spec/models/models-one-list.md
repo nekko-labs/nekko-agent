@@ -1,0 +1,45 @@
+---
+title: "Models: one list and one search, downloads first, folders folded above"
+area: models
+---
+
+# Models: one list and one search, downloads first, folders folded above
+
+**Issue:** #4148 (search: #4143) · **Status:** `[implemented 2026-12-04; unit-tested (modelsOneList.test.tsx, downloadGroups.test.tsx, catalog search tests); not yet checked in the packaged app]`
+
+## Why
+
+Philip, 2026-12-04: "I want to unify the search for new models and search for existing. update the place holder text to search for new models or installed ones. The search results should show the matching installed ones first, then the rest. For downloading ones, let's remove the separate section and just have the ones downloading show up first in the list with the downloading state." And: "move model folders to be a collapsible section before the model list. we can make the folder rows a little more streamlined, and they should expand to show simple rows of the models detected from it."
+
+In the same request: a search for "qwen 4" found no Qwen4 build, the day after Qwen4-35B-A3B came out with GGUFs from unsloth, bartowski, lmstudio-community and ggml-org.
+
+## What it does
+
+The Models section under the Model server is one column, in this order:
+
+1. **Model folders**, folded, with a one-line summary ("4 folders · 1 more found"). Opened, each folder is one row: its name (Nekko Agent, LM Studio, Ollama, Custom folder…), its path under it, and on the right what it holds ("12 models · 140 GB", "Off", "Not on disk"). Other folders have a switch (scan it or not) and a remove button; Nekko Agent's own folder ("Downloads go here") has neither. A folder opens to simple rows of the models the library found in it: name, quantization, size. Under the rows: **Add a folder** (a path field), then **Also on this machine** for recognised folders the list does not cover yet, each with Add. Path editing in place is gone: remove a folder and add the new path.
+2. **The engine in use** line, as before.
+3. **One search box**, placeholder "Search for new models or installed ones", with the format picker (GGUF, MLX, Safetensors) where more than one applies and the sort (Recent, Name, Size) when more than one model is on disk. The kind tabs follow: All, Chat, Pictures, Video, Best for this machine.
+4. **The list:**
+   - **Downloads lead**: every model download still going (queued, downloading, checking) and every failed one, newest first, as rows with the state and percentage on the right, a progress bar, the size and speed, and a cancel (or, once failed, dismiss) button. A download of several files folds its files under "n files". A finished download leaves the list; the model's own row takes over. A search filters downloads by name and repository too.
+   - **Then the models on this machine** that match, in the chosen sort, each opening in place as in [Models library: a model opens in place](models-library-opens-in-place.md).
+   - **Then, with a search, the models on Hugging Face** that are not on this machine, under **From Hugging Face** (under Pictures or Video with no search, the set-up picks under **Set up by Nekko**). These rows open in place too, to their ways to run (where measured) and their builds, each with Download, with a picker when a family comes from several repositories. Picture and video remixes stay behind **Show n more from Hugging Face**.
+   - A count line says "n on this machine", plus "Searching Hugging Face…" or "n on Hugging Face" once there is a search.
+5. **Best for this machine** shows the picks in place of the list (downloads still lead). An empty library opens on it, with "Add a file I already have" under it.
+
+The **Downloads** and **Folders** tabs and the **On this machine / Find new models** switch are gone, and so is Find's side-by-side Model Details pane. Copy that pointed at "Models → Downloads" (Photo's setup) now points at the top of the Models list.
+
+**Searching for a new release.** The catalog asks Hugging Face for the most downloaded and the trending matches at once and alternates the two lists, each repository once (`crates/nekko-engine/src/catalog.rs`, `interleave_search`). Download counts trail a release by days, so the trending list is what brings a model from this week into the 20 results.
+
+## Supersedes
+
+Where older spec files say **Find new models** or **On this machine** as a half of the page (engines, AirLLM, hardware-aware recommendations, run options, the Models page rework), they now mean this one list: a search covers both, and the format follows the engine in use as before.
+
+## Privacy and data
+
+No new data or permission. A search sends the same query to Hugging Face as before, in two requests instead of one.
+
+## Not in this change
+
+- A download is its own row, not merged into its family's row with a progress state.
+- Removing a folder still has no Undo.
