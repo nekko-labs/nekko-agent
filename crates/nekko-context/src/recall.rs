@@ -12,6 +12,9 @@
 //!   own: a note in another language or other words than the message, which
 //!   the automatic recall cannot match.
 //!
+//! A note longer than the room left (an imported memory file, say) comes cut
+//! to the lines that match, never left out (#4094).
+//!
 //! Pure Rust and in memory: a heavy user's year is a few hundred to a few
 //! thousand short notes. Measured in release on an M-series Mac: 5,000 notes
 //! index in 21 ms (only when they change) and a recall takes about 1 ms, a
@@ -283,18 +286,121 @@ impl MemoryIndex {
             if !allowed.contains(id) || shown.contains(id) || excluded.contains(&inspector_id(note)) {
                 continue;
             }
-            let cost = note_tokens(note);
-            if used + cost > budget {
+            // A note longer than the room left comes as the parts that match (#4094): an
+            // imported note is a whole file, and leaving it out hides it however it is asked for.
+            let room = budget - used;
+            let picked = if note_tokens(note) <= room {
+                note.clone()
+            } else if let Some(cut) = excerpt(note, query, room) {
+                cut
+            } else {
                 continue;
-            }
-            used += cost;
-            out.push(note.clone());
+            };
+            used += note_tokens(&picked);
+            out.push(picked);
             if out.len() >= RECALL_MAX_NOTES {
                 break;
             }
         }
         out
     }
+}
+
+/// The least room a long note is cut into: less would be its title and a few words.
+const MIN_EXCERPT_TOKENS: u64 = 40;
+/// A paragraph longer than this is split at its sentences, so a cut can keep the one that matches.
+const LONG_PIECE: usize = 300;
+/// What a cut note ends with, so the model knows there is more of it.
+pub const CUT_NOTE: &str =
+    "[Cut to fit: the parts of a longer note that match. recall_memory with other words from it finds other parts.]";
+
+/// A note's body in the pieces a cut keeps or leaves out: its lines, and a long line's sentences.
+fn pieces(body: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    for line in body.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        if line.len() <= LONG_PIECE {
+            out.push(line);
+            continue;
+        }
+        let mut start = 0;
+        let mut chars = line.char_indices().peekable();
+        while let Some((i, c)) = chars.next() {
+            if matches!(c, '.' | '!' | '?') && chars.peek().is_some_and(|(_, n)| n.is_whitespace()) {
+                out.push(line[start..=i].trim());
+                start = i + 1;
+            }
+        }
+        if !line[start..].trim().is_empty() {
+            out.push(line[start..].trim());
+        }
+    }
+    out
+}
+
+/// The first `room` UTF-16 units of `text`, ending in "…".
+fn cut_text(text: &str, room: usize) -> String {
+    let mut used = 1;
+    let mut out = String::new();
+    for c in text.chars() {
+        used += c.len_utf16();
+        if used > room {
+            break;
+        }
+        out.push(c);
+    }
+    format!("{}…", out.trim_end())
+}
+
+/// `note` cut to `room` tokens: its title, the pieces of its body that match `query` best (in
+/// their order, "…" where some were left out) and [`CUT_NOTE`]. When only the title or tags
+/// matched, its first pieces. `None` when the room is too small to be worth it.
+fn excerpt(note: &Value, query: &str, room: u64) -> Option<Value> {
+    if room < MIN_EXCERPT_TOKENS {
+        return None;
+    }
+    // The header, the line breaks before the closing line, and a last "…" line.
+    let fixed = js::len16(text(note, "title")) + 12 + js::len16(CUT_NOTE) + 4;
+    let mut left = (room as usize * 4).checked_sub(fixed)?;
+    let units = pieces(text(note, "body"));
+    let words = terms(query);
+    let score = |u: &str| terms(u).iter().filter(|t| words.iter().any(|q| q == *t || related(q, t))).count();
+    let mut ranked: Vec<(usize, usize)> =
+        units.iter().enumerate().map(|(i, u)| (score(u), i)).filter(|(s, _)| *s > 0).collect();
+    ranked.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    if ranked.is_empty() {
+        ranked = (0..units.len()).map(|i| (0, i)).collect();
+    }
+    let mut keep: Vec<(usize, String)> = Vec::new();
+    for (_, i) in ranked {
+        // The piece, its line break and a "…" line that may come before it.
+        let cost = js::len16(units[i]) + 3;
+        if cost <= left {
+            keep.push((i, units[i].to_string()));
+            left -= cost;
+        } else if keep.is_empty() && left > 8 {
+            keep.push((i, cut_text(units[i], left - 3)));
+            break;
+        }
+    }
+    if keep.is_empty() {
+        return None;
+    }
+    keep.sort_by_key(|(i, _)| *i);
+    let mut lines = Vec::new();
+    let mut next = 0;
+    for (i, piece) in keep {
+        if i > next {
+            lines.push("…".to_string());
+        }
+        lines.push(piece);
+        next = i + 1;
+    }
+    if next < units.len() {
+        lines.push("…".to_string());
+    }
+    let mut out = note.clone();
+    out["body"] = Value::String(format!("{}\n\n{CUT_NOTE}", lines.join("\n")));
+    (note_tokens(&out) <= room).then_some(out)
 }
 
 /// One word starts the other, and the shorter has four letters or more.
@@ -381,8 +487,58 @@ mod tests {
         let mut with_big = many.clone();
         with_big.insert(0, note("big", "Deploy", &long, &[]));
         let got = MemoryIndex::new(&with_big).recall("deploy", &allowed, &none, &none);
-        assert!(!ids(&got).contains(&"big"), "a note over the whole budget is left to the tool");
         assert!(got.iter().map(note_tokens).sum::<u64>() <= RECALL_BUDGET_TOKENS);
+        let big = got.iter().find(|n| n["id"] == "big").expect("a note over the whole budget comes cut");
+        assert!(big["body"].as_str().unwrap().ends_with(CUT_NOTE));
+    }
+
+    /// A Claude memory file, as Import chats brings it in: about 3,000 characters, the answer
+    /// in the middle (#4094).
+    fn imported() -> Value {
+        let mut body = String::from("# School\n\n");
+        for i in 0..20 {
+            body.push_str(&format!("- Took elective course number {i} in the spring term with a lab section.\n"));
+        }
+        body.push_str("## CSIS 446\n- Team name: Byte Club. Taught by Professor Alvarez.\n");
+        for i in 0..20 {
+            body.push_str(&format!("- Worked part time at the campus library, shift pattern {i}.\n"));
+        }
+        note("school", "School and classes", &body, &["imported", "from-claude"])
+    }
+
+    #[test]
+    fn a_long_note_comes_as_the_lines_that_match() {
+        let all = vec![imported(), note("pet", "Cat", "The user has a cat named Miso.", &[])];
+        assert!(note_tokens(&all[0]) > LOOKUP_BUDGET_TOKENS);
+        let index = MemoryIndex::new(&all);
+        let allowed: HashSet<String> = ["school".to_string(), "pet".to_string()].into();
+        let none = HashSet::new();
+        for got in [
+            index.recall("What was my CSIS 446 team called, and who taught the class?", &allowed, &none, &none),
+            index.lookup("CSIS 446 team", &allowed, &none),
+        ] {
+            assert_eq!(ids(&got), ["school"]);
+            let body = got[0]["body"].as_str().unwrap();
+            assert!(body.contains("## CSIS 446\n- Team name: Byte Club. Taught by Professor Alvarez."), "{body}");
+            assert!(body.starts_with("…\n") && body.ends_with(&format!("…\n\n{CUT_NOTE}")), "{body}");
+            assert!(!body.contains("library"), "{body}");
+            assert!(note_tokens(&got[0]) <= RECALL_BUDGET_TOKENS);
+        }
+    }
+
+    #[test]
+    fn a_cut_keeps_to_the_room_left() {
+        let text = "The deploy script runs on staging first. ".repeat(80);
+        let long = note("long", "Deploy runbook", &text, &[]);
+        for room in [MIN_EXCERPT_TOKENS, 75, 300, 600] {
+            let cut = excerpt(&long, "deploy staging", room).unwrap();
+            assert!(note_tokens(&cut) <= room, "{room}: {}", note_tokens(&cut));
+        }
+        assert!(excerpt(&long, "deploy", MIN_EXCERPT_TOKENS - 1).is_none());
+        // Only the title matched: the note's start.
+        let cut =
+            excerpt(&note("t", "Runbook", "First line.\nSecond line.\n".repeat(200).as_str(), &[]), "runbook", 60);
+        assert!(cut.unwrap()["body"].as_str().unwrap().starts_with("First line.\nSecond line."));
     }
 
     #[test]

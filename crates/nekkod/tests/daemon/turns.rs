@@ -1934,3 +1934,43 @@ async fn the_model_looks_up_a_note_the_message_did_not_recall() {
     let later = reqs[2]["messages"].as_array().unwrap().last().unwrap()["content"].as_str().unwrap().to_string();
     assert_eq!(later, "Change the editor theme", "looked up once, never recalled again");
 }
+
+/// #4094: an imported memory file is far longer than a message's recall budget. It comes with
+/// the message cut to the lines that match, and a lookup that finds nothing does not tell the
+/// model the note is not there.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_long_imported_note_is_recalled_cut_to_what_matches() {
+    let session = json!({
+        "id": "s_long", "title": "Named", "workspaceId": "w1", "messages": [], "createdAt": 1, "updatedAt": 1
+    });
+    let rig = turn_rig("memory-long", session);
+    let mut body = String::new();
+    for i in 0..30 {
+        body.push_str(&format!("- Took elective course number {i} in the spring term with a lab section.\n"));
+    }
+    body.push_str("## CSIS 446\n- Team name: Byte Club. Taught by Professor Alvarez.\n");
+    for i in 0..30 {
+        body.push_str(&format!("- Worked part time at the campus library, shift pattern {i}.\n"));
+    }
+    tagged_note(&rig, "m_school", "School and classes", &body, 2, "imported, from-claude");
+    let model = scripted_model(vec![
+        call_tool("c1", "recall_memory", json!({ "query": "zzgroup" })),
+        say_text("Byte Club, taught by Professor Alvarez."),
+    ])
+    .await;
+    let spec = turn_spec(&rig, &model, "t1", "s_long", json!({ "text": "What was my CSIS 446 team called?" }));
+    let (status, body) = post(rig.d.port, "chat:turn", json!([spec]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let (_, end) = turn_record(&rig, "t1", "s_long").await;
+    assert_eq!(end["stop"], "complete", "{end}");
+    let reqs = turn_requests(&model);
+    let first = reqs[0]["messages"].as_array().unwrap().last().unwrap()["content"].as_str().unwrap().to_string();
+    assert!(
+        first.contains("# Memory recalled: School and classes\n…\n## CSIS 446\n- Team name: Byte Club."),
+        "{first}"
+    );
+    assert!(first.contains(nekko_context::recall::CUT_NOTE) && !first.contains("library"), "{first}");
+    let answer = reqs[1]["messages"].as_array().unwrap().last().unwrap().clone();
+    let text = answer["content"].as_str().unwrap();
+    assert!(text.contains("try other keywords") && !text.contains("There is no saved note"), "{answer}");
+}
