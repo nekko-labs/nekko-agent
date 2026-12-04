@@ -13,7 +13,7 @@ Both are MIT-licensed and free to run locally on your own hardware.
 | Local model server | Yes (built-in; llama.cpp, MLX-LM, flyx, AirLLM) | Yes (llama.cpp; MLX on Apple Silicon) |
 | AI agent with tools | Yes | Tool calling in the API; no built-in agent or chat UI |
 | Desktop GUI | Yes (full desktop app) | No (system tray icon; community GUIs such as Open WebUI and AnythingLLM are available separately) |
-| MCP | Yes (MCP server and client) | Not present in official sources as of December 2026 |
+| MCP | Yes (MCP server and client) | No |
 | Cloud models | Yes (ChatGPT, Claude, Gemini, OpenRouter) | Yes (Ollama cloud: DeepSeek, Gemma, Kimi, Mistral and others; pay-per-token) |
 | Phone remote | Yes (iOS and Android, end-to-end encrypted) | No official mobile app; community apps exist |
 | Platforms | macOS, Windows, Linux | macOS, Windows, Linux, Docker |

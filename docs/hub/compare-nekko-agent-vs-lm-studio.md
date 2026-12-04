@@ -15,10 +15,10 @@ Both run on macOS, Windows and Linux.
 | Desktop GUI | Yes | Yes (plus headless llmster mode) |
 | MCP | Yes (MCP server and client) | Yes (MCP client) |
 | Cloud models | Yes (ChatGPT, Claude, Gemini, OpenRouter) | Yes (frontier models via Bionic; zero data retention claimed) |
-| Phone remote | Yes (iOS and Android, end-to-end encrypted) | Not stated on official site as of December 2026 |
+| Phone remote | Yes (iOS and Android, end-to-end encrypted) | No mobile app; LM Link routes workloads across computers |
 | Platforms | macOS, Windows, Linux | macOS, Windows, Linux |
-| License | MIT | Not stated on official site as of December 2026 |
-| Price | Free | Not stated on official site as of December 2026 |
+| License | MIT | Proprietary desktop app; CLI and SDKs are MIT (lmstudio-js, lmstudio-python, lms) |
+| Price | Free | Free for personal and business use; some features may require a subscription (terms of service, August 2026) |
 | Engines | llama.cpp, MLX-LM, flyx, AirLLM | llama.cpp; MLX on Apple Silicon |
 
 ## Speed
@@ -68,7 +68,7 @@ Multi-chat revisit (six chats, three rounds, more chats than the server has slot
 
 ### Where Nekko Agent is not ahead
 
-- **MLX plain chat decode on Apple Silicon.** When you are doing plain decode (not speculative) with an MLX model, LM Studio's MLX engine decoded 22-27% faster than llama.cpp in the benchmark, and 8% faster than raw mlx-lm. Nekko Agent's llama.cpp engine is not an MLX server. Nekko Agent does manage MLX-LM as a separate engine on Apple Silicon; with MLX in use, Nekko Agent's plain decode should be close to mlx-lm's, not LM Studio's higher figure.
+- **MLX plain chat decode on Apple Silicon.** LM Studio's MLX engine decoded 22-27% faster than llama.cpp in the benchmark, and 8% faster than raw mlx-lm on the very same files. The benchmark measured llama.cpp and mlx-lm directly but did not measure Nekko Agent's MLX engine on this workload, so a direct comparison was not made.
 - **Speculative decoding overhead.** The n-gram spec pass adds about 60 ms before the first token on a cool chip and 130 ms on a hot one. A short reply that gains little from speculation arrives 60-130 ms later than it would without it.
 
 All the conditions and raw tables are in [the full benchmark report](/docs/benchmarks).
