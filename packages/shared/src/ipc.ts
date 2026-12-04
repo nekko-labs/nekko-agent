@@ -98,6 +98,10 @@ export const IpcChannels = {
   engineCatalogModel: 'engine:catalogModel',
   engineCatalogDetail: 'engine:catalogDetail',
   engineCatalogChecks: 'engine:catalogChecks',
+  /** The curated run-option combos for a model (or all models when unfiltered). */
+  engineRunOptions: 'engine:runOptions',
+  /** Queue the base + drafter downloads for a pinned run-option combo. */
+  engineDownloadRunOption: 'engine:downloadRunOption',
   engineDownloadModel: 'engine:downloadModel',
   engineDownloadCompanions: 'engine:downloadCompanions',
   engineImageCompanions: 'engine:imageCompanions',
@@ -567,6 +571,7 @@ export const IpcChannels = {
   cloudVerifyCode: 'cloud:verifyCode',
   cloudBeginOAuth: 'cloud:beginOAuth',
   cloudCancelOAuth: 'cloud:cancelOAuth',
+  cloudProviders: 'cloud:providers',
   cloudSignOut: 'cloud:signOut',
   cloudDeleteAccount: 'cloud:deleteAccount',
   cloudProjectIcons: 'cloud:projectIcons',
@@ -582,6 +587,7 @@ export const IpcChannels = {
   syncConfirmRecoveryKey: 'sync:confirmRecoveryKey',
   syncRestore: 'sync:restore',
   syncRequestJoin: 'sync:requestJoin',
+  syncDevices: 'sync:devices',
   syncApprove: 'sync:approve',
   syncRevoke: 'sync:revoke',
   syncNow: 'sync:now',
@@ -733,6 +739,8 @@ export interface NekkoApi {
   cloudVerifyCode(email: string, code: string): Promise<import('./cloud.js').CloudStatus>;
   cloudBeginOAuth(provider: import('./cloud.js').CloudOAuthProvider): Promise<{ authUrl: string }>;
   cloudCancelOAuth(): Promise<import('./cloud.js').CloudStatus>;
+  /** The OAuth sign-in providers switched on in Supabase; empty (email code only) when unknown. */
+  cloudProviders(): Promise<import('./cloud.js').CloudOAuthProvider[]>;
   cloudSignOut(): Promise<import('./cloud.js').CloudStatus>;
   /** Erase the Nekko Cloud account (`DELETE /v1/account`), then forget it on this device. */
   getPersonalProjectIcons(): Promise<import('./cloud.js').PersonalProjectIcons | null>;
@@ -773,6 +781,8 @@ export interface NekkoApi {
   syncConfirmRecoveryKey(text: string): Promise<import('./cloud.js').CloudStatus>;
   syncRestore(text: string): Promise<import('./cloud.js').CloudStatus>;
   syncRequestJoin(): Promise<{ joinCode: string; status: import('./cloud.js').CloudStatus }>;
+  /** Reads the sync device list again (one call); the Nekko Cloud page polls it while open. */
+  syncDevices(): Promise<import('./cloud.js').CloudStatus>;
   /** Approve a device that asked to join, with the join code its screen shows. */
   syncApprove(deviceId: string, joinCode: string): Promise<import('./cloud.js').CloudStatus>;
   syncRevoke(deviceId: string): Promise<import('./cloud.js').CloudStatus>;
@@ -955,6 +965,17 @@ export interface NekkoApi {
   engineImageCompanions(modelId: string): Promise<import('./engine.js').ImageCompanionStatus | null>;
   /** Fetch the text encoders and VAE an image model is missing. */
   engineDownloadImageCompanions(modelId: string): Promise<{ ok: boolean; message: string }>;
+  /**
+   * The curated run-option combos for a model (or all when no key is given).
+   * Each combo names the base download, an optional drafter download, the
+   * engine it runs on, and a short label.
+   */
+  engineRunOptions(modelKey?: string): Promise<import('./run_options.js').RunOption[]>;
+  /**
+   * Queue the base model and drafter for a run-option combo, skipping files
+   * already on disk or already in the queue.
+   */
+  engineDownloadRunOption(comboId: string): Promise<{ ok: boolean; message: string }>;
   /* Decision models: Laya locally, TypeSafe Jev hosted. */
   decisionsCatalog(): Promise<import('./decisions.js').DecisionCatalogEntry[]>;
   decisionsModels(): Promise<import('./decisions.js').InstalledDecisionModel[]>;

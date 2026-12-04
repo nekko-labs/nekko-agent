@@ -86,7 +86,7 @@ Object.assign(window, {
   }),
 });
 
-type Scene = 'choices' | 'checking' | 'missing' | 'signedOut' | 'plan' | 'apiKey' | 'api' | 'connected' | 'another' | 'confirm' | 'blocked' | 'sheet' | 'schedule' | 'notice' | 'retired' | 'limits' | 'connect';
+type Scene = 'choices' | 'choose' | 'checking' | 'missing' | 'signedOut' | 'plan' | 'apiKey' | 'api' | 'connected' | 'another' | 'confirm' | 'blocked' | 'sheet' | 'schedule' | 'notice' | 'retired' | 'limits' | 'connect';
 
 function Fixture() {
   const [scene, setScene] = useState<Scene>('choices');
@@ -95,11 +95,11 @@ function Fixture() {
       show: (name: Scene) => {
         if (name in statuses) codeStatus = statuses[name];
         if (name === 'checking') codeStatus = 'pending';
-        if (name === 'api' || name === 'connected') codeStatus = statuses.plan;
+        if (name === 'api' || name === 'connected' || name === 'choose') codeStatus = statuses.plan;
         if (['another', 'confirm', 'blocked'].includes(name)) codeStatus = statuses.plan;
         anotherStatus = name === 'confirm' ? statuses.side : name === 'blocked' ? statuses.plan : statuses.work;
         // A first-time setup has no Claude accounts yet; the rest show the existing ones.
-        providers = ['checking', 'missing', 'signedOut', 'plan', 'apiKey', 'api'].includes(name) ? [] : ['another', 'confirm', 'blocked'].includes(name) ? allProviders.filter((p) => p.id === 'claude-agent') : allProviders;
+        providers = ['choose', 'checking', 'missing', 'signedOut', 'plan', 'apiKey', 'api'].includes(name) ? [] : ['another', 'confirm', 'blocked'].includes(name) ? allProviders.filter((p) => p.id === 'claude-agent') : allProviders;
         useStore.setState({ claudePlanSheet: name === 'sheet', providers: providers as never, settings: (name === 'notice' ? { notices: [notice] } : {}) as never, addProviderKind: name === 'connect' ? 'claude-code' : null });
         if (name === 'connect') codeStatus = statuses.signedOut;
         setScene(name);
@@ -117,7 +117,8 @@ function Fixture() {
           <AddProvider fixedKind="claude-code" onDone={() => {}} />
         )}
         {scene === 'api' && <AddProvider initialKind="anthropic" onDone={() => {}} />}
-        {scene === 'connected' && <ClaudeSetup initialChoice="subscription" apiOpen={false} connected={{ title: 'Claude is connected', detail: 'Using your Claude subscription through Claude Code 2.1.284, signed in as me@example.com · Max plan.' }} onChoice={() => {}} onConnectApi={() => {}} onConnected={() => {}} onDone={() => {}} />}
+        {scene === 'connected' && <ClaudeSetup initialChoice="subscription" connected={{ title: 'Claude is connected', detail: 'me@example.com · Max plan' }} onChoice={() => {}} onConnectApi={() => {}} onConnected={() => {}} onDone={() => {}} />}
+        {scene === 'choose' && <AddProvider initialKind="anthropic" onDone={() => {}} />}
         {(scene === 'retired' || scene === 'connect') && <ModelsView />}
         {scene === 'limits' && <ProviderLimitsDock standalone />}
         {(scene === 'planOff' || scene === 'planOn') && (

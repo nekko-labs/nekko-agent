@@ -23,6 +23,20 @@ export interface PairedComputer {
    * restart or when you sign out or lock.
    */
   fleet?: string;
+  /**
+   * A computer of your Nekko Cloud account, found with no pairing and no
+   * organization (decision 0128, #3795). Kept in memory only, like `fleet`.
+   */
+  account?: boolean;
+}
+
+/**
+ * The id `nekkod` gives a link opened with the account's keys (an account or
+ * org computer): `f` and the first 11 hex digits of its account device id, the
+ * same id a synced chat names as its home (`fleet_link_id` in computers.rs).
+ */
+export function fleetLinkIdOf(deviceId: string): string {
+  return 'f' + deviceId.replace(/[^0-9a-fA-F]/g, '').slice(0, 11).toLowerCase();
 }
 
 export type ComputerState =

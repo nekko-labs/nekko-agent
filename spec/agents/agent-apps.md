@@ -74,6 +74,7 @@ The **Agent apps** page lists every app with its mark, and shows whether it is i
 
 How it behaves:
 
+- An installed app that can run a chat here (over ACP) has a **Local model** switch: on, its chats skip Nekko's internet reachability checks and connection notices (`acpAgent.localModel` on the app's `acp-<id>` provider, created on first use; spec [internet recovery](../chat/internet-recovery.md)).
 - The page is the **Agent apps** section of Models (side menu entry, and **Go to Agent apps** in the command palette). It sits with the Model Server and the cloud providers because "use Nekko's models" and Claude's setup (**Claude setup** on its row opens Add provider's Claude setup) already live there.
 - Detection is the daemon's (`agentapps:detect`): the binary on PATH, then the folders the vendors' installers use (`~/.local/bin`, `~/.opencode/bin`, `~/.bun/bin`, npm's global folder, Homebrew), then `<bin> --version`. It never installs, updates or signs in. The answer is kept for 15 seconds and looked up again when the window regains focus.
 - A row shows only what applies: not installed gives the install command (behind **Install**, in full with **Copy** and **Install in terminal**) or a link to the vendor's page when none is documented for this system; installed gives **Open in terminal**, plus **Use Nekko's models** when the Model Server speaks the app's API. A preview app carries a *Preview* tag. An installed config-file app with no verified writer says *not available yet*.

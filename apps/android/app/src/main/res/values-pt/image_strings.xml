@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="image_kind_text">Conversa</string>
     <string name="image_kind_image">Imagem</string>
     <string name="image_model">Modelo de imagens local</string>
     <string name="image_models_loading">Lendo modelos de imagens do computador…</string>

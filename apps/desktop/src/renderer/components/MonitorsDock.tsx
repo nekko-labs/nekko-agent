@@ -26,7 +26,7 @@ import { SubscriptionSignIn } from './SubscriptionSignIn.js';
 import { SUBSCRIPTION_KINDS, reconnectProviderConfig } from './providers/AddProvider.js';
 import { usePanelPresence } from '../usePanelPresence.js';
 import { dockMinimizeTransition } from './dockMinimize.js';
-import { useExpertMode } from '../simpleMode.js';
+import { useWasDetailed } from '../simpleMode.js';
 import { EASE_OUT } from '../easing.js';
 
 const MONITOR_ICONS: Record<MonitorKey, (p: { className?: string }) => React.ReactElement> = { running: GfBoltIcon, utilization: GfBarChartHorizontalIcon, budget: MoneyIcon, hardware: ServerIcon };
@@ -70,14 +70,15 @@ export function MonitorsToggle({ show, side, onToggle }: { show: boolean; side: 
 
 /**
  * A flow-layout sibling of the wall stage. The parent places it using data-dock-side.
- * Simple and Detailed only open or close the panel, each remembering its own
- * toggle (`simpleShow`, `show`); the monitors checked in Configure are exactly
- * the ones it shows, in both modes.
+ * Open or closed is its own switch; the monitors checked in Configure are
+ * exactly the ones it shows. Simple and Detailed each kept their own open state
+ * (`simpleShow`, `show`): this computer reads the side it was on until the
+ * panel is next opened or closed, which writes both.
  */
 export function MonitorsDock(props: MonitorsDockProps) {
-  const [expert] = useExpertMode();
   const { state, setState } = props;
-  const dock = { ...state.dock, show: expert ? state.dock.show : !!state.dock.simpleShow };
+  const detailedSide = useWasDetailed();
+  const dock = { ...state.dock, show: detailedSide ? state.dock.show : !!state.dock.simpleShow };
   const background = useBackgroundState();
   const present = usePanelPresence(dock.show);
   // The show control stays for its own exit, shrinking away as the dock slides back.
@@ -244,7 +245,7 @@ export function MonitorsDock(props: MonitorsDockProps) {
     minimizeTransition.current.start(!value || window.matchMedia('(prefers-reduced-motion: reduce)').matches, () => setCollapsing(key), commit);
   };
 
-  const setShow = (show: boolean) => setState((s) => ({ ...s, dock: { ...s.dock, ...(expert ? { show } : { simpleShow: show }) } }));
+  const setShow = (show: boolean) => setState((s) => ({ ...s, dock: { ...s.dock, show, simpleShow: show } }));
   // Hidden, the dock leaves only its own show button where it was, the way the
   // agent panel leaves its controls, so the way back is where it went.
   const collapsed = controlPresent && (
@@ -381,7 +382,7 @@ export function MonitorsDock(props: MonitorsDockProps) {
               const target = expandedMonitors[expandedMonitors.findIndex(m => m.key === p.key) + (e.key === 'ArrowDown' ? 1 : -1)];
               if (target) reorder(p.key, target.key);
             }}><span aria-hidden="true" title="Drag to reorder" className="text-ink-faint">⠿</span><span className="monitors-dock__monitor-icon">{React.createElement(MONITOR_ICONS[p.key], { className: 'monitors-dock__icon' })}</span><h2>{p.label}</h2><button type="button" title={`Minimize ${p.label}`} aria-label={`Minimize ${p.label} monitor`} aria-expanded={true} disabled={collapsing !== null} onClick={() => minimize(p.key, true)}><GfMinusIcon className="monitors-dock__icon" /></button><button type="button" title={`Remove ${p.label}`} aria-label={`Remove ${p.label} monitor`} onClick={() => toggleMonitor(p.key, false)}><GfCloseIcon className="monitors-dock__icon" /></button></header>
-          <ResizableMonitorBody label={p.label}>
+          <ResizableMonitorBody label={p.label} fit={p.key === 'running'}>
             {p.key === 'running' && <RunningMonitor tasks={props.tasks} running={props.running} now={props.now} onOpenChat={props.onOpenChat} />}
             {p.key === 'utilization' && <Utilization providers={props.providers} usage={props.usage} now={props.now} onOpenModels={props.onOpenModels} />}
             {p.key === 'budget' && <Budget usage={props.usage} sessions={props.sessions} onOpenChat={props.onOpenChat} now={props.now} />}
@@ -409,7 +410,8 @@ function LandingZone({ open, height }: { open: boolean; height: number }) {
 }
 
 /** Measure natural content independently of the viewport so expansion stops at its end. */
-function ResizableMonitorBody({ label, children }: { label: string; children: React.ReactNode }) {
+/** A monitor's body, as tall as its content up to 420px (or the height dragged); `fit` follows the content until dragged (Running, whose lines open and close). */
+function ResizableMonitorBody({ label, fit = false, children }: { label: string; fit?: boolean; children: React.ReactNode }) {
   const content = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   // Dragging writes the height straight onto the viewport and commits once on release.
@@ -426,10 +428,11 @@ function ResizableMonitorBody({ label, children }: { label: string; children: Re
     return () => observer.disconnect();
   }, []);
   const min = Math.min(96, natural);
-  const height = Math.max(min, Math.min(requested ?? 420, natural));
+  const height = fit && requested == null ? natural : Math.max(min, Math.min(requested ?? 420, natural));
   const resize = (value: number) => setRequested(Math.max(min, Math.min(natural, value)));
   return <>
-    <div ref={viewport} className="monitors-dock__body" style={{ height }}><div ref={content}>{children}</div></div>
+    {/* Fitting, it is as tall as its content, so no scrollbar flashes while a line opens and the height catches up a frame later. */}
+    <div ref={viewport} className="monitors-dock__body" style={{ height, overflowY: fit && requested == null ? 'hidden' : undefined }}><div ref={content}>{children}</div></div>
     <div className="monitors-dock__monitor-resize" role="separator" tabIndex={0} aria-label={`Resize ${label} monitor height`} aria-orientation="horizontal" aria-valuemin={min} aria-valuemax={natural} aria-valuenow={height} title="Drag to resize; double-click to fit content"
       onPointerDown={(e) => { drag.current = { y: e.clientY, height: viewport.current?.clientHeight ?? height }; e.currentTarget.setPointerCapture(e.pointerId); }}
       onPointerMove={(e) => {

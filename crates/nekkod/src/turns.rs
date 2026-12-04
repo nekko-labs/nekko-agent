@@ -384,6 +384,24 @@ impl Unattended {
 pub(crate) type Ended = oneshot::Receiver<(Value, Option<String>, Option<ReplyOutcome>)>;
 
 /// Note an `error` event's message.
+/// Mark the chat's saved interruption for connectivity_resume.rs. Turning the
+/// setting off later still stops it, since it is read again then.
+async fn mark_auto_continue(store: &Arc<SessionStore>, session: &Arc<Mutex<Value>>, incognito: bool) {
+    if let Some(failure) = lock(session).get_mut("turnFailure").and_then(Value::as_object_mut) {
+        failure.insert("autoContinue".into(), json!(true));
+    }
+    persist(store, session, incognito).await;
+}
+
+/// Whether the chat's transcript ends on a reply the internet cut off: its
+/// saved failure is the connectivity loss and nothing came after it.
+pub(crate) fn lost_reply_ends(session: &serde_json::Map<String, Value>) -> bool {
+    let Some(failure) = session.get("turnFailure") else { return false };
+    let last = session.get("messages").and_then(Value::as_array).and_then(|m| m.last()).and_then(|m| m.get("id"));
+    let after = failure.get("afterMessageId");
+    str_at(failure, "message") == Some(crate::connectivity::LOST) && (after.is_none_or(Value::is_null) || after == last)
+}
+
 fn note_error(slot: &Mutex<Option<String>>, event: &Value) {
     if str_at(event, "type") == Some("error") {
         *lock(slot) = Some(event.get("message").map(js::display).unwrap_or_default());
@@ -677,6 +695,74 @@ impl Turns {
             }
         }
         out
+    }
+
+    /// The internet reachability monitor every online turn shares.
+    pub fn connectivity(&self) -> &Arc<crate::connectivity::Connectivity> {
+        &self.connectivity
+    }
+
+    /// Where a chat's connectivity notices go: saved on the chat (not in
+    /// incognito), a line in its command log, and live to every window.
+    pub fn connectivity_sink(
+        &self,
+        store: &Arc<SessionStore>,
+        hub: &Hub,
+        session_id: &str,
+        incognito: bool,
+    ) -> crate::connectivity::Sink {
+        let (st, sid, hub, logs) = (store.clone(), session_id.to_string(), hub.clone(), self.agent_logs.clone());
+        Arc::new(move |notice: Value| {
+            let (st, sid, hub, logs) = (st.clone(), sid.clone(), hub.clone(), logs.clone());
+            Box::pin(async move {
+                let n = notice.clone();
+                let id = sid.clone();
+                let written = if incognito {
+                    true
+                } else {
+                    tokio::task::spawn_blocking(move || st.connectivity_notice(&id, n))
+                        .await
+                        .ok()
+                        .and_then(Result::ok)
+                        .unwrap_or(false)
+                };
+                if written {
+                    if !incognito {
+                        let at = notice["createdAt"]
+                            .as_i64()
+                            .and_then(chrono::DateTime::from_timestamp_millis)
+                            .map(|d| d.to_rfc3339())
+                            .unwrap_or_default();
+                        let line = format!("\n[{at}] {}\n", notice["content"].as_str().unwrap_or_default());
+                        let id = sid.clone();
+                        let _ = tokio::task::spawn_blocking(move || logs.notice(&id, &line)).await;
+                    }
+                    hub.publish(
+                        "agent:event",
+                        json!({ "type": "session_meta", "sessionId": sid, "connectivityNotice": notice }),
+                        false,
+                    );
+                }
+            })
+        })
+    }
+
+    /// Whether an agent app's reply the internet cut off should be carried on
+    /// by itself when it comes back: the setting was on when it was cut off.
+    /// Nobody presses anything then, so the caller also checks the provider's
+    /// unattended-runs rule, as for automations.
+    async fn auto_continue_wanted(&self, summary: &Value, incognito: bool) -> bool {
+        str_at(summary, "stop") == Some("connectivity") && !incognito && self.auto_resume_on().await
+    }
+
+    /// Settings › Automatically resume after internet restoration (strict opt-in).
+    pub(crate) async fn auto_resume_on(&self) -> bool {
+        let settings = self.settings.clone();
+        tokio::task::spawn_blocking(move || {
+            settings.shared().get("autoResumeOnInternetRestore") == Some(&Value::Bool(true))
+        })
+        .await
+        .unwrap_or(false)
     }
 
     /// `turn:abort`: stop a turn by id; true when there was one.
@@ -1804,7 +1890,11 @@ impl Turns {
         // `afterMessageId` is the last message before the turn's own (its
         // prompt, or for a wake-up the end of the turn before it), where a
         // window stops the saved transcript while it draws the live reply.
+        // A Continue of a reply the internet cut off is read before its
+        // failure is cleared: an agent app then gets "continue", not the prompt again.
+        let mut after_lost = false;
         if let Some(obj) = lock(&session).as_object_mut() {
+            after_lost = opts.get("resume") == Some(&Value::Bool(true)) && lost_reply_ends(obj);
             let mut run = json!({ "startedAt": nekko_js::now_ms() });
             if let Some(id) =
                 obj.get("messages").and_then(Value::as_array).and_then(|m| m.last()).and_then(|m| m.get("id"))
@@ -1876,13 +1966,37 @@ impl Turns {
                 str_at(facts, "effort"),
                 claude_subagent_model,
                 wake,
+                after_lost,
             )
             .await;
-            return self.end_turn(&store, shared, &session, forwarder, incognito).await;
+            let summary = self.end_turn(&store, shared, &session, forwarder, incognito).await;
+            if self.auto_continue_wanted(&summary, incognito).await
+                && self.claude_allows(&facts["provider"], "unattended_runs").await
+            {
+                mark_auto_continue(&store, &session, incognito).await;
+            }
+            return summary;
         }
         if config.kind == ProviderKind::AcpAgent {
-            self.agent_app_turn(shared, &store, &session, incognito, &workspaces, opts, &facts["provider"]).await;
-            return self.end_turn(&store, shared, &session, forwarder, incognito).await;
+            self.agent_app_turn(
+                hub,
+                shared,
+                &store,
+                &session,
+                incognito,
+                &workspaces,
+                opts,
+                &facts["provider"],
+                after_lost,
+            )
+            .await;
+            let summary = self.end_turn(&store, shared, &session, forwarder, incognito).await;
+            if self.auto_continue_wanted(&summary, incognito).await
+                && agent_app::gate_turn(&facts["provider"], &json!({ "unattended": true })).is_ok()
+            {
+                mark_auto_continue(&store, &session, incognito).await;
+            }
+            return summary;
         }
 
         // Privacy Shield: a cloud model gets placeholders for private values.
@@ -1923,42 +2037,7 @@ impl Turns {
         let client = crate::chat_client::YieldingClient::new(client, gate);
         let internet =
             crate::connectivity::needs_internet(&facts["provider"]) && !crate::connections::offline(&lock(&session));
-        let sink: crate::connectivity::Sink = {
-            let (st, sid, hub, logs) = (store.clone(), session_id.clone(), hub.clone(), self.agent_logs.clone());
-            Arc::new(move |notice: Value| {
-                let (st, sid, hub, logs) = (st.clone(), sid.clone(), hub.clone(), logs.clone());
-                Box::pin(async move {
-                    let n = notice.clone();
-                    let id = sid.clone();
-                    let written = if incognito {
-                        true
-                    } else {
-                        tokio::task::spawn_blocking(move || st.connectivity_notice(&id, n))
-                            .await
-                            .ok()
-                            .and_then(Result::ok)
-                            .unwrap_or(false)
-                    };
-                    if written {
-                        if !incognito {
-                            let at = notice["createdAt"]
-                                .as_i64()
-                                .and_then(chrono::DateTime::from_timestamp_millis)
-                                .map(|d| d.to_rfc3339())
-                                .unwrap_or_default();
-                            let line = format!("\n[{at}] {}\n", notice["content"].as_str().unwrap_or_default());
-                            let id = sid.clone();
-                            let _ = tokio::task::spawn_blocking(move || logs.notice(&id, &line)).await;
-                        }
-                        hub.publish(
-                            "agent:event",
-                            json!({ "type": "session_meta", "sessionId": sid, "connectivityNotice": notice }),
-                            false,
-                        );
-                    }
-                })
-            })
-        };
+        let sink = self.connectivity_sink(&store, hub, &session_id, incognito);
         let _connectivity = if internet {
             Some(self.connectivity.observe(&session_id, shared.cancel.clone(), sink.clone()).await)
         } else {
@@ -2140,6 +2219,7 @@ impl Turns {
         effort: Option<&str>,
         subagent_model: Option<String>,
         wake: bool,
+        after_lost: bool,
     ) {
         use crate::harness::{BRIDGE_SERVER, BRIDGE_TOOL, INTERRUPT_GRACE, Wanted, permission_mode, provider_account};
         use nekko_harness::{Mapped, Mapper, SessionStart, TurnExit, TurnInput};
@@ -2403,6 +2483,11 @@ impl Turns {
         } else {
             None
         };
+        // Continue after the internet cut the reply off: Claude Code's session
+        // already holds the prompt and every tool that finished, so sending
+        // the prompt again could run them twice. It is told to carry on instead.
+        let carry_on = json!({ "role": "user", "content": CONTINUE_AFTER_LOST });
+        let user = if after_lost { Some(carry_on) } else { user };
         let input = TurnInput {
             content: if wake {
                 None
@@ -2431,6 +2516,16 @@ impl Turns {
         let log_folder =
             crate::spawn::workspace_ids(&lock(session)).first().and_then(Value::as_str).map(str::to_string);
         let chat_secrets = self.secrets.for_chat(&session_id);
+        // Claude Code calls Anthropic itself and retries on its own (ten tries,
+        // about three minutes), so the reply is never cut here: the monitor
+        // only says the internet went, and names the failure if it gives up.
+        let internet = !crate::connections::offline(&lock(session));
+        let _connectivity = if internet {
+            let sink = self.connectivity_sink(store, hub, &session_id, incognito);
+            Some(self.connectivity.observe(&session_id, shared.cancel.clone(), sink).await)
+        } else {
+            None
+        };
         let exit = nekko_harness::run_turn(child, &mut mapper, input, &mut |m| match m {
             Mapped::Message(mut message) => {
                 if let Some(compaction) = message.get_mut("compaction") {
@@ -2439,7 +2534,12 @@ impl Turns {
                 }
                 history.push(message)
             }
-            Mapped::Event(event) => {
+            Mapped::Event(mut event) => {
+                // A request Claude Code gave up on while the probes see no
+                // internet: an interruption to continue, not a failed reply.
+                if internet && str_at(&event, "type") == Some("error") && self.connectivity.is_offline() {
+                    event["message"] = json!(crate::connectivity::LOST);
+                }
                 if !incognito && let Some(text) = shell_log.text(&event) {
                     let text = nekko_tools::sanitize_for_terminal(&chat_secrets.redact(&text));
                     self.agent_logs.append(&session_id, log_folder.as_deref(), &text);
@@ -2878,6 +2978,10 @@ fn with_handoff(content: Value, handoff: Option<&str>) -> Value {
         other => other,
     }
 }
+
+/// What an agent app is sent when Continue carries on a reply the internet
+/// cut off, in place of the user's prompt (which its session already holds).
+pub(crate) const CONTINUE_AFTER_LOST: &str = "The internet connection dropped before you finished, and it is back now. Continue the task from where you stopped. Tool calls that already returned a result are done: do not run them again.";
 
 const NAMING_NOTE: &str = "Nekko chat naming note: During this turn, use mcp__nekko_bridge__set_chat_title to give this new chat a short 2-4 word label for what the chat is for, leading with an issue or PR number if the request names one (like \"Issue #2391\"); never copy the opening words of the request. Never overwrite a user-chosen title. Continue the user's task normally; do not start another turn just to name the chat.";
 
@@ -3675,6 +3779,7 @@ struct CloudClipJob {
     dispatch: crate::automation::Dispatcher,
     watches: Arc<crate::watches::Watches>,
     accounts: Arc<Accounts>,
+    connectivity: Arc<crate::connectivity::Connectivity>,
     session_id: String,
     watch: String,
     job: String,
@@ -3703,7 +3808,7 @@ impl CloudClipJob {
             match state["status"].as_str().unwrap_or_default() {
                 "completed" => {
                     self.record(cost.unwrap_or(self.price));
-                    break match self.keep().await {
+                    break match self.keep(started).await {
                         Ok(paths) => format!("The clip is ready ({}): {}.", self.label, paths.join(" and ")),
                         Err(e) => format!("The clip was made but could not be kept: {e}"),
                     };
@@ -3729,9 +3834,23 @@ impl CloudClipJob {
         }));
     }
 
-    async fn keep(&self) -> Result<Vec<String>, String> {
+    /// Download the made clip. It is already paid for, so a download lost to
+    /// this computer's connection waits for the internet and runs again,
+    /// within the hour the clip is waited for.
+    async fn keep(&self, started: std::time::Instant) -> Result<Vec<String>, String> {
         use base64::Engine as _;
-        let file = (self.dispatch)("media:cloudVideoFetch".into(), vec![json!({ "jobId": self.job })]).await?;
+        let file = loop {
+            match (self.dispatch)("media:cloudVideoFetch".into(), vec![json!({ "jobId": self.job })]).await {
+                Ok(file) => break file,
+                Err(e) if self.connectivity.confirm_offline().await => {
+                    let left = CLOUD_CLIP_LIMIT.saturating_sub(started.elapsed());
+                    if !self.connectivity.wait_online(left).await {
+                        return Err(format!("{e} This computer's internet connection did not come back in time."));
+                    }
+                }
+                Err(e) => return Err(e),
+            }
+        };
         let bytes = base64::engine::general_purpose::STANDARD
             .decode(file["b64"].as_str().unwrap_or_default())
             .map_err(|_| "the clip could not be read")?;
@@ -4514,6 +4633,13 @@ impl TurnTools {
                     }
                     approved.insert(host);
                 }
+                // Said as a lost connection only when the probes confirm it.
+                Err(nekko_web::FetchError::Unreachable(e)) => {
+                    if !cancel.is_cancelled() && self.turns.connectivity().confirm_offline().await {
+                        return error(id, crate::connectivity::tool_lost(&format!("fetching {url}")));
+                    }
+                    return error(id, e);
+                }
                 Err(nekko_web::FetchError::Failed(e)) => return error(id, e),
             }
         }
@@ -5120,6 +5246,7 @@ impl TurnTools {
             dispatch: d,
             watches: self.turns.watches.clone(),
             accounts: self.turns.accounts.clone(),
+            connectivity: self.turns.connectivity().clone(),
             session_id: self.shared.session_id.clone(),
             watch: watch.clone(),
             job,

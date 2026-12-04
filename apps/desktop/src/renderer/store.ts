@@ -228,6 +228,8 @@ interface UiState {
    * its own transcript through the session cache.
    */
   sessions: SessionSummary[];
+  /** The chat list has arrived at least once: until then an empty list means "not here yet", not "none". */
+  sessionsLoaded: boolean;
   sessionCtxEstimate: Record<string, number>;
   setSessionCtxEstimate: (sessionId: string, tokens: number | null) => void;
   activeSessionId: string | null;
@@ -497,6 +499,8 @@ interface UiState {
   newTerminalInPane: (paneId: string, dir: Direction) => Promise<void>;
   /** Point an open window at something else (an explorer at another folder). */
   retargetPane: (paneId: string, refId: string) => void;
+  /** Show chat `toId` wherever chat `fromId` is open (windows, workspace anchors), with its draft. */
+  swapChat: (fromId: string, toId: string) => void;
   /** Drag a window onto a side of another one, anywhere in the same workspace. */
   movePane: (paneId: string, targetPaneId: string, dir: Direction) => void;
   /** Trade two windows' places, leaving the workspace's shape alone. */
@@ -730,6 +734,7 @@ export const useStore = create<UiState>((set, get) => ({
   settings: null,
   view: 'command',
   sessions: [],
+  sessionsLoaded: false,
   sessionCtxEstimate: {},
   setSessionCtxEstimate: (sessionId, tokens) => set((state) => {
     if (tokens == null) {
@@ -924,7 +929,7 @@ export const useStore = create<UiState>((set, get) => ({
     const kept = get().sessions.filter((x) => !ids.has(x.id) && (createdAtSeq.get(x.id) ?? -1) >= asked);
     for (const [id, seq] of createdAtSeq) if (ids.has(id) || seq < asked) createdAtSeq.delete(id);
     const sessions = reuseSessions(get().sessions, kept.length ? [...kept, ...listed] : listed);
-    if (sessions !== get().sessions) set({ sessions });
+    if (sessions !== get().sessions || !get().sessionsLoaded) set({ sessions, sessionsLoaded: true });
     // A restored layout can point at chats that were archived or deleted since
     // (another client, the retention purge). Drop those windows now that the
     // truth is known; terminals are pruned in refreshTerminals.
@@ -1693,6 +1698,28 @@ export const useStore = create<UiState>((set, get) => ({
       const ws = s.workspaces.find((w) => allPanes(w.root).some((p) => p.id === paneId));
       if (!ws) return {};
       return updateWorkspace(s, ws.id, (w) => ({ ...w, root: retargetInTree(w.root, paneId, refId) }));
+    });
+  },
+
+  swapChat: (fromId, toId) => {
+    set((s) => {
+      let changed = false;
+      const workspaces = s.workspaces.map((w) => {
+        let root = w.root;
+        for (const p of allPanes(w.root)) {
+          if (p.kind === 'chat' && p.refId === fromId) root = retargetInTree(root, p.id, toId);
+        }
+        const anchor = w.anchor.kind === 'chat' && w.anchor.refId === fromId ? { ...w.anchor, refId: toId } : w.anchor;
+        if (root === w.root && anchor === w.anchor) return w;
+        changed = true;
+        return { ...w, root, anchor };
+      });
+      const draft = s.draftBySession[fromId];
+      return {
+        ...(changed ? { workspaces } : {}),
+        ...(draft && !s.draftBySession[toId] ? { draftBySession: { ...s.draftBySession, [toId]: draft } } : {}),
+        ...(s.activeSessionId === fromId ? { activeSessionId: toId } : {}),
+      };
     });
   },
 

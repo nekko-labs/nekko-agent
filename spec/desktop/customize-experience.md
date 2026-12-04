@@ -54,6 +54,8 @@ npx -y -p @remotion/cli@4.0.535 remotion render scripts/experience-render/entry.
 
 ## Agent output detail (#2297)
 
+> **Removed 2026-12-04** (#4088, [What shows](show-or-hide-each-piece.md)): Experience now holds Working steps, Tone, the theme and **What shows** (the sample chat and a switch per piece). The setup's Minimal / Regular / Detailed cards remain, as a preset for those switches.
+
 Implemented in the shared desktop/Local Web UI renderer:
 
 - Replace the binary selector under Agent output with a dedicated **Agent output detail** section. Reuse setup's Minimal, Regular and Detailed cards, descriptions and animated sample reply instead of maintaining another two-level video.

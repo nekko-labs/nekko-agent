@@ -20,7 +20,8 @@ Promise.all([import('react'), import('react-dom/client'), import('../src/rendere
   await import('@fontsource-variable/geist');
   await import('@fontsource-variable/geist-mono');
   await import('../src/renderer/styles.css');
-  localStorage.setItem('nekko.chatMode', 'expert');
+  // A sandbox that sets fixture.keepMode chooses the starting point itself (a fresh install, say).
+  if (!localStorage.getItem('fixture.keepMode')) localStorage.setItem('nekko.chatMode', 'expert');
   useStore.setState({ settings, settingsLoaded: true } as any);
   useStore.getState().applyTheme();
   createRoot(document.getElementById('root')!).render(React.createElement(UpdateProvider, null, React.createElement(SettingsView)));

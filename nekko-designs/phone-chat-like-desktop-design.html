@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Phones: new chat and composer laid out like the desktop, with the desktop's context window</title>
+<style>
+/* Dark Nekko (x-plum-dark), as iphone-new-chat-design.html. Context colours follow the desktop's --cat-* tokens. */
+:root{color-scheme:dark;
+--paper:#0b0c14;--surface:#14151f;--surface-2:#1d1f2c;--line:#26262f;
+--ink:#ffffff;--ink-soft:#a3a1b0;--ink-faint:#8e8e9b;
+--accent:#c084b5;--accent-soft:#c084b52e;
+--success:#4cc38a;--warning:#e3a446;--danger:#ef6a5b;--info:#6bb8d4;--neutral:#8e8e9b;
+--cat-system:var(--neutral);--cat-conversation:var(--accent);--cat-guideline:#c08adb;--cat-memory:var(--warning);
+--cat-file:var(--info);--cat-connector:var(--success);--cat-index:#5bc8c0;--cat-skill:var(--danger);
+--wash-top:#c084b529;--wash-bottom:#c084b50d}
+*{box-sizing:border-box}
+body{margin:0;background:var(--surface);color:var(--ink);font:14px/1.45 -apple-system,"SF Pro Text",system-ui,"Segoe UI",sans-serif}
+header{padding:40px 40px 0;max-width:1200px}
+h1{margin:0;font-size:24px;font-weight:600}
+header p{margin:8px 0 0;color:var(--ink-soft);max-width:900px}
+h2{font-size:16px;font-weight:600;margin:40px 40px 0}
+.canvas{display:flex;gap:40px;padding:20px 40px;align-items:flex-start;flex-wrap:wrap}
+.frame{flex:0 0 auto;width:390px}
+.caption{font-size:12px;color:var(--ink-soft);margin-bottom:8px;min-height:36px}
+.caption b{color:var(--ink);font-weight:600}
+.note{font-size:12px;color:var(--ink-faint);margin-top:8px}
+.phone{position:relative;width:390px;height:780px;border-radius:44px;overflow:hidden;
+  background:linear-gradient(var(--wash-top),var(--wash-bottom)),var(--paper);box-shadow:0 0 0 1px var(--line),0 16px 48px #0008;display:flex;flex-direction:column}
+.phone.android{border-radius:28px}
+.sb{height:50px;display:flex;align-items:center;justify-content:space-between;padding:0 32px;font-weight:600;font-size:16px;flex:none}
+.nav{height:56px;display:flex;align-items:center;padding:0 16px;flex:none;gap:8px}
+.nav .t{flex:1;text-align:center;font-weight:600;font-size:17px}
+.android .nav .t{text-align:left;font-size:20px;font-weight:500}
+.circ{width:44px;height:44px;border-radius:22px;background:var(--surface-2);display:grid;place-items:center;flex:none}
+.body{flex:1;padding:0 16px;display:flex;flex-direction:column;min-height:0}
+.hero{display:flex;align-items:center;gap:16px;margin:28px 4px 0}
+.hero h3{margin:0;font-size:22px;font-weight:600;line-height:1.25}
+.cat{width:56px;height:56px;border-radius:16px;background:var(--surface-2);display:grid;place-items:center;font-size:12px;color:var(--ink-faint)}
+.grow{flex:1}
+svg{display:block}
+.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.i.s{width:16px;height:16px}
+
+/* The message box: field on top, the desktop's bottom bar inside it. */
+.box{background:var(--surface-2);border-radius:24px;padding:12px 8px 4px;margin-top:20px}
+.android .box{border-radius:20px}
+.box .ph{font-size:17px;color:var(--ink-faint);margin:2px 8px 18px}
+.box .txt{font-size:17px;margin:2px 8px 18px}
+.bar{display:flex;align-items:center;height:44px;color:var(--ink-soft);gap:2px}
+.ic{width:40px;height:44px;display:grid;place-items:center;color:var(--ink-soft)}
+.chip{display:flex;align-items:center;gap:6px;height:32px;padding:0 10px;border-radius:16px;font-size:13px;font-weight:500;color:var(--ink-soft);white-space:nowrap}
+.chip .i{color:var(--ink-soft)}
+.send{width:36px;height:36px;border-radius:18px;background:var(--accent);display:grid;place-items:center;color:#0c0c11;margin:0 4px 0 2px}
+.send.off{background:var(--surface);color:var(--ink-faint)}
+
+/* Under the box: the desktop's details row. */
+.details{display:flex;align-items:center;min-height:44px;margin:4px 4px 0;gap:4px;font-size:13px;white-space:nowrap}
+.details .model{display:flex;align-items:center;gap:6px;font-weight:500;min-width:0}
+.details .model .n{overflow:hidden;text-overflow:ellipsis}
+.details .dev{color:var(--ink-soft);display:flex;align-items:center;gap:6px}
+.details .arrow{color:var(--ink-faint);margin:0 4px}
+.gauge{display:flex;align-items:center;gap:6px;color:var(--ink-soft);font-size:12px;font-variant-numeric:tabular-nums;height:44px;padding-left:8px}
+
+/* Old: what ships today, struck through where it changes. */
+.strike{outline:1.5px dashed var(--danger);outline-offset:3px;border-radius:6px}
+.new{outline:1.5px dashed var(--success);outline-offset:3px;border-radius:6px}
+
+/* A chat transcript, briefly. */
+.msg{max-width:78%;padding:10px 14px;border-radius:18px;margin-top:12px;font-size:15px}
+.msg.me{align-self:flex-end;background:#3a1438}
+.msg.it{color:var(--ink)}
+
+/* The breakdown: the desktop's tooltip, as a sheet (iPhone) or menu card (Android). */
+.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--surface);border-radius:28px 28px 0 0;padding:12px 20px 34px;box-shadow:0 -12px 40px #0009}
+.android .sheet{border-radius:28px 28px 0 0}
+.grab{width:36px;height:5px;border-radius:3px;background:var(--line);margin:0 auto 16px}
+.bk h4{margin:0;font-size:17px;font-weight:600;display:flex;justify-content:space-between;align-items:baseline}
+.bk h4 span{font-size:13px;font-weight:400;color:var(--ink-faint);font-variant-numeric:tabular-nums}
+.bk .prov{font-size:12px;color:var(--ink-faint);margin:6px 0 12px}
+.seg{display:flex;height:8px;border-radius:4px;overflow:hidden;background:var(--surface-2);margin-bottom:12px}
+.row{display:flex;align-items:center;gap:10px;min-height:32px;font-size:14px}
+.row .d{width:8px;height:8px;border-radius:4px;flex:none}
+.row .l{flex:1;color:var(--ink-soft)}
+.row .n{color:var(--ink-faint);font-variant-numeric:tabular-nums}
+.row .p{width:44px;text-align:right;color:var(--ink-faint);font-variant-numeric:tabular-nums}
+.row.free .d{border:1px solid var(--line);background:var(--surface-2)}
+.total{display:flex;justify-content:space-between;font-weight:500;font-size:14px;margin-top:8px;padding-top:8px;box-shadow:0 -1px 0 var(--line)}
+.dim{position:absolute;inset:0;background:#0008}
+</style>
+
+<header>
+<h1>Phones: new chat and chat composer laid out like the desktop</h1>
+<p>One order on all three apps. Inside the message box: <b>+</b>, <b>folder</b>, <b>mode</b> on the left; <b>mic</b> and <b>send</b> on the right. Under it, the desktop's details row: <b>effort and model</b>, the <b>computer</b> it runs on, and the <b>context window</b> ring with its count at the right, on a new chat too. Tapping the ring opens the desktop's breakdown: provenance line, segmented bar in the source colours, a row per source, Free space and Total in use.</p>
+</header>
+
+<h2>iPhone</h2>
+<div class="canvas">
+
+<!-- 1. Today -->
+<div class="frame">
+<div class="caption"><b>1 · New chat today.</b> Folder and mode sit apart from the box; no context ring until the first reply.</div>
+<div class="phone">
+ <div class="sb"><span>9:41</span><span>●●●</span></div>
+ <div class="nav"><div class="circ"><svg class="i" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></div><div class="t">New chat</div><div style="width:44px"></div></div>
+ <div class="body">
+  <div class="hero"><div class="cat">cat</div><h3>What should your computer do?</h3></div>
+  <div class="box"><div class="ph">Message</div>
+   <div class="bar"><div class="ic"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></div><div class="grow"></div>
+    <div class="ic"><svg class="i" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg></div><div class="send off"><svg class="i s" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></div></div>
+  </div>
+  <div class="details strike"><span class="model"><span class="n">Claude Opus 5.5</span></span><span class="arrow">⟶</span><span class="dev">gomi</span><span class="grow"></span><span class="chip">High</span></div>
+  <div class="details strike" style="margin-top:8px"><span class="chip"><svg class="i s" viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3z"/></svg>code</span><span class="chip">Asks first</span></div>
+ </div>
+</div>
+<div class="note">Struck: rows that move into the box or join the details row.</div>
+</div>
+
+<!-- 2. Proposed new chat -->
+<div class="frame">
+<div class="caption"><b>2 · New chat, proposed.</b> The desktop's order. The ring shows the starting context (system prompt, guidelines, memory) before anything is typed, and grows as you type.</div>
+<div class="phone">
+ <div class="sb"><span>9:41</span><span>●●●</span></div>
+ <div class="nav"><div class="circ"><svg class="i" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></div><div class="t">New chat</div><div style="width:44px"></div></div>
+ <div class="body">
+  <div class="hero"><div class="cat">cat</div><h3>What should your computer do?</h3></div>
+  <div class="box"><div class="txt">Fix the failing login test</div>
+   <div class="bar">
+    <div class="ic"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></div>
+    <span class="chip new"><svg class="i s" viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3z"/></svg>code</span>
+    <span class="chip new"><svg class="i s" viewBox="0 0 24 24"><path d="M12 3l7 4v5c0 4-3 7-7 9-4-2-7-5-7-9V7z"/></svg>Asks first</span>
+    <div class="grow"></div>
+    <div class="ic"><svg class="i" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg></div>
+    <div class="send"><svg class="i s" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></div></div>
+  </div>
+  <div class="details">
+   <span class="model"><svg class="i s" viewBox="0 0 24 24"><path d="M4 18a8 8 0 0116 0"/><path d="M12 18l4-5"/></svg><span class="n">Opus 5.5</span></span>
+   <span class="arrow">⟶</span><span class="dev"><svg class="i s" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/></svg>gomi</span>
+   <span class="grow"></span>
+   <span class="gauge new"><svg width="16" height="16" viewBox="0 0 16 16" style="transform:rotate(-90deg)"><circle cx="8" cy="8" r="6.5" fill="none" stroke="var(--surface-2)" stroke-width="3"/><circle cx="8" cy="8" r="6.5" fill="none" stroke="var(--success)" stroke-width="3" stroke-linecap="round" pathLength="100" stroke-dasharray="6 100"/></svg>12k / 200k</span>
+  </div>
+ </div>
+</div>
+<div class="note">Effort shows as the gauge glyph before the model, as the desktop's EffortChipGauge; tapping it opens the model picker with effort at its foot. Simple mode shows the ring alone, the count in its breakdown.</div>
+</div>
+
+<!-- 3. In a chat -->
+<div class="frame">
+<div class="caption"><b>3 · In a chat.</b> The same box and row. The count turns amber at 60% and red at 85%, as on the desktop.</div>
+<div class="phone">
+ <div class="sb"><span>9:41</span><span>●●●</span></div>
+ <div class="nav"><div class="circ"><svg class="i" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></div><div class="t">Login test fix</div><div class="circ"><svg class="i" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18" cy="12" r="1"/></svg></div></div>
+ <div class="body">
+  <div class="msg me">Fix the failing login test</div>
+  <div class="msg it">The test expected a redirect to /home, but the route moved to /dashboard. I updated the assertion and the two fixtures that pinned the old path. All 48 auth tests pass.</div>
+  <div class="grow"></div>
+  <div class="box" style="margin-bottom:0"><div class="ph">Reply</div>
+   <div class="bar">
+    <div class="ic"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></div>
+    <span class="chip"><svg class="i s" viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3z"/></svg>code</span>
+    <span class="chip"><svg class="i s" viewBox="0 0 24 24"><path d="M12 3l7 4v5c0 4-3 7-7 9-4-2-7-5-7-9V7z"/></svg>Asks first</span>
+    <div class="grow"></div>
+    <div class="ic"><svg class="i" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg></div>
+    <div class="send off"><svg class="i s" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></div></div>
+  </div>
+  <div class="details" style="margin-bottom:24px">
+   <span class="model"><svg class="i s" viewBox="0 0 24 24"><path d="M4 18a8 8 0 0116 0"/><path d="M12 18l4-5"/></svg><span class="n">Opus 5.5</span></span>
+   <span class="grow"></span>
+   <span class="gauge" style="color:var(--warning)"><svg width="16" height="16" viewBox="0 0 16 16" style="transform:rotate(-90deg)"><circle cx="8" cy="8" r="6.5" fill="none" stroke="var(--surface-2)" stroke-width="3"/><circle cx="8" cy="8" r="6.5" fill="none" stroke="var(--warning)" stroke-width="3" stroke-linecap="round" pathLength="100" stroke-dasharray="64 100"/></svg>128k / 200k</span>
+  </div>
+ </div>
+</div>
+<div class="note">The computer is fixed once a chat starts, so the row drops it.</div>
+</div>
+
+<!-- 4. Breakdown -->
+<div class="frame">
+<div class="caption"><b>4 · Tap the ring.</b> The desktop's breakdown, as a short sheet: what fills the window, in the colours the desktop and Context Inspector use.</div>
+<div class="phone">
+ <div class="sb"><span>9:41</span><span>●●●</span></div>
+ <div class="body"><div class="msg me">Fix the failing login test</div></div>
+ <div class="dim"></div>
+ <div class="sheet bk">
+  <div class="grab"></div>
+  <h4>Context window <span>128,400 / 200,000 (64%)</span></h4>
+  <div class="prov">Window reported by the model catalog. Usage is estimated.</div>
+  <div class="seg"><span style="width:41%;background:var(--cat-conversation)"></span><span style="width:9%;background:var(--cat-file)"></span><span style="width:7%;background:var(--cat-system)"></span><span style="width:4%;background:var(--cat-guideline)"></span><span style="width:2%;background:var(--cat-memory)"></span><span style="width:1%;background:var(--info)"></span></div>
+  <div class="row"><span class="d" style="background:var(--cat-conversation)"></span><span class="l">Conversation</span><span class="n">82,100 tok</span><span class="p">41.1%</span></div>
+  <div class="row"><span class="d" style="background:var(--cat-file)"></span><span class="l">Files</span><span class="n">18,300 tok</span><span class="p">9.2%</span></div>
+  <div class="row"><span class="d" style="background:var(--cat-system)"></span><span class="l">System prompt</span><span class="n">14,200 tok</span><span class="p">7.1%</span></div>
+  <div class="row"><span class="d" style="background:var(--cat-guideline)"></span><span class="l">Guidelines</span><span class="n">8,600 tok</span><span class="p">4.3%</span></div>
+  <div class="row"><span class="d" style="background:var(--cat-memory)"></span><span class="l">Memory</span><span class="n">3,900 tok</span><span class="p">2.0%</span></div>
+  <div class="row"><span class="d" style="background:var(--info)"></span><span class="l">This reply</span><span class="n">1,300 tok</span><span class="p">0.7%</span></div>
+  <div class="row free"><span class="d"></span><span class="l">Free space</span><span class="n">71,600 tok</span><span class="p">35.8%</span></div>
+  <div class="total"><span>Total in use</span><span>128,400 tok</span></div>
+ </div>
+</div>
+<div class="note">A Claude Agent chat says "Reported by Claude Code after its last model call." and shows one Claude Code row. A guessed window shows "~200k" and says so.</div>
+</div>
+</div>
+
+<h2>Android</h2>
+<div class="canvas">
+<div class="frame">
+<div class="caption"><b>5 · New chat, proposed.</b> The same order in Material 3: the box is a filled field, chips are assist chips, the ring sits at the end of the details row.</div>
+<div class="phone android">
+ <div class="sb"><span>9:41</span><span>●●●</span></div>
+ <div class="nav"><svg class="i" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></svg><div class="t">New chat</div></div>
+ <div class="body">
+  <div class="hero"><div class="cat">cat</div><h3>What should your computer do?</h3></div>
+  <div class="box"><div class="ph">Message</div>
+   <div class="bar">
+    <div class="ic"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></div>
+    <span class="chip new"><svg class="i s" viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3z"/></svg>code</span>
+    <span class="chip new"><svg class="i s" viewBox="0 0 24 24"><path d="M12 3l7 4v5c0 4-3 7-7 9-4-2-7-5-7-9V7z"/></svg>Asks first</span>
+    <div class="grow"></div>
+    <div class="ic"><svg class="i" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg></div>
+    <div class="send off"><svg class="i s" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></div></div>
+  </div>
+  <div class="details">
+   <span class="model"><svg class="i s" viewBox="0 0 24 24"><path d="M4 18a8 8 0 0116 0"/><path d="M12 18l4-5"/></svg><span class="n">Opus 5.5</span></span>
+   <span class="arrow">⟶</span><span class="dev">gomi</span><span class="grow"></span>
+   <span class="gauge new"><svg width="16" height="16" viewBox="0 0 16 16" style="transform:rotate(-90deg)"><circle cx="8" cy="8" r="6.5" fill="none" stroke="var(--surface-2)" stroke-width="3"/><circle cx="8" cy="8" r="6.5" fill="none" stroke="var(--success)" stroke-width="3" stroke-linecap="round" pathLength="100" stroke-dasharray="6 100"/></svg>12k / 200k</span>
+  </div>
+ </div>
+</div>
+<div class="note">Android also gains the greeting cat the iPhone already has.</div>
+</div>
+
+<div class="frame">
+<div class="caption"><b>6 · Tap the ring.</b> A modal bottom sheet with the same breakdown.</div>
+<div class="phone android">
+ <div class="sb"><span>9:41</span><span>●●●</span></div>
+ <div class="dim"></div>
+ <div class="sheet bk">
+  <div class="grab"></div>
+  <h4>Context window <span>12,400 / 200,000 (6%)</span></h4>
+  <div class="prov">Window reported by the model catalog. Usage is estimated.</div>
+  <div class="seg"><span style="width:3.6%;background:var(--cat-system)"></span><span style="width:1.4%;background:var(--cat-guideline)"></span><span style="width:0.6%;background:var(--cat-memory)"></span><span style="width:0.6%;background:var(--accent)"></span></div>
+  <div class="row"><span class="d" style="background:var(--cat-system)"></span><span class="l">System prompt</span><span class="n">7,200 tok</span><span class="p">3.6%</span></div>
+  <div class="row"><span class="d" style="background:var(--cat-guideline)"></span><span class="l">Guidelines</span><span class="n">2,800 tok</span><span class="p">1.4%</span></div>
+  <div class="row"><span class="d" style="background:var(--cat-memory)"></span><span class="l">Memory</span><span class="n">1,200 tok</span><span class="p">0.6%</span></div>
+  <div class="row"><span class="d" style="background:var(--accent)"></span><span class="l">Your message</span><span class="n">1,200 tok</span><span class="p">0.6%</span></div>
+  <div class="row free"><span class="d"></span><span class="l">Free space</span><span class="n">187,600 tok</span><span class="p">93.8%</span></div>
+  <div class="total"><span>Total in use</span><span>12,400 tok</span></div>
+ </div>
+</div>
+<div class="note">Before the first send, the ring counts what the chat will start with plus your draft.</div>
+</div>
+</div>
+
+<h2>What stays phone-only</h2>
+<div class="canvas"><div class="frame" style="width:820px;color:var(--ink-soft);font-size:13px">
+The computer in the details row (phones run on a paired computer; the desktop is the computer), Chat/Image kind at the top right, the long-chat "Start fresh" line, and the iPhone's keyboard dictation. Not brought over in this pass: the desktop's Tools / Privacy Shield / Incognito strip, Auto quality, prompt suggestions, cost chip and MCP/Internet toggles. Each would be its own change.
+</div></div>
+</html>

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('./store.js', () => ({ useStore: { getState: () => ({}), subscribe: () => () => {} } }));
 
 import { readFileSync } from 'node:fs';
-import { errorReport, clickControl, ignoredError } from './telemetry.js';
+import { errorReport, clickControl, engineLostReason, ignoredError } from './telemetry.js';
 // @ts-expect-error: a plain .mjs build script, no type declarations.
 import { collectClickLabels, listPath } from '../../scripts/click-labels.mjs';
 
@@ -48,5 +48,20 @@ describe('browser notices that are not faults', () => {
     expect(ignoredError('TypeError: x is undefined')).toBe(false);
     expect(ignoredError('ReferenceError: ResizeObserver is not defined')).toBe(false);
     expect(ignoredError(undefined)).toBe(false);
+  });
+});
+
+describe('calls cut short by an engine restart', () => {
+  it('are not reported: main reports the exit itself, once', () => {
+    expect(engineLostReason(new Error('sessions:summaries: the engine restarted before it answered'))).toBe(true);
+    expect(engineLostReason(new Error('settings:get: the engine stopped responding before it answered'))).toBe(true);
+    expect(engineLostReason('chat:send: the engine restarted before it answered')).toBe(true);
+  });
+
+  it('other failures of a call are still reported', () => {
+    expect(engineLostReason(new Error('sessions:summaries: no such chat'))).toBe(false);
+    expect(engineLostReason(new Error('Nekko service is stopped. Start it from the tray or developer controls.'))).toBe(false);
+    expect(engineLostReason(new TypeError('x is undefined'))).toBe(false);
+    expect(engineLostReason(undefined)).toBe(false);
   });
 });

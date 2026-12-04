@@ -41,7 +41,7 @@ app.whenReady().then(async () => {
         report.checks[label + '-interaction'] = beforePet !== await run('document.querySelector(".about-nekko-purr")?.textContent');
       } finally { win.destroy(); }
     }
-    report.checks.development = after.includes('-dev.') && after !== version;
+    report.checks.development = /^\d+\.\d+\.\d+$/.test(after);
     report.checks.packaged = desktopVersion({ isPackaged: true, version: '0.9.3', appPath: desktop }) === '0.9.3';
   } catch (error) { report.errors.push(String(error.stack || error)); }
   fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));

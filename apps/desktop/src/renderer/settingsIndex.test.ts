@@ -20,7 +20,7 @@ describe('command palette settings search', () => {
     expect(matchSettingsPages('simple').map((p) => p.group)).toEqual(['customize']);
   });
 
-  it.each(['customize', 'appearance', 'theme', 'style', 'font size', 'accessibility', 'simple mode', 'agents wall'])('routes %s to Customize', (query) => {
+  it.each(['customize', 'appearance', 'theme', 'style', 'font size', 'accessibility', 'what shows', 'hide', 'simple', 'agents wall'])('routes %s to Customize', (query) => {
     expect(matchSettingsPages(query).map((page) => page.group)).toEqual(['customize']);
   });
 

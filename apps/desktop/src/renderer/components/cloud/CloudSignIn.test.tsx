@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { PLAN_CATALOG } from '@nekko-agent/shared';
-import { CloudSignIn, hasBeenWelcomed } from './CloudSignIn.js';
+import { CloudSignIn, ProviderButtons, hasBeenWelcomed, visibleProviders } from './CloudSignIn.js';
 import { PlanStep, PlanTable, TEST_PRO, TestCheckout } from './CloudWelcomePlan.js';
 import { CloudWelcomeScene } from './CloudWelcomeScene.js';
 import { NekkoCloudMark } from './NekkoCloudMark.js';
@@ -30,6 +30,30 @@ describe('Nekko Cloud sign-in', () => {
   it('offers a new code at once when the wait is over', () => {
     const pending = { email: 'sam@example.com', sentAt: Date.now() - 120_000 };
     expect(renderToStaticMarkup(<CloudSignIn status={null} pending={pending} onPending={noop} onClose={noop} />)).toContain('Send a new code');
+  });
+});
+
+describe('Sign-in providers (#3938)', () => {
+  it('shows no provider button until Nekko Cloud says which are on, only the emailed code', () => {
+    const html = renderToStaticMarkup(<CloudSignIn status={null} pending={null} onPending={noop} onClose={noop} />);
+    for (const p of ['github', 'google', 'apple']) expect(html).not.toContain(`data-testid="cloud-${p}"`);
+    expect(html).not.toContain('cloud-or');
+    expect(html).toContain('data-testid="cloud-email"');
+  });
+
+  it('keeps only known providers, in a fixed order, and none for anything unexpected', () => {
+    expect(visibleProviders(['apple', 'google', 'azure'])).toEqual(['google', 'apple']);
+    expect(visibleProviders(['apple', 'github', 'google'])).toEqual(['github', 'google', 'apple']);
+    for (const v of [null, undefined, 'google', {}, []]) expect(visibleProviders(v)).toEqual([]);
+  });
+
+  it('draws a button for each enabled provider only', () => {
+    const html = renderToStaticMarkup(<ProviderButtons providers={['google']} disabled={false} onPick={noop} />);
+    expect(html).toContain('data-testid="cloud-google"');
+    expect(html).toContain('Continue with Google');
+    expect(html).not.toContain('cloud-github');
+    expect(html).not.toContain('cloud-apple');
+    expect(renderToStaticMarkup(<ProviderButtons providers={[]} disabled={false} onPick={noop} />)).toBe('');
   });
 });
 

@@ -209,7 +209,8 @@ impl Env for Surroundings {
                 "mlx": installs.detect("mlx").await,
                 "flyx": installs.detect("flyx").await,
             });
-            let chosen = engine_settings(&settings.store.get()).get("chatEngine").and_then(Value::as_str).map(str::to_string);
+            let chosen =
+                engine_settings(&settings.store.get()).get("chatEngine").and_then(Value::as_str).map(str::to_string);
             (nekko_engine::engines::in_use(&m, &found, chosen.as_deref()) == "flyx"
                 && installs.flyx_bin_path().is_some())
             .then(|| "flyx".to_string())

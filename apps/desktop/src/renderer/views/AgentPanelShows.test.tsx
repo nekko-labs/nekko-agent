@@ -76,6 +76,18 @@ describe('the Agents panel window-type switcher', () => {
     expect(renderSidebar({ sessions: [], shows: 'files', settings: { workspaces: [] } })).toContain('No folders connected');
   });
 
+  it('shows skeleton rows, not the empty line, until the chat list first arrives', () => {
+    const loading = renderSidebar({ sessions: [], sessionsLoaded: false });
+    expect(loading).toContain('aria-label="Loading your chats"');
+    expect(loading).not.toContain('data-agent-panel-empty');
+    // Terminals have a list of their own, so their empty line is not held back.
+    useStore.setState({ terminals: [] });
+    expect(renderSidebar({ sessions: [], sessionsLoaded: false, shows: 'terminals' })).toContain('No terminals open');
+    const loaded = renderSidebar({ sessions: [] });
+    expect(loaded).toContain('data-agent-panel-empty');
+    expect(loaded).not.toContain('data-skeleton');
+  });
+
   it('remembers the pick and falls back to Agents for anything else', () => {
     expect(AGENT_PANEL_SHOWS.map((s) => s.id)).toEqual(['agents', 'terminals', 'media', 'files']);
     // A Browsers pick saved before the segment was removed.

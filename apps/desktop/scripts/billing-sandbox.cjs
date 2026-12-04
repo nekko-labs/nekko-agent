@@ -1,4 +1,4 @@
-// Hidden, isolated evidence for Plan & billing in Settings > Sync (#2724):
+// Hidden, isolated evidence for Plan & billing in Settings > Nekko Cloud (#2724):
 // billing off, Free with billing on for a team account (Upgrade and the team
 // switch), and Pro (Manage billing). Never contacts a host; Stripe is never opened.
 // NEKKO_LAYOUT_SANDBOX=billing-sandbox.cjs node apps/desktop/scripts/layout-evidence-integration.cjs

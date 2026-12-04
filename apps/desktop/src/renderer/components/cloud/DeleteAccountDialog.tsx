@@ -6,7 +6,7 @@ import { Modal } from '../primitives/Modal.js';
 export const emailMatches = (typed: string, email: string) => email !== '' && typed.trim().toLowerCase() === email.trim().toLowerCase();
 
 /**
- * Settings > Sync > Delete account: Nekko Cloud erases the account (`DELETE
+ * Settings > Nekko Cloud > Delete account: Nekko Cloud erases the account (`DELETE
  * /v1/account`), then this computer forgets its sign-in and keys. Asks for
  * the account's email first, so one stray click can't do it.
  */

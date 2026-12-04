@@ -47,6 +47,7 @@ enum class PhoneEvent {
             is AgentEvent.QuestionResolved,
             is AgentEvent.Usage,
             is AgentEvent.Retry,
+            is AgentEvent.ClaudeCodeCompacting,
             is AgentEvent.SessionMeta,
             is AgentEvent.Other,
             -> null
