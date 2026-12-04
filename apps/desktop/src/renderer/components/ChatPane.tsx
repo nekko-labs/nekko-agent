@@ -9,7 +9,7 @@ import { useClaudePlan } from '../providerAccounts.js';
 import { FollowUpChoices, followUpOptions } from './FollowUpChoices.js';
 import { ActiveWatchChips } from './ActiveWatchChips.js';
 import { computerBlock, useComputerOf } from './ComputerChip.js';
-import { syncedBlock } from '../syncedComputers.js';
+import { liveChatOf, syncedBlock } from '../syncedComputers.js';
 import { importedBlock, transcriptReadOnly } from '../importedChats.js';
 import { ConnectivityNotices, mergeConnectivityNotices, rememberedConnectivityNotices } from './ConnectivityNotices.js';
 import { ChatBackgroundWork, useClaudeBackgroundTasks } from './ClaudeBackgroundTasks.js';
@@ -695,6 +695,16 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // A Claude Code sub-agent's chat is a copy to watch: Claude Code holds the real one.
   // Another computer's chat synced here through Nekko Cloud is a read-only copy (#3143): it carries on there, or here as a fork.
   const syncedHome = !computer && session?.home?.deviceId ? session.home : null;
+  const copyOfAnother = useRef(false);
+  copyOfAnother.current = syncedHome !== null;
+  // Once its computer is connected here (paired, or found through the account, #3795), the copy
+  // opens as that computer's live chat: a reply runs there, on its folder, tools and models.
+  const liveId = useStore((s) => (syncedHome ? liveChatOf(sessionId, syncedHome, s.computers, s.sessions) : null));
+  useEffect(() => {
+    if (!liveId) return;
+    useStore.getState().swapChat(sessionId, liveId);
+    if (commandCenter) useStore.getState().focusChatOnWall(liveId, { keepLayout: true });
+  }, [liveId, sessionId, commandCenter]);
   // A chat imported from another provider is read-only history (#2259): it carries on only as a new chat.
   const importedFrom = !computer && session?.imported ? session.imported : null;
   const remoteBlock = session?.claudeCodeSubagent ? 'This subagent runs inside its parent chat. Send your message there.'
@@ -1132,6 +1142,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         // A refresh that failed or came back empty is no news: keep the list and the model.
         if (refresh && !listed?.length) return;
         setModels(listed ?? []);
+        // Another computer's copy names a model of that computer: it isn't missing, it is there.
+        if (copyOfAnother.current) { setUnavailableModel(null); setModelsLoaded(true); return; }
         const pick = pickedModel.current;
         const picked = pick?.sessionId === sessionId && pick.providerId === providerId ? pick.modelId : null;
         setModelId((cur) => {

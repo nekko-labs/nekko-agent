@@ -33,7 +33,7 @@ export function computerDetail(c: ComputerStatus): string {
   const route = c.state === 'online' && c.route ? ` ${ROUTE_LABEL[relayRoute(c.route)] ?? ''}` : '';
   const watching = c.state === 'online' && !c.change ? `. ${c.name} allows watching only.` : '';
   // Opened from an organization's list with your account's keys: not paired, and not kept after a restart.
-  const fleet = c.fleet ? '. Opened from your organization' : '';
+  const fleet = c.account ? '. From your Nekko Cloud account' : c.fleet ? '. Opened from your organization' : '';
   return `${STATE_LABEL[c.state]}${route}${watching}${fleet}`;
 }
 
@@ -232,12 +232,16 @@ export function ComputersSection() {
                     onBlur={() => void rename(c.id)}
                     onKeyDown={(e) => { if (e.key === 'Enter') void rename(c.id); if (e.key === 'Escape') setRenaming(null); }}
                   />
+                ) : c.account ? (
+                  // Named by that computer itself: it follows whatever it is called there.
+                  <span className="block truncate font-medium">{c.name}</span>
                 ) : (
                   <button className="truncate text-left font-medium" title="Rename" onClick={() => { setRenaming(c.id); setRenameText(c.name); }}>{c.name}</button>
                 )}
                 <p className="mt-(--q-tight) truncate text-xs text-ink-faint">{computerDetail(c)}</p>
               </div>
-              <button className="btn btn-ghost quiet-row-action py-1 text-xs text-danger-text" onClick={() => void forget(c)}>{c.fleet ? 'Disconnect' : 'Remove'}</button>
+              {/* An account computer is here while both are signed in; Remote access there, or account devices off, ends it. */}
+              {!c.account && <button className="btn btn-ghost quiet-row-action py-1 text-xs text-danger-text" onClick={() => void forget(c)}>{c.fleet ? 'Disconnect' : 'Remove'}</button>}
             </li>
           ))}
         </ul>

@@ -72,8 +72,16 @@ pub struct Paired {
     pub color: u32,
     /// Reached through this org's fleet with the account's keys (decision
     /// 0102), not paired: kept in memory only, never in `computers.json`.
+    /// Empty: a computer of this account, from its `reach` record (decision 0128).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fleet: Option<String>,
+}
+
+impl Paired {
+    /// A computer of this account reached with no pairing and no org (decision 0128).
+    pub fn is_account(&self) -> bool {
+        self.fleet.as_deref() == Some("")
+    }
 }
 
 /// What opens the link, kept in the OS key store under the computer's id.
@@ -214,6 +222,11 @@ fn status_value(p: &Paired, s: Option<Status>) -> Value {
         o.insert("route".into(), json!(s.as_ref().and_then(|s| s.route.clone())));
         o.insert("read".into(), json!(on("read")));
         o.insert("change".into(), json!(on("change")));
+        // A computer of this account reached with no pairing (decision 0128, #3795).
+        if p.is_account() {
+            o.remove("fleet");
+            o.insert("account".into(), json!(true));
+        }
     }
     v
 }
@@ -756,6 +769,94 @@ impl Computers {
         Ok(status_value(&paired, None))
     }
 
+    /// Keep a link to every other computer of this account that publishes a
+    /// `reach` record (decision 0128, #3795), with no pairing: a new one is
+    /// linked and keeps dialling until it answers (an offline computer is
+    /// listed as offline), and one whose record is gone is dropped. A computer
+    /// already paired here, or linked through an org, keeps that link.
+    pub async fn sync_account(self: &Arc<Self>, targets: Vec<nekko_cloud::FleetTarget>) {
+        let Some(cloud) = self.cloud.get().cloned() else { return };
+        let wanted: Vec<String> = targets.iter().map(|t| fleet_link_id(&t.device_id)).collect();
+        let gone: Vec<String> =
+            lock(&self.list).iter().filter(|p| p.is_account() && !wanted.contains(&p.id)).map(|p| p.id.clone()).collect();
+        let mut changed = !gone.is_empty();
+        for id in gone {
+            self.unlink(&id);
+        }
+        let paired_rooms: Vec<String> = {
+            let list = lock(&self.list).clone();
+            list.iter()
+                .filter(|p| p.fleet.is_none())
+                .filter_map(|p| serde_json::from_str::<Secrets>(&self.vault.get(&p.id)?).ok().map(|s| s.room))
+                .collect()
+        };
+        for target in targets {
+            let id = fleet_link_id(&target.device_id);
+            let known = lock(&self.list).iter().position(|p| p.id == id);
+            if let Some(i) = known {
+                // Its name follows the record; how it is dialled changes only with a new link.
+                let mut list = lock(&self.list);
+                if list[i].is_account() && list[i].name != target.name {
+                    list[i].name = target.name.clone();
+                    changed = true;
+                }
+                continue;
+            }
+            if paired_rooms.contains(&target.connect.room) {
+                continue;
+            }
+            let Some(account_device) = cloud.fleet_device() else { return };
+            let routes: Vec<String> = target
+                .connect
+                .routes
+                .iter()
+                .filter(|u| nekko_remote::route::relay_url_problem(u).is_none())
+                .cloned()
+                .collect();
+            let Some(relay_url) = routes.first().cloned() else { continue };
+            let Ok((key, _)) = new_key() else { continue };
+            let cfg = Config {
+                routes: ordered_routes(&relay_url, &routes[1..]),
+                room: target.connect.room.clone(),
+                secret: target.connect.secret.clone(),
+                host_key: target.connect.host_key.clone(),
+                device_id: nekko_remote::fleet::link_device_id(&account_device),
+                name: this_name(),
+                key,
+                pair_code: None,
+                fleet: Some(crate::fleet::signer(cloud.clone(), String::new())),
+            };
+            let color = lock(&self.list).len() as u32;
+            let paired = Paired {
+                id: id.clone(),
+                name: target.name.clone(),
+                platform: None,
+                relay_url,
+                alts: routes[1..].to_vec(),
+                paired_at: nekko_remote::system_clock()(),
+                color,
+                fleet: Some(String::new()),
+            };
+            lock(&self.list).push(paired);
+            self.open(&id, cfg);
+            changed = true;
+        }
+        if changed {
+            self.sync_providers().await;
+            self.hub.publish(UPDATED, json!({}), false);
+        }
+    }
+
+    /// Stop a link that was never paired: nothing to sign out of, nothing kept.
+    fn unlink(&self, id: &str) {
+        if let Some(c) = lock(&self.links).remove(id) {
+            c.stop();
+        }
+        lock(&self.list).retain(|p| p.id != id);
+        lock(&self.seen).remove(id);
+        lock(&self.refresh).remove(id);
+    }
+
     /// One fleet dial, until it is in or refused.
     async fn try_fleet(&self, cfg: &Config) -> State {
         let (tx, _events) = tokio::sync::mpsc::unbounded_channel();
@@ -786,9 +887,15 @@ impl Computers {
         if ready {
             return;
         }
-        let ids: Vec<String> = lock(&self.list).iter().filter(|p| p.fleet.is_some()).map(|p| p.id.clone()).collect();
-        for id in ids {
-            let _ = self.forget(&id).await;
+        let ids: Vec<(String, bool)> =
+            lock(&self.list).iter().filter(|p| p.fleet.is_some()).map(|p| (p.id.clone(), p.is_account())).collect();
+        for (id, account) in ids {
+            if account {
+                self.unlink(&id);
+                self.hub.publish(UPDATED, json!({}), false);
+            } else {
+                let _ = self.forget(&id).await;
+            }
         }
     }
 
@@ -1176,6 +1283,24 @@ mod tests {
         // Restarted: only the paired one comes back.
         let again = computers(dir.path());
         assert_eq!(again.list().as_array().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_account_computer_is_listed_as_one_never_saved_and_drops_with_its_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = computers(dir.path());
+        lock(&c.list).push(paired("ab12cd34"));
+        lock(&c.list).push(Paired { fleet: Some(String::new()), ..paired(&fleet_link_id("7e1f0a9c-2b3d-4e5f")) });
+        c.save().unwrap();
+        let saved = std::fs::read_to_string(dir.path().join("computers.json")).unwrap();
+        assert!(!saved.contains("f7e1f0a9c2b3"), "{saved}");
+        let listed = c.list();
+        assert_eq!(listed[1]["account"], true, "the window can tell an account computer: {listed}");
+        assert!(listed[1].get("fleet").is_none() && listed[0].get("account").is_none(), "{listed}");
+        // Signed out (no Nekko Cloud here at all): it goes, the paired one stays.
+        c.drop_fleet_unless_ready().await;
+        let ids: Vec<String> = lock(&c.list).iter().map(|p| p.id.clone()).collect();
+        assert_eq!(ids, ["ab12cd34"]);
     }
 
     #[test]

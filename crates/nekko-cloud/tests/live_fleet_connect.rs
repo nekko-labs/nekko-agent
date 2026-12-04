@@ -62,7 +62,11 @@ fn device(url: &str, label: &str) -> Device {
             };
             Box::pin(async move { vec![m] })
         }),
-        reach: None,
+        // Both blocks say the same here: the org's connect block and the account's `reach` record.
+        reach: Some({
+            let c = connect.clone();
+            Arc::new(move || c.lock().unwrap().clone())
+        }),
         connect: Some(Arc::new(move || c.lock().unwrap().clone())),
         runners: None,
     });
@@ -414,4 +418,122 @@ async fn a_device_of_the_account_opens_a_chat_on_a_shared_computer_and_loses_it_
     call(&desk, "cloud:signOut", json!([])).await.unwrap();
     call(&laptop, "cloud:signOut", json!([])).await.unwrap();
     assert!(laptop.cloud.fleet_target(&org_id, &desk_device).is_none(), "signed out: no targets");
+}
+
+/// #3795 (decision 0128): a desktop finds the account's other computers from
+/// their `reach` records, with no pairing and no organization, and dials one
+/// with the account HELLO; the computer lets it in as a computer, not a phone.
+#[tokio::test]
+async fn a_desktop_reaches_a_computer_of_its_account_with_no_pairing_and_no_org() {
+    let Ok(url) = std::env::var("NEKKO_CLOUD_ITEST_URL") else {
+        eprintln!("NEKKO_CLOUD_ITEST_URL not set; skipping");
+        return;
+    };
+    let tag = format!("{}-{}", std::process::id(), nekko_js::now_ms());
+    let email = format!("account-computers-{tag}@example.com");
+    let desk = device(&url, "Desk-PC");
+    let laptop = device(&url, "Laptop");
+
+    // The desk: signed in, unlocked, remote access on. No org.
+    sign_in(&desk, &email).await;
+    let recovery = call(&desk, "sync:turnOn", json!([])).await.unwrap()["recoveryKey"].as_str().unwrap().to_string();
+    let rdir = tempfile::tempdir().unwrap();
+    let svc = RemoteService::new(rdir.path(), nekko_remote::hello::os_random(), system_clock(), Box::new(NoLink));
+    svc.enable(&json!("ws://127.0.0.1:1")).unwrap();
+    let pairing = svc.pairing();
+    let (room, secret) = (pairing["room"].as_str().unwrap().to_string(), pairing["key"].as_str().unwrap().to_string());
+    let saved: Value = serde_json::from_slice(&std::fs::read(rdir.path().join("remote.json")).unwrap()).unwrap();
+    let host_key = nekko_remote::proof::parse_key_text(saved["hostKey"].as_str().unwrap()).unwrap();
+    let relay = computer(svc.clone(), room.clone(), secret.clone(), host_key).await;
+    *desk.connect.lock().unwrap() = ConnectInfo::new(
+        vec![relay.clone()],
+        room.clone(),
+        secret.clone(),
+        pairing["hostKey"].as_str().unwrap().into(),
+    );
+    svc.set_fleet_gate(Arc::new(CloudGate(desk.cloud.clone())));
+    let desk_device = desk.cloud.fleet_device().expect("the desk's account device id");
+
+    // The laptop: same account, unlocked with the recovery key.
+    sign_in(&laptop, &email).await;
+    call(&laptop, "sync:restore", json!([recovery])).await.unwrap();
+
+    // The desk publishes its `reach` record (a sync pass may already have); the laptop reads it,
+    // and never lists itself.
+    call(&desk, "sync:now", json!([])).await.unwrap();
+    call(&desk, "cloud:refresh", json!([])).await.unwrap();
+    laptop.cloud.fleet_catch_up().await.unwrap();
+    laptop.cloud.read_reach().await.unwrap();
+    let found = laptop.cloud.account_computers();
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!((found[0].name.as_str(), found[0].device_id.as_str(), found[0].org_id.as_str()), ("Desk-PC", desk_device.as_str(), ""));
+    assert_eq!(found[0].connect.routes, std::slice::from_ref(&relay));
+    let target = laptop.cloud.fleet_target("", &desk_device).expect("an account target");
+    assert_eq!(target.connect.room, room);
+    desk.cloud.read_reach().await.unwrap();
+    assert!(desk.cloud.account_computers().is_empty(), "the laptop publishes nothing: remote access is off there");
+
+    // The laptop dials with the account HELLO (empty org), as the daemon does.
+    let signer = signer(laptop.cloud.clone(), String::new());
+    let account_device = laptop.cloud.fleet_device().unwrap();
+    let cfg = Config {
+        routes: target.connect.routes.clone(),
+        room: target.connect.room.clone(),
+        secret: target.connect.secret.clone(),
+        host_key: target.connect.host_key.clone(),
+        device_id: link_device_id(&account_device),
+        name: "Laptop".into(),
+        key: p256::ecdsa::SigningKey::from_slice(&[9u8; 32]).unwrap(),
+        pair_code: None,
+        fleet: Some(signer),
+    };
+    let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+    let mut client = Client::start(cfg.clone(), tx.clone());
+    let mut state = State::Connecting;
+    // The desk may not know the laptop yet: it catches up after the first refusal.
+    for _ in 0..3 {
+        let mut rx = client.watch();
+        state = tokio::time::timeout(Duration::from_secs(15), rx.wait_for(|s| !matches!(s.state, State::Connecting)))
+            .await
+            .expect("settled")
+            .unwrap()
+            .state
+            .clone();
+        if state == State::Online {
+            break;
+        }
+        assert_eq!(state, State::Denied("fleet-device".into()));
+        client.stop();
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        client = Client::start(cfg.clone(), tx.clone());
+    }
+    assert_eq!(state, State::Online);
+    let me = client.status().device;
+    assert_eq!((me["fleet"].as_bool(), me["account"].as_bool()), (Some(true), Some(true)), "{me}");
+    assert_eq!(me["platform"], nekko_remote::hello::COMPUTER_PLATFORM, "a desktop is let in as a computer: {me}");
+    assert_eq!(svc.devices(), json!([]), "nothing joins the paired registry");
+
+    // A prompt from the laptop runs on the desk.
+    client.call("chat:send", json!([{ "sessionId": "s1", "text": "hello" }])).await.unwrap();
+    let mut text = String::new();
+    while let Ok(Some((channel, payload))) = tokio::time::timeout(Duration::from_secs(5), events.recv()).await {
+        if channel == "agent:event" && payload["type"] == "text" {
+            text.push_str(payload["delta"].as_str().unwrap_or(""));
+        }
+        if payload["type"] == "done" {
+            break;
+        }
+    }
+    assert_eq!(text, "Hello from the desk.");
+
+    // The desk turns remote access off: its record becomes a tombstone, and the laptop drops it.
+    *desk.connect.lock().unwrap() = None;
+    call(&desk, "sync:now", json!([])).await.unwrap();
+    laptop.cloud.read_reach().await.unwrap();
+    assert!(laptop.cloud.account_computers().is_empty(), "a tombstone withdraws it");
+    assert!(laptop.cloud.fleet_target("", &desk_device).is_none());
+    client.stop();
+
+    call(&desk, "cloud:signOut", json!([])).await.unwrap();
+    call(&laptop, "cloud:signOut", json!([])).await.unwrap();
 }
