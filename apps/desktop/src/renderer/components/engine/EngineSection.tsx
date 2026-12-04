@@ -1,9 +1,9 @@
 import { useDownloadAction } from './useDownloadAction.js';
 import { EngineUpdateStatus } from './EngineUpdateStatus.js';
-import { engineNotice, engineUpdateText, modelsNeedingNewerEngine } from './engineNotice.js';
+import { engineNotice, engineUpdateText, engineNewestReleaseText, modelsNeedingNewerEngine } from './engineNotice.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DownloadJob, EngineStatus, LocalModel } from '@nekko-agent/shared';
-import { setEngineBackend } from '@nekko-agent/shared';
+import { modelsProbeFailedAtVersion, setEngineBackend } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
 import { Toggle } from '../primitives/index.js';
 import { CheckIcon, ChevronIcon, CopyIcon } from '../../icons.js';
@@ -122,9 +122,15 @@ export function EngineSection({
   const { install, running } = status;
   const installed = Boolean(install.binPath || status.diffusionInstall?.binPath);
   const needNewer = modelsNeedingNewerEngine(models);
-  const notice = engineNotice(install, needNewer);
+  // Models where the probe failed at the pinned version: no standard update helps them,
+  // only the newest release from GitHub. Only relevant when the engine is at pin.
+  const modelsAtPin = !install.outdated ? modelsProbeFailedAtVersion(models, install.version ?? '') : 0;
+  const notice = engineNotice(install, needNewer, modelsAtPin);
   // Engine downloads have their own progress in the server header; the list shows models.
-  const modelJobs = jobs.filter((job) => job.kind === 'model');
+  // Engine jobs that belong to a model's download group are included so they appear
+  // in the downloads panel alongside the model's other files.
+  const modelGroupIds = new Set(jobs.filter((j) => j.kind === 'model' && j.group).map((j) => j.group!));
+  const modelJobs = jobs.filter((job) => job.kind === 'model' || (job.kind === 'engine' && job.group && modelGroupIds.has(job.group)));
 
   // One click puts a broken engine right: the same build, downloaded again into
   // a clean folder. The server is stopped by the host just before the swap.
@@ -134,6 +140,15 @@ export function EngineSection({
   const reinstall = async (buildId: string | undefined, started: string) => {
     if (!buildId) return;
     const res = await runtimeDownload.run(() => window.nekko.engineInstall(buildId));
+    if (!res) return;
+    pushToast(res.ok ? 'info' : 'error', res.ok ? started : res.message);
+    await refresh();
+  };
+
+  // "Get newest llama.cpp": install the latest published release via
+  // engine:installLatest rather than overloading the build id.
+  const installLatest = async (started: string) => {
+    const res = await runtimeDownload.run(() => window.nekko.engineInstallLatest());
     if (!res) return;
     pushToast(res.ok ? 'info' : 'error', res.ok ? started : res.message);
     await refresh();
@@ -307,6 +322,24 @@ export function EngineSection({
                   disabled={repairing}
                 >
                   {repairing ? 'Downloading…' : 'Update'}
+                </button>
+              </div>
+            )}
+
+            {notice === 'newest-release' && (
+              <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border p-3" style={{ borderColor: 'var(--line)' }}>
+                <p className="min-w-0 flex-1 text-xs text-ink-soft">
+                  {engineNewestReleaseText(modelsAtPin)}
+                  {' '}
+                  Installing the latest llama.cpp release from GitHub may fix it.
+                </p>
+                <button
+                  className="btn py-1 text-xs"
+                  onClick={() => void installLatest('Fetching the latest llama.cpp release. The server stops while it swaps in; switch it back on once it finishes.')}
+                  disabled={repairing}
+                  data-newest-release
+                >
+                  {repairing ? 'Downloading…' : 'Get newest llama.cpp'}
                 </button>
               </div>
             )}
