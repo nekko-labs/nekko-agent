@@ -39,7 +39,7 @@ describe('Settings Customize section', () => {
     }
     expect(html.indexOf('data-settings-group="profile"')).toBeLessThan(html.indexOf('data-settings-group="support"'));
     expect(html.indexOf('data-settings-group="support"')).toBeLessThan(html.indexOf('data-settings-group="cloud"'));
-    for (const id of ['settings-style', 'settings-animations', 'settings-simple']) {
+    for (const id of ['settings-style', 'settings-animations', 'what-shows']) {
       expect(customize).toContain(`id="${id}"`);
       expect(html.split(`id="${id}"`)).toHaveLength(2);
     }

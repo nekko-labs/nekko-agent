@@ -13,4 +13,11 @@
     <string name="repos_none">Aucun dépôt trouvé.</string>
     <string name="repos_cancelled">Rien n’a été ajouté. Choisissez un dépôt ou une autre réponse.</string>
     <string name="repos_add_failed">Impossible d’ajouter le dépôt.</string>
+    <string name="folders_title">Choisir un dossier de l’ordinateur</string>
+    <string name="folders_none">Aucun autre dossier n’est enregistré sur l’ordinateur. Saisissez un chemin ci-dessous.</string>
+    <string name="folders_other">Autre dossier…</string>
+    <string name="folders_path">Chemin du dossier sur l’ordinateur</string>
+    <string name="folders_add">Ajouter le dossier</string>
+    <string name="folders_cancelled">Rien n’a été ajouté. Choisissez un dossier ou une autre réponse.</string>
+    <string name="folders_add_failed">Impossible d’ajouter le dossier.</string>
 </resources>

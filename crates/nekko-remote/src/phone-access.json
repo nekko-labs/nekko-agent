@@ -142,6 +142,7 @@
   "pr:create",
   "pr:diff",
   "pr:sessionList",
+  "privacy:preview",
   "preview:fetch",
   "providers:list",
   "providers:saveSealed",
@@ -265,6 +266,7 @@
   "models:list",
   "monitor:summary",
   "pr:sessionList",
+  "privacy:preview",
   "providers:list",
   "providers:sealKey",
   "repos:list",
@@ -657,6 +659,14 @@
   "strain",
   "userActive"
  ],
+ "privacyPreview": {
+  "draftChars": 20000,
+  "findingView": [
+   "kind",
+   "token",
+   "value"
+  ]
+ },
  "modelSettingChannels": [
   "engine:saveModelPreset",
   "engine:settings",

@@ -19,6 +19,12 @@ The section appears only for models that have at least one entry in the
 run-option catalog (`crates/nekko-engine/src/run_options.rs`). Today that is
 Qwen3.8-27B; more models follow.
 
+In the installed library (#4084) the section leads a model's opened row and is
+ordered for the engine in use: its ways first, fastest measured first, one line
+naming a faster way on another engine, and the other engines' ways folded under
+**On other engines**. See [Models library: a model opens in place](models-library-opens-in-place.md).
+A model's page in Find new models lists every way in catalog order, as before.
+
 ## Combo id format
 
 `<model>/<engine>/<drafter>` (lowercase)

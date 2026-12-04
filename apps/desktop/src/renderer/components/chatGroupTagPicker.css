@@ -61,6 +61,28 @@
   width: 14px;
   flex-shrink: 0;
 }
+/* The check and the X share one cell; the highlighted row shows the X instead. */
+.chat-picker-check > * { grid-area: 1 / 1; }
+/*
+ * The check is decoration and never takes the pointer: hidden with opacity it
+ * still paints above the X (opacity makes its own layer), and would swallow the
+ * X's hover and turn its click into a pick of the row.
+ */
+.chat-picker-mark { display: inline-grid; place-items: center; pointer-events: none; }
+.chat-picker-delete {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  color: var(--ink-soft);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.chat-picker-option[data-active] .chat-picker-delete { opacity: 1; pointer-events: auto; }
+.chat-picker-option[data-active] .chat-picker-check[data-deletable] .chat-picker-mark { opacity: 0; }
+.chat-picker-delete:hover { color: var(--danger-text); background: var(--q-wash-strong); }
 /* A tag some, not all, of the chosen chats carry. */
 .chat-picker-mixed {
   width: 8px;
@@ -93,5 +115,5 @@
 .chat-picker-kind[aria-checked='true'] { color: var(--ink); background: var(--q-wash-strong); }
 .chat-picker-kind:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
 @media (prefers-reduced-motion: reduce) {
-  .chat-picker-option, .chat-picker-kind { transition: none; }
+  .chat-picker-option, .chat-picker-kind, .chat-picker-delete { transition: none; }
 }

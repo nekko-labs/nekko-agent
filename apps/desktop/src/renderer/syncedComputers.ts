@@ -1,4 +1,4 @@
-import { computerIdOf, syncedComputerColor, type ChatHome, type ComputerState, type ComputerStatus, type SessionSummary } from '@nekko-agent/shared';
+import { computerIdOf, fleetLinkIdOf, syncedComputerColor, type ChatHome, type ComputerState, type ComputerStatus, type SessionSummary } from '@nekko-agent/shared';
 
 /**
  * Other computers' chats, synced here through Nekko Cloud (#3143, decision 0112).
@@ -37,9 +37,30 @@ export function syncedHomes(sessions: readonly SessionSummary[] | undefined): Ch
 
 const sameName = (a: string, b: string) => a.trim().toLocaleLowerCase() === b.trim().toLocaleLowerCase();
 
-/** The connected computer a synced computer is, by name, when one is connected: it lends its colour, icon and state. */
+/**
+ * The connected computer a synced computer is, when one is connected: it lends its colour, icon and state.
+ * A link opened with the account's keys is known for sure by its id (#3795); a paired one by its name.
+ */
 export function connectedTwin(home: ChatHome, computers: readonly ComputerStatus[]): ComputerStatus | null {
-  return computers.find((c) => sameName(c.name, home.device)) ?? null;
+  const linkId = fleetLinkIdOf(home.deviceId);
+  return computers.find((c) => c.id === linkId) ?? computers.find((c) => sameName(c.name, home.device)) ?? null;
+}
+
+/**
+ * Where a reply to a synced copy goes: the same chat, live, on the computer it
+ * belongs to, once that computer is connected here (`@<computer>:<id>`). It
+ * runs there, with its folder, tools and models. None until that computer
+ * lists the chat (so a paired computer that only shares the name never takes it).
+ */
+export function liveChatOf(
+  sessionId: string,
+  home: ChatHome,
+  computers: readonly ComputerStatus[],
+  sessions: readonly SessionSummary[],
+): string | null {
+  const twin = connectedTwin(home, computers);
+  const id = twin ? `@${twin.id}:${sessionId}` : null;
+  return id && sessions.some((s) => s.id === id) ? id : null;
 }
 
 /** A synced chat's computer as its chip and group show it. */
@@ -75,7 +96,11 @@ export function withoutShadowedCopies(sessions: readonly SessionSummary[]): Sess
   return out;
 }
 
-/** What a read-only copy says where its composer would be. */
+/**
+ * What a copy says where its composer would be, while its computer isn't
+ * connected here: why, and what lets a reply run there. Once it is, the
+ * copy opens as the live chat instead.
+ */
 export function syncedBlock(home: ChatHome): string {
-  return `From ${home.device.trim() || 'another computer'}, through Nekko Cloud. Read-only here`;
+  return `From ${home.device.trim() || 'another computer'}, through Nekko Cloud. Turn on Remote access there to carry it on from here`;
 }

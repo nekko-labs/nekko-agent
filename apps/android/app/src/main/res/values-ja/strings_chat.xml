@@ -89,6 +89,7 @@
     <string name="chat_remove_skill">スキル /%1$s を削除</string>
     <string name="chat_remove_saved_prompt">保存済みプロンプト /%1$s を削除</string>
     <string name="chat_message">メッセージ</string>
+    <string name="chat_privacy_marks">Privacy Shieldはモデルが読む前に%1$sを置き換えます</string>
     <string name="chat_add_details_for">/%1$s の詳細を追加（任意）</string>
     <string name="chat_queue_follow_up">フォローアップをキューに追加…</string>
     <string name="chat_message_slash_skills">メッセージ、/ でスキル</string>
@@ -142,6 +143,8 @@
     <string name="chat_paste_as_plain_text">プレーンテキストとして貼り付け</string>
     <string name="chat_pasted_as_text">テキストとして貼り付けました</string>
     <string name="chat_use_formatting">書式を使う</string>
+    <string name="chat_undo">元に戻す</string>
+    <string name="chat_redo">やり直す</string>
     <string name="chat_add_row">行を追加</string>
     <string name="chat_add_column">列を追加</string>
     <string name="chat_format_bold">太字</string>

@@ -101,6 +101,29 @@ describe('group and tag picker', () => {
     // The list gives way to the form.
     expect(html).not.toContain('role="listbox"');
   });
+
+  it('gives each group and tag row a delete X in the check\'s cell when delete handlers are passed, and none without', () => {
+    expect(picker()).not.toContain('data-picker-delete');
+    const html = picker([{ chatGroup: 'g_zeta0001', tags: ['alpha'] }], { onDeleteGroup: () => {}, onDeleteTag: () => {} });
+    // Four groups and three tags; Create and No group have none.
+    expect([...html.matchAll(/data-picker-delete/g)].length).toBe(4 + 3);
+    expect(html).toContain('aria-label="Delete group Zeta"');
+    expect(html).toContain('aria-label="Delete tag #alpha"');
+    // The chosen group keeps its check, sharing the cell the X shows in while highlighted.
+    expect(html).toMatch(/data-picker-group="g_zeta0001"[^]*?chat-picker-check" data-deletable="true"><span class="chat-picker-mark" aria-hidden="true"><svg[^]*?data-picker-delete/);
+    // The X never takes focus from the search field.
+    expect(html).toMatch(/tabindex="-1" class="chat-picker-delete"/);
+  });
+
+  it('shows the X only on the highlighted row, where it hides the check, from tokens', async () => {
+    const css = (await import('node:fs')).readFileSync(new URL('./chatGroupTagPicker.css', import.meta.url), 'utf8');
+    expect(css).toMatch(/\.chat-picker-delete \{[^}]*opacity: 0;[^}]*pointer-events: none;/);
+    expect(css).toMatch(/\.chat-picker-option\[data-active\] \.chat-picker-delete \{ opacity: 1; pointer-events: auto; \}/);
+    expect(css).toMatch(/\.chat-picker-option\[data-active\] \.chat-picker-check\[data-deletable\] \.chat-picker-mark \{ opacity: 0; \}/);
+    // The hidden check paints above the X, so it must let the pointer through: on a chosen row the X hovers red and its click deletes, not picks the row.
+    expect(css).toMatch(/\.chat-picker-mark \{[^}]*pointer-events: none;/);
+    expect(css).not.toMatch(/#[0-9a-f]{3,6}\b/i);
+  });
 });
 
 describe('unnamed group', () => {

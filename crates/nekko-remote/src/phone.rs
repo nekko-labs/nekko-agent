@@ -79,6 +79,10 @@ pub struct Policy {
     pub model_server_view: Vec<String>,
     /// `activity:state`: yes/no answers only, never idle time, battery or temperatures.
     pub activity_view: Vec<String>,
+    /// `privacy:preview`: the longest draft a phone may send, in UTF-16 units as the TS counts.
+    pub privacy_draft_chars: usize,
+    /// `privacy:preview`: the fields of each of the draft's findings a phone receives.
+    pub privacy_finding_view: Vec<String>,
     pub model_setting_channels: Vec<String>,
     pub preset_path_keys: Vec<String>,
     pub computer_refused: Vec<String>,
@@ -206,6 +210,8 @@ pub fn policy() -> &'static Policy {
             engine_keys: strings(&v["engineKeys"]),
             model_server_view: strings(&v["modelServerView"]),
             activity_view: strings(&v["activityView"]),
+            privacy_draft_chars: v["privacyPreview"]["draftChars"].as_u64().unwrap_or(0) as usize,
+            privacy_finding_view: strings(&v["privacyPreview"]["findingView"]),
             model_setting_channels: strings(&v["modelSettingChannels"]),
             preset_path_keys: strings(&v["presetPathKeys"]),
             computer_refused: strings(&v["computerAccess"]["refused"]),
@@ -247,6 +253,31 @@ impl std::fmt::Display for Denied {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "Not allowed from a paired phone ({}): {}", self.code, self.detail)
     }
+}
+
+/// `privacy:preview` for a phone: the shield's state and the draft's own findings
+/// (`phonePrivacyPreviewView`). The chat's other findings, allowed values and terms stay here.
+fn privacy_preview_view(result: &Value) -> Value {
+    if !result.is_object() {
+        return Value::Null;
+    }
+    let reach = result.get("reach").and_then(Value::as_str).filter(|r| matches!(*r, "cloud" | "local" | "external"));
+    let findings: Vec<Value> = result
+        .get("findings")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|f| {
+            f.get("inDraft") == Some(&Value::Bool(true))
+                && f.get("value").and_then(Value::as_str).is_some_and(|v| !v.is_empty())
+        })
+        .map(|f| pick(f, &policy().privacy_finding_view))
+        .collect();
+    json!({
+        "enabled": result.get("enabled") == Some(&Value::Bool(true)),
+        "reach": reach.unwrap_or("cloud"),
+        "findings": findings,
+    })
 }
 
 fn denied(code: &'static str, detail: impl Into<String>) -> Denied {
@@ -587,6 +618,13 @@ pub fn screen(channel: &str, args: &[Value]) -> Result<Screened, Denied> {
         "workflow:run" => id(0, "workflow id")?,
         "limits:get" => id(0, "provider id")?,
         "context:preview" | "chat:suggest" => id(0, "chat id")?,
+        "privacy:preview" => {
+            id(0, "chat id")?;
+            let fits = arg(1).as_str().is_some_and(|d| d.encode_utf16().count() <= policy().privacy_draft_chars);
+            if !fits {
+                return Err(denied("value-invalid", "draft"));
+            }
+        }
         "model:load" | "model:unload" => {
             id(0, "provider id")?;
             id(1, "model id")?;
@@ -836,6 +874,7 @@ pub fn redact(channel: &str, result: Value) -> Value {
             view
         }
         "context:preview" => crate::phone_views::context(&result, &policy().views),
+        "privacy:preview" => privacy_preview_view(&result),
         "chat:suggest" => crate::phone_views::suggestions(&result, &policy().views),
         "engine:settings" => pick(&result, &policy().model_server_view),
         "activity:state" => pick(&result, &policy().activity_view),
@@ -1043,6 +1082,7 @@ pub async fn call(run: &Dispatcher, channel: String, args: Value) -> Result<Valu
         "activity:state" => Vec::new(),
         // A chat's own context only: the phone never attaches a path.
         "context:preview" => vec![first.clone(), json!([])],
+        "privacy:preview" => args[..2].to_vec(),
         "chat:suggest" => vec![first.clone()],
         "model:unload" => vec![first.clone(), args[1].clone()],
         "session:fork" => match args.get(1) {
@@ -3803,6 +3843,40 @@ mod tests {
                 call_with(results, "context:preview", json!([""])).0.unwrap_err(),
                 denied("value-invalid", "chat id").to_string()
             );
+        }
+
+        #[test]
+        fn sends_privacy_shield_marks_for_the_draft_only() {
+            let results = json!({ "privacy:preview": {
+                "enabled": true, "reach": "cloud", "draft": "mail [PII_EMAIL_1]",
+                "findings": [
+                    { "kind": "email", "value": "jane@acme.com", "token": "[PII_EMAIL_1]", "count": 1, "inDraft": true, "inChat": false },
+                    { "kind": "phone", "value": "+1 555 0100", "token": "[PII_PHONE_1]", "count": 2, "inDraft": false, "inChat": true },
+                ],
+                "allowed": [{ "kind": "email", "value": "me@home.example" }],
+                "disabledKinds": ["ip"], "terms": ["Project Falcon"], "kinds": ["email", "phone", "ip"],
+            }});
+            assert!(has(&policy().read_channels, "privacy:preview"));
+            let (got, calls) =
+                call_with(results.clone(), "privacy:preview", json!(["s1", "mail jane@acme.com", "extra"]));
+            assert_eq!(
+                got.unwrap(),
+                json!({ "enabled": true, "reach": "cloud", "findings": [
+                    { "kind": "email", "value": "jane@acme.com", "token": "[PII_EMAIL_1]" },
+                ]})
+            );
+            assert_eq!(calls, vec![json!(["privacy:preview", ["s1", "mail jane@acme.com"]])]);
+            let limit = policy().privacy_draft_chars;
+            assert_eq!(limit, 20_000);
+            // Counted in UTF-16 units, as the TS gate counts: an emoji is two.
+            let (ok, _) = call_with(results.clone(), "privacy:preview", json!(["s1", "😀".repeat(limit / 2)]));
+            assert!(ok.is_ok());
+            for args in [json!(["", "x"]), json!(["s1", 42]), json!(["s1"]), json!(["s1", "😀".repeat(limit / 2 + 1)])]
+            {
+                let (got, calls) = call_with(results.clone(), "privacy:preview", args.clone());
+                assert!(got.is_err(), "{args}");
+                assert!(calls.is_empty());
+            }
         }
 
         #[test]

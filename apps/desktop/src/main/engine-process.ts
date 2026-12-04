@@ -57,6 +57,26 @@ export interface EngineOptions {
    * directory's lock (10 s), which a predecessor still shutting down holds.
    */
   readyTimeoutMs?: number;
+  /**
+   * Told once the engine answers again after it exited on its own (a crash,
+   * not a requested stop), with how it exited (`exitName`). Main reports it:
+   * the windows only see the calls that were in flight fail, one report each.
+   */
+  onRecovered?: (exit: string) => void;
+}
+
+/**
+ * How a daemon exited, as a report names it: the signal, or the code. A
+ * Windows NTSTATUS code (0xC0000409, a fast-fail) reads as hex, the way it
+ * is looked up; Node gives it as an unsigned decimal.
+ */
+export function exitName(code: number | null, signal: NodeJS.Signals | null): string {
+  if (signal) return signal;
+  if (code === null) return 'unknown';
+  // Node may give it signed (-1073740791) or unsigned (3221226505).
+  const unsigned = code >>> 0;
+  if (unsigned >= 0x80000000) return `0x${unsigned.toString(16).toUpperCase()}`;
+  return String(code);
 }
 
 const DAEMON_READY = 'NEKKOD_READY ';
@@ -147,6 +167,8 @@ export class EngineProcess {
   private failure: string | null = null;
   /** What the starting daemon says it is waiting on (`NEKKOD_WAITING`), if anything. */
   private waitingOn: string | null = null;
+  /** How the last daemon exited on its own, until its successor is ready (`onRecovered`). */
+  private crashed: string | null = null;
   private readonly token = randomBytes(24).toString('base64url');
 
   constructor(private readonly opts: EngineOptions) {}
@@ -261,6 +283,9 @@ export class EngineProcess {
         const waiting = this.waiters;
         this.waiters = [];
         waiting.forEach(w => { clearTimeout(w.timer); w.resolve(this.current!); });
+        const crashed = this.crashed;
+        this.crashed = null;
+        if (crashed) this.opts.onRecovered?.(crashed);
       } catch {
         console.error(`engine: unreadable ready line: ${line}`);
       }
@@ -295,6 +320,8 @@ export class EngineProcess {
         this.fail(LOCKED_REASON);
         return;
       }
+      // The first exit of a run of restarts is the one worth reporting.
+      this.crashed ??= exitName(code, signal);
       console.error(`engine: nekkod exited (${signal ?? code}); restarting in ${this.backoff}ms`);
       this.restartTimer = setTimeout(() => { if (this.requested && !this.stopping) this.start(); }, this.backoff);
       this.backoff = Math.min(Math.max(this.backoff * 2, 500), MAX_BACKOFF_MS);

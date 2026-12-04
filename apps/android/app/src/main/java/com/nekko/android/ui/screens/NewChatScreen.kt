@@ -1048,10 +1048,8 @@ private fun NewChatComposer(
     // Photos stay on the phone until Start, as in a chat.
     val photos = remember { com.nekko.android.chat.PhotoTray<androidx.compose.ui.graphics.ImageBitmap>() }
     val photoState by photos.state.collectAsStateWithLifecycle()
-    val pick = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia(com.nekko.android.chat.PhotoTray.MAX_PHOTOS),
-    ) { uris ->
-        lock?.returned()
+    // Picked or pasted photos: read and shrunk here, kept on the phone until Start.
+    fun addPhotos(uris: List<android.net.Uri>) {
         val n = photos.begin(uris.size)
         uris.take(n).forEach { uri ->
             scope.launch {
@@ -1065,6 +1063,12 @@ private fun NewChatComposer(
                 }
             }
         }
+    }
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia(com.nekko.android.chat.PhotoTray.MAX_PHOTOS),
+    ) { uris ->
+        lock?.returned()
+        addPhotos(uris)
     }
     // The mic, as in a chat (Settings → Dictation): the words are typed into the box.
     val prefs = com.nekko.android.ui.security.LocalPhonePrefs.current
@@ -1097,6 +1101,7 @@ private fun NewChatComposer(
         take = photos::take,
         restore = photos::restore,
         clearError = photos::clearError,
+        onPasteImages = ::addPhotos,
     )
     // The ring before the chat exists: what a chat starts with (the computer's base system prompt and
     // core memory) plus the draft, against the chosen model's window.

@@ -65,6 +65,7 @@ import androidx.compose.material.icons.outlined.Difference
 import com.nekko.android.ui.chat.ChangesSheet
 import com.nekko.android.ui.chat.AuditSheet
 import androidx.compose.material3.CircularProgressIndicator
+import com.nekko.android.ui.components.TranscriptSkeleton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -630,7 +631,7 @@ private fun ChatScreenContent(
             val transcript: @Composable (Modifier) -> Unit = { transcriptModifier ->
                 Box(transcriptModifier.onGloballyPositioned { floor = it.boundsInRoot().bottom }) {
                     when {
-                        !chat.ready -> CircularProgressIndicator(color = p.accent, modifier = Modifier.align(Alignment.Center))
+                        !chat.ready -> TranscriptSkeleton(Modifier.padding(horizontal = 16.dp, vertical = 20.dp))
                         keyed.isEmpty() && chat.error == null -> Text(
                             stringResource(R.string.chats_chat_empty),
                             style = MaterialTheme.typography.bodyLarge,
@@ -818,6 +819,8 @@ private fun ChatScreenContent(
                         restore = restore,
                         onRestored = vm::restored,
                         sendsLater = chat.sendsLater,
+                        privacyMarks = chat.privacyMarks,
+                        onDraftPause = vm::previewPrivacy,
                         suggestion = suggestion.takeIf { chat.chatType != "image" },
                         // A fork's prompt, else what was typed here last time (the saved draft).
                         initialText = initialDraft ?: vm.savedDraft.text.ifEmpty { null },
@@ -1127,6 +1130,7 @@ private fun rememberAttach(vm: ChatViewModel): AttachUi {
         clearError = { vm.photos.clearError(); vm.clips.clearError() },
         clips = clips,
         onRemoveClip = vm::removeClip,
+        onPasteImages = { uris -> vm.addPhotos(context.contentResolver, uris) },
     )
 }
 
