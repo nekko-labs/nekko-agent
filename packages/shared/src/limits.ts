@@ -210,7 +210,9 @@ const familyModelPrices = [...MODEL_PRICING].sort((a, b) => b.match.length - a.m
 /** Find the pricing entry whose match is the longest substring of `modelId`. */
 export function getModelPrice(modelId: string | undefined): ModelPricing | undefined {
   if (!modelId) return undefined;
-  const id = modelId.toLowerCase().replace(/^(claude-[a-z]+)-(\d+)-(\d+)(?=$|-)/, '$1-$2.$3')
+  // Claude Code records the alias it was started with ("opus", "sonnet[1m]") when no full id was chosen.
+  const id = modelId.toLowerCase().replace(/^(opus|sonnet|haiku|fable)(?=$|\[1m\]$)/, 'claude-$1')
+    .replace(/^(claude-[a-z]+)-(\d+)-(\d+)(?=$|-)/, '$1-$2.$3')
     .replace(/^(qwen3|gpt-oss):(\d+b)(?=$|[-_])/, '$1-$2');
   // Exact hosted ids and unambiguous local names beat legacy family prices.
   // Do not treat a different size, fine-tune, batch or unpublished variant as exact.

@@ -291,7 +291,7 @@
 .monitors-dock__breakdown > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid var(--line); min-width: 0; }
 .monitors-dock__breakdown > div:first-child { border-top: 0; padding-top: 0; }
 .monitors-dock__breakdown dt { flex-shrink: 0; color: var(--ink-soft); font-size: var(--text-xs); }
-.monitors-dock__breakdown dd { display: flex; align-items: baseline; justify-content: flex-end; gap: 6px; min-width: 0; margin: 0; font-size: var(--text-xs); font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.monitors-dock__breakdown dd { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: 0 6px; min-width: 0; margin: 0; font-size: var(--text-xs); font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
 .monitors-dock__breakdown small { color: var(--ink-faint); font-size: var(--text-2xs); font-weight: 400; white-space: nowrap; }
 .monitors-dock__breakdown-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-soft); font-weight: 400; }
 .monitors-dock__breakdown button.monitors-dock__chat-link { border: 0; background: transparent; padding: 0; font: inherit; font-weight: 400; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
