@@ -543,8 +543,11 @@ export interface AppSettings {
   messaging?: import('./messaging.js').MessagingSettings;
   /** Settings > Connections: All connections off, and the connections switched off one by one. See connections.ts. */
   connections?: import('./connections.js').ConnectionSettings;
-  /** Opt-in usage and crash reports (crates/nekkod/src/telemetry.rs). Off unless turned on; `installId` is random and replaced each time it is turned on. */
-  telemetry?: { enabled?: boolean; installId?: string };
+  /**
+   * Opt-in usage and crash reports (crates/nekkod/src/telemetry.rs). Off unless turned on; `installId` is random and replaced each time it is turned on.
+   * `linkAccount`: a second choice, off by default and reset whenever reports are turned off or on, to have each report carry the signed-in Nekko Cloud account id (`account_id`).
+   */
+  telemetry?: { enabled?: boolean; installId?: string; linkAccount?: boolean };
 }
 
 /**

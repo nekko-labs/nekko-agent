@@ -554,6 +554,12 @@ impl Cloud {
         self.account().is_some_and(|a| a.staff)
     }
 
+    /// The signed-in account's id, for usage reports a person chose to link
+    /// to their account (`settings.telemetry.linkAccount`). Never the email.
+    pub fn signed_in_account_id(&self) -> Option<String> {
+        self.account().map(|a| a.id)
+    }
+
     fn account_id(&self) -> Result<String, String> {
         self.account().map(|a| a.id).ok_or_else(|| "Sign in to Nekko Cloud first.".to_string())
     }

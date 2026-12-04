@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { TELEMETRY_PROMISES, supportCode, telemetryChoice, type AppSettings } from '@nekko-agent/shared';
 import { Toggle } from './primitives/Toggle.js';
 import { SettingsSection } from './SettingsSection.js';
+import { useCloudAccountEmail } from './cloud/useCloudAccountEmail.js';
 
 /** Settings > Help out the Nekko Team: the opt-in usage and crash reports, with what they promise. */
 export function UsageReportsSection({ settings, update }: { settings: AppSettings; update: (patch: Partial<AppSettings>) => void }) {
@@ -11,6 +12,7 @@ export function UsageReportsSection({ settings, update }: { settings: AppSetting
     window.nekko.telemetryStatus().then((s) => setConfigured(s.configured), () => {});
   }, []);
   const code = on ? supportCode(settings.telemetry?.installId) : null;
+  const signedIn = useCloudAccountEmail() !== '';
   return (
     <SettingsSection
       id="usage-reports"
@@ -22,8 +24,30 @@ export function UsageReportsSection({ settings, update }: { settings: AppSetting
         {TELEMETRY_PROMISES.map((p) => <li key={p}>{p}</li>)}
       </ul>
       {code && <SupportCode code={code} />}
+      {on && <LinkAccount linked={settings.telemetry?.linkAccount === true} signedIn={signedIn} onChange={(linkAccount) => update({ telemetry: { ...settings.telemetry, linkAccount } })} />}
       {on && !configured && <p className="mt-(--q-inline) text-xs text-ink-faint" role="status">This build has nowhere to send reports yet, so nothing is sent.</p>}
     </SettingsSection>
+  );
+}
+
+/**
+ * The second, separate choice: have each report carry the signed-in Nekko
+ * Cloud account id (`account_id`), so the team can find this person's errors
+ * and contact them. Off by default, and reset whenever reports are turned off
+ * or on (`telemetryChoice`). Signed out, it can be set but sends nothing.
+ */
+function LinkAccount({ linked, signedIn, onChange }: { linked: boolean; signedIn: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="mt-(--q-inline) flex items-start justify-between gap-3" data-testid="link-account">
+      <span className="min-w-0 text-xs">
+        <span className="text-ink">Link reports to my Nekko Cloud account</span>
+        <span className="block text-ink-faint">
+          So the Nekko team can find your error reports and contact you about a problem. Adds your account id, not your email, to each report. Turn it off any time.
+          {!signedIn && ' Sign in to Nekko Cloud for this to take effect.'}
+        </span>
+      </span>
+      <Toggle label="Link reports to my Nekko Cloud account" value={linked} onChange={onChange} />
+    </label>
   );
 }
 

@@ -49,9 +49,9 @@
 
     <main class="legal">
       <h1>Privacy policy</h1>
-      <p class="micro">Version 2026-11-26 · Last updated: 26 November 2026</p>
+      <p class="micro">Version 2026-12-04 · Last updated: 4 December 2026</p>
 
-      <p>This page explains, in plain English, what happens to your details when you visit this website, join the Nekko Agent beta, or use a Nekko Cloud account. The Nekko Agent app itself runs on your own computer, and your local chats never leave it.</p>
+      <p>This page explains, in plain English, what happens to your details when you visit this website, join the Nekko Agent beta, use a Nekko Cloud account, or turn on the app's usage and crash reports. The Nekko Agent app itself runs on your own computer, and your local chats never leave it.</p>
 
       <h2>Who we are</h2>
       <p>Nekko Agent is made by <strong>Nekko Labs LLC</strong> ("we", "us"), a Wyoming company at 30 North Gould Street, Suite N, Sheridan, WY 82801, United States. We decide what is collected and how it is used. You can reach us at <a href="mailto:hello@nekkoagent.com">hello@nekkoagent.com</a>.</p>
@@ -63,6 +63,12 @@
       <p><strong>Website analytics is optional.</strong> Before you choose, we do not load PostHog or send it an event. Rejecting analytics does not change the site. We store only your choice in this browser's local storage. We also treat <strong>Global Privacy Control</strong> and <strong>Do Not Track</strong> as a rejection, even if you previously accepted.</p>
       <p>If you choose <strong>Yes, enable analytics</strong>, we load PostHog from its US cloud. It receives page visits; clicks on the site's named buttons and links; browser and device details; the referring and current site and path, with query strings and fragments removed; and the four Core Web Vitals (FCP, LCP, INP and CLS). A random identity and session details let us count visits and understand whether people leave after one page; we never connect that identity to your beta sign-up or Nekko Cloud account. Session recording is disabled. We also disable location enrichment, person profiles, general click and form autocapture, heatmaps, console logs and error capture. PostHog receives your IP address as part of the network request, but the project is configured to discard it before storing the event.</p>
       <p>After you allow analytics, PostHog stores that random analytics identity and session details in first-party cookies and local storage so visits can form a session. Use the <strong>Privacy choices</strong> button at the bottom of any page to withdraw. Withdrawal stops future events and clears the stored analytics identity; it does not erase information already collected. You can ask us to erase that information as described under <a href="#your-rights">Your rights</a>.</p>
+
+      <h2 id="app-reports">Usage and crash reports from the app</h2>
+      <p><strong>The app's usage and crash reports are optional and off unless you turn them on</strong>, during setup or in Settings &gt; General &gt; Help improve Nekko Agent. You can turn them off at any time, and every send shows in Settings &gt; Connections.</p>
+      <p>When they are on, the app sends PostHog (US cloud) a random id that the app creates each time you turn reports on; your app version, edition, operating system and CPU type; your computer's hardware (CPU, memory and GPU, in whole gigabytes); which features, screens, controls, models and modes you use; when each event happened, with the local hour and weekday but not your time zone; and errors, with secrets, emails, phone and card numbers, IP addresses, your user name and folder paths removed. Never your chats, prompts, files, folder names or model replies. We tell PostHog not to look up a location from your IP address and not to build a person profile. PostHog receives your IP address as part of the network request.</p>
+      <p>The app shows the random id as your <strong>support code</strong>. If you include it in feedback or an email, we can find the error reports from your install to help with a problem.</p>
+      <p><strong>Linking reports to your account is a separate choice</strong>, off by default: Settings &gt; General &gt; Link reports to my Nekko Cloud account. If you turn it on while signed in to Nekko Cloud, each report also carries your Nekko Cloud account id (not your email), so we can find your error reports and contact you about a problem. Turning it off, signing out or turning reports off stops it for future reports.</p>
 
       <h2>What the beta form stores</h2>
       <ul>
@@ -92,14 +98,15 @@
         <li>To send occasional product updates, <strong>only if you ticked the separate box</strong>. Without it, you get beta emails only.</li>
         <li>To run Nekko Cloud for you: sign-in, phone access, sync and cloud machines.</li>
         <li>To understand which pages and campaigns bring people to the beta, as totals.</li>
+        <li>If you turn on the app's usage and crash reports: to fix bugs and decide what to build, and, only if you link them to your account, to contact you about a problem they show.</li>
       </ul>
-      <p>For website analytics, the beta and product updates, our legal basis is your consent, which you can withdraw at any time. For a Nekko Cloud account, it is providing the service you asked for. Keeping our services secure (for example the website's request logs) is in our legitimate interest. We never sell personal information or share it for cross-context behavioural advertising, and we don't use it for advertising.</p>
+      <p>For website analytics, the app's usage and crash reports (and linking them to your account), the beta and product updates, our legal basis is your consent, which you can withdraw at any time. For a Nekko Cloud account, it is providing the service you asked for. Keeping our services secure (for example the website's request logs) is in our legitimate interest. We never sell personal information or share it for cross-context behavioural advertising, and we don't use it for advertising.</p>
 
       <h2>Who handles it, and where</h2>
       <p>These providers process data on our behalf and only to run these services:</p>
       <ul>
         <li><strong>Vercel</strong> hosts this website and keeps its request logs. Vercel is a US company and serves the site from locations around the world.</li>
-        <li><strong>PostHog</strong>, only after you allow analytics, receives the website events, Core Web Vitals and random session identity described above. It receives but discards your IP address before storage. PostHog Inc. is a US company; we use its US cloud.</li>
+        <li><strong>PostHog</strong>, only after you allow analytics, receives the website events, Core Web Vitals and random session identity described above. It receives but discards your IP address before storage. If you turn on the app's usage and crash reports, it also receives those reports. PostHog Inc. is a US company; we use its US cloud.</li>
         <li><strong>Fly.io</strong> runs the API that receives the form and runs Nekko Cloud, in Virginia, United States (region <code>iad</code>), and the Relay, in Tokyo, Japan (region <code>nrt</code>). A cloud machine runs in the Fly.io region you choose.</li>
         <li><strong>Neon</strong> holds the database, in the United States (AWS <code>us-east-1</code>).</li>
         <li><strong>Resend</strong> sends our emails, so it handles your email address when we write to you. It keeps its records in the United States.</li>
@@ -114,7 +121,7 @@
         <li>If you unsubscribe, we stop emailing you straight away and <strong>delete your details</strong>. We keep only a scrambled (one-way hashed) copy of your email address, so we can make sure we never email it again. To be taken off that list too, email us.</li>
         <li>A confirmed beta sign-up is kept <strong>until the beta ends or you unsubscribe</strong>, whichever comes first, or until you ask us to delete it.</li>
         <li>A Nekko Cloud account is kept until you delete it. <strong>Deleting your account</strong> removes the account, its tokens, its computers and cloud machines, your synced data and your sign-in identity.</li>
-        <li>PostHog analytics events are configured for <strong>84 months</strong>. Your browser keeps the analytics choice until you change it or clear site data.</li>
+        <li>PostHog analytics events, the website's and the app's, are configured for <strong>84 months</strong>. Your browser keeps the analytics choice until you change it or clear site data.</li>
       </ul>
 
       <h2 id="your-rights">Your rights</h2>
