@@ -76,24 +76,33 @@ fn offers_the_builds_the_host_offers() {
 }
 
 /// The pinned stable-diffusion.cpp release (`builds.rs`) and how upstream names
-/// its archives. Update both when updating the pin in `builds.rs`.
-const SD_RELEASE: &str = "master-1141-e637c7b";
-const SD_ARCHIVE_TAG: &str = "master-e637c7b";
+/// its archives: release `master-<n>-<sha>` publishes `sd-master-<sha>-bin-...`.
+/// Read from the pin rather than copied here: the runtime updater bumps the pin
+/// (and the golden file) after checking those assets exist
+/// (`scripts/update-runtime-releases.mjs`), and its PR skips this test, so a
+/// copied tag went stale on every bump and failed the next PR that ran it.
+fn pinned_sd_release() -> (&'static str, String) {
+    let tag = builds::release_pin("diffusion").1;
+    let sha = tag.rsplit('-').next().expect("a master-<n>-<sha> tag");
+    (tag, format!("master-{sha}"))
+}
 
 #[test]
 fn diffusion_release_matches_published_asset_names() {
-    assert_eq!(builds::release_pin("diffusion").1, SD_RELEASE);
-    // The pinned release's real asset list (gh api repos/leejet/stable-diffusion.cpp/releases/tags/<tag>).
+    let (sd_release, sd_archive_tag) = pinned_sd_release();
+    assert!(sd_release.starts_with("master-") && sd_release.matches('-').count() == 2, "{sd_release}");
+    // The asset list as upstream names it (gh api repos/leejet/stable-diffusion.cpp/releases/tags/<tag>;
+    // the same at master-1141 and master-1145).
     let names: Vec<String> = [
         "cudart-sd-bin-win-cu12-x64.zip".to_string(),
-        format!("sd-{SD_ARCHIVE_TAG}-bin-Darwin-macOS-26.7.2-arm64.zip"),
-        format!("sd-{SD_ARCHIVE_TAG}-bin-Linux-Ubuntu-24.04-x86_64-rocm-10.1.0.zip"),
-        format!("sd-{SD_ARCHIVE_TAG}-bin-Linux-Ubuntu-26.04-x86_64-vulkan.zip"),
-        format!("sd-{SD_ARCHIVE_TAG}-bin-Linux-Ubuntu-26.04-x86_64.zip"),
-        format!("sd-{SD_ARCHIVE_TAG}-bin-win-cpu-x64.zip"),
-        format!("sd-{SD_ARCHIVE_TAG}-bin-win-cuda12-x64.zip"),
-        format!("sd-{SD_ARCHIVE_TAG}-bin-win-rocm-10.1.0-x64.zip"),
-        format!("sd-{SD_ARCHIVE_TAG}-bin-win-vulkan-x64.zip"),
+        format!("sd-{sd_archive_tag}-bin-Darwin-macOS-26.7.2-arm64.zip"),
+        format!("sd-{sd_archive_tag}-bin-Linux-Ubuntu-24.04-x86_64-rocm-10.1.0.zip"),
+        format!("sd-{sd_archive_tag}-bin-Linux-Ubuntu-26.04-x86_64-vulkan.zip"),
+        format!("sd-{sd_archive_tag}-bin-Linux-Ubuntu-26.04-x86_64.zip"),
+        format!("sd-{sd_archive_tag}-bin-win-cpu-x64.zip"),
+        format!("sd-{sd_archive_tag}-bin-win-cuda12-x64.zip"),
+        format!("sd-{sd_archive_tag}-bin-win-rocm-10.1.0-x64.zip"),
+        format!("sd-{sd_archive_tag}-bin-win-vulkan-x64.zip"),
     ]
     .into();
     let g = golden();
@@ -107,7 +116,7 @@ fn diffusion_release_matches_published_asset_names() {
         let expected = c["asset"]
             .as_str()
             .unwrap()
-            .replace(SD_RELEASE, SD_ARCHIVE_TAG)
+            .replace(sd_release, &sd_archive_tag)
             .replace("Ubuntu-24.04-x86_64.zip", "Ubuntu-26.04-x86_64.zip")
             .replace("Ubuntu-24.04-x86_64-vulkan", "Ubuntu-26.04-x86_64-vulkan")
             .replace("rocm-6.4", "rocm-10.1.0")
