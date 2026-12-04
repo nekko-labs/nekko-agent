@@ -86,6 +86,7 @@ import {
   phoneEngineView,
   phoneGpuView,
   phoneSystemView,
+  phoneSuggestionsView,
   phoneLimitsKey,
   phoneLimitsView,
   phoneMachineView,
@@ -156,6 +157,7 @@ export const PHONE_CHANNELS = [
   'chat:queue',
   'chat:send',
   'chat:steer',
+  'chat:suggest',
   'context:preview',
   'device:signOut',
   'engine:models',
@@ -390,6 +392,8 @@ export const PHONE_CHAT_READ_CHANNELS: readonly string[] = [
   'audit:read',
   'changes:list',
   'chat:pending',
+  // The model's likely next message and follow-up choices, for the composer's placeholder (#4027).
+  'chat:suggest',
   'engine:models',
   // Each organization's computers that run CI runners, and their runners' state (decision 0064).
   'fleet:runners',
@@ -1262,6 +1266,7 @@ export function screenPhoneCall(
       if (typeof args[0] !== 'string' || args[0] === '') throw new PhoneAccessError('value-invalid', 'provider id');
       return {};
     case 'context:preview':
+    case 'chat:suggest':
       if (typeof args[0] !== 'string' || args[0] === '') throw new PhoneAccessError('value-invalid', 'chat id');
       return {};
     case 'settings:update':
@@ -1497,6 +1502,8 @@ export function redactPhoneResult(channel: string, result: unknown): unknown {
     }
     case 'context:preview':
       return phoneContextView(result);
+    case 'chat:suggest':
+      return phoneSuggestionsView(result);
     case 'model:unload':
       return isObj(result) ? pick(result, ['message', 'ok']) : null;
     case 'terminals:list':
@@ -1717,6 +1724,7 @@ export async function callFromPhone(
   if (channel === 'activity:state') callArgs = [];
   // A chat's own context only: the phone never attaches a path.
   if (channel === 'context:preview') callArgs = [args[0], []];
+  if (channel === 'chat:suggest') callArgs = [args[0]];
   if (channel === 'model:unload') callArgs = [args[0], args[1]];
   if (channel === 'session:fork') callArgs = args[1] == null ? [args[0]] : [args[0], args[1]];
   if (channel === 'chat:editQueued') callArgs = [args[0], args[1], pick(args[2], PHONE_QUEUE_EDIT_KEYS)];

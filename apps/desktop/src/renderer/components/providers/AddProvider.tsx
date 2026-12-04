@@ -8,7 +8,6 @@ import { KEY_SOURCES, OPENCLAW_GATEWAY, SETUP_LINES, providerSetupDefaults, setu
 import { OpenClawGatewayNotice, chatEndpointOff } from './OpenClawGatewayNotice.js';
 import { AppConfigDialog } from '../appconfig/AppConfigDialog.js';
 import { CheckIcon } from '../../icons.js';
-import { QuietTabs } from '../primitives/Quiet.js';
 import { KeyFlow, type KeyCheck } from './KeyFlow.js';
 import { ProviderMark } from './ProviderMark.js';
 import { CLAUDE_API_KINDS, ClaudeSetup, isClaudeKind, type ClaudeChoice, type ClaudeConnected } from '../claude/ClaudeSetup.js';
@@ -184,10 +183,14 @@ export function AddProvider({
   const [workspaceId, setWorkspaceId] = useState('');
   const oauthProvider = apiKeyOnly ? undefined : SUBSCRIPTION_KINDS[kind];
 
-  // Claude is one choice: Subscription (Claude Code) or API, whose form opens
-  // from the API column's Connect button. The wizard's API-key-only Claude
-  // card keeps the plain form.
-  const claude = isClaudeKind(kind) && kind !== 'vertex' && !apiKeyOnly;
+  // Claude is one choice, set up as a wizard: Subscription (Claude Code) or
+  // API, whose fields show on the wizard's key step. The onboarding wizard's
+  // API-key-only Claude card keeps the plain form.
+  // Keyed to the card, not the kind: Vertex has a card of its own with the
+  // plain form, and is also one of the wizard's API sources.
+  const claudeCardFor = (k: ProviderSetupKind) => k !== 'vertex' && isClaudeKind(providerSetupDefaults(k).kind);
+  const [claudeCard, setClaudeCard] = useState(() => claudeCardFor(choice));
+  const claude = claudeCard && !apiKeyOnly;
   const [claudeApiOpen, setClaudeApiOpen] = useState(false);
   const [claudeConnected, setClaudeConnected] = useState<ClaudeConnected | null>(null);
   const chooseClaude = (c: ClaudeChoice) => {
@@ -213,6 +216,7 @@ export function AddProvider({
     setResult(null);
     setClaudeApiOpen(false);
     setClaudeConnected(null);
+    setClaudeCard(claudeCardFor(k));
     setChoice(k);
     setBaseUrl(providerSetupDefaults(k).baseUrl);
     setLabel(providerSetupDefaults(k).label);
@@ -339,43 +343,7 @@ export function AddProvider({
   const title = kind === 'anthropic' && choice === 'anthropic' ? 'Claude API' : defaults.label;
   const plainKeyField = (defaults.needsKey || optionalKey) && !keySource && !signInFirst;
 
-  return (
-    <div className={bare ? 'min-w-0' : 'provider-setup-form min-w-0'}>
-      <div className="flex min-w-0 flex-col gap-5">
-        {!fixedKind && (
-          <ProviderChoices value={claude ? 'anthropic' : choice} onPick={pick} scope={scope} withAgents />
-        )}
-        {!claude && !bare && (
-          <div className="provider-setup-heading">
-            <ProviderMark kind={choice} tile />
-            <div className="min-w-0">
-              <h2 className="text-base font-semibold">{title}</h2>
-              {line && <p className="text-xs text-ink-faint">{line}</p>}
-            </div>
-          </div>
-        )}
-        {claude && (
-          <ClaudeSetup
-            initialChoice={kind === 'claude-code' ? 'subscription' : CLAUDE_API_KINDS.includes(kind) && kind !== 'anthropic' ? 'api' : undefined}
-            apiOpen={claudeApiOpen}
-            connected={claudeConnected}
-            onChoice={chooseClaude}
-            onConnectApi={() => { setClaudeConnected(null); setClaudeApiOpen(true); }}
-            onConnected={setClaudeConnected}
-            onDone={onDone}
-          />
-        )}
-        {claude && showFields && (
-          <QuietTabs
-            role="radiogroup"
-            label="Where your Claude API account is"
-            className="claude-api-kinds"
-            value={kind}
-            onChange={(k) => pickFields(k)}
-            items={CLAUDE_API_KINDS.map((k) => ({ value: k, label: API_SOURCE[k] ?? k }))}
-          />
-        )}
-        {showFields && <>
+  const fields = <>
         {/* The heading already says what the sign-in is for; the button and its consent note are all that is left to say. */}
         {oauthProvider && !useApiKey && (
           <div className="min-w-0">
@@ -463,8 +431,9 @@ export function AddProvider({
             </label>
           </div>
         </details>
-        </>}
-      </div>
+  </>;
+
+  const actions = <>
       {/* Sign-ins and the key flow finish by themselves; only the plain forms
           (Vertex, Bedrock, Foundry, an OpenAI-compatible server, local
           servers) need Test and Connect. */}
@@ -493,6 +462,41 @@ export function AddProvider({
           </div>
         </div>
       ) : null}
+  </>;
+
+  const claudeWizard = claude && (
+    <ClaudeSetup
+      initialChoice={kind === 'claude-code' ? 'subscription' : CLAUDE_API_KINDS.includes(kind) && kind !== 'anthropic' ? 'api' : undefined}
+      apiKind={kind}
+      connected={claudeConnected}
+      apiFields={showFields && <div className="flex min-w-0 flex-col gap-5">{fields}{actions}</div>}
+      onChoice={chooseClaude}
+      onApiSource={(k) => { setResult(null); pickFields(k); }}
+      onConnectApi={() => { setClaudeConnected(null); setClaudeApiOpen(true); }}
+      onBackFromApi={() => { setClaudeApiOpen(false); setResult(null); setKeyCheck({ state: 'idle' }); }}
+      onConnected={setClaudeConnected}
+      onDone={onDone}
+    />
+  );
+
+  return (
+    <div className={bare ? 'min-w-0' : 'provider-setup-form min-w-0'}>
+      <div className="flex min-w-0 flex-col gap-5">
+        {!fixedKind && (
+          <ProviderChoices value={claude ? 'anthropic' : choice} onPick={pick} scope={scope} withAgents />
+        )}
+        {!claude && !bare && (
+          <div className="provider-setup-heading">
+            <ProviderMark kind={choice} tile />
+            <div className="min-w-0">
+              <h2 className="text-base font-semibold">{title}</h2>
+              {line && <p className="text-xs text-ink-faint">{line}</p>}
+            </div>
+          </div>
+        )}
+        {claude ? claudeWizard : showFields && fields}
+      </div>
+      {!claude && actions}
       {clawDialog && (
         <AppConfigDialog
           app="openclaw"

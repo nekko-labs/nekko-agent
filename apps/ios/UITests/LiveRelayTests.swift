@@ -101,21 +101,23 @@ final class LiveRelayTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Hello from your computer."].waitForExistence(timeout: computerWait), "the reply streamed in")
         attach(app, "\(theme)-4-reply")
 
-        // + sits inside the message box and offers another agent or a terminal, as on the desktop.
-        // A Menu's label has no hit point for XCTest (the tap failed scrolling it into view,
-        // run 40562362238), so tap its centre, as the chats view menu.
+        // + sits inside the message box and starts with the desktop's create rows (Agent, Photo,
+        // Video, Terminal, #4030). A Menu's label has no hit point for XCTest (the tap failed
+        // scrolling it into view, run 40562362238), so tap its centre, as the chats view menu.
         let plus = app.buttons["composer.add"]
         XCTAssertTrue(waitForFrame(plus, in: app, 10), "the + button never got a frame")
-        let newAgent = app.buttons["New agent"]
+        let newAgent = app.buttons["composer.newAgent"]
         for _ in 0..<3 where !newAgent.exists {
             plus.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             _ = newAgent.waitForExistence(timeout: 5)
         }
         XCTAssertTrue(newAgent.exists, "the + menu opens")
-        XCTAssertTrue(app.buttons["Terminal"].exists, "the + menu offers a terminal")
+        XCTAssertTrue(app.buttons["composer.newPhoto"].exists, "the + menu offers a photo chat")
+        XCTAssertTrue(app.buttons["composer.newVideo"].exists, "the + menu offers a video chat")
+        XCTAssertTrue(app.buttons["composer.terminal"].exists, "the + menu offers a terminal")
         attach(app, "\(theme)-4b-plus-menu")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
-        XCTAssertTrue(waitGone(app.buttons["New agent"], busyWait), "the + menu closes")
+        XCTAssertTrue(waitGone(app.buttons["composer.newAgent"], busyWait), "the + menu closes")
 
         let message = app.input("chat.message")
         XCTAssertTrue(message.waitForExistence(timeout: 10))
@@ -385,12 +387,18 @@ final class LiveRelayTests: XCTestCase {
         // A user bubble reads as one element, "You: …".
         let sent = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "You: written while offline"))
         XCTAssertTrue(sent.firstMatch.waitForExistence(timeout: computerWait))
+        // The transcript's replies only, the ones above the message box: after a reply the empty box's
+        // placeholder is the suggested next message (#4027), and the fake model suggests the same words.
         let replies = app.staticTexts.matching(NSPredicate(format: "label == %@", "Hello from your computer."))
-        let answered = expectation(for: NSPredicate(format: "count == 2"), evaluatedWith: replies)
-        wait(for: [answered], timeout: computerWait)
+        func transcriptReplies() -> Int {
+            let top = message.frame.minY
+            return replies.allElementsBoundByIndex.filter { $0.exists && $0.frame.midY < top }.count
+        }
+        let deadline = Date().addingTimeInterval(computerWait)
+        while transcriptReplies() < 2 && Date() < deadline { sleep(1) }
         sleep(2)
         XCTAssertEqual(sent.count, 1, "delivered exactly once")
-        XCTAssertEqual(replies.count, 2, "answered once")
+        XCTAssertEqual(transcriptReplies(), 2, "answered once")
         attach(app, "offline-2-delivered")
 
         // Read offline and instant paint (OF-5, OF-6, on by default): the relay
@@ -782,60 +790,6 @@ final class LiveRelayTests: XCTestCase {
         XCTAssertTrue(folded.waitForExistence(timeout: 10), "the header folds it again")
     }
 
-    func testFollowUpInASubagent() throws {
-        guard let raw = ProcessInfo.processInfo.environment["NEKKO_ITEST_LINK"], let link = URL(string: raw) else {
-            throw XCTSkip("set NEKKO_ITEST_LINK (apps/ios/scripts/itest-stack.sh)")
-        }
-        let app = XCUIApplication()
-        app.launchArguments = ["-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-theme", "light", "-uiTestReset", "YES"]
-        app.launch()
-        allowSystemAlerts()
-        let start = app.buttons["welcome.tailscale"]
-        XCTAssertTrue(start.waitForExistence(timeout: 10))
-        openWelcomePairing(app, choice: start)
-        let field = app.input("nekko-agent-pair:?relay=…")
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
-        field.tap()
-        field.typeText(link.absoluteString)
-        app.buttons["Pair"].firstMatch.tap()
-        tapSystemAlertIfShown()
-        passCelebration(app)
-        XCTAssertTrue(waitOnline(app, 30), "connected to the computer")
-
-        app.navigationBars.buttons["New chat"].tap()
-        let prompt = app.input("What should your computer do?")
-        XCTAssertTrue(prompt.waitForExistence(timeout: 5))
-        prompt.tap()
-        prompt.typeText("Say hello")
-        app.buttons["Start"].tap()
-        XCTAssertTrue(app.staticTexts["Hello from your computer."].firstMatch.waitForExistence(timeout: computerWait), "the first reply")
-
-        let inSubagent = app.buttons["composer.inSubagent"]
-        let box = app.input("Message")
-        XCTAssertTrue(box.waitForExistence(timeout: busyWait))
-        XCTAssertFalse(inSubagent.exists, "nothing to place in an empty box")
-        box.tap()
-        box.typeText("/review")
-        XCTAssertFalse(inSubagent.exists, "a slash command is not work to place")
-        box.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 7))
-        box.typeText("Fix the tests")
-        settle()
-        attach(app, "subagent-1-typed")
-        XCTAssertTrue(inSubagent.waitForExistence(timeout: 5), "a typed follow-up can go to a subagent")
-        XCTAssertTrue(app.buttons["composer.doItHere"].exists)
-        XCTAssertTrue(app.staticTexts["Here uses more context"].exists)
-        auditAccessibility(app, "subagent-typed")
-
-        inSubagent.tap()
-        // A plain message, shown as sent, and the box is empty again.
-        let sent = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Do this in a subagent, then report back:")).firstMatch
-        XCTAssertTrue(sent.waitForExistence(timeout: computerWait), "the message says what was asked")
-        XCTAssertTrue(sent.label.hasSuffix("Fix the tests"), sent.label)
-        XCTAssertTrue(waitGone(inSubagent, busyWait))
-        settle()
-        attach(app, "subagent-2-sent")
-    }
-
     func testPairFromADeepLink() throws {
         guard let raw = ProcessInfo.processInfo.environment["NEKKO_ITEST_LINK"], let link = URL(string: raw) else {
             throw XCTSkip("set NEKKO_ITEST_LINK (apps/ios/scripts/itest-stack.sh)")
@@ -1187,7 +1141,7 @@ final class LiveRelayTests: XCTestCase {
         guard done.waitForExistence(timeout: 5) else { return }
         if let name { attach(app, name) }
         // It also closes by itself 3.4 s after it plays (without VoiceOver), so a tap
-        // can find Let's go already gone (seen in testFollowUpInASubagent). Let it
+        // can find Let's go already gone (seen in the live relay pairing tests). Let it
         // close; tap only if it is still up after that. On a loaded runner the 3.4 s
         // timer fired between a 6 s wait giving up and the tap resolving the button
         // ("No matches found for pairSuccess.done", run 45404241625), so wait longer

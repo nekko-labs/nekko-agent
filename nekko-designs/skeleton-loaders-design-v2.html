@@ -1,0 +1,98 @@
+<!doctype html><html lang="en" data-theme="dark"><meta charset="utf-8"><title>Skeleton loaders v2: hairline and typing in</title>
+<style>
+html[data-theme=dark]{--paper:#0b0c14;--surface:#14151f;--s2:#1d1f2c;--ink:#eaeaf4;--soft:#9290a3;--line:#2c2e3e;--accent:#c084b5}
+html[data-theme=light]{--paper:#fbfbfd;--surface:#fff;--s2:#eaeaf1;--ink:#17171d;--soft:#6b6a78;--line:#dcdce6;--accent:#5a2352}
+@property --p{syntax:'<length>';inherits:true;initial-value:0px}
+*{box-sizing:border-box}
+body{margin:0;padding:32px 40px 60px;background:var(--paper);color:var(--ink);font:13px/1.45 system-ui,-apple-system,sans-serif}
+header{display:flex;align-items:baseline;gap:20px;margin-bottom:28px}
+h1{font-size:18px;margin:0;font-weight:600}
+header p{margin:0;color:var(--soft)}
+header nav{margin-left:auto;display:flex;gap:8px}
+button{font:12px system-ui;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer}
+h2{font-size:12px;font-weight:600;color:var(--soft);text-transform:uppercase;letter-spacing:.06em;margin:8px 0 16px}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:36px 28px;margin-bottom:40px}
+figure{margin:0}
+figcaption{margin-bottom:10px;min-height:58px}
+figcaption b{display:block;font-size:14px;font-weight:600}
+figcaption span{color:var(--soft);font-size:12px}
+figure.ref figcaption b::after{content:"from v1";margin-left:8px;font-size:10px;font-weight:500;color:var(--soft);border:1px solid var(--line);border-radius:6px;padding:1px 6px;vertical-align:2px}
+.pane{position:relative;height:330px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:20px 18px;display:flex;flex-direction:column;gap:14px;overflow:hidden}
+.ex{display:flex;flex-direction:column;gap:8px}
+.q{align-self:flex-end;height:28px;border-radius:14px}
+.l{height:12px;border-radius:6px}
+.rows{margin-top:auto;border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:12px}
+.row{display:flex;gap:10px;align-items:center}
+.g{width:14px;height:14px;border-radius:4px;flex:none}
+.t{height:12px;border-radius:6px}
+.sk{position:relative;display:block;background:var(--s2)}
+
+/* Hairline: draw only a 1px ring, whatever the background is */
+.hl .sk{padding:1px;background:var(--line);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
+
+/* Light running left to right (v1 option 8) */
+.h .sk{background:linear-gradient(90deg,var(--line) 38%,var(--accent) 50%,var(--line) 62%) 0 0/300% 100%;animation:lsweep 2.6s linear infinite}
+@keyframes lsweep{from{background-position:100% 0}to{background-position:0 0}}
+
+/* Light running top to bottom: one band in pane coordinates (--p), each bar offsets by its own top (--y) */
+.v .pane{animation:vp var(--vdur,2.6s) linear infinite}
+@keyframes vp{from{--p:-60px}to{--p:390px}}
+.v .sk{background:linear-gradient(180deg,var(--line) calc(var(--p) - var(--y) - var(--band,40px)),var(--accent) calc(var(--p) - var(--y)),var(--line) calc(var(--p) - var(--y) + var(--band,40px)))}
+.v-wide{--band:90px;--vdur:3.4s}
+.v-soft .sk{background:linear-gradient(180deg,var(--line) calc(var(--p) - var(--y) - 60px),color-mix(in oklab,var(--accent) 55%,var(--line)) calc(var(--p) - var(--y)),var(--line) calc(var(--p) - var(--y) + 60px))}
+.v-soft .pane::before{content:"";position:absolute;left:0;right:0;height:80px;top:calc(var(--p) - 40px);background:linear-gradient(180deg,transparent,color-mix(in oklab,var(--accent) 7%,transparent),transparent);pointer-events:none}
+
+/* Each outline lights in turn, top to bottom */
+.vstep .sk{animation:lightup 2.2s ease-in-out infinite;animation-delay:calc(var(--i)*120ms)}
+@keyframes lightup{0%,30%,100%{background:var(--line)}12%{background:var(--accent)}}
+
+/* Typing in: lines draw left to right, staggered, hold, then clear (v1 option 7) */
+.ty .sk{animation:type var(--tdur,3.2s) cubic-bezier(.22,1,.36,1) infinite;animation-delay:calc(var(--i)*var(--tstep,120ms))}
+@keyframes type{0%{clip-path:inset(0 100% 0 0)}35%,80%{clip-path:inset(0 0 0 0);opacity:1}100%{clip-path:inset(0 0 0 0);opacity:0}}
+/* One line at a time, like a reply actually streaming */
+.seq{--tdur:5.2s;--tstep:260ms}
+.seq .sk{animation-name:typeseq;animation-timing-function:linear}
+@keyframes typeseq{0%{clip-path:inset(0 100% 0 0)}8%,85%{clip-path:inset(0 0 0 0);opacity:1}100%{clip-path:inset(0 0 0 0);opacity:0}}
+/* Typing in with the outline drawing instead of a fill, and the light running down while it types */
+.ty.v .sk{animation:type 3.4s cubic-bezier(.22,1,.36,1) infinite;animation-delay:calc(var(--i)*120ms)}
+.ty.vstep .sk{animation:type 3.2s cubic-bezier(.22,1,.36,1) infinite,lightup 3.2s ease-in-out infinite;animation-delay:calc(var(--i)*120ms)}
+
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important}}
+</style>
+<header><h1>Skeleton loaders v2</h1><p>Hairline with the light running down, and typing in. Each frame is live.</p>
+<nav><button id="theme">Light theme</button><button id="replay">Replay</button></nav></header>
+
+<h2>Hairline, vertical</h2>
+<main>
+<figure class="ref hl h"><figcaption><b>8 · Hairline</b><span>The light runs left to right along every outline.</span></figcaption></figure>
+<figure class="hl v"><figcaption><b>8a · Hairline, light running down</b><span>One narrow band moves top to bottom through the whole pane, so it reads in the same order as the chat.</span></figcaption></figure>
+<figure class="hl v v-wide"><figcaption><b>8b · Wide, slower band</b><span>A broader, slower band down the pane. Softer, more like a tide than a scan.</span></figcaption></figure>
+<figure class="hl v v-soft"><figcaption><b>8c · Band with a faint wash</b><span>Same descent, with a very faint accent wash crossing the pane as well, so the gaps between outlines carry it too.</span></figcaption></figure>
+<figure class="hl vstep"><figcaption><b>8d · Each outline in turn</b><span>Outlines light one after another, top to bottom, instead of a continuous band.</span></figcaption></figure>
+</main>
+
+<h2>Typing in</h2>
+<main>
+<figure class="ref ty"><figcaption><b>7 · Typing in</b><span>Filled lines draw left to right, overlapping, then hold and clear.</span></figcaption></figure>
+<figure class="ty seq"><figcaption><b>7a · One line at a time</b><span>Each line finishes before the next starts, at an even pace, like a reply actually streaming.</span></figcaption></figure>
+</main>
+
+<h2>Both</h2>
+<main>
+<figure class="hl ty"><figcaption><b>7 + 8 · Typing in, as outlines</b><span>The outlines themselves type in, staggered. Lighter than filled bars.</span></figcaption></figure>
+<figure class="hl ty v"><figcaption><b>7 + 8a · Outlines type in, light runs down</b><span>The outlines draw in while the band descends through them.</span></figcaption></figure>
+<figure class="hl ty vstep"><figcaption><b>7 + 8d · Each line lights as it types</b><span>Every outline flashes accent as it starts drawing, then settles to the hairline.</span></figcaption></figure>
+</main>
+<script>
+const LW=['88%','76%','52%','82%','64%','71%'],RW=['62%','48%','74%'];
+const pane=()=>{let i=0;const sk=(c,w)=>`<span class="sk ${c}" style="--i:${i++};${w?`width:${w}`:''}"></span>`;
+  let h='<div class="pane">';
+  for(let e=0;e<2;e++){h+=`<div class="ex">${sk('q',e?'34%':'46%')}`;for(let j=0;j<3;j++)h+=sk('l',LW[e*3+j]);h+='</div>';}
+  h+='<div class="rows">';for(let r=0;r<3;r++)h+=`<div class="row">${sk('g')}${sk('t',RW[r])}</div>`;
+  return h+'</div></div>';};
+document.querySelectorAll('figure').forEach(f=>f.insertAdjacentHTML('beforeend',pane()));
+// Each bar's top inside its pane, so the vertical band lines up across bars.
+document.querySelectorAll('.pane').forEach(p=>{const top=p.getBoundingClientRect().top;p.querySelectorAll('.sk').forEach(s=>s.style.setProperty('--y',(s.getBoundingClientRect().top-top)+'px'));});
+document.getElementById('theme').onclick=e=>{const d=document.documentElement,l=d.dataset.theme==='dark';d.dataset.theme=l?'light':'dark';e.target.textContent=l?'Dark theme':'Light theme';};
+document.getElementById('replay').onclick=()=>document.querySelectorAll('.sk,.pane').forEach(el=>el.getAnimations().forEach(a=>{a.cancel();a.play();}));
+</script></html>

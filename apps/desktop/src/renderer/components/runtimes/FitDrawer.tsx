@@ -10,7 +10,7 @@ import {
 import { FitBar } from './FitBar.js';
 import { AdvancedControls } from './AdvancedControls.js';
 import { formatTokens, verdictColor, verdictLabel, verdictNotes, verdictSentence } from './verdict.js';
-import { PixelSkeleton } from '../PixelSkeleton.js';
+import { HairlineSkeleton } from '../HairlineSkeleton.js';
 
 /**
  * One model's fit, with the simple control on top and the expert ones behind a
@@ -130,7 +130,7 @@ export function FitDrawer({
         />
       </div>
 
-      {plan ? <FitBar plan={plan} /> : <PixelSkeleton className="mt-2 h-6 rounded-md" label="Working out what this needs" />}
+      {plan ? <FitBar plan={plan} /> : <HairlineSkeleton className="mt-2 h-6 rounded-md" label="Working out what this needs" />}
 
       <p className="mt-2 text-xs" style={{ opacity: planning ? 0.6 : 1 }}>
         {plan ? verdictSentence(plan) : 'Working out what this needs…'}
