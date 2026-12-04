@@ -157,6 +157,13 @@ impl Library {
         self.run(move |cfg| lib::save_preset(&cfg, &id, &preset)).await
     }
 
+    /// Save the engine-probe verdict for a model (`library.saveEngineReads`).
+    /// Pass `None` to clear a stale verdict.
+    pub async fn save_engine_reads(self: &Arc<Self>, id: &str, reads: Option<Value>) -> Result<(), String> {
+        let id = id.to_string();
+        self.run(move |cfg| lib::save_engine_reads(&cfg, &id, reads.as_ref())).await
+    }
+
     /// Where downloads land (`modelsDir`).
     pub fn models_dir(&self) -> String {
         self.config().models_dir
@@ -172,6 +179,12 @@ impl Library {
     /// daemon's own record of what it runs says what is loaded.
     pub fn set_installs(&self, installs: Arc<crate::installs::Installs>) {
         let _ = self.installs.set(installs);
+    }
+
+    /// The runtime installers, if set. Used to queue an engine update from the
+    /// probe path after a failed vocab check.
+    pub fn get_installs(&self) -> Option<Arc<crate::installs::Installs>> {
+        self.installs.get().cloned()
     }
 
     /// The third value is the llama.cpp install report (`binPath`, `source`, `version`),

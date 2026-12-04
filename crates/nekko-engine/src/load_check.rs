@@ -114,6 +114,7 @@ pub fn load_check(model: &Value, engine: &EngineInUse) -> Option<LoadCheck> {
     let mut found = Vec::new();
     found.extend(weight_format(model, &name, engine));
     found.extend(engine_age(model, &name, engine));
+    found.extend(engine_reads_check(model, engine));
     let blocked = found.iter().position(LoadCheck::blocked);
     match blocked {
         Some(i) => Some(found.swap_remove(i)),
@@ -213,4 +214,59 @@ fn engine_age(model: &Value, name: &str, engine: &EngineInUse) -> Option<LoadChe
             ),
         }),
     }
+}
+
+/// Rule 3: the probe verdict from `llama-tokenize` says the engine cannot read
+/// this model's vocab. Only applies to a managed engine and only when the
+/// stored verdict was taken with the same version that is running now;
+/// a verdict from a different version is ignored (re-probe after the update
+/// will clear it).
+///
+/// The blocked reason names the fix:
+/// * Engine older than the pin → "Update the engine."
+/// * Engine at or past the pin → "needs a newer llama.cpp than Nekko Agent ships."
+fn engine_reads_check(model: &Value, engine: &EngineInUse) -> Option<LoadCheck> {
+    use crate::builds;
+
+    // Only the managed engine is blocked; external engines get the last word.
+    if engine.source != Source::Managed {
+        return None;
+    }
+    let engine_version = engine.version.as_deref()?;
+    let reads = model.get("engineReads")?.as_object()?;
+    let verdict_version = reads.get("version")?.as_str()?;
+    // Verdict is for a different engine version: ignore it.
+    if verdict_version != engine_version {
+        return None;
+    }
+    // ok == true: the engine can read it.
+    if reads.get("ok").and_then(Value::as_bool).unwrap_or(true) {
+        return None;
+    }
+    let probe_reason = reads.get("reason").and_then(Value::as_str).unwrap_or_default();
+    let (_, pin_tag) = builds::release_pin("llama");
+
+    // What to do depends on whether the installed engine is behind the pin.
+    let fix = if builds::outdated_llama("llama", engine_version).is_some() {
+        // An update to the pinned build should fix this.
+        format!("Update the engine to {pin_tag} on the Model server card.")
+    } else {
+        // Already at or past the pin: the pin itself does not support this model.
+        // The user can try the newest available release (a one-click install offered
+        // in the downloads panel by the caller — PR3).
+        format!(
+            "This model needs a newer llama.cpp than Nekko Agent ships ({pin_tag}). \
+             Install the latest release from the Model server card."
+        )
+    };
+
+    let reason = if probe_reason.is_empty() {
+        format!("This model's tokenizer is not supported by this engine build. {fix}")
+    } else {
+        // Append the fix sentence after the probe's explanation.
+        let base = probe_reason.trim_end_matches('.');
+        format!("{base}. {fix}")
+    };
+
+    Some(LoadCheck { level: Level::Blocked, cause: Cause::EngineAge, reason })
 }
