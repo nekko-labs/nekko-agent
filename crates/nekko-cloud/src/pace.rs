@@ -83,10 +83,22 @@ impl WakeWatch {
 pub struct FullRead {
     last: Option<(String, Instant)>,
     wanted: bool,
+    /// Tests move the clock forward rather than backdate a read: on Windows an
+    /// `Instant` counts from boot, so a fresh CI machine has no "11 minutes ago".
+    #[cfg(test)]
+    ahead: Duration,
 }
 
 impl FullRead {
+    /// Tests: let `by` pass for the age check.
+    #[cfg(test)]
+    pub fn advance(&mut self, by: Duration) {
+        self.ahead += by;
+    }
+
     pub fn done(&mut self, token: &str, now: Instant) {
+        #[cfg(test)]
+        let now = now + self.ahead;
         self.last = Some((token.to_string(), now));
         self.wanted = false;
     }
@@ -98,6 +110,8 @@ impl FullRead {
 
     /// A full read is due: never done under this token, asked for, or `FULL_EVERY` old.
     pub fn due(&self, token: &str, now: Instant) -> bool {
+        #[cfg(test)]
+        let now = now + self.ahead;
         self.wanted
             || self.last.as_ref().is_none_or(|(t, at)| t != token || now.saturating_duration_since(*at) >= FULL_EVERY)
     }

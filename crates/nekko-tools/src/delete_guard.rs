@@ -861,7 +861,10 @@ mod tests {
         assert_eq!(act(&format!("rm -rf {}/target", sh(&done)), Dialect::Posix), Action::Allow);
         assert_eq!(act(&format!("rm -rf {}", sh(&claude)), Dialect::Posix), Action::Allow);
         assert_eq!(act(&format!("Remove-Item -Recurse -Force '{done}'"), Dialect::PowerShell), Action::Allow);
-        assert_eq!(act(&format!("rmdir /s /q \"{done}\""), Dialect::Cmd), Action::Allow);
+        // cmd.exe reads a leading `/` as a switch, and only runs on Windows, where paths never start with one.
+        if cfg!(windows) {
+            assert_eq!(act(&format!("rmdir /s /q \"{done}\""), Dialect::Cmd), Action::Allow);
+        }
 
         for cmd in [
             format!("rm -rf {}", sh(&live)),

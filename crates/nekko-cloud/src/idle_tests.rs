@@ -219,9 +219,8 @@ async fn the_full_read_happens_again_after_ten_minutes() {
     cloud.sync_quick().await.unwrap();
     cloud.sync_quick().await.unwrap();
     assert_eq!(calls.reads(), (1, 1, 2));
-    // Pretend the last full read was 11 minutes ago.
-    let old = Instant::now().checked_sub(Duration::from_secs(11 * 60)).expect("the clock has run 11 minutes");
-    lock(&cloud.full_read).done("nk_test", old);
+    // Let 11 minutes pass since the last full read.
+    lock(&cloud.full_read).advance(Duration::from_secs(11 * 60));
     cloud.sync_quick().await.unwrap();
     assert_eq!(calls.reads(), (2, 2, 3));
     cloud.sync_quick().await.unwrap();
