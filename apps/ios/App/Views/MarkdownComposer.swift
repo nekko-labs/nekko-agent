@@ -19,6 +19,9 @@ struct MarkdownComposerField: View {
     var onPasteImages: () -> Void = {}
     /// Draws its own card; false when it sits in a box that holds its buttons too (the chat's composer).
     var boxed = true
+    /// Privacy Shield's marks (decision 0141): each value is tinted where it stands, and
+    /// listed under the box with the placeholder the model reads instead.
+    var privacyMarks: [PrivacyMark] = []
     /// The ghost suggestion's "use it" (the placeholder is the suggestion): fills the box with it.
     var useSuggestion: (() -> Void)?
     @State private var editor = MarkdownEditorState()
@@ -59,7 +62,7 @@ struct MarkdownComposerField: View {
                         .padding(.trailing, useSuggestion == nil ? 0 : 44)
                 }
                 MarkdownEditor(text: $text, focused: $focused, editor: editor, placeholder: placeholder,
-                               identifier: identifier, onPasteImages: onPasteImages)
+                               identifier: identifier, onPasteImages: onPasteImages, privacyMarks: privacyMarks)
             }
             .overlay(alignment: .trailing) {
                 if text.isEmpty, let useSuggestion {
@@ -72,6 +75,8 @@ struct MarkdownComposerField: View {
                     .accessibilityIdentifier("composer.useSuggestion")
                 }
             }
+            let shown = PrivacyPreview.ranges(in: text, marks: privacyMarks)
+            if !shown.isEmpty { PrivacyMarksLine(marks: shown.map(\.mark)) }
         }
         .padding(.horizontal, boxed ? 12 : 0).padding(.vertical, boxed ? 8 : 0)
         .background(boxed ? palette.surface : .clear, in: RoundedRectangle(cornerRadius: 20))
@@ -287,6 +292,29 @@ final class ComposerKeyboardBarView: UIView {
     }
 }
 
+/// Under the draft: each value Privacy Shield will replace, and what the model reads instead.
+struct PrivacyMarksLine: View {
+    let marks: [PrivacyMark]
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        let unique = marks.reduce(into: [PrivacyMark]()) { if !$0.contains($1) { $0.append($1) } }
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: "checkmark.shield").font(.caption2).foregroundStyle(palette.info)
+            (unique.prefix(3).enumerated().reduce(Text("")) { line, item in
+                line + Text(item.offset == 0 ? "" : "  ·  ")
+                    + Text(item.element.value).foregroundStyle(palette.ink)
+                    + Text(" → ").foregroundStyle(palette.inkFaint)
+                    + Text(item.element.token).font(.caption2.monospaced()).foregroundStyle(palette.info)
+            } + Text(unique.count > 3 ? "  +\(unique.count - 3)" : "").foregroundStyle(palette.inkSoft))
+                .font(.caption2).lineLimit(2)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(String(localized: "Privacy Shield replaces \(unique.map(\.value).joined(separator: ", ")) before the model reads it"))
+        .accessibilityIdentifier("composer.privacyMarks")
+    }
+}
+
 // MARK: - The text view
 
 struct MarkdownEditor: UIViewRepresentable {
@@ -297,6 +325,7 @@ struct MarkdownEditor: UIViewRepresentable {
     var identifier: String
     var maxLines: CGFloat = 6
     var onPasteImages: () -> Void
+    var privacyMarks: [PrivacyMark] = []
     @Environment(\.palette) private var palette
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -355,7 +384,9 @@ struct MarkdownEditor: UIViewRepresentable {
             context.coordinator.restyle(tv)
         }
         let recolored = context.coordinator.colors(palette)
-        if recolored { context.coordinator.restyle(tv) }
+        let remarked = context.coordinator.marks != privacyMarks
+        context.coordinator.marks = privacyMarks
+        if recolored || remarked { context.coordinator.restyle(tv) }
         if let bar = tv.inputAccessoryView as? ComposerKeyboardBarView, recolored || bar.host.rootView.editor !== editor {
             bar.update(ComposerKeyboardBar(editor: editor, palette: palette))
         }
@@ -379,7 +410,9 @@ struct MarkdownEditor: UIViewRepresentable {
     final class Coordinator: NSObject, UITextViewDelegate {
         var parent: MarkdownEditor
         /// The palette's colours, taken while SwiftUI updates the view (the environment isn't readable from delegate calls).
-        private var ink = UIColor.label, faint = UIColor.secondaryLabel, accent = UIColor.tintColor
+        private var ink = UIColor.label, faint = UIColor.secondaryLabel, accent = UIColor.tintColor, info = UIColor.systemTeal
+        /// Privacy Shield's marks, drawn by `restyle`.
+        var marks: [PrivacyMark] = []
         private var palette: [Color]?
         /// The `text` binding as the last update saw it, to tell a change made outside from a stale value.
         var bound = ""
@@ -388,9 +421,10 @@ struct MarkdownEditor: UIViewRepresentable {
         /// True when the colours changed (the text's, or the keyboard bar's).
         @discardableResult
         func colors(_ p: Palette) -> Bool {
-            let now = [p.ink, p.inkSoft, p.inkFaint, p.accent, p.surface, p.line]
+            let now = [p.ink, p.inkSoft, p.inkFaint, p.accent, p.surface, p.line, p.info]
             if palette == now { return false }
             palette = now
+            info = UIColor(p.info)
             ink = UIColor(p.ink)
             faint = UIColor(p.inkFaint)
             accent = UIColor(p.accent)
@@ -484,6 +518,10 @@ struct MarkdownEditor: UIViewRepresentable {
                 case .link:
                     storage.addAttribute(.foregroundColor, value: accent, range: span.range)
                 }
+            }
+            // Privacy Shield: a tint behind each value it will replace, as the desktop's marks.
+            for found in PrivacyPreview.ranges(in: storage.string, marks: marks) where NSMaxRange(found.range) <= storage.length {
+                storage.addAttribute(.backgroundColor, value: info.withAlphaComponent(0.18), range: found.range)
             }
             storage.endEditing()
             tv.selectedRange = selected

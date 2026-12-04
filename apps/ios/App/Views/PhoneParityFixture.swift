@@ -93,6 +93,34 @@ struct ModelServerFixture: View {
 }
 
 /// The chat's new Run settings rows and its Tools list, with fixed values, for captures.
+/// #2600: Incognito on reads as a warning in Run settings, and Privacy Shield marks the
+/// values it will replace in the draft (decision 0141). Production views, fixed data.
+struct PrivacyMarksFixture: View {
+    @Environment(\.palette) private var palette
+    @State private var options: [String: JSONValue] = ["offline": false, "incognito": true]
+    @State private var text = "Email jane@acme.com the invoice and call +1 555 0100 tomorrow"
+    @State private var focused = false
+    private let marks = [PrivacyMark(value: "jane@acme.com", token: "[PII_EMAIL_1]", kind: "email"),
+                         PrivacyMark(value: "+1 555 0100", token: "[PII_PHONE_1]", kind: "phone")]
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Run settings").font(.caption2.weight(.semibold)).foregroundStyle(palette.inkFaint)
+                    ForEach(RunOption.all.filter { ["offline", "incognito"].contains($0.key) }) { option in
+                        RunOptionRow(option: option, value: options[option.key]) { options[option.key] = $0 }
+                    }
+                }
+                MarkdownComposerField(text: $text, focused: $focused, placeholder: "Message", privacyMarks: marks)
+                Spacer()
+            }
+            .padding(16)
+            .background(palette.paper)
+            .navigationTitle("Privacy")
+        }
+    }
+}
+
 struct RunSettingsFixture: View {
     @Environment(\.palette) private var palette
     @State private var options: [String: JSONValue] = ["memory": "project", "guidance": "rules", "privacy": ["mode": "redact"]]

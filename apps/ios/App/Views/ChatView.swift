@@ -1391,9 +1391,14 @@ struct Composer: View {
                 // "Hide keyboard" action is on the text view itself.
                 MarkdownComposerField(text: $text, focused: $focused,
                                       placeholder: ghost ?? (chat.isImageChat ? (images.isEmpty ? "Describe an image to generate" : "Describe the change") : chat.running ? "Queue a follow-up" : "Message"),
-                                      onPasteImages: pasteImages, boxed: false,
+                                      onPasteImages: pasteImages, boxed: false, privacyMarks: chat.privacyMarks,
                                       useSuggestion: ghost == nil ? nil : { text = ghost ?? "" })
                     .padding(.horizontal, 12).padding(.top, 10)
+                    // Privacy Shield's marks, asked of the computer once typing pauses (decision 0141).
+                    .task(id: text) {
+                        guard (try? await Task.sleep(for: .milliseconds(500))) != nil else { return }
+                        await chat.previewPrivacy(text)
+                    }
                 actionRow
                 .padding(.horizontal, 4)
                 // The desktop's details row: effort and model, then the context ring at the right.

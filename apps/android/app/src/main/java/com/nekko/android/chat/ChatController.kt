@@ -60,6 +60,8 @@ data class ChatState(
     val skills: List<SkillSummary> = emptyList(),
     /** The computer's count of the chat's context window (`context:preview`); null until it answers or on an older computer. */
     val context: ContextUsage? = null,
+    /** Privacy Shield's marks for the draft (decision 0141); see [ChatUi.privacyMarks]. */
+    val privacyMarks: List<com.nekko.protocol.PrivacyMark> = emptyList(),
     /** When the transcript on screen is the phone's saved copy (the computer hasn't answered yet), when it was saved. */
     val savedAt: Long? = null,
 )
@@ -128,6 +130,12 @@ data class ChatUi(
     /** A typed follow-up can run here or in a sub-agent: only while the computer can say delegation will run. */
     val offersSubagent: Boolean = false,
     val context: ContextUsage? = null,
+    /**
+     * Privacy Shield's marks for the draft (decision 0141, #2600): the values the computer
+     * will replace before a cloud model reads them. Empty while the shield is off, the
+     * model is local, or the computer is too old to answer.
+     */
+    val privacyMarks: List<com.nekko.protocol.PrivacyMark> = emptyList(),
     /** [context]'s count plus about one token per four characters streamed this turn; null until the computer answers. */
     val contextTokens: Long? = null,
     /** A Claude Agent chat's context as Claude Code reported it; it replaces [context]'s estimate in the gauge. */
@@ -306,6 +314,50 @@ class ChatController(
         } catch (_: Exception) {
             // Keep the last count.
         }
+    }
+
+    /** Whether the shield covers this chat, asked with an empty draft for the model and setting in its key. */
+    private var shieldProbe: Pair<String, Boolean>? = null
+
+    /**
+     * Privacy Shield's marks for [draft], called a moment after it stops changing. The
+     * computer is first asked with no draft whether the shield covers this chat, so a
+     * draft leaves the phone only when it would be shielded.
+     */
+    suspend fun previewPrivacy(draft: String) {
+        val session = _state.value.session
+        if (session?.chatType == "image" || draft.isBlank() || draft.length > com.nekko.protocol.PrivacyChannels.DRAFT_CHARS) {
+            clearPrivacyMarks()
+            return
+        }
+        val key = "${session?.providerId}|${session?.modelId}|${session?.runOptions?.get("privacy")}"
+        try {
+            if (shieldProbe?.first != key) {
+                val probe = com.nekko.protocol.PrivacyPreview.from(
+                    caller.call(com.nekko.protocol.PrivacyChannels.PREVIEW, JsonPrimitive(sessionId), JsonPrimitive("")),
+                )
+                shieldProbe = key to (probe?.shields == true)
+            }
+            if (shieldProbe?.second != true) {
+                clearPrivacyMarks()
+                return
+            }
+            val preview = com.nekko.protocol.PrivacyPreview.from(
+                caller.call(com.nekko.protocol.PrivacyChannels.PREVIEW, JsonPrimitive(sessionId), JsonPrimitive(draft)),
+            ) ?: return
+            _state.update { if (it.privacyMarks == preview.marks) it else it.copy(privacyMarks = preview.marks) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // An older computer refuses the channel: no marks, and the draft is not sent again for this key.
+            if (shieldProbe?.first != key) shieldProbe = key to false
+            clearPrivacyMarks()
+        }
+    }
+
+    /** The draft was sent or cleared: no marks until the next one. */
+    fun clearPrivacyMarks() {
+        if (_state.value.privacyMarks.isNotEmpty()) _state.update { it.copy(privacyMarks = emptyList()) }
     }
 
     /**
@@ -828,6 +880,7 @@ class ChatController(
                 knownRecipients = state.session?.knownRecipients ?: emptyList(),
                 mode = state.session?.mode,
                 context = state.context,
+                privacyMarks = state.privacyMarks,
                 contextTokens = liveTokens(state.context, turn),
                 contextReported = state.session?.claudeCodeContext,
                 contextCatalogWindow = modelId?.let { id -> env.models[providerId]?.firstOrNull { it.id == id }?.contextLength },

@@ -89,6 +89,7 @@
     <string name="chat_remove_skill">スキル /%1$s を削除</string>
     <string name="chat_remove_saved_prompt">保存済みプロンプト /%1$s を削除</string>
     <string name="chat_message">メッセージ</string>
+    <string name="chat_privacy_marks">Privacy Shieldはモデルが読む前に%1$sを置き換えます</string>
     <string name="chat_add_details_for">/%1$s の詳細を追加（任意）</string>
     <string name="chat_queue_follow_up">フォローアップをキューに追加…</string>
     <string name="chat_message_slash_skills">メッセージ、/ でスキル</string>
