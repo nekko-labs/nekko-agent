@@ -663,9 +663,16 @@ fn released_worktree(p: &str) -> Option<String> {
             return None;
         }
         let own_git = w.join(".git");
+        // Also compare where both really are: git may have written another spelling
+        // of the same folder (macOS /var vs /private/var, a Windows 8.3 short name,
+        // a symlinked parent), and a missed match here would allow the delete.
+        let real_w = std::fs::canonicalize(w).ok();
         let listed = std::fs::read_dir(git_dir.join("worktrees")).into_iter().flatten().flatten().any(|e| {
-            std::fs::read_to_string(e.path().join("gitdir"))
-                .is_ok_and(|g| same(&native::resolve(&[g.trim()]), &own_git.to_string_lossy()))
+            std::fs::read_to_string(e.path().join("gitdir")).is_ok_and(|g| {
+                let g = native::resolve(&[g.trim()]);
+                same(&g, &own_git.to_string_lossy())
+                    || real_w.is_some() && Path::new(&g).parent().and_then(|d| std::fs::canonicalize(d).ok()) == real_w
+            })
         });
         (!listed).then(|| w.to_string_lossy().into_owned())
     })
