@@ -788,6 +788,11 @@ pub fn explain_load_error(log: &[String]) -> String {
     if test(t(r"unknown (model )?arch|unsupported (model|arch)"), &text) {
         return "This engine build doesn't know this model's architecture. Update the engine under Models → Server, then try again.".into();
     }
+    // A model newer than the engine can carry an architecture the build knows
+    // and a tokenizer it does not (Qwen4 on b12658: `unknown pre-tokenizer type: 'qwen4'`).
+    if test(t(r"unknown (pre-?)?tokenizer|unsupported (pre-?)?tokenizer"), &text) {
+        return "This engine build doesn't know this model's tokenizer, so the model is newer than the engine. Update the engine under Models → Server, then try again.".into();
+    }
     if test(t(r"bad magic|invalid magic|not a (valid )?gguf|gguf.*(version|format)|unsupported format"), &text) {
         return "The file isn't a GGUF this engine can read (it may be an older GGML-format model, or a different file type renamed .gguf).".into();
     }
@@ -812,7 +817,9 @@ pub fn explain_load_error(log: &[String]) -> String {
         return "Not enough memory to load it. Lower the context size or GPU layers in the model's settings, or unload something else first.".into();
     }
     let group1 = |r: &Regex| r.find(&text).and_then(|m| m.group(1)).map(|g| text[g].to_string());
-    let missing = group1(t(r#"(?:failed|unable|cannot|could not|error)[^\n]*(?:open|read|load|missing)[^\n'"`]*['"`]([^'"`\n]+\.(?:gguf|jinja|json|model|txt))['"`]"#))
+    // Open, read or missing only: llama-server ends every failed load with
+    // `failed to load model '<the model>'`, whatever the cause, and that file is there.
+    let missing = group1(t(r#"(?:failed|unable|cannot|could not|error)[^\n]*(?:open|read|missing)[^\n'"`]*['"`]([^'"`\n]+\.(?:gguf|jinja|json|model|txt))['"`]"#))
         .or_else(|| group1(t(r#"(?:llama_model_load|error)[^\n]*(?:open|file)[^\n'"`]*['"`]([^'"`\n]+)['"`]"#)));
     let name = missing.map(|m| path::basename(nekko_js::trim(&m))).unwrap_or_default();
     if !name.is_empty() && name != "." {
