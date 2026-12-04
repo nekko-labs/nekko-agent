@@ -16,7 +16,7 @@ If you want to ask a model about a PDF, [Ollama’s desktop app](https://ollama.
 
 ## What changes if Nekko runs the model, too?
 
-Connecting Nekko to Ollama doesn’t change Ollama’s speed. The following test compares **Nekko’s own engine** with Ollama 0.40.11. We asked Qwen3-8B to rename a function and return the entire 156-line file. Both made the correct edit. On an M5 Max MacBook Pro, Nekko returned the file in **2.5 seconds**; Ollama took **13.9 seconds** (median of eight requests per engine, 20 seconds of cooling before each, same Q4_K_M weights).
+When Nekko connects to Ollama, Ollama runs the model. We compared **Nekko’s own engine** with Ollama 0.40.11; we didn’t test the effect of connecting through Nekko. We asked Qwen3-8B to rename a function and return the entire 156-line file. Both made the correct edit. On an M5 Max MacBook Pro, Nekko returned the file in **2.5 seconds**; Ollama took **13.9 seconds** (median of eight requests per engine, 20 seconds of cooling before each, same Q4_K_M weights).
 
 Most of the file was unchanged, so Nekko’s speculative decoding could copy stretches of the input and check them in one pass. That advantage shrinks when the model writes mainly new text. Ollama also started answering sooner in our separate Windows RTX 5090 test: on a fresh 8k-token conversation with Gemma 4 12B, time to first token was **1,280 ms for Ollama** and **1,719 ms for Nekko**.
 
