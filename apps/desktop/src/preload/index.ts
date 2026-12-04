@@ -590,6 +590,11 @@ const api: NekkoApi = {
     bus.on(AGENT_REPLAY, listener);
     return () => bus.removeListener(AGENT_REPLAY, listener);
   },
+  onEngineRecovered: (cb) => {
+    const listener = (_: unknown, exit: string) => cb(String(exit));
+    bus.on(IpcEvents.engineRecovered, listener);
+    return () => bus.removeListener(IpcEvents.engineRecovered, listener);
+  },
   onEngineLagged: (cb) => {
     const listener = () => cb();
     bus.on(ENGINE_LAGGED, listener);

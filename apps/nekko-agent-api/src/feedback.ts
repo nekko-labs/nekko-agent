@@ -15,6 +15,7 @@ export const MAX_FEEDBACK_CHARS = 4000;
 const APPS = new Set(["desktop", "web", "ios", "android"]);
 const FIELD = /^[A-Za-z0-9 ._+-]+$/;
 const HOUR = 60 * 60 * 1000;
+const SUPPORT_CODE = /^[0-9A-F]{5}-[0-9A-F]{5}$/;
 
 export interface AppInfo {
   app: string;
@@ -22,6 +23,12 @@ export interface AppInfo {
   os: string;
   osVersion?: string;
   arch?: string;
+  /**
+   * The sending install's support code (`7F3A9-0C21B`), only while its usage
+   * reports are on: the same random id those reports carry as `anonymous_id`,
+   * so the team can find the errors behind a note.
+   */
+  supportCode?: string;
 }
 
 export type Feedback = { message: string; appInfo: AppInfo | null };
@@ -49,8 +56,10 @@ function parseAppInfo(v: unknown): AppInfo | null | false {
   const osVersion = field(o.osVersion, 32);
   const arch = field(o.arch, 16);
   if (typeof o.app !== "string" || !APPS.has(o.app) || !version || !os || osVersion === null || arch === null) return false;
+  // A malformed code is dropped, not refused: the note matters more than the match.
+  const supportCode = typeof o.supportCode === "string" && SUPPORT_CODE.test(o.supportCode) ? o.supportCode : undefined;
   // Rebuilt field by field, so an unexpected key never reaches the database.
-  return { app: o.app, version, os, ...(osVersion && { osVersion }), ...(arch && { arch }) };
+  return { app: o.app, version, os, ...(osVersion && { osVersion }), ...(arch && { arch }), ...(supportCode && { supportCode }) };
 }
 
 export function parseFeedback(body: unknown): { ok: true; value: Feedback } | { ok: false } {

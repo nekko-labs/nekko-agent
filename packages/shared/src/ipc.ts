@@ -676,6 +676,8 @@ export const IpcEvents = {
   deepLink: 'app:deepLink',
   /** The screen locked or the computer is going to sleep: stop listening (desktop only). */
   voiceLockStop: 'voice:lockStop',
+  /** Main: the engine exited on its own and is answering again; the payload is how it exited (`exitName`). */
+  engineRecovered: 'engine:recovered',
   /** SK-4: a phone signed itself out, stopped remote access or quit the app (`RemoteSafetyExit`). */
   remoteSafetyExit: 'remote:safetyExit',
   /** Decision 0064: another Mac in an organization went offline mid-job, or a runner went into Error. */
@@ -768,7 +770,8 @@ export interface NekkoApi {
   /** Opt-in reports: queue a UI event (`screen_viewed`, `feature_used`, `feedback_opened`, `error`); ignored while reports are off. */
   telemetryCapture(event: 'screen_viewed' | 'click' | 'feature_used' | 'feedback_opened' | 'app_opened' | 'app_closed' | 'error', props: Record<string, string | number | boolean>): Promise<null>;
   /** Whether reports are on, whether this build has a project to send to, and how many events wait. */
-  telemetryStatus(): Promise<{ enabled: boolean; configured: boolean; queued: number }>;
+  /** `supportCode`: this install's, while reports are on (`supportCode` in telemetry.ts). */
+  telemetryStatus(): Promise<{ enabled: boolean; configured: boolean; queued: number; supportCode?: string | null }>;
   /** Send feedback: the app facts the sheet may share (app, version, OS, CPU type; nothing identifying). */
   supportStarStatus(): Promise<import('./support.js').SupportStarStatus>;
   supportStar(): Promise<import('./support.js').SupportStarStatus>;
@@ -1756,6 +1759,8 @@ export interface NekkoApi {
   onAgentReplay?(cb: (r: AgentReplay) => void): () => void;
   /** The engine dropped events this window had not read yet (`ENGINE_LAGGED`). */
   onEngineLagged?(cb: () => void): () => void;
+  /** Desktop only: the engine exited on its own and is back (main/engine-process.ts `onRecovered`). */
+  onEngineRecovered?(cb: (exit: string) => void): () => void;
   onOAuthStatus(cb: (s: OAuthStatus) => void): () => void;
   onIndexProgress(cb: (s: IndexStatus) => void): () => void;
   onUpdateEvent(cb: (u: UpdateInfo) => void): () => void;

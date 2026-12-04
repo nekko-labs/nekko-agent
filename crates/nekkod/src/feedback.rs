@@ -4,6 +4,9 @@
 //!
 //! `feedback:info` is what the sheet shows and copies: app, version, OS, OS
 //! version and CPU type, nothing that identifies the person or the machine.
+//! While usage reports are on it also carries the install's support code
+//! (`supportCode`, [`crate::telemetry::support_code`]): the same random id the
+//! reports carry, so the team can find the errors behind a note.
 //! `feedback:send` takes the note and whether to include those facts; the
 //! daemon builds them itself, so the renderer can't add a field. An optional
 //! third argument carries the sheet's screenshots, which go to
@@ -43,7 +46,12 @@ pub fn cloud_url() -> String {
 }
 
 pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, String> {
-    let facts = info(&crate::small_services::app_info(&ctx.app.facts));
+    let mut facts = info(&crate::small_services::app_info(&ctx.app.facts));
+    // While usage reports are on, the install's support code goes with the app
+    // info, so a note can be matched to that install's error reports.
+    if let Some(code) = crate::telemetry::support_code() {
+        facts["supportCode"] = json!(code);
+    }
     match channel {
         "feedback:info" => Ok(facts),
         "feedback:send" => {
