@@ -44,7 +44,6 @@ import { DeepLinkListener } from './components/DeepLink.js';
 import { CustomizeExperience } from './components/CustomizeExperience.js';
 import { CommandCenterView } from './views/CommandCenterView.js';
 import { ViewSkeleton } from './components/Skeleton.js';
-import { readAgentPanel, WALL_STATE_KEY } from './commandWall.js';
 import { frameCommitted } from './framePainted.js';
 import {
   ArtifactsView, ConnectorsView, DesignBoardView, MemoryView, ModelsWorkspace, OnboardingView,
@@ -110,7 +109,6 @@ export function App() {
     : order.map(v => NAV.find(n => n.view === v)!).filter(n => viewEnabled(n.view, settings) && sidebarViewVisible(n.view, settings?.sidebarViews));
   const railKey = visibleNav.map(n => n.view).join(',');
   useEffect(() => { if (settingsLoaded) rememberRail(railKey.split(',')); }, [settingsLoaded, railKey]);
-  const [agentPanelBeforeSettings] = useState(savedAgentPanelShown);
   const activeNavIndex = visibleNav.findIndex(n => n.view === (view === 'modelserver' ? 'models' : view));
   const reorder = async (from: View, to: View) => {
     const previous = settings;
@@ -309,7 +307,7 @@ export function App() {
       <ErrorBoundary label="What's new"><WhatsNewSheet /></ErrorBoundary>
       <ErrorBoundary label="Feedback"><FeedbackSheet /></ErrorBoundary>
 
-      {/* The frame paints straight away; until settings arrive, the view is its skeleton. */}
+      {/* The frame paints straight away; until settings arrive, any page but Agents is its skeleton. */}
       <>
           <div className="relative flex min-h-0 w-full flex-1">
             {/* Left rail: icon-only at rest, expands over the content on hover to
@@ -390,9 +388,11 @@ export function App() {
           )}
           {/* Keyed on the wizard too: setup writes wall prefs (the Monitors panel) the open view loaded before it. */}
           <ErrorBoundary key={`${view === 'modelserver' ? 'models' : view}${onboardingOpen ? ':setup' : ''}`} label={t(`nav.${view}`)}>
-          {!settingsLoaded ? <ViewSkeleton view={view} agentPanel={agentPanelBeforeSettings} /> : (
+          {/* The Agents page is drawn before settings arrive: its panel, zones and toolbar
+              paint at once, and only the chat list and each chat show loading. */}
+          {!settingsLoaded && view !== 'command' ? <ViewSkeleton /> : (
           // A view whose code is not loaded yet shows its skeleton, which waits a beat so a quick load never flashes it.
-          <Suspense fallback={<ViewSkeleton view={view} />}>
+          <Suspense fallback={<ViewSkeleton />}>
           {view === 'command' && <CommandCenterView />}
           {view === 'artifacts' && <ArtifactsView />}
           {view === 'skills' && <SettingsDestination><SkillsView /></SettingsDestination>}
@@ -454,11 +454,6 @@ export function App() {
       <ErrorBoundary label="Step-up"><StepUpSheet /></ErrorBoundary>
     </div>
   );
-}
-
-/** Whether the Agents wall last showed its chat list, for the skeleton drawn before settings arrive. */
-function savedAgentPanelShown(): boolean {
-  try { return readAgentPanel(JSON.parse(localStorage.getItem(WALL_STATE_KEY) ?? '{}')?.agentPanel).show; } catch { return true; }
 }
 
 /** Catalog pages remain reachable from the rail, with a clear route back to Settings. */

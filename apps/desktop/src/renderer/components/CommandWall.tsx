@@ -340,7 +340,10 @@ export function CommandWall({
   onNewTerminal,
   onAddWindow,
   addContent,
+  loading = false,
 }: {
+  /** The chat and terminal lists have not arrived yet: an empty wall is not known to be empty. */
+  loading?: boolean;
   state: CommandWallState;
   setState: (update: (s: CommandWallState) => CommandWallState) => void;
   sessions: SessionSummary[];
@@ -1173,7 +1176,7 @@ export function CommandWall({
             <div className="command-wall-add-heading">Add to the wall</div><div ref={createRef} id="wall-window-picker" className="command-wall-create">{addContent}</div>
           </section>}
         </div>}
-        {!addContent && !filterTree(state.root, state.filter) && <div className="command-wall-empty">{state.root ? 'No windows match this filter.' : <div className="command-wall-empty-state" data-wall-empty><WallEmptyIllustration /><p className="command-wall-empty-title">The wall is empty</p><p>Agents, terminals and panels you add show up here as windows. <button type="button" className="text-accent hover:underline" onClick={onAddWindow} aria-label="Add window">Add a window</button> to get started.</p></div>}</div>}
+        {!addContent && !loading && !filterTree(state.root, state.filter) && <div className="command-wall-empty">{state.root ? 'No windows match this filter.' : <div className="command-wall-empty-state" data-wall-empty><WallEmptyIllustration /><p className="command-wall-empty-title">The wall is empty</p><p>Agents, terminals and panels you add show up here as windows. <button type="button" className="text-accent hover:underline" onClick={onAddWindow} aria-label="Add window">Add a window</button> to get started.</p></div>}</div>}
       </div>
     </div>
   );
