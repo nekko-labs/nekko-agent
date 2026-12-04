@@ -20,6 +20,19 @@ for (const field of ['prompt', 'completion', 'input_cache_read', 'input_cache_wr
 for (const value of [NaN, Infinity, -1, 1.5, '10', null]) {
   test(`reject threshold ${String(value)}`, () => assert.throws(() => transform({ ...pricing(), overrides: [{ ...pricing(), min_prompt_tokens: value }] }), /Invalid pricing catalog/));
 }
+test('time-of-day rates are left out, prompt-size tiers kept', () => {
+  const offPeak = { ...pricing(), prompt: '0.000001', utc_start: 1600, utc_end: 0 };
+  assert.deepEqual(transform({ ...pricing(), overrides: [offPeak] }).models[0], { id: 'synthetic/model', input: 2, output: 4, cacheRead: 0, cacheWrite: 1 });
+  const tier = { ...pricing(), min_prompt_tokens: 272000 };
+  assert.equal(transform({ ...pricing(), overrides: [offPeak, tier] }).models[0].overrides.length, 1);
+  // A threshold that is present but broken still rejects the catalog, even beside a time window.
+  assert.throws(() => transform({ ...pricing(), overrides: [{ ...offPeak, min_prompt_tokens: null }] }), /Invalid pricing catalog/);
+});
+test('routers priced -1 are left out; any other -1 still rejects', () => {
+  const routerAndModel = [{ id: 'openrouter/auto', pricing: { prompt: '-1', completion: '-1' } }, { id: 'synthetic/model', pricing: pricing() }];
+  assert.deepEqual(transformPricingCatalog(routerAndModel, 'd').models.map(m => m.id), ['synthetic/model']);
+  assert.throws(() => transform({ ...pricing(), prompt: '-1' }), /Invalid pricing catalog/);
+});
 test('exclude nonstandard ids and reject empty catalog', () => {
   assert.throws(() => transformPricingCatalog([{ id: '~hidden', pricing: pricing() }, { id: 'model:variant', pricing: pricing() }], 'synthetic'), /Invalid pricing catalog/);
 });

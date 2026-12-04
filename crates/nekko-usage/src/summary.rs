@@ -583,7 +583,9 @@ mod tests {
         let known = json!({"ts":day,"providerId":"local","sessionId":"two","modelId":"qwen3-32b",
             "inputTokens":1_000_000,"outputTokens":0,"local":true, "costUsd":0});
         let mut free = unknown.clone();
-        free["modelId"] = json!("inclusionai/ling-3.1-flash");
+        // A hosted model the catalog lists at $0 (one that stays free by definition).
+        free["modelId"] = json!("openrouter/free");
+        assert_eq!(model_price("openrouter/free").map(|p| p.input + p.output), Some(0.0));
         let usage = format!("{unknown}\n{known}\n{free}");
         let list = model_price("qwen3-32b").unwrap().input;
         let summary = |benchmark: &str| {

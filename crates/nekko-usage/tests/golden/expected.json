@@ -322,7 +322,7 @@
     "inputTokens": 1000000,
     "outputTokens": 1000000
    },
-   "output": 0.108
+   "output": 0.53
   },
   {
    "modelId": "gpt-oss:20b",
@@ -332,7 +332,7 @@
     "cacheReadTokens": 89,
     "cacheWriteTokens": 10
    },
-   "output": 0.000074223
+   "output": 0.00042361000000000005
   },
   {
    "modelId": "gpt-oss:20b",
@@ -341,7 +341,7 @@
     "outputTokens": 0,
     "cacheReadTokens": 1000000
    },
-   "output": 0.009
+   "output": 0.09
   },
   {
    "modelId": "gpt-oss:20b",
@@ -350,7 +350,7 @@
     "outputTokens": 7,
     "cacheWriteTokens": 0
    },
-   "output": 6.84e-7
+   "output": 0.0000030300000000000002
   },
   {
    "modelId": "gpt-oss:20b",
@@ -476,7 +476,7 @@
     "outputTokens": 0,
     "cacheReadTokens": 1000000
    },
-   "output": 0.024999999999999998
+   "output": 0.025
   },
   {
    "modelId": "gpt-5-mini",
@@ -701,7 +701,7 @@
     "outputTokens": 0,
     "cacheReadTokens": 1000000
    },
-   "output": 0.09999999999999999
+   "output": 0.1
   },
   {
    "modelId": "openai/gpt-6.1-sol",
@@ -872,7 +872,7 @@
     "cacheReadTokens": 89,
     "cacheWriteTokens": 10
    },
-   "output": 0.053347500000000006
+   "output": 0.05401500000000001
   },
   {
    "modelId": "o1",
@@ -881,7 +881,7 @@
     "outputTokens": 0,
     "cacheReadTokens": 1000000
    },
-   "output": 7.5
+   "output": 15
   },
   {
    "modelId": "o1",
@@ -962,7 +962,7 @@
     "cacheReadTokens": 89,
     "cacheWriteTokens": 10
    },
-   "output": 0.00391215
+   "output": 0.0039610999999999995
   },
   {
    "modelId": "o3-mini",
@@ -971,7 +971,7 @@
     "outputTokens": 0,
     "cacheReadTokens": 1000000
    },
-   "output": 0.55
+   "output": 1.1
   },
   {
    "modelId": "o3-mini",
@@ -1132,7 +1132,7 @@
     "inputTokens": 1000000,
     "outputTokens": 1000000
    },
-   "output": 3.7
+   "output": null
   },
   {
    "modelId": "stepfun/step-5-preview",
@@ -1142,7 +1142,7 @@
     "cacheReadTokens": 89,
     "cacheWriteTokens": 10
    },
-   "output": 0.0027793500000000003
+   "output": null
   },
   {
    "modelId": "stepfun/step-5-preview",
@@ -1151,7 +1151,7 @@
     "outputTokens": 0,
     "cacheReadTokens": 1000000
    },
-   "output": 0.049999999999999996
+   "output": null
   },
   {
    "modelId": "stepfun/step-5-preview",
@@ -1160,7 +1160,7 @@
     "outputTokens": 7,
     "cacheWriteTokens": 0
    },
-   "output": 0.000021900000000000004
+   "output": null
   },
   {
    "modelId": "stepfun/step-5-preview",
@@ -1177,7 +1177,7 @@
     "inputTokens": 1000000,
     "outputTokens": 1000000
    },
-   "output": 3.7
+   "output": null
   },
   {
    "modelId": "step-5-preview",
@@ -1187,7 +1187,7 @@
     "cacheReadTokens": 89,
     "cacheWriteTokens": 10
    },
-   "output": 0.0027793500000000003
+   "output": null
   },
   {
    "modelId": "step-5-preview",
@@ -1196,7 +1196,7 @@
     "outputTokens": 0,
     "cacheReadTokens": 1000000
    },
-   "output": 0.049999999999999996
+   "output": null
   },
   {
    "modelId": "step-5-preview",
@@ -1205,7 +1205,7 @@
     "outputTokens": 7,
     "cacheWriteTokens": 0
    },
-   "output": 0.000021900000000000004
+   "output": null
   },
   {
    "modelId": "step-5-preview",
@@ -1322,7 +1322,7 @@
     "cacheReadTokens": 89,
     "cacheWriteTokens": 10
    },
-   "output": 0.0003534250000000001
+   "output": 0.00035387000000000005
   },
   {
    "modelId": "GPT-4.1-NANO",
@@ -1331,7 +1331,7 @@
     "outputTokens": 0,
     "cacheReadTokens": 1000000
    },
-   "output": 0.024999999999999998
+   "output": 0.03
   },
   {
    "modelId": "GPT-4.1-NANO",
@@ -2279,7 +2279,7 @@
       "input": 2002000,
       "output": 1000,
       "cost": 0.0075,
-      "listCost": 0.2145
+      "listCost": 0.21450000000000002
      }
     },
     "bySessionCost": {
@@ -2296,7 +2296,7 @@
       },
       "localTokens": 0,
       "avoidedCosts": {
-       "subscription": 0.207,
+       "subscription": 0.20700000000000002,
        "local": 0,
        "unpricedTokens": 0,
        "benchmarkTokens": 0
@@ -2326,14 +2326,14 @@
      }
     ],
     "avoidedCosts": {
-     "subscription": 0.207,
+     "subscription": 0.20700000000000002,
      "local": 0,
      "unpricedTokens": 0,
      "benchmarkTokens": 0
     },
     "bySessionAvoidedCosts": {
      "s1": {
-      "subscription": 0.207,
+      "subscription": 0.20700000000000002,
       "local": 0,
       "unpricedTokens": 0,
       "benchmarkTokens": 0
