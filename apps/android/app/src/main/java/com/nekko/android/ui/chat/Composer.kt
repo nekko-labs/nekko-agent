@@ -341,7 +341,7 @@ fun Composer(
                             .padding(horizontal = 8.dp, vertical = 12.dp)
                             .onFocusChanged { focused = it.hasFocus }
                             .markdownKeys(draft, { text }, setText)
-                            .markdownPaste(context, draft, { text }, setText)
+                            .markdownPaste(context, draft, { text }, setText, attach?.onPasteImages)
                             .semantics { contentDescription = messageLabel },
                         decorationBox = { inner ->
                             if (text.isEmpty()) {
