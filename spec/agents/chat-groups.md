@@ -52,6 +52,7 @@ Put chats in groups of the user's own (for example "Frontend fixes", or just a c
 - A chat that stores a name (from before ids) is in the defined group of that name, ignoring case; an old saved list reads, gets ids once, and keeps its names and colours.
 - A chat's tags are trimmed, unique ignoring case and at most 32 characters; several are allowed; up to three show at the right end of the card's branch line and "+N" stands for the rest.
 - The picker's first option is Create group / tag…, then Groups and Tags, each A to Z; picking a chosen group again clears it; tags toggle across a multi-selection.
+- Hovering (or arrowing to) a group or tag row in the picker shows an X at the row's end; on a chosen row the X takes the check's place. Clicking it, or Delete with the search empty, deletes the group or tag everywhere: a group's chats stay where they are, out of any group, and a tag comes off every chat and the saved tag list. It asks first when any chat uses it (unless deletion confirmations are skipped).
 - A new chat's composer and an existing chat's context menu open the same picker and save to the chat; the header breadcrumb only shows the group and tags.
 - The header shows `group / #tags / title` with absent parts and their separators left out. A named group is its name in the group's colour, with no dot; an unnamed group is its dot alone.
 

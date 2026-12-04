@@ -1,7 +1,7 @@
 import React, { useId, useRef, useState } from 'react';
 import './chatGroupTagPicker.css';
 import { NewChatGroupForm } from './NewChatGroupForm.js';
-import { CheckIcon } from '../icons.js';
+import { CheckIcon, CloseIcon } from '../icons.js';
 import { MAX_CHAT_TAG_LENGTH, chatTagState, movePickerIndex, normalizeChatTag, pickerOptions, pickerSections, type PickerOption } from '../views/chatTags.js';
 import { chatGroupColorValue, chatGroupLabel, type ChatGroup, type ChatGroupColor } from '../views/chatGroups.js';
 
@@ -16,8 +16,12 @@ export type PickerCreate = { kind: 'group'; name: string | null; color: ChatGrou
  *
  * Arrow keys move through the options, Enter picks, Escape closes (or leaves
  * the create form). Focus stays in the search field, which names the active option.
+ *
+ * With delete handlers, a group or tag row shows an X while it is highlighted
+ * (hover or arrow keys), in the check's place: a chosen row swaps its check for
+ * the X. Clicking the X, or Delete with the search empty, deletes it.
  */
-export function ChatGroupTagPicker({ groups, tags, chats, resolve, onPickGroup, onToggleTag, onCreate, onClose, initialCreating = false }: {
+export function ChatGroupTagPicker({ groups, tags, chats, resolve, onPickGroup, onToggleTag, onCreate, onClose, onDeleteGroup, onDeleteTag, initialCreating = false }: {
   groups: ReadonlyArray<ChatGroup>;
   tags: ReadonlyArray<string>;
   /** The chats being edited: what each has now. */
@@ -28,6 +32,10 @@ export function ChatGroupTagPicker({ groups, tags, chats, resolve, onPickGroup, 
   onToggleTag: (tag: string) => void;
   onCreate: (input: PickerCreate) => void;
   onClose: () => void;
+  /** Delete a group everywhere: its chats lose it. Without it, rows have no X. */
+  onDeleteGroup?: (group: ChatGroup) => void;
+  /** Delete a tag everywhere: it comes off every chat and the saved list. Without it, rows have no X. */
+  onDeleteTag?: (tag: string) => void;
   initialCreating?: boolean;
 }) {
   const uid = useId();
@@ -53,9 +61,17 @@ export function ChatGroupTagPicker({ groups, tags, chats, resolve, onPickGroup, 
     else onToggleTag(option.tag);
   };
   const closeForm = () => { setCreating(false); search.current?.focus(); };
+  /** Delete a group or tag row's item; false when the row has nothing to delete. */
+  const remove = (option: PickerOption | undefined): boolean => {
+    if (option?.kind === 'group' && onDeleteGroup) { onDeleteGroup(option.group); return true; }
+    if (option?.kind === 'tag' && onDeleteTag) { onDeleteTag(option.tag); return true; }
+    return false;
+  };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    if (e.key === 'Delete' && !creating && !query && remove(options[current])) {
+      e.preventDefault();
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       setActive(movePickerIndex(current, e.key === 'ArrowDown' ? 1 : -1, options.length));
     } else if (e.key === 'Enter') {
@@ -94,11 +110,30 @@ export function ChatGroupTagPicker({ groups, tags, chats, resolve, onPickGroup, 
   const tagIndexes = sections.tags.map(() => at++);
   const groupsLabel = `${uid}-groups`;
   const tagsLabel = `${uid}-tags`;
-  const checkSlot = (state: 'on' | 'some' | 'off') => (
-    <span className="chat-picker-check" aria-hidden>
-      {state === 'on' ? <CheckIcon className="h-3.5 w-3.5 text-accent" /> : state === 'some' ? <span className="chat-picker-mixed" /> : null}
-    </span>
-  );
+  // The check (or the mixed dash) and, when the row can be deleted, an X that takes its place while the row is highlighted.
+  const checkSlot = (state: 'on' | 'some' | 'off', option?: PickerOption, label?: string) => {
+    const deletable = (option?.kind === 'group' && !!onDeleteGroup) || (option?.kind === 'tag' && !!onDeleteTag);
+    return (
+      <span className="chat-picker-check" data-deletable={deletable || undefined}>
+        <span className="chat-picker-mark" aria-hidden>
+          {state === 'on' ? <CheckIcon className="h-3.5 w-3.5 text-accent" /> : state === 'some' ? <span className="chat-picker-mixed" /> : null}
+        </span>
+        {deletable && (
+          <button
+            type="button"
+            tabIndex={-1}
+            className="chat-picker-delete"
+            aria-label={`Delete ${label}`}
+            title={`Delete ${label}`}
+            data-picker-delete
+            onClick={(e) => { e.stopPropagation(); remove(option); }}
+          >
+            <CloseIcon className="h-3 w-3" />
+          </button>
+        )}
+      </span>
+    );
+  };
 
   return (
     <div className="chat-picker" data-chat-group-tag-picker role="dialog" aria-label="Group and tags" onKeyDown={onKeyDown}>
@@ -162,7 +197,7 @@ export function ChatGroupTagPicker({ groups, tags, chats, resolve, onPickGroup, 
                 {g.name
                   ? <span className="min-w-0 flex-1 truncate" dir="auto">{g.name}</span>
                   : <span className="min-w-0 flex-1 truncate text-ink-faint">Untitled group</span>}
-                {checkSlot(groupOn(g) ? 'on' : 'off')}
+                {checkSlot(groupOn(g) ? 'on' : 'off', { kind: 'group', group: g }, `group ${chatGroupLabel(g)}`)}
               </>
             ), { kind: 'group', group: g }, { 'data-picker-group': g.key, 'aria-label': chatGroupLabel(g) }))}
           </div>
@@ -176,7 +211,7 @@ export function ChatGroupTagPicker({ groups, tags, chats, resolve, onPickGroup, 
                 <>
                   <span className="chat-picker-lead text-ink-faint" aria-hidden>#</span>
                   <span className="min-w-0 flex-1 truncate" dir="auto">{t}</span>
-                  {checkSlot(state === 'all' ? 'on' : state === 'some' ? 'some' : 'off')}
+                  {checkSlot(state === 'all' ? 'on' : state === 'some' ? 'some' : 'off', { kind: 'tag', tag: t }, `tag #${t}`)}
                 </>
               ), { kind: 'tag', tag: t }, { 'data-picker-tag': t, 'aria-label': `#${t}` });
             })}
