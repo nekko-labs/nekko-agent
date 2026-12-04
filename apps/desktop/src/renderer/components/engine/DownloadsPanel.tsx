@@ -58,6 +58,20 @@ export function DownloadsPanel({ jobs, onChanged }: { jobs: DownloadJob[]; onCha
   );
 }
 
+/**
+ * The group's ✕. Cancel comes first for every active job: cancelling one job of
+ * a model discards the whole group and deletes its files, so a finished job
+ * dismissed before that would drop out of the list and keep its file on disk.
+ */
+export async function removeGroup(
+  jobs: Pick<DownloadJob, 'id' | 'state'>[],
+  api: { engineCancelDownload: (id: string) => Promise<unknown>; engineDismissDownload: (id: string) => Promise<unknown> },
+): Promise<void> {
+  const wasActive = jobs.filter((job) => isActive(job.state));
+  for (const job of wasActive) await api.engineCancelDownload(job.id);
+  for (const job of jobs) if (!wasActive.includes(job)) await api.engineDismissDownload(job.id);
+}
+
 function DownloadGroupRow({ group, onChanged }: { group: DownloadGroup; onChanged: () => void }) {
   const active = isActive(group.state);
   const pct = percentOf(group.receivedBytes, group.totalBytes);
@@ -77,10 +91,7 @@ function DownloadGroupRow({ group, onChanged }: { group: DownloadGroup; onChange
           title={active ? (multi ? 'Cancel this download (every file)' : 'Cancel this download') : 'Remove from the list'}
           aria-label={active ? 'Cancel download' : 'Remove from the list'}
           onClick={async () => {
-            for (const job of group.jobs) {
-              if (isActive(job.state)) await window.nekko.engineCancelDownload(job.id);
-              else await window.nekko.engineDismissDownload(job.id);
-            }
+            await removeGroup(group.jobs, window.nekko);
             onChanged();
           }}
         >

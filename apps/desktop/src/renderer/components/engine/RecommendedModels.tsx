@@ -254,7 +254,7 @@ function TaskPickRow({
       </div>
       <div className={`collapse-wrap ${open ? '' : 'collapsed'}`} aria-hidden={!open}>
         <div className="min-h-0 overflow-hidden">
-          {open && <QuantTable p={p} models={models} place={place} onDownload={onDownload} />}
+          {open && <QuantTable p={p} models={models} place={place} onDownload={onDownload} headerShowsPick={!state} />}
         </div>
       </div>
     </div>
@@ -267,11 +267,14 @@ export function QuantTable({
   models,
   place,
   onDownload,
+  headerShowsPick = true,
 }: {
   p: RecommendedOption;
   models: Pick<LocalModel, 'path'>[];
   place: string;
   onDownload: (result?: { ok: boolean; message: string }) => void;
+  /** The heading above carries the pick's progress and Cancel; false when it shows a status instead. */
+  headerShowsPick?: boolean;
 }) {
   return (
     <table className="mb-(--q-inline) ml-[112px] w-[calc(100%-112px)] text-xs" data-quant-table>
@@ -297,7 +300,7 @@ export function QuantTable({
               <td className="py-1 pr-4 text-right" title={`The longest context that fits in ${place} beside these weights`}>{q.fitContextTokens > 0 ? formatTokens(q.fitContextTokens) : 'none'}</td>
               <td className={`py-1 pr-4 ${FIT_TEXT_CLASS[q.fit]}`}>{FIT_WORD[q.fit]}</td>
               <td className="rounded-r-md py-1 pr-1 text-right">
-                {have ? <span className="text-ink-faint">Downloaded</span> : q.fit === 'tooBig' ? null : <ModelDownloadButton modelId={p.repo} quant={q.downloadLabel} onResult={onDownload} variant="quiet" />}
+                {have ? <span className="text-ink-faint">Downloaded</span> : q.fit === 'tooBig' ? null : <ModelDownloadButton modelId={p.repo} quant={q.downloadLabel} onResult={onDownload} variant="quiet" compact={pick && headerShowsPick} />}
               </td>
             </tr>
           );

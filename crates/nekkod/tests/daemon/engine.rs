@@ -162,6 +162,9 @@ async fn serves_the_model_library_and_its_folders_itself() {
     std::fs::remove_dir_all(root).ok();
 }
 
+/// The `Range` header (if any) of every request for the slow repo's weights.
+static SLOW_RANGES: std::sync::Mutex<Vec<Option<String>>> = std::sync::Mutex::new(Vec::new());
+
 /// A loopback Hugging Face: one GGUF repo with a projector and a tokenizer,
 /// and one whose weights never finish arriving.
 async fn fake_hugging_face(gguf: Vec<u8>) -> u16 {
@@ -184,11 +187,13 @@ async fn fake_hugging_face(gguf: Vec<u8>) -> u16 {
         .route("/api/models/acme/slow-GGUF/tree/main", get(move || async move { axum::Json(slow) }))
         .route(
             "/acme/{repo}/resolve/main/{file}",
-            get(move |Path((repo, file)): Path<(String, String)>| {
+            get(move |Path((repo, file)): Path<(String, String)>, headers: axum::http::HeaderMap| {
                 let gguf = gguf.clone();
                 async move {
                     use axum::response::IntoResponse;
                     if repo == "slow-GGUF" {
+                        let range = headers.get("range").and_then(|v| v.to_str().ok()).map(str::to_string);
+                        SLOW_RANGES.lock().unwrap().push(range);
                         // The first bytes, then nothing: a download to cancel.
                         let first = futures_util::stream::iter(vec![Ok::<_, std::io::Error>(vec![7u8; 4096])]);
                         let body = axum::body::Body::from_stream(first.chain(futures_util::stream::pending()));
@@ -296,7 +301,8 @@ async fn downloads_models_itself_and_merges_the_hosts_jobs() {
     let (_, gone) = post(d.port, "engine:downloadModel", json!(["acme/missing-GGUF", "Q4_K_M"]), Some(TOKEN)).await;
     assert_eq!(gone, json!({ "ok": false, "message": "That build is no longer published." }));
 
-    // A download cancelled midway keeps its partial file for a resume.
+    // A model download cancelled midway is discarded: no partial file, and
+    // downloading it again starts from byte 0.
     let (_, slow) = post(d.port, "engine:downloadModel", json!(["acme/slow-GGUF", "Q4_K_M"]), Some(TOKEN)).await;
     let slow_id = slow["jobId"].as_str().unwrap().to_string();
     let receiving = job_until(d.port, &slow_id, |j| j["receivedBytes"].as_f64().unwrap_or(0.0) >= 4096.0).await;
@@ -305,7 +311,21 @@ async fn downloads_models_itself_and_merges_the_hosts_jobs() {
     assert_eq!(none, Value::Null);
     let cancelled = job_until(d.port, &slow_id, |j| j["state"] == "cancelled").await;
     assert_eq!(cancelled["message"], "Cancelled.");
-    assert_eq!(std::fs::metadata(data.join("models/chat/acme_slow-GGUF/slow-Q4_K_M.gguf.part")).unwrap().len(), 4096);
+    let slow_dir = data.join("models/chat/acme_slow-GGUF");
+    assert!(!slow_dir.join("slow-Q4_K_M.gguf.part").exists(), "a cancelled model leaves no partial file");
+    assert!(!slow_dir.join("slow-Q4_K_M.gguf").exists());
+    assert!(!slow_dir.exists(), "nor its emptied folder");
+    let (_, rows) = post(d.port, "engine:models", json!([]), Some(TOKEN)).await;
+    assert!(!rows.as_array().unwrap().iter().any(|m| m["id"].as_str().unwrap_or("").contains("slow")), "{rows}");
+    let (_, again) = post(d.port, "engine:downloadModel", json!(["acme/slow-GGUF", "Q4_K_M"]), Some(TOKEN)).await;
+    assert_eq!(again["jobId"], slow_id.as_str(), "{again}");
+    job_until(d.port, &slow_id, |j| {
+        j["state"] == "downloading" && j["receivedBytes"].as_f64().unwrap_or(0.0) >= 4096.0
+    })
+    .await;
+    assert_eq!(*SLOW_RANGES.lock().unwrap(), vec![None, None], "the second request has no Range: from byte 0");
+    post(d.port, "engine:cancelDownload", json!([slow_id]), Some(TOKEN)).await;
+    job_until(d.port, &slow_id, |j| j["state"] == "cancelled").await;
     post(d.port, "engine:dismissDownload", json!([slow_id]), Some(TOKEN)).await;
 
     // A job the host pushed joins the list. The host's queue holds nothing now
