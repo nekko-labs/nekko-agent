@@ -13,4 +13,11 @@
     <string name="repos_none">未找到仓库。</string>
     <string name="repos_cancelled">未添加任何内容。请选择一个仓库，或选择其他回答。</string>
     <string name="repos_add_failed">无法添加仓库。</string>
+    <string name="folders_title">选择电脑上的文件夹</string>
+    <string name="folders_none">电脑上没有其他已保存的文件夹。请在下方输入路径。</string>
+    <string name="folders_other">其他文件夹…</string>
+    <string name="folders_path">电脑上的文件夹路径</string>
+    <string name="folders_add">添加文件夹</string>
+    <string name="folders_cancelled">未添加任何内容。请选择一个文件夹，或选择其他回答。</string>
+    <string name="folders_add_failed">无法添加该文件夹。</string>
 </resources>

@@ -13,4 +13,11 @@
     <string name="repos_none">Keine Repositories gefunden.</string>
     <string name="repos_cancelled">Es wurde nichts hinzugefügt. Wähle ein Repository oder eine andere Antwort.</string>
     <string name="repos_add_failed">Das Repository konnte nicht hinzugefügt werden.</string>
+    <string name="folders_title">Ordner auf dem Computer wählen</string>
+    <string name="folders_none">Auf dem Computer sind keine weiteren Ordner gespeichert. Gib unten einen Pfad ein.</string>
+    <string name="folders_other">Anderer Ordner…</string>
+    <string name="folders_path">Ordnerpfad auf dem Computer</string>
+    <string name="folders_add">Ordner hinzufügen</string>
+    <string name="folders_cancelled">Es wurde nichts hinzugefügt. Wähle einen Ordner oder eine andere Antwort.</string>
+    <string name="folders_add_failed">Der Ordner konnte nicht hinzugefügt werden.</string>
 </resources>

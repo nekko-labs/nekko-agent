@@ -13,4 +13,11 @@
     <string name="repos_none">Nenhum repositório encontrado.</string>
     <string name="repos_cancelled">Nada foi adicionado. Escolha um repositório ou outra resposta.</string>
     <string name="repos_add_failed">Não foi possível adicionar o repositório.</string>
+    <string name="folders_title">Escolha uma pasta do computador</string>
+    <string name="folders_none">Não há outras pastas salvas no computador. Digite um caminho abaixo.</string>
+    <string name="folders_other">Outra pasta…</string>
+    <string name="folders_path">Caminho da pasta no computador</string>
+    <string name="folders_add">Adicionar pasta</string>
+    <string name="folders_cancelled">Nada foi adicionado. Escolha uma pasta ou outra resposta.</string>
+    <string name="folders_add_failed">Não foi possível adicionar a pasta.</string>
 </resources>

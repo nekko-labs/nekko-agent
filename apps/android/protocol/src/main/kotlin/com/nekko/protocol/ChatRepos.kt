@@ -136,6 +136,14 @@ object ChatFolders {
     }
 
     fun samePath(a: String, b: String) = pathKey(a) == pathKey(b)
+
+    /**
+     * What "Choose the folder…" (`pickFolder`) offers from the phone: the computer's saved folders
+     * the chat does not have yet, managed checkouts left out, by name.
+     */
+    fun pickable(saved: List<WorkspaceFolder>, primary: String?, supporting: List<String>): List<WorkspaceFolder> =
+        saved.filter { it.id != primary && it.id !in supporting && it.path?.let(::isManagedCheckout) != true }
+            .sortedBy { it.name.lowercase() }
 }
 
 /** The lines an environment action adds to a question's answer, as the desktop's `environmentActions` words them. */
@@ -150,9 +158,9 @@ object ActionNotes {
     /** What an action did for a question: the option it came from and the line the agent reads. */
     data class Done(val label: String, val note: String)
 
-    /** The picked option whose action has not run yet, if it is one a phone runs (`pickFolder` stays a plain answer). */
+    /** The picked option whose action has not run yet. */
     fun pending(q: AskQuestion, chosen: List<String>, done: Map<String, Done>): AskOption? {
-        val opt = q.options.firstOrNull { it.action != null && it.action != AskAction.PickFolder && it.label in chosen } ?: return null
+        val opt = q.options.firstOrNull { it.action != null && it.label in chosen } ?: return null
         return opt.takeIf { done[q.id]?.label != it.label }
     }
 
