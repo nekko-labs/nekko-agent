@@ -328,7 +328,10 @@ test('privacy disclosures match consent, session identity, disabled recording, r
     /84 months/,
     /never sell personal information or share it for cross-context behavioural advertising/,
   ]) assert.match(policy, claim);
-  assert.match(read('apps/website/site.js'), /policyVersion: '2026-11-26'/);
+  // The beta form records the version the page shows, so the two never drift.
+  const shown = /Version (\d{4}-\d{2}-\d{2}) ·/.exec(policy)?.[1];
+  assert.ok(shown, 'privacy.html shows its version');
+  assert.match(read('apps/website/site.js'), new RegExp(`policyVersion: '${shown}'`));
   const css = read('apps/website/privacy-controls.css');
   assert.doesNotMatch(css, /privacy-choice:(?:first|last)-child/);
   assert.match(css, /min-height: 44px/);
