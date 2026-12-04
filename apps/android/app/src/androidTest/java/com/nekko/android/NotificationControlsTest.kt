@@ -25,6 +25,7 @@ import com.nekko.android.ui.settings.ConnectionSection
 import com.nekko.android.ui.settings.SettingsDeps
 import com.nekko.android.ui.theme.NekkoTheme
 import com.nekko.protocol.E2E
+import com.nekko.protocol.RunnerAlert
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -92,6 +93,27 @@ class NotificationControlsTest {
         Thread.sleep(500)
         val left = chatTags()
         assertTrue("$left", EventNotice.tag("s1") !in left && EventNotice.tag("s2") in left)
+        manager.cancelAll()
+    }
+
+    @Test fun aRunnerAlertFromSeveralMacsShowsOnce() {
+        val notices = app.connection.notices
+        val alert = RunnerAlert("offline:o1/d2", "A Mac went offline mid-job", "Office mini went offline while running a CI job.")
+        notices.postRunner("mac-1", alert, hideContent = false)
+        notices.postRunner("mac-2", alert, hideContent = false)
+        notices.postRunner("mac-1", RunnerAlert("error:o1/d2/office", "A CI runner needs attention", "CI runner office stopped with an error."), hideContent = true)
+        Thread.sleep(500)
+        val runners = manager.activeNotifications.filter { it.tag?.startsWith("runner:") == true }
+        assertEquals(setOf("runner:${alert.tag}", "runner:${RunnerAlert.tag("error:o1/d2/office")}"), runners.map { it.tag }.toSet())
+        // The app lock keeps the Mac's name off the notification.
+        val locked = runners.first { it.tag != "runner:${alert.tag}" }.notification.extras.getCharSequence("android.text").toString()
+        assertEquals(app.getString(R.string.chat_notice_runner_text), locked)
+        // Rows posted a moment ago are still animating in after the usual 1.5 s.
+        Thread.sleep(2_000)
+        InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("cmd statusbar expand-notifications").close()
+        Thread.sleep(4_000)
+        shot("3-runner-in-shade")
+        InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("cmd statusbar collapse").close()
         manager.cancelAll()
     }
 

@@ -5,7 +5,7 @@ import type { CloudStatus, FleetComputerView, FleetList, OrgDetail, OrgSummary }
 import { OrganizationView, type OrgViewProps } from './OrganizationSettings.js';
 import { Toggle } from '../primitives/Toggle.js';
 import {
-  canManage, canOpen, lastSeen, loadFleet, loadOrgs, openOnComputer, orgErrorText, orgGate, orgListErrorText, reachNote, setSharing, sortComputers, splitModels,
+  FLEET_FAST_PATH, FLEET_POLL_CONNECTED_MS, FLEET_POLL_MS, canManage, canOpen, fleetPollMs, lastSeen, loadFleet, loadOrgs, openOnComputer, orgErrorText, orgGate, orgListErrorText, reachNote, relayPresenceKey, runnerLines, setSharing, sortComputers, splitModels,
   type FleetOpenApi, type OrgApi,
 } from './orgModel.js';
 
@@ -67,7 +67,7 @@ describe('Organization section gating', () => {
   it('says what to do when sync was never turned on, and when the plan lacks it', () => {
     expect(html(props({ gate: 'needs-setup', detail: null }))).toContain('Turn on sync first');
     const plan = html(props({ gate: 'needs-plan', detail: null }));
-    expect(plan).toContain('Pro and Team');
+    expect(plan).toContain('Pro and Enterprise');
     // Nothing to buy until plans and billing are switched on (#2724).
     expect(plan).not.toContain('See plans');
     expect(html(props({ gate: 'needs-plan', detail: null, onSeePlans: noop }))).toContain('See plans');
@@ -236,6 +236,20 @@ describe('Computers', () => {
     expect(splitModels(models.slice(0, 3), false).hidden).toBe(0);
   });
 
+  it('shows a Mac\'s CI runners while it is online, and nothing for an offline one', () => {
+    const mac = computer({ os: 'macos', runners: [
+      { label: 'nekko-cloud-mac', state: 'running', busy: 1, slots: 2 },
+      { label: 'lint-linux', state: 'waiting', busy: 0, slots: 2 },
+    ] });
+    expect(runnerLines(mac)).toEqual(['CI runner nekko-cloud-mac: running a job (1 of 2 VMs)', 'CI runner lint-linux: waiting']);
+    expect(runnerLines({ ...mac, runners: [{ label: 'x', state: 'ready', busy: 0, slots: 1 }] })).toEqual(['CI runner x: ready (1 VM)']);
+    expect(runnerLines({ ...mac, online: false })).toEqual([]);
+    expect(runnerLines(computer())).toEqual([]);
+    const out = html(props({ fleet: fleet([mac]) }));
+    expect(out.match(/data-testid="org-runner"/g)).toHaveLength(2);
+    expect(out).toContain('CI runner nekko-cloud-mac: running a job (1 of 2 VMs)');
+  });
+
   it('has no Connect or Run button on a computer', () => {
     const out = html(props({ fleet: fleet([computer()]) }));
     expect(out).not.toMatch(/>(Connect|Run|Open)</);
@@ -258,7 +272,7 @@ describe('Loading and errors', () => {
 
   it('turns engine errors into plain text', () => {
     expect(orgErrorText(new Error('unknown channel: fleet:list'))).toMatch(/not available in this version/);
-    expect(orgErrorText(new Error('plan-required'))).toMatch(/Pro or Team/);
+    expect(orgErrorText(new Error('plan-required'))).toMatch(/Pro or Enterprise/);
     expect(orgErrorText(new Error('orgs-not-available'))).toMatch(/not available for your account/);
     expect(orgErrorText(new Error('Could not reach Nekko Cloud'))).toBe('Could not reach Nekko Cloud');
   });
@@ -368,5 +382,31 @@ describe('Opening a chat on a listed computer (decision 0102)', () => {
 
   it('says on the share switch that your own computers can open chats here', () => {
     expect(html(props())).toContain('your own other computers can open chats on it');
+  });
+});
+
+describe('the Computers list refresh pace', () => {
+  it('stays at 15 seconds in this build: the slower poll is off until the API lease outlasts the engine beat', () => {
+    expect(FLEET_FAST_PATH).toBe(false);
+    expect(fleetPollMs(true)).toBe(FLEET_POLL_MS);
+    expect(fleetPollMs(false)).toBe(FLEET_POLL_MS);
+  });
+
+  it('is a minute while the account channel is up, with the fast path on', () => {
+    expect(fleetPollMs(true, true)).toBe(FLEET_POLL_CONNECTED_MS);
+    expect(FLEET_POLL_CONNECTED_MS).toBe(60_000);
+    expect(fleetPollMs(false, true)).toBe(FLEET_POLL_MS);
+  });
+
+  it('keys presence so a computer coming or going changes it, and no channel is empty', () => {
+    const status = (relay: CloudStatus['relay']) => ({ relay } as CloudStatus);
+    expect(relayPresenceKey(null)).toBe('');
+    expect(relayPresenceKey(status(null))).toBe('');
+    expect(relayPresenceKey(status({ connected: false, online: [] }))).toBe('');
+    const alone = relayPresenceKey(status({ connected: true, online: [] }));
+    const withPhone = relayPresenceKey(status({ connected: true, online: [{ dev: 'p1', kind: 'phone' }] }));
+    const withBoth = relayPresenceKey(status({ connected: true, online: [{ dev: 'p2', kind: 'phone' }, { dev: 'p1', kind: 'computer' }] }));
+    expect(new Set(['', alone, withPhone, withBoth]).size).toBe(4);
+    expect(withBoth).toBe('p1,p2');
   });
 });

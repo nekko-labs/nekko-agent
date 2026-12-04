@@ -13,7 +13,11 @@ const state: Record<string, unknown> = {
   computers: [] as unknown[],
   computerCatalogs: {},
 };
-vi.mock('../store.js', () => ({ useStore: (pick: (s: typeof state) => unknown) => pick(state) }));
+vi.mock('../store.js', () => ({
+  useStore: (pick: (s: typeof state) => unknown) => pick(state),
+  // store-archive.test covers the full rule; here a chat with nothing sent is a draft.
+  isDraftChat: (sessions: SessionSummary[], id: string) => sessions.some((s) => s.id === id && s.messageCount === 0),
+}));
 const gitStatus: { current: unknown } = { current: null };
 vi.mock('../useGitStatus.js', () => ({ useGitStatus: () => gitStatus.current }));
 const compaction = vi.hoisted(() => ({ active: false }));
@@ -28,6 +32,21 @@ const session = {
 const card = (status: 'working' | 'done' | 'idle' | 'input' | 'error' = 'working', chat: SessionSummary = session) => renderToStaticMarkup(
   <WorkspaceCard workspace={null} session={chat} terminal={null} status={status} isActive={false} now={0} projects={[]} onOpen={() => {}} onClose={() => {}} />,
 );
+
+describe("folding a card's sub-agents", () => {
+  const withKids = (extra: Record<string, unknown>) => renderToStaticMarkup(
+    <WorkspaceCard workspace={null} session={session} terminal={null} status="idle" isActive={false} now={0} projects={[]} subAgentCount={2} onOpen={() => {}} onClose={() => {}} {...extra} />,
+  );
+  it('makes the sub-agent count a toggle that says whether the tree is shown', () => {
+    const shown = withKids({ onToggleSubagents: () => {} });
+    expect(shown).toMatch(/<button type="button" data-subagent-fold="true" aria-expanded="true"[^>]*title="Hide this chat&#x27;s sub-agents"/);
+    expect(shown).toContain('2 sub-agents');
+    const hidden = withKids({ subagentsHidden: true, onToggleSubagents: () => {} });
+    expect(hidden).toMatch(/data-subagent-fold="true" aria-expanded="false"[^>]*title="Show this chat&#x27;s sub-agents"/);
+    // Without a handler the count stays plain text.
+    expect(withKids({})).not.toContain('data-subagent-fold');
+  });
+});
 
 describe('workspace card archive control', () => {
   it('groups row actions outside timestamp space with hover, keyboard and touch access', () => {
@@ -49,6 +68,14 @@ describe('workspace card archive control', () => {
     expect(action).toContain('data-gf-icon="archive"');
     expect(action).not.toContain('M18 6 6 18M6 6l12 12');
     expect(action).not.toContain('M20 6 9 17l-5-5');
+  });
+
+  it('offers a draft chat Delete with the trash glyph instead of Archive', () => {
+    const html = card('idle', { ...session, messageCount: 0, exchangeCount: 0 } as SessionSummary);
+    expect(html).not.toContain('aria-label="Archive Chat"');
+    const action = html.match(/<button[^>]*aria-label="Delete Chat"[^]*?<\/button>/)?.[0] ?? '';
+    expect(action).toContain('title="Delete draft"');
+    expect(action).not.toContain('data-gf-icon="archive"');
   });
 
   it('keeps the last-reply time for done and idle cards, not working ones', () => {

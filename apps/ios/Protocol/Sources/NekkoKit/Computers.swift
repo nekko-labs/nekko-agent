@@ -55,6 +55,27 @@ extension RemoteConnection {
 
 extension RelayClient: RemoteConnection {}
 
+/// How this iPhone may reach one computer, in the desktop's words (decision 0116):
+/// `auto` uses whatever the pairing link carried, `cloud` only Nekko Cloud Relay,
+/// `direct` only Tailscale and the local network.
+public enum RouteChoice: String, Codable, Sendable, CaseIterable {
+    case auto, cloud, direct
+
+    /// The two switches the screen shows: both on is `auto`, one on is that kind alone.
+    public init(tailscale: Bool, cloud: Bool) {
+        self = tailscale == cloud ? .auto : cloud ? .cloud : .direct
+    }
+
+    public var allowsDirect: Bool { self != .cloud }
+    public var allowsCloud: Bool { self != .direct }
+
+    /// Keeps the routes this choice allows; when that would leave none, all of them.
+    public func filter(_ urls: [String]) -> [String] {
+        let kept = urls.filter { RelayRoute.of($0) == .internet ? allowsCloud : allowsDirect }
+        return kept.isEmpty ? urls : kept
+    }
+}
+
 /// A paired computer, as listed. No secrets.
 public struct Computer: Codable, Equatable, Sendable, Identifiable {
     public let id: String
@@ -70,8 +91,12 @@ public struct Computer: Codable, Equatable, Sendable, Identifiable {
     public var nameIsCustom: Bool?
     /// An explicit phone-local disconnect; missing on older pairings means connected.
     public var connectionDisabled: Bool?
+    /// Which of its routes this phone may use. Missing on older pairings means `auto`.
+    public var routeChoice: RouteChoice = .auto
 
-    public init(id: String, name: String, relayUrl: String, pairedAt: Int64, platform: String? = nil, alts: [String] = [], icon: String? = nil) {
+    public init(id: String, name: String, relayUrl: String, pairedAt: Int64, platform: String? = nil, alts: [String] = [], icon: String? = nil,
+                routeChoice: RouteChoice = .auto) {
+        self.routeChoice = routeChoice
         self.id = id
         self.name = name
         self.relayUrl = relayUrl
@@ -94,12 +119,29 @@ public struct Computer: Codable, Equatable, Sendable, Identifiable {
         icon = try c.decodeIfPresent(String.self, forKey: .icon)
         nameIsCustom = try c.decodeIfPresent(Bool.self, forKey: .nameIsCustom)
         connectionDisabled = try c.decodeIfPresent(Bool.self, forKey: .connectionDisabled)
+        routeChoice = try c.decodeIfPresent(RouteChoice.self, forKey: .routeChoice) ?? .auto
     }
 
-    /// Every address, best first (the order the client tries them).
-    public var routes: [String] { RouteSupervisor.order([relayUrl] + alts) }
-    public var route: RelayRoute { RelayRoute.of(relayUrl) }
-    public var relayHost: String { Pairing.relayHost(relayUrl) }
+    /// A computer of this phone's Nekko Cloud account with no pairing (decision 0128): never saved with the pairings,
+    /// and there is no pairing to revoke. Signing out of Nekko Cloud removes it.
+    /// The id of a computer shown from the account's `reach` records, followed by that computer's account device id.
+    public static let accountPrefix = "account:"
+    public var fromAccount: Bool { id.hasPrefix(Computer.accountPrefix) }
+    /// Every address the pairing link carried, best first, whatever the choice.
+    public var allRoutes: [String] { RouteSupervisor.order([relayUrl] + alts) }
+    /// The addresses this phone may use, best first (the order the client tries them).
+    public var routes: [String] { routeChoice.filter(allRoutes) }
+    /// The address dialed first when it can be: the link's own, else the best allowed.
+    var primaryUrl: String { routes.contains(relayUrl) ? relayUrl : routes.first ?? relayUrl }
+    public var route: RelayRoute { RelayRoute.of(primaryUrl) }
+    /// The pairing link carried a Tailscale or local network address.
+    public var hasDirectRoute: Bool { allRoutes.contains { RelayRoute.of($0) != .internet } }
+    /// The pairing link carried Nekko Cloud Relay or another internet relay.
+    public var hasCloudRoute: Bool { allRoutes.contains { RelayRoute.of($0) == .internet } }
+    /// One of the routes this phone may use needs no tailnet: Nekko Cloud Relay or another internet relay (decision 0116).
+    /// A LAN address doesn't count: it is no use away from home, where Tailscale would be the fix.
+    public var reachableOffTailnet: Bool { routes.contains { RelayRoute.of($0) == .internet } }
+    public var relayHost: String { Pairing.relayHost(primaryUrl) }
 }
 
 /// Pairing material for one computer, stored as one Keychain item.
@@ -155,7 +197,7 @@ public final class ComputersStore {
     // MARK: State (read by views)
 
     public private(set) var ready = false
-    public private(set) var computers: [Computer] = []
+    public internal(set) var computers: [Computer] = []
     public private(set) var activeId: String?
     public private(set) var conn: RelayState = .idle
     public private(set) var connDetail: String?
@@ -177,10 +219,18 @@ public final class ComputersStore {
     public internal(set) var attention: [String: AttentionState] = [:]
     /// All computer events for system notifications, separate from active-chat subscribers.
     public var onComputerEvent: ((String, AgentEvent) -> Void)?
+    /// A fleet runner alert from a computer: its id, title and body (`Events.runnerAlert`).
+    public var onRunnerAlert: ((_ computerId: String, _ id: String, _ title: String, _ body: String) -> Void)?
     /// Each listed chat's pull requests (`pr:sessionList`) for its row: only chats whose transcript names one.
     public private(set) var rowPrs: [String: [PullRequest]] = [:]
     /// When each chat's row PRs were asked for, and the links it named then.
     @ObservationIgnored private var rowPrsAsked: [String: (urls: [String], at: Int64)] = [:]
+    /// What chats said, by chat id, for the chat list's search inside messages (#3448).
+    public private(set) var finderTexts: [String: FinderChat] = [:]
+    /// The summary's `updatedAt` each held text was read at.
+    @ObservationIgnored private var finderReadAt: [String: Int64] = [:]
+    /// Computers that refused `sessions:finderText` (an older Nekko Agent): their chats are searched by summaries only.
+    @ObservationIgnored private var finderUnsupported: Set<String> = []
     public private(set) var models: [String: [ModelInfo]] = [:]
     public private(set) var modelErrors: [String: String] = [:]
     public private(set) var hostVersion: String?
@@ -249,7 +299,7 @@ public final class ComputersStore {
     public var transcriptCache: TranscriptCache? {
         didSet {
             guard transcriptCache !== oldValue else { return }
-            if transcriptCache == nil { oldValue?.removeAll() }
+            if transcriptCache == nil, let oldValue { transcripts.wipeAll(oldValue) }
             transcripts.use(transcriptCache, computerId: offlineComputer)
         }
     }
@@ -274,10 +324,10 @@ public final class ComputersStore {
 
     // MARK: Wiring
 
-    private let store: SecureStore
+    let store: SecureStore
     let makeConnection: @MainActor (RelayConfig) -> RemoteConnection
     private let deviceName: () -> String
-    private let deriveKey: @Sendable (String, String) async -> Data
+    let deriveKey: @Sendable (String, String) async -> Data
     private let newId: () -> String
     let now: () -> Int64
     let summariesDebounce: TimeInterval
@@ -293,6 +343,20 @@ public final class ComputersStore {
     @ObservationIgnored public var stepUpPrompt: StepUpPrompt?
     @ObservationIgnored private var flushingSignOuts = false
     @ObservationIgnored private var changeCalls: (client: ObjectIdentifier, calls: ChangeCalls)?
+
+    /// This phone's Nekko Cloud identity, for dialing the account's computers with no pairing (the app sets it).
+    @ObservationIgnored public var accountLink: (@MainActor () -> CloudSync.AccountLink?)?
+    /// Syncs Nekko Cloud once, so a computer that was behind the account record can be tried again (the app sets it).
+    @ObservationIgnored public var accountCatchUp: (@MainActor () async -> Void)?
+    /// The `reach` records last applied, and the derived key of each one's room, which is slow to make.
+    /// Observed, so *Connect through* updates when a record adds or takes away a route.
+    var reachRecords: [CloudSync.ReachRecord] = []
+    @ObservationIgnored var reachKeys: [String: String] = [:]
+    /// The synthetic pairing material of the account's computers, kept in memory only.
+    @ObservationIgnored var accountSecrets: [String: ComputerSecret] = [:]
+    /// Tries made again after a stale refusal (`fleet-device`, `fleet-epoch`), per computer.
+    @ObservationIgnored var accountRetries: [String: Int] = [:]
+    @ObservationIgnored var reachGeneration = 0
 
     var client: RemoteConnection?
     private var graceTask: Task<Void, Never>?
@@ -523,7 +587,7 @@ public final class ComputersStore {
     /// connection (`flushSignOuts`). Returns whether the computer heard it now.
     @discardableResult
     public func signOut(_ id: String) async -> Bool {
-        guard let computer = computers.first(where: { $0.id == id }), let secret = secret(id) else { return false }
+        guard let computer = computers.first(where: { $0.id == id }), !computer.fromAccount, let secret = secret(id) else { return false }
         var heard = false
         if id == activeId, conn == .online, let c = client {
             do {
@@ -648,6 +712,7 @@ public final class ComputersStore {
     /// else the one used last, else the first.
     public func load(preferredId: String? = nil) {
         computers = decodeIndex()
+        rebuildAccountComputers(connecting: false)
         let ids = computers.map(\.id)
         let last = store.get(Self.activeKey)
         activeId = [preferredId, last].compactMap { $0 }.first { ids.contains($0) } ?? ids.first
@@ -663,9 +728,9 @@ public final class ComputersStore {
     public func pair(_ link: PairingLink) async throws -> String {
         guard let hostKey = link.hostKey else { throw PairingRefusal.noHostKey }
         // Re-scanning a computer we already know keeps its id and name.
-        let sameRoute = computers.last { c in c.relayUrl == link.relayUrl && secret(c.id)?.room == link.room }
+        let sameRoute = computers.last { c in !c.fromAccount && c.relayUrl == link.relayUrl && secret(c.id)?.room == link.room }
         if let pinned = sameRoute.flatMap({ secret($0.id)?.pinned }), pinned != hostKey { throw PairingRefusal.differentComputer }
-        let existing = computers.last { secret($0.id)?.pinned == hostKey } ?? sameRoute
+        let existing = computers.last { !$0.fromAccount && secret($0.id)?.pinned == hostKey } ?? sameRoute
         if let pinned = existing.flatMap({ secret($0.id)?.pinned }), pinned != hostKey { throw PairingRefusal.differentComputer }
         let keyHex = E2E.toHex(await deriveKey(link.key, link.room))
         let id = existing?.id ?? newId()
@@ -681,6 +746,8 @@ public final class ComputersStore {
             saveIndex()
         }
         dropLink(id) // A fleet link still holds the old credentials and routes.
+        // The account's own entry for this computer gives way to the pairing.
+        rebuildAccountComputers(connecting: false)
         connect(id)
         return id
     }
@@ -707,7 +774,7 @@ public final class ComputersStore {
             offlineComputer = nil
         }
         offlineFiles?.remove(id)
-        transcriptCache?.removeComputer(id)
+        transcripts.wipeComputer(id)
         computers.removeAll { $0.id == id }
         attention[id] = nil
         saveIndex()
@@ -726,6 +793,20 @@ public final class ComputersStore {
 
     public func connectionEnabled(_ id: String) -> Bool {
         computers.first { $0.id == id }.map { $0.connectionDisabled != true } ?? false
+    }
+
+    /// Which routes this phone may use for one computer. The link is rebuilt at once, so it dials only the allowed kinds.
+    public func setRouteChoice(_ id: String, _ choice: RouteChoice) {
+        guard let i = computers.firstIndex(where: { $0.id == id }), computers[i].routeChoice != choice else { return }
+        computers[i].routeChoice = choice
+        saveIndex()
+        guard connectionEnabled(id) else { return }
+        if id == activeId {
+            connect(id)
+        } else if stayConnected {
+            dropLink(id)
+            syncFleet()
+        }
     }
 
     /// Keep pairing and saved chats, but close this computer's link until explicitly enabled.
@@ -856,11 +937,24 @@ public final class ComputersStore {
     }
 
     /// The relay settings for one paired computer, the active one's or a fleet link's.
-    func relayConfig(_ computer: Computer, _ secret: ComputerSecret, hostKey: String, keyBytes: Data) -> RelayConfig {
-        var config = RelayConfig(relayUrl: computer.relayUrl, room: secret.room, key: secret.key, hostKey: hostKey, keyBytes: keyBytes,
+    func relayConfig(_ original: Computer, _ secret: ComputerSecret, hostKey: String, keyBytes: Data) -> RelayConfig {
+        let computer = withReach(original)
+        let routes = computer.routes
+        var config = RelayConfig(relayUrl: computer.primaryUrl, room: secret.room, key: secret.key, hostKey: hostKey, keyBytes: keyBytes,
                                  deviceId: deviceId(), deviceName: deviceName(), pairCode: secret.pair, platform: platform)
-        config.alternates = computer.alts
+        config.alternates = routes.filter { $0 != computer.primaryUrl }
         config.helloSigner = helloSigner
+        if computer.fromAccount {
+            // No pairing: this phone is known by its account device id and proves it holds the account keys (decision 0128).
+            // Signed out or locked here: say nothing, and the handshake runs out.
+            config.pairCode = nil
+            if let link = accountLink?() {
+                config.deviceId = FleetLink.linkDeviceId(link.deviceId)
+                config.accountHello = link.hello
+            } else {
+                config.accountHello = { _ in nil }
+            }
+        }
         config.requestTimeout = 120
         config.app = app
         return config
@@ -883,11 +977,12 @@ public final class ComputersStore {
         switch signal {
         case .status(let s):
             if s.state != .online { invalidateAttention(computerId) }
+            noteAccountStatus(computerId, s)
             conn = s.state
             connDetail = s.detail
             if let r = s.route { route = r }
             // The log names the route when the computer has more than one.
-            let via = (active?.alts.isEmpty ?? true) ? nil : s.route.map(Pairing.relayHost)
+            let via = ((active?.routes.count ?? 0) < 2) ? nil : s.route.map(Pairing.relayHost)
             connectionLog.record(s.state, detail: s.detail, denied: s.denied, via: via)
             if let d = s.denied {
                 denied = d
@@ -916,6 +1011,10 @@ public final class ComputersStore {
         case .event(let channel, let payload):
             if channel == Events.appearanceUpdated {
                 appearance = Appearance.from(payload)
+                return
+            }
+            if channel == Events.runnerAlert {
+                if let id = payload.str("id") { onRunnerAlert?(computerId, id, payload.str("title") ?? "", payload.str("body") ?? "") }
                 return
             }
             if channel == TerminalChannels.event {
@@ -1002,6 +1101,9 @@ public final class ComputersStore {
     /// rather than left retrying in the background. No background mode is
     /// involved: the grace fits in the app's ordinary background time.
     public func enterBackground(grace: TimeInterval = 30) {
+        // Saves wait a moment to coalesce; the app may be suspended before that moment ends.
+        chatListCache?.flush()
+        transcripts.flushNow()
         graceTask?.cancel()
         guard client != nil || !links.isEmpty, !suspended else { return }
         let anyOnline = conn == .online || peers.values.contains { $0.conn == .online }
@@ -1043,15 +1145,20 @@ public final class ComputersStore {
     /// computer answers, each timed. Never the live connection: the hello is
     /// a separate socket, closed once the relay and computer have answered.
     public func runChecks() async {
-        guard !checking, let computer = active, let secret = secret(computer.id), let hostKey = secret.pinned,
+        guard !checking, let current = active, let secret = secret(current.id), let hostKey = secret.pinned,
               let keyBytes = E2E.fromHex(secret.keyHex) else { return }
+        let computer = withReach(current)
         checking = true
         defer { checking = false }
         let routes = computer.routes
         checks = routes.map { RouteReport(url: $0) }
-        var base = RelayConfig(relayUrl: computer.relayUrl, room: secret.room, key: secret.key, hostKey: hostKey, keyBytes: keyBytes,
+        var base = RelayConfig(relayUrl: routes.first ?? computer.relayUrl, room: secret.room, key: secret.key, hostKey: hostKey, keyBytes: keyBytes,
                                deviceId: deviceId(), deviceName: deviceName(), pairCode: nil, platform: platform)
         base.helloSigner = helloSigner
+        if computer.fromAccount, let link = accountLink?() {
+            base.deviceId = FleetLink.linkDeviceId(link.deviceId)
+            base.accountHello = link.hello
+        }
         // A constant for the concurrently run probes (Swift 6 mode: a captured var is an error).
         let probe = base
         let make = makeConnection
@@ -1109,9 +1216,11 @@ public final class ComputersStore {
     /// Conservative single-authority enrollment: alternate endpoints cannot be
     /// assumed to share one relay process. Never send a per-relay subtotal.
     public var pushBadgeRooms: [String]? {
-        let routes = computers.flatMap(\.routes)
-        let rooms = computers.compactMap { secret($0.id)?.room }
-        guard rooms.count == computers.count else { return nil }
+        // Only pairings: the account's computers have not enrolled this phone for pushes.
+        let paired = computers.filter { !$0.fromAccount }
+        let routes = paired.flatMap(\.allRoutes)
+        let rooms = paired.compactMap { secret($0.id)?.room }
+        guard rooms.count == paired.count else { return nil }
         return PushBadgeManifest.rooms(routes: routes, rooms: rooms, needsYou: pushKinds?.contains(.needsYou) ?? true)
     }
 
@@ -1252,6 +1361,40 @@ public final class ComputersStore {
         try await changeWorkspace(Channels.workspaceAddByPath, path)
     }
 
+    /// The repositories the computer's connected GitHub or GitLab account can reach, optionally
+    /// narrowed by a search (`repos:list`, a Read). Phones cannot connect a provider.
+    public func listRepos(search: String? = nil) async throws -> RepoList {
+        guard conn == .online else { throw RelayError("Connect to the computer to see its repositories.") }
+        let query = search?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let reply = try await call(read: Channels.reposList, query.isEmpty ? [] : [.string(String(query.prefix(200)))])
+        return RepoList.from(reply)
+    }
+
+    /// Clones a listed repository onto the computer, or reuses its copy there, for a chat
+    /// (`repos:clone`, a Change: Face ID or the passcode). The saved folders it returns replace ours.
+    public func cloneRepo(_ repo: RemoteRepo, sessionId: String) async throws -> RepoCloneResult {
+        guard conn == .online else { throw RelayError("Connect to the computer to add a repository.") }
+        let c = try remote()
+        let reply = try await call(change: Channels.reposClone, [repo.cloneArgument, .object(["sessionId": .string(sessionId)])],
+                                   timeout: Self.cloneTimeout)
+        guard let result = RepoCloneResult.from(reply) else { throw RelayError("The computer’s answer wasn’t what was expected.") }
+        if case .cloned(let folders, _, _, _) = result, client === c, !folders.isEmpty {
+            workspaces = folders
+            saveList()
+        }
+        return result
+    }
+
+    /// A clone can take minutes; the computer stops it at 15.
+    static let cloneTimeout: TimeInterval = 16 * 60
+
+    /// Adds a folder by path and returns it as saved (the one at that path), or nil when the
+    /// computer did not list one (`workspace:addByPath` is a Change).
+    public func addWorkspaceFolder(path: String) async throws -> WorkspaceFolder? {
+        try await addWorkspace(path: path)
+        return workspaces.first { f in f.path.map { ChatEnvironment.samePath($0, path) } == true }
+    }
+
     /// Removes only the saved entry. The computer never deletes the folder on disk.
     public func removeWorkspace(_ id: String) async throws {
         try await changeWorkspace(Channels.workspaceRemove, id, refreshSummaries: true)
@@ -1357,6 +1500,46 @@ public final class ComputersStore {
         }
     }
 
+    /// The computer a chat's text is read from, as a key: the active one for nil.
+    private func finderKey(_ computer: String?) -> String { computer ?? activeId ?? "" }
+
+    /// The listed chats whose text is not held, or older than the chat, on computers that have
+    /// `sessions:finderText`. Chats kept on this phone have no computer to ask. Newest first.
+    public func finderDue(_ chats: [SessionSummary]) -> [SessionSummary] {
+        chats.filter { s in
+            !PhoneProviders.isPhoneChat(s.id) && finderReadAt[s.id] != s.updatedAt
+                && !finderUnsupported.contains(finderKey(computerId(ofChat: s.id)))
+        }.sorted { $0.updatedAt > $1.updatedAt }
+    }
+
+    /// Read what the due chats said from the computer each runs on, `FinderSearch.batch` at a
+    /// time, while someone searches the chat list (#3448). A computer that refuses the channel is
+    /// not asked again; any other failure ends this walk, and the chats are asked again next time.
+    public func loadFinderTexts(_ chats: [SessionSummary]) async {
+        let byComputer = Dictionary(grouping: finderDue(chats)) { computerId(ofChat: $0.id) }
+        for (computer, due) in byComputer {
+            var left = due
+            while !left.isEmpty, !Task.isCancelled {
+                let batch = Array(left.prefix(FinderSearch.batch))
+                let reply: JSONValue
+                do {
+                    reply = try await caller(computer).call(Channels.sessionsFinderText, [.array(batch.map { .string($0.id) })])
+                } catch let e as RelayError where e.fromComputer && PhoneRefusal(e.message)?.code == "channel-denied" {
+                    finderUnsupported.insert(finderKey(computer))
+                    break
+                } catch {
+                    break
+                }
+                let read = FinderChat.parse(reply).filter { id, _ in batch.contains { $0.id == id } }
+                // A reply that answered nothing would ask the same chats forever.
+                if read.isEmpty { break }
+                for s in batch where read[s.id] != nil { finderReadAt[s.id] = s.updatedAt }
+                finderTexts.merge(read) { _, new in new }
+                left.removeAll { read[$0.id] != nil }
+            }
+        }
+    }
+
     // MARK: Changing chats on the computer
 
     // Each takes the chat's computer (`on`): nil is the active one, another is reached through its fleet link.
@@ -1418,13 +1601,15 @@ public final class ComputersStore {
     }
 
     /// Start a chat on the computer with a model, a folder and a tool policy.
-    public func createChat(providerId: String, modelId: String, workspaceId: String?, mode: PcSettings.ChatMode?, effort: Effort? = nil, supportingWorkspaceIds: [String] = []) async throws -> String {
+    public func createChat(providerId: String, modelId: String, workspaceId: String?, mode: PcSettings.ChatMode?, effort: Effort? = nil, supportingWorkspaceIds: [String] = [], chatType: String? = nil) async throws -> String {
         let r = try remote()
         let created = try await r.call(Channels.sessionCreate, workspaceId.map { [.string($0)] } ?? [])
         guard let session = Session.from(created) else { throw RelayError("Your computer didn’t create the chat.") }
         var options: [String: JSONValue] = ["providerId": .string(providerId), "modelId": .string(modelId)]
         if let mode { options["mode"] = .string(mode.rawValue) }
         if let effort { options["effort"] = .string(effort.rawValue) }
+        // A video chat is an ordinary text chat the desktop labels `video`.
+        if let chatType { options["chatType"] = .string(chatType) }
         do {
             guard client === r else { throw RelayError("The selected computer changed. Open the new chat on its original computer.", fromComputer: true) }
             // A mode above the computer's default needs Face ID (`call(raising:)`).
@@ -1596,7 +1781,8 @@ public final class ComputersStore {
     }
 
     func secret(_ id: String) -> ComputerSecret? {
-        store.get(Self.secretKey(id)).flatMap { try? JSONDecoder().decode(ComputerSecret.self, from: Data($0.utf8)) }
+        if id.hasPrefix(Computer.accountPrefix) { return accountSecrets[id] }
+        return store.get(Self.secretKey(id)).flatMap { try? JSONDecoder().decode(ComputerSecret.self, from: Data($0.utf8)) }
     }
 
     private func saveSecret(_ id: String, _ s: ComputerSecret) {
@@ -1609,7 +1795,7 @@ public final class ComputersStore {
     }
 
     private func saveIndex() {
-        let data = (try? JSONEncoder().encode(computers)).map { String(decoding: $0, as: UTF8.self) }
+        let data = (try? JSONEncoder().encode(computers.filter { !$0.fromAccount })).map { String(decoding: $0, as: UTF8.self) }
         store.set(Self.indexKey, data)
     }
 }
@@ -1666,6 +1852,34 @@ extension ComputersStore {
         ])
         activity = ["input": .needsYou]
         if step < 2 { activity["moving"] = .running }
+    }
+
+    /// In-memory evidence for the search inside messages (#3448): two chats and, unless
+    /// `older` (a computer without `sessions:finderText`), what they said. Nothing is read.
+    public func seedFinderFixture(older: Bool) {
+        seedParityFixture()
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        let chats = SessionSummary.visible([
+            ["id": "cache", "title": "Speed up the CI cache", "updatedAt": .int(now), "exchangeCount": 2,
+             "firstUserText": "Why does the build cache miss on every run?", "lastReplyText": "Done: the cache hits again."],
+            ["id": "week", "title": "Plan the week", "updatedAt": .int(now - 86_400_000), "exchangeCount": 1,
+             "firstUserText": "Three goals for Monday", "lastReplyText": "Here is the plan."]
+        ])
+        summaries = chats
+        activity = [:]
+        for s in chats { finderReadAt[s.id] = s.updatedAt }
+        if older {
+            finderUnsupported.insert(activeId ?? "")
+            return
+        }
+        finderTexts = [
+            "cache": FinderChat(messages: [
+                FinderMessage(role: "user", text: "Why does the build cache miss on every run?"),
+                FinderMessage(role: "assistant", text: "The key includes the runner image date, so each nightly image misses it. Key it on the lockfile alone and restore with a prefix fallback.", files: [".github/workflows/ci.yml"]),
+                FinderMessage(role: "assistant", text: "Done: the cache hits again.")
+            ]),
+            "week": FinderChat(messages: [FinderMessage(role: "user", text: "Three goals for Monday")])
+        ]
     }
 }
 #endif

@@ -72,7 +72,8 @@ fun ConnectionSection(deps: SettingsDeps) {
     val needsYou by deps.phonePrefs.flow(Notices.NEEDS_YOU).collectAsStateWithLifecycle()
     val finished by deps.phonePrefs.flow(Notices.FINISHED).collectAsStateWithLifecycle()
     val failed by deps.phonePrefs.flow(Notices.FAILED).collectAsStateWithLifecycle()
-    val notify = needsYou || finished || failed
+    val runners by deps.phonePrefs.flow(Notices.RUNNERS).collectAsStateWithLifecycle()
+    val notify = needsYou || finished || failed || runners
     var testNote by remember { mutableStateOf<String?>(null) }
     val keepList by deps.phonePrefs.flow(ChatListFiles.ENABLED).collectAsStateWithLifecycle()
     val keepChats by deps.phonePrefs.flow(OfflineFileStore.KEEP_TRANSCRIPTS).collectAsStateWithLifecycle()
@@ -112,6 +113,8 @@ fun ConnectionSection(deps: SettingsDeps) {
                 Text(stringResource(R.string.settings_card_title), style = MaterialTheme.typography.labelMedium, color = p.inkFaint, modifier = Modifier.padding(start = 12.dp, top = 8.dp))
                 // Stored at the app's first start (LiveCards.firstLevel); Minimal until then.
                 val current = cardLevel ?: LiveLevel.MINIMAL
+                // The card as this level draws it (the iPhone's Settings preview, #2933).
+                LockScreenCardPreview(current, Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
                 for ((level, title, detail) in listOf(
                     Triple(LiveLevel.NONE, R.string.settings_card_counts, R.string.settings_card_counts_detail),
                     Triple(LiveLevel.MINIMAL, R.string.settings_card_minimal, R.string.settings_card_minimal_detail),
@@ -121,10 +124,14 @@ fun ConnectionSection(deps: SettingsDeps) {
                     RadioRow(stringResource(title), stringResource(detail), selected = current == level, tag = "settings.card.${level.wire}") { deps.phonePrefs.set(LiveCards.LEVEL, level) }
                 }
                 Text(
-                    when (current) {
-                        LiveLevel.NONE, LiveLevel.MINIMAL -> stringResource(R.string.settings_card_footer_private)
-                        else -> stringResource(R.string.settings_card_footer_text)
-                    },
+                    stringResource(
+                        when (current) {
+                            LiveLevel.NONE -> R.string.settings_card_footer_none
+                            LiveLevel.MINIMAL -> R.string.settings_card_footer_minimal
+                            LiveLevel.STANDARD -> R.string.settings_card_footer_standard
+                            LiveLevel.DETAILED -> R.string.settings_card_footer_detailed
+                        },
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = p.inkSoft,
                     modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
@@ -137,10 +144,12 @@ fun ConnectionSection(deps: SettingsDeps) {
                 Triple(Notices.NEEDS_YOU, R.string.settings_notify_needs_you, R.string.settings_notify_needs_you_detail),
                 Triple(Notices.FINISHED, R.string.settings_notify_finished, R.string.settings_notify_finished_detail),
                 Triple(Notices.FAILED, R.string.settings_notify_failed, R.string.settings_notify_failed_detail),
+                Triple(Notices.RUNNERS, R.string.settings_notify_runners, R.string.settings_notify_runners_detail),
             )) {
                 val on = when (key) {
                     Notices.NEEDS_YOU -> needsYou
                     Notices.FINISHED -> finished
+                    Notices.RUNNERS -> runners
                     else -> failed
                 }
                 SwitchRow(

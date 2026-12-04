@@ -22,8 +22,12 @@ export interface AccountFamily {
 const CLAUDE_KINDS = new Set<ProviderConfig['kind']>(['claude-code', 'anthropic', 'bedrock', 'vertex', 'foundry']);
 const OPENAI_KINDS = new Set<ProviderConfig['kind']>(['chatgpt', 'openai']);
 
+/** Every agent app (OpenCode, Hermes, ...) is a member of one family: not accounts of one service, so no account tabs. */
+export const AGENT_APPS_FAMILY = 'agent-apps';
+
 /** Which family a cloud provider belongs to. Local servers are machines, each its own. */
 export function familyOf(provider: ProviderConfig): { id: string; name: string } {
+  if (provider.kind === 'acp-agent') return { id: AGENT_APPS_FAMILY, name: 'Agent apps' };
   if (!isLocalProvider(provider.kind)) {
     if (CLAUDE_KINDS.has(provider.kind)) return { id: 'claude', name: 'Claude' };
     if (OPENAI_KINDS.has(provider.kind)) return { id: 'openai', name: 'OpenAI' };
@@ -31,6 +35,7 @@ export function familyOf(provider: ProviderConfig): { id: string; name: string }
     const mark = providerMarkKind(provider);
     if (mark === 'gemini') return { id: 'gemini', name: 'Gemini' };
     if (mark === 'ollama-cloud') return { id: 'ollama-cloud', name: 'Ollama Cloud' };
+    if (mark === 'openclaw') return { id: 'openclaw', name: 'OpenClaw gateway' };
   }
   return { id: `provider:${provider.id}`, name: provider.label ?? provider.id };
 }

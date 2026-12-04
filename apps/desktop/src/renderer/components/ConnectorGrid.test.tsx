@@ -17,6 +17,22 @@ const row = (kind: ConnectorKind, stage: SetupStage, extra: Partial<React.Compon
     />,
   );
 
+describe('the Nekko Labs tag', () => {
+  it('marks only Floop in the catalog, by an explicit flag', () => {
+    expect(CONNECTOR_CATALOG.filter((c) => c.nekkoLabs).map((c) => c.kind)).toEqual(['floop']);
+  });
+
+  it('shows "Nekko Labs" with a hover title on Floop and on no other row', () => {
+    const floop = row('floop', 'closed');
+    expect(floop).toContain('>Nekko Labs<');
+    expect(floop).toContain('title="Made by Nekko Labs"');
+    expect(row('github', 'closed')).not.toContain('Nekko Labs');
+    expect(row('floop', 'closed', { connected: true })).toContain('>Nekko Labs<');
+    const grid = renderToStaticMarkup(<ConnectorGrid />);
+    expect(grid.match(/>Nekko Labs</g)?.length).toBe(1);
+  });
+});
+
 describe('one-click connector setup (#2492)', () => {
   it('starts every connector as one Connect button with no key field', () => {
     const html = renderToStaticMarkup(<ConnectorGrid />);
@@ -151,5 +167,26 @@ describe('a connected row keeps its details collapsed (#2562)', () => {
     const gh = row('github', 'closed', { connected: true, data: items, exclusions: none, onExclude: noop });
     expect(gh).not.toContain('Fetch sample');
     expect(gh).not.toContain('nekko-labs/nekko-agent');
+  });
+});
+
+describe('connector groups', () => {
+  it('lists every connector once, under its group, in the groups order', () => {
+    const html = renderToStaticMarkup(<ConnectorGrid />);
+    const at = (s: string) => html.indexOf(s);
+    const labels = ['Git providers', 'Project management', 'Chat and email', 'Docs and files'];
+    for (const l of labels) expect(html, l).toContain(`>${l}</h3>`);
+    expect(labels.map((l) => at(`>${l}<`))).toEqual([...labels.map((l) => at(`>${l}<`))].sort((a, b) => a - b));
+    for (const c of CONNECTOR_CATALOG) expect(html.split(`data-connector="${c.kind}"`).length - 1, c.kind).toBe(1);
+    // GitHub sits under Git providers, Linear under Project management, Slack under Chat and email.
+    expect(at('data-connector="github"')).toBeLessThan(at('>Project management<'));
+    expect(at('data-connector="linear"')).toBeGreaterThan(at('>Project management<'));
+    expect(at('data-connector="slack"')).toBeGreaterThan(at('>Chat and email<'));
+    expect(at('data-connector="gdrive"')).toBeGreaterThan(at('>Docs and files<'));
+  });
+
+  it('puts extra groups after the catalog', () => {
+    const html = renderToStaticMarkup(<ConnectorGrid><section data-extra>Gateways</section></ConnectorGrid>);
+    expect(html.indexOf('data-extra')).toBeGreaterThan(html.indexOf('data-connector="gdrive"'));
   });
 });

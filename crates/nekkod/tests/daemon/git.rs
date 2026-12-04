@@ -105,3 +105,101 @@ async fn stages_writes_a_message_commits_and_reads_history_in_a_saved_folder() {
     drop(d);
     std::fs::remove_dir_all(data).ok();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reads_a_saved_folders_own_icon() {
+    let data = tempfile::tempdir().unwrap();
+    let repo = data.path().join("repo");
+    std::fs::create_dir_all(repo.join(".github")).unwrap();
+    let d = start_with(data.path());
+    let (_, added) = post(d.port, "workspace:addByPath", json!([repo.to_string_lossy()]), Some(TOKEN)).await;
+    let id = added[0]["id"].as_str().unwrap().to_string();
+    let (code, none) = post(d.port, "workspace:icon", json!([id]), Some(TOKEN)).await;
+    assert_eq!((code, none), (200, json!(null)));
+    std::fs::write(repo.join(".github/icon.svg"), "<svg xmlns='http://www.w3.org/2000/svg'/>").unwrap();
+    // External edits wait for the cache TTL; a fresh daemon reads the file immediately.
+    let (code, cached) = post(d.port, "workspace:icon", json!([id]), Some(TOKEN)).await;
+    assert_eq!((code, cached), (200, json!(null)));
+    drop(d);
+    let d = start_with(data.path());
+    let (_, icon) = post(d.port, "workspace:icon", json!([id]), Some(TOKEN)).await;
+    assert_eq!(icon["file"], json!(".github/icon.svg"));
+    assert!(icon["dataUrl"].as_str().unwrap().starts_with("data:image/svg+xml;base64,"), "{icon}");
+    let (_, unknown) = post(d.port, "workspace:icon", json!(["no-such-workspace"]), Some(TOKEN)).await;
+    assert_eq!(unknown, json!(null));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn chat_badge_uses_the_nested_checkout_from_completed_commands() {
+    let data = tempfile::tempdir().unwrap();
+    let scope = data.path().join("code");
+    let repo = scope.join("nekko-agent");
+    let plain = scope.join("notes");
+    let outside = data.path().join("outside");
+    for path in [&repo, &plain, &outside] {
+        std::fs::create_dir_all(path).unwrap();
+    }
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["remote", "add", "origin", "git@github.com:Nekko-Labs/Nekko-Agent.git"]);
+    git(&outside, &["init", "-q"]);
+    git(
+        &repo,
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "--allow-empty",
+            "-qm",
+            "first",
+        ],
+    );
+    git(&repo, &["worktree", "add", "-qb", "branch", "../branch-checkout"]);
+    std::fs::write(repo.join("icon.svg"), "<svg xmlns='http://www.w3.org/2000/svg'/>").unwrap();
+    let d = start_with(data.path());
+    let (_, added) = post(d.port, "workspace:addByPath", json!([scope]), Some(TOKEN)).await;
+    let id = &added[0]["id"];
+    std::fs::create_dir_all(data.path().join("sessions")).unwrap();
+
+    for (sid, cwd, expected) in [
+        ("s_repo", repo.to_str().unwrap(), Some("nekko-agent")),
+        ("s_worktree", "branch-checkout", Some("nekko-agent")),
+        ("s_plain", "notes", None),
+        ("s_outside", outside.to_str().unwrap(), None),
+        ("s_no_cwd", "", None),
+    ] {
+        let chat = json!({ "id": sid, "title": "Chat", "workspaceId": id, "createdAt": 1, "updatedAt": 2, "messages": [
+            { "id": "a", "role": "assistant", "content": "", "createdAt": 1, "toolCalls": [
+                { "id": "actual", "name": "bash", "input": { "cwd": cwd, "command": "git status" } },
+                { "id": "failed", "name": "bash", "input": { "cwd": "notes", "command": "false" } },
+            ] },
+            { "id": "r1", "role": "tool", "content": "", "createdAt": 2, "toolResult": { "toolCallId": "actual", "output": "ok" } },
+            { "id": "r2", "role": "tool", "content": "", "createdAt": 2, "toolResult": { "toolCallId": "failed", "isError": true } },
+        ] });
+        std::fs::write(data.path().join("sessions").join(format!("{sid}.json")), chat.to_string()).unwrap();
+        let (status, project) = post(d.port, "workspace:chatProject", json!([sid]), Some(TOKEN)).await;
+        assert_eq!(status, 200, "{project}");
+        if let Some(expected) = expected {
+            assert_eq!(project["name"], expected, "{sid}: {project}");
+            assert_eq!(project["projectKey"], "repo:github:nekko-labs/nekko-agent");
+            assert_eq!(project["icon"]["file"], "icon.svg");
+            assert!(project["workspaceId"].is_null());
+        } else {
+            assert_eq!(project["name"], "code");
+            assert_eq!(project["nested"], false);
+            assert!(project["projectKey"].as_str().unwrap().starts_with("local:"));
+            let (_, key) = post(d.port, "workspace:projectKey", json!([id]), Some(TOKEN)).await;
+            assert_eq!(key, project["projectKey"]);
+        }
+        let kept: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(data.path().join("sessions").join(format!("{sid}.json"))).unwrap())
+                .unwrap();
+        assert_eq!(kept["chatProject"]["projectKey"], project["projectKey"]);
+        assert_eq!(kept["updatedAt"], 2);
+    }
+    let (_, unknown) = post(d.port, "workspace:chatProject", json!(["../code/nekko-agent"]), Some(TOKEN)).await;
+    assert_eq!(unknown, json!(null));
+}

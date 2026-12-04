@@ -1,7 +1,12 @@
 import { SubagentList } from '../components/SubagentList.js';
 import { terminalPresentation } from '../components/terminalActivity.js';
 import { HoverTip } from '../components/HoverTip.js';
-import { CreateMenuRows } from '../components/CreateMenu.js';
+import { CreateMenuRows, CreateRow } from '../components/CreateMenu.js';
+import { NewChatGroupForm } from '../components/NewChatGroupForm.js';
+import { ChatGroupTagPickerFor } from '../components/ChatGroupTagControls.js';
+import { useChatGroupPrefs } from './useChatGroupPrefs.js';
+import { ChatGroupDot } from '../components/ChatGroupDot.js';
+import './chatGroups.css';
 import { confirmDeletion } from '../components/DeleteConfirmation.js';
 import { AgentPanelControls } from '../components/AgentPanelControls.js';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -12,37 +17,51 @@ import { SidebarFileBrowser } from './SidebarFileBrowser.js';
 import { ComputerGlyph, thisComputerName } from '../components/ComputerChip.js';
 import { connectedTwin, syncedComputer, syncedHomes, withoutShadowedCopies } from '../syncedComputers.js';
 import { useShallow } from 'zustand/react/shallow';
-import { useStore, type Workspace } from '../store.js';
+import { isDraftChat, useStore, type Workspace } from '../store.js';
 import { runningSessionIds } from '../liveRuns.js';
 import { localAgentStarts, onLocalAgentWorking } from '../workingAgents.js';
 import { StatusIcon, WorkspaceCard, agentStatusOfLane, chatRenameTitle, type AgentStatus } from '../components/WorkspaceCard.js';
 import { GroupActivity } from '../components/GroupActivity.js';
 import { ChatFinder } from '../components/ChatFinder.js';
-import { ArchiveIcon, CopyIcon, PlusIcon, SearchIcon, SlidersIcon, TerminalIcon } from '../icons.js';
-import { FolderOpenIcon, GfBotsIcon, GfImageIcon, GfTerminalIcon } from '../gentleface-icons.js';
+import { ArchiveIcon, CheckIcon, CopyIcon, PinIcon, PlusIcon, SearchIcon, SlidersIcon, TerminalIcon } from '../icons.js';
+import { FolderOpenIcon, GfBotsIcon, GfImageIcon, GfRefreshIcon, GfTerminalIcon } from '../gentleface-icons.js';
 import { SlideToggle, type SlideOption } from '../components/library/SlideToggle.js';
 import { SHORTCUTS } from '../shortcuts.js';
-import { ARCHIVE_ROW_ATTR, archiveWithExit, findArchiveRow } from '../archiveExit.js';
+import { ARCHIVE_ROW_ATTR, LEAVES_WHEN_EMPTY_ATTR, archiveWithExit, findArchiveRow } from '../archiveExit.js';
 import { ContextMenu, ContextAction } from '../components/ContextMenu.js';
 import { ModelPicker } from '../components/agent-console/ModelPicker.js';
 import { selectWorkspaceRows } from './workspaceSelection.js';
 import { sidebarWorkspaces, unopenedChats } from './unopenedChats.js';
 import { archivedDate, archivedInGroup } from './archivedChats.js';
-import { leftGroup, moveGroupBefore } from './groupDrag.js';
+import { claimDragOver, dragOverClaimed, leftGroup, moveGroupBefore } from './groupDrag.js';
+import { byPanelOrder, placeBeside, placeInPanelOrder, readPanelOrder, savePanelOrder, type DropSide } from './panelOrder.js';
+import { dropAtY, dropSpace, type CardSlot, type DropAt } from './cardDragPreview.js';
 import { AgentPanelViewMenu } from '../components/AgentPanelViewMenu.js';
-import { endAgentDrag, startAgentDrag } from '../agentDrag.js';
-import { agentGroupRows } from './agentGroupRows.js';
+import { refreshAgentData } from './refreshAgentData.js';
+import { AGENT_DRAG_TYPE, endAgentDrag, isAgentDrag, startAgentDrag, useAgentDrag } from '../agentDrag.js';
+import { assignChatGroupPlan, buildChatGroupIndex, chatGroupColorValue, chatGroupLabel, chatGroupSequence, clusterByChatGroup, createChatGroup, deleteChatGroupPlan, emptyChatGroups, moveChatGroup, pageChatGroupClusters, readChatGroupOrder, renameChatGroupPlan, saveChatGroupOrder, saveChatGroups, sortByChatGroupOrder, type ChatGroup, type ChatGroupCluster, type ChatGroupColor } from './chatGroups.js';
 import { freshSessionPrs, prefetchSessionPrs } from './prefetchSessionPrs.js';
 import { isLiveState, onLiveStateTick } from '../liveStateTicker.js';
 import { CARD_ATTR, flyMovedCards, measureCards, type CardSpot } from './agentCardMotion.js';
 import { useShown } from '../simpleMode.js';
+import { moveChatsToProfile, profilesEnabled, profilesOf } from '../profiles.js';
+import { ProfileMark } from '../components/profiles/ProfileMark.js';
+import { ProjectGlyph } from '../components/ProjectAvatar.js';
+import { RowsSkeleton } from '../components/Skeleton.js';
 import {
-  AGENT_PANEL_SHOWS, DATE_GROUPS, DRAFT_GROUP, NEEDS_INPUT_GROUP, STATUS_GROUPS, canReorder, compareCards, dateGroupOf, groupActivityOf, readAgentPanelShows, readAgentPanelView, saveAgentPanelShows, saveAgentPanelView, statusGroupOf, statusWithSubagents, wakeSourcesOf,
+  AGENT_PANEL_SHOWS, DATE_GROUPS, activityAt, DRAFT_GROUP, NEEDS_INPUT_GROUP, STATUS_GROUPS, canReorder, compareCards, dateGroupOf, groupActivityOf, readAgentPanelShows, readAgentPanelView, saveAgentPanelShows, saveAgentPanelView, statusGroupOf, statusWithSubagents, wakeSourcesOf,
   type AgentPanelShows, type AgentPanelView, type SortableCard,
 } from './agentPanelView.js';
 
+/** A chat group's thin border, in its colour: the one place the panel draws a border, at the user's request. */
+function groupBorder(color: string): React.CSSProperties {
+  // Only a bar down the left edge.
+  return { borderLeft: `2.25px solid color-mix(in srgb, ${color} 55%, transparent)` };
+}
+
 /** Something being dragged in the sidebar (a project or a workspace). */
-type DragItem = { kind: 'project' | 'workspace'; id: string; ws: string | undefined };
+/** `group` is the panel group a card was picked up in. */
+type DragItem = { kind: 'project' | 'workspace'; id: string; ws: string | undefined; group?: string };
 
 /**
  * One active agent in a sidebar group: an open workspace, or a chat that is
@@ -53,11 +72,20 @@ type Entry = { key: string; w: Workspace | null; s: SessionSummary | null; t: Te
 const CHAT_KEY = 'chat:';
 /** Where archived chats gather when the panel is not grouped by project. */
 const ARCHIVED_GROUP = '__archived';
+const PINNED_GROUP = '__pinned';
 
 /** What a card sorts by: its chat, or its shell when it is a terminal. */
-function sortable(e: Entry): SortableCard {
-  const at = e.s?.updatedAt ?? e.t?.createdAt ?? 0;
+function sortable(e: Entry, status?: string): SortableCard {
+  const at = e.s ? activityAt(e.s, status) : e.t?.createdAt ?? 0;
   return { title: e.s?.title ?? (e.t ? terminalPresentation(e.t).title : ''), updatedAt: at, createdAt: e.s?.createdAt ?? e.t?.createdAt ?? at, order: e.s?.order ?? e.t?.order };
+}
+
+/**
+ * A card's key in the panel's manual order: its chat or terminal, which stays the
+ * same when a window opens or closes on it (the entry key does not).
+ */
+function panelKey(e: Entry): string {
+  return e.s ? 's:' + e.s.id : e.t ? 't:' + e.t.id : e.key;
 }
 
 /** One group the panel shows: a project, a status, a date range, or all of it. */
@@ -91,6 +119,17 @@ const SIDEBAR_W_KEY = 'nekko.wsSidebarWidth';
 
 function clampSidebarWidth(px: number): number {
   return Math.min(SIDEBAR_MAX_W, Math.max(SIDEBAR_MIN_W, Math.round(px)));
+}
+
+/** Chats whose sub-agent tree the user folded away, kept across restarts. */
+const HIDDEN_SUBAGENTS_KEY = 'nekko.hiddenSubagents';
+
+function readHiddenSubagents(): Set<string> {
+  try {
+    const saved = JSON.parse(localStorage.getItem(HIDDEN_SUBAGENTS_KEY) ?? '[]');
+    if (Array.isArray(saved)) return new Set(saved.filter((id): id is string => typeof id === 'string'));
+  } catch { /* private mode or bad JSON */ }
+  return new Set();
 }
 
 function readSidebarWidth(): number {
@@ -256,8 +295,19 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   };
   const [selected, setSelected] = useState<string[]>([]);
   const anchor = useRef<string | null>(null);
-  const [menu, setMenu] = useState<{x: number; y: number; ids: string[]; model?: boolean} | null>(null);
-  const [archivedMenu, setArchivedMenu] = useState<{ x: number; y: number; id: string } | null>(null);
+  const [menu, setMenu] = useState<{x: number; y: number; ids: string[]; model?: boolean; group?: boolean; profile?: boolean} | null>(null);
+  const profileSettings = useStore((s) => s.settings);
+  const sessionsLoaded = useStore((s) => s.sessionsLoaded);
+  const profileChoices = profilesEnabled(profileSettings) ? profilesOf(profileSettings) : [];
+  // Archived rows select on their own: their menu (Restore, Delete forever) is
+  // not the active rows' menu, so the two selections never mix.
+  const [selectedArchivedIds, setSelectedArchivedIds] = useState<string[]>([]);
+  const archivedAnchor = useRef<string | null>(null);
+  const [archivedMenu, setArchivedMenu] = useState<{ x: number; y: number; ids: string[]; group?: boolean } | null>(null);
+  // Chat groups the user made, which can have no chats yet; the known groups also include every chat's own.
+  const { defined: definedGroups, updateDefined: updateDefinedGroups } = useChatGroupPrefs();
+  const [groupMenu, setGroupMenu] = useState<{ x: number; y: number; group: ChatGroup } | null>(null);
+  const [namingGroup, setNamingGroup] = useState(false);
   const [copiedChatId, setCopiedChatId] = useState(false);
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // The chat whose card title is a text field, from the pencil or the menu's Rename.
@@ -277,12 +327,54 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   const selectRow = (e: React.MouseEvent, id: string) => {
     if (!e.shiftKey && !e.ctrlKey && !e.metaKey) { setSelected([]); anchor.current = id; return false; }
     e.preventDefault(); e.stopPropagation();
-    const rows = groups.filter(g => !collapsed.has(g.key)).flatMap(g => visibleItems(g).flatMap(e => e.s ? [e.s.id] : []));
+    const rows = groups.filter(g => !collapsed.has(g.key)).flatMap(g => openRows(g).flatMap(e => e.s ? [e.s.id] : []));
+    setSelectedArchivedIds([]);
     setSelected(prev => selectWorkspaceRows(prev, rows, id, anchor.current, e.shiftKey));
     if (!e.shiftKey) anchor.current = id;
     return true;
   };
-  const contextRow = (e: React.MouseEvent, id: string) => { e.preventDefault(); e.stopPropagation(); const ids = selected.includes(id) ? selected.filter(x => sessions.some(s => s.id === x)) : [id]; setSelected(ids); setMenu({x:e.clientX,y:e.clientY,ids}); };
+  const contextRow = (e: React.MouseEvent, id: string) => { e.preventDefault(); e.stopPropagation(); const ids = selected.includes(id) ? selected.filter(x => sessions.some(s => s.id === x)) : [id]; setSelectedArchivedIds([]); setArchivedMenu(null); setSelected(ids); setMenu({x:e.clientX,y:e.clientY,ids}); };
+  const setChatsPinned = async (ids: string[], pinned: boolean) => {
+    setMenu(null);
+    setSelected([]);
+    await Promise.all(ids.map(async (id) => {
+      try {
+        const saved = await window.nekko.setSessionOptions(id, { pinned });
+        if (!saved) throw new Error('Chat no longer exists');
+        window.dispatchEvent(new CustomEvent('nekko-session-brain', { detail: { id, session: saved } }));
+      } catch (e) { useStore.getState().pushToast('error', `Could not ${pinned ? 'pin' : 'unpin'} the chat: ${e instanceof Error ? e.message : String(e)}`); }
+    }));
+    await refreshSessions().catch((e) => useStore.getState().pushToast('error', `Could not refresh chats: ${String(e)}`));
+  };
+  const unpinSelection = menu?.ids.every((id) => sessions.some((s) => s.id === id && s.pinned));
+  /** Ctrl/Cmd-click toggles an archived row, Shift-click takes the range of archived rows on show. */
+  const selectArchivedRow = (e: React.MouseEvent, id: string) => {
+    if (!e.shiftKey && !e.ctrlKey && !e.metaKey) { setSelectedArchivedIds([]); archivedAnchor.current = id; return false; }
+    e.preventDefault(); e.stopPropagation();
+    const rows = groups.flatMap((g) => archivedRowsShown(g) ? openArchivedRows(g).map((s) => s.id) : []);
+    setSelected([]);
+    setSelectedArchivedIds((prev) => selectWorkspaceRows(prev, rows, id, archivedAnchor.current, e.shiftKey));
+    if (!e.shiftKey) archivedAnchor.current = id;
+    return true;
+  };
+  const contextArchivedRow = (e: React.MouseEvent, id: string) => {
+    e.preventDefault(); e.stopPropagation();
+    const ids = selectedArchivedIds.includes(id) ? selectedArchivedIds.filter((x) => sessions.some((s) => s.id === x && s.archivedAt)) : [id];
+    setMenu(null); setSelected([]); setSelectedArchivedIds(ids);
+    setArchivedMenu({ x: e.clientX, y: e.clientY, ids });
+  };
+  const restoreArchived = async (ids: string[]) => {
+    setArchivedMenu(null);
+    // One chat opens as it comes back, as from the reader; a batch only returns to the list.
+    await Promise.all(ids.map((id) => useStore.getState().restoreChat(id, ids.length === 1)));
+    setSelectedArchivedIds([]);
+  };
+  const deleteArchived = async (ids: string[]) => {
+    setArchivedMenu(null);
+    if (ids.length > 1 && !await confirmDeletion(`Delete ${ids.length} chats forever? They cannot be recovered.`)) return;
+    await Promise.all(ids.map((id) => useStore.getState().deleteChatForever(id, ids.length > 1)));
+    setSelectedArchivedIds([]);
+  };
   const doCopyId = (id: string) => {
     void navigator.clipboard?.writeText(id).then(() => {
       if (copiedTimerRef.current != null) clearTimeout(copiedTimerRef.current);
@@ -298,13 +390,112 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
     if (action === 'delete' && !await confirmDeletion('Permanently delete ' + ids.length + ' chat(s)? This cannot be undone.')) return;
     await Promise.all(ids.map(async (id) => {
       try {
-        if (action === 'archive') await archiveWithExit(findArchiveRow(id), async () => { await archiveChat(id); return useStore.getState().sessions.some((s) => s.id === id && s.archivedAt); });
+        if (action === 'archive') await archiveWithExit(findArchiveRow(id), async () => { await archiveChat(id); return !useStore.getState().sessions.some((s) => s.id === id && !s.archivedAt); });
         if (action === 'delete') await useStore.getState().deleteChatForever(id, true);
         if (action === 'stop' && statuses.has(id)) await window.nekko.abortChat(id);
         if (action === 'continue' && !statuses.has(id)) { const s = await window.nekko.getSession(id); if (!s?.providerId || !s.modelId || s.autoModel) throw new Error('Choose a specific model before continuing this chat.'); if (!s.messages.some(m => m.role === 'user')) throw new Error('This chat has no prompt to continue.'); await window.nekko.sendChat({sessionId:id,providerId:s.providerId,modelId:s.modelId,text:'',resume:true}); }
       } catch(e) { useStore.getState().pushToast('error', id + ': ' + String(e)); }
     }));
     await refreshSessions(); setSelected([]);
+  };
+  // Put chats in a chat group (stored by its id), or take them out of theirs (null). One failure does not stop the rest.
+  const assignChatGroup = (ids: string[], group: ChatGroup | null) => {
+    const plan = assignChatGroupPlan(definedGroups, group);
+    if (plan.defined.length !== definedGroups.length) updateDefinedGroups(plan.defined);
+    setMenu(null); setArchivedMenu(null);
+    saveGroupOn(ids, plan.value);
+  };
+  const saveGroupOn = (ids: string[], chatGroup: string | null) => {
+    void saveChatGroups(ids, chatGroup, (id, patch) => window.nekko.setSessionOptions(id, patch),
+      (id, session) => window.dispatchEvent(new CustomEvent('nekko-session-brain', { detail: { id, session } }))).then((failed) => {
+      failed.forEach(({ id, reason }) => useStore.getState().pushToast('error', id + ': ' + String(reason)));
+      void refreshSessions();
+    });
+  };
+  const createGroup = (name: string | null, color: ChatGroupColor) => { const made = createChatGroup(definedGroups, { name, color }); if (made) updateDefinedGroups(made.defined); };
+  /** A group's colour as CSS. */
+  const groupColorOf = (group: ChatGroup) => chatGroupColorValue(group.color);
+  /** Edit group: the name and the colour are saved together, in one write of the prefs. */
+  const editGroup = (from: ChatGroup, typed: string | null, color: ChatGroupColor) => {
+    setGroupMenu(null);
+    const plan = renameChatGroupPlan(definedGroups, sessions, from, typed, undefined, color);
+    updateDefinedGroups(plan.defined);
+    if (plan.ids.length > 0) saveGroupOn(plan.ids, plan.value);
+  };
+  const deleteGroup = async (group: ChatGroup) => {
+    setGroupMenu(null);
+    const plan = deleteChatGroupPlan(definedGroups, sessions, group);
+    if (plan.ids.length > 0 && !await confirmDeletion(`Delete the group "${group.name ?? 'Untitled group'}"? Its ${plan.ids.length} chat${plan.ids.length === 1 ? '' : 's'} stay where they are.`)) return;
+    updateDefinedGroups(plan.defined);
+    if (plan.ids.length > 0) saveGroupOn(plan.ids, null);
+  };
+  /** The chats a drop of the dragged chat moves: the whole selection when the dragged chat is part of it. */
+  const droppedChats = (draggedId: string) =>
+    (selected.includes(draggedId) ? selected : [draggedId]).flatMap((id) => sessions.filter((s) => s.id === id));
+  /** Dropping a dragged chat (or its whole selection) on a chat group puts it there. */
+  const chatGroupDrop = (group: ChatGroup) => {
+    const target = 'chatgroup:' + group.key;
+    return {
+      onDragOver: (e: React.DragEvent) => {
+        if (!isAgentDrag(e)) return;
+        // No stopPropagation: the dragged chip follows the pointer from a
+        // document-level dragover listener (CommandWall), and stopping the event
+        // here froze the chip over the group. Claim it instead, so the project
+        // bucket around the group does not light up as well.
+        e.preventDefault();
+        claimDragOver(e);
+        e.dataTransfer.dropEffect = 'move';
+        if (dropTarget !== target) setDropTarget(target);
+      },
+      onDragLeave: (e: React.DragEvent<HTMLElement>) => { if (leftGroup(e.currentTarget, e.relatedTarget) && dropTarget === target) setDropTarget(null); },
+      onDrop: (e: React.DragEvent) => {
+        if (!isAgentDrag(e)) return;
+        e.preventDefault(); e.stopPropagation();
+        let dragged: { kind?: string; id?: string } = {};
+        try { dragged = JSON.parse(e.dataTransfer.getData(AGENT_DRAG_TYPE)); } catch { /* not ours */ }
+        endDrag(); endAgentDrag();
+        if (dragged.kind !== 'chat' || !dragged.id) return;
+        // A chat already stored in this group is left alone: rewriting the same value
+        // would bump its update time and move it in the list.
+        const ids = droppedChats(dragged.id).filter((s) => s.chatGroup !== group.value).map((s) => s.id);
+        if (ids.length > 0) assignChatGroup(ids, group);
+      },
+      active: dropTarget === target,
+    };
+  };
+
+  /**
+   * Dropping a dragged chat on a status group (or on its ungrouped rows) takes it
+   * out of its chat group. The status itself is derived from the chat's state, so
+   * the drop cannot move it between status groups.
+   */
+  const ungroupDrop = (bucketKey: string) => {
+    const target = 'ungroup:' + bucketKey;
+    return {
+      onDragOver: (e: React.DragEvent) => {
+        if (!isAgentDrag(e) || dragOverClaimed(e)) return;
+        // Only a chat in a chat group (or a selection holding one) has anything to drop
+        // here; anything else gets no highlight and passes to the list.
+        const carried = useAgentDrag.getState().drag;
+        if (!carried || carried.kind !== 'chat' || !droppedChats(carried.id).some((s) => s.chatGroup)) return;
+        e.preventDefault();
+        claimDragOver(e);
+        e.dataTransfer.dropEffect = 'move';
+        if (dropTarget !== target) setDropTarget(target);
+      },
+      onDragLeave: (e: React.DragEvent<HTMLElement>) => { if (leftGroup(e.currentTarget, e.relatedTarget) && dropTarget === target) setDropTarget(null); },
+      onDrop: (e: React.DragEvent) => {
+        if (!isAgentDrag(e)) return;
+        e.preventDefault(); e.stopPropagation();
+        let dragged: { kind?: string; id?: string } = {};
+        try { dragged = JSON.parse(e.dataTransfer.getData(AGENT_DRAG_TYPE)); } catch { /* not ours */ }
+        endDrag(); endAgentDrag();
+        if (dragged.kind !== 'chat' || !dragged.id) return;
+        const ids = droppedChats(dragged.id).filter((s) => s.chatGroup).map((s) => s.id);
+        if (ids.length > 0) assignChatGroup(ids, null);
+      },
+      active: dropTarget === target,
+    };
   };
 
   // Seeded from the app-wide fold of agent events, so a chat already working
@@ -338,12 +529,42 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
       return m;
     })).catch(() => {});
   }, []);
+  const [refreshing, setRefreshing] = useState(false);
+  const refreshInFlight = useRef(false);
+  const refresh = async () => {
+    if (refreshInFlight.current) return;
+    refreshInFlight.current = true;
+    setRefreshing(true);
+    const { refreshSessions, pushToast } = useStore.getState();
+    try {
+      const { warnings, running, pending, synced } = await refreshAgentData(window.nekko, refreshSessions);
+      setStatuses((prev) => {
+        const next = new Map(prev);
+        for (const id of running) if (!next.has(id)) next.set(id, 'working');
+        for (const id of pending) next.set(id, 'input');
+        return next;
+      });
+      pushToast(warnings.length ? 'error' : 'success', warnings.join(' ') || (synced ? 'Sync checked. Agent activity refreshed.' : 'Agent activity refreshed. Cloud sync is not active.'));
+    } finally {
+      refreshInFlight.current = false;
+      setRefreshing(false);
+    }
+  };
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  /** Chat group sub-headings folded away, per panel group, while the panel is mounted. */
+  const [collapsedClusters, setCollapsedClusters] = useState<Set<string>>(new Set());
+  const [hiddenSubagents, setHiddenSubagents] = useState(readHiddenSubagents);
+  const toggleSubagents = (id: string) => setHiddenSubagents((previous) => {
+    const next = new Set(previous);
+    if (!next.delete(id)) next.add(id);
+    try { localStorage.setItem(HIDDEN_SUBAGENTS_KEY, JSON.stringify([...next])); } catch { /* private mode */ }
+    return next;
+  });
   /** Groups whose archived chats are expanded under their active ones. */
   const archiveTipSessionId = useStore((s) => s.archiveTipSessionId);
   const computers = useStore((s) => s.computers);
@@ -375,6 +596,15 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
     if (r) setViewMenu((open) => (open ? null : { x: r.left, y: r.bottom + 6 }));
   };
   const reorderable = canReorder(view);
+  // Manual order outside project grouping (and in the Terminals and media lists).
+  const [panelOrder, setPanelOrderState] = useState<string[]>(readPanelOrder);
+  const setPanelOrder = (next: string[]) => { setPanelOrderState(next); savePanelOrder(next); };
+  // The chat groups' own order: always manual, whatever the sort (see chatGroupSequence).
+  const [chatGroupOrder, setChatGroupOrderState] = useState<string[]>(readChatGroupOrder);
+  const setChatGroupOrder = (next: string[]) => { setChatGroupOrderState(next); saveChatGroupOrder(next); };
+  /** The chat group whose heading is being dragged, and where it would land. */
+  const [groupDrag, setGroupDrag] = useState<string | null>(null);
+  const [groupDropAt, setGroupDropAt] = useState<{ key: string; side: DropSide } | null>(null);
   const [mobileNav, setMobileNav] = useState(false);
   const archiveDestinationRef = useRef<HTMLButtonElement>(null);
   // Reveal the existing destination without expanding archived chats or taking focus.
@@ -399,10 +629,21 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   const [newMenuOpen, setNewMenuOpen] = useState(false);
   const [drag, setDrag] = useState<DragItem | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
+  // A card carried into order: where it will land, and each group's card places as
+  // they were before anything moved (measured as the pointer first enters the group).
+  const [dropAt, setDropAt] = useState<(DropAt & { group: string }) | null>(null);
+  const cardSlots = useRef(new Map<string, CardSlot[]>());
+  // By project the order is saved by the host; until it answers, each group it
+  // changes shows its new order, so the dropped card does not hop back for a moment.
+  const [pendingBuckets, setPendingBuckets] = useState<Map<string, string[]> | null>(null);
   const newMenuRef = useRef<HTMLDivElement>(null);
   const newMenuPopRef = useRef<HTMLDivElement>(null);
   const newMenuButtonRef = useRef<HTMLButtonElement>(null);
   const newMenuTimer = useRef<number>(0);
+  // Typing a group's name keeps the menu open, whatever the pointer does.
+  const namingGroupRef = useRef(false);
+  namingGroupRef.current = namingGroup;
+  useEffect(() => { if (!newMenuOpen) setNamingGroup(false); }, [newMenuOpen]);
   const finderOpen = useStore((s) => s.chatFinderOpen);
   const finderButtonRef = useRef<HTMLButtonElement>(null);
   const closeFinder = useCallback(() => useStore.setState({ chatFinderOpen: false }), []);
@@ -426,7 +667,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
     window.addEventListener('resize', place);
     window.addEventListener('scroll', place, true);
     return () => { window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true); };
-  }, [newMenuOpen]);
+  }, [newMenuOpen, namingGroup]);
 
   useEffect(() => { refreshTerminals(); }, [refreshTerminals]);
 
@@ -454,7 +695,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   };
   const closeNewMenuSoon = () => {
     window.clearTimeout(newMenuTimer.current);
-    newMenuTimer.current = window.setTimeout(() => setNewMenuOpen(false), 220);
+    newMenuTimer.current = window.setTimeout(() => { if (!namingGroupRef.current) setNewMenuOpen(false); }, 220);
   };
   const closeNewMenu = () => {
     window.clearTimeout(newMenuTimer.current);
@@ -498,8 +739,10 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
 
   // Closing a workspace only closes its windows, not the saved conversation.
   // Keep those chats reachable without reopening every transcript at startup.
+  // A sub-agent of an archived chat stays with it, not a card of its own: chats
+  // archived before the engine archived their sub-agents too left them live.
   const visibleChildIds = useMemo(() => new Set(sessions
-    .filter((s) => !s.archivedAt && !s.parentSessionId)
+    .filter((s) => !s.parentSessionId)
     .flatMap((s) => (childrenOf.get(s.id) ?? []).map((kid) => kid.id))), [sessions, childrenOf]);
   const savedChats = useMemo(() => unopenedChats(sessions, workspaces, visibleChildIds), [sessions, workspaces, visibleChildIds]);
   const listedWorkspaces = useMemo(() => sidebarWorkspaces(workspaces, visibleChildIds), [workspaces, visibleChildIds]);
@@ -539,7 +782,8 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
       ...terminals.filter((t) => !t.id.startsWith('agent_') && !t.agentSessionId && (buckets.some((b) => b.key === t.workspaceId) ? t.workspaceId : '__none') === key).map((t): Entry => ({ key: 'terminal:' + t.id, w: null, s: null, t })),
       ...savedChats.filter((s) => chatGroupOf(s) === key).map((s): Entry => ({ key: CHAT_KEY + s.id, w: null, s, t: null })),
     ]
-      .map((e) => ({ e, order: e.s?.order ?? e.t?.order, at: e.s ? -e.s.updatedAt : e.t?.createdAt ?? 0 }))
+      // Recency is the time the card shows (last reply), never the save time: filing a chat saves it.
+      .map((e) => ({ e, order: e.s?.order ?? e.t?.order, at: e.s ? -activityAt(e.s, chatStatus(e.s.id)) : e.t?.createdAt ?? 0 }))
       .sort(bySidebarOrder<{ order?: number; at: number }>((x) => x.at))
       .map((x) => x.e);
   const findEntry = (key: string): Entry | null =>
@@ -553,24 +797,44 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   const utilityKind = (e: Entry) => e.t ? 'terminal' : (e.s?.chatType === 'image' || e.s?.chatType === 'video') ? 'media' : null;
   const shown = (e: Entry) => !utilityKind(e) && (view.showAutomations || !e.s?.taskId);
   const shownArchived = (s: SessionSummary) => view.showAutomations || !s.taskId;
-  const order = (items: Entry[]) => (view.sortBy === 'manual' ? items : [...items].sort((a, b) => compareCards(view)(sortable(a), sortable(b))));
+  // Manual order: by project the buckets are already in their saved order; everywhere
+  // else the panel's own order, newest first (by the time the card shows) for cards never dragged.
+  const byProjectOrder = view.groupBy === 'project' && shows === 'agents';
+  const sortCards = (items: Entry[]) => {
+    const byTime = compareCards(view.sortBy === 'manual' ? { sortBy: 'updated', direction: 'desc' } : view);
+    const cmp = (a: Entry, b: Entry) => byTime(sortable(a, a.s ? chatStatus(a.s.id) : undefined), sortable(b, b.s ? chatStatus(b.s.id) : undefined));
+    return [...items].sort(view.sortBy === 'manual' ? byPanelOrder(panelOrder, panelKey, cmp) : cmp);
+  };
+  const order = (items: Entry[]) => (view.sortBy === 'manual' && byProjectOrder ? items : sortCards(items));
   const utilityEntries = buckets.flatMap((b) => bucketEntries(b.key));
   // Terminals and photo and video chats each have their own view in the switcher.
   const utilityGroup = (kind: 'terminal' | 'media', key: string, name: string): PanelGroup[] => {
-    const items = order(utilityEntries.filter((e) => utilityKind(e) === kind));
+    const own = utilityEntries.filter((e) => utilityKind(e) === kind);
+    const items = order(own);
     return items.length > 0 ? [{ key, name, items, archived: [], bare: true }] : [];
   };
+  const isPinned = (e: Entry) => !!e.s?.pinned && !e.s.archivedAt;
   const agentGroups = (): PanelGroup[] => {
     if (view.groupBy === 'project') {
+      const entryByKey = new Map(utilityEntries.map((e) => [e.key, e]));
       return buckets.flatMap((b): PanelGroup[] => {
-        const items = order(bucketEntries(b.key).filter(shown));
+        const pending = pendingBuckets?.get(b.key);
+        const items = pending
+          ? pending.flatMap((k) => { const e = entryByKey.get(k); return e && shown(e) && !isPinned(e) ? [e] : []; })
+          : order(bucketEntries(b.key).filter((e) => shown(e) && !isPinned(e)));
         const archived = archivedInGroup(sessions, b.key, chatGroupOf).filter(shownArchived);
         const empty = items.length === 0 && archived.length === 0;
-        if (empty && (b.key === '__none' || !view.showEmptyGroups)) return [];
+        // While a chat is dragged, every group shows, empty ones too, so there is
+        // somewhere to drop it out of its project (General included).
+        const chatDragging = drag?.kind === 'workspace';
+        if (empty && !chatDragging && (b.key === '__none' || !view.showEmptyGroups)) return [];
         return [{ key: b.key, name: b.name, ws: b.ws, items, archived }];
       });
     }
-    const all = order(buckets.flatMap((b) => bucketEntries(b.key)).filter(shown));
+    // Across projects, so General (where other computers' synced chats file) can't bury this one's newest under a group's 20-card cut (#3355).
+    const all = view.sortBy === 'manual'
+      ? sortCards(utilityEntries.filter((e) => shown(e) && !isPinned(e)))
+      : utilityEntries.filter((e) => shown(e) && !isPinned(e)).sort((a, b) => compareCards(view)(sortable(a), sortable(b)));
     const archived = archivedInGroup(sessions, '*', () => '*').filter(shownArchived);
     const archivedGroups: PanelGroup[] = archived.length > 0 ? [{ key: ARCHIVED_GROUP, name: 'Archived', items: [], archived }] : [];
     if (view.groupBy === 'none') return [{ key: 'all', name: 'All agents', items: all, archived: [], bare: true }, ...archivedGroups];
@@ -590,7 +854,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
     }
     const groupOf = view.groupBy === 'status'
       ? (e: Entry) => statusGroupOf(e.s, e.s ? chatStatus(e.s.id) : undefined)
-      : (e: Entry) => { const c = sortable(e); return dateGroupOf(view.sortBy === 'created' ? c.createdAt : c.updatedAt, now); };
+      : (e: Entry) => { const c = sortable(e, e.s ? chatStatus(e.s.id) : undefined); return dateGroupOf(view.sortBy === 'created' ? c.createdAt : c.updatedAt, now); };
     const defs = view.groupBy === 'status' ? STATUS_GROUPS : DATE_GROUPS;
     return [
       ...defs.flatMap((d): PanelGroup[] => {
@@ -600,10 +864,31 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
       ...archivedGroups,
     ];
   };
+  /**
+   * Whether a group leaves the panel when its last active card goes (#2187), so
+   * archiving that card folds the group with it. A project keeps its heading (its
+   * archived chats fold under it), and so do the panel's fixed groups.
+   */
+  const leavesWhenEmpty = (g: PanelGroup) => {
+    if (g.key === PINNED_GROUP) return true;
+    if (g.bare || g.key === ARCHIVED_GROUP || view.groupBy === 'project' || view.groupBy === 'none') return false;
+    if (view.groupBy === 'computer' && computersShown) return g.key.startsWith('computer:cloud:') && !view.showEmptyGroups;
+    return !view.showEmptyGroups || g.key === DRAFT_GROUP || g.key === NEEDS_INPUT_GROUP;
+  };
+  const pinned = shows === 'agents' ? order(utilityEntries.filter((e) => shown(e) && isPinned(e))) : [];
   const groups: PanelGroup[] = shows === 'terminals' ? utilityGroup('terminal', '__terminals', 'Terminals')
     : shows === 'media' ? utilityGroup('media', '__media', 'Photos and videos')
-      : shows === 'agents' ? agentGroups()
+      : shows === 'agents' ? [...(pinned.length ? [{ key: PINNED_GROUP, name: 'Pinned', items: pinned, archived: [] }] : []), ...agentGroups()]
         : [];
+  // While a card is carried, the rows keep the groups they were picked up in. A running
+  // chat can change status or move in the order mid-drag; its row would then remount
+  // elsewhere, and the drop, or the drag's end, would be lost on the removed node.
+  const carrying = useAgentDrag((s) => s.drag !== null);
+  // Taken on the first render of the drag, so a zone that the drag itself opens (empty groups) is in it.
+  const carriedGroups = useRef<PanelGroup[] | null>(null);
+  if (!carrying) carriedGroups.current = null;
+  else if (carriedGroups.current === null) carriedGroups.current = groups;
+  const shownGroups = carrying && carriedGroups.current ? carriedGroups.current : groups;
   const localFolders = settings?.workspaces ?? [];
   const openFile = (path: string) => {
     onOpenFile?.(path);
@@ -613,17 +898,135 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   /** The open agent's top-level row: its own card, its terminal, or the parent of the open subagent. */
   const holdsSelection = (e: Entry) =>
     e.s?.id === selectedId || e.t?.id === selectedId || !!(e.s && childrenOf.get(e.s.id)?.some((kid) => kid.id === selectedId));
-  const visibleItems = (g: PanelGroup) => agentGroupRows(g.items, expandedGroups.has(g.key), g.items.findIndex(holdsSelection));
+  // Chats of one chat group sit together inside each panel group, in the group's
+  // order, manual included: a card dragged within its chat group keeps its place there.
+  const chatIndex = useMemo(() => buildChatGroupIndex(sessions, definedGroups), [sessions, definedGroups]);
+  /** What a card or archived row shows for a chat's group: the dot's colour and its accessible name. */
+  const dotLabel = (g: ChatGroup) => (g.name ? `Group: ${g.name}` : chatGroupLabel(g));
+  const groupSeq = chatGroupSequence(chatGroupOrder, chatIndex.groups);
+  const emptyGroups = shows === 'agents' ? sortByChatGroupOrder(emptyChatGroups(definedGroups, sessions), (g) => g.key, groupSeq) : [];
+  /**
+   * Dragging a chat group's heading moves the group among the others. The drag is
+   * the panel's own (no agent payload), so the chat drops around it ignore it.
+   */
+  const endGroupDrag = () => { setGroupDrag(null); setGroupDropAt(null); };
+  const groupReorder = (group: ChatGroup) => ({
+    handle: {
+      draggable: true,
+      title: 'Drag to move this group · right-click to edit',
+      onDragStart: (e: React.DragEvent) => {
+        e.stopPropagation();
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', group.key);
+        setGroupDrag(group.key);
+      },
+      onDragEnd: endGroupDrag,
+    },
+    target: groupDrag === null ? null : {
+      onDragOver: (e: React.DragEvent<HTMLElement>) => {
+        e.preventDefault();
+        claimDragOver(e);
+        e.dataTransfer.dropEffect = 'move';
+        const r = e.currentTarget.getBoundingClientRect();
+        const side: DropSide = e.clientY < r.top + r.height / 2 ? 'before' : 'after';
+        const at = group.key === groupDrag ? null : { key: group.key, side };
+        if (groupDropAt?.key !== at?.key || groupDropAt?.side !== at?.side) setGroupDropAt(at);
+      },
+      onDragLeave: (e: React.DragEvent<HTMLElement>) => { if (leftGroup(e.currentTarget, e.relatedTarget) && groupDropAt?.key === group.key) setGroupDropAt(null); },
+      onDrop: (e: React.DragEvent) => {
+        e.preventDefault(); e.stopPropagation();
+        if (groupDrag && groupDropAt?.key === group.key) setChatGroupOrder(moveChatGroup(groupSeq, groupDrag, group.key, groupDropAt.side));
+        endGroupDrag();
+      },
+    },
+    carried: groupDrag === group.key,
+    lineBefore: groupDropAt?.key === group.key && groupDropAt.side === 'before',
+    lineAfter: groupDropAt?.key === group.key && groupDropAt.side === 'after',
+  });
+  const groupDropLine = (show: boolean) => show && <div aria-hidden data-chat-group-drop-line className="mx-1 my-0.5 h-0.5 rounded-full" style={{ background: 'var(--accent)' }} />;
+  const clusterCards = view.clusterChatGroups;
+  // A card inside its group's box needs no dot: the coloured border already says
+  // which group it is in. Every grouped chat sits in a box whenever clustering is
+  // on, so the dot shows only where it is off.
+  const cardGroupProps = (raw: string | null | undefined) => { const g = clusterCards ? null : chatIndex.resolve(raw); return g ? { chatGroupColor: groupColorOf(g), chatGroupLabel: dotLabel(g) } : {}; };
+  const archivedGroupProps = (raw: string | null | undefined) => { const g = view.clusterChatGroups ? null : chatIndex.resolve(raw); return g ? { groupColor: groupColorOf(g), groupLabel: dotLabel(g) } : {}; };
+  const ungrouped = <T,>(items: T[]): Array<ChatGroupCluster<T>> => [{ key: null, group: null, items, total: items.length }];
+  const itemClusters = (g: PanelGroup) => pageChatGroupClusters(
+    clusterCards ? clusterByChatGroup(g.items, (e) => e.s?.chatGroup, chatIndex.resolve, groupSeq) : ungrouped(g.items),
+    expandedGroups.has(g.key), holdsSelection);
+  const visibleItems = (g: PanelGroup) => itemClusters(g).flatMap((c) => c.items);
+  const clusterKeyOf = (groupKey: string, kind: 'a' | 'x', key: string) => `${groupKey}\u0000${kind}\u0000${key}`;
+  /** The cards on show that a fold has not hidden. */
+  const openRows = (g: PanelGroup) => itemClusters(g).filter((c) => c.key === null || !collapsedClusters.has(clusterKeyOf(g.key, 'a', c.key))).flatMap((c) => c.items);
   /** Archived rows on show: the open chat, else the one the archive tip points at, stays in reach. */
-  const visibleArchived = (g: PanelGroup) => {
-    const open = g.archived.findIndex((s) => s.id === selectedId);
-    const keep = open >= 0 || !showTips ? open : g.archived.findIndex((s) => s.id === archiveTipSessionId);
-    return agentGroupRows(g.archived, expandedArchived.has(g.key), keep);
+  const archivedClusters = (g: PanelGroup) => {
+    const open = g.archived.some((s) => s.id === selectedId);
+    const keepId = open ? selectedId : showTips ? archiveTipSessionId : null;
+    return pageChatGroupClusters(
+      view.clusterChatGroups ? clusterByChatGroup(g.archived, (s) => s.chatGroup, chatIndex.resolve, groupSeq) : ungrouped(g.archived),
+      expandedArchived.has(g.key), (s) => s.id === keepId);
   };
+  const toggleCluster = (key: string) =>
+    setCollapsedClusters((c) => { const n = new Set(c); n.has(key) ? n.delete(key) : n.add(key); return n; });
+  /** Render rows under their chat group sub-headings; rows with no group (all of them, when none has one) need none. */
+  const clusterRows = <T,>(groupKey: string, kind: 'a' | 'x', clusters: Array<ChatGroupCluster<T>>, renderRow: (row: T) => React.ReactNode) =>
+    clusters.map((c) => {
+      if (c.key === null) return <React.Fragment key="ungrouped">{c.items.map(renderRow)}</React.Fragment>;
+      const ck = clusterKeyOf(groupKey, kind, c.key);
+      const closed = collapsedClusters.has(ck);
+      const group = c.group!;
+      // A card carried into order passes through the box to its panel group, which
+      // places it by the pointer (inside the box, it joins the box's group).
+      const drop = kind === 'a' && reordersIn(groupKey) ? { active: false } : chatGroupDrop(group);
+      // While a group's heading is carried, the boxes take it instead of chats.
+      const move = groupReorder(group);
+      const handlers = move.target ?? {
+        onDragOver: 'onDragOver' in drop ? drop.onDragOver : undefined,
+        onDragLeave: 'onDragLeave' in drop ? drop.onDragLeave : undefined,
+        onDrop: 'onDrop' in drop ? drop.onDrop : undefined,
+      };
+      return (
+        <React.Fragment key={c.key}>
+        {groupDropLine(move.lineBefore)}
+        <div data-chat-group-cluster={group.name ?? chatGroupLabel(group)} data-chat-group-id={group.id ?? undefined} className={`rounded-lg p-1 ${drop.active ? 'bg-accent-soft ring-2 ring-accent/60' : ''} ${move.carried ? 'opacity-50' : ''}`}
+          style={groupBorder(groupColorOf(group))}
+          {...handlers}>
+          <button
+            type="button"
+            {...move.handle}
+            onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setGroupMenu({ x: e.clientX, y: e.clientY, group }); }}
+            className="flex w-full items-center gap-1 rounded-md px-2 py-1 text-left text-2xs font-medium text-ink-faint hover:bg-surface-2 hover:text-ink"
+            aria-expanded={!closed}
+            data-chat-group-heading
+            onClick={() => toggleCluster(ck)}
+          >
+            <svg
+              className={`h-2.5 w-2.5 shrink-0 transition-transform duration-200 ${closed ? '' : 'rotate-90'}`}
+              viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"
+            ><path d="M9 6l6 6-6 6" /></svg>
+            {/* The group's name and count take its colour; the count sits at the far end. */}
+            {group.name
+              ? <span className="min-w-0 truncate" style={{ color: groupColorOf(group) }} title={group.name} dir="auto">{group.name}</span>
+              : <ChatGroupDot color={groupColorOf(group)} name={chatGroupLabel(group)} label={chatGroupLabel(group)} />}
+            <span className="chat-group-count ms-auto shrink-0 rounded-full px-2 text-2xs font-semibold tabular-nums" style={{ '--chat-group-color': groupColorOf(group) } as React.CSSProperties} data-chat-group-count>{c.total}</span>
+          </button>
+          <div className={`collapse-wrap ${closed ? 'collapsed' : ''}`} data-collapsed={closed || undefined} inert={closed || undefined} aria-hidden={closed || undefined}>
+            <div className="min-h-0 space-y-1 overflow-hidden">{c.items.map(renderRow)}</div>
+          </div>
+        </div>
+        {groupDropLine(move.lineAfter)}
+        </React.Fragment>
+      );
+    });
+  /** Whether a group's archived rows are on show: the Archived group is its own fold, others fold under Show archived. */
+  const archivedRowsShown = (g: PanelGroup) =>
+    g.archived.length > 0 && (g.key === ARCHIVED_GROUP ? showArchived.has(g.key) : showArchived.has(g.key) && !collapsed.has(g.key));
+  /** The archived rows on show that a chat group fold has not hidden, in the order they are drawn. */
+  const openArchivedRows = (g: PanelGroup) => archivedClusters(g).filter((c) => c.key === null || !collapsedClusters.has(clusterKeyOf(g.key, 'x', c.key))).flatMap((c) => c.items);
 
   // Hidden cards do not prefetch PR details. Summaries still supply group counts.
   const visiblePrIds = groups.filter((g) => !collapsed.has(g.key)).flatMap((g) =>
-    visibleItems(g).flatMap((e) => e.s && e.s.prUrls.length > 0 ? [e.s.id] : [])).join('\0');
+    openRows(g).flatMap((e) => e.s && e.s.prUrls.length > 0 ? [e.s.id] : [])).join('\0');
   const prReadsInFlight = useRef(new Map<string, Promise<void>>());
   const prReadAt = useRef(new Map<string, number>());
   // A card showing an open or draft PR re-reads it on the shared live-state tick
@@ -635,7 +1038,8 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
     let cancelled = false;
     void prefetchSessionPrs(visiblePrIds.split('\0'), () => freshSessionPrs(useStore.getState().prsBySession, prReadAt.current),
       (id) => { prReadAt.current.set(id, Date.now()); return useStore.getState().refreshSessionPrs(id); },
-      prReadsInFlight.current, () => cancelled);
+      prReadsInFlight.current, () => cancelled,
+      (batch) => { const now = Date.now(); for (const id of batch) prReadAt.current.set(id, now); return useStore.getState().refreshSessionPrsMany(batch); });
     return () => { cancelled = true; };
   }, [sessions, visiblePrIds, prTick]);
 
@@ -643,7 +1047,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   // before this render commits, then fly the movers from there. Not when the
   // grouping itself changed: then every card moves and none of them is news.
   const listRef = useRef<HTMLDivElement>(null);
-  const layoutSig = view.groupBy + '|' + groups.map((g) => g.key + ':' + g.items.map((e) => e.key).join(',')).join('|');
+  const layoutSig = view.groupBy + '|' + groups.map((g) => g.key + ':' + g.items.map((e) => e.key + (e.s?.chatGroup ? '~' + e.s.chatGroup : '')).join(',')).join('|');
   const lastLayout = useRef(layoutSig);
   const cardsBefore = useRef<Map<string, CardSpot> | null>(null);
   if (lastLayout.current !== layoutSig) {
@@ -660,15 +1064,23 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   const selectedGroup = groups.find((g) => g.items.some(holdsSelection) || g.archived.some((s) => s.id === selectedId));
   const selectedGroupKey = selectedGroup?.key;
   const selectedArchived = !!selectedGroup?.archived.some((s) => s.id === selectedId);
+  const selectedChatGroup = chatIndex.resolve(sessions.find((s) => s.id === selectedId)?.chatGroup)?.key ?? '';
   useEffect(() => {
     setSelected([]);
+    setSelectedArchivedIds([]);
     if (!selectedGroupKey) return;
+    // The open chat's own chat group heading opens with it.
+    if (selectedChatGroup) setCollapsedClusters((previous) => {
+      const keys = (['a', 'x'] as const).map((kind) => `${selectedGroupKey}\u0000${kind}\u0000${selectedChatGroup}`).filter((k) => previous.has(k));
+      if (keys.length === 0) return previous;
+      const next = new Set(previous); keys.forEach((k) => next.delete(k)); return next;
+    });
     setCollapsed((previous) => {
       if (!previous.has(selectedGroupKey)) return previous;
       const next = new Set(previous); next.delete(selectedGroupKey); return next;
     });
     if (selectedArchived) setShowArchived((previous) => new Set(previous).add(selectedGroupKey));
-  }, [selectedId, selectedGroupKey, selectedArchived]);
+  }, [selectedId, selectedGroupKey, selectedArchived, selectedChatGroup]);
   useLayoutEffect(() => {
     const frame = requestAnimationFrame(() => activeRowRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' }));
     return () => cancelAnimationFrame(frame);
@@ -681,9 +1093,20 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
     e.dataTransfer.setData('text/plain', item.id);
     setDrag(item);
   };
-  const endDrag = () => { setDrag(null); setDropTarget(null); };
+  const endDrag = () => { setDrag(null); setDropTarget(null); setDropAt(null); cardSlots.current.clear(); };
+  // The rows freeze while a card is carried (above), so a drag that never hears its
+  // end would freeze the panel for good. The source row's dragend is the usual end;
+  // if it is lost, the first mouse move with no button held after the drop ends it.
+  // (No mouse events fire during a native drag.) Unmounting mid-drag ends it too.
+  useEffect(() => {
+    if (!carrying) return;
+    const moved = (e: MouseEvent) => { if (e.buttons === 0) { setDrag(null); setDropTarget(null); setDropAt(null); cardSlots.current.clear(); endAgentDrag(); } };
+    window.addEventListener('mousemove', moved);
+    return () => window.removeEventListener('mousemove', moved);
+  }, [carrying]);
+  useEffect(() => () => endAgentDrag(), []);
   const overTarget = (e: React.DragEvent, key: string, accept: (d: DragItem) => boolean) => {
-    if (!drag || !accept(drag)) return;
+    if (!drag || !accept(drag) || dragOverClaimed(e)) return;
     e.preventDefault();
     e.stopPropagation();
     e.dataTransfer.dropEffect = 'move';
@@ -699,8 +1122,10 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   const persistOrder = (b: Bucket, ordered: Entry[], moved: Entry | null) => {
     const chats = ordered.flatMap((e) => (e.s ? [e.s] : []));
     const terms = ordered.flatMap((e) => (e.t ? [e.t] : []));
-    void layoutChats(b.ws?.id, chats.map((c) => c.id), moved?.s?.id ?? null);
-    void layoutTerminals(b.ws?.id, terms.map((t) => t.id), moved?.t?.id ?? null);
+    return Promise.all([
+      layoutChats(b.ws?.id, chats.map((c) => c.id), moved?.s?.id ?? null),
+      layoutTerminals(b.ws?.id, terms.map((t) => t.id), moved?.t?.id ?? null),
+    ]);
   };
 
   const dropOnBucket = (b: Bucket) => {
@@ -713,20 +1138,118 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
     } else {
       const moved = findEntry(d.id);
       const ordered = [...bucketEntries(b.key).filter((e) => e.key !== d.id), ...(moved ? [moved] : [])];
-      persistOrder(b, ordered, d.ws !== b.ws?.id ? moved : null);
+      void persistOrder(b, ordered, d.ws !== b.ws?.id ? moved : null);
     }
     endDrag();
   };
 
-  const dropBeforeCard = (b: Bucket, targetKey: string) => {
+  /** A group's cards in the order they show: inside their chat-group boxes when clustered. */
+  const shownSequence = (g: PanelGroup) =>
+    clusterCards ? clusterByChatGroup(g.items, (e) => e.s?.chatGroup, chatIndex.resolve, groupSeq).flatMap((c) => c.items) : g.items;
+
+  /**
+   * Grouped by project, a card dropped beside another (or at the end, when there is
+   * none) takes that place in the project's saved order, read as the cards show.
+   * Cards the view hides keep their places after the shown ones.
+   */
+  const dropAtCard = (g: PanelGroup, targetKey: string | null, side: DropSide) => {
     const d = drag;
     if (!d || d.kind !== 'workspace' || targetKey === d.id) return endDrag();
     const moved = findEntry(d.id);
-    const rest = bucketEntries(b.key).filter((e) => e.key !== d.id);
-    const i = rest.findIndex((e) => e.key === targetKey);
-    if (moved) rest.splice(i < 0 ? rest.length : i, 0, moved);
-    persistOrder(b, rest, d.ws !== b.ws?.id ? moved : null);
+    if (!moved) return endDrag();
+    const shownNow = shownSequence(g);
+    const shownKeys = shownNow.map((e) => e.key);
+    const keys = placeBeside(shownKeys.includes(d.id) ? shownKeys : [...shownKeys, d.id], d.id, targetKey && shownKeys.includes(targetKey) ? targetKey : null, side);
+    const byKey = new Map([...shownNow, moved].map((e) => [e.key, e]));
+    const placed = keys.flatMap((k) => byKey.get(k) ?? []);
+    const inPlaced = new Set(placed.map((e) => e.key));
+    const ordered = [...placed, ...bucketEntries(g.key).filter((e) => !inPlaced.has(e.key))];
+    const pending = new Map([[g.key, ordered.map((e) => e.key)]]);
+    if (d.group && d.group !== g.key) pending.set(d.group, bucketEntries(d.group).filter((e) => e.key !== d.id).map((e) => e.key));
+    setPendingBuckets(pending);
+    void persistOrder(g, ordered, d.ws !== g.ws?.id ? moved : null)
+      .catch((error: Error) => useStore.getState().pushToast('error', error.message))
+      .finally(() => setPendingBuckets((now) => (now === pending ? null : now)));
     endDrag();
+  };
+
+  /**
+   * Outside project grouping a card dropped on another card takes its place in the
+   * panel's own order. The group's cards are ranked as they show, chat-group boxes
+   * included, so nothing else in the group moves.
+   */
+  const dropAtCardInPanel = (g: PanelGroup, targetKey: string | null, side: DropSide) => {
+    const d = drag;
+    if (!d || d.kind !== 'workspace' || targetKey === d.id) return endDrag();
+    const shownOrder = shownSequence(g);
+    const keyOf = new Map(shownOrder.map((e) => [e.key, panelKey(e)]));
+    const moved = keyOf.get(d.id);
+    if (moved) {
+      // Chats and terminals that are gone drop out of the order as it is written.
+      const live = new Set([...sessions.map((s) => 's:' + s.id), ...terminals.map((t) => 't:' + t.id)]);
+      setPanelOrder(placeInPanelOrder(panelOrder.filter((k) => live.has(k)), shownOrder.map(panelKey), moved, (targetKey && keyOf.get(targetKey)) ?? null, side));
+    }
+    endDrag();
+  };
+
+  /**
+   * A chat dropped on a card in another chat group's box joins that group (on a
+   * card outside every box, it leaves its group), so the place it was dropped is
+   * where it shows. Without the boxes the groups are only dots, and a drop orders.
+   */
+  const joinTargetChatGroup = (draggedKey: string, target: Entry) => {
+    if (!clusterCards) return;
+    const dragged = findEntry(draggedKey)?.s;
+    if (!dragged) return;
+    const to = chatIndex.resolve(target.s?.chatGroup);
+    if ((chatIndex.resolve(dragged.chatGroup)?.key ?? null) === (to?.key ?? null)) return;
+    assignChatGroup([dragged.id], to);
+  };
+
+  /**
+   * Whether the card being carried can be dropped into order in this group: any
+   * project's list by project, else only the group it came from, since that group
+   * is its status, date or computer, which a drop cannot change.
+   */
+  const reordersIn = (groupKey: string) =>
+    drag?.kind === 'workspace' && reorderable && groupKey !== PINNED_GROUP && groupKey !== ARCHIVED_GROUP
+    && ((view.groupBy === 'project' && shows === 'agents') || drag.group === groupKey);
+
+  /** Follow the pointer through a group, against its card places from before anything slid. */
+  const reorderOver = (e: React.DragEvent<HTMLElement>, groupKey: string) => {
+    e.preventDefault();
+    claimDragOver(e);
+    e.dataTransfer.dropEffect = 'move';
+    const top = e.currentTarget.getBoundingClientRect().top;
+    let slots = cardSlots.current.get(groupKey);
+    if (!slots) {
+      slots = [...e.currentTarget.querySelectorAll<HTMLElement>(`[${CARD_ATTR}]`)].flatMap((card) => {
+        const r = card.getBoundingClientRect();
+        // A card in a folded box takes no room and cannot be dropped beside.
+        return r.height > 0 ? [{ key: card.getAttribute(CARD_ATTR)!, top: r.top - top, height: r.height }] : [];
+      });
+      cardSlots.current.set(groupKey, slots);
+    }
+    const at = dropAtY(slots, e.clientY - top);
+    if (dropAt?.group !== groupKey || dropAt.key !== at.key || dropAt.side !== at.side) setDropAt({ group: groupKey, ...at });
+  };
+
+  const reorderDrop = (e: React.DragEvent, g: PanelGroup) => {
+    e.preventDefault(); e.stopPropagation();
+    const d = drag;
+    const at: DropAt = dropAt?.group === g.key ? dropAt : { key: null, side: 'after' };
+    const target = at.key && d && at.key !== d.id ? g.items.find((x) => x.key === at.key) : undefined;
+    if (d && target) joinTargetChatGroup(d.id, target);
+    if (view.groupBy === 'project' && shows === 'agents') dropAtCard(g, at.key, at.side);
+    else dropAtCardInPanel(g, at.key, at.side);
+    // Ends the carried rows' freeze in the same render, so the new order shows where the preview put it.
+    endAgentDrag();
+  };
+
+  /** Where the space for the drop opens in a group, when the drop is there. */
+  const spaceIn = (groupKey: string): { before: string | null } | null => {
+    if (!dropAt || dropAt.group !== groupKey || drag?.kind !== 'workspace') return null;
+    return dropSpace(cardSlots.current.get(groupKey) ?? [], drag.id, dropAt);
   };
 
 
@@ -743,6 +1266,17 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
         {/* Show/hide at the left, the panel's own actions at the right. */}
         <AgentPanelControls show onToggle={() => onClosePanel?.()} />
         <div className="relative flex shrink-0 items-center gap-0.5" ref={newMenuRef}>
+          {shows === 'agents' && <button
+            type="button"
+            className="agent-panel-view btn btn-ghost px-2 py-1 text-ink-faint hover:text-ink"
+            aria-label="Refresh sync and agent activity"
+            title={refreshing ? 'Refreshing…' : 'Refresh sync and agent activity'}
+            disabled={refreshing}
+            aria-busy={refreshing}
+            onClick={() => void refresh()}
+          >
+            <GfRefreshIcon className="h-4 w-4" />
+          </button>}
           {/* Group, sort and show apply to the agent cards only. */}
           {shows === 'agents' && <button
             ref={viewButtonRef}
@@ -794,7 +1328,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
               ref={newMenuPopRef}
               data-new-agent-menu
               className="create-menu card fixed z-[1000] w-max min-w-48 p-1 shadow-(--shadow-float)"
-              style={{ top: newMenuPos.top, left: newMenuPos.left }}
+              style={{ top: newMenuPos.top, left: newMenuPos.left, maxHeight: 'calc(100vh - 16px)', maxWidth: 'calc(100vw - 16px)', overflowY: 'auto' }}
               onMouseEnter={openNewMenu}
               onMouseLeave={closeNewMenuSoon}
             >
@@ -802,7 +1336,12 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
                 closeNewMenu();
                 const action = kind === 'chat' ? newChat() : kind === 'image' ? newImageChat() : kind === 'video' ? onCreate('video', activeProjectId()) : newTerminalWorkspace();
                 void Promise.resolve(action).catch((e: Error) => useStore.getState().pushToast('error', e.message));
-              }} />
+              }}>
+                {namingGroup
+                  ? <div className="px-2 py-2"><NewChatGroupForm onSubmit={(name, color) => { createGroup(name, color); closeNewMenu(); }} onCancel={() => setNamingGroup(false)} /></div>
+                  : <CreateRow label="New group" data-new-group-row="" onClick={() => { openNewMenu(); setNamingGroup(true); }}
+                      icon={<svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" /><path d="M12 11v4M10 13h4" /></svg>} />}
+              </CreateMenuRows>
             </div>,
             document.body,
           )}
@@ -811,14 +1350,49 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
       <div className="px-3 pb-2" data-agent-panel-shows>
         <SlideToggle label="Show windows" options={SHOWS_OPTIONS} value={shows} onChange={setShows} iconOnly className="agent-panel-shows" />
       </div>
-      <div ref={listRef} className="agent-panel-list min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain px-2 pb-3" data-agent-panel-list>
-        {shows !== 'files' && groups.length === 0 && (
-          <p className="px-3 py-2 text-xs text-ink-faint" data-agent-panel-empty>{SHOWS_EMPTY[shows]}</p>
-        )}
+      <div ref={listRef} className="agent-panel-list min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain px-2 pb-3" data-agent-panel-list
+        // A chat dragged across the list never shows the no-drop cursor in the
+        // gaps between groups and cards: the whole list accepts it, and a drop
+        // that no group takes just ends the drag. Inner targets (groups,
+        // projects) handle their own drops first.
+        onDragOver={(e) => { if (isAgentDrag(e) && !e.defaultPrevented) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; } }}
+        onDrop={(e) => { if (!isAgentDrag(e)) return; e.preventDefault(); endDrag(); endAgentDrag(); }}
+      >
+        {shows !== 'files' && shownGroups.length === 0 && (sessionsLoaded || shows === 'terminals'
+          ? <p className="px-3 py-2 text-xs text-ink-faint" data-agent-panel-empty>{SHOWS_EMPTY[shows]}</p>
+          : <RowsSkeleton label="Loading your chats" rows={6} />)}
         {shows === 'files' && <SidebarFileBrowser folders={localFolders} openFiles={openFiles} activeFile={activeFile} onOpenFile={openFile} />}
-        {groups.map((b) => {
+        {emptyGroups.map((group) => {
+          const drop = chatGroupDrop(group);
+          const move = groupReorder(group);
+          const name = group.name;
+          return (
+            <React.Fragment key={'empty:' + group.key}>
+            {groupDropLine(move.lineBefore)}
+            <div
+              data-chat-group-empty={name ?? chatGroupLabel(group)}
+              className={`mb-1 rounded-lg p-1 ${drop.active ? 'bg-accent-soft ring-2 ring-accent/60' : ''} ${move.carried ? 'opacity-50' : ''}`}
+              style={groupBorder(groupColorOf(group))}
+              {...(move.target ?? { onDragOver: drop.onDragOver, onDragLeave: drop.onDragLeave, onDrop: drop.onDrop })}
+              onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setGroupMenu({ x: e.clientX, y: e.clientY, group }); }}
+            >
+              <div className="flex w-full items-center gap-1 px-2 py-1 text-2xs font-medium text-ink-faint" {...move.handle}>
+                <span className="h-2.5 w-2.5 shrink-0" aria-hidden />
+                {name
+                  ? <span className="min-w-0 truncate" style={{ color: groupColorOf(group) }} title={name} dir="auto">{name}</span>
+                  : <ChatGroupDot color={groupColorOf(group)} name={chatGroupLabel(group)} label={chatGroupLabel(group)} />}
+                <span className="ms-auto shrink-0 font-normal">Drag chats here</span>
+              </div>
+            </div>
+            {groupDropLine(move.lineAfter)}
+            </React.Fragment>
+          );
+        })}
+        {shownGroups.map((b) => {
           const { items, archived } = b;
-          const byProject = view.groupBy === 'project' && shows === 'agents';
+          const pinnedGroup = b.key === PINNED_GROUP;
+          const byProject = view.groupBy === 'project' && shows === 'agents' && !pinnedGroup;
+          const reorderCards = reorderable && !pinnedGroup;
           // The Archived group is its own fold: open means its rows show.
           const archivedGroup = b.key === ARCHIVED_GROUP;
           const isCollapsed = archivedGroup ? !showArchived.has(b.key) : collapsed.has(b.key);
@@ -826,18 +1400,46 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
           const activity = view.groupBy === 'status' ? groupActivityOf(b.key, items.map((e) => (e.s ? chatStatus(e.s.id) : undefined))) : null;
           const tipHere = showTips && archived.some((s) => s.id === archiveTipSessionId);
           const visible = visibleItems(b);
-          const archivedRows = visibleArchived(b);
+          const archivedShown = archivedClusters(b);
+          const archivedRows = archivedShown.flatMap((c) => c.items);
           const bucketActive = dropTarget === 'bucket:' + b.key;
           const groupGap = bucketActive && drag?.kind === 'project' && drag.id !== b.key;
+          // Outside project grouping a chat dropped on the group takes it out of its chat group.
+          const ungroup = byProject || pinnedGroup || shows !== 'agents' ? null : ungroupDrop(b.key);
+          // A card carried into order: a space with a line opens where it will land,
+          // above a card or below the last one. A group with no cards lights up instead.
+          const reorderHere = reordersIn(b.key);
+          const space = spaceIn(b.key);
+          const lastSlot = cardSlots.current.get(b.key)?.at(-1)?.key;
+          const landsInEmpty = dropAt?.group === b.key && dropAt.key == null;
+          const carryingCard = drag?.kind === 'workspace';
+          const dropSpaceRow = (open: boolean) => carryingCard && (
+            <div className="card-drop-space" data-open={open || undefined} aria-hidden><span className="card-drop-line" /></div>
+          );
           return (
             <div
               key={b.key}
-              className={`agent-panel-group mb-1 rounded-lg ${bucketActive && drag?.kind === 'workspace' ? 'bg-accent-soft ring-1 ring-accent/40' : ''}`}
+              className={`agent-panel-group mb-1 rounded-lg ${landsInEmpty ? 'bg-accent-soft ring-1 ring-accent/40' : ''} ${ungroup?.active ? 'bg-accent-soft ring-1 ring-accent/40' : ''}`}
               data-agent-group={b.key}
+              {...(shows === 'agents' && leavesWhenEmpty(b) ? { [LEAVES_WHEN_EMPTY_ATTR]: '' } : {})}
               data-group-gap={groupGap || undefined}
-              onDragOver={byProject ? (e) => overTarget(e, 'bucket:' + b.key, (d) => d.kind === 'project' || reorderable) : undefined}
-              onDragLeave={byProject ? (e) => { if (leftGroup(e.currentTarget, e.relatedTarget) && dropTarget === 'bucket:' + b.key) setDropTarget(null); } : undefined}
-              onDrop={byProject ? (e) => { e.preventDefault(); e.stopPropagation(); dropOnBucket(b); } : undefined}
+              onDragOver={(e) => {
+                if (reorderHere) return reorderOver(e, b.key);
+                if (byProject) overTarget(e, 'bucket:' + b.key, (d) => d.kind === 'project');
+                else ungroup?.onDragOver(e);
+              }}
+              onDragLeave={(e) => {
+                if (leftGroup(e.currentTarget, e.relatedTarget)) {
+                  if (dropAt?.group === b.key) setDropAt(null);
+                  if (dropTarget === 'bucket:' + b.key) setDropTarget(null);
+                }
+                ungroup?.onDragLeave(e);
+              }}
+              onDrop={(e) => {
+                if (reorderHere) return reorderDrop(e, b);
+                if (byProject) { e.preventDefault(); e.stopPropagation(); dropOnBucket(b); }
+                else ungroup?.onDrop(e);
+              }}
             >
               {!b.bare && <div
                 className="agent-panel-group-heading group flex items-center gap-1 rounded-lg px-2 py-1 hover:bg-surface-2"
@@ -866,8 +1468,10 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
                     className={`h-3 w-3 shrink-0 text-accent transition-transform duration-200 ${isCollapsed ? '' : 'rotate-90'}`}
                     viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"
                   ><path d="M9 6l6 6-6 6" /></svg>
+                  {pinnedGroup && <PinIcon className="h-3.5 w-3.5 shrink-0 text-accent" />}
                   {b.computer && <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: b.computer.state === 'online' ? 'var(--success)' : 'var(--ink-faint)' }} />}
                   {view.groupBy === 'computer' && view.showComputerIcons && <ComputerGlyph icon={b.computer ? b.computer.icon : b.key === 'computer:here' ? settings?.machineIcon : undefined} />}
+                  {byProject && b.ws && <ProjectGlyph project={b.ws} />}
                   <span className="agent-panel-group-label truncate font-medium" title={b.name} dir="auto">{b.name}</span>
                   {b.computer && b.computer.state !== 'online' && <span className="shrink-0 text-2xs text-ink-faint">{COMPUTER_STATE_WORD[b.computer.state]}</span>}
                   {activity && <GroupActivity kind={activity} animated={settings?.agentActivityAnimation !== false} />}
@@ -899,43 +1503,45 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
                   {items.length === 0 && !archivedGroup && !b.bare && (
                     <p className="px-4 py-1 text-2xs text-ink-faint"><span aria-hidden="true">–</span><span className="sr-only">No active agents</span></p>
                   )}
-                  {visible.map((entry) => {
+                  {clusterRows(b.key, 'a', itemClusters(b), (entry) => {
                     const { w, s } = entry;
                     const kids = s ? childrenOf.get(s.id) ?? [] : [];
                     return (
+                      <React.Fragment key={entry.key}>
+                      {dropSpaceRow(space?.before === entry.key)}
                       <div
-                        key={entry.key}
                         ref={(s?.id === selectedId || entry.t?.id === selectedId) ? activeRowRef : undefined}
                         {...(s ? { [ARCHIVE_ROW_ATTR]: s.id } : {})}
                         onContextMenu={s ? (e) => contextRow(e, s.id) : undefined}
                         onClickCapture={s ? (e) => { if (selectRow(e, s.id)) e.stopPropagation(); } : undefined}
-                        style={s && selected.includes(s.id) ? {background:'var(--accent-soft)', borderRadius:8, boxShadow:'inset 0 0 0 1px var(--accent)'} : undefined}
-                        draggable={(reorderable || !!s || !!entry.t) && !(s && s.id === renamingId)}
+                        style={s && selected.includes(s.id) ? { background: 'var(--accent-soft)', borderRadius: 8, boxShadow: 'inset 0 0 0 1px var(--accent)' } : undefined}
+                        // The carried card stays, faded, where it came from until it is dropped.
+                        className={carryingCard ? `card-drag-flow ${drag?.id === entry.key ? 'card-drag-carried' : ''}` : undefined}
+                        draggable={(reorderCards || !!s || !!entry.t) && !(s && s.id === renamingId)}
                         {...{ [CARD_ATTR]: entry.key }}
                         onDragStart={(e) => {
-                          if (reorderable) startDrag(e, { kind: 'workspace', id: entry.key, ws: b.ws?.id });
+                          if (reorderCards) startDrag(e, { kind: 'workspace', id: entry.key, ws: b.ws?.id, group: b.key });
                           // Any agent or terminal row can also be dropped into a zone on the board.
                           if (s) startAgentDrag(e, 'chat', s.id);
                           else if (entry.t) startAgentDrag(e, 'terminal', entry.t.id);
                         }}
                         onDragEnd={() => { endDrag(); endAgentDrag(); }}
-                        onDragOver={reorderable ? (e) => overTarget(e, 'card:' + entry.key, (d) => d.kind === 'workspace') : undefined}
-                        onDrop={!reorderable ? undefined : (e) => {
-                           // Project drops belong to the containing group, even over a card.
-                           if (drag?.kind !== 'workspace') return;
-                           e.preventDefault(); e.stopPropagation(); dropBeforeCard(b, entry.key);
-                         }}
-                        className={dropTarget === 'card:' + entry.key ? 'rounded-lg ring-1 ring-accent/60' : ''}
+                        // Where a carried card lands is the group's call (reorderOver), from the
+                        // pointer, so the rows moving for the space never change its mind.
                       >
                         <WorkspaceCard
                           workspace={w}
                           session={s}
                           terminal={entry.t}
                           status={s ? chatStatus(s.id) : undefined}
+                          {...cardGroupProps(s?.chatGroup)}
+                          hideDoneGlyph={view.groupBy === 'status' && b.key === 'status:done'}
                           isActive={(s?.id ?? entry.t?.id) === selectedId}
                           now={now}
                           projects={settings?.workspaces ?? []}
                           subAgentCount={kids.length}
+                          subagentsHidden={!!s && hiddenSubagents.has(s.id)}
+                          onToggleSubagents={s && kids.length ? () => toggleSubagents(s.id) : undefined}
                           showMetadata={view.showMetadata}
                           showModel={view.showModel}
                           showContext={view.showContext}
@@ -944,8 +1550,9 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
                           showSubagents={view.showSubagents}
                           showWindows={view.showWindows}
                           showUpdated={view.showUpdated}
-                          showComputer={view.showComputer && view.groupBy !== 'computer'}
+                          showComputer={view.showComputer && (view.groupBy !== 'computer' || pinnedGroup)}
                           showComputerIcons={view.showComputerIcons}
+                          showProjectAvatar={view.groupBy !== 'project' || pinnedGroup}
                           zoneTint={zoneTints?.get(s?.id ?? entry.t?.id ?? '')}
                           onOpen={() => {
                             if (s) onOpenChat(s.id);
@@ -964,9 +1571,11 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
                           onRenameStart={s ? () => setRenamingId(s.id) : undefined}
                           onRename={s ? (title) => void renameChat(s.id, title) : undefined}
                         />
-                        {s && <SubagentList children={kids} statuses={statuses} selectedId={selectedId}
+                        {s && !hiddenSubagents.has(s.id) && <SubagentList children={kids} statuses={statuses} selectedId={selectedId}
                           expandByDefault={settings?.expandSubagents === true} activeRowRef={activeRowRef} onOpen={onOpenChat} />}
                       </div>
+                      {entry.key === lastSlot && dropSpaceRow(!!space && space.before === null)}
+                      </React.Fragment>
                     );
                   })}
                   {items.length > visible.length && (
@@ -999,13 +1608,19 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
                         {archivedGroup ? 'Your archived chat is here. Open Archived to find or restore it.' : 'Your archived chat is here. Open Show archived to find or restore it.'}
                         <button className="ml-2 text-accent" onClick={() => useStore.setState({ archiveTipSessionId: null })}>Dismiss</button>
                       </div>}
-                      {archivedOpen && !isCollapsed && archivedRows.map((s) => (
-                        <div key={s.id} ref={s.id === selectedId ? activeRowRef : undefined}><ArchivedRow
+                      {archivedOpen && !isCollapsed && clusterRows(b.key, 'x', archivedShown, (s) => (
+                        <div
+                          key={s.id}
+                          ref={s.id === selectedId ? activeRowRef : undefined}
+                          onClickCapture={(e) => { if (selectArchivedRow(e, s.id)) e.stopPropagation(); }}
+                          style={selectedArchivedIds.includes(s.id) ? { background: 'var(--accent-soft)', borderRadius: 8, boxShadow: 'inset 0 0 0 1px var(--accent)' } : undefined}
+                        ><ArchivedRow
                           session={s}
+                          {...archivedGroupProps(s.chatGroup)}
                           now={now}
                           isActive={selectedId === s.id}
                           onOpen={() => { onOpenChat(s.id); setMobileNav(false); }}
-                          onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setMenu(null); setArchivedMenu({ x: e.clientX, y: e.clientY, id: s.id }); }}
+                          onContextMenu={(e) => contextArchivedRow(e, s.id)}
                         /></div>
                       ))}
                       {archivedOpen && archived.length > archivedRows.length && (
@@ -1072,25 +1687,44 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
               </span>
             </div>
           : <div className="select-text break-all px-3 py-2 font-mono text-2xs text-ink-faint">{menu.ids.length} sessions selected</div>}
-        {menu.model ? <div className="h-72"><ModelPicker expanded open providers={useStore.getState().providers} providerId={null} modelId={null} models={[]} onOpenChange={() => {}} onProvider={() => {}} onModel={(pid, mid) => { const ids = menu.ids; setMenu(null); void Promise.allSettled(ids.map(async id => { const s = await window.nekko.setSessionOptions(id,{providerId:pid,modelId:mid,autoModel:mid===AUTO_MODEL_ID}); if (!s) throw new Error('Chat no longer exists'); window.dispatchEvent(new CustomEvent('nekko-session-brain', {detail:{id,session:s}})); })).then(results => { results.forEach((r,i) => { if(r.status==='rejected') useStore.getState().pushToast('error',ids[i]+': '+String(r.reason)); }); void refreshSessions(); }); }} /></div> : <>
+        {menu.profile ? profileChoices.map((p) => (
+            <ContextAction key={p.id} onClick={() => { const ids = menu.ids; setMenu(null); void moveChatsToProfile(ids, p.id, useStore.getState().sessions).then(() => refreshSessions()); }}>
+              <span className="flex items-center gap-2"><ProfileMark profile={p} size={18} title="" /><span dir="auto">{p.name}</span></span>
+            </ContextAction>
+          ))
+          : menu.group ? <ChatGroupTagPickerFor ids={menu.ids} onClose={() => setMenu(null)} />
+          : menu.model ? <div className="h-72"><ModelPicker expanded open providers={useStore.getState().providers} providerId={null} modelId={null} models={[]} onOpenChange={() => {}} onProvider={() => {}} onModel={(pid, mid) => { const ids = menu.ids; setMenu(null); void Promise.allSettled(ids.map(async id => { const s = await window.nekko.setSessionOptions(id,{providerId:pid,modelId:mid,autoModel:mid===AUTO_MODEL_ID}); if (!s) throw new Error('Chat no longer exists'); window.dispatchEvent(new CustomEvent('nekko-session-brain', {detail:{id,session:s}})); })).then(results => { results.forEach((r,i) => { if(r.status==='rejected') useStore.getState().pushToast('error',ids[i]+': '+String(r.reason)); }); void refreshSessions(); }); }} /></div> : <>
           <ContextAction onClick={() => { menu.ids.forEach(id => onOpenChat(id)); setMenu(null); }}>Open{menu.ids.length > 1 ? ' all' : ''}</ContextAction>
           <ContextAction disabled={menu.ids.length !== 1} onClick={() => { setRenamingId(menu.ids[0]); setMenu(null); }}>Rename</ContextAction>
-          <ContextAction onClick={() => void runAction('archive',menu.ids)}>Archive</ContextAction>
+          {shows === 'agents' && <ContextAction onClick={() => void setChatsPinned(menu.ids, !unpinSelection)}>
+            <span className="flex items-center gap-2"><PinIcon className="h-3.5 w-3.5 shrink-0 text-accent" />{unpinSelection ? 'Unpin' : 'Pin'} {menu.ids.length === 1 ? 'chat' : 'chats'}</span>
+          </ContextAction>}
+          {/* Chats nothing has been sent in have nothing to archive; Delete below covers them. */}
+          {!menu.ids.every((id) => isDraftChat(sessions, id)) && <ContextAction onClick={() => void runAction('archive',menu.ids)}>Archive</ContextAction>}
           <ContextAction onClick={() => setMenu({...menu, model:true})}>Change model</ContextAction>
+          <ContextAction onClick={() => setMenu({...menu, group:true})}>Groups and Tags</ContextAction>
+          {profileChoices.length > 1 && <ContextAction onClick={() => setMenu({...menu, profile:true})}>Move to profile</ContextAction>}
           <ContextAction disabled={!menu.ids.some(id => statuses.has(id))} onClick={() => void runAction('stop',menu.ids)}>Stop{menu.ids.length > 1 ? ' all' : ''}</ContextAction>
           <ContextAction disabled={menu.ids.every(id => statuses.has(id))} onClick={() => void runAction('continue',menu.ids)}>Continue{menu.ids.length > 1 ? ' all' : ''}</ContextAction>
           <ContextAction onClick={() => void runAction('delete',menu.ids)}>Delete permanently</ContextAction>
         </>}
       </ContextMenu>}
+      {groupMenu && <ContextMenu x={groupMenu.x} y={groupMenu.y} onClose={() => setGroupMenu(null)}>
+        <ChatGroupManageMenu key={groupMenu.group.key} name={groupMenu.group.name} color={groupMenu.group.color} onSave={(typed, color) => editGroup(groupMenu.group, typed, color)} onDelete={() => void deleteGroup(groupMenu.group)} />
+      </ContextMenu>}
       {/* An archived chat's menu: the reader's two ways out, without opening it.
           Delete still asks first, as it does from the reader. */}
       {archivedMenu && <ContextMenu x={archivedMenu.x} y={archivedMenu.y} onClose={() => setArchivedMenu(null)}>
-        <ContextAction onClick={() => { const id = archivedMenu.id; setArchivedMenu(null); void useStore.getState().restoreChat(id); }}>
-          Restore chat
+        {archivedMenu.group ? <ChatGroupTagPickerFor ids={archivedMenu.ids} onClose={() => setArchivedMenu(null)} /> : <>
+        {archivedMenu.ids.length > 1 && <div className="select-text px-3 py-2 font-mono text-2xs text-ink-faint">{archivedMenu.ids.length} chats selected</div>}
+        <ContextAction onClick={() => setArchivedMenu({ ...archivedMenu, group: true })}>Groups and Tags</ContextAction>
+        <ContextAction onClick={() => void restoreArchived(archivedMenu.ids)}>
+          {archivedMenu.ids.length > 1 ? 'Restore all' : 'Restore chat'}
         </ContextAction>
-        <ContextAction onClick={() => { const id = archivedMenu.id; setArchivedMenu(null); void useStore.getState().deleteChatForever(id); }}>
-          <span className="text-(--danger)">Delete forever</span>
+        <ContextAction onClick={() => void deleteArchived(archivedMenu.ids)}>
+          <span className="text-(--danger)">{archivedMenu.ids.length > 1 ? 'Delete all forever' : 'Delete forever'}</span>
         </ContextAction>
+        </>}
       </ContextMenu>}
       {mobileNav && <div className="absolute inset-0 z-20 bg-black/40 md:hidden" onClick={() => setMobileNav(false)} />}
       <div className="md:hidden">
@@ -1156,15 +1790,27 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   );
 }
 
+
+/** The menu on a chat group's heading: edit it (its name, which may be left empty for an unnamed group, and its colour, in one form with Save) or delete it. */
+export function ChatGroupManageMenu({ name, color, onSave, onDelete }: { name: string | null; color: ChatGroupColor; onSave: (typed: string | null, color: ChatGroupColor) => void; onDelete: () => void }) {
+  const [editing, setEditing] = useState(false);
+  return editing
+    ? <div className="px-2 py-2"><NewChatGroupForm initialName={name ?? ''} initialColor={color} submitLabel="Save" onSubmit={onSave} onCancel={() => setEditing(false)} /></div>
+    : <>
+        <ContextAction onClick={() => setEditing(true)}>Edit group</ContextAction>
+        <ContextAction onClick={onDelete}>Delete</ContextAction>
+      </>;
+}
+
 /**
  * An archived chat in its group's "Show archived" list: muted and led by the
  * archive glyph (not a check: archived is not the same as done), dated by when
  * it was archived. Opening it reads it in the middle, read-only.
  */
-function ArchivedRow({
-  session: s, now, isActive, onOpen, onContextMenu,
+export function ArchivedRow({
+  session: s, groupColor, groupLabel, now, isActive, onOpen, onContextMenu,
 }: {
-  session: SessionSummary; now: number; isActive: boolean; onOpen: () => void; onContextMenu?: (e: React.MouseEvent) => void;
+  session: SessionSummary; /** The chat group's colour as CSS, for the dot before the title. */ groupColor?: string; /** The dot's accessible name. */ groupLabel?: string; now: number; isActive: boolean; onOpen: () => void; onContextMenu?: (e: React.MouseEvent) => void;
 }) {
   const at = s.archivedAt as number;
   return (
@@ -1178,6 +1824,7 @@ function ArchivedRow({
       <span className="inline-grid shrink-0 place-items-center text-ink-faint" aria-label="Archived" role="img">
         <ArchiveIcon still className="h-3 w-3" />
       </span>
+      {groupColor && groupLabel && <ChatGroupDot color={groupColor} name={groupLabel} label={groupLabel} />}
       <span className={`min-w-0 flex-1 truncate text-xs ${isActive ? 'text-ink-soft' : 'text-ink-faint'}`} dir="auto">{s.title || 'Untitled chat'}</span>
       <time
         className="shrink-0 text-2xs tabular-nums"

@@ -6,15 +6,15 @@ import { RepoBrowser } from './RepoBrowser.js';
 
 /**
  * What a host does for an option's environment action (#2404). Each returns
- * the line the agent reads alongside the answer; `run` returns null when the
- * user cancelled (the folder picker closed), which keeps the card open.
+ * the line the agent reads alongside the answer. `run` returns an empty string
+ * for a no-op or null if the picker was cancelled, which keeps the card open.
  */
 export interface QuestionActions {
   run: (action: Exclude<AskAction, { kind: 'connectRepo' }>) => Promise<string | null>;
   addRepo: (repo: RemoteRepo) => Promise<string>;
   connect: () => void;
 }
-import { ASK_OTHER_LABEL, isAskComplete } from '@nekko-agent/shared';
+import { ASK_OTHER_LABEL, ASK_PHOTO_MAX_BYTES, isAskComplete } from '@nekko-agent/shared';
 
 /**
  * The agent's question, asked one at a time.
@@ -61,9 +61,13 @@ function StepQuestionCard({
   /** Runs options' environment actions. Without it they are plain answers. */
   actions?: QuestionActions;
 }) {
-  const hue = tone === 'attention' ? 'var(--warning)' : 'var(--accent)';
   const [step, setStep] = useState(0);
   const [sending, setSending] = useState(false);
+  const [photo, setPhoto] = useState<{ name: string; image: string } | null>(null);
+  const photoRef = useRef(photo);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const readVersion = useRef(0);
+  const [readingPhoto, setReadingPhoto] = useState(false);
   const [error, setError] = useState('');
   const submitted = useRef(false);
   const [picked, setPicked] = useState<Record<string, string[]>>({});
@@ -86,16 +90,42 @@ function StepQuestionCard({
   const index = Math.min(step, total - 1);
   const q = request.questions[index] as AskQuestion;
   const last = index === total - 1;
+  const photoReason = index === 0 ? request.photoReason : undefined;
+  const changePhoto = (next: typeof photo) => {
+    photoRef.current = next;
+    setPhoto(next);
+  };
+  const readPhoto = (file?: File) => {
+    if (!file) return;
+    setError('');
+    if (!['image/png', 'image/jpeg'].includes(file.type) || Math.ceil(file.size / 3) * 4 + 24 > ASK_PHOTO_MAX_BYTES) {
+      setError('Choose a PNG or JPEG under 1.5 MB, or continue without a photo.');
+      return;
+    }
+    const version = ++readVersion.current;
+    const reader = new FileReader();
+    setReadingPhoto(true);
+    reader.onloadend = () => {
+      if (version !== readVersion.current) return;
+      setReadingPhoto(false);
+      if (typeof reader.result !== 'string') {
+        setError('Could not read that photo. Try another or continue without it.');
+        return;
+      }
+      changePhoto({ name: file.name, image: reader.result });
+    };
+    reader.readAsDataURL(file);
+  };
 
   const answers = useMemo<AskAnswer[]>(
     () => toAnswers(request.questions, picked, notes),
     [request.questions, picked, notes],
   );
-  const complete = isAskComplete(request, answers);
+  const complete = isAskComplete(request, withPhoto(request, answers, photo?.image));
   const chosen = picked[q.id] ?? [];
   const note = notes[q.id] ?? '';
   const otherShown = !!otherOpen[q.id] || !!note;
-  const hasAnswer = chosen.length > 0 || !!note.trim();
+  const hasAnswer = chosen.length > 0 || !!note.trim() || !!(photoReason && photo);
   /** The option rows plus the "Something else" row the keyboard also walks. */
   const rowCount = q.options.length + 1;
 
@@ -147,12 +177,12 @@ function StepQuestionCard({
     submitted.current = true;
     setSending(true);
     setError('');
-    const reply = withActionNotes(toAnswers(request.questions, pickedRef.current, notesRef.current), actionNotes.current);
+    const reply = withPhoto(request, withActionNotes(toAnswers(request.questions, pickedRef.current, notesRef.current), actionNotes.current), photoRef.current?.image);
     Promise.resolve().then(() => reply.length ? onAnswer(reply) : onSkip()).catch((e) => {
       submitted.current = false;
       setError('Could not send your answers. Try again. ' + String(e));
     }).finally(() => setSending(false));
-  }, [index, last, onAnswer, onSkip, request.questions, showStep]);
+  }, [index, last, onAnswer, onSkip, request, showStep]);
 
   /**
    * Advance, first running the picked option's action once: a folder picker,
@@ -191,6 +221,11 @@ function StepQuestionCard({
   }, [actions, advance, q]);
 
   const skipCurrent = () => {
+    if (photoReason) {
+      readVersion.current++;
+      setReadingPhoto(false);
+      changePhoto(null);
+    }
     pickedRef.current = { ...pickedRef.current, [q.id]: [] };
     notesRef.current = { ...notesRef.current, [q.id]: '' };
     setPicked(pickedRef.current);
@@ -200,7 +235,7 @@ function StepQuestionCard({
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (submitted.current) return;
+    if (submitted.current || readingPhoto) return;
     const target = e.target as HTMLElement | null;
     if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
       // Typing an answer: Enter commits it, everything else is text.
@@ -255,16 +290,10 @@ function StepQuestionCard({
   return (
     <div
       ref={rootRef}
-      className="question-card rounded-xl border p-3 outline-hidden"
+      className="question-card rounded-2xl p-3 outline-hidden"
       aria-busy={sending || undefined}
       data-question-tone={tone}
-      style={{
-        ...(tone === 'attention' ? { '--accent': 'var(--warning)', '--on-accent': '#201609' } : {}),
-        borderColor: `color-mix(in srgb, ${hue} 70%, transparent)`,
-        borderWidth: 1.5,
-        background: `color-mix(in srgb, ${hue} 8%, var(--surface-2))`,
-        boxShadow: `0 0 0 3px color-mix(in srgb, ${hue} 14%, transparent)`,
-      } as React.CSSProperties}
+      style={tone === 'attention' ? { '--accent': 'var(--warning)', '--on-accent': '#201609' } as React.CSSProperties : undefined}
       role="group"
       aria-label="The agent is asking a question"
       tabIndex={0}
@@ -370,17 +399,44 @@ function StepQuestionCard({
         )}
       </div>
 
+      {photoReason && (
+        <div className="mt-2 rounded-lg border border-line p-2" data-question-photo>
+          <p className="text-xs text-ink-soft [overflow-wrap:anywhere]">Optional: {photoReason}</p>
+          <input ref={fileInput} type="file" accept="image/png,image/jpeg" hidden onChange={(e) => {
+            readPhoto(e.currentTarget.files?.[0]);
+            e.currentTarget.value = '';
+          }} />
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            {photo ? <>
+              <img src={photo.image} alt="Selected photo preview" className="h-8 w-8 rounded object-cover" />
+              <span className="min-w-0 max-w-full truncate text-xs text-ink-soft">{photo.name}</span>
+              <button type="button" className="btn btn-ghost px-2 text-xs" disabled={sending || readingPhoto}
+                onClick={() => changePhoto(null)}>Remove photo</button>
+            </> : <button type="button" className="btn btn-outline px-2 text-xs" disabled={sending || readingPhoto}
+              onClick={() => fileInput.current?.click()}>{readingPhoto ? 'Reading photo…' : 'Attach photo'}</button>}
+          </div>
+        </div>
+      )}
+
       {error && <p className="mt-2 text-xs text-danger" role="alert">{error}</p>}
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <button type="button" data-question-next
           className="btn btn-primary ml-auto px-3 py-1 text-xs disabled:opacity-40"
-          disabled={!hasAnswer || sending || repoFor === q.id} onClick={goNext}
+          disabled={(!hasAnswer && !photoReason) || sending || readingPhoto || repoFor === q.id} onClick={goNext}
           title={last && !complete ? 'Skipped questions are sent as unanswered' : undefined}>
-          {sending ? 'Sending…' : last ? 'Send answers' : 'Next'}
+          {sending ? 'Sending…' : last ? (photo ? 'Send answers with photo' : photoReason ? 'Send without photo' : 'Send answers') : photoReason && !photo ? 'Next without photo' : 'Next'}
         </button>
       </div>
     </div>
   );
+}
+
+/** Keep the photo with the first question, including photo-only answers. */
+function withPhoto(request: AskRequest, answers: AskAnswer[], image?: string): AskAnswer[] {
+  const first = request.questions[0]?.id;
+  if (!first || !request.photoReason || !image) return answers;
+  if (!answers.some(a => a.questionId === first)) return [{ questionId: first, labels: [], image }, ...answers];
+  return answers.map(a => a.questionId === first ? { ...a, image } : a);
 }
 
 /**
@@ -431,7 +487,7 @@ export function pendingAction(
 export function withActionNotes(answers: AskAnswer[], notes: Record<string, { label: string; note: string }>): AskAnswer[] {
   return answers.map((a) => {
     const done = notes[a.questionId];
-    if (!done || !a.labels.includes(done.label)) return a;
+    if (!done?.note || !a.labels.includes(done.label)) return a;
     return { ...a, note: [a.note, done.note].filter(Boolean).join(' ') };
   });
 }

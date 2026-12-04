@@ -6,6 +6,8 @@ import SwiftUI
 /// A real computer list and detail page backed exclusively by an in-memory relay.
 @MainActor
 struct ComputerSettingsEvidenceFixture: View {
+    @State private var path: [Route] = []
+    @State private var feedback = false
     @State private var store = ComputersStore(
         store: ComputerEvidenceSecrets(),
         makeConnection: { ComputerEvidenceConnection(config: $0) },
@@ -18,19 +20,35 @@ struct ComputerSettingsEvidenceFixture: View {
         NavigationStack {
             ZStack {
                 Color.clear
-                if ready { ComputersView() }
+                if ready {
+                    if ProcessInfo.processInfo.arguments.contains("-uiTestGeneralMenuEvidence") {
+                        List { Text("A chat on Studio Mac") }
+                            .navigationTitle("Chats")
+                            .toolbar {
+                                ToolbarItem(placement: .topBarLeading) {
+                                    ComputerMenu(path: $path, feedback: $feedback)
+                                }
+                            }
+                    } else {
+                        ComputersView()
+                    }
+                }
             }
             .navigationDestination(for: Route.self) { route in
                 if case .computer(let id) = route { ComputerDetailView(computerId: id) }
             }
         }
         .environment(store)
+        .safetyExitDialogs()
         .task {
             guard !ready else { return }
             store.load()
             let key = "BJ7go4GGB9flqEQfjn77eO+WT5J+xi8WJkMUlZycp+JNohWg8JmKM5w1b22gUGNVRucsADtge0BdgHP9q8HUaE="
-            let link = PairingLink(relayUrl: "wss://fixture.invalid", room: "bbbb",
-                                   key: "00112233445566778899aabbccddeeff", hostKey: key, pair: nil)
+            // `-uiTestRouteChoice`: a link carrying both Tailscale and Nekko Cloud Relay.
+            let both = ProcessInfo.processInfo.arguments.contains("-uiTestRouteChoice")
+            let link = PairingLink(relayUrl: both ? "ws://studio.tail1234.ts.net:4400" : "wss://fixture.invalid", room: "bbbb",
+                                   key: "00112233445566778899aabbccddeeff", hostKey: key, pair: nil,
+                                   alts: both ? ["wss://nekko-agent-relay.fly.dev"] : [])
             if let id = try? await store.pair(link) { store.rename(id, to: "Studio Mac") }
             for _ in 0..<20 { await Task.yield() }
             await store.refresh()
@@ -81,6 +99,15 @@ private final class ComputerEvidenceConnection: RemoteConnection, @unchecked Sen
             return ["protocolVersion": 1, "agentRunning": true, "manageServiceFromPhone": .bool(enabled),
                     "capabilities": ["restart": capability, "updateState": capability, "updateCheck": capability,
                                      "updateDownload": capability, "updateInstall": capability]]
+        case Channels.fleetRunners where ProcessInfo.processInfo.arguments.contains("-uiTestFleetRunners"):
+            return ["orgs": [["orgName": "Nekko Labs", "computers": [
+                ["deviceId": "d1", "name": "Studio Mac", "os": "macos", "online": true, "you": true, "runners": [
+                    ["label": "nekko-cloud-mac", "state": "running", "busy": 1, "slots": 2],
+                    ["label": "nekko-cloud-mac-mini", "state": "error", "busy": 0, "slots": 0]]],
+                ["deviceId": "d2", "name": "Office mini", "os": "macos", "online": true, "runners": [
+                    ["label": "office", "state": "ready", "busy": 0, "slots": 2]]],
+                ["deviceId": "d3", "name": "Travel laptop", "os": "macos", "online": false, "runners": [
+                    ["label": "laptop", "state": "ready", "busy": 0, "slots": 1]]]]]]]
         case "service:updateState":
             return ["state": "idle", "currentVersion": "1.0.0", "notesUrl": "https://example.invalid", "edition": "desktop"]
         default: return .null

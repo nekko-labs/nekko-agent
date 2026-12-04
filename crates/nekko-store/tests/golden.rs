@@ -52,18 +52,24 @@ fn repretty(text: &str) -> String {
         .unwrap_or_else(|| text.to_string())
 }
 
-/// `updatedAt` is the save time, the one field the two sides cannot agree on.
+/// `updatedAt` is the save time; `pinChangedAt` is wall-clock when pinned last
+/// changed — both differ between runs and must be zeroed before comparing.
 fn normalize(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
-    while let Some(i) = rest.find("\"updatedAt\": ") {
-        let start = i + "\"updatedAt\": ".len();
+    let keys: &[&str] = &["\"updatedAt\": ", "\"pinChangedAt\": "];
+    loop {
+        let next = keys.iter().filter_map(|k| rest.find(k).map(|i| (i, *k))).min_by_key(|(i, _)| *i);
+        let Some((i, key)) = next else {
+            out.push_str(rest);
+            break;
+        };
+        let start = i + key.len();
         out.push_str(&rest[..start]);
         let digits = rest[start..].bytes().take_while(u8::is_ascii_digit).count();
         out.push('0');
         rest = &rest[start + digits..];
     }
-    out.push_str(rest);
     out
 }
 
@@ -143,6 +149,42 @@ fn set_options_accepts_git_isolation() {
     let id = s["id"].as_str().unwrap();
     let saved = store.set_options(id, &serde_json::json!({ "gitIsolation": false })).unwrap().unwrap();
     assert_eq!(saved["gitIsolation"], false);
+    std::fs::remove_dir_all(&data).ok();
+}
+
+#[test]
+fn orchestrate_is_a_boolean_for_one_chat_and_survives_stale_turn_saves() {
+    let data = std::env::temp_dir().join(format!("nekko-orchestrate-{}", std::process::id()));
+    let store = SessionStore::new(&data);
+    let mut stale = store.create(None).unwrap();
+    let other = store.create(None).unwrap();
+    let id = stale["id"].as_str().unwrap().to_string();
+    assert!(stale.get("orchestrate").is_none());
+    store.set_options(&id, &serde_json::json!({ "toolApproach": "code", "orchestrate": true })).unwrap();
+    store.save_turn(&mut stale, None).unwrap();
+    assert_eq!(stale["orchestrate"], true);
+    assert_eq!(stale["toolApproach"], "code");
+    assert!(store.set_options(&id, &serde_json::json!({ "orchestrate": "true" })).is_err());
+    assert_eq!(store.get(&id).unwrap()["orchestrate"], true);
+    store.set_options(&id, &serde_json::json!({ "orchestrate": false })).unwrap();
+    store.save_turn(&mut stale, None).unwrap();
+    assert_eq!(store.get(&id).unwrap()["orchestrate"], false);
+    assert_eq!(stale["toolApproach"], "code");
+    assert!(store.get(other["id"].as_str().unwrap()).unwrap().get("orchestrate").is_none());
+    std::fs::remove_dir_all(&data).ok();
+}
+
+#[test]
+fn set_options_keeps_a_chat_group_and_null_clears_it() {
+    let data = std::env::temp_dir().join(format!("nekko-chat-group-{}", std::process::id()));
+    let store = SessionStore::new(&data);
+    let s = store.create(Some("w1")).unwrap();
+    let id = s["id"].as_str().unwrap();
+    let saved = store.set_options(id, &serde_json::json!({ "chatGroup": "Frontend fixes" })).unwrap().unwrap();
+    assert_eq!(saved["chatGroup"], "Frontend fixes");
+    assert_eq!(store.get(id).unwrap()["chatGroup"], "Frontend fixes");
+    let cleared = store.set_options(id, &serde_json::json!({ "chatGroup": null })).unwrap().unwrap();
+    assert!(cleared["chatGroup"].is_null());
     std::fs::remove_dir_all(&data).ok();
 }
 

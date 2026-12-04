@@ -109,13 +109,13 @@ The new-chat screen uses a full diagonal colour gradient with a subtle static gr
 
 Choosing a model in a chat or in **Add window** remembers that model and its provider for the next agent window. Choosing **Auto** remembers Auto, not whichever model it resolves to. Browsing a provider or opening an existing chat does not change this default; existing chats keep their own model choices.
 
-Successful changes to **Mode** settings, including **Effort**, **Permissions**, **Execution** and **Offline**, are remembered for new chats and windows, including windows opened on another screen. New chats keep their own snapshot; changing a default afterwards does not change their choices. Older chats that never saved an effort or approvals choice keep their existing app-default fallback. Folders and task content are never part of these defaults. **Incognito** is the exception: it applies to the one chat you turn it on in, shows in the warning colour while it is on, and every new chat starts without it.
+Successful changes to **Mode** settings, including **Effort**, **Permissions**, **Execution** and **Offline**, are remembered for new chats and windows, including windows opened on another screen. New chats keep their own snapshot; changing a default afterwards does not change their choices. Older chats that never saved an effort or approvals choice keep their existing app-default fallback. Folders and task content are never part of these defaults. **Incognito** and **Orchestrate** apply only to the current chat and start off in new chats. Incognito shows in the warning colour while it is on.
 
-The **Mode** button opens the Mode panel. Saved modes run down its left side; the settings sit in three columns: **Environment** (run on your machine or in a Sandbox, and whether edits go to a separate worktree), **Model** (where this chat's models run, and its effort), **Privacy** (Incognito, internet access, folders, approvals, tools, MCP servers and connectors) and **Approach** (skills, project rules and memory). Every setting has a line underneath saying what it does. **Tools**, **MCP servers**, **Connectors** and **Skills** open a list out the panel's side.
+The **Mode** button opens the Mode panel. Saved modes run down its left side; the settings sit in three columns: **Environment** (run on your machine or in a Sandbox, and whether edits go to a separate worktree), **Model** (where this chat's models run, and its effort), **Privacy** (Incognito, internet access, folders, approvals, tools, MCP servers and connectors) and **Approach** (orchestration, skills, project rules and memory). Every setting has a line underneath saying what it does. **Tools**, **MCP servers**, **Connectors** and **Skills** open a list out the panel's side.
 
 The **MCP servers** and **Connectors** lists switch each one on or off for this chat and remember the selection for new chats. A server switched off here keeps running for your other chats, and a connector switched off here is simply not read for this chat's context. Neither list can turn on a server that is off in Settings or a service that is not connected; links at the bottom go to those pages. Sub-agents a chat starts inherit its effort, servers and connectors.
 
-Click a saved mode to apply all of its settings to the chat at once. Change anything afterwards and the panel offers **Revert** or **Update** for that mode, or **Save mode** to keep the combination under a new name. Click the star beside a mode to start every new chat in it; click it again to return to the baseline app defaults. Starring or unstarring clears remembered manual Mode overrides; later changes are remembered again. A mode also remembers the chat's effort, MCP servers, connectors, project rules and memory. You start with four modes:
+Click a saved mode to apply all of its settings to the chat at once. Change a saved-mode setting afterwards and the panel offers **Revert** or **Update** for that mode, or **Save mode** to keep the combination under a new name. Click the star beside a mode to start every new chat in it; click it again to return to the baseline app defaults. Starring or unstarring clears remembered manual Mode overrides; later changes are remembered again. A mode also remembers the chat's effort, MCP servers, connectors, project rules and memory. You start with four modes:
 
 - **Cloud only**: the chat runs on cloud providers only. Its model menu lists only cloud providers, and the engine refuses a model on this computer.
 - **Fusion**: Auto picks the model for each turn and may move a turn between your local and cloud models. It moves only to a model that is as capable or better, either because it is cheaper (a local model counts as free) or because the current provider's usage limit is spent. The turn says why it moved.
@@ -126,7 +126,11 @@ Each setting now shows only its name and control; the explanation sits behind a 
 
 Under **Nekko router**, **Models run** sets the same thing by hand as the saved modes: click *Cloud only*, *Fusion* or *Local only*, and click the highlighted one again to stop pinning. *Local only* needs a local model and *Cloud only* a cloud one; when the chat's model doesn't fit, the panel says so and leaves the setting as it was, so pick the model first. A mode never includes your folders, and applying one that runs in a Sandbox opens the Sandbox setup first.
 
+Type `/` in the desktop or local web composer to see **Skills** and **Saved prompts** side by side. You can also open **Saved prompts** or **Skills** from the composer’s `+` menu. Picking a saved prompt from `+` adds editable text after your draft without sending it; picking a skill attaches it as a chip. Choose **Save prompt** or **Save as skill** in `/` or `+` to name and edit what you want to reuse without sending the draft. After three similar plain-text sends in the same window, Suggestions offers to save the prompt or let you decline. Incognito chats don't contribute to the count or offer saving.
+
 Under **Approach**, **Skills** holds the work modes: *Default*, *Better review*, *Design* and *Best output*. Picking one changes how the agent works in that chat and brings the matching skills with it (for example Better review applies `/review`, `/security-review` and `/review-council`), so you don't have to remember or type them. A work mode applies to that chat and is remembered for new chats, costs more tokens and time than Default, and never changes Permissions, tools, Offline or Incognito. Rows marked *Coming soon* (Model router under Nekko router, System prompt under Approach) are not available yet.
+
+**Orchestrate** under **Approach** opts this chat into coordinating work across agents and reviewing their results where delegation is available. It does not change approvals, routing permissions or whether the model uses a tool list or Code mode. Saved modes don’t store or reset it. On iPhone and Android, look in the chat’s model menu under **Run settings → Approach** in Detailed view.
 
 **Project rules** decides how much of a repository's own agent instructions the chat reads:
 
@@ -373,10 +377,10 @@ Open **Settings**. Two layers keep Nekko Agent from doing something you didn't i
 
 | Mode | Behavior |
 | --- | --- |
-| Workspace jail *(default)* | File access confined to your added folders; symlinks and junctions that point outside them are refused |
+| Workspace jail *(default)* | Chats reach only their own folders (and the app's `scratch` and `attachments`). A path outside them asks first, and Allow covers it for that chat. In No restrictions the built-in agent is still confined: an outside path is refused with no prompt. Symlinks and junctions that point outside them are followed and checked |
 | Ask everything | Every write or command requires approval |
 | Docker | Run shell commands inside a container if Docker is present |
-| Off | No restrictions (power users) |
+| Off | Outside paths ask first, except in No restrictions, which has no folder limit (power users) |
 
 **Guardrails** classify risky shell commands and decide whether to **allow**, **ask**,
 or **deny**, per rule, each toggleable. Ships with sensible defaults: recursive
@@ -415,7 +419,8 @@ it is, never the value, so a search for "the deploy token ghp_…" does not leav
 
 The approval names the address or tool so you can tell whether you expected it. Ask
 mode already asks for all of these; No restrictions never asks. Files in your project folders do
-not count as outside content.
+not count as outside content. (Separately, a path outside the chat's folders asks in every mode
+except No restrictions; under the workspace jail No restrictions refuses it instead. See *Sandbox mode* above.)
 
 **Audit trail.** Right-click a chat and choose **Audit trail** to see what the agent did
 in it and who allowed it: each turn, each tool it ran and what that touched (a file, a
@@ -456,9 +461,24 @@ reads none.
 ## 8. Connectors
 
 The **Connectors** tab links external sources so their content can be pulled into
-context: **Linear**, **Slack**, **Discord** (token-based), and **Gmail** /
-**Google Drive** (OAuth). Tokens are stored locally. Connect one, fetch a sample
-to confirm it works, and the results become available to the assistant.
+context. Tokens are stored locally. Connect one, fetch a sample to confirm it
+works, and the results become available to the assistant. The page is grouped by
+kind:
+
+- **Git providers**: GitHub and GitLab.
+- **Project management**: Linear, Jira, Asana, Trello, ClickUp, Todoist, Floop
+  and a local tasks file.
+- **Chat and email**: Slack, Discord, Microsoft Teams and Gmail.
+- **Docs and files**: Google Drive.
+- **Gateways**: [Hypergate](https://hypergate.app), which runs your MCP servers
+  behind one endpoint and keeps your API keys in a local vault. **Connect** first
+  looks for it on this computer. If it is running, Nekko Agent connects at once
+  and the row shows its version and how many servers it manages. If it is
+  installed but stopped, **Start Hypergate** starts it and then connects. If it
+  is not installed, **Get Hypergate** opens its site.
+- **MCP servers**: the servers set up in **Settings → MCP servers**. **Manage**
+  opens that section to add or change one.
+- **Messaging channels**: Telegram, to message your agent from your phone.
 
 ---
 
@@ -522,6 +542,8 @@ Changes is the leftmost header control. When the agent edits files it uses a mut
 **Agent Monitor** opens the plan, sub-agents and queued prompts rail. Its control-panel button has a visible label and shows only while the rail is minimized; the conversation starts below it so it never covers your first message. With the rail open, the minimize button at the far right of its header puts it away again. Its **Project** group lists the work your project tracks: open items from a connected Linear, Jira, Asana, Trello, Todoist or ClickUp (one tab each), or, if none is connected, the unchecked items in the chat folder's `TASKS.md` (or `TODO.md`, `BACKLOG.md`, `ROADMAP.md`). Click an item to put it in the message box; nothing is sent until you send. The old header context button is removed; use Ctrl/Cmd+\ or the command palette's Toggle context panel command instead.
 
 ## Reports and artifacts in chat
+
+In a Markdown file preview, remote images load as you scroll near them. Turn off **Auto-load images** in the preview toolbar to contact a source only when you click **Load image**. If an image fails, the same button tries again. The source host appears below the button.
 
 **Library** in the left rail collects reports, pages, designs and other output files across your recent chats. Its first-visit guide explains how files get there; reopen it any time with **Library guide**. The slider at the top shows **All** or one kind (Web pages, Documents, Designs and so on). Under All each kind is a group you can fold away from its heading. **Designs** always comes first, then the kind that matches your answer to "What do you mostly do?" in setup. The slider in the top right picks the layout: **List** spreads the list across the page, while **Small icons**, **Large icons** and **Full cards** keep the list on the left and show the newest files of each kind as previews beside it (**See all** opens the whole kind). A page or image shows as itself: an HTML page runs, laid out at a desktop width, shrunk to its tile and held still, offline and unclickable, and only once its tile scrolls near the screen; an image shows as a small still picture. Markdown and plain-text documents show their actual first-page content. Document and image thumbnails load only near the viewport and share a bounded in-memory cache, so changing layouts or returning to Library can reuse them without rereading the file. Images are reduced to at most 640 pixels on their longest edge; the cache is cleared when the app reloads. List rows use compact file-type icons. PDFs, Office files and unreadable files keep a drawing of their kind rather than a content preview; unsupported files aren't read until you pick one. A file a chat named that isn't on disk any more (deleted, or never actually written) drops out of Library once its folder has been checked. Before your agents have made anything, Library shows an illustration and a request to try instead. Filter by name, file or chat, pick a file to preview it, then use **Open chat** to return to the conversation or **Open file** to use its usual app. Narrow windows show the list and preview one at a time, with **Back to Library** returning to the list. Files stay in their original folders, not in a separate copy or backup, and nothing is published automatically. The index checks the 60 most recent eligible chats, not every file on your computer. It counts files written by Nekko's own agents and by Claude Code chats. A page or image whose name says it is a design (`checkout-design.html`, `pricing-mockup.png`, `prototype.html`) is filed under **Designs**. Library also lists the designs in each project's `nekko-designs/` folder, whoever put them there; those show the project's name instead of a chat and open with **Open file**. Nekko's own agents are told to look in that folder before designing or building an interface and to save new designs there, so a design made in one chat can be found and used in the next.
 

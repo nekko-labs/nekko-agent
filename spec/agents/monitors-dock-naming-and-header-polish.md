@@ -17,6 +17,8 @@ Not verified: packaged app and native window chrome.
 
 ## Local models monitor in Panels (2026-10-17)
 
+> Replaced 2026-12-03: the Local models monitor is now the **Local models** section of the [Running monitor](../desktop/running-monitor.md), shown only while a model is loaded, with Unload and Settings and no Recent list. The expert Monitor popover still uses the component described below.
+
 User intent: from the Agents view's Panels dock, see which local models are running and jump straight to the place where their GPU/CPU placement is changed.
 
 - **Local models monitor** `[implemented; unit-tested; renderer-verified in an isolated fixture]`. A sixth dock monitor, `localModels`, on by default and placed under Hardware for new docks (saved docks keep their order and gain it at the end, switched on). It polls the engine every 6 s and lists each resident model: name, placement (`on GPU · 36/36 layers`, `GPU + CPU · 38/62 layers` in amber, `on CPU`), context and footprint. It says plainly when nothing is loaded, the server is stopped, or no engine is installed, and links to Model Server. It is read-only: load-time settings stay on Model Server, where their reload cost is explained.
@@ -43,6 +45,15 @@ User intent (Philip): "In the local models, change the settings and load to be i
 
 - **Settings and Load are icons** `[implemented; unit-tested]`. Every row's **Settings** is the Gentleface cog (its `settings-ratchet` motion) and every Starred or Recent row's **Load** is `play-circle` (its `play-circle-start` motion), both played once on hover and named by a tooltip (`Settings: GPU offload, context and memory`, `Picture settings` for a picture model, `Load`). Their accessible names still carry the model's name. While a model loads, its Load icon gives way to a quiet `Loading…`. **Unload** and **Unload all** stay text.
 - **Running header** `[implemented; unit-tested]`. With an engine installed, the loaded models sit under a **Running** label, the same style as Starred and Recent. When none is loaded it reads *No models are currently loaded.* beside the Gentleface `beach` (its `beach-breeze` motion plays on hover); when the server is stopped it says so under the same header. No header without an engine.
+
+Not verified: packaged app and a real engine.
+
+## Local models monitor: Recent only, by name (2026-11-28)
+
+User intent (Philip): "In the local models monitor, remove the starred models section. In the recent ones, simplify and just show the name, remove the second detail line." This replaces the Starred half of *Starred and Recent* above.
+
+- **No Starred group** `[implemented; unit-tested]`. The monitor no longer lists starred models, and its rows (loaded and recent) have no star toggle. Stars themselves are unchanged and still drive the model picker's Starred section.
+- **Recent rows are the name alone** `[implemented; unit-tested]`. Each Recent row shows the model's name with its **Settings** and **Load** icons; the line of kind, parameter size, quantization and file size under it is gone. Recent still holds up to 3 models, newest first, never a loaded one; a starred model now shows in Recent like any other.
 
 Not verified: packaged app and a real engine.
 
@@ -78,3 +89,14 @@ User intent (Philip): nothing in a monitor wears a button box; the header's mini
 
 Not verified: packaged app, native window chrome, real runner and provider data (the fixture is synthetic).
 
+
+## Height resize above and below the wall (2026-11-26)
+
+User intent (Philip): when the monitors dock sits at the top or bottom, it gets the same kind of resize bar the side positions have, to make it taller or shorter.
+
+- **Edge handle** `[implemented; unit-tested; renderer-verified in an isolated fixture]`. Docked at the top or bottom, the dock's edge facing the wall is a horizontal handle: the same thin accent grip as the side handle, shown on hover, focus or drag, with a row-resize cursor. Dragging it moves the dock's ceiling. Left and right docks keep their width handle; there is only ever one.
+- **Limits.** The dock stays as tall as its monitors, up to the dragged height, so a short dock never gains empty space. The default ceiling is 360px (unchanged), the smallest is 120px, and it grows only until every monitor in the row shows its whole body, leaving the wall at least 240px. A drag within 20px of 360px snaps to it.
+- **Keyboard and reset.** The handle is a focusable separator: Arrow Up and Down move the edge 24px in the direction they point, Home or a double-click returns to 360px.
+- **Not saved.** Like the side width, the height is local to the mounted view and resets when the dock remounts. Narrow layouts (under 768px) keep their fixed height and show no handle.
+
+Not verified: packaged app, native window chrome, real provider data (the fixture is synthetic).

@@ -91,9 +91,6 @@
     <string name="chat_message">Mensagem</string>
     <string name="chat_add_details_for">Adicione detalhes para /%1$s (opcional)</string>
     <string name="chat_queue_follow_up">Coloque um acompanhamento na fila…</string>
-    <string name="chat_do_it_here">Fazer aqui</string>
-    <string name="chat_here_uses_more_context">Aqui usa mais contexto</string>
-    <string name="chat_in_a_subagent">Em um subagente</string>
     <string name="chat_message_slash_skills">Mensagem, / para skills</string>
     <string name="chat_message_your_computer">Envie uma mensagem ao seu computador</string>
     <string name="chat_hide_formatting">Ocultar formatação</string>
@@ -191,6 +188,8 @@
     <string name="chat_change_failed">Não foi possível alterar.</string>
     <string name="chat_unload_failed">Não foi possível descarregar.</string>
     <string name="chat_notice_deny">Negar</string>
+    <string name="chat_notice_runner_title">Alerta de runner de CI</string>
+    <string name="chat_notice_runner_text">Um Mac da sua organização precisa de atenção.</string>
     <string name="chat_notice_test_title">Teste do Nekko Agent</string>
     <string name="chat_notice_test_text">As notificações de %1$s vão aparecer assim.</string>
     <string name="chat_notice_staying_connected">Mantendo a conexão</string>
@@ -230,6 +229,8 @@
     <string name="chat_card_failed">Falhou</string>
     <string name="chat_card_writing">Escrevendo…</string>
     <string name="chat_card_thinking">Pensando…</string>
+    <string name="chat_compacting">Compactando o contexto</string>
+    <string name="chat_compaction_failed">Falha na compactação: %1$s</string>
     <string name="chat_card_more">+%1$d outros</string>
     <string name="chat_card_allow">Permitir</string>
     <string name="chat_card_stop">Parar</string>
@@ -354,4 +355,11 @@
     <string name="chat_clip_cancel_watch">Cancelar clipe</string>
     <string name="chat_clip_cancelling">Cancelando…</string>
     <string name="chat_clip_cancel_failed">Não foi possível cancelar o clipe: %1$s</string>
+    <string name="chat_use_suggestion">Usar sugestão</string>
+    <string name="chat_hide_keyboard">Ocultar teclado</string>
+    <string name="chat_kind_agent">Agente</string>
+    <string name="chat_kind_photo">Foto</string>
+    <string name="chat_kind_video">Vídeo</string>
+    <string name="chat_story_prompt">Que história vamos criar?</string>
+    <string name="chat_video_offline">Reconecte para criar um vídeo. Os vídeos são criados no seu computador e nunca ficam na fila para depois.</string>
 </resources>

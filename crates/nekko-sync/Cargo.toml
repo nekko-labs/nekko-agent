@@ -1,6 +1,6 @@
 [package]
 name = "nekko-sync"
-description = "End-to-end encrypted chat sync with Nekko Cloud (Pro and Team): the account key hierarchy, record sealing, key wrapping to devices and the recovery key, and anonymous sealed donations. Nekko Cloud only ever stores the ciphertext this crate makes."
+description = "End-to-end encrypted chat sync with Nekko Cloud (Pro and Enterprise): the account key hierarchy, record sealing, key wrapping to devices and the recovery key, and anonymous sealed donations. Nekko Cloud only ever stores the ciphertext this crate makes."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,6 +10,8 @@ publish.workspace = true
 [dependencies]
 aes-gcm = "0.10"
 base64.workspace = true
+# Raw deflate (RFC 1951) for compressed records (decision 0124). MIT or Apache-2.0, pure Rust backend.
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 getrandom.workspace = true
 hkdf = "0.12"
 hmac = "0.12"

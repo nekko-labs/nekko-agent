@@ -31,6 +31,7 @@ import com.nekko.android.voice.Dictation
 import com.nekko.android.voice.DictationController
 import com.nekko.android.voice.MicHardware
 import com.nekko.protocol.AskAnswer
+import com.nekko.protocol.ChatSuggestion
 import com.nekko.protocol.Channels
 import com.nekko.protocol.Transcript
 import com.nekko.protocol.Effort
@@ -55,6 +56,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import com.nekko.protocol.Activity
@@ -241,19 +243,67 @@ class ChatViewModel(
         dictation?.cancel()
     }
 
+    // One projector for the chat's life: the saved transcript is parsed once per read, a streamed token patches the live tail.
+    private val projector = ChatProjector()
+
     val ui: StateFlow<ChatUi> = combine(controller.state, repo.state.map(this::env).distinctUntilChanged()) { s, e ->
-        ChatController.project(s, e)
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, ChatController.project(controller.state.value, env(repo.state.value)))
+        ChatController.project(s, e, projector)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, ChatController.project(controller.state.value, env(repo.state.value), projector))
 
     init {
         // Instant paint (OF-6): the saved copy at once, replaced in place when the computer answers.
         controller.showSavedCopy()
         // Load when the computer is reachable, and again after every reconnect.
         viewModelScope.launch {
-            repo.state.map { it.conn }.distinctUntilChanged().collect { if (it == RelayState.ONLINE) controller.reload() }
+            repo.state.map { it.conn }.distinctUntilChanged().collect { if (it == RelayState.ONLINE) controller.reload(refreshSkills = true) }
         }
         viewModelScope.launch {
-            repo.events.collect { e -> if (controller.onEvent(e)) launch { controller.reload() } }
+            // Streamed words reach the transcript once per frame, not once per token (DeltaCoalescer).
+            val coalescer = DeltaCoalescer(this, sessionId, { awaitFrame() }) { e -> if (controller.onEvent(e)) launch { controller.reload() } }
+            repo.events.collect(coalescer::accept)
+        }
+    }
+
+    private val pinnedSuggestion = MutableStateFlow<ChatSuggestion?>(null)
+    private var suggestJob: kotlinx.coroutines.Job? = null
+
+    /**
+     * The computer's suggested next message (`chat:suggest`, asked once a turn ends on a reply), for the empty
+     * box's placeholder. Pinned to the reply's id: it goes when a new turn starts or the last message changes.
+     * Any error (an older computer answers `channel-denied`) just means no suggestion.
+     */
+    val suggestion: StateFlow<String?> = combine(pinnedSuggestion, ui) { s, u ->
+        s?.takeIf { it.isCurrent(u.running, u.blocks.lastOrNull()?.id) && u.savedAt == null }?.next
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    init {
+        viewModelScope.launch {
+            var was = false
+            ui.collect { u ->
+                val last = u.blocks.lastOrNull()
+                if (pinnedSuggestion.value?.isCurrent(u.running, last?.id) == false) pinnedSuggestion.value = null
+                if (u.running) suggestJob?.cancel()
+                if (last != null && ChatSuggestion.shouldAsk(was, u.running, last is Block.Assistant, repo.state.value.conn == RelayState.ONLINE, u.chatType, u.savedAt != null)) {
+                    askSuggestion(last.id)
+                }
+                was = u.running
+            }
+        }
+    }
+
+    private fun askSuggestion(messageId: String) {
+        suggestJob?.cancel()
+        suggestJob = viewModelScope.launch {
+            try {
+                val reply = repo.caller.call(Channels.CHAT_SUGGEST, JsonPrimitive(sessionId))
+                val now = ui.value
+                val found = ChatSuggestion.parse(reply, messageId)
+                if (found != null && found.isCurrent(now.running, now.blocks.lastOrNull()?.id)) pinnedSuggestion.value = found
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // No suggestion: older computers refuse the channel, and offline or busy is not worth a word.
+            }
         }
     }
 
@@ -280,6 +330,12 @@ class ChatViewModel(
         val children: List<SessionSummary>,
         val prs: List<PullRequest>,
     )
+
+    private val fallbackDisplay = MutableStateFlow(com.nekko.android.data.PlanDisplay.BALANCED)
+    val planDisplay = phonePrefs?.flow(com.nekko.android.data.PlanDisplay.KEY) ?: fallbackDisplay
+    fun setPlanDisplay(mode: com.nekko.android.data.PlanDisplay) {
+        if (phonePrefs != null) phonePrefs.set(com.nekko.android.data.PlanDisplay.KEY, mode) else fallbackDisplay.value = mode
+    }
 
     private val chatPrs = MutableStateFlow<List<PullRequest>>(emptyList())
 
@@ -345,12 +401,16 @@ class ChatViewModel(
                 .distinctUntilChanged()
                 .collect { (watch, agent, _) -> if (watch || agent) refreshAgentState() }
         }
-        // While a watch is armed, its chip is re-read every 15 s (the desktop's cadence).
-        viewModelScope.launch {
-            while (true) {
-                delay(15_000)
-                if (_watches.value.any { it.status == AgentWatch.Status.ACTIVE }) refreshAgentState()
-            }
+    }
+
+    /**
+     * While a watch is armed, its chip is re-read every 15 s (the desktop's cadence). Run it under
+     * `repeatOnLifecycle(STARTED)` so it stops while the chat is not on screen.
+     */
+    suspend fun pollWatches(everyMs: Long = 15_000): Nothing {
+        while (true) {
+            delay(everyMs)
+            if (_watches.value.any { it.status == AgentWatch.Status.ACTIVE }) refreshAgentState()
         }
     }
 
@@ -545,6 +605,9 @@ class ChatViewModel(
     val savedDraft: Draft = repo.drafts.draft(sessionId)
     private var draftText = savedDraft.text
     private var draftSkill = savedDraft.skill
+    private val _draftTokens = MutableStateFlow(com.nekko.protocol.ContextGauge.draftTokens(savedDraft.text))
+    /** The message box's text as tokens, for the context gauge (the desktop counts the draft live). */
+    val draftTokens: StateFlow<Long> = _draftTokens.asStateFlow()
 
     init {
         photos.seed(savedDraft.images.mapNotNull { url -> ImageAttachments.preview(url)?.let { url to it } })
@@ -608,6 +671,7 @@ class ChatViewModel(
     /** The message box changed: its text and armed skill (by name, resolved against the computer's skills). */
     fun draftChanged(text: String, skillName: String?) {
         draftText = text
+        _draftTokens.value = com.nekko.protocol.ContextGauge.draftTokens(text)
         draftSkill = when {
             skillName == null -> null
             draftSkill?.name == skillName -> draftSkill
@@ -680,6 +744,16 @@ class ChatViewModel(
 
     /** The approval card, unless a response to it is already a message. */
     fun shownApproval(a: com.nekko.protocol.Approval?) = a?.takeUnless { repo.responses.contains(sessionId, it) }
+
+    /** This chat's folders and repositories (#2415): reads plain, changes signed with the phone's Change key. */
+    val environment = ChatEnvironment(
+        sessionId,
+        read = { channel, args -> repo.caller.call(channel, *args.toTypedArray()) },
+        // A first clone can take minutes; the computer stops it at 15 (same wait as the iPhone).
+        change = { channel, args -> repo.callChange(channel, args, timeoutMs = 16 * 60_000L) },
+        folders = { repo.state.value.workspaces },
+        onFolders = repo::setWorkspaces,
+    )
 
     /** The question card, unless an answer to it is already a message. */
     fun shownQuestion(q: com.nekko.protocol.AskRequest?) = q?.takeUnless { repo.responses.contains(sessionId, it) }

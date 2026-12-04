@@ -13,7 +13,7 @@ import { newAgentSetup } from '../newAgentSetup.js';
 import { retryUntilAnswered } from '../retryUntilAnswered.js';
 import { runningSessionIds } from '../liveRuns.js';
 import { AgentPanelControls } from '../components/AgentPanelControls.js';
-import { CommandWall } from '../components/CommandWall.js';
+import { CommandWall, workspaceCompanions } from '../components/CommandWall.js';
 import { ContextMenu, ContextAction } from '../components/ContextMenu.js';
 import { MonitorsDock } from '../components/MonitorsDock.js';
 import { usePanelPresence } from '../usePanelPresence.js';
@@ -23,6 +23,7 @@ import { WallViewMenu } from '../components/WallViewMenu.js';
 export { LAYOUT_LABEL } from '../components/WallViewMenu.js';
 import { needsProviderSetup } from '../components/providers/providerSetup.js';
 import { newScreenLayout, reusableEmptyChat, shouldStartFromEmptyWall } from '../emptyWallStart.js';
+import { followOpenings, immersed, immersiveOpenings, settleImmersed, type Immersion } from '../immersiveView.js';
 
 import { allPanes, type PaneKind } from '../layout.js';
 import {
@@ -57,6 +58,14 @@ function screenStorage(storage: Storage | undefined): Pick<Storage, 'getItem' | 
     setItem: (key, value) => storage.setItem(wallStorageKey(key), value),
   };
 }
+
+/**
+ * The immersion in force and the immersive windows seen open, kept across the
+ * view unmounting (another tab, then back): a design opened from Library while
+ * the wall was away still takes the screen, and one open all along does not.
+ * Never saved, so a restart shows the wall as it was saved.
+ */
+const immersion: { im: Immersion | null; followed: { key: string; seen: Set<string> | null } } = { im: null, followed: { key: '(not yet)', seen: null } };
 
 /** Physical digits also work when Shift produces !, @, or #. */
 export function wallLayoutShortcut(e: Pick<KeyboardEvent, 'code' | 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey' | 'repeat' | 'isComposing' | 'defaultPrevented'>) {
@@ -113,16 +122,40 @@ export function CommandCenterView() {
   // A second screen's window (multi-monitor) keeps a wall of its own in this
   // browser's storage and leaves the shared wall setting to the main window.
   const storage = useMemo(() => screenStorage(typeof localStorage === 'undefined' ? undefined : localStorage), []);
-  const [wall, setWallState] = useState<CommandWallState>(() => {
+  // The saved wall, and an immersion (#4004) shown over it: a design, artifact
+  // or browser that just opened takes the screen as Single agent with both
+  // panels away. One state, so a change and what it releases land together.
+  const [board, setBoard] = useState<{ wall: CommandWallState; im: Immersion | null }>(() => {
     const loaded = loadWallState(storage, isScreenWindow ? null : useStore.getState().settings?.commandWall);
     // A new screen starts blank, not seeded with the recent chats the main
     // wall already shows, in the mode of the window that opened it.
-    return isScreenWindow && loaded.watermark === 0
+    const wall = isScreenWindow && loaded.watermark === 0
       ? { ...loaded, root: null, watermark: Date.now(), layout: newScreenLayout(loaded.layout, openerMode()) }
       : loaded;
+    return { wall, im: immersion.im };
   });
+  const saved = board.wall;
+  useEffect(() => { immersion.im = board.im; }, [board.im]);
+  // What the screen shows. Everything below reads this; only saving reads `saved`.
+  const wall = useMemo(() => immersed(board.wall, board.im), [board.wall, board.im]);
+  /** Bookkeeping on the saved wall (reconciling with the chat list): no immersion involved. */
+  const setWallState = useCallback((update: (s: CommandWallState) => CommandWallState) => setBoard((b) => {
+    const next = update(b.wall);
+    return next === b.wall ? b : { ...b, wall: next };
+  }), []);
   // Every change goes through snap: while it is on, the wall stays evenly spaced.
-  const setWall = useCallback((update: (s: CommandWallState) => CommandWallState) => setWallState((s) => applySnap(s, update(s))), []);
+  // A change made to the shown wall is written back under the immersion: what
+  // it holds stays as saved, unless the change was to that (a layout picked, a
+  // panel opened), which is then the person's choice and kept.
+  const setWall = useCallback((update: (s: CommandWallState) => CommandWallState) => setBoard((b) => {
+    if (!b.im) {
+      const next = applySnap(b.wall, update(b.wall));
+      return next === b.wall ? b : { ...b, wall: next };
+    }
+    const settled = settleImmersed(b.wall, b.im, update(immersed(b.wall, b.im)));
+    const next = settled.wall === b.wall ? b.wall : applySnap(b.wall, settled.wall);
+    return next === b.wall && settled.im === b.im ? b : { wall: next, im: settled.im };
+  }), []);
   const firstSave = useRef(true);
   // The wall waiting to reach the host. Leaving the page or closing the app
   // inside the settle delay used to drop it, and the next load preferred the
@@ -139,15 +172,15 @@ export function CommandCenterView() {
     window.nekko.updateSettings({ commandWall: setting }).catch(() => {});
   }, []);
   useEffect(() => {
-    saveWallState(storage, wall);
+    saveWallState(storage, saved);
     // The first run is the load itself; after that, every change goes to the
     // host a moment after it settles (a divider drag is many changes a second).
     if (firstSave.current) { firstSave.current = false; return; }
-    unsaved.current = wall;
+    unsaved.current = saved;
     const t = setTimeout(flushWall, 600);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wall]);
+  }, [saved]);
   useEffect(() => {
     window.addEventListener('beforeunload', flushWall);
     return () => { window.removeEventListener('beforeunload', flushWall); flushWall(); };
@@ -186,6 +219,26 @@ export function CommandCenterView() {
   // An untouched new chat does not count, so a fresh screen still reads as empty for placement.
   const usedPaneCount = useMemo(() => allPanes(wall.root).filter((p) => p.kind !== 'chat' || sessions.some((s) => s.id === p.refId && s.messageCount > 0)).length, [wall.root, sessions]);
   useEffect(() => { displaysBridge?.report(usedPaneCount); }, [usedPaneCount]);
+  // Follow the immersive windows: one opening takes the screen, the one
+  // followed closing gives it back. Compared by key so unrelated workspace
+  // changes do nothing.
+  const companionPanes = useStore((s) => s.workspaces);
+  const openings = useMemo(() => immersiveOpenings(saved.root, (id) => workspaceCompanions(companionPanes, id)), [saved.root, companionPanes]);
+  const openingsKey = openings.map((o) => `${o.key}>${o.hero}`).join('|');
+  // Settled while rendering, not in an effect: the wall goes from as it was
+  // straight to immersed in one frame. An effect let one frame through with
+  // the companion squeezed into a Multi-agent window, which reflowed the wall
+  // twice and raised the narrow-companion notice.
+  const [followed, setFollowed] = useState(immersion.followed);
+  if (followed.key !== openingsKey) {
+    const seen = followed.seen;
+    setFollowed({ key: openingsKey, seen: new Set(openings.map((o) => o.key)) });
+    setBoard((b) => {
+      const im = followOpenings(seen, openings, b.im);
+      return im === b.im ? b : { ...b, im };
+    });
+  }
+  useEffect(() => { immersion.followed = followed; }, [followed]);
 
   useEffect(() => {
     window.nekko.getUsageSummary().then(setUsage);
@@ -350,6 +403,16 @@ export function CommandCenterView() {
   // reading order; Ctrl+1…9 (or Alt+1…9) pick one by its number.
   const [addOpen, setAddOpen] = useState(false);
   const [archivedId, setArchivedId] = useState<string | null>(null);
+  const openWallChat = (id: string) => {
+    if (sessions.find((session) => session.id === id)?.archivedAt) setArchivedId(id);
+    else {
+      setArchivedId(null);
+      // Focus shows the chosen chat. Every other layout keeps its windows
+      // and marks the chat's window active, adding one when it has none.
+      // One guarded wall update, so reselecting the active chat changes nothing.
+      void addFromToolbar('chat', id);
+    }
+  };
   // The reader shows an archived chat only while it stays archived: restoring
   // or deleting it (from its bar or the agent list's menu) closes the reader.
   useEffect(() => {
@@ -391,6 +454,8 @@ export function CommandCenterView() {
   const agentTints = useMemo(() => (wall.layout.mode === 'focus' ? undefined : agentZoneTints(wall.root)), [wall.root, wall.layout.mode]);
   const panel = readAgentPanel(wall.agentPanel);
   const agentsPresent = usePanelPresence(panel.show);
+  // The collapsed panel's show control stays for its own exit, so it can shrink away as the panel slides back.
+  const agentsControlPresent = usePanelPresence(!panel.show);
   useEffect(() => {
     if (selected && allPanes(wall.root).some((p) => p.kind === 'terminal' && p.refId === selected)) return;
     if (agentsOnWall.length === 0) { if (selected) setSelected(null); return; }
@@ -511,9 +576,9 @@ export function CommandCenterView() {
           setAddOpen(false);
         }} />
       <div className="wall-workspace" data-dock-side={wall.dock.side}>
-        <MonitorsDock state={wall} setState={setWall} tasks={tasks} running={running} now={now} sessions={sessions} providers={providers} usage={usage} onOpenChat={openChat} onOpenModels={() => setView('models')} />
+        <MonitorsDock state={wall} setState={setWall} tasks={tasks} running={running} now={now} sessions={sessions} providers={providers} usage={usage} onOpenChat={openWallChat} onOpenModels={() => setView('models')} />
         <div ref={agentWorkspaceRef} className="wall-agent-workspace" data-tabs="left">
-      {!panel.show && <div className="agent-panel-collapsed">
+      {agentsControlPresent && <div className="agent-panel-collapsed" data-panel-open={!panel.show} inert={panel.show} aria-hidden={panel.show || undefined}>
         <AgentPanelControls show={false}
           onToggle={() => setWall((w) => ({ ...w, agentPanel: { ...readAgentPanel(w.agentPanel), show: true } }))} />
       </div>}
@@ -521,16 +586,7 @@ export function CommandCenterView() {
         const id = kind === 'terminal' ? await newTerminal(projectId, shell) : await newChat({ kind: 'chat', chatType: kind === 'image' || kind === 'video' ? kind : 'multimodal' }, projectId);
         await addFromToolbar(kind === 'terminal' ? 'terminal' : 'chat', id, true);
         setArchivedId(null);
-      }} selectedId={archivedId ?? selected} onOpenChat={(id) => {
-        if (sessions.find((session) => session.id === id)?.archivedAt) setArchivedId(id);
-        else {
-          setArchivedId(null);
-          // Focus shows the chosen chat. Every other layout keeps its windows
-          // and marks the chat's window active, adding one when it has none.
-          // One guarded wall update, so reselecting the active chat changes nothing.
-          void addFromToolbar('chat', id);
-        }
-      }} onOpenTerminal={(id) => { setArchivedId(null); void addFromToolbar('terminal', id); }}
+      }} selectedId={archivedId ?? selected} onOpenChat={openWallChat} onOpenTerminal={(id) => { setArchivedId(null); void addFromToolbar('terminal', id); }}
         onOpenFile={(path) => {
           setArchivedId(null);
           void addFromToolbar('file', path).catch(reportAddFailure);

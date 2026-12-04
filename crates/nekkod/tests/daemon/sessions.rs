@@ -2,6 +2,59 @@
 
 use crate::common::*;
 
+/// A chat's pictures beside it (decision 0072): `session:get` restores them as ever, the window's
+/// `{ pictures: 'refs' }` keeps the references, and `session:blob` serves one by its exact name.
+#[tokio::test(flavor = "multi_thread")]
+async fn session_get_keeps_picture_references_for_a_client_that_asks_and_blob_serves_them() {
+    let data = std::env::temp_dir().join(format!("nekkod-pictures-{}", std::process::id()));
+    let blobs = data.join("sessions").join("blobs");
+    std::fs::create_dir_all(&blobs).unwrap();
+    let name = format!("{}.png", "ab".repeat(32));
+    let bytes = vec![7u8; 6000];
+    std::fs::write(blobs.join(&name), &bytes).unwrap();
+    // Not a picture of the chats': next to them, but never served.
+    std::fs::write(data.join("sessions").join("secret.png"), b"no").unwrap();
+    let reference = format!("nekko-blob:{name}");
+    let chat = json!({ "id": "s_pic", "title": "Pic", "updatedAt": 5, "messages": [
+        { "id": "t", "role": "tool", "content": "", "createdAt": 1, "toolResult": { "toolCallId": "c", "output": "ok", "images": [reference] } },
+        { "id": "u", "role": "user", "content": "look", "createdAt": 2, "images": [reference, "data:image/png;base64,AAAA"] },
+    ] });
+    std::fs::write(data.join("sessions").join("s_pic.json"), serde_json::to_vec(&chat).unwrap()).unwrap();
+    let d = start_with(&data);
+
+    let inline =
+        format!("data:image/png;base64,{}", base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &bytes));
+    let (_, full) = post(d.port, "session:get", json!(["s_pic"]), Some(TOKEN)).await;
+    assert_eq!(full["messages"][1]["images"], json!([inline, "data:image/png;base64,AAAA"]), "default stays inline");
+    assert_eq!(full["messages"][0]["toolResult"]["images"], json!([inline]));
+    let (_, refs) = post(d.port, "session:get", json!(["s_pic", { "pictures": "refs" }]), Some(TOKEN)).await;
+    assert_eq!(refs, chat, "the references stay as the file holds them");
+    assert!(refs.to_string().len() < 1000, "{}", refs.to_string().len());
+    let (_, other) = post(d.port, "session:get", json!(["s_pic", { "pictures": "nope" }]), Some(TOKEN)).await;
+    assert_eq!(other, full, "an option it does not know is the default");
+
+    let (_, got) = post(d.port, "session:blob", json!([reference]), Some(TOKEN)).await;
+    assert_eq!(got, json!(inline));
+    let (_, bare) = post(d.port, "session:blob", json!([name]), Some(TOKEN)).await;
+    assert_eq!(bare, json!(inline));
+    for bad in [
+        format!("nekko-blob:../{name}"),
+        format!("../blobs/{name}"),
+        "../secret.png".to_string(),
+        format!("{}.png", "cd".repeat(32)),
+        format!("{name}.png"),
+        format!("{}.exe", "ab".repeat(32)),
+        "nekko-blob:".to_string(),
+        String::new(),
+    ] {
+        let (_, none) = post(d.port, "session:blob", json!([bad]), Some(TOKEN)).await;
+        assert_eq!(none, Value::Null, "{bad}");
+    }
+    let (status, _) = post(d.port, "session:blob", json!([reference]), None).await;
+    assert_eq!(status, 401, "a picture is never served without the token");
+    let _ = std::fs::remove_dir_all(&data);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn serves_session_reads_from_disk_when_it_knows_the_data_dir() {
     let data = std::env::temp_dir().join(format!("nekkod-sessions-{}", std::process::id()));
@@ -386,6 +439,17 @@ async fn a_chat_lists_the_prs_its_sub_agents_opened() {
         !seen.lock().unwrap().iter().any(|c| c[1] == "repos/owner/repo/pulls/13"),
         "the failed create is never read"
     );
+    // The batch answers for several chats at once, each as `pr:sessionList` would; an unknown chat has none.
+    let (status, many) =
+        post(d.port, "pr:sessionListMany", json!([["s_parent", "s_child", "s_failed", "s_none"], true]), Some(TOKEN))
+            .await;
+    assert_eq!(status, 200, "{many}");
+    let urls_of = |id: &str| -> Vec<String> {
+        many[id].as_array().unwrap().iter().filter_map(|p| p["url"].as_str().map(str::to_string)).collect()
+    };
+    assert_eq!(urls_of("s_parent"), vec![url(12)]);
+    assert_eq!(urls_of("s_child"), vec![url(12)]);
+    assert!(urls_of("s_failed").is_empty() && urls_of("s_none").is_empty(), "{many}");
     drop(d);
     let _ = std::fs::remove_dir_all(&data);
 }
@@ -733,4 +797,688 @@ async fn scoped_files_and_logs_for_remote_callers() {
     assert_eq!(found["matches"], json!([{ "line": 2, "text": "Authorization: Bearer [redacted]" }]));
     drop(d);
     let _ = std::fs::remove_dir_all(data);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn serves_the_chat_finders_text_without_pictures_or_tool_output() {
+    let data = std::env::temp_dir().join(format!("nekkod-finder-text-{}", std::process::id()));
+    let sessions = data.join("sessions");
+    std::fs::create_dir_all(&sessions).unwrap();
+    let chat = json!({ "id": "s_find", "title": "Find", "updatedAt": 5, "messages": [
+        { "id": "u", "role": "user", "content": "where is the cat", "images": ["data:image/png;base64,iVBORw0KGgo="], "createdAt": 1 },
+        { "id": "a", "role": "assistant", "content": "on the mat", "reasoning": "thinking hard", "createdAt": 2,
+          "toolCalls": [{ "id": "t", "name": "write_file", "input": { "path": "/x/cat.md", "content": "BODY" } }] },
+        { "id": "r", "role": "tool", "content": "", "toolResult": { "output": "TOOL OUTPUT" }, "createdAt": 3 },
+    ] });
+    std::fs::write(sessions.join("s_find.json"), serde_json::to_vec(&chat).unwrap()).unwrap();
+    let d = start_with(&data);
+
+    let (status, got) =
+        post(d.port, "sessions:finderText", json!([["s_find", "s_missing", "../escape"]]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    assert_eq!(got["s_missing"], Value::Null);
+    assert_eq!(got["../escape"], Value::Null);
+    let view = &got["s_find"];
+    assert_eq!(view["title"], "Find");
+    assert_eq!(view["messages"][0]["content"], "where is the cat");
+    assert_eq!(view["messages"][1]["toolCalls"], json!([{ "name": "write_file", "input": { "path": "/x/cat.md" } }]));
+    assert_eq!(view["messages"].as_array().unwrap().len(), 2);
+    let text = view.to_string();
+    for gone in ["data:image", "thinking hard", "BODY", "TOOL OUTPUT"] {
+        assert!(!text.contains(gone), "{gone}");
+    }
+    let (_, none) = post(d.port, "sessions:finderText", json!([]), Some(TOKEN)).await;
+    assert_eq!(none, json!({}));
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+/// A synthetic Grok-shaped export: one two-message chat. All content is invented.
+fn grok_export(path: &std::path::Path) {
+    grok_export_of(path, &["conv-1"]);
+}
+
+/// [`grok_export`] with one two-message chat per id given.
+fn grok_export_of(path: &std::path::Path, ids: &[&str]) {
+    use std::io::Write;
+    let stamp =
+        |seconds: u64| json!({ "$date": { "$numberLong": (1_790_000_000_000u64 + seconds * 1000).to_string() } });
+    let conversations: Vec<Value> = ids
+        .iter()
+        .map(|id| {
+            json!({
+                "conversation": { "id": id, "title": format!("Chat {id}"),
+                    "create_time": "2026-09-22T10:00:00.000000Z", "modify_time": "2026-09-22T10:05:00.000000Z" },
+                "responses": [
+                    { "response": { "_id": "r1", "sender": "human", "message": "What hydration?", "create_time": stamp(0) } },
+                    { "response": { "_id": "r2", "sender": "ASSISTANT", "message": "About 70 percent.", "parent_response_id": "r1", "create_time": stamp(5) } },
+                    { "response": { "_id": "r3", "sender": "ASSISTANT", "message": "A retry.", "parent_response_id": "r1", "create_time": stamp(2) } },
+                ]
+            })
+        })
+        .collect();
+    let backend = json!({ "conversations": conversations, "projects": [], "tasks": [], "media_posts": [] });
+    let mut w = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+    w.start_file("ttl/30d/export_data/acct-1/prod-grok-backend.json", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    w.write_all(backend.to_string().as_bytes()).unwrap();
+    w.start_file("../../escape.txt", zip::write::SimpleFileOptions::default()).unwrap();
+    w.write_all(b"x").unwrap();
+    w.finish().unwrap();
+}
+
+/// #2259: `sessions:import` reads an export file the person picked, writes its chats as read-only
+/// history that syncs like any chat, and answers with a receipt. The same file again writes nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn importing_a_grok_export_writes_its_chats_once_and_says_what_it_did() {
+    let data = std::env::temp_dir().join(format!("nekkod-import-{}", std::process::id()));
+    std::fs::create_dir_all(data.join("sessions")).unwrap();
+    let export = data.join("grok-export.zip");
+    grok_export(&export);
+    let d = start_with(&data);
+    let call = json!([{ "provider": "grok", "path": export.to_string_lossy() }]);
+
+    let (status, receipt) = post(d.port, "sessions:import", call.clone(), Some(TOKEN)).await;
+
+    assert_eq!(status, 200, "{receipt}");
+    assert_eq!(receipt["imported"], 1, "{receipt}");
+    assert_eq!(receipt["duplicates"], 0);
+    assert_eq!(receipt["rejectedEntries"], 1, "the entry pointing outside the archive");
+    let batch = receipt["batchId"].as_str().unwrap().to_string();
+    assert!(!batch.is_empty());
+    let (_, list) = post(d.port, "sessions:summaries", json!([]), Some(TOKEN)).await;
+    let chats = list.as_array().unwrap();
+    assert_eq!(chats.len(), 1, "{list}");
+    assert_eq!(chats[0]["title"], "Chat conv-1");
+    assert!(chats[0].get("syncOff").is_none(), "synced like any chat (Q7)");
+    assert_eq!(chats[0]["updatedAt"], 1_790_071_500_000u64, "the export's time, not now");
+    let source = &chats[0]["imported"];
+    assert_eq!(
+        (&source["provider"], &source["account"], &source["externalId"], &source["format"], &source["batchId"]),
+        (&json!("grok"), &json!("acct-1"), &json!("conv-1"), &json!("grok-export-2026-11"), &json!(batch))
+    );
+    let (_, chat) = post(d.port, "session:get", json!([chats[0]["id"]]), Some(TOKEN)).await;
+    assert_eq!(chat["messages"][1]["content"], "About 70 percent.");
+    assert_eq!(chat["messages"][1]["role"], "assistant");
+
+    let (_, again) = post(d.port, "sessions:import", call, Some(TOKEN)).await;
+    assert_eq!((&again["imported"], &again["duplicates"]), (&json!(0), &json!(1)), "{again}");
+    let (_, list) = post(d.port, "sessions:summaries", json!([]), Some(TOKEN)).await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+
+    // Undo takes the batch back out; a second undo finds nothing, and the file can be imported again.
+    let (status, undone) = post(d.port, "sessions:undoImport", json!([batch]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{undone}");
+    assert_eq!((&undone["removed"], &undone["kept"]), (&json!(1), &json!(0)));
+    let (_, list) = post(d.port, "sessions:summaries", json!([]), Some(TOKEN)).await;
+    assert!(list.as_array().unwrap().is_empty(), "{list}");
+    let (_, undone) = post(d.port, "sessions:undoImport", json!([batch]), Some(TOKEN)).await;
+    assert_eq!((&undone["removed"], &undone["kept"]), (&json!(0), &json!(0)));
+    let (_, back) =
+        post(d.port, "sessions:import", json!([{ "provider": "grok", "path": export.to_string_lossy() }]), Some(TOKEN))
+            .await;
+    assert_eq!(back["imported"], 1, "{back}");
+
+    let unknown = json!([{ "provider": "nope", "path": export.to_string_lossy() }]);
+    let (status, refused) = post(d.port, "sessions:import", unknown, Some(TOKEN)).await;
+    assert_eq!(status, 400, "{refused}");
+    let missing = json!([{ "provider": "grok", "path": data.join("gone.zip").to_string_lossy() }]);
+    let (status, _) = post(d.port, "sessions:import", missing, Some(TOKEN)).await;
+    assert_eq!(status, 400);
+    let (status, _) =
+        post(d.port, "sessions:import", json!([{ "provider": "grok", "path": export.to_string_lossy() }]), None).await;
+    assert_eq!(status, 401, "never without the token");
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+/// #2259: `sessions:previewImport` says what an export holds and writes nothing; `sessions:import`
+/// with `only` then brings in just the chats the person picked, and counts only those.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_export_is_previewed_without_writing_and_only_the_picked_chats_come_in() {
+    let data = std::env::temp_dir().join(format!("nekkod-import-preview-{}", std::process::id()));
+    std::fs::create_dir_all(data.join("sessions")).unwrap();
+    let export = data.join("grok-export.zip");
+    grok_export_of(&export, &["conv-1", "conv-2", "conv-3"]);
+    let d = start_with(&data);
+    let file = json!({ "provider": "grok", "path": export.to_string_lossy() });
+
+    let (status, preview) = post(d.port, "sessions:previewImport", json!([file]), Some(TOKEN)).await;
+
+    assert_eq!(status, 200, "{preview}");
+    assert_eq!((&preview["provider"], &preview["account"]), (&json!("grok"), &json!("acct-1")));
+    assert_eq!(preview["rejectedEntries"], 1);
+    let chats = preview["chats"].as_array().unwrap();
+    assert_eq!(chats.len(), 3);
+    assert_eq!(
+        chats[0],
+        json!({ "externalId": "conv-1", "title": "Chat conv-1", "createdAt": 1_790_071_200_000u64,
+            "updatedAt": 1_790_071_500_000u64, "messages": 2, "alreadyImported": false })
+    );
+    assert!(preview.to_string().find("About 70 percent").is_none(), "a preview carries no message text");
+    let (_, list) = post(d.port, "sessions:summaries", json!([]), Some(TOKEN)).await;
+    assert!(list.as_array().unwrap().is_empty(), "a preview writes nothing");
+
+    let picked = json!([{ "provider": "grok", "path": export.to_string_lossy(), "only": ["conv-2"] }]);
+    let (status, receipt) = post(d.port, "sessions:import", picked, Some(TOKEN)).await;
+
+    assert_eq!(status, 200, "{receipt}");
+    assert_eq!((&receipt["imported"], &receipt["offBranchMessages"]), (&json!(1), &json!(1)), "{receipt}");
+    let (_, list) = post(d.port, "sessions:summaries", json!([]), Some(TOKEN)).await;
+    let titles: Vec<&str> = list.as_array().unwrap().iter().map(|c| c["title"].as_str().unwrap()).collect();
+    assert_eq!(titles, ["Chat conv-2"]);
+    let (_, again) = post(d.port, "sessions:previewImport", json!([file]), Some(TOKEN)).await;
+    let already: Vec<bool> =
+        again["chats"].as_array().unwrap().iter().map(|c| c["alreadyImported"].as_bool().unwrap()).collect();
+    assert_eq!(already, [false, true, false]);
+
+    let none = json!([{ "provider": "grok", "path": export.to_string_lossy(), "only": [] }]);
+    let (_, nothing) = post(d.port, "sessions:import", none, Some(TOKEN)).await;
+    assert_eq!((&nothing["imported"], &nothing["duplicates"]), (&json!(0), &json!(0)), "an empty pick imports nothing");
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+/// #2259: the daemon tells a Claude export from a Grok one by what the file holds, so the person
+/// only picks a file. Claude's chats come from the `conversations` zip of its export.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_claude_export_is_recognised_previewed_and_imported_without_naming_the_provider() {
+    use std::io::Write;
+    let data = std::env::temp_dir().join(format!("nekkod-import-claude-{}", std::process::id()));
+    std::fs::create_dir_all(data.join("sessions")).unwrap();
+    let export = data.join("conversations-000.zip");
+    let message = |id: &str, sender: &str, text: &str, parent: &str, second: u32| {
+        json!({ "uuid": id, "sender": sender, "text": text, "parent_message_uuid": parent,
+            "created_at": format!("2026-09-22T10:00:{second:02}.000000Z"), "content": [], "attachments": [], "files": [] })
+    };
+    let chats = json!([{
+        "uuid": "conv-c1", "name": "Bread hydration", "account": { "uuid": "acct-c" },
+        "created_at": "2026-09-22T10:00:00.000000Z", "updated_at": "2026-09-22T10:05:00.000000Z",
+        "chat_messages": [
+            message("m1", "human", "What hydration?", "00000000-0000-4000-8000-000000000000", 0),
+            message("m2", "assistant", "", "m1", 3),
+            message("m3", "assistant", "About 70 percent.", "m2", 5),
+        ]
+    }]);
+    let mut w = zip::ZipWriter::new(std::fs::File::create(&export).unwrap());
+    w.start_file("conversations.json", zip::write::SimpleFileOptions::default()).unwrap();
+    w.write_all(chats.to_string().as_bytes()).unwrap();
+    w.finish().unwrap();
+    let d = start_with(&data);
+    let file = json!([{ "path": export.to_string_lossy() }]);
+
+    let (status, preview) = post(d.port, "sessions:previewImport", file.clone(), Some(TOKEN)).await;
+
+    assert_eq!(status, 200, "{preview}");
+    assert_eq!((&preview["provider"], &preview["account"]), (&json!("claude"), &json!("acct-c")));
+    assert_eq!(preview["chats"][0]["messages"], 2, "{preview}");
+
+    let (status, receipt) = post(d.port, "sessions:import", file, Some(TOKEN)).await;
+
+    assert_eq!(status, 200, "{receipt}");
+    assert_eq!(
+        (&receipt["provider"], &receipt["imported"], &receipt["noTextMessages"]),
+        (&json!("claude"), &json!(1), &json!(1)),
+        "{receipt}"
+    );
+    let (_, list) = post(d.port, "sessions:summaries", json!([]), Some(TOKEN)).await;
+    let source = &list[0]["imported"];
+    assert_eq!(
+        (&source["provider"], &source["account"], &source["externalId"], &source["format"]),
+        (&json!("claude"), &json!("acct-c"), &json!("conv-c1"), &json!("claude-export-2026-11"))
+    );
+    assert!(list[0].get("syncOff").is_none(), "synced like any chat (Q7)");
+
+    // A zip that is neither is refused, and so is a Claude file called a Grok one.
+    let other = data.join("other.zip");
+    let mut w = zip::ZipWriter::new(std::fs::File::create(&other).unwrap());
+    w.start_file("users.json", zip::write::SimpleFileOptions::default()).unwrap();
+    w.write_all(b"[]").unwrap();
+    w.finish().unwrap();
+    let (status, refused) =
+        post(d.port, "sessions:previewImport", json!([{ "path": other.to_string_lossy() }]), Some(TOKEN)).await;
+    assert_eq!(status, 400, "{refused}");
+    assert!(refused.to_string().contains("not an export"), "{refused}");
+    let wrong = json!([{ "provider": "grok", "path": export.to_string_lossy() }]);
+    let (status, _) = post(d.port, "sessions:previewImport", wrong, Some(TOKEN)).await;
+    assert_eq!(status, 400);
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+/// #2259: a ChatGPT export is recognised by what it holds, its chats come from every numbered
+/// chats file, and they are filed under the account `user.json` names (Q8). The email is shown in
+/// the preview to confirm the account, never written into a chat.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chatgpt_export_is_recognised_previewed_and_imported_without_naming_the_provider() {
+    use std::io::Write;
+    let data = std::env::temp_dir().join(format!("nekkod-import-chatgpt-{}", std::process::id()));
+    std::fs::create_dir_all(data.join("sessions")).unwrap();
+    let export = data.join("chatgpt-export.zip");
+    let node = |id: &str, parent: &str, role: &str, kind: &str, text: &str, second: f64| {
+        json!({ "id": id, "parent": parent, "message": { "id": id, "author": { "role": role },
+            "content": { "content_type": kind, "parts": [text] }, "create_time": 1_790_071_200.0 + second, "metadata": {} } })
+    };
+    let chat = |id: &str, title: &str| {
+        json!({ "id": id, "title": title, "create_time": 1_790_071_200.0, "update_time": 1_790_071_500.0,
+            "current_node": "a", "mapping": {
+                "root": { "id": "root", "message": null, "parent": null },
+                "u": node("u", "root", "user", "text", "What hydration?", 0.0),
+                "t": node("t", "u", "assistant", "thoughts", "", 2.0),
+                "a": node("a", "t", "assistant", "text", "About 70 percent.", 5.0),
+            } })
+    };
+    let mut w = zip::ZipWriter::new(std::fs::File::create(&export).unwrap());
+    for (name, chats) in [
+        ("conversations-000.json", json!([chat("conv-g1", "Bread")])),
+        ("conversations-001.json", json!([chat("conv-g2", "Rye")])),
+    ] {
+        w.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+        w.write_all(chats.to_string().as_bytes()).unwrap();
+    }
+    w.start_file("user.json", zip::write::SimpleFileOptions::default()).unwrap();
+    w.write_all(b"{\"id\": \"user-1\", \"email\": \"kai@example.com\", \"birth_date\": \"2001-02-03\"}").unwrap();
+    w.finish().unwrap();
+    let d = start_with(&data);
+    let file = json!([{ "path": export.to_string_lossy() }]);
+
+    let (status, preview) = post(d.port, "sessions:previewImport", file.clone(), Some(TOKEN)).await;
+
+    assert_eq!(status, 200, "{preview}");
+    assert_eq!(
+        (&preview["provider"], &preview["account"], &preview["accountEmail"], &preview["accountAsk"]),
+        (&json!("chatgpt"), &json!("user-1"), &json!("kai@example.com"), &json!(false))
+    );
+    assert!(!preview.to_string().contains("2001"), "{preview}");
+    assert_eq!(preview["chats"].as_array().unwrap().len(), 2, "{preview}");
+    assert_eq!(preview["chats"][0]["messages"], 2, "{preview}");
+
+    let (status, receipt) = post(d.port, "sessions:import", file.clone(), Some(TOKEN)).await;
+
+    assert_eq!(status, 200, "{receipt}");
+    assert_eq!(
+        (&receipt["provider"], &receipt["imported"], &receipt["noTextMessages"]),
+        (&json!("chatgpt"), &json!(2), &json!(2)),
+        "{receipt}"
+    );
+    assert!(!receipt.to_string().contains("kai@example.com"), "{receipt}");
+    let (_, list) = post(d.port, "sessions:summaries", json!([]), Some(TOKEN)).await;
+    let source = &list[0]["imported"];
+    assert_eq!((&source["provider"], &source["format"]), (&json!("chatgpt"), &json!("chatgpt-export-2026-11")));
+    assert_eq!(source["account"], "user-1", "{source}");
+    assert!(list[0].get("syncOff").is_none(), "synced like any chat (Q7)");
+    let (_, saved) = post(d.port, "session:get", json!([list[0]["id"]]), Some(TOKEN)).await;
+    assert!(!saved.to_string().contains("kai@example.com"), "the email is never written into a chat");
+
+    let (_, again) = post(d.port, "sessions:import", file, Some(TOKEN)).await;
+    assert_eq!((&again["imported"], &again["duplicates"]), (&json!(0), &json!(2)), "{again}");
+
+    // An export that names no account, with no ChatGPT account connected here: the preview asks,
+    // and the import needs the answer.
+    let unnamed = data.join("chatgpt-unnamed.zip");
+    let mut w = zip::ZipWriter::new(std::fs::File::create(&unnamed).unwrap());
+    w.start_file("conversations-000.json", zip::write::SimpleFileOptions::default()).unwrap();
+    w.write_all(json!([chat("conv-g3", "Spelt")]).to_string().as_bytes()).unwrap();
+    w.finish().unwrap();
+    let path = unnamed.to_string_lossy().to_string();
+
+    let (_, preview) = post(d.port, "sessions:previewImport", json!([{ "path": path }]), Some(TOKEN)).await;
+    let (status, refused) = post(d.port, "sessions:import", json!([{ "path": path }]), Some(TOKEN)).await;
+    let (_, named) = post(d.port, "sessions:import", json!([{ "path": path, "account": " Work " }]), Some(TOKEN)).await;
+
+    assert_eq!(
+        (&preview["account"], &preview["accountAsk"], &preview["connectedAccounts"]),
+        (&Value::Null, &json!(true), &json!([]))
+    );
+    assert_eq!(status, 400, "{refused}");
+    assert!(refused.to_string().contains("Which account is this export from?"), "{refused}");
+    assert_eq!(named["imported"], 1, "{named}");
+    let (_, list) = post(d.port, "sessions:summaries", json!([]), Some(TOKEN)).await;
+    let spelt = list.as_array().unwrap().iter().find(|c| c["title"] == "Spelt").unwrap();
+    assert_eq!(spelt["imported"]["account"], "Work");
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+/// #2259: saved memory in a Claude export is a proposal. A preview shows each entry so it can be
+/// read; nothing becomes a memory note until it is picked, and undo takes the batch back out.
+#[tokio::test(flavor = "multi_thread")]
+async fn saved_memory_from_a_claude_export_is_only_written_for_the_entries_picked() {
+    use std::io::Write;
+    let data = std::env::temp_dir().join(format!("nekkod-import-memory-{}", std::process::id()));
+    std::fs::create_dir_all(data.join("sessions")).unwrap();
+    let export = data.join("memories-000.zip");
+    let doc = json!({
+        "account_uuid": "acct-c",
+        "conversations_memory": "The user bakes sourdough.",
+        "memory_files": [
+            { "path": "/memories/cooking/bread.md", "content": "Prefers 70 percent hydration.", "updated_at": "2026-09-22T10:00:00.000000+00:00" },
+            { "path": "/memories/evil.md", "content": "x" }
+        ],
+        "project_memories": {}
+    });
+    let mut w = zip::ZipWriter::new(std::fs::File::create(&export).unwrap());
+    w.start_file("memories/acct-c.json", zip::write::SimpleFileOptions::default()).unwrap();
+    w.write_all(doc.to_string().as_bytes()).unwrap();
+    w.finish().unwrap();
+    let d = start_with(&data);
+    let path = export.to_string_lossy().to_string();
+    let notes = |d: &Daemon| post(d.port, "memory:list", json!(["global"]), Some(TOKEN));
+
+    let (status, preview) = post(d.port, "sessions:previewImport", json!([{ "path": path }]), Some(TOKEN)).await;
+
+    assert_eq!(status, 200, "{preview}");
+    assert_eq!((&preview["provider"], preview["chats"].as_array().unwrap().len()), (&json!("claude"), 0));
+    let entries = preview["memories"].as_array().unwrap();
+    assert_eq!(entries.len(), 3);
+    assert_eq!(
+        entries[1],
+        json!({ "externalId": "file:/memories/cooking/bread.md", "title": "cooking/bread",
+            "body": "Prefers 70 percent hydration.", "updatedAt": 1_790_071_200_000u64, "alreadyImported": false })
+    );
+    assert!(notes(&d).await.1.as_array().unwrap().is_empty(), "a preview writes no memory");
+
+    // No pick, no memory: importing the file without naming entries activates nothing.
+    let (_, none) = post(d.port, "sessions:import", json!([{ "path": path }]), Some(TOKEN)).await;
+    assert_eq!(none["memoriesImported"], 0, "{none}");
+    assert!(notes(&d).await.1.as_array().unwrap().is_empty());
+
+    let picked = json!([{ "path": path, "memories": ["file:/memories/cooking/bread.md"] }]);
+    let (status, receipt) = post(d.port, "sessions:import", picked.clone(), Some(TOKEN)).await;
+
+    assert_eq!(status, 200, "{receipt}");
+    assert_eq!(
+        (&receipt["memoriesImported"], &receipt["memoryDuplicates"], &receipt["imported"]),
+        (&json!(1), &json!(0), &json!(0))
+    );
+    let (_, list) = notes(&d).await;
+    let list = list.as_array().unwrap().clone();
+    assert_eq!(list.len(), 1, "{list:?}");
+    assert_eq!(
+        (&list[0]["title"], &list[0]["body"]),
+        (&json!("cooking/bread"), &json!("Prefers 70 percent hydration."))
+    );
+    let batch = receipt["batchId"].as_str().unwrap().to_string();
+    assert_eq!(list[0]["tags"], json!(["imported", "from-claude", format!("import-{batch}")]));
+    let (_, again) = post(d.port, "sessions:import", picked, Some(TOKEN)).await;
+    assert_eq!((&again["memoriesImported"], &again["memoryDuplicates"]), (&json!(0), &json!(1)));
+    let (_, preview) = post(d.port, "sessions:previewImport", json!([{ "path": path }]), Some(TOKEN)).await;
+    assert_eq!(preview["memories"][1]["alreadyImported"], true);
+
+    let (_, undone) = post(d.port, "sessions:undoImport", json!([batch]), Some(TOKEN)).await;
+    assert_eq!((&undone["memoriesRemoved"], &undone["memoriesKept"]), (&json!(1), &json!(0)), "{undone}");
+    assert!(notes(&d).await.1.as_array().unwrap().is_empty());
+
+    // An import the daemon stopped while moving it in loses its memory notes too at the next start.
+    let picked = json!([{ "path": path, "memories": ["file:/memories/cooking/bread.md"] }]);
+    let (_, receipt) = post(d.port, "sessions:import", picked, Some(TOKEN)).await;
+    assert_eq!(receipt["memoriesImported"], 1, "{receipt}");
+    let batch = receipt["batchId"].as_str().unwrap().to_string();
+    drop(d);
+    let folder = data.join("import-staging").join(&batch);
+    std::fs::create_dir_all(folder.join("chats")).unwrap();
+    let at = u64::from_str_radix(batch.strip_prefix("b_").unwrap().split('_').next().unwrap(), 16).unwrap();
+    let state = json!({ "state": "applying", "provider": "claude", "importedAt": at, "request": { "path": path } });
+    std::fs::write(folder.join("state.json"), state.to_string()).unwrap();
+
+    let d = start_with(&data);
+
+    assert!(notes(&d).await.1.as_array().unwrap().is_empty(), "rolled back with its chats");
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+/// #2259 failure points: the import channels answer every odd request quickly and plainly, never
+/// hang on a path that is not a file, never write twice under load, and say so when the disk
+/// refuses a write.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_import_channels_hold_up_under_odd_paths_requests_and_load() {
+    let data = std::env::temp_dir().join(format!("nekkod-import-hostile-{}", std::process::id()));
+    std::fs::create_dir_all(data.join("sessions")).unwrap();
+    let export = data.join("grok-export.zip");
+    grok_export_of(&export, &["conv-1", "conv-2", "conv-3", "conv-4", "conv-5", "conv-6"]);
+    let fifo = data.join("pipe");
+    #[cfg(unix)]
+    assert!(std::process::Command::new("mkfifo").arg(&fifo).status().unwrap().success());
+    let d = start_with(&data);
+    let within = |call: std::pin::Pin<Box<dyn std::future::Future<Output = (u16, Value)> + Send>>| async move {
+        tokio::time::timeout(std::time::Duration::from_secs(5), call).await.expect("an answer within five seconds")
+    };
+
+    // Paths that are not a file to read: refused at once, a pipe with no writer included.
+    let mut odd =
+        vec![data.to_string_lossy().to_string(), "/dev/zero".into(), "relative/path.zip".into(), String::new()];
+    #[cfg(unix)]
+    odd.push(fifo.to_string_lossy().to_string());
+    for path in odd {
+        for channel in ["sessions:previewImport", "sessions:import"] {
+            let (status, body) = within(Box::pin(post(d.port, channel, json!([{ "path": path }]), Some(TOKEN)))).await;
+            assert_eq!(status, 400, "{channel} {path}: {body}");
+        }
+    }
+    // Requests that are not the shape asked for.
+    for args in [json!([]), json!([null]), json!(["a string"]), json!([{ "path": 7 }]), json!([{ "path": ["x"] }])] {
+        let (status, body) = within(Box::pin(post(d.port, "sessions:import", args.clone(), Some(TOKEN)))).await;
+        assert_eq!(status, 400, "{args}: {body}");
+    }
+    let path = export.to_string_lossy().to_string();
+    let odd_pick = json!([{ "path": path, "only": "conv-1" }]);
+    let (status, body) = post(d.port, "sessions:import", odd_pick, Some(TOKEN)).await;
+    assert_eq!(status, 400, "a pick that is not a list is refused, never read as every chat: {body}");
+    let (_, list) = post(d.port, "sessions:summaries", json!([]), Some(TOKEN)).await;
+    assert!(list.as_array().unwrap().is_empty(), "{list}");
+    let odd_memories = json!([{ "path": path, "memories": { "a": 1 } }]);
+    let (status, body) = post(d.port, "sessions:import", odd_memories, Some(TOKEN)).await;
+    assert_eq!(
+        (status, &body["imported"], &body["memoriesImported"]),
+        (200, &json!(6), &json!(0)),
+        "memories not in a list: none: {body}"
+    );
+    let first_batch = body["batchId"].as_str().unwrap().to_string();
+
+    // Undo ids that are not a batch remove nothing.
+    for batch in [
+        json!(null),
+        json!(""),
+        json!("../../x"),
+        json!("b_zz"),
+        json!("b_ffffffffffffffffffff"),
+        json!(12),
+        json!("import-b_1"),
+    ] {
+        let (status, undone) = post(d.port, "sessions:undoImport", json!([batch]), Some(TOKEN)).await;
+        assert_eq!(status, 200, "{batch}: {undone}");
+        assert_eq!((&undone["removed"], &undone["memoriesRemoved"]), (&json!(0), &json!(0)), "{batch}");
+    }
+    let (_, undone) = post(d.port, "sessions:undoImport", json!([first_batch]), Some(TOKEN)).await;
+    assert_eq!(undone["removed"], 6);
+
+    // Eight imports of one file at the same moment write each chat once between them.
+    let calls: Vec<_> = (0..8)
+        .map(|_| {
+            let (port, path) = (d.port, path.clone());
+            tokio::spawn(async move { post(port, "sessions:import", json!([{ "path": path }]), Some(TOKEN)).await.1 })
+        })
+        .collect();
+    let (mut imported, mut duplicates) = (0, 0);
+    for call in calls {
+        let receipt = call.await.unwrap();
+        imported += receipt["imported"].as_u64().unwrap();
+        duplicates += receipt["duplicates"].as_u64().unwrap();
+    }
+    assert_eq!((imported, duplicates), (6, 42));
+    let (_, list) = post(d.port, "sessions:summaries", json!([]), Some(TOKEN)).await;
+    assert_eq!(list.as_array().unwrap().len(), 6);
+
+    // A disk that refuses the write: the import fails as one, nothing of it is listed or left staged.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let other = data.join("other.zip");
+        grok_export_of(&other, &["conv-7", "conv-8"]);
+        let sessions = data.join("sessions");
+        std::fs::set_permissions(&sessions, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let (status, receipt) =
+            post(d.port, "sessions:import", json!([{ "path": other.to_string_lossy() }]), Some(TOKEN)).await;
+        std::fs::set_permissions(&sessions, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(status, 400, "{receipt}");
+        assert!(receipt.to_string().contains("could not save the chat"), "{receipt}");
+        let staged: Vec<_> = std::fs::read_dir(data.join("import-staging")).unwrap().filter_map(|e| e.ok()).collect();
+        assert!(staged.is_empty(), "{staged:?}");
+        let leftovers: Vec<_> =
+            std::fs::read_dir(&sessions).unwrap().filter_map(|e| e.ok()).map(|e| e.file_name()).collect();
+        assert_eq!(leftovers.iter().filter(|n| n.to_string_lossy().ends_with(".json")).count(), 6, "{leftovers:?}");
+    }
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+/// #2259: what was imported can be listed and undone later, after the receipt is gone and the app
+/// has restarted: the list comes from the chats and notes themselves, not from anything remembered.
+#[tokio::test(flavor = "multi_thread")]
+async fn earlier_imports_are_listed_from_what_is_on_disk_and_can_be_undone_after_a_restart() {
+    use std::io::Write;
+    let data = std::env::temp_dir().join(format!("nekkod-import-batches-{}", std::process::id()));
+    std::fs::create_dir_all(data.join("sessions")).unwrap();
+    let grok = data.join("grok.zip");
+    grok_export_of(&grok, &["conv-1", "conv-2"]);
+    let memories = data.join("memories-000.zip");
+    let doc = json!({ "account_uuid": "acct-c", "conversations_memory": "Bakes bread.", "memory_files": [], "project_memories": {} });
+    let mut w = zip::ZipWriter::new(std::fs::File::create(&memories).unwrap());
+    w.start_file("memories/acct-c.json", zip::write::SimpleFileOptions::default()).unwrap();
+    w.write_all(doc.to_string().as_bytes()).unwrap();
+    w.finish().unwrap();
+
+    let d = start_with(&data);
+    let (_, none) = post(d.port, "sessions:importBatches", json!([]), Some(TOKEN)).await;
+    assert_eq!(none, json!([]));
+    let (_, first) = post(d.port, "sessions:import", json!([{ "path": grok.to_string_lossy() }]), Some(TOKEN)).await;
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    let pick = json!([{ "path": memories.to_string_lossy(), "memories": ["conversations"] }]);
+    let (_, second) = post(d.port, "sessions:import", pick, Some(TOKEN)).await;
+    drop(d);
+
+    let d = start_with(&data);
+    let (status, batches) = post(d.port, "sessions:importBatches", json!([]), Some(TOKEN)).await;
+
+    assert_eq!(status, 200, "{batches}");
+    let batches = batches.as_array().unwrap().clone();
+    assert_eq!(batches.len(), 2, "{batches:?}");
+    assert_eq!(
+        (&batches[0]["batchId"], &batches[0]["provider"], &batches[0]["chats"], &batches[0]["memories"]),
+        (&second["batchId"], &json!("claude"), &json!(0), &json!(1)),
+        "newest first"
+    );
+    assert_eq!(
+        (&batches[1]["batchId"], &batches[1]["provider"], &batches[1]["chats"], &batches[1]["memories"]),
+        (&first["batchId"], &json!("grok"), &json!(2), &json!(0))
+    );
+    assert!(batches[1]["importedAt"].as_u64().unwrap() > 1_700_000_000_000);
+
+    let (_, undone) = post(d.port, "sessions:undoImport", json!([first["batchId"]]), Some(TOKEN)).await;
+    assert_eq!(undone["removed"], 2);
+    let (_, left) = post(d.port, "sessions:importBatches", json!([]), Some(TOKEN)).await;
+    assert_eq!(left.as_array().unwrap().len(), 1);
+    assert_eq!(left[0]["batchId"], second["batchId"]);
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+/// #2259 (Q6, staged with rollback and retry): an import is staged beside the chats and moved in
+/// once whole. One the daemon stopped in the middle of is rolled back when it starts, listed as
+/// interrupted with the request it ran, and can be retried with that request; undoing it clears it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_import_cut_short_by_a_stop_is_rolled_back_at_start_and_can_be_retried() {
+    let data = std::env::temp_dir().join(format!("nekkod-import-staged-{}", std::process::id()));
+    std::fs::create_dir_all(data.join("sessions")).unwrap();
+    let export = data.join("grok-export.zip");
+    grok_export_of(&export, &["conv-1", "conv-2"]);
+    let request = json!({ "provider": "grok", "path": export.to_string_lossy() });
+
+    let d = start_with(&data);
+    let (_, receipt) = post(d.port, "sessions:import", json!([request]), Some(TOKEN)).await;
+    assert_eq!(receipt["imported"], 2, "{receipt}");
+    let batch = receipt["batchId"].as_str().unwrap().to_string();
+    let staging = data.join("import-staging");
+    assert!(!staging.join(&batch).exists(), "nothing left staged after an import");
+    drop(d);
+
+    // A finished import whose folder could not be removed left it behind with no state: the next
+    // start removes the folder and keeps the chats.
+    std::fs::create_dir_all(staging.join(&batch).join("chats")).unwrap();
+    let d = start_with(&data);
+    let (_, list) = post(d.port, "sessions:summaries", json!([]), Some(TOKEN)).await;
+    let (_, batches) = post(d.port, "sessions:importBatches", json!([]), Some(TOKEN)).await;
+    assert_eq!(list.as_array().unwrap().len(), 2, "a finished import is never rolled back: {list}");
+    assert!(batches.as_array().unwrap().iter().all(|b| b.get("interrupted").is_none()), "{batches}");
+    assert!(!staging.join(&batch).exists());
+    drop(d);
+
+    // As if the daemon stopped while moving that batch in: its chats are here, its folder says so.
+    std::fs::create_dir_all(staging.join(&batch).join("chats")).unwrap();
+    let state = |s: &str, at: u64| json!({ "state": s, "provider": "grok", "importedAt": at, "request": request });
+    std::fs::write(staging.join(&batch).join("state.json"), state("applying", 1_795_000_000_000).to_string()).unwrap();
+    // And one it stopped while still reading: a staged chat that never reached the list.
+    std::fs::create_dir_all(staging.join("b_1").join("chats")).unwrap();
+    std::fs::write(staging.join("b_1").join("chats").join("s_x.json"), "{}").unwrap();
+    std::fs::write(staging.join("b_1").join("state.json"), state("staging", 1).to_string()).unwrap();
+
+    let d = start_with(&data);
+    let (_, list) = post(d.port, "sessions:summaries", json!([]), Some(TOKEN)).await;
+    let (status, batches) = post(d.port, "sessions:importBatches", json!([]), Some(TOKEN)).await;
+
+    assert!(list.as_array().unwrap().is_empty(), "the cut-short batch is rolled back: {list}");
+    assert_eq!(status, 200, "{batches}");
+    let interrupted: Vec<_> = batches
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| (b["batchId"].clone(), b["interrupted"].clone(), b["chats"].clone()))
+        .collect();
+    assert_eq!(interrupted, vec![(json!(batch), json!(true), json!(0)), (json!("b_1"), json!(true), json!(0))]);
+    assert_eq!(batches[0]["request"], request, "Retry runs the same request");
+    assert!(!staging.join("b_1").join("chats").exists(), "staged chats are gone");
+
+    let (_, retried) = post(d.port, "sessions:import", json!([batches[0]["request"]]), Some(TOKEN)).await;
+    assert_eq!(retried["imported"], 2, "{retried}");
+    let (_, list) = post(d.port, "sessions:summaries", json!([]), Some(TOKEN)).await;
+    assert_eq!(list.as_array().unwrap().len(), 2);
+
+    for gone in [&batch, "b_1"] {
+        let (status, undone) = post(d.port, "sessions:undoImport", json!([gone]), Some(TOKEN)).await;
+        assert_eq!((status, &undone["removed"]), (200, &json!(0)), "{undone}");
+    }
+    let (_, left) = post(d.port, "sessions:importBatches", json!([]), Some(TOKEN)).await;
+    assert_eq!(left.as_array().unwrap().len(), 1, "{left}");
+    assert_eq!(left[0]["batchId"], retried["batchId"]);
+    let (_, _) = post(d.port, "sessions:undoImport", json!(["../sessions"]), Some(TOKEN)).await;
+    assert!(data.join("sessions").exists(), "an undo never reaches outside its staging folder");
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+/// #2259: an export whose chats file is cut off part-way imports nothing at all, however many
+/// whole chats came before the cut: a failed import leaves no partial batch behind.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chats_file_cut_off_part_way_leaves_nothing_imported() {
+    let data = std::env::temp_dir().join(format!("nekkod-import-cut-{}", std::process::id()));
+    std::fs::create_dir_all(data.join("sessions")).unwrap();
+    let whole = data.join("whole.zip");
+    grok_export_of(&whole, &["conv-1", "conv-2", "conv-3"]);
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(&whole).unwrap()).unwrap();
+    let mut backend = String::new();
+    std::io::Read::read_to_string(&mut zip.by_index(0).unwrap(), &mut backend).unwrap();
+    // Two whole chats, then the file ends in the middle of the third.
+    let cut = &backend[..backend.find("conv-3").unwrap() + 3];
+    let export = data.join("grok-cut.zip");
+    let mut w = zip::ZipWriter::new(std::fs::File::create(&export).unwrap());
+    w.start_file("ttl/30d/export_data/acct-1/prod-grok-backend.json", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    std::io::Write::write_all(&mut w, cut.as_bytes()).unwrap();
+    w.finish().unwrap();
+    let d = start_with(&data);
+    let file = json!([{ "path": export.to_string_lossy() }]);
+
+    let (preview_status, preview) = post(d.port, "sessions:previewImport", file.clone(), Some(TOKEN)).await;
+    let (status, refused) = post(d.port, "sessions:import", file, Some(TOKEN)).await;
+
+    assert_eq!(preview_status, 400, "{preview}");
+    assert_eq!(status, 400, "{refused}");
+    assert!(refused.to_string().contains("could not be read"), "{refused}");
+    let (_, list) = post(d.port, "sessions:summaries", json!([]), Some(TOKEN)).await;
+    assert!(list.as_array().unwrap().is_empty(), "nothing from before the cut is kept: {list}");
+    let (_, batches) = post(d.port, "sessions:importBatches", json!([]), Some(TOKEN)).await;
+    assert_eq!(batches, json!([]));
+    let _ = std::fs::remove_dir_all(&data);
 }

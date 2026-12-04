@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { CatalogModel, ImageRecommendedOption, Recommendations } from '@nekko-agent/shared';
 import { catalogKind, familyKind, groupModelFamilies, setUpPictureModels, shelveCatalog, type LibraryModel } from './modelFamilies.js';
-import { KIND_FILTERS, familiesFor, familyLine, isMoreFamily, kindNote, setUpFitText, setUpModelOf } from './ModelsHome.js';
+import { BEST_TAB, KIND_FILTERS, familiesFor, familyLine, isMoreFamily, kindNote, setUpFitText, setUpModelOf } from './ModelsHome.js';
 import { durationText, pictureModelBlurb, pictureTimeText } from './pictureModelText.js';
 import { RecommendationList, imageFitText } from './RecommendedModels.js';
 import { needsOffload } from '../agent-console/imageOffload.js';
@@ -30,11 +30,13 @@ describe('what a model family makes', () => {
     expect(kinds([local('wan2.2_ti2v_5B-Q4_K_M.gguf', { modality: 'image', architecture: 'wan' })], [])).toEqual({ 'wan2.2-ti2v-5B': 'video' });
   });
 
-  it('offers All, Chat, Pictures and Video, and says what Video cannot do yet', () => {
+  it('offers All, Chat, Pictures and Video, then Best for this machine in Find, and says what Video cannot do yet', () => {
     expect(KIND_FILTERS.map(k => k.label)).toEqual(['All', 'Chat', 'Pictures', 'Video']);
+    expect(BEST_TAB.label).toBe('Best for this machine');
+    expect(kindNote('best', '', 0)).toBeNull();
     expect(kindNote('video', '', 3)).toContain('Wan 2.2 TI2V 5B makes short clips');
     expect(kindNote('video', '', 3)).not.toContain('listed');
-    expect(kindNote('image', '', 0)).toContain('Download one of the picks above');
+    expect(kindNote('image', '', 0)).toContain('Download one from Best for this machine');
     expect(kindNote('image', 'flux', 0)).toBeNull();
     expect(kindNote('chat', '', 0)).toBeNull();
   });
@@ -208,6 +210,21 @@ describe('the two halves of the Models section', () => {
   it('puts a failed load on the row instead of its size, in the danger colour', () => {
     const ckpt = families.find(f => f.name === 'Ckpt')!;
     expect(familyLine(ckpt, 'installed', undefined)).toEqual({ text: 'Last load failed', tone: 'danger', title: 'a tensor is missing' });
+  });
+
+  it('shows the engine’s verdict on the row, with no GPU fit beside it', () => {
+    const blocked = { level: 'blocked' as const, reason: 'Needs a modified build of llama.cpp.' };
+    const repo = { sourceRepo: 'prism-ml/Ternary-Bonsai-2-27B-gguf' };
+    const bonsai = (files: LibraryModel[]) => groupModelFamilies(files, [])[0];
+    const ptq1 = local('Ternary-Bonsai-2-27B-PTQ1_0.gguf', { sizeBytes: 5.9 * 1024 ** 3, loadCheck: blocked, ...repo });
+    const q2 = local('Ternary-Bonsai-2-27B-Q2_0.gguf', { sizeBytes: 7.6 * 1024 ** 3, gpuFit: 'full', ...repo });
+    // Only the build the engine refuses: the row says so, in the engine's words.
+    expect(familyLine(bonsai([ptq1]), 'installed', undefined)).toEqual({ text: "Can't run here", tone: 'warning', title: blocked.reason });
+    // Beside one it can run, the row speaks for that one and shows its fit.
+    expect(familyLine(bonsai([ptq1, q2]), 'installed', undefined).text).toMatch(/^27B · 2 variants, .+ · Fits on GPU$/);
+    // A warning is the engine's to settle: the row says it may not run.
+    const warned = local('Ternary-Bonsai-2-27B-PTQ1_0.gguf', { loadCheck: { level: 'warning', reason: 'It may not load.' }, ...repo });
+    expect(familyLine(bonsai([warned]), 'installed', undefined)).toEqual({ text: 'May not run here', tone: 'warning', title: 'It may not load.' });
   });
 
   it('says the parameters, size and state of a healthy row, and the quant range of a downloadable one', () => {

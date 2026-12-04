@@ -24,7 +24,8 @@
 
 use crate::http::HttpError;
 use crate::org_records::{
-    Descriptor, HostFacts, LocalModel, ORG_KEY, OrgKeyRecord, org_key_local_id, this_os, valid_org_id, valid_uuid,
+    Descriptor, HostFacts, LocalModel, ORG_KEY, OrgKeyRecord, RunnerSummary, org_key_local_id, this_os, valid_org_id,
+    valid_uuid,
 };
 use crate::records::AccountRecord;
 use crate::state::{OrgKey, Share, State};
@@ -41,10 +42,30 @@ use zeroize::Zeroize;
 /// How often a sharing computer renews its lease (the API's lease is 90 seconds).
 pub const HEARTBEAT: Duration = Duration::from_secs(30);
 
+/// The beat of a computer that is connected to the Relay account channel, when the API's lease allows it.
+pub const SLOW_HEARTBEAT: Duration = Duration::from_secs(10 * 60);
+
+/// The lease the API must grant before the slow beat is used: the beat plus two minutes of margin
+/// (a late beat, a retry, a clock that ran slow), so a computer never shows offline between beats.
+pub const SLOW_HEARTBEAT_LEASE: Duration = Duration::from_secs(12 * 60);
+
+/// Whether the slow beat may be used at all. OFF until the API's fleet lease outlasts the slow beat
+/// for computers on the channel (the API's lease is 90 seconds today, and a 10 minute beat against
+/// it would show every sharing computer offline). Turn it on only with that API change deployed;
+/// even then the beat stays at 30 s unless the API says (`leaseSeconds`) it grants the longer lease.
+pub const SLOW_HEARTBEAT_ENABLED: bool = false;
+
+/// How long a sharing computer waits between beats: 10 minutes while the Relay account channel is
+/// up and the API said it grants a lease of at least 12 minutes; otherwise 30 seconds.
+pub fn heartbeat_wait(enabled: bool, channel_up: bool, lease_seconds: Option<u64>) -> Duration {
+    let long_enough = lease_seconds.is_some_and(|s| Duration::from_secs(s) >= SLOW_HEARTBEAT_LEASE);
+    if enabled && channel_up && long_enough { SLOW_HEARTBEAT } else { HEARTBEAT }
+}
+
 const LOCKED: &str = "Unlock your account on this computer to use organizations.";
 const NO_KEY: &str = "Computers need the org key, ask an admin.";
 const NOT_SIGNED_IN: &str = "Sign in to Nekko Cloud first.";
-const NEEDS_PLAN: &str = "Organizations need a Pro or Team plan.";
+const NEEDS_PLAN: &str = "Organizations need a Pro or Enterprise plan.";
 
 pub type ModelFuture = Pin<Box<dyn Future<Output = Vec<LocalModel>> + Send>>;
 
@@ -59,6 +80,12 @@ pub struct HostInfo {
     /// How this account's other devices reach its relay agent, while remote
     /// access is on (decision 0102). Sealed under the account keyring.
     pub connect: Option<Arc<dyn Fn() -> Option<crate::ConnectInfo> + Send + Sync>>,
+    /// How a device of this account reaches this computer without pairing
+    /// (decision 0128): every relay its room is on. None while remote access is
+    /// off or the owner turned account devices off; the `reach` record is then a tombstone.
+    pub reach: Option<Arc<dyn Fn() -> Option<crate::ConnectInfo> + Send + Sync>>,
+    /// This computer's CI runners, coarse (decision 0064); none off a Mac.
+    pub runners: Option<Arc<dyn Fn() -> Vec<RunnerSummary> + Send + Sync>>,
 }
 
 /// How sharing with one org is going, for `fleet:status`.
@@ -244,6 +271,7 @@ impl Cloud {
             }
             "fleet:list" => self.fleet_list(&org_id_arg(args, 0)?).await,
             "fleet:status" => Ok(self.fleet_status()),
+            "fleet:runners" => self.fleet_runners().await,
             _ => Err(format!("unknown channel {channel}")),
         }
     }
@@ -707,9 +735,16 @@ impl Cloud {
         let account_id = self.account_id()?;
         let key = self.device_key().ok_or(LOCKED)?;
         let host = lock(&self.host).clone();
-        let (name, models, app_version) = match host {
-            Some(h) => ((h.name)(), (h.models)().await, h.app_version.clone()),
-            None => (lock(&self.state).device_label.clone(), Vec::new(), env!("CARGO_PKG_VERSION").to_string()),
+        let (name, models, app_version, runners) = match host {
+            Some(h) => (
+                (h.name)(),
+                (h.models)().await,
+                h.app_version.clone(),
+                h.runners.as_ref().map(|r| r()).unwrap_or_default(),
+            ),
+            None => {
+                (lock(&self.state).device_label.clone(), Vec::new(), env!("CARGO_PKG_VERSION").to_string(), Vec::new())
+            }
         };
         Ok(HostFacts {
             device_id,
@@ -721,6 +756,7 @@ impl Cloud {
             models,
             host_key: b64_encode(&key.public()),
             connect: self.connect_facts(),
+            runners,
         })
     }
 
@@ -745,6 +781,19 @@ impl Cloud {
 
     /// Publish this computer to an org now (or just renew the lease when
     /// nothing changed). `force` publishes even if nothing changed.
+    /// Remember the lease the API says it granted (`leaseSeconds`), for the beat's pace.
+    fn note_lease(&self, answer: &Value) {
+        if let Some(secs) = answer["leaseSeconds"].as_u64() {
+            self.lease_seconds.store(secs, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    /// The pause before the next beat.
+    pub(crate) fn next_heartbeat(&self) -> Duration {
+        let lease = Some(self.lease_seconds.load(std::sync::atomic::Ordering::SeqCst)).filter(|s| *s > 0);
+        heartbeat_wait(SLOW_HEARTBEAT_ENABLED, self.relay.connected(), lease)
+    }
+
     pub(crate) async fn share_org(&self, token: &str, org_id: &str, force: bool) -> Result<(), String> {
         let _one = self.share.lock().await;
         if !lock(&self.state).sharing.contains(org_id) {
@@ -776,7 +825,10 @@ impl Cloud {
                     .send(token, reqwest::Method::POST, &format!("/v1/orgs/{org_id}/fleet/self/heartbeat"), None)
                     .await;
                 match beat {
-                    Ok(_) => return Ok(()),
+                    Ok(v) => {
+                        self.note_lease(&v);
+                        return Ok(());
+                    }
                     // Not published (withdrawn, another sign-in, or the org key moved): publish.
                     Err(err) if err.status == 409 => {}
                     Err(err) if err.status == 404 => return Err(self.left(org_id)),
@@ -794,7 +846,8 @@ impl Cloud {
             let put =
                 self.api.send(token, reqwest::Method::PUT, &format!("/v1/orgs/{org_id}/fleet/self"), Some(body)).await;
             match put {
-                Ok(_) => {
+                Ok(v) => {
+                    self.note_lease(&v);
                     let digest = digest.clone();
                     self.edit(|s| {
                         s.fleet.insert(org_id.to_string(), Share { revision, key_id, digest });
@@ -922,6 +975,35 @@ impl Cloud {
         }
     }
 
+    /// Each organization's computers that run CI runners (decision 0064), for phones and
+    /// notifications: the name, OS, whether it is online, and its runners. An org this
+    /// device can't read is left out rather than failing the rest.
+    async fn fleet_runners(&self) -> Result<Value, String> {
+        let token = self.token()?;
+        let res = self.api.get(&token, "/v1/orgs").await.map_err(org_error)?;
+        let mut out = Vec::new();
+        for o in res["orgs"].as_array().into_iter().flatten() {
+            let Some(id) = o["id"].as_str().filter(|id| valid_org_id(id)) else { continue };
+            let Ok(list) = self.fleet_list(id).await else { continue };
+            let computers: Vec<Value> = list["computers"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|c| c["runners"].as_array().is_some_and(|r| !r.is_empty()))
+                .map(|c| {
+                    json!({
+                        "deviceId": c["deviceId"], "name": c["name"], "os": c["os"], "online": c["online"],
+                        "seenAt": c["seenAt"], "you": c["you"], "runners": c["runners"],
+                    })
+                })
+                .collect();
+            if !computers.is_empty() {
+                out.push(json!({ "orgId": id, "orgName": o["name"], "computers": computers }));
+            }
+        }
+        Ok(json!({ "orgs": out }))
+    }
+
     fn fleet_status(&self) -> Value {
         let sharing_set = lock(&self.state).sharing.clone();
         let live = lock(&self.live);
@@ -1018,6 +1100,7 @@ impl Cloud {
                     }
                     o
                 }).collect::<Vec<_>>(),
+                "runners": d.runners.iter().map(|r| json!({ "label": r.label, "state": r.state, "busy": r.busy, "slots": r.slots })).collect::<Vec<_>>(),
                 "online": row["online"].as_bool().unwrap_or(false),
                 "seenAt": row["seenAt"],
                 "you": row["you"].as_bool().unwrap_or(false),
@@ -1077,6 +1160,7 @@ mod tests {
             }],
             host_key: HOST.into(),
             connect: None,
+            runners: Vec::new(),
         }
     }
 
@@ -1091,7 +1175,13 @@ mod tests {
         AccountRecord {
             epoch: 1,
             recovery_public: "rp".into(),
-            devices: vec![TrustedDevice { id: DEV.into(), public_key: host.into(), label: "Desk".into() }],
+            devices: vec![TrustedDevice {
+                id: DEV.into(),
+                public_key: host.into(),
+                label: "Desk".into(),
+                caps: vec![],
+            }],
+            compressed: false,
         }
     }
 
@@ -1160,12 +1250,32 @@ mod tests {
     }
 
     #[test]
+    fn the_beat_slows_only_with_the_channel_up_and_a_lease_that_outlasts_it() {
+        let lease = |s| Some(s);
+        let (fast, slow) = (HEARTBEAT, SLOW_HEARTBEAT);
+        assert_eq!(heartbeat_wait(true, true, lease(900)), slow);
+        assert_eq!(heartbeat_wait(true, true, lease(720)), slow, "10 minutes plus 2 of margin");
+        assert_eq!(heartbeat_wait(true, true, lease(719)), fast, "under the margin");
+        assert_eq!(heartbeat_wait(true, true, lease(90)), fast, "the lease the API grants today");
+        assert_eq!(heartbeat_wait(true, true, None), fast, "lease not known yet");
+        assert_eq!(heartbeat_wait(true, false, lease(900)), fast, "no channel");
+        assert_eq!(heartbeat_wait(false, true, lease(900)), fast, "switched off");
+    }
+
+    #[test]
+    fn the_slow_beat_is_off_in_this_build() {
+        // Turn the switch on only once the API's lease outlasts the beat.
+        assert_eq!(heartbeat_wait(SLOW_HEARTBEAT_ENABLED, true, Some(3600)), HEARTBEAT);
+    }
+
+    #[test]
     fn org_errors_read_in_plain_words() {
         let err = |status: u16, code: &str| HttpError {
             status,
             code: code.into(),
             message: code.into(),
             body: Box::new(Value::Null),
+            retry_after: None,
         };
         assert_eq!(org_error(err(402, "plan-required")), NEEDS_PLAN);
         assert_eq!(org_error(err(403, "needs-synced-device")), LOCKED);

@@ -1,26 +1,26 @@
+import { useVisibleInterval } from '../visibleInterval.js';
 import { monitorPickup } from './monitorPickup.js';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { AutomationTask, EngineStatus, GpuStats, LocalModel, MonitorKind, ProviderConfig, RuntimeStatus, SessionSummary, SubscriptionLimits, SystemStats, UsageSlice, UsageSummary } from '@nekko-agent/shared';
 import { formatTemperature, temperatureTone, RUNTIME_CAPABILITIES, MODEL_PRICING, MODEL_COMPARISON_TIERS, MODEL_PRICING_SOURCE, MODEL_PRICING_CHECKED_AT, getModelPrice, DEFAULT_LOCAL_COST_BENCHMARK, describeLimitsProblem, formatUSD, gpuMemoryLabel, isLocalProvider, MODALITY_LABELS, limitsKeyFor, oauthProviderOffered } from '@nekko-agent/shared';
 import { MONITORS, normalizeMonitorOrder, placeMonitor, reorderMonitor, type CommandWallState, type MonitorKey } from '../commandWall.js';
 import { useStore } from '../store.js';
+import { stableSelector } from '../selectStable.js';
 import { useProviderLimitsPortfolio } from '../useLimits.js';
 import { accountEmailOf, useAccountEmails } from '../accountEmails.js';
 import { BUDGET_RANGE_LABEL, attributionRange, budgetRange, localRuntimeMetrics, utilizationProviders } from './monitorMetrics.js';
-import { AutomationsPane } from './AutomationsPane.js';
+import { RunningMonitor } from './RunningMonitor.js';
 import { RangeToggles } from './RangeToggles.js';
 import type { InsightRange } from '../insightRanges.js';
 import { MonitorComputerSwitch, useMonitors, useResourceSample, useWatchedComputer } from './ResourceMonitor.js';
 import { BackgroundChip, useBackgroundState } from './BackgroundChip.js';
-import { ServerIcon, MoneyIcon, SlidersIcon, CubeIcon, PanelIcon, StarIcon } from '../icons.js';
+import { ServerIcon, MoneyIcon, SlidersIcon, PanelIcon } from '../icons.js';
 import { ENGINE_PROVIDER_ID, loadLocalModel, localModelShortcuts, noteLocalModelsUsed, readRecentLocalModels } from './engine/localModelShortcuts.js';
-import { nextFavoriteModels } from './agent-console/modelPickerInteractions.js';
 import { GfBarChartHorizontalIcon, GfBeachIcon, GfBoltIcon, GfCloseIcon, GfMinusIcon, GfPlayCircleIcon, SettingsIcon } from '../gentleface-icons.js';
 import { ProviderMark, providerMarkKind } from './providers/ProviderMark.js';
 import { formatBytes, formatTokens, placementLabel, placementTitle } from './runtimes/verdict.js';
 import { HoverTip } from './HoverTip.js';
 import './monitorsDock.css';
-import { SimulatorRows } from './Simulators.js';
 import type { OAuthStatus } from '@nekko-agent/shared';
 import { SubscriptionSignIn } from './SubscriptionSignIn.js';
 import { SUBSCRIPTION_KINDS, reconnectProviderConfig } from './providers/AddProvider.js';
@@ -29,7 +29,7 @@ import { dockMinimizeTransition } from './dockMinimize.js';
 import { useExpertMode } from '../simpleMode.js';
 import { EASE_OUT } from '../easing.js';
 
-const MONITOR_ICONS: Record<MonitorKey, (p: { className?: string }) => React.ReactElement> = { automations: GfBoltIcon, utilization: GfBarChartHorizontalIcon, budget: MoneyIcon, hardware: ServerIcon, localModels: CubeIcon };
+const MONITOR_ICONS: Record<MonitorKey, (p: { className?: string }) => React.ReactElement> = { running: GfBoltIcon, utilization: GfBarChartHorizontalIcon, budget: MoneyIcon, hardware: ServerIcon };
 
 export interface MonitorsDockProps {
   state: CommandWallState;
@@ -46,6 +46,11 @@ export interface MonitorsDockProps {
 
 const DEFAULT_DOCK_WIDTH = 248;
 const MIN_DOCK_WIDTH = 220;
+/** A top or bottom dock is as tall as its monitors, up to this; dragging its edge changes the ceiling. */
+const DEFAULT_DOCK_HEIGHT = 360;
+const MIN_DOCK_HEIGHT = 120;
+/** The wall keeps at least this much height beside a top or bottom dock. */
+const WALL_MIN_HEIGHT = 240;
 
 /**
  * The dock's show/hide button: an icon (the agent panel's pill, mirrored), with
@@ -75,6 +80,8 @@ export function MonitorsDock(props: MonitorsDockProps) {
   const dock = { ...state.dock, show: expert ? state.dock.show : !!state.dock.simpleShow };
   const background = useBackgroundState();
   const present = usePanelPresence(dock.show);
+  // The show control stays for its own exit, shrinking away as the dock slides back.
+  const controlPresent = usePanelPresence(!dock.show);
   const reorderDrag = useRef<MonitorKey | null>(null);
   const pickup = useRef(monitorPickup()).current;
   useEffect(() => {
@@ -153,6 +160,30 @@ export function MonitorsDock(props: MonitorsDockProps) {
   const size = (value: number) => { const next = Math.max(MIN_DOCK_WIDTH, Math.min(600, value)); setWidth(Math.abs(next - DEFAULT_DOCK_WIDTH) <= 20 ? DEFAULT_DOCK_WIDTH : next); };
   const [collapsing, setCollapsing] = useState<MonitorKey | null>(null);
   const dockRef = useRef<HTMLElement>(null);
+  // Docked above or below the wall, the dock's inner edge drags its height the
+  // same way: written straight onto the dock while dragging, committed on release.
+  const [height, setHeight] = useState(DEFAULT_DOCK_HEIGHT);
+  const [heightMax, setHeightMax] = useState(DEFAULT_DOCK_HEIGHT);
+  const heightDrag = useRef<{ y: number; height: number; max: number; last?: number } | null>(null);
+  /** The tallest the dock can usefully be: all of its monitors showing, and the wall keeping its room. */
+  const measureHeightMax = () => {
+    const node = dockRef.current;
+    if (!node) return DEFAULT_DOCK_HEIGHT;
+    // In a row, each monitor clips its own body, so the list itself rarely
+    // overflows: the most any one of them hides is how much taller the dock can go.
+    const list = monitorsRef.current;
+    const hidden = Math.max(0, list ? list.scrollHeight - list.clientHeight : 0, ...[...list?.querySelectorAll<HTMLElement>('[data-monitor]') ?? []].map((m) => m.scrollHeight - m.clientHeight));
+    const content = node.getBoundingClientRect().height + hidden;
+    const room = (node.parentElement?.clientHeight ?? 1000) - WALL_MIN_HEIGHT;
+    const max = Math.max(MIN_DOCK_HEIGHT, Math.min(Math.ceil(content), room));
+    setHeightMax(max);
+    return max;
+  };
+  const fitHeight = (value: number, max: number) => {
+    const next = Math.max(MIN_DOCK_HEIGHT, Math.min(max, value));
+    return Math.abs(next - DEFAULT_DOCK_HEIGHT) <= 20 ? DEFAULT_DOCK_HEIGHT : next;
+  };
+  const heightSign = dock.side === 'top' ? 1 : -1;
   const focusMonitor = useRef<{ key: MonitorKey; minimized: boolean } | null>(null);
   const minimizeTransition = useRef(dockMinimizeTransition());
   useEffect(() => () => minimizeTransition.current.cancel(), []);
@@ -216,8 +247,8 @@ export function MonitorsDock(props: MonitorsDockProps) {
   const setShow = (show: boolean) => setState((s) => ({ ...s, dock: { ...s.dock, ...(expert ? { show } : { simpleShow: show }) } }));
   // Hidden, the dock leaves only its own show button where it was, the way the
   // agent panel leaves its controls, so the way back is where it went.
-  const collapsed = !dock.show && (
-    <div className="monitors-dock-collapsed" data-dock-side={dock.side}>
+  const collapsed = controlPresent && (
+    <div className="monitors-dock-collapsed" data-dock-side={dock.side} data-panel-open={!dock.show} inert={dock.show} aria-hidden={dock.show || undefined}>
       <MonitorsToggle show={false} side={dock.side} onToggle={() => setShow(true)} />
     </div>
   );
@@ -227,7 +258,7 @@ export function MonitorsDock(props: MonitorsDockProps) {
   return (
     <>
     {collapsed}
-    <aside data-panel-open={dock.show} inert={!dock.show} aria-hidden={!dock.show} ref={dockRef} className="monitors-dock" style={{ '--dock-width': `${width}px` } as React.CSSProperties} data-dock-side={dock.side} aria-label="Monitors">
+    <aside data-panel-open={dock.show} inert={!dock.show} aria-hidden={!dock.show} ref={dockRef} className="monitors-dock" style={{ '--dock-width': `${width}px`, '--dock-height': `${height}px` } as React.CSSProperties} data-dock-side={dock.side} aria-label="Monitors">
       {(dock.side === 'left' || dock.side === 'right') && <div className="monitors-dock__resize" role="separator" tabIndex={0} aria-label="Resize monitors" aria-orientation="vertical" aria-valuemin={MIN_DOCK_WIDTH} aria-valuemax={600} aria-valuenow={width} title="Drag to resize monitors; double-click to reset"
         onPointerDown={(e) => { drag.current = { x: e.clientX, width, room: (e.currentTarget.parentElement?.parentElement?.clientWidth ?? 1000) - 240 }; e.currentTarget.setPointerCapture(e.pointerId); }}
         onPointerMove={(e) => {
@@ -240,6 +271,26 @@ export function MonitorsDock(props: MonitorsDockProps) {
         onPointerUp={() => { const last = drag.current?.last; drag.current = null; if (last != null) setWidth(last); }} onPointerCancel={() => { drag.current = null; }} onDoubleClick={() => setWidth(DEFAULT_DOCK_WIDTH)}
         onKeyDown={(e) => { if (e.key === 'Home') { e.preventDefault(); setWidth(DEFAULT_DOCK_WIDTH); } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); size(width + (e.key === 'ArrowRight' ? 24 : -24) * (dock.side === 'left' ? 1 : -1)); } }}>
         {/* The agent list's grip: a thin line that shows on hover and focus. */}
+        <span aria-hidden className="pane-grip monitors-dock__grip" />
+      </div>}
+      {(dock.side === 'top' || dock.side === 'bottom') && <div className="monitors-dock__resize" role="separator" tabIndex={0} aria-label="Resize monitors" aria-orientation="horizontal" aria-valuemin={MIN_DOCK_HEIGHT} aria-valuemax={Math.max(heightMax, height)} aria-valuenow={height} title="Drag to resize monitors; double-click to reset"
+        onFocus={measureHeightMax}
+        onPointerDown={(e) => { heightDrag.current = { y: e.clientY, height: dockRef.current?.getBoundingClientRect().height ?? height, max: measureHeightMax() }; e.currentTarget.setPointerCapture(e.pointerId); }}
+        onPointerMove={(e) => {
+          const d = heightDrag.current;
+          if (!d) return;
+          d.last = fitHeight(d.height + (e.clientY - d.y) * heightSign, d.max);
+          dockRef.current?.style.setProperty('--dock-height', `${d.last}px`);
+        }}
+        onPointerUp={() => { const last = heightDrag.current?.last; heightDrag.current = null; if (last != null) setHeight(last); }} onPointerCancel={() => { heightDrag.current = null; dockRef.current?.style.setProperty('--dock-height', `${height}px`); }} onDoubleClick={() => setHeight(DEFAULT_DOCK_HEIGHT)}
+        onKeyDown={(e) => {
+          if (e.key === 'Home') { e.preventDefault(); setHeight(DEFAULT_DOCK_HEIGHT); }
+          else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+            e.preventDefault();
+            const shown = Math.min(height, dockRef.current?.getBoundingClientRect().height ?? height);
+            setHeight(fitHeight(shown + (e.key === 'ArrowDown' ? 24 : -24) * heightSign, measureHeightMax()));
+          }
+        }}>
         <span aria-hidden className="pane-grip monitors-dock__grip" />
       </div>}
       <header className="monitors-dock__toolbar">
@@ -330,12 +381,11 @@ export function MonitorsDock(props: MonitorsDockProps) {
               const target = expandedMonitors[expandedMonitors.findIndex(m => m.key === p.key) + (e.key === 'ArrowDown' ? 1 : -1)];
               if (target) reorder(p.key, target.key);
             }}><span aria-hidden="true" title="Drag to reorder" className="text-ink-faint">⠿</span><span className="monitors-dock__monitor-icon">{React.createElement(MONITOR_ICONS[p.key], { className: 'monitors-dock__icon' })}</span><h2>{p.label}</h2><button type="button" title={`Minimize ${p.label}`} aria-label={`Minimize ${p.label} monitor`} aria-expanded={true} disabled={collapsing !== null} onClick={() => minimize(p.key, true)}><GfMinusIcon className="monitors-dock__icon" /></button><button type="button" title={`Remove ${p.label}`} aria-label={`Remove ${p.label} monitor`} onClick={() => toggleMonitor(p.key, false)}><GfCloseIcon className="monitors-dock__icon" /></button></header>
-          <ResizableMonitorBody label={p.label}>
-            {p.key === 'automations' && <div className="monitors-dock__app"><AutomationsPane tasks={props.tasks} running={props.running} now={props.now} onOpen={props.onOpenChat} /></div>}
+          <ResizableMonitorBody label={p.label} fit={p.key === 'running'}>
+            {p.key === 'running' && <RunningMonitor tasks={props.tasks} running={props.running} now={props.now} onOpenChat={props.onOpenChat} />}
             {p.key === 'utilization' && <Utilization providers={props.providers} usage={props.usage} now={props.now} onOpenModels={props.onOpenModels} />}
-            {p.key === 'budget' && <Budget usage={props.usage} sessions={props.sessions} providers={props.providers} now={props.now} />}
+            {p.key === 'budget' && <Budget usage={props.usage} sessions={props.sessions} onOpenChat={props.onOpenChat} now={props.now} />}
             {p.key === 'hardware' && <Hardware providers={props.providers} />}
-            {p.key === 'localModels' && <LocalModels />}
           </ResizableMonitorBody>
         </section>
           </React.Fragment>;
@@ -359,7 +409,8 @@ function LandingZone({ open, height }: { open: boolean; height: number }) {
 }
 
 /** Measure natural content independently of the viewport so expansion stops at its end. */
-function ResizableMonitorBody({ label, children }: { label: string; children: React.ReactNode }) {
+/** A monitor's body, as tall as its content up to 420px (or the height dragged); `fit` follows the content until dragged (Running, whose lines open and close). */
+function ResizableMonitorBody({ label, fit = false, children }: { label: string; fit?: boolean; children: React.ReactNode }) {
   const content = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   // Dragging writes the height straight onto the viewport and commits once on release.
@@ -376,10 +427,11 @@ function ResizableMonitorBody({ label, children }: { label: string; children: Re
     return () => observer.disconnect();
   }, []);
   const min = Math.min(96, natural);
-  const height = Math.max(min, Math.min(requested ?? 420, natural));
+  const height = fit && requested == null ? natural : Math.max(min, Math.min(requested ?? 420, natural));
   const resize = (value: number) => setRequested(Math.max(min, Math.min(natural, value)));
   return <>
-    <div ref={viewport} className="monitors-dock__body" style={{ height }}><div ref={content}>{children}</div></div>
+    {/* Fitting, it is as tall as its content, so no scrollbar flashes while a line opens and the height catches up a frame later. */}
+    <div ref={viewport} className="monitors-dock__body" style={{ height, overflowY: fit && requested == null ? 'hidden' : undefined }}><div ref={content}>{children}</div></div>
     <div className="monitors-dock__monitor-resize" role="separator" tabIndex={0} aria-label={`Resize ${label} monitor height`} aria-orientation="horizontal" aria-valuemin={min} aria-valuemax={natural} aria-valuenow={height} title="Drag to resize; double-click to fit content"
       onPointerDown={(e) => { drag.current = { y: e.clientY, height: viewport.current?.clientHeight ?? height }; e.currentTarget.setPointerCapture(e.pointerId); }}
       onPointerMove={(e) => {
@@ -477,10 +529,14 @@ function Utilization({ providers, usage: localUsage, now, onOpenModels }: Pick<M
         : windows.length === 0 ? 'No quota windows reported.' : null;
       const needsSignIn = problem?.kind === 'auth_expired' || problem?.kind === 'signed_out';
       const email = accountEmailOf(provider, accountEmails);
+      // Shorten the billing descriptor, not the account name after the dot.
+      const label = provider.auth === 'subscription' || provider.kind === 'claude-code'
+        ? provider.label.replace(/^([^·]*?)(?:\s+subscription|\s*\(subscription\))(?=\s*(?:·|$))/i, '$1 (sub)')
+        : provider.label;
       return <div key={provider.id} className="monitors-dock__provider" data-limits-problem={problem?.kind}>
         <div className="monitors-dock__provider-head">
-          <ProviderMark kind={providerMarkKind(provider)} tile />
-          <strong className="monitors-dock__provider-name" title={email ? `${provider.label} · ${email}` : undefined}>{provider.label}{email && <span className="monitors-dock__account" data-account-email> · {email}</span>}</strong>
+          <ProviderMark kind={providerMarkKind(provider)} inline label={label} />
+          <strong className="monitors-dock__provider-name" title={email ? `${label} · ${email}` : undefined}>{label}{email && <span className="monitors-dock__account" data-account-email> · {email}</span>}</strong>
         </div>
         {status && <p role={problem ? 'status' : undefined} style={problem ? { color: needsSignIn ? 'var(--danger)' : 'var(--warning)' } : undefined}>{needsSignIn ? signInStatus(problem!.kind) : status}</p>}
         {/* An expired or missing sign-in is fixed right here, with the same
@@ -492,7 +548,7 @@ function Utilization({ providers, usage: localUsage, now, onOpenModels }: Pick<M
           const meaning = showRemaining ? 'left' : 'used';
           return <div className="monitors-dock__quota" key={`${w.label}-${i}`}>
           <div className="monitors-dock__metric-row"><span>{w.label}</span><strong>{Number.isFinite(percent) ? `${Math.round(percent)}% ${meaning}` : 'Unavailable'}</strong></div>
-          {Number.isFinite(percent) && <div className="monitors-dock__bar" role="meter" aria-label={`${provider.label} ${w.label} ${meaning}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{ width: `${percent}%`, background: used >= 80 ? 'var(--danger)' : used >= 40 ? 'var(--warning)' : 'var(--success)' }} /></div>}
+          {Number.isFinite(percent) && <div className="monitors-dock__bar" role="meter" aria-label={`${label} ${w.label} ${meaning}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{ width: `${percent}%`, background: used >= 80 ? 'var(--danger)' : used > 60 ? 'var(--warning)' : 'var(--success)' }} /></div>}
           <p className="monitors-dock__note">{w.resetAt ? w.resetAt <= now ? 'Reset due · awaiting refresh' : `Resets in ${resetPeriod(w.resetAt - now)} · ${new Date(w.resetAt).toLocaleString()}` : 'Reset time unavailable'}</p>
         </div>;
         })}
@@ -579,7 +635,7 @@ function UsageAttributionRows({ a, compact }: { a: NonNullable<ReturnType<typeof
   </dl>;
 }
 
-function Budget({ usage, now, sessions, providers }: Pick<MonitorsDockProps, 'usage' | 'now' | 'sessions' | 'providers'>) {
+function Budget({ usage, now, sessions, onOpenChat }: Pick<MonitorsDockProps, 'usage' | 'now' | 'sessions' | 'onOpenChat'>) {
   const benchmark = useStore((s) => s.settings?.localCostBenchmark ?? DEFAULT_LOCAL_COST_BENCHMARK);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -600,45 +656,46 @@ function Budget({ usage, now, sessions, providers }: Pick<MonitorsDockProps, 'us
     } catch { setError('Could not update cloud comparison. Please try again.'); }
     finally { setSaving(false); }
   };
-  // Actual: what metered API keys and cloud usage cost. Theoretical: what the
-  // local and subscription tokens would have cost at API prices, i.e. saved.
-  const theoretical = avoided ? avoided.local + avoided.subscription : null;
-  const atApiPrices = spend != null && theoretical != null ? spend + theoretical : null;
-  const paidShare = atApiPrices ? (spend! / atApiPrices) * 100 : null;
-  const topTitle = top && top[1] > 0 ? sessions.find(s => s.id === top[0])?.title ?? 'Chat' : null;
+  const savings = avoided ? avoided.local + avoided.subscription : null;
+  const atApiPrices = spend != null && savings != null ? spend + savings : null;
+  const meteredShare = atApiPrices ? (spend! / atApiPrices) * 100 : null;
+  const topSpend = top && top[1] > 0 ? top[1] : null;
+  const topChat = topSpend != null ? sessions.find(s => s.id === top?.[0]) : undefined;
   const compact = (n: number) => new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 }).format(n);
   return <div className="monitors-dock__metrics monitors-dock__budget">
     <RangeToggles chart="Budget" range={range} onChange={setRange} />
     <div className="monitors-dock__spend-grid">
-      <section className="monitors-dock__spend" data-spend="actual" aria-label="Actual spend">
-        <span className="monitors-dock__spend-label">Actual spend</span>
+      <section className="monitors-dock__spend" data-spend="actual" aria-label="API & cloud spend">
+        <span className="monitors-dock__spend-label">API &amp; cloud spend</span>
         <strong className="monitors-dock__spend-value">{spend == null ? 'Unavailable' : formatUSD(spend)}</strong>
-        <span className="monitors-dock__spend-hint">API and cloud bills</span>
+        <span className="monitors-dock__spend-hint">Includes estimates · no plan fees</span>
       </section>
-      <section className="monitors-dock__spend" data-spend="theoretical" aria-label="Theoretical spend">
-        <span className="monitors-dock__spend-label">Theoretical spend</span>
-        <strong className="monitors-dock__spend-value">{theoretical == null ? 'Unavailable' : formatUSD(theoretical)}</strong>
+      <section className="monitors-dock__spend" data-spend="theoretical" aria-label="Estimated savings">
+        <span className="monitors-dock__spend-label">Estimated savings</span>
+        <strong className="monitors-dock__spend-value">{savings == null ? 'Unavailable' : formatUSD(savings)}</strong>
         <span className="monitors-dock__spend-hint">Local and subscriptions</span>
       </section>
     </div>
-    {paidShare != null && <div className="monitors-dock__split">
-      <div className="monitors-dock__split-bar" role="img" aria-label={`You paid ${Math.round(paidShare)}% of the ${formatUSD(atApiPrices!)} this usage costs at API prices`}>
-        {paidShare > 0 && <span data-part="actual" style={{ width: `${paidShare}%` }} />}
-        {paidShare < 100 && <span data-part="theoretical" style={{ width: `${100 - paidShare}%` }} />}
+    {meteredShare != null && <div className="monitors-dock__split">
+      <div className="monitors-dock__split-bar" role="img" aria-label={`${Math.round(meteredShare)}% metered out of ${formatUSD(atApiPrices!)} total at API prices`}>
+        {meteredShare > 0 && <span data-part="actual" style={{ width: `${meteredShare}%` }} />}
+        {meteredShare < 100 && <span data-part="theoretical" style={{ width: `${100 - meteredShare}%` }} />}
       </div>
-      <p className="monitors-dock__note">{formatUSD(atApiPrices!)} at API prices · you paid {Math.round(paidShare)}%</p>
+      <p className="monitors-dock__note">{formatUSD(atApiPrices!)} at API prices · {Math.round(meteredShare)}% metered</p>
     </div>}
     <dl className="monitors-dock__breakdown" aria-label={`Budget breakdown, ${BUDGET_RANGE_LABEL[range].toLowerCase()}`}>
-      <div data-row="local"><dt>Local models</dt><dd>{avoided ? formatUSD(avoided.local) : 'Unavailable'}{ranged?.localTokens != null && <small>{ranged.localTokens.toLocaleString()} tokens</small>}</dd></div>
-      <div data-row="subscription"><dt>Subscriptions</dt><dd>{avoided ? formatUSD(avoided.subscription) : 'Unavailable'}</dd></div>
+      <div data-row="local"><dt>Local model savings</dt><dd>{avoided ? formatUSD(avoided.local) : 'Unavailable'}{ranged?.localTokens != null && <small>{ranged.localTokens.toLocaleString()} tokens</small>}</dd></div>
+      <div data-row="subscription"><dt>Plan usage value</dt><dd>{avoided ? formatUSD(avoided.subscription) : 'Unavailable'}</dd></div>
       {ranged && ranged.pictures > 0 && <div data-row="pictures"><dt>Paid pictures</dt><dd>{formatUSD(ranged.pictureCost)}<small>{ranged.pictures === 1 ? '1 picture' : `${ranged.pictures.toLocaleString()} pictures`}</small></dd></div>}
-      <div data-row="top"><dt>Top paid agent</dt><dd>{topTitle ? <><span className="monitors-dock__breakdown-name" title={topTitle}>{topTitle}</span>{formatUSD(top![1])}</> : ranged?.bySessionCost == null ? 'Unavailable' : 'No API spend'}</dd></div>
+      <div data-row="top"><dt>Top paid agent</dt><dd>{topSpend != null ? <>{topChat
+        ? <button type="button" className="monitors-dock__breakdown-name monitors-dock__chat-link" title={`Open ${topChat.title || 'chat'}`} onClick={() => onOpenChat(topChat.id)}>{topChat.title || 'Chat'}</button>
+        : <span className="monitors-dock__breakdown-name">Chat unavailable</span>}{formatUSD(topSpend)}</> : ranged?.bySessionCost == null ? 'Unavailable' : 'No API spend'}</dd></div>
       <div data-row="tokens"><dt>Tokens</dt><dd title={ranged ? `${ranged.input.toLocaleString()} in · ${ranged.output.toLocaleString()} out` : undefined}>{ranged ? `${compact(ranged.input)} in · ${compact(ranged.output)} out` : 'Unavailable'}</dd></div>
     </dl>
     {ranged?.attribution && <UsageAttributionRows a={ranged.attribution} compact={compact} />}
-    <p className="monitors-dock__note">{BUDGET_RANGE_LABEL[range]} · UTC. Theoretical is the API price of the same tokens, before plan fees, hardware and electricity.</p>
+    <p className="monitors-dock__note">{BUDGET_RANGE_LABEL[range]} · UTC. Savings compare the same tokens at API prices, before plan fees, hardware and electricity.</p>
     <details><summary>Cloud pricing comparison</summary>
-      <label className="monitors-dock__benchmark">Fallback for unpriced local models
+      <label className="monitors-dock__benchmark">Fallback when local models lack a paid price
         <select value={benchmark} disabled={saving} onChange={(e) => void changeBenchmark(e.target.value)}>
           <option value="">None (leave unpriced)</option>
           {MODEL_COMPARISON_TIERS.map(tier => <optgroup key={tier.label} label={tier.label}>
@@ -647,7 +704,7 @@ function Budget({ usage, now, sessions, providers }: Pick<MonitorsDockProps, 'us
           <optgroup label="Legacy comparisons">{MODEL_PRICING.filter(p => !MODEL_COMPARISON_TIERS.some(t => (t.models as readonly string[]).includes(p.match))).map(p => <option key={p.match} value={p.match}>{p.match} · ${p.input} in / ${p.output} out</option>)}</optgroup>
         </select>
       </label>
-      <p className="monitors-dock__note">USD per million tokens. Matched models use their published price; the fallback is a comparison, not the same model.</p>
+      <p className="monitors-dock__note">USD per million tokens. Local models without a paid catalog price use the fallback, a comparison rather than an exact match.</p>
       {price && <p className="monitors-dock__note">Fallback: ${price.input} input / ${price.output} output per 1M tokens.</p>}
       <p className="monitors-dock__note"><a href={MODEL_PRICING_SOURCE} target="_blank" rel="noreferrer">OpenRouter pricing catalog</a> · checked {MODEL_PRICING_CHECKED_AT}. <a href="https://ollama.com/pricing" target="_blank" rel="noreferrer">Ollama cloud rates</a></p>
       <p className="monitors-dock__note">Standard text-token estimates, not invoices. Provider routes, long context, tools and batch rates can differ. Tiers are comparison choices, not verified capability rankings. No monthly plan fees are included.</p>
@@ -688,15 +745,16 @@ const LOCAL_MODELS_POLL_MS = 6000;
 /**
  * What the local engine holds in memory and where each model runs, with
  * Unload on every model (picture models included: one fills the GPU) and a
- * jump to its own settings on Model Server. Below that, a few starred and
- * recent models with Load and Settings, so the next one is a click away.
+ * jump to its own settings on Model Server. Below that, a few recent models
+ * by name with Load and Settings, so the next one is a click away.
  * GPU offload, context and KV cache themselves stay on Model Server, which
  * explains what changing them costs.
  */
+const engineChats = stableSelector((s: { sessions?: SessionSummary[] }) => (s.sessions ?? []).filter((c) => c.providerId === ENGINE_PROVIDER_ID && c.modelId));
+
 export function LocalModels({ initial }: { initial?: { status: EngineStatus | null; models: LocalModel[] } } = {}) {
   const computer = useWatchedComputer();
-  const favorites = useStore((s) => s.settings?.favoriteModels);
-  const chats = useStore((s) => s.sessions);
+  const chats = useStore(engineChats);
   const [busy, setBusy] = useState<string | null>(null);
   const [status, setStatus] = useState<EngineStatus | null>(initial?.status ?? null);
   const [models, setModels] = useState<LocalModel[]>(initial?.models ?? []);
@@ -704,24 +762,21 @@ export function LocalModels({ initial }: { initial?: { status: EngineStatus | nu
   // Bumped after a change on a watched computer, to read it again at once.
   const [tick, setTick] = useState(0);
   useEffect(() => {
-    let live = true;
     if (!initial && tick === 0) setRead(false);
-    const refresh = async () => {
-      // A connected computer answers with its phone view: `installed` instead of the path, and no names.
-      const [s, m] = computer
-        ? [await window.nekko.computerEngineStatus(computer).catch(() => null) as EngineStatus | null, []]
-        : await Promise.all([
-          window.nekko.engineStatus().catch(() => null),
-          window.nekko.engineModels().catch(() => []),
-        ]);
-      if (!live) return;
-      setStatus(s); setModels(Array.isArray(m) ? m : []); setRead(true);
-    };
-    void refresh();
-    const t = setInterval(refresh, LOCAL_MODELS_POLL_MS);
-    return () => { live = false; clearInterval(t); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [computer, tick]);
+  // Paused while the dock is hidden or the window is minimised; reads at once when it comes back.
+  useVisibleInterval(async (live) => {
+    // A connected computer answers with its phone view: `installed` instead of the path, and no names.
+    const [s, m] = computer
+      ? [await window.nekko.computerEngineStatus(computer).catch(() => null) as EngineStatus | null, []]
+      : await Promise.all([
+        window.nekko.engineStatus().catch(() => null),
+        window.nekko.engineModels().catch(() => []),
+      ]);
+    if (!live()) return;
+    setStatus(s); setModels(Array.isArray(m) ? m : []); setRead(true);
+  }, LOCAL_MODELS_POLL_MS, { immediate: true, deps: [computer, tick] });
   useEffect(() => setTick(0), [computer]);
   const store = useStore.getState;
   const names = new Map(models.map((m) => [m.id, m.name]));
@@ -757,30 +812,19 @@ export function LocalModels({ initial }: { initial?: { status: EngineStatus | nu
     noteLocalModelsUsed([{ id: m.id, at: Date.now() }]);
     return act(m.id, 'load', () => loadLocalModel(ENGINE_PROVIDER_ID, m));
   };
-  const toggleStar = async (id: string) => {
-    await window.nekko.updateSettings({ favoriteModels: nextFavoriteModels(favorites, `${ENGINE_PROVIDER_ID}::${id}`) }).catch(() => null);
-    void store().refreshSettings(false);
-  };
-  const starredSet = new Set(favorites ?? []);
-  const star = (id: string, name: string) => {
-    const on = starredSet.has(`${ENGINE_PROVIDER_ID}::${id}`);
-    return <button type="button" className="monitors-dock__star" data-local-model-star={id} aria-pressed={on} aria-label={on ? `Unstar ${name}` : `Star ${name}`} title={on ? 'Starred: offered here when it is not loaded' : 'Star it to keep it offered here'} onClick={() => void toggleStar(id)}><StarIcon className="h-3 w-3" filled={on} /></button>;
-  };
   const kind = (m: LocalModel | undefined) => m?.modality && m.modality !== 'chat' ? MODALITY_LABELS[m.modality] : null;
-  const shortcuts: { starred: LocalModel[]; recent: LocalModel[] } = computer || !installed ? { starred: [], recent: [] } : localModelShortcuts({ models, resident: resident.map((r) => r.id), favorites, seen: readRecentLocalModels(), chats: chats ?? [] });
+  const recent: LocalModel[] = computer || !installed ? [] : localModelShortcuts({ models, resident: resident.map((r) => r.id), seen: readRecentLocalModels(), chats: chats ?? [] });
   // A cog with a tooltip: the row's name already says whose settings they are.
   const settingsButton = (id: string, name: string, modality: LocalModel['modality'] | undefined) =>
     <button type="button" className="monitors-dock__icon-action" data-local-model-settings={id} aria-label={`Open ${name} settings`} title={modality === 'image' ? 'Picture settings' : 'Settings: GPU offload, context and memory'} onClick={() => store().openLocalModelSettings(id)}><SettingsIcon className="monitors-dock__icon" /></button>;
   const shortcutRow = (m: LocalModel) => <div className="monitors-dock__local-model" key={m.id} data-local-model-shortcut={m.id}>
     <div className="monitors-dock__metric-row">
-      {star(m.id, m.name)}
       <strong className="monitors-dock__provider-name" title={m.name}>{m.name}</strong>
       {settingsButton(m.id, m.name, m.modality)}
       {busy === m.id
         ? <span className="monitors-dock__busy" role="status">Loading…</span>
         : <button type="button" className="monitors-dock__icon-action" data-local-model-load={m.id} aria-label={`Load ${m.name}`} title="Load" onClick={() => void load(m)}><GfPlayCircleIcon className="monitors-dock__icon" /></button>}
     </div>
-    <p className="monitors-dock__note">{[kind(m), m.parameterSize, m.quantization, formatBytes(m.sizeBytes)].filter(Boolean).join(' · ')}</p>
   </div>;
   if (!read) return <div className="monitors-dock__metrics monitors-dock__local-models"><p className="monitors-dock__note">{computer ? 'Reading that computer\'s engine…' : 'Reading the local engine…'}</p></div>;
   return <div className="monitors-dock__metrics monitors-dock__local-models">
@@ -796,7 +840,6 @@ export function LocalModels({ initial }: { initial?: { status: EngineStatus | nu
         const rest = [kind(model), r.contextLength ? `${formatTokens(r.contextLength)} context` : null, bytes ? formatBytes(bytes) : null].filter((x): x is string => Boolean(x));
         return <div className="monitors-dock__local-model" key={r.id} data-local-model={r.id}>
           <div className="monitors-dock__metric-row">
-            {!computer && model && star(r.id, name)}
             <strong className="monitors-dock__provider-name" title={name}>{name}</strong>
             {!computer && settingsButton(r.id, name, model?.modality)}
             <button type="button" className="monitors-dock__text-button" data-local-model-unload={r.id} aria-label={`Unload ${name}`} disabled={busy === r.id || busy === '*'} onClick={() => computer ? change('model:unload', [ENGINE_PROVIDER_ID, r.id]) : void unload(r.id)}>{busy === r.id ? 'Unloading…' : 'Unload'}</button>
@@ -809,8 +852,7 @@ export function LocalModels({ initial }: { initial?: { status: EngineStatus | nu
         </div>;
       })}
     {!computer && status?.running && resident.length > 1 && <button type="button" className="monitors-dock__text-button" data-local-models-unload-all disabled={busy !== null} onClick={() => void unloadAll()}>{busy === '*' ? 'Unloading…' : 'Unload all'}</button>}
-    {shortcuts.starred.length > 0 && <div className="monitors-dock__local-group" data-local-models-group="starred"><p className="monitors-dock__local-group-label">Starred</p>{shortcuts.starred.map(shortcutRow)}</div>}
-    {shortcuts.recent.length > 0 && <div className="monitors-dock__local-group" data-local-models-group="recent"><p className="monitors-dock__local-group-label">Recent</p>{shortcuts.recent.map(shortcutRow)}</div>}
+    {recent.length > 0 && <div className="monitors-dock__local-group" data-local-models-group="recent"><p className="monitors-dock__local-group-label">Recent</p>{recent.map(shortcutRow)}</div>}
     {computer && installed && status?.running && server && <ComputerModelServer id={computer} server={server} resident={resident.map((r) => r.id)} change={change} />}
     {/* The Model Server page and a model's settings are this computer's. */}
     {!computer && <button type="button" className="monitors-dock__text-button" onClick={openServer}>{installed ? 'Open Model Server' : 'Set up a local model'}</button>}
@@ -862,8 +904,6 @@ function Hardware({ providers }: { providers: ProviderConfig[] }) {
   const monitors = useMonitors();
   const { system, gpu } = useResourceSample();
   const rows = hardwareRows(monitors, system, gpu);
-  // Simulators run on this computer only: a connected computer's are not read.
-  const watched = useWatchedComputer();
   return <div className="monitors-dock__metrics monitors-dock__hardware">
     {rows.map((row) => <div className="monitors-dock__meter" key={row.label}>
       <div className="monitors-dock__meter-head"><strong>{row.label}</strong>{formatTemperature(row.temp) && <span className="monitors-dock__temp" data-temp-tone={temperatureTone(row.temp!)} style={{ color: TEMP_COLOR[temperatureTone(row.temp!)] }} aria-label={`${row.label} temperature ${formatTemperature(row.temp)}`} title="Sensor temperature"><ThermometerGlyph />{formatTemperature(row.temp)}</span>}</div>
@@ -871,7 +911,6 @@ function Hardware({ providers }: { providers: ProviderConfig[] }) {
         {row.value != null && <span style={{ width: `${Math.max(0, Math.min(100, row.value))}%`, background: row.color }} />}
       </div><span className="monitors-dock__reading">{row.text}</span>
     </div>)}
-    {!watched && <SimulatorRows />}
   </div>;
 }
 

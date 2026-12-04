@@ -52,6 +52,8 @@
     <string name="settings_notify_finished_detail">Eine Antwort auf deinem Computer ist fertig</string>
     <string name="settings_notify_failed">Fehlgeschlagene Antworten</string>
     <string name="settings_notify_failed_detail">Eine Antwort endete mit einem Fehler</string>
+    <string name="settings_notify_runners">CI-Runner</string>
+    <string name="settings_notify_runners_detail">Ein Mac deiner Organisation ging mitten in einem Job offline oder ein Runner braucht Aufmerksamkeit</string>
     <string name="settings_test_shown">Von der App angezeigt. Bis Nekko Agent Push an Android senden kann, kommen Mitteilungen, während die App geöffnet ist oder im Hintergrund läuft.</string>
     <string name="settings_test_off">Mitteilungen für Nekko sind auf diesem Telefon aus. Erlaube sie unten.</string>
     <string name="settings_send_test">Testmitteilung senden</string>
@@ -381,13 +383,16 @@
     <string name="settings_card_counts">Nur Anzahl</string>
     <string name="settings_card_counts_detail">Wie viele Chats laufen, sonst nichts</string>
     <string name="settings_card_minimal">Minimal</string>
-    <string name="settings_card_minimal_detail">Was der Chat tut, der dich braucht, mit Stoppen und Ablehnen. Kein Chat-Text</string>
+    <string name="settings_card_minimal_detail">Summen der arbeitenden, wartenden und fertigen Chats. Kein Chat-Text</string>
     <string name="settings_card_standard">Standard</string>
-    <string name="settings_card_standard_detail">Zeigt zusätzlich den Namen des Chats, seinen aktuellen Schritt und Erlauben</string>
+    <string name="settings_card_standard_detail">Dieselben Summen wie Minimal; die Karte zeigt keine Chat-Namen oder Schritte</string>
     <string name="settings_card_detailed">Ausführlich</string>
-    <string name="settings_card_detailed_detail">Zeigt zusätzlich die erste Zeile der letzten Antwort</string>
-    <string name="settings_card_footer_private">Kein Chat-Text verlässt deinen Computer für den Sperrbildschirm.</string>
-    <string name="settings_card_footer_text">Chat-Namen und Schritte erscheinen, wenn das Telefon entsperrt ist; ein gesperrtes Telefon, das vertrauliche Inhalte ausblendet, zeigt die Minimal-Texte. Erlauben fragt zuerst nach dem Entsperren.</string>
+    <string name="settings_card_detailed_detail">Dieselben Summen wie Minimal; die Karte zeigt auch keine Antworten</string>
+    <string name="settings_card_footer_none">Keine Karte. Die Verbindungsbenachrichtigung sagt nur, wie viele Chats laufen und auf welchem Computer.</string>
+    <string name="settings_card_footer_minimal">Nur Summen. Auf dem Sperrbildschirm erscheint kein Chat-Text. Mit Nekko sprechen fragt zuerst nach dem Entsperren.</string>
+    <string name="settings_card_footer_standard">Auf Android ist diese Karte dieselbe wie Minimal: Sie zeigt keine Chat-Namen oder Schritte.</string>
+    <string name="settings_card_footer_detailed">Auf Android ist diese Karte dieselbe wie Minimal: Sie zeigt keine Chat-Namen, Schritte oder Antworten.</string>
+    <string name="settings_card_preview">Vorschau der Sperrbildschirm-Karte</string>
     <string name="settings_warn_yolo">Vor YOLO warnen</string>
     <string name="settings_warn_yolo_detail">Erklären, was YOLO durchlässt, bevor ein Chat oder der Standard eines Computers dorthin wechselt</string>
     <!-- Customize (#2426), the iPhone's page. -->
@@ -417,6 +422,10 @@
     <string name="customize_skills_none">Keine Skills verfügbar. Installiere Skills auf deinem Computer unter Anpassen.</string>
     <!-- Nekko Agent's service from the phone (#2059), the iPhone's. -->
     <string name="service_title">Nekko-Agent-Dienst</string>
+    <string name="fleet_runners_title">CI-Runner</string>
+    <string name="fleet_runners_you">%1$s (dieser Computer)</string>
+    <string name="fleet_runners_offline">Offline</string>
+    <string name="fleet_runners_footer">Macs, die deine Organisationen teilen, so wie %1$s sie sieht.</string>
     <string name="service_footer">Diese Steuerung verwaltet Nekko Agent, nicht das Betriebssystem. Ein Neustart oder eine Installation kann Chats unterbrechen. Eine angenommene Anfrage beweist nicht, dass sie abgeschlossen ist.</string>
     <string name="service_offline">Verbinde dich mit diesem Computer, um den Dienststatus zu sehen und Updates zu verwalten.</string>
     <string name="service_reading">Dienststatus wird gelesen</string>

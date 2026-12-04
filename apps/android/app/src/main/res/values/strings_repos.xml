@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Repositories in a chat’s environment (#2415). -->
+<resources>
+    <string name="repos_title">Repositories</string>
+    <string name="repos_search">Search repositories</string>
+    <string name="repos_add">Add repository</string>
+    <string name="repos_adding">Adding…</string>
+    <string name="repos_connect">Connect GitHub or GitLab in Connectors on your computer.</string>
+    <string name="repos_needs_folder">Choose where repositories sync on your computer first: Settings › General › Repositories folder.</string>
+    <string name="repos_added">Added %1$s to this chat</string>
+    <string name="repos_sandbox">Recorded %1$s for this chat’s sandbox. It is cloned there when the sandbox is set up.</string>
+    <string name="repos_private">Private</string>
+    <string name="repos_none">No repositories found.</string>
+    <string name="repos_cancelled">Nothing was added. Pick a repository, or choose another answer.</string>
+    <string name="repos_add_failed">Couldn’t add the repository.</string>
+</resources>

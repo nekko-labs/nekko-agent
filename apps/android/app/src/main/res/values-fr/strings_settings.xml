@@ -52,6 +52,8 @@
     <string name="settings_notify_finished_detail">Une réponse sur votre ordinateur est prête</string>
     <string name="settings_notify_failed">Réponses échouées</string>
     <string name="settings_notify_failed_detail">Une réponse s’est terminée par une erreur</string>
+    <string name="settings_notify_runners">Runners CI</string>
+    <string name="settings_notify_runners_detail">Un Mac de votre organisation s’est déconnecté en plein job ou un runner demande votre attention</string>
     <string name="settings_test_shown">Affichée par l’app. Tant que Nekko Agent ne peut pas envoyer de push vers Android, les notifications arrivent quand l’app est ouverte ou en arrière-plan.</string>
     <string name="settings_test_off">Les notifications de Nekko sont désactivées sur ce téléphone. Autorisez-les ci-dessous.</string>
     <string name="settings_send_test">Envoyer une notification de test</string>
@@ -381,13 +383,16 @@
     <string name="settings_card_counts">Nombres seulement</string>
     <string name="settings_card_counts_detail">Combien de discussions sont en cours, rien d’autre</string>
     <string name="settings_card_minimal">Minimal</string>
-    <string name="settings_card_minimal_detail">Ce que fait la discussion qui a besoin de vous, avec Arrêter et Refuser. Aucun texte de discussion</string>
+    <string name="settings_card_minimal_detail">Totaux des discussions en cours, en attente et terminées. Aucun texte de discussion</string>
     <string name="settings_card_standard">Standard</string>
-    <string name="settings_card_standard_detail">Ajoute le nom de la discussion, son étape en cours et Autoriser</string>
+    <string name="settings_card_standard_detail">Les mêmes totaux que Minimal ; la carte n’affiche ni noms ni étapes des discussions</string>
     <string name="settings_card_detailed">Détaillé</string>
-    <string name="settings_card_detailed_detail">Ajoute la première ligne de la dernière réponse</string>
-    <string name="settings_card_footer_private">Aucun texte de discussion ne quitte votre ordinateur pour l’écran verrouillé.</string>
-    <string name="settings_card_footer_text">Les noms et étapes des discussions s’affichent quand le téléphone est déverrouillé ; un téléphone verrouillé qui masque les contenus sensibles affiche les textes de Minimal. Autoriser demande d’abord de déverrouiller.</string>
+    <string name="settings_card_detailed_detail">Les mêmes totaux que Minimal ; la carte n’affiche pas non plus les réponses</string>
+    <string name="settings_card_footer_none">Pas de carte. La notification de connexion indique seulement combien de discussions tournent, et sur quel ordinateur.</string>
+    <string name="settings_card_footer_minimal">Totaux uniquement. Aucun texte de discussion n’apparaît sur l’écran de verrouillage. Parler à Nekko demande d’abord de déverrouiller.</string>
+    <string name="settings_card_footer_standard">Sur Android, cette carte est la même qu’en Minimal : elle n’affiche ni noms ni étapes des discussions.</string>
+    <string name="settings_card_footer_detailed">Sur Android, cette carte est la même qu’en Minimal : elle n’affiche ni noms, ni étapes, ni réponses des discussions.</string>
+    <string name="settings_card_preview">Aperçu de la carte de l’écran de verrouillage</string>
     <string name="settings_warn_yolo">Avertir avant YOLO</string>
     <string name="settings_warn_yolo_detail">Expliquer ce que YOLO laisse passer avant qu’une discussion ou le mode par défaut d’un ordinateur y passe</string>
     <!-- Customize (#2426), the iPhone's page. -->
@@ -417,6 +422,10 @@
     <string name="customize_skills_none">Aucun skill disponible. Installez des skills dans Personnaliser sur votre ordinateur.</string>
     <!-- Nekko Agent's service from the phone (#2059), the iPhone's. -->
     <string name="service_title">Service Nekko Agent</string>
+    <string name="fleet_runners_title">Exécuteurs CI</string>
+    <string name="fleet_runners_you">%1$s (cet ordinateur)</string>
+    <string name="fleet_runners_offline">Hors ligne</string>
+    <string name="fleet_runners_footer">Les Mac partagés par vos organisations, tels que %1$s les voit.</string>
     <string name="service_footer">Ces commandes gèrent Nekko Agent, pas le système d’exploitation. Un redémarrage ou une installation peut interrompre les chats. Une demande acceptée ne prouve pas qu’elle est terminée.</string>
     <string name="service_offline">Connectez-vous à cet ordinateur pour voir l’état du service et gérer les mises à jour.</string>
     <string name="service_reading">Lecture de l’état du service</string>

@@ -41,29 +41,42 @@ For loopback testing, generate design tokens with the website build, then start 
   privacy policy version the form showed; both are stored on the row and a
   repeat signup replaces them. Beta mail never depends on `marketing`; any
   product-update mail must go only to `marketing_opt_in` rows.
-  `list` defaults to `beta`. `source` keeps a page path only, `utm` keeps
+  `list` defaults to `beta` and must be `beta` or `app` (`LISTS` in
+  `src/signups.ts`; each list is its own row with its own daily confirmation
+  email, so callers can't make up lists). `source` keeps a page path only, `utm` keeps
   `utm_*` keys only, anything else is dropped. `website` is a honeypot the form
   hides; a filled one gets a fake success. Always answers `202 {ok:true}` on
   valid input, new or repeat, so the form can't reveal who is on the list.
   Browser calls are accepted only from `ALLOWED_ORIGINS`; 5 per IP per hour.
   Double opt-in: a pending signup gets one "Confirm you want to join the Nekko
   Agent beta" email (Resend, from `hello@mail.nekkoagent.com`, reply-to
-  `hello@nekkoagent.com`), at most one per address per day. Without
-  `RESEND_API_KEY` the signup saves and the email is skipped with a log line.
-- `GET /v1/signups/confirm?token=`: uses the email's single-use link (only its
-  SHA-256 is stored; 7 days) and marks the signup `confirmed`; answers a small
-  HTML page. Only the newest email's link works.
-- `GET|POST /v1/signups/unsubscribe?token=`: one-click unsubscribe from the
-  link in every email, and RFC 8058 `List-Unsubscribe-Post` from mail apps.
-  Unsubscribing deletes the address's signup rows and keeps only a SHA-256 of
-  it in `email_suppressions`, which no email is ever sent to (a later signup
-  saves but gets no email).
-- Retention: every 6 hours (and on start) pending signups not confirmed
-  within 30 days of their last confirmation email (never one that wasn't
-  emailed), and any row marked `unsubscribed`, are deleted in one
-  transaction; confirmed, invited and joined rows are never touched.
+  `hello@nekkoagent.com`), at most one per list row per day. The email never
+  includes the name: anyone can sign up any address, so it carries no text the
+  sender chose. Without `RESEND_API_KEY` the signup saves and the email is
+  skipped with a log line. An address in `email_suppressions` is not stored at
+  all (same `202` answer).
+- Confirmation retry: hourly (and on start), pending signups never emailed
+  (the send failed, or there was no Resend key yet) are sent their
+  confirmation, 50 at a time. A failure records `confirmation_failed_at`
+  (the first one only).
+- `GET /v1/signups/confirm?token=` shows a **Confirm my email** button;
+  `POST` to the same URL uses the single-use link (only its SHA-256 is stored;
+  7 days) and marks the signup `confirmed`. Opening a link never acts, because
+  mail security scanners open every link in a message. Only the newest email's
+  link works.
+- `GET /v1/signups/unsubscribe?token=` shows an **Unsubscribe** button;
+  `POST` (that button, or RFC 8058 `List-Unsubscribe-Post` from mail apps'
+  own Unsubscribe button) unsubscribes. It deletes the address's signup rows
+  and keeps only a SHA-256 of it in `email_suppressions`; a later signup of
+  that address is not stored and gets no email.
+- Retention: every 6 hours (and on start), in one transaction: pending signups
+  not confirmed within 30 days of their last confirmation email; pending
+  signups never emailed whose first send failed more than 30 days ago; rows
+  for a suppressed address; and any row marked `unsubscribed`. A pending
+  signup never tried is kept for the retry. Confirmed, invited and joined rows
+  are never touched.
   Links point at `PUBLIC_URL` (default `https://nekko-agent-api.fly.dev`).
-- `/v1/sync/*`: end-to-end encrypted sync for Pro and Team (see
+- `/v1/sync/*`: end-to-end encrypted sync for Pro and Enterprise (plan `team`) (see
   [docs/SYNC-ENCRYPTION.md](../../docs/SYNC-ENCRYPTION.md)). Bearer `nk_` tokens
   (stored as SHA-256); the service stores only ciphertext, opaque ids and
   revisions and never holds a key that opens them. Writes need `users.plan` in
@@ -76,8 +89,8 @@ For loopback testing, generate design tokens with the website build, then start 
   account sign-in alone is insufficient. `GET` lists this account's encrypted
   descriptors and 90-second presence leases; `PUT /self` publishes only the
   caller's computer with `{keyId, revision, descriptor}`; `POST /self/heartbeat`
-  renews its lease; `DELETE /self` withdraws it. Publishing/heartbeats need
-  Pro/Team; reads and withdrawal remain available after downgrade. Descriptors
+  renews its lease (held in memory, `src/presence.ts`; the database's last-seen is written when the computer comes online and hourly); `DELETE /self` withdraws it. Publishing/heartbeats need
+  Pro/Enterprise; reads and withdrawal remain available after downgrade. Descriptors
   are capped at 16 KiB, with at most 100 retained advertisements per account.
   Sign-out, expiry, revocation and key rotation invalidate discovery. Desktop
   enrollment, descriptor crypto, phone connections and local-model execution
@@ -94,7 +107,7 @@ For loopback testing, generate design tokens with the website build, then start 
   `Member {userId, email, role, addedAt, you}`, `Invite {id, email, role, createdAt, expiresAt}`,
   `FleetComputer {deviceId, userId, orgKeyId, revision, descriptor, seenAt, expiresAt, online, you}`.
   - `GET /v1/orgs` -> `{orgs, invites}` (invites addressed to the caller's email:
-    `{id, orgId, orgName, role, invitedBy, expiresAt}`). `POST /v1/orgs {name}` (Pro/Team,
+    `{id, orgId, orgName, role, invitedBy, expiresAt}`). `POST /v1/orgs {name}` (Pro/Enterprise,
     201, caller becomes owner; 409 `org-limit` at 20 orgs). `GET /v1/orgs/:orgId`
     -> `Org & {members, invites}` (invites for owner/admin only). `PATCH` rename
     (owner/admin), `DELETE` (owner, 204). A non-member gets 404 `not-found` on every
@@ -113,7 +126,7 @@ For loopback testing, generate design tokens with the website build, then start 
     device; answers `{keyId}`. Older-epoch computers stay stored but are hidden
     until republished.
   - Org fleet: `GET /v1/orgs/:orgId/fleet` -> `{orgKeyId, computers}`;
-    `PUT /v1/orgs/:orgId/fleet/self {orgKeyId, revision, descriptor}` (Pro/Team; 201
+    `PUT /v1/orgs/:orgId/fleet/self {orgKeyId, revision, descriptor}` (Pro/Enterprise; 201
     first time, 200 after; 400 `bad-descriptor`, 409 `org-key-epoch` / `revision` /
     `fleet-full`); `POST .../fleet/self/heartbeat` (409 `publish-required`);
     `DELETE .../fleet/self` (204, any plan, no unlock, needs a device token). Reads,
@@ -139,16 +152,30 @@ For loopback testing, generate design tokens with the website build, then start 
 - `/v1/billing/*`: **plans and billing on Stripe**. Present only with
   `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`, and every route but the webhook
   and the return page answers 404 unless the `billing` switch is on for the caller.
-  `GET /v1/billing/plans` (Bearer optional) -> `{plans: [{id, amount, currency, interval}]}`
-  (prices read from Stripe, cached an hour). `POST /v1/billing/checkout {plan: "pro"}`
-  -> `{url}` of a Stripe Checkout page (409 `already-subscribed` on a paid plan;
+  `GET /v1/billing/plans` (Bearer optional) -> `{plans: [{id, amount, currency, interval}], trialDays}`
+  (the monthly and, with `STRIPE_PRICE_PRO_YEARLY`, the yearly price, read from Stripe, cached an hour).
+  `POST /v1/billing/checkout {plan: "pro", interval?: "month"|"year", code?}`
+  -> `{url, trialDays, offer, codeStatus}`: a Stripe Checkout page with the trial (`NEKKO_BILLING_TRIAL_DAYS`,
+  none by default) and `allow_promotion_codes`, or the code from a discount link pre-applied as a Stripe
+  Promotion Code (`src/offers.ts`; its `trial_days` metadata lengthens the trial; an unknown, inactive,
+  expired or used-up code never blocks checkout, `codeStatus` says why). `GET /v1/offers/:code`
+  (Bearer optional) -> `{valid, kind, title, detail}` for a code Stripe or a referral says is valid, else 404 (409 `already-subscribed` on a paid plan;
   the first call makes the account's Stripe customer). `POST /v1/billing/portal` ->
   `{url}` of the Customer Portal (409 `no-billing-account` for a plan set by hand).
+  Referrals (same billing gate): `GET /v1/referrals/me` -> `{eligible, code, link, referred,
+  credited, creditedThisYear, capPerYear, creditCents, friendTrialDays}` (`{eligible: false}` on Free;
+  the code is made on first use); `PUT /v1/referrals/attribution {code}` -> `{result}`
+  (`attributed`, `already`, `self`, `unknown`). The webhook's `invoice.paid` (amount above zero) credits
+  the inviter's Stripe customer balance once per referred account, capped per year (`src/referrals.ts`).
+  Referrals are off until `NEKKO_REFERRALS_ENABLED=true`; their terms are `NEKKO_REFERRAL_TRIAL_DAYS`,
+  `NEKKO_REFERRAL_CREDIT_MONTHS` and `NEKKO_REFERRAL_CAP_PER_YEAR`, and the credit is that many months
+  of the monthly price (`STRIPE_PRICE_PRO`) as Stripe has it. No price, code or term is kept in the repo;
+  `scripts/stripe-setup.mjs --offers <private file>` creates the Stripe side.
   `GET /v1/billing/return?result=done|canceled|managed`: the page Stripe sends the
   browser back to. `POST /v1/billing/webhook`: Stripe's signed events (raw body,
   five-minute window); on `checkout.session.completed` and `customer.subscription.*`
   the service asks Stripe for the customer's subscriptions and sets `users.plan`
-  from them (active, trialing or past due keep the plan). Team is "talk to us" until
+  from them (active, trialing or past due keep the plan). Enterprise (plan `team`) is "talk to us" until
   seats exist, so only `STRIPE_PRICE_PRO` is read.
 - `DELETE /v1/account` (Bearer `nk_` token): deletes the account for good
   (decision 0043). Destroys every cloud machine it had on Fly first (502
@@ -164,9 +191,19 @@ For loopback testing, generate design tokens with the website build, then start 
 - `POST /v1/donations`, `DELETE /v1/donations/:id`: opt-in samples sealed to
   the offline research key. Unauthenticated, not request-logged, no sender
   columns; withdrawn with the device's delete token, expired after 180 days.
+- `/v1/runners/*`: **CI runner picker** (decision 0064, `spec/automation/ci-runners.md`), behind the
+  `ci-fleet` feature switch (404 while off for the caller). `PUT /v1/runners/presence` (Bearer `nk_`,
+  Pro or Enterprise, else 402) takes `{runners: [{label, repos: ["owner/name"], free: {macos, linux}}]}`
+  (at most 8 runners, 20 repos each, counts 0 to 16) and answers `{leaseSeconds: 90}`;
+  `DELETE /v1/runners/presence` withdraws on any plan. `POST /v1/runners/pick` takes a GitHub
+  Actions OIDC token (issuer `token.actions.githubusercontent.com`, audience `nekko-cloud`, RS256
+  against GitHub's published keys, cached an hour) and `{label, guest}`, and answers `{runsOn}`:
+  `["self-hosted", label]` (or `label-linux`) for a live runner serving the token's repository
+  with a VM free after holds, else null. A pick holds that VM 3 minutes. Nothing is stored: presence
+  and holds live in this process, so a restart sends jobs hosted until the next beat.
 - `/v1/machines`: **Nekko Cloud machines** (decision 0017, `spec/phone/nekko-cloud-machines.md`):
   a sandboxed machine per user that the phone pairs with like any computer.
-  `GET` lists them; `POST {name?, region?, scope?}` (Pro and Team, at most 3)
+  `GET` lists them; `POST {name?, region?, scope?}` (Pro and Enterprise, at most 3)
   mints a relay room, a pairing key and a one-time pairing code, starts the
   machine on Fly with them in its environment, and answers the pairing link
   once (only the key's hash is stored, so this service can never open the
@@ -311,7 +348,7 @@ Comma-separated, case-insensitive; with either set, only an account whose **prov
 
 `npm run dev:local` honors the same variables.
 
-Setting a plan by hand (Team, or before billing is on): `update users set plan = 'pro' where lower(email) = lower('…');`
+Setting a plan by hand (Enterprise, stored as `team`, or before billing is on): `update users set plan = 'pro' where lower(email) = lower('…');`
 
 ## Nekko Cloud Relay
 
@@ -329,6 +366,21 @@ rm relay-ticket.pem
 ```
 
 Set that public key on the relay as `NEKKO_RELAY_TICKET_KEY`.
+
+**Fleet presence from the relay** (optional, `src/relay-presence.ts`). With
+`NEKKO_RELAY_PRESENCE_URL` (the relay's base URL; `https`, or `http` only for
+`localhost`, `.internal` and `.flycast`, e.g. `http://nekko-relay.internal:8080`)
+and `NEKKO_RELAY_PRESENCE_SECRET` (the same value as the relay's
+`NEKKO_RELAY_PRESENCE_SECRET`) set, the fleet lists (`GET /v1/fleet`,
+`GET /v1/orgs/:id/fleet`) also report a computer online when the relay has its
+device online. The API calls `GET /presence?acct=<hash>&acct=...` with
+`authorization: Bearer <secret>` once per list read for the accounts shown
+(answers are kept 5 s), never per heartbeat. A relay that is down, slow (1.5 s)
+or answers badly changes nothing: the memory lease alone decides. Unset (or
+only one of the two set, which logs a warning) is the behaviour without it.
+```bash
+fly secrets set NEKKO_RELAY_PRESENCE_URL='http://nekko-relay.internal:8080' NEKKO_RELAY_PRESENCE_SECRET="$(openssl rand -base64 32)"
+```
 
 ## Billing: Stripe
 
@@ -349,7 +401,7 @@ fly secrets set STRIPE_SECRET_KEY='sk_…' STRIPE_WEBHOOK_SECRET='whsec_…' STR
 ```
 
 Then sign in to Nekko Cloud in the app with a team email, set billing to **Team**
-under Settings > Sync, and try a checkout with Stripe's test card. Set it to
+under Settings > Nekko Cloud, and try a checkout with Stripe's test card. Set it to
 **On** to launch; **Off** hides it again (subscriptions keep running).
 
 Account deletion deletes the Stripe customer first, which cancels the subscription;
@@ -367,6 +419,27 @@ Point the desktop at it with `NEKKO_CLOUD_URL=http://127.0.0.1:4330`, the
 iPhone (debug builds) with the `-cloudAPI http://…` launch argument, and the
 engine's end-to-end test with
 `NEKKO_CLOUD_ITEST_URL=http://127.0.0.1:4330 cargo test -p nekko-cloud --test live`.
+
+## Hypergate bridge
+
+Serves Hypergate's remote connector on `mcp.hypergate.app` (the Macs' bridge
+sockets, OAuth, `/mcp`, the favicon). See
+[spec/platform/hypergate-bridge.md](../../spec/platform/hypergate-bridge.md).
+Off until `HYPERGATE_OAUTH_SECRET` is set; with it unset nothing answers on that host.
+
+| Variable | Meaning |
+| --- | --- |
+| `HYPERGATE_OAUTH_SECRET` | Signs the sign-in state of the OAuth pages. At least 32 bytes. Philip generates it; agents never handle the value. |
+| `HYPERGATE_MCP_BASE_URL` | Public origin, default `https://mcp.hypergate.app`. An invalid URL fails at boot. |
+| `HYPERGATE_MCP_HOST` | Host header the routes answer on, port included. Default: the host of the base URL. |
+
+Deploy steps (Philip runs them):
+
+1. `fly secrets set HYPERGATE_OAUTH_SECRET=$(openssl rand -base64 32)`
+2. `fly certs add mcp.hypergate.app -a nekko-agent-api`
+3. Philip adds the DNS record that `fly certs show` asks for, at the `hypergate.app` DNS host.
+4. `fly deploy`
+5. Check `https://www.google.com/s2/favicons?domain=mcp.hypergate.app&sz=64` over the following days (Claude's connector icon is Google's indexed favicon for the host).
 
 ## Database: Neon recommended
 
@@ -424,11 +497,103 @@ when dispatched by hand (Actions > Deploy cloud > Run workflow, pick `api` or
 3. Create the Fly apps and set their secrets first (above); the workflow only
    runs `flyctl deploy`.
 
+## Memory
+
+The API runs on one small machine (`fly.toml`: `shared-cpu-1x`, 512 MB, about
+462 MB usable), so two things keep it inside that (issue #3342). It ran on
+256 MB (210 MB usable) until 2026-11-30, when it ran out of room twice in an
+hour and the whole VM stalled (issue #3765); don't go back below 512 MB.
+
+**The heap cap follows the machine.** The Dockerfile starts the API with
+`start.sh`, never `node` directly. At every start it reads `MemTotal` from
+`/proc/meminfo` and caps V8's whole heap at `NODE_HEAP_PERCENT` of it (default
+50): the old space gets that share less the young generation, whose semi-space
+is pinned at 8 MB. Node's own default ignores the machine (259 MB on the
+210 MB machine), so V8 never collected hard enough and the kernel killed or
+stalled the process. Scaling the machine (`fly scale memory 512`) moves the cap
+with no change here. To change the share, set an env var (an `[env]` line in
+`fly.toml` or `fly secrets set NODE_HEAP_PERCENT=60`).
+
+| Machine | `start.sh` flags | V8 heap limit (Node 22) |
+|---|---|---|
+| 256 MB (209 MB usable) | `--max-old-space-size=80 --max-semi-space-size=8` | 104 MB |
+| 512 MB (462 MB usable) | `--max-old-space-size=207 --max-semi-space-size=8` | 231 MB |
+| 1 GB (957 MB usable) | `--max-old-space-size=454 --max-semi-space-size=8` | 478 MB |
+
+**Big requests queue for memory** (`src/memory-gate.ts`). A request whose body
+is over 64 KB, and every sync pull page or single blob it sends back, first
+takes an estimate of its peak memory from a budget: the machine's memory less
+112 MB for the idle process (about 350 MB on the 512 MB machine), so it too
+follows `fly scale memory`. The estimates are measured: a push body peaks at
+about 3 times its size, a page of stored blobs at about 7 times. When the
+budget is spent, requests wait in order (an upload's body stays in the socket
+until its turn); one bigger than the whole budget runs alone. A request that
+waits over 20 s, or finds 64 already waiting, gets 503 `busy` with
+`Retry-After: 5`, which the desktop and iPhone apps retry on their own.
+
+The line is first in, first out, except that a request of at most 2 MB that
+fits in the room left goes ahead of a waiting big one (until that one has
+waited half the limit), so a small page never sits behind a 16 MB one. The
+declared `Content-Length` is only the client's word: a request that declares
+more than its route's body limit is not queued at all (Fastify answers 413
+without reading it), and the weight never exceeds the limit. Sync pushes and
+share uploads take their room after the caller is authenticated and past the
+rate limit, so an anonymous request never holds any. A client that hangs up
+does not give its room back while the handler is still building the answer
+(the work and its memory are still there); the handler stops at its next check
+and the room is released then. A request whose client left while it queued is
+answered 499 (never logged as an error).
+
+**Database connections** (`src/db.ts`): the pool has an `error` listener (Neon
+drops idle connections; an unhandled pool error would end the process), TCP
+keep-alive, a client-side `query_timeout`, and every transaction starts with
+`set local statement_timeout = 30000` (Neon's pooler refuses startup options,
+so it cannot be set per connection). A connection whose rollback failed is
+destroyed, not reused. The service listens as soon as migrations are applied;
+the purge and retry jobs run afterwards in the background.
+
+Every start logs both numbers, for example
+`memory: machine 462 MB, heap limit 231 MB (50%), request budget 350 MB`. If
+the heap limit is over 75% of the machine (the cap was lost, say a Dockerfile
+that runs `node` directly), it also logs a warning and sends the error alert.
+After a deploy or a `fly scale`, check that line in `fly logs`.
+
+**Load probe** (`npm run probe:load`, `src/dev/load-probe.ts`): the real server on
+in-memory Postgres, with concurrent pushes through a small budget, a big pull
+that the client abandons and retries, and a request declaring a huge
+`Content-Length`; it exits 1 when one fails. `node --expose-gc
+dist/dev/load-probe.js --measure` prints peak RSS for one pull page and push
+latency at 50 and 200 objects (PGlite has no network round trip, so latencies
+understate Neon's).
+
+## Liveness
+
+The machine never stops on its own (`fly.toml`: `auto_stop_machines = "off"`,
+`min_machines_running = 1`): the machine sweeps run on timers in this process.
+
+Fly's health check (`GET /healthz` every 30s) only takes a failing machine out
+of routing. It never restarts it, and the restart policy (`on-failure`) fires
+only when the process exits. On 2026-11-30 the process wedged near its heap cap:
+pulls slowed from 2s to 5s, then nothing answered, the check went critical, and
+every request got a 503 from Fly's proxy until the machine was restarted by hand.
+
+So `src/watchdog.ts` runs a worker thread that asks `/healthz` on
+`127.0.0.1` every 15s (10s timeout), starting 60s after boot. After 4 misses in
+a row it writes `watchdog: /healthz failed 4 times in a row; killing the
+process so Fly restarts it` to stderr and kills the process with SIGKILL; the
+restart policy starts it again. A wedge costs about a minute and a half instead
+of an outage. The worker has its own event loop, so a blocked main thread can't
+stop it. `NEKKO_WATCHDOG=0` turns it off. `/healthz` isn't logged, so neither
+probe fills the request log.
+
+To look for a watchdog restart: `fly logs -a nekko-agent-api | grep watchdog`,
+and `fly machine status <id> -d` lists the exit in its events.
+
 ## Cost
 
 Fly has no spending cap or billing alert; usage past the credits is billed to
-the card. So `fly.toml` holds the ceiling instead: one `shared-cpu-1x` 256 MB
-machine, auto-stopped when idle, no autoscaler, no volume, and the shared IPv4
+the card. So `fly.toml` holds the ceiling instead: one `shared-cpu-1x` 512 MB
+machine, never auto-stopped (README "Liveness"), no autoscaler, no volume, and the shared IPv4
 (do not `fly ips allocate-v4`, a dedicated one is $2/month). Always on, that is
-about $2/month plus bandwidth. For a hard $100 stop, put Fly on a card with a
+about $3.20/month plus bandwidth. For a hard $100 stop, put Fly on a card with a
 $100 monthly limit.

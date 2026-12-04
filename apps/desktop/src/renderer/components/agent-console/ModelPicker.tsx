@@ -5,7 +5,7 @@ import { pickerPlacement } from './pickerPlacement.js';
 import { MODEL_LIST_TIMEOUT_MS, filteredModelGroups, isModelPickerEscape, modelRowLabel, nextFavoriteModels, shouldDismissModelPickerPointer, withTimeout } from './modelPickerInteractions.js';
 import type { AutoQuality, FusionStrategy, ModelInfo, ProviderConfig } from '@nekko-agent/shared';
 import {
-  AUTO_MODEL_ID, AUTO_QUALITIES, AUTO_QUALITY_META, blockLabel, claudeCreditsAvailable, claudePlanNote, claudePlanUsageNotice, formatModelPriceLabel,
+  AUTO_MODEL_ID, AUTO_QUALITIES, AUTO_QUALITY_META, blockLabel, claudePlanNote, claudeSpentRunsOnCredits, claudePlanUsageNotice, formatModelPriceLabel,
   isLocalProvider, limitsKeyFor, modelPricing, resolveClaudeAlias, resolveModelAvailability, shortModelName,
 } from '@nekko-agent/shared';
 import { useShallow } from 'zustand/react/shallow';
@@ -87,8 +87,10 @@ export function ModelPicker({
   fusionActive?: boolean;
   onFusion?: () => void;
 }) {
-  // A provider switched off on the Models page is neither listed nor contacted.
-  const providers = useMemo(() => allProviders.filter((p) => p.enabled !== false && (!filterProviders || filterProviders(p))), [allProviders, filterProviders]);
+  // A provider switched off on the Models page is neither listed nor contacted. Agent apps
+  // (OpenCode, Hermes, ...) are not models, so the picker never lists them; a chat already
+  // running on one still names it in the chip.
+  const providers = useMemo(() => allProviders.filter((p) => p.kind !== 'acp-agent' && p.enabled !== false && (!filterProviders || filterProviders(p))), [allProviders, filterProviders]);
   const [menu, setMenu] = useState<{x: number; y: number; pid: string; mid: string} | null>(null);
   // Only what the picker shows: the whole settings object is replaced on every save.
   const settings = useStore(useShallow((s) => s.settings && { favoriteModels: s.settings.favoriteModels, defaultProviderId: s.settings.defaultProviderId, defaultModelId: s.settings.defaultModelId }));
@@ -111,9 +113,11 @@ export function ModelPicker({
   const idOf = (p: ProviderConfig): AccountIdentity => identities[p.id] ?? { name: p.label };
   const families = useMemo(() => accountFamilies(providers), [providers]);
   const familyOfProvider = (p: ProviderConfig) => families.find((f) => f.providers.includes(p));
-  const multiAccount = (p: ProviderConfig) => (familyOfProvider(p)?.providers.length ?? 0) > 1;
+  // Agent apps share a family but are not accounts of one service: no account in the chip, no tabs.
+  const multiAccount = (p: ProviderConfig) => p.kind !== 'acp-agent' && (familyOfProvider(p)?.providers.length ?? 0) > 1;
   /** "Claude · Acme" when the family has several accounts, else the family alone. */
   const accountLabel = (p: ProviderConfig) => {
+    if (p.kind === 'acp-agent') return p.label;
     const f = familyOfProvider(p);
     return f && f.providers.length > 1 ? `${f.name} · ${idOf(p).name}` : (f?.name ?? p.label);
   };
@@ -234,9 +238,11 @@ export function ModelPicker({
       : claudeCodeResolved
         ? claudeCodeResolved
         : currentModel ? modelRowLabel(currentModel, !!currentProvider && isLocalProvider(currentProvider.kind)).name
+        // An agent app's one model is the app: its list may not have landed yet.
+        : currentProvider?.kind === 'acp-agent' && modelId ? currentProvider.label
         : modelId ?? 'No model';
   // The chip shows the model and version only ("Opus 5.5"): the person knows whose model it is. The tooltip keeps the full name.
-  const chipName = currentModel && modelId !== AUTO_MODEL_ID && !claudeCodeResolved ? shortModelName(currentModel.id, currentName) : currentName;
+  const chipName = currentModel && modelId !== AUTO_MODEL_ID && !claudeCodeResolved && currentProvider?.kind !== 'acp-agent' ? shortModelName(currentModel.id, currentName) : currentName;
   // The account rides along in the chip only when it is ambiguous.
   const chipAccount = currentProvider && modelId !== AUTO_MODEL_ID && multiAccount(currentProvider) ? idOf(currentProvider).name : null;
 
@@ -295,7 +301,7 @@ export function ModelPicker({
     const plan = p.kind === 'claude-code' ? idOf(p).plan : undefined;
     const now = Date.now();
     const planUsage = plan ? claudePlanUsageNotice({ modelId: m.id, subscriptionType: plan, limits: limitsOf(p), now }) : null;
-    const onCredits = availability.reason === 'rate-limited' && planUsage?.kind === 'on-credits' && claudeCreditsAvailable(limitsOf(p));
+    const onCredits = availability.reason === 'rate-limited' && claudeSpentRunsOnCredits({ modelId: m.id, subscriptionType: plan, limits: limitsOf(p), now });
     const blocked = availability.status === 'blocked' && !onCredits;
     const why = availability.detail ?? blockLabel(availability);
     // A local model's detail is where it lives (a path-like id splits into a
@@ -434,8 +440,8 @@ export function ModelPicker({
   };
 
   const columns = [
-    { id: 'cloud', label: 'Cloud', providers: visibleProviders.filter((p) => !isLocalProvider(p.kind)) },
-    { id: 'local', label: 'Local', providers: visibleProviders.filter((p) => isLocalProvider(p.kind)) },
+    { id: 'cloud', label: 'Cloud', Icon: CloudIcon, providers: visibleProviders.filter((p) => !isLocalProvider(p.kind)) },
+    { id: 'local', label: 'Local', Icon: LaptopIcon, providers: visibleProviders.filter((p) => isLocalProvider(p.kind)) },
   ].filter((column) => column.providers.length > 0);
 
   const stacked = columns.length === 2 && narrow;
@@ -494,7 +500,8 @@ export function ModelPicker({
             <div className={stacked ? 'min-h-0 flex-1 overflow-y-auto overscroll-contain' : `grid min-h-0 flex-1 ${columns.length === 2 ? 'grid-cols-2' : 'grid-cols-1'}`} data-model-columns={columns.length}>
               {columns.map((column, index) => (
                 <section key={column.id} aria-label={`${column.label} models`} className={stacked ? 'min-w-0' : 'flex min-h-0 min-w-0 flex-col'} style={index > 0 ? (stacked ? { boxShadow: 'inset 0 1px 0 var(--line)', marginTop: 'var(--q-group)', paddingTop: 16 } : { boxShadow: 'inset 1px 0 0 var(--line)' }) : undefined} data-model-column={column.id}>
-                  {columns.length === 2 && <h3 className="quiet-group-label shrink-0 px-4 pb-2">{column.label}</h3>}
+                  {/* The same glyphs as the Cloud and Local source filters, beside each column's header (#2482). */}
+                  {columns.length === 2 && <h3 className="quiet-group-label flex shrink-0 items-center gap-1.5 px-4 pb-2"><column.Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{column.label}</h3>}
                   <div className={stacked ? 'px-1' : 'min-h-0 flex-1 overflow-y-auto overscroll-contain px-1'} data-model-scroll={column.id}>
                     {pinnedGroup('Recent', recentModels, column.providers)}
                     {pinnedGroup('★ Starred', starred, column.providers)}

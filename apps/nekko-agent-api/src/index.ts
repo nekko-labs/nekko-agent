@@ -6,13 +6,20 @@ import { expireDonations } from "./donations.js";
 import { migrate } from "./migrate.js";
 import { FlyDriver } from "./fly.js";
 import { deleteUnusedMachines, sweepMachineHours } from "./machines.js";
-import { resendMailer } from "./confirmations.js";
+import { resendMailer, retryConfirmations } from "./confirmations.js";
 import { purgeFeedbackScreenshots, purgeSignups } from "./retention.js";
 import { purgeLibraryHistory } from "./shares.js";
 import { Stripe } from "./billing.js";
+import { settingsFromEnv } from "./offers.js";
 import { parseSigningKey } from "./relay.js";
-import { buildServer, DEFAULT_ORIGINS } from "./server.js";
+import { buildServer, DEFAULT_ORIGINS, DEFAULT_PUBLIC_URL } from "./server.js";
+import { bridgeFromEnv } from "./hypergate-bridge.js";
+import { RelayPresence } from "./relay-presence.js";
+import { budgetForMachine, MemoryGate, memoryReport } from "./memory-gate.js";
+import { startWatchdog } from "./watchdog.js";
+import { supabaseProviderLookup } from "./auth-providers.js";
 import { supabaseAdminDeleter, supabaseVerifier } from "./supabase.js";
+import { githubAppConfigFromEnv } from "./github-app.js";
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -36,30 +43,45 @@ const failed = (job: string) => (e: unknown) => {
 // Migrations run on every start; they are idempotent and take an advisory lock.
 const applied = await migrate(db);
 if (applied.length) console.log(`migrations applied: ${applied.join(", ")}`);
-await expireDonations(db);
+// Everything after migrate is background work: the service listens first, so a restart is
+// not held up by purge jobs (a restart has a short health-check grace). Their first runs go
+// one after the other at the end of startup, not all at once on the small connection pool.
+const startupJobs: (() => Promise<unknown>)[] = [() => expireDonations(db).catch(failed("expiring donations"))];
 setInterval(() => expireDonations(db).catch(failed("expiring donations")), 24 * 60 * 60 * 1000).unref();
 
 // Library history (#2750): replaced revisions, old share versions and deleted shares go after 30 days.
 const purgeLibrary = () => purgeLibraryHistory(db)
   .then((n) => { if (n.revisions || n.versions || n.shares) console.log(`library history purged: ${n.revisions} revisions, ${n.versions} share versions, ${n.shares} shares`); })
   .catch(failed("purging library history"));
-await purgeLibrary();
+startupJobs.push(purgeLibrary);
 setInterval(purgeLibrary, 6 * 60 * 60 * 1000).unref();
 
 // Signup retention (privacy policy): unconfirmed after 30 days and
 // unsubscribed rows are deleted. A failed run deletes nothing (one
 // transaction) and is retried on the next tick.
 const purge = () => purgeSignups(db)
-  .then((n) => { if (n.unconfirmed || n.unsubscribed) console.log(`signups purged: ${n.unconfirmed} unconfirmed, ${n.unsubscribed} unsubscribed`); })
+  .then((n) => {
+    if (n.unconfirmed || n.undeliverable || n.suppressed || n.unsubscribed) {
+      console.log(`signups purged: ${n.unconfirmed} unconfirmed, ${n.undeliverable} undeliverable, ${n.suppressed} suppressed, ${n.unsubscribed} unsubscribed`);
+    }
+  })
   .catch(failed("purging signups"));
-await purge();
+startupJobs.push(purge);
 setInterval(purge, 6 * 60 * 60 * 1000).unref();
+
+// Confirmation emails that failed, or were never tried, are sent again hourly
+// (a signup purged above after 30 days of failures is not retried).
+const retryConfirmEmails = () => retryConfirmations(db, mailer, process.env.PUBLIC_URL || DEFAULT_PUBLIC_URL)
+  .then((n) => { if (n) console.log(`confirmation emails retried: ${n} sent`); })
+  .catch(failed("retrying confirmation emails"));
+startupJobs.push(retryConfirmEmails);
+setInterval(retryConfirmEmails, 60 * 60 * 1000).unref();
 
 // Send feedback screenshots are deleted 90 days after their note arrived.
 const purgeScreenshots = () => purgeFeedbackScreenshots(db)
   .then((n) => { if (n) console.log(`feedback screenshots purged: ${n}`); })
   .catch(failed("purging feedback screenshots"));
-await purgeScreenshots();
+startupJobs.push(purgeScreenshots);
 setInterval(purgeScreenshots, 6 * 60 * 60 * 1000).unref();
 
 const allowedOrigins = process.env.ALLOWED_ORIGINS
@@ -70,7 +92,7 @@ const allowedOrigins = process.env.ALLOWED_ORIGINS
 const supabaseUrl = process.env.SUPABASE_URL;
 const supabaseAnonKey = process.env.SUPABASE_ANON_KEY;
 const signIn = supabaseUrl && supabaseAnonKey
-  ? { supabaseUrl, supabaseAnonKey, verify: supabaseVerifier({ url: supabaseUrl, anonKey: supabaseAnonKey, jwtSecret: process.env.SUPABASE_JWT_SECRET || undefined }) }
+  ? { supabaseUrl, supabaseAnonKey, verify: supabaseVerifier({ url: supabaseUrl, anonKey: supabaseAnonKey, jwtSecret: process.env.SUPABASE_JWT_SECRET || undefined }), providers: supabaseProviderLookup({ url: supabaseUrl, anonKey: supabaseAnonKey }) }
   : undefined;
 if (!signIn) console.warn("SUPABASE_URL / SUPABASE_ANON_KEY not set: sign-in is off (the /v1/auth routes answer 503).");
 // Nekko Cloud machines run on Fly Machines when the app and token are set.
@@ -92,15 +114,15 @@ const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const deleteAuthUser = supabaseUrl && serviceRoleKey ? supabaseAdminDeleter(supabaseUrl, serviceRoleKey) : undefined;
 if (!deleteAuthUser) console.warn("SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY not set: deleted accounts' Supabase users wait in pending_auth_deletions.");
 const retryAuth = () => retryAuthDeletions(db, deleteAuthUser).catch(failed("Supabase user deletion retry"));
-await retryAuth();
+startupJobs.push(retryAuth);
 setInterval(retryAuth, 60 * 60 * 1000).unref();
 // Organizations are limited to these accounts while they are proven (comma-separated emails); unset allows everyone.
 const orgsAllowedEmails = (process.env.NEKKO_ORGS_ALLOWED_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
-// Plans and billing (issue #2724); Team is "talk to us" until seats exist. Even when configured, nothing shows until a team account switches billing on.
+// Plans and billing (issue #2724); Enterprise (plan `team`) is "talk to us" until seats exist. Even when configured, nothing shows until a team account switches billing on.
 const stripeKey = process.env.STRIPE_SECRET_KEY;
 const stripeWebhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
 const stripe = stripeKey && stripeWebhookSecret
-  ? new Stripe({ secretKey: stripeKey, webhookSecret: stripeWebhookSecret, prices: { pro: process.env.STRIPE_PRICE_PRO || undefined } })
+  ? new Stripe({ secretKey: stripeKey, webhookSecret: stripeWebhookSecret, prices: { pro: process.env.STRIPE_PRICE_PRO || undefined }, yearly: { pro: process.env.STRIPE_PRICE_PRO_YEARLY || undefined }, settings: settingsFromEnv() })
   : undefined;
 if (!stripe) console.warn("STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET not set: billing is off (the /v1/billing routes are absent).");
 // Nekko Cloud Relay (decision 0116): tickets signed with this Ed25519 key; the relay is started with its public half.
@@ -117,8 +139,39 @@ const staffEmails = process.env.NEKKO_STAFF_EMAILS ? process.env.NEKKO_STAFF_EMA
 const accountsAllowedDomains = parseList(process.env.NEKKO_ACCOUNTS_ALLOWED_DOMAINS);
 const accountsAllowedEmails = parseList(process.env.NEKKO_ACCOUNTS_ALLOWED_EMAILS);
 if (!accountsAllowedDomains.length && !accountsAllowedEmails.length) console.warn("NEKKO_ACCOUNTS_ALLOWED_DOMAINS / _EMAILS not set: any account with a proven email may sign in.");
-const app = buildServer({ db, relay, accountsAllowedDomains, accountsAllowedEmails, stripe, staffEmails, privacyReviewers: parseList(process.env.NEKKO_PRIVACY_REVIEWER_SUBJECTS), fleetEnabled: process.env.NEKKO_FLEET_ENABLED === "1", orgsEnabled: process.env.NEKKO_ORGS_ENABLED === "1", orgsAllowedEmails, allowedOrigins, logger: true, signIn, machines, mailer, publicUrl: process.env.PUBLIC_URL || undefined, deleteAuthUser, alert });
-await app.listen({ host: "0.0.0.0", port: Number(process.env.PORT ?? 4320) });
+// Memory (README "Memory"): the heap cap comes from start.sh, the request budget from the machine.
+const memoryGate = new MemoryGate({ budgetBytes: budgetForMachine() });
+const memory = memoryReport(memoryGate.budgetBytes);
+console.log(memory.line);
+if (memory.warning) {
+  console.warn(memory.warning);
+  alert(memory.warning);
+}
+const relayPresence = RelayPresence.fromEnv();
+if (relayPresence) console.log("fleet presence from the relay: on");
+// Hypergate on mcp.hypergate.app (the Macs' bridge sockets, later OAuth and /mcp); off until its OAuth secret is set.
+const hypergateBridge = bridgeFromEnv(process.env);
+if (hypergateBridge) console.log(`hypergate bridge: on (${hypergateBridge.host})`);
+else console.warn("HYPERGATE_OAUTH_SECRET not set: the Hypergate bridge is off (nothing answers on its host).");
+// GitHub App token broker (decision 0140 phase 3): replies post as nekko-agent[bot].
+// Requires NEKKO_GITHUB_APP_CLIENT_ID and NEKKO_GITHUB_APP_PRIVATE_KEY (PEM, \n as literal \n).
+let githubApp: ReturnType<typeof githubAppConfigFromEnv>;
+try {
+  githubApp = githubAppConfigFromEnv(process.env);
+  if (githubApp) console.log("github app broker: on");
+  else console.warn("NEKKO_GITHUB_APP_CLIENT_ID / NEKKO_GITHUB_APP_PRIVATE_KEY not set: GitHub App token broker is off.");
+} catch (err) {
+  console.error("NEKKO_GITHUB_APP_PRIVATE_KEY is set but invalid; the broker is off.", err instanceof Error ? err.message : err);
+  githubApp = undefined;
+}
+const app = buildServer({ db, memoryGate, hypergateBridge, relayPresence, relay, accountsAllowedDomains, accountsAllowedEmails, stripe, staffEmails, privacyReviewers: parseList(process.env.NEKKO_PRIVACY_REVIEWER_SUBJECTS), fleetEnabled: process.env.NEKKO_FLEET_ENABLED === "1", orgsEnabled: process.env.NEKKO_ORGS_ENABLED === "1", orgsAllowedEmails, allowedOrigins, logger: true, signIn, machines, mailer, publicUrl: process.env.PUBLIC_URL || undefined, deleteAuthUser, alert, githubApp });
+const port = Number(process.env.PORT ?? 4320);
+await app.listen({ host: "0.0.0.0", port });
+// A wedged process is killed so Fly restarts it: its health check alone never does (README "Liveness").
+if (startWatchdog(port)) console.log("watchdog: on");
+void (async () => {
+  for (const job of startupJobs) await job();
+})();
 
 for (const signal of ["SIGTERM", "SIGINT"] as const) {
   process.once(signal, async () => {

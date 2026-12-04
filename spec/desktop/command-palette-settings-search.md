@@ -30,12 +30,12 @@ User intent (Philip, 2026-11-09): "I want the ctrl+k to be able to search anythi
 
 ## Acting on a result
 
-- Enter or a click runs a command, opens a Settings group, or opens a chat (switching to the Agents view). A message result opens its chat with Find in chat seeded with the matched word, so it lands on the highlight. An artifact opens the chat that made it.
+- Enter or a click runs a command, opens a Settings group, or shows the selected conversation on the Agents wall in Single agent view. Archived conversations open in the read-only reader. A message result opens its chat with Find in chat seeded with the matched word, so it lands on the highlight. An artifact opens the chat that made it.
 - A setting changes in place and the palette stays open (from 2026-10-28): its switch or dropdown saves at once through the same settings write the Settings page uses; Enter flips a switch or steps to the next choice, Shift+Enter steps back. Covered in place: the app-wide switches and choices listed in `settingsIndex.ts` (Help improve Nekko Agent, sidebar shortcuts, background animation, language, chat pane action, idle completion, tips, delete confirmation, close behavior, mascot, tray farewell, desktop notifications, text size, internet recovery, prompt caching, git checkout and baseline, server controls and the Experimental flags). Per-item controls stay on their page and are reached through the group entry.
 
 ## Privacy and safety
 
-The search runs in the renderer over the settings list and chats already on this machine; nothing is sent anywhere and nothing new is stored. Transcripts are read through the same local `getSession` the chat view uses and kept only in memory while the app runs. A setting change is the same local settings write as on the Settings page, with the same error toast.
+The search runs in the renderer over the settings list and chats already on this machine; nothing is sent anywhere and nothing new is stored. Message text is read through the local text-only `sessions:finderText` channel (messages and file names, no pictures or tool output; see the chat finder spec) and kept only in memory while the app runs. A setting change is the same local settings write as on the Settings page, with the same error toast.
 
 ## Status
 

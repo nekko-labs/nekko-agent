@@ -3,9 +3,10 @@ import { computerIdOf } from '@nekko-agent/shared';
 import { ComputerChip } from './ComputerChip.js';
 import { syncedComputer } from '../syncedComputers.js';
 import { terminalExcerpt } from './terminalExcerpt.js';
+import { startExcerptPoll } from './terminalExcerptPoll.js';
 import { HOME, applyWallDrop, heldSize, sameTarget, wallDropTargetAt, type Rect, type WallDropTarget } from '../wallDrag.js';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import type { PendingInput, SessionSummary, TerminalInfo, WorkspaceFolder } from '@nekko-agent/shared';
 import { BLOCKED_META, LANE_META, sessionLane } from '@nekko-agent/shared';
 import {
@@ -50,9 +51,10 @@ import { ContextAction, ContextMenu } from './ContextMenu.js';
 import { useStore, type Workspace } from '../store.js';
 import { foldWindow, growWindow, mostOverlapping, outerSide, slideWindow, type Box } from '../wallMotion.js';
 import { ChatPane } from './ChatPane.js';
+import { WallZoneNewChat } from './WallZoneNewChat.js';
+import { saveDraft } from '../composerDrafts.js';
 import { FilePane } from './FilePane.js';
 import { ExplorerPane } from './ExplorerPane.js';
-import { WorkingSubagents } from './WorkingSubagents.js';
 import { FocusIcon } from '../gentleface-icons.js';
 import { agentStatusOfLane, type AgentStatus } from './WorkspaceCard.js';
 import { wakeSourcesOf } from '../views/agentPanelView.js';
@@ -82,18 +84,33 @@ export function browserLabel(url: string): string {
   try { const u = new URL(url); return u.host || 'Browser'; } catch { return 'Browser'; }
 }
 
+/** A card shows two lines: the last 8 KB of output holds them. */
+const EXCERPT_BYTES = 8 * 1024;
+
+/**
+ * A card's last lines of a terminal. Reads only the tail of the output
+ * (`EXCERPT_BYTES`, not the whole scrollback), and only while the card is on
+ * screen, the window is shown and the terminal runs: a card scrolled away or
+ * hidden, or a terminal that exited, makes no request at all.
+ */
 export function TerminalExcerpt({ terminalId }: { terminalId: string }) {
   const [text, setText] = useState('Reading terminal output…');
+  const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     let disposed = false;
-    const refresh = () => { void window.nekko.terminalSnapshot(terminalId).then(snap => {
-      if (!disposed) setText(terminalExcerpt(snap?.buffer ?? ''));
-    }).catch(() => { if (!disposed) setText('Terminal output unavailable'); }); };
-    refresh();
-    const timer = setInterval(refresh, 3000);
-    return () => { disposed = true; clearInterval(timer); };
+    return (() => {
+      const stop = startExcerptPoll({
+        element: ref.current,
+        read: () => window.nekko.terminalSnapshot(terminalId, { maxBytes: EXCERPT_BYTES }).then((snap) => {
+          if (!disposed) setText(terminalExcerpt(snap?.buffer ?? ''));
+          return !snap || snap.info.running === false;
+        }, () => { if (!disposed) setText('Terminal output unavailable'); return false; }),
+        onExit: (exited) => window.nekko.onTerminalEvent((e) => { if (e.type === 'exit' && e.terminalId === terminalId) exited(); }),
+      });
+      return () => { disposed = true; stop(); };
+    })();
   }, [terminalId]);
-  return <span className="font-mono whitespace-pre-wrap">{text}</span>;
+  return <span ref={ref} className="font-mono whitespace-pre-wrap">{text}</span>;
 }
 
 /**
@@ -388,7 +405,10 @@ export function CommandWall({
   useLayoutEffect(() => {
     measure();
     const el = wrapRef.current;
-    const ro = el ? new ResizeObserver(() => measure()) : null;
+    // Rendered in the frame the stage changed size, not the next one: while a
+    // panel beside the wall slides, the windows keep up with the stage every
+    // frame instead of trailing it by one (#4004).
+    const ro = el ? new ResizeObserver(() => flushSync(measure)) : null;
     if (el && ro) ro.observe(el);
     // A wall mounted while its window had no size (a hidden web tab, a
     // minimised window) gets a second chance when the window resizes or
@@ -402,6 +422,12 @@ export function CommandWall({
     };
   }, [measure]);
 
+
+  // A layout switch changes the stage's padding (Single agent has no zone
+  // rail): measured before paint, so its first frame is not laid out for the
+  // old stage.
+  const arrangement = wallArrangement(state.layout);
+  useLayoutEffect(() => { measure(); }, [arrangement, measure]);
 
   // The ribbon's jump: scroll the window into view, ring it once, and put the
   // caret in its composer so the answer can be typed straight away.
@@ -615,6 +641,28 @@ export function CommandWall({
     if (kind === 'chat' || kind === 'terminal') onSelect(refId);
   };
 
+  /**
+   * The first keystroke in a zone freed by archiving (#2187): make the chat in
+   * those folders (the saved defaults when there were none), hand it what has
+   * been typed by then as its draft, open it in that zone and put the caret
+   * at the end of its message box, so typing carries on there.
+   */
+  const startInZone = async (zoneId: string, workspaceIds: string[], latest: () => string) => {
+    const refId = await onNewChat(workspaceIds.length ? { kind: 'chat', chatType: 'multimodal', workspaceIds } : undefined);
+    saveDraft(refId, { text: latest(), images: [] });
+    setState((s) => openWallPane({ ...s, activeZone: zoneId }, 'chat', refId));
+    onSelect(refId);
+    for (let i = 0; i < 60; i += 1) {
+      await new Promise((r) => requestAnimationFrame(r));
+      const box = wrapRef.current?.querySelector<HTMLElement>(`[data-wall-pane="${CSS.escape(zoneId)}"] .composer [contenteditable="true"], [data-wall-pane="${CSS.escape(zoneId)}"] .composer textarea`);
+      if (!box) continue;
+      box.focus();
+      const sel = window.getSelection();
+      if (sel && box.isContentEditable) { sel.selectAllChildren(box); sel.collapseToEnd(); }
+      return;
+    }
+  };
+
   // Clicking a zone, or anything in it, makes it the active zone.
   const activate = (paneId: string) => {
     setState((s) => (s.activeZone === paneId ? s : { ...s, activeZone: paneId }));
@@ -683,8 +731,8 @@ export function CommandWall({
 
   // What the windows' handlers need, read when they run: a window that skipped
   // a render (WallLeaf) still acts on the current wall.
-  const live = useRef({ state, aspect, setState, update, onSelect, onOpenChat, onOpenTerminal, focusWindow, addWindow, activate, dropAgent, renameZoneTo });
-  live.current = { state, aspect, setState, update, onSelect, onOpenChat, onOpenTerminal, focusWindow, addWindow, activate, dropAgent, renameZoneTo };
+  const live = useRef({ state, aspect, setState, update, onSelect, onOpenChat, onOpenTerminal, focusWindow, addWindow, activate, dropAgent, renameZoneTo, startInZone });
+  live.current = { state, aspect, setState, update, onSelect, onOpenChat, onOpenTerminal, focusWindow, addWindow, activate, dropAgent, renameZoneTo, startInZone };
   // The Focus heroes seen last keep their composer while parked, so going back
   // to one is a visibility flip; the rest park as transcripts.
   const warm = useRef<readonly string[]>([]);
@@ -750,7 +798,7 @@ export function CommandWall({
   // itself, never for a filter, a layout switch or the first paint.
   const pushStageRef = useRef<HTMLDivElement>(null);
   const leavingRef = useRef<HTMLDivElement>(null);
-  const lastPush = useRef<{ ids: Set<string>; boxes: ReadonlyMap<string, Box>; els: Map<string, HTMLElement>; mode: string } | null>(null);
+  const lastPush = useRef<{ ids: Set<string>; boxes: ReadonlyMap<string, Box>; els: Map<string, HTMLElement>; mode: string; width: number; height: number } | null>(null);
   useLayoutEffect(() => {
     const stage = pushStageRef.current;
     if (!stage) return;
@@ -758,11 +806,16 @@ export function CommandWall({
     const els = new Map<string, HTMLElement>();
     stage.querySelectorAll<HTMLElement>(':scope > [data-wall-pane]').forEach((el) => els.set(el.dataset.wallPane!, el));
     const before = lastPush.current;
-    lastPush.current = size.width > 0 ? { ids, boxes: new Map(shownPanes), els, mode: wallArrangement(state.layout) } : null;
+    lastPush.current = size.width > 0 ? { ids, boxes: new Map(shownPanes), els, mode: wallArrangement(state.layout), width: size.width, height: size.height } : null;
     // Windows that stayed but moved slide on a transform. Not while a window
     // is held (its own transition shows the zones opening), while a divider is
     // dragged (the preview already put them there), or when leaving Focus.
-    if (before && !snapping && !lift && !document.body.classList.contains('wall-resizing') && !document.body.classList.contains('wall-dividing')) {
+    // Nor when the stage itself changed size (a panel opening or closing
+    // beside it, every frame of its transition): the windows already follow
+    // the stage, and a slide started each frame made them lag, overshoot by
+    // the panel's width and slide back (#4004). A slide already running plays on.
+    const resized = !!before && (before.width !== size.width || before.height !== size.height);
+    if (before && !resized && !snapping && !lift && !document.body.classList.contains('wall-resizing') && !document.body.classList.contains('wall-dividing')) {
       for (const id of ids) {
         const was = before.boxes.get(id);
         const box = shownPanes.get(id);
@@ -863,7 +916,6 @@ export function CommandWall({
     // Parked at the hero's size, so at its density too: nothing in the window changes when it comes back.
     const density = densityOf(parked && geometry.hero ? geometry.hero : pane.id);
     const logsOpen = logsPane?.id === pane.id && !logsClosing && !logsOverlay;
-    const subagents = session ? childrenOf.get(session.id) : undefined;
     const snap = snapping && pane.id !== snapHero;
     const entering = enteringPane.current === pane.id;
     const lifted = lift?.paneId === pane.id;
@@ -877,7 +929,7 @@ export function CommandWall({
       entering, leaving,
       pane, title, session, terminal, project?.name, projects.length > 1, status?.label, status?.live, needsYou, agentStatus,
       flashing, selected, n, box?.x, box?.y, box?.width, box?.height, parked, hero, focusedChat, folded, showCompanions,
-      inDeck, fullSurface, density, logsOpen, snap, workspaces, lifted, pickable, wallArrangement(state.layout), state.root, subagents, running, pending,
+      inDeck, fullSurface, density, logsOpen, snap, workspaces, lifted, pickable, wallArrangement(state.layout), state.root,
     ];
     return <WallLeaf key={pane.id} deps={deps} render={() => {
       const companions = pane.kind === 'chat' ? workspaceCompanions(workspaces, pane.refId) : [];
@@ -923,10 +975,14 @@ export function CommandWall({
               onBlur={(e) => live.current.renameZoneTo(pane.id, e.currentTarget.value)} />
             : <span className="wall-zone-name">{pane.zone ?? 'Zone'}</span>}
         </div>}
-        {pane.kind === 'zone' ? <div className="wall-zone-empty" data-zone-empty>
-          <ZoneEmptyIllustration />
-          <p className="wall-zone-empty-title">Empty zone</p>
-          <p>Drag in an agent chat or start a new one below.</p>
+        {pane.kind === 'zone' ? <div className="wall-zone-empty" data-zone-empty data-zone-vacated={pane.vacatedBy ? '' : undefined}>
+          {pane.vacatedBy
+            ? <WallZoneNewChat key={pane.vacatedBy.chatId} workspaceIds={pane.vacatedBy.workspaceIds} onStart={(latest) => live.current.startInZone(pane.id, pane.vacatedBy!.workspaceIds, latest)} />
+            : <>
+              <ZoneEmptyIllustration />
+              <p className="wall-zone-empty-title">Empty zone</p>
+              <p>Drag in an agent chat or start a new one below.</p>
+            </>}
           <div className="wall-zone-create">
             {CREATE_OPTIONS.map(([kind, label, icon, shortcut]) => <button key={kind} type="button" className={`btn btn-ghost wall-zone-option${kind === 'chat' ? ' text-accent' : ''}`} data-zone-create={kind} aria-label={label} title={shortcut ? `${label} (${shortcut.label})` : label}
               onClick={() => { void live.current.addWindow(kind === 'terminal' ? 'terminal' : 'chat', undefined, pane.id, kind === 'image' || kind === 'video' ? kind : undefined); }}><PlusIcon className="wall-zone-plus h-3.5 w-3.5" />{icon}<span className="wall-zone-label">{label}</span>{shortcut && <kbd className="kbd wall-zone-kbd">{shortcut.label}</kbd>}</button>)}
@@ -990,8 +1046,6 @@ export function CommandWall({
               })}
             </div>
           </div>
-          {/* With a plan, the plan sheet carries the sub-agents on their steps. */}
-          {session && !session.agentPlan?.length && <WorkingSubagents children={subagents ?? []} running={running} pending={pending} onOpen={(id) => { const { setState, onSelect } = live.current; setState((s) => openWallPane(s, 'chat', id)); onSelect(id); }} />}
         </PaneFrame></>}
       </div>
       );

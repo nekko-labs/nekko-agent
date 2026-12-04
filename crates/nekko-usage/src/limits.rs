@@ -276,6 +276,13 @@ fn describe_claude_window(kind: &str, model: Option<&str>) -> Map<String, Value>
     let (id, label, scope) = match kind {
         "five_hour" => ("session".to_string(), "Current session".to_string(), "session"),
         "seven_day" => ("weekly".to_string(), "This week".to_string(), "weekly"),
+        // One family's week: the same window `/usage` scopes by model, so it never blocks the others.
+        "seven_day_opus" => return describe_claude_window("seven_day", model.or(Some("Opus"))),
+        "seven_day_sonnet" => return describe_claude_window("seven_day", model.or(Some("Sonnet"))),
+        // A per-model bucket whose model the event does not name: shown, but it covers no model.
+        "seven_day_overage_included" => {
+            ("weekly-overage-included".to_string(), "This week (overage included)".to_string(), "model")
+        }
         other => (other.replace('_', "-"), title_case(other), "weekly"),
     };
     let mut d = Map::new();
@@ -296,56 +303,129 @@ fn describe_claude_window(kind: &str, model: Option<&str>) -> Map<String, Value>
     d
 }
 
+/// Claude Code's `allowed` / `allowed_warning` / `rejected` as a window status.
+fn claude_status(v: Option<&Value>) -> Option<&'static str> {
+    match v.and_then(Value::as_str) {
+        Some("rejected") => Some("rate_limited"),
+        Some("allowed_warning") => Some("warning"),
+        Some("allowed") => Some("allowed"),
+        _ => None,
+    }
+}
+
+/// Epoch seconds, as the plan headers give it, in ms; milliseconds pass through, unknown is 0.
+fn epoch_ms(v: f64) -> f64 {
+    if !v.is_finite() {
+        0.0
+    } else if v < 1e12 {
+        v * 1000.0
+    } else {
+        v
+    }
+}
+
+/// How long a model family Claude Code refused for want of usage credits stays
+/// marked: the user can add credits at any time and nothing reports it, so the
+/// mark lapses and the next message asks again.
+pub const NEEDS_CREDITS_MS: f64 = 30.0 * 60_000.0;
+
+/// The Claude family of a model id: `claude-fable-5-2`,
+/// `anthropic/claude-fable-5-2` and `us.anthropic.claude-fable-5-2` are `fable`.
+fn claude_family(model: &str) -> Option<String> {
+    let id = model.to_lowercase();
+    let rest = &id[id.find("claude-")? + "claude-".len()..];
+    let family: String = rest.chars().take_while(char::is_ascii_alphabetic).collect();
+    (!family.is_empty()).then_some(family)
+}
+
+/// The `needsCredits` marks `prev` carries, without the families `drop` names.
+fn kept_needs_credits(prev: Option<&Value>, drop: impl Fn(&str) -> bool) -> Vec<Value> {
+    prev.and_then(|p| get(p, "needsCredits"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|n| get(n, "modelFamily").and_then(Value::as_str).is_some_and(|f| !drop(f)))
+        .cloned()
+        .collect()
+}
+
 /// Claude plan usage from the user's own Claude Code, out of its documented
 /// stream-json: a `rate_limit_event` (one window, merged into `prev`) or an
 /// assistant message's `usage_report` from `/usage` (every window, replacing
 /// `prev`). Anything else is `None`. Never a credential or a plan endpoint:
 /// only what the unmodified binary printed for this chat.
-pub fn parse_claude_code_usage(event: &Value, prev: Option<&Value>, now: f64) -> Option<Value> {
+///
+/// `model` is the chat's model. A rejection whose `errorCode` is
+/// `credits_required` says that model needs usage credits the account lacks
+/// (Fable on a plan or seat that does not include it): no plan window is
+/// spent, so it marks only that model's family in `needsCredits`. It used to
+/// read as the session window at 100%, which blocked every model.
+pub fn parse_claude_code_usage(event: &Value, prev: Option<&Value>, model: Option<&str>, now: f64) -> Option<Value> {
     if get(event, "type").and_then(Value::as_str) == Some("rate_limit_event") {
         let info = get(event, "rate_limit_info")?;
-        let status = match get(info, "status").and_then(Value::as_str) {
-            Some("rejected") => "rate_limited",
-            Some("allowed_warning") => "warning",
-            Some("allowed") => "allowed",
-            _ => return None,
-        };
-        // shortcut: the docs leave utilization's scale unstated; Claude Code reads it from the unified
-        // headers, which report a fraction (TASKS.md, "the 6200% limits chip"). Above 1 reads as percent;
-        // confirm against a live plan-signed-in run and drop the guess.
-        let mut used = loose_number(get(info, "utilization"));
-        if used.is_finite() && used <= 1.0 {
-            used *= 100.0;
-        }
-        if !used.is_finite() {
-            if status != "rate_limited" {
-                return None;
+        if get(info, "errorCode").and_then(Value::as_str) == Some("credits_required") {
+            let family = model.and_then(claude_family)?;
+            let mut out = prev.cloned().unwrap_or_else(|| snapshot(Vec::new(), Map::new(), now, CLAUDE_CODE_STALE_MS));
+            let mut marks = kept_needs_credits(prev, |f| f == family);
+            marks.push(json!({ "modelFamily": family, "at": num(now) }));
+            let o = out.as_object_mut()?;
+            o.insert("needsCredits".into(), Value::Array(marks));
+            if get(info, "overageDisabledReason").and_then(Value::as_str) == Some("out_of_credits") {
+                o.insert("creditsState".into(), json!("balance"));
+                o.insert("creditsBalance".into(), num(0.0));
             }
-            used = 100.0;
+            o.insert("updatedAt".into(), num(now));
+            return Some(out);
         }
-        let resets = loose_number(get(info, "resetsAt"));
-        // Seconds, as the unified headers give it; milliseconds pass through.
-        let reset_at = if !resets.is_finite() {
-            0.0
-        } else if resets < 1e12 {
-            resets * 1000.0
-        } else {
-            resets
-        };
-        // `rateLimitType` is not in the docs yet; without it the event is the session window.
+        let status = claude_status(get(info, "status"))?;
+        // The window this response was limited by; without `rateLimitType` it is the session.
         let kind = get(info, "rateLimitType").and_then(Value::as_str).unwrap_or("five_hour");
-        let w = window(describe_claude_window(kind, None), clamp_percent(used), reset_at, status);
+        let mut fresh = Vec::new();
+        // Every window the plan headers carried, each with its own use. Claude Code's schema: utilization
+        // is a fraction that can pass 1, resetsAt epoch seconds. Current builds put use only here.
+        if let Some(Value::Object(ws)) = get(info, "unifiedWindows") {
+            for (k, w) in ws {
+                let used = loose_number(get(w, "utilization")) * 100.0;
+                if !used.is_finite() {
+                    continue;
+                }
+                let own = claude_status(get(w, "status")).unwrap_or(if k == kind { status } else { "allowed" });
+                let reset_at = epoch_ms(loose_number(get(w, "resetsAt")));
+                fresh.push(window(describe_claude_window(k, None), clamp_percent(used), reset_at, own));
+            }
+        }
+        let desc = describe_claude_window(kind, None);
+        if !fresh.iter().any(|w| get(w, "id") == desc.get("id")) {
+            let mut used = loose_number(get(info, "utilization")) * 100.0;
+            if !used.is_finite() && status == "rate_limited" {
+                used = 100.0;
+            }
+            if used.is_finite() {
+                let reset_at = epoch_ms(loose_number(get(info, "resetsAt")));
+                fresh.push(window(desc, clamp_percent(used), reset_at, status));
+            }
+        }
+        if fresh.is_empty() {
+            return None;
+        }
         let mut windows: Vec<Value> = prev
             .and_then(|p| get(p, "windows"))
             .and_then(Value::as_array)
-            .map(|ws| ws.iter().filter(|o| get(o, "id") != get(&w, "id")).cloned().collect())
+            .map(|ws| ws.iter().filter(|o| !fresh.iter().any(|w| get(o, "id") == get(w, "id"))).cloned().collect())
             .unwrap_or_default();
-        windows.push(w);
+        windows.extend(fresh);
         let mut extra = Map::new();
         let credits = prev.and_then(|p| get(p, "creditsState")).cloned().unwrap_or(json!("unknown"));
         extra.insert("creditsState".into(), credits);
         if let Some(b) = prev.and_then(|p| get(p, "creditsBalance")) {
             extra.insert("creditsBalance".into(), b.clone());
+        }
+        // A model that answered, or a reply paid from credits, lifts the mark.
+        let overage = get(info, "isUsingOverage") == Some(&Value::Bool(true));
+        let ran = (status != "rate_limited").then(|| model.and_then(claude_family)).flatten();
+        let marks = kept_needs_credits(prev, |f| overage || ran.as_deref() == Some(f));
+        if !marks.is_empty() {
+            extra.insert("needsCredits".into(), Value::Array(marks));
         }
         return Some(snapshot(windows, extra, now, CLAUDE_CODE_STALE_MS));
     }
@@ -381,6 +461,12 @@ pub fn parse_claude_code_usage(event: &Value, prev: Option<&Value>, now: f64) ->
         }
         None => "unknown",
     };
+    // `/usage` showing credits to spend lifts every mark; otherwise they stand.
+    let funded = state == "balance" && extra.get("creditsBalance").and_then(Value::as_f64).is_some_and(|b| b > 0.0);
+    let marks = kept_needs_credits(prev, |_| funded);
+    if !marks.is_empty() {
+        extra.insert("needsCredits".into(), Value::Array(marks));
+    }
     extra.insert("creditsState".into(), json!(state));
     Some(snapshot(windows, extra, now, CLAUDE_CODE_STALE_MS))
 }
@@ -389,12 +475,23 @@ pub fn parse_claude_code_usage(event: &Value, prev: Option<&Value>, now: f64) ->
 /// called spent stays spent after its reset unless something says otherwise,
 /// and a spent window keeps the chat that would report the reset from starting.
 /// A window whose reset time has passed reads as fresh: nothing used, allowed,
-/// next reset unknown.
+/// next reset unknown. A `needsCredits` mark older than `NEEDS_CREDITS_MS` lapses.
 pub fn roll_over_reset_windows(limits: &Value, now: f64) -> Value {
     let mut out = limits.clone();
+    if let Some(o) = out.as_object_mut()
+        && let Some(Value::Array(marks)) = o.get_mut("needsCredits")
+    {
+        marks.retain(|n| now - loose_number(get(n, "at")) < NEEDS_CREDITS_MS);
+        if marks.is_empty() {
+            o.remove("needsCredits");
+        }
+    }
     for w in out.get_mut("windows").and_then(Value::as_array_mut).into_iter().flatten() {
         let reset_at = loose_number(get(w, "resetAt"));
-        if reset_at > 0.0 && reset_at <= now && let Some(o) = w.as_object_mut() {
+        if reset_at > 0.0
+            && reset_at <= now
+            && let Some(o) = w.as_object_mut()
+        {
             o.insert("usedPercent".into(), num(0.0));
             o.insert("resetAt".into(), num(0.0));
             o.insert("status".into(), json!("allowed"));
@@ -526,7 +623,7 @@ mod tests {
             ],
             "extra_usage": { "is_enabled": true, "monthly_limit": 50, "used_credits": 12, "utilization": 0.24 }
         } } });
-        let got = parse_claude_code_usage(&event, None, 1000.0).unwrap();
+        let got = parse_claude_code_usage(&event, None, None, 1000.0).unwrap();
         let windows = got["windows"].as_array().unwrap();
         assert_eq!(windows.len(), 2, "the inactive limit is left out");
         assert_eq!(windows[0]["id"], "session");
@@ -549,11 +646,11 @@ mod tests {
             { "kind": "five_hour", "percent": 10, "resets_at": "2026-10-23T15:00:00Z", "severity": "normal", "is_active": true },
             { "kind": "seven_day", "percent": 30, "resets_at": "2026-10-27T00:00:00Z", "severity": "normal", "is_active": true }
         ], "extra_usage": { "is_enabled": false } } } });
-        let prev = parse_claude_code_usage(&report, None, 1000.0).unwrap();
+        let prev = parse_claude_code_usage(&report, None, None, 1000.0).unwrap();
         let event = json!({ "type": "rate_limit_event", "rate_limit_info": {
             "status": "allowed_warning", "resetsAt": 1_761_231_600, "utilization": 0.62
         } });
-        let got = parse_claude_code_usage(&event, Some(&prev), 2000.0).unwrap();
+        let got = parse_claude_code_usage(&event, Some(&prev), None, 2000.0).unwrap();
         let windows = got["windows"].as_array().unwrap();
         assert_eq!(windows.len(), 2, "the session window is replaced, the week kept");
         assert_eq!(windows[0]["id"], "weekly");
@@ -564,16 +661,119 @@ mod tests {
         assert_eq!(got["creditsState"], "disabled", "credits carry over from the report");
 
         let rejected = json!({ "type": "rate_limit_event", "rate_limit_info": {
-            "status": "rejected", "rateLimitType": "seven_day", "errorCode": "credits_required"
+            "status": "rejected", "rateLimitType": "seven_day"
         } });
-        let got = parse_claude_code_usage(&rejected, None, 3000.0).unwrap();
+        let got = parse_claude_code_usage(&rejected, None, None, 3000.0).unwrap();
         assert_eq!(got["windows"][0]["id"], "weekly");
         assert_eq!(got["windows"][0]["usedPercent"], num(100.0));
         assert_eq!(got["windows"][0]["status"], "rate_limited");
 
         let quiet = json!({ "type": "rate_limit_event", "rate_limit_info": { "status": "allowed" } });
-        assert_eq!(parse_claude_code_usage(&quiet, None, 0.0), None, "nothing to show without a number");
-        assert_eq!(parse_claude_code_usage(&json!({ "type": "assistant" }), None, 0.0), None);
+        assert_eq!(parse_claude_code_usage(&quiet, None, None, 0.0), None, "nothing to show without a number");
+        assert_eq!(parse_claude_code_usage(&json!({ "type": "assistant" }), None, None, 0.0), None);
+    }
+
+    #[test]
+    fn claude_code_unified_windows_refresh_every_window() {
+        // A stale rejection: the week was called spent.
+        let spent = json!({ "type": "rate_limit_event", "rate_limit_info": { "status": "rejected", "rateLimitType": "seven_day" } });
+        let prev = parse_claude_code_usage(&spent, None, None, 0.0).unwrap();
+        // What Claude Code 2.x printed on 2026-11-26: no top-level utilization, every window under `unifiedWindows`.
+        let live = json!({ "type": "rate_limit_event", "rate_limit_info": {
+            "status": "allowed", "resetsAt": 1_795_710_000, "rateLimitType": "five_hour",
+            "overageStatus": "rejected", "overageDisabledReason": "out_of_credits", "isUsingOverage": false,
+            "unifiedWindows": {
+                "five_hour": { "utilization": 0.05, "resetsAt": 1_795_710_000, "status": "allowed" },
+                "seven_day": { "utilization": 0, "resetsAt": 1_796_248_800, "status": "allowed" }
+            }
+        } });
+        let got =
+            parse_claude_code_usage(&live, Some(&prev), None, 1000.0).expect("an allowed event with windows counts");
+        let windows = got["windows"].as_array().unwrap();
+        assert_eq!(windows.len(), 2);
+        let week = windows.iter().find(|w| w["id"] == "weekly").unwrap();
+        assert_eq!(week["status"], "allowed", "the stale rejection is cleared");
+        assert_eq!(week["usedPercent"], num(0.0));
+        let session = windows.iter().find(|w| w["id"] == "session").unwrap();
+        assert_eq!(session["usedPercent"], num(5.0));
+        assert_eq!(session["resetAt"], num(1_795_710_000_000.0));
+
+        // Past the cap is still a fraction: 1.2 is 120%, clamped, not 1.2%.
+        let past =
+            json!({ "type": "rate_limit_event", "rate_limit_info": { "status": "rejected", "utilization": 1.2 } });
+        assert_eq!(parse_claude_code_usage(&past, None, None, 0.0).unwrap()["windows"][0]["usedPercent"], num(100.0));
+    }
+
+    #[test]
+    fn claude_code_model_weekly_limit_scopes_to_that_model() {
+        let opus = json!({ "type": "rate_limit_event", "rate_limit_info": { "status": "rejected", "rateLimitType": "seven_day_opus" } });
+        let got = parse_claude_code_usage(&opus, None, None, 0.0).unwrap();
+        let w = &got["windows"][0];
+        assert_eq!(w["id"], "weekly-opus", "the same window `/usage` reports for Opus");
+        assert_eq!(w["scope"], "model", "spending Opus's week does not block Sonnet");
+        assert_eq!(w["modelFamily"], "opus");
+        let sonnet = json!({ "type": "rate_limit_event", "rate_limit_info": { "status": "rejected", "rateLimitType": "seven_day_sonnet" } });
+        assert_eq!(parse_claude_code_usage(&sonnet, None, None, 0.0).unwrap()["windows"][0]["modelFamily"], "sonnet");
+        let bucket = json!({ "type": "rate_limit_event", "rate_limit_info": { "status": "rejected", "rateLimitType": "seven_day_overage_included" } });
+        let w = parse_claude_code_usage(&bucket, None, None, 0.0).unwrap()["windows"][0].clone();
+        assert_eq!(w["scope"], "model", "a per-model bucket of an unnamed model blocks nothing account-wide");
+        assert_eq!(w.get("modelFamily"), None);
+    }
+
+    /// What Claude Code 2.1.332 printed on 2026-12-02 for a Fable message on a
+    /// Team seat without Fable and no usage credits left.
+    fn fable_credits_required() -> Value {
+        json!({ "type": "rate_limit_event", "rate_limit_info": {
+            "status": "rejected", "overageDisabledReason": "out_of_credits", "isUsingOverage": false,
+            "errorCode": "credits_required", "canUserPurchaseCredits": false, "hasChargeableSavedPaymentMethod": true
+        } })
+    }
+
+    #[test]
+    fn claude_code_credits_required_marks_only_that_family() {
+        let report = json!({ "usage_report": { "rate_limits": { "limits": [
+            { "kind": "five_hour", "percent": 40, "resets_at": "2026-12-02T15:00:00Z", "severity": "normal", "is_active": true },
+            { "kind": "seven_day", "percent": 79, "resets_at": "2026-12-05T00:00:00Z", "severity": "normal", "is_active": true }
+        ] } } });
+        let prev = parse_claude_code_usage(&report, None, None, 1000.0).unwrap();
+        let got =
+            parse_claude_code_usage(&fable_credits_required(), Some(&prev), Some("claude-fable-5-2"), 2000.0).unwrap();
+        assert_eq!(got["windows"], prev["windows"], "no plan window is spent: the session stays at 40%");
+        assert_eq!(got["needsCredits"], json!([{ "modelFamily": "fable", "at": num(2000.0) }]));
+        assert_eq!(got["creditsState"], "balance");
+        assert_eq!(got["creditsBalance"], num(0.0));
+
+        // Without the chat's model there is nothing to mark, and still no window.
+        assert_eq!(parse_claude_code_usage(&fable_credits_required(), Some(&prev), None, 2000.0), None);
+        // A routed or Bedrock id names the same family.
+        let routed =
+            parse_claude_code_usage(&fable_credits_required(), None, Some("us.anthropic.claude-fable-5-2"), 0.0)
+                .unwrap();
+        assert_eq!(routed["needsCredits"][0]["modelFamily"], "fable");
+        assert_eq!(routed["windows"], json!([]));
+    }
+
+    #[test]
+    fn claude_code_credits_mark_lifts() {
+        let marked =
+            parse_claude_code_usage(&fable_credits_required(), None, Some("claude-fable-5-2"), 1000.0).unwrap();
+        let allowed = json!({ "type": "rate_limit_event", "rate_limit_info": {
+            "status": "allowed", "unifiedWindows": { "five_hour": { "utilization": 0.4, "resetsAt": 1_795_710_000 } }
+        } });
+        // Another family answering says nothing about Fable's credits.
+        let opus = parse_claude_code_usage(&allowed, Some(&marked), Some("claude-opus-5-5"), 2000.0).unwrap();
+        assert_eq!(opus["needsCredits"][0]["modelFamily"], "fable");
+        // Fable answering does.
+        let fable = parse_claude_code_usage(&allowed, Some(&opus), Some("claude-fable-5-2"), 3000.0).unwrap();
+        assert_eq!(fable.get("needsCredits"), None);
+        // `/usage` with credits to spend lifts it too.
+        let funded = json!({ "usage_report": { "rate_limits": { "limits": [],
+            "extra_usage": { "is_enabled": true, "monthly_limit": 50, "used_credits": 10 } } } });
+        assert_eq!(parse_claude_code_usage(&funded, Some(&opus), None, 3000.0).unwrap().get("needsCredits"), None);
+        // And it lapses on its own, since adding credits reports nothing.
+        let held = roll_over_reset_windows(&marked, 1000.0 + NEEDS_CREDITS_MS - 1.0);
+        assert_eq!(held["needsCredits"][0]["modelFamily"], "fable");
+        assert_eq!(roll_over_reset_windows(&marked, 1000.0 + NEEDS_CREDITS_MS).get("needsCredits"), None);
     }
 
     #[test]
@@ -581,14 +781,24 @@ mod tests {
         let spent = json!({ "type": "rate_limit_event", "rate_limit_info": {
             "status": "rejected", "resetsAt": 2_000_000_000_000.0, "utilization": 1.0
         } });
-        let got = parse_claude_code_usage(&spent, None, 1000.0).unwrap();
+        let got = parse_claude_code_usage(&spent, None, None, 1000.0).unwrap();
         let before = roll_over_reset_windows(&got, 1_999_999_999_999.0);
         assert_eq!(before["windows"][0]["status"], "rate_limited", "still spent before the reset");
         let after = roll_over_reset_windows(&got, 2_000_000_000_000.0);
         assert_eq!(after["windows"][0]["status"], "allowed");
         assert_eq!(after["windows"][0]["usedPercent"], num(0.0));
         assert_eq!(after["windows"][0]["resetAt"], num(0.0), "the next reset is unknown");
-        let unknown = parse_claude_code_usage(&json!({ "type": "rate_limit_event", "rate_limit_info": { "status": "rejected" } }), None, 0.0).unwrap();
-        assert_eq!(roll_over_reset_windows(&unknown, 1e15)["windows"][0]["status"], "rate_limited", "no reset time, no guess");
+        let unknown = parse_claude_code_usage(
+            &json!({ "type": "rate_limit_event", "rate_limit_info": { "status": "rejected" } }),
+            None,
+            None,
+            0.0,
+        )
+        .unwrap();
+        assert_eq!(
+            roll_over_reset_windows(&unknown, 1e15)["windows"][0]["status"],
+            "rate_limited",
+            "no reset time, no guess"
+        );
     }
 }

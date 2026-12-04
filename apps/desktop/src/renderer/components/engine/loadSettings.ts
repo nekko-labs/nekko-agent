@@ -8,6 +8,7 @@ import type {
   Recommendation,
   SplitPreset,
 } from '@nekko-agent/shared';
+import { engineKvDefault } from '@nekko-agent/shared';
 
 /**
  * The load drawer's state is one `LoadParams`, the shape the engine launches
@@ -20,9 +21,9 @@ export type RunOn = 'gpu' | 'hybrid' | 'cpu';
 
 export const SESSION_STOPS = [1, 2, 3, 4, 6, 8];
 export const PRECISIONS: Array<{ dtype: KvCacheDtype; label: string }> = [
-  { dtype: 'f16', label: 'Most reliable' },
-  { dtype: 'q8_0', label: 'Balanced' },
-  { dtype: 'q4_0', label: 'Fastest' },
+  { dtype: 'f16', label: 'Full' },
+  { dtype: 'q8_0', label: 'Standard' },
+  { dtype: 'q4_0', label: 'Compact' },
 ];
 export const KEEP_LABELS = ['Load when needed', 'Keep loaded', 'Pin in memory'];
 const CONTEXT_STOPS = [4096, 8192, 16384, 32768, 65536, 131072, 262144];
@@ -32,11 +33,12 @@ export const isMoe = (m: Pick<LocalModel, 'weightLayout'>) => (m.weightLayout?.e
 export const hasTables = (m: Pick<LocalModel, 'weightLayout'>) => (m.weightLayout?.tableShare ?? 0) > 0;
 
 /** Context stops this model can be asked for, its own maximum last. */
-export function contextStops(maxContext?: number): number[] {
+export function contextStops(maxContext?: number, recommended?: number): number[] {
   const max = maxContext ?? 131072;
   const stops = CONTEXT_STOPS.filter((s) => s <= max);
   if (stops.at(-1) !== max) stops.push(max);
-  return stops;
+  if (recommended !== undefined && recommended > 0 && recommended < max && !stops.includes(recommended)) stops.push(recommended);
+  return stops.sort((a, b) => a - b);
 }
 
 export function sessionsOf(p: LoadParams): number {
@@ -68,18 +70,18 @@ export function keepParams(level: number): Partial<LoadParams> {
 }
 
 export function precisionOf(p: LoadParams): number {
-  return Math.max(0, PRECISIONS.findIndex((x) => x.dtype === (p.kvCacheDtype ?? 'f16')));
+  return Math.max(0, PRECISIONS.findIndex((x) => x.dtype === (p.kvCacheDtype ?? engineKvDefault())));
 }
 
 /** The planner's question for these parameters. */
-export function toPlacementRequest(p: LoadParams, model: Pick<LocalModel, 'layers' | 'weightLayout'>): PlacementRequest {
+export function toPlacementRequest(p: LoadParams, model: Pick<LocalModel, 'layers'>): PlacementRequest {
   const layers = model.layers ?? 1;
   const runOn = runOnOf(p, model.layers);
   return {
     runOn,
     contextTokens: contextPerSession(p),
     sessions: sessionsOf(p),
-    kvCacheDtype: p.kvCacheDtype ?? 'f16',
+    kvCacheDtype: p.kvCacheDtype ?? engineKvDefault(),
     gpuLayers: runOn === 'cpu' ? 0 : (p.gpuLayers ?? layers),
     cpuMoeLayers: p.cpuMoeLayers ?? 0,
     cpuFfnLayers: p.cpuFfnLayers ?? 0,
@@ -136,6 +138,7 @@ export function differsFromSaved(params: LoadParams, saved: LoadParams): boolean
 /** The settings a reload restarts the model for: `same_params` in `crates/nekko-engine/src/server.rs`. */
 const RELOAD_KEYS = [
   'contextTokens',
+  'airllmCompression',
   'gpuLayers',
   'kvCacheDtype',
   'parallelSlots',
@@ -176,7 +179,7 @@ export function matchesRecommendation(p: LoadParams, rec: Recommendation['reques
     runOn: runOnOf(p, layers) === rec.runOn,
     context: contextPerSession(p) === rec.contextTokens,
     sessions: sessionsOf(p) === rec.sessions,
-    precision: (p.kvCacheDtype ?? 'f16') === rec.kvCacheDtype,
+    precision: (p.kvCacheDtype ?? engineKvDefault()) === rec.kvCacheDtype,
   };
 }
 

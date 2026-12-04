@@ -228,6 +228,75 @@ async fn admission_switches_provider_effort_without_sending_the_inherited_unsupp
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn chatgpt_subscription_sends_the_closed_edit_file_schema() {
+    let rig = turn_rig(
+        "chatgpt-edit-schema",
+        json!({
+            "id":"s_edit_schema", "title":"Named", "titleAuto":false, "workspaceId":"w1",
+            "messages":[], "createdAt":1, "updatedAt":1
+        }),
+    );
+    let (sent, mut received) = tokio::sync::mpsc::unbounded_channel();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let app = axum::Router::new().route(
+        "/codex/responses",
+        axum::routing::post(move |axum::Json(request): axum::Json<Value>| async move {
+            sent.send(request).unwrap();
+            (
+                [("content-type", "text/event-stream")],
+                format!(
+                    "data: {}\n\ndata: {}\n\n",
+                    json!({"type":"response.output_text.delta", "delta":"hello"}),
+                    json!({"type":"response.completed", "response":{"usage":{"input_tokens":1,"output_tokens":1}}})
+                ),
+            )
+        }),
+    );
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    write_settings(
+        &rig,
+        json!({"providers":[{
+            "id":"loopback", "kind":"chatgpt", "enabled":true, "apiKey":"test", "accountId":"test",
+            "baseUrl":format!("http://127.0.0.1:{port}")
+        }]}),
+    )
+    .await;
+    let opts = json!({"sessionId":"s_edit_schema","providerId":"loopback","modelId":"synthetic","text":"go"});
+    let (status, body) = post(rig.d.port, "chat:send", json!([opts]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let request = received.try_recv().expect("the daemon POSTed to the Codex Responses route");
+    let tools = request["tools"].as_array().expect("top-level Responses tools");
+    let mut edits = tools.iter().filter(|t| t["name"] == "edit_file");
+    let edit = edits.next().expect("edit_file is offered to ChatGPT");
+    assert!(edits.next().is_none(), "one edit_file tool");
+    let builtin = nekko_tools::builtin_tools().into_iter().find(|t| t.name == "edit_file").unwrap();
+    assert_eq!(edit["type"], "function");
+    assert_eq!(edit["description"], builtin.description);
+    assert_eq!(edit["parameters"], builtin.parameters, "the catalog and ported tool must agree on the wire");
+    assert_eq!(
+        edit["parameters"],
+        json!({
+            "type": "object",
+            "properties": {
+                "path": {"type":"string"},
+                "edits": {
+                    "type":"array", "minItems":1, "maxItems":100,
+                    "description":"Ordered literal replacements; all must succeed before the file is written.",
+                    "items": {
+                        "type":"object",
+                        "properties":{"old_string":{"type":"string","minLength":1},"new_string":{"type":"string"}},
+                        "required":["old_string","new_string"], "additionalProperties":false
+                    }
+                }
+            },
+            "required":["path","edits"], "additionalProperties":false
+        })
+    );
+    server.abort();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn admission_resolves_inherited_and_saved_effort_from_the_picker_catalog() {
     use std::sync::{
         Arc, Mutex,
@@ -801,6 +870,63 @@ async fn a_daemon_turn_parks_approvals_and_answers_them_itself() {
     // The host's own approval channel is gone with the host.
     let (status, _) = post(rig.d.port, "turn:approval", json!(["turn_a", {}, "x", "medium"]), Some(TOKEN)).await;
     assert_ne!(status, 200);
+}
+
+/// A native chat's folder prompt follows its live mode: in No restrictions a
+/// read outside the chat's folders runs without asking, and a chat switched to
+/// Guardrails mid-turn asks for the same path at its next call.
+#[tokio::test(flavor = "multi_thread")]
+async fn native_outside_folder_prompts_follow_the_live_mode() {
+    let session = json!({
+        "id": "s_turn_y", "title": "Named", "mode": "yolo", "workspaceId": "w1", "messages": [], "createdAt": 1, "updatedAt": 1
+    });
+    let rig = turn_rig("outside-mode", session);
+    // Outside the chat's folder and the app's data folder.
+    let outside = std::env::temp_dir().join(format!("nekkod-outside-mode-{}", std::process::id()));
+    std::fs::create_dir_all(&outside).unwrap();
+    let file = outside.join("x.txt");
+    std::fs::write(&file, "outside text").unwrap();
+    let model = scripted_model(vec![
+        call_tool("c_read_yolo", "read_file", json!({ "path": file })),
+        call_tool(
+            "c_pause",
+            "ask_user",
+            json!({ "questions": [{ "header": "Mode", "question": "Switch the mode?", "options": ["Yes", "No"] }] }),
+        ),
+        call_tool("c_read_guard", "read_file", json!({ "path": file })),
+        say_text("done"),
+    ])
+    .await;
+    let spec = turn_spec(&rig, &model, "turn_y", "s_turn_y", json!({}));
+    let (status, _) = post(rig.d.port, "chat:turn", json!([spec]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    wait_pending(rig.d.port, "s_turn_y", "question", "c_pause").await;
+    let (status, body) =
+        post(rig.d.port, "session:setOptions", json!(["s_turn_y", { "mode": "guardrails" }]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let answers = json!([{ "questionId": "q1", "labels": ["Yes"] }]);
+    post(rig.d.port, "chat:answer", json!(["s_turn_y", "c_pause", answers]), Some(TOKEN)).await;
+
+    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+    let (_, pend) = post(rig.d.port, "chat:pending", json!([]), Some(TOKEN)).await;
+    eprintln!("DBG pending={pend}");
+    eprintln!("DBG mode={}", saved_session(&rig, "s_turn_y")["mode"]);
+    eprintln!("DBG msgs={}", saved_session(&rig, "s_turn_y")["messages"]);
+    for e in rig.events.lock().unwrap().iter() {
+        eprintln!("DBG ev={}", e.to_string().chars().take(300).collect::<String>());
+    }
+    let approval = wait_pending(rig.d.port, "s_turn_y", "approval", "c_read_guard").await;
+    assert_eq!(approval["call"]["name"], "read_file");
+    let (status, body) =
+        post(rig.d.port, "tool:approve", json!(["s_turn_y", "c_read_guard", false]), Some(TOKEN)).await;
+    assert_eq!((status, body), (200, Value::Null), "answered by the daemon");
+
+    let (events, end) = turn_record(&rig, "turn_y", "s_turn_y").await;
+    assert_eq!(end["stop"], "complete", "{end}");
+    let approvals: Vec<&Value> = events.iter().filter(|e| e["type"] == "tool_approval_required").collect();
+    assert_eq!(approvals.len(), 1, "only the call after the switch asks: {approvals:?}");
+    assert_eq!(approvals[0]["call"]["id"], "c_read_guard");
+    let _ = std::fs::remove_dir_all(&outside);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1600,6 +1726,127 @@ async fn a_chat_from_another_computer_takes_no_turn_here() {
     assert!(saved_session(&rig, "s_elsewhere")["messages"].as_array().unwrap().is_empty());
 }
 
+/// #2259: a chat imported from another provider is read-only history. A send is refused before
+/// anything is admitted, so the old transcript never reaches a model and nothing is appended.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_imported_chat_takes_no_turn() {
+    let history = json!([
+        { "id": "m1", "role": "user", "content": "old question", "createdAt": 1 },
+        { "id": "m2", "role": "assistant", "content": "old answer", "createdAt": 2 }
+    ]);
+    let session = json!({
+        "id": "s_imported", "title": "From Grok", "workspaceId": "w1", "messages": history,
+        "createdAt": 1, "updatedAt": 2,
+        "imported": { "provider": "grok", "externalId": "c1", "format": "grok-export-2026-11", "batchId": "b1", "importedAt": 3 }
+    });
+    let rig = turn_rig("imported", session);
+    let model = scripted_model(vec![say_text("never")]).await;
+    let provider = json!({
+        "id": "p1", "kind": "openai-compat", "label": "Scripted", "enabled": true,
+        "baseUrl": format!("http://127.0.0.1:{}/v1", model.port),
+    });
+    let settings = json!({
+        "providers": [provider],
+        "workspaces": [{ "id": "w1", "name": "project", "path": rig.workspace.to_string_lossy() }],
+        "defaultChatMode": "yolo",
+    });
+    write_settings(&rig, settings).await;
+    let opts = json!({ "sessionId": "s_imported", "providerId": "p1", "modelId": "synthetic", "text": "hello" });
+
+    let (status, refused) = post(rig.d.port, "chat:send", json!([opts]), Some(TOKEN)).await;
+
+    assert_eq!(status, 400, "{refused}");
+    assert!(refused.to_string().contains("imported"), "{refused}");
+    assert!(model.requests.lock().unwrap().is_empty(), "imported history never reaches a model");
+    assert_eq!(saved_session(&rig, "s_imported")["messages"], history);
+}
+
+/// #2259: the read-only rule holds on every way in, not only `chat:send`: a turn started directly,
+/// a queued prompt and a truncation all leave an imported chat exactly as it was, and no model
+/// ever sees its transcript.
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_else_can_run_queue_or_cut_an_imported_chat() {
+    let history = json!([
+        { "id": "m1", "role": "user", "content": "old question", "createdAt": 1 },
+        { "id": "m2", "role": "assistant", "content": "old answer", "createdAt": 2 }
+    ]);
+    let session = json!({
+        "id": "s_imported2", "title": "From Grok", "workspaceId": "w1", "messages": history,
+        "createdAt": 1, "updatedAt": 2,
+        "imported": { "provider": "grok", "externalId": "c1", "format": "grok-export-2026-11", "batchId": "b1", "importedAt": 3 }
+    });
+    let rig = turn_rig("imported-ways-in", session);
+    let model = scripted_model(vec![say_text("never"), say_text("never")]).await;
+
+    let spec = turn_spec(&rig, &model, "t_imp", "s_imported2", json!({ "text": "hello" }));
+    let (turn_status, turn) = post(rig.d.port, "chat:turn", json!([spec]), Some(TOKEN)).await;
+    let (queue_status, queued) = post(rig.d.port, "chat:queue", json!(["s_imported2", "later"]), Some(TOKEN)).await;
+    let (cut_status, cut) = post(rig.d.port, "session:truncate", json!(["s_imported2", "m2"]), Some(TOKEN)).await;
+    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+
+    assert!(model.requests.lock().unwrap().is_empty(), "imported history never reaches a model");
+    let saved = saved_session(&rig, "s_imported2");
+    assert_eq!(saved["messages"], history, "the transcript is as imported");
+    assert!(
+        saved.get("queue").is_none_or(|q| q.as_array().is_none_or(Vec::is_empty)),
+        "nothing waits to be sent: {saved}"
+    );
+    assert_eq!(turn_status, 400, "{turn}");
+    assert_eq!(queue_status, 400, "{queued}");
+    assert_eq!(cut_status, 400, "{cut}");
+}
+
+/// #2259: "Continue in a new chat" copies an imported chat into an ordinary one. The copy takes
+/// turns, and the model reads the imported history as the conversation so far.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_copy_of_an_imported_chat_carries_its_history_to_the_model() {
+    let history = json!([
+        { "id": "m1", "role": "user", "content": "My sourdough starter is called Bubbles.", "createdAt": 1 },
+        { "id": "m2", "role": "assistant", "content": "Bubbles is a fine name for a starter.", "createdAt": 2 }
+    ]);
+    let session = json!({
+        "id": "s_imported3", "title": "From Grok", "workspaceId": "w1", "messages": history,
+        "createdAt": 1, "updatedAt": 2,
+        "imported": { "provider": "grok", "externalId": "c1", "format": "grok-export-2026-11", "batchId": "b1", "importedAt": 3 }
+    });
+    let rig = turn_rig("imported-continue", session);
+    let model = scripted_model(vec![say_text("It is called Bubbles.")]).await;
+
+    let (status, copy) = post(rig.d.port, "session:fork", json!(["s_imported3"]), Some(TOKEN)).await;
+
+    assert_eq!(status, 200, "{copy}");
+    let id = copy["id"].as_str().unwrap().to_string();
+    let saved = saved_session(&rig, &id);
+    assert!(saved.get("imported").is_none(), "the copy is an ordinary chat: {saved}");
+
+    let spec = turn_spec(&rig, &model, "t_copy", &id, json!({ "text": "What is my starter called?" }));
+    let (status, started) = post(rig.d.port, "chat:turn", json!([spec]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{started}");
+    let (_, end) = turn_record(&rig, "t_copy", &id).await;
+    assert_eq!(end["stop"], "complete", "{end}");
+
+    let requests = model.requests.lock().unwrap();
+    let turn = requests
+        .iter()
+        .find(|r| r["messages"].to_string().contains("What is my starter called?"))
+        .expect("the turn's request");
+    let said: Vec<(&str, String)> = turn["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["role"] != "system")
+        .map(|m| (m["role"].as_str().unwrap(), m["content"].to_string()))
+        .collect();
+    let at = |text: &str| said.iter().position(|(_, c)| c.contains(text));
+    let (first, second, asked) = (
+        at("called Bubbles.").expect("the imported question"),
+        at("fine name").expect("the imported answer"),
+        at("What is my starter called?").unwrap(),
+    );
+    assert!(first < second && second < asked, "in order, before the new message: {said:?}");
+    assert_eq!((said[first].0, said[second].0), ("user", "assistant"));
+}
+
 /// Memory recall (#3276): the system prompt keeps the core (notes tagged
 /// `always`); any other note reaches the model on the message whose words
 /// match it, once per chat, and the prompt's prefix still never moves.
@@ -1645,4 +1892,45 @@ async fn a_message_recalls_the_notes_it_is_about_and_the_core_stays_put() {
     assert_eq!(frame["notes"].as_array().unwrap().len(), 1, "{frame}");
     let known: Vec<&str> = frame["known"].as_object().unwrap().keys().map(String::as_str).collect();
     assert_eq!(known, ["m_style", "m_deploy", "m_cat"], "every note the model saw");
+}
+
+/// `recall_memory` (#3276): a message in other words or another language than
+/// the note recalls nothing by itself; the model searches in the note's own
+/// words, gets the note, and a later message does not recall it again.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_model_looks_up_a_note_the_message_did_not_recall() {
+    let session = json!({
+        "id": "s_lookup", "title": "Named", "workspaceId": "w1", "messages": [], "createdAt": 1, "updatedAt": 1
+    });
+    let rig = turn_rig("memory-lookup", session);
+    tagged_note(&rig, "m_editor", "Editor", "The user edits code in Zed.", 2, "");
+    let model = scripted_model(vec![
+        call_tool("c1", "recall_memory", json!({ "query": "editor" })),
+        say_text("Zed."),
+        say_text("ok"),
+    ])
+    .await;
+    for (id, text) in [("l1", "Quale programma uso per scrivere?"), ("l2", "Change the editor theme")] {
+        let spec = turn_spec(&rig, &model, id, "s_lookup", json!({ "text": text }));
+        let (status, body) = post(rig.d.port, "chat:turn", json!([spec]), Some(TOKEN)).await;
+        assert_eq!(status, 200, "{body}");
+        let (_, end) = turn_record(&rig, id, "s_lookup").await;
+        assert_eq!(end["stop"], "complete", "{end}");
+    }
+    let reqs = turn_requests(&model);
+    assert_eq!(reqs.len(), 3, "{reqs:?}");
+    let tools: Vec<&str> = reqs[0]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|t| t.pointer("/function/name").and_then(Value::as_str))
+        .collect();
+    assert!(tools.contains(&"recall_memory"), "{tools:?}");
+    let first = reqs[0]["messages"].as_array().unwrap().last().unwrap()["content"].as_str().unwrap().to_string();
+    assert_eq!(first, "Quale programma uso per scrivere?", "nothing recalled by the Italian words");
+    let answer = reqs[1]["messages"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(answer["role"], "tool", "{answer}");
+    assert!(answer["content"].as_str().unwrap().contains("# Memory: Editor\nThe user edits code in Zed."), "{answer}");
+    let later = reqs[2]["messages"].as_array().unwrap().last().unwrap()["content"].as_str().unwrap().to_string();
+    assert_eq!(later, "Change the editor theme", "looked up once, never recalled again");
 }

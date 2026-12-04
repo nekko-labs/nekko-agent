@@ -136,12 +136,29 @@ describe('WizardShell', () => {
     expect(last).not.toContain('>Skip step<');
     expect(last).toContain('>Skip setup<');
   });
+
+  it('keeps the language picker in the header, before Skip setup, on every step', () => {
+    for (const index of [0, 1, 2]) {
+      const html = shell(index);
+      expect(html.match(/id="setup-language"/g)).toHaveLength(1);
+      // Header order: progress dots, then the picker, then Skip setup, all above the step body.
+      const picker = html.indexOf('id="setup-language"');
+      expect(html.indexOf('aria-label="Setup progress"')).toBeLessThan(picker);
+      expect(picker).toBeLessThan(html.indexOf('>Skip setup<'));
+      expect(html.indexOf('>Skip setup<')).toBeLessThan(html.indexOf('step body'));
+    }
+  });
 });
 
 describe('onboarding step content', () => {
+  it('offers to bring chats in right after providers, connected or skipped, and lets the user skip it (#2259, Q5)', () => {
+    expect(at('import')).toBe(at('providers') + 1);
+    expect(SKIPPABLE_STEP_IDS.has('import')).toBe(true);
+  });
+
   it('offers local dictation separately and lets the user skip straight to integrations', () => {
     const index = at('dictation');
-    expect(index).toBe(at('providers') + 1);
+    expect(index).toBe(at('import') + 1);
     expect(SKIPPABLE_STEP_IDS.has('dictation')).toBe(true);
     expect(renderToStaticMarkup(<DictationStep />)).toContain('aria-label="Speech engines"');
     expect(renderToStaticMarkup(<IntegrationsStep />)).not.toContain('aria-label="Speech engines"');

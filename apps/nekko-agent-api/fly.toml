@@ -5,7 +5,7 @@
 #   fly deploy --ha=false
 #
 # Fly has no spending cap, so the cost ceiling is set here: one small machine,
-# no autoscaling, no volume, no dedicated IPv4. About $2/month plus bandwidth.
+# no autoscaling, no volume, no dedicated IPv4. About $3.20/month plus bandwidth.
 # It stays on: the cloud machines' hours, over-plan stop and 7-day delete run
 # on timers inside this process.
 # Nekko Cloud is invite-only while it goes live (issue #2932): before the Supabase
@@ -26,6 +26,8 @@ primary_region = "iad"   # next to Neon's aws-us-east-1
   FLY_MACHINES_APP = "nekko-cloud-machines"
   NEKKO_RELAY_URL = "wss://nekko-agent-relay.fly.dev"
   PUBLIC_URL = "https://nekko-agent-api.fly.dev"
+  # Organizations and their shared computer fleet (the desktop's Fleet management).
+  NEKKO_ORGS_ENABLED = "1"
 
 [http_service]
   internal_port = 8080
@@ -34,11 +36,16 @@ primary_region = "iad"   # next to Neon's aws-us-east-1
   auto_stop_machines = "off"
   auto_start_machines = true
   min_machines_running = 1
+  # Counted in connections: each Mac's Hypergate bridge holds one open socket.
+  # The bridge moves to its own process group before it opens beyond staff.
   [http_service.concurrency]
-    type = "requests"
-    soft_limit = 50
-    hard_limit = 100
+    type = "connections"
+    soft_limit = 400
+    hard_limit = 500
 
+  # This check only takes a failing machine out of routing; it never restarts
+  # it. src/watchdog.ts asks the same route and kills a wedged process so the
+  # on-failure restart policy starts it again (README "Liveness").
   [[http_service.checks]]
     method = "GET"
     path = "/healthz"
@@ -46,6 +53,11 @@ primary_region = "iad"   # next to Neon's aws-us-east-1
     timeout = "5s"
     grace_period = "10s"
 
+# Memory: start.sh caps V8's heap at NODE_HEAP_PERCENT (default 50) of this
+# machine and src/memory-gate.ts queues big requests against the rest; both read
+# the machine's memory at start, so `fly scale memory` needs no other change.
+# README "Memory" (issue #3342).
 [[vm]]
   size = "shared-cpu-1x"
-  memory = "256mb"
+  # 512 MB, not 256: on 256 the VM ran out of room and stalled (issue #3765).
+  memory = "512mb"

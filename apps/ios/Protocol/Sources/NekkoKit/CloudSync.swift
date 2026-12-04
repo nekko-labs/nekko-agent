@@ -24,7 +24,7 @@ public final class CloudSync {
     public enum Phase: String, Sendable {
         case signedOut = "signed-out"
         case needsPlan = "needs-plan"
-        /// Signed in on Pro or Team, but no computer has turned sync on yet.
+        /// Signed in on Pro or Enterprise, but no computer has turned sync on yet.
         case notSetUp = "off"
         case needsJoin = "needs-join"
         case awaitingApproval = "awaiting-approval"
@@ -56,6 +56,9 @@ public final class CloudSync {
         public let title: String
         public let updatedAt: Double
         public let messages: [Message]
+        public var chatGroup: String? = nil
+        /// Whether this chat is pinned, merged from all devices' pins records (decision 0139).
+        public let pinned: Bool
     }
 
     public struct Message: Equatable, Sendable {
@@ -66,9 +69,19 @@ public final class CloudSync {
     public private(set) var account: Account?
     public private(set) var devices: [Device] = []
     public private(set) var chats: [Chat] = []
+    public func groupName(for chat: Chat) -> String? {
+        guard let id = chat.chatGroup else { return nil }
+        if id.range(of: "^g_[a-z0-9]{6,32}$", options: .regularExpression) != nil { return state.chatGroupNames?[id] }
+        return id.isEmpty ? nil : id // Older chats stored the name directly.
+    }
     public private(set) var syncing = false
     public private(set) var error: String?
     public private(set) var lastSyncAt: Date?
+    /// How to reach the account's computers with no pairing (decision 0128), by the object id each is filed under.
+    /// Kept in the Keychain (it holds each room's secret), and empty once signed out.
+    private var reachByObject: [String: ReachRecord] = [:]
+    /// Told, on the main actor, whenever the set of reach records changes.
+    @ObservationIgnored public var onReachChange: (@MainActor ([ReachRecord]) -> Void)?
     /// The account already syncs (a key epoch exists on the server).
     public var accountSyncs: Bool { remoteKeyId != nil }
     /// The newest key epoch on the server.
@@ -94,6 +107,17 @@ public final class CloudSync {
     private let key: () throws -> SyncAgreementKey
     private var state: State
     private var supabase: (url: String, anon: String)?
+    /// The clock, replaced by tests.
+    var now: @Sendable () -> Date = Date.init
+    /// The one sync running now: a second call (view task, pull to refresh, Check now) shares it.
+    private var syncTask: Task<Void, Error>?
+    /// When the refresh at the start of a sync last finished, and for which token.
+    private var refreshed: (at: Date, token: String)?
+    /// A refresh this recent is not repeated by `sync()`.
+    static let freshFor: TimeInterval = 3
+    /// The fleet list loaded this recently (for this session) is not fetched again.
+    private var machinesLoadedAt: Date?
+    static let machinesFreshFor: TimeInterval = 5
 
     /// What survives a relaunch, none of it secret.
     struct State: Codable, Equatable {
@@ -108,12 +132,31 @@ public final class CloudSync {
         var cursor: Int64 = 0
         var revisions: [String: Int64] = [:]
         var waiting = false
+        /// This build can read deflated records (decision 0124) and has looked at the state it started from.
+        /// Optional so a state saved before this decodes.
+        var zReady: Bool?
+        /// An iPhone that was already syncing before it could read them pulls once from the start if the
+        /// account has compressed records, so the ones an older build skipped are read.
+        var zCatchup: Bool?
+        /// False/nil if this build still needs to backfill discarded or previously skipped reach records.
+        var reachBackfilled: Bool?
+        var chatGroupsBackfilled: Bool?
+        var chatGroupNames: [String: String]?
+        /// The account's `cloud-machines` switch, as last read, so the machines screens show from launch.
+        var machines: Bool?
+        /// Other devices' pin decisions: deviceId → JSON string of { chatId: { pinned: Bool, at: Double } }.
+        /// Applied after each pull to merge pins across devices (decision 0139). Optional so a state
+        /// saved before this decodes: a missing key would otherwise throw, and the state would reset.
+        var devicePins: [String: String]?
     }
 
     /// - Parameter key: this iPhone's agreement key, made on first use (a Secure Enclave key on a device).
+    /// - Parameter retry: when a brief Nekko Cloud stall is tried again (tests pass `.instant` or their own sleep).
     public init(api: URL, http: CloudHTTP = URLSessionCloudHTTP(), secrets: SecureStore, files: OfflineFiles?,
-                deviceLabel: String, key: @escaping () throws -> SyncAgreementKey) {
+                deviceLabel: String, retry: CloudRetry = CloudRetry(),
+                key: @escaping () throws -> SyncAgreementKey) {
         self.api = api
+        self.retry = retry
         self.http = http
         self.secrets = secrets
         self.files = files
@@ -121,9 +164,103 @@ public final class CloudSync {
         self.key = key
         state = secrets.get("cloud.state").flatMap { try? JSONDecoder().decode(State.self, from: Data($0.utf8)) } ?? State()
         account = state.account
+        fleetEnabled = state.machines ?? false
         waitingForApproval = state.waiting
         joinCode = state.waiting ? secrets.get("cloud.joinCode") : nil
         chats = Self.decodeChats(files?.load("cloud", "chats"))
+        if state.account != nil, secrets.get("cloud.token") != nil {
+            reachByObject = secrets.get("cloud.reach").flatMap { try? JSONValue.parse(Data($0.utf8)) }.map(Self.decodeReach) ?? [:]
+        }
+    }
+
+    // MARK: Reach records (decision 0128)
+
+    /// One computer of this account and how to reach it: the sealed `reach` record it publishes.
+    /// Holds the room secret, so it prints nothing.
+    public struct ReachRecord: Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+        /// The computer's account device id.
+        public let deviceId: String
+        public let name: String
+        /// Every relay the room is on, the main relay first, at most 4.
+        public let routes: [String]
+        public let room: String
+        public let secret: String
+        /// The computer's public key, pinned as for a pairing.
+        public let hostKey: String
+        public var description: String { "ReachRecord(\(name))" }
+        public var debugDescription: String { description }
+    }
+
+    static let maxReachRoutes = 4
+
+    /// A record's plaintext, refused unless it is in shape (the engine's `reach` wire format, version 1).
+    static func reachRecord(_ v: JSONValue) -> ReachRecord? {
+        func graphic(_ s: String?, _ max: Int) -> String? {
+            s.flatMap { !$0.isEmpty && $0.utf8.count <= max && $0.utf8.allSatisfy { (0x21...0x7e).contains($0) } ? $0 : nil }
+        }
+        guard v.long("v") == 1, v["deleted"]?.bool != true, let id = graphic(v.str("deviceId"), 64),
+              let room = graphic(v.str("room"), 64), let secret = graphic(v.str("secret"), 128),
+              let hostKey = graphic(v.str("hostKey"), 200) else { return nil }
+        let routes = (v["routes"]?.array ?? []).compactMap { r -> String? in
+            guard case .string(let s) = r, let g = graphic(s, 200), g.hasPrefix("ws://") || g.hasPrefix("wss://") else { return nil }
+            return g
+        }
+        var seen = Set<String>()
+        let unique = routes.filter { seen.insert($0).inserted }.prefix(maxReachRoutes)
+        guard !unique.isEmpty else { return nil }
+        let name = v.str("name").map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40)) } ?? ""
+        return ReachRecord(deviceId: id, name: name.isEmpty ? "Computer" : name, routes: Array(unique), room: room, secret: secret, hostKey: hostKey)
+    }
+
+    static func decodeReach(_ v: JSONValue) -> [String: ReachRecord] {
+        guard let o = v.object else { return [:] }
+        return o.compactMapValues { reachRecord($0) }
+    }
+
+    private func saveReach() {
+        let o: [String: JSONValue] = reachByObject.mapValues { r in
+            .object(["v": .int(1), "deviceId": .string(r.deviceId), "name": .string(r.name), "routes": .array(r.routes.map { .string($0) }),
+                     "room": .string(r.room), "secret": .string(r.secret), "hostKey": .string(r.hostKey)])
+        }
+        secrets.set("cloud.reach", o.isEmpty ? nil : JSONValue.object(o).serialized())
+        onReachChange?(reach)
+    }
+
+    /// The account's computers that can be reached with no pairing, by name. Empty unless signed in with sync keys.
+    public var reach: [ReachRecord] {
+        guard signedIn, hasKeys else { return [] }
+        return reachByObject.values.sorted { ($0.name, $0.deviceId) < ($1.name, $1.deviceId) }
+    }
+
+    private func clearReach() {
+        guard !reachByObject.isEmpty || secrets.get("cloud.reach") != nil else { return }
+        reachByObject = [:]
+        saveReach()
+    }
+
+    /// What dials a computer of this account with no pairing: this device's account id and a maker of the HELLO's `fleet`
+    /// object, fixed to the current key epoch's keyring. Nil while signed out or without keys.
+    public struct AccountLink: Sendable {
+        public let deviceId: String
+        public let hello: @Sendable (FleetLink.Binding) -> JSONValue?
+    }
+
+    public func accountLink() -> AccountLink? {
+        guard signedIn, let accountId = account?.id, let deviceId = state.deviceId, let keyId = state.keyId, let ring = keyring(keyId) else { return nil }
+        return AccountLink(deviceId: deviceId) { binding in
+            FleetLink.hello(keyring: ring, accountId: accountId, keyId: keyId, deviceId: deviceId, binding: binding)
+        }
+    }
+
+    /// How often the app syncs in the background of its own screens while open.
+    public static let backgroundEvery: TimeInterval = 180
+
+    /// A sync pass for the app to run on launch, on foreground and every few minutes while open, whenever this
+    /// iPhone is signed in and joined. Never from a screen's task, never throws: the reach records it pulls
+    /// reach the computers list through `onReachChange`.
+    public func syncQuietly() async {
+        guard signedIn, account?.canSync == true, hasKeys else { return }
+        try? await sync()
     }
 
     public var signedIn: Bool { account != nil && secrets.get("cloud.token") != nil }
@@ -213,6 +350,8 @@ public final class CloudSync {
         state.keysAccount = state.keysAccount ?? state.account?.id
         state.account = nil
         account = nil
+        clearReach()
+        state.reachBackfilled = false
         devices = []
         boundDevice = nil
         save()
@@ -230,6 +369,8 @@ public final class CloudSync {
         if account?.id != a.id { resetFleet() }
         state.account = a
         account = a
+        state.machines = me["account"]?["features"]?["cloud-machines"]?.bool ?? false
+        fleetEnabled = state.machines ?? false
         let remote = try await request("GET", path("/v1/sync/state"), token: t)
         // A number the server sends that doesn't fit is treated as missing, never trapped on.
         remoteKeyId = remote.long("currentKeyId").flatMap { UInt32(exactly: $0) }.flatMap { $0 >= 1 ? $0 : nil }
@@ -304,7 +445,8 @@ public final class CloudSync {
         state.waiting = false
         waitingForApproval = false
         save()
-        let me = TrustedDevice(id: deviceId, publicKey: SyncCrypto.base64url(device.publicKeyX963), label: deviceLabel)
+        let me = TrustedDevice(id: deviceId, publicKey: SyncCrypto.base64url(device.publicKeyX963), label: deviceLabel,
+                               caps: [SyncCrypto.capDeflate])
         try await updateAccount(token: t) { $0.add(me) }
         try await sync()
     }
@@ -340,12 +482,32 @@ public final class CloudSync {
 
     // MARK: Sync (read)
 
+    /// Pull what is new. Callers that arrive while a sync runs share it instead of starting another
+    /// that would pull from the same cursor and race it.
     public func sync() async throws {
+        if let running = syncTask { return try await running.value }
+        let task = Task { [self] in
+            defer { syncTask = nil }
+            try await runSync()
+        }
+        syncTask = task
+        try await task.value
+    }
+
+    private func runSync() async throws {
         let t = try token()
         syncing = true
         defer { syncing = false }
         do {
-            try await refresh()
+            // The account and sync state a sync just read are not read again a moment later.
+            // Only one an earlier sync did counts: after approving a device, restoring, and so on, the next sync asks.
+            if let r = refreshed, r.token == t, now().timeIntervalSince(r.at) < Self.freshFor, account != nil {
+                // fresh enough
+            } else {
+                refreshed = nil
+                try await refresh()
+                refreshed = (now(), t)
+            }
             if state.keyId != nil && remoteKeyId == nil {
                 // Everything synced was deleted (on a computer, or by the server).
                 forgetKeys()
@@ -362,17 +524,60 @@ public final class CloudSync {
             let mine = state.keyId ?? 0
             if remote < mine { throw CloudError(message: "Nekko Cloud reports an older sync key than this iPhone holds. Nothing was synced.") }
             if remote > mine { guard try await adopt(token: t, target: remote) else { return } }
+            if state.zReady != true {
+                state.zReady = true
+                state.zCatchup = state.cursor > 0
+                save()
+            }
+            // Older builds advanced the shared cursor without reach support, or cleared reach on sign-out.
+            // Keep revision watermarks: a backfill must not accept rolled-back records.
+            let backfillReach = state.reachBackfilled != true
+            let backfillChatGroups = state.chatGroupsBackfilled != true
+            if backfillReach || backfillChatGroups { state.cursor = 0 }
             for _ in 0..<3 {
-                if try await pull(token: t) { break }
+                if try await pull(token: t, backfillReach: backfillReach) {
+                    state.reachBackfilled = true
+                    state.chatGroupsBackfilled = true
+                    save()
+                    break
+                }
                 try await refresh()
                 guard try await adopt(token: t, target: remoteKeyId ?? 0) else { return }
             }
+            if try await compressionStep(token: t) { _ = try await pull(token: t) }
             error = nil
             lastSyncAt = Date()
         } catch {
             self.error = (error as? CloudError)?.message ?? error.localizedDescription
             throw error
         }
+    }
+
+    /// After a pull has read the account record: pull again from the start once if this iPhone predates
+    /// deflated records and the account has used them (true then), and tell the other devices this
+    /// iPhone can read them. Telling them is a one-time write that never fails a sync.
+    private func compressionStep(token t: String) async throws -> Bool {
+        guard let k = state.keyId, let record = Self.accountRecord(state.accountRecord), record.epoch == k else { return false }
+        var again = false
+        if state.zCatchup == true {
+            // The saved copy may come from a build that dropped the mark: ask for the newest.
+            var used = record.compressed
+            if !used, let accountId = account?.id, let kr = keyring(k),
+               let (fresh, _, _) = try? await fetchAccount(token: t, keyring: kr, accountId: accountId, epoch: k) {
+                used = fresh.compressed
+            }
+            state.zCatchup = false
+            if used { state.cursor = 0; again = true }
+            save()
+        }
+        if let me = state.deviceId, let mine = record.devices.first(where: { $0.id == me }), !mine.caps.contains(SyncCrypto.capDeflate) {
+            try? await updateAccount(token: t) { r in
+                if let i = r.devices.firstIndex(where: { $0.id == me }), !r.devices[i].caps.contains(SyncCrypto.capDeflate) {
+                    r.devices[i].caps.append(SyncCrypto.capDeflate)
+                }
+            }
+        }
+        return again
     }
 
     /// The keyring a computer wrapped to this iPhone with its join code, once approved.
@@ -431,10 +636,11 @@ public final class CloudSync {
 
     /// Pull and apply everything new. False when it stopped at a record under a
     /// newer key epoch than this iPhone holds (it stays unread until then).
-    private func pull(token t: String) async throws -> Bool {
+    private func pull(token t: String, backfillReach: Bool = false) async throws -> Bool {
         guard let accountId = account?.id else { return true }
         var byId = Dictionary(uniqueKeysWithValues: chats.map { ($0.id, $0) })
         defer {
+            applyMergedPins(into: &byId)
             chats = byId.values.sorted { $0.updatedAt > $1.updatedAt }
             files?.save("cloud", "chats", Self.encodeChats(chats))
             save()
@@ -444,7 +650,7 @@ public final class CloudSync {
             let objects = page["objects"]?.array ?? []
             for o in objects {
                 if let kid = o.long("keyId"), kid > Int64(state.keyId ?? 0) { return false }
-                try apply(o, accountId: accountId, into: &byId)
+                try apply(o, accountId: accountId, into: &byId, backfillReach: backfillReach)
                 if let seq = o.long("seq") { state.cursor = max(state.cursor, seq) }
             }
             state.cursor = max(state.cursor, page.long("next") ?? state.cursor)
@@ -455,10 +661,14 @@ public final class CloudSync {
     /// Open one pulled object. Only records under the epoch this iPhone holds
     /// count; anything that doesn't open, or isn't newer than a revision seen
     /// (a rollback), is ignored.
-    func apply(_ o: JSONValue, accountId: String, into byId: inout [String: Chat]) throws {
+    func apply(_ o: JSONValue, accountId: String, into byId: inout [String: Chat], backfillReach: Bool = false) throws {
         guard let collection = o.str("collection"), let oid = o.str("objectId"), let rev = o.long("revision"), rev >= 1,
               let kid = o.long("keyId").flatMap({ UInt32(exactly: $0) }), kid == state.keyId, o.str("blob") != nil else { return }
-        if let seen = state.revisions[oid], seen >= rev { return }
+        if let seen = state.revisions[oid] {
+            if seen > rev { return }
+            let backfillChat = state.chatGroupsBackfilled != true && collection == "chat"
+            if seen == rev, !backfillChat, !(backfillReach && collection == "reach" && reachByObject[oid] == nil) { return }
+        }
         guard let kr = keyring(kid) else { return }
         switch collection {
         case "account":
@@ -482,10 +692,73 @@ public final class CloudSync {
             } else {
                 return
             }
+        case "chat-group":
+            guard let plain = try? SyncCrypto.openRecord(keyring: kr, account: accountId, keyId: kid, collection: collection,
+                                                          objectId: oid, revision: UInt64(rev), blob: o.str("blob") ?? ""),
+                  let v = try? JSONValue.parse(plain), v.long("v") == 1, let id = v.str("id"),
+                  id.range(of: "^g_[a-z0-9]{6,32}$", options: .regularExpression) != nil,
+                  (try? SyncCrypto.objectId(keyring: kr, collection: collection, localId: id)) == oid else { return }
+            var names = state.chatGroupNames ?? [:]
+            let name = v.str("name")?.trimmingCharacters(in: .whitespacesAndNewlines)
+            names[id] = v["deleted"]?.bool != true ? name.flatMap { (1...40).contains($0.unicodeScalars.count) ? $0 : nil } : nil
+            state.chatGroupNames = names
+        case "reach":
+            guard let plain = try? SyncCrypto.openRecord(keyring: kr, account: accountId, keyId: kid, collection: collection,
+                                                         objectId: oid, revision: UInt64(rev), blob: o.str("blob") ?? ""),
+                  let v = try? JSONValue.parse(plain), v.long("v") == 1, let deviceId = v.str("deviceId"),
+                  // The record must be the one filed under this computer's id: the server can't swap computers.
+                  (try? SyncCrypto.objectId(keyring: kr, collection: "reach", localId: deviceId)) == oid else { return }
+            // This iPhone's own device id is never a computer to dial.
+            if deviceId == state.deviceId { break }
+            if v["deleted"]?.bool == true {
+                if reachByObject.removeValue(forKey: oid) != nil { saveReach() }
+            } else if let r = Self.reachRecord(v) {
+                if reachByObject[oid] != r {
+                    reachByObject[oid] = r
+                    saveReach()
+                }
+            } else {
+                return
+            }
+        case "pins":
+            // Per-device pins record (decision 0139): store other devices' pin decisions for LWW merge in pull.
+            guard let plain = try? SyncCrypto.openRecord(keyring: kr, account: accountId, keyId: kid, collection: collection,
+                                                         objectId: oid, revision: UInt64(rev), blob: o.str("blob") ?? ""),
+                  let v = try? JSONValue.parse(plain), v.long("v") == 1,
+                  let deviceId = v.str("deviceId"), !deviceId.isEmpty,
+                  (try? SyncCrypto.objectId(keyring: kr, collection: "pins", localId: "pins-\(deviceId)")) == oid else { return }
+            // Skip own device's pins record — built from summaries on the computer side.
+            if deviceId == state.deviceId { break }
+            if let pinsVal = v["pins"] { state.devicePins = (state.devicePins ?? [:]).merging([deviceId: pinsVal.serialized()]) { $1 } }
         default:
             return
         }
         state.revisions[oid] = rev
+    }
+
+    /// Merge every device's pins record last-writer-wins (newest `at`; larger deviceId on a tie)
+    /// and apply the winning `pinned` value to chats that exist in `byId` (decision 0139).
+    private func applyMergedPins(into byId: inout [String: Chat]) {
+        guard let devicePins = state.devicePins, !devicePins.isEmpty else { return }
+        // chatId -> (pinned, at, deviceId)
+        var merged: [String: (pinned: Bool, at: Double, deviceId: String)] = [:]
+        for (deviceId, json) in devicePins {
+            guard let v = try? JSONValue.parse(json), let entries = v.object else { continue }
+            for (chatId, entry) in entries {
+                guard let pinned = entry["pinned"]?.bool, let at = entry.dbl("at") else { continue }
+                if let cur = merged[chatId] {
+                    if at > cur.at || (at == cur.at && deviceId > cur.deviceId) {
+                        merged[chatId] = (pinned, at, deviceId)
+                    }
+                } else {
+                    merged[chatId] = (pinned, at, deviceId)
+                }
+            }
+        }
+        for (chatId, m) in merged {
+            guard let c = byId[chatId], c.pinned != m.pinned else { continue }
+            byId[chatId] = Chat(id: c.id, title: c.title, updatedAt: c.updatedAt, messages: c.messages, pinned: m.pinned)
+        }
     }
 
     // MARK: The account record
@@ -494,6 +767,8 @@ public final class CloudSync {
         var id: String
         var publicKey: String
         var label: String
+        /// What this device can do beyond the base format (`SyncCrypto.capDeflate`); unknown names are kept.
+        var caps: [String] = []
     }
 
     /// The sealed account record of one key epoch: the recovery key's public half and the trusted devices.
@@ -501,6 +776,8 @@ public final class CloudSync {
         var epoch: UInt32
         var recoveryPublic: String
         var devices: [TrustedDevice]
+        /// A device has sealed a deflated record for this account (decision 0124).
+        var compressed = false
 
         func trusts(_ id: String) -> Bool { devices.contains { $0.id == id } }
         func lists(id: String, publicKey: String) -> Bool { devices.contains { $0.id == id && $0.publicKey == publicKey } }
@@ -522,15 +799,22 @@ public final class CloudSync {
               let rp = v.str("recoveryPublic") else { return nil }
         let devices = (v["devices"]?.array ?? []).compactMap { d -> TrustedDevice? in
             guard let id = d.str("id"), let pk = d.str("publicKey") else { return nil }
-            return TrustedDevice(id: id, publicKey: pk, label: d.str("label") ?? "")
+            return TrustedDevice(id: id, publicKey: pk, label: d.str("label") ?? "",
+                                 caps: (d["caps"]?.array ?? []).compactMap { if case .string(let c) = $0 { return c } else { return nil } })
         }
-        return AccountRecord(epoch: e, recoveryPublic: rp, devices: devices)
+        return AccountRecord(epoch: e, recoveryPublic: rp, devices: devices, compressed: v["compressed"]?.bool == true)
     }
 
     static func accountRecordJSON(_ r: AccountRecord) -> String {
-        let devices: [JSONValue] = r.devices.map { .object(["id": .string($0.id), "publicKey": .string($0.publicKey), "label": .string($0.label)]) }
-        return JSONValue.object(["v": .int(2), "epoch": .int(Int64(r.epoch)), "recoveryPublic": .string(r.recoveryPublic),
-                                 "devices": .array(devices)]).serialized()
+        let devices: [JSONValue] = r.devices.map { d in
+            var o: [String: JSONValue] = ["id": .string(d.id), "publicKey": .string(d.publicKey), "label": .string(d.label)]
+            if !d.caps.isEmpty { o["caps"] = .array(d.caps.map { .string($0) }) }
+            return .object(o)
+        }
+        var o: [String: JSONValue] = ["v": .int(2), "epoch": .int(Int64(r.epoch)), "recoveryPublic": .string(r.recoveryPublic),
+                                      "devices": .array(devices)]
+        if r.compressed { o["compressed"] = .bool(true) }
+        return JSONValue.object(o).serialized()
     }
 
     /// Open an epoch's account record and check it: the right object, the
@@ -666,12 +950,14 @@ public final class CloudSync {
             guard !text.isEmpty else { return nil }
             return Message(role: m.str("role") ?? "assistant", text: text)
         }
-        return Chat(id: c.str("id") ?? "", title: c.str("title") ?? "Chat", updatedAt: c.dbl("updatedAt") ?? 0, messages: messages)
+        return Chat(id: c.str("id") ?? "", title: c.str("title") ?? "Chat", updatedAt: c.dbl("updatedAt") ?? 0,
+                    messages: messages, chatGroup: c.str("chatGroup"), pinned: c["pinned"]?.bool ?? false)
     }
 
     static func encodeChats(_ chats: [Chat]) -> JSONValue {
         .array(chats.map { c in
-            .object(["id": .string(c.id), "title": .string(c.title), "updatedAt": .double(c.updatedAt),
+            .object(["id": .string(c.id), "title": .string(c.title), "updatedAt": .double(c.updatedAt), "chatGroup": c.chatGroup.map(JSONValue.string) ?? .null,
+                     "pinned": .bool(c.pinned),
                      "messages": .array(c.messages.map { .object(["role": .string($0.role), "content": .string($0.text)]) })])
         })
     }
@@ -703,11 +989,13 @@ public final class CloudSync {
         joinCode = nil
         chats = []
         files?.remove("cloud")
+        clearReach()
     }
 
     /// Forget sync (keys already gone), keeping the sign-in.
     private func resetSync() {
         state = State(account: state.account, keysAccount: state.account?.id)
+        clearReach()
         waitingForApproval = false
         save()
     }
@@ -793,6 +1081,7 @@ public final class CloudSync {
         fleetGeneration = UUID()
         fleetLoading = false
         fleetSession = nil
+        machinesLoadedAt = nil
         machines = []
         machinesRelay = nil
         machineLinks = [:]
@@ -830,7 +1119,7 @@ public final class CloudSync {
     /// The computer id a machine was paired as on this iPhone.
     public func computerId(for machine: Machine) -> String? { fleetConnected ? machineLinks[machine.id] : nil }
 
-    public func loadMachines() async throws {
+    public func loadMachines(force: Bool = false) async throws {
         // Also enforce this below the UI, so an accidental task cannot contact the fleet.
         guard fleetEnabled else { return }
         guard signedIn, let accountId = account?.id, !accountId.isEmpty else {
@@ -839,6 +1128,8 @@ public final class CloudSync {
         }
         guard !fleetLoading else { return }
         let t = try token()
+        // Two screens asking in a row share one fetch.
+        if !force, fleetConnected, let at = machinesLoadedAt, now().timeIntervalSince(at) < Self.machinesFreshFor { return }
         let generation = fleetGeneration
         fleetLoading = true
         defer { if generation == fleetGeneration { fleetLoading = false } }
@@ -859,6 +1150,7 @@ public final class CloudSync {
             machinesRelay = v.str("relayUrl")
             loadLinks()
             fleetSession = (accountId, t)
+            machinesLoadedAt = now()
         } catch {
             if generation == fleetGeneration, account?.id == accountId, secrets.get("cloud.token") == t { resetFleet() }
             throw error
@@ -933,6 +1225,8 @@ public final class CloudSync {
         return supabase!
     }
 
+    private let retry: CloudRetry
+
     @discardableResult
     private func request(_ method: String, _ url: URL, json: JSONValue? = nil, token: String? = nil, headers: [String: String] = [:]) async throws -> JSONValue {
         var h = headers
@@ -946,15 +1240,39 @@ public final class CloudSync {
                   account?.id == accountId, secrets.get("cloud.token") == token else { return }
             resetFleet()
         }
-        let status: Int
-        let data: Data
-        do { (status, data) = try await http.send(method, url, headers: h, body: json.map { Data($0.serialized().utf8) }) }
-        catch { invalidateFleet(); throw error }
+        // Only Nekko Cloud's own API is retried; a sign-in code sent twice would send two emails.
+        let retries = url.host == api.host
+        var connectTries = 0
+        var busyTries = 0
+        var status = 0
+        var data = Data()
+        while true {
+            var back: [String: String] = [:]
+            var failure: Error?
+            do { (status, data, back) = try await http.exchange(method, url, headers: h, body: json.map { Data($0.serialized().utf8) }) }
+            catch { failure = error }
+            let stall = failure.map { CloudRetry.stall(status: nil, error: $0) }
+                ?? CloudRetry.stall(status: status, code: ((try? JSONValue.parse(data)) ?? .null).str("error") ?? "")
+            if retries, let stall,
+               let wait = retry.wait(for: stall, path: url.path, connectTries: connectTries, busyTries: busyTries,
+                                     retryAfter: CloudRetry.retryAfter(back)) {
+                if stall == .connect { connectTries += 1 } else { busyTries += 1 }
+                try await retry.sleep(wait)
+                continue
+            }
+            if let failure { invalidateFleet(); throw failure }
+            break
+        }
         let v = (try? JSONValue.parse(data)) ?? .null
         guard (200..<300).contains(status) else {
             invalidateFleet()
             let code = v.str("error") ?? v.str("error_code") ?? ""
-            let message = code == "account-not-available" ? "Nekko Cloud is invite-only for now. This account isn't on the list yet." : v.str("message") ?? v.str("msg") ?? (status == 402 ? "Sync needs a Pro or Team plan." : status == 401 ? "You're signed out of Nekko Cloud." : "Nekko Cloud answered \(status).")
+            // A 5xx never shows the server's own text, only ours (as on the desktop).
+            let busy = (502...504).contains(status) || (status >= 500 && ["unavailable", "database-unavailable", "busy"].contains(code))
+            let message = code == "account-not-available" ? "Nekko Cloud is invite-only for now. This account isn't on the list yet."
+                : busy ? "Nekko Cloud is busy right now. Try again in a moment."
+                : status >= 500 ? "Nekko Cloud ran into a problem. Try again in a moment."
+                : v.str("message") ?? v.str("msg") ?? (status == 402 ? "Sync needs a Pro or Enterprise plan." : status == 401 ? "You're signed out of Nekko Cloud." : "Nekko Cloud answered \(status).")
             throw CloudError(status: status, code: code, message: message)
         }
         return v
@@ -971,18 +1289,35 @@ public struct CloudError: Error, Equatable, LocalizedError {
 /// HTTP for the cloud model, so tests can answer without a network.
 public protocol CloudHTTP: Sendable {
     func send(_ method: String, _ url: URL, headers: [String: String], body: Data?) async throws -> (Int, Data)
+    /// `send` with the answer's headers (names lowercased), for `Retry-After`. Defaults to `send` and no headers.
+    func exchange(_ method: String, _ url: URL, headers: [String: String], body: Data?) async throws -> (Int, Data, [String: String])
+}
+
+public extension CloudHTTP {
+    func exchange(_ method: String, _ url: URL, headers: [String: String], body: Data?) async throws -> (Int, Data, [String: String]) {
+        let (status, data) = try await send(method, url, headers: headers, body: body)
+        return (status, data, [:])
+    }
 }
 
 public struct URLSessionCloudHTTP: CloudHTTP {
     public init() {}
 
     public func send(_ method: String, _ url: URL, headers: [String: String], body: Data?) async throws -> (Int, Data) {
+        let (status, data, _) = try await exchange(method, url, headers: headers, body: body)
+        return (status, data)
+    }
+
+    public func exchange(_ method: String, _ url: URL, headers: [String: String], body: Data?) async throws -> (Int, Data, [String: String]) {
         var req = URLRequest(url: url, timeoutInterval: 60)
         req.httpMethod = method
         req.httpBody = body
         headers.forEach { req.setValue($1, forHTTPHeaderField: $0) }
         let (data, res) = try await URLSession.shared.data(for: req)
-        return ((res as? HTTPURLResponse)?.statusCode ?? 0, data)
+        let http = res as? HTTPURLResponse
+        var back: [String: String] = [:]
+        if let ra = http?.value(forHTTPHeaderField: "Retry-After") { back["retry-after"] = ra }
+        return (http?.statusCode ?? 0, data, back)
     }
 }
 

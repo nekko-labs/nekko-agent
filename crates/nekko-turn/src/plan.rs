@@ -79,6 +79,16 @@ pub fn turn_tools(input: &Value) -> Vec<Value> {
         .filter(|t| !disabled.contains(name(t)))
         .filter(|t| !offline || tool_allowed_offline(name(t)))
         .collect();
+    if session.get("orchestrate") == Some(&Value::Bool(true))
+        && !incognito
+        && let Some(spawn) = tools.iter_mut().find(|t| name(t) == "spawn_agent")
+    {
+        spawn["parameters"]["properties"]["capability"] = serde_json::json!({
+            "type": "string",
+            "enum": ["small", "medium", "large"],
+            "description": "Optional worker capability. Omit provider_id and model_id when using it. Saved routing choices take priority."
+        });
+    }
     tools.push(c.update_plan.clone());
     if session.get("titleAuto") != Some(&Value::Bool(false)) && !parent {
         tools.push(c.set_chat_title.clone());
@@ -92,6 +102,16 @@ pub fn turn_tools(input: &Value) -> Vec<Value> {
         && nekko_context::MemoryScope::of_session(session).global()
     {
         tools.push(remember_tool());
+    }
+    // Read-only, so offered wherever the chat reads memory at all; offered
+    // whether or not notes exist yet, so the tool list (part of the cached
+    // prompt prefix) does not change when the first note is saved.
+    if !parent
+        && !training
+        && !disabled.contains(RECALL_MEMORY)
+        && nekko_context::MemoryScope::of_session(session).project()
+    {
+        tools.push(recall_memory_tool());
     }
     if training {
         tools.push(c.report_experiment.clone());
@@ -117,6 +137,26 @@ pub fn turn_tools(input: &Value) -> Vec<Value> {
         tools.push(c.video.clone());
     }
     tools
+}
+
+/// The memory search tool's name.
+pub const RECALL_MEMORY: &str = "recall_memory";
+
+/// The `recall_memory` tool: the model searches the user's memory notes in
+/// its own words, for what the automatic recall on the message missed (#3276).
+fn recall_memory_tool() -> Value {
+    serde_json::json!({
+        "name": RECALL_MEMORY,
+        "description": "Search the user's long-term memory notes. Notes about the topic of a message are usually added to it already (\"# Memory recalled: <title>\"); call this when you need something about the user that is not in your context, for example their setup, people, projects or past decisions. Search with a few distinctive keywords, and try the words a note would use (notes are often written in English, whatever language the user writes in). Returns at most a few notes; nothing found means there is no such note, so do not guess.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": { "type": "string", "description": "Keywords to search for, e.g. \"editor IDE\" or \"deploy staging\"." }
+            },
+            "required": ["query"],
+            "additionalProperties": false
+        }
+    })
 }
 
 /// The `remember` tool: the agent saves what it learns about the user as a
@@ -275,6 +315,9 @@ pub fn repo_suffix(workspace: &Value) -> String {
     }
 }
 
+/// Applies to the agent's use of tools, not to ordinary local git operations.
+pub const HYPERGATE_GITHUB: &str = "GitHub access for this chat goes through Hypergate, starting with the first read. Use its GitHub tools if offered. Treat repository examples such as `gh issue list` as shorthand, not permission to run bare gh. For CLI access, use Hypergate's clis_list and credentials_list; run `hypergate run --agent nekko-agent --with <allowed-github-credential-id> -- <reported-gh-path> ...`. For a GitHub fetch or push, use HTTPS with the scoped gh credential helper, not the SSH remote or a cached login. Local git status, diff and commits need no gateway. If the gateway or grant is unavailable, report it and request access in Hypergate; do not try a direct API call, sign in separately, or retrieve a raw token.";
+
 pub fn turn_system_prompt(input: &Value) -> String {
     let c = catalog();
     let settings = input.get("settings").unwrap_or(&Value::Null);
@@ -308,7 +351,8 @@ pub fn turn_system_prompt(input: &Value) -> String {
         .and_then(|id| c.work_mode_prompts.get(id))
         .and_then(Value::as_str);
     let tracking = if sandbox { String::new() } else { work_tracking(settings) };
-    let instructions = [own, watch, work_mode, Some(tracking.as_str())]
+    let github = (!sandbox && settings["hypergateEnabled"].as_bool() == Some(true)).then_some(HYPERGATE_GITHUB);
+    let instructions = [own, watch, work_mode, Some(tracking.as_str()), github]
         .into_iter()
         .flatten()
         .filter(|s| !s.is_empty())
@@ -478,6 +522,20 @@ mod tests {
     }
 
     #[test]
+    fn paired_github_guidance_precedes_any_tool_result() {
+        for profile in ["small", "medium", "large"] {
+            let mut input = serde_json::json!({ "promptProfile": profile, "tools": [], "settings": {} });
+            assert!(!turn_system_prompt(&input).contains(HYPERGATE_GITHUB));
+            input["settings"]["hypergateEnabled"] = serde_json::json!(true);
+            let paired = turn_system_prompt(&input);
+            assert!(paired.contains("hypergate run --agent nekko-agent --with <allowed-github-credential-id>"));
+            assert!(!paired.contains("gh auth login"));
+            input["sandbox"] = serde_json::json!(true);
+            assert!(!turn_system_prompt(&input).contains(HYPERGATE_GITHUB));
+        }
+    }
+
+    #[test]
     fn exact_model_guidance_adds_one_section_without_changing_any_other_directive() {
         let model_section = "Model-specific guidance (does not override other instructions):\nUse short headings.\n";
         let c = catalog();
@@ -509,6 +567,25 @@ mod tests {
 
     fn names(input: serde_json::Value) -> Vec<String> {
         turn_tools(&input).iter().map(|t| name(t).to_string()).collect()
+    }
+
+    #[test]
+    fn spawn_capability_schema_is_optional_and_scoped_to_orchestrate() {
+        let spawn = |input| turn_tools(&input).into_iter().find(|t| name(t) == "spawn_agent");
+        let plain = spawn(serde_json::json!({})).unwrap();
+        assert!(plain["parameters"]["properties"].get("capability").is_none());
+        for flag in [serde_json::json!(false), serde_json::json!("true")] {
+            assert_eq!(spawn(serde_json::json!({"session":{"orchestrate":flag}})), Some(plain.clone()));
+        }
+        let mut offered = spawn(serde_json::json!({"session":{"orchestrate":true}})).unwrap();
+        let capability = offered["parameters"]["properties"].as_object_mut().unwrap().remove("capability").unwrap();
+        assert_eq!(capability["enum"], serde_json::json!(["small", "medium", "large"]));
+        assert_eq!(offered, plain, "nothing else about the spawn tool changes");
+        assert!(spawn(serde_json::json!({"session":{"orchestrate":true}, "noTools":true})).is_none());
+        assert!(spawn(serde_json::json!({"session":{"orchestrate":true}, "offline":true})).is_none());
+        assert!(
+            spawn(serde_json::json!({"session":{"orchestrate":true}, "orchestration":{"strategy":"solo"}})).is_none()
+        );
     }
 
     #[test]

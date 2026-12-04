@@ -86,6 +86,7 @@ import {
   phoneEngineView,
   phoneGpuView,
   phoneSystemView,
+  phoneSuggestionsView,
   phoneLimitsKey,
   phoneLimitsView,
   phoneMachineView,
@@ -156,6 +157,7 @@ export const PHONE_CHANNELS = [
   'chat:queue',
   'chat:send',
   'chat:steer',
+  'chat:suggest',
   'context:preview',
   'device:signOut',
   'engine:models',
@@ -164,6 +166,7 @@ export const PHONE_CHANNELS = [
   'files:read',
   'files:search',
   'files:write',
+  'fleet:runners',
   'git:branches',
   'git:commit',
   'git:commitMessage',
@@ -199,6 +202,8 @@ export const PHONE_CHANNELS = [
   'providers:sealKey',
   'providers:setEnabled',
   'remote:stop',
+  'repos:clone',
+  'repos:list',
   'security:challenge',
   'session:cancelWatch',
   'session:create',
@@ -209,6 +214,7 @@ export const PHONE_CHANNELS = [
   'session:setOptions',
   'session:setSupportingWorkspaces',
   'session:watches',
+  'sessions:finderText',
   'sessions:summaries',
   'settings:get',
   'settings:update',
@@ -265,6 +271,9 @@ export const PHONE_DENIED_FOREVER: PhoneDeniedGroup = {
     'providers:remove',
     'providers:save',
     'settings:reset',
+    // Removes checkouts on the computer to free its disk: only the person at it decides that.
+    'storage:removeRunnerImage',
+    'storage:removeWorktrees',
   ],
   // `cloud:` / `sync:`: the computer's Nekko Cloud token and sync keys. A phone signs in to Nekko Cloud itself.
   prefixes: ['cloud:', 'dialog:', 'oauth:', 'remote:', 'shell:', 'sync:', 'update:'],
@@ -355,7 +364,7 @@ export const COMPUTER_ACCESS = {
    * ID; a computer signs with no presence check, so what a phone reaches behind
    * that prompt, a shell above all, is not the computer's by inheritance.
    */
-  refused: ['providers:saveSealed', 'providers:setEnabled', 'ssh:open', 'terminal:close', 'terminal:create', 'terminal:open', 'terminal:signal', 'workspace:addByPath'],
+  refused: ['providers:saveSealed', 'providers:setEnabled', 'ssh:open', 'terminal:close', 'terminal:create', 'terminal:open', 'terminal:signal', 'workspace:addByPath', 'repos:clone'],
   // `model:next` and `model:cancel` carry a reply `model:open` already started: not logged per piece.
   read: ['agent:replay', 'chat:running', 'model:cancel', 'model:next', 'session:images', 'session:page'],
   agent: ['attachment:import', 'changes:accept', 'changes:acceptAll', 'chat:cancelCompaction', 'chat:compact', 'chat:dequeue', 'model:open', 'session:setAttachments', 'session:truncate'],
@@ -383,7 +392,11 @@ export const PHONE_CHAT_READ_CHANNELS: readonly string[] = [
   'audit:read',
   'changes:list',
   'chat:pending',
+  // The model's likely next message and follow-up choices, for the composer's placeholder (#4027).
+  'chat:suggest',
   'engine:models',
+  // Each organization's computers that run CI runners, and their runners' state (decision 0064).
+  'fleet:runners',
   'limits:get',
   'machine:summary',
   'models:list',
@@ -391,9 +404,12 @@ export const PHONE_CHAT_READ_CHANNELS: readonly string[] = [
   'pr:sessionList',
   'providers:list',
   'providers:sealKey',
+  // The connected GitHub or GitLab account's repositories, for a chat's environment (decision 0136).
+  'repos:list',
   'session:get',
   'session:photo',
   'session:watches',
+  'sessions:finderText',
   'sessions:summaries',
   'settings:get',
   'skills:runnable',
@@ -492,6 +508,8 @@ export const PHONE_CHANGE_CHANNELS: readonly string[] = [
   'session:setSupportingWorkspaces',
   'workspace:addByPath',
   'workspace:remove',
+  // Clone (or reuse) a repository on the computer and save it as a folder (decision 0136).
+  'repos:clone',
   ...PHONE_PROVIDER_CHANGE_CHANNELS,
   ...PHONE_GIT_CHANGE_CHANNELS,
   ...PHONE_FILES_CHANGE_CHANNELS,
@@ -720,6 +738,13 @@ export function phoneProviderResultView(result: unknown): Obj {
  * `account` is who a Claude subscription login is (`ProviderAccount`), so a phone tells one email's
  * personal plan and organization seat apart.
  */
+/**
+ * Per-chat fields of `sessions:summaries` a phone never reads. `recentTurns` and
+ * `agentPlan` were most of the list, so a long history passed the frame limit and
+ * the phone lost its models with it (#3913). A phone reads a chat's plan from `session:get`.
+ */
+export const PHONE_SUMMARY_OMIT = ['agentPlan', 'recentTurns'] as const;
+
 export const PHONE_PROVIDER_VIEW = ['account.email', 'account.name', 'account.plan', 'account.scope', 'account.signedIn', 'enabled', 'id', 'kind', 'label'] as const;
 
 /**
@@ -733,6 +758,7 @@ export const PHONE_SESSION_OPTION_KEYS = [
   'autoModel',
   'autoProviderSwitch',
   'autoQuality',
+  'chatGroup',
   'chatType',
   'cloudOnly',
   'disabledConnectors',
@@ -749,6 +775,7 @@ export const PHONE_SESSION_OPTION_KEYS = [
   'mode',
   'modelId',
   'offline',
+  'orchestrate',
   'order',
   'pinned',
   'privacy',
@@ -796,7 +823,7 @@ export const PHONE_MODEL_SETTING_CHANNELS = ['engine:saveModelPreset', 'engine:s
 export const PHONE_PRESET_PATH_KEYS = ['clip_g', 'clip_l', 'llm', 't5xxl', 'taesd', 'vae'] as const;
 
 /** Chat options that are on or off. */
-export const PHONE_OPTION_SWITCHES = ['autoModel', 'autoProviderSwitch', 'cloudOnly', 'gitIsolation', 'incognito', 'offline'] as const;
+export const PHONE_OPTION_SWITCHES = ['autoModel', 'autoProviderSwitch', 'cloudOnly', 'gitIsolation', 'incognito', 'offline', 'orchestrate'] as const;
 
 /** The effort levels a phone may set on a chat (`EffortLevel`, settings.ts). */
 export const PHONE_EFFORT_LEVELS = ['low', 'medium', 'normal', 'high', 'xhigh', 'max'] as const;
@@ -826,6 +853,28 @@ export const PHONE_SKILL_VIEW = ['category', 'description', 'name', 'source'] as
 
 /** What a phone receives of each tool (`tools:list`): the name a chat's `disabledTools` holds, and what it does. */
 export const PHONE_TOOL_VIEW = ['description', 'name'] as const;
+
+/** What a phone receives of a fleet computer that runs CI runners (`fleet:runners`, decision 0064), and of each runner. */
+export const PHONE_FLEET_COMPUTER_VIEW = ['deviceId', 'name', 'online', 'os', 'seenAt', 'you'] as const;
+
+/**
+ * Repositories from a phone (decision 0136). `repos:list` takes an optional
+ * search; `repos:clone` takes a repository as `repos:list` returned it, and
+ * optionally the chat it is for (a sandbox chat keeps it in its sandbox). The
+ * daemon still checks the clone address against the connected provider, so
+ * the connector's token never goes anywhere else.
+ */
+export const PHONE_REPO_POLICY = {
+  providers: ['github', 'gitlab'],
+  keys: ['cloneUrl', 'defaultBranch', 'description', 'fullName', 'id', 'private', 'provider', 'updatedAt', 'webUrl'],
+  textKeys: ['defaultBranch', 'description', 'id', 'updatedAt', 'webUrl'],
+  queryChars: 200,
+  fullNameChars: 256,
+  urlChars: 2048,
+  textChars: 2048,
+  sessionIdChars: 128,
+} as const;
+export const PHONE_FLEET_RUNNER_VIEW = ['busy', 'label', 'slots', 'state'] as const;
 
 /**
  * `attachment:upload` (#2777, #2635): a clip from the phone, in order, as
@@ -893,6 +942,20 @@ export const PHONE_SESSION_VIEW = {
   photoSide: 2048,
   photoChars: 6 * 1024 * 1024,
 } as const;
+
+/**
+ * What a phone's chat search receives from `sessions:finderText` (#3448): what
+ * each asked chat said, so a phrase from the middle of a chat is found without
+ * downloading its transcript. Per chat its title, `updatedAt` and its newest
+ * `messages` messages, each only its role, its text cut to `textChars`
+ * characters and the file paths its tool calls named (`files` of them); never
+ * pictures, reasoning, tool output or where its checkout lives. A phone asks
+ * for at most `chats` chats per call. Chats are answered in the asked order
+ * while the reply stays under `bytes` (well under `PHONE_MAX_FRAME_BYTES`); the
+ * ones left out are absent from the reply and the phone asks for them again.
+ * A chat the computer doesn't have is `null`.
+ */
+export const PHONE_FINDER_VIEW = { chats: 20, messages: 300, textChars: 8000, files: 20, bytes: 6 * 1024 * 1024 } as const;
 
 /**
  * The largest sealed reply frame the agent sends a phone. The relay drops
@@ -1080,6 +1143,26 @@ export function screenPhoneCall(
       if (args.length !== 2 || typeof args[0] !== 'string' || !args[0]) throw new PhoneAccessError('value-invalid', 'session id');
       settingValue('defaultWorkspaceIds', args[1]);
       return {};
+    case 'repos:list':
+      if (args.length > 1) throw new PhoneAccessError('option-denied', 'extra argument');
+      if (args[0] !== undefined && (typeof args[0] !== 'string' || args[0].length > PHONE_REPO_POLICY.queryChars || args[0].includes('\0'))) {
+        throw new PhoneAccessError('value-invalid', 'search');
+      }
+      return {};
+    case 'repos:clone': {
+      if (args.length < 1 || args.length > 2) throw new PhoneAccessError('value-invalid', 'repository');
+      phoneRepo(args[0]);
+      if (args.length === 2) {
+        const opts = args[1];
+        if (!isObj(opts)) throw new PhoneAccessError('value-invalid', 'repos:clone options');
+        for (const key of Object.keys(opts)) if (key !== 'sessionId') throw new PhoneAccessError('option-denied', key);
+        const id = opts.sessionId;
+        if (own(opts, 'sessionId') && (typeof id !== 'string' || !id || id.length > PHONE_REPO_POLICY.sessionIdChars)) {
+          throw new PhoneAccessError('value-invalid', 'session id');
+        }
+      }
+      return {};
+    }
     case 'workspace:addByPath':
     case 'workspace:remove':
       if (typeof args[0] !== 'string' || args[0].trim() === '' || args[0].includes('\0')) {
@@ -1107,6 +1190,14 @@ export function screenPhoneCall(
       if (typeof args[1] !== 'string' || args[1] === '') throw new PhoneAccessError('value-invalid', 'watch id');
       if (args.length > 2) throw new PhoneAccessError('option-denied', 'extra argument');
       return {};
+    case 'sessions:finderText': {
+      // The chats to read, each once: a phone asks a few at a time (PHONE_FINDER_VIEW).
+      const ids = args[0];
+      if (!Array.isArray(ids) || ids.length === 0 || ids.length > PHONE_FINDER_VIEW.chats) throw new PhoneAccessError('value-invalid', 'chat ids');
+      if (!ids.every((id) => typeof id === 'string' && id !== '' && id.length <= 128)) throw new PhoneAccessError('value-invalid', 'chat id');
+      if (args.length > 1) throw new PhoneAccessError('option-denied', 'extra argument');
+      return {};
+    }
     case 'session:photo':
       if (typeof args[0] !== 'string' || args[0] === '') throw new PhoneAccessError('value-invalid', 'chat id');
       if (typeof args[1] !== 'string' || args[1] === '') throw new PhoneAccessError('value-invalid', 'message id');
@@ -1175,6 +1266,7 @@ export function screenPhoneCall(
       if (typeof args[0] !== 'string' || args[0] === '') throw new PhoneAccessError('value-invalid', 'provider id');
       return {};
     case 'context:preview':
+    case 'chat:suggest':
       if (typeof args[0] !== 'string' || args[0] === '') throw new PhoneAccessError('value-invalid', 'chat id');
       return {};
     case 'settings:update':
@@ -1231,6 +1323,29 @@ export function screenPhoneCall(
 }
 
 /** A phone's `clientMessageId`, when it sent one, must be a short id (a UUID). */
+/** A repository a phone asks to clone: `repos:list`'s fields only, provider and name always, bounded strings. */
+function phoneRepo(repo: unknown): void {
+  const p = PHONE_REPO_POLICY;
+  if (!isObj(repo)) throw new PhoneAccessError('value-invalid', 'repository');
+  for (const key of Object.keys(repo)) {
+    if (!(p.keys as readonly string[]).includes(key)) throw new PhoneAccessError('option-denied', key);
+  }
+  if (!(p.providers as readonly unknown[]).includes(repo.provider)) throw new PhoneAccessError('value-invalid', 'provider');
+  const full = repo.fullName;
+  const parts = typeof full === 'string' ? full.split('/') : [];
+  if (typeof full !== 'string' || full.length > p.fullNameChars || parts.length < 2
+    || parts.some((part) => !part || part === '.' || part === '..' || /[\s\\\0]/.test(part))) {
+    throw new PhoneAccessError('value-invalid', 'fullName');
+  }
+  const url = repo.cloneUrl;
+  if (typeof url !== 'string' || !url.startsWith('https://') || url.length > p.urlChars) throw new PhoneAccessError('value-invalid', 'cloneUrl');
+  for (const key of p.textKeys) {
+    const v = repo[key];
+    if (own(repo, key) && (typeof v !== 'string' || v.length > p.textChars)) throw new PhoneAccessError('value-invalid', key);
+  }
+  if (own(repo, 'private') && typeof repo.private !== 'boolean') throw new PhoneAccessError('value-invalid', 'private');
+}
+
 function phoneClientMessageId(o: Obj): void {
   if (own(o, 'clientMessageId') && !clientMessageIdOf(o.clientMessageId)) throw new PhoneAccessError('value-invalid', 'clientMessageId');
 }
@@ -1291,8 +1406,28 @@ export function phoneSettingsUpdate(sets: Array<[string, unknown]>, current: unk
 }
 
 /** What a phone receives for a channel's result: secrets never leave the computer. */
+/** `fleet:runners`: per organization, its name and the computers that run CI runners, each with its runners. */
+function phoneFleetRunnersView(result: unknown): { orgs: { orgName: string; computers: Obj[] }[] } {
+  const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+  const orgs = list((result as { orgs?: unknown } | null)?.orgs);
+  return {
+    orgs: orgs.map((o) => {
+      const org = (o ?? {}) as { orgName?: unknown; computers?: unknown };
+      return {
+        orgName: typeof org.orgName === 'string' ? org.orgName : '',
+        computers: list(org.computers).map((c) => ({
+          ...pick(c, PHONE_FLEET_COMPUTER_VIEW),
+          runners: list((c as { runners?: unknown } | null)?.runners).map((r) => pick(r, PHONE_FLEET_RUNNER_VIEW)),
+        })),
+      };
+    }),
+  };
+}
+
 export function redactPhoneResult(channel: string, result: unknown): unknown {
   switch (channel) {
+    case 'sessions:finderText':
+      return phoneFinderTextView(result);
     case 'engine:models':
       return phoneImageModels(result);
     case 'chat:generateImage':
@@ -1303,12 +1438,18 @@ export function redactPhoneResult(channel: string, result: unknown): unknown {
       if (own(view, 'prompts')) view.prompts = phonePromptsView(view.prompts);
       return view;
     }
+    case 'sessions:summaries':
+      return Array.isArray(result)
+        ? result.map((s) => (isObj(s) ? Object.fromEntries(Object.entries(s).filter(([k]) => !(PHONE_SUMMARY_OMIT as readonly string[]).includes(k))) : s))
+        : result;
     case 'providers:list':
       return Array.isArray(result) ? result.map((p) => pick(p, PHONE_PROVIDER_VIEW)) : [];
     case 'skills:runnable':
       return Array.isArray(result) ? result.map((s) => pick(s, PHONE_SKILL_VIEW)) : [];
     case 'tools:list':
       return Array.isArray(result) ? result.map((t) => pick(t, PHONE_TOOL_VIEW)) : [];
+    case 'fleet:runners':
+      return phoneFleetRunnersView(result);
     case 'session:get':
     case 'chat:steer':
       return phoneSessionView(result);
@@ -1361,6 +1502,8 @@ export function redactPhoneResult(channel: string, result: unknown): unknown {
     }
     case 'context:preview':
       return phoneContextView(result);
+    case 'chat:suggest':
+      return phoneSuggestionsView(result);
     case 'model:unload':
       return isObj(result) ? pick(result, ['message', 'ok']) : null;
     case 'terminals:list':
@@ -1434,6 +1577,66 @@ function phoneMessage(m: unknown, n: number): unknown {
  * tool images dropped and long tool text cut (`PHONE_SESSION_VIEW`). Anything
  * that isn't a session object passes through unchanged.
  */
+/** UTF-8 bytes of a value as JSON: what a reply frame carries. */
+const jsonBytes = (v: unknown): number => new TextEncoder().encode(JSON.stringify(v)).length;
+
+/** One message of a `sessions:finderText` chat as a phone gets it (`PHONE_FINDER_VIEW`). */
+function phoneFinderMessage(m: unknown): Obj | null {
+  if (!isObj(m) || (m.role !== 'user' && m.role !== 'assistant')) return null;
+  const parts = [typeof m.content === 'string' ? m.content : '', isObj(m.skill) && typeof m.skill.input === 'string' ? m.skill.input : ''];
+  const out: Obj = { role: m.role, text: cutText(parts.filter(Boolean).join('\n'), PHONE_FINDER_VIEW.textChars) };
+  const files = (Array.isArray(m.toolCalls) ? m.toolCalls : [])
+    .flatMap((c) => (isObj(c) && isObj(c.input) ? [c.input.path, c.input.file_path] : []))
+    .filter((p): p is string => typeof p === 'string' && p !== '')
+    .slice(0, PHONE_FINDER_VIEW.files)
+    .map((p) => cutText(p, 512));
+  if (files.length) out.files = files;
+  return out;
+}
+
+/** One chat of a `sessions:finderText` reply as a phone gets it, or null. */
+function phoneFinderChat(chat: unknown): Obj | null {
+  if (!isObj(chat)) return null;
+  const all = Array.isArray(chat.messages) ? chat.messages : [];
+  const keep = all.slice(Math.max(0, all.length - PHONE_FINDER_VIEW.messages));
+  const out: Obj = {
+    title: typeof chat.title === 'string' ? cutText(chat.title, 512) : '',
+    updatedAt: typeof chat.updatedAt === 'number' ? chat.updatedAt : null,
+    messages: keep.map(phoneFinderMessage).filter((m): m is Obj => m !== null),
+  };
+  if (all.length > keep.length) out.omittedMessages = all.length - keep.length;
+  return out;
+}
+
+/**
+ * `sessions:finderText` for a phone (#3448, `PHONE_FINDER_VIEW`): each chat cut
+ * to what its search reads, kept in order while the reply fits `bytes`.
+ */
+export function phoneFinderTextView(result: unknown): Obj {
+  const out: Obj = {};
+  if (!isObj(result)) return out;
+  let used = 2;
+  for (const [id, chat] of Object.entries(result)) {
+    const view = phoneFinderChat(chat);
+    let size = jsonBytes(id) + 1 + jsonBytes(view) + 1;
+    if (used + size > PHONE_FINDER_VIEW.bytes) {
+      // Later chats wait for the next call; a first chat too large alone drops its oldest messages instead.
+      if (Object.keys(out).length > 0 || !view) break;
+      const messages = view.messages as Obj[];
+      const sizes = messages.map((m) => jsonBytes(m) + 1);
+      let drop = 0;
+      // `omittedMessages` and its count fit in the 32 bytes held back.
+      while (drop < messages.length && used + size + 32 > PHONE_FINDER_VIEW.bytes) size -= sizes[drop++];
+      view.messages = messages.slice(drop);
+      view.omittedMessages = (typeof view.omittedMessages === 'number' ? view.omittedMessages : 0) + drop;
+      size = jsonBytes(id) + 1 + jsonBytes(view) + 1;
+    }
+    out[id] = view;
+    used += size;
+  }
+  return out;
+}
+
 export function phoneSessionView(session: unknown): unknown {
   if (!isObj(session) || !Array.isArray(session.messages)) return session;
   const all = session.messages;
@@ -1521,6 +1724,7 @@ export async function callFromPhone(
   if (channel === 'activity:state') callArgs = [];
   // A chat's own context only: the phone never attaches a path.
   if (channel === 'context:preview') callArgs = [args[0], []];
+  if (channel === 'chat:suggest') callArgs = [args[0]];
   if (channel === 'model:unload') callArgs = [args[0], args[1]];
   if (channel === 'session:fork') callArgs = args[1] == null ? [args[0]] : [args[0], args[1]];
   if (channel === 'chat:editQueued') callArgs = [args[0], args[1], pick(args[2], PHONE_QUEUE_EDIT_KEYS)];
@@ -1559,6 +1763,7 @@ export async function callFromPhone(
 export function phoneAccessPolicy() {
   return {
     image: PHONE_IMAGE_POLICY,
+    repo: PHONE_REPO_POLICY,
     channels: [...PHONE_CHANNELS],
     alwaysDenied: PHONE_ALWAYS_DENIED,
     readChannels: [...PHONE_READ_CHANNELS],
@@ -1575,6 +1780,7 @@ export function phoneAccessPolicy() {
     settingsKeys: [...PHONE_SETTINGS_KEYS],
     settingsView: [...PHONE_SETTINGS_VIEW],
     providerView: [...PHONE_PROVIDER_VIEW],
+    summaryOmit: [...PHONE_SUMMARY_OMIT],
     providerKinds: [...PHONE_PROVIDER_KINDS],
     providerCloudKinds: [...PHONE_PROVIDER_CLOUD_KINDS],
     providerSaveKeys: [...PHONE_PROVIDER_SAVE_KEYS],
@@ -1584,6 +1790,8 @@ export function phoneAccessPolicy() {
     machineResidentView: [...PHONE_MACHINE_RESIDENT_VIEW],
     skillView: [...PHONE_SKILL_VIEW],
     toolView: [...PHONE_TOOL_VIEW],
+    fleetComputerView: [...PHONE_FLEET_COMPUTER_VIEW],
+    fleetRunnerView: [...PHONE_FLEET_RUNNER_VIEW],
     queueKeys: [...PHONE_QUEUE_KEYS],
     sessionOptionKeys: [...PHONE_SESSION_OPTION_KEYS],
     guardedOptionKeys: [...PHONE_GUARDED_OPTION_KEYS],
@@ -1649,6 +1857,7 @@ export function phoneAccessPolicy() {
       checkView: [...PHONE_CHECK_VIEW],
     },
     maxFrameBytes: PHONE_MAX_FRAME_BYTES,
+    finderView: { ...PHONE_FINDER_VIEW },
     upload: { ...PHONE_UPLOAD },
     stepUp: stepUpPolicy(),
   };

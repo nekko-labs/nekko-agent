@@ -32,6 +32,8 @@ object Channels {
     const val ACTIVITY_STATE = "activity:state"
     const val MODELS_LIST = "models:list"
     const val SESSIONS_SUMMARIES = "sessions:summaries"
+    /** What chats said, for the chat list's search (#3448, `PHONE_FINDER_VIEW`): a few chats at a time. */
+    const val SESSIONS_FINDER_TEXT = "sessions:finderText"
     const val SESSION_CREATE = "session:create"
     const val SESSION_GET = "session:get"
     const val SESSION_SET_OPTIONS = "session:setOptions"
@@ -41,6 +43,8 @@ object Channels {
     /** A mono 16 kHz 16-bit PCM WAV as a JSON array of byte values → the text. */
     const val VOICE_TRANSCRIBE = "voice:transcribe"
     const val ENGINE_MODELS = "engine:models"
+    /** The organizations' computers that run CI runners (decision 0064), through the paired computer. */
+    const val FLEET_RUNNERS = "fleet:runners"
     const val CHAT_GENERATE_IMAGE = "chat:generateImage"
     const val SESSION_PHOTO = "session:photo"
     const val CHAT_SEND = "chat:send"
@@ -64,6 +68,12 @@ object Channels {
     /** Save or forget a folder on the computer (signed Changes); forgetting never deletes files. */
     const val WORKSPACE_ADD_BY_PATH = "workspace:addByPath"
     const val WORKSPACE_REMOVE = "workspace:remove"
+    /** The connected GitHub or GitLab account's repositories (read; an optional search), decision 0136. */
+    const val REPOS_LIST = "repos:list"
+    /** Clone, or reuse, a repository on the computer and save it as a folder (a signed Change), decision 0136. */
+    const val REPOS_CLONE = "repos:clone"
+    /** Set a chat's supporting folders (a signed Change); the primary is not settable from a phone. */
+    const val SESSION_SET_SUPPORTING_WORKSPACES = "session:setSupportingWorkspaces"
     const val LOGS_LIST = "logs:list"
     const val LOGS_READ = "logs:read"
     const val ARTIFACT_READ = "artifact:read"
@@ -98,6 +108,8 @@ object Channels {
     const val GPU_STATS = "gpu:stats"
     const val ENGINE_STATUS = "engine:status"
     const val CONTEXT_PREVIEW = "context:preview"
+    /** The suggested next message for a chat once a reply has finished ([ChatSuggestion]); read class, `channel-denied` on older computers. */
+    const val CHAT_SUGGEST = "chat:suggest"
     /** A chat's durable `agent_watch`es ([AgentWatch]), for the watch rows' live chips. */
     const val SESSION_WATCHES = "session:watches"
     /** Agent class: cancels one watch of one chat (a clip's Cancel); the chat's Stop ends them all. */
@@ -147,16 +159,16 @@ object Channels {
     val GIT_CHANGE = setOf(GIT_STAGE, GIT_UNSTAGE, GIT_COMMIT, GIT_COMMIT_MESSAGE, GIT_PUSH, GIT_SWITCH, GIT_MERGE_ABORT, PR_CREATE, PR_ACTION)
 
     /** Every Change channel this phone calls ([ChangeProof]). */
-    val CHANGE = GIT_CHANGE + TerminalChannels.CHANGE + setOf(CHAT_GENERATE_IMAGE, FILES_WRITE, WORKSPACE_ADD_BY_PATH, WORKSPACE_REMOVE, PROVIDERS_SAVE_SEALED, PROVIDERS_SET_ENABLED) +
+    val CHANGE = GIT_CHANGE + TerminalChannels.CHANGE + setOf(CHAT_GENERATE_IMAGE, FILES_WRITE, WORKSPACE_ADD_BY_PATH, WORKSPACE_REMOVE, REPOS_CLONE, SESSION_SET_SUPPORTING_WORKSPACES, PROVIDERS_SAVE_SEALED, PROVIDERS_SET_ENABLED) +
         setOf(ServiceChannels.UPDATE_CHECK, ServiceChannels.UPDATE_DOWNLOAD, ServiceChannels.RESTART, ServiceChannels.UPDATE_INSTALL)
 
     val ALL = listOf(
-        ENGINE_MODELS, CHAT_GENERATE_IMAGE, SESSION_PHOTO, SETTINGS_GET, SETTINGS_UPDATE, SESSION_DELETE, VOICE_STATUS, VOICE_TRANSCRIBE, PROVIDERS_LIST, MODELS_LIST, SESSIONS_SUMMARIES, SESSION_CREATE, SESSION_GET,
+        ENGINE_MODELS, CHAT_GENERATE_IMAGE, SESSION_PHOTO, SETTINGS_GET, SETTINGS_UPDATE, SESSION_DELETE, VOICE_STATUS, VOICE_TRANSCRIBE, PROVIDERS_LIST, MODELS_LIST, SESSIONS_SUMMARIES, SESSIONS_FINDER_TEXT, SESSION_CREATE, SESSION_GET,
         SESSION_SET_OPTIONS, CHAT_SEND, CHAT_ABORT, CHAT_QUEUE, CHAT_PENDING, CHAT_ANSWER, TOOL_APPROVE,
         WORKSPACE_LIST, APP_INFO, ACTIVITY_STATE, MACHINE_SUMMARY, SKILLS_RUNNABLE, TOOLS_LIST, CHANGES_LIST, AUDIT_READ, MONITOR_SUMMARY,
-        SYSTEM_STATS, GPU_STATS, ENGINE_STATUS, CONTEXT_PREVIEW, SESSION_WATCHES, SESSION_CANCEL_WATCH, MODEL_UNLOAD,
+        SYSTEM_STATS, GPU_STATS, ENGINE_STATUS, CONTEXT_PREVIEW, CHAT_SUGGEST, SESSION_WATCHES, SESSION_CANCEL_WATCH, MODEL_UNLOAD,
         SECURITY_CHALLENGE, DEVICE_SIGN_OUT, REMOTE_STOP, APP_QUIT,
-        FILES_LIST, FILES_SEARCH, FILES_READ, FILES_WRITE, WORKSPACE_ADD_BY_PATH, WORKSPACE_REMOVE, LOGS_LIST, LOGS_READ, ARTIFACT_READ, PREVIEW_FETCH,
+        FILES_LIST, FILES_SEARCH, FILES_READ, FILES_WRITE, WORKSPACE_ADD_BY_PATH, WORKSPACE_REMOVE, REPOS_LIST, REPOS_CLONE, SESSION_SET_SUPPORTING_WORKSPACES, LOGS_LIST, LOGS_READ, ARTIFACT_READ, PREVIEW_FETCH,
         PROVIDERS_SEAL_KEY, PROVIDERS_SAVE_SEALED, PROVIDERS_SET_ENABLED,
         CHAT_EDIT_QUEUED, SESSION_FORK, TASKS_LIST, TASK_RUN_NOW, WORKFLOWS_LIST, WORKFLOW_RUN, USAGE_SUMMARY, LIMITS_GET,
         WORKSPACE_GIT_STATUS, GIT_DIFF, GIT_LOG, GIT_SHOW, GIT_BRANCHES, GIT_COMPARE,
@@ -167,8 +179,6 @@ object Channels {
 
 object Events {
     const val AGENT_EVENT = "agent:event"
-    /** The desktop's theme changed (`IpcEvents.appearanceUpdated`); payload is an [Appearance]. */
-    const val APPEARANCE_UPDATED = "appearance:updated"
 }
 
 /** `sendChat` errors unless the session names a concrete, enabled model. */
@@ -248,16 +258,19 @@ data class ChatMessage(
     val turnStats: TurnStats? = null,
     /** A picture an image chat made (`generated`), for Edit under it (#2230). */
     val generated: GeneratedPicture? = null,
+    /** The computer’s admitted strategy, present only on a persisted user message. */
+    val turnStrategy: TurnStrategy? = null,
 ) {
     val imageCount: Int get() = images.size
 
     companion object {
         fun from(e: JsonElement?): ChatMessage? {
             val o = e.obj() ?: return null
+            val role = o.str("role") ?: return null
             val skill = o["skill"].obj()?.let { s -> (s.str("name") ?: return@let null) to (s.str("input") ?: "") }
             return ChatMessage(
                 id = o.str("id") ?: return null,
-                role = o.str("role") ?: return null,
+                role = role,
                 content = o.str("content") ?: "",
                 reasoning = o.str("reasoning"),
                 createdAt = o.long("createdAt"),
@@ -269,7 +282,8 @@ data class ChatMessage(
                 toolResult = ToolResult.from(o["toolResult"]),
                 interrupted = o.bool("interrupted"),
                 turnStats = TurnStats.from(o["turnStats"]),
-                generated = if (o.str("role") == "assistant") GeneratedPicture.from(o["generated"]) else null,
+                generated = if (role == "assistant") GeneratedPicture.from(o["generated"]) else null,
+                turnStrategy = if (role == "user") TurnStrategy.from(o["turnStrategy"]) else null,
             )
         }
     }
@@ -309,8 +323,12 @@ data class Session(
     val allowedMcpTools: List<String> = emptyList(),
     /** Recipients this chat has written to through an MCP tool (decision 0063): writing to one again does not ask. */
     val knownRecipients: List<String> = emptyList(),
+    /** The chat's other folders (the primary is [workspaceId]); empty when the computer sends none. */
+    val supportingWorkspaceIds: List<String> = emptyList(),
     /** The agent's plan (`update_plan`), for the plan sheet over the composer (#2115). */
     val agentPlan: List<PlanStep> = emptyList(),
+    /** What Claude Code last reported for a Claude Agent chat on its current model (`reportedClaudeCodeContext`); null otherwise. */
+    val claudeCodeContext: ContextGauge.Reported? = null,
 ) {
     /** Whether this chat can hand a follow-up to a sub-agent (`canOfferSubagent` in shared/orchestration.ts). */
     fun canOfferSubagent(strategy: String?): Boolean =
@@ -334,6 +352,7 @@ data class Session(
                 providerId = o.str("providerId"),
                 modelId = o.str("modelId"),
                 workspaceId = o.str("workspaceId"),
+                supportingWorkspaceIds = o["supportingWorkspaceIds"].arr()?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty(),
                 messages = o["messages"].arr()?.mapNotNull { ChatMessage.from(it) } ?: emptyList(),
                 omittedMessages = o.long("omittedMessages")?.toInt()?.coerceAtLeast(0) ?: 0,
                 // Queue entries may be plain strings or {text, images, skill}; a skill's shows as `/name input`.
@@ -353,6 +372,9 @@ data class Session(
                 allowedMcpTools = o["allowedMcpTools"].arr()?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content } ?: emptyList(),
                 knownRecipients = o["knownRecipients"].arr()?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content } ?: emptyList(),
                 agentPlan = PlanStep.list(o["agentPlan"]),
+                claudeCodeContext = o["claudeCodeContext"].obj()?.takeIf { it.str("modelId") == o.str("modelId") }?.let { c ->
+                    c.long("used")?.takeIf { it >= 0 }?.let { ContextGauge.Reported(it, c.long("window")?.takeIf { w -> w > 0 }) }
+                },
             )
         }
     }
@@ -751,47 +773,32 @@ data class VoiceInstall(val installed: Boolean, val installing: Boolean) {
 /** `voice:transcribe`'s one argument: the WAV bytes as numbers 0..255, as the desktop sends them. */
 fun wavArg(wav: ByteArray): JsonArray = JsonArray(wav.map { JsonPrimitive(it.toInt() and 0xFF) })
 
-/**
- * The desktop's look, as `appearanceOf` (packages/shared/src/themes.ts) builds
- * it for the `appearance:updated` event, or read from `settings:get`. Same
- * rules on both paths: the mode (anything unknown is system), a preset id, and
- * accents as `#rrggbb`.
- */
-data class Appearance(
-    val theme: ThemeMode = ThemeMode.SYSTEM,
-    val preset: String? = null,
-    val accent: Long? = null,
-    val accent2: Long? = null,
+data class ModelInfo(
+    val id: String,
+    val providerId: String,
+    val name: String,
+    val loaded: Boolean,
+    /** Size on disk, when the provider says (local model servers, #2950). */
+    val sizeBytes: Long? = null,
+    /** The context window in tokens, when the provider says. */
+    val contextLength: Long? = null,
+    /** Family, quantization and the like, as text (`details` on the wire). */
+    val details: Map<String, String> = emptyMap(),
 ) {
-    enum class ThemeMode { SYSTEM, LIGHT, DARK }
+    /** "8B", from the details a model server or the Nekko engine gives. */
+    val parameters: String? get() = details["parameterSize"] ?: details["params"]
 
-    companion object {
-        fun from(e: JsonElement?): Appearance {
-            val o = e.obj() ?: return Appearance()
-            val theme = when (o.str("theme")) {
-                "light" -> ThemeMode.LIGHT
-                "dark" -> ThemeMode.DARK
-                else -> ThemeMode.SYSTEM
-            }
-            val preset = o.str("themePreset")?.takeIf { it.length in 1..32 && it.all { c -> c in 'a'..'z' || c in '0'..'9' || c == '-' } }
-            return Appearance(theme, preset, hex(o.str("accent")), hex(o.str("accent2")))
-        }
-
-        /** `#rrggbb` as an opaque ARGB value, else null. */
-        fun hex(v: String?): Long? {
-            if (v == null || v.length != 7 || v[0] != '#') return null
-            val rgb = v.substring(1).toLongOrNull(16) ?: return null
-            return 0xFF000000L or rgb
-        }
-    }
-}
-
-data class ModelInfo(val id: String, val providerId: String, val name: String, val loaded: Boolean) {
     companion object {
         fun list(e: JsonElement?): List<ModelInfo> = e.arr()?.mapNotNull { m ->
             val o = m.obj() ?: return@mapNotNull null
             val id = o.str("id") ?: return@mapNotNull null
-            ModelInfo(id, o.str("providerId") ?: "", o.str("name")?.ifBlank { null } ?: id, o.bool("loaded"))
+            val details = o["details"].obj().orEmpty().mapNotNull { (k, v) -> (v as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull?.let { k to it } }.toMap()
+            ModelInfo(
+                id, o.str("providerId") ?: "", o.str("name")?.ifBlank { null } ?: id, o.bool("loaded"),
+                sizeBytes = o.long("sizeBytes")?.takeIf { it > 0 },
+                contextLength = o.long("contextLength")?.takeIf { it > 0 },
+                details = details,
+            )
         } ?: emptyList()
     }
 }
@@ -846,7 +853,7 @@ val COMPUTER_ICONS = listOf(
 // Ask / approvals
 // ---------------------------------------------------------------------------
 
-data class AskOption(val label: String, val description: String?)
+data class AskOption(val label: String, val description: String?, val action: AskAction? = null)
 data class AskQuestion(val id: String, val header: String, val question: String, val options: List<AskOption>, val multiSelect: Boolean)
 data class AskRequest(
     val callId: String,
@@ -865,7 +872,7 @@ data class AskRequest(
                     header = qo.str("header") ?: "",
                     question = qo.str("question") ?: "",
                     options = qo["options"].arr()?.mapNotNull { op ->
-                        op.obj()?.let { oo -> oo.str("label")?.let { AskOption(it, oo.str("description")) } }
+                        op.obj()?.let { oo -> oo.str("label")?.let { AskOption(it, oo.str("description"), AskAction.from(oo["action"])) } }
                     } ?: emptyList(),
                     multiSelect = qo.bool("multiSelect"),
                 )
@@ -909,6 +916,15 @@ data class PendingInput(val sessionId: String, val approval: Approval?, val ques
 // Agent events (shared/chat.ts AgentEvent); unknown types decode to Other.
 // ---------------------------------------------------------------------------
 
+/** Where a Claude Code compaction is (`claude_code_compacting.state`). */
+enum class CompactingState {
+    RUNNING, DONE, FAILED;
+
+    companion object {
+        fun parse(s: String?): CompactingState? = when (s) { "running" -> RUNNING; "done" -> DONE; "failed" -> FAILED; else -> null }
+    }
+}
+
 sealed interface AgentEvent {
     val sessionId: String
 
@@ -921,6 +937,8 @@ sealed interface AgentEvent {
     data class QuestionResolved(override val sessionId: String, val callId: String) : AgentEvent
     data class Usage(override val sessionId: String, val outputTokens: Long, val outputMs: Long?) : AgentEvent
     data class Retry(override val sessionId: String) : AgentEvent
+    /** Claude Code compacting a Claude Agent chat's context: running, then done or failed with its reason. */
+    data class ClaudeCodeCompacting(override val sessionId: String, val state: CompactingState, val error: String?) : AgentEvent
     data class Done(override val sessionId: String, val messageId: String?) : AgentEvent
     data class Error(override val sessionId: String, val message: String) : AgentEvent
     data class SessionMeta(override val sessionId: String) : AgentEvent
@@ -942,6 +960,11 @@ sealed interface AgentEvent {
                 "question_resolved" -> QuestionResolved(sid, o.str("callId") ?: return null)
                 "usage" -> Usage(sid, o.long("outputTokens") ?: 0, o.long("outputMs"))
                 "retry" -> Retry(sid)
+                "claude_code_compacting" -> ClaudeCodeCompacting(
+                    sid,
+                    CompactingState.parse(o.str("state")) ?: return null,
+                    o.str("error")?.takeIf { it.isNotEmpty() },
+                )
                 "done" -> Done(sid, o.str("messageId"))
                 "error" -> Error(sid, o.str("message") ?: "Something went wrong.")
                 // A message taken at the next step joined the transcript.

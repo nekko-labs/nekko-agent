@@ -1,0 +1,70 @@
+.website-language-menu { position: relative; flex: none; color: var(--ink); z-index: 3; }
+header.nav, header.topbar { --site-language-paper: var(--bg-2); }
+header.bar { --site-language-paper: var(--paper); }
+.website-language-menu summary {
+  display: grid; place-items: center; width: 36px; height: 36px;
+  border-radius: 11px; border: 1px solid var(--line); cursor: pointer;
+  list-style: none; background: var(--site-language-paper);
+}
+.website-language-menu summary::-webkit-details-marker { display: none; }
+.website-language-options {
+  position: absolute; inset-block-start: calc(100% + 8px); inset-inline-end: 0;
+  inline-size: min(13rem, calc(100vw - 32px)); box-sizing: border-box;
+  max-block-size: min(16rem, calc(100dvh - 88px)); overflow: auto;
+  display: grid; gap: 4px; padding: 8px;
+  background: var(--site-language-paper); border: 1px solid var(--line);
+  border-radius: 12px; box-shadow: 0 12px 26px color-mix(in srgb, var(--ink) 14%, transparent);
+  font: 500 14px/1.4 system-ui, sans-serif;
+}
+.website-language-menu:not([open]) > .website-language-options { display: none; }
+.website-language-heading { padding: 4px 8px; font-size: 12px; }
+.website-language-options button {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  min-height: 32px; padding: 4px 8px; border: 0; border-radius: 8px;
+  text-align: start; background: transparent; color: inherit; font: inherit; cursor: pointer;
+}
+.website-language-options button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+}
+.website-language-options button[aria-pressed='true']::after {
+  content: ''; inline-size: 9px; block-size: 5px;
+  border-inline-start: 2px solid; border-block-end: 2px solid;
+  transform: rotate(-45deg);
+}
+@media (hover: hover) {
+  .website-language-menu summary:hover { border-color: currentColor; }
+  .website-language-options button:hover { background: color-mix(in srgb, var(--ink) 12%, transparent); }
+}
+.website-language-menu summary:focus-visible, .website-language-options button:focus-visible {
+  outline: 2px solid currentColor; outline-offset: -3px;
+}
+.website-language-fixed {
+  --site-language-paper: Canvas;
+  --ink: CanvasText;
+  --line: color-mix(in srgb, CanvasText 20%, transparent);
+  position: fixed; inset-block-start: 20px; inset-inline-end: 20px;
+}
+/* Allow the dropdown through the homepage header's glass clip. */
+header:has(> .website-language-menu[open]) { overflow: visible; }
+@media (max-width: 900px) {
+  .nav.nav-open .nav-links { max-block-size: 65dvh; overflow-y: auto; }
+}
+@media (max-width: 560px) {
+  .nav:has(.theme-toggle + .website-language-menu) { gap: 8px; }
+  .nav .website-language-menu summary { width: 32px; height: 32px; border-radius: 8px; }
+}
+@media (max-width: 400px) {
+  .nav:has(.theme-toggle + .website-language-menu) > .btn-sm {
+    min-width: 44px; min-height: 44px; padding: 0; justify-content: center;
+    gap: 0; font-size: 0;
+  }
+}
+@media (max-width: 330px) {
+  .nav:has(.theme-toggle + .website-language-menu) > .brand { font-size: 0; }
+}
+@media (pointer: coarse) {
+  .website-language-menu summary, .website-language-options button,
+  .nav:has(.theme-toggle + .website-language-menu) :is(.theme-toggle, .nav-menu) {
+    min-width: 44px; min-height: 44px;
+  }
+}

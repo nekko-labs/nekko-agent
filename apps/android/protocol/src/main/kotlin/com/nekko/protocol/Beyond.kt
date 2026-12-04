@@ -27,6 +27,7 @@ data class RunOption(val key: String, val values: List<String> = emptyList()) {
             RunOption("incognito"),
             RunOption("gitIsolation"),
             RunOption("workMode", listOf("default", "better-review", "design", "best-output")),
+            RunOption("orchestrate"),
             RunOption("toolApproach", listOf("list", "code")),
             RunOption("memory", listOf("all", "project", "off")),
             RunOption("guidance", listOf("rules", "root", "off")),
@@ -37,6 +38,10 @@ data class RunOption(val key: String, val values: List<String> = emptyList()) {
         fun values(o: JsonObject?): Map<String, JsonElement> =
             all.mapNotNull { option -> o?.get(option.key)?.takeIf { it !is JsonNull }?.let { option.key to it } }.toMap()
     }
+
+    val isApproach: Boolean get() = key == "workMode" || key == "orchestrate"
+
+    fun isOn(value: JsonElement?): Boolean = value == JsonPrimitive(true)
 
     /** The choice shown: Privacy Shield's mode, `default` while the chat follows the computer. */
     fun shown(v: JsonElement?): String? =
@@ -237,8 +242,18 @@ data class UsageSummary(val totalInput: Long, val totalOutput: Long, val totalCo
     }
 }
 
-/** One provider's plan limits (`limits:get`, asked by provider id). */
-data class ProviderLimits(val planType: String?, val windows: List<Window>, val updatedAt: Long?) {
+/**
+ * One provider's plan limits (`limits:get`, asked by provider id). [creditsAvailable] says whether
+ * the account has usage credits to spend (never the balance), and [needsCredits] the model families
+ * the provider refused for want of them (Claude Code's `credits_required`).
+ */
+data class ProviderLimits(
+    val planType: String?,
+    val windows: List<Window>,
+    val updatedAt: Long?,
+    val creditsAvailable: Boolean = false,
+    val needsCredits: List<String> = emptyList(),
+) {
     data class Window(
         val id: String,
         val label: String,
@@ -246,9 +261,28 @@ data class ProviderLimits(val planType: String?, val windows: List<Window>, val 
         val resetAt: Long?,
         /** `allowed`, `warning` or `rate_limited`. */
         val status: String,
+        /** `session`, `weekly` or `model`; a `model` window covers only [modelFamily]. */
+        val scope: String? = null,
+        /** The model family a `model` window covers (`fable`, `opus`). */
+        val modelFamily: String? = null,
     ) {
         val limited: Boolean get() = status == "rate_limited"
     }
+
+    /**
+     * The spent window that blocks this model, as the desktop's `resolveModelAvailability`: limited and
+     * covering it (an account-wide window covers every model, a `model` window its family), the one
+     * that frees up first.
+     */
+    fun spentWindow(modelId: String): Window? {
+        val id = modelId.lowercase()
+        return windows
+            .filter { w -> w.limited && (w.scope != "model" || (w.modelFamily?.let { id.contains(it.lowercase()) } ?: false)) }
+            .minByOrNull { w -> w.resetAt?.takeIf { it > 0 } ?: Long.MAX_VALUE }
+    }
+
+    /** Whether the provider refused this model for want of usage credits: a family covers every version of it. */
+    fun needsCredits(modelId: String): Boolean = modelId.lowercase().let { id -> needsCredits.any { id.contains(it.lowercase()) } }
 
     companion object {
         fun from(v: JsonElement?): ProviderLimits? {
@@ -256,9 +290,13 @@ data class ProviderLimits(val planType: String?, val windows: List<Window>, val 
             val windows = o["windows"].arr().orEmpty().mapNotNull { e ->
                 val w = e.obj() ?: return@mapNotNull null
                 val id = w.str("id") ?: return@mapNotNull null
-                Window(id, w.str("label") ?: id, (w.dbl("usedPercent") ?: 0.0).coerceIn(0.0, 100.0), w.long("resetAt"), w.str("status") ?: "allowed")
+                Window(
+                    id, w.str("label") ?: id, (w.dbl("usedPercent") ?: 0.0).coerceIn(0.0, 100.0), w.long("resetAt"),
+                    w.str("status") ?: "allowed", w.str("scope"), w.str("modelFamily"),
+                )
             }
-            return ProviderLimits(o.str("planType"), windows, o.long("updatedAt"))
+            val families = o["needsCredits"].arr().orEmpty().mapNotNull { it.obj()?.str("modelFamily")?.takeIf(String::isNotEmpty) }
+            return ProviderLimits(o.str("planType"), windows, o.long("updatedAt"), o.bool("creditsAvailable"), families)
         }
     }
 }

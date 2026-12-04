@@ -13,6 +13,7 @@
 //! TS shapes (`AgentEvent`, `ChatMessage`), as JSON.
 
 use crate::budget::{CHECKPOINT_EVERY, Repeats, checkpoint_note};
+use crate::carry_on::{MAX_CONTINUES, announces_next_step, continue_nudge};
 use crate::fit::{
     ELIDE_ALL, FIT_TARGET, apply_elision, elidable, elision_for, is_context_overflow, overflow_message, prompt_units,
     reported_window,
@@ -141,6 +142,13 @@ pub trait ToolRunner: Sync {
     /// chance to put in what the user left waiting.
     fn before_step(&self) -> impl Future<Output = ()> + Send {
         async {}
+    }
+
+    /// The title of the chat's first plan step still to do (active, else
+    /// pending), if it has a plan with one. A reply that only announces its
+    /// next move while this is set is asked to carry on (carry_on.rs).
+    fn open_plan_step(&self) -> Option<String> {
+        None
     }
 }
 
@@ -673,7 +681,7 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
         self.event("error", json!({ "message": message }));
     }
 
-    async fn run(&mut self) {
+    async fn run(&mut self) -> ReplyOutcome {
         // Carried provider items only matter within the turn that made them.
         drop_carry_before_last_prompt(self.opts.history);
         let mut resume_extra = Vec::new();
@@ -692,11 +700,14 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
         let mut steps: usize = 0;
         let mut first_pass = true;
         let mut repeats = Repeats::default();
+        // Continue nudges sent (carry_on.rs), and whether the last response answered one.
+        let mut continues: usize = 0;
+        let mut continued = false;
 
         let loop_reason = loop {
             if self.opts.cancel.is_cancelled() {
                 self.event("error", json!({ "message": "Aborted" }));
-                return;
+                return ReplyOutcome::Unknown;
             }
             let mut turn = Turn::default();
             let first_call = std::mem::take(&mut first_pass);
@@ -722,9 +733,12 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
             }
             if let Err(e) = result {
                 self.end_interrupted(&turn, e);
-                return;
+                return ReplyOutcome::Unknown;
             }
 
+            if turn.output_limit {
+                turn.calls.clear();
+            }
             let stalled = turn.is_empty();
             let mut m = Map::new();
             m.insert("id".into(), json!(id("msg")));
@@ -744,13 +758,17 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
                     put_reasoning(&mut m, trim_runaway(&turn.reasoning), turn.reasoning_seconds);
                 }
             } else {
-                let content = match (stalled, turn.output_limit) {
-                    (true, true) => OUTPUT_LIMIT_EMPTY.to_string(),
-                    (true, false) => STALLED.to_string(),
-                    (false, true) if turn.calls.is_empty() && !js::trim(&turn.text).is_empty() => {
-                        format!("{}\n\n{OUTPUT_LIMIT_NOTE}", js::trim(&turn.text))
+                let content = if turn.output_limit {
+                    let text = js::trim(&turn.text);
+                    if text.is_empty() {
+                        OUTPUT_LIMIT_EMPTY.to_string()
+                    } else {
+                        format!("{text}\n\n{OUTPUT_LIMIT_NOTE}")
                     }
-                    (false, _) => turn.text.clone(),
+                } else if stalled {
+                    STALLED.to_string()
+                } else {
+                    turn.text.clone()
                 };
                 m.insert("content".into(), json!(content));
                 if !turn.reasoning.is_empty() {
@@ -767,12 +785,38 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
             let message_id = m["id"].clone();
             self.opts.history.push(Value::Object(m));
 
+            // A reply that stops on an announced next step while the plan still
+            // has one is asked to carry on (carry_on.rs), never twice in a row.
+            if !turn.calls.is_empty() {
+                continued = false;
+            }
+            let carry_on = (!turn.runaway
+                && !turn.output_limit
+                && turn.calls.is_empty()
+                && turn.phase.as_deref() != Some("commentary")
+                && !continued
+                && continues < MAX_CONTINUES
+                && announces_next_step(&turn.text))
+            .then(|| self.tools.open_plan_step())
+            .flatten();
+
             // A looping model does not recover by being asked again; and no tool
             // calls means the turn is complete.
-            if turn.runaway || (turn.calls.is_empty() && turn.phase.as_deref() != Some("commentary")) {
+            if turn.runaway
+                || turn.output_limit
+                || (turn.calls.is_empty() && turn.phase.as_deref() != Some("commentary") && carry_on.is_none())
+            {
                 let stop = if turn.runaway { "runaway" } else { "complete" };
                 self.event("done", json!({ "messageId": message_id, "stop": stop, "steps": steps }));
-                return;
+                return if turn.output_limit {
+                    ReplyOutcome::OutputLimited
+                } else if turn.runaway {
+                    ReplyOutcome::Partial
+                } else if js::trim(&turn.text).is_empty() {
+                    ReplyOutcome::Unknown
+                } else {
+                    ReplyOutcome::Returned
+                };
             }
 
             if !turn.calls.is_empty() {
@@ -807,6 +851,10 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
                 loop_extra = vec![user_nudge(&loop_nudge(&reason))];
             } else if steps > 0 && steps.is_multiple_of(CHECKPOINT_EVERY) && !turn.calls.is_empty() {
                 loop_extra = vec![user_nudge(&checkpoint_note(steps))];
+            } else if let Some(step) = carry_on {
+                continues += 1;
+                continued = true;
+                loop_extra = vec![user_nudge(&continue_nudge(&step))];
             }
         };
 
@@ -814,12 +862,12 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
         // withheld, so the work comes back as an answer rather than an error.
         if self.opts.cancel.is_cancelled() {
             self.event("error", json!({ "message": "Aborted" }));
-            return;
+            return ReplyOutcome::Unknown;
         }
         let mut wrap = Turn::default();
         if let Err(e) = self.stream_with_retry(&mut wrap, vec![user_nudge(LOOP_WRAP_UP_PROMPT)], false).await {
             self.end_interrupted(&wrap, e);
-            return;
+            return ReplyOutcome::Unknown;
         }
         let note = if wrap.runaway { RUNAWAY_NOTE.to_string() } else { loop_note(&loop_reason) };
         let wrap_text = js::trim(&if wrap.runaway { trim_runaway(&wrap.text) } else { wrap.text.clone() }).to_string();
@@ -838,7 +886,17 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
         let message_id = m["id"].clone();
         self.opts.history.push(Value::Object(m));
         self.event("done", json!({ "messageId": message_id, "stop": "loop", "steps": steps }));
+        if wrap.output_limit { ReplyOutcome::OutputLimited } else { ReplyOutcome::Partial }
     }
+}
+
+/// Internal reply evidence, independent of the public `done.stop` event.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReplyOutcome {
+    Returned,
+    OutputLimited,
+    Partial,
+    Unknown,
 }
 
 /// Run the agent loop to the end of one reply, calling `emit` with each
@@ -849,7 +907,7 @@ pub async fn run_agent<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) 
     client: &C,
     tools: &T,
     emit: &mut E,
-) {
+) -> ReplyOutcome {
     Loop {
         opts: &mut opts,
         client,
@@ -862,7 +920,7 @@ pub async fn run_agent<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) 
         sent_units: (0, 0, false),
     }
     .run()
-    .await;
+    .await
 }
 
 #[cfg(test)]

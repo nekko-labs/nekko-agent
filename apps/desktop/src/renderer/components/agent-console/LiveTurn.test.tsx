@@ -2,7 +2,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const live = vi.hoisted(() => ({ run: undefined as unknown }));
-vi.mock('../../liveRuns.js', () => ({ useLiveRun: () => live.run }));
+vi.mock('../../liveRuns.js', () => ({ useLiveRun: () => live.run, lastHeardAt: () => undefined }));
 vi.mock('../../paneVisibility.js', () => ({ usePaneVisible: () => true }));
 vi.mock('../Markdown.js', () => ({ Markdown: ({ text }: { text: string }) => <p>{text}</p> }));
 vi.mock('./ActivityGroup.js', async (importOriginal) => ({ ...await importOriginal<object>(), ActivityGroup: () => <div>Steps</div> }));
@@ -23,7 +23,8 @@ describe('voices in the reply being written', () => {
     live.run = run('Reading the test.', 'Should I fix signup too?', 'Still working');
     const html = renderToStaticMarkup(<LiveTurn sessionId="s" held={null} />);
     expect(voices(html)).toEqual(['working', 'attention', undefined]);
-    expect(html).toContain('data-turn-activity');
+    // The live status is the one line under the conversation, never repeated in the turn.
+    expect(html).not.toContain('data-turn-activity');
   });
 
   it('keeps lifecycle cards between live text and identical in the held handoff', () => {

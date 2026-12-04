@@ -16,6 +16,7 @@ the runbooks it links. Read a runbook before the work it names.
 | Version numbers (`x.xx.xxxx`), cutting a release (a `vMAJOR.MINOR.1000` tag; never bump a version in a PR unasked) | [docs/runbooks/releasing.md](docs/runbooks/releasing.md) |
 | Booting an iOS simulator or Android emulator (shut down what you boot) | [docs/runbooks/simulators.md](docs/runbooks/simulators.md) |
 | Cutting an iOS release / TestFlight upload (manual GitHub action, not EAS or desktop tags) | [docs/runbooks/ios-release.md](docs/runbooks/ios-release.md) |
+| Turning on Google, GitHub or Apple sign-in, or the sign-in emails (Nekko Cloud, Supabase) | [docs/runbooks/cloud-sign-in-providers.md](docs/runbooks/cloud-sign-in-providers.md) |
 | A red check, on your PR or on `main` | [docs/runbooks/failing-checks.md](docs/runbooks/failing-checks.md) |
 | Any UI work: layout, spacing, colour, type, icons, status, motion, copy | [docs/design-system.md](docs/design-system.md) |
 | A change to how the app looks or moves | [docs/runbooks/visual-evidence.md](docs/runbooks/visual-evidence.md) |
@@ -24,12 +25,19 @@ the runbooks it links. Read a runbook before the work it names.
 | Adding a package, crate, icon, font, image, model or anything else we did not make | [docs/runbooks/third-party.md](docs/runbooks/third-party.md) |
 | The code map | [docs/hub/architecture.md](docs/hub/architecture.md) |
 
+## CLI access
+
+When Hypergate is connected, try it first whenever a task needs a CLI. Use `clis_list` to find the installed path and `credentials_list` to find a matching vault entry. For authenticated commands, inject only the approved credential into the child process. For example, replace the placeholders in `hypergate run --agent <connected-agent> --with <github-credential-id> -- gh issue list`. A signed-out shell is not a reason to ask for a manual login.
+
+Request a missing CLI through `cli_install_request` or credential access through `credential_request`, and wait for approval. Never paste token values into commands. If Hypergate is disconnected or does not manage the CLI, use the normal local workflow; never use a fallback to bypass a denial.
+
 ## Landing work
 
 Full procedure: [docs/runbooks/landing-a-pr.md](docs/runbooks/landing-a-pr.md).
 
 - The primary checkout stays on `main`; work in a worktree and branch per task (`git worktree add -b <branch> .worktrees/<task> main`).
 - Every change has a GitHub issue: find the one for the feature or change, or file one (plain-language title, the what and why), before opening the PR, assign it to yourself when you start (`gh issue edit <n> --add-assignee @me`) so the team can see it is taken, and link the PR to it (`Closes #123`). The issue is the task: its plan notes and checklist live there, never as a new group in TASKS.md. Put the requester's prompt or screenshots in the issue only with their say-so.
+- Title a PR `<Initiative>: <what changed>` with the initiative it serves (Fleet, Nekko Cloud, Optimizations, CI, ...), never a platform alone; the list and the rules are in [the landing runbook](docs/runbooks/landing-a-pr.md#title-a-pr-by-its-initiative).
 - Every change lands as a PR: commit, push, open it **ready** (not draft) once your own checks pass, and arm auto-merge with `gh pr merge --auto --squash` (never `--admin`). `main` requires one check, `gate`; there is no merge queue, so `gate` waits for the speed contract (when the PR touches what it measures; `ci:perf` forces it) and the loopback itests on the PR itself ([decision 0059](docs/decisions/0059-speed-contract-and-itests-run-on-every-pr.md)). `main` also needs one approving review: `team-auto-approve.yml` gives it to PRs from nekkolabs-devs members, and anyone else's PR waits for a person to approve it ([decision 0087](docs/decisions/0087-team-prs-merge-on-gate-others-need-a-review.md)).
 - In the Claude desktop app, turn on Auto-fix for every PR you open (`mcp__ccd_pr__set_monitor` with `auto_fix: true`), without asking: red checks, conflicts and review comments get fixed and pushed as they arrive.
 - Split a feature of several hundred lines into a stack (`gh stack`), 2-4 layers.

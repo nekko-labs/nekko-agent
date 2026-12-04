@@ -1,5 +1,5 @@
 // Hidden, isolated evidence for Settings > Data & privacy (Delete everything)
-// and the Nekko Cloud account row in Settings > Sync. Never contacts a host.
+// and the Nekko Cloud account row in Settings > Nekko Cloud. Never contacts a host.
 const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');

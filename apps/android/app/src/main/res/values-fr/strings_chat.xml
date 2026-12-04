@@ -91,9 +91,6 @@
     <string name="chat_message">Message</string>
     <string name="chat_add_details_for">Ajoutez des détails pour /%1$s (facultatif)</string>
     <string name="chat_queue_follow_up">Mettre une suite en file d’attente…</string>
-    <string name="chat_do_it_here">Le faire ici</string>
-    <string name="chat_here_uses_more_context">Ici consomme plus de contexte</string>
-    <string name="chat_in_a_subagent">Dans un sous-agent</string>
     <string name="chat_message_slash_skills">Message, / pour les compétences</string>
     <string name="chat_message_your_computer">Écrivez à votre ordinateur</string>
     <string name="chat_hide_formatting">Masquer la mise en forme</string>
@@ -191,6 +188,8 @@
     <string name="chat_change_failed">Impossible de le modifier.</string>
     <string name="chat_unload_failed">Impossible de le décharger.</string>
     <string name="chat_notice_deny">Refuser</string>
+    <string name="chat_notice_runner_title">Alerte runner CI</string>
+    <string name="chat_notice_runner_text">Un Mac de votre organisation demande votre attention.</string>
     <string name="chat_notice_test_title">Test de Nekko Agent</string>
     <string name="chat_notice_test_text">Les notifications de %1$s ressembleront à ceci.</string>
     <string name="chat_notice_staying_connected">Connexion maintenue</string>
@@ -230,6 +229,8 @@
     <string name="chat_card_failed">Échec</string>
     <string name="chat_card_writing">Écrit…</string>
     <string name="chat_card_thinking">Réflexion…</string>
+    <string name="chat_compacting">Compactage du contexte</string>
+    <string name="chat_compaction_failed">Échec du compactage : %1$s</string>
     <string name="chat_card_more">+%1$d autres</string>
     <string name="chat_card_allow">Autoriser</string>
     <string name="chat_card_stop">Arrêter</string>
@@ -354,4 +355,11 @@
     <string name="chat_clip_cancel_watch">Annuler le clip</string>
     <string name="chat_clip_cancelling">Annulation…</string>
     <string name="chat_clip_cancel_failed">Impossible d’annuler le clip : %1$s</string>
+    <string name="chat_use_suggestion">Utiliser la suggestion</string>
+    <string name="chat_hide_keyboard">Masquer le clavier</string>
+    <string name="chat_kind_agent">Agent</string>
+    <string name="chat_kind_photo">Photo</string>
+    <string name="chat_kind_video">Vidéo</string>
+    <string name="chat_story_prompt">Quelle histoire allons-nous créer ?</string>
+    <string name="chat_video_offline">Reconnectez-vous pour créer une vidéo. Les vidéos sont créées sur votre ordinateur et ne sont jamais mises en attente.</string>
 </resources>

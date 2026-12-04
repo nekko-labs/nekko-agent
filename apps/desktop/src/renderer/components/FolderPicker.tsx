@@ -45,6 +45,7 @@ export function FolderPickerMenu({ folders, chat, defaults = [], onPick, onClear
 }) {
   const primary = chat?.workspaceId;
   const supporting = new Set(chat?.supportingWorkspaceIds ?? []);
+  const hasFolders = !!primary || folders.some((f) => supporting.has(f.id));
   // min-w-0 flex-1: a long name or path shrinks the row instead of pushing
   // the revoke button out of the menu.
   const row = 'flex min-w-0 flex-1 flex-col rounded-lg px-3 py-1 text-left hover:bg-surface-2';
@@ -116,9 +117,11 @@ export function FolderPickerMenu({ folders, chat, defaults = [], onPick, onClear
     </>}
 
     <div className="mt-1 border-t border-line pt-1">
+      {/* Clearing the primary keeps every folder as supporting (#2403), so with
+          folders in the chat the row says that instead of "No folder". */}
       <button role="menuitemradio" aria-checked={!primary} className={`${row} ${!primary ? 'text-accent' : ''}`} onClick={onClear}>
-        <span className="text-xs font-medium">No folder</span>
-        <span className="text-2xs text-ink-faint">No working directory</span>
+        <span className="text-xs font-medium">{hasFolders ? 'No main folder' : 'No folder'}</span>
+        <span className="text-2xs text-ink-faint">{hasFolders ? 'Keep the folders as supporting only' : 'No working directory'}</span>
       </button>
     </div>
   </>;
@@ -152,6 +155,10 @@ export function FolderPicker({ sessionId, session, disabled, onChange, selectedS
   const primary = folders.find((f) => f.id === chat?.workspaceId);
   const selected = [primary, ...folders.filter((f) => f.id !== primary?.id && chat?.supportingWorkspaceIds?.includes(f.id))].filter((f): f is WorkspaceFolder => !!f);
   const names = selected.map((f) => f.name).join(', ');
+  // With no primary the chat may still have supporting folders: name them as such,
+  // so clearing the primary visibly changes the button (#2403). First, since the label truncates.
+  const environment = primary ? names : names && `Supporting: ${names}`;
+  const label = primary && !selectedSummary ? primary.name : environment || 'No folder';
 
   const reposConnected = hasRepoProvider(useStore((s) => s.settings?.connectors));
   const [open, setOpen] = useState(false);
@@ -249,11 +256,11 @@ export function FolderPicker({ sessionId, session, disabled, onChange, selectedS
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={selectedSummary ? `Environment: ${names || 'none'}` : `Primary folder: ${primary?.name ?? 'none'}`}
+        aria-label={selectedSummary ? `Environment: ${environment || 'none'}` : `Primary folder: ${primary?.name ?? 'none'}`}
         title={selectedSummary && selected.length ? `${selected.map((f) => f.path).join('\n')}${disabled ? '\nThe environment can change once the reply finishes' : ''}` : disabled ? 'The environment can change once the reply finishes' : primary?.path ?? 'Choose the folders and repositories this agent works in'}
       >
         <FolderIcon className="h-3.5 w-3.5 shrink-0" />
-        <span className="truncate">{selectedSummary ? names || 'No folder' : primary?.name ?? 'No folder'}</span>
+        <span className="folder-summary-label truncate">{label}</span>
         <span className="ctl-caret">▾</span>
       </button>
       {open && createPortal(

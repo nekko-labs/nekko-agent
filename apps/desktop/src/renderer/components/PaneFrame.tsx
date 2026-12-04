@@ -1,8 +1,9 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import type { Direction, DropTarget, PaneKind, WbPane } from '../layout.js';
+import { ChatBreadcrumb } from './ChatBreadcrumb.js';
 import { ArchiveIcon, CloseIcon, TrashIcon, MinimizeIcon } from '../icons.js';
-import { useStore } from '../store.js';
+import { isDraftChat, useStore } from '../store.js';
 import { ContextAction, ContextMenu } from './ContextMenu.js';
 import { confirmDeletion } from './DeleteConfirmation.js';
 import { focusWindow, registerWindow, WINDOW_HOTKEYS } from '../window-shortcuts.js';
@@ -187,10 +188,13 @@ export function PaneFrame({
   const chatPaneAction = useStore((s) => (s.settings?.chatPaneAction === 'delete' ? 'delete' : 'archive'));
   const archiveChat = useStore((s) => s.archiveChat);
   const deleteChatForever = useStore((s) => s.deleteChatForever);
+  const discardDraftChat = useStore((s) => s.discardDraftChat);
   const isChat = pane.kind === 'chat' && !!pane.refId;
-  const action = isChat ? chatPaneAction : 'close';
+  // A chat nothing has been sent in has nothing to archive: it offers Delete only.
+  const draft = useStore((s) => isChat && isDraftChat(s.sessions, pane.refId));
+  const action = isChat ? (draft ? 'delete' : chatPaneAction) : 'close';
   const archive = () => { void archiveChat(pane.refId); };
-  const deleteChat = () => { void deleteChatForever(pane.refId); };
+  const deleteChat = () => { void (draft ? discardDraftChat(pane.refId) : deleteChatForever(pane.refId)); };
   const deleteWindow = async () => {
     if (isChat) return deleteChat();
     if (pane.kind !== 'terminal' || !await confirmDeletion('Close this terminal? Its running process will be stopped. There is no terminal archive.')) return;
@@ -263,9 +267,11 @@ export function PaneFrame({
       >
         {icon}
         {statusIndicator}
-        <span className="min-w-0 max-w-[35%] truncate text-xs" style={{ fontWeight: isActive ? 500 : 400 }}>
-          {title}
-        </span>
+        {/* A chat with a group or tags says so before its title: group / #tags / title. */}
+        {(() => {
+          const titleNode = <span className="min-w-0 max-w-[35%] truncate text-xs" style={{ fontWeight: isActive ? 500 : 400 }}>{title}</span>;
+          return pane.kind === 'chat' ? <ChatBreadcrumb sessionId={pane.refId} titleNode={titleNode} /> : titleNode;
+        })()}
         {/* The "/" leads the window's location: the project it belongs to, the
             git branch it is on. It hides when neither has anything to say, and
             it sits between the name and that context, never trailing after. */}
@@ -289,7 +295,7 @@ export function PaneFrame({
         </button>}
         <button
           className="flex items-center rounded-sm p-1 text-ink-faint hover:text-ink"
-          title={action === 'archive' ? `Archive this chat (${WINDOW_HOTKEYS.archive})` : action === 'delete' ? `Delete this chat forever (${WINDOW_HOTKEYS.delete})` : pane.kind === 'terminal' ? `Close terminal (${WINDOW_HOTKEYS.delete})` : closeTitle}
+          title={action === 'archive' ? `Archive this chat (${WINDOW_HOTKEYS.archive})` : action === 'delete' ? (draft ? 'Delete draft' : `Delete this chat forever (${WINDOW_HOTKEYS.delete})`) : pane.kind === 'terminal' ? `Close terminal (${WINDOW_HOTKEYS.delete})` : closeTitle}
           aria-label={`${action === 'archive' ? 'Archive' : action === 'delete' ? 'Delete' : 'Close'} ${title}`}
           onClick={action === 'archive' ? archive : action === 'delete' || pane.kind === 'terminal' ? deleteWindow : onClose}
         >
@@ -311,7 +317,7 @@ export function PaneFrame({
 
       {menu && (
         <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)}>
-          {isChat && <ContextAction onClick={() => { setMenu(null); archive(); }}><ArchiveIcon className="mr-1 h-3.5 w-3.5" />Archive ({WINDOW_HOTKEYS.archive})</ContextAction>}
+          {isChat && !draft && <ContextAction onClick={() => { setMenu(null); archive(); }}><ArchiveIcon className="mr-1 h-3.5 w-3.5" />Archive ({WINDOW_HOTKEYS.archive})</ContextAction>}
           {isChat && <ContextAction onClick={() => { setMenu(null); void deleteWindow(); }}>Delete ({WINDOW_HOTKEYS.delete})</ContextAction>}
           {onMinimize && <ContextAction onClick={() => { setMenu(null); onMinimize(); }}>Minimize ({WINDOW_HOTKEYS.minimize})</ContextAction>}
           {/* Close stops a chat's agent and drops its window; the chat stays listed. Archive takes it off the list. */}

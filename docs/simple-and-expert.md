@@ -83,7 +83,8 @@ In Detailed on the desktop, the bottom row (folder, model, effort, context, cost
 ## On the phones
 
 - **Effort** is in the menu under the model's name: a bar you slide or tap to set how hard the model thinks. The fuller the bar, the higher the effort. Detailed also shows a small dial beside the name.
-- **Approvals** sits beside the model in Simple, and in **More** in Detailed.
+- **Approvals** sits beside the model in Simple, and in **More** in Detailed. On the iPhone it is in the message box after the folder, by name, in both modes.
+- **Context window:** on the iPhone, a ring at the right of the row under the message box, in a new chat too (before your first message it counts what the chat starts with, plus what you type). Detailed shows the count beside it, such as *12k / 200k*; a `~` means the window is a guess. Tap the ring for what fills the window: where the numbers come from, a bar in each source's colour, a row per source, free space and the total in use.
 - **Changes** is in **More** on the iPhone and an icon with a count on Android, once the agent has changed files.
 - **The pill:** it shows while the hardware gauges do, on the iPhone and on Android alike. Tap the gauges and the pill opens into the agent's details (hardware, loaded models, this chat). Point at one gauge with a mouse for its reading in full. The pill slides away while you scroll on and comes back when you scroll back.
 - **Moving the pill:** touch and hold it, then drag. Let go near the left or right edge to dock it there, stacked; anywhere else it lies across the screen at that height. Drag it back near the top to put it under the bar again.

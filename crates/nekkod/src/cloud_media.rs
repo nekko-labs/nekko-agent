@@ -28,9 +28,38 @@ pub const CHANNELS: &[&str] = &[
 ];
 
 const DEFAULT_BASE: &str = "https://openrouter.ai/api/v1";
+
+/// A client that tells OpenRouter the requests are Nekko Agent's, as chat does.
+fn client() -> reqwest::Client {
+    let headers = nekko_agent::providers::openai_compat::OPENROUTER_ATTRIBUTION
+        .iter()
+        .filter_map(|(k, v)| {
+            Some((
+                reqwest::header::HeaderName::from_bytes(k.as_bytes()).ok()?,
+                reqwest::header::HeaderValue::from_static(v),
+            ))
+        })
+        .collect();
+    reqwest::Client::builder().default_headers(headers).build().unwrap_or_default()
+}
 const LIST_TTL: Duration = Duration::from_secs(60 * 60);
 const LIST_TIMEOUT: Duration = Duration::from_secs(20);
 const IMAGE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+
+/// A request that got no reply from OpenRouter.
+const UNREACHABLE: &str = "OpenRouter could not be reached.";
+/// Said after a paid request was lost on the way: it may have arrived.
+const MAY_BE_CHARGED: &str = " If it reached OpenRouter before the connection dropped, it may still be charged.";
+
+/// Why a paid request got no reply: this computer's lost connection when the
+/// probes confirm it (connectivity.rs), otherwise OpenRouter being unreachable.
+async fn unreachable(ctx: &Ctx, what: &str) -> String {
+    if ctx.turns.connectivity().confirm_offline().await {
+        format!("{}{MAY_BE_CHARGED}", crate::connectivity::tool_lost(what))
+    } else {
+        UNREACHABLE.into()
+    }
+}
 
 /// The id an agent names a cloud model by: `openrouter:<provider id>:<model id>`.
 pub fn cloud_id(provider_id: &str, model: &str) -> String {
@@ -114,7 +143,7 @@ async fn models(ctx: &Ctx) -> Vec<Value> {
 
 async fn list_provider(ctx: &Ctx, provider: &str) -> Result<Vec<Value>, String> {
     let (base, key) = access(ctx, provider).await?;
-    let client = reqwest::Client::new();
+    let client = client();
     let get = |url: String| {
         let (client, key) = (client.clone(), key.clone());
         async move {
@@ -230,16 +259,14 @@ async fn image(ctx: &Ctx, req: &Value) -> Result<Value, String> {
     if !refs.is_empty() {
         body["input_references"] = Value::Array(refs);
     }
-    let res = reqwest::Client::new()
-        .post(format!("{base}/images"))
-        .bearer_auth(key)
-        .json(&body)
-        .timeout(IMAGE_TIMEOUT)
-        .send()
-        .await
-        .map_err(|_| "OpenRouter could not be reached.".to_string())?;
+    let res = client().post(format!("{base}/images")).bearer_auth(key).json(&body).timeout(IMAGE_TIMEOUT).send().await;
+    let Ok(res) = res else { return Err(unreachable(ctx, "the picture request").await) };
     let status = res.status();
-    let answer: Value = res.json().await.map_err(|e| e.to_string())?;
+    let answer: Value = match res.json().await {
+        Ok(a) => a,
+        Err(e) if e.is_decode() => return Err(e.to_string()),
+        Err(_) => return Err(unreachable(ctx, "the picture request").await),
+    };
     let first = answer.get("data").and_then(Value::as_array).and_then(|d| d.first());
     let Some(b64) = first.and_then(|d| d.get("b64_json")).and_then(Value::as_str).filter(|_| status.is_success())
     else {
@@ -273,12 +300,7 @@ async fn video_models(ctx: &Ctx) -> Vec<Value> {
             continue;
         }
         let Ok((base, key)) = access(ctx, &provider).await else { continue };
-        let read = reqwest::Client::new()
-            .get(format!("{base}/videos/models"))
-            .bearer_auth(key)
-            .timeout(LIST_TIMEOUT)
-            .send()
-            .await;
+        let read = client().get(format!("{base}/videos/models")).bearer_auth(key).timeout(LIST_TIMEOUT).send().await;
         let Ok(res) = read else { continue };
         let Ok(listed) = res.json::<Value>().await else { continue };
         let list: Vec<Value> = listed
@@ -391,16 +413,14 @@ async fn video_start(ctx: &Ctx, req: &Value) -> Result<Value, String> {
     if let Some(f) = req.get("firstFrame").and_then(Value::as_str) {
         body["frame_images"] = json!([{ "type": "image_url", "image_url": { "url": f }, "frame_type": "first_frame" }]);
     }
-    let res = reqwest::Client::new()
-        .post(format!("{base}/videos"))
-        .bearer_auth(key)
-        .json(&body)
-        .timeout(LIST_TIMEOUT)
-        .send()
-        .await
-        .map_err(|_| "OpenRouter could not be reached.".to_string())?;
+    let res = client().post(format!("{base}/videos")).bearer_auth(key).json(&body).timeout(LIST_TIMEOUT).send().await;
+    let Ok(res) = res else { return Err(unreachable(ctx, "the clip request").await) };
     let status = res.status();
-    let answer: Value = res.json().await.map_err(|e| e.to_string())?;
+    let answer: Value = match res.json().await {
+        Ok(a) => a,
+        Err(e) if e.is_decode() => return Err(e.to_string()),
+        Err(_) => return Err(unreachable(ctx, "the clip request").await),
+    };
     match answer.get("id").and_then(Value::as_str).filter(|_| status.is_success()) {
         Some(job) => Ok(json!({ "jobId": cloud_id(provider, job) })),
         None => {
@@ -415,13 +435,13 @@ async fn video_poll(ctx: &Ctx, req: &Value) -> Result<Value, String> {
     let (provider, job) =
         parse_cloud_id(req.get("jobId").and_then(Value::as_str).unwrap_or_default()).ok_or("Not a clip job.")?;
     let (base, key) = access(ctx, provider).await?;
-    let res = reqwest::Client::new()
+    let res = client()
         .get(format!("{base}/videos/{job}"))
         .bearer_auth(key)
         .timeout(LIST_TIMEOUT)
         .send()
         .await
-        .map_err(|_| "OpenRouter could not be reached.".to_string())?;
+        .map_err(|_| UNREACHABLE.to_string())?;
     let answer: Value = res.json().await.map_err(|e| e.to_string())?;
     Ok(json!({
         "status": answer.get("status").cloned().unwrap_or(Value::Null),
@@ -436,13 +456,13 @@ async fn video_fetch(ctx: &Ctx, req: &Value) -> Result<Value, String> {
     let (provider, job) =
         parse_cloud_id(req.get("jobId").and_then(Value::as_str).unwrap_or_default()).ok_or("Not a clip job.")?;
     let (base, key) = access(ctx, provider).await?;
-    let res = reqwest::Client::new()
+    let res = client()
         .get(format!("{base}/videos/{job}/content?index=0"))
         .bearer_auth(key)
         .timeout(IMAGE_TIMEOUT)
         .send()
         .await
-        .map_err(|_| "OpenRouter could not be reached.".to_string())?;
+        .map_err(|_| UNREACHABLE.to_string())?;
     if !res.status().is_success() {
         return Err(format!("OpenRouter would not hand over the clip (HTTP {}).", res.status().as_u16()));
     }
@@ -470,6 +490,12 @@ pub fn aspect_ratio(width: u64, height: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_attribution_header_is_sent() {
+        let names = nekko_agent::providers::openai_compat::OPENROUTER_ATTRIBUTION;
+        assert!(names.iter().all(|(k, _)| reqwest::header::HeaderName::from_bytes(k.as_bytes()).is_ok()));
+    }
 
     #[test]
     fn cloud_ids_round_trip_and_reject_anything_else() {

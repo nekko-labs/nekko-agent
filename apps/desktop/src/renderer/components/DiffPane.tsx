@@ -1,6 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { FileChange } from '@nekko-agent/shared';
 import { FileTypeIcon } from '../fileIcons.js';
+import { removeWithUndo } from '../undoableRemoval.js';
+import { revertChanges, revertedMessage } from './revertChanges.js';
+import { LinesSkeleton } from './Skeleton.js';
 
 /**
  * Diff & approval view (Devin-style). Lists every file the agent changed this
@@ -10,6 +13,8 @@ import { FileTypeIcon } from '../fileIcons.js';
  *   • all files, Keep all / Revert all
  * Diffs are computed client-side (LCS) against the original snapshot the host
  * took before the agent's first edit. Reverting writes the merged content back.
+ * Revert file and Revert all offer Undo in a toast instead (#2406): the files leave
+ * the list at once and are written back when the toast leaves without Undo.
  */
 
 type Op = { type: 'eq' | 'add' | 'del'; text: string };
@@ -34,8 +39,11 @@ function diffLines(a: string[], b: string[]): Op[] {
 }
 
 export function DiffPane({ sessionId }: { sessionId: string }) {
-  const [changes, setChanges] = useState<FileChange[]>([]);
+  const [all, setChanges] = useState<FileChange[]>([]);
   const [loaded, setLoaded] = useState(false);
+  // Files on their way back to their originals: hidden until their Undo toast leaves.
+  const [reverting, setReverting] = useState<ReadonlySet<string>>(() => new Set());
+  const changes = useMemo(() => reverting.size ? all.filter((c) => !reverting.has(c.path)) : all, [all, reverting]);
 
   const reload = () => window.nekko.listChanges(sessionId).then((c) => { setChanges(c); setLoaded(true); }).catch(() => setLoaded(true));
 
@@ -46,12 +54,34 @@ export function DiffPane({ sessionId }: { sessionId: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId]);
 
-  const keepAll = async () => { await window.nekko.acceptAllChanges(sessionId); reload(); };
-  const revertAll = async () => {
-    await Promise.all(changes.map((c) => window.nekko.writeFile(c.path, c.original)));
-    await window.nekko.acceptAllChanges(sessionId);
+  const keepAll = async () => {
+    // With a revert waiting on its Undo toast, keep only the files still listed, so that revert still happens.
+    if (reverting.size) for (const c of changes) await window.nekko.acceptChange(sessionId, c.path);
+    else await window.nekko.acceptAllChanges(sessionId);
     reload();
   };
+  /** Revert these files, with Undo: they leave the list now and are written back once the toast leaves. */
+  const revert = (seen: FileChange[]) => {
+    if (seen.length === 0) return;
+    const paths = seen.map((c) => c.path);
+    const hide = (hidden: boolean) => setReverting((prev) => {
+      const next = new Set(prev);
+      for (const p of paths) if (hidden) next.add(p); else next.delete(p);
+      return next;
+    });
+    removeWithUndo({
+      message: revertedMessage(seen),
+      hide,
+      commit: async () => {
+        const problem = await revertChanges(sessionId, seen);
+        await reload();
+        // Reverted files are gone from the reloaded list; one changed again shows again.
+        hide(false);
+        return problem;
+      },
+    });
+  };
+  const revertAll = () => revert(changes);
 
   return (
     <div className="flex h-full flex-col overflow-hidden" style={{ background: 'var(--paper)' }}>
@@ -67,20 +97,20 @@ export function DiffPane({ sessionId }: { sessionId: string }) {
       </div>
       <div className="min-h-0 flex-1 overflow-auto pb-(--q-pad)">
         {!loaded ? (
-          <p className="p-4 text-xs text-ink-faint">Loading…</p>
+          <LinesSkeleton label="Loading the changes" />
         ) : changes.length === 0 ? (
           <div className="grid h-full place-items-center px-6 text-center text-sm text-ink-faint">
             No pending changes. Files the agent edits this chat show up here to review.
           </div>
         ) : (
-          changes.map((c) => <FileDiff key={c.path} sessionId={sessionId} change={c} onChanged={reload} />)
+          changes.map((c) => <FileDiff key={c.path} sessionId={sessionId} change={c} onChanged={reload} onRevert={() => revert([c])} />)
         )}
       </div>
     </div>
   );
 }
 
-function FileDiff({ sessionId, change, onChanged }: { sessionId: string; change: FileChange; onChanged: () => void }) {
+function FileDiff({ sessionId, change, onChanged, onRevert }: { sessionId: string; change: FileChange; onChanged: () => void; onRevert: () => void }) {
   const [open, setOpen] = useState(true);
   const [revert, setRevert] = useState<Set<number>>(new Set());
   const name = change.path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || change.path;
@@ -111,11 +141,7 @@ function FileDiff({ sessionId, change, onChanged }: { sessionId: string; change:
   };
 
   const keepFile = async () => { await window.nekko.acceptChange(sessionId, change.path); onChanged(); };
-  const revertFile = async () => {
-    await window.nekko.writeFile(change.path, change.original);
-    await window.nekko.acceptChange(sessionId, change.path);
-    onChanged();
-  };
+  const revertFile = onRevert;
   const revertSelected = async () => {
     await window.nekko.writeFile(change.path, mergedAfterRevert());
     setRevert(new Set());

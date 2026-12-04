@@ -57,7 +57,35 @@ pub struct Companions {
     pub mmproj: Option<String>,
     pub chat_template_file: Option<String>,
     pub draft_model: Option<String>,
+    /// The draft file's GGUF architecture, which decides how it is used:
+    /// a `dflash` drafter drafts a block at a time, anything else token by token.
+    pub draft_arch: Option<String>,
 }
+
+/// llama.cpp's `--spec-type` for a draft file of this architecture. DFlash and
+/// DFlash 2 share `draft-dflash`: the server tells them apart from the file.
+/// Google's Gemma 4 drafter (`gemma4-assistant`) reads the target's own state,
+/// so it runs only as `draft-mtp`: as `draft-simple` llama.cpp aborts on load
+/// ("this graph requires a state embedding", b12658 and b12900).
+pub fn draft_spec_type(arch: Option<&str>) -> &'static str {
+    let arch = arch.unwrap_or_default().to_lowercase();
+    if arch.contains("dflash") {
+        "draft-dflash"
+    } else if arch.ends_with("-assistant") {
+        "draft-mtp"
+    } else {
+        "draft-simple"
+    }
+}
+
+/// How many tokens a Gemma 4 assistant drafter drafts per step: 3 beat 6 on
+/// prose and chat for Gemma 4 E4B QAT (RTX 5090, b12658, `runs/opt.json` in nekko-labs/nekko-bench).
+pub const MTP_DRAFT_TOKENS: &str = "3";
+
+/// How many tokens a DFlash drafter drafts per step, as its authors run it
+/// (the model card's example); llama.cpp's own default of 3 suits small
+/// token-by-token drafts and wastes most of a block drafter's block.
+pub const DFLASH_DRAFT_TOKENS: &str = "7";
 
 impl Companions {
     pub fn to_value(&self) -> Value {
@@ -75,12 +103,80 @@ impl Companions {
     }
 }
 
-/// The flags a `llama-server` build accepts, read from its `--help` (`probeFlags`).
+/// The flags a `llama-server` build accepts, read from its `--help` (`probeFlags`),
+/// plus each kind of speculation its `--spec-type` lists, as `--spec-type=<kind>`
+/// (`--spec-type none,draft-simple,draft-mtp,...`), and each mode its
+/// `--load-mode` lists below it, as `--load-mode=<mode>` (`- dio: use DirectIO ...`).
 pub fn known_flags(help: &str) -> HashSet<String> {
-    regex!(r"--[a-z0-9][a-z0-9-]*", "").find_iter(help).map(|m| help[m.range()].to_string()).collect()
+    let mut known: HashSet<String> =
+        regex!(r"--[a-z0-9][a-z0-9-]*", "").find_iter(help).map(|m| help[m.range()].to_string()).collect();
+    let mut load_modes = false;
+    for line in help.lines() {
+        let trimmed = line.trim_start();
+        if let Some(kinds) = trimmed.strip_prefix("--spec-type ") {
+            let kinds = kinds.split_whitespace().next().unwrap_or_default();
+            known.extend(kinds.split(',').filter(|k| !k.is_empty()).map(|k| format!("--spec-type={k}")));
+        }
+        if line.contains("--load-mode ") {
+            load_modes = true;
+        } else if load_modes && trimmed.starts_with("- ") {
+            if let Some((mode, _)) = trimmed[2..].split_once(':') {
+                known.insert(format!("--load-mode={}", mode.trim()));
+            }
+        } else if load_modes && line.starts_with('-') {
+            load_modes = false;
+        }
+    }
+    known
 }
 
-/// The `llama-server` command line for one load (`buildArgs`).
+/// The share of the weights that are tables llama.cpp keeps on the CPU and reads
+/// as it goes (Gemma 4's per-layer embeddings, n-gram tables), from the library
+/// row's `weightLayout`.
+fn table_share(model: &Value) -> f64 {
+    model.pointer("/weightLayout/tableShare").and_then(Value::as_f64).filter(|s| s.is_finite()).unwrap_or(0.0)
+}
+
+/// How many multi-token-prediction (MTP) layers the model's GGUF carries
+/// (`<arch>.nextn_predict_layers`, the library row's `mtpLayers`).
+fn mtp_layers(model: &Value) -> f64 {
+    model.get("mtpLayers").and_then(Value::as_f64).filter(|n| n.is_finite()).unwrap_or(0.0)
+}
+
+/// llama.cpp parses --lora as a CSV list. A single library selection must
+/// never be interpreted as two files, or as a different, quoted path.
+pub(crate) fn lora_args(path: &str, flags: &HashSet<String>) -> Result<[String; 2], String> {
+    if !flags.contains("--lora") {
+        return Err("This llama.cpp runtime does not support --lora. Install or update the managed runtime.".into());
+    }
+    if path.contains([',', '"', '\r', '\n', '\0']) {
+        return Err(
+            "This adapter path cannot be passed safely to llama.cpp. Move it to a path without commas or quotes."
+                .into(),
+        );
+    }
+    Ok(["--lora".into(), path.to_string()])
+}
+
+/// The KV cache type a load runs with on the installed engine: the one it
+/// names, else the engine's default for its backend
+/// (`capacity::engine_kv_default`: f16 on CUDA, q8_0 elsewhere).
+pub fn effective_kv(params: &Value) -> String {
+    effective_kv_for(params, crate::capacity::engine_backend().as_deref())
+}
+
+/// [`effective_kv`] on an engine of this backend. With Flash Attention
+/// switched off, f16: llama.cpp refuses a quantized V cache without it.
+pub fn effective_kv_for(params: &Value, backend: Option<&str>) -> String {
+    match params.get("kvCacheDtype").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        Some(named) => named.to_string(),
+        None if params.get("flashAttention") == Some(&Value::Bool(false)) => "f16".into(),
+        None => crate::capacity::engine_kv_default_for(backend).into(),
+    }
+}
+
+/// The `llama-server` command line for one load (`buildArgs`), on an engine
+/// of `backend` (`None` when not known: the backend-neutral defaults).
 pub fn build_args(
     model: &Value,
     port: &str,
@@ -88,7 +184,9 @@ pub fn build_args(
     companions: &Companions,
     supports: &dyn Fn(&str) -> bool,
     prompt_caching: bool,
+    backend: Option<&str>,
 ) -> Vec<String> {
+    let cuda = backend == Some("cuda");
     let mut args: Vec<String> = vec![
         "--model".into(),
         text(model.get("path")),
@@ -174,9 +272,11 @@ pub fn build_args(
     if explicit && supports("--fit") {
         push(&mut args, "--fit", "off".into());
     }
-    if truthy(p, "parallelSlots") && nekko_js::to_number(p.get("parallelSlots")) > 1.0 {
-        let slots = nekko_js::to_number(p.get("parallelSlots"));
-        push(&mut args, "--parallel", text(p.get("parallelSlots")));
+    // llama-server's automatic default can admit four sequences. Match the
+    // planner and UI even when a single session isn't saved explicitly.
+    let slots = p.get("parallelSlots").and_then(Value::as_f64).unwrap_or(1.0).clamp(1.0, 64.0).floor();
+    push(&mut args, "--parallel", nekko_js::number_to_string(slots));
+    if slots > 1.0 {
         // One shared pool any session can grow into, each capped at its share.
         if supports("--kv-unified") {
             args.push("--kv-unified".into());
@@ -196,20 +296,44 @@ pub fn build_args(
             push(&mut args, flag, text(p.get(k)));
         }
     }
-    if truthy(p, "kvCacheDtype") && str_of(p, "kvCacheDtype") != Some("f16") {
-        let kv = text(p.get("kvCacheDtype"));
+    if cuda && !truthy(p, "batchSize") && !truthy(p, "ubatchSize") {
+        let n = nekko_js::number_to_string(crate::capacity::engine_ubatch_for(backend));
+        push(&mut args, "--batch-size", n.clone());
+        push(&mut args, "--ubatch-size", n);
+    }
+    let kv = effective_kv_for(p, backend);
+    if kv != "f16" {
         push(&mut args, "--cache-type-k", kv.clone());
         push(&mut args, "--cache-type-v", kv);
     }
     if defined(p, "flashAttention").is_some() {
         push(&mut args, "--flash-attn", if truthy(p, "flashAttention") { "on".into() } else { "off".into() });
     }
+    let whole_on_gpu = !explicit
+        || (defined(p, "gpuLayers").is_none_or(|g| layers > 0.0 && nekko_js::to_number(Some(g)) >= layers)
+            && ["cpuMoeLayers", "cpuFfnLayers"].iter().all(|k| defined(p, k).is_none())
+            && p.get("kvOnGpu") != Some(&Value::Bool(false)));
     let mmap_off = p.get("mmap") == Some(&Value::Bool(false));
+    // A model wholly on an NVIDIA GPU is read once, into the GPU. The default load
+    // maps the file and keeps it resident anyway; direct I/O does not: Qwen3.8-27B
+    // went from 15.6 to 1.6 GB of RAM and loaded in 4 s instead of 8 (RTX 5090,
+    // b12658, #3875). Not when the model keeps tables on the CPU (Gemma 4's
+    // per-layer embeddings, read from the mapping as it runs: direct I/O only
+    // commits them twice), and not when mmap or mlock is chosen.
+    let direct_io = cuda
+        && whole_on_gpu
+        && table_share(model) == 0.0
+        && defined(p, "mmap").is_none()
+        && !truthy(p, "mlock")
+        && defined(p, "lazyTables").is_none()
+        && supports("--load-mode=dio");
     if supports("--load-mode") {
         let mode = if mmap_off {
             Some("none")
         } else if truthy(p, "mlock") {
             Some("mmap+mlock")
+        } else if direct_io {
+            Some("dio")
         } else {
             None
         };
@@ -250,18 +374,73 @@ pub fn build_args(
     if supports("--no-cache-idle-slots") {
         args.push("--no-cache-idle-slots".into());
     }
-    if p.get("speculative") != Some(&Value::Bool(false)) && supports("--spec-default") {
+    // The model's own MTP head drafts for it, with the n-gram drafter
+    // `--spec-default` would add (same sizes) on top for repetitive text:
+    // decode 71 -> 114 tok/s on Qwen3.8-27B, RTX 5090, b12658 (#3825). CUDA only so
+    // far, with the whole model on the GPU (its draft context needs about a
+    // gigabyte more), and never beside a draft model.
+    let mtp = cuda
+        && whole_on_gpu
+        && mtp_layers(model) >= 1.0
+        && companions.draft_model.is_none()
+        && supports("--spec-type=draft-mtp")
+        && supports("--spec-type=ngram-mod");
+    let draft_kind = draft_spec_type(companions.draft_arch.as_deref());
+    if p.get("speculative") != Some(&Value::Bool(false)) && mtp {
+        push(&mut args, "--spec-type", "draft-mtp,ngram-mod".into());
+    } else if p.get("speculative") != Some(&Value::Bool(false))
+        && draft_kind == "draft-mtp"
+        && let Some(draft) = &companions.draft_model
+        && supports("--spec-draft-model")
+        && supports("--spec-type=draft-mtp")
+    {
+        // A drafter that reads the target's state, with the n-gram drafter
+        // beside it on CUDA: Gemma 4 E4B QAT +45% prose, +23% chat, +26% code
+        // edit over the plain n-gram default (RTX 5090, b12658).
+        let kinds = if cuda && supports("--spec-type=ngram-mod") { "draft-mtp,ngram-mod" } else { "draft-mtp" };
+        for a in ["--spec-draft-model", draft, "--spec-draft-ngl", "all", "--spec-type", kinds] {
+            args.push(a.into());
+        }
+        if supports("--spec-draft-n-max") {
+            push(&mut args, "--spec-draft-n-max", MTP_DRAFT_TOKENS.into());
+        }
+    } else if p.get("speculative") != Some(&Value::Bool(false)) && supports("--spec-default") {
         args.push("--spec-default".into());
+        // A state-reading drafter this build cannot run as one is left off:
+        // as `draft-simple` it would crash the engine.
         if let Some(draft) = &companions.draft_model
             && supports("--spec-draft-model")
+            && draft_kind != "draft-mtp"
         {
-            for a in ["--spec-draft-model", draft, "--spec-draft-ngl", "all", "--spec-type", "draft-simple"] {
+            let kind = draft_kind;
+            for a in ["--spec-draft-model", draft, "--spec-draft-ngl", "all", "--spec-type", kind] {
                 args.push(a.into());
+            }
+            if kind == "draft-dflash" && supports("--spec-draft-n-max") {
+                args.push("--spec-draft-n-max".into());
+                args.push(DFLASH_DRAFT_TOKENS.into());
             }
         }
     }
     args
 }
+
+/// The most a reply may run when a request names no limit, for servers whose
+/// own default would cut replies short (`mlx_lm.server` 512 tokens,
+/// `mlx_vlm.server` 2048): the load's context, else the model's, else 128K.
+/// No reply outgrows its context, so in practice this is no limit (llama.cpp's
+/// own default is none).
+pub fn output_ceiling(model: &Value, params: &Value) -> u64 {
+    params
+        .get("contextTokens")
+        .and_then(Value::as_f64)
+        .or_else(|| model.get("maxContext").and_then(Value::as_f64))
+        .filter(|n| n.is_finite() && *n >= 1.0)
+        .map_or(DEFAULT_OUTPUT_CEILING, |n| n as u64)
+}
+
+/// [`output_ceiling`] when neither the load nor the model names a context.
+const DEFAULT_OUTPUT_CEILING: u64 = 131_072;
 
 /// `mlx_lm.server`'s arguments for one load (`mlxArgs`).
 pub fn mlx_args(model: &Value, port: &str, params: &Value, draft: Option<&str>) -> Vec<String> {
@@ -272,11 +451,79 @@ pub fn mlx_args(model: &Value, port: &str, params: &Value, draft: Option<&str>) 
         "127.0.0.1".into(),
         "--port".into(),
         port.to_string(),
+        "--max-tokens".into(),
+        output_ceiling(model, params).to_string(),
     ];
     if let Some(d) = draft.filter(|d| !d.is_empty())
         && params.get("speculative") != Some(&Value::Bool(false))
     {
         for a in ["--draft-model", d, "--num-draft-tokens", "3"] {
+            args.push(a.into());
+        }
+    }
+    args
+}
+
+/// The AirLLM server script's arguments for one load: `script` runs in
+/// AirLLM's Python, `layers` is this model's split-layer folder.
+pub fn airllm_args(model: &Value, port: &str, params: &Value, script: &str, layers: &str) -> Vec<String> {
+    let compression = airllm_compression(params);
+    let context = params
+        .get("contextTokens")
+        .and_then(Value::as_f64)
+        .or_else(|| model.get("maxContext").and_then(Value::as_f64).map(|m| m.min(AIRLLM_DEFAULT_CONTEXT)))
+        .unwrap_or(AIRLLM_DEFAULT_CONTEXT);
+    [script, "--model", &text(model.get("path")), "--host", "127.0.0.1", "--port", port, "--layers", layers]
+        .into_iter()
+        .map(str::to_string)
+        .chain(["--compression".into(), compression.into(), "--context".into(), format!("{}", context as u64)])
+        .collect()
+}
+
+/// AirLLM's prompt window when none is set: every token re-reads the model, so long prompts cost little extra.
+const AIRLLM_DEFAULT_CONTEXT: f64 = 8192.0;
+
+/// `airllmCompression`: `none`, `8bit` or `4bit`.
+pub fn airllm_compression(params: &Value) -> &'static str {
+    match params.get("airllmCompression").and_then(Value::as_str) {
+        Some("4bit") => "4bit",
+        Some("8bit") => "8bit",
+        _ => "none",
+    }
+}
+
+/// `mlx_vlm.server` (mlx-vlm 0.8.1): DFlash2 uses the DFlash round loop,
+/// and the draft config supplies the block size (not MLX-LM's token count).
+pub(crate) fn mlx_dflash2_args(target: &str, port: &str, draft: &str, max_tokens: u64) -> Vec<String> {
+    ["--model", target, "--host", "127.0.0.1", "--port", port, "--draft-model", draft, "--draft-kind", "dflash"]
+        .into_iter()
+        .map(str::to_string)
+        .chain(["--max-tokens".into(), max_tokens.to_string()])
+        .collect()
+}
+
+/// The flyx inference server's command line for one load (`flyxArgs`).
+/// `drafter` is `("dspine" | "dflash2", path)` when a block drafter is available.
+pub(crate) fn flyx_args(model: &Value, port: &str, params: &Value, drafter: Option<(&str, &str)>) -> Vec<String> {
+    let mut args = vec![
+        "serve".into(),
+        text(model.get("path")),
+        "--host".into(),
+        "127.0.0.1".into(),
+        "--port".into(),
+        port.into(),
+    ];
+    if let Some(ctx) = params.get("contextTokens").and_then(Value::as_f64).filter(|c| c.is_finite() && *c >= 1.0) {
+        args.push("--ctx".into());
+        args.push((ctx as u64).to_string());
+    }
+    args.push("--sessions".into());
+    args.push("1".into());
+    args.push("--name".into());
+    args.push(text(model.get("id")));
+    args.push("--no-browser".into());
+    if let Some((kind, path)) = drafter {
+        for a in ["--drafter", kind, "--drafter-file", path] {
             args.push(a.into());
         }
     }
@@ -467,7 +714,19 @@ pub fn diffusion_args(
 /// Why a model cannot be loaded here (`unsupportedLoadReason`).
 pub fn unsupported_load_reason(model: &Value) -> Option<String> {
     let name = model.get("name").filter(|n| !n.is_null()).map(nekko_js::display).unwrap_or_else(|| "This model".into());
-    if str_of(model, "format") == Some("mlx") {
+    if crate::library::dependent_weights(model) {
+        return Some(format!(
+            "{name} contains dependent adapter weights. It requires a compatible base model and cannot run on its own."
+        ));
+    }
+    if str_of(model, "format") == Some("safetensors") && str_of(model, "modality") != Some("draft") {
+        return (!truthy(model, "airllmRunnable")).then(|| {
+            model.get("airllmNote").filter(|n| n.is_string()).map(nekko_js::display).unwrap_or_else(|| {
+                format!("{name} needs AirLLM, which runs on an NVIDIA GPU (Windows or Linux) or an Apple Silicon Mac.")
+            })
+        });
+    }
+    if str_of(model, "format") == Some("mlx") && str_of(model, "modality") != Some("draft") {
         return (!truthy(model, "mlxRunnable"))
             .then(|| format!("{name} is an MLX model, which runs on Apple Silicon Macs only."));
     }
@@ -728,4 +987,56 @@ pub fn engine_memory(gpu: Option<&Value>, total_mem: f64) -> Value {
 /// Whether an engine settings change re-serves the listener (`reservesEndpoint`).
 pub fn reserves_endpoint(patch: &Value) -> bool {
     ["port", "bind", "apiKey", "corsOrigins"].iter().any(|k| patch.get(*k).is_some())
+}
+
+#[cfg(test)]
+mod flyx_launch_tests {
+    use super::*;
+
+    fn model(path: &str, id: &str) -> Value {
+        json!({ "path": path, "id": id })
+    }
+
+    #[test]
+    fn flyx_args_produces_correct_base_command() {
+        let args = flyx_args(&model("/models/qwen3.gguf", "owner/qwen3/q4"), "{port}", &json!({}), None);
+        assert_eq!(args[0], "serve");
+        assert_eq!(args[1], "/models/qwen3.gguf");
+        assert!(args.contains(&"--host".into()));
+        assert!(args.contains(&"127.0.0.1".into()));
+        assert!(args.contains(&"--port".into()));
+        assert!(args.contains(&"{port}".into()));
+        assert!(args.contains(&"--sessions".into()));
+        assert!(args.contains(&"1".into()));
+        assert!(args.contains(&"--name".into()));
+        assert!(args.contains(&"owner/qwen3/q4".into()));
+        assert!(args.contains(&"--no-browser".into()));
+        assert!(!args.iter().any(|a| a == "--drafter"));
+    }
+
+    #[test]
+    fn flyx_args_attaches_dspine_drafter_when_given() {
+        let args = flyx_args(
+            &model("/models/qwen3.gguf", "owner/qwen3/q4"),
+            "{port}",
+            &json!({}),
+            Some(("dspine", "/models/DSpine")),
+        );
+        let drafter_pos = args.iter().position(|a| a == "--drafter").expect("--drafter flag");
+        assert_eq!(args[drafter_pos + 1], "dspine");
+        let file_pos = args.iter().position(|a| a == "--drafter-file").expect("--drafter-file flag");
+        assert_eq!(args[file_pos + 1], "/models/DSpine");
+    }
+
+    #[test]
+    fn flyx_args_includes_context_when_set() {
+        let args = flyx_args(
+            &model("/models/qwen3.gguf", "owner/qwen3/q4"),
+            "{port}",
+            &json!({ "contextTokens": 32768 }),
+            None,
+        );
+        let ctx_pos = args.iter().position(|a| a == "--ctx").expect("--ctx flag");
+        assert_eq!(args[ctx_pos + 1], "32768");
+    }
 }

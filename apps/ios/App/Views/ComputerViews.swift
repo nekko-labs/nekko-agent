@@ -25,6 +25,8 @@ struct ComputerDetailView: View {
     @State private var iconError: String?
     @State private var modelsExpanded = false
     @State private var modelScope = ModelScope.all
+    @State private var fleetRunners: [FleetRunnerComputer] = []
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         Group {
@@ -37,6 +39,10 @@ struct ComputerDetailView: View {
         .appBackground()
         .navigationTitle("Computer")
         .navigationBarTitleDisplayMode(.inline)
+        .task(id: "\(computerId):\(store.activeId ?? ""):\(store.conn):\(scenePhase)") {
+            guard scenePhase == .active else { return }
+            await FleetRunnersSection.poll(store, computerId) { fleetRunners = $0 }
+        }
         .task(id: computerId) {
             // Its details come over the active connection: take its link over (no wait, no Connect).
             if store.activeId != computerId, store.computers.contains(where: { $0.id == computerId }) { store.connect(computerId) }
@@ -166,6 +172,8 @@ struct ComputerDetailView: View {
                     LabeledContent("Nekko Agent", value: [v, s?.edition].compactMap { $0 }.joined(separator: " · "))
                 }
             } header: { SectionTitle("Connection") }
+            ConnectThroughSection(computer: c)
+            FleetRunnersSection(computerId: c.id, computers: fleetRunners)
             ComputerServiceSection(computerId: c.id)
             // Settings → This computer (SK-8): Security, sign out, stop remote access, quit.
             ThisComputerSection(computerId: c.id)
@@ -317,7 +325,7 @@ struct ComputerDetailView: View {
     private var dot: Color {
         switch store.state(of: computerId) {
         case .online: return palette.success
-        case .connecting: return palette.running
+        case .connecting: return palette.info
         case .offline: return palette.warning
         case .denied: return palette.danger
         case .idle: return palette.inkFaint
@@ -714,5 +722,57 @@ struct CloudMachineSections: View {
             do { try await work() } catch { self.error = error.localizedDescription }
             busy = false
         }
+    }
+}
+
+
+/// Which routes this iPhone may use for one computer: Tailscale and/or Nekko Cloud Relay. The routes are the pairing
+/// link's plus those the computer's `reach` record adds (decision 0128), so a Tailscale pairing gains the relay without
+/// pairing again. Both on is automatic; at least one stays on; a kind neither carries is added by Nekko Cloud or a new pairing.
+private struct ConnectThroughSection: View {
+    let computer: Computer
+    @Environment(ComputersStore.self) private var store
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        let merged = store.withReach(computer)
+        if merged.hasDirectRoute || merged.hasCloudRoute {
+            let kinds = merged.routes
+            let tailscale = kinds.contains { RelayRoute.of($0) != .internet }
+            let cloud = kinds.contains { RelayRoute.of($0) == .internet }
+            Section {
+                row("Tailscale", id: "tailscale", on: tailscale, carried: merged.hasDirectRoute, lastOn: tailscale && !cloud) {
+                    store.setRouteChoice(computer.id, RouteChoice(tailscale: !tailscale, cloud: cloud))
+                }
+                row("Nekko Cloud Relay", id: "cloud", on: cloud, carried: merged.hasCloudRoute, lastOn: cloud && !tailscale) {
+                    store.setRouteChoice(computer.id, RouteChoice(tailscale: tailscale, cloud: !cloud))
+                }
+            } header: { SectionTitle("Connect through") } footer: {
+                if !merged.hasCloudRoute {
+                    Text(store.readsAccountReach
+                         ? "Turn on Nekko Cloud Relay in Remote access on \(computer.name) to add it."
+                         : "Sign in to Nekko Cloud on this iPhone to add it, or pair again from \(computer.name) with Nekko Cloud Relay on.")
+                        .foregroundStyle(palette.inkSoft)
+                } else if !merged.hasDirectRoute {
+                    Text("Pair again from \(computer.name) with Tailscale on to add it.").foregroundStyle(palette.inkSoft)
+                }
+            }
+        }
+    }
+
+    private func row(_ title: String, id: String, on: Bool, carried: Bool, lastOn: Bool, toggle: @escaping () -> Void) -> some View {
+        Button(action: toggle) {
+            HStack {
+                Text(title)
+                Spacer()
+                if on { Image(systemName: "checkmark").foregroundStyle(palette.accent).accessibilityHidden(true) }
+            }
+        }
+        .foregroundStyle(carried ? palette.ink : palette.inkFaint)
+        .disabled(!carried || lastOn)
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityValue(on ? Text("On") : Text("Off"))
+        .accessibilityHint(lastOn ? "At least one stays on." : carried ? "" : "Not available for this computer yet.")
+        .accessibilityIdentifier("computer.connect-through.\(id)")
     }
 }

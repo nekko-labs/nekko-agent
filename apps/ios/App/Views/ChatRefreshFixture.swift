@@ -8,6 +8,7 @@ struct ChatRefreshFixture: View {
     @State private var store = ComputersStore(
         store: RefreshFixtureSecrets(), makeConnection: { _ in RefreshFixtureConnection() },
         deviceName: { "Test iPhone" }, deriveKey: { _, _ in Data(repeating: 0, count: 32) })
+    @State private var reloads = RefreshFixtureReloads.shared
     @State private var ready = false
     @State private var path: [Route] = []
 
@@ -22,6 +23,15 @@ struct ChatRefreshFixture: View {
             if ProcessInfo.processInfo.arguments.contains("-refreshStream") {
                 StreamingGeometryProbe().frame(width: 1, height: 1).allowsHitTesting(false)
             }
+            // How many reloads the chat has asked for, so a test can't miss one that ends
+            // before it looks for "Refreshing" (#2966).
+            if ProcessInfo.processInfo.arguments.contains("-refreshCountReloads") {
+                Color.clear.frame(width: 1, height: 1).allowsHitTesting(false)
+                    .accessibilityElement()
+                    .accessibilityLabel("Reloads")
+                    .accessibilityValue("\(reloads.count)")
+                    .accessibilityIdentifier("refresh.reloads")
+            }
         }
         .environment(store)
         .task {
@@ -33,6 +43,11 @@ struct ChatRefreshFixture: View {
             ready = true
         }
     }
+}
+
+@MainActor @Observable private final class RefreshFixtureReloads {
+    static let shared = RefreshFixtureReloads()
+    var count = 0
 }
 
 private final class RefreshFixtureSecrets: SecureStore, @unchecked Sendable {
@@ -57,7 +72,10 @@ private final class RefreshFixtureConnection: RemoteConnection, @unchecked Senda
     func call(_ channel: String, _ args: [JSONValue], timeout: TimeInterval?) async throws -> JSONValue {
         guard channel == Channels.sessionGet else { return .null }
         let read = lock.withLock { reads += 1; return reads }
-        if read > 1 { try await Task.sleep(for: .seconds(3)) }
+        if read > 1 {
+            await MainActor.run { RefreshFixtureReloads.shared.count = read - 1 }
+            try await Task.sleep(for: .seconds(3))
+        }
         // The transcript arrives after the empty chat is on screen, as from a computer far away.
         else if ProcessInfo.processInfo.arguments.contains("-refreshSlowFirstRead") { try await Task.sleep(for: .seconds(1)) }
         if read == 1 && ProcessInfo.processInfo.arguments.contains("-refreshStream") {
@@ -70,6 +88,20 @@ private final class RefreshFixtureConnection: RemoteConnection, @unchecked Senda
                     try? await Task.sleep(for: .milliseconds(70))
                 }
             }
+        }
+        if ProcessInfo.processInfo.arguments.contains("-refreshStrategy") {
+            let direct: JSONValue = ["tools": "list", "orchestration": "direct", "reason": "not-needed", "modelId": "claude-opus-5-5"]
+            let coordinator: JSONValue = ["tools": "code", "orchestration": "coordinator", "reason": "requested", "modelId": "claude-opus-5-5", "subagentModelId": "claude-sonnet-5-5"]
+            let messages: [JSONValue] = [
+                ["id": "u1", "role": "user", "content": "Read the project brief.", "turnStrategy": direct],
+                ["id": "a1", "role": "assistant", "content": "The brief calls for checking both ledgers."],
+                ["id": "u2", "role": "user", "content": "What is the review cycle?", "turnStrategy": direct],
+                ["id": "a2", "role": "assistant", "content": "The review cycle is 17 days."],
+                ["id": "u3", "role": "user", "content": "Delegate the ledger review.", "turnStrategy": coordinator],
+                ["id": "a3", "role": "assistant", "content": "The ledgers agree with the audit totals."],
+            ]
+            return ["id": "refresh-fixture", "title": "Ledger audit", "modelId": "claude-opus-5-5",
+                    "updatedAt": 1793800000000, "messages": .array(messages)]
         }
         let count = ProcessInfo.processInfo.arguments.contains("-refreshLongChat") ? 30 : 2
         let messages: [JSONValue] = (1...count).map { i in

@@ -1,10 +1,12 @@
 import { useDownloadAction } from './useDownloadAction.js';
-import { DownloadProgress } from './DownloadProgress.js';
+import { EngineUpdateStatus } from './EngineUpdateStatus.js';
+import { engineNotice, engineUpdateText, modelsNeedingNewerEngine } from './engineNotice.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DownloadJob, EngineStatus, LocalModel } from '@nekko-agent/shared';
+import { setEngineBackend } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
 import { Toggle } from '../primitives/index.js';
-import { CheckIcon, CopyIcon } from '../../icons.js';
+import { CheckIcon, ChevronIcon, CopyIcon } from '../../icons.js';
 import { SettingsIcon } from '../../gentleface-icons.js';
 import { EngineInstallCard } from './EngineInstallCard.js';
 import { ModelsHome, type ModelsMode } from './ModelsHome.js';
@@ -14,9 +16,9 @@ import { QuietTabs } from '../primitives/index.js';
 import { DownloadsPanel } from './DownloadsPanel.js';
 import { groupDownloads, isActive } from './downloadGroups.js';
 import { EngineServerSettings } from './EngineServerSettings.js';
+import { UseWithOpenClaw } from './UseWithOpenClaw.js';
 import { ModelFolders } from './ModelFolders.js';
-import { DiffusionInstallCard } from './DiffusionInstallCard.js';
-import { MlxInstallCard } from './MlxInstallCard.js';
+import { prefersMlx } from './engineRows.js';
 import { DecisionModels } from './DecisionModels.js';
 import { ServerPowerSwitch } from '../server/ServerPowerSwitch.js';
 import { ServiceLoadState } from '../ServiceLoadState.js';
@@ -47,7 +49,10 @@ type Tab = ModelsMode | 'downloads' | 'folders';
 export function EngineSection({
   onProvidersChanged,
   onOpenModel,
+  refreshKey = 0,
 }: {
+  /** Changes when the Engines block above changed something this section shows. */
+  refreshKey?: number;
   onProvidersChanged: () => void;
   /** Open one catalog model's own page, which the whole view takes over for. */
   onOpenModel: (id: string) => void;
@@ -63,6 +68,8 @@ export function EngineSection({
   useEffect(() => { if (focus) setTab('installed'); }, [focus]);
   const [busy, setBusy] = useState<'starting' | 'stopping' | null>(null);
   const [configOpen, setConfigOpen] = useState(false);
+  // Folded by default: the library below is what most visits are for.
+  const [serverOpen, setServerOpen] = useState(false);
   const logRef = useRef<HTMLElement>(null);
   // A failed start opens Configure on the logs, so the reason is in view.
   const showLog = () => {
@@ -87,7 +94,10 @@ export function EngineSection({
         return jobs;
       }),
     ]);
-    if (s.status === 'fulfilled') setStatus(s.value);
+    if (s.status === 'fulfilled') {
+      setEngineBackend(s.value.install?.backend);
+      setStatus(s.value);
+    }
     if (m.status === 'fulfilled') setModels(m.value);
     if (d.status === 'fulfilled') setJobs(d.value);
     const failure = [s, m, d].find((result) => result.status === 'rejected');
@@ -98,7 +108,7 @@ export function EngineSection({
     refresh();
     const t = setInterval(refresh, POLL_MS);
     return () => clearInterval(t);
-  }, [refresh]);
+  }, [refresh, refreshKey]);
 
   // Progress arrives as events, so the panel stays live between polls; a finished
   // download also means a new model, hence the library refresh.
@@ -125,20 +135,23 @@ export function EngineSection({
 
   const { install, running } = status;
   const installed = Boolean(install.binPath || status.diffusionInstall?.binPath);
+  const needNewer = modelsNeedingNewerEngine(models);
+  const notice = engineNotice(install, needNewer);
   // A model's weights, shards and helper files are one download, so the count is per model, not per file.
-  const active = groupDownloads(jobs).filter((g) => isActive(g.state));
+  const modelJobs = jobs.filter((job) => job.kind === 'model');
+  const active = groupDownloads(modelJobs).filter((g) => isActive(g.state));
   const borrowed = models.filter((m) => m.managed === false).length;
 
   // One click puts a broken engine right: the same build, downloaded again into
   // a clean folder. The server is stopped by the host just before the swap.
   // The CUDA upgrade takes the same path: a different build, downloaded into
-  // its own folder, swapped in when it lands.
+  // its own folder, swapped in when it lands. So does the update of an old
+  // engine: the installed build again, at the pinned release.
   const reinstall = async (buildId: string | undefined, started: string) => {
     if (!buildId) return;
     const res = await runtimeDownload.run(() => window.nekko.engineInstall(buildId));
     if (!res) return;
     pushToast(res.ok ? 'info' : 'error', res.ok ? started : res.message);
-    if (res.ok) setTab('downloads');
     await refresh();
   };
 
@@ -181,13 +194,34 @@ export function EngineSection({
       <div className="min-w-0">
       {/* The header is the server's whole state: the dot and the Serving
           switch say whether it is up, the address is what other apps point
-          at, and Configure holds everything else. There used to be a
+          at, and Configure (beside the title) holds everything else. There used to be a
           "Running" row under it repeating the switch. */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2" data-model-server>
         <StatusDot running={running && installed} busy={busy !== null} />
-        <h2 className="text-base font-semibold">Model server</h2>
-        {installed && running && <AddressPill address={address} />}
+        {/* The header stays: it is the server's state. Folded beneath it are the loaded models. */}
+        <h2 className="text-base font-semibold">
+          <button type="button" className="flex items-center gap-2" aria-expanded={serverOpen} onClick={() => setServerOpen((o) => !o)}>
+            Model server
+            <ChevronIcon className={`h-3.5 w-3.5 text-ink-faint transition-transform duration-150 ${serverOpen ? 'rotate-90' : ''}`} aria-hidden="true" />
+          </button>
+        </h2>
+        <button
+          type="button"
+          className={`btn btn-ghost gap-2 text-xs ${configOpen ? 'text-accent' : ''}`}
+          aria-expanded={configOpen}
+          aria-controls="model-server-configure"
+          title="Server settings, runtimes and logs"
+          data-icon-hover
+          data-model-server-configure
+          onClick={() => setConfigOpen((o) => !o)}
+        >
+          <SettingsIcon className="h-4 w-4" />
+          Configure
+        </button>
+        {!serverOpen && status.resident.length > 0 && <span className="text-xs text-ink-faint">{status.resident.length} loaded</span>}
         <div className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-2">
+          {installed && running && <AddressPill address={address} />}
+          {installed && <UseWithOpenClaw />}
           <ServerPowerSwitch
             running={running}
             busy={busy !== null}
@@ -206,23 +240,10 @@ export function EngineSection({
               label="Start the model server with Nekko"
             />
           </label>
-          <button
-            type="button"
-            className={`btn btn-ghost gap-2 text-xs ${configOpen ? 'text-accent' : ''}`}
-            aria-expanded={configOpen}
-            aria-controls="model-server-configure"
-            title="Server settings, runtimes and logs"
-            data-icon-hover
-            data-model-server-configure
-            onClick={() => setConfigOpen((o) => !o)}
-          >
-            <SettingsIcon className="h-4 w-4" />
-            Configure
-          </button>
         </div>
       </div>
 
-      {/* Server settings, runtimes and logs: what you reach for when setting
+      {/* Server settings and logs: what you reach for when setting
           the server up or when a start fails, folded behind Configure. It
           opens itself when a start fails, on the logs. */}
       <div id="model-server-configure" className="library-fold" data-open={configOpen ? '' : undefined} inert={!configOpen}>
@@ -236,16 +257,6 @@ export function EngineSection({
                 </div>
               </section>
             </Shown>
-            {/* Which image and MLX runtimes are installed matters to few
-                people. The first card's divider would sit right under the
-                label, so it goes. */}
-            <section>
-              <h3 className="quiet-group-label">Runtimes</h3>
-              <div className="[&>div:first-child]:mt-(--q-heading) [&>div:first-child]:border-t-0 [&>div:first-child]:pt-0">
-                <ErrorBoundary label="Image runtime"><DiffusionInstallCard install={status.diffusionInstall} onChanged={refresh} /></ErrorBoundary>
-                <ErrorBoundary label="MLX runtime"><MlxInstallCard install={status.mlxInstall} onChanged={refresh} /></ErrorBoundary>
-              </div>
-            </section>
             {/* The engine's own output: when a start fails this is where you look. */}
             <section ref={logRef}>
               <h3 className="quiet-group-label">Server logs</h3>
@@ -273,7 +284,7 @@ export function EngineSection({
         {installed && (
           <>
 
-            {install.problem && (
+            {notice === 'repair' && install.problem && (
               <div
                 role="alert"
                 className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border p-3"
@@ -283,27 +294,40 @@ export function EngineSection({
                 <button
                   className="btn btn-primary py-1 text-xs"
                   onClick={() => void reinstall(install.problem?.repairBuildId, 'Repairing the engine. Models will use your graphics card once it finishes.')}
-                  disabled={repairing || active.some((g) => g.jobs.some((j) => j.kind === 'engine'))}
+                  disabled={repairing}
                 >
                   {repairing ? 'Downloading…' : 'Repair engine'}
                 </button>
               </div>
             )}
 
-            {install.upgrade && !install.problem && (
+            {notice === 'switch' && install.upgrade && (
               <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border p-3" style={{ borderColor: 'var(--line)' }}>
                 <p className="min-w-0 flex-1 text-xs text-ink-soft">{install.upgrade.message}</p>
                 <button
                   className="btn py-1 text-xs"
                   onClick={() => void reinstall(install.upgrade?.buildId, 'Downloading the CUDA engine. Nekko switches to it once it finishes.')}
-                  disabled={repairing || active.some((g) => g.jobs.some((j) => j.kind === 'engine'))}
+                  disabled={repairing}
                 >
                   {repairing ? 'Downloading…' : 'Switch to CUDA'}
                 </button>
               </div>
             )}
 
-            {repairing && <DownloadProgress group={runtimeDownload.group} />}
+            {notice === 'update' && install.outdated && (
+              <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border p-3" style={{ borderColor: 'var(--line)' }}>
+                <p className="min-w-0 flex-1 text-xs text-ink-soft">{engineUpdateText(install.outdated, needNewer)}</p>
+                <button
+                  className="btn py-1 text-xs"
+                  onClick={() => void reinstall(install.outdated?.buildId, 'Updating the engine. The server stops while it swaps in, so switch it back on once it finishes.')}
+                  disabled={repairing}
+                >
+                  {repairing ? 'Downloading…' : 'Update'}
+                </button>
+              </div>
+            )}
+
+            {install.binPath && <EngineUpdateStatus download={runtimeDownload} onChanged={refresh} />}
 
             {status.settings.bind === 'lan' && running && (
               <p className="mt-2 text-xs" style={{ color: 'var(--warning)' }}>
@@ -317,12 +341,12 @@ export function EngineSection({
       </div>
       {/* What is running leads: "is it loaded, and how much does it hold" is
           the question a load click is really asking. */}
-      {installed && (
+      {installed && serverOpen && (
         <ErrorBoundary label="Running models">
-          <ResidentModels providerId={PROVIDER_ID} resident={status.resident} loading={status.loading} models={models} settings={status.settings} memory={status.memory} onChanged={refresh} />
+          <ResidentModels providerId={PROVIDER_ID} airllmBackend={status.airllmInstall?.available[0]?.backend} resident={status.resident} loading={status.loading} models={models} settings={status.settings} memory={status.memory} onChanged={refresh} />
         </ErrorBoundary>
       )}
-      <div data-models-section="library" className="min-w-0">
+      <div data-models-section="library" className="min-w-0 border-t border-line pt-8">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <h2 className="text-base font-semibold">Models</h2>
           <ModelsModeSwitch
@@ -353,14 +377,15 @@ export function EngineSection({
               memory={status.memory}
               resident={status.resident}
               settings={status.settings}
-              running={running}
               onChanged={refresh}
               onOpenModel={onOpenModel}
               onFind={() => setTab('find')}
               mlx={Boolean(status.mlxInstall?.available.length)}
+              preferMlx={prefersMlx(status)}
+              airllmBackend={status.airllmInstall?.available[0]?.backend}
             />
           )}
-          {shown === 'downloads' && <DownloadsPanel jobs={jobs} onChanged={refresh} />}
+          {shown === 'downloads' && <DownloadsPanel jobs={modelJobs} onChanged={refresh} />}
           {shown === 'folders' && <ModelFolders onChanged={refresh} />}
           </ErrorBoundary>
         </div>

@@ -1,16 +1,15 @@
-import type { LocalModel } from '@nekko-agent/shared';
+import type { LocalModel, LoadParams } from '@nekko-agent/shared';
+import type { InstalledPair } from './installedCompanions.js';
 
 /**
- * The few local models someone reaches for: the ones they starred and the
- * ones they used last, offered beside what is loaded so loading one again is
- * a click rather than a trip to Model Server.
+ * The few local models someone used last, offered beside what is loaded so
+ * loading one again is a click rather than a trip to Model Server.
  */
 
 /** The built-in Model Server's provider id (`PROVIDER_ID` in EngineSection). */
 export const ENGINE_PROVIDER_ID = 'nekko-engine';
 
-/** How many starred and recent models the Local models monitor offers. */
-export const STARRED_SHOWN = 4;
+/** How many recent models the Local models monitor offers. */
 export const RECENT_SHOWN = 3;
 
 const RECENT_KEY = 'nekko.localModels.recent';
@@ -42,35 +41,26 @@ export function noteLocalModelsUsed(uses: RecentUse[], storage: Pick<Storage, 'g
 }
 
 /**
- * The starred and recent models to offer, from the library on disk.
- *
- * Starred are the `nekko-engine::<id>` keys in `favoriteModels`, in the order
- * they were starred. Recent merges what this app saw loaded with the chats
- * that ran on a local model, newest first. Neither repeats a loaded model
- * (it already has its own row), and recent never repeats a starred one.
+ * The recent models to offer, from the library on disk: what this app saw
+ * loaded merged with the chats that ran on a local model, newest first,
+ * never repeating a loaded model (it already has its own row).
  */
-export function localModelShortcuts({ models, resident, favorites, seen, chats }: {
+export function localModelShortcuts({ models, resident, seen, chats }: {
   models: LocalModel[];
   resident: string[];
-  favorites: readonly string[] | undefined;
   seen: RecentUse[];
   chats: Array<{ providerId?: string; modelId?: string; updatedAt: number }>;
-}): { starred: LocalModel[]; recent: LocalModel[] } {
+}): LocalModel[] {
   const byId = new Map(models.map((m) => [m.id, m]));
   const loaded = new Set(resident);
-  const prefix = `${ENGINE_PROVIDER_ID}::`;
-  const starredIds = (favorites ?? []).filter((k) => k.startsWith(prefix)).map((k) => k.slice(prefix.length));
-  const starred = starredIds.map((id) => byId.get(id)).filter((m): m is LocalModel => !!m && !loaded.has(m.id)).slice(0, STARRED_SHOWN);
-  const starredSet = new Set(starredIds);
   const latest = new Map<string, number>();
   const uses = [...seen, ...chats.filter((c) => c.providerId === ENGINE_PROVIDER_ID && c.modelId).map((c) => ({ id: c.modelId!, at: c.updatedAt }))];
   for (const r of uses) latest.set(r.id, Math.max(latest.get(r.id) ?? 0, r.at));
-  const recent = [...latest]
+  return [...latest]
     .sort((a, b) => b[1] - a[1])
     .map(([id]) => byId.get(id))
-    .filter((m): m is LocalModel => !!m && !loaded.has(m.id) && !starredSet.has(m.id))
+    .filter((m): m is LocalModel => !!m && !loaded.has(m.id))
     .slice(0, RECENT_SHOWN);
-  return { starred, recent };
 }
 
 /**
@@ -78,11 +68,27 @@ export function localModelShortcuts({ models, resident, favorites, seen, chats }
  * saved with, or the planner's own answer when it has never been configured.
  * A picture model loads with its saved files and no planner pass.
  */
-export async function loadLocalModel(providerId: string, model: LocalModel): Promise<{ ok: boolean; message?: string }> {
-  const params = model.preset ? { ...model.preset, budgetFraction: undefined } : null;
-  return (params || model.modality === 'image'
-    ? window.nekko.runtimeLoad(providerId, model.id, params ?? {})
-    : autoLoad(providerId, model.id)).catch((e: Error) => ({ ok: false, message: e.message }));
+export async function loadLocalModel(providerId: string, model: LocalModel, pair?: InstalledPair): Promise<{ ok: boolean; message?: string }> {
+  try {
+    const preset = model.preset && { ...model.preset, budgetFraction: undefined };
+    const params: LoadParams & { adapterModelId?: string } = preset ?? (model.modality === 'image' ? {} : await autoLoadParams(providerId, model.id));
+    // An explicit companion replaces a saved companion, not the base's other
+    // settings. Do not save this choice or enable it on future quick loads.
+    if (pair) {
+      delete params.draftModelId;
+      delete params.adapterModelId;
+      if (pair.kind === 'lora') {
+        params.adapterModelId = pair.model.id;
+        params.speculative = false;
+      } else {
+        params.draftModelId = pair.model.id;
+        params.speculative = true;
+      }
+    }
+    return await window.nekko.runtimeLoad(providerId, model.id, params);
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : String(e) };
+  }
 }
 
 /**
@@ -92,14 +98,14 @@ export async function loadLocalModel(providerId: string, model: LocalModel): Pro
  * planner the drawer asks means the quick path and the considered path cannot
  * disagree.
  */
-async function autoLoad(providerId: string, modelId: string): Promise<{ ok: boolean; message?: string }> {
+async function autoLoadParams(providerId: string, modelId: string): Promise<LoadParams> {
   const auto = await window.nekko.runtimeAutoFit(providerId, modelId, 0.75).catch(() => null);
-  return window.nekko.runtimeLoad(providerId, modelId, {
+  return {
     contextTokens: auto?.request.contextTokens,
     kvCacheDtype: auto?.request.kvCacheDtype,
     gpuLayers:
       auto?.plan.totalLayers && auto.request.gpuLayerFraction < 1
         ? Math.round(auto.plan.totalLayers * auto.request.gpuLayerFraction)
         : undefined,
-  });
+  };
 }

@@ -1,5 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { ImportChatsSection } from '../components/ImportChatsSection.js';
 import { AboutYouSection } from './AboutYouSettings.js';
+import { ProfilesSection } from '../components/profiles/ProfilesSection.js';
 import { allowModeChange } from '../components/YoloWarning.js';
 import { CHAT_MODE_ICON, GfServerIcon, SettingsIcon } from '../gentleface-icons.js';
 import { CHAT_MODE_LABEL, AUTO_ARCHIVE_CHOICES, AUTO_ARCHIVE_DEFAULT_DAYS, autoArchiveDays, DEFAULT_GUARDRAILS, keepSecrets, promptCachingEnabled, RUN_POLICY_OPTIONS, withoutSecrets } from '@nekko-agent/shared';
@@ -14,7 +16,7 @@ import { hasNotices, OpenSourceLicenses } from '../components/OpenSourceLicenses
 import { ThemePresetPicker } from '../components/ThemePresetPicker.js';
 import { pixelWaveFor } from '../components/PixelWaveBackground.js';
 import { DEFAULT_SPEC_METHODOLOGY, SPEC_METHODOLOGIES, ORCHESTRATION_STRATEGIES, DEFAULT_ORCHESTRATION, MAX_OUTPUT_TOKENS_RANGE, clampMaxOutputTokens, ONBOARDING_VERSION, updateChecks, DEFAULT_TURN_WRAPPER } from '@nekko-agent/shared';
-import { CloudIcon, GlobeIcon, PhoneIcon, ShieldIcon, SlidersIcon, SunIcon, RobotIcon, UserIcon, WandIcon, WrenchIcon } from '../icons.js';
+import { ArchiveIcon, CloudIcon, GlobeIcon, PhoneIcon, ShieldIcon, SlidersIcon, SunIcon, RobotIcon, UserIcon, WandIcon, WrenchIcon } from '../icons.js';
 import { VoiceSettings } from '../components/VoiceSettings.js';
 import { RemoteAccess } from '../components/RemoteAccess.js';
 import { ComputersSection } from '../components/ComputersSection.js';
@@ -27,7 +29,8 @@ import { GitHubStarSupport } from '../components/GitHubStarSupport.js';
 import { EXPERIMENTAL_FLAGS, saveSettings, SETTINGS_TARGET_EVENT, takeSettingsTarget } from '../settingsIndex.js';
 import { DelegationRouteSettings } from '../components/DelegationRouteSettings.js';
 import { PictureModelSettings } from '../components/PictureModelSettings.js';
-import { useT, LANGUAGES } from '../i18n.js';
+import { useT } from '../i18n.js';
+import { LanguagePicker } from '../components/LanguagePicker.js';
 import { loadWallState, saveWallState, toWallSetting } from '../commandWall.js';
 import { hasAppChrome } from '../chrome.js';
 import { ServiceLoadState } from '../components/ServiceLoadState.js';
@@ -39,22 +42,34 @@ import { ProjectManagementToggles, PullRequestToggles } from '../components/Work
 import { WallLayoutSettings } from './WallLayoutSettings.js';
 import { AnimationsSection, DesktopBehaviorSection, FunSection } from './DesktopBehaviorSections.js';
 import { SkillsColorIcon, ConnectorsColorIcon } from '../navIcons.js';
-import { HistorySettings } from '../components/HistorySettings.js';
+import { StorageSettings, formatBytes } from '../components/StorageSettings.js';
+import { SETTINGS_PAGE_EVENT, takePendingSettingsPage } from '../settingsPage.js';
 import { DeleteEverythingDialog, wipeEverything } from '../components/DeleteEverythingDialog.js';
+import { PLAN_DISPLAYS, type PlanDisplay } from '../planDisplay.js';
 import { StyleSection } from './StyleSection.js';
 import { openCustomize } from '../components/CustomizeExperience.js';
 import { SimpleModeSettings } from '../components/SimpleModeSettings.js';
+import { WorkingStepsChoice } from '../components/WorkingStepsSetting.js';
 import { OpenNewAgentsSettings } from '../components/ScreensControl.js';
 import { useExpertMode, useShown } from '../simpleMode.js';
 import { forwardWheelToContent } from '../railWheel.js';
 import { AgentServerSection } from '../components/server/AgentServerSection.js';
 import { ChoiceList, SettingRow, SettingsLabel, SettingsSection } from '../components/SettingsSection.js';
+import { RowsSkeleton } from '../components/Skeleton.js';
 
 const SANDBOX_OPTS: Array<{ value: SandboxMode; label: string; desc: string }> = [
-  { value: 'workspace-jail', label: 'Workspace jail', desc: 'File access is confined to your added folders.' },
+  {
+    value: 'workspace-jail',
+    label: 'Workspace jail',
+    desc: 'Chats reach only their own folders. Outside paths ask first; No restrictions mode refuses them instead.',
+  },
   { value: 'ask-everything', label: 'Ask everything', desc: 'Every write or command asks for approval.' },
   { value: 'docker', label: 'Docker', desc: 'Run shell commands inside a container if Docker is present.' },
-  { value: 'off', label: 'Off', desc: 'Nothing is confined (power users).' },
+  {
+    value: 'off',
+    label: 'Off',
+    desc: 'Outside paths ask first, except in No restrictions mode, which has no folder limit (power users).',
+  },
 ];
 
 const ACTION_TEXT: Record<GuardrailAction, string> = { allow: 'text-success-text', ask: 'text-warning-text', deny: 'text-danger-text' };
@@ -78,6 +93,7 @@ export const SETTINGS_GROUPS = [
   { id: 'customize', label: 'Appearance', icon: SlidersIcon, section: 'Nekko Agent' },
   { id: 'agents', label: 'Agents', icon: RobotIcon, section: 'Nekko Agent' },
   { id: 'tools', label: 'Tools', icon: WrenchIcon, section: 'Nekko Agent' },
+  { id: 'storage', label: 'Storage', icon: ArchiveIcon, section: 'Nekko Agent' },
   { id: 'safety', label: 'Safety', icon: ShieldIcon, section: 'Privacy and devices' },
   { id: 'connections', label: 'Connections', icon: GlobeIcon, section: 'Privacy and devices' },
   { id: 'phone', label: 'Phone and computers', icon: PhoneIcon, section: 'Privacy and devices' },
@@ -144,7 +160,11 @@ export function SettingsView() {
   const prevOnboardingOpen = useRef(onboardingOpen);
   const pageRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const [active, setActiveState] = useState<SettingsGroupId>(lastPage);
+  const [active, setActiveState] = useState<SettingsGroupId>(() => {
+    const asked = takePendingSettingsPage();
+    if (asked && GROUP_IDS.has(asked)) lastPage = asked as SettingsGroupId;
+    return lastPage;
+  });
   const setActive = (id: SettingsGroupId) => { lastPage = id; setActiveState(id); };
   const [searching, setSearching] = useState(false);
   // Simple says nothing about computers until one is connected; Detailed is where the first one is paired.
@@ -160,6 +180,11 @@ export function SettingsView() {
     if (searching) document.getElementById(`settings-${id}`)?.scrollIntoView({ block: 'start' });
     else scroller.scrollTop = 0;
   };
+  useEffect(() => {
+    const onPage = (e: Event) => { const id = (e as CustomEvent<string>).detail; takePendingSettingsPage(); if (GROUP_IDS.has(id)) goTo(id as SettingsGroupId); };
+    window.addEventListener(SETTINGS_PAGE_EVENT, onPage);
+    return () => window.removeEventListener(SETTINGS_PAGE_EVENT, onPage);
+  });
   /** Show the page holding `el` (a section, row or group) and bring `el` into view. */
   const showElement = (el: HTMLElement | null, block: ScrollLogicalPosition = 'start') => {
     const group = el?.closest<HTMLElement>('[data-settings-group]')?.dataset.settingsGroup;
@@ -181,7 +206,9 @@ export function SettingsView() {
     const open = () => {
       const target = takeSettingsTarget();
       if (!target) return;
-      if (!showElement(document.getElementById(`settings-${target}`)) && GROUP_IDS.has(target)) setActive(target as SettingsGroupId);
+      // A section's own id works too (`mcp-servers`), for sections without a `settings-` anchor.
+      const el = document.getElementById(`settings-${target}`) ?? document.getElementById(target);
+      if (!showElement(el) && GROUP_IDS.has(target)) setActive(target as SettingsGroupId);
     };
     open();
     window.addEventListener(SETTINGS_TARGET_EVENT, open);
@@ -245,7 +272,7 @@ export function SettingsView() {
                   aria-current={active === g.id ? 'page' : undefined}
                   onClick={() => goTo(g.id)}
                 >
-                  <g.icon className="h-4 w-4 shrink-0" />{g.id === 'phone' ? phoneLabel ?? g.label : g.label}
+                  <g.icon className="h-4 w-4 shrink-0" />{g.id === 'general' ? tr('settings.general') : g.id === 'phone' ? phoneLabel ?? g.label : g.label}
                 </button>
               </React.Fragment>
             );
@@ -262,6 +289,7 @@ export function SettingsView() {
               <ErrorBoundary label="Agent server"><AgentServerSection /></ErrorBoundary>
             </SettingsGroup>
             <SettingsGroup id="profile">
+              <ErrorBoundary label="Profiles"><ProfilesSection /></ErrorBoundary>
               <AboutYouSection settings={settings} update={update} />
             </SettingsGroup>
             <SettingsGroup id="support">
@@ -272,7 +300,7 @@ export function SettingsView() {
               {/* Account first; Sync, Fleet management and the danger zone appear once signed in. */}
               <ErrorBoundary label="Nekko Cloud"><SyncSettings fleet={<ErrorBoundary label="Fleet management"><OrganizationSettings /></ErrorBoundary>} /></ErrorBoundary>
             </SettingsGroup>
-            <SettingsGroup id="general">
+            <SettingsGroup id="general" label={tr('settings.general')}>
               <ErrorBoundary label="Notifications"><NotificationsSection settings={settings} update={update} /></ErrorBoundary>
               <SettingsSection id="chats" title="Chats">
                 <SettingRow
@@ -302,27 +330,25 @@ export function SettingsView() {
                 <SettingRow title="Confirm deletions" control={<Toggle aria-label="Confirm deletions" on={settings.skipDeleteConfirmation !== true} onChange={(v) => update({ skipDeleteConfirmation: !v })} />} />
               </SettingsSection>
               <ErrorBoundary label="Desktop behavior"><DesktopBehaviorSection settings={settings} update={update} /></ErrorBoundary>
-              <SettingsSection id="language-and-help" title="Language and help">
+              <SettingsSection id="language-and-help" title={tr('settings.languageAndHelp')}>
                 <SettingRow
                   htmlFor="settings-language"
                   title={tr('settings.language')}
                   detail={tr('settings.languageHint')}
-                  control={
-                    <select id="settings-language" className="quiet-field w-[180px] py-1" value={settings.language ?? ''} onChange={(e) => update({ language: e.target.value || undefined })}>
-                      <option value="">{tr('settings.systemDefault')}</option>
-                      {LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}
-                    </select>
-                  }
+                  detailId="settings-language-hint"
+                  control={<LanguagePicker id="settings-language" describedBy="settings-language-hint" />}
                 />
-                <SettingRow title="Show tips" control={<Toggle aria-label="Show tips" on={settings.showTips !== false} onChange={(v) => update({ showTips: v })} />} />
+                <SettingRow title={tr('settings.showTips')} control={<Toggle aria-label={tr('settings.showTips')} data-testid="Show tips" on={settings.showTips !== false} onChange={(v) => update({ showTips: v })} />} />
                 <SettingRow
-                  title="Setup wizard"
-                  detail="Reopen the first-run walkthrough."
-                  control={<button className="btn btn-ghost py-1 text-xs" onClick={() => void replaySetup()}>Replay setup</button>}
+                  title={tr('settings.setupWizard')}
+                  detail={tr('settings.setupWizardHint')}
+                  control={<button className="btn btn-ghost py-1 text-xs" onClick={() => void replaySetup()}>{tr('settings.replaySetup')}</button>}
                 />
               </SettingsSection>
               <ErrorBoundary label="Voice settings"><VoiceSettings /></ErrorBoundary>
-              <ErrorBoundary label="Chat history"><HistorySettings openSync={() => goTo('cloud')} refreshSessions={() => useStore.getState().refreshSessions()} /></ErrorBoundary>
+              <SettingsSection id="chat-history" title="Chat history">
+                <SettingRow title="Chat history moved to Storage." detail="Its size and cleanup sit beside everything else Nekko keeps on this computer." control={<button type="button" className="btn btn-ghost py-1 text-xs" onClick={() => goTo('storage')}>Open Storage</button>} />
+              </SettingsSection>
               <section className="card mt-5 p-5" data-repo-folder>
                 <h2 className="font-semibold">Repositories folder</h2>
                 <p className="mt-1 text-xs text-ink-soft">Where a repository added to a chat is cloned when no copy is already on this computer. Repositories already added stay where they are.</p>
@@ -362,6 +388,10 @@ export function SettingsView() {
                 <AnimationsSection settings={settings} update={update} />
               </div>
               <SettingsSection id="agents-wall" title="Agents wall">
+                <SettingRow title="Plan display" htmlFor="plan-display" detail="Choose how much of the plan appears above the message box."
+                  control={<select id="plan-display" className="quiet-field" value={settings.planDisplay ?? 'balanced'} onChange={e => update({ planDisplay: e.target.value as PlanDisplay })}>
+                    {PLAN_DISPLAYS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+                  </select>} />
                 <WallLayoutSettings settings={settings} update={update} />
                 <SettingRow
                   title="Auto-add new agents"
@@ -378,6 +408,9 @@ export function SettingsView() {
                 {(['skills', 'connectors'] as const).map((view) => (
                   <SettingRow key={view} title={`Show ${tr(`nav.${view}`)} in sidebar`} control={<Toggle aria-label={`Show ${view === 'skills' ? 'Skills' : 'Connectors'} in sidebar`} on={settings.sidebarViews?.[view] === true} onChange={(v) => update({ sidebarViews: { ...settings.sidebarViews, [view]: v } })} />} />
                 ))}
+              </SettingsSection>
+              <SettingsSection id="working-steps" title="Working steps" help="The tools and reasoning behind each reply. The status line under the conversation always says what is happening now.">
+                <WorkingStepsChoice />
               </SettingsSection>
               <div id="settings-simple">
                 <ErrorBoundary label="Simple mode"><SimpleModeSettings /></ErrorBoundary>
@@ -477,6 +510,9 @@ export function SettingsView() {
               <ErrorBoundary label="MCP servers"><McpSection settings={settings} update={update} reload={reload} /></ErrorBoundary>
               </AdvancedFold>
             </SettingsGroup>
+            <SettingsGroup id="storage">
+              <ErrorBoundary label="Storage"><StorageSettings goTo={(g) => goTo(g as SettingsGroupId)} openView={(v) => useStore.getState().setView(v)} refreshSessions={() => useStore.getState().refreshSessions()} /></ErrorBoundary>
+            </SettingsGroup>
             <SettingsGroup id="system">
               <ErrorBoundary label="Nekko Agent service"><ServiceManagement settings={settings} update={update} /></ErrorBoundary>
               <ErrorBoundary label="Updates"><UpdatesSection settings={settings} update={update} /></ErrorBoundary>
@@ -503,6 +539,7 @@ export function SettingsView() {
                 ))}
               </SettingsSection>
               <ErrorBoundary label="Backup"><BackupSection settings={settings} onSettings={(s) => { useStore.setState({ settings: s }); applyTheme(); }} /></ErrorBoundary>
+              <ErrorBoundary label="Import chats"><ImportChatsSection /></ErrorBoundary>
               <ErrorBoundary label="Data and privacy"><DataSection onSettings={(s) => { useStore.setState({ settings: s }); applyTheme(); }} /></ErrorBoundary>
             </SettingsGroup>
             <p className="mt-(--q-section) text-center text-2xs text-ink-faint">Nekko Agent · open source · MIT</p>
@@ -995,6 +1032,7 @@ export function WorktreeGroups({ worktrees, busy, onRemove }: { worktrees: ChatW
               w.branch ?? 'detached',
               w.dirtyCount ? `${w.dirtyCount} uncommitted` : 'clean',
               w.unmergedCount ? `${w.unmergedCount} unmerged commit${w.unmergedCount === 1 ? '' : 's'}` : 'no new commits',
+              w.bytes != null && formatBytes(w.bytes),
             ].filter(Boolean).join(' · ');
             return (
               <div key={w.root} className="quiet-row min-h-(--q-row) justify-between gap-4" data-quiet-row>
@@ -1094,7 +1132,7 @@ function GitManagementSection({ settings, update }: { settings: AppSettings; upd
         </div>
         <p className="text-xs text-ink-faint">Every worktree of your projects' repositories. Removing one frees the folder: Git refuses if it has uncommitted changes, and its branch is deleted only once merged. Only chat worktrees are removed automatically.</p>
         <div className="-mx-3 mt-(--q-inline)">
-          {worktrees === null && <p className="px-3 text-xs text-ink-faint">Loading...</p>}
+          {worktrees === null && <RowsSkeleton label="Loading worktrees" rows={3} />}
           {worktrees?.length === 0 && <p className="px-3 text-xs text-ink-faint">No worktrees in your projects.</p>}
           {worktrees && <WorktreeGroups worktrees={worktrees} busy={busy} onRemove={(w) => void remove(w)} />}
         </div>
@@ -1334,8 +1372,8 @@ export function UpdatesSection({ settings, update }: { settings: AppSettings; up
  * `.quiet-switch`, the same look as `primitives/Toggle`, so Settings and
  * Automations draw the same slider.
  */
-export function Toggle({ on, onChange, ...aria }: { on: boolean; onChange: (v: boolean) => void } & Pick<React.AriaAttributes, 'aria-label' | 'aria-describedby'>) {
-  return <button type="button" role="switch" {...aria} aria-checked={on} className="quiet-switch" onClick={() => onChange(!on)} />;
+export function Toggle({ on, onChange, ...attrs }: { on: boolean; onChange: (v: boolean) => void; 'data-testid'?: string } & Pick<React.AriaAttributes, 'aria-label' | 'aria-describedby'>) {
+  return <button type="button" role="switch" {...attrs} aria-checked={on} className="quiet-switch" onClick={() => onChange(!on)} />;
 }
 
 /**
@@ -1450,7 +1488,14 @@ export function InternetRecoverySetting({ settings, update }: { settings: AppSet
     id="internet-recovery"
     title="Automatically resume after internet restoration"
     detailId="internet-recovery-hint"
-    detail="Off by default. Continue the same interrupted online model request when this computer reconnects (up to 30 minutes). Additional provider usage may incur charges. Completed tools are not replayed."
+    detail={<>
+      Off by default. Continue the same interrupted online model request when this computer reconnects (up to 30 minutes). Additional provider usage may incur charges. Completed tools are not replayed.
+      {/* Plain words rather than a tinted box: the warning ink carries it (design system). */}
+      <span role="note" className="mt-(--q-tight) block" data-settings-internet-recovery-new-message>
+        <span className="font-medium text-warning-text">Claude Agent and agent app chats get a new message.</span>{' '}
+        Claude Code and agent apps such as Codex CLI run their own requests, so Nekko can't repeat the one that was cut off: it sends a short message asking the agent to carry on. That is a new request to the provider. Where unattended runs aren't allowed (a Claude plan without Anthropic's approval, or an app on a consumer plan), use Continue in the chat.
+      </span>
+    </>}
     control={<Toggle on={settings.autoResumeOnInternetRestore === true} onChange={(v) => update({ autoResumeOnInternetRestore: v })}
       aria-label="Automatically resume after internet restoration" aria-describedby="internet-recovery-hint" />}
   />;

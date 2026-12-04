@@ -5,7 +5,7 @@ import { SettingRow, SettingsSection } from '../SettingsSection.js';
 import { StatusDot } from '../primitives/index.js';
 import { Toggle } from '../primitives/Toggle.js';
 import {
-  FLEET_POLL_MS, canManage, canOpen, loadFleet, loadOrgs, lastSeen, openOnComputer, orgErrorText, orgGate, orgListErrorText, osLabel, reachNote,
+  FLEET_FAST_PATH, canManage, canOpen, loadFleet, loadOrgs, lastSeen, openOnComputer, orgErrorText, fleetPollMs, orgGate, orgListErrorText, osLabel, reachNote, relayPresenceKey, runnerLines,
   roleLabel, roleSentence, setSharing, sortComputers, splitModels, validEmail, type OrgGate, type OrgSnapshot,
 } from './orgModel.js';
 import { addCreatedSession, useStore } from '../../store.js';
@@ -60,7 +60,7 @@ export function OrganizationView(p: OrgViewProps) {
       help="Your organization's computers, and whether this one is shared with it. Your chats are never shared.">
       {p.gate === 'needs-plan' && (
         <div className="sync-row mt-(--q-inline)" data-testid="org-needs-plan">
-          <p className="text-sm text-ink-soft">Organizations are part of Nekko Cloud Pro and Team.</p>
+          <p className="text-sm text-ink-soft">Organizations are part of Nekko Cloud Pro and Enterprise.</p>
           {p.onSeePlans && <button className="btn btn-ghost shrink-0 py-1! text-xs!" onClick={p.onSeePlans}>See plans</button>}
         </div>
       )}
@@ -244,6 +244,7 @@ function ComputerRow({ c, now, onOpenChat }: { c: FleetComputerView; now?: numbe
             {hidden > 0 && <> <button type="button" className="text-ink-soft underline-offset-2 hover:underline" onClick={() => setOpen(true)} data-testid="org-more-models">+{hidden} more</button></>}
             {open && c.models.length > 3 && <> <button type="button" className="text-ink-soft underline-offset-2 hover:underline" onClick={() => setOpen(false)}>Show less</button></>}
           </div>
+          {runnerLines(c).map((line) => <div key={line} className="mt-(--q-tight) text-xs text-ink-faint" data-testid="org-runner">{line}</div>)}
           {note && <div role={failed ? 'alert' : undefined} className={`mt-(--q-tight) text-xs ${failed ? 'text-danger-text' : 'text-ink-faint'}`} data-testid="org-reach-note">{note}</div>}
         </div>
       </div>
@@ -381,6 +382,8 @@ export function OrganizationSettings() {
 
   const orgId = snap?.detail?.id ?? null;
   const hasKey = snap?.detail?.hasKey ?? false;
+  const relayUp = status?.relay?.connected === true;
+  const presence = relayPresenceKey(status);
   useEffect(() => {
     if (gate !== 'ready' || !orgId || !hasKey || !visible) return;
     const tick = async () => {
@@ -388,9 +391,20 @@ export function OrganizationSettings() {
       const r = await loadFleet(window.nekko, { id: orgId, hasKey });
       setSnap((s) => (s?.detail?.id === orgId ? { ...s, fleet: r.fleet ?? s.fleet, fleetError: r.error } : s));
     };
-    const id = setInterval(() => void tick(), FLEET_POLL_MS);
+    const id = setInterval(() => void tick(), fleetPollMs(relayUp));
     return () => clearInterval(id);
-  }, [gate, orgId, hasKey, visible]);
+  }, [gate, orgId, hasKey, visible, relayUp]);
+
+  // With the fast path, someone coming or going on the account channel reads the Computers list now.
+  const lastPresence = useRef(presence);
+  useEffect(() => {
+    const changed = lastPresence.current !== presence;
+    lastPresence.current = presence;
+    if (FLEET_FAST_PATH && changed && gate === 'ready' && orgId && hasKey && visible) {
+      void loadFleet(window.nekko, { id: orgId, hasKey }).then((r) =>
+        setSnap((s) => (s?.detail?.id === orgId ? { ...s, fleet: r.fleet ?? s.fleet, fleetError: r.error } : s)));
+    }
+  }, [presence, gate, orgId, hasKey, visible]);
 
   const act = useCallback(async (label: string, work: () => Promise<unknown>) => {
     setError('');

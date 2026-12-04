@@ -14,6 +14,8 @@ public enum Channels {
     public static let providersSetEnabled = "providers:setEnabled"
     public static let modelsList = "models:list"
     public static let sessionsSummaries = "sessions:summaries"
+    /// What chats said, for the chat list's search (#3448, `PHONE_FINDER_VIEW`): a few chats at a time.
+    public static let sessionsFinderText = "sessions:finderText"
     public static let sessionCreate = "session:create"
     public static let sessionGet = "session:get"
     /// One photo a user attached, sharp enough for the full-screen viewer: `(chatId, messageId, index)` → a data URL or null.
@@ -47,9 +49,14 @@ public enum Channels {
     public static let workspaceList = "workspace:list"
     public static let workspaceAddByPath = "workspace:addByPath"
     public static let workspaceRemove = "workspace:remove"
+    /// The connected GitHub / GitLab repositories (a Read, optional search), and cloning one (a Change, decision 0136).
+    public static let reposList = "repos:list"
+    public static let reposClone = "repos:clone"
     public static let appInfo = "app:info"
     /// Service discovery is Read; updater reads additionally require the owner's opt-in.
     public static let serviceStatus = "service:status"
+    /// The organizations' computers that run CI runners (decision 0064), through the paired computer.
+    public static let fleetRunners = "fleet:runners"
     public static let serviceUpdateState = "service:updateState"
     public static let serviceRestart = "service:restart"
     public static let serviceUpdateCheck = "service:updateCheck"
@@ -138,14 +145,14 @@ public enum Channels {
     /// A provider added or switched from the phone (`PHONE_PROVIDER_CHANGE_CHANNELS`): change class, with a proof.
     public static let providersChange: Set<String> = [providersSaveSealed, providersSetEnabled]
     /// Every change-class channel the phone calls (`PHONE_CHANGE_CHANNELS`): signed, so Face ID or the passcode is asked.
-    public static let change: Set<String> = gitChange.union(filesChange).union(terminalChange).union(providersChange).union(serviceChange).union([workspaceAddByPath, workspaceRemove, sessionSetSupportingWorkspaces, chatGenerateImage])
+    public static let change: Set<String> = gitChange.union(filesChange).union(terminalChange).union(providersChange).union(serviceChange).union([workspaceAddByPath, workspaceRemove, reposClone, sessionSetSupportingWorkspaces, chatGenerateImage])
 
     public static let all = [
         chatGenerateImage, engineModels,
-        settingsGet, settingsUpdate, providersList, modelsList, sessionsSummaries, sessionCreate, sessionGet, sessionPhoto, attachmentUpload,
+        settingsGet, settingsUpdate, providersList, modelsList, sessionsSummaries, sessionsFinderText, sessionCreate, sessionGet, sessionPhoto, attachmentUpload,
         sessionSetOptions, sessionSetSupportingWorkspaces, sessionDelete, voiceStatus, voiceTranscribe, chatSend, chatAbort, chatQueue,
-        chatInterruptQueued, chatPending, chatAnswer, toolApprove, workspaceList, workspaceAddByPath, workspaceRemove, appInfo, activityState, skillsRunnable, toolsList, changesList, auditRead,
-        chatEditQueued, sessionFork, tasksList, taskRunNow, workflowsList, workflowRun, prSessionList,
+        chatInterruptQueued, chatPending, chatAnswer, toolApprove, workspaceList, workspaceAddByPath, workspaceRemove, reposList, reposClone, appInfo, activityState, skillsRunnable, toolsList, changesList, auditRead,
+        chatEditQueued, sessionFork, tasksList, taskRunNow, workflowsList, workflowRun, prSessionList, fleetRunners,
         usageSummary, limitsGet, sessionWatches, sessionCancelWatch, machineSummary, monitorSummary, securityChallenge, appQuit, deviceSignOut, remoteStop,
         providersSealKey, providersSaveSealed, providersSetEnabled,
         serviceStatus, serviceUpdateState, serviceRestart, serviceUpdateCheck, serviceUpdateDownload, serviceUpdateInstall,
@@ -155,7 +162,11 @@ public enum Channels {
         // The Expert monitor and a chat's context gauge (Monitor.swift).
         MonitorChannels.systemStats, MonitorChannels.gpuStats, MonitorChannels.engineStatus, MonitorChannels.contextPreview,
         MonitorChannels.modelUnload,
+        // The composer's suggested next message (#4027).
+        MonitorChannels.chatSuggest,
         artifactRead, previewFetch,
+        // The fleet's CI runners through the computer (#3517) and chats' text for search (#3563).
+        fleetRunners, "sessions:finderText",
         // Allowed for clients that aren't this app: a connected computer's plan changes and model settings.
         "chat:steer", chatInterruptQueued, "engine:settings", "engine:saveModelPreset", "engine:unloadAll", "model:load",
         // IO-33 FA-3, FA-6 (Terminal.swift).
@@ -168,6 +179,8 @@ public enum Events {
     public static let agentEvent = "agent:event"
     /// The desktop's theme changed; payload is an `Appearance`.
     public static let appearanceUpdated = "appearance:updated"
+    /// A fleet CI runner went offline mid-job or into Error; payload `{ id, title, body }`.
+    public static let runnerAlert = "runners:fleetAlert"
 }
 
 /// `chat:send` errors unless the session names a concrete, enabled model.
@@ -178,7 +191,7 @@ public let autoModelId = "__auto__"
 /// One durable `agent_watch` of a chat as the computer reports it
 /// (`PHONE_WATCH_VIEW`): joined to the arming call by `id`.
 public struct AgentWatch: Equatable, Sendable, Identifiable {
-    public enum Kind: String, Sendable { case timer, pr }
+    public enum Kind: String, Sendable { case timer, pr, clip }
     public enum Status: String, Sendable { case active, done, cancelled, error }
     public let id: String
     public let kind: Kind
@@ -190,8 +203,15 @@ public struct AgentWatch: Equatable, Sendable, Identifiable {
     public let pending: Bool
     public let failures: Int
     public let lastError: String?
+    /// A clip's stage as the media job reports it (`waiting`, `loading`, `generating`, `step:3/20`).
+    public let clipStage: String?
 
-    public init(id: String, kind: Kind, url: String? = nil, status: Status, deadlineAt: Int64, pending: Bool = false, failures: Int = 0, lastError: String? = nil) {
+    /// Whether the chat wakes at `deadlineAt`. A clip's deadline is only a safety net: it wakes the
+    /// chat when it ends, so nothing may say "sleeping, will check in" for it.
+    public var isTimedWakeUp: Bool { kind != .clip }
+
+    public init(id: String, kind: Kind, url: String? = nil, status: Status, deadlineAt: Int64, pending: Bool = false, failures: Int = 0, lastError: String? = nil, clipStage: String? = nil) {
+        self.clipStage = clipStage
         self.id = id
         self.kind = kind
         self.url = url
@@ -207,7 +227,7 @@ public struct AgentWatch: Equatable, Sendable, Identifiable {
             guard let id = w.str("id"), let kind = w.str("kind").flatMap(Kind.init(rawValue:)),
                   let status = w.str("status").flatMap(Status.init(rawValue:)), let deadline = w.long("deadlineAt") else { return nil }
             return AgentWatch(id: id, kind: kind, url: w.str("url"), status: status, deadlineAt: deadline, pending: w.flag("pending"),
-                              failures: Int(w.long("failures") ?? 0), lastError: w.str("lastError"))
+                              failures: Int(w.long("failures") ?? 0), lastError: w.str("lastError"), clipStage: w.str("clipStage"))
         }
     }
 }
@@ -354,13 +374,15 @@ public struct ChatMessage: Equatable, Sendable {
     public var turnStats: TurnStats? = nil
     /// An image chat's reply: how its picture (or clip) was made.
     public var generated: GeneratedPicture? = nil
+    /// The computer’s admitted strategy, present only on a persisted user message.
+    public var turnStrategy: TurnStrategy? = nil
 
     public static func == (a: ChatMessage, b: ChatMessage) -> Bool {
         a.id == b.id && a.role == b.role && a.content == b.content && a.reasoning == b.reasoning
             && a.createdAt == b.createdAt && a.imageCount == b.imageCount && a.skill?.name == b.skill?.name
             && a.skill?.input == b.skill?.input && a.toolCalls == b.toolCalls && a.toolResult == b.toolResult
             && a.interrupted == b.interrupted && a.images == b.images && a.turnStats == b.turnStats
-            && a.generated == b.generated
+            && a.generated == b.generated && a.turnStrategy == b.turnStrategy
     }
 
     public static func from(_ v: JSONValue?) -> ChatMessage? {
@@ -375,7 +397,8 @@ public struct ChatMessage: Equatable, Sendable {
             toolCalls: v["toolCalls"]?.array?.compactMap(ToolCall.from) ?? [],
             toolResult: ToolResult.from(v["toolResult"]), interrupted: v.flag("interrupted"),
             turnStats: role == "assistant" ? TurnStats.from(v["turnStats"]) : nil,
-            generated: role == "assistant" ? GeneratedPicture.from(v["generated"]) : nil)
+            generated: role == "assistant" ? GeneratedPicture.from(v["generated"]) : nil,
+            turnStrategy: role == "user" ? TurnStrategy.from(v["turnStrategy"]) : nil)
     }
 }
 
@@ -418,6 +441,12 @@ public struct Session: Equatable, Sendable {
     /// Recipients this chat has written to through an MCP tool (decision 0063):
     /// writing to one of them again does not ask for its recipient.
     public var knownRecipients: [String] = []
+    /// What Claude Code reported about a Claude Agent chat's context after its last turn
+    /// (`claudeCodeContext`), for the chat's current model only; nil otherwise.
+    public var claudeCodeUsed: Int64? = nil
+    public var claudeCodeWindow: Int64? = nil
+    /// The chat's other folders (`supportingWorkspaceIds`), beside its primary `workspaceId`.
+    public var supportingWorkspaceIds: [String] = []
 
     /// A follow-up the person chose to run in a sub-agent (`inSubagent` in shared/orchestration.ts).
     public static func inSubagent(_ text: String) -> String { "Do this in a subagent, then report back:\n\n\(text)" }
@@ -435,6 +464,8 @@ public struct Session: Equatable, Sendable {
 
     public static func from(_ v: JSONValue?) -> Session? {
         guard let v, let id = v.str("id") else { return nil }
+        // `reportedClaudeCodeContext`: another model's figure never stands for this one's.
+        let reported = v.str("modelId") != nil && v["claudeCodeContext"]?.str("modelId") == v.str("modelId") ? v["claudeCodeContext"] : nil
         return Session(
             id: id, title: v.str("title") ?? "", providerId: v.str("providerId"), modelId: v.str("modelId"),
             workspaceId: v.str("workspaceId"), mode: v.str("mode"),
@@ -452,7 +483,10 @@ public struct Session: Equatable, Sendable {
             parentSessionId: v.str("parentSessionId"), chatType: v.str("chatType"), imageParams: ImageChatParams.from(v["imageParams"]), executionMode: v.str("executionMode"),
             disabledTools: v["disabledTools"]?.array?.compactMap(\.string) ?? [],
             allowedMcpTools: v["allowedMcpTools"]?.array?.compactMap(\.string) ?? [],
-            knownRecipients: v["knownRecipients"]?.array?.compactMap(\.string) ?? [])
+            knownRecipients: v["knownRecipients"]?.array?.compactMap(\.string) ?? [],
+            claudeCodeUsed: reported?.long("used").flatMap { $0 >= 0 ? $0 : nil },
+            claudeCodeWindow: reported?.long("window").flatMap { $0 > 0 ? $0 : nil },
+            supportingWorkspaceIds: v["supportingWorkspaceIds"]?.array?.compactMap(\.string) ?? [])
     }
 }
 
@@ -953,6 +987,8 @@ public func wavArg(_ wav: Data) -> JSONValue { .array(wav.map { .int(Int64($0)) 
 public struct AskOption: Equatable, Sendable, Hashable {
     public let label: String
     public let description: String?
+    /// What the app does when this is picked (`AskAction`); nil for a plain answer, or one it does not know.
+    public var action: AskAction? = nil
 }
 
 public struct AskQuestion: Equatable, Sendable, Identifiable {
@@ -967,18 +1003,20 @@ public struct AskRequest: Equatable, Sendable {
     public let callId: String
     public let questions: [AskQuestion]
     public let askedAt: Int64
+    /// Set when the question is a paid cloud clip's choice (#3038): what it costs and where it goes.
+    public var clip: ClipOffer? = nil
 
     public static func from(_ v: JSONValue?) -> AskRequest? {
         guard let v, let callId = v.str("callId") else { return nil }
         let qs: [AskQuestion] = (v["questions"]?.array ?? []).compactMap { q in
             guard let id = q.str("id") else { return nil }
             let opts: [AskOption] = (q["options"]?.array ?? []).compactMap { o in
-                o.str("label").map { AskOption(label: $0, description: o.str("description")) }
+                o.str("label").map { AskOption(label: $0, description: o.str("description"), action: AskAction.from(o["action"])) }
             }
             return AskQuestion(id: id, header: q.str("header") ?? "", question: q.str("question") ?? "", options: opts,
                                multiSelect: q.flag("multiSelect"))
         }
-        return AskRequest(callId: callId, questions: qs, askedAt: v.long("askedAt") ?? 0)
+        return AskRequest(callId: callId, questions: qs, askedAt: v.long("askedAt") ?? 0, clip: ClipOffer.from(v["clip"]))
     }
 }
 
@@ -1042,6 +1080,9 @@ public struct PendingInput: Equatable, Sendable {
 
 // MARK: - Agent events (shared/chat.ts AgentEvent); unknown types decode to .other.
 
+/// Where a Claude Code compaction is (`claude_code_compacting.state`).
+public enum CompactingState: String, Equatable, Sendable { case running, done, failed }
+
 public enum AgentEvent: Equatable, Sendable {
     case text(sessionId: String, delta: String)
     case reasoning(sessionId: String, delta: String)
@@ -1052,6 +1093,9 @@ public enum AgentEvent: Equatable, Sendable {
     case questionResolved(sessionId: String, callId: String)
     case usage(sessionId: String, outputTokens: Int64, outputMs: Int64?)
     case retry(sessionId: String)
+    /// Claude Code compacting a Claude Agent chat's context (`claude_code_compacting`):
+    /// `running`, then `done` or `failed` with Claude Code's reason.
+    case claudeCodeCompacting(sessionId: String, state: CompactingState, error: String?)
     case done(sessionId: String, messageId: String?)
     case error(sessionId: String, message: String)
     case sessionMeta(sessionId: String)
@@ -1060,7 +1104,7 @@ public enum AgentEvent: Equatable, Sendable {
     public var sessionId: String {
         switch self {
         case .text(let s, _), .reasoning(let s, _), .toolCall(let s, _), .approvalRequired(let s, _), .toolResult(let s, _),
-             .question(let s, _), .questionResolved(let s, _), .usage(let s, _, _), .retry(let s), .done(let s, _),
+             .question(let s, _), .questionResolved(let s, _), .usage(let s, _, _), .retry(let s), .claudeCodeCompacting(let s, _, _), .done(let s, _),
              .error(let s, _), .sessionMeta(let s), .other(let s, _):
             return s
         }
@@ -1088,6 +1132,10 @@ public enum AgentEvent: Equatable, Sendable {
         case "question_resolved": return v.str("callId").map { .questionResolved(sessionId: sid, callId: $0) }
         case "usage": return .usage(sessionId: sid, outputTokens: v.long("outputTokens") ?? 0, outputMs: v.long("outputMs"))
         case "retry": return .retry(sessionId: sid)
+        case "claude_code_compacting":
+            return CompactingState(rawValue: v.str("state") ?? "").map {
+                .claudeCodeCompacting(sessionId: sid, state: $0, error: v.str("error").flatMap { $0.isEmpty ? nil : $0 })
+            }
         case "done": return .done(sessionId: sid, messageId: v.str("messageId"))
         case "error": return .error(sessionId: sid, message: v.str("message") ?? "Something went wrong.")
         // A message taken at the next step joined the transcript.

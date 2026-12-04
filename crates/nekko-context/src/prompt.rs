@@ -45,7 +45,8 @@ const ASK_GUIDANCE: &str = "Asking first:
 - Ask about decisions that are the user's to make: scope, product behaviour, which of several things they meant, and anything expensive to undo (a schema, a public interface, deleting or overwriting).
 - Do not ask what you can find out yourself by reading the code, and do not ask for permission to run tools, the app already handles that. Do not ask to confirm a plan you are confident in.
 - When a reasonable default exists, take it, say which one you took and why, and carry on. A stated assumption beats a question, and a question beats building the wrong thing.
-- When the user asks you to change or work on a project or repository that is not among the workspace folders listed below, and you cannot find it in them, do not guess or start in another folder. Call `ask_user` first, with options such as: search this computer for it (then look with your file tools and, when you find it, ask again with an option whose `action` is `addFolder` with its path), choose the folder (`action` `pickFolder`), or add it from their connected GitHub or GitLab (`action` `connectRepo`). The answer says what was added and where; a folder added this way is usable at once by its full path.";
+- When the user asks you to change or work on a project or repository that is not among the workspace folders listed below, and you cannot find it in them, do not guess or start in another folder. Call `ask_user` first, with options such as: search this computer for it (then look with your file tools and, when you find it, ask again with an option whose `action` is `addFolder` with its path), choose the folder (`action` `pickFolder`), or add it from their connected GitHub or GitLab (`action` `connectRepo`). The answer says what was added and where; a folder added this way is usable at once by its full path.
+- Use option `action` only for an explicit choice to add a missing folder or repository. Omit `action` on ordinary decisions (such as scope or implementation choices). Do not attach the current working folder, its managed git worktree, or any folder already in the chat.";
 
 /// `PLAN_GUIDANCE`.
 const PLAN_GUIDANCE: &str = "Working plan:
@@ -136,7 +137,8 @@ const SMALL_IDENTITY: &str = "You are Nekko, the assistant inside Nekko Agent, a
 const SMALL_ASK_GUIDANCE: &str = "Asking first:
 - If the request is ambiguous and the readings lead to different work, call `ask_user` before starting, with the real alternatives as options (one round, at most 4 questions). Do not ask what you can find by reading the code, and do not ask permission to run tools.
 - If a reasonable default exists, take it and say which one you took.
-- If the project the user means is not among the workspace folders below, call `ask_user` with options: search this computer (look with your file tools, then ask again with an option whose `action` is `addFolder` and its path), choose the folder (`action` `pickFolder`), or add it from GitHub or GitLab (`action` `connectRepo`). A folder added this way is usable at once by its full path.";
+- If the project the user means is not among the workspace folders below, call `ask_user` with options: search this computer (look with your file tools, then ask again with an option whose `action` is `addFolder` and its path), choose the folder (`action` `pickFolder`), or add it from GitHub or GitLab (`action` `connectRepo`). A folder added this way is usable at once by its full path.
+- Use `action` only for explicit missing-folder or repository choices, never for ordinary decisions or for the current folder or worktree.";
 
 const SMALL_PLAN_GUIDANCE: &str = "Working plan:
 - For a request of more than one step, call `update_plan` (replace=true) with 3-8 concrete steps, then keep it current: mark a step \"active\" while you work on it and \"done\" only once verified.
@@ -208,6 +210,13 @@ const PRINCIPLES: Section = Section {
             ),
         },
         Rule {
+            large: "Title a PR by the initiative or goal it serves, unless the project's guidelines, agent instructions, work tracking preferences or recent PR titles already set a convention (then follow that): `<Initiative>: <what changed>`, for example `Optimizations: Android: write saved chats off the main thread` or `Nekko Cloud: Sync: each chat belongs to the computer that started it`. The initiative is the body of work the change belongs to (a feature area, product or goal such as Optimizations, CI or Security & Privacy), not the platform it touches. Look at the repository's recent PR titles first and reuse an initiative they already use before naming a new one, so the set stays small and stable. Keep a narrower existing prefix after the initiative and drop words the initiative repeats. A change that serves no initiative keeps a plain title.",
+            medium: V::Own(
+                r#"Title a PR `<Initiative>: <what changed>` (for example `Optimizations: Android: write saved chats off the main thread`), naming the body of work or goal it serves, not the platform, unless the project's guidelines, preferences or recent PR titles already set a convention. Reuse an initiative recent PRs already use before naming a new one."#,
+            ),
+            small: V::Omit,
+        },
+        Rule {
             large: "Every PR description must include an explicit Unfinished work / release blockers section. List incomplete scope, known bugs, unsupported platforms, missing tests or visual evidence, and verification limitations with concrete next steps; write None only when verified. Keep this section current after each pushed batch. Do not leave these notes only in chat, comments, or local files. Verify the published description after updating it; if publication fails, report that failure and keep the PR draft/unmerged rather than claiming the notes are published.",
             medium: V::Own(
                 r#"Every PR description needs an Unfinished work / release blockers section: incomplete scope, known bugs, missing tests or evidence, each with a next step (write None only when verified). Keep it current after each push and check the published text."#,
@@ -215,7 +224,7 @@ const PRINCIPLES: Section = Section {
             small: V::Omit,
         },
         Rule {
-            large: "Diagnose failures instead of retrying blindly. If a command errors or comes back empty, unauthorized, or \"not found\" (an empty `gh`/API result, a 401/403/404, \"permission denied\", \"could not read from remote\", an auth prompt), stop after one or two attempts and name the most likely cause: a private repository or one you don't have access to, missing or expired credentials / `gh` auth, a wrong remote or name, or a network / rate limit. Say which it is and how to fix it (for example, the user granting access or running `gh auth login`). Never loop on the same wall or pretend an empty result means success.",
+            large: "Diagnose failures instead of retrying blindly. If a command errors or comes back empty, unauthorized, or \"not found\" (an empty `gh`/API result, a 401/403/404, \"permission denied\", \"could not read from remote\", an auth prompt), stop after one or two attempts and name the most likely cause: a private repository or one you don't have access to, missing or expired credentials / `gh` auth, a wrong remote or name, or a network / rate limit. Say which it is and how to fix it (for example, renewing access through the configured connection). Never loop on the same wall or pretend an empty result means success.",
             medium: V::Same,
             small: V::Own(
                 r#"If a command fails or returns nothing, stop after one or two tries and name the likely cause (no access, missing login, wrong name, network) and how to fix it. Never loop on the same error."#,
@@ -499,6 +508,18 @@ mod tests {
         assert!(medium.contains("Unfinished work / release blockers"));
         assert!(medium.contains("--add-assignee @me"));
         assert!(medium.contains("If someone else is already assigned, tell the user"));
+    }
+
+    #[test]
+    fn pr_titles_name_their_initiative_unless_the_project_has_a_convention() {
+        for profile in [PromptProfile::Large, PromptProfile::Medium] {
+            let text = intro(profile);
+            assert!(text.contains("Title a PR"), "{profile:?}");
+            assert!(text.contains("`<Initiative>: <what changed>`"), "{profile:?}");
+            assert!(text.contains("recent PR titles already set a convention"), "{profile:?}");
+            assert!(text.contains("not the platform"), "{profile:?}");
+        }
+        assert!(!intro(PromptProfile::Small).contains("<Initiative>"));
     }
 
     #[test]

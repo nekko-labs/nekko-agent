@@ -83,7 +83,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.nekko.android.computer.MachineController
 import com.nekko.android.data.Computer
 import com.nekko.android.data.ComputersRepository
@@ -131,9 +134,10 @@ fun ComputerScreen(repo: ComputersRepository, computerId: String, onBack: () -> 
         )
     }
     val m by machine.state.collectAsStateWithLifecycle()
-    DisposableEffect(machine) {
-        machine.start()
-        onDispose { machine.stop() }
+    // The 30 s read runs while the screen is on show, not while the app sits in the background.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(machine, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { machine.poll() }
     }
     // Back online, or this computer just became the one in use: read it again.
     LaunchedEffect(s.conn, s.activeId) { if (s.conn == RelayState.ONLINE && s.activeId == computerId) machine.refresh() }
@@ -169,12 +173,15 @@ fun ComputerScreen(repo: ComputersRepository, computerId: String, onBack: () -> 
                                 leadingIcon = { Icon(Icons.Outlined.Refresh, contentDescription = null) },
                                 onClick = { menu = false; scope.launch { machine.refresh() } },
                             )
-                            HorizontalDivider()
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.settings_forget_ellipsis), color = p.danger) },
-                                leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null, tint = p.danger) },
-                                onClick = { menu = false; forgetting = true },
-                            )
+                            // A computer of the account has no pairing to forget (decision 0128): it goes on sign-out.
+                            if (c?.fromAccount != true) {
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.settings_forget_ellipsis), color = p.danger) },
+                                    leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null, tint = p.danger) },
+                                    onClick = { menu = false; forgetting = true },
+                                )
+                            }
                         }
                     }
                 },
@@ -292,6 +299,12 @@ fun ComputerScreen(repo: ComputersRepository, computerId: String, onBack: () -> 
                 summary?.version?.let { v -> Fact("Nekko Agent", listOfNotNull(v, summary.edition).joinToString(" · ")) }
             }
             Text(stringResource(R.string.computer_connect_footer), style = MaterialTheme.typography.bodySmall, color = p.inkFaint, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+            // Which kinds of route this phone dials to reach it (#3346); changing it reconnects at once.
+            com.nekko.android.ui.settings.RouteChoiceGroup(c.name, listOf(c.relayUrl) + c.alts, c.routeChoice) { next ->
+                scope.launch { repo.setRouteChoice(c.id, next) }
+            }
+            // The organizations' CI runners (decision 0064), only while this computer reports some.
+            FleetRunnersSection(repo, c.id, c.name)
             // Nekko Agent's service: status, updates, restart (#2059). Live only while this computer is the active one.
             ServiceSection(repo, c.id, c.name)
             Spacer(Modifier.size(32.dp))

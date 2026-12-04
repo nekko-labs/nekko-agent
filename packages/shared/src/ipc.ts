@@ -2,7 +2,7 @@
 
 import type { AppSettings, UsageSummary } from './settings.js';
 import type { ProviderConfig, ModelInfo } from './models.js';
-import type { Session, SendOptions, AgentEvent, PendingInput, ReplySuggestions } from './chat.js';
+import type { Session, SendOptions, AgentEvent, PendingInput, ReplySuggestions, ImportBatch, ImportPreview, ImportReceipt, ImportRequest, ImportUndoResult } from './chat.js';
 import type { TerminalInfo, TerminalSnapshot, ShellOption, SshHost } from './terminal.js';
 import type { ContextBundle } from './context.js';
 import type { MemoryEntry, MemoryScope } from './memory.js';
@@ -37,6 +37,18 @@ import type { GuardrailRule } from './guardrails.js';
 import type { OAuthProvider, OAuthSessionInfo, OAuthStatus } from './oauth.js';
 import type { SubscriptionLimits } from './limits.js';
 import type { AppInfo, UpdateInfo } from './update.js';
+import type { BenchResultsResponse } from './benchmarks.js';
+
+/**
+ * The arguments a window's `getSession(id, opts)` sends: the id alone (every
+ * picture a data URL), or with `{ pictures: 'refs' }` when asked, so the chat
+ * comes back with `nekko-blob:` references (decision 0072). A chat on another
+ * computer (`@computer:id`) always sends the id alone: that computer does not
+ * keep its pictures here.
+ */
+export function sessionGetArgs(id: string, opts?: { pictures?: 'refs' | 'inline' }): [string] | [string, { pictures: 'refs' }] {
+  return opts?.pictures === 'refs' && !id.startsWith('@') ? [id, { pictures: 'refs' }] : [id];
+}
 
 /** Invoke (request/response) channels. */
 export const IpcChannels = {
@@ -85,6 +97,11 @@ export const IpcChannels = {
   engineCatalog: 'engine:catalog',
   engineCatalogModel: 'engine:catalogModel',
   engineCatalogDetail: 'engine:catalogDetail',
+  engineCatalogChecks: 'engine:catalogChecks',
+  /** The curated run-option combos for a model (or all models when unfiltered). */
+  engineRunOptions: 'engine:runOptions',
+  /** Queue the base + drafter downloads for a pinned run-option combo. */
+  engineDownloadRunOption: 'engine:downloadRunOption',
   engineDownloadModel: 'engine:downloadModel',
   engineDownloadCompanions: 'engine:downloadCompanions',
   engineImageCompanions: 'engine:imageCompanions',
@@ -129,6 +146,14 @@ export const IpcChannels = {
   engineUnloadAll: 'engine:unloadAll',
   /** The loaded local models, how many are replying, and what their processes hold: what shutting them down frees. */
   engineMemory: 'engine:memory',
+  /** What Nekko knows about an app's config file, and what it has changed there (#3774). */
+  appConfigStatus: 'appconfig:status',
+  /** The change Nekko would make to an app's config, with a diff. Writes nothing. */
+  appConfigPlan: 'appconfig:plan',
+  /** Write a reviewed change (backup first), or `undo:<action>` to put it back. */
+  appConfigApply: 'appconfig:apply',
+  /** Which agent apps are installed, and their versions (the Agent apps page, #3775). Never installs. */
+  agentAppsDetect: 'agentapps:detect',
   gpuStats: 'gpu:stats',
   /** Whether someone is using this computer (input, a chat they started), for background work and New chat's machine pick. */
   activityState: 'activity:state',
@@ -137,6 +162,10 @@ export const IpcChannels = {
   serversList: 'servers:list',
   /** Booted iOS simulators and Android emulators, their CPU and the chat that last used each (#2814). */
   simulatorsState: 'simulators:state',
+  /** Every process Nekko started, grouped by the chat, terminal, model or connector it was started for, and the app's own (#4008). */
+  processesList: 'processes:list',
+  /** End one of Nekko's processes and everything under it. */
+  processesStop: 'processes:stop',
   /** Shut a booted simulator down; iOS can be booted again (`simulators:boot`) as the Undo. */
   simulatorsShutdown: 'simulators:shutdown',
   simulatorsBoot: 'simulators:boot',
@@ -152,8 +181,12 @@ export const IpcChannels = {
   sessionWatches: 'session:watches',
   sessionCancelWatch: 'session:cancelWatch',
   sessionsSummaries: 'sessions:summaries',
+  /** The chat finder's index: chats' searchable text only, kept per file version by the daemon. */
+  sessionsFinderText: 'sessions:finderText',
   sessionCreate: 'session:create',
   sessionGet: 'session:get',
+  /** One picture a chat names as `nekko-blob:<name>`, as a data URL (`session:blob`). */
+  sessionBlob: 'session:blob',
   sessionDelete: 'session:delete',
   sessionSetWorkspace: 'session:setWorkspace',
   sessionSetSupportingWorkspaces: 'session:setSupportingWorkspaces',
@@ -163,6 +196,8 @@ export const IpcChannels = {
   /** A phone opening one photo a user attached, full size (`session:photo`, served by the daemon). */
   sessionPhoto: 'session:photo',
   chatAbort: 'chat:abort',
+  taskStop: 'chat:task-stop',
+  taskBackground: 'chat:task-background',
   chatCompact: 'chat:compact',
   chatCancelCompaction: 'chat:cancelCompaction',
   chatQueue: 'chat:queue',
@@ -215,6 +250,10 @@ export const IpcChannels = {
   sessionTruncate: 'session:truncate',
   sessionsClear: 'sessions:clear',
   sessionsPurgeArchived: 'sessions:purgeArchived',
+  sessionsPreviewImport: 'sessions:previewImport',
+  sessionsImport: 'sessions:import',
+  sessionsUndoImport: 'sessions:undoImport',
+  sessionsImportBatches: 'sessions:importBatches',
   sessionsHistoryUsage: 'sessions:historyUsage',
   sessionsClearHistory: 'sessions:clearHistory',
   sessionFork: 'session:fork',
@@ -244,6 +283,11 @@ export const IpcChannels = {
   workspaceSearch: 'workspace:search',
   workspaceFiles: 'workspace:files',
   workspaceGitStatus: 'workspace:gitStatus',
+  workspaceIcon: 'workspace:icon',
+  workspaceProjectKey: 'workspace:projectKey',
+  workspaceChatProject: 'workspace:chatProject',
+  workspacePreviewProjectIconPublish: 'workspace:previewProjectIconPublish',
+  workspacePublishProjectIcon: 'workspace:publishProjectIcon',
   sandboxConfigure: 'sandbox:configure',
   sandboxStatus: 'sandbox:status',
   sandboxCleanup: 'sandbox:cleanup',
@@ -251,6 +295,13 @@ export const IpcChannels = {
   sandboxApplyDiff: 'sandbox:applyDiff',
   chatWorktreesList: 'chatWorktrees:list',
   chatWorktreesRemove: 'chatWorktrees:remove',
+  storageUsage: 'storage:usage',
+  storageDisk: 'storage:disk',
+  storageIdleWorktrees: 'storage:idleWorktrees',
+  storageMergedReminder: 'storage:mergedReminder',
+  storageRemoveWorktrees: 'storage:removeWorktrees',
+  storageRunnerImages: 'storage:runnerImages',
+  storageRemoveRunnerImage: 'storage:removeRunnerImage',
 
   fileRead: 'file:read',
   fileWrite: 'file:write',
@@ -279,6 +330,8 @@ export const IpcChannels = {
   changeAcceptAll: 'changes:acceptAll',
 
   prSessionList: 'pr:sessionList',
+  /** `pr:sessionList` for several chats at once: `{ [chatId]: PrInfo[] }`. */
+  prSessionListMany: 'pr:sessionListMany',
   prDiff: 'pr:diff',
   prAction: 'pr:action',
   prContinueStack: 'pr:continueStack',
@@ -322,6 +375,8 @@ export const IpcChannels = {
 
   vaizerCatalog: 'vaizer:catalog',
   vaizerSkillMd: 'vaizer:skillMd',
+
+  benchResults: 'bench:results',
 
   skillSourcesList: 'skillSources:list',
   skillSourcesPreview: 'skillSources:preview',
@@ -372,6 +427,7 @@ export const IpcChannels = {
   runnerList: 'runner:list',
   runnerConnect: 'runner:connect',
   runnerUpdate: 'runner:update',
+  runnerApproveNetwork: 'runner:approveNetwork',
   runnerRemove: 'runner:remove',
   runnerSetEnabled: 'runner:setEnabled',
   /** The end of a recent job's log, from GitHub or GitLab. */
@@ -425,6 +481,7 @@ export const IpcChannels = {
   remotePair: 'remote:pair',
   remotePairComputer: 'remote:pairComputer',
   computersList: 'computers:list',
+  computersRefresh: 'computers:refresh',
   computersPair: 'computers:pair',
   computersRename: 'computers:rename',
   computersSetColor: 'computers:setColor',
@@ -435,6 +492,11 @@ export const IpcChannels = {
   computersCreateSession: 'computers:createSession',
   computersStats: 'computers:stats',
   computersConnectFleet: 'computers:connectFleet',
+  computersNearby: 'computers:nearby',
+  computersLobbyOpen: 'computers:lobbyOpen',
+  computersLobbyAnswer: 'computers:lobbyAnswer',
+  computersLobbyClose: 'computers:lobbyClose',
+  computersLobbyJoin: 'computers:lobbyJoin',
   remoteDevices: 'remote:devices',
   remoteRevoke: 'remote:revoke',
   remoteRename: 'remote:rename',
@@ -446,6 +508,7 @@ export const IpcChannels = {
   remoteSetRoute: 'remote:setRoute',
   /** Decision 0116: the relays this computer is also reachable through (Nekko Cloud Relay beside Tailscale). */
   remoteSetRelays: 'remote:setRelays',
+  remoteSetAccountDevices: 'remote:setAccountDevices',
   // Desktop only: the relay this computer can run on its Tailscale address.
   localRelayStatus: 'localRelay:status',
   localRelayStart: 'localRelay:start',
@@ -479,10 +542,14 @@ export const IpcChannels = {
   claudeCapability: 'claude:capability',
   claudePlanUsage: 'claude:planUsage',
   claudeBackgroundTasks: 'claude:backgroundTasks',
+  /** The agent apps that can run in a chat over ACP, and whether each is installed here. */
+  acpApps: 'acp:apps',
   claudeCodeStatus: 'claude:codeStatus',
   mcpStatus: 'mcp:status',
   mcpHypergate: 'mcp:hypergate',
   mcpHypergateConnect: 'mcp:hypergate:connect',
+  mcpHypergateCheck: 'mcp:hypergate:check',
+  mcpHypergateStart: 'mcp:hypergate:start',
   // Narrow capability-driven service controls for paired devices.
   serviceStatus: 'service:status',
   serviceRestart: 'service:restart',
@@ -504,20 +571,28 @@ export const IpcChannels = {
   cloudVerifyCode: 'cloud:verifyCode',
   cloudBeginOAuth: 'cloud:beginOAuth',
   cloudCancelOAuth: 'cloud:cancelOAuth',
+  cloudProviders: 'cloud:providers',
   cloudSignOut: 'cloud:signOut',
   cloudDeleteAccount: 'cloud:deleteAccount',
+  cloudProjectIcons: 'cloud:projectIcons',
+  cloudSetProjectIcon: 'cloud:setProjectIcon',
   cloudBillingPlans: 'cloud:billingPlans',
   cloudBillingCheckout: 'cloud:billingCheckout',
   cloudBillingPortal: 'cloud:billingPortal',
+  cloudReferral: 'cloud:referral',
+  cloudReferralAttribute: 'cloud:referralAttribute',
   cloudTeamFeatures: 'cloud:teamFeatures',
   cloudSetTeamFeature: 'cloud:setTeamFeature',
   syncTurnOn: 'sync:turnOn',
   syncConfirmRecoveryKey: 'sync:confirmRecoveryKey',
   syncRestore: 'sync:restore',
   syncRequestJoin: 'sync:requestJoin',
+  syncDevices: 'sync:devices',
   syncApprove: 'sync:approve',
   syncRevoke: 'sync:revoke',
   syncNow: 'sync:now',
+  chatGroupsList: 'chatGroups:list',
+  chatGroupsChange: 'chatGroups:change',
   syncSetEnabled: 'sync:setEnabled',
   syncSetKind: 'sync:setKind',
   syncDeleteAll: 'sync:deleteAll',
@@ -536,6 +611,7 @@ export const IpcChannels = {
   fleetSetSharing: 'fleet:setSharing',
   fleetList: 'fleet:list',
   fleetStatus: 'fleet:status',
+  fleetRunners: 'fleet:runners',
   // Settings > Connections (crates/nekkod/src/connections.rs).
   connectionsStatus: 'connections:status',
   connectionsEvents: 'connections:events',
@@ -569,6 +645,8 @@ export const IpcEvents = {
   /** A terminal's remote viewers changed (`TerminalViewersEvent`). */
   terminalViewers: 'terminal:viewers',
   changesUpdated: 'changes:updated',
+  /** A git change the daemon made (stage, commit, push, switch, PR create) invalidated its cached status of `{ path }`. */
+  gitChanged: 'git:changed',
   tasksUpdated: 'tasks:updated',
   /** `BackgroundState` changed: a background turn started, ended, paused or resumed. */
   backgroundUpdated: 'background:updated',
@@ -587,6 +665,7 @@ export const IpcEvents = {
   limitsUpdated: 'limits:updated',
   /** A connected computer's state changed, or the list did. */
   computersUpdated: 'computers:updated',
+  computersLobby: 'computers:lobby',
   /** The look a paired phone mirrors changed: the theme fields of the settings, never anything else. */
   appearanceUpdated: 'appearance:updated',
   downloadsUpdated: 'downloads:updated',
@@ -599,6 +678,8 @@ export const IpcEvents = {
   voiceLockStop: 'voice:lockStop',
   /** SK-4: a phone signed itself out, stopped remote access or quit the app (`RemoteSafetyExit`). */
   remoteSafetyExit: 'remote:safetyExit',
+  /** Decision 0064: another Mac in an organization went offline mid-job, or a runner went into Error. */
+  runnersFleetAlert: 'runners:fleetAlert',
 } as const;
 
 /**
@@ -607,6 +688,13 @@ export const IpcEvents = {
  * host event, so not in `IpcEvents`.
  */
 export const AGENT_REPLAY = 'agent:replay';
+/**
+ * The engine dropped events this socket had not read yet (it fell a whole hub
+ * ring behind). The engine follows it with the running turns of the socket's
+ * chats again (`agent:replay`); a turn that ended in the gap has no replay, so
+ * the client asks `chat:running` and ends it (#2269).
+ */
+export const ENGINE_LAGGED = 'daemon:lagged';
 
 /** A running turn's events so far: text and reasoning deltas joined, oldest dropped past 4 MB. */
 export interface AgentReplay {
@@ -640,6 +728,9 @@ export type AuditEvent = { at: number; turnId?: string } & (
   | { type: 'redactions'; counts: Record<string, number> }
 );
 
+export type ChatGroupDefinition = { id: string; name?: string; color: string | number };
+export type ChatGroupChange = { import?: ChatGroupDefinition[]; upsert?: ChatGroupDefinition[]; remove?: string[] };
+
 export interface NekkoApi {
   /** Nekko Cloud sign-in and end-to-end encrypted sync (crates/nekko-cloud). */
   cloudStatus(): Promise<import('./cloud.js').CloudStatus>;
@@ -648,13 +739,21 @@ export interface NekkoApi {
   cloudVerifyCode(email: string, code: string): Promise<import('./cloud.js').CloudStatus>;
   cloudBeginOAuth(provider: import('./cloud.js').CloudOAuthProvider): Promise<{ authUrl: string }>;
   cloudCancelOAuth(): Promise<import('./cloud.js').CloudStatus>;
+  /** The OAuth sign-in providers switched on in Supabase; empty (email code only) when unknown. */
+  cloudProviders(): Promise<import('./cloud.js').CloudOAuthProvider[]>;
   cloudSignOut(): Promise<import('./cloud.js').CloudStatus>;
   /** Erase the Nekko Cloud account (`DELETE /v1/account`), then forget it on this device. */
+  getPersonalProjectIcons(): Promise<import('./cloud.js').PersonalProjectIcons | null>;
+  setPersonalProjectIcon(accountId: string, projectKey: string, pngDataUrl: string | null): Promise<import('./cloud.js').PersonalProjectIcons>;
   cloudDeleteAccount(): Promise<import('./cloud.js').CloudStatus>;
   /** Plans on sale (#2724); refused unless billing is on for this account. */
   cloudBillingPlans(): Promise<{ plans: import('./cloud.js').BillingPlan[] }>;
-  /** A Stripe Checkout page for `plan`, to open in the browser. */
-  cloudBillingCheckout(plan: 'pro'): Promise<{ url: string }>;
+  /** A Stripe Checkout page for `plan`, to open in the browser; `code` is an offer code from a discount link, `interval` defaults to month. */
+  cloudBillingCheckout(plan: 'pro', code?: string, interval?: 'month' | 'year'): Promise<import('./cloud.js').BillingCheckout>;
+  /** Invite friends: this account's referral link and what it earned; refused unless billing is on. */
+  cloudReferral(): Promise<import('./cloud.js').ReferralInfo>;
+  /** Attribute this account to the friend whose invite link it came from (a saved `r-` code). */
+  cloudReferralAttribute(code: string): Promise<{ result: string }>;
   /** Stripe's Customer Portal for this account, to open in the browser. */
   cloudBillingPortal(): Promise<{ url: string }>;
   /** Nekko team accounts only (decision 0092): each unreleased feature's switch. */
@@ -666,8 +765,8 @@ export interface NekkoApi {
   connectionsEvents(id: string, limit?: number): Promise<import('./connections.js').ConnectionEvent[]>;
   /** Forget every logged event. */
   connectionsClear(): Promise<import('./connections.js').ConnectionsStatus>;
-  /** Opt-in reports: queue a UI event (`screen_viewed`, `feature_used`, `error`); ignored while reports are off. */
-  telemetryCapture(event: 'screen_viewed' | 'click' | 'feature_used' | 'app_opened' | 'app_closed' | 'error', props: Record<string, string | number | boolean>): Promise<null>;
+  /** Opt-in reports: queue a UI event (`screen_viewed`, `feature_used`, `feedback_opened`, `error`); ignored while reports are off. */
+  telemetryCapture(event: 'screen_viewed' | 'click' | 'feature_used' | 'feedback_opened' | 'app_opened' | 'app_closed' | 'error', props: Record<string, string | number | boolean>): Promise<null>;
   /** Whether reports are on, whether this build has a project to send to, and how many events wait. */
   telemetryStatus(): Promise<{ enabled: boolean; configured: boolean; queued: number }>;
   /** Send feedback: the app facts the sheet may share (app, version, OS, CPU type; nothing identifying). */
@@ -682,10 +781,14 @@ export interface NekkoApi {
   syncConfirmRecoveryKey(text: string): Promise<import('./cloud.js').CloudStatus>;
   syncRestore(text: string): Promise<import('./cloud.js').CloudStatus>;
   syncRequestJoin(): Promise<{ joinCode: string; status: import('./cloud.js').CloudStatus }>;
+  /** Reads the sync device list again (one call); the Nekko Cloud page polls it while open. */
+  syncDevices(): Promise<import('./cloud.js').CloudStatus>;
   /** Approve a device that asked to join, with the join code its screen shows. */
   syncApprove(deviceId: string, joinCode: string): Promise<import('./cloud.js').CloudStatus>;
   syncRevoke(deviceId: string): Promise<import('./cloud.js').CloudStatus>;
   syncNow(): Promise<import('./cloud.js').CloudStatus>;
+  chatGroupsList(): Promise<ChatGroupDefinition[]>;
+  chatGroupsChange(change: ChatGroupChange): Promise<ChatGroupDefinition[]>;
   syncSetEnabled(on: boolean): Promise<import('./cloud.js').CloudStatus>;
   /** Turn one kind of record (Chats, Library) on or off for this computer's sync (#3089). */
   syncSetKind(kind: import('./cloud.js').SyncKind, on: boolean): Promise<import('./cloud.js').CloudStatus>;
@@ -698,7 +801,7 @@ export interface NekkoApi {
   librarySync(files: import('./cloud.js').LibrarySyncFile[]): Promise<import('./cloud.js').CloudStatus>;
   /** Organizations you belong to and invites waiting for you. */
   orgList(): Promise<import('./cloud.js').OrgList>;
-  /** Create an organization (needs an unlocked account on Pro or Team); this device creates its key. */
+  /** Create an organization (needs an unlocked account on Pro or Enterprise); this device creates its key. */
   orgCreate(name: string): Promise<import('./cloud.js').Org>;
   orgGet(orgId: string): Promise<import('./cloud.js').OrgDetail>;
   orgInvite(orgId: string, email: string, role?: 'admin' | 'member'): Promise<unknown>;
@@ -712,6 +815,8 @@ export interface NekkoApi {
   /** The computers shared with an organization, decrypted on this device. */
   fleetList(orgId: string): Promise<import('./cloud.js').FleetList>;
   fleetStatus(): Promise<import('./cloud.js').FleetStatus>;
+  /** Each organization's computers that run CI runners (decision 0064). */
+  fleetRunners(): Promise<import('./cloud.js').FleetRunners>;
   onCloudStatus(cb: (s: import('./cloud.js').CloudStatus) => void): () => void;
   voiceStatus(): Promise<import('./voice.js').VoiceStatus>;
   voiceInstall(engine?: import('./voice.js').VoiceEngine): Promise<import('./voice.js').VoiceStatus>;
@@ -720,7 +825,7 @@ export interface NekkoApi {
   voiceTranscribe(wav: number[]): Promise<string>;
   voicePermission(action?: 'status' | 'request' | 'settings'): Promise<import('./voice.js').VoicePermission>;
   getSettings(): Promise<AppSettings>;
-  updateSettings(patch: Partial<AppSettings>): Promise<AppSettings>;
+  updateSettings(patch: Partial<AppSettings>, expectedPrompts?: NonNullable<AppSettings['prompts']>): Promise<AppSettings>;
 
   listProviders(): Promise<ProviderConfig[]>;
   saveProvider(p: ProviderConfig): Promise<ProviderConfig[]>;
@@ -803,11 +908,11 @@ export interface NekkoApi {
   /** The built-in engine: install state, server state, resident models. */
   engineStatus(): Promise<import('./engine.js').EngineStatus>;
   /** Download and unpack a llama.cpp build. Always user-initiated. */
-  engineInstall(buildId?: string, runtime?: 'llama' | 'diffusion' | 'mlx'): Promise<{ ok: boolean; message: string; jobId?: string }>;
-  engineInstallPreview(runtime: 'llama' | 'diffusion' | 'mlx', buildId?: string): Promise<import('./engine.js').EngineInstallPreview | null>;
+  engineInstall(buildId?: string, runtime?: import('./engine.js').EngineRuntime): Promise<{ ok: boolean; message: string; jobId?: string }>;
+  engineInstallPreview(runtime: import('./engine.js').EngineRuntime, buildId?: string): Promise<import('./engine.js').EngineInstallPreview | null>;
   engineGenerateImage(request: import('./engine.js').ImageGenerationRequest): Promise<import('./engine.js').ImageGenerationResult>;
   /** Remove a managed engine install. An external binary is never touched. */
-  engineUninstall(runtime?: 'llama' | 'diffusion' | 'mlx'): Promise<{ ok: boolean; message: string }>;
+  engineUninstall(runtime?: import('./engine.js').EngineRuntime): Promise<{ ok: boolean; message: string }>;
   /** Change the engine's server settings; a port or binding change restarts it. */
   engineSettingsSave(
     patch: Partial<import('./engine.js').EngineSettings>,
@@ -821,16 +926,23 @@ export interface NekkoApi {
     path: string,
   ): Promise<{ ok: boolean; message: string; model?: import('./engine.js').LocalModel }>;
   /** Delete a model file and its library row. */
-  engineDeleteModel(id: string): Promise<{ ok: boolean; message: string }>;
+  engineDeleteModel(id: string, confirmedPath?: string): Promise<{ ok: boolean; message: string }>;
   /** Save per-model load settings, applied every time it loads. */
   engineSaveModelPreset(id: string, preset: import('./engine.js').EngineLoadPreset): Promise<void>;
   /** The starter list, or search results when a query is given. */
-  /** `format` `mlx` searches MLX checkpoints instead of GGUF repos. */
-  engineCatalog(query?: string, format?: 'gguf' | 'mlx'): Promise<import('./engine.js').CatalogModel[]>;
+  /** `format` `mlx` searches MLX checkpoints, `safetensors` original Hugging Face weights (for AirLLM), instead of GGUF repos. */
+  engineCatalog(query?: string, format?: import('./engine.js').ModelFormat): Promise<import('./engine.js').CatalogModel[]>;
   /** One catalog repo's detail, including every quantization it publishes. */
   engineCatalogModel(id: string): Promise<import('./engine.js').CatalogModel | null>;
   /** The same, plus the model card, for a model's own page. */
   engineCatalogDetail(id: string): Promise<import('./engine.js').CatalogModelDetail | null>;
+  /**
+   * What the engine in use makes of each build of a repo, keyed by file: the
+   * library rows' `loadCheck`, for builds not yet downloaded. Without `file` it
+   * answers from headers already known and fetches nothing; with it, that one
+   * build's header is read first (a few MB, once ever per file content).
+   */
+  engineCatalogChecks(id: string, file?: string): Promise<Record<string, import('./engine.js').ModelLoadCheck>>;
   /** Where the library looks for models, and what a scan found in each folder. */
   engineFolders(): Promise<import('./engine.js').ModelFolderReport>;
   /** Replace the folder list. The folder downloads land in is not part of it. */
@@ -841,6 +953,7 @@ export interface NekkoApi {
   engineDownloadModel(
     modelId: string,
     quantLabel: string,
+    choice?: { file: string; base?: import('./engine.js').CatalogBaseArtifact },
   ): Promise<{ ok: boolean; message: string; jobId?: string }>;
   /**
    * Fetch the files a model already on disk is missing: its projector (vision)
@@ -852,6 +965,17 @@ export interface NekkoApi {
   engineImageCompanions(modelId: string): Promise<import('./engine.js').ImageCompanionStatus | null>;
   /** Fetch the text encoders and VAE an image model is missing. */
   engineDownloadImageCompanions(modelId: string): Promise<{ ok: boolean; message: string }>;
+  /**
+   * The curated run-option combos for a model (or all when no key is given).
+   * Each combo names the base download, an optional drafter download, the
+   * engine it runs on, and a short label.
+   */
+  engineRunOptions(modelKey?: string): Promise<import('./run_options.js').RunOption[]>;
+  /**
+   * Queue the base model and drafter for a run-option combo, skipping files
+   * already on disk or already in the queue.
+   */
+  engineDownloadRunOption(comboId: string): Promise<{ ok: boolean; message: string }>;
   /* Decision models: Laya locally, TypeSafe Jev hosted. */
   decisionsCatalog(): Promise<import('./decisions.js').DecisionCatalogEntry[]>;
   decisionsModels(): Promise<import('./decisions.js').InstalledDecisionModel[]>;
@@ -921,6 +1045,10 @@ export interface NekkoApi {
   serversList?(): Promise<import('./servers.js').ServedSites>;
   /** Booted simulators and emulators (`simulators:state`). Absent where the host has none to show. */
   simulatorsState?(): Promise<import('./simulators.js').SimulatorsState>;
+  /** What Nekko is running and who started it (processes:list). Absent where the host does not report it. */
+  processesList?(): Promise<import('./processes.js').ProcessesState>;
+  /** End one of Nekko's processes and what it started (processes:stop). */
+  processesStop?(pid: number): Promise<{ ok: boolean; stopped: number }>;
   simulatorsShutdown?(id: string): Promise<{ ok: boolean; canUndo: boolean }>;
   simulatorsBoot?(id: string): Promise<{ ok: boolean }>;
   simulatorsOpen?(id: string): Promise<{ ok: boolean }>;
@@ -944,7 +1072,21 @@ export interface NekkoApi {
   sandboxDiff(sessionId: string): Promise<import('./chat.js').SandboxDiff>;
   applySandboxDiff(sessionId: string, identity: string, diffId: string, paths: string[]): Promise<never>;
   createSession(workspaceId?: string): Promise<Session>;
-  getSession(id: string): Promise<Session | null>;
+  /**
+   * A chat. Its pictures are data URLs, unless `pictures: 'refs'` leaves each
+   * one the `nekko-blob:<name>` reference the chat file holds (a long agent
+   * chat is megabytes of screenshots otherwise); resolve one with `sessionPicture`.
+   * A chat on another computer (`@computer:id`) is always inline.
+   */
+  getSession(id: string, opts?: { pictures?: 'refs' | 'inline' }): Promise<Session | null>;
+  /** The data URL of a picture a `pictures: 'refs'` chat names, or null when this computer does not have it. */
+  sessionPicture(reference: string): Promise<string | null>;
+  /**
+   * The searchable text of up to 200 chats at once, by id (a missing chat is
+   * `null`): what the chat finder and the command palette index, without
+   * pictures, reasoning or tool output.
+   */
+  finderChatText(ids: string[]): Promise<Record<string, import('./session-summary.js').FinderChatText | null>>;
   deleteSession(id: string): Promise<void>;
   setSessionWorkspace(sessionId: string, workspaceId?: string): Promise<Session | null>;
   setSessionSupportingWorkspaces(sessionId: string, workspaceIds: string[]): Promise<Session | null>;
@@ -955,6 +1097,8 @@ export interface NekkoApi {
   /** The newest pictures an image chat made, newest last, keyed by message id. */
   sessionImages(sessionId: string, limit: number): Promise<Array<{ messageId: string; src: string }>>;
   abortChat(sessionId: string): Promise<void>;
+  stopTask(sessionId: string, toolUseId: string): Promise<void>;
+  backgroundTask(sessionId: string, toolUseId: string): Promise<void>;
   compactSession(sessionId: string, opts?: { newChat?: boolean }): Promise<Session>;
   cancelSessionCompaction(sessionId: string): Promise<void>;
   /** Append a prompt to a chat's run-queue (runs when the current turn ends). */
@@ -986,7 +1130,8 @@ export interface NekkoApi {
    * fallback. Never persists anything.
    */
   fillPromptPart(sessionId: string, part: string, draft: string): Promise<string | null>;
-  approveTool(sessionId: string, toolCallId: string, approved: boolean): Promise<void>;
+  /** `scope` on "Allow all this session" / "Always allow all": the chat's folder boundary goes off too. */
+  approveTool(sessionId: string, toolCallId: string, approved: boolean, scope?: 'session' | 'always'): Promise<void>;
   /**
    * Answer an `ask_user` call, which unblocks the turn that asked. Passing no
    * answers is a refusal to answer: the agent is told to pick and carry on
@@ -1018,7 +1163,9 @@ export interface NekkoApi {
   listShells(): Promise<ShellOption[]>;
   /** Spawn a PTY-backed shell, optionally scoped to a project / cwd / shell. */
   /** `claudeAccount`: run `claude` there on that Claude Code account (sets `CLAUDE_CONFIG_DIR`; a checked name, never a path). */
-  createTerminal(opts?: { workspaceId?: string; sessionId?: string; cwd?: string; title?: string; shell?: string; cols?: number; rows?: number; claudeAccount?: string }): Promise<TerminalInfo>;
+  createTerminal(opts?: { workspaceId?: string; sessionId?: string; cwd?: string; title?: string; shell?: string; cols?: number; rows?: number; claudeAccount?: string;
+    /** An agent app opened on Nekko's models: the catalog's env templates, filled by the daemon from the Model Server and set on this terminal only (#3775). */
+    agentEnv?: { vars: Record<string, string>; model?: string } }): Promise<TerminalInfo>;
   /** Fetch current info + retained raw scrollback (for reattaching a renderer); `maxBytes` keeps only the tail. */
   terminalSnapshot(id: string, opts?: { maxBytes?: number }): Promise<TerminalSnapshot | null>;
   /** Host aliases from the computer's ~/.ssh/config (display fields only). */
@@ -1058,13 +1205,24 @@ export interface NekkoApi {
   specPath(sessionId: string): Promise<string | null>;
   setSessionOptions(
     id: string,
-    patch: Partial<Pick<Session, 'title' | 'pinned' | 'tags' | 'order' | 'mode' | 'disabledTools' | 'effort' | 'disabledMcpServers' | 'disabledConnectors' | 'memory' | 'guidance' | 'toolApproach' | 'offline' | 'cloudOnly' | 'incognito' | 'syncOff' | 'executionMode' | 'gitIsolation' | 'autoModel' | 'autoQuality' | 'autoProviderSwitch' | 'workMode' | 'thinking' | 'providerId' | 'modelId' | 'chatType' | 'imageParams' | 'archivedAt' | 'privacy' | 'turnFailure' | 'allowedMcpTools' | 'knownRecipients'>>,
+    patch: Partial<Pick<Session, 'title' | 'pinned' | 'tags' | 'chatGroup' | 'order' | 'mode' | 'disabledTools' | 'effort' | 'disabledMcpServers' | 'disabledConnectors' | 'memory' | 'guidance' | 'toolApproach' | 'orchestrate' | 'offline' | 'cloudOnly' | 'incognito' | 'syncOff' | 'executionMode' | 'gitIsolation' | 'autoModel' | 'autoQuality' | 'autoProviderSwitch' | 'workMode' | 'thinking' | 'providerId' | 'modelId' | 'chatType' | 'imageParams' | 'archivedAt' | 'privacy' | 'turnFailure' | 'allowedMcpTools' | 'knownRecipients' | 'profileId'>>,
+    /** `chatOnly` leaves the new-chat defaults alone, for a change the app made rather than the user. */
+    opts?: { chatOnly?: boolean },
   ): Promise<Session | null>;
   truncateSession(id: string, messageId: string): Promise<Session | null>;
   /** Delete chats within a window; returns how many were removed. */
   clearSessions(scope: import('./chat.js').ChatClearScope): Promise<number>;
   /** Compatibility no-op: archived history is retained indefinitely. */
   purgeExpiredArchives(): Promise<number>;
+  /** What an export file holds, read on this computer. Writes nothing. The file says whose export it is; `provider` is only for a caller that already knows. */
+  previewImport(request: { path: string; provider?: string }): Promise<ImportPreview>;
+  /** Bring another provider's export file in as read-only chats (#2259). `path` is a file the person picked.
+   *  `only`: the source chat ids to bring in; without it, every chat in the file. `memories`: the saved-memory entries to bring in; without it, none. */
+  importExport(request: ImportRequest): Promise<ImportReceipt>;
+  /** Take one import back out; chats changed since stay. */
+  undoImport(batchId: string): Promise<ImportUndoResult>;
+  /** Every import whose chats or notes are still here, newest first. */
+  importBatches(): Promise<ImportBatch[]>;
   /** All local chat JSON and command-log bytes; count is archived chats only. Symlinks are not followed. */
   getHistoryUsage(): Promise<{ bytes: number; count: number }>;
   /** Delete archived chats in the selected updatedAt range; returns how many were removed. */
@@ -1132,6 +1290,12 @@ export interface NekkoApi {
    * sidebar card is cheap; pass `force` to bypass that cache.
    */
   getGitStatus(id: string, force?: boolean): Promise<import('./workspace.js').GitStatus>;
+  /** A saved folder's own icon, read from the repo (`ICON_FILES` in crates/nekko-workspace/src/icon.rs), or null. */
+  getWorkspaceIcon(id: string): Promise<import('./workspace.js').WorkspaceIcon | null>;
+  getWorkspaceProjectKey(id: string): Promise<string | null>;
+  getChatProject(id: string): Promise<import('./workspace.js').ChatProject | null>;
+  previewProjectIconPublish(request: import('./workspace.js').ProjectIconPublishRequest): Promise<import('./workspace.js').ProjectIconPublishPreview>;
+  publishProjectIcon(request: import('./workspace.js').ProjectIconPublishRequest, confirmation: string): Promise<import('./workspace.js').ProjectIconPublication>;
   /** Every chat's isolated worktree across the configured projects, including deleted chats'. */
   listChatWorktrees(): Promise<import('./workspace.js').ChatWorktreeInfo[]>;
   /**
@@ -1139,6 +1303,21 @@ export interface NekkoApi {
    * has uncommitted changes; the branch is deleted only when fully merged.
    */
   removeChatWorktree(root: string): Promise<{ branchDeleted: boolean }>;
+  /** The last storage measurement at once; starts a new one when it is over 10 minutes old or `refresh`. */
+  getStorageUsage(refresh?: boolean): Promise<import('./storage.js').StorageUsage>;
+  /** Total and free bytes of the data folder's volume; no folder walk. */
+  getDiskSpace(): Promise<import('./storage.js').DiskSpace | null>;
+  hasOldMergedWorktrees(): Promise<boolean>;
+  /** What "Remove idle worktrees" would remove (clean, quiet 3 days, fully pushed or merged), and what it keeps. */
+  previewIdleWorktrees(): Promise<import('./storage.js').IdlePreview>;
+  /** Remove these worktrees, each checked again first; branches are always kept. */
+  removeWorktrees(roots: string[]): Promise<import('./storage.js').RemoveWorktreesResult>;
+  /** The CI runner image folders and which are in use. */
+  listRunnerImages(): Promise<import('./storage.js').RunnerImage[]>;
+  /** Remove one leftover runner image (refused for any in use). */
+  removeRunnerImage(name: string): Promise<{ freed: number }>;
+  /** Desktop only: clear the app's browser caches (not sign-ins, local storage or chats). Absent in the Local Web UI. */
+  clearAppCaches?(): Promise<void>;
 
   /** Read a file as text (for the in-app viewer/editor). */
   readFile(path: string): Promise<FileContent>;
@@ -1205,6 +1384,8 @@ export interface NekkoApi {
 
   /** Live PR state for every GitHub PR URL referenced in a chat's transcript. */
   listSessionPrs(sessionId: string, force?: boolean): Promise<import('./pr.js').PrInfo[]>;
+  /** [`listSessionPrs`] for several of this computer's chats in one call (a board of cards), keyed by chat id. At most 64 chats. */
+  listSessionPrsMany(sessionIds: string[], force?: boolean): Promise<Record<string, import('./pr.js').PrInfo[]>>;
   /** A PR's changed files + patches (for the diff pane). */
   getPrDiff(url: string): Promise<import('./pr.js').PrDiff>;
   /** Approve / decline / merge / reopen a PR. Always user-initiated. */
@@ -1260,6 +1441,12 @@ export interface NekkoApi {
   listInstalledSkills(): Promise<import('./skills-market.js').InstalledSkillRecord[]>;
   listExternalSkills(): Promise<import('./skills.js').SkillDef[]>;
   skillTargets(): Promise<import('./skills-market.js').InstallTargetInfo[]>;
+  /** An app's config file and what Nekko has changed in it (OpenClaw first, #3774). */
+  appConfigStatus(app: string): Promise<import('./app-config.js').AppConfigStatus>;
+  appConfigPlan(app: string, action: import('./app-config.js').AppConfigAction, options?: import('./app-config.js').UseNekkoOptions): Promise<import('./app-config.js').AppConfigPlan>;
+  appConfigApply(app: string, action: import('./app-config.js').AppConfigAction, options?: import('./app-config.js').UseNekkoOptions, fingerprint?: string): Promise<import('./app-config.js').AppConfigApplied>;
+  /** Whether each agent app's binary is installed, with its version (the Agent apps page, #3775). */
+  detectAgentApps(apps: { id: string; bin: string }[]): Promise<import('./agent-apps.js').AgentAppDetection[]>;
   installSkill(
     skillId: string,
     target: import('./skills-market.js').InstallTarget,
@@ -1272,6 +1459,9 @@ export interface NekkoApi {
   /** Vaizer skills hub (optional integration): catalog + SKILL.md fetch. */
   vaizerCatalog(refresh?: boolean): Promise<import('./vaizer.js').VaizerCatalog>;
   vaizerSkillMd(slug: string): Promise<string | null>;
+
+  /** Benchmarks feed from nekko-bench (cached, with bundled snapshot fallback). */
+  benchResults(refresh?: boolean): Promise<BenchResultsResponse>;
   /**
    * Skills from GitHub. `listSkillSources` reads the cache unless `refresh`
    * (true = every shelf, a repo = that one); preview/fetch/search use the network.
@@ -1331,6 +1521,7 @@ export interface NekkoApi {
   /** Resolves with the settings the daemon kept, which may be clamped. */
   /** A patch: only the keys to change. */
   updateRunner(id: string, settings: Partial<RunnerSettings>): Promise<RunnerView>;
+  approveRunnerNetwork(id: string, settings: Partial<RunnerSettings>, networkId: string): Promise<RunnerView>;
   removeRunner(id: string): Promise<null>;
   setRunnerEnabled(id: string, enabled: boolean): Promise<RunnerView>;
   /** The end of a recent job's log; rejects with a sentence when it cannot be read. */
@@ -1403,6 +1594,8 @@ export interface NekkoApi {
   /** A pairing code that enrolls a computer, not a phone. */
   startComputerPairing(): Promise<import('./remote.js').PairingGrant>;
   listComputers(): Promise<import('./computers.js').ComputerStatus[]>;
+  /** Refresh live activity on paired computers; return the labels that could not be reached. */
+  refreshConnectedActivity(): Promise<string[]>;
   /** Connect to a computer with its pairing link. Rejects with what to do next. */
   pairComputer(link: import('./computers.js').ComputerPairingLink): Promise<import('./computers.js').ComputerStatus>;
   renameComputer(id: string, name: string): Promise<import('./computers.js').ComputerStatus[]>;
@@ -1429,6 +1622,16 @@ export interface NekkoApi {
   /** Its providers and folders; null when it has never answered. */
   computerCatalog(id: string): Promise<import('./computers.js').ComputerCatalog | null>;
   onComputersUpdated(cb: () => void): () => void;
+  /** Computers on this network with a pairing lobby open (their link is being made). */
+  nearbyComputers(): Promise<import('./computers.js').NearbyComputer[]>;
+  /** While a link is open, let a computer on this network ask for it; it is sent only after Pair. */
+  openComputerLobby(link: import('./computers.js').ComputerPairingLink): Promise<{ lobby: string }>;
+  /** Pair or Don't pair, for the computer the lobby is asking about. */
+  answerComputerLobby(pair: boolean): Promise<void>;
+  closeComputerLobby(): Promise<void>;
+  /** Join a nearby computer's lobby: the code to compare. Pairing follows when its owner taps Pair. */
+  joinComputerLobby(found: import('./computers.js').NearbyComputer): Promise<{ code: string }>;
+  onComputerLobby(cb: (e: import('./computers.js').ComputerLobbyEvent) => void): () => void;
   listRemoteDevices(): Promise<import('./remote.js').RemoteDevice[]>;
   revokeRemoteDevice(deviceId: string): Promise<import('./remote.js').RemoteDevice[]>;
   renameRemoteDevice(deviceId: string, name: string): Promise<import('./remote.js').RemoteDevice[]>;
@@ -1440,6 +1643,8 @@ export interface NekkoApi {
   setRemoteRoute?(deviceId: string, route: import('./remote.js').DeviceRoute): Promise<import('./remote.js').RemoteDevice[]>;
   /** Decision 0116: the relays this computer is also reachable through, besides the main one. */
   setRemoteRelays?(urls: string[]): Promise<import('./remote.js').RemoteStatus>;
+  /** Decision 0128: whether devices of this computer's Nekko Cloud account connect without pairing. */
+  setRemoteAccountDevices?(on: boolean): Promise<import('./remote.js').RemoteStatus>;
   /** A paired phone's Change actions, oldest first, allowed or refused (IO-33). */
   getRemoteActivity(deviceId: string): Promise<import('./phone-access.js').PhoneActivityEntry[]>;
   /**
@@ -1504,6 +1709,8 @@ export interface NekkoApi {
   getClaudePlanUsage(providerId: string): Promise<import('./claude-policy.js').ClaudePlanUsageStatus>;
   /** How many background tasks each Claude Agent chat's Claude Code still runs, by chat id (chats with none are left out). */
   claudeBackgroundTasks(): Promise<Record<string, number>>;
+  /** The agent apps that can run in a chat over ACP, and whether each is installed on this computer. */
+  acpApps(): Promise<import('./agent-apps.js').AcpAppStatus[]>;
   /**
    * Whether the user's Claude Code is installed and signed in; records it for
    * `providerId`'s policy rows. Before a provider is saved, `account` names the
@@ -1516,6 +1723,10 @@ export interface NekkoApi {
   detectHypergate(port?: number): Promise<import('./mcp.js').HypergateInfo | null>;
   /** Connect to a local Hypergate daemon: claim a token, save the entry, bring its tools online. */
   connectHypergate(port?: number): Promise<import('./mcp.js').HypergateInfo | null>;
+  /** Whether Hypergate is on this computer, and the running daemon's info if it answers. */
+  checkHypergate(port?: number): Promise<import('./mcp.js').HypergateCheck>;
+  /** Start an installed Hypergate and wait for it to answer; null if it did not come up. */
+  startHypergate(port?: number): Promise<import('./mcp.js').HypergateInfo | null>;
   /** Register this device's push token with the relay (mobile/relay only; no-op elsewhere). */
   registerPushToken(token: string, platform: 'ios' | 'android'): Promise<void>;
   /** Check for a newer version (desktop: GitHub feed; web: server version). */
@@ -1543,6 +1754,8 @@ export interface NekkoApi {
   subscribeAgentEvents?(sessionIds: string[] | null): void;
   /** A running turn's events so far, for a chat just added to `subscribeAgentEvents`. */
   onAgentReplay?(cb: (r: AgentReplay) => void): () => void;
+  /** The engine dropped events this window had not read yet (`ENGINE_LAGGED`). */
+  onEngineLagged?(cb: () => void): () => void;
   onOAuthStatus(cb: (s: OAuthStatus) => void): () => void;
   onIndexProgress(cb: (s: IndexStatus) => void): () => void;
   onUpdateEvent(cb: (u: UpdateInfo) => void): () => void;
@@ -1562,6 +1775,8 @@ export interface NekkoApi {
   ): Promise<import('./terminal.js').TerminalStream | null>;
   /** Fires when a session's tracked file changes shift (after an agent edit/accept). */
   onChangesUpdated(cb: (e: { sessionId: string }) => void): () => void;
+  /** The daemon changed a folder's git state (see `IpcEvents.gitChanged`): re-read what shows it. */
+  onGitChanged(cb: (e: { path: string }) => void): () => void;
   /** Fires when the automation-task list changes (created/updated/fired/deleted). */
   onTasksUpdated(cb: (tasks: AutomationTask[]) => void): () => void;
   onBackgroundUpdated(cb: (state: import('./background.js').BackgroundState) => void): () => void;

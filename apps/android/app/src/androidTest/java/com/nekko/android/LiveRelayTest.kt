@@ -14,7 +14,9 @@ import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -81,6 +83,8 @@ class LiveRelayTest {
             waitFor(hasText("Pair a computer"))
             waitFor(hasText("Step 2 of 3"))
             shot("0-welcome")
+            // A small screen puts the pair card below the fold of the scrolling Welcome.
+            compose.onAllNodes(hasText("Pair a computer"), useUnmergedTree = true).onFirst().performScrollTo()
             tap(hasText("Pair a computer"))
 
             waitFor(hasText("Pairing link"))
@@ -114,21 +118,11 @@ class LiveRelayTest {
             waitFor(hasText("Hello from your computer."), 30_000)
             shot("4-reply")
 
-            // More work for this chat: a typed follow-up can go to a subagent, as a plain message.
-            val box = hasContentDescription("Message")
-            compose.onNode(box).performClick()
-            compose.onNode(box).performTextInput("Fix the tests")
-            waitFor(hasText("Here uses more context"))
-            shot("4-subagent-choice")
-            tap(hasText("In a subagent"))
-            waitFor(hasText("Do this in a subagent, then report back:", substring = true), 30_000)
-            Thread.sleep(3_000)
-            waitGone(hasContentDescription("Stop"), 30_000)
-            shot("4-subagent-sent")
-
-            // + sits inside the message box and offers another agent or a terminal, as on the desktop.
+            // + sits inside the message box and begins with the desktop's create rows, then a terminal.
             tap(hasContentDescription("Add"))
-            waitFor(hasText("New agent"))
+            waitFor(hasText("Agent"))
+            waitFor(hasText("Photo"))
+            waitFor(hasText("Video"))
             waitFor(hasText("Terminal"))
             screenShot("4a-plus-menu")
             InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
@@ -153,6 +147,8 @@ class LiveRelayTest {
             send("ask me which platform")
             waitFor(hasText("Which platform should I build first?"), 30_000)
             shot("6b-question")
+            // The keyboard from typing the prompt covers the card's Submit on a 320x640 screen (#3838).
+            hideKeyboard(scenario)
             tap(hasText("iOS"))
             tap(hasText("Submit"))
             waitGone(hasText("Which platform should I build first?"), 15_000)
@@ -162,7 +158,11 @@ class LiveRelayTest {
             // stack turns the computer's "Let phones see changes" on).
             // The small emulator screen may not compose the new tool row, so wait
             // for the turn to end (no Stop button) rather than for the row.
+            // The chat has no folder picked, so the write asks first and the phone allows it.
             send("write a note")
+            waitFor(hasText("Deny"), 30_000)
+            tap(hasText("Allow"))
+            waitGone(hasText("Deny"), 15_000)
             Thread.sleep(3_000)
             waitGone(hasContentDescription("Stop"), 30_000)
             // The button says how many files changed, and only shows once there are some.
@@ -249,6 +249,24 @@ class LiveRelayTest {
             // What was on screen instead, for runs whose screenshots aren't at hand.
             val screen = runCatching { compose.onAllNodes(isRoot(), useUnmergedTree = true).printToString(maxDepth = 40) }.getOrElse { it.toString() }
             throw AssertionError("never saw ${matcher.description}; on screen:\n$screen", e)
+        }
+    }
+
+    /**
+     * [waitFor] for a chat message: the transcript is a lazy list, so a message scrolled out of
+     * view is not on screen at all. Each try scrolls every list that can scroll to an item to the
+     * first one matching, so a small screen finds the message the same as a tall one.
+     */
+    private fun waitForInTranscript(matcher: SemanticsMatcher, timeoutMs: Long) {
+        try {
+            compose.waitUntil(timeoutMs) {
+                compose.onAllNodes(hasScrollToIndexAction()).fetchSemanticsNodes().indices.any { i ->
+                    runCatching { compose.onAllNodes(hasScrollToIndexAction())[i].performScrollToNode(matcher) }.isSuccess
+                } && compose.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+        } catch (e: ComposeTimeoutException) {
+            waitFor(matcher, 0)
+            throw e
         }
     }
 

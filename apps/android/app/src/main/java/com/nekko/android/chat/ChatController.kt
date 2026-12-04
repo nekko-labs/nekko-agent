@@ -79,6 +79,10 @@ data class ChatEnv(
     val imageGeneration: Boolean = false,
 )
 
+/** The composer's context gauge, with [draftTokens] of unsent message counted as the desktop's does. */
+fun ChatUi.contextGauge(draftTokens: Long = 0): com.nekko.protocol.ContextGauge? =
+    com.nekko.protocol.ContextGauge.of(context, contextReported, contextCatalogWindow, draftTokens, contextStreamed)
+
 /** Everything the chat screen renders. Pure projection of [ChatState] + [ChatEnv]. */
 data class ChatUi(
     val ready: Boolean,
@@ -86,6 +90,10 @@ data class ChatUi(
     val subtitle: String,
     val blocks: List<Block>,
     val running: Boolean,
+    /** Claude Code is compacting the chat's context: the transcript says so until it ends. */
+    val compacting: Boolean = false,
+    /** Why Claude Code's last compaction in this turn failed. */
+    val compactionError: String? = null,
     val approval: Approval?,
     val question: AskRequest?,
     val error: String?,
@@ -122,12 +130,21 @@ data class ChatUi(
     val context: ContextUsage? = null,
     /** [context]'s count plus about one token per four characters streamed this turn; null until the computer answers. */
     val contextTokens: Long? = null,
+    /** A Claude Agent chat's context as Claude Code reported it; it replaces [context]'s estimate in the gauge. */
+    val contextReported: com.nekko.protocol.ContextGauge.Reported? = null,
+    /** The chat's model's window from the computer's model list, when the provider gives one. */
+    val contextCatalogWindow: Long? = null,
+    /** About one token per four characters the running reply has streamed; 0 between turns. */
+    val contextStreamed: Long = 0,
     val chatType: String? = null,
     val imageParams: com.nekko.protocol.ImageChatParams? = null,
     /** The chat's folder on the computer, shown after + in the composer; null for none. */
     val workspaceId: String? = null,
     /** Each finished reply's measurements, by the id of the block they follow (#2112, the iPhone's #1911). */
     val footers: Map<String, com.nekko.protocol.TurnDetails> = emptyMap(),
+    val strategies: Map<String, com.nekko.protocol.TurnStrategy> = emptyMap(),
+    /** Changes whenever [blocks] changed anywhere but its last block (see [ChatProjector]). */
+    val layout: Int = 0,
 )
 
 /**
@@ -166,6 +183,9 @@ class ChatController(
 ) {
     private val _state = MutableStateFlow(ChatState())
 
+    /** The runnable skills were read once; a failed or older-computer read leaves this false, so the next re-read tries again. */
+    @Volatile private var skillsRead = false
+
     /** The running turn was started by [send] here, so its `done` counts ([onPromptReplied]). */
     @Volatile private var prompted = false
     val state: StateFlow<ChatState> = _state.asStateFlow()
@@ -175,7 +195,12 @@ class ChatController(
     private var imageSend: ImageSend? = null
     private var imageRevision = 0L
 
-    suspend fun reload() {
+    /**
+     * Re-read the chat. The computer's runnable skills are read only on the first read, when the
+     * connection came back ([refreshSkills]) and when no earlier read of them succeeded: a turn
+     * ending, an answered card or a setting change cannot change them (the iPhone's `ChatModel`).
+     */
+    suspend fun reload(refreshSkills: Boolean = false) {
         val revision = imageRevision
         try {
             val (raw, pending) = coroutineScope {
@@ -191,7 +216,7 @@ class ChatController(
                 }
                 s.await() to p.await()
             }
-            scope.launch { loadSkills() }
+            if (refreshSkills || !skillsRead) scope.launch { loadSkills() }
             scope.launch { loadContext() }
             val session = Session.from(raw)
             if (session == null) {
@@ -260,6 +285,7 @@ class ChatController(
         try {
             val list = SkillSummary.list(caller.call(Channels.SKILLS_RUNNABLE))
             _state.update { it.copy(skills = list) }
+            skillsRead = true
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -720,9 +746,11 @@ class ChatController(
         }
 
         /** Mid-turn the computer's count lags: add about one token per four characters streamed, as the desktop's live gauge does. */
-        fun liveTokens(context: ContextUsage?, turn: LiveTurn): Long? {
-            val used = context?.usedTokens ?: return null
-            if (!turn.running) return used
+        fun liveTokens(context: ContextUsage?, turn: LiveTurn): Long? = context?.usedTokens?.let { it + streamedTokens(turn) }
+
+        /** What the running reply has added, about one token per four characters; 0 between turns. */
+        fun streamedTokens(turn: LiveTurn): Long {
+            if (!turn.running) return 0
             val chars = turn.blocks.sumOf { b ->
                 when (b) {
                     is Block.User -> b.text.length
@@ -730,10 +758,11 @@ class ChatController(
                     is Block.Tool -> b.label.length + (b.output?.length ?: 0)
                 }
             }
-            return used + (chars + 3) / 4
+            return (chars + 3L) / 4
         }
 
-        fun project(state: ChatState, env: ChatEnv): ChatUi {
+        /** [projector] keeps the parsed saved transcript between calls; a new one (the default) parses it afresh. */
+        fun project(state: ChatState, env: ChatEnv, projector: ChatProjector = ChatProjector()): ChatUi {
             val (providerId, modelId) = resolveModel(state.session, env.defaults)
             val unpaired = env.conn == RelayState.DENIED || env.denied != null
             val away = !unpaired && env.conn != RelayState.ONLINE
@@ -755,8 +784,8 @@ class ChatController(
             } else {
                 null
             }
-            val saved = state.session?.let { Transcript.fromMessages(it.messages) } ?: emptyList()
             val turn = state.turn
+            val shown = projector.blocks(state.session, turn.blocks)
             // Out of reach with no saved copy: say so rather than load forever.
             val notSaved = if (state.session == null && state.loadError == null && away) {
                 "This chat isn’t saved on this phone yet. It shows when ${env.computerName} answers."
@@ -767,9 +796,13 @@ class ChatController(
                 ready = state.session != null || state.loadError != null || notSaved != null,
                 title = plainText(state.session?.title ?: "").ifEmpty { "Chat" },
                 subtitle = listOfNotNull(modelId, env.computerName).joinToString(" · "),
-                blocks = com.nekko.protocol.QuestionReplies.project(Transcript.mergeLive(saved, turn.blocks)),
-                footers = state.session?.let { com.nekko.protocol.TurnDetails.footers(it.messages) } ?: emptyMap(),
+                blocks = shown,
+                layout = projector.layout,
+                footers = projector.footers,
+                strategies = projector.strategies,
                 running = turn.running || (image && state.session.running),
+                compacting = turn.running && turn.compacting,
+                compactionError = turn.compactionError,
                 approval = turn.approval,
                 question = turn.question,
                 error = state.loadError ?: turn.error ?: notSaved,
@@ -796,6 +829,9 @@ class ChatController(
                 mode = state.session?.mode,
                 context = state.context,
                 contextTokens = liveTokens(state.context, turn),
+                contextReported = state.session?.claudeCodeContext,
+                contextCatalogWindow = modelId?.let { id -> env.models[providerId]?.firstOrNull { it.id == id }?.contextLength },
+                contextStreamed = streamedTokens(turn),
             )
         }
     }

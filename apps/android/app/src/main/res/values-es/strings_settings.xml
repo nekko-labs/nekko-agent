@@ -52,6 +52,8 @@
     <string name="settings_notify_finished_detail">Una respuesta en tu computadora está lista</string>
     <string name="settings_notify_failed">Respuestas fallidas</string>
     <string name="settings_notify_failed_detail">Una respuesta terminó con un error</string>
+    <string name="settings_notify_runners">Runners de CI</string>
+    <string name="settings_notify_runners_detail">Un Mac de tu organización se desconectó a mitad de un trabajo o un runner necesita atención</string>
     <string name="settings_test_shown">La muestra la app. Hasta que Nekko Agent pueda enviar notificaciones push a Android, llegan mientras la app está abierta o en segundo plano.</string>
     <string name="settings_test_off">Las notificaciones de Nekko están desactivadas en este teléfono. Permítelas abajo.</string>
     <string name="settings_send_test">Enviar una notificación de prueba</string>
@@ -381,13 +383,16 @@
     <string name="settings_card_counts">Solo cifras</string>
     <string name="settings_card_counts_detail">Cuántos chats están en curso, nada más</string>
     <string name="settings_card_minimal">Mínimo</string>
-    <string name="settings_card_minimal_detail">Qué hace el chat que te necesita, con Detener y Denegar. Sin texto del chat</string>
+    <string name="settings_card_minimal_detail">Totales de chats trabajando, esperando y terminados. Sin texto de los chats</string>
     <string name="settings_card_standard">Estándar</string>
-    <string name="settings_card_standard_detail">Añade el nombre del chat, su paso actual y Permitir</string>
+    <string name="settings_card_standard_detail">Los mismos totales que Mínimo; la tarjeta no muestra nombres ni pasos de los chats</string>
     <string name="settings_card_detailed">Detallado</string>
-    <string name="settings_card_detailed_detail">Añade la primera línea de la última respuesta</string>
-    <string name="settings_card_footer_private">Ningún texto de los chats sale de tu computadora hacia la pantalla de bloqueo.</string>
-    <string name="settings_card_footer_text">Los nombres y pasos de los chats se ven con el teléfono desbloqueado; un teléfono bloqueado que oculta el contenido sensible muestra los textos de Mínimo. Permitir te pide desbloquear primero.</string>
+    <string name="settings_card_detailed_detail">Los mismos totales que Mínimo; la tarjeta tampoco muestra respuestas</string>
+    <string name="settings_card_footer_none">Sin tarjeta. La notificación de conexión solo dice cuántos chats se están ejecutando y en qué ordenador.</string>
+    <string name="settings_card_footer_minimal">Solo totales. En la pantalla de bloqueo no aparece texto de los chats. Hablar con Nekko te pide desbloquear primero.</string>
+    <string name="settings_card_footer_standard">En Android esta tarjeta es la misma que Mínimo: no muestra nombres ni pasos de los chats.</string>
+    <string name="settings_card_footer_detailed">En Android esta tarjeta es la misma que Mínimo: no muestra nombres, pasos ni respuestas de los chats.</string>
+    <string name="settings_card_preview">Vista previa de la tarjeta de la pantalla de bloqueo</string>
     <string name="settings_warn_yolo">Avisar antes de YOLO</string>
     <string name="settings_warn_yolo_detail">Explicar lo que YOLO deja pasar antes de que un chat o el modo predeterminado de una computadora cambie a él</string>
     <!-- Customize (#2426), the iPhone's page. -->
@@ -417,6 +422,10 @@
     <string name="customize_skills_none">No hay skills disponibles. Instala skills en Personalizar en tu ordenador.</string>
     <!-- Nekko Agent's service from the phone (#2059), the iPhone's. -->
     <string name="service_title">Servicio de Nekko Agent</string>
+    <string name="fleet_runners_title">Ejecutores de CI</string>
+    <string name="fleet_runners_you">%1$s (este ordenador)</string>
+    <string name="fleet_runners_offline">Sin conexión</string>
+    <string name="fleet_runners_footer">Los Mac que comparten tus organizaciones, tal como los ve %1$s.</string>
     <string name="service_footer">Estos controles gestionan Nekko Agent, no el sistema operativo. Un reinicio o una instalación pueden interrumpir los chats. Que se acepte una solicitud no prueba que haya terminado.</string>
     <string name="service_offline">Conéctate a este ordenador para ver el estado del servicio y gestionar las actualizaciones.</string>
     <string name="service_reading">Leyendo el estado del servicio</string>

@@ -45,6 +45,11 @@ pub struct OpenAiCompatProvider {
     params: Arc<ParamMemory>,
 }
 
+/// Sent on every OpenRouter request so usage lands on Nekko Agent's app page
+/// and in OpenRouter's rankings. `X-Title` is the older name of `X-OpenRouter-Title`.
+pub const OPENROUTER_ATTRIBUTION: [(&str, &str); 3] =
+    [("HTTP-Referer", "https://nekkoagent.com"), ("X-Title", "Nekko Agent"), ("X-OpenRouter-Title", "Nekko Agent")];
+
 impl OpenAiCompatProvider {
     pub fn new(config: ProviderConfig, io: Io) -> Self {
         Self { config, io, params: ParamMemory::global() }
@@ -77,8 +82,7 @@ impl OpenAiCompatProvider {
             h.push(("Authorization".into(), format!("Bearer {key}")));
         }
         if self.config.kind == ProviderKind::Openrouter {
-            h.push(("HTTP-Referer".into(), "https://github.com/nekko-labs/nekko-agent".into()));
-            h.push(("X-Title".into(), "Nekko Agent".into()));
+            h.extend(OPENROUTER_ATTRIBUTION.iter().map(|(k, v)| (k.to_string(), v.to_string())));
         }
         h
     }
@@ -299,6 +303,34 @@ impl OpenAiCompatProvider {
     }
 
     pub async fn list_models(&self) -> Result<Vec<ModelInfo>, ProviderError> {
+        let listed = self.list_models_live().await;
+        // A model id the person's setup pins (`customModelId`: the OpenClaw gateway's
+        // `openclaw/default`) is always offered, first, even when the server
+        // keeps `/v1/models` for its operator or does not serve it at all.
+        let Some(pinned) = self.config.custom_model_id.as_deref().map(js::trim).filter(|m| !m.is_empty()) else {
+            return listed;
+        };
+        let pin = |fallback: bool| ModelInfo {
+            id: pinned.to_string(),
+            name: pinned.to_string(),
+            provider_id: self.config.id.clone(),
+            fallback,
+            ..Default::default()
+        };
+        match listed {
+            Ok(mut models) if models.iter().any(|m| m.id == pinned) => {
+                models.sort_by_key(|m| m.id != pinned);
+                Ok(models)
+            }
+            Ok(mut models) => {
+                models.insert(0, pin(false));
+                Ok(models)
+            }
+            Err(_) => Ok(vec![pin(true)]),
+        }
+    }
+
+    async fn list_models_live(&self) -> Result<Vec<ModelInfo>, ProviderError> {
         // LM Studio's native REST API reports per-model load state, which
         // /v1/models does not. Prefer it there, falling back on any failure.
         if self.config.kind == ProviderKind::Lmstudio
@@ -765,7 +797,12 @@ impl ChatParser {
                 output_ms: self.decode.elapsed(),
             });
         }
-        if js::truthy(choice.and_then(|c| c.get("finish_reason"))) {
+        let finish = choice.and_then(|c| c.get("finish_reason"));
+        if finish.and_then(Value::as_str) == Some("length") {
+            // A capped response may end mid-argument. Do not dispatch its calls.
+            self.calls.clear();
+            out.push(ProviderChunk::OutputLimit);
+        } else if js::truthy(finish) {
             for (_, acc) in self.calls.drain(..) {
                 out.push(ProviderChunk::ToolCall {
                     call: ToolCall { id: acc.id, name: acc.name, input: js::safe_parse(&acc.args) },
@@ -799,6 +836,35 @@ impl ChatParser {
         if let Some(args) = tc.pointer("/function/arguments").filter(|v| js::truthy(Some(v))) {
             cur.args.push_str(&js::display(args));
         }
+    }
+}
+
+#[cfg(test)]
+mod finish_reason_tests {
+    use super::*;
+
+    #[test]
+    fn only_exact_length_marks_an_output_limit_and_discards_unfinished_calls() {
+        for reason in [
+            json!("length"),
+            json!("stop"),
+            json!("tool_calls"),
+            json!("content_filter"),
+            json!("max_tokens"),
+            json!("Length"),
+            Value::Null,
+        ] {
+            let mut parser = ChatParser::new(DecodeClock::new(Io::default().clock));
+            let chunks = parser
+                .event(&json!({"choices":[{"delta":{"content":"saved text"},"finish_reason": reason}]}).to_string());
+            assert_eq!(chunks[0], ProviderChunk::Text { delta: "saved text".into() });
+            assert_eq!(chunks.contains(&ProviderChunk::OutputLimit), reason == "length", "{reason}");
+        }
+        let mut parser = ChatParser::new(DecodeClock::new(Io::default().clock));
+        let fragment = json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c_1","function":{"name":"read_file","arguments":"{"}}]}}]});
+        assert!(parser.event(&fragment.to_string()).is_empty());
+        assert_eq!(parser.event(r#"{"choices":[{"finish_reason":"length"}]}"#), vec![ProviderChunk::OutputLimit]);
+        assert!(parser.event(r#"{"choices":[{"finish_reason":"tool_calls"}]}"#).is_empty());
     }
 }
 
@@ -904,5 +970,78 @@ mod cache_policy_tests {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod pinned_model_tests {
+    use super::*;
+    use crate::http::{BoxFuture, ResponseBody, Transport, TransportError};
+
+    /// Answers `/models` with one status and body.
+    struct Wire(u16, &'static str);
+
+    struct Body(Option<Vec<u8>>);
+
+    impl ResponseBody for Body {
+        fn chunk(&mut self) -> BoxFuture<'_, Result<Option<Vec<u8>>, TransportError>> {
+            let next = self.0.take();
+            Box::pin(async move { Ok(next) })
+        }
+    }
+
+    impl Transport for Wire {
+        fn send<'a>(&'a self, _: &'a HttpRequest) -> BoxFuture<'a, Result<HttpResponse, TransportError>> {
+            let res = HttpResponse {
+                status: self.0,
+                headers: Vec::new(),
+                body: Box::new(Body(Some(self.1.as_bytes().to_vec()))),
+            };
+            Box::pin(async move { Ok(res) })
+        }
+    }
+
+    fn provider(pinned: Option<&str>, status: u16, body: &'static str) -> OpenAiCompatProvider {
+        let mut config = json!({ "id": "claw", "kind": "openai-compat", "label": "OpenClaw gateway", "baseUrl": "http://127.0.0.1:18789/v1", "apiKey": "t", "enabled": true });
+        if let Some(m) = pinned {
+            config["customModelId"] = json!(m);
+        }
+        let io = Io { transport: Arc::new(Wire(status, body)), clock: Arc::new(|| 0) };
+        OpenAiCompatProvider::with_memory(serde_json::from_value(config).unwrap(), io, Arc::default())
+    }
+
+    async fn ids(p: &OpenAiCompatProvider) -> Vec<String> {
+        p.list_models().await.unwrap().into_iter().map(|m| m.id).collect()
+    }
+
+    #[tokio::test]
+    async fn a_pinned_model_leads_the_server_list() {
+        let listed = r#"{"data":[{"id":"openclaw/main"},{"id":"openclaw/default"},{"id":"openclaw"}]}"#;
+        assert_eq!(
+            ids(&provider(Some("openclaw/default"), 200, listed)).await,
+            ["openclaw/default", "openclaw/main", "openclaw"]
+        );
+        // Not in the list: it is added in front.
+        assert_eq!(
+            ids(&provider(Some("openclaw/default"), 200, r#"{"data":[{"id":"openclaw/main"}]}"#)).await,
+            ["openclaw/default", "openclaw/main"]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_pinned_model_survives_a_server_that_will_not_list() {
+        for status in [404, 401, 403] {
+            let p = provider(Some("openclaw/default"), status, "{}");
+            let models = p.list_models().await.unwrap();
+            assert_eq!(models.len(), 1);
+            assert_eq!(models[0].id, "openclaw/default");
+            assert!(models[0].fallback, "an outage is not new evidence");
+        }
+    }
+
+    #[tokio::test]
+    async fn without_a_pin_listing_is_unchanged() {
+        assert_eq!(ids(&provider(None, 200, r#"{"data":[{"id":"a"},{"id":"b"}]}"#)).await, ["a", "b"]);
+        assert!(provider(None, 404, "{}").list_models().await.is_err());
     }
 }

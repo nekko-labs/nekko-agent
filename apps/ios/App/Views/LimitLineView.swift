@@ -67,16 +67,32 @@ struct PhoneLimitLine: View {
 }
 
 /// The limit line for a provider on the active computer: `limits:get`, asked again every 30 seconds
-/// while it shows. Nothing until the computer reports a window.
+/// while it shows. Nothing until the computer reports a window. A Claude plan chat on Fable adds
+/// how the plan pays for it (#2465, the desktop's composer note): close to its weekly cap, or on
+/// usage credits. Informs; never blocks.
 struct ComputerLimitLine: View {
     let providerId: String?
+    /// The chat's model, for the plan note; nil or Auto says nothing.
+    var modelId: String?
     var switchModel: (() -> Void)?
     @Environment(ComputersStore.self) private var store
+    @Environment(\.palette) private var palette
     @State private var limits: ProviderLimits?
 
+    private var planNotice: ClaudePlanNotice? {
+        guard let providerId, let modelId, modelId != autoModelId,
+              let provider = store.providers.first(where: { $0.id == providerId }), provider.isClaudeLogin else { return nil }
+        return ClaudePlan.notice(modelId: modelId, plan: provider.account?.plan, limits: limits, now: Int64(Date().timeIntervalSince1970 * 1000))
+    }
+
     var body: some View {
-        Group {
+        VStack(alignment: .leading, spacing: 2) {
             if let line = LimitLine.tightest(limits) { LimitLineView(line: line, switchModel: switchModel).transition(.opacity) }
+            if let notice = planNotice {
+                Text(notice.text).font(.caption).foregroundStyle(notice.kind == "near-limit" ? palette.warning : palette.inkSoft)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("composer.planNotice")
+            }
         }
         .animation(.easeOut(duration: 0.16), value: limits == nil)
         .task(id: "\(store.activeId ?? "")|\(providerId ?? "")|\(store.conn == .online)") { await watch() }

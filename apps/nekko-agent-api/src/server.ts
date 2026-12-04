@@ -9,16 +9,23 @@ import type { Db } from "./db.js";
 import { registerDonations } from "./donations.js";
 import { registerFeedback, type ScreenshotLimit } from "./feedback.js";
 import { registerMachines, type MachinesOptions } from "./machines.js";
-import { confirmSignup, page, sendConfirmation, unsubscribe, type Mailer } from "./confirmations.js";
+import { buttonPage, confirmSignup, confirmTokenValid, page, sendConfirmation, unsubscribe, unsubscribeTokenKnown, type Mailer } from "./confirmations.js";
+import { isSuppressed } from "./retention.js";
 import { parseSignup, recordSignup } from "./signups.js";
 import type { DeleteAuthUser } from "./supabase.js";
 import { registerHypergate } from "./hypergate.js";
+import { registerHypergateBridge, type HypergateBridgeOptions } from "./hypergate-bridge.js";
 import { registerFleet } from "./fleet.js";
 import { registerPrivacyCases } from "./privacy-cases.js";
 import { registerOrgs } from "./orgs.js";
 import { registerRelay, type RelayOptions } from "./relay.js";
+import { registerRunners, type RunnersOptions } from "./runners.js";
 import { registerShares } from "./shares.js";
+import { Presence, registerPresence } from "./presence.js";
+import type { RelayPresence } from "./relay-presence.js";
 import { registerSync } from "./sync.js";
+import { BusyError, budgetForMachine, MemoryGate, registerMemoryGate } from "./memory-gate.js";
+import { type GitHubAppConfig, registerGitHubApp } from "./github-app.js";
 
 export interface ServerOptions {
   db: Db;
@@ -57,6 +64,8 @@ export interface ServerOptions {
   stripe?: Stripe;
   /** Nekko Cloud Relay tickets (decision 0116); without it the /v1/relay routes are absent. */
   relay?: RelayOptions;
+  /** CI runner presence and the Cloud picker (decision 0064); tests pass a clock and keys. */
+  runners?: RunnersOptions;
   /** Lower-case emails of Nekko team accounts, who switch unreleased features on. Defaults to DEFAULT_STAFF_EMAILS. */
   staffEmails?: string[];
   privacyReviewers?: string[];
@@ -68,6 +77,22 @@ export interface ServerOptions {
   deleteAuthUser?: DeleteAuthUser;
   /** Called on every 5xx answer (ALERT_EMAIL); summaries carry no request data. */
   alert?: Alert;
+  /**
+   * Request queueing by memory (#3342). Defaults to this machine's memory less
+   * the idle process; `false` turns it off.
+   */
+  memoryGate?: MemoryGate | false;
+  /** Fleet presence kept in memory (presence.ts); tests pass one with a clock they control. */
+  presence?: Presence;
+  /** Online computers according to the relay (NEKKO_RELAY_PRESENCE_URL); without it the memory lease alone decides. */
+  relayPresence?: RelayPresence | null;
+  /** Hypergate's host (mcp.hypergate.app) and the Macs' bridge sockets; without it nothing answers on that host. */
+  hypergateBridge?: HypergateBridgeOptions;
+  /**
+   * GitHub App config for the token broker (decision 0140 phase 3); without it
+   * the /v1/github/app-token route is absent and `nekko-app` stays unavailable.
+   */
+  githubApp?: GitHubAppConfig;
   /** Request logging, redacted (see LOG_SERIALIZERS); an object adds pino options such as a stream (tests). */
   logger?: boolean | { stream: { write(line: string): void } };
 }
@@ -106,7 +131,8 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
   const features: Features = {
     staff: new Set((opts.staffEmails ?? DEFAULT_STAFF_EMAILS).map((e) => e.trim().toLowerCase()).filter(Boolean)),
     // library-multiplayer joins once the service runs its relay (#2751).
-    available: new Set<Feature>([...(opts.stripe ? ["billing"] as const : []), "library-cloud", ...(opts.relay ? ["cloud-relay"] as const : [])]),
+    // nekko-app joins once the GitHub App private key is configured.
+    available: new Set<Feature>([...(opts.stripe ? ["billing"] as const : []), "library-cloud", "ci-fleet", ...(opts.relay ? ["cloud-relay"] as const : []), ...(opts.machines ? ["cloud-machines"] as const : []), ...(opts.githubApp ? ["nekko-app"] as const : [])]),
   };
   const gate = accountGateFrom(opts.accountsAllowedDomains, opts.accountsAllowedEmails);
   if (gate) app.decorate("accountGate", gate);
@@ -125,6 +151,12 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
     }
   });
 
+  registerPresence(app, opts.presence);
+  app.decorate("relayPresence", opts.relayPresence ?? null);
+
+  // Big bodies and pages wait their turn for memory (src/memory-gate.ts).
+  if (opts.memoryGate !== false) registerMemoryGate(app, opts.memoryGate ?? new MemoryGate({ budgetBytes: budgetForMachine() }));
+
   // Fastify's own 404 logs the full URL, query string included.
   app.setNotFoundHandler((_req, reply) => reply.code(404).send({ error: "not-found" }));
 
@@ -134,6 +166,8 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
   // which the apps retry on their own (#3186).
   app.setErrorHandler((error: FastifyError, req, reply) => {
     if ((error.statusCode ?? 500) < 500) return reply.send(error);
+    // The memory queue was full or slow: the apps retry `busy` on their own.
+    if (error instanceof BusyError) return reply.code(503).header("retry-after", "5").send({ error: "busy" });
     req.log.error({ err: error }, "request failed");
     if (databaseUnavailable(error)) return reply.code(503).header("retry-after", "5").send({ error: "unavailable" });
     return reply.code(error.statusCode ?? 500).send({ error: "internal" });
@@ -165,8 +199,9 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
   });
 
   // Fly's health check, and what the page calls on load to wake a stopped
-  // machine before anyone presses Join.
-  app.get("/healthz", async () => ({ ok: true }));
+  // machine before anyone presses Join. The watchdog (watchdog.ts) asks it too,
+  // so it isn't logged: two probes every 30s would bury the request log.
+  app.get("/healthz", { logLevel: "silent" }, async () => ({ ok: true }));
 
   app.post("/v1/signups", async (req, reply) => {
     const origin = req.headers.origin;
@@ -187,6 +222,10 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
 
     const parsed = parseSignup(body);
     if (!parsed.ok) return reply.code(400).send({ error: parsed.error });
+    // An address that unsubscribed is kept only as a hash. Saving it again
+    // because someone typed it into a form would undo that, so nothing is
+    // stored; the answer is the same as any other signup.
+    if (await isSuppressed(opts.db, parsed.value.email)) return reply.code(202).send({ ok: true });
     const { id } = await recordSignup(opts.db, parsed.value);
     // A failed email never fails the signup: the row is saved, and signing up
     // again tomorrow retries.
@@ -197,30 +236,45 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
     return reply.code(202).send({ ok: true });
   });
 
-  app.get("/v1/signups/confirm", async (req, reply) => {
-    const token = String((req.query as Record<string, unknown>).token ?? "");
+  // Opening a confirm or unsubscribe link only shows a button; pressing it
+  // posts back and acts. Mail security scanners open every link in a message.
+  const html = (reply: import("fastify").FastifyReply) =>
     reply.type("text/html; charset=utf-8").header("cache-control", "no-store").header("referrer-policy", "no-referrer");
-    if ((await confirmSignup(opts.db, token)) === "confirmed") {
-      return page("You're on the list", "<p>Thanks for confirming. We'll email you when your Nekko Agent beta invite is ready.</p>");
+  const tokenOf = (req: { query: unknown }) => String((req.query as Record<string, unknown>).token ?? "");
+  const expired = () => page("This link has expired",
+    "<p>Confirm links work once and last 7 days. If you already confirmed, you're all set. Otherwise sign up again for a fresh link.</p>");
+  const unknownLink = () => page("Link not recognised", "<p>Email hello@nekkoagent.com and we'll remove you by hand.</p>");
+
+  app.get("/v1/signups/confirm", async (req, reply) => {
+    const token = tokenOf(req);
+    html(reply);
+    if (!(await confirmTokenValid(opts.db, token))) return reply.code(400).send(expired());
+    return buttonPage("Confirm your email", "Press the button to confirm it was you who signed up.", `/v1/signups/confirm?token=${encodeURIComponent(token)}`, "Confirm my email");
+  });
+  app.post("/v1/signups/confirm", async (req, reply) => {
+    html(reply);
+    if ((await confirmSignup(opts.db, tokenOf(req))) === "confirmed") {
+      return page("You're on the list", "<p>Thanks for confirming. We'll be in touch.</p>");
     }
-    return reply.code(400).send(page("This link has expired",
-      "<p>Confirm links work once and last 7 days. If you already confirmed, you're all set. Otherwise sign up again on nekkoagent.com for a fresh link.</p>"));
+    return reply.code(400).send(expired());
   });
 
-  // One click: opening the link unsubscribes. POST is RFC 8058's one-click
-  // from mail apps' own Unsubscribe button.
-  const unsubscribeRoute = async (req: { query: unknown }, reply: import("fastify").FastifyReply) => {
-    const token = String((req.query as Record<string, unknown>).token ?? "");
-    reply.type("text/html; charset=utf-8").header("cache-control", "no-store").header("referrer-policy", "no-referrer");
-    if (await unsubscribe(opts.db, token)) {
-      return page("You're unsubscribed", "<p>We won't email you again. Changed your mind? Sign up again on nekkoagent.com.</p>");
+  app.get("/v1/signups/unsubscribe", async (req, reply) => {
+    const token = tokenOf(req);
+    html(reply);
+    if (!(await unsubscribeTokenKnown(opts.db, token))) return reply.code(404).send(unknownLink());
+    return buttonPage("Unsubscribe", "Press the button and we'll never email this address again.", `/v1/signups/unsubscribe?token=${encodeURIComponent(token)}`, "Unsubscribe");
+  });
+  // The page's button, and RFC 8058 one-click from mail apps' own Unsubscribe
+  // button (a form body "List-Unsubscribe=One-Click"; the token is in the URL).
+  app.post("/v1/signups/unsubscribe", async (req, reply) => {
+    html(reply);
+    if (await unsubscribe(opts.db, tokenOf(req))) {
+      return page("You're unsubscribed", "<p>We won't email you again. Changed your mind? Email hello@nekkoagent.com.</p>");
     }
-    return reply.code(404).send(page("Link not recognised", "<p>Email hello@nekkoagent.com and we'll remove you by hand.</p>"));
-  };
-  // Mail apps post a form body ("List-Unsubscribe=One-Click"); the token is in the URL.
+    return reply.code(404).send(unknownLink());
+  });
   app.addContentTypeParser("application/x-www-form-urlencoded", { parseAs: "string" }, (_req, body, done) => done(null, body));
-  app.get("/v1/signups/unsubscribe", unsubscribeRoute);
-  app.post("/v1/signups/unsubscribe", unsubscribeRoute);
 
   // In its own scope so the limiter covers the sync routes only. It also
   // slows anyone guessing tokens, since a 401 counts like any other answer.
@@ -241,10 +295,14 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
     registerFeatures(scope, opts.db, features);
     if (opts.stripe) registerBilling(scope, opts.db, opts.stripe, features, opts.publicUrl ?? DEFAULT_PUBLIC_URL);
     if (opts.relay) registerRelay(scope, opts.db, features, opts.relay);
+    registerRunners(scope, opts.db, features, opts.runners);
   });
   registerDonations(app, opts.db, opts.donationRateLimit ?? { max: 20, windowMs: 60 * 60 * 1000 });
   registerFeedback(app, opts.db, opts.feedbackRateLimit ?? { max: 10, windowMs: 60 * 60 * 1000 }, opts.feedbackScreenshotLimit);
   if (opts.machines) registerMachines(app, opts.db, opts.machines);
+  const bridge = opts.hypergateBridge;
+  if (bridge) app.register(async (scope) => { await registerHypergateBridge(scope, opts.db, features, bridge, opts.signIn); });
+  if (opts.githubApp) registerGitHubApp(app, opts.db, features, opts.githubApp);
 
   return app;
 }

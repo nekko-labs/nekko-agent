@@ -110,6 +110,38 @@ async fn wait_for(downloads: &Downloads, id: &str, done: impl Fn(&Value) -> bool
     }
 }
 
+/// When the fetch layer returns an error (simulating a blocked "models" connection),
+/// the download job must end in a failed state and leave no file on disk.
+/// `fetch_default_drafter` calls `Downloads::start`, which calls `HttpFetch::get`,
+/// which calls `nekko_net::send("models", ...)` -- a blocked or all-off Connections
+/// switch makes that call return Err, which propagates to a failed job here.
+#[tokio::test(flavor = "multi_thread")]
+async fn blocked_connection_fails_the_job_and_writes_nothing() {
+    let dir = scratch("blocked");
+    let root = dir.to_string_lossy().into_owned();
+    let url = "https://huggingface.co/z-lab/Qwen3.8-27B-DFlash2-GGUF/resolve/2d9571f8/head.gguf?download=true";
+    let script = Arc::new(Script {
+        replies: std::iter::once((url.to_string(), json!("throw"))).collect(),
+        requests: Mutex::default(),
+    });
+    let downloads = Downloads::new(script, Arc::new(move || 0.0_f64), |_| {});
+    let req = Request::from_value(&json!({
+        "id": "dflash2-head",
+        "url": url,
+        "dest": format!("{root}/head.gguf"),
+    }));
+    downloads.start(req);
+    let job =
+        wait_for(&downloads, "dflash2-head", |j| matches!(j["state"].as_str(), Some("done" | "failed" | "cancelled")))
+            .await;
+    assert_eq!(job["state"], "failed", "a blocked fetch must leave the job in failed state");
+    assert!(
+        !std::path::Path::new(&format!("{root}/head.gguf")).exists(),
+        "no file must be written to disk when the fetch fails"
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn runs_the_queue_as_the_host_does() {
     let g = golden();

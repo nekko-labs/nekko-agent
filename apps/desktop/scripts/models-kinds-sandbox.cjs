@@ -22,6 +22,8 @@ app.whenReady().then(async () => {
   try {
     await win.loadFile(path.join(out, 'index.html'));
     report.bounds = win.getBounds();
+    await settle("!!document.querySelector('[data-kind-filter=best]')");
+    await run("document.querySelector('[data-kind-filter=best]').click()");
     await settle("!!document.querySelector('[data-recommendations]') && document.body.innerText.includes('models')");
     await shot('models-all');
     report.checks.pictureRows = await run("document.querySelectorAll('[data-image-recommendation]').length");
@@ -51,6 +53,8 @@ app.whenReady().then(async () => {
     await win.loadFile(path.join(out, 'index.html'), { hash: 'update' });
     await run('location.reload()').catch(() => undefined);
     await sleep(800);
+    await settle("!!document.querySelector('[data-kind-filter=best]')");
+    await run("document.querySelector('[data-kind-filter=best]').click()");
     await settle("!!document.querySelector('[data-recommendations]') && document.body.innerText.includes('models')");
     report.checks.feedLine = await run("[...document.querySelectorAll('[data-recommendations] span')].map(s => s.textContent).find(t => t.startsWith('From ')) || null");
     await shot('models-feed-update');

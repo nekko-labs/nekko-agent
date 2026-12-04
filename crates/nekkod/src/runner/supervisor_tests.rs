@@ -1962,6 +1962,37 @@ fn build_slot(h: &mut H) -> Arc<BuildSlot> {
     slot
 }
 
+#[test]
+fn the_build_counts_runner_vms_only_from_a_tick_begun_after_it_asked() {
+    let slot = BuildSlot::default();
+    slot.want(true);
+    assert!(slot.settled(), "no supervisor ticks, so none can be starting a VM");
+    slot.want(false);
+    let first = slot.begin_tick();
+    slot.end_tick(first);
+    let under_way = slot.begin_tick();
+    slot.want(true);
+    assert!(!slot.settled());
+    slot.end_tick(under_way);
+    assert!(!slot.settled(), "it began before the ask, so it may have started a VM after counting");
+    let next = slot.begin_tick();
+    slot.want(true);
+    slot.end_tick(next);
+    assert!(slot.settled(), "asking again between stages keeps the first ask");
+}
+
+#[tokio::test(start_paused = true)]
+async fn every_tick_settles_the_builds_count() {
+    let mut h = harness(vec![record("r1", Priority::RunnerFirst, 1)]);
+    let slot = build_slot(&mut h);
+    h.sup.start().await;
+    h.sup.tick().await;
+    slot.want(true);
+    assert!(!slot.settled());
+    h.sup.tick().await;
+    assert!(slot.settled());
+}
+
 #[tokio::test(start_paused = true)]
 async fn an_image_build_takes_an_idle_vms_place_at_once() {
     let mut h = harness(vec![record("r1", Priority::RunnerFirst, 2)]);
@@ -2048,4 +2079,102 @@ async fn the_build_reads_no_runner_vms_once_the_last_runner_is_gone() {
     h.tick_for(60).await;
     assert_eq!(h.vm.live(), 0, "{:?}", h.log.lock().unwrap());
     assert_eq!(slot.runner_vms(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn picker_presence_names_full_repos_and_counts_only_vms_that_could_take_a_job() {
+    let mut h = harness(vec![record("r1", Priority::RunnerFirst, 2)]);
+    h.sup.start().await;
+    h.tick_for(5).await;
+    let mut v = h.view();
+    v.repos = vec!["app".into(), "other/lib".into()];
+    let row = crate::runner::picker_row(&v);
+    assert_eq!(row["label"], "nekko-cloud-mac");
+    assert_eq!(row["repos"], json!(["acme/app", "other/lib"]));
+    assert_eq!(row["free"]["macos"], json!(v.available), "nothing is running yet");
+    // A running job holds its VM.
+    h.running().await;
+    let busy = h.view();
+    let row = crate::runner::picker_row(&busy);
+    assert_eq!(row["free"]["macos"], json!(busy.available - 1));
+    // A gate holding the runner, or the runner switched off, offers nothing.
+    let mut held = busy.clone();
+    held.reasons = vec![Reason::UserActive];
+    assert_eq!(crate::runner::picker_row(&held)["free"]["macos"], 0);
+    held.reasons.clear();
+    held.config.settings.enabled = false;
+    assert_eq!(crate::runner::picker_row(&held)["free"]["macos"], 0);
+}
+
+#[test]
+fn explicit_network_approval_requires_the_fresh_router_id_and_room() {
+    let id = "gw:02:11:22:33:44:55";
+    let other = "gw:02:aa:bb:cc:dd:ee";
+    let mut settings = RunnerSettings { trusted_networks: vec![other.into()], ..Default::default() };
+    assert!(super::super::approve_network(&mut settings, id, None).is_err());
+    assert!(super::super::approve_network(&mut settings, id, Some(other)).is_err());
+    assert_eq!(settings.trusted_networks, [other]);
+    super::super::approve_network(&mut settings, id, Some(id)).unwrap();
+    super::super::approve_network(&mut settings, id, Some(id)).unwrap();
+    assert_eq!(settings.trusted_networks, [other, id]);
+    assert!(settings.trusted_networks_only && settings.never_on_hotspot && !settings.allow_direct_with_vpn);
+    settings.trusted_networks = (0..32).map(|n| format!("gw:02:00:00:00:00:{n:02x}")).collect();
+    assert!(super::super::approve_network(&mut settings, id, Some(id)).is_err());
+    assert_eq!(settings.trusted_networks.len(), 32);
+}
+
+#[test]
+fn console_names_the_job_from_the_runners_first_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join(CONSOLE_LOG);
+    let name = |text: &str| {
+        std::fs::write(&log, text).unwrap();
+        console_job_name(&log)
+    };
+
+    // Before the guest wrote anything, and before the runner took a job.
+    assert_eq!(console_job_name(&log), None);
+    assert_eq!(
+        name("2026-11-06T06:11:02Z starting the GitHub Actions runner\n2026-11-06 06:11:05Z: Listening for Jobs\n"),
+        None
+    );
+
+    // A line still being written is not read.
+    assert_eq!(name("2026-11-06 06:11:07Z: Running job: protocol-and-b"), None);
+    assert_eq!(name("x\n2026-11-06 06:11:07Z: Running job: protocol-and-build\r\n"), Some("protocol-and-build".into()));
+
+    // The job's own output comes later and cannot rename it.
+    assert_eq!(name("2026-11-06 06:11:07Z: Running job: build\nstep: Running job: fake\n"), Some("build".into()));
+
+    // Control characters are dropped and the name is bounded.
+    let long = "j".repeat(CONSOLE_JOB_NAME_MAX + 50);
+    assert_eq!(name("t: Running job: a\u{1b}[31mb\n"), Some("a[31mb".into()));
+    assert_eq!(name(&format!("t: Running job: {long}\n")).map(|n| n.len()), Some(CONSOLE_JOB_NAME_MAX));
+    assert_eq!(name("t: Running job:   \n"), None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_job_the_provider_has_not_found_is_named_from_the_console() {
+    let mut h = harness(vec![record("r1", Priority::RunnerFirst, 1)]);
+    h.prov.0.lock().unwrap().job = Some(Ok(None));
+    h.running().await;
+    h.status(RunnerStatus::Busy);
+    let dir = h.dir.path().join("vms").join(&h.view().slots[0].vm);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(CONSOLE_LOG), "2026-11-06 06:11:07Z: Running job: build\n").unwrap();
+    h.tick_for(20).await;
+    let slot = h.view().slots[0].clone();
+    assert_eq!((slot.job, slot.job_name.as_deref(), slot.lookup_error), (None, Some("build"), None));
+
+    // A failed lookup says why.
+    let refused = "GitHub refused the jobs (403: API rate limit exceeded)";
+    h.prov.0.lock().unwrap().job = Some(Err(ProviderError::Other(refused.into())));
+    h.tick_for(20).await;
+    assert_eq!(h.view().slots[0].lookup_error.as_deref(), Some(refused));
+
+    // Once found, the provider's job replaces both.
+    h.prov.0.lock().unwrap().job = None;
+    h.tick_for(20).await;
+    let slot = h.view().slots[0].clone();
+    assert_eq!((slot.job, slot.job_name, slot.lookup_error), (Some(job_ref()), None, None));
 }

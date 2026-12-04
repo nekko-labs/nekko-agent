@@ -1,0 +1,146 @@
+// Captures the Models page's Engines block and checks what each kind of
+// computer is offered. Real Electron renderer, hidden and off-screen, isolated
+// from the user profile, engine and network.
+const { app, BrowserWindow, session, screen } = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
+const out = process.env.NEKKO_INTEGRATION_OUT;
+const baseline = process.env.NEKKO_TEST_LABEL === 'engines-before';
+app.setPath('userData', fs.mkdtempSync(path.join(out, 'profile-')));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+// Escapes a value for splicing into page script, as the other sandboxes do.
+const UNSAFE = new RegExp('[<>/' + String.fromCharCode(0x2028, 0x2029) + ']', 'g');
+const js = (v) => JSON.stringify(v).replace(UNSAFE, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+const ENGINES = "document.querySelector('[data-models-section=engines]')";
+const row = id => `document.querySelector('[data-engine=${id}]')`;
+app.whenReady().then(async () => {
+  const report = { captures: [], checks: [], errors: [], window: null };
+  session.defaultSession.webRequest.onBeforeRequest((req, done) => done({ cancel: !/^(file:|data:|blob:)/.test(req.url) }));
+  session.defaultSession.setPermissionRequestHandler((_c, _p, done) => done(false));
+  const x = Math.min(...screen.getAllDisplays().map(d => d.bounds.x));
+  const y = Math.min(...screen.getAllDisplays().map(d => d.bounds.y));
+  const win = new BrowserWindow({ width: 1280, height: 1100, useContentSize: true, show: false, paintWhenInitiallyHidden: true, focusable: false, skipTaskbar: true, x: x - 3000, y: y - 1600, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
+  win.webContents.on('console-message', e => { if (e.level === 'error') report.errors.push(e.message); });
+  const run = source => win.webContents.executeJavaScript(source);
+  const wait = async (source) => { for (let i = 0; i < 80; i++) { if (await run(source)) return; await sleep(100); } throw Error(`Timed out: ${source}`); };
+  const capture = async (name, width, height, theme, section = 'local') => {
+    win.setContentSize(width, height);
+    await run(`fixture.theme(${js(theme)})`);
+    await sleep(900);
+    await run(`(() => { const w = document.querySelector('.models-workspace'); const t = document.querySelector('[data-models-section=' + ${js(section)} + ']'); w.scrollTo({ top: w.scrollTop + t.getBoundingClientRect().top - w.getBoundingClientRect().top, behavior: 'instant' }); })()`);
+    await sleep(450);
+    // A hidden window can hand back the frame from before the scroll: ask for one, then take the next.
+    await win.capturePage(undefined, { stayHidden: true });
+    await sleep(150);
+    const file = path.join(out, `${name}.png`);
+    fs.writeFileSync(file, (await win.capturePage(undefined, { stayHidden: true })).toPNG());
+    report.captures.push(file);
+  };
+  const check = async (name, source) => { await wait(source); report.checks.push(name); };
+  const machine = async (name) => {
+    await run(`fixture.machine(${js(name)})`);
+    await wait("!!document.querySelector('[data-model-server]')");
+    await run(`${ENGINES}.open = true`); await wait(`!!${row('llama')}`);
+  };
+  // Light: the page is mounted again in the theme, since a hidden window leaves colour transitions half way.
+  const themed = async (theme) => { await run(`fixture.theme(${js(theme)}); fixture.remount()`); await wait(`!!${ENGINES} && !${ENGINES}.open`); await run(`${ENGINES}.open = true`); await wait(`!!${row('llama')}`); };
+  // The shots the PR shows before and after, under the same names.
+  const pair = async (name) => {
+    await sleep(600);
+    await capture(`${name}-open-dark`, 1280, 1100, 'dark');
+    await capture(`${name}-open-narrow-dark`, 390, 1100, 'dark', 'engines');
+    await themed('light');
+    await capture(`${name}-open-light`, 1280, 1100, 'light');
+    await capture(`${name}-open-narrow-light`, 390, 1100, 'light', 'engines');
+    await themed('dark');
+  };
+  try {
+    await win.loadFile(path.join(out, 'index.html'));
+    await wait("!!document.querySelector('[data-model-server]')");
+    // Main's engine list: the same machines, without the flyx row.
+    if (baseline) { await run('fixture.baseline(true); fixture.machine("mac")'); await wait("!!document.querySelector('[data-model-server]')"); }
+    await capture('mac-folded-dark', 1280, 1100, 'dark');
+    await capture('mac-folded-narrow-dark', 390, 1100, 'dark');
+    // Configure, where the MLX and image runtime cards used to be.
+    await run("document.querySelector('[data-model-server-configure]').click()");
+    await sleep(500);
+    await capture('mac-configure-dark', 1280, 1100, 'dark');
+    await run("document.querySelector('[data-model-server-configure]').click()");
+    if (!baseline) {
+      await check('Engines sits above System models and starts folded', `!${ENGINES}.open && ${ENGINES}.compareDocumentPosition(document.querySelector('[data-models-section=system]')) & Node.DOCUMENT_POSITION_FOLLOWING`);
+      await check('Folded, it names the engine in use', "document.querySelector('[data-engine-in-use]').textContent === 'llama.cpp in use'");
+      await check('Configure no longer lists runtimes', "!document.querySelector('[data-model-server-config]').innerText.includes('Runtimes')");
+      await run("[...document.querySelectorAll('.models-navigation button')].find(b => b.textContent === 'Engines').click()");
+      await check('The side menu opens Engines', `${ENGINES}.open`);
+      await wait(`!!${row('squid5090')}`);
+      await check('flyx says what it needs on a Mac, with no button', `${row('flyx')}.getAttribute('aria-disabled') === 'true' && ${row('flyx')}.innerText.includes('NVIDIA RTX 30 series or newer') && !${row('flyx')}.querySelector('button')`);
+      await check('Every engine is listed on a Mac, usable ones first', `[...document.querySelectorAll('[data-engine-group=chat] [data-engine]')].map(e => e.dataset.engine).join() === 'llama,mlx,airllm,omlx,basalt,flyx,squid5090'`);
+      await check('llama.cpp is in use and marked Fastest; MLX is marked Most stable', `${row('llama')}.dataset.engineState === 'in-use' && ${row('llama')}.innerText.includes('Fastest') && !${row('llama')}.innerText.includes('Most stable') && ${row('mlx')}.innerText.includes('Most stable') && !${row('mlx')}.innerText.includes('Fastest')`);
+      await check('An engine this Mac cannot run is disabled with the reason and no button', `${row('squid5090')}.getAttribute('aria-disabled') === 'true' && ${row('squid5090')}.innerText.includes('NVIDIA RTX 5090 only') && !${row('squid5090')}.querySelector('button') && ${row('basalt')}.innerText.includes('NVIDIA RTX 50 series only')`);
+      await check('Image models have their own group', "document.querySelector('[data-engine-group=image] [data-engine=diffusion]').innerText.includes('stable-diffusion.cpp')");
+      await pair('mac');
+      // Choosing another installed engine.
+      const find = "[...document.querySelectorAll('[data-models-section=library] button')].find(b => b.textContent.trim() === 'Find new models')";
+      const format = "document.querySelector('select[aria-label=\"Catalog format\"]')";
+      await run(`${find}.click()`);
+      await check('Find new models starts on GGUF while llama.cpp is in use', `${format} && ${format}.value === 'gguf'`);
+      await run(`[...${row('mlx')}.querySelectorAll('button')].find(b => b.textContent === 'Use').click()`);
+      await check('Use puts MLX in use and saves the choice', `${row('mlx')}.dataset.engineState === 'in-use' && ${row('llama')}.dataset.engineState === 'installed' && JSON.stringify(fixture.saves()) === '[{"chatEngine":"mlx"}]'`);
+      await check('Find new models follows: MLX checkpoints first', `${format} && ${format}.value === 'mlx'`);
+      await capture('mac-mlx-in-use-dark', 1280, 1100, 'dark');
+      await machine('mac-no-mlx');
+      await check('An engine not yet installed shows a download mark beside its size', `${row('mlx')}.querySelector('[data-engine-install]').getAttribute('aria-label') === 'Install MLX' && !!${row('mlx')}.querySelector('[data-engine-install] svg') && ${row('mlx')}.querySelector('[data-engine-meta]').textContent.includes('420')`);
+      await capture('mac-install-dark', 1280, 1100, 'dark');
+      await machine('linux5090');
+      await check('Linux with an RTX 5090 offers flyx as Fastest with an Install showing its size, llama.cpp stays in use as Most stable', `${row('flyx')}.innerText.includes('Fastest') && !!${row('flyx')}.querySelector('[data-engine-install]') && ${row('llama')}.dataset.engineState === 'in-use' && ${row('llama')}.innerText.includes('Most stable') && ${row('mlx')}.innerText.includes('macOS only')`);
+      await capture('linux5090-open-dark', 1280, 1100, 'dark');
+      await machine('windows5090');
+      await check('Windows with an RTX 5090 says squid5090 is Linux only', `${row('squid5090')}.innerText.includes('Linux only')`);
+      await check('flyx is offered with its real size from the install preview, as the one primary button', `${row('flyx')}.querySelector('[data-engine-meta]').textContent === '57 MB' && ${ENGINES}.querySelectorAll('.btn-primary').length === 1 && ${row('flyx')}.querySelector('.btn-primary').matches('[data-engine-install]') && !${row('flyx')}.querySelector('[data-engine-meta]').textContent.includes('230')`);
+      await check('Nothing offers Use or Uninstall for an engine that is not installed', `![...${row('flyx')}.querySelectorAll('button')].some(b => ['Use', 'Uninstall'].includes(b.textContent))`);
+      await pair('windows5090');
+      // Selecting a missing engine asks first: disk space and what comes with it, from the install preview.
+      await run(`${row('airllm')}.querySelector('[data-engine-select]').click()`);
+      await check('Selecting AirLLM opens the confirmation with its disk space and dependencies', `!!document.querySelector('[data-engine-install-dialog]') && document.querySelector('[data-engine-install-dialog]').innerText.includes('Install AirLLM?') && /About 2\\.\\d GB of disk space/.test(document.querySelector('[data-engine-install-dialog]').innerText) && document.querySelector('[data-engine-install-dialog]').innerText.includes('Python, PyTorch and airllm 4.0.1') && document.querySelector('[data-engine-install-dialog]').innerText.includes('uv-x86_64-pc-windows-msvc.zip') && document.querySelector('[data-engine-install-dialog]').innerText.includes('dependencies')`);
+      await check('The dialog has the one primary button, Install, and it has focus', `document.querySelector('[data-engine-install-dialog]').querySelectorAll('.btn-primary').length === 1 && document.activeElement === document.querySelector('[data-engine-install-dialog]').querySelector('[data-install-confirm]')`);
+      await capture('windows5090-airllm-confirm-dark', 1280, 1100, 'dark');
+      await capture('windows5090-airllm-confirm-narrow-dark', 390, 900, 'dark', 'engines');
+      await run(`[...document.querySelector('[data-engine-install-dialog]').querySelectorAll('button')].find(b => b.textContent === 'Cancel').click()`);
+      await check('Cancel closes it and downloads nothing', `!document.querySelector('[data-engine-install-dialog]') && fixture.installs().length === 0`);
+      await themed('light');
+      await run(`${row('airllm')}.querySelector('[data-engine-install]').click()`);
+      await wait(`!!document.querySelector('[data-engine-install-dialog]')`);
+      await capture('windows5090-airllm-confirm-light', 1280, 1100, 'light');
+      await run(`[...document.querySelector('[data-engine-install-dialog]').querySelectorAll('button')].find(b => b.textContent === 'Cancel').click()`);
+      await themed('dark');
+      await run(`${row('flyx')}.querySelector('[data-engine-install]').click()`);
+      await check('flyx asks too: one download, about 57 MB', `!!document.querySelector('[data-engine-install-dialog]') && document.querySelector('[data-engine-install-dialog]').innerText.includes('Install flyx?') && document.querySelector('[data-engine-install-dialog]').innerText.includes('57 MB') && document.querySelector('[data-engine-install-dialog]').innerText.includes('flyx-0.2.3-windows-x86_64-cuda13.exe') && document.querySelector('[data-engine-install-dialog]').innerText.includes('One download')`);
+      await capture('windows5090-flyx-confirm-dark', 1280, 1100, 'dark');
+      await run(`document.querySelector('[data-engine-install-dialog]').querySelector('[data-install-confirm]').click()`);
+      await check('Install starts the same install as before, for flyx only', `!document.querySelector('[data-engine-install-dialog]') && JSON.stringify(fixture.installs()) === '[[null,"flyx"]]'`);
+      await machine('windows5090-flyx');
+      await check('Once installed, flyx is in use with its version, and llama.cpp offers Use', `${row('flyx')}.dataset.engineState === 'in-use' && ${row('flyx')}.innerText.includes('flyx 0.2.3') && [...${row('llama')}.querySelectorAll('button')].some(b => b.textContent === 'Use')`);
+      await check('An installed flyx can be uninstalled', `[...${row('flyx')}.querySelectorAll('button')].some(b => b.textContent === 'Uninstall')`);
+      await capture('windows5090-flyx-open-dark', 1280, 1100, 'dark');
+      await machine('windows3080');
+      await check('An RTX 30 series card on an old driver says why flyx is off', `${row('flyx')}.getAttribute('aria-disabled') === 'true' && ${row('flyx')}.innerText.includes('Requires NVIDIA driver 580 or newer') && !${row('flyx')}.querySelector('button')`);
+      await capture('windows3080-open-dark', 1280, 1100, 'dark');
+      await machine('pc');
+      await check('A PC without an RTX 50 series card says so', `${row('basalt')}.innerText.includes('NVIDIA RTX 50 series only') && ${row('squid5090')}.innerText.includes('NVIDIA RTX 5090 only')`);
+      await capture('pc-open-dark', 1280, 1100, 'dark');
+    }
+    if (baseline) {
+      // The Engines block on main, for the same machines as the pairs.
+      await machine('mac');
+      await pair('mac');
+      await machine('windows5090');
+      await pair('windows5090');
+    }
+    report.window = { bounds: win.getBounds(), visible: win.isVisible(), focused: win.isFocused() };
+  } catch (error) {
+    report.errors.push(error.stack || String(error));
+  }
+  fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));
+  console.log(JSON.stringify(report, null, 2));
+  app.exit(report.errors.length ? 1 : 0);
+});

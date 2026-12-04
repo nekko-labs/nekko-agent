@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { modelModality, unsupportedLoadReason } from './engine.js';
+import { ENGINES, cannotLoadReason, engineForFormat, modelModality, needsNewerEngine, unsupportedLoadReason, type ModelFormat } from './engine.js';
 
 /**
  * What a GGUF is for, before anyone tries to serve it.
@@ -27,6 +27,9 @@ describe('modelModality', () => {
   it('reads speculative-decoding heads as drafts', () => {
     expect(modelModality({ architecture: 'dflash-draft' })).toBe('draft');
     expect(modelModality({ architecture: 'eagle' })).toBe('draft');
+    expect(modelModality({ architecture: 'dflash' })).toBe('draft');
+    // Google's Gemma 4 drafter, not a Gemma 4 vision model.
+    expect(modelModality({ architecture: 'gemma4-assistant' })).toBe('draft');
   });
 
   it('reads encoders as embedding models', () => {
@@ -80,5 +83,45 @@ describe('unsupportedLoadReason', () => {
       /image-generation/,
     );
     expect(unsupportedLoadReason({ name: 'Qwen3' })).toBeUndefined();
+  });
+
+  it('sends a safetensors folder to AirLLM, with its own reason when it cannot run here', () => {
+    expect(unsupportedLoadReason({ format: 'safetensors', name: 'Llama 3', airllmRunnable: true })).toBeUndefined();
+    expect(unsupportedLoadReason({ format: 'safetensors', name: 'Qwen3', airllmRunnable: false, airllmNote: 'AirLLM on a Mac runs Llama and Mistral-style models only.' }))
+      .toBe('AirLLM on a Mac runs Llama and Mistral-style models only.');
+    expect(unsupportedLoadReason({ format: 'safetensors', name: 'Llama 3' }))
+      .toBe('Llama 3 needs AirLLM, which runs on an NVIDIA GPU (Windows or Linux) or an Apple Silicon Mac.');
+  });
+});
+
+describe('engineForFormat', () => {
+  it('follows the file, and every engine has its docs anchor', () => {
+    expect([undefined, 'gguf', 'mlx', 'safetensors'].map((f) => engineForFormat(f as ModelFormat | undefined))).toEqual(['llamacpp', 'llamacpp', 'mlx', 'airllm']);
+    expect(ENGINES.map((e) => e.docsUrl.split('#')[1])).toEqual(['llamacpp', 'mlx-lm', 'airllm']);
+  });
+});
+
+describe('needsNewerEngine', () => {
+  it('is true only for a block an engine update fixes', () => {
+    expect(needsNewerEngine({ loadCheck: { level: 'blocked', cause: 'engineAge', reason: 'x' } })).toBe(true);
+    expect(needsNewerEngine({ loadCheck: { level: 'blocked', cause: 'weightFormat', reason: 'x' } })).toBe(false);
+    expect(needsNewerEngine({ loadCheck: { level: 'warning', cause: 'engineAge', reason: 'x' } })).toBe(false);
+    expect(needsNewerEngine({ loadCheck: { level: 'blocked', reason: 'x' } })).toBe(false);
+    expect(needsNewerEngine({})).toBe(false);
+  });
+});
+
+describe('cannotLoadReason', () => {
+  const blocked = { level: 'blocked', reason: 'Needs a newer engine.' } as const;
+  const warning = { level: 'warning', reason: 'It may not load.' } as const;
+
+  it('adds what the engine in use refuses to what no engine can run', () => {
+    expect(cannotLoadReason({ name: 'Qwen3', loadCheck: blocked })).toBe('Needs a newer engine.');
+    expect(cannotLoadReason({ modality: 'draft', name: 'EAGLE', loadCheck: blocked })).toMatch(/draft/i);
+  });
+
+  it('lets a warning through, since the engine gets to try', () => {
+    expect(cannotLoadReason({ name: 'Qwen3', loadCheck: warning })).toBeUndefined();
+    expect(cannotLoadReason({ name: 'Qwen3' })).toBeUndefined();
   });
 });

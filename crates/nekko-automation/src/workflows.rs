@@ -166,6 +166,19 @@ fn nullish(a: Option<&Value>) -> Option<&Value> {
     a.filter(|v| !v.is_null())
 }
 
+/// Whether a step runs: every condition in its `when` holds. A condition is
+/// `{ value, in }`: `value` is a template (`{{trigger.command}}`), rendered
+/// and trimmed, and must equal one of `in`. No `when` (or an empty one) always holds.
+pub fn step_applies(step: &Value, tctx: &Value) -> bool {
+    let Some(conds) = step.get("when").and_then(Value::as_array) else { return true };
+    conds.iter().all(|c| {
+        let tpl = c.get("value").and_then(Value::as_str).unwrap_or("");
+        let value = crate::templates::render_template(tpl, tctx);
+        let value = value.trim();
+        c.get("in").and_then(Value::as_array).is_some_and(|list| list.iter().any(|v| v.as_str() == Some(value)))
+    })
+}
+
 /// `s.slice(-n)` in UTF-16 units, cut at a character boundary.
 fn tail16(s: &str, n: usize) -> &str {
     let mut units = 0;
@@ -863,6 +876,17 @@ impl Workflows {
                         "\"{step_name}\" was reached {MAX_STEP_LOOPS} times without the run converging, so it was stopped."
                     )),
                 );
+            }
+            // A step whose `when` does not hold is skipped and the run goes on in order.
+            if !step_applies(step, &crate::templates::template_context(event, &outputs, Some(run_info))) {
+                let entry = json!({ "stepId": step.get("id"), "status": "skipped", "attempt": 1, "startedAt": num(self.now()), "endedAt": num(self.now()) });
+                self.persist_run(run_id, |r| {
+                    if let Some(Value::Array(s)) = r.get_mut("steps") {
+                        s.push(entry.clone());
+                    }
+                });
+                cursor += 1;
+                continue;
             }
             let retries = match step.get("retries") {
                 Some(v) if !v.is_null() => nekko_js::to_number(Some(v)),
@@ -1646,4 +1670,28 @@ async fn futures_join<F: Future<Output = Option<Value>>>(fs: impl Iterator<Item 
         out.push(d.flatten());
     }
     out
+}
+
+#[cfg(test)]
+mod when_tests {
+    use super::step_applies;
+    use serde_json::json;
+
+    fn ctx(command: &str, is_pr: bool) -> serde_json::Value {
+        let event = json!({ "kind": "connector", "event": "github_mention", "repo": "o/r", "payload": { "command": command, "is_pr": is_pr } });
+        crate::templates::template_context(Some(&event), &[], None)
+    }
+
+    #[test]
+    fn a_step_runs_only_when_every_condition_holds() {
+        let review = json!({ "when": [{ "value": "{{trigger.command}}", "in": ["review", "approve"] }, { "value": "{{trigger.is_pr}}", "in": ["true"] }] });
+        assert!(step_applies(&review, &ctx("review", true)));
+        assert!(step_applies(&review, &ctx("approve", true)));
+        assert!(!step_applies(&review, &ctx("review", false)));
+        assert!(!step_applies(&review, &ctx("ask", true)));
+        assert!(step_applies(&json!({}), &ctx("ask", true)));
+        assert!(step_applies(&json!({ "when": [] }), &ctx("ask", true)));
+        // A condition with no list never holds.
+        assert!(!step_applies(&json!({ "when": [{ "value": "{{trigger.command}}" }] }), &ctx("ask", true)));
+    }
 }

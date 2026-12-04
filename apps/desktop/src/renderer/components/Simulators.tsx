@@ -132,7 +132,13 @@ export function simulatorRowDetail(d: BootedSimulator, now: number): string {
  * Its header folds it to one line (count and CPU), remembered. Nothing at
  * all while none is booted.
  */
-export function SimulatorRows({ state, dense = true, collapsed: collapsedProp }: { state?: SimulatorsState | null; dense?: boolean; collapsed?: boolean }) {
+export function SimulatorRows({ state, dense = true, collapsed: collapsedProp, renderGroup }: {
+  state?: SimulatorsState | null;
+  dense?: boolean;
+  collapsed?: boolean;
+  /** Draw the group under someone else's folding line (the Running monitor's), given its count and CPU and the rows. */
+  renderGroup?: (summary: { count: number; cpu: number }, body: React.ReactNode) => React.ReactNode;
+}) {
   const live = useSimulators();
   const s = state === undefined ? live : state;
   const { busy, undo, shutdown, restore } = useShutdown();
@@ -142,14 +148,7 @@ export function SimulatorRows({ state, dense = true, collapsed: collapsedProp }:
   const devices = s?.devices ?? [];
   if (!devices.length && !undo) return null;
   const now = s?.sampledAt ?? Date.now();
-  return (
-    <section className="simulator-rows" data-simulator-rows data-collapsed={collapsed || undefined} aria-label="Simulators">
-      <button type="button" className="simulator-group-head flex w-full min-w-0 items-baseline gap-1 text-left" aria-expanded={!collapsed} onClick={toggle} title={collapsed ? 'Show simulators' : 'Hide simulators'}>
-        <ChevronIcon className="simulator-chevron h-3 w-3 shrink-0 self-center text-ink-faint" />
-        <span className="quiet-group-label min-w-0 flex-1">Simulators</span>
-        {devices.length > 0 && <span className="shrink-0 text-2xs tabular-nums text-ink-faint">{devices.length} running · {cpuText(simulatorsCpu(s))}</span>}
-      </button>
-      {!collapsed && <div className="simulator-group-body">
+  const rows = devices.length > 0 && <>
       <ul className="mt-1">
         {devices.map((d) => {
           const idle = simulatorIdleLabel(d, now);
@@ -174,14 +173,24 @@ export function SimulatorRows({ state, dense = true, collapsed: collapsedProp }:
           );
         })}
       </ul>
-      {devices.length > 0 && <SimulatorAutoShutdown />}
-      </div>}
-      {undo && (
-        <p className="mt-1 flex items-center gap-2 text-2xs text-ink-faint" role="status">
-          <span className="min-w-0 flex-1 truncate">Shut down {undo.name}</span>
-          <button type="button" className="text-accent hover:underline" onClick={() => void restore()}>Undo</button>
-        </p>
-      )}
+      <SimulatorAutoShutdown />
+  </>;
+  const undoLine = undo && (
+    <p className="mt-1 flex items-center gap-2 text-2xs text-ink-faint" role="status">
+      <span className="min-w-0 flex-1 truncate">Shut down {undo.name}</span>
+      <button type="button" className="text-accent hover:underline" onClick={() => void restore()}>Undo</button>
+    </p>
+  );
+  if (renderGroup) return <div data-simulator-rows>{renderGroup({ count: devices.length, cpu: simulatorsCpu(s) }, <div className="simulator-rows">{rows}{undoLine}</div>)}</div>;
+  return (
+    <section className="simulator-rows" data-simulator-rows data-collapsed={collapsed || undefined} aria-label="Simulators">
+      <button type="button" className="simulator-group-head flex w-full min-w-0 items-baseline gap-1 text-left" aria-expanded={!collapsed} onClick={toggle} title={collapsed ? 'Show simulators' : 'Hide simulators'}>
+        <ChevronIcon className="simulator-chevron h-3 w-3 shrink-0 self-center text-ink-faint" />
+        <span className="quiet-group-label min-w-0 flex-1">Simulators</span>
+        {devices.length > 0 && <span className="shrink-0 text-2xs tabular-nums text-ink-faint">{devices.length} running · {cpuText(simulatorsCpu(s))}</span>}
+      </button>
+      {!collapsed && <div className="simulator-group-body">{rows}</div>}
+      {undoLine}
     </section>
   );
 }

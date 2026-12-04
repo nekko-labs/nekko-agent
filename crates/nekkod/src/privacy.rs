@@ -19,14 +19,14 @@ pub const CHANNELS: &[&str] = &["privacy:preview"];
 pub enum Reach {
     /// A model on this computer: nothing to hide from.
     Local,
-    /// Claude Agent: Claude Code makes the calls, out of the shield's reach.
+    /// An external agent (Claude Agent, an agent app) makes the calls, out of the shield's reach.
     External,
     /// A model off this computer.
     Cloud,
 }
 
 pub fn reach(provider: &Value) -> Reach {
-    if provider.get("kind").and_then(Value::as_str) == Some("claude-code") {
+    if provider.get("kind").and_then(Value::as_str).is_some_and(nekko_agent::is_external_agent_kind) {
         Reach::External
     } else if crate::admission::offline_provider_allowed(provider) {
         Reach::Local

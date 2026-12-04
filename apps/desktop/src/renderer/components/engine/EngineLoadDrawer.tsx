@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { GpuFit, LoadParams, LocalModel, PlacementPlan, Recommendation, SplitPreset } from '@nekko-agent/shared';
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
+import type { AirllmCompression, EngineBackend, EngineMemory, GpuFit, LoadParams, LocalModel, PlacementPlan, Recommendation, SplitPreset } from '@nekko-agent/shared';
+import { engineDraftsByDefault, engineKvDefault } from '@nekko-agent/shared';
 import { Toggle } from '../primitives/index.js';
 import { formatBytes, formatTokens } from '../runtimes/verdict.js';
 import { useStore } from '../../store.js';
 import { Shown } from '../ModeViews.js';
-import { PixelSkeleton } from '../PixelSkeleton.js';
+import { LoadMemoryMeter, useLoadPlacement } from './LoadMemoryMeter.js';
+import { ModelAllocationBar } from './ModelAllocationBar.js';
+import { EnginePicker } from './EnginePicker.js';
+import { dflash2DraftName, draftModelCandidates, isStockDflash2Target } from './draftModels.js';
 import {
   KEEP_LABELS,
   PRECISIONS,
@@ -12,7 +16,6 @@ import {
   contextPerSession,
   contextStops,
   differsFromLoaded,
-  differsFromSaved,
   expertCacheMiB,
   fromPreset,
   fromRecommendation,
@@ -21,7 +24,6 @@ import {
   keepOf,
   keepParams,
   matchesRecommendation,
-  pagesOf,
   precisionOf,
   runOnOf,
   sessionsOf,
@@ -35,17 +37,16 @@ import {
  * that fits, then where it runs and how much it remembers, with everything else
  * folded under More controls and Expert.
  *
- * There is one state, the `LoadParams` the engine launches with. The meter is
- * the placement planner's answer for exactly those parameters
+ * There is one state, the `LoadParams` the engine launches with. For GGUF, the meter is
+ * the placement planner's answer for those parameters
  * (`crates/nekko-engine/src/placement.rs`), and the launch passes the
  * placement explicitly with `--fit off`, so what loads is what the meter showed.
  * It deliberately predicts memory, never tokens per second: we can measure the
  * one and would be inventing the other.
  */
 
-const PLAN_DEBOUNCE_MS = 150;
-/** The meter's "other apps" figures move; re-read them while the drawer is open. */
-const LIVE_REFRESH_MS = 5000;
+// Library presets share an index file; finish earlier writes before later edits.
+let presetWrites = Promise.resolve();
 
 export function EngineLoadDrawer({
   providerId,
@@ -57,6 +58,9 @@ export function EngineLoadDrawer({
   onDone,
   onClose,
   initialSurface = 'simple',
+  attached = false,
+  memory,
+  airllmBackend,
 }: {
   providerId: string;
   model: LocalModel & { loaded: boolean; gpuFit?: GpuFit };
@@ -71,85 +75,84 @@ export function EngineLoadDrawer({
   onClose: () => void;
   /** A jump from "where does it run" opens with More controls unfolded. */
   initialSurface?: 'simple' | 'advanced';
+  /** The installed card already supplies the name and outer surface. */
+  attached?: boolean;
+  memory?: EngineMemory;
+  /** The AirLLM build's backend: compression needs NVIDIA (`cuda`), so a Mac (`metal`) gets no Compression row. */
+  airllmBackend?: EngineBackend;
 }) {
   const pushToast = useStore((s) => s.pushToast);
   const saved = useMemo(() => fromPreset(model.preset), [model.preset]);
   const [params, setParams] = useState<LoadParams>(saved.params);
   const [split, setSplit] = useState<SplitPreset>(saved.split);
-  const [plan, setPlan] = useState<PlacementPlan | null>(null);
+  const { plan, hardware, pending, previous } = useLoadPlacement(providerId, model, params);
   const [rec, setRec] = useState<Recommendation | null>(null);
   const [applied, setApplied] = useState(false);
   const [more, setMore] = useState(initialSurface === 'advanced');
   const [expert, setExpert] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [tick, setTick] = useState(0);
-  const latest = useRef(0);
   const layers = model.layers;
   const moe = isMoe(model);
   const mlx = model.format === 'mlx';
-  const stops = useMemo(() => contextStops(model.maxContext), [model.maxContext]);
+  // AirLLM streams layers from disk: none of llama.cpp's placement or memory controls apply.
+  const air = model.format === 'safetensors';
+  const contextId = useId();
+  const recommendedContext = rec?.request.contextTokens;
+  const stops = useMemo(() => contextStops(model.maxContext, recommendedContext), [model.maxContext, recommendedContext]);
 
-  const patch = (p: Partial<LoadParams>) => setParams((prev) => ({ ...prev, ...p }));
-  /** A hand edit to placement is a custom split. */
-  const patchCustom = (p: Partial<LoadParams>) => {
-    setSplit('custom');
-    patch(p);
+  const edits = useRef(0);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const configure = (next: LoadParams, nextSplit = split) => {
+    const revision = ++edits.current;
+    setParams(next);
+    setSplit(nextSplit);
+    setSaveFailed(false);
+    presetWrites = presetWrites.then(() => window.nekko.engineSaveModelPreset(model.id, { ...next, splitPreset: nextSplit })).then(() => {
+      if (edits.current === revision) onDone();
+    }).catch(() => {
+      if (edits.current === revision) {
+        setSaveFailed(true);
+        pushToast('error', `Couldn’t save settings for ${model.name}.`);
+      }
+    });
   };
-
-  const applyRecommendation = useCallback(
-    (r: Recommendation) => {
-      setParams((prev) => fromRecommendation(r.request, model, prev));
-      setSplit(r.request.runOn === 'hybrid' ? 'fill' : 'custom');
-      setApplied(true);
-    },
-    [model],
-  );
+  const patch = (p: Partial<LoadParams>, nextSplit = split) => configure({ ...params, ...p }, nextSplit);
+  const patchCustom = (p: Partial<LoadParams>) => patch(p, 'custom');
+  const applyRecommendation = (r: Recommendation, persist = true) => {
+    const next = fromRecommendation(r.request, model, params);
+    const nextSplit = r.request.runOn === 'hybrid' ? 'fill' : 'custom';
+    if (persist) configure(next, nextSplit);
+    else { setParams(next); setSplit(nextSplit); }
+    setApplied(true);
+  };
 
   // The recommendation, once per open. With no saved settings it is applied
   // straight away, so a model opened for the first time shows a setup that fits.
   useEffect(() => {
+    if (mlx || air) return; // The placement planner doesn't model the MLX or AirLLM runtimes.
     let live = true;
     window.nekko
       .runtimeRecommend(providerId, model.id, { goal: 'speed' })
       .then((r) => {
-        if (!live || !r) return;
+        if (!live || !r || r.plan.verdict === 'unknown' || r.plan.verdict === 'wont-load') return;
         setRec(r);
-        if (!model.preset) applyRecommendation(r);
+        if (!model.preset && !edits.current) applyRecommendation(r, false);
       })
       .catch(() => {});
     return () => {
       live = false;
     };
     // Re-solving on every params change would chase the user's own edits.
-  }, [providerId, model.id]);
-
-  useEffect(() => {
-    const t = setInterval(() => setTick((n) => n + 1), LIVE_REFRESH_MS);
-    return () => clearInterval(t);
-  }, []);
-
-  // The meter: where these exact parameters put every byte.
-  useEffect(() => {
-    const seq = ++latest.current;
-    const t = setTimeout(async () => {
-      const next = await window.nekko.runtimePlace(providerId, model.id, toPlacementRequest(params, model)).catch(() => null);
-      if (seq === latest.current) setPlan(next);
-    }, PLAN_DEBOUNCE_MS);
-    return () => clearTimeout(t);
-  }, [providerId, model, params, tick]);
+  }, [providerId, model.id, mlx, air]);
 
   const runOn = runOnOf(params, layers);
-  const unified = plan?.unified ?? false;
-  const noGpu = model.gpuFit === 'cpu' || (plan !== null && plan.deviceName === null);
+  const unified = hardware?.unified ?? false;
+  const noGpu = model.gpuFit === 'cpu' || (hardware !== null && hardware.deviceName === null);
   const matches = matchesRecommendation(params, rec?.request, layers);
-  // A load from chat or at engine start uses the saved settings, not these.
-  const unsaved = differsFromSaved(params, saved.params);
-  // Save as default does not touch the running copy; only a reload does.
-  const stale = !unsaved && model.loaded && !!loadedParams && differsFromLoaded(params, loadedParams);
+  const stale = model.loaded && !!loadedParams && differsFromLoaded(params, loadedParams);
 
   const setRunOn = (r: RunOn) => {
-    setSplit('custom');
-    patch(
+    patchCustom(
       r === 'gpu'
         ? { gpuLayers: layers ?? 999, cpuMoeLayers: undefined, cpuFfnLayers: undefined, kvOnGpu: undefined, moeCacheMiB: undefined }
         : r === 'cpu'
@@ -160,20 +163,21 @@ export function EngineLoadDrawer({
 
   const pickPreset = async (p: SplitPreset) => {
     const full = { gpuLayers: layers ?? 999, cpuMoeLayers: undefined, cpuFfnLayers: undefined, kvOnGpu: undefined, moeCacheMiB: undefined };
-    setSplit(p);
-    if (p === 'custom') return patch({ cpuMoeLayers: undefined, cpuFfnLayers: undefined, moeCacheMiB: undefined, kvOnGpu: undefined });
-    if (p === 'context-ram') return patch({ ...full, kvOnGpu: false });
+    const revision = edits.current;
+    if (p === 'custom') return patch({ cpuMoeLayers: undefined, cpuFfnLayers: undefined, moeCacheMiB: undefined, kvOnGpu: undefined }, p);
+    if (p === 'context-ram') return patch({ ...full, kvOnGpu: false }, p);
     if (p === 'experts') {
       const next = { ...params, ...full, cpuMoeLayers: layers, lazyTables: hasTables(model) ? true : params.lazyTables };
       const placed = await window.nekko.runtimePlace(providerId, model.id, toPlacementRequest(next, model)).catch(() => null);
-      return setParams({ ...next, moeCacheMiB: placed ? expertCacheMiB(placed, model) : undefined });
+      if (edits.current === revision) configure({ ...next, moeCacheMiB: placed ? expertCacheMiB(placed, model) : undefined }, p);
+      return;
     }
     const goal = p === 'coding' ? 'context' : 'fill';
     const r = await window.nekko
       .runtimeRecommend(providerId, model.id, { goal, request: { ...toPlacementRequest({ ...params, ...full }, model), runOn: 'hybrid' } })
       .catch(() => null);
-    if (!r) return pushToast('error', "Couldn't work out a split that fits.");
-    setParams((prev) => ({ ...fromRecommendation(r.request, model, prev), ...(p === 'coding' ? { speculative: undefined } : {}) }));
+    if (!r || r.plan.verdict === 'unknown' || r.plan.verdict === 'wont-load') return pushToast('error', "Couldn't work out a split that fits.");
+    if (edits.current === revision) configure({ ...fromRecommendation(r.request, model, params), ...(p === 'coding' ? { speculative: undefined } : {}) }, p);
   };
 
   const load = async () => {
@@ -193,56 +197,112 @@ export function EngineLoadDrawer({
     }
   };
 
-  const saveDefault = async () => {
-    await window.nekko.engineSaveModelPreset(model.id, { ...params, splitPreset: split });
-    pushToast('success', `Saved as the default settings for ${model.name}.`);
-    onDone();
-  };
-
   const perSession = contextPerSession(params);
   const sessions = sessionsOf(params);
   const ctxIndex = Math.max(0, stops.indexOf(nearest(stops, perSession)));
+  const recommendedIndex = recommendedContext === undefined ? -1 : stops.indexOf(recommendedContext);
+  const showRecommendationTick = recommendedIndex >= 0 && recommendedIndex !== ctxIndex;
+  const stopPosition = (index: number) => `${100 * index / Math.max(1, stops.length - 1)}%`;
   const setContext = (perSessionTokens: number) => {
-    if (split === 'coding') setSplit('custom');
-    patch({ contextTokens: perSessionTokens * sessions });
+    patch({ contextTokens: perSessionTokens * sessions }, split === 'coding' ? 'custom' : split);
   };
   const setSessions = (n: number) => patch({ contextTokens: perSession * n, parallelSlots: n > 1 ? n : undefined });
   const keep = keepOf(params);
 
   return (
-    <div className="mt-2 rounded-xl border p-4" style={{ borderColor: 'var(--line)' }} data-engine-load-drawer>
-      <div className="flex flex-wrap items-start gap-2">
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium">{model.name}</p>
-          <p className="text-xs text-ink-faint">
-            {[
-              model.parameterSize,
-              model.quantization,
-              moe && model.weightLayout?.experts && `${model.weightLayout.experts} experts`,
-              model.maxContext && `${formatTokens(model.maxContext)} max`,
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-          </p>
-        </div>
-        {plan && <VerdictChip plan={plan} />}
+    <div className={attached ? undefined : 'mt-2 rounded-xl border border-line p-4'} data-engine-load-drawer>
+      <div className="flex flex-wrap items-start justify-end gap-2">
+        {!attached && (
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-medium">{model.name}</p>
+            <p className="text-xs text-ink-faint">
+              {[
+                model.parameterSize,
+                model.quantization,
+                moe && model.weightLayout?.experts && `${model.weightLayout.experts} experts`,
+                model.maxContext && `${formatTokens(model.maxContext)} max`,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+          </div>
+        )}
+        {plan && plan.verdict !== 'unknown' && <VerdictChip plan={plan} />}
       </div>
 
-      <MemoryMeter plan={plan} />
+      <EnginePicker format={model.format}>
+        {air && <p className="mt-1 text-xs text-ink-faint" data-airllm-note>
+          Reads the whole model from disk for every token, so replies take seconds to minutes per token. The first load
+          splits the model into layers once; it needs about the model’s size in free disk.
+        </p>}
+      </EnginePicker>
 
-      <div className="mt-3">
+      {air && airllmBackend === 'cuda' && (
+        <Section
+          title="Compression"
+          hint="Smaller layers read from disk faster and need less free disk, at some cost in quality. Each choice is split once."
+          control={
+            <SegTabs<AirllmCompression>
+              label="Compression"
+              options={[{ id: 'none', label: 'None' }, { id: '8bit', label: '8-bit' }, { id: '4bit', label: '4-bit' }]}
+              value={params.airllmCompression ?? 'none'}
+              onChange={(c) => patch({ airllmCompression: c === 'none' ? undefined : c })}
+              data="compression"
+            />
+          }
+        />
+      )}
+
+      {air ? null : attached ? <ModelAllocationBar model={model} plan={plan} params={params} pending={pending} previous={previous} memory={memory} />
+        : <LoadMemoryMeter model={model} plan={plan} params={params} pending={pending} previous={previous} />}
+
+      <div className="mt-3" data-context-control>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+          <label htmlFor={contextId} className="text-xs font-medium">
+            Context {matches.context && <RecommendedTag />}
+          </label>
+          <div className="flex flex-wrap items-center gap-x-2">
+            <span className="font-mono text-2xs" data-context-label>
+              {formatTokens(perSession)} per session{sessions > 1 ? ` · ${formatTokens(perSession * sessions)} total` : ''}
+            </span>
+            {recommendedContext !== undefined && <button type="button" data-context-reset className="btn btn-ghost px-2 py-0.5 text-2xs"
+              aria-label="Reset context to recommended" title="Reset context only; other settings stay as set"
+              disabled={perSession === recommendedContext} onClick={() => setContext(recommendedContext)}>Reset</button>}
+          </div>
+        </div>
+        <div className="model-context-range" style={{ '--context-stop': stopPosition(ctxIndex),
+          '--context-recommended': showRecommendationTick ? stopPosition(recommendedIndex) : undefined } as CSSProperties}>
+          <div className="model-context-range__track" aria-hidden="true"><i /><i /><i />
+            {showRecommendationTick && <span className="model-context-range__marker" />}
+          </div>
+          <input id={contextId} type="range" min={0} max={stops.length - 1} step={1} value={ctxIndex}
+            disabled={stops.length === 1} aria-valuetext={`${formatTokens(perSession)} tokens per session`}
+            aria-describedby={recommendedIndex >= 0 ? `${contextId}-recommendation` : undefined}
+            onChange={(e) => setContext(stops[Number(e.target.value)])} />
+        </div>
+        <div className="flex flex-wrap justify-between gap-x-2 gap-y-1 text-2xs text-ink-faint">
+          <span>{formatTokens(stops[0])}</span>
+          {recommendedIndex >= 0 && <span id={`${contextId}-recommendation`} data-context-recommendation className="text-accent">
+            Recommended: {formatTokens(recommendedContext!)}
+          </span>}
+          <span>{formatTokens(stops[stops.length - 1])}{model.maxContext ? ' (model max)' : ''}</span>
+        </div>
+        <p className="mt-1 text-xs leading-relaxed text-ink-faint">
+          Context is used for the content your model reads. Roughly: a book is 100k tokens, a picture can be 250–2,000,
+          a codebase can be 10k–1M+, and a 1–2 paragraph prompt is about 100–300. Counts vary by model and input.
+        </p>
+      </div>
+
+      {!air && (!attached || rec) && <div className="mt-3">
         <button
-          className="btn btn-primary flex min-h-[52px] w-full items-center justify-center gap-2 text-base font-semibold"
+          className="btn btn-outline text-xs"
+          title={rec ? undefined : 'A fitting recommendation is unavailable'}
           onClick={() => rec && applyRecommendation(rec)}
           disabled={!rec}
           data-recommend
         >
-          <BoltIcon />
           Use recommended settings
         </button>
-        <p className="mt-1 text-center text-xs text-ink-faint">
-          Picks the fastest setup that fits this model on this machine. GPU first, always.
-        </p>
         {applied && rec && (
           <div className="mt-2 rounded-lg border px-3 py-2" style={{ borderColor: 'color-mix(in srgb, var(--accent) 35%, transparent)', background: 'var(--accent-soft)' }}>
             <p className="text-xs font-medium">What this chose</p>
@@ -258,11 +318,11 @@ export function EngineLoadDrawer({
             </div>
           </div>
         )}
-      </div>
+      </div>}
 
-      {mlx ? (
+      {air ? null : mlx ? (!attached &&
         <Section title="Run on" hint="MLX models live on the GPU; a Mac shares one memory pool between it and the CPU." />
-      ) : unified ? (
+      ) : unified ? (!attached &&
         <Section
           title="Run on"
           hint="Your Mac shares one pool of memory between the GPU and the CPU, so there is nothing to split. The model runs on the GPU."
@@ -293,7 +353,7 @@ export function EngineLoadDrawer({
         />
       )}
 
-      {runOn === 'hybrid' && !unified && !mlx && (
+      {runOn === 'hybrid' && !unified && !mlx && !air && (
         <div className="mt-3 rounded-lg border p-3" style={{ borderColor: 'var(--line)' }} data-split>
           <p className="text-xs font-medium">How to split it</p>
           <p className="text-xs text-ink-faint">
@@ -344,37 +404,7 @@ export function EngineLoadDrawer({
         </div>
       )}
 
-      <div className="mt-4">
-        <div className="flex items-baseline justify-between gap-3">
-          <label htmlFor="engine-ctx" className="text-sm font-medium">
-            Context {matches.context && <RecommendedTag />}
-          </label>
-          <span className="font-mono text-xs" data-context-label>
-            {formatTokens(perSession)} per session{sessions > 1 ? ` · ${formatTokens(perSession * sessions)} total` : ''}
-          </span>
-        </div>
-        <input
-          id="engine-ctx"
-          type="range"
-          className="mt-1 w-full"
-          min={0}
-          max={stops.length - 1}
-          step={1}
-          value={ctxIndex}
-          onChange={(e) => setContext(stops[Number(e.target.value)])}
-        />
-        <div className="flex justify-between text-2xs text-ink-faint">
-          <span>{formatTokens(stops[0])}</span>
-          <span>{formatTokens(stops[stops.length - 1])} (model max)</span>
-        </div>
-        <p className="mt-1 text-xs text-ink-faint">
-          How much the model can keep in mind at once: your messages, its replies and any files it reads.{' '}
-          {formatTokens(perSession)} is roughly {pagesOf(perSession)} pages of text. More context uses more memory, and the meter
-          above shows how much.
-        </p>
-      </div>
-
-      <div className="mt-4 rounded-lg border" style={{ borderColor: 'var(--line)' }}>
+      {!air && <div className="mt-4 rounded-lg border" style={{ borderColor: 'var(--line)' }}>
         <Fold label="More controls" open={more} onToggle={() => setMore((v) => !v)} id="more" />
         {more && (
           <div className="space-y-4 border-t px-3 pb-3 pt-3" style={{ borderColor: 'var(--line)' }}>
@@ -387,7 +417,7 @@ export function EngineLoadDrawer({
               readout={sessions === 1 ? '1 session' : `${sessions} sessions`}
               ends={['1', rec ? `Recommended here: ${rec.request.sessions}` : '', '8']}
               onChange={(i) => setSessions(SESSION_STOPS[i])}
-              hint={`How many chats or agents can get answers at the same time. Each one keeps its own context, so more sessions use more memory.${sessions > 1 ? ` Each of the ${sessions} gets ${formatTokens(perSession)}.` : ''}`}
+              hint={`How many chats or agents can get answers at the same time. Adding sessions increases the total context and can slow replies.${sessions > 1 ? ` Each of the ${sessions} gets ${formatTokens(perSession)}.` : ''}`}
             />
             <Slider
               id="engine-precision"
@@ -395,10 +425,10 @@ export function EngineLoadDrawer({
               recommended={matches.precision}
               value={precisionOf(params)}
               max={PRECISIONS.length - 1}
-              readout={`${PRECISIONS[precisionOf(params)].label} (${params.kvCacheDtype ?? 'f16'})`}
-              ends={['Most reliable', '', 'Faster, smaller']}
+              readout={`${PRECISIONS[precisionOf(params)].label} (${params.kvCacheDtype ?? engineKvDefault()})`}
+              ends={['Full', '', 'Smallest']}
               onChange={(i) => patch({ kvCacheDtype: PRECISIONS[i].dtype })}
-              hint={`How exactly the model stores what it has read so far. Lower precision fits more context and runs a little faster, with a small risk of losing track of details in very long work.${precisionOf(params) === 2 ? ' Fastest is best kept for chat; for long coding work, Balanced is the safer pick.' : ''}`}
+              hint={`How exactly the model stores what it has read so far. Standard takes half the memory of Full, replies a little faster and gave the same answers in our tests.${precisionOf(params) === 2 ? ' Compact fits the most context, but long replies can drift from Full: best kept for chat.' : ''}`}
             />
             <Slider
               id="engine-keep"
@@ -432,7 +462,7 @@ export function EngineLoadDrawer({
             </div></Shown>
           </div>
         )}
-      </div>
+      </div>}
 
       {(onToggleAutoload || (model.modality === 'vision' && !model.hasProjector && onFetchCompanions)) && (
         <div className="mt-3 space-y-2 rounded-lg border px-3 py-2" style={{ borderColor: 'var(--line)' }}>
@@ -461,23 +491,20 @@ export function EngineLoadDrawer({
         </div>
       )}
 
-      {unsaved && (
-        <p className="mt-4 text-2xs text-ink-faint" data-unsaved>
-          These settings apply to this load only. Save as default to keep them.
-        </p>
-      )}
+      {isStockDflash2Target(model) && <DraftModelRow model={model} value={params.speculative === false ? undefined : params.draftModelId}
+        byDefault={params.speculative !== false && model.format !== 'mlx' && engineDraftsByDefault()}
+        onChange={(id) => patch({ draftModelId: id, speculative: id ? undefined : params.speculative })} />}
+      <p className="mt-4 text-2xs text-ink-faint">{saveFailed ? 'Settings not saved.' : 'Changes are saved for this model.'}</p>
       {stale && (
         <p className="mt-4 text-2xs text-ink-faint" data-stale>
           The loaded model still runs with its earlier settings. Reload to use these now.
         </p>
       )}
-      <div className={`${unsaved || stale ? 'mt-2' : 'mt-4'} flex flex-wrap items-center gap-2`}>
+      <div className={`mt-2 flex flex-wrap items-center gap-2`}>
         <button className="btn btn-primary py-1 text-xs" onClick={load} disabled={loading} data-load>
           {loading ? 'Loading…' : model.loaded ? 'Reload with these settings' : 'Load model'}
         </button>
-        <button className="btn btn-outline py-1 text-xs" onClick={saveDefault} title="Use these settings every time this model loads">
-          Save as default
-        </button>
+        {saveFailed && <button className="btn btn-outline py-1 text-xs" onClick={() => configure(params)}>Retry save</button>}
         <button className="btn btn-ghost py-1 text-xs" onClick={onClose}>
           Close
         </button>
@@ -528,124 +555,8 @@ function VerdictChip({ plan }: { plan: PlacementPlan }) {
   );
 }
 
-const SEG = {
-  other: 'color-mix(in srgb, var(--ink-faint) 55%, transparent)',
-  weights: 'var(--accent)',
-  kv: 'var(--accent-2)',
-  overhead: 'color-mix(in srgb, var(--accent) 50%, var(--accent-2))',
-  pinned: 'color-mix(in srgb, var(--accent) 35%, transparent)',
-};
-
-/**
- * Graphics memory and system memory as two bars: other apps, this model (its
- * weights, its context, its working space), and what is left. A load that will
- * not fit runs the bar past its end in red; the line under it says what is read
- * from the SSD.
- */
-function MemoryMeter({ plan }: { plan: PlacementPlan | null }) {
-  if (!plan) return <PixelSkeleton className="mt-3 h-24 rounded-lg" label="Loading placement plan" />;
-  if (plan.verdict === 'unknown') {
-    return (
-      <p className="mt-3 rounded-lg border px-3 py-2 text-xs text-ink-faint" style={{ borderColor: 'var(--line)' }}>
-        This file does not describe its layers, so we cannot say how much memory it needs. Load it and we will measure it.
-      </p>
-    );
-  }
-  const bars = plan.unified
-    ? [{ title: 'Memory (shared by GPU and CPU)', pool: plan.vram, extra: plan.ram.model }]
-    : [
-        ...(plan.deviceName ? [{ title: 'Graphics memory (VRAM)', pool: plan.vram, extra: null }] : []),
-        { title: 'System memory (RAM)', pool: plan.ram, extra: null },
-      ];
-  const disk: string[] = [];
-  if (plan.disk.tableBytes > 0) disk.push(`Its lookup table (${formatBytes(plan.disk.tableBytes)}) stays on your SSD and is read a few KB per word.`);
-  if (plan.disk.overflowBytes > 0) disk.push(`Reads about ${formatBytes(plan.disk.overflowBytes)} of the model from your SSD as it needs it. A fast NVMe drive matters here.`);
-  return (
-    <section aria-label="Memory" className="mt-3 space-y-3 rounded-lg border p-3" style={{ borderColor: 'var(--line)' }} data-meter>
-      {bars.map(({ title, pool, extra }) => {
-        const m = pool.model;
-        const parts = [
-          { label: 'Model', bytes: m.weightsBytes + (extra?.weightsBytes ?? 0), color: SEG.weights },
-          { label: 'Context', bytes: m.kvCacheBytes + (extra?.kvCacheBytes ?? 0), color: SEG.kv },
-          { label: 'Working space', bytes: m.overheadBytes + (extra?.overheadBytes ?? 0), color: SEG.overhead },
-          { label: 'Pinned copy', bytes: m.pinnedBytes, color: SEG.pinned },
-        ].filter((p) => p.bytes > 0);
-        const mine = parts.reduce((a, p) => a + p.bytes, 0);
-        const room = Math.max(0, pool.totalBytes - pool.otherBytes);
-        const over = mine > pool.availBytes;
-        const scale = Math.max(pool.totalBytes, pool.otherBytes + mine, 1);
-        const pct = (b: number) => `${(b / scale) * 100}%`;
-        return (
-          <div key={title} data-meter-bar>
-            <div className="flex justify-between gap-3 text-xs">
-              <span className="font-medium">{title}</span>
-              <span className="font-mono text-2xs text-ink-faint">
-                {formatBytes(pool.otherBytes + mine)} of {formatBytes(pool.totalBytes)}
-              </span>
-            </div>
-            <div
-              className="mt-1 flex h-4 overflow-hidden rounded"
-              style={{ background: 'color-mix(in srgb, var(--ink-faint) 14%, transparent)', outline: over ? '2px solid var(--danger)' : undefined }}
-            >
-              <div style={{ width: pct(pool.otherBytes), background: SEG.other }} title={`Other apps ${formatBytes(pool.otherBytes)}`} />
-              {parts.map((p) => (
-                <div key={p.label} style={{ width: pct(p.bytes), background: p.color }} title={`${p.label} ${formatBytes(p.bytes)}`} />
-              ))}
-            </div>
-            <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-2xs text-ink-faint">
-              <Legend color={SEG.other} text={`Other apps ${formatBytes(pool.otherBytes)}`} />
-              {parts.map((p) => (
-                <Legend key={p.label} color={p.color} text={`${p.label} ${formatBytes(p.bytes)}`} />
-              ))}
-              <span style={over ? { color: 'var(--danger)' } : undefined}>
-                {over ? `Short by ${formatBytes(mine - pool.availBytes)}` : `Free ${formatBytes(room - mine)}`}
-              </span>
-            </div>
-          </div>
-        );
-      })}
-      {disk.length > 0 && (
-        <p className="text-xs" style={{ color: 'var(--warning)' }} data-meter-disk>
-          {disk.join(' ')}
-        </p>
-      )}
-      <p className="text-xs">{expectation(plan)}</p>
-    </section>
-  );
-}
-
-function expectation(plan: PlacementPlan): string {
-  if (plan.verdict === 'wont-load') {
-    if (plan.reason === 'context-over-max') return 'That is more context than this model supports.';
-    const pool = plan.reason === 'ram' ? 'system memory' : plan.unified ? 'memory than the GPU may use' : 'graphics memory';
-    return `This won’t load as set: it needs ${formatBytes(plan.shortByBytes ?? 0)} more ${pool}. Try Use recommended settings, or lower the context.`;
-  }
-  if (plan.unified) return 'Runs entirely on the GPU. Macs share memory, so this is already the fastest setup.';
-  if (!plan.deviceName || plan.vram.model.weightsBytes === 0) return 'Everything runs on the processor. It always fits, and it is the slowest option.';
-  if (plan.ram.model.weightsBytes === 0 && plan.ram.model.kvCacheBytes === 0) return 'Everything runs on the graphics card. This is the fastest way to run a model.';
-  if (plan.ram.model.weightsBytes === 0) return 'The model sits on the graphics card and its context lives in system memory. Good for very long context; each word is a little slower.';
-  return `The graphics card does the core work; ${formatBytes(plan.ram.model.weightsBytes)} of the model waits in system memory${plan.disk.overflowBytes > 0 ? ' and on your SSD' : ''}. Slower than all-GPU, much faster than the processor alone.`;
-}
-
-function Legend({ color, text }: { color: string; text: string }) {
-  return (
-    <span className="inline-flex items-center gap-2">
-      <span className="h-2 w-2 rounded-sm" style={{ background: color }} />
-      {text}
-    </span>
-  );
-}
-
 function RecommendedTag() {
   return <span className="ml-2 text-2xs font-normal" style={{ color: 'var(--accent)' }}>Recommended</span>;
-}
-
-function BoltIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M13 2 4 14h7l-1 8 9-12h-7z" />
-    </svg>
-  );
 }
 
 function Section({ title, hint, control, recommended }: { title: string; hint: string; control?: React.ReactNode; recommended?: boolean }) {
@@ -763,6 +674,7 @@ export function ExpertControls({
 }) {
   const layers = model.layers;
   const moe = isMoe(model);
+  const mlxDflash2 = model.format === 'mlx' && isStockDflash2Target(model);
   return (
     <div className="space-y-4 border-t px-3 pb-3 pt-3" style={{ borderColor: 'var(--line)' }}>
       <Group title="Where it runs">
@@ -842,10 +754,16 @@ export function ExpertControls({
       </Group>
 
       <Group title="Guessing ahead">
-        <Row label="Speculative decoding" flag="--spec-default" hint="Guesses the next few words from text already in the chat and checks them in one step. Edits that repeat existing code come out several times faster.">
+        <Row
+          label="Speculative decoding"
+          flag={mlxDflash2 ? undefined : '--spec-default'}
+          hint={mlxDflash2
+            ? 'Lets the selected draft guess ahead for the main model to check.'
+            : 'Guesses the next few words from text already in the chat and checks them in one step. Edits that repeat existing code come out several times faster.'}
+        >
           <Toggle value={params.speculative !== false} onChange={(on) => onChange({ speculative: on ? undefined : false })} label="Speculative decoding" />
         </Row>
-        {params.speculative !== false && <DraftModelRow model={model} value={params.draftModelId} onChange={(id) => onChange({ draftModelId: id })} />}
+        {!isStockDflash2Target(model) && params.speculative !== false && <DraftModelRow model={model} value={params.draftModelId} onChange={(id) => onChange({ draftModelId: id })} />}
       </Group>
 
       <Group title="Memory and loading">
@@ -894,10 +812,10 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
   );
 }
 
-function Row({ label, hint, flag, children }: { label: string; hint: string; flag?: string; children: React.ReactNode }) {
+function Row({ label, hint, flag, wrap, children }: { label: string; hint: string; flag?: string; wrap?: boolean; children: React.ReactNode }) {
   return (
     <div>
-      <div className="flex items-center justify-between gap-3">
+      <div className={`flex items-center justify-between gap-x-3 ${wrap ? 'flex-wrap gap-y-1' : ''}`}>
         <label className="text-xs">{label}</label>
         {children}
       </div>
@@ -938,46 +856,63 @@ function NumberInput({
 }
 
 /**
- * An optional second guesser: a small model of the same family. Offered only
- * from the same architecture and well under the target's size, because a
- * draft that is too large slows ordinary replies down (measured: a 7.5B draft
- * on a 12B model halved prose speed while it sped edits up).
+ * An explicit local selection; listing the models never chooses or fetches one.
+ * With `byDefault` (a stock target on an NVIDIA engine) the engine attaches the
+ * DFlash2 head when none is named, so the row shows it chosen, and None is
+ * saved as an empty id, which keeps it off.
  */
-function DraftModelRow({ model, value, onChange }: { model: LocalModel; value?: string; onChange: (id: string | undefined) => void }) {
-  const [candidates, setCandidates] = useState<LocalModel[]>([]);
+export function DraftModelRow({ model, value, byDefault = false, onChange }: { model: LocalModel; value?: string; byDefault?: boolean; onChange: (id: string | undefined) => void }) {
+  const [models, setModels] = useState<LocalModel[] | null>(null);
   useEffect(() => {
     let live = true;
     window.nekko
       .engineModels()
       .then((all) => {
         if (!live || !all) return;
-        const family = model.architecture;
-        setCandidates(
-          all.filter(
-            (m) =>
-              m.id !== model.id &&
-              Boolean(family) &&
-              m.architecture === family &&
-              (m.modality === 'draft' || m.modality === 'chat' || !m.modality) &&
-              m.sizeBytes <= model.sizeBytes / 4,
-          ),
-        );
+        setModels(all);
       })
       .catch(() => {});
     return () => {
       live = false;
     };
-  }, [model.id, model.architecture, model.sizeBytes]);
+  }, [model.id]);
+  const candidates = draftModelCandidates(model, models ?? []);
   if (candidates.length === 0 && !value) return null;
+  const heads = candidates.filter(dflash2DraftName);
+  const mlx = model.format === 'mlx';
+  const automatic = byDefault && value === undefined && heads.length > 0;
+  const shown = automatic ? heads[0].id : value || undefined;
   return (
-    <Row label="Draft model" flag="--spec-draft-model" hint="A small model from the same family that guesses ahead. Optional; the guessing above needs none.">
-      <select className="input w-40 py-1 text-xs" value={value ?? ''} onChange={(e) => onChange(e.target.value || undefined)}>
+    <Row
+      label="Draft model"
+      wrap={heads.length > 0}
+      flag={mlx ? '--draft-model' : '--spec-draft-model'}
+      hint={heads.length
+        ? mlx
+          ? 'DFlash2 is experimental, slower in tests, and can change greedy output. Needs mlx-vlm 0.8.1. None uses usual MLX.'
+          : byDefault
+          ? 'On by default with an NVIDIA graphics card: about a third faster on long code in our tests. None turns it off.'
+          : 'Stock Qwen3.8-27B only. Use Full (f16) cache, which matched greedy output in tests.'
+        : 'A small model from the same family that guesses ahead. Optional; the guessing above needs none.'}
+    >
+      <select
+        aria-label="Draft model"
+        className={`input ${heads.length ? 'w-60 max-w-full' : 'w-40'} py-1 text-xs`}
+        value={shown ?? ''}
+        onChange={(e) => onChange(e.target.value || (byDefault ? '' : undefined))}
+      >
         <option value="">None</option>
-        {candidates.map((m) => (
-          <option key={m.id} value={m.id}>
-            {m.id}
-          </option>
-        ))}
+        {shown && !candidates.some((m) => m.id === shown) && (
+          <option value={shown} disabled>{models ? 'Saved draft unavailable' : 'Saved draft'}</option>
+        )}
+        {candidates.map((m) => {
+          const name = dflash2DraftName(m);
+          return (
+            <option key={m.id} value={m.id} title={name ? m.id : undefined}>
+              {name ? (heads.length === 1 ? name : `${name} · ${m.id}`) : m.id}
+            </option>
+          );
+        })}
       </select>
     </Row>
   );

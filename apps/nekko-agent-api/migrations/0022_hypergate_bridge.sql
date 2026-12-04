@@ -1,0 +1,6 @@
+alter table api_tokens add column purpose text check (purpose in ('hypergate-bridge','hypergate-mcp'));
+
+create table hypergate_oauth_clients (client_id text primary key, client_secret_hash bytea, client_name text not null check (length(client_name) between 1 and 60), redirect_uris text[] not null, app_key text not null, created_at timestamptz not null default now());
+create table hypergate_oauth_grants (id uuid primary key default gen_random_uuid(), user_id uuid not null references users (id) on delete cascade, app_key text not null, app_name text not null, created_at timestamptz not null default now(), last_used_at timestamptz, revoked_at timestamptz);
+create unique index hypergate_oauth_grants_live on hypergate_oauth_grants (user_id, app_key) where revoked_at is null;
+create table hypergate_oauth_tokens (token_hash bytea primary key check (octet_length(token_hash) = 32), kind text not null check (kind in ('code','access','refresh')), grant_id uuid not null references hypergate_oauth_grants (id) on delete cascade, client_id text not null references hypergate_oauth_clients (client_id) on delete cascade, redirect_uri text, code_challenge text, expires_at timestamptz not null, used_at timestamptz);

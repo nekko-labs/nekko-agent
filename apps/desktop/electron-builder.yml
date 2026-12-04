@@ -7,6 +7,12 @@ productName: Nekko Agent
 executableName: NekkoAgent
 copyright: Copyright © 2026 Nekko Labs
 afterPack: scripts/after-pack.cjs
+# The one-click installer card (crates/nekko-setup, scripts/setup-card.cjs):
+# Windows wraps the NSIS installer in NekkoAgent-Setup-<version>-<arch>.exe and
+# publishes it beside it; macOS builds "Install Nekko Agent.app" for the disk image.
+afterSign: scripts/setup-card-mac.cjs
+artifactBuildCompleted: scripts/setup-card-artifact.cjs
+afterAllArtifactBuild: scripts/setup-card-publish.cjs
 directories:
   output: release
   buildResources: build
@@ -113,10 +119,13 @@ mac:
     NSCameraUsageDescription: Nekko Agent uses the camera to scan the pairing QR code shown by the Nekko Agent mobile app.
     # Desktops (Spaces): switching sends Mission Control's shortcuts through System Events.
     NSAppleEventsUsageDescription: Nekko Agent switches you to another desktop by pressing Mission Control's shortcuts for you, when you turn on a desktop or ask by voice.
-# The drag-to-install window: a pixel Nekko leaping from the app to the
-# Applications folder. The art comes from scripts/gen-dmg-art.mjs, whose
-# APP_X / APPS_X / ICON_Y match the two icon positions here; the labels sit on
-# the ledges drawn under them. background@2x.png beside it makes it HiDPI.
+# The disk image window: one icon to double-click, "Install Nekko Agent"
+# (crates/nekko-setup, staged by scripts/setup-card.cjs after signing), which
+# copies the app into Applications and opens it. The app itself is in the
+# install folder for anyone who would rather drag. The art comes from
+# scripts/gen-dmg-art.mjs, whose INSTALLER_X/Y and FOLDER_X/Y match the icon
+# positions here; the labels sit on the ledges drawn under them.
+# background@2x.png beside it makes it HiDPI. Paths are relative to apps/desktop.
 dmg:
   title: Nekko Agent
   background: build/background.png
@@ -125,13 +134,14 @@ dmg:
     width: 640
     height: 400
   contents:
-    - x: 160
-      y: 200
+    - x: 320
+      y: 190
       type: file
-    - x: 480
-      y: 200
-      type: link
-      path: /Applications
+      path: release/dmg/stage/Install Nekko Agent.app
+    - x: 560
+      y: 230
+      type: dir
+      path: release/dmg/stage/install
 linux:
   target:
     - AppImage

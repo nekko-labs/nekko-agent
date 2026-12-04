@@ -11,8 +11,9 @@ import '@fontsource-variable/geist';
 import '@fontsource-variable/geist-mono';
 import './styles.css';
 import { useStore } from './store.js';
+import { syncDocumentLanguage } from './i18n.js';
 import { fadeInReloadCover, playReloadCover } from './splash.js';
-import { transcriptsLoaded } from './sessionCache.js';
+import { framePainted } from './framePainted.js';
 import { windowChrome } from './chrome.js';
 import { isScreenWindow } from './displays.js';
 import { presenterRequest, startPresenterMode } from './presenter.js';
@@ -23,20 +24,16 @@ if (presenter) startPresenterMode(presenter);
 
 // Resolve the system preference before mounting even the loading or login UI.
 useStore.getState().applyTheme();
+syncDocumentLanguage();
 
-// A quiet cover in the app's own background holds over the app and lifts once
-// settings, providers and the open chats have loaded, so it opens onto the real
-// app rather than a half-loaded one. A launch and a reload get the same cover:
-// the zooming splash left a theme-coloured frame over the app on launch.
-// A very long chat doesn't get to hold it up: past this it fills in on screen.
-const TRANSCRIPT_WAIT_MS = 1000;
+// A quiet cover in the app's own background hides the moment before React's
+// first render and lifts as soon as the app frame has painted. What is still
+// loading behind it (settings, the chat list, transcripts) shows as skeletons
+// in its own place, so the window is usable at once rather than held blank.
+// A launch and a reload get the same cover: the zooming splash left a
+// theme-coloured frame over the app on launch.
 if (!isScreenWindow) {
-  const appLoaded = (s: ReturnType<typeof useStore.getState>) => s.settingsLoaded && s.providersLoaded;
-  const loaded = new Promise<void>((resolve) => {
-    if (appLoaded(useStore.getState())) return resolve();
-    const stop = useStore.subscribe((s) => { if (appLoaded(s)) { stop(); requestAnimationFrame(() => resolve()); } });
-  }).then(() => Promise.race([transcriptsLoaded(), new Promise((r) => setTimeout(r, TRANSCRIPT_WAIT_MS))]));
-  playReloadCover(loaded);
+  playReloadCover(framePainted);
   windowChrome?.onPageReloading(fadeInReloadCover);
 }
 

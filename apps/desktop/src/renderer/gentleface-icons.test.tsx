@@ -26,13 +26,26 @@ describe('Gentleface controls', () => {
   });
 
   it('animates the locally moved glyphs without replacing their licensed artwork', () => {
-    for (const name of ['shield-question', 'brain-circuit', 'x', 'minus'] as const) {
+    for (const name of ['shield-question', 'brain-circuit', 'brain-gear', 'x', 'minus'] as const) {
       const html = renderToStaticMarkup(<GfIcon name={name} />);
       expect(html).toContain('gf-icon-motion');
       expect(html).toContain('<animateTransform');
       expect(html).toContain('fill="currentColor" stroke="none"');
       expect(html).not.toContain('gf-icon-solid');
     }
+  });
+
+  it('turns only the gear of brain-gear, about its hub, landing one tooth on', () => {
+    const html = renderToStaticMarkup(<GfIcon name="brain-gear" />);
+    const [brain, gear] = html.split('<g><animateTransform');
+    expect(brain).toContain('<path d="M8.5 3C');
+    expect(brain).not.toContain('M15.573 9.587');
+    expect(gear).toContain('values="0 11.5 11.5;68 11.5 11.5;57 11.5 11.5;60 11.5 11.5"');
+    expect(gear).toContain('<path d="M15.573 9.587');
+    // Still, line and solid all draw the full upstream glyph.
+    const still = renderToStaticMarkup(<GfIcon name="brain-gear" still />);
+    expect(still).toContain('M8.5 3C');
+    expect(still).toContain('M15.573 9.587');
   });
 
   it('bundles the 0.6.0 glyphs as line and solid artwork in the inherited colour', () => {
@@ -53,6 +66,7 @@ describe('Gentleface controls', () => {
       'components/RemoteAccess.tsx': ['RouterIcon', 'LogOutIcon'],
       'views/WorkflowsView.tsx': ['WorkflowIcon'],
       'components/MonitorsDock.tsx': ['GfCloseIcon', 'GfMinusIcon'],
+      'components/engine/Engines.tsx': ['GfDownloadIcon'],
     };
     for (const [file, icons] of Object.entries(controls)) {
       const source = readFileSync(new URL(file, import.meta.url), 'utf8');
@@ -61,7 +75,7 @@ describe('Gentleface controls', () => {
   });
 
   it('embeds only self-contained trusted SVG motion with valid one-shot intervals', () => {
-    expect(Object.keys(GENTLEFACE_MOTION)).toHaveLength(18);
+    expect(Object.keys(GENTLEFACE_MOTION)).toHaveLength(20);
     for (const { svg, frames } of Object.values(GENTLEFACE_MOTION)) {
       expect(svg).toMatch(/^<svg\s/);
       expect(svg).not.toMatch(/<script|<foreignObject|\bon\w+=|(?:href|src)="(?:https?:|data:|javascript:)/i);

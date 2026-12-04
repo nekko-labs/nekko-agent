@@ -45,12 +45,13 @@ public enum ProtocolCheck: Equatable, Sendable {
 }
 
 /// What a content-free push is about (IO-30). The phone asks its relay for only
-/// the kinds switched on; `test` is *Send a test notification*.
+/// the kinds switched on; `test` is *Send a test notification*; `runner` is a fleet
+/// CI runner alert (decision 0064).
 public enum PushKind: String, CaseIterable, Sendable {
-    case needsYou = "needs-you", finished, failed, test
+    case needsYou = "needs-you", finished, failed, runner, test
 
     /// The kinds a person can switch on or off.
-    public static let choosable: [PushKind] = [.needsYou, .finished, .failed]
+    public static let choosable: [PushKind] = [.needsYou, .finished, .failed, .runner]
 
     /// The kind of notification an agent event would cause, if any.
     public static func of(_ e: AgentEvent) -> PushKind? {

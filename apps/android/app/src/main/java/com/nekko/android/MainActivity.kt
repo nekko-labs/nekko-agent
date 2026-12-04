@@ -38,8 +38,8 @@ import kotlinx.coroutines.launch
  * A FragmentActivity because the system authentication prompt (app lock) is a fragment.
  */
 class MainActivity : FragmentActivity() {
-    /** The theme on screen is Spooky; the launcher icon follows it in [onStop]. */
-    @Volatile private var spookyTheme = false
+    /** The theme preset on screen; the seasonal launcher icon follows it in [onStop]. */
+    @Volatile private var themePreset: String? = null
     /** The system prompt for the app lock and for confirming Changes (AN-32). */
     private lateinit var authenticator: Authenticator
 
@@ -60,10 +60,9 @@ class MainActivity : FragmentActivity() {
         }
         setContent {
             val choice by app.themePrefs.choice.collectAsStateWithLifecycle()
-            val computer by repo.appearance.collectAsStateWithLifecycle()
-            val look = ThemeResolver.resolve(choice, computer, isSystemInDarkTheme())
-            // The Spooky theme's October icon (#2118): switched when the app goes to the background.
-            spookyTheme = look.preset?.id == SpookyIcon.PRESET
+            val look = ThemeResolver.resolve(choice, isSystemInDarkTheme())
+            // The seasonal icons (Spooky #2118, Winter #2411): switched when the app goes to the background.
+            themePreset = look.preset?.id
             // Status and navigation bar icons follow the app's theme, not only the phone's.
             LaunchedEffect(look.dark) {
                 val bars = if (look.dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
@@ -115,7 +114,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onStop() {
         // Never while the app is in front: on some phones disabling the alias it opened from closes it.
-        runCatching { SpookyIcon.sync(this, spookyTheme) }
+        runCatching { SeasonalIcon.sync(this, themePreset) }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             unregisterScreenCaptureCallback(screenCapture as Activity.ScreenCaptureCallback)
         }
@@ -187,6 +186,7 @@ class MainActivity : FragmentActivity() {
                 // Any chat link sets or drops the pending Always allow (taken by that chat's card).
                 if (link is DeepLink.Chat) (application as NekkoApp).alwaysAllow.opened(link.id, link.alwaysAllow)
                 // OpenRouter's sign-in came back: the key is fetched and checked while Phone chats opens.
+                if (link is DeepLink.CloudCallback) (application as NekkoApp).finishCloudSignIn(link.raw)
                 if (link is DeepLink.OpenRouterKey) (application as NekkoApp).let { app -> app.appScope.launch { app.phoneChats.finishOpenRouterSignIn(link.raw) } }
                 incomingLink.value = link
             }

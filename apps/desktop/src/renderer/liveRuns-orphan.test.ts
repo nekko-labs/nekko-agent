@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentEvent } from '@nekko-agent/shared';
-import { UNCONFIRMED_RUN_MAX_MS, __resetLiveRuns, applyEvent, getLiveRun, onRunOrphaned, reconcileRunning, takeFinishedRun } from './liveRuns.js';
+import { UNCONFIRMED_RUN_MAX_MS, __resetLiveRuns, applyEvent, engineLost, getLiveRun, onRunOrphaned, reconcileRunning, takeFinishedRun } from './liveRuns.js';
 import { localAgentStarts, reportAgentWorking } from './workingAgents.js';
 
 vi.stubGlobal('requestAnimationFrame', () => 0);
@@ -50,5 +50,35 @@ describe('reconcileRunning', () => {
     expect(reconcileRunning([], 2_000)).toEqual([]);
     expect(reconcileRunning([], 1_000 + UNCONFIRMED_RUN_MAX_MS - 1)).toEqual([]);
     expect(reconcileRunning([], 1_000 + UNCONFIRMED_RUN_MAX_MS)).toEqual(['b']);
+  });
+
+  // #2269: after `daemon:lagged` a turn's `done` may have been dropped.
+  it('after a gap in the events, ends a run the engine no longer lists at once, confirmed or not', () => {
+    const heard: string[] = [];
+    onRunOrphaned((id) => heard.push(id));
+    applyEvent(reasoning('short'), 1_000);
+    applyEvent(reasoning('long'), 1_000);
+    reconcileRunning(['long'], 2_000);
+    applyEvent(reasoning('still'), 1_000);
+    // Without the gap neither would end yet: one miss, and a never-confirmed run well inside its limit.
+    expect(reconcileRunning(['still'], 3_000, true).sort()).toEqual(['long', 'short']);
+    expect(getLiveRun('short')).toBeUndefined();
+    expect(takeFinishedRun('long')).toBeDefined();
+    expect(getLiveRun('still')).toBeDefined();
+    expect(heard.sort()).toEqual(['long', 'short']);
+  });
+
+  it('after a gap, still keeps a run that heard an event after the list was asked for', () => {
+    applyEvent(reasoning('a'), 5_000);
+    expect(reconcileRunning([], 4_000, true)).toEqual([]);
+    expect(getLiveRun('a')).toBeDefined();
+  });
+});
+
+describe('engineLost', () => {
+  it('recognises the engine socket failing a call mid-flight, and nothing else', () => {
+    expect(engineLost('chat:send: the engine restarted before it answered')).toBe(true);
+    expect(engineLost('chat:send: the engine stopped responding before it answered')).toBe(true);
+    expect(engineLost('A reply is already being prepared or running in this chat.')).toBe(false);
   });
 });

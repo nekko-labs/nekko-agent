@@ -158,8 +158,9 @@
         "headers": {
           "Content-Type": "application/json",
           "Authorization": "Bearer sk-or-test",
-          "HTTP-Referer": "https://github.com/nekko-labs/nekko-agent",
-          "X-Title": "Nekko Agent"
+          "HTTP-Referer": "https://nekkoagent.com",
+          "X-Title": "Nekko Agent",
+          "X-OpenRouter-Title": "Nekko Agent"
         },
         "body": null
       }
@@ -177,8 +178,9 @@
         "headers": {
           "Content-Type": "application/json",
           "Authorization": "Bearer sk-or-test",
-          "HTTP-Referer": "https://github.com/nekko-labs/nekko-agent",
-          "X-Title": "Nekko Agent"
+          "HTTP-Referer": "https://nekkoagent.com",
+          "X-Title": "Nekko Agent",
+          "X-OpenRouter-Title": "Nekko Agent"
         },
         "body": null
       }
@@ -196,8 +198,9 @@
         "headers": {
           "Content-Type": "application/json",
           "Authorization": "Bearer sk-or-test",
-          "HTTP-Referer": "https://github.com/nekko-labs/nekko-agent",
-          "X-Title": "Nekko Agent"
+          "HTTP-Referer": "https://nekkoagent.com",
+          "X-Title": "Nekko Agent",
+          "X-OpenRouter-Title": "Nekko Agent"
         },
         "body": null
       }
@@ -215,8 +218,9 @@
         "headers": {
           "Content-Type": "application/json",
           "Authorization": "Bearer sk-or-test",
-          "HTTP-Referer": "https://github.com/nekko-labs/nekko-agent",
-          "X-Title": "Nekko Agent"
+          "HTTP-Referer": "https://nekkoagent.com",
+          "X-Title": "Nekko Agent",
+          "X-OpenRouter-Title": "Nekko Agent"
         },
         "body": null
       }
@@ -234,8 +238,9 @@
         "headers": {
           "Content-Type": "application/json",
           "Authorization": "Bearer sk-or-test",
-          "HTTP-Referer": "https://github.com/nekko-labs/nekko-agent",
-          "X-Title": "Nekko Agent"
+          "HTTP-Referer": "https://nekkoagent.com",
+          "X-Title": "Nekko Agent",
+          "X-OpenRouter-Title": "Nekko Agent"
         },
         "body": null
       }
@@ -253,8 +258,9 @@
         "headers": {
           "Content-Type": "application/json",
           "Authorization": "Bearer sk-or-test",
-          "HTTP-Referer": "https://github.com/nekko-labs/nekko-agent",
-          "X-Title": "Nekko Agent"
+          "HTTP-Referer": "https://nekkoagent.com",
+          "X-Title": "Nekko Agent",
+          "X-OpenRouter-Title": "Nekko Agent"
         },
         "body": null
       }
@@ -272,8 +278,9 @@
         "headers": {
           "Content-Type": "application/json",
           "Authorization": "Bearer sk-or-test",
-          "HTTP-Referer": "https://github.com/nekko-labs/nekko-agent",
-          "X-Title": "Nekko Agent"
+          "HTTP-Referer": "https://nekkoagent.com",
+          "X-Title": "Nekko Agent",
+          "X-OpenRouter-Title": "Nekko Agent"
         },
         "body": null
       }
@@ -291,8 +298,9 @@
         "headers": {
           "Content-Type": "application/json",
           "Authorization": "Bearer sk-or-test",
-          "HTTP-Referer": "https://github.com/nekko-labs/nekko-agent",
-          "X-Title": "Nekko Agent"
+          "HTTP-Referer": "https://nekkoagent.com",
+          "X-Title": "Nekko Agent",
+          "X-OpenRouter-Title": "Nekko Agent"
         },
         "body": null
       }
@@ -310,8 +318,9 @@
         "headers": {
           "Content-Type": "application/json",
           "Authorization": "Bearer sk-or-test",
-          "HTTP-Referer": "https://github.com/nekko-labs/nekko-agent",
-          "X-Title": "Nekko Agent"
+          "HTTP-Referer": "https://nekkoagent.com",
+          "X-Title": "Nekko Agent",
+          "X-OpenRouter-Title": "Nekko Agent"
         },
         "body": null
       }
@@ -329,8 +338,9 @@
         "headers": {
           "Content-Type": "application/json",
           "Authorization": "Bearer sk-or-test",
-          "HTTP-Referer": "https://github.com/nekko-labs/nekko-agent",
-          "X-Title": "Nekko Agent"
+          "HTTP-Referer": "https://nekkoagent.com",
+          "X-Title": "Nekko Agent",
+          "X-OpenRouter-Title": "Nekko Agent"
         },
         "body": null
       }

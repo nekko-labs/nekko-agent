@@ -88,6 +88,17 @@ const scenes: Record<string, () => Promise<RunnerView[]>> = {
     today: { jobs: 14, seconds: 2 * 3600 + 38 * 60 },
     recent: [audit(25 * 60, 'iOS build', 'finished', 14 * 60, [], 903), audit(70 * 60, 'iOS build', 'finished', 17 * 60), audit(3 * 3600, 'iOS build', 'lost', 6 * 60, ['slept'], 899)],
   }, { priority: 'balanced' })],
+  // Busy, but GitHub has not shown which job yet: the console's name, or nothing and the lookup's error.
+  'job-name-from-console': async () => [view({
+    state: 'running', awake: true, reasons: ['userActive'],
+    slots: [{ state: 'running', vm: 'nekko-macbookpro-77cce2cf-1-1', job: null, jobName: 'protocol-and-build', since: NOW - 60, drainEndsAt: null }],
+    queue: [], acceptWhy: [], today: { jobs: 1, seconds: 60 }, recent: [],
+  }, { priority: 'balanced' })],
+  'job-not-found': async () => [view({
+    state: 'running', awake: true, reasons: ['userActive'],
+    slots: [{ state: 'running', vm: 'nekko-macbookpro-77cce2cf-1-1', job: null, lookupError: 'GitHub refused the workflow runs (403: API rate limit exceeded)', since: NOW - 60, drainEndsAt: null }],
+    queue: [], acceptWhy: [], today: { jobs: 1, seconds: 60 }, recent: [],
+  }, { priority: 'balanced' })],
   'recent-job-open': async () => scenes.running(),
   'jobs-live-log': async () => scenes.running(),
   'jobs-cancel-confirm': async () => scenes.running(),
@@ -123,6 +134,8 @@ const scenes: Record<string, () => Promise<RunnerView[]>> = {
   'setup-no-xcode': async () => [offNoImage()],
   'setup-download': async () => noImageYet(),
   'setup-install': async () => noImageYet(),
+  'setup-xcode-copy': async () => noImageYet(),
+  'setup-simulator': async () => noImageYet(),
   'setup-refresh': async () => [view({})],
   'setup-waiting': async () => noImageYet(),
   'setup-cancel': async () => noImageYet(),
@@ -152,6 +165,7 @@ const scenes: Record<string, () => Promise<RunnerView[]>> = {
   'settings-linux': async () => [view({ available: 2, linuxAvailable: 2 }, { linuxSlots: 2 })],
   'settings-linux-building': async () => [view({ available: 2, linuxAvailable: 0, linuxError: 'No Linux image yet.' }, { linuxSlots: 2 })],
   'settings-save': async () => [view()],
+  'settings-cloud': async () => [view({ cloudPickerError: 'The Nekko Cloud picker is part of Nekko Cloud Pro.' }, { cloudPicker: true })],
   'missing-logs': async () => [view({ recent: [{ ...audit(600, 'A job', 'finished', 3400), jobId: null, repo: null, workflow: null, job: null, url: null, vm: null }] })],
   'settings-bottom': async () => [view({ limit: 'memory', available: 1 })],
   'settings-suggested': async () => [view(
@@ -184,6 +198,8 @@ const images: Record<string, ImageView | null> = {
   'first-visit-connected': NONE, 'setup-plan': NONE, 'setup-no-xcode': NONE,
   'setup-download': download, 'setup-cancel': download,
   'setup-install': image({ state: 'building', stage: 'install', doneStages: ['check', 'download'], fraction: 0.48 }),
+  'setup-xcode-copy': image({ state: 'building', stage: 'xcode', doneStages: toXcode, detail: 'Copying Xcode', bytes: [3_100_000_000, 10_200_000_000], etaSecs: 725 }),
+  'setup-simulator': image({ state: 'building', stage: 'xcode', doneStages: toXcode, detail: 'Downloading the iOS simulator', bytes: [2_110_000_000, 8_390_000_000], etaSecs: 1_250 }),
   'setup-refresh': image({ kind: 'refresh', state: 'building', stage: 'scripts', doneStages: ['check'], detail: 'Writing the new scripts into the copy', info: READY.info }),
   'setup-waiting': image({ state: 'waiting', stage: 'install', doneStages: ['check'], detail: 'Waiting for a free VM slot' }),
   'setup-failed': image({ state: 'failed', stage: 'xcode', doneStages: toXcode, error: 'This Mac has 18 GB free. Free up 42 GB, then try again.', log: 'runner image: Install took 240 s\nCannot copy Xcode: no space left on device', canResume: true }),

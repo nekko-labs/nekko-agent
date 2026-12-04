@@ -101,6 +101,9 @@ pub struct RemoteFile {
 pub struct Synced {
     /// The chat's `updatedAt` when its record was made, to skip unchanged chats cheaply.
     pub updated_at: f64,
+    /// A detected project key can change without touching the chat timestamp.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project_key: Option<String>,
     /// A digest of the record's plaintext.
     pub digest: String,
     /// A tombstone was pushed or applied.
@@ -116,6 +119,41 @@ pub struct Synced {
     /// it or a tombstone for it. With `deleted`, the copy was removed here (or there) and a
     /// newer one is not taken.
     pub foreign: bool,
+    /// The record was made with its pictures as `picture` records (#3298). Chats synced before
+    /// pictures synced are looked at once more, and pushed again when they hold any.
+    pub pictured: bool,
+    /// The `picture` records (their local ids) this copy refers to, to know which pictures a
+    /// chat of this computer still needs in Nekko Cloud and which it no longer does.
+    pub pictures: Vec<String>,
+}
+
+/// One chat's pin decision from one device, stored to merge across devices (decision 0139).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PinsEntry {
+    pub pinned: bool,
+    /// When this pin decision was recorded (ms since epoch). Used for LWW merge.
+    pub at: f64,
+}
+
+/// This device's last-pushed pins record.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PinsSynced {
+    /// A digest of the last-pushed pins plaintext.
+    pub digest: String,
+    /// The key epoch it was pushed under. An older one triggers a re-push.
+    pub key_id: u32,
+}
+
+/// One `picture` record as this device last pushed or saw it (#3298).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PictureSynced {
+    /// The key epoch it is in Nekko Cloud under; an older one is pushed again.
+    pub key_id: u32,
+    /// A tombstone was pushed or seen: no chat of its computer refers to it any more.
+    pub deleted: bool,
 }
 
 /// An organization key this device holds (the keyring itself is in the vault).
@@ -162,11 +200,24 @@ pub struct State {
     pub account_record: Option<String>,
     /// The pull cursor.
     pub cursor: u64,
+    /// This build can read deflated records (decision 0124) and has looked at the state it started
+    /// from. A state file from before this reads as false.
+    pub z_ready: bool,
+    /// This computer was already syncing before it could read deflated records: once the account
+    /// record is read, it pulls again from the start if the account has used them, so the records
+    /// an older build passed over are read.
+    pub z_catchup: bool,
     /// Highest revision seen per object id: an older one is a rollback and is
     /// ignored, and this never goes down (whatever the server says).
     pub revisions: BTreeMap<String, u64>,
+    /// This computer's `reach` record as last written (decision 0128); none until it is first published.
+    pub reach: Option<crate::reach::ReachSynced>,
     /// Per chat id.
     pub chats: BTreeMap<String, Synced>,
+    pub reusable_on: bool,
+    pub reusable: BTreeMap<String, crate::reusable::Synced>,
+    pub chat_groups: BTreeMap<String, crate::chat_groups::Entry>,
+    pub chat_groups_ready: bool,
     pub last_sync_at: Option<f64>,
     pub last_error: Option<String>,
     /// Org keys held, per org id.
@@ -184,6 +235,21 @@ pub struct State {
     pub library: BTreeMap<String, LibrarySynced>,
     /// Other computers' Library files, per object id.
     pub library_remote: BTreeMap<String, RemoteFile>,
+    /// `picture` records, per local id (`<home>\n<blob name>`).
+    pub pictures: BTreeMap<String, PictureSynced>,
+    /// Pictures a chat here refers to that are not beside the chats yet, per local id: fetched
+    /// one by one after a pull, until they arrive or Nekko Cloud has none.
+    pub pictures_wanted: BTreeSet<String>,
+    /// This device's last-pushed pins record (decision 0139).
+    pub pins: Option<PinsSynced>,
+    /// Other devices' current pin decisions: deviceId → chatId → PinsEntry.
+    /// Built from pulled `pins` records; never includes this device's own.
+    pub device_pins: BTreeMap<String, BTreeMap<String, PinsEntry>>,
+    /// Personal project icon decisions for `account` only. Never included in chats or fleet records.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub project_icons: BTreeMap<String, crate::project_icons::SavedIcon>,
+    #[serde(skip)]
+    pub project_icons_version: u64,
     /// The kinds of record turned off here (`chats`, `library`), each with the pull
     /// cursor it was turned off at. Absent means on, so an older state file syncs
     /// everything. While a kind is off nothing of it is pushed, and pulled records
@@ -197,7 +263,7 @@ pub struct State {
 }
 
 /// The kinds of record Settings can turn off one by one.
-pub const KINDS: &[&str] = &["chats", "library"];
+pub const KINDS: &[&str] = &["chats", "library", crate::reusable::COLLECTION];
 
 impl State {
     pub fn path(dir: &Path) -> PathBuf {
@@ -210,7 +276,8 @@ impl State {
 
     pub fn save(&self, dir: &Path) -> Result<(), String> {
         let text = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
-        let opts = nekko_js::fs::AtomicWrite { create_dir: true, ..Default::default() };
+        let opts =
+            nekko_js::fs::AtomicWrite { mode: nekko_js::fs::Mode::Private, create_dir: true, ..Default::default() };
         nekko_js::fs::atomic_write(&Self::path(dir), &text, opts).map_err(|e| e.to_string())
     }
 
@@ -219,13 +286,21 @@ impl State {
     pub fn reset_sync(&mut self) {
         let kinds_off = self.kinds_off.keys().map(|k| (k.clone(), 0)).collect();
         let keep = (self.account.clone(), self.device_label.clone());
-        *self =
-            State { account: keep.0, device_label: keep.1, kinds_off, rewinds: self.rewinds + 1, ..State::default() };
+        let chat_groups = crate::chat_groups::keep_local(&mut self.chat_groups);
+        *self = State {
+            account: keep.0,
+            device_label: keep.1,
+            kinds_off,
+            chat_groups,
+            rewinds: self.rewinds + 1,
+            project_icons_version: self.project_icons_version + 1,
+            ..State::default()
+        };
     }
 
     /// This kind of record syncs (see `kinds_off`).
     pub fn kind_on(&self, kind: &str) -> bool {
-        !self.kinds_off.contains_key(kind)
+        if kind == crate::reusable::COLLECTION { self.reusable_on } else { !self.kinds_off.contains_key(kind) }
     }
 
     /// Turn one kind of record on or off. Off remembers the cursor; back on moves
@@ -234,6 +309,15 @@ impl State {
     pub fn set_kind(&mut self, kind: &str, on: bool) -> bool {
         if !KINDS.contains(&kind) {
             return false;
+        }
+        if kind == crate::reusable::COLLECTION {
+            if on && !self.reusable_on {
+                // A previously unaware client could have passed over these records.
+                self.cursor = 0;
+                self.rewinds += 1;
+            }
+            self.reusable_on = on;
+            return true;
         }
         if on {
             if let Some(at) = self.kinds_off.remove(kind) {
@@ -249,8 +333,13 @@ impl State {
     /// A pulled record of this collection is passed over: its kind is off here.
     pub fn skips_collection(&self, collection: &str) -> bool {
         match collection {
-            crate::records::CHAT => !self.kind_on("chats"),
+            crate::records::CHAT | crate::records::PICTURE | crate::chat_groups::COLLECTION | crate::records::PINS => {
+                !self.kind_on("chats")
+            }
             crate::library::LIBRARY => !self.kind_on("library"),
+            crate::reusable::COLLECTION => {
+                !self.enabled || !self.reusable_on || !self.account.as_ref().is_some_and(|a| a.can_sync)
+            }
             _ => false,
         }
     }
@@ -288,7 +377,8 @@ mod tests {
     fn every_kind_syncs_in_a_state_file_from_before_the_switches() {
         let old = br#"{"enabled":true,"keyId":2,"cursor":9}"#;
         let s: State = serde_json::from_slice(old).unwrap();
-        assert!(KINDS.iter().all(|k| s.kind_on(k)));
+        assert!(s.kind_on("chats") && s.kind_on("library"));
+        assert!(!s.kind_on(crate::reusable::COLLECTION));
         assert!(!s.skips_collection(crate::records::CHAT) && !s.skips_collection(crate::library::LIBRARY));
     }
 

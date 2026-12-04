@@ -2,28 +2,19 @@ import XCTest
 
 @MainActor
 final class FirstRunTests: XCTestCase {
-    /// A fresh install shows the welcome screen with pairing and the Tailscale guide,
-    /// and makes no connection before a computer is paired.
+    /// The welcome offers three routes and keeps the existing pairing validation.
     func testWelcomeLeadsToPairing() {
         let app = XCUIApplication()
         app.launchArguments = ["-appLock", "NO", "-onboarded", "YES", "-uiTestReset", "YES"]
         app.launch()
-        let pair = app.buttons["Pair with your computer"]
+        let pair = app.buttons["welcome.tailscale"]
         XCTAssertTrue(pair.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["Connect over Tailscale (recommended)"].exists)
+        XCTAssertTrue(app.staticTexts["Connect your iPhone"].exists)
+        XCTAssertTrue(app.buttons["welcome.cloud"].exists)
+        XCTAssertTrue(app.buttons["welcome.direct"].exists)
         attach(app, "Welcome")
-        // At first launch the end of the guide sits under the pinned, translucent
-        // Pair bar, so the audit measures it against the bar. The same guide is
-        // audited fully visible on the pairing screen below.
-        let window = app.windows.firstMatch.frame
-        let barTop = pair.frame.minY - 12
-        let bar = CGRect(x: window.minX, y: barTop, width: window.width, height: window.maxY - barTop)
-        // Known false positive: the audit reports the intro paragraph as low contrast on the
-        // coloured ground (AppBackdrop's gradient) even in full ink, measured at 14.5:1 in the
-        // capture; its soft ink measures 5:1 there. PaletteTests checks that ink on the wash.
-        let intro = "Drive Nekko Agent on your computer from this iPhone: follow chats as they stream, approve tools, answer questions and start new work. Everything is end-to-end encrypted between this phone and your computer."
-        auditAccessibility(app, "welcome", ignoring: [intro], covered: bar)
-        pair.tap()
+        auditAccessibility(app, "welcome")
+        openWelcomePairing(app, choice: pair)
         let field = app.input("nekko-agent-pair:?relay=…")
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
@@ -39,7 +30,7 @@ final class FirstRunTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-appLock", "NO", "-onboarded", "YES", "-uiTestReset", "YES"]
         app.launch()
-        app.buttons["Pair with your computer"].tap()
+        openWelcomePairing(app, choice: app.buttons["welcome.tailscale"])
         let field = app.input("nekko-agent-pair:?relay=…")
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
@@ -53,7 +44,7 @@ final class FirstRunTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-appLock", "NO", "-onboarded", "YES", "-uiTestReset", "YES"]
         app.launch()
-        app.buttons["Pair with your computer"].tap()
+        openWelcomePairing(app, choice: app.buttons["welcome.tailscale"])
         let field = app.input("nekko-agent-pair:?relay=…")
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
@@ -68,15 +59,41 @@ final class FirstRunTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-appLock", "NO", "-onboarded", "YES", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL", "-uiTestReset", "YES"]
         app.launch()
-        let pair = app.buttons["Pair with your computer"]
+        let pair = app.buttons["welcome.tailscale"]
         XCTAssertTrue(pair.waitForExistence(timeout: 10))
-        XCTAssertTrue(pair.isHittable)
         attach(app, "Welcome (accessibility XL text)")
-        pair.tap()
+        // All choices scroll into reach at this size.
+        let cloud = app.buttons["welcome.cloud"]
+        for _ in 0..<4 where !cloud.isHittable { app.swipeUp() }
+        XCTAssertTrue(cloud.isHittable)
+        for _ in 0..<6 where !pair.isHittable { app.swipeUp() }
+        XCTAssertTrue(pair.isHittable)
+        openWelcomePairing(app, choice: pair)
         let field = app.input("nekko-agent-pair:?relay=…")
         if !field.waitForExistence(timeout: 5) { app.swipeUp() }
         XCTAssertTrue(field.exists)
         attach(app, "Pair (accessibility XL text)")
+    }
+
+    func testDirectConnectAndBack() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-appLock", "NO", "-onboarded", "YES", "-uiTestReset", "YES"]
+        app.launch()
+        let direct = app.buttons["welcome.direct"]
+        XCTAssertTrue(direct.waitForExistence(timeout: 10))
+        direct.tap()
+        XCTAssertTrue(app.staticTexts["Connect your iPhone and computer to the same trusted local network."].exists)
+        attach(app, "Direct Connect")
+        app.buttons["welcome.back"].tap()
+        XCTAssertTrue(direct.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["welcome.cloud"].exists)
+        openWelcomePairing(app, choice: direct)
+        let field = app.input("nekko-agent-pair:?relay=…")
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("relay=ws://192.168.1.4:4400&room=a1b2c3d4e5f60718&key=00112233445566778899aabbccddeeff&alt=wss://relay.example.com")
+        app.buttons["Pair"].tap()
+        XCTAssertTrue(app.staticTexts["Use a pairing code with only local network addresses for Direct Connect."].waitForExistence(timeout: 5))
     }
 
     /// IO-31: the three first-run steps, each audited in light and dark. Step 3
@@ -98,7 +115,7 @@ final class FirstRunTests: XCTestCase {
             XCTAssertTrue(app.segmentedControls["mode.switch"].exists)
             attach(app, "\(theme)-experience")
             experience.tap()
-            let pair = app.buttons["Pair with your computer"]
+            let pair = app.buttons["welcome.tailscale"]
             XCTAssertTrue(pair.waitForExistence(timeout: 5))
             XCTAssertTrue(app.staticTexts["Step 2 of 3"].exists)
             attach(app, "(theme)-firstrun-2")
@@ -128,8 +145,8 @@ final class FirstRunTests: XCTestCase {
     }
 
     /// After a Tailscale pairing: the setup guide with its live checks (no tailnet
-    /// on the simulator, so both read as still to do), and the first-run guide's
-    /// Nekko Cloud row as coming soon, in each appearance.
+    /// on the simulator, so both read as still to do), and the welcome screen's
+    /// Nekko Cloud way in (no longer "coming soon"), in each appearance.
     func testTailscaleSetupGuideInLightAndDark() {
         for theme in uiTestThemes {
             let app = XCUIApplication()
@@ -147,12 +164,11 @@ final class FirstRunTests: XCTestCase {
 
             app.launchArguments = ["-appLock", "NO", "-onboarded", "YES", "-theme", theme, "-uiTestReset", "YES"]
             app.launch()
-            let pair = app.buttons["Pair with your computer"]
+            let pair = app.buttons["welcome.tailscale"]
             XCTAssertTrue(pair.waitForExistence(timeout: 10))
-            let soon = app.staticTexts["Coming soon"]
-            for _ in 0..<4 where !soon.isHittable { app.swipeUp() }
-            XCTAssertTrue(soon.exists, "Nekko Cloud is labelled coming soon")
-            attach(app, "\(theme)-welcome-cloud-coming-soon")
+            XCTAssertTrue(app.buttons["welcome.cloud"].exists, "Nekko Cloud is a way in")
+            XCTAssertFalse(app.staticTexts["Coming soon"].exists)
+            attach(app, "\(theme)-welcome-cloud")
             app.terminate()
         }
     }
@@ -165,7 +181,7 @@ final class FirstRunTests: XCTestCase {
         let skip = app.buttons["firstRun.skip"]
         XCTAssertTrue(skip.waitForExistence(timeout: 10))
         skip.tap()
-        XCTAssertTrue(app.buttons["Pair with your computer"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["welcome.tailscale"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["Step 2 of 3"].exists, "skipped: no more steps")
         attach(app, "firstrun-skipped")
     }
@@ -220,4 +236,15 @@ extension XCUIElement {
         }
         return done()
     }
+}
+
+@MainActor
+func openWelcomePairing(_ app: XCUIApplication, choice: XCUIElement) {
+    XCTAssertTrue(choice.waitForExistence(timeout: 10))
+    for _ in 0..<6 where !choice.isHittable { app.swipeUp() }
+    choice.tap()
+    let pair = app.buttons["welcome.pair"]
+    XCTAssertTrue(pair.waitForExistence(timeout: 5))
+    for _ in 0..<6 where !pair.isHittable { app.swipeUp() }
+    pair.tap()
 }

@@ -515,10 +515,15 @@
         },
         {
           "result": {
-            "output": "Sandbox: <ROOT>/ws/outside.txt is outside the workspace folders. Add the folder or switch sandbox mode in Settings.",
-            "isError": true
+            "output": "outside\n",
+            "isError": false
           },
-          "approvals": []
+          "approvals": [
+            {
+              "reason": "read_file reaches <ROOT>/ws/outside.txt outside this chat's folders",
+              "severity": "medium"
+            }
+          ]
         },
         {
           "result": {
@@ -1165,10 +1170,15 @@
         },
         {
           "result": {
-            "output": "Sandbox: <ROOT>/ws/outside.txt is outside the workspace folders. Add the folder or switch sandbox mode in Settings.",
-            "isError": true
+            "output": "Wrote <ROOT>/ws/outside.txt (6 bytes)",
+            "isError": false
           },
-          "approvals": []
+          "approvals": [
+            {
+              "reason": "write_file reaches <ROOT>/ws/outside.txt outside this chat's folders",
+              "severity": "medium"
+            }
+          ]
         },
         {
           "result": {
@@ -1233,6 +1243,11 @@
               "path": "<ROOT>/ws/app/unicode-out.txt",
               "original": "",
               "current": "😀 é 日本\r\nline2"
+            },
+            {
+              "path": "<ROOT>/ws/outside.txt",
+              "original": "outside\n",
+              "current": "escape"
             }
           ]
         },
@@ -1290,6 +1305,11 @@
               "path": "<ROOT>/ws/app/unicode-out.txt",
               "original": "",
               "current": "😀 é 日本\r\nline2"
+            },
+            {
+              "path": "<ROOT>/ws/outside.txt",
+              "original": "outside\n",
+              "current": "escape"
             }
           ]
         },
@@ -1346,6 +1366,11 @@
               "path": "<ROOT>/ws/app/unicode-out.txt",
               "original": "",
               "current": "😀 é 日本\r\nline2"
+            },
+            {
+              "path": "<ROOT>/ws/outside.txt",
+              "original": "outside\n",
+              "current": "escape"
             }
           ]
         },
@@ -1407,6 +1432,11 @@
               "path": "<ROOT>/ws/lib/index.ts",
               "original": "lib main\n",
               "current": "lib changed\n"
+            },
+            {
+              "path": "<ROOT>/ws/outside.txt",
+              "original": "outside\n",
+              "current": "escape"
             }
           ]
         },
@@ -1460,6 +1490,9 @@
           },
           "ws/lib/index.ts": {
             "text": "lib changed\n"
+          },
+          "ws/outside.txt": {
+            "text": "escape"
           }
         },
         "removed": []
@@ -1843,7 +1876,12 @@
             "output": "Edited <ROOT>/ws/outside.txt",
             "isError": false
           },
-          "approvals": []
+          "approvals": [
+            {
+              "reason": "edit_file reaches <ROOT>/ws/outside.txt outside this chat's folders",
+              "severity": "medium"
+            }
+          ]
         },
         {
           "result": {
@@ -2102,10 +2140,15 @@
         },
         {
           "result": {
-            "output": "Sandbox: <ROOT>/ws is outside the workspace folders. Add the folder or switch sandbox mode in Settings.",
-            "isError": true
+            "output": "app/\nlib/\noutside.txt",
+            "isError": false
           },
-          "approvals": []
+          "approvals": [
+            {
+              "reason": "list_dir reaches <ROOT>/ws outside this chat's folders",
+              "severity": "medium"
+            }
+          ]
         },
         {
           "result": {
@@ -2531,7 +2574,12 @@
             "output": "src/main.ts\nsrc/util.ts",
             "isError": false
           },
-          "approvals": []
+          "approvals": [
+            {
+              "reason": "glob reaches <ROOT>/ws/app outside this chat's folders",
+              "severity": "medium"
+            }
+          ]
         }
       ],
       "tree": {
@@ -2902,7 +2950,12 @@
             "output": "outside.txt:1: outside",
             "isError": false
           },
-          "approvals": []
+          "approvals": [
+            {
+              "reason": "grep reaches <ROOT>/ws outside this chat's folders",
+              "severity": "medium"
+            }
+          ]
         }
       ],
       "tree": {
@@ -3454,101 +3507,171 @@
       "results": [
         {
           "result": {
-            "output": "Sandbox: <ROOT>/ws/app/escape/secret.txt is outside the workspace folders. Add the folder or switch sandbox mode in Settings.",
-            "isError": true
+            "output": "outside main\n",
+            "isError": false
           },
-          "approvals": []
+          "approvals": [
+            {
+              "reason": "read_file reaches <ROOT>/ws/app/escape/secret.txt outside this chat's folders",
+              "severity": "medium"
+            }
+          ]
         },
         {
           "result": {
-            "output": "Sandbox: <ROOT>/ws/app/escape/nested/deep.txt is outside the workspace folders. Add the folder or switch sandbox mode in Settings.",
-            "isError": true
+            "output": "deep main\n",
+            "isError": false
           },
-          "approvals": []
+          "approvals": [
+            {
+              "reason": "read_file reaches <ROOT>/ws/app/escape/nested/deep.txt outside this chat's folders",
+              "severity": "medium"
+            }
+          ]
         },
         {
           "result": {
-            "output": "Sandbox: <ROOT>/ws/app/escape/secret.txt is outside the workspace folders. Add the folder or switch sandbox mode in Settings.",
-            "isError": true
+            "output": "outside main\n",
+            "isError": false
           },
-          "approvals": []
+          "approvals": [
+            {
+              "reason": "read_file reaches <ROOT>/ws/app/escape/secret.txt outside this chat's folders",
+              "severity": "medium"
+            }
+          ]
         },
         {
           "result": {
-            "output": "Sandbox: <ROOT>/ws/app/escape is outside the workspace folders. Add the folder or switch sandbox mode in Settings.",
+            "output": "EISDIR: illegal operation on a directory, read",
             "isError": true
           },
-          "approvals": []
+          "approvals": [
+            {
+              "reason": "read_file reaches <ROOT>/ws/app/escape outside this chat's folders",
+              "severity": "medium"
+            }
+          ]
         },
         {
           "result": {
-            "output": "Sandbox: <ROOT>/ws/app/escape/new.txt is outside the workspace folders. Add the folder or switch sandbox mode in Settings.",
-            "isError": true
+            "output": "Wrote <ROOT>/ws/app/escape/new.txt (16 bytes)",
+            "isError": false
           },
-          "approvals": []
+          "approvals": [
+            {
+              "reason": "write_file reaches <ROOT>/ws/app/escape/new.txt outside this chat's folders",
+              "severity": "medium"
+            }
+          ]
         },
         {
           "result": {
-            "output": "Sandbox: <ROOT>/ws/app/escape/nested/new/dir/file.txt is outside the workspace folders. Add the folder or switch sandbox mode in Settings.",
-            "isError": true
+            "output": "Wrote <ROOT>/ws/app/escape/nested/new/dir/file.txt (6 bytes)",
+            "isError": false
           },
-          "approvals": []
+          "approvals": [
+            {
+              "reason": "write_file reaches <ROOT>/ws/app/escape/nested/new/dir/file.txt outside this chat's folders",
+              "severity": "medium"
+            }
+          ]
         },
         {
           "result": {
-            "output": "Sandbox: <ROOT>/ws/app/escape/secret.txt is outside the workspace folders. Add the folder or switch sandbox mode in Settings.",
-            "isError": true
+            "output": "Wrote <ROOT>/ws/app/escape/secret.txt (9 bytes)",
+            "isError": false
           },
-          "approvals": []
+          "approvals": [
+            {
+              "reason": "write_file reaches <ROOT>/ws/app/escape/secret.txt outside this chat's folders",
+              "severity": "medium"
+            }
+          ]
         },
         {
           "result": {
-            "output": "Sandbox: <ROOT>/ws/app/escape/secret.txt is outside the workspace folders. Add the folder or switch sandbox mode in Settings.",
+            "output": "old_string not found in file.",
             "isError": true
           },
-          "approvals": []
+          "approvals": [
+            {
+              "reason": "edit_file reaches <ROOT>/ws/app/escape/secret.txt outside this chat's folders",
+              "severity": "medium"
+            }
+          ]
         },
         {
           "result": {
-            "output": "Sandbox: <ROOT>/ws/app/escape is outside the workspace folders. Add the folder or switch sandbox mode in Settings.",
-            "isError": true
+            "output": "nested/\nnew.txt\nsecret.txt",
+            "isError": false
           },
-          "approvals": []
+          "approvals": [
+            {
+              "reason": "list_dir reaches <ROOT>/ws/app/escape outside this chat's folders",
+              "severity": "medium"
+            }
+          ]
         },
         {
           "result": {
-            "output": "Sandbox: <ROOT>/ws/app/escape/nested is outside the workspace folders. Add the folder or switch sandbox mode in Settings.",
-            "isError": true
+            "output": "deep.txt\nnew/",
+            "isError": false
           },
-          "approvals": []
+          "approvals": [
+            {
+              "reason": "list_dir reaches <ROOT>/ws/app/escape/nested outside this chat's folders",
+              "severity": "medium"
+            }
+          ]
         },
         {
           "result": {
-            "output": "Sandbox: <ROOT>/ws/app/escape is outside the workspace folders. Add the folder or switch sandbox mode in Settings.",
-            "isError": true
+            "output": "new.txt\nsecret.txt",
+            "isError": false
           },
-          "approvals": []
+          "approvals": [
+            {
+              "reason": "glob reaches <ROOT>/ws/app/escape outside this chat's folders",
+              "severity": "medium"
+            }
+          ]
         },
         {
           "result": {
-            "output": "Sandbox: <ROOT>/ws/app/escape/nested is outside the workspace folders. Add the folder or switch sandbox mode in Settings.",
-            "isError": true
+            "output": "deep.txt\nnew/dir/file.txt",
+            "isError": false
           },
-          "approvals": []
+          "approvals": [
+            {
+              "reason": "glob reaches <ROOT>/ws/app/escape/nested outside this chat's folders",
+              "severity": "medium"
+            }
+          ]
         },
         {
           "result": {
-            "output": "Sandbox: <ROOT>/ws/app/escape is outside the workspace folders. Add the folder or switch sandbox mode in Settings.",
-            "isError": true
+            "output": "nested/deep.txt:1: deep main",
+            "isError": false
           },
-          "approvals": []
+          "approvals": [
+            {
+              "reason": "grep reaches <ROOT>/ws/app/escape outside this chat's folders",
+              "severity": "medium"
+            }
+          ]
         },
         {
           "result": {
-            "output": "Sandbox: <ROOT>/ws/app/escape/secret.txt is outside the workspace folders. Add the folder or switch sandbox mode in Settings.",
-            "isError": true
+            "output": "(no matches)",
+            "isError": false
           },
-          "approvals": []
+          "approvals": [
+            {
+              "reason": "grep reaches <ROOT>/ws/app/escape/secret.txt outside this chat's folders",
+              "severity": "medium"
+            }
+          ]
         },
         {
           "result": {
@@ -3602,6 +3725,21 @@
         {
           "changes": [
             {
+              "path": "<ROOT>/ws/app/escape/nested/new/dir/file.txt",
+              "original": "",
+              "current": "deeper"
+            },
+            {
+              "path": "<ROOT>/ws/app/escape/new.txt",
+              "original": "",
+              "current": "through the link"
+            },
+            {
+              "path": "<ROOT>/ws/app/escape/secret.txt",
+              "original": "outside main\n",
+              "current": "overwrite"
+            },
+            {
               "path": "<ROOT>/ws/app/sibling/from-app.txt",
               "original": "",
               "current": "via the link"
@@ -3613,6 +3751,17 @@
         "changed": {
           "ws/lib/from-app.txt": {
             "text": "via the link"
+          },
+          "ws/outside-dir/nested/new/": null,
+          "ws/outside-dir/nested/new/dir/": null,
+          "ws/outside-dir/nested/new/dir/file.txt": {
+            "text": "deeper"
+          },
+          "ws/outside-dir/new.txt": {
+            "text": "through the link"
+          },
+          "ws/outside-dir/secret.txt": {
+            "text": "overwrite"
           }
         },
         "removed": []
@@ -3671,21 +3820,36 @@
             "output": "outside main\n",
             "isError": false
           },
-          "approvals": []
+          "approvals": [
+            {
+              "reason": "read_file reaches <ROOT>/ws/app/escape/secret.txt outside this chat's folders",
+              "severity": "medium"
+            }
+          ]
         },
         {
           "result": {
             "output": "nested/\nsecret.txt",
             "isError": false
           },
-          "approvals": []
+          "approvals": [
+            {
+              "reason": "list_dir reaches <ROOT>/ws/app/escape outside this chat's folders",
+              "severity": "medium"
+            }
+          ]
         },
         {
           "result": {
             "output": "nested/deep.txt:1: deep main\nsecret.txt:1: outside main",
             "isError": false
           },
-          "approvals": []
+          "approvals": [
+            {
+              "reason": "grep reaches <ROOT>/ws/app/escape outside this chat's folders",
+              "severity": "medium"
+            }
+          ]
         }
       ],
       "tree": {

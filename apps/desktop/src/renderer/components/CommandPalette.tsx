@@ -51,6 +51,8 @@ const RECENT_CHATS = 5;
  * as two lines: where the result lives, then the text it was found in, with
  * the matched words marked. Synonyms count ("prefs" finds Settings).
  */
+const NO_SESSIONS: SessionSummary[] = [];
+
 export function CommandPalette() {
   const { paletteOpen, setPaletteOpen, setView, newChat, newTerminal, toggleContextPanel, settings } = useStore(
     useShallow((s) => ({
@@ -63,7 +65,8 @@ export function CommandPalette() {
       settings: s.settings,
     })),
   );
-  const sessions = useStore((s) => s.sessions);
+  // The palette reads every chat only while it is open.
+  const sessions = useStore((s) => (s.paletteOpen ? s.sessions : NO_SESSIONS));
   const providers = useStore((s) => s.providers);
   const hypergate = useStore((s) => s.hypergate);
   const hypergateConnected = useStore((s) => (s.settings?.mcpServers ?? []).some((m) => m.id === 'hypergate'));
@@ -91,12 +94,13 @@ export function CommandPalette() {
       go('skills', 'Go to Skills', 'Installed skills and the skill catalog'),
       go('models', 'Go to Models', 'Local and cloud models, providers and downloads'),
       go('modelserver', 'Go to Model Server', 'Run local models for other apps on this machine'),
+      { id: 'go-agent-apps', label: 'Go to Agent apps', description: 'Find, install and open Codex, OpenCode, Hermes and the other coding agents', hint: 'Go to', run: () => useStore.getState().openModelsSection('apps') },
       go('connectors', 'Go to Connectors', 'MCP servers and app integrations'),
       // Experimental destinations stay out of the palette while their flag is off.
       ...(viewEnabled('memory', settings) ? [go('memory', 'Go to Memory', 'Global and per-project memory')] : []),
       go('settings', 'Go to Settings', 'Every preference, in one page'),
       { id: 'toggle-context', label: 'Toggle context panel', description: 'Show or hide the panel beside the chat', run: () => toggleContextPanel() },
-      { id: 'feedback', label: 'Send feedback', description: 'Report a bug or share an idea with the Nekko team', hint: 'Help', run: openFeedback },
+      { id: 'feedback', label: 'Send feedback', description: 'Report a bug or share an idea with the Nekko team', hint: 'Help', run: () => openFeedback('palette') },
       { id: 'whats-new', label: "What's new", description: 'The changes in this version, and the full release notes', hint: 'Help', run: openWhatsNew },
       { id: 'mode', label: expert ? 'Switch to Simple' : 'Switch to Detailed', description: expert ? 'Everyday controls only' : 'Show every control', run: () => setExpert(!expert) },
       { id: 'simple-settings', label: 'Choose what Simple shows', description: 'Pick the controls Simple mode keeps', hint: 'Settings', run: () => openSettingsGroup('simple') },
@@ -219,10 +223,8 @@ export function CommandPalette() {
   if (!paletteOpen) return null;
 
   const openChat = (id: string, findText?: string) => {
-    const s = useStore.getState();
     if (findText) useStore.setState({ findSeed: { sessionId: id, query: findText } });
-    if (s.view !== 'command') setView('command');
-    s.openChatPane(id);
+    useStore.getState().focusChatOnWall(id);
   };
 
   /** Commands and chats run and close; a setting changes in place and the palette stays. */

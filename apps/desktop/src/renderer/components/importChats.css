@@ -1,0 +1,16 @@
+/* Import chats (#2259): the preview, receipt and undo line open like an added row. */
+.import-enter {
+  animation: import-enter var(--dur-med) var(--ease-out) both;
+}
+@keyframes import-enter {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+/* While the app is in the background every animation holds its frame (appActivity.ts), which
+   would hold this one at its first, invisible frame: the file picker takes focus as the
+   preview opens. Show it as it is instead. */
+html[data-app-inactive] .import-enter { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .import-enter { animation-name: import-fade; }
+  @keyframes import-fade { from { opacity: 0; } to { opacity: 1; } }
+}

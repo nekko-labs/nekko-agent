@@ -20,11 +20,48 @@ const MIN_CONTEXT: f64 = 512.0;
 const CONTEXT_STOPS: [f64; 7] = [131072.0, 65536.0, 32768.0, 16384.0, 8192.0, 4096.0, 2048.0];
 /// llama.cpp's default `--ubatch-size`: a sliding-window layer holds its window plus one micro-batch.
 const UBATCH_TOKENS: f64 = 512.0;
-/// The sequences `llama-server` serves when it is not given `--parallel`
-/// (`n_parallel = auto`, one unified cache), which is how the engine starts a
-/// one-slot load.
-const AUTO_SEQUENCES: f64 = 4.0;
+/// The `--ubatch-size` (and `--batch-size`) the built-in engine runs with on
+/// CUDA unless a load names one: prompt processing 12-20% faster than 512 on an
+/// RTX 5090 (Qwen3.8-27B and Gemma 4 E4B, b12658, #3825), for about 0.5 GB more compute
+/// buffer. Other backends keep llama.cpp's own defaults (unmeasured there).
+pub const CUDA_BATCH_TOKENS: f64 = 2048.0;
 
+/// The backend of the installed built-in engine (`cuda`, `metal`, `vulkan`,
+/// ...): one per machine, recorded when the install is read
+/// ([`set_engine_backend`]). The engine's launch defaults follow it.
+static ENGINE_BACKEND: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
+
+/// Record the installed engine's backend; `None` when there is none or it is
+/// one we did not install (an external `llama-server`), which keeps the
+/// backend-neutral defaults.
+pub fn set_engine_backend(backend: Option<&str>) {
+    if let Ok(mut b) = ENGINE_BACKEND.write() {
+        *b = backend.map(str::to_string);
+    }
+}
+
+/// The installed engine's backend, when known.
+pub fn engine_backend() -> Option<String> {
+    ENGINE_BACKEND.read().ok().and_then(|b| b.clone())
+}
+
+/// The KV cache the built-in engine uses on `backend` unless a load says
+/// otherwise: f16 on CUDA, where q8_0 cost up to 7% of decode speed on an RTX 5090
+/// (#3825), and [`ENGINE_KV_CACHE_DTYPE`] everywhere else, where it was
+/// measured on Metal.
+pub fn engine_kv_default_for(backend: Option<&str>) -> &'static str {
+    if backend == Some("cuda") { "f16" } else { ENGINE_KV_CACHE_DTYPE }
+}
+
+/// [`engine_kv_default_for`] the installed engine.
+pub fn engine_kv_default() -> &'static str {
+    engine_kv_default_for(engine_backend().as_deref())
+}
+
+/// The micro-batch the built-in engine runs with on `backend` (see [`CUDA_BATCH_TOKENS`]).
+pub fn engine_ubatch_for(backend: Option<&str>) -> f64 {
+    if backend == Some("cuda") { CUDA_BATCH_TOKENS } else { UBATCH_TOKENS }
+}
 /// `Math.max(a, b)`: `NaN` if either is.
 pub fn jmax(a: f64, b: f64) -> f64 {
     if a.is_nan() || b.is_nan() { f64::NAN } else { a.max(b) }
@@ -141,6 +178,9 @@ pub struct ModelFacts {
     pub kv_layout: Option<KvLayout>,
     /// Read from the GGUF too; only the placement planner uses it.
     pub weight_layout: Option<WeightLayout>,
+    /// The runtime keeps an f16 KV cache whatever is asked: an MLX model,
+    /// which `mlx_lm.server` serves without `--kv-bits` (#3325).
+    pub kv_f16_only: bool,
 }
 
 impl ModelFacts {
@@ -155,6 +195,7 @@ impl ModelFacts {
             max_context: n("maxContext"),
             kv_layout: v.get("kvLayout").and_then(KvLayout::from_value),
             weight_layout: v.get("weightLayout").and_then(WeightLayout::from_value),
+            kv_f16_only: v.get("format").and_then(Value::as_str) == Some("mlx"),
         }
     }
 }
@@ -236,26 +277,41 @@ impl FitRequest {
     }
 }
 
+/// The KV cache the built-in engine (llama.cpp) uses unless a load says
+/// otherwise. Measured on Qwen3-8B at 26k of context (llama.cpp b12470,
+/// Metal, #3325): half the memory of f16, decode 26% faster, prefill 8%
+/// slower, and greedy output token-for-token identical to f16 over 400 tokens.
+/// Ollama, LM Studio and vLLM set their cache server-wide, so their planning
+/// keeps f16; MLX ignores it (`ModelFacts::kv_f16_only`).
+pub const ENGINE_KV_CACHE_DTYPE: &str = "q8_0";
+
 /// `kvBytesPerElement`; `NaN` for a type it does not know (`undefined` in JS).
+/// llama.cpp's block types carry an f16 scale per 32 values: q8_0 stores 34
+/// bytes and q4_0 18 bytes a block, which is what `llama-server` allocates
+/// (Qwen3-8B at 32k: 4608 MiB f16, 2448 q8_0, 1296 q4_0, b12470, #3325).
+/// `fp8` is vLLM's, one byte with no block scale.
 pub fn kv_bytes_per_element(dtype: &str) -> f64 {
     match dtype {
         "f16" => 2.0,
-        "q8_0" | "fp8" => 1.0,
-        "q4_0" => 0.5,
+        "q8_0" => 34.0 / 32.0,
+        "fp8" => 1.0,
+        "q4_0" => 18.0 / 32.0,
         _ => f64::NAN,
     }
+}
+
+/// The KV type a load really gets: f16 for a runtime that ignores the choice.
+fn kv_dtype<'a>(facts: &ModelFacts, req: &'a FitRequest) -> &'a str {
+    if facts.kv_f16_only { "f16" } else { &req.kv_cache_dtype }
 }
 
 /// `kvCacheBytes`: `None` when the geometry is unknown.
 ///
 /// With a layout read from the file, as `llama-server` allocates it: the
 /// full-attention layers hold the whole context once, however many slots
-/// share it. Sliding-window layers hold a window per sequence: with one slot
-/// the engine passes no `--parallel`, so the server runs four sequences over
-/// one unified cache (`4 x window + ubatch` cells); with `--parallel N` each
-/// slot keeps `window + ubatch` of its `context / N`. Checked against
-/// llama-server b11429 on Gemma 4 12B at 32k: 1440 MiB of window cache
-/// unified, 960 MiB with two slots.
+/// share it. Sliding-window layers hold a window plus a micro-batch per
+/// sequence, capped at the context per slot. With two slots, llama-server
+/// b11429 measured 960 MiB of window cache on Gemma 4 12B at 32k total.
 ///
 /// Otherwise the uniform estimate, with a full cache per slot, which is what
 /// Ollama allocates (`num_ctx` per parallel request).
@@ -265,13 +321,11 @@ pub fn kv_cache_bytes(facts: &ModelFacts, req: &FitRequest) -> Option<f64> {
         let ctx = jmax(0.0, req.context_tokens);
         let window_cells = if l.sliding_window <= 0.0 {
             ctx
-        } else if slots <= 1.0 {
-            jmin(ctx, AUTO_SEQUENCES * l.sliding_window + UBATCH_TOKENS)
         } else {
             slots * jmin((ctx / slots).floor(), l.sliding_window + UBATCH_TOKENS)
         };
         let elements = l.full_per_token * ctx + l.sliding_per_token * window_cells;
-        return Some(elements * kv_bytes_per_element(&req.kv_cache_dtype));
+        return Some(elements * kv_bytes_per_element(kv_dtype(facts, req)));
     }
     if !truthy(facts.layers) || !truthy(facts.kv_heads) || !truthy(facts.head_dim) {
         return None;
@@ -279,7 +333,7 @@ pub fn kv_cache_bytes(facts: &ModelFacts, req: &FitRequest) -> Option<f64> {
     let slots = jmax(1.0, req.parallel_slots);
     let ctx = jmax(0.0, req.context_tokens);
     let (layers, kv_heads, head_dim) = (facts.layers?, facts.kv_heads?, facts.head_dim?);
-    Some(2.0 * layers * kv_heads * head_dim * ctx * kv_bytes_per_element(&req.kv_cache_dtype) * slots)
+    Some(2.0 * layers * kv_heads * head_dim * ctx * kv_bytes_per_element(kv_dtype(facts, req)) * slots)
 }
 
 /// `estimateOverheadBytes`.
@@ -620,7 +674,7 @@ fn suggest_fixes(
             }),
         ));
     }
-    if req.kv_cache_dtype == "f16" {
+    if req.kv_cache_dtype == "f16" && !facts.kv_f16_only {
         let candidate = FitRequest { kv_cache_dtype: "q8_0".into(), ..req.clone() };
         let saves = kv_delta(&candidate);
         if saves > 0.0 && is_better(&replan(&candidate)) {
@@ -681,6 +735,9 @@ pub struct AutoFitInput<'a> {
     pub parallel_slots: Option<f64>,
     pub max_context_tokens: Option<f64>,
     pub options: PlanOptions,
+    /// Plan with [`ENGINE_KV_CACHE_DTYPE`] from the start (the built-in
+    /// engine), instead of f16 with q8_0 as a compromise (other runtimes).
+    pub engine_kv: bool,
 }
 
 /// `autoFit`: settings solved from one budget slider.
@@ -713,7 +770,14 @@ pub fn auto_fit(input: &AutoFitInput) -> Value {
     let mut compromises: Vec<String> = Vec::new();
     let mut best: Option<(FitRequest, FitPlan)> = None;
     'outer: for &ctx in &stops {
-        for dtype in ["f16", "q8_0"] {
+        let dtypes: &[&str] = if facts.kv_f16_only {
+            &["f16"]
+        } else if input.engine_kv && engine_kv_default() == ENGINE_KV_CACHE_DTYPE {
+            &[ENGINE_KV_CACHE_DTYPE]
+        } else {
+            &["f16", "q8_0"]
+        };
+        for &dtype in dtypes {
             let req = request(ctx, dtype);
             let plan = compute_fit(facts, &req, &budget_hw, &input.options);
             if plan.verdict == "unknown" {
@@ -732,7 +796,7 @@ pub fn auto_fit(input: &AutoFitInput) -> Value {
         }
     }
     if let Some((req, _)) = &best {
-        if req.kv_cache_dtype != "f16" {
+        if req.kv_cache_dtype != "f16" && !(input.engine_kv && engine_kv_default() == ENGINE_KV_CACHE_DTYPE) {
             compromises.push("Used a smaller KV cache element (q8_0) to keep this much context.".into());
         }
         if !stops.is_empty() && req.context_tokens < stops[0] {
@@ -746,7 +810,8 @@ pub fn auto_fit(input: &AutoFitInput) -> Value {
     let (req, plan) = match best {
         Some(b) => b,
         None => {
-            let mut req = request(stops.last().copied().unwrap_or(2048.0), "q8_0");
+            let fallback = if facts.kv_f16_only { "f16" } else { "q8_0" };
+            let mut req = request(stops.last().copied().unwrap_or(2048.0), fallback);
             let plan = compute_fit(facts, &req, &budget_hw, &input.options);
             if let (Some(g), Some(t)) = (plan.gpu_layers, plan.total_layers.filter(|t| truthy(Some(*t)))) {
                 req.gpu_layer_fraction = if t > 0.0 { g / t } else { 0.0 };

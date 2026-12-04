@@ -88,6 +88,12 @@ public enum E2E {
         toHex(Data(SHA256.hash(data: Data("nekko-activity:\(sessionId)".utf8)).prefix(16)))
     }
 
+    /// The relay-visible tag of a fleet runner alert: sha256("nekko-runner:" + alert id),
+    /// as the computer computes it (`runner_tag` in crates/nekko-remote). The same on every Mac.
+    public static func runnerTag(_ alertId: String) -> String {
+        toHex(Data(SHA256.hash(data: Data("nekko-runner:\(alertId)".utf8)).prefix(16)))
+    }
+
     public static func randomBytes(_ n: Int) -> Data {
         var g = SystemRandomNumberGenerator()
         return Data((0..<n).map { _ in UInt8.random(in: 0...255, using: &g) })

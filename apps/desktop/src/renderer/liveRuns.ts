@@ -72,11 +72,13 @@ export interface LiveRun {
    * since the failed call's output is regenerated rather than kept.
    */
   stepMark: { blocks: LiveBlock[]; text: string; reasoning: string };
+  /** What Claude Code last said it is doing while quiet, until output arrives. */
+  phase?: 'launching' | 'hooks' | 'requesting' | 'thinking' | 'finishing';
   /** The retry the loop is waiting out, until the next event arrives. */
   retrying?: { attempt: number; maxAttempts: number; delayMs: number; reason: string; at: number };
 }
 
-import { foldSubagentActivity, startSubagentActivity, stopSubagentActivity, resetSubagentActivity, resetSubagentActivityFor } from './subagentActivity.js';
+import { foldSubagentActivity, startSubagentActivity, stopSubagentActivity, resetSubagentActivity, resetSubagentActivityFor, seedSubagentWaits, subagentActivitySignature } from './subagentActivity.js';
 
 const runs = new Map<string, LiveRun>();
 /**
@@ -106,7 +108,7 @@ export function clampLive(s: string): string {
 }
 /** Per-session subscriber sets, so a pane only wakes for its own chat. */
 const listeners = new Map<string, Set<() => void>>();
-/** Subscribers that want to know about *any* change (the sub-agent rail). */
+/** Subscribers that want to know when the set of runs or a sub-agent's status changes (the sub-agent rail). */
 const globalListeners = new Set<() => void>();
 
 /**
@@ -115,6 +117,13 @@ const globalListeners = new Set<() => void>();
  * each repaint and the map below caches the current object per session.
  */
 let version = 0;
+/** What `version` last counted: the running chats and every sub-agent's status and waits. */
+let structure = '';
+
+/** The running chats plus every sub-agent's status and waits, as one string. */
+function structureSignature(): string {
+  return `${[...runs.keys()].sort().join(',')}#${subagentActivitySignature()}`;
+}
 
 function emptyRun(sessionId: string, now: number): LiveRun {
   return {
@@ -145,6 +154,8 @@ export function beginResumedRun(sessionId: string, transcriptThroughId?: string)
 
 /** When each run last heard from the engine, for `reconcileRunning`. */
 const lastEventAt = new Map<string, number>();
+/** When a running chat's turn last said anything, for "Last activity". */
+export const lastHeardAt = (sessionId: string): number | undefined => lastEventAt.get(sessionId);
 /** Runs the engine has listed as running at least once. */
 const confirmed = new Set<string>();
 /** Runs the engine left out of its last running list (one miss is not enough). */
@@ -184,8 +195,12 @@ function retireRun(id: string): void {
  * never confirmed and has been silent past `UNCONFIRMED_RUN_MAX_MS`. A run that
  * heard an event after the list was asked for is left alone. Returns the
  * sessions it ended.
+ *
+ * `afterGap`: the engine said it dropped events this window had not read
+ * (`daemon:lagged`, #2269), so a run's `done` may be among them. Then a run
+ * missing from the list, and silent since it was asked for, is over at once.
  */
-export function reconcileRunning(running: readonly string[], askedAt: number): string[] {
+export function reconcileRunning(running: readonly string[], askedAt: number, afterGap = false): string[] {
   const listed = new Set(running);
   const ended: string[] = [];
   for (const id of [...runs.keys()]) {
@@ -195,7 +210,7 @@ export function reconcileRunning(running: readonly string[], askedAt: number): s
       missing.delete(id);
       continue;
     }
-    const over = confirmed.has(id) ? missing.has(id) : askedAt - heard >= UNCONFIRMED_RUN_MAX_MS;
+    const over = afterGap || (confirmed.has(id) ? missing.has(id) : askedAt - heard >= UNCONFIRMED_RUN_MAX_MS);
     if (!over) {
       if (confirmed.has(id)) missing.add(id);
       continue;
@@ -205,6 +220,15 @@ export function reconcileRunning(running: readonly string[], askedAt: number): s
   }
   for (const id of ended) for (const fn of orphanListeners) fn(id);
   return ended;
+}
+
+/**
+ * A call failed because the engine went away mid-call (the engine socket's
+ * wording, preload/engine-socket.ts). A turn it was running is ended by
+ * `reconcileRunning` once the engine is back, not by the caller.
+ */
+export function engineLost(message: string): boolean {
+  return /the engine (?:restarted|stopped responding) before it answered/.test(message);
 }
 
 /** Hear a run `reconcileRunning` ended because the engine no longer has it. */
@@ -234,8 +258,15 @@ function markDirty(sessionId: string): void {
     frame = null;
     const wake = [...dirty];
     dirty.clear();
-    version++;
     for (const id of wake) for (const fn of listeners.get(id) ?? []) fn();
+    // The global version moves only when a run starts or ends or a sub-agent's
+    // status or wait changes. Streamed tokens do not: they have their own
+    // per-chat subscription, and waking every rail on every frame of every chat
+    // re-rendered them all at frame rate.
+    const next = structureSignature();
+    if (next === structure) return;
+    structure = next;
+    version++;
     for (const fn of globalListeners) fn();
   });
 }
@@ -258,6 +289,8 @@ const STARTS_RUN = new Set<AgentEvent['type']>([
   'retry',
   // Claude Code may compact before the turn's first call, when the context is already full.
   'claude_code_compacting',
+  // Only sent inside a turn, and before its first token: the wait it names is the turn starting.
+  'claude_code_phase',
 ]);
 
 /**
@@ -310,6 +343,10 @@ export function applyEvent(event: AgentEvent, now = Date.now()): void {
     const generation = prev.generation;
     next.generation = { chars: (generation?.chars ?? 0) + event.delta.length, startedAt: generation?.startedAt ?? now, lastAt: now };
   }
+  if (event.type === 'claude_code_phase') next.phase = event.phase;
+  // The answer is whole: it is no longer being written.
+  if (event.type === 'claude_code_phase' && event.phase === 'finishing') next.generation = undefined;
+  else if (['text', 'reasoning', 'tool_call', 'tool_result'].includes(event.type)) next.phase = undefined;
   const last = prev.blocks[prev.blocks.length - 1];
   if (event.type === 'text') {
     const block: LiveBlock = { kind: 'text', text: clampLive((last?.kind === 'text' ? last.text : '') + event.delta) };
@@ -357,7 +394,7 @@ export function applyEvent(event: AgentEvent, now = Date.now()): void {
     case 'tool_result':
       next.blocks = next.blocks.map((b) => b.kind !== 'activity' ? b : {
         ...b,
-        items: b.items.map((it) => it.kind === 'tool' && it.call.id === event.result.toolCallId && it.endedAt === undefined ? { ...it, endedAt: now, ...(event.result.isError ? { failed: true } : {}) } : it),
+        items: b.items.map((it) => it.kind === 'tool' && it.call.id === event.result.toolCallId && it.endedAt === undefined ? { ...it, endedAt: now, ...(event.result.isError ? { failed: true, result: { ...event.result, images: undefined, output: clampLive(event.result.output) } } : {}) } : it),
       });
       if (!event.result.isError && event.result.output.length <= LIVE_STREAM_MAX
         && prev.prMessages?.some((m) => m.toolCalls?.some((call) => call.id === event.result.toolCallId))
@@ -413,13 +450,26 @@ export function applyReplay(replay: AgentReplay): void {
 export function startLiveRuns(): () => void {
   const offEvents = window.nekko.onAgentEvent((e: AgentEvent) => applyEvent(e));
   const offReplay = window.nekko.onAgentReplay?.((r) => applyReplay(r));
+  // Waits already open at launch: their events went out before this window
+  // listened, and a sub-agent's must still show on its parent chat (#3270).
+  window.nekko.pendingInput?.().then((pending) => {
+    seedSubagentWaits(pending);
+    for (const id of Object.keys(pending)) markDirty(id);
+  }).catch(() => {});
+  // Events were dropped: the running turns come again as replays, and a turn
+  // that ended in the gap is ended here now rather than a minute later (#2269).
+  const offLag = window.nekko.onEngineLagged?.(() => {
+    if (!runs.size) return;
+    const askedAt = Date.now();
+    window.nekko.runningSessions().then((ids) => reconcileRunning(ids, askedAt, true)).catch(() => {});
+  });
   // Only while something runs: an idle app asks the engine nothing.
   const reconcile = setInterval(() => {
     if (!runs.size) return;
     const askedAt = Date.now();
     window.nekko.runningSessions().then((ids) => reconcileRunning(ids, askedAt)).catch(() => {});
   }, RECONCILE_EVERY_MS);
-  return () => { offEvents(); offReplay?.(); clearInterval(reconcile); };
+  return () => { offEvents(); offReplay?.(); offLag?.(); clearInterval(reconcile); };
 }
 
 /** The run in flight for a session, or undefined when it is idle. */
@@ -491,11 +541,12 @@ export function useLiveRun(sessionId: string, paused = false): LiveRun | undefin
     (fn: () => void) => (paused ? () => {} : subscribeTo(sessionId, fn)),
     [sessionId, paused],
   );
-  return useSyncExternalStore(subscribe, () => runs.get(sessionId));
+  return useSyncExternalStore(subscribe, () => runs.get(sessionId), () => runs.get(sessionId));
 }
 
 /**
- * Subscribe to the set of running sessions, as a version counter.
+ * Subscribe to the set of running sessions, as a version counter. It moves
+ * when a run starts or ends or a sub-agent's status changes, not per token.
  *
  * The sub-agent rail needs to repaint when any of several children moves, and
  * the children change as they are spawned; watching the counter is simpler than
@@ -527,6 +578,7 @@ export function describeRun(sessionId: string): string {
 
 /** Reset everything. Tests only. */
 export function __resetLiveRuns(): void {
+  structure = '';
   resetSubagentActivity();
   runs.clear();
   finished.clear();

@@ -15,6 +15,10 @@ class SettingsDeps(
     val haptics: AndroidHaptics? = null,
     /** Opens a route of the app's nav graph (see `Routes`). */
     val open: (route: String) -> Unit,
+    /** This phone's own providers (Settings → Models on This phone, #2940); null in previews and tests. */
+    val phone: com.nekko.android.phone.PhoneChats? = null,
+    /** Nekko Cloud on this phone (#2835); null in previews and tests. */
+    val cloud: com.nekko.protocol.CloudSync? = null,
 )
 
 /** One block of the Settings screen, usually a [SettingsGroup] header and its card. */
@@ -25,6 +29,10 @@ typealias SettingsSection = @Composable (SettingsDeps) -> Unit
  * here; keep About last.
  */
 val SettingsSections: List<SettingsSection> = listOf(
+    // The Nekko Cloud profile (#2835), then computers, then this phone's providers (#2940, the iPhone's #2929).
+    { CloudSection(it) },
+    { ComputersSection(it) },
+    { PhoneModelsSection(it) },
     { AppearanceSection(it) },
     { SimpleModeSection(it) },
     { SecuritySection(it) },
@@ -38,7 +46,7 @@ val SettingsSections: List<SettingsSection> = listOf(
     { PcSettingsSection(it) },
     { AutomationsUsageSection(it) },
     { ThisComputerSection(it) },
-    { ComputersSection(it) },
+    { BetaSection(it) },
     { FeedbackSection(it) },
     { AboutSection(it) },
 )

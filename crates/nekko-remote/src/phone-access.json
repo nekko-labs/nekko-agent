@@ -51,6 +51,35 @@
    "height"
   ]
  },
+ "repo": {
+  "providers": [
+   "github",
+   "gitlab"
+  ],
+  "keys": [
+   "cloneUrl",
+   "defaultBranch",
+   "description",
+   "fullName",
+   "id",
+   "private",
+   "provider",
+   "updatedAt",
+   "webUrl"
+  ],
+  "textKeys": [
+   "defaultBranch",
+   "description",
+   "id",
+   "updatedAt",
+   "webUrl"
+  ],
+  "queryChars": 200,
+  "fullNameChars": 256,
+  "urlChars": 2048,
+  "textChars": 2048,
+  "sessionIdChars": 128
+ },
  "channels": [
   "service:status",
   "service:updateState",
@@ -74,6 +103,7 @@
   "chat:queue",
   "chat:send",
   "chat:steer",
+  "chat:suggest",
   "context:preview",
   "device:signOut",
   "engine:models",
@@ -82,6 +112,7 @@
   "files:read",
   "files:search",
   "files:write",
+  "fleet:runners",
   "git:branches",
   "git:commit",
   "git:commitMessage",
@@ -117,6 +148,8 @@
   "providers:sealKey",
   "providers:setEnabled",
   "remote:stop",
+  "repos:clone",
+  "repos:list",
   "security:challenge",
   "session:cancelWatch",
   "session:create",
@@ -127,6 +160,7 @@
   "session:setOptions",
   "session:setSupportingWorkspaces",
   "session:watches",
+  "sessions:finderText",
   "sessions:summaries",
   "settings:get",
   "settings:update",
@@ -175,6 +209,8 @@
    "providers:remove",
    "providers:save",
    "settings:reset",
+   "storage:removeRunnerImage",
+   "storage:removeWorktrees",
    "task:create",
    "task:delete",
    "task:update",
@@ -221,7 +257,9 @@
   "audit:read",
   "changes:list",
   "chat:pending",
+  "chat:suggest",
   "engine:models",
+  "fleet:runners",
   "limits:get",
   "machine:summary",
   "models:list",
@@ -229,9 +267,11 @@
   "pr:sessionList",
   "providers:list",
   "providers:sealKey",
+  "repos:list",
   "session:get",
   "session:photo",
   "session:watches",
+  "sessions:finderText",
   "sessions:summaries",
   "settings:get",
   "skills:runnable",
@@ -275,6 +315,7 @@
   "session:setSupportingWorkspaces",
   "workspace:addByPath",
   "workspace:remove",
+  "repos:clone",
   "providers:saveSealed",
   "providers:setEnabled",
   "git:commit",
@@ -408,6 +449,10 @@
   "kind",
   "label"
  ],
+ "summaryOmit": [
+  "agentPlan",
+  "recentTurns"
+ ],
  "providerKinds": [
   "anthropic",
   "openai",
@@ -472,6 +517,20 @@
   "description",
   "name"
  ],
+ "fleetComputerView": [
+  "deviceId",
+  "name",
+  "online",
+  "os",
+  "seenAt",
+  "you"
+ ],
+ "fleetRunnerView": [
+  "busy",
+  "label",
+  "slots",
+  "state"
+ ],
  "queueKeys": [
   "clientMessageId",
   "images",
@@ -484,6 +543,7 @@
   "autoModel",
   "autoProviderSwitch",
   "autoQuality",
+  "chatGroup",
   "chatType",
   "cloudOnly",
   "disabledConnectors",
@@ -500,6 +560,7 @@
   "mode",
   "modelId",
   "offline",
+  "orchestrate",
   "order",
   "pinned",
   "privacy",
@@ -568,7 +629,8 @@
   "cloudOnly",
   "gitIsolation",
   "incognito",
-  "offline"
+  "offline",
+  "orchestrate"
  ],
  "engineKeys": [
   "autoStart",
@@ -779,7 +841,8 @@
    "terminal:create",
    "terminal:open",
    "terminal:signal",
-   "workspace:addByPath"
+   "workspace:addByPath",
+   "repos:clone"
   ],
   "read": [
    "agent:replay",
@@ -1098,6 +1161,13 @@
   ]
  },
  "maxFrameBytes": 9437184,
+ "finderView": {
+  "chats": 20,
+  "messages": 300,
+  "textChars": 8000,
+  "files": 20,
+  "bytes": 6291456
+ },
  "upload": {
   "chunkBytes": 3145728,
   "maxBytes": 50000000,
@@ -1144,7 +1214,8 @@
    "remoteAccess": [
     "remote:enable",
     "remote:attach",
-    "remote:setRelays"
+    "remote:setRelays",
+    "remote:setAccountDevices"
    ],
    "pairing": [
     "remote:pair",

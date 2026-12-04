@@ -42,7 +42,8 @@ struct ComputersView: View {
                     .accessibilityIdentifier("computers.row")
                     .accessibilityHint("Opens this computer's page")
                     .swipeActions {
-                        Button(role: .destructive) { forgetting = c } label: { Label("Forget", systemImage: "trash") }
+                        // A computer from your account has no pairing to forget: signing out of Nekko Cloud removes it.
+                        if !c.fromAccount { Button(role: .destructive) { forgetting = c } label: { Label("Forget", systemImage: "trash") } }
                         Button { name = c.name; renaming = c } label: { Label("Rename", systemImage: "pencil") }
                     }
                     .contextMenu {
@@ -51,7 +52,7 @@ struct ComputersView: View {
                         }
                         Button { app.prefs.defaultComputer = c.id } label: { Label("Open at launch", systemImage: "star") }
                         Button { name = c.name; renaming = c } label: { Label("Rename", systemImage: "pencil") }
-                        Button(role: .destructive) { forgetting = c } label: { Label("Forget", systemImage: "trash") }
+                        if !c.fromAccount { Button(role: .destructive) { forgetting = c } label: { Label("Forget", systemImage: "trash") } }
                     }
                     ComputerConnectionToggle(computer: c)
                 }
@@ -75,7 +76,8 @@ struct ComputersView: View {
     }
 
     private func subtitle(_ c: Computer) -> String {
-        "\(stateName(store.state(of: c.id))) · \(routeName(c.route)) · \(c.relayHost)"
+        let line = "\(stateName(store.state(of: c.id))) · \(routeName(c.route)) · \(c.relayHost)"
+        return c.fromAccount ? String(localized: "From your Nekko Cloud account") + " · " + line : line
     }
 
     /// Not reachable now: offer to dial at once rather than wait for the next try.
@@ -86,7 +88,7 @@ struct ComputersView: View {
     private func dot(_ state: RelayState) -> Color {
         switch state {
         case .online: return palette.success
-        case .connecting: return palette.running
+        case .connecting: return palette.info
         case .offline: return palette.warning
         case .denied: return palette.danger
         case .idle: return palette.inkFaint
@@ -141,8 +143,8 @@ struct ProfileRow: View {
     }
 
     private var detail: String {
-        guard let account = cloud.account, cloud.signedIn else { return String(localized: "Keep your chats on every device, end-to-end encrypted.") }
-        let plan = account.plan == "team" ? String(localized: "Team") : account.plan == "pro" ? String(localized: "Pro") : String(localized: "Free")
+        guard let account = cloud.account, cloud.signedIn else { return String(localized: "Keep your chats on every device.") }
+        let plan = account.plan == "team" ? String(localized: "Enterprise") : account.plan == "pro" ? String(localized: "Pro") : String(localized: "Free")
         let sync: String
         switch cloud.phase {
         case .idle: sync = String(localized: "Up to date")
@@ -190,7 +192,7 @@ struct ComputerAvatarRow: View {
     private func dot(_ state: RelayState) -> Color {
         switch state {
         case .online: return palette.success
-        case .connecting: return palette.running
+        case .connecting: return palette.info
         case .offline: return palette.warning
         case .denied: return palette.danger
         case .idle: return palette.inkFaint
@@ -246,6 +248,9 @@ struct SettingsView: View {
             } header: { SectionHeader("Computers") }
             Section {
                 ThemePicker(selection: $prefs.theme)
+                Picker("Plan display", selection: $prefs.planDisplay) {
+                    ForEach(PlanDisplay.allCases) { mode in Text(mode.label).tag(mode) }
+                }.accessibilityIdentifier("settings.planDisplay")
                 NavigationLink(value: Route.customize) { Label("Customize", systemImage: "slider.horizontal.3").labelStyle(.quietRow) }
                     .accessibilityIdentifier("settings.customize")
                 NavigationLink(value: Route.simpleMode) {
@@ -310,6 +315,8 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settings.notify.finished")
                 Toggle("Failed replies", isOn: Binding(get: { prefs.notifyFailed }, set: { app.setNotify(.failed, $0) }))
                     .accessibilityIdentifier("settings.notify.failed")
+                Toggle("CI runners", isOn: Binding(get: { prefs.notifyRunners }, set: { app.setNotify(.runner, $0) }))
+                    .accessibilityIdentifier("settings.notify.runners")
                 Button {
                     testing = true
                     Task {
@@ -361,6 +368,8 @@ struct SettingsView: View {
                         .foregroundStyle(palette.inkSoft)
                     Button("Watch how voice works") { voiceIntro.replay() }
                         .font(.footnote)
+                        // A footnote-sized link is ~16 pt tall; the accessibility audit's hit-region check wants 44.
+                        .frame(minHeight: 44, alignment: .leading).contentShape(Rectangle())
                         .accessibilityIdentifier("settings.voiceIntro")
                 }
             }
@@ -395,20 +404,30 @@ struct SettingsView: View {
                 }
                 .disabled(!store.pcSettings.known || store.conn != .online)
             }
-            Section {
-                // Chats that run on this iPhone, on its own cloud providers (decision 0050).
-                ForEach(phone.providers) { p in
-                    NavigationLink(value: Route.phoneProvider(p.id)) { PhoneProviderRow(provider: p) }
-                        .accessibilityIdentifier("settings.phoneProvider")
-                }
-                NavigationLink(value: Route.phoneModels) { Label("Add a provider", systemImage: "plus").labelStyle(.quietRow) }
-                    .accessibilityIdentifier("settings.phoneModels")
-            } header: { SectionHeader("Models on \(ChatPlace.phoneName)") }
+            if phone.available {
+                Section {
+                    // Chats that run on this iPhone, on its own cloud providers (decision 0050), in beta.
+                    ForEach(phone.providers) { p in
+                        NavigationLink(value: Route.phoneProvider(p.id)) { PhoneProviderRow(provider: p) }
+                            .accessibilityIdentifier("settings.phoneProvider")
+                    }
+                    NavigationLink(value: Route.phoneModels) { Label("Add a provider", systemImage: "plus").labelStyle(.quietRow) }
+                        .accessibilityIdentifier("settings.phoneModels")
+                } header: { SectionHeader("Models on \(ChatPlace.phoneName)") }
+            }
             Section {
                 // GitHub, Linear, Jira and the rest, on this iPhone itself (decision 0058).
                 NavigationLink(value: Route.connectors) { Label("Connectors", systemImage: "point.3.connected.trianglepath.dotted").labelStyle(.quietRow) }
                     .accessibilityIdentifier("settings.connectors")
                 NavigationLink(value: Route.connection) { Label("Connection", systemImage: "antenna.radiowaves.left.and.right").labelStyle(.quietRow) }
+            }
+            Section {
+                // Off for a new install (PhoneProviders.betaOn); off keeps the providers, keys and chats.
+                Toggle("Cloud models on \(ChatPlace.phoneName)", isOn: Binding(get: { phone.available }, set: { app.setPhoneCloudBeta($0) }))
+                    .accessibilityIdentifier("settings.phoneCloudBeta")
+            } header: { SectionHeader("Beta") } footer: {
+                Text("Chat with a cloud provider on your own key, with no computer. Turning it off keeps your keys and chats.")
+                    .foregroundStyle(palette.inkSoft)
             }
             Section {
                 LabeledContent("App", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?")
@@ -516,7 +535,7 @@ private struct ThemeList: View {
             Section {
                 ForEach(named.map(\.id), id: \.self, content: row)
             } header: { SectionHeader("Desktop themes") } footer: {
-                Text("Spooky also brings a fall app icon through Halloween.").foregroundStyle(palette.inkSoft)
+                Text("Spooky also brings a fall app icon in October, and Winter a snowy one from December through February.").foregroundStyle(palette.inkSoft)
             }
             Section {
                 ForEach(families, id: \.self) { f in

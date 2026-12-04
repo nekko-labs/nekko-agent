@@ -16,6 +16,8 @@
 //! | the delegating call's `tool_result`, or `system/task_notification` for a background one | [`Subagent::Ended`] |
 //! | `system/api_retry` | `retry` |
 //! | `system/status` `compacting`, then `status: null` with `compact_result` | `claude_code_compacting` (`running`, then `done` or `failed`) |
+//! | `system/hook_started`, `system/status` `requesting`, `system/thinking_tokens` | `claude_code_phase` (`hooks`, `requesting`, `thinking`), once per change |
+//! | `message_delta` with `stop_reason` `end_turn` | `claude_code_phase` `finishing`: the answer is written, `result` comes after Claude Code's own post-turn summary |
 //! | `system/permission_denied` | the call's `tool_result` marked `denied` |
 //! | `assistant` with `is_api_error_message` | `error` |
 //! | `command_lifecycle` (a message Nekko wrote, queued / started / completed), its `isReplay` echo | [`Mapped::Command`] |
@@ -270,6 +272,10 @@ pub struct Mapper {
     /// A `compact_boundary` whose summary message has not arrived yet: the
     /// divider's `compaction` fields, waiting for its text.
     compacted: Option<Value>,
+    /// The last `claude_code_phase` said this turn.
+    phase: Option<&'static str>,
+    /// Claude Code refused the turn for its login (`authentication_failed`).
+    signed_out: bool,
 }
 
 /// A user message's content for stream-json: its text, and its images as
@@ -363,6 +369,8 @@ impl Mapper {
             delegating: HashMap::new(),
             messaging: HashMap::new(),
             compacted: None,
+            phase: None,
+            signed_out: false,
         }
     }
 
@@ -370,6 +378,13 @@ impl Mapper {
     /// anything.
     pub fn context(&self) -> Option<ReportedContext> {
         (self.context != ReportedContext::default()).then_some(self.context)
+    }
+
+    /// Whether Claude Code refused this turn because it is signed out or its
+    /// login expired. The child that said so keeps the old login in memory,
+    /// so the next turn starts a fresh one that reads the new sign-in.
+    pub fn signed_out(&self) -> bool {
+        self.signed_out
     }
 
     /// Tool round trips so far.
@@ -499,6 +514,9 @@ impl Mapper {
             // Claude Code is compacting its context (near the window, or a
             // typed `/compact`): the chat says so while it lasts. Other
             // statuses (a permission mode change) say nothing to show.
+            Some("status") if str_at(v, "status") == Some("requesting") => self.phase("requesting", out),
+            Some("hook_started") => self.phase("hooks", out),
+            Some("thinking_tokens") => self.phase("thinking", out),
             Some("status") => {
                 let compacting = str_at(v, "status") == Some("compacting");
                 let result = str_at(v, "compact_result");
@@ -590,6 +608,15 @@ impl Mapper {
         }
     }
 
+    /// What Claude Code is doing while it prints no output, said once per
+    /// change: `thinking_tokens` alone comes about once a second.
+    fn phase(&mut self, phase: &'static str, out: &mut Vec<Mapped>) {
+        if self.phase != Some(phase) {
+            self.phase = Some(phase);
+            out.push(self.event("claude_code_phase", json!({ "phase": phase })));
+        }
+    }
+
     /// The divider for the pending compaction, holding `summary`; nothing
     /// when none is pending. `summarized` is left at 0 for the daemon, which
     /// knows how many transcript messages the summary stands in for.
@@ -627,6 +654,10 @@ impl Mapper {
                 }
                 out.push(self.event(kind, json!({ "delta": text })));
             }
+            // The answer is whole, yet `result` waits a second or more on Claude Code's own summary of the turn.
+            Some("message_delta") if e.pointer("/delta/stop_reason").and_then(Value::as_str) == Some("end_turn") => {
+                self.phase("finishing", out)
+            }
             _ => {}
         }
     }
@@ -650,6 +681,7 @@ impl Mapper {
         if v.get("is_api_error_message") == Some(&Value::Bool(true)) {
             let text = blocks.iter().filter_map(|b| str_at(b, "text")).collect::<Vec<_>>().join("\n");
             let message = if str_at(v, "error") == Some("authentication_failed") {
+                self.signed_out = true;
                 SIGNED_OUT.to_string()
             } else if text.trim().is_empty() {
                 "Claude Code's request failed.".to_string()
@@ -1048,9 +1080,33 @@ mod tests {
         assert_eq!((failed["state"].as_str(), failed["error"].as_str()), (Some("failed"), Some("Not enough messages")));
         let bare = state(m.map(&status(json!({ "compact_result": "failed" })))).unwrap();
         assert_eq!(bare["error"], "Claude Code could not compact the conversation.");
-        // Any other status (a permission mode change, a request starting) shows nothing.
-        assert!(m.map(&status(json!({ "status": "requesting" }))).is_empty());
+        // Any other status (a permission mode change) shows nothing.
         assert!(m.map(&status(json!({ "permissionMode": "plan" }))).is_empty());
+    }
+
+    #[test]
+    fn says_each_quiet_phase_once_per_change() {
+        let mut m = Mapper::new("s");
+        let mut phases = |v: Value| -> Vec<String> {
+            m.map(&v)
+                .iter()
+                .filter_map(|e| match e {
+                    Mapped::Event(e) if e["type"] == "claude_code_phase" => e["phase"].as_str().map(str::to_string),
+                    _ => None,
+                })
+                .collect()
+        };
+        // As Claude Code 2.1.319 printed them.
+        let hook = json!({ "type": "system", "subtype": "hook_started", "hook_name": "SessionStart:startup", "hook_event": "SessionStart" });
+        let thinking = json!({ "type": "system", "subtype": "thinking_tokens", "estimated_tokens": 50 });
+        assert_eq!(phases(hook.clone()), ["hooks"]);
+        assert!(phases(hook).is_empty());
+        assert_eq!(phases(json!({ "type": "system", "subtype": "status", "status": "requesting" })), ["requesting"]);
+        assert_eq!(phases(thinking.clone()), ["thinking"]);
+        assert!(phases(thinking).is_empty());
+        let stop = |reason: &str| json!({ "type": "stream_event", "event": { "type": "message_delta", "delta": { "stop_reason": reason } } });
+        assert!(phases(stop("tool_use")).is_empty(), "a tool call is not the end of the answer");
+        assert_eq!(phases(stop("end_turn")), ["finishing"]);
     }
 
     #[test]

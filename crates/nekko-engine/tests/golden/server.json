@@ -58,7 +58,13 @@
         "--host",
         "127.0.0.1",
         "--port",
-        "{port}"
+        "{port}",
+        "--parallel",
+        "1",
+        "--cache-type-k",
+        "q8_0",
+        "--cache-type-v",
+        "q8_0"
       ]
     },
     {
@@ -155,6 +161,8 @@
         "{port}",
         "--n-gpu-layers",
         "0",
+        "--parallel",
+        "1",
         "--flash-attn",
         "off",
         "--load-mode",
@@ -191,6 +199,12 @@
         "127.0.0.1",
         "--port",
         "{port}",
+        "--parallel",
+        "1",
+        "--cache-type-k",
+        "q8_0",
+        "--cache-type-v",
+        "q8_0",
         "--no-mmap",
         "--mlock",
         "--cache-reuse",
@@ -221,6 +235,12 @@
         "127.0.0.1",
         "--port",
         "{port}",
+        "--parallel",
+        "1",
+        "--cache-type-k",
+        "q8_0",
+        "--cache-type-v",
+        "q8_0",
         "--load-mode",
         "mmap+mlock",
         "--cache-reuse",
@@ -253,6 +273,12 @@
         "127.0.0.1",
         "--port",
         "{port}",
+        "--parallel",
+        "1",
+        "--cache-type-k",
+        "q8_0",
+        "--cache-type-v",
+        "q8_0",
         "--cache-reuse",
         "0",
         "--cache-ram",
@@ -291,6 +317,12 @@
         "--chat-template-file",
         "<root>/t.jinja",
         "--jinja",
+        "--parallel",
+        "1",
+        "--cache-type-k",
+        "q8_0",
+        "--cache-type-v",
+        "q8_0",
         "--cache-reuse",
         "256",
         "--no-cache-idle-slots",
@@ -327,6 +359,12 @@
         "127.0.0.1",
         "--port",
         "{port}",
+        "--parallel",
+        "1",
+        "--cache-type-k",
+        "q8_0",
+        "--cache-type-v",
+        "q8_0",
         "--cache-reuse",
         "256",
         "--spec-default"
@@ -358,6 +396,12 @@
         "{port}",
         "--ctx-size",
         "2048",
+        "--parallel",
+        "1",
+        "--cache-type-k",
+        "q8_0",
+        "--cache-type-v",
+        "q8_0",
         "--embedding"
       ]
     },
@@ -384,6 +428,12 @@
         "127.0.0.1",
         "--port",
         "{port}",
+        "--parallel",
+        "1",
+        "--cache-type-k",
+        "q8_0",
+        "--cache-type-v",
+        "q8_0",
         "--embedding"
       ]
     },
@@ -411,7 +461,13 @@
         "--port",
         "{port}",
         "--n-gpu-layers",
-        "999"
+        "999",
+        "--parallel",
+        "1",
+        "--cache-type-k",
+        "q8_0",
+        "--cache-type-v",
+        "q8_0"
       ]
     },
     {
@@ -438,7 +494,13 @@
         "--port",
         "{port}",
         "--n-gpu-layers",
-        "999"
+        "999",
+        "--parallel",
+        "1",
+        "--cache-type-k",
+        "q8_0",
+        "--cache-type-v",
+        "q8_0"
       ]
     },
     {
@@ -465,7 +527,13 @@
         "--port",
         "{port}",
         "--n-gpu-layers",
-        "31"
+        "31",
+        "--parallel",
+        "1",
+        "--cache-type-k",
+        "q8_0",
+        "--cache-type-v",
+        "q8_0"
       ]
     }
   ],
@@ -1170,7 +1238,9 @@
         "--host",
         "127.0.0.1",
         "--port",
-        "9000"
+        "9000",
+        "--max-tokens",
+        "32768"
       ]
     },
     {
@@ -1183,6 +1253,8 @@
         "127.0.0.1",
         "--port",
         "9000",
+        "--max-tokens",
+        "32768",
         "--draft-model",
         "<root>/d",
         "--num-draft-tokens",
@@ -1200,7 +1272,9 @@
         "--host",
         "127.0.0.1",
         "--port",
-        "9000"
+        "9000",
+        "--max-tokens",
+        "32768"
       ]
     }
   ],
@@ -1600,6 +1674,12 @@
                 "--jinja",
                 "--ctx-size",
                 "16384",
+                "--parallel",
+                "1",
+                "--cache-type-k",
+                "q8_0",
+                "--cache-type-v",
+                "q8_0",
                 "--cache-reuse",
                 "256",
                 "--no-cache-idle-slots",
@@ -1633,6 +1713,12 @@
                 "32768",
                 "--n-gpu-layers",
                 "10",
+                "--parallel",
+                "1",
+                "--cache-type-k",
+                "q8_0",
+                "--cache-type-v",
+                "q8_0",
                 "--cache-reuse",
                 "256",
                 "--no-cache-idle-slots",
@@ -1668,6 +1754,12 @@
                 "{port}",
                 "--ctx-size",
                 "65536",
+                "--parallel",
+                "1",
+                "--cache-type-k",
+                "q8_0",
+                "--cache-type-v",
+                "q8_0",
                 "--embedding"
               ],
               "kind": "chat",
@@ -1697,6 +1789,12 @@
                 "--jinja",
                 "--ctx-size",
                 "8192",
+                "--parallel",
+                "1",
+                "--cache-type-k",
+                "q8_0",
+                "--cache-type-v",
+                "q8_0",
                 "--cache-reuse",
                 "256",
                 "--no-cache-idle-slots",
@@ -1987,7 +2085,13 @@
                 "<root>/engine/templates/qwen.chat_template.jinja",
                 "--jinja",
                 "--ctx-size",
-                "32768"
+                "32768",
+                "--parallel",
+                "1",
+                "--cache-type-k",
+                "q8_0",
+                "--cache-type-v",
+                "q8_0"
               ],
               "kind": "chat",
               "healthPath": "/health",
@@ -2010,6 +2114,12 @@
                 "{port}",
                 "--ctx-size",
                 "65536",
+                "--parallel",
+                "1",
+                "--cache-type-k",
+                "q8_0",
+                "--cache-type-v",
+                "q8_0",
                 "--embedding"
               ],
               "kind": "chat",
@@ -2035,7 +2145,13 @@
                 "<root>/engine/templates/qwen.chat_template.jinja",
                 "--jinja",
                 "--ctx-size",
-                "32768"
+                "32768",
+                "--parallel",
+                "1",
+                "--cache-type-k",
+                "q8_0",
+                "--cache-type-v",
+                "q8_0"
               ],
               "kind": "chat",
               "healthPath": "/health",
@@ -2065,7 +2181,13 @@
                 "<root>/models/vision/gemma/gemma.chat_template.jinja",
                 "--jinja",
                 "--ctx-size",
-                "32768"
+                "32768",
+                "--parallel",
+                "1",
+                "--cache-type-k",
+                "q8_0",
+                "--cache-type-v",
+                "q8_0"
               ],
               "kind": "chat",
               "healthPath": "/health",
@@ -2360,6 +2482,12 @@
                 "--jinja",
                 "--ctx-size",
                 "16384",
+                "--parallel",
+                "1",
+                "--cache-type-k",
+                "q8_0",
+                "--cache-type-v",
+                "q8_0",
                 "--cache-reuse",
                 "256",
                 "--spec-default"
@@ -2408,10 +2536,14 @@
                 "--host",
                 "127.0.0.1",
                 "--port",
-                "{port}"
+                "{port}",
+                "--max-tokens",
+                "32768"
               ],
               "kind": "chat",
               "healthPath": "/health",
+              "upstreamModel": "default_model",
+
               "healthExpect": "\"ok\"",
               "budgetSecs": 600
             }

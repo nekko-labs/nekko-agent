@@ -22,6 +22,7 @@ const types = {
   '.mp4': 'video/mp4',
   '.webm': 'video/webm',
   '.woff2': 'font/woff2',
+  '.zip': 'application/zip',
 };
 
 // The same lookups as Vercel's cleanUrls in vercel.json: /docs serves
@@ -46,6 +47,8 @@ export function createWebsiteServer() {
       res.writeHead(400).end();
       return;
     }
+    // vercel.json rewrites /go/<code> to the one discount-link page.
+    if (/^\/go\/[^/]+\/?$/.test(pathname)) pathname = '/go';
     for (const candidate of candidates(pathname)) {
       const file = resolve(root, `.${candidate}`);
       if (!file.startsWith(inside)) {

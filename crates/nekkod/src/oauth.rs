@@ -216,7 +216,9 @@ impl OAuth {
             return Err("Could not open a local listener for the sign-in callback. Check nothing else is saturating the port range, then try again.".into());
         }
         let redirect = lock(&self.sessions).get(&id).map(|s| s.redirect_uri.clone()).unwrap_or_default();
-        let auth_url = match o::authorize_url(provider, &redirect, &challenge, &state) {
+        let callback =
+            if provider == "openrouter" { o::openrouter_callback_url(&redirect) } else { Ok(redirect.clone()) };
+        let auth_url = match callback.and_then(|c| o::authorize_url(provider, &c, &challenge, &state)) {
             Ok(url) => url,
             Err(e) => {
                 self.close(&id).await;
@@ -541,9 +543,9 @@ mod tests {
         assert_eq!(begun["mode"], "loopback");
         let auth = url::Url::parse(begun["authUrl"].as_str().unwrap()).unwrap();
         let q = |k: &str| auth.query_pairs().find(|(n, _)| n == k).map(|(_, v)| v.into_owned()).unwrap();
-        let redirect = q("callback_url");
-        assert!(redirect.starts_with("http://localhost:"), "{redirect}");
-        let callback = redirect.replace("localhost", "127.0.0.1");
+        let relay = q("callback_url");
+        let port = relay.strip_prefix(&format!("{}/", o::OPENROUTER_CALLBACK_RELAY)).expect(&relay);
+        let callback = format!("http://127.0.0.1:{port}/callback");
         let missing = reqwest::get(callback.clone()).await.unwrap();
         assert_eq!(missing.status(), 400);
         let ok = reqwest::get(format!("{callback}?code=c")).await.unwrap();

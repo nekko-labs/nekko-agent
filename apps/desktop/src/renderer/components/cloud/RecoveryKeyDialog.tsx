@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import QRCode from 'qrcode';
 import { cloudError } from '@nekko-agent/shared';
 import './cloud.css';
 
@@ -101,6 +100,7 @@ export function RecoveryKeySteps({ recoveryKey, email, onDone, inWalkthrough = f
 
 /** A one-page recovery kit (HTML, prints well) with the key as text and as a QR code for the phone. */
 async function saveKit(key: string, email: string) {
+  const { default: QRCode } = await import('qrcode');
   const qr = await QRCode.toDataURL(key, { margin: 1, width: 220, errorCorrectionLevel: 'M' });
   const date = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
   const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -112,7 +112,7 @@ h1{font-size:22px;margin:0 0 4px}.muted{color:#52525e}.key{display:grid;grid-tem
 <div class="key">${key.split('-').map((g) => `<span>${g}</span>`).join('')}</div>
 <div class="row"><img src="${qr}" width="180" height="180" alt="Recovery key QR code"><div>
 <p><strong>What this is.</strong> Your chats sync end-to-end encrypted. This key can unlock them if you lose every device you use Nekko Agent on. Nekko Labs doesn't have it and can't reset it.</p>
-<ol><li>Sign in to Nekko Cloud on the new device.</li><li>In Settings → Sync, choose <em>Use my recovery key</em>.</li><li>Type the key above, or scan the code with the Nekko Agent iPhone app.</li></ol></div></div>
+<ol><li>Sign in to Nekko Cloud on the new device.</li><li>In Settings → Nekko Cloud, choose <em>Use my recovery key</em>.</li><li>Type the key above, or scan the code with the Nekko Agent iPhone app.</li></ol></div></div>
 <p><strong>Keep it safe.</strong> Store this page with your important papers or in a password manager. Anyone with this key and your sign-in can read your synced chats.</p>
 <p class="muted">Where I keep this:</p><div class="box"></div></body></html>`;
   const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));

@@ -62,6 +62,8 @@
     <string name="settings_notify_finished_detail">A reply on your computer is ready</string>
     <string name="settings_notify_failed">Failed replies</string>
     <string name="settings_notify_failed_detail">A reply ended with an error</string>
+    <string name="settings_notify_runners">CI runners</string>
+    <string name="settings_notify_runners_detail">A Mac in your organization went offline mid-job or a runner needs attention</string>
     <string name="settings_test_shown">Shown by the app. Until Nekko Agent can push to Android, notifications arrive while the app is open or running in the background.</string>
     <string name="settings_test_off">Notifications are off for Nekko on this phone. Allow them below.</string>
     <string name="settings_send_test">Send a test notification</string>
@@ -421,13 +423,16 @@
     <string name="settings_card_counts">Counts only</string>
     <string name="settings_card_counts_detail">How many chats are running, nothing else</string>
     <string name="settings_card_minimal">Minimal</string>
-    <string name="settings_card_minimal_detail">What the chat that needs you is doing, with Stop and Deny. No chat text</string>
+    <string name="settings_card_minimal_detail">Totals of working, waiting and finished chats. No chat text</string>
     <string name="settings_card_standard">Standard</string>
-    <string name="settings_card_standard_detail">Adds the chat\'s name, its live step and Allow</string>
+    <string name="settings_card_standard_detail">The same totals as Minimal; the card draws no chat names or steps</string>
     <string name="settings_card_detailed">Detailed</string>
-    <string name="settings_card_detailed_detail">Adds the first line of the latest reply</string>
-    <string name="settings_card_footer_private">No chat text leaves your computer for the lock screen.</string>
-    <string name="settings_card_footer_text">Chat names and steps show when the phone is unlocked; a locked phone that hides sensitive content shows the Minimal words. Allow asks you to unlock first.</string>
+    <string name="settings_card_detailed_detail">The same totals as Minimal; the card draws no replies either</string>
+    <string name="settings_card_footer_none">No card. The connection notification only says how many chats are running, and on which computer.</string>
+    <string name="settings_card_footer_minimal">Totals only. No chat text is shown on the lock screen. Talking to Nekko asks you to unlock first.</string>
+    <string name="settings_card_footer_standard">On Android this card is the same as Minimal: it draws no chat names or steps.</string>
+    <string name="settings_card_footer_detailed">On Android this card is the same as Minimal: it draws no chat names, steps or replies.</string>
+    <string name="settings_card_preview">Preview of the lock screen card</string>
     <string name="settings_warn_no_restrictions" translatable="false">Warn before No restrictions</string>
     <string name="settings_warn_no_restrictions_detail" translatable="false">Explain what No restrictions lets through before a chat or a computer\'s default switches to it</string>
     <!-- Legacy translation keys, unused by permission UI. Kept until locales are retranslated. -->
@@ -463,6 +468,10 @@
     <string name="customize_skills_none">No skills available. Install skills in Customize on your computer.</string>
     <!-- Nekko Agent's service from the phone (#2059), the iPhone's. -->
     <string name="service_title">Nekko Agent service</string>
+    <string name="fleet_runners_title">CI runners</string>
+    <string name="fleet_runners_you">%1$s (this computer)</string>
+    <string name="fleet_runners_offline">Offline</string>
+    <string name="fleet_runners_footer">Macs your organizations share, as %1$s sees them.</string>
     <string name="service_footer">These controls manage Nekko Agent, not the operating system. A restart or install may interrupt chats. An accepted request is not proof that it finished.</string>
     <string name="service_offline">Connect to this computer to see its service status and manage updates.</string>
     <string name="service_reading">Reading service status</string>

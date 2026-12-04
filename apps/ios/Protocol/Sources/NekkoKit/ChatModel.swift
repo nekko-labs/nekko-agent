@@ -31,14 +31,14 @@ public final class ChatModel {
         // Parsed once per read, not on every streamed token.
         didSet {
             savedBlocks = session.map { Transcript.fromMessages($0.messages) } ?? []
-            updateTurnDetails()
+            updateTurnMetadata()
             // What the computer lists has arrived: it leaves the outbox.
             if let ids = session?.clientMessageIds, !ids.isEmpty { store.outbox.confirm(sessionId, ids) }
         }
     }
     private var savedBlocks: [Block] = [] { didSet { merge() } }
     /// Saved block id → the live id the view already shows it under (see `Transcript.carriedIds`).
-    private var shownIds: [String: String] = [:] { didSet { merge(); updateTurnDetails() } }
+    private var shownIds: [String: String] = [:] { didSet { merge(); updateTurnMetadata() } }
     /// Only the current outgoing prompt, until the computer returns its thumbnails.
     private var outgoingPhotos: (id: String, images: [String])?
     public private(set) var turn = LiveTurn() {
@@ -67,9 +67,15 @@ public final class ChatModel {
     /// Rebuilt only on saved reads/id changes, never on streamed tokens.
     public private(set) var turnDetails: [String: TurnDetails] = [:]
 
-    private func updateTurnDetails() {
-        let next = TurnDetails.footers(session?.messages ?? [], shownIds: shownIds)
+    /// Strategy sections, keyed by the displayed ids of their persisted prompts.
+    public private(set) var turnStrategies: [String: TurnStrategy] = [:]
+
+    private func updateTurnMetadata() {
+        let messages = session?.messages ?? []
+        let next = TurnDetails.footers(messages, shownIds: shownIds)
         if next != turnDetails { turnDetails = next }
+        let strategies = TurnStrategy.sections(messages, shownIds: shownIds)
+        if strategies != turnStrategies { turnStrategies = strategies }
     }
     /// Bumped whenever `blocks` changes anywhere but its last block, so a view
     /// can keep what it derived from the earlier blocks across streamed tokens.
@@ -108,7 +114,25 @@ public final class ChatModel {
     }
     /// `turn.running`, changing only when it does: views that need just this
     /// (the composer's Send / Stop) don't redraw on every streamed token.
-    public private(set) var running = false
+    public private(set) var running = false {
+        didSet {
+            guard running != oldValue else { return }
+            if running {
+                // A new turn: the old suggestion and any read in flight are stale.
+                suggestion = nil
+                suggestTask?.cancel()
+                wantsSuggestion = false
+            } else {
+                wantsSuggestion = true
+            }
+        }
+    }
+    /// The next message the computer suggests after a turn (`chat:suggest`), pinned to the assistant
+    /// message it followed. Read `suggestedNext`, which drops it once it is stale.
+    private var suggestion: ChatSuggestion?
+    /// A turn just ended: ask once the re-read shows its last message.
+    private var wantsSuggestion = false
+    private var suggestTask: Task<Void, Never>?
     /// A prompt the computer never started on, handed back to the composer.
     public private(set) var unsent: UnsentPrompt?
     public private(set) var loadError: String?
@@ -151,6 +175,8 @@ public final class ChatModel {
     /// Events and answers so far, so a re-read can tell whether the cards changed while it waited.
     private var cardChanges = 0
     private var agentStateTask: Task<Void, Never>?
+    private var agentStateRead: Task<Void, Never>?
+    private var agentStateDirty = false
     private var lastConn: RelayState = .idle
 
     public init(sessionId: String, store: ComputersStore, now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }) {
@@ -169,7 +195,7 @@ public final class ChatModel {
         guard subscription == nil else { return nil }
         subscription = store.subscribe { [weak self] e in self?.onEvent(e) }
         showSavedCopy()
-        let first = Task { await reload() }
+        let first = Task { await reload(refreshSkills: true) }
         pollAgentState()
         return first
     }
@@ -186,11 +212,36 @@ public final class ChatModel {
         }
     }
 
+    /// Whether this tool result can change the watches or the child chats: it
+    /// belongs to a watch, a clip or a sub-agent call. The result's call is already
+    /// in `blocks`; a result whose call we never saw (joined mid-turn) is read, to be safe.
+    func changesAgentState(_ result: ToolResult) -> Bool {
+        guard let name = blocks.lazy.compactMap({ block -> String? in
+            if case .tool(let id, let name, _, _, _, _) = block, id == result.toolCallId { return name } else { return nil }
+        }).first else { return true }
+        return name == AgentRows.watchTool || name == AgentRows.subagentTool || AgentRows.clipTools.contains(name)
+    }
+
+    /// Ask for a re-read of the agent state. One runs at a time; a burst of results
+    /// while it is in flight is answered by one more read after it, not one each.
+    func requestAgentStateRefresh() {
+        agentStateDirty = true
+        guard agentStateRead == nil else { return }
+        agentStateRead = Task { @MainActor [weak self] in
+            while let self, self.agentStateDirty, !Task.isCancelled {
+                self.agentStateDirty = false
+                await self.refreshAgentState()
+            }
+            self?.agentStateRead = nil
+        }
+    }
+
     /// Re-read what the agent-work rows show beyond the transcript: the watches,
     /// and the child chats when the transcript delegates. Failures keep the last state.
     public func refreshAgentState() async {
         guard let r = try? store.remote() else { return }
-        let hasWatch = blocks.contains { if case .tool(_, let name, _, _, _, _) = $0 { return name == AgentRows.watchTool } else { return false } }
+        // A clip is a watch the agent never armed itself: its chip shows while a clip tool is in the chat.
+        let hasWatch = blocks.contains { if case .tool(_, let name, _, _, _, _) = $0 { return name == AgentRows.watchTool || AgentRows.clipTools.contains(name) } else { return false } }
         let hasAgent = blocks.contains { if case .tool(_, let name, _, _, _, _) = $0 { return name == AgentRows.subagentTool } else { return false } }
         if hasWatch, let raw = try? await r.call(Channels.sessionWatches, [.string(sessionId)]) { watches = AgentWatch.list(raw) }
         if hasAgent, let raw = try? await r.call(Channels.sessionsSummaries) {
@@ -208,19 +259,29 @@ public final class ChatModel {
     }
 
     public func stop() {
+        flushDeltas()
         if let subscription { store.unsubscribe(subscription) }
         subscription = nil
         agentStateTask?.cancel()
         agentStateTask = nil
+        agentStateRead?.cancel()
+        agentStateRead = nil
+        agentStateDirty = false
+        suggestTask?.cancel()
     }
 
     /// The connection came back: re-read, in case events were missed.
     public func connectionChanged(_ state: RelayState) {
         defer { lastConn = state }
-        if state == .online && lastConn != .online && subscription != nil { Task { await reload() } }
+        if state == .online && lastConn != .online && subscription != nil { Task { await reload(refreshSkills: true) } }
     }
 
-    public func reload() async {
+    /// Read the chat again. The runnable skills are read with it only when this is the
+    /// first read, the connection came back, or none has been read yet; the turn ending,
+    /// a card answered or a setting changed do not change them (#3388, audit item 10).
+    public func reload(refreshSkills: Bool = false) async {
+        flushDeltas()
+        let readSkills = refreshSkills || !skillsRead
         let cardChangesBefore = cardChanges
         do {
             let r = try store.remote()
@@ -228,7 +289,7 @@ public final class ChatModel {
             async let pendingRaw = orNil { try await r.call(Channels.chatPending) }
             let (s, p) = (try await raw, await pendingRaw)
             // Alongside the rest of the read, and part of it: awaiting a reload awaits these too.
-            async let skillsRead: Void = loadSkills()
+            async let skillsDone: Void = readSkills ? loadSkills() : ()
             // Between turns only: while one runs the live estimate covers it, and the
             // computer is busy with the reply (done, send and session_meta all re-read).
             async let contextRead: Void = loadContext(unless: turn.running)
@@ -279,7 +340,8 @@ public final class ChatModel {
                 }
             }
             await refreshAgentState()
-            _ = await (skillsRead, contextRead)
+            _ = await (skillsDone, contextRead)
+            askSuggestion()
         } catch {
             // Out of reach: the saved copy (if any) says so itself, under "Saved copy from …".
             showSavedCopy()
@@ -296,6 +358,29 @@ public final class ChatModel {
     /// This chat's audit trail: every turn, tool call and approval, and who answered.
     public func auditTrail() async throws -> [AuditEvent] {
         AuditEvent.trail(try await store.remote().call(Channels.auditRead, [.string(sessionId)]))
+    }
+
+    /// The suggestion for the box's ghost placeholder: only while the chat is idle and its last
+    /// message is still the assistant's one the suggestion was asked after.
+    public var suggestedNext: String? {
+        guard let suggestion, suggestion.isCurrent(running: running, anchor: ChatSuggestion.anchor(session?.messages ?? [])) else { return nil }
+        return suggestion.next
+    }
+
+    /// After a turn ends and the chat is re-read, ask the computer for the next message. Never offline,
+    /// in an image chat or on the phone's saved copy; any error just means no suggestion.
+    private func askSuggestion() {
+        guard wantsSuggestion, !running, !isImageChat, savedAt == nil, store.conn == .online,
+              let anchor = ChatSuggestion.anchor(session?.messages ?? []), let r = try? store.remote() else { return }
+        wantsSuggestion = false
+        suggestTask?.cancel()
+        let id = sessionId
+        suggestTask = Task { [weak self] in
+            let raw = try? await r.call(MonitorChannels.chatSuggest, [.string(id)])
+            guard let self, !Task.isCancelled, let found = ChatSuggestion.from(raw, messageId: anchor),
+                  found.isCurrent(running: self.running, anchor: ChatSuggestion.anchor(self.session?.messages ?? [])) else { return }
+            self.suggestion = found
+        }
     }
 
     /// One `context:preview` at a time; a re-read asked for meanwhile is dropped.
@@ -334,12 +419,25 @@ public final class ChatModel {
         if next != contextTokens { contextTokens = next }
     }
 
+    /// The composer ring's reading: the computer's count, or Claude Code's own figure,
+    /// against the catalog's window when it has one, plus the streaming reply and the draft.
+    public func contextReading(draft: Int64 = 0) -> ContextReading? {
+        let reported = session.flatMap { s in s.claudeCodeUsed.map { (used: $0, window: s.claudeCodeWindow) } }
+        let catalog = providerId.flatMap { p in store.models[p]?.first { $0.id == modelId }?.contextLength }
+        let live = context.flatMap { c in contextTokens.map { $0 - c.usedTokens } } ?? 0
+        return ContextReading(usage: context, reported: reported, catalogWindow: catalog, live: live, draft: draft)
+    }
+
     /// The chat's own effort; nil follows the computer's setting.
     public var effort: Effort? { session?.effort.flatMap(Effort.init(rawValue:)) }
+
+    /// The skills list has been read at least once (a reload skips re-reading it).
+    private var skillsRead = false
 
     public func loadSkills() async {
         guard let r = try? store.remote(), let raw = try? await r.call(Channels.skillsRunnable) else { return }
         skills = SkillSummary.list(raw)
+        skillsRead = true
     }
 
     /// Fold one event; re-reads the saved transcript when the turn ends.
@@ -347,8 +445,16 @@ public final class ChatModel {
         guard e.sessionId == sessionId else { return }
         cardChanges += 1
         switch e {
-        case .text(_, let delta), .reasoning(_, let delta): streamed = delta.utf16.count
-        default: break
+        case .text(_, let delta), .reasoning(_, let delta):
+            // Streamed text arrives faster than the screen draws. Fold it once per frame.
+            guard deltaInterval > 0 else { streamed = delta.utf16.count; break }
+            pendingDeltas.append(e)
+            pendingDeltaChars += delta.utf16.count
+            scheduleDeltaFlush()
+            return
+        default:
+            // Anything else lands after the text before it.
+            flushDeltas()
         }
         turn = Transcript.apply(turn, e)
         switch e {
@@ -361,10 +467,46 @@ public final class ChatModel {
         }
         switch e {
         case .done, .error, .sessionMeta: scheduleReload()
-        // A watch is armed or cancelled at a tool result; a delegation's child appears then too.
-        case .toolResult: Task { await refreshAgentState() }
+        // A watch is armed or cancelled at a tool result, and a delegation's child appears then.
+        // Any other tool's result cannot change either, so it reads nothing.
+        case .toolResult(_, let result) where changesAgentState(result): requestAgentStateRefresh()
         default: break
         }
+    }
+
+    /// How long streamed text waits to be folded in: one display frame. Zero applies
+    /// every delta as it arrives. The app sets this from the screen's refresh rate.
+    public static var defaultDeltaInterval: TimeInterval = 1.0 / 60
+    public var deltaInterval: TimeInterval = ChatModel.defaultDeltaInterval
+    private var pendingDeltas: [AgentEvent] = []
+    private var pendingDeltaChars = 0
+    private var deltaTick: Task<Void, Never>?
+    /// How many times streamed text was folded into the turn (one per frame, not per delta).
+    public private(set) var deltaApplications = 0
+
+    private func scheduleDeltaFlush() {
+        guard deltaTick == nil else { return }
+        let nanos = UInt64(deltaInterval * 1_000_000_000)
+        deltaTick = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: nanos)
+            guard !Task.isCancelled else { return }
+            self?.flushDeltas()
+        }
+    }
+
+    /// Fold the text and reasoning deltas that arrived since the last frame into the
+    /// turn in one write: one projection, one set of changes for the view, however many arrived.
+    public func flushDeltas() {
+        deltaTick?.cancel()
+        deltaTick = nil
+        guard !pendingDeltas.isEmpty else { return }
+        var t = turn
+        for e in pendingDeltas { t = Transcript.apply(t, e) }
+        streamed = pendingDeltaChars
+        pendingDeltas = []
+        pendingDeltaChars = 0
+        deltaApplications += 1
+        turn = t
     }
 
     private func scheduleReload() {
@@ -386,6 +528,7 @@ public final class ChatModel {
     @discardableResult
     public func send(_ text: String, skill: SkillSummary? = nil, images: [String] = []) async throws -> String {
         try Task.checkCancellation()
+        flushDeltas()
         promptsSent += 1
         // Load the authoritative chat kind before routing. Never guess text for an unread chat.
         if session == nil { await reload() }
@@ -449,6 +592,7 @@ public final class ChatModel {
                     self.store.flushOutbox()
                 }
             } catch {
+                self.flushDeltas()
                 self.promptedTurn = false
                 var t = self.turn
                 let started = t.blocks.contains { $0.id != "pending-\(at)" }
@@ -513,6 +657,7 @@ public final class ChatModel {
         let r = try store.remote()
         // Reserve before discovery's first await: a second send must not pass the same guard.
         sending = true
+        flushDeltas()
         turn = LiveTurn(running: true, blocks: [], startedAt: now())
         let task = Task { @MainActor in
             do {
@@ -599,6 +744,7 @@ public final class ChatModel {
     }
 
     public func abort() {
+        flushDeltas()
         // A stopped reply never counts toward the star ask, whatever event ends it.
         promptedTurn = false
         imageSendTask?.cancel()
@@ -632,6 +778,7 @@ public final class ChatModel {
     }
 
     public func approve(_ ok: Bool) async throws {
+        flushDeltas()
         guard store.activeId == computerId else { throw RelayError("This chat belongs to another computer.") }
         guard let a = responseApproval else { return }
         store.responses.approve(sessionId, approval: a, ok: ok)
@@ -728,7 +875,53 @@ public final class ChatModel {
         await reload()
     }
 
+    // MARK: Environment: folders and repositories (#2415)
+
+    /// Adds a saved folder to this chat's supporting folders (the primary stays; a phone cannot
+    /// change it). Does nothing when the chat already has it.
+    private func include(folderId id: String) async throws {
+        guard let s = session else { throw RelayError("This chat isn’t loaded yet.") }
+        guard let ids = ChatEnvironment.supporting(adding: id, primary: s.workspaceId, supporting: s.supportingWorkspaceIds) else { return }
+        _ = try await store.call(change: Channels.sessionSetSupportingWorkspaces, [.string(sessionId), .array(ids.map(JSONValue.string))])
+        await reload()
+    }
+
+    private func requireOwnComputer() throws {
+        guard store.activeId == computerId else { throw RelayError("This chat belongs to another computer.") }
+        guard store.conn == .online else { throw RelayError("Connect to the computer to change this chat’s folders.") }
+    }
+
+    /// An `addFolder` option: saves the folder at `path` and adds it to this chat. Returns the note
+    /// for the answer, or "" when there is nothing to add (the chat has it, or it is a managed checkout).
+    public func addFolder(path: String) async throws -> String {
+        try requireOwnComputer()
+        if ChatEnvironment.isManagedCheckout(path) { return "" }
+        if let s = session, ChatEnvironment.isInChat(path: path, primary: s.workspaceId, supporting: s.supportingWorkspaceIds, folders: store.workspaces) { return "" }
+        guard let folder = try await store.addWorkspaceFolder(path: path) else {
+            throw RelayError("Couldn’t add \(path): the computer doesn’t list it as a folder.")
+        }
+        try await include(folderId: folder.id)
+        return ChatEnvironment.note(folder: folder.name, at: folder.path ?? path)
+    }
+
+    /// Clones (or reuses) a repository on the computer and adds it to this chat. Returns the note for
+    /// the answer. Throws `RepoFolderNeeded` when no repositories folder is chosen on the computer.
+    public func addRepository(_ repo: RemoteRepo) async throws -> String {
+        try requireOwnComputer()
+        switch try await store.cloneRepo(repo, sessionId: sessionId) {
+        case .needsFolder(let suggested):
+            throw RepoFolderNeeded(suggested: suggested)
+        case .sandbox:
+            await reload()
+            return ChatEnvironment.note(repository: repo.fullName, at: RepoText.sandboxPlace)
+        case .cloned(_, let folderId, let path, _):
+            if let folderId { try await include(folderId: folderId) }
+            return ChatEnvironment.note(repository: repo.fullName, at: path)
+        }
+    }
+
     public func answer(_ answers: [AskAnswer]) async throws {
+        flushDeltas()
         guard store.activeId == computerId else { throw RelayError("This chat belongs to another computer.") }
         guard let q = responseQuestion else { return }
         store.responses.answer(sessionId, question: q, answers: answers)
@@ -899,6 +1092,18 @@ public final class ChatModel {
             return outgoingPhotos.images[index]
         }
         return try await store.remote().call(Channels.sessionPhoto, [.string(sessionId), .string(savedId), .int(Int64(index))]).string
+    }
+
+    /// The pictures an agent made in one tool call (`generate_image`, `edit_image`): the result
+    /// message that holds them and how many. Nil for any other call, or when the computer sent none.
+    public func toolPictures(callId: String, tool: String) -> ToolPictures.Found? {
+        ToolPictures.find(session?.messages ?? [], callId: callId, tool: tool)
+    }
+
+    /// One of those pictures (`session:photo` on the result message), sized for the screen; nil when
+    /// the computer has none to send (a vector picture, or an older computer).
+    public func toolPhoto(_ found: ToolPictures.Found, _ index: Int) async throws -> String? {
+        try await store.remote().call(Channels.sessionPhoto, [.string(sessionId), .string(found.messageId), .int(Int64(index))]).string
     }
 
     // MARK: Projection

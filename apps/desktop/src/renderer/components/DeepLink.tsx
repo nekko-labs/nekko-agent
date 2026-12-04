@@ -2,8 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { useStore } from '../store.js';
 import { notificationSessionId, parseWorkflowRunLink } from '../notifications.js';
 import { hypergateConnectPort } from '../deepLinks.js';
+import { offerLinkCode, saveOffer } from '../offerCode.js';
 import { Modal } from './primitives/index.js';
-import { openFeedback } from './FeedbackSheet.js';
+import { feedbackLinkSource, openFeedback } from './FeedbackSheet.js';
 
 /**
  * `nekko-agent://` links from other apps.
@@ -36,12 +37,20 @@ export function DeepLinkListener() {
         window.dispatchEvent(new Event('nekko:about'));
         return;
       }
-      if (url === 'nekko-agent://feedback') {
-        openFeedback();
+      const feedbackFrom = feedbackLinkSource(url);
+      if (feedbackFrom) {
+        openFeedback(feedbackFrom);
         return;
       }
       if (url === 'nekko-agent://settings') {
         useStore.getState().setView('settings');
+        return;
+      }
+      // A discount link from nekkoagent.com/go/<code>: remember the code for Upgrade. It is a hint, never an action.
+      const offer = offerLinkCode(url);
+      if (offer) {
+        const saved = saveOffer(offer);
+        useStore.getState().pushToast(saved ? 'success' : 'error', saved ? `Offer ${saved} saved. It applies when you upgrade to Nekko Cloud Pro.` : 'Could not save that offer code.');
         return;
       }
       if (url === 'nekko-agent://chat/new') {

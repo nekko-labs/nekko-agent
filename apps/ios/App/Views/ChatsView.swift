@@ -31,6 +31,8 @@ struct ChatsView: View {
     @State private var actionError: String?
     /// The computer's monitors: the pill's gauges, the Monitors row and the agent's details.
     @State private var monitor: HardwareMonitorModel?
+    /// False while a page is pushed over the list: its 3 s hardware reads stop, so they can't hitch that page.
+    @State private var onScreen = true
     @State private var showPanel = false
     /// The search field shows under the title.
     @State private var searching = false
@@ -64,6 +66,11 @@ struct ChatsView: View {
         }
         // The rows' PR states: looked up as chats name PRs or move on, and every few minutes.
         .task(id: rowPrsKey) { await store.loadRowPrs(listSummaries) }
+        // What the chats said, from each chat's computer, only while someone searches (#3448).
+        .task(id: finderKey) {
+            guard !query.isEmpty else { return }
+            await store.loadFinderTexts(listSummaries)
+        }
         .navigationTitle("Chats")
         .toolbar {
             RootMascot(working: listActivity.values.contains(.running), pull: pull)
@@ -81,7 +88,9 @@ struct ChatsView: View {
         }
         // The minimal monitor while the hardware shows, floating under the title.
         .agentPill(gauges: gauges, monitor: monitor, hidden: searching || pillHidden, expanded: $showPanel)
-        .modifier(MonitorFollow(monitor: $monitor, ids: ["hardware", "ph-monitors"], panelOpen: showPanel))
+        .modifier(MonitorFollow(monitor: $monitor, ids: ["hardware", "ph-monitors"], panelOpen: showPanel, paused: !onScreen))
+        .onAppear { onScreen = true }
+        .onDisappear { onScreen = false }
         .overlay(alignment: .top) { if store.summariesLoading && listSummaries.isEmpty { ProgressView().padding(.top, 80) } }
         .modifier(dialogs)
         .sheet(isPresented: $reorderingGroups) {
@@ -428,8 +437,20 @@ struct ChatsView: View {
         dropTarget = nil
     }
 
-    /// Every word of the search, in the title, first prompt or last reply; archived chats too.
-    private var filtered: [SessionSummary] { ChatSearch.matches(listSummaries, query) }
+    /// Every word of the search, in the title, first prompt or last reply, archived chats too, and
+    /// in what the chats said once their computer sends it (#3448).
+    private var hits: [ChatHit] { FinderSearch.hits(listSummaries, query, texts: store.finderTexts) }
+    private var filtered: [SessionSummary] { hits.map(\.chat) }
+    /// The line that matched, for a chat found beyond its title.
+    private var snippets: [String: String] {
+        guard !query.isEmpty else { return [:] }
+        return Dictionary(hits.compactMap { h in h.snippet.map { (h.chat.id, $0) } }, uniquingKeysWith: { a, _ in a })
+    }
+
+    /// Changes when the search starts or stops, or a listed chat moves on.
+    private var finderKey: String {
+        query.isEmpty ? "" : listSummaries.map { "\($0.id):\($0.updatedAt)" }.joined(separator: ",")
+    }
 
     // MARK: The computers in view (2026-11-04)
 
@@ -578,12 +599,21 @@ struct ChatsView: View {
     /// computer active (`ChatView`), over the link the phone already holds to it.
     private func chatRow(_ s: SessionSummary, hasSubagents: Bool) -> some View {
         let on = owner(s)
+        let snippet = snippets[s.id]
         return NavigationLink(value: Route.chat(s.id)) {
-            ChatRow(summary: s, activity: listActivity[s.id], waiting: on == store.activeId ? store.outbox.count(for: s.id) : 0,
-                    place: showsComputer ? place(of: s) : nil, showPlaceIcon: view.showComputerIcons,
-                    prs: view.showPullRequests ? store.rowPrs[s.id] ?? [] : [], providerKind: providerKind(of: s),
-                    showModel: view.showModel, showContext: view.showContext, showUpdated: view.showUpdated,
-                    hasSubagents: hasSubagents)
+            VStack(alignment: .leading, spacing: 4) {
+                ChatRow(summary: s, activity: listActivity[s.id], waiting: on == store.activeId ? store.outbox.count(for: s.id) : 0,
+                        place: showsComputer ? place(of: s) : nil, showPlaceIcon: view.showComputerIcons,
+                        prs: view.showPullRequests ? store.rowPrs[s.id] ?? [] : [], providerKind: providerKind(of: s),
+                        showModel: view.showModel, showContext: view.showContext, showUpdated: view.showUpdated,
+                        hasSubagents: hasSubagents)
+                // Where the words were found, when the title alone doesn't say (#3448).
+                if let snippet {
+                    Text(snippet).font(.footnote).foregroundStyle(palette.inkSoft).lineLimit(2)
+                        .padding(.leading, 28)
+                        .accessibilityIdentifier("chats.row.snippet")
+                }
+            }
         }
         // Straight on the ground like the rest of the list, with the attention bar on a chat that needs you.
         // A chat with sub-agents meets their rows, so its tree line runs on into them.
@@ -595,7 +625,7 @@ struct ChatsView: View {
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             if s.archived {
                 Button { restore(s) } label: { Label("Restore", systemImage: "arrow.uturn.backward") }
-                    .tint(palette.running)
+                    .tint(palette.info)
             } else if store.pcSettings.effectiveAction == .delete && !PhoneProviders.isPhoneChat(s.id) {
                 Button(role: .destructive) { askDelete(s) } label: { Label("Delete", systemImage: "trash") }
             } else {
@@ -933,7 +963,7 @@ struct RowBackground: View {
 
     private var tint: Color? {
         if selected { return palette.accent.opacity(0.12) }
-        if needsYou { return palette.warning.opacity(0.07) }
+        if needsYou { return palette.attention.opacity(0.07) }
         return nil
     }
 
@@ -1059,10 +1089,21 @@ struct ComputerMenu: View {
     @Environment(AppModel.self) private var app
     @Environment(ComputersStore.self) private var store
     @Environment(PhoneChats.self) private var phone
+    @Environment(CloudSync.self) private var cloud
     @Environment(\.palette) private var palette
 
     var body: some View {
         Menu {
+            // The two independent controls stay at the top, in a compact icon bar.
+            // They do not depend on a computer or Cloud account.
+            ControlGroup {
+                if let search {
+                    Button(action: search) { Label("Search", systemImage: "magnifyingglass") }
+                        .accessibilityIdentifier("chats.menu.search")
+                }
+                Button { path.append(.settings) } label: { Label("Settings", systemImage: "gearshape") }
+                    .accessibilityIdentifier("chats.menu.settings")
+            }
             if places.count > 1 {
                 Picker("Show chats from", selection: Binding(get: { filter }, set: show)) {
                     Label("All computers", systemImage: "square.stack.3d.up").tag(String?.none)
@@ -1089,31 +1130,39 @@ struct ComputerMenu: View {
             }
             Button { path.append(.computers) } label: { Label("Computers", systemImage: "desktopcomputer") }
             Divider()
-            if let search {
-                Button(action: search) { Label("Search chats", systemImage: "magnifyingglass") }
-                    .accessibilityIdentifier("chats.menu.search")
-            }
             Button { path.append(.automations) } label: { Label("Automations", systemImage: "bolt.badge.clock") }
-            Button { path.append(.usage) } label: { Label("Usage and limits", systemImage: "gauge.with.dots.needle.33percent") }
             Button { path.append(.pullRequests) } label: { Label("Pull requests", systemImage: "arrow.triangle.pull") }
                 .accessibilityIdentifier("chats.menu.pullRequests")
-            Button { path.append(.connectors) } label: { Label("Connectors", systemImage: "point.3.connected.trianglepath.dotted") }
-                .accessibilityIdentifier("chats.menu.connectors")
             Button { path.append(.files) } label: { Label("Files", systemImage: "folder") }
                 .accessibilityIdentifier("computer.files")
             Button { path.append(.logs) } label: { Label("Logs", systemImage: "doc.text.magnifyingglass") }
                 .accessibilityIdentifier("computer.logs")
-            Button { path.append(.settings) } label: { Label("Settings", systemImage: "gearshape") }
             Button { feedback = true } label: { Label("Send feedback", systemImage: "envelope") }
                 .accessibilityIdentifier("computer.feedback")
-            // The safety exits for the active computer (SK-8), a submenu away from any chat list.
-            if store.active != nil {
-                Divider()
-                Menu {
-                    SafetyExitItems()
-                } label: { Label("Sign out or disconnect", systemImage: "hand.raised") }
-                    .accessibilityIdentifier("chats.menu.safety")
+            Divider()
+            // CloudSync owns one account today. This disclosure names that real account and
+            // opens destinations whose state already follows it; it never pretends to switch
+            // the engine, providers, chats or keys to another profile.
+            Menu {
+                Button { path.append(.cloud) } label: { Label("Profile", systemImage: "person.crop.circle") }
+                    .accessibilityIdentifier("chats.menu.account.profile")
+                Button { path.append(.customize) } label: { Label("Customization", systemImage: "slider.horizontal.3") }
+                    .accessibilityIdentifier("chats.menu.account.customize")
+                Button { path.append(.usage) } label: { Label("Usage and limits", systemImage: "gauge.with.dots.needle.33percent") }
+                    .accessibilityIdentifier("chats.menu.account.usage")
+                Button { path.append(.connectors) } label: { Label("Connectors", systemImage: "point.3.connected.trianglepath.dotted") }
+                    .accessibilityIdentifier("chats.menu.account.connectors")
+            } label: {
+                Label {
+                    Text(accountTitle)
+                    Text(accountDetail)
+                } icon: {
+                    Image(systemName: cloud.signedIn ? "person.crop.circle.fill" : "person.crop.circle.badge.plus")
+                }
             }
+            .accessibilityLabel("Account, \(accountTitle), \(accountDetail)")
+            .accessibilityIdentifier("chats.menu.account")
+            // Exit actions stay on the affected computer's page or in Profile (#3687).
         } label: {
             // The computers in view are the title's companion: their state, the name, and a chevron into the menu.
             HStack(spacing: 6) {
@@ -1148,6 +1197,29 @@ struct ComputerMenu: View {
         }
         .accessibilityLabel(label)
         .accessibilityIdentifier("chats.menu")
+    }
+
+    private var accountTitle: String {
+        cloud.account?.email ?? String(localized: "Sign in to Nekko Cloud")
+    }
+
+    private var accountDetail: String {
+        guard let account = cloud.account, cloud.signedIn else {
+            return String(localized: "Keep chats on every device")
+        }
+        let plan = account.plan == "team" ? String(localized: "Enterprise") : account.plan == "pro" ? String(localized: "Pro") : String(localized: "Free")
+        let sync: String
+        switch cloud.phase {
+        case .idle: sync = String(localized: "Up to date")
+        case .syncing: sync = String(localized: "Syncing…")
+        case .needsJoin: sync = String(localized: "Add this iPhone")
+        case .awaitingApproval: sync = String(localized: "Waiting for approval")
+        case .needsPlan: sync = String(localized: "Sync isn’t included")
+        case .notSetUp: sync = String(localized: "Turn sync on on your computer")
+        case .error: sync = String(localized: "Needs attention")
+        case .signedOut: sync = ""
+        }
+        return sync.isEmpty ? plan : "\(plan) · \(sync)"
     }
 
     /// The filter as the list applies it: a forgotten computer's falls back to every computer.
@@ -1208,7 +1280,7 @@ struct ComputerMenu: View {
     private var dot: Color {
         switch state {
         case .online: return palette.success
-        case .connecting: return palette.running
+        case .connecting: return palette.info
         case .offline: return palette.warning
         case .denied: return palette.danger
         case .idle: return palette.inkFaint

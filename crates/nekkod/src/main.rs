@@ -11,8 +11,10 @@
 mod accounts;
 mod activity;
 mod admission;
+mod agent_apps;
 mod agent_logs;
 mod api_server;
+mod app_config;
 mod artifacts;
 mod audit;
 mod auto_continue;
@@ -34,6 +36,7 @@ mod computers;
 mod config;
 mod connections;
 mod connectivity;
+mod connectivity_resume;
 mod connectors;
 mod context;
 mod datalock;
@@ -46,12 +49,14 @@ mod engine;
 mod federation;
 mod feedback;
 mod fleet;
+mod fleet_alerts;
 mod gcp;
 mod harness;
 mod host_name;
 mod hub;
 mod hypergate;
 mod image_turns;
+mod import;
 mod installs;
 mod keys;
 mod library;
@@ -68,10 +73,15 @@ mod model_server;
 mod model_tunnel;
 mod native;
 mod oauth;
+mod pair_lobby;
+// Prompt integration for Orchestrate is separate from its read-only projection.
+#[allow(dead_code)]
+mod orchestrate_state;
 mod outward;
 mod pr_autowatch;
 mod pr_checkouts;
 mod privacy;
+mod processes;
 mod procgroup;
 mod prompt_profile;
 mod providers;
@@ -84,6 +94,7 @@ mod routes;
 mod support;
 // The runner supervisor that calls into it lands with the VM pool (T211, T212).
 // Unix only: VMs run only on macOS, and the NAT is built on Unix sockets.
+mod reusable;
 #[cfg(unix)]
 #[allow(dead_code)]
 mod runner;
@@ -100,6 +111,8 @@ mod skill_sources;
 mod small_services;
 mod spawn;
 mod speeds;
+mod storage;
+mod storage_runners;
 mod subagent_model;
 mod subagents;
 mod svg_safe;
@@ -157,6 +170,7 @@ fn main() -> std::process::ExitCode {
     logs::note(&format!("nekkod {} starting, pid {}", env!("CARGO_PKG_VERSION"), std::process::id()));
     report_keychain_waits();
     procgroup::init();
+    processes::init(cfg.edition.as_deref() == Some("desktop"));
     // Each job VM's NAT holds a socket per guest flow; 256 runs out.
     #[cfg(unix)]
     runner::raise_nofile();
@@ -207,6 +221,13 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     let engine = Arc::new(engine::Engine::new());
     let data_dir = std::path::PathBuf::from(&cfg.data_dir);
     let sessions = Arc::new(nekko_store::SessionStore::new(&cfg.data_dir));
+    // An import the daemon stopped in the middle of is taken back out before anything reads the chats.
+    import::recover(&sessions);
+    {
+        // `session_meta` events carry the chat's changed fields (title, plan, updatedAt, ...).
+        let sessions = sessions.clone();
+        hub.set_meta_fields(Arc::new(move |id| sessions.meta_event_fields(id)));
+    }
     let mcp: Arc<mcp::Mcp> = Arc::default();
     let changes = Arc::new(nekko_tools::ChangeTracker::persistent(sessions.clone()));
     {
@@ -240,7 +261,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     let compactions = compaction::Compactions::new();
     let sandboxes = sandbox::Sandboxes::new(data_dir.clone());
     let admission = admission::Admission::new(compactions.clone(), cfg.allow_browser_control);
-    let catalog = catalog::new(&settings, cfg.hugging_face_url.clone());
+    let catalog = catalog::new(&settings, cfg.hugging_face_url.clone(), &data_dir);
     let automation = Arc::new(automation::Automation::new(sessions.clone(), settings.clone(), hub.clone()));
     let remote = Arc::new(remote::Remote::new(data_dir.clone(), hub.clone()));
     let computers = computers::Computers::new(data_dir.clone(), hub.clone());
@@ -252,7 +273,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         let dir = data_dir.join("cloud");
         let publish_hub = hub.clone();
         let busy = running.clone();
-        nekko_cloud::Cloud::new(nekko_cloud::Options {
+        let cloud = nekko_cloud::Cloud::new(nekko_cloud::Options {
             // Tests: a test run writes nothing to the login keychain (as computers.rs).
             vault: if cfg!(debug_assertions) && std::env::var("NEKKO_FILE_VAULT").as_deref() == Ok("1") {
                 Box::new(nekko_cloud::vault::FileVault::new(dir.join("secrets.json")))
@@ -265,8 +286,13 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
             sessions: sessions.clone(),
             publish: Arc::new(move |status| publish_hub.publish(nekko_cloud::EVENT, status, false)),
             busy: Arc::new(move |id| busy.get().is_some_and(|t| t.running_sessions().iter().any(|s| s == id))),
-        })
+        });
+        cloud.attach_reusable(reusable::store(settings.store.clone(), data_dir.clone()));
+        cloud
     };
+    // Wire the Cloud client into the automation engine so GitHub actions can
+    // post as nekko-agent[bot] (decision 0140, phase 3).
+    automation.set_cloud(cloud.clone());
     // The messaging bridges.
     let messaging = {
         let api = cfg
@@ -289,8 +315,19 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     let machine = Arc::new(nekko_machine::Machine::new(Some(data_dir.clone()), Box::new(engine_bin)));
     let library = library::Library::new(settings.clone(), machine.clone(), engine.clone());
     let _ = engine.speeds.sink.set(speeds::Speeds::new(machine.clone(), library.clone()));
-    // What this computer tells the organizations it is shared with: its name and the
-    // local models it can serve (the model library, never a cloud provider's models).
+    #[cfg(unix)]
+    let runners = runner::Runners::start(
+        data_dir.clone(),
+        machine.clone(),
+        Box::new(read_settings()),
+        hub.clone(),
+        cfg.github_api_url.clone(),
+    );
+    #[cfg(unix)]
+    runner::picker_presence_loop(runners.clone(), cloud.clone());
+    // What this computer tells the organizations it is shared with: its name, the
+    // local models it can serve (the model library, never a cloud provider's models)
+    // and its CI runners' coarse state.
     cloud.set_host(nekko_cloud::HostInfo {
         app_version: cfg.app_version.clone().unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string()),
         name: {
@@ -309,7 +346,20 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
             let remote = remote.clone();
             Some(Arc::new(move || fleet::connect_info(&remote)))
         },
+        // How this account's devices reach this one without pairing (decision 0128).
+        reach: {
+            let remote = remote.clone();
+            Some(Arc::new(move || fleet::reach_info(&remote)))
+        },
+        #[cfg(unix)]
+        runners: {
+            let runners = runners.clone();
+            Some(Arc::new(move || runners.fleet_summary()))
+        },
+        #[cfg(not(unix))]
+        runners: None,
     });
+    fleet_alerts::spawn(cloud.clone(), hub.clone());
     {
         // Abandoned downloads can be GBs each (#1035).
         let dir = std::path::PathBuf::from(library.models_dir());
@@ -336,6 +386,16 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     );
     // The model server's policy, over the daemon's own processes and router.
     library.set_installs(installs.clone());
+    // Presets planned for the old q8_0 default move to f16 on a CUDA engine (#3825).
+    {
+        let library = library.clone();
+        tokio::spawn(async move { library.replan_untouched_presets().await });
+    }
+    // A stock Qwen3.8-27B already in the library gets its DFlash2 drafter on a CUDA engine, once.
+    {
+        let downloads = model_downloads.clone();
+        tokio::spawn(async move { downloads.fetch_default_drafter_once().await });
+    }
     let server = model_server::Server::new(
         settings.clone(),
         cfg.data_dir.clone(),
@@ -396,13 +456,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         installs: installs.clone(),
         server: server.clone(),
         #[cfg(unix)]
-        runners: runner::Runners::start(
-            data_dir.clone(),
-            machine.clone(),
-            Box::new(read_settings()),
-            hub.clone(),
-            cfg.github_api_url.clone(),
-        ),
+        runners: runners.clone(),
         resource_queue: Arc::new(resource_queue::ResourceQueue::new(data_dir.clone(), Box::new(read_settings()))),
         voice: voice.clone(),
         cloud: cloud.clone(),
@@ -518,8 +572,13 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     }
     connections::follow(ctx.clone());
     telemetry::start(ctx.clone());
+    // A setup email that didn't reach Nekko Cloud is sent again later.
+    feedback::start_retry(ctx.clone());
     // Claude Agent chats' idle Claude Code children are ended after 15 minutes.
     ctx.turns.harness.start_reaper();
+    // Agent-app chats' idle app processes likewise, and the terminals they run commands in.
+    ctx.turns.agent_apps.start_reaper();
+    ctx.turns.agent_apps.set_terminals(terminals.clone());
     // Claude Agent's approval bridge: the app's own CLI, else `nekko-agent` on PATH.
     ctx.turns.harness.configure(harness::BridgeSetup {
         wire_url: format!("http://127.0.0.1:{port}"),

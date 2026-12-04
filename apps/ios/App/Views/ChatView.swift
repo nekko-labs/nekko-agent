@@ -131,10 +131,13 @@ struct ChatView: View {
                     // Simple folds each turn's reasoning and tool steps to one line, unless chosen in Settings.
                     let rows = rowCache.rows(chat)
                     let footers = chat.turnDetails
-                    let items = prefs.shows("thinking") ? TranscriptRow.detailed(rows, footers: footers)
-                        : TranscriptRow.folded(rows, open: openSteps, running: chat.turn.running, footers: footers)
+                    let strategies = chat.turnStrategies
+                    let items = prefs.shows("thinking") ? TranscriptRow.detailed(rows, footers: footers, strategies: strategies)
+                        : TranscriptRow.folded(rows, open: openSteps, running: chat.turn.running, footers: footers, strategies: strategies)
                     ForEach(items) { item in
                         switch item {
+                        case .strategy(_, let strategy):
+                            TurnStrategyView(strategy: strategy)
                         case .details(let details):
                             TurnDetailsView(details: details)
                         case .summary(let turn, let steps, let thought, let running):
@@ -183,7 +186,9 @@ struct ChatView: View {
                             .id("waiting-\(item.id)")
                     }
                     if chat.turn.running && chat.turn.approval == nil && chat.turn.question == nil {
-                        let working = chat.turn.blocks.isEmpty ? "Working…" : "Working on \(store.active?.name ?? "your computer")…"
+                        // A compaction holds the whole turn until it ends, however long it takes (as on the desktop).
+                        let working = chat.turn.compacting ? String(localized: "Compacting context")
+                            : chat.turn.blocks.isEmpty ? "Working…" : "Working on \(store.active?.name ?? "your computer")…"
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small)
                             Text(working).font(.footnote).foregroundStyle(palette.inkSoft)
@@ -195,6 +200,11 @@ struct ChatView: View {
                         .accessibilityLabel(working)
                         .accessibilityAddTraits(.isStaticText)
                         .id("working")
+                    }
+                    if let reason = chat.turn.compactionError {
+                        Label(String(localized: "Compaction failed: \(reason)"), systemImage: "exclamationmark.triangle")
+                            .font(.footnote).foregroundStyle(palette.inkSoft)
+                            .accessibilityIdentifier("compaction-failed")
                     }
                     if let e = chat.error {
                         Label(e, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(palette.danger)
@@ -448,9 +458,15 @@ struct ChatView: View {
             }
             if let q = chat.responseQuestion {
                 // A new question starts with nothing picked.
-                QuestionCard(request: q) { answers in try await chat.answer(answers) }.id(q.callId)
+                if let offer = q.clip {
+                    ClipPickerCard(request: q, offer: offer) { answers in try await chat.answer(answers) }.id(q.callId)
+                } else {
+                    QuestionCard(request: q, actions: .init(addFolder: { try await chat.addFolder(path: $0) },
+                                                            addRepo: { try await chat.addRepository($0) })) { answers in try await chat.answer(answers) }.id(q.callId)
+                }
             }
             if !chat.queuedPrompts.isEmpty { QueueList(chat: chat) }
+            ClipChips(chat: chat)
             if prefs.shows("pr-status", pr: true) { PrChip(chat: chat).frame(maxWidth: .infinity, alignment: .leading) }
             // The phone's saved copy (OF-5): read-only until the computer answers.
             if let at = chat.savedAt {
@@ -461,7 +477,7 @@ struct ChatView: View {
             }
             // Always there while the provider reports limits, quiet until they near (#2923).
             if !chat.isImageChat && chat.savedAt == nil {
-                ComputerLimitLine(providerId: chat.providerId) { showModels = true }.padding(.horizontal, 4)
+                ComputerLimitLine(providerId: chat.providerId, modelId: chat.modelId) { showModels = true }.padding(.horizontal, 4)
             }
             Composer(chat: chat, openTerminals: { showTerminals = true }, openFiles: { showFiles = true })
         }
@@ -631,7 +647,8 @@ enum TranscriptRow: Identifiable {
     /// Simple's transcript: each turn's tool steps and reasoning folded behind one
     /// summary line at the first of them, unless the turn is in `open`. The
     /// last turn is the running one while `running`.
-    static func folded(_ rows: [TranscriptRow], open: Set<String>, running: Bool = false, footers: [String: TurnDetails] = [:]) -> [FoldItem] {
+    static func folded(_ rows: [TranscriptRow], open: Set<String>, running: Bool = false, footers: [String: TurnDetails] = [:],
+                       strategies: [String: TurnStrategy] = [:]) -> [FoldItem] {
         // Turns start at each prompt; rows before the first one are turn "start".
         var turnOf: [Int] = []
         var turnIds: [String] = ["start"]
@@ -659,7 +676,10 @@ enum TranscriptRow: Identifiable {
             if first[t] == i {
                 out.append(.summary(turn: turnIds[t], steps: steps[t], thought: thought[t], running: running && t == turnIds.count - 1))
             }
-            if !row.isStep || isOpen { out.append(.row(row, reasoning: isOpen)) }
+            if !row.isStep || isOpen {
+                out.append(.row(row, reasoning: isOpen))
+                if let section = row.strategyItem(strategies) { out.append(section) }
+            }
             // End-of-turn details stay visible even when Simple folds the tool-only turn.
             out += row.footerItems(footers)
         }
@@ -690,8 +710,17 @@ enum TranscriptRow: Identifiable {
         return false
     }
 
-    static func detailed(_ rows: [TranscriptRow], footers: [String: TurnDetails]) -> [FoldItem] {
-        rows.flatMap { [.row($0, reasoning: true)] + $0.footerItems(footers) }
+    static func detailed(_ rows: [TranscriptRow], footers: [String: TurnDetails], strategies: [String: TurnStrategy] = [:]) -> [FoldItem] {
+        rows.flatMap { row in
+            var items: [FoldItem] = [.row(row, reasoning: true)]
+            if let section = row.strategyItem(strategies) { items.append(section) }
+            return items + row.footerItems(footers)
+        }
+    }
+
+    private func strategyItem(_ strategies: [String: TurnStrategy]) -> FoldItem? {
+        guard case .block(.user(let id, _, _, _)) = self, let strategy = strategies[id] else { return nil }
+        return .strategy(promptId: id, strategy)
     }
 
     private func footerItems(_ footers: [String: TurnDetails]) -> [FoldItem] {
@@ -888,7 +917,10 @@ struct BlockView: View {
             case AgentRows.subagentTool:
                 if let chat { SubagentRow(input: input, status: status, output: output, chat: chat) } else { ToolRow(label: label, status: status, output: output) }
             default:
-                ToolRow(label: label, status: status, output: output)
+                VStack(alignment: .leading, spacing: 4) {
+                    ToolRow(label: label, status: status, output: output)
+                    if let chat, let found = chat.toolPictures(callId: block.id, tool: name) { ToolPicturesRow(chat: chat, found: found) }
+                }
             }
         }
     }
@@ -1025,7 +1057,7 @@ struct ApprovalCard: View {
         switch approval.severity {
         case .high: return palette.danger
         case .medium: return palette.warning
-        case .low: return palette.running
+        case .low: return palette.info
         }
     }
 
@@ -1040,7 +1072,14 @@ struct ApprovalCard: View {
 
 /// The agent's `ask_user` questions: options, multi-select, or "Something else" with a note.
 struct QuestionCard: View {
+    /// What the card does for an option's environment action (#2415); each returns the note the agent reads with the answer.
+    struct Actions {
+        var addFolder: (String) async throws -> String
+        var addRepo: (RemoteRepo) async throws -> String
+    }
+
     let request: AskRequest
+    var actions: Actions?
     var submit: ([AskAnswer]) async throws -> Void
     @Environment(\.palette) private var palette
     @State private var step = 0
@@ -1048,6 +1087,10 @@ struct QuestionCard: View {
     @State private var notes: [String: String] = [:]
     @State private var busy = false
     @State private var failed: String?
+    /// What each question's picked option did, sent with its answer.
+    @State private var actionNotes: [String: ChatEnvironment.ActionNote] = [:]
+    /// The question whose repository list is open.
+    @State private var repoFor: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -1102,6 +1145,9 @@ struct QuestionCard: View {
         // The message box's own surface and edge, so the two read as one panel.
         .background(palette.surface, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.line))
+        .sheet(isPresented: Binding(get: { repoFor != nil }, set: { if !$0 { repoFor = nil } })) {
+            RepositoryPicker { repo in try await repoPicked(repo) }
+        }
     }
 
     private var current: AskQuestion? { request.questions.indices.contains(step) ? request.questions[step] : nil }
@@ -1111,15 +1157,56 @@ struct QuestionCard: View {
     }
     private func advance() {
         guard !busy else { return }
+        // The picked option's action runs once, before the answer moves on: a folder the agent found
+        // is added, or the repository list opens. A failed one keeps this question open.
+        if let actions, let q = current,
+           let opt = ChatEnvironment.pendingAction(q, chosen: picked[q.id] ?? [], done: actionNotes), let action = opt.action {
+            switch action {
+            case .connectRepo:
+                failed = nil
+                repoFor = q.id
+                return
+            case .addFolder(let path):
+                busy = true
+                failed = nil
+                Task {
+                    do {
+                        let note = try await actions.addFolder(path)
+                        actionNotes[q.id] = .init(label: opt.label, note: note)
+                        busy = false
+                        proceed()
+                    } catch {
+                        failed = "Couldn’t add that folder: \(error.localizedDescription)"
+                        busy = false
+                    }
+                }
+                return
+            case .pickFolder: break
+            }
+        }
+        proceed()
+    }
+
+    private func proceed() {
         if step < request.questions.count - 1 { step += 1; failed = nil } else { send() }
+    }
+
+    /// A repository picked from the list: cloned and added, then the answer moves on.
+    private func repoPicked(_ repo: RemoteRepo) async throws {
+        guard let actions, let q = request.questions.first(where: { $0.id == repoFor }) else { return }
+        let note = try await actions.addRepo(repo)
+        let label = ChatEnvironment.pendingAction(q, chosen: picked[q.id] ?? [], done: [:])?.label ?? ""
+        actionNotes[q.id] = .init(label: label, note: note)
+        repoFor = nil
+        proceed()
     }
     private func send() {
         guard !busy else { return }
-        let answers = request.questions.compactMap { q -> AskAnswer? in
+        let answers = ChatEnvironment.withActionNotes(request.questions.compactMap { q -> AskAnswer? in
             let labels = q.options.map(\.label).filter { (picked[q.id] ?? []).contains($0) }
             let note = (notes[q.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             return labels.isEmpty && note.isEmpty ? nil : AskAnswer(questionId: q.id, labels: labels, note: note.isEmpty ? nil : note)
-        }
+        }, actionNotes)
         busy = true
         failed = nil
         Task {
@@ -1178,6 +1265,9 @@ struct Composer: View {
     @State private var prompt: SavedPrompt?
     @State private var photos: [PhotosPickerItem] = []
     @State private var pickingPhotos = false
+    /// The repository list is open, and the last repository added (shown briefly).
+    @State private var pickingRepo = false
+    @State private var repoAdded: String?
     @State private var images: [String] = []
     @State private var loadingPhotos = false
     @State private var error: String?
@@ -1197,8 +1287,6 @@ struct Composer: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            // With the other next steps, above the box. A skill or saved prompt is a slash command, not work to place.
-            if !chat.isImageChat, skill == nil, prompt == nil, chat.offersSubagent(text) { workPlace }
             if let blocked = chat.blocked {
                 Text(blocked).font(.caption).foregroundStyle(palette.warning)
             } else if let note = chat.offlineNote {
@@ -1218,6 +1306,10 @@ struct Composer: View {
                 }
             }
             if let error { Text(error).font(.caption).foregroundStyle(palette.danger) }
+            if let repoAdded {
+                Label("Added \(repoAdded) to this chat", systemImage: "checkmark.circle").font(.caption).foregroundStyle(palette.inkSoft)
+                    .accessibilityIdentifier("composer.repositoryAdded")
+            }
             if let skill {
                 HStack(spacing: 6) {
                     Label("/\(skill.name)", systemImage: "wand.and.stars").font(.caption.weight(.semibold))
@@ -1275,8 +1367,8 @@ struct Composer: View {
             if dictation.recording || dictation.transcribing { Text(dictation.status).font(.caption2).foregroundStyle(palette.inkFaint) }
             else if let n = dictation.notice { Text(n).font(.caption2).foregroundStyle(palette.inkSoft) }
             // The agent's plan, tucked behind the box's top edge (drawn first, so the box covers its foot).
-            if !PlanSheet.plan(chat, store).isEmpty {
-                PlanSheet(chat: chat).padding(.bottom, -(PlanSheet.tuck + 6))
+            if prefs.planDisplay != .hidden, !PlanSheet.plan(chat, store).isEmpty {
+                PlanSheet(chat: chat).id(chat.session?.id).padding(.bottom, -(PlanSheet.tuck + 6))
             }
             // One box the width of the screen: the message on top, + and Send below it, then model and context.
             VStack(alignment: .leading, spacing: 0) {
@@ -1298,118 +1390,42 @@ struct Composer: View {
                 // Markdown source with a formatting toolbar in the card (MD-3); VoiceOver's
                 // "Hide keyboard" action is on the text view itself.
                 MarkdownComposerField(text: $text, focused: $focused,
-                                      placeholder: chat.isImageChat ? (images.isEmpty ? "Describe an image to generate" : "Describe the change") : chat.running ? "Queue a follow-up" : "Message",
-                                      onPasteImages: pasteImages, boxed: false)
+                                      placeholder: ghost ?? (chat.isImageChat ? (images.isEmpty ? "Describe an image to generate" : "Describe the change") : chat.running ? "Queue a follow-up" : "Message"),
+                                      onPasteImages: pasteImages, boxed: false,
+                                      useSuggestion: ghost == nil ? nil : { text = ghost ?? "" })
                     .padding(.horizontal, 12).padding(.top, 10)
-                HStack(alignment: .center, spacing: 4) {
-                    Menu {
-                        // As on the desktop: another agent or a terminal beside this one, or a photo for this message.
-                        Button { app.newChatRequested = true } label: { Label("New agent", systemImage: "plus.bubble") }
-                            .accessibilityIdentifier("composer.newAgent")
-                        if prefs.shows("terminal") {
-                            Button(action: openTerminals) { Label("Terminal", systemImage: "terminal") }
-                                .disabled(chat.savedAt != nil)
-                                .accessibilityIdentifier("composer.terminal")
-                        }
-                        Divider()
-                        if !store.pcSettings.prompts.isEmpty {
-                            Menu {
-                                ForEach(store.pcSettings.prompts) { p in Button("/\(p.name)") { prompt = p; skill = nil } }
-                            } label: { Label("Saved prompts", systemImage: "text.badge.star") }
-                        }
-                        if !chat.isImageChat && !chat.skills.isEmpty {
-                            Menu {
-                                ForEach(chat.skills) { s in Button("/\(s.name)") { skill = s; prompt = nil } }
-                            } label: { Label("Skills on \(store.active?.name ?? "computer")", systemImage: "wand.and.stars") }
-                        }
-                        // A PhotosPicker inside a Menu never opens its sheet: the menu closing dismisses it.
-                        Button { pickingPhotos = true } label: {
-                            Label(chat.isImageChat ? "Photos to edit" : "Photos", systemImage: "photo.on.rectangle")
-                        }
-                        // Asked for by the user, so iOS shows its paste prompt only then.
-                        Button { pasteImages() } label: { Label("Paste image", systemImage: "doc.on.clipboard") }
-                            .disabled(!UIPasteboard.general.hasImages)
-                    } label: {
-                        ComposerGlyph(name: "plus").foregroundStyle(palette.inkSoft)
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
-                    }
-                    .accessibilityLabel("Add")
-                    .accessibilityIdentifier("composer.add")
-                    // The desktop composer's order (#2448): +, the folder, then Simple's asks-first icon; mic and Send at the right.
-                    ComposerFolderMenu(chat: chat, openFiles: openFiles)
-                    if !chat.isImageChat && !prefs.expertMode && prefs.shows("asks") { AsksFirstMenu(chat: chat, iconOnly: true) }
-                    Spacer(minLength: 0)
-                    // Listening (tap mode) keeps its stop button while earlier segments are transcribed.
-                    if dictation.recording && !prefs.dictationHold {
-                        Button { dictation.stopListening() } label: {
-                            Image(systemName: "stop.circle.fill").font(.title2).foregroundStyle(palette.danger)
-                                .frame(width: 44, height: 44).contentShape(Rectangle())
-                        }
-                        .accessibilityLabel("Stop dictation")
-                        .accessibilityIdentifier("composer.stopDictation")
-                    } else if dictation.starting && !prefs.dictationHold {
-                        // Permissions or the computer are being asked; a second tap would open a second microphone.
-                        ProgressView().frame(width: 44, height: 44).accessibilityLabel("Starting dictation")
-                            .accessibilityIdentifier("composer.dictationStarting")
-                    } else if dictation.transcribing {
-                        ProgressView().frame(width: 44, height: 44).accessibilityLabel("Transcribing")
-                    } else {
-                        // One mic: the voice conversation. Dictation into the box is the keyboard's own mic.
-                        VoiceConversationButton(makeTarget: {
-                            guard let id = store.activeId else { throw RelayError("Choose a computer first.") }
-                            return .computer(chat, computerId: id)
-                        })
-                        .disabled(chat.isImageChat || chat.savedAt != nil || chat.sendsLater)
-                    }
-                    // Stop while running with nothing to queue; a photo or skill alone can be queued.
-                    if chat.running && (!hasContent || chat.isImageChat) {
-                        Button { chat.abort() } label: {
-                            Image(systemName: "stop.fill").font(.body.weight(.bold)).frame(width: 36, height: 36)
-                                .background(palette.danger, in: Circle()).foregroundStyle(.white)
-                                .frame(width: 44, height: 44).contentShape(Rectangle())
-                        }.accessibilityLabel("Stop")
-                    } else if chat.sendsLater {
-                        // Offline: the prompt waits on this iPhone (the outbox) and goes when the computer is back.
-                        Button { send() } label: {
-                            Text("Send when online").font(.footnote.weight(.semibold)).lineLimit(1)
-                                .padding(.horizontal, 12).frame(minHeight: 36)
-                                .background(canSend ? palette.accent : palette.surface2, in: RoundedRectangle(cornerRadius: 8))
-                                .foregroundStyle(canSend ? palette.onAccent : palette.inkFaint)
-                                .frame(minHeight: 44).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(!canSend)
-                        .accessibilityIdentifier("chat.sendLater")
-                    } else {
-                        Button { send() } label: {
-                            Image(systemName: "arrow.up").font(.body.weight(.bold)).frame(width: 36, height: 36)
-                                .background(canSend ? palette.accent : palette.surface2, in: Circle())
-                                .foregroundStyle(canSend ? palette.onAccent : palette.inkFaint)
-                                .frame(width: 44, height: 44).contentShape(Rectangle())
-                        }
-                        .disabled(!canSend)
-                        .accessibilityLabel(chat.running ? "Queue" : "Send")
-                    }
-                }
+                actionRow
                 .padding(.horizontal, 4)
-                // The chat's model and effort, and its context window: the box's bottom row, as Settings > Simple mode says.
-                // Nothing sits below the box (#1599).
+                // The desktop's details row: effort and model, then the context ring at the right.
                 let parts = ModelEffortButton.parts(prefs, chat)
                 if parts.model || parts.effort || prefs.shows("context") {
                     HStack(spacing: 0) {
                         if parts.model || parts.effort { ModelEffortButton(chat: chat) }
-                        // Expert keeps it beside the model with its name, as the desktop's details row does.
-                        // It gives way first on a narrow phone, so the context gauge keeps its width.
-                        if !chat.isImageChat && prefs.expertMode && prefs.shows("asks") { AsksFirstMenu(chat: chat).layoutPriority(-1) }
                         Spacer(minLength: 8)
-                        if prefs.shows("context") { ContextGauge(chat: chat) }
+                        if prefs.shows("context") {
+                            ContextGauge(reading: chat.contextReading(draft: ContextReading.draftTokens(text)), countShown: prefs.expertMode, animated: !chat.running)
+                                // The catalog's window for the chat's model, read once per provider.
+                                .task(id: chat.providerId) { if let p = chat.providerId { _ = try? await store.loadModels(p) } }
+                        }
                     }
                     .padding(.horizontal, 4).padding(.top, -6)
                 }
             }
             .frame(maxWidth: .infinity)
+            .composerPanel(.solid)
         }
         .photosPicker(isPresented: $pickingPhotos, selection: $photos, maxSelectionCount: 4, matching: .images)
+        .sheet(isPresented: $pickingRepo) {
+            RepositoryPicker { repo in
+                _ = try await chat.addRepository(repo)
+                pickingRepo = false
+                repoAdded = repo.fullName
+                Task {
+                    try? await Task.sleep(nanoseconds: 5_000_000_000)
+                    if repoAdded == repo.fullName { repoAdded = nil }
+                }
+            }
+        }
         // Send waits for the photos (it used to send without them, and they came back later).
         .task(id: photos) {
             guard !photos.isEmpty else { return }
@@ -1473,34 +1489,129 @@ struct Composer: View {
         }
     }
 
+    /// +, the folder and the mode, the action row's left end.
+    private func leading(modeNamed: Bool) -> some View {
+        HStack(spacing: 4) {
+                Menu {
+                    // As on the desktop's create menu: another agent, a photo or a video chat, or a terminal beside this one.
+                    Button { app.requestNewChat(.agent) } label: { Label(NewChatKind.agent.title, systemImage: NewChatKind.agent.symbol) }
+                        .accessibilityIdentifier("composer.newAgent")
+                    Button { app.requestNewChat(.photo) } label: { Label(NewChatKind.photo.title, systemImage: NewChatKind.photo.symbol) }
+                        .accessibilityIdentifier("composer.newPhoto")
+                    Button { app.requestNewChat(.video) } label: { Label(NewChatKind.video.title, systemImage: NewChatKind.video.symbol) }
+                        .accessibilityIdentifier("composer.newVideo")
+                    if prefs.shows("terminal") {
+                        Button(action: openTerminals) { Label("Terminal", systemImage: "terminal") }
+                            .disabled(chat.savedAt != nil)
+                            .accessibilityIdentifier("composer.terminal")
+                    }
+                    if !chat.isImageChat {
+                        Button { pickingRepo = true } label: { Label("Add repository", systemImage: "arrow.down.to.line") }
+                            .disabled(chat.savedAt != nil || store.conn != .online)
+                            .accessibilityIdentifier("composer.addRepository")
+                    }
+                    Divider()
+                    if !store.pcSettings.prompts.isEmpty {
+                        Menu {
+                            ForEach(store.pcSettings.prompts) { p in Button("/\(p.name)") { prompt = p; skill = nil } }
+                        } label: { Label("Saved prompts", systemImage: "text.badge.star") }
+                    }
+                    if !chat.isImageChat && !chat.skills.isEmpty {
+                        Menu {
+                            ForEach(chat.skills) { s in Button("/\(s.name)") { skill = s; prompt = nil } }
+                        } label: { Label("Skills on \(store.active?.name ?? "computer")", systemImage: "wand.and.stars") }
+                    }
+                    // A PhotosPicker inside a Menu never opens its sheet: the menu closing dismisses it.
+                    Button { pickingPhotos = true } label: {
+                        Label(chat.isImageChat ? "Photos to edit" : "Photos", systemImage: "photo.on.rectangle")
+                    }
+                    // Asked for by the user, so iOS shows its paste prompt only then.
+                    Button { pasteImages() } label: { Label("Paste image", systemImage: "doc.on.clipboard") }
+                        .disabled(!UIPasteboard.general.hasImages)
+                } label: {
+                    ComposerGlyph(name: "plus").foregroundStyle(palette.inkSoft)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel("Add")
+                .accessibilityIdentifier("composer.add")
+                // The desktop composer's order: +, the folder, the mode by name (its icon alone when the
+                // row is narrow), in Simple and Expert alike; mic and Send at the right.
+                ComposerFolderMenu(chat: chat, openFiles: openFiles)
+                if !chat.isImageChat && prefs.shows("asks") { AsksFirstMenu(chat: chat, iconOnly: !modeNamed) }
+            }
+    }
+
+    /// The box's action row: +, the folder and the mode at the left, mic and Send at the right.
+    private var actionRow: some View {
+        HStack(alignment: .center, spacing: 4) {
+            // The mode goes by name when the row has room for it, else as its icon.
+            ViewThatFits(in: .horizontal) {
+                leading(modeNamed: true)
+                leading(modeNamed: false)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+                // Listening (tap mode) keeps its stop button while earlier segments are transcribed.
+                if dictation.recording && !prefs.dictationHold {
+                    Button { dictation.stopListening() } label: {
+                        Image(systemName: "stop.circle.fill").font(.title2).foregroundStyle(palette.danger)
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Stop dictation")
+                    .accessibilityIdentifier("composer.stopDictation")
+                } else if dictation.starting && !prefs.dictationHold {
+                    // Permissions or the computer are being asked; a second tap would open a second microphone.
+                    ProgressView().frame(width: 44, height: 44).accessibilityLabel("Starting dictation")
+                        .accessibilityIdentifier("composer.dictationStarting")
+                } else if dictation.transcribing {
+                    ProgressView().frame(width: 44, height: 44).accessibilityLabel("Transcribing")
+                } else {
+                    // One mic: the voice conversation. Dictation into the box is the keyboard's own mic.
+                    VoiceConversationButton(makeTarget: {
+                        guard let id = store.activeId else { throw RelayError("Choose a computer first.") }
+                        return .computer(chat, computerId: id)
+                    })
+                    .disabled(chat.isImageChat || chat.savedAt != nil || chat.sendsLater)
+                }
+                // Stop while running with nothing to queue; a photo or skill alone can be queued.
+                if chat.running && (!hasContent || chat.isImageChat) {
+                    Button { chat.abort() } label: {
+                        Image(systemName: "stop.fill").font(.body.weight(.bold)).frame(width: 36, height: 36)
+                            .background(palette.danger, in: Circle()).foregroundStyle(.white)
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }.accessibilityLabel("Stop")
+                } else if chat.sendsLater {
+                    // Offline: the prompt waits on this iPhone (the outbox) and goes when the computer is back.
+                    Button { send() } label: {
+                        Text("Send when online").font(.footnote.weight(.semibold)).lineLimit(1)
+                            .padding(.horizontal, 12).frame(minHeight: 36)
+                            .background(canSend ? palette.accent : palette.surface2, in: RoundedRectangle(cornerRadius: 8))
+                            .foregroundStyle(canSend ? palette.onAccent : palette.inkFaint)
+                            .frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canSend)
+                    .accessibilityIdentifier("chat.sendLater")
+                } else {
+                    Button { send() } label: {
+                        Image(systemName: "arrow.up").font(.body.weight(.bold)).frame(width: 36, height: 36)
+                            .background(canSend ? palette.accent : palette.surface2, in: Circle())
+                            .foregroundStyle(canSend ? palette.onAccent : palette.inkFaint)
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .disabled(!canSend)
+                    .accessibilityLabel(chat.running ? "Queue" : "Send")
+                }
+        }
+    }
+
+    /// The desktop's ghost suggestion: the box's placeholder while it is empty and the chat has a next message to offer.
+    private var ghost: String? {
+        guard text.isEmpty, error == nil, skill == nil, prompt == nil, chat.savedAt == nil, !chat.isImageChat else { return nil }
+        return chat.suggestedNext
+    }
+
     private var hasContent: Bool {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || skill != nil || prompt != nil || !images.isEmpty
-    }
-
-    /// More work for a chat that has replied: run it here, or hand it to a subagent.
-    private var workPlace: some View {
-        let here = Button { send() } label: { outlined("Do it here") }.accessibilityIdentifier("composer.doItHere")
-        let subagent = Button { send(wrap: Session.inSubagent) } label: { outlined("In a subagent") }.accessibilityIdentifier("composer.inSubagent")
-        let cost = Text("Here uses more context").font(.caption).foregroundStyle(palette.ink)
-        // Side by side when it fits; a large text size or a long translation puts the note below.
-        return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { here; subagent; cost }
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 8) { here; subagent }
-                cost
-            }
-        }
-        .buttonStyle(.plain).disabled(!canSend)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    /// An outlined action, as the desktop's: accent words on the surface, a 44 pt target.
-    private func outlined(_ title: LocalizedStringKey) -> some View {
-        Text(title).font(.footnote.weight(.semibold)).foregroundStyle(canSend ? palette.accent : palette.inkFaint)
-            .padding(.horizontal, 12).frame(minHeight: 34)
-            .background(palette.surface, in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.line))
-            .frame(minHeight: 44).contentShape(Rectangle())
     }
 
     private func slashChip(_ name: String, _ detail: String, saved: Bool) -> some View {
@@ -1691,9 +1802,9 @@ struct Composer: View {
         app.newChatRequested = true
     }
 
-    /// Sends what is in the box, through `wrap`; the task says whether the computer took it (a refusal puts the text back).
+    /// Sends what is in the box; the task says whether the computer took it (a refusal puts the text back).
     @discardableResult
-    private func send(wrap: (String) -> String = { $0 }) -> Task<Bool, Never> {
+    private func send() -> Task<Bool, Never> {
         var body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         var s = skill
         // "/name rest" typed out in full runs that skill.
@@ -1710,7 +1821,7 @@ struct Composer: View {
         if s == nil, let prompt { body = prompt.text(input: body) }
         let sentPrompt = prompt
         let sentImages = images
-        let sentBody = wrap(body)
+        let sentBody = body
         let sentSkill = s
         let saved = text
         if chat.isImageChat {
@@ -1839,12 +1950,14 @@ enum FoldItem: Identifiable {
     case row(TranscriptRow, reasoning: Bool)
     case summary(turn: String, steps: Int, thought: Bool, running: Bool)
     case details(TurnDetails)
+    case strategy(promptId: String, TurnStrategy)
 
     var id: String {
         switch self {
         case .row(let row, _): return row.id
         case .summary(let turn, _, _, _): return "steps-" + turn
         case .details(let details): return "turn-details-" + details.id
+        case .strategy(let promptId, _): return "turn-strategy-" + promptId
         }
     }
 }

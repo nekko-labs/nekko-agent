@@ -51,6 +51,25 @@ export interface ExperimentalFlags {
   /** Listen on 127.0.0.1 for inbound workflow webhooks. */
   workflowLoopbackListener?: boolean;
   resourceQueue?: boolean;
+  /** Profiles (spec/platform/profiles.md): the rail switcher and chats tagged by profile. */
+  profiles?: boolean;
+}
+
+/** A built-in profile icon: one of the bundled cat faces, by id. */
+export interface ProfileCatIcon { kind: 'cat'; id: string }
+/** A picture the user uploaded: a square WebP data URL, 160 px. */
+export interface ProfileImageIcon { kind: 'image'; dataUrl: string }
+
+/**
+ * A profile (spec/platform/profiles.md, decision 0131): Personal, Work, a client.
+ * `color` is a chat-group colour, a preset index or `#rrggbb`.
+ */
+export interface Profile {
+  id: string;
+  name: string;
+  color: number | string;
+  icon: ProfileCatIcon | ProfileImageIcon;
+  createdAt: number;
 }
 
 /**
@@ -76,7 +95,8 @@ export type WallLayoutMode = 'grid' | 'focus';
 /** `fixedGrid`: Dynamic draws even rows and columns (`rows` x `cols`) instead of the free-form split tree. */
 export interface WallLayout { mode: WallLayoutMode; cols: number; rows: number; fixedGrid?: boolean }
 export type MonitorsSide = 'right' | 'left' | 'top' | 'bottom';
-export type MonitorKey = 'automations' | 'utilization' | 'budget' | 'hardware' | 'localModels';
+/** The dock's monitors. unning replaced localModels and utomations on 2026-12-03 (#4008); sanitizeMonitorsDock migrates saved docks. */
+export type MonitorKey = 'running' | 'utilization' | 'budget' | 'hardware';
 export interface MonitorsDock {
   side: MonitorsSide;
   /** Whether the panel is open in Detailed. */
@@ -97,13 +117,14 @@ export interface MonitorsDock {
 export const DEFAULT_WALL_LAYOUT: WallLayout = { mode: 'focus', cols: 3, rows: 2, fixedGrid: false };
 export const DEFAULT_MONITORS_DOCK: MonitorsDock = {
   side: 'right', show: true, simpleShow: false,
-  // The hardware monitor leads; a Vitals panel was here until 2026-10-13 and an
-  // Insights panel until 2026-11-09 (sanitizeMonitorsDock drops both from saved
-  // docks). Local models sits under Hardware: which model holds the GPU
-  // explains what the meters above report.
-  monitorOrder: ['hardware', 'localModels', 'utilization', 'budget', 'automations'],
-  minimized: { hardware: false, localModels: false, utilization: false, budget: false, automations: false },
-  monitors: { hardware: true, localModels: true, utilization: true, budget: true, automations: true },
+  // Running leads: what Nekko runs (agents' programs, local models,
+  // automations, simulators) explains what the Hardware meters under it
+  // report. A Vitals panel was here until 2026-10-13, an Insights panel until
+  // 2026-11-09, and Local models and Automations until 2026-12-03, when
+  // Running took both in (sanitizeMonitorsDock migrates saved docks).
+  monitorOrder: ['running', 'hardware', 'utilization', 'budget'],
+  minimized: { running: false, hardware: false, utilization: false, budget: false },
+  monitors: { running: true, hardware: true, utilization: true, budget: true },
 };
 
 /** The saved Agent board wall; `root` is the renderer's split tree (`layout.ts`), checked on load. */
@@ -276,6 +297,8 @@ export interface AppSettings {
   themePreset?: string;
   /** Settings > Style: the interface font family; unset is Geist (docs/design-system.md). */
   fontSans?: string;
+  /** How much of the composer plan to show. Unset defaults to balanced. */
+  planDisplay?: 'full' | 'balanced' | 'one' | 'hidden';
   /** Settings > Style: the code font family; unset is Geist Mono. */
   fontMono?: string;
   /** Settings > Style: interface scale in percent; unset is 100. */
@@ -478,6 +501,13 @@ export interface AppSettings {
   engineBinPath?: string;
   /** Experimental feature toggles (Settings → Experimental). Off = surface hidden. */
   experimental?: ExperimentalFlags;
+  /**
+   * The profiles, in the switcher's order. Empty or unset: one implicit profile.
+   * shortcut: kept in settings.json until profiles are isolated (#3739), which moves them to profiles.json.
+   */
+  profiles?: Profile[];
+  /** The profile new chats are made in; unset or unknown means the first. */
+  activeProfileId?: string;
   /** Developer controls; each preference documents its own default. */
   developer?: {
     /** Desktop server controls, off by default. */
@@ -491,6 +521,12 @@ export interface AppSettings {
   userName?: string;
   /** The optional email given in setup for product updates; also joined to Nekko Cloud's `app` list then. */
   userEmail?: string;
+  /**
+   * `userEmail` while it has yet to reach Nekko Cloud (offline, Nekko Cloud
+   * down, or the connection switched off). Written by the engine, which sends
+   * it again later; null once sent, refused, or the email changes.
+   */
+  userEmailPending?: string | null;
   /** The closest of setup's "What do you mostly do?" cards; it only seeded the detail level. */
   workProfile?: WorkProfile;
   /**

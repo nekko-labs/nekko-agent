@@ -2,7 +2,8 @@
 
 A running log of every change that measurably moved Nekko Agent's performance,
 for better or worse. It exists so we can see the trend over time, learn from the
-dead ends, and later write about it.
+dead ends, and later write about it. Run folders referenced below as `bench/runs/...`
+now live in [nekko-labs/nekko-bench](https://github.com/nekko-labs/nekko-bench) under `runs/`.
 
 Regressions, null results and measurement fixes belong here as much as wins: a
 change that made one number worse to make another better is the most useful kind
@@ -38,6 +39,457 @@ profiled diagnostics and full product gates separate. Do not infer causality fro
 single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
+
+### #4004 Wall motion: panels and windows stop jittering (2026-12-03)
+Area: renderer
+Result: improvement
+Conditions: Windows 11 desktop, hidden offscreen Electron window at 1440x900, default dark theme, the layout-evidence fixture on a two-agent Multi-agent wall (62/38 split) with both panels open; every painted frame sampled after the wall's own resize handling (`apps/desktop/scripts/immersive-view-sandbox.cjs`); one run each of `main` (533d43f4c) and the branch
+
+| Transition | Before: reversals / jumps / slowest frame | After |
+|---|---|---|
+| Hide the Agents panel | 18 / 1 / 18 ms | 0 / 0 / 19.4 ms |
+| Show the Agents panel | 14 / 1 / 18.3 ms | 0 / 0 / 18.1 ms |
+| Hide Monitors | 2 / 0 / 20.9 ms | 0 / 0 / 18.8 ms |
+| Show Monitors | 2 / 0 / 18.1 ms | 0 / 0 / 18.2 ms |
+| Open a design beside an agent | 0 / 4 / 19 ms (no layout change on `main`) | 0 / 0 / 19 ms (Single agent, both panels away) |
+| Close it | 0 / 0 / 18.6 ms | 0 / 0 / 19.4 ms |
+
+A reversal is a window or panel edge moving more than 1.5 px against its overall direction in one frame; a jump is one frame covering over 60% of a box's travel. No frame over 34 ms in any transition, before or after. The "jumps" on opening a design on `main` are every window dropping 37 px under the narrow-companion notice.
+
+Why: windows started a slide on every frame a panel resized the stage (so they lagged, overshot by the panel's width and slid back); the wall now ignores stage resizes for slides, renders in the frame its stage changes, and the collapsed panels' edge controls and gaps no longer pop in and out. Frame time did not change; this is smoothness, not speed. Source: #4004.
+
+### #3987 DFlash2 drafted by default on CUDA with stock Qwen3.8-27B (2026-12-03)
+Area: local inference
+Result: mixed (faster websites and code edits, slower chat)
+Conditions: RTX 5090 32 GB, Windows 11 26300, driver 621.40; Qwen3.8-27B Q4_K_M GGUF (lmstudio-community), 64K context, one session, thinking off, temperature 0; the `website` approach (three landing pages of about 14k tokens each) and the `code-edit` approach (three whole-file Rust renames), one run each. Numbers are from #3976 (`bench/runs/20261202T162203Z-website-dspine-qwen3.8-27b`).
+
+| Metric | Nekko default (MTP) | Nekko + DFlash 2 |
+|---|---|---|
+| Website decode (tok/s) | 182 | 251 (+38%) |
+| Website kJ / 10k tok | 23.4 | 16.2 (-31%) |
+| Chat decode (tok/s) | 143 | 129 (-10%, **regression**) |
+| Code edit decode (tok/s) | 755 | 765 (+1%) |
+
+Why: DFlash2 guesses multiple tokens at once, which pays on long structured output (the websites) and is worth little on the 128-token chat prompts -- on those it is slower than MTP because verifying its longer proposals takes cycles the target-only path skips. Chat decode went from 143 to 129 tok/s, a 10% regression. Code edits moved within noise. The head is downloaded once (1.1 GB) on the first stock Qwen3.8-27B download on NVIDIA, under the Connections switch; it is not fetched again even if the user deletes it. Source: #3987, numbers from #3976.
+
+### #3976 DSpine (through flyx) against the Nekko engine (2026-12-03)
+Area: local inference
+Result: no effect (a measurement: nothing in Nekko changed)
+Conditions: RTX 5090 32 GB, Windows 11 26300, driver 621.40; Qwen3.8-27B Q4_K_M GGUF, 64K context, one session, thinking off, temperature 0; the `website` approach (three landing pages of about 14k tokens each, then three 128-token chats) and the `code-edit` approach (three whole-file Rust renames), one run each, every engine loaded alone. Nekko is nekkod at 34b0cd2 on llama.cpp b12722. flyx is enwove/flyx v0.2.3 serving the same GGUF; DSpine is `tencent/Qwen3.8-27B-DSpine-b16`, DFlash 2 the same z-lab file Nekko uses.
+
+| Engine | Website decode (tok/s) | Website kJ / 10k tok | Chat decode (tok/s) | Code edit decode (tok/s) |
+|---|---|---|---|---|
+| llama.cpp plain | 73 | 68.3 | 75 | 73 |
+| Nekko default | 182 | 23.4 | 143 | 755 |
+| Nekko + DFlash 2 | 251 | 16.2 | 129 | 765 |
+| Nekko optimized (DFlash + ngram, n12, b12658) | 245 | 16.8 | 123 | crashed |
+| Basalt (NVFP4 pack) | 353 | 14.9 | 183 | 952 |
+| flyx (MTP default) | 319 | 15.7 | 182 | 844 |
+| flyx + DFlash 2 | 308 | 18.1 | 151 | 835 |
+| flyx + DSpine | 397 | 13.6 | 124 | 841 |
+
+Why: DSpine drafts 16-token blocks, which pays on long structured replies: on the same engine and GGUF it decodes the websites 29% faster than DFlash 2 (397 against 308) and uses the least energy per token of any engine. It does not help short chats (slowest flyx drafter there) or copy-heavy code edits, where prompt lookup does the work and all three flyx drafters land within 1%. Every engine passed 2 of 3 code edits, plain llama.cpp included, so the miss is the model's. Nekko optimized threw `bad allocation` and then `GGML_ASSERT(batch.slot_batched || batch.size() == 0)` on the first code edit (3,607 prompt tokens) with RAM to spare; it finished the websites. llama.cpp has no DSpine yet (ggml-org/llama.cpp#31941 is open), so Nekko cannot ship it without that. The engines also measured on 2026-12-02 moved by 3% or less in tok/s. Source: #3976, `bench/runs/20261202T162203Z-website-dspine-qwen3.8-27b`, `bench/runs/20261202T165735Z-code-edit-dspine-qwen3.8-27b`.
+
+### #3897 Google's Gemma 4 drafter runs as MTP instead of crashing (2026-12-02)
+Area: local inference
+Result: improvement
+Conditions: RTX 5090 32 GB, Windows 11 26300, driver 621.40; llama.cpp b12658 CUDA `llama-server` started directly with each flag set (not through the app's router); Gemma 4 E4B QAT q4_0 (`google/gemma-4-E4B-it-qat-q4_0-gguf`), 64K context, 3 runs; prose is llama-benchy tg, chat and code edit are distinct prompts per run (`bench/scripts/engine_sweep.py`). "Before" is the shipped CUDA launch (`--spec-default`, 2048 batches, f16 KV); "after" adds `--spec-draft-model mtp-gemma-4-E4B-it.gguf --spec-draft-ngl all --spec-type draft-mtp,ngram-mod --spec-draft-n-max 3`. Before this change that drafter could not be attached at all: Nekko passed it as `draft-simple` and llama.cpp aborted on load.
+
+| Metric | Before | After |
+|---|---|---|
+| Prose decode (tok/s) | 234.9 ± 1.2 | 340.2 ± 11.2 |
+| Chat decode (tok/s) | 244.0 | 300.0 |
+| Code edit decode (tok/s) | 1,530.8 | 1,929.6 |
+| Prompt (tok/s) | 25,474 | 25,843 |
+| GPU memory (MiB) | 7,466 | 7,824 |
+
+Why: Google's drafter reads the target's state, so it only runs as `draft-mtp`. With the n-gram drafter beside it, n-max 6 edited faster (2,069 tok/s) but lost prose (264.2) and chat (254.8) to n-max 3. The `simple-*` rows of the same sweep are empty: llama.cpp aborted on each. Source: #3897, `bench/runs/20261202T011755Z-sweep-all-b12658-gemma-4-e4b-qat` (before) and `bench/runs/20261202T020139Z-sweep-extra-b12658-gemma-4-e4b-qat` (after).
+
+### #3869 Winter theme runs on the compositor (2026-12-02)
+Area: renderer
+Result: improvement
+Conditions: MacBook Pro, macOS 27.2, Playwright Chromium (headed, 2056x1250, 120 Hz display), the Winter rules from styles.css with ten flakes and the aurora, one 5-second window per variant after 1.5 s settle, `Performance.getMetrics` deltas
+
+| Metric | Before | After |
+|---|---|---|
+| Style recalculations in 5 s, snow + aurora | 600 | 64 |
+| Style recalculations in 5 s, snow only | 600 | 0 |
+| Main-thread task time, snow + aurora | 7.5% | 1.2% |
+
+Why: Chromium restyles the page every frame for an animated inline `<svg>` and repaints a `background-position` animation, so each flake now moves on a `div` and the aurora slides by `transform`. The live app showed the cost as 25-45% renderer CPU at idle with Winter on, because each style pass covers the whole app; that figure is from `ps`, not re-measured in the app after the fix. Source: issue #3869 and its PR.
+
+### #3825 CUDA engine defaults: f16 KV, 2048-token batches, MTP drafting (2026-12-01)
+Area: local inference
+Result: improvement
+Conditions: RTX 5090 32 GB, Ryzen 9 9950X3D, Windows 11 26300, driver 621.40; llama.cpp b12658 CUDA 13.5 `llama-server` started directly with each flag set (not through the app's router); 64K context, one slot, `--jinja`, full offload; llama-benchy `ba30cee`, pp2048/tg128, 5 runs (mean ± sd); Qwen3.8-27B Q4_K_M and Gemma 4 E4B Q4_K_M (lmstudio-community). "Old" is the engine's previous argv (`--cache-type-k/v q8_0 --cache-reuse 256 --no-cache-idle-slots --spec-default` plus the vision projector); "new" swaps in an f16 cache, `-b 2048 -ub 2048`, and for Qwen `--spec-type draft-mtp,ngram-mod`.
+
+| Metric | Before | After |
+|---|---|---|
+| Qwen3.8-27B pp2048 (tok/s) | 3,610 ± 91 | 3,736 ± 23 |
+| Qwen3.8-27B tg128 (tok/s) | 70.7 ± 0.5 | 113.5 ± 7.4 |
+| Qwen3.8-27B tg128 at 8K depth (tok/s) | 68.2 ± 1.2 | 111.0 ± 6.6 |
+| Qwen3.8-27B GPU memory (MiB) | 19,453 | 23,318 |
+| Gemma 4 E4B pp2048 (tok/s) | 19,214 ± 1,125 | 24,045 ± 1,517 |
+| Gemma 4 E4B tg128 (tok/s) | 201.6 ± 5.8 | 217.6 ± 5.2 |
+| Gemma 4 E4B GPU memory (MiB) | 5,465 | 6,283 |
+
+Flag by flag on the same build: q8_0 against f16 with the rest new, Gemma decode 203.4 against 217.6 and Qwen 111.9 against 113.5; `-ub 2048 -b 2048` alone over plain llama-server, pp 3,399 to 3,813 (Qwen) and 20,078 to 24,100 (Gemma); MTP alone over plain, Qwen decode 72.7 to 117.9. Fixed-prompt decode with speculation is noisy (Gemma's old argv measured 602 ± 571) and is left out. Also seen: moving from the b11149 engine this machine had installed to b12658 took plain Gemma prompt processing from 14,040 to 20,078 tok/s, Ollama's level, which accounts for most of Ollama's lead on Gemma in the head-to-head (#3772).
+
+Why: q8_0 was the default because it sped up decode on Metal (#3325); on CUDA it slows it. Larger micro-batches fill the GPU during prefill, and Qwen3.8's MTP head drafts ordinary text that the n-gram drafter cannot. Source: #3825, runs kept with the head-to-head bench (`bench/exploratory/ablation`, b12658 rows).
+
+## Strict native permission-return comparison (#2518, 2026-11-10)
+
+Area: perf harness. Result: failed acceptance and measurement repair; no product speedup established.
+Conditions: one repaired matched pair, iPhone 18 Pro simulator, iOS 27.0 (24A434), Xcode 27.1 (27A9275), common harness `80d59e99`; apps BEFORE `c01876e6`, AFTER `c1baaf3`.
+
+| Metric | Before | After |
+|---|---|---|
+| Activation, seconds | 8.843671 | Failed after approximately 60 seconds; no completed activation metric |
+| Total through Allowed assertion, seconds | 10.129257 (waiter timeout) | No final Allowed time; app Not Running |
+
+Source: [native comparison 42875392708](https://github.com/nekko-labs/nekko-agent/actions/runs/42875392708), jobs 130037226413 / 130037226936. The earlier AFTER 10.306026-second failure in [42836362940](https://github.com/nekko-labs/nekko-agent/actions/runs/42836362940) remains a failure too. Retained unified logs explicitly identify both initial process deaths as TCC microphone-service changes. BEFORE spawns a replacement PID; AFTER requests return before RunningBoard reports the old PID's death and has no observed new spawn. The stale-process race is a hypothesis supported by that ordering, not a proven app-code cause. The argument-selected fixture is not restored by the argument-free cold launch.
+
+The next test-only common overlay persists the debug route and original app-owned App lock/theme fixture preferences, never OS authorization or credentials. One <=10-second monotonic clock now starts before the real Settings toggle and includes exit observation, the sole unconditional activation, AX and predicate setup. This is a stricter cold-return experiment, not directly comparable to the old clock origin or proof of warm-resume behavior. Native results are pending. Production permission providers, native-suite deadlines and branch protection are unchanged.
+
+### Common cold-return setup failures and readiness measurement repair (2026-11-11)
+
+[Run 42926857207](https://github.com/nekko-labs/nekko-agent/actions/runs/42926857207), common `84dc0b80`, same original app SHAs and iPhone 18 Pro/iOS 27.0 (24A434)/Xcode 27.1 (27A9275). Both native test builds succeeded. BEFORE: 357 protocol/request tests passed; UI test 59.943 seconds, two setup failures. AFTER: 389 protocol/request tests passed; UI test 31.421 seconds, one setup failure. **These UI test durations are not Allowed latency. No return time was measured on either leg.** BEFORE stayed busy after the real denial; AFTER queried a still-transparent row immediately after Continue appeared. Neither reached the Settings toggle or activation.
+
+The next distinct common harness adds bounded initial-row and completed-denial predicates with stop-on-failure guards, plus DEBUG-only logs of the real request/refresh await boundaries. These do not replace providers or alter authorization; the timed return region stays byte-identical, with logging cost included in its existing ten seconds. This is a setup/measurement repair, not a measured performance improvement. Native compilation/readiness/return and matched media are unverified. Original failures and the stale-process race hypothesis above are not erased.
+## session:get can return chat pictures as references (#3454, 2026-11-26)
+Area: engine daemon
+Result: improvement (wire bytes and read time for a window that opts in; nothing uses the option yet)
+Conditions: release `nekkod` from this branch on an Apple M1 Max, behind the Local Web UI over loopback HTTP, scratch data dir from `scripts/perf/pictures.mjs --runs 7` (a 400-message agent chat with 50 tool screenshots and 6 attached pictures, 1280x720 PNGs of about 280 KB each, and a 400-message text chat). One warm-up call, then the median of 7.
+
+| Metric | Before (default, pictures inline) | After (`{ pictures: 'refs' }`) |
+|---|---|---|
+| Agent chat `session:get` body | 21148000 B | 182212 B |
+| Agent chat `session:get` time | 69.1 ms | 3.7 ms |
+| Text chat `session:get` body | 174727 B | 174727 B |
+| Text chat `session:get` time | 4.6 ms | 4.4 ms |
+
+Why: the daemon no longer reads every blob file and base64-encodes it when the caller asks for references ([decision 0125](decisions/0125-chat-pictures-load-on-demand.md)). The window's own numbers (heap, first paint) follow in the renderer PR. Source: this PR.
+## Chat finder reads text only, not every full transcript (#3446, 2026-11-26)
+Area: engine daemon, renderer
+Result: improvement
+
+Conditions: Apple M1 Max, 64 GB, macOS 27.2.1, release `nekkod` (this branch), Node v26.8.1 client over loopback HTTP (the Local Web UI transport; Electron IPC carries the same JSON), one run per row, each phase on a fresh daemon with the data dir in a temp folder (never `~/.nekko-agent`). Synthetic chats from `scripts/perf/finder-index-bench.mjs`: 12 to 31 turns each with reasoning, tool calls and 2,000 characters of tool output, 20% with a 60 KB photo, 4% long agent chats of 250 turns with 250 KB screenshots in tool results (about 10 MB each). 500 chats are about 201 MB on disk, 2,000 chats are 806 MB. "Index build" is what the first message search in the finder or palette waits for: every chat indexed, newest first. Old is `session:get` for each chat, 6 at a time (as `chatFinderIndex.ts` did); new is `sessions:finderText`, 25 chats a call, 2 calls at a time. "First 25" is the time until 25 chats are searchable. Daemon CPU is user plus system from `ps` over the phase (10 ms resolution). Client parse is the total `JSON.parse` time of the replies.
+
+| Metric | 500 old | 500 new | 2,000 old | 2,000 new |
+|---|---|---|---|---|
+| First 25 chats searchable | 42 ms | 14 ms | 16 ms | 12 ms |
+| Whole index built | 580 ms | 167 ms | 1693 ms | 455 ms |
+| Bytes moved | 201.38 MB | 13.44 MB | 805.51 MB | 53.77 MB |
+| Client JSON.parse | 128 ms | 19 ms | 520 ms | 70 ms |
+| Daemon CPU | 0.44 s | 0.19 s | 1.68 s | 0.65 s |
+
+Repeat and incremental work, new path only: asking for all chats again with the daemon's per-file cache warm took 85 ms and 0.04 s CPU (500) and 225 ms and 0.17 s CPU (2,000), the cost of building the reply (same 13.44 MB and 53.77 MB), but the app asks only for chats whose `updatedAt` changed: after one chat was saved, re-reading it took 14 ms (500) and 6 ms (2,000), 0.03 MB. The old path re-fetched each changed chat whole.
+
+Why: the finder keeps only message text and file names, so the daemon now serves exactly that (no pictures, reasoning or tool output, parsed by skipping them) and caches it per chat file version. The first-25 times are within run-to-run noise of each other (a single sample each); the wins are bytes, total time, parse time and CPU. The daemon still reads and scans each changed chat file once, so cold CPU is not zero. Source: #3446.
+## iPhone chat re-reads stop re-reading the runnable skills (#3388, 2026-11-26)
+Area: renderer
+Result: improvement (reads per re-read)
+Conditions: `swift test` on an Apple M1 Max, macOS 27.2.1, with a counting fake connection (`ReloadFanOutTests.testSkillsAreReadOnceNotOnEveryReload`): open a chat, then four re-reads (three turn ends and one explicit reload). Counts are `skills:runnable` calls, not time.
+## iPhone folds streamed text into the chat once per display frame (#3387, 2026-11-26)
+Area: renderer
+Result: improvement (model work per frame); not profiled in the running app
+Conditions: Apple M1 Max, macOS 27.2.1, Xcode 27.2, `swift test` (debug build on a macOS host, not an iPhone or the simulator), other builds running on the same machine so timings drift between runs. `XCTClockMetric`, 5 iterations. A chat of 300 saved messages and 2,000 streamed deltas of one word each delivered to `ChatModel.onEvent` inside one frame, then `flushDeltas()`. Tests: `StreamThrottleTests.testMeasureFoldingEveryDelta` (`deltaInterval` 0, the old per-delta behaviour) and `testMeasureFoldingOncePerFrame`.
+
+| Metric | Before (every delta applied) | After (once per frame) |
+|---|---|---|
+| Model work for 2,000 deltas, run 1 | 1.441107-2.223989 s (values 1.690859, 2.223989, 1.689969, 1.441107, 1.747766 s) | 0.004773-0.126576 s (values 0.016698, 0.004773, 0.008505, 0.062790, 0.126576 s) |
+| Model work for 2,000 deltas, run 2 | 0.321535-0.453430 s (values 0.321535, 0.355654, 0.388210, 0.421123, 0.453430 s) | 0.003622-0.018056 s (values 0.003622, 0.004890, 0.007245, 0.018056, 0.017119 s) |
+| Changes published to the view for a burst of 200 deltas | 200 (one `blocksRevision` bump each) | 1 (`testABurstWithinAFrameIsOneApplication`) |
+
+Why: each delta rewrote `turn` (an array compare, the context gauge, the last-block patch) and told SwiftUI the chat changed. Deltas now collect for one display frame and fold in as one write. The two runs differ by 4 to 5 times for the same code because the machine's load changed; compare within a run. The spread of the once-per-frame figure (a single write) is large relative to its size. Not measured: SwiftUI body evaluations per second or frame time on a device, and the added latency (at most one frame, about 16.7 ms at 60 Hz) of a token's first appearance. Source: #3387.
+## Stock Qwen3.8-27B with a real MLX DFlash2 head (#3541, 2026-11-27)
+Area: local inference
+Result: working text streaming and draft acceptance; slower decode and no greedy text match in this sample.
+Conditions: Apple M1 Max, 64 GiB unified memory, macOS 27.2.1, Metal, `mlx-vlm` 0.8.1 / MLX 0.32.5. Public [mlx-community stock 4-bit target at `b935172`](https://huggingface.co/mlx-community/Qwen3.8-27B-4bit/tree/b935172e4bb5dcd0543774a34748fb92422e3027) (Apache-2.0, stock 4-bit affine, group size 64) and [incoai full BF16 head at `015e795`](https://huggingface.co/incoai/Qwen3.8-27B-DFlash2/tree/015e795645c74b1a0eeef3b570031fb62e769bc5). Same `mlx_vlm.server` in both arms, without a head and then with `--draft-model <head> --draft-kind dflash`. One isolated, offline loopback server at a time through Nekko's production router and supervisor; no desktop or full daemon. One 24-token warmup per arm, then three sequential `/v1/chat/completions` SSE requests of 128 completion tokens each (temperature 0, seed 42, thinking off, usage requested, zero cached prompt tokens). Decode uses upstream `timings.predicted_per_second`; aggregate divides 384 completion tokens by summed `predicted_ms`. Single sequential sample, not a variance or thermal study.
+
+| Prompt | Baseline decode tok/s | DFlash2 decode tok/s | Draft tokens accepted / proposed | Draft rounds | Greedy text, first differing UTF-8 byte (zero-based) |
+|---|---:|---:|---:|---:|---|
+| Python interval merge | 11.643 | 2.602 | 96 / 122 | 31 | Different, 133 |
+| Botanist's journal | 13.208 | 4.525 | 65 / 131 | 62 | Different, 493 |
+| Meal-planning tips | 14.059 | 11.628 | 66 / 121 | 61 | Different, 579 |
+| Aggregate (excludes warmup) | 12.890 | 4.340 | 227 / 374 (60.7%) | 154 | 0 of 3 exact text matches |
+
+The router streamed all eight replies to `finish_reason: length`, final usage/timings, and `[DONE]`. Baseline had no draft counters; the head emitted the readiness marker and the final usage chunks reported `draft_kind: dflash`. Public-ID and no-model requests resolved to the same local target; an adapter request was rejected with HTTP 400. Paired watchdog checks: target ready in 4.508 s vs. 8.966 s with the head, system-wide free percentage never below 52% vs. 46%, macOS pressure stayed normal and swap stayed at the pre-existing 628.25 MiB. Both child processes and all four ports were gone after teardown.
+
+The head was active, but its accepted guesses did not translate into faster decode (0.337× baseline). The measurement does not locate the cause of the slowdown or greedy divergence; neither is evidence of a router failure. Keep MLX DFlash2 opt-in and do not claim lossless decoding or a speedup on this pair. Not measured: emitted token-ID parity, stochastic sampling, long contexts, image requests, other hosts, or full desktop/daemon flow. The [public LM Studio 8-bit run](#unmeasured) stopped before target readiness, and no installed weights were tested. Source: [#3541](https://github.com/nekko-labs/nekko-agent/issues/3541); exact counters, raw SSE, health logs, and cleanup receipts are under `.scratch/mlx-3541/evidence/run-4bit-20261127T030138Z/` in the benchmark worktree.
+
+### Follow-up: 4-bit/group64 MLX DFlash2 head (#3541, 2026-11-27)
+Area: local inference
+Result: smaller draft weights; no aggregate decode gain over the full head and no exact greedy text match to either target-only run.
+Conditions: same M1 Max, Metal, `mlx-vlm` 0.8.1 / MLX 0.32.5, public 4-bit target, Rust router/supervisor binary, and byte-identical request bodies as above. One offline loopback server at a time: fresh target-only control, then the converted head; one 24-token warmup and three 128-token completions per arm. The archived full-head run was not repeated. Rates below exclude the warmup; each arm is one sequential sample.
+
+[Upstream `mlx-vlm` 0.8.1](https://pypi.org/project/mlx-vlm/0.8.1/) recommends 4-bit/group64 for DFlash2. Using only the local incoai full head, the unmodified `mlx_vlm.convert --hf-path <full-head> --mlx-path <separate-parent>/Qwen3.8-27B-DFlash2 --quantize --q-bits 4 --q-group-size 64` exited 0. The export retained the `DFlash2DraftModel` architecture and DFlash2 settings. The safetensors header confirmed 49 packed weights and matching affine group scales and biases. Draft weight bytes fell from 3,848,817,896 to 1,082,881,523 (71.9% smaller). The original and exported heads have the same basename under separate parents. The runtime selected the exported path via `--draft-model <export> --draft-kind dflash` and logged that the drafter was ready.
+
+| Prompt | Saved target-only tok/s | Saved full head tok/s | Fresh target-only tok/s | 4-bit head tok/s | 4-bit accepted / proposed (rounds) | First differing UTF-8 byte vs. either target-only run (zero-based) |
+|---|---:|---:|---:|---:|---:|---:|
+| Python interval merge | 11.643 | 2.602 | 16.305 | 2.299 | 95 / 126 (32) | 133 |
+| Botanist's journal | 13.208 | 4.525 | 17.305 | 4.877 | 71 / 135 (56) | 493 |
+| Meal-planning tips | 14.059 | 11.628 | 17.280 | 17.629 | 67 / 119 (60) | 579 |
+| Aggregate | 12.890 | 4.340 | 16.950 | 4.306 | 233 / 380 (148; 61.3%) | 0 of 3 exact text matches |
+
+The two target-only runs matched byte-for-byte on all three prompts; the two draft runs also matched one another on all three, despite different acceptance counts (full head: 227 / 374, 60.7%). The converted head was 0.334× the saved target-only rate and 0.254× the fresh target-only rate. The numbered list got faster but the aggregate stayed near the full head's rate. The baselines' speed spread and single sequential runs do not establish a small head-to-head speed difference or explain the text divergence. Leave the MLX draft unset for baseline speed and output on this setup; for an opt-in MLX trial, the smaller head saves weight storage, not aggregate decode time in this sample. Parity here is exact emitted text, not token IDs.
+
+All eight new SSE streams finished at the token limit with final usage and `[DONE]`. The completed runs stayed at normal macOS pressure and 628.25 MiB swap, with at least 43.07 GiB disk free during sampling; both supervisors and children stopped and all four loopback ports closed. An initial target-only attempt stopped on the disk watchdog; only the hash-verified remnants of the prior incomplete public 8-bit scratch download were removed before retrying with the original 24 GiB floor. No 8-bit model was run in the follow-up. Source: [#3541](https://github.com/nekko-labs/nekko-agent/issues/3541); conversion receipt and packed-tensor check in `.scratch/mlx-3541/evidence/convert-head-4bit-g64-20261127T030925Z/`, and requests, raw SSE, `comparison.json`, launch logs and cleanup receipts in `.scratch/mlx-3541/evidence/run-head-4bit-g64-20261127T031329Z/` in the benchmark worktree.
+
+## Stock Qwen3.8-27B with a real GGUF DFlash2 head (#3541, 2026-11-27)
+Area: local inference
+Result: improvement in this local decode sample; exact greedy token and text matches
+Conditions: Apple M1 Max (64 GB), macOS 27.2.1, Metal `llama-server` b12503 (`4577932fa`), stock `Qwen3.8-27B-Q4_K_M.gguf` plus `Qwen3.8-27B-DFlash2-Q4_K_M.gguf`. One isolated loopback server at a time, 4096 context, one slot, full GPU layer offload requested, f16 KV, prompt caching off, one discarded 16-token warmup per launch. Three short prompts (Python interval merge, botanist's journal, numbered meal-planning tips), 160 output tokens each, native `/completion` with Qwen thinking disabled, greedy (`temperature: 0`, seed 42). Decode tok/s is from server `timings.predicted_per_second`; aggregate is total output tokens divided by total decode time. These are single sequential runs, not a variance or thermal study.
+
+| Metric | No speculation | #3496 args: `--spec-default` + `draft-dflash` | Explicit `draft-dflash2` without `--spec-default` |
+|---|---:|---:|---:|
+| Python code decode | 12.31 tok/s | 44.21 tok/s | 42.29 tok/s |
+| Journal decode | 12.28 tok/s | 17.86 tok/s | 16.88 tok/s |
+| Numbered tips decode | 11.65 tok/s | 14.70 tok/s | 13.93 tok/s |
+| Aggregate decode | 12.15 tok/s | 20.58 tok/s | 19.52 tok/s |
+| Accepted / proposed drafts, same prompt order | not reported | 133/175, 99/397, 87/487 | 133/175, 99/397, 87/487 |
+| Greedy token IDs equal to target-only | reference | 480/480 | 480/480 |
+
+Each draft arm used `--spec-draft-model <head.gguf> --spec-draft-ngl all --spec-type <mode> --spec-draft-n-max 7`. With `--spec-default`, explicit `draft-dflash2` also worked (44.73 / 16.37 / 13.11 tok/s, 18.90 aggregate); `draft-dflash` without it worked too (34.52 / 13.32 / 10.99 tok/s, 15.48 aggregate). All four draft arms initialized `draft-dflash2` in the server log and returned the same 319/1059 acceptance count and identical token IDs and text. `--spec-default` alone reported no draft counters and returned the same tokens (9.84 / 9.96 / 9.34 tok/s, 9.77 aggregate). The order and spread do not establish a speed difference between equivalent flags.
+
+**q8_0 KV cross-check (the app's default cache type):** with explicit `--cache-type-k q8_0 --cache-type-v q8_0` in both arms, target-only decoded at 9.45 tok/s aggregate and #3496 at 17.73 tok/s. The draft accepted 323/1035 proposals (133/175, 99/397, 91/463). Code and journal matched all 320 tokens; the numbered list first differed at output token 111, comparing q8_0 with and without the draft. Do not assume exact greedy parity with quantized KV. Use explicit f16 KV to reproduce the parity check above; the backend does not change the cache setting.
+
+Why: the real head's GGUF v3 header says `general.architecture=dflash`, not `dflash2`; its eight-token block and `dflash.conv_kernel_size=2`, `dflash.selector_rank=256`, `dflash.selector_top_k=16` are DFlash2 metadata. The target says `qwen35`, with 64 blocks and width 5120; both headers report Q4_K_M and a 248,320-token vocabulary. b12503 initialized the DFlash2 implementation even when asked for `draft-dflash`, so the backend reuses the verified [#3496 launcher](https://github.com/nekko-labs/nekko-agent/commit/05c84f0ca9eca7a5081a7d9cfdcf89c6917676a6) without adding a second mode. All servers were stopped and their ports checked closed. Not measured in the b12503 GGUF run: long contexts, stochastic sampling, or the desktop/daemon end-to-end path. The newer pin is tested separately below; the MLX result is above. Source: [#3541](https://github.com/nekko-labs/nekko-agent/issues/3541); local raw headers, argv, requests, responses, server logs and cleanup receipts are under `.scratch/qwen38/evidence/` in the benchmark worktree.
+
+### Follow-up: pinned b12556 GGUF on Metal (#3541, 2026-11-27)
+Area: local inference
+Result: active DFlash2 and faster aggregate decode in both cache modes; exact greedy parity with f16, not with q8_0.
+Conditions: Apple M1 Max, 64 GiB unified memory, macOS 27.2.1. Official [b12556 macOS arm64 release](https://github.com/ggml-org/llama.cpp/releases/tag/b12556) (`50518b64c`), archive SHA-256 verified against GitHub. Same local Q4_K_M target and head as above, no downloads of weights. One isolated offline loopback `llama-server` at a time, Metal, 4096 context, one slot, full GPU offload requested, prompt caching off. Explicit f16 or q8_0 K and V on the target in each pair. Target-only used no speculation; both draft arms used the #3496 flags `--spec-default --spec-draft-model <head.gguf> --spec-draft-ngl all --spec-type draft-dflash --spec-draft-n-max 7`. Both logs showed initialization of `draft-dflash2`.
+
+The saved harness sent byte-identical request bodies to the b12503 run: one discarded 16-token warmup and three native `/completion` requests per arm (160 output tokens each, thinking off, temperature 0, seed 42, token IDs returned). All reached their token limit with zero prompt-cache hits. Per-prompt rates are server decode timings; aggregate is 480 tokens divided by summed decode time, excluding warmup and prompt processing. Each arm is a single sequential sample.
+
+| Prompt | f16 target-only tok/s | f16 + draft tok/s | f16 accepted / proposed | q8_0 target-only tok/s | q8_0 + draft tok/s | q8_0 accepted / proposed |
+|---|---:|---:|---:|---:|---:|---:|
+| Python interval merge | 12.23 | 41.63 | 133 / 175 | 11.59 | 41.80 | 133 / 175 |
+| Botanist's journal | 12.24 | 17.30 | 99 / 397 | 11.36 | 17.05 | 99 / 397 |
+| Numbered meal-planning tips | 11.62 | 13.84 | 87 / 487 | 11.32 | 14.64 | 91 / 463 |
+| Aggregate | 12.10 | 19.59 | 319 / 1059 | 11.49 | 20.01 | 323 / 1035 |
+
+Target-only reported no draft counters. With f16, all 480 emitted token IDs and all three texts exactly matched the f16 target-only run. With q8_0, code and journal matched all 320 tokens and both texts; the list first differed at output token 111 (one-based) and UTF-8 byte offset 500 (zero-based) against the q8_0 target-only run. The measured gain varied by prompt; neither cache setting is a general speed or parity guarantee.
+
+The watchdog sampled normal macOS pressure throughout, with at least 45% system-wide reported free memory, unchanged 628.25 MiB swap, and at least 42.29 GiB disk free. All four owned server PIDs were reaped and their loopback ports checked closed. No managed install, full desktop/daemon flow, long contexts, stochastic sampling, or other hardware was tested. Source: [#3541](https://github.com/nekko-labs/nekko-agent/issues/3541); argv, raw requests and responses, server logs, watchdog samples, cleanup receipts, and `comparison.json` are under `.scratch/qwen38/evidence/b12556-20261127T031928Z/` in the benchmark worktree.
+
+## Selective chat orchestration (#3527, 2026-11-27)
+Area: local inference / engine daemon
+Result: mixed (workload probe, not a before/after build benchmark)
+Conditions: Apple M1 Max, 64 GB, macOS 27.2.1; isolated loopback llama.cpp/Metal; Qwen 3.6 35B-A3B Q4_K_M leader, Gemma 4 E4B Q4_K_M worker. Temperature 0, 768 output tokens per model call. One sequential run per arm on the pre-change daemon, one four-file synthetic read-only audit, nine expected fields. The direct and coordinator-only arms used the same read-it-yourself instruction; the worker arm instructed a split and auto-approved only the narrow fixture assignment. Markdown fences were accepted; prose outside the JSON failed the check.
+
+| Arm | Wall time | Model requests | Result |
+| --- | ---: | ---: | --- |
+| Direct | 45.870 s | 2 | Incorrect: north ledger counts only |
+| Coordinator only | 45.560 s | 2 | Correct values and output shape |
+| Coordinator + Gemma | 99.494 s | 5 | Approved worker returned; correct values, extra prose |
+
+Why: a worker added inference round trips and a handoff on this small task. The experiment does not establish a general speed or quality effect, a hosted-provider comparison, or performance after the new intent gate. Source: isolated scripted evidence from the issue's development run.
+## iPhone prompt photo thumbnails decode once, off the main thread (#3383, 2026-11-26)
+Area: renderer
+Result: improvement (main-thread cost per photo per row evaluation); not profiled in the running app
+Conditions: Apple M1 Max, macOS 27.2.1, Xcode 27.2, `swift test` (debug build, macOS host, not an iPhone or the simulator). `XCTClockMetric`, 5 iterations of 20 operations on a synthetic 1200x900 PNG photo (a stand-in for the computer's small copy; real JPEG decode will differ). Test source: `PhotoThumbnailsTests.testMeasureDecodeOnEveryEvaluation` and `testMeasureCacheLookup`.
+
+| Metric | Before (decode in `body`, every evaluation) | After (cache lookup) |
+|---|---|---|
+| 20 operations, average of 5 | 0.101 s (values 0.080941, 0.093835, 0.109693, 0.086324, 0.134203 s) | 0.000072 s (values 0.000080, 0.000073, 0.000072, 0.000070, 0.000071 s) |
+
+Why: `PhotoStrip` base64-decoded and ImageIO-thumbnailed each photo on the main thread every time its row re-evaluated; the decode now runs once on a background task and the result is held in a bounded `NSCache` (200 images or 24 MB). The first decode of each photo still costs the same, but off the main thread. Not measured: hitches while scrolling a photo chat on a device (Instruments Hitches). Source: #3383.
+## Warm chat switch: parked panes hold their animations without a stylesheet rule (#712, PR #3486, 2026-11-26)
+Area: renderer
+Result: improvement (fixes a regression)
+Conditions: a cloud Linux container, Intel Xeon @ 2.10GHz (4 threads), Chrome 158.0.8127.36 headless, `--no-gpu`, the production `build:web` renderer, a release `nekkod`. `node scripts/perf/run.mjs --only latency --no-gpu --report-only`, 40 warm switches per run, on `main` at `c92eac969`. Sequential runs on one machine, not interleaved, so compare the bands, not single runs.
+
+| Metric | `main` (runs 1, 2) | `main` without the rule (runs 1, 2) | This change (runs 1, 2) |
+|---|---|---|---|
+| Switch to a warm chat, to paint, p50 | 25.0 / 26.0 ms | 16.3 / 15.7 ms | 15.1 / 16.0 ms |
+| Switch to a warm chat, to paint, p95 | 32.0 / 37.7 ms | 24.7 / 24.1 ms | 23.2 / 22.7 ms |
+| Switch to a cold chat, frame painted, p50 | 30.2 ms (run 1) | - | 29.3 / 30.6 ms |
+
+CI's own numbers show when it started. The PR speed contract's warm switch read 11 to 15 ms p50 (14 to 19 ms p95) on every runner type up to the 22:47 UTC run on 2026-11-25, and 18 to 26 ms p50 (24 to 33 ms p95) from 23:44 on, over the 30 ms gate on unchanged base about half the time. The nightly perf job on `main` read 10 to 16 ms p50 from 2026-11-06 to 2026-11-25. Of the four PRs merged between those runs, #3407 was the only renderer change.
+
+Why: #3407 paused a parked pane's animations with `[data-pane-hidden] * { animation-play-state: paused !important }`. `data-pane-hidden` flips on both panes in every warm switch, and a rule that matches every descendant makes the browser restyle each pane's whole transcript inside the switch. The rule is gone. `useParkedAnimations` (`parkedAnimations.ts`) pauses the animations that are actually running through the Web Animations API one frame after the pane parks, and plays them when it is shown. `data-pane-hidden` stays for the decor clock, which no stylesheet rule reads now. What it gives up: an animation that starts inside a parked pane runs until the pane parks again. Source: #712, PR #3486.
+
+## Renderer code splitting: non-default tabs, QR and Remotion load after first paint (#3445, PR #3455, 2026-11-26)
+Area: renderer
+Result: improvement (startup); no effect on chat switching or keypress
+Conditions: Apple M1 Max (10 cores, 64 GB), macOS 27.2.1, Node v26.8.1, Chrome for Testing (Playwright chromium-1248) headless, `--no-gpu`, the production `build:web` renderer, a debug `nekkod` (`NEKKOD_PATH`; the startup probe does not exercise it). Before: `main` at `cde5e98da` built in its own worktree. After: the same commit plus this change. Three runs of `node scripts/perf/run.mjs --only startup --no-gpu` each, alternating before, after, before, after, before, after (`--app <before worktree>` for before). Each run is 5 cold-profile loads (new browser, empty profile), on a scratch data dir and a scripted model, never the user's app. Other agents were building and testing on the same machine, so absolute numbers drift between runs (an earlier non-alternating pass read about 40 ms lower on both sides); only the alternating pairs are compared.
+
+Each cell is run 1 / 2 / 3.
+
+| Metric (startup probe) | Before | After |
+|---|---|---|
+| JavaScript loaded by the time the main view is interactive | 6475 KiB in 5 files, all three runs | 4332 KiB in 24 files, all three runs |
+| Main view interactive, median of 5 loads | 333.7 / 334.5 / 320.3 ms | 282.6 / 256.3 / 277.5 ms |
+| Main view interactive, slowest of 5 | 368.5 / 355.0 / 371.8 ms | 312.4 / 275.9 / 291.6 ms |
+| First contentful paint, median of 5 loads | 224 / 208 / 208 ms | 184 / 116 / 168 ms |
+| Entry chunk `index`, raw | 5,488,286 bytes | 2,781,791 bytes (695,431 gzip, from 1,324,131) |
+| Renderer JavaScript total (all chunks) | 18506 KiB raw, 4232 KiB gzip, 117 chunks | 18546 KiB raw, 4265 KiB gzip, 153 chunks |
+
+Chat switching and typing, from `node scripts/perf/run.mjs --only latency --no-gpu --report-only`, p50 / p95 per run, before 1 / 2 / 3 then after 1 / 2 (a third quiet after-run did not complete: it hung and was killed, and its two reruns landed while another agent's `cargo build` had the machine at a load average of 50 to 80):
+
+| Metric | Before | After |
+|---|---|---|
+| Keypress to paint, chat composer | 3.6 / 3.7 / 3.7 ms, p95 5.0 / 5.5 / 5.4 ms | 3.6 / 3.8 ms, p95 6.1 / 5.3 ms |
+| Switch to a warm chat | 8.2 / 8.1 / 8.1 ms, p95 8.9 / 9.2 / 8.9 ms | 8.1 / 8.2 ms, p95 9.1 / 9.1 ms |
+| Switch to a cold chat, frame painted | 14.5 / 13.8 / 13.7 ms, p95 17.8 / 15.9 / 16.1 ms | 14.3 / 15.0 ms, p95 16.9 / 16.8 ms |
+| Same three, a back-to-back pair under load (load average 76), before then after | keypress 6.7 ms, warm 16.5 ms, cold frame 32.6 ms | keypress 6.9 ms, warm 16.4 ms, cold frame 32.7 ms |
+
+Tab switching, which the speed contract has no probe for, measured with a throwaway script (click each rail item, time to the second `requestAnimationFrame`, 3 fresh browsers, 5 tabs, vsync 60 Hz so 33 ms is the floor for two frames; not committed): after the prefetch had finished (6 s after load) every tab read 21.8 to 33.3 ms in the after build, the same band as before except Automations, which read 126.3 to 133.2 ms before and 32.7 to 33.3 ms after (cause not isolated). A click at 0.7 s after load, before any prefetch (it starts 1.5 s after load), also read 30.6 to 37.8 ms on the after build, so a not-yet-loaded tab did not cost a visible frame on loopback.
+
+Why: `App.tsx` imported ten views eagerly, which pulled Remotion (through the Automations first-workflow wizard), the whole Settings tree and every other tab into the entry chunk. They are now `React.lazy` chunks (`lazyViews.ts`) with no Suspense fallback (nothing shows, no spinner), fetched one per idle slice starting 1.5 s after the page loads so they never compete with first paint; `qrcode` is imported where a code is drawn. Starting the prefetch after two frames instead of 1.5 s read 6447 KiB loaded and about 270 ms interactive in a first pass, because the fetches landed before the probe's "interactive" mark: the delay is what makes the saving real.
+
+What did not change. The 24 files loaded by interactive are the entry (2716 KiB, of which about 400 KiB is `react-dom/server`, used by the composer's `MarkdownEditor` to highlight on every keystroke), `store` (858 KiB, mostly `react-dom/client`), and 22 small shared chunks (about 750 KiB: `AutomationsPane` 274, the icon set 225, terminal and artifact helpers) that the Agents view itself imports and that used to be folded into the entry. The total JavaScript grew 40 KiB because shared code is now emitted once per chunk boundary; nothing a user loads grew. No `manualChunks`: the files are local, so there is no long-lived HTTP cache for a vendor split to protect, and the parse cost is the same either way. Source: #3445. Reproduce with the commands above.
+
+## iPhone delegating chats stop re-reading the chat list on every tool result (#3384, 2026-11-26)
+Area: renderer
+Result: improvement (reads per turn)
+Conditions: `swift test` on an Apple M1 Max, macOS 27.2.1, with a counting fake connection (`AgentStateRefreshTests.testOtherToolsResultsReadNothing`): a chat whose transcript holds a `spawn_agent` call, then ten `bash` tool results. Counts are `sessions:summaries` calls, not time.
+
+| Metric | Before | After |
+|---|---|---|
+| `sessions:summaries` calls caused by 10 shell tool results | 10 (12 calls in the test against 2 after the first read and the sub-agent's own result) | 0 (2 calls) |
+| `sessions:summaries` calls for a burst of 8 sub-agent results | not measured | 1 in flight, then 1 more (`testABurstOfSubAgentResultsIsCoalesced`) |
+
+Why: `ChatModel` refreshed the agent state (watches, child chats) on every tool result; it now refreshes only for a watch, clip or sub-agent result, and one refresh runs at a time with a trailing re-read. Not measured: bytes or milliseconds per read on a real account. Source: #3384.
+## Android: send confirmation backs off instead of re-reading the chat twice a second (#3411, 2026-11-26)
+Area: renderer (Android app, relay traffic)
+Result: improvement (call count in a JVM unit test; no phone, relay or engine measurement)
+Conditions: JVM unit test `OutboxTest` on the Apple M1 Max Mac, kotlinx-coroutines-test virtual time, a counting `FakeCaller`. One prompt is sent to a chat whose `chat:send` has not answered and whose `session:get` does not list the prompt yet (a long turn); `session:get` calls counted over the first 10 s of virtual time, the one read made before sending included. One run each side (the count is deterministic).
+
+| Metric | Before | After |
+|---|---|---|
+| `session:get` calls in the first 10 s of a send | 20 | 5 |
+
+Why: the confirmation loop read the whole chat every 500 ms until the chat listed the prompt id. It now waits on the computer's first event for the chat, on `chat:send` answering, or on a 0.5, 1, 2, 4 s backoff (the iPhone's `Outbox`). The unit test also shows an early wake: with the prompt already listed, the first event for the chat triggers the one re-read at once, instead of up to 500 ms later. Source: #3411.
+## Android chat re-reads stop re-reading the runnable skills (#3415, 2026-11-26)
+Area: renderer (Android app, relay traffic)
+Result: improvement (reads per re-read)
+Conditions: JVM unit test `ChatControllerTest` on an Apple M1 Max with a counting fake connection: open a chat, then four re-reads. Counts are `skills:runnable` calls, not time. "Before" runs the same five reads with `refreshSkills = true`, which is what every reload did before this change.
+
+| Metric | Before | After |
+|---|---|---|
+| `skills:runnable` calls for one open plus four re-reads | 5 | 1 |
+
+Why: `ChatModel.reload` read the skills list with every re-read; it now reads it on the first read and on a reconnect. This is the part of the chat-open fan-out that needed no engine change. The paged open (`session:page`, tail first) is not implemented: phones cannot call it (#3439), so the 300-message read is unchanged and unmeasured. Source: #3388.
+Why: `ChatController.reload` read the skills list with every re-read (each turn end, answered card, setting change, reconnect); it now reads it on the first read, on a reconnect and after a failed read. This is the part of the chat-open fan-out that needs no engine change (the iPhone did the same, #3388). The paged open (`session:page`, tail first) is not implemented: phones cannot call it (#3439), so the 300-message read is unchanged and unmeasured. Source: #3415.
+## Android: saved chats are encoded and written off the main thread (#3413, 2026-11-26)
+Area: renderer (Android app, main thread)
+Result: improvement (JVM unit-level timing of the caller's thread; no phone)
+Conditions: Apple M1 Max, macOS 27.2, JDK 17, JVM unit test `SavedTranscriptsBench` in `:protocol` on real files in a temp folder (a temp file, then a rename, as `OfflineFileStore` writes). A 300-message chat. Time the calling thread spends in `SavedTranscripts.save`, median / p90 of 60 saves after a warm-up of 60; "changed" is one more message each time (after a turn), "same" is a new `Session` with identical content (after a reconnect re-read). Before is `main` (all work on the caller's thread), run twice; after is run three times. The Mac was shared with other agents (load average 37 to 99). "Queued" is the caller's time only: the encode and write happen about 250 ms later on the queue and are not on this thread.
+
+| Metric (caller ms per save, median / p90) | Before (`main`) | After, no queue (same thread) | After, queued |
+|---|---|---|---|
+| Changed chat | 3.077 / 3.457, 3.129 / 3.910 | 2.896 / 3.163, 3.092 / 3.508, 2.756 / 3.304 | 0.007 / 0.014, 0.006 / 0.016, 0.007 / 0.013 |
+| Same chat again | 1.480 / 1.671, 1.454 / 1.732 | 0.200 / 0.263, 0.199 / 0.278, 0.212 / 0.300 | 0.006 / 0.009, 0.003 / 0.004, 0.006 / 0.017 |
+
+Why: `ChatController.reload` called `SavedTranscripts.save` inline on Main after every read, which serialised the chat up to twice, hashed it byte by byte and rewrote the index; the chat list did the same after each summaries read. Now the copy is filed away and written on one background queue, newest per chat, after a short pause; an unchanged chat only moves to the front (a cheap signature, no encoding). This is a JVM on an M1 Max, not a phone: the real main-thread saving is larger on a mid-range device and the file system is slower. The chat list write was not timed separately. Source: #3413.
+## Perf harness: report-only probes and their first baselines (#3382, 2026-11-26)
+Area: perf harness
+Result: measurement addition (baselines, not a performance change); nothing gates
+Conditions: probes added in #3382 (issue #3374), branched from `main` at `1749c1ecc`, before the renderer and daemon optimizations they are meant to measure (markdown streaming memo, session list identity, hidden timers). Local: Apple M1 Max (10 cores, 64 GB), macOS 27.2.1, Node v26.8.1, Chrome for Testing 156.0.8078.4 headless, `--no-gpu`, release `nekkod`, the production `build:web` renderer, branch head `7bf5b20f`. Three full runs of `node scripts/perf/run.mjs --only extras --no-gpu` back to back. Every browser headless with a new empty profile, every run on a scratch data dir and a scripted model, never the user's app or `~/.nekko-agent`. CI: the `perf` job of #3382 (GitHub Actions run 45711834653), ubuntu-latest, 4 vCPU Intel Xeon 6975P-C, 15 GB, Chrome 157.0.8103.78, `--no-gpu`, one run (a merge of the PR onto the then-current `main`, which already held #3375, #3380 and #3381; none touch the renderer, and the renderer JS total moved 5 KiB from it).
+
+Each cell is local run 1 / 2 / 3, then the one CI run.
+
+| Probe | Local (M1 Max) | CI runner |
+|---|---|---|
+| Frame work per frame, 16 KB mixed-markdown reply at 300 tokens/s, p50 | 3.139 / 3.393 / 3.162 ms | 3.85 ms |
+| same, p95 | 4.555 / 4.885 / 4.670 ms | 6.83 ms |
+| same, p95 of the last third of the frames | 4.710 / 5.111 / 4.868 ms | 7.25 ms |
+| Frame work in chat A (28 KB reply streaming) while chat B finishes a turn each second, p50 | 3.340 / 3.534 / 3.560 ms | 4.98 ms |
+| same, p95 | 9.722 / 12.141 / 9.823 ms | 19.51 ms |
+| same, worst frame | 29.892 / 21.769 / 33.861 ms | 45.42 ms |
+| Cold profile, first contentful paint, median of 5 loads | 212 / 192 / 192 ms | 224 ms |
+| Cold profile, main view interactive, median of 5 loads | 338.0 / 329.8 / 317.2 ms | 372.7 ms |
+| Cold profile, main view interactive, slowest of 5 | 356.2 / 348.5 / 365.6 ms | 387.2 ms |
+| Renderer production build, JavaScript total (117 chunks) | 18494 KiB raw, 4228 KiB gzip | 18499 KiB raw, 4234 KiB gzip |
+| JavaScript loaded by the time the main view is interactive (5 files) | 6464 KiB raw | 6469 KiB raw |
+| Idle CPU, window hidden, no agent: renderer processes | 0.687 / 0.099 / 0.490 % of a core | 0.00 % |
+| same: whole Chromium tree | 1.472 / 1.183 / 1.861 % | 3.79 % |
+| Idle CPU, window hidden, one agent streaming: renderer processes | 2.345 / 1.771 / 1.380 % | 1.60 % |
+| same: whole Chromium tree | 3.615 / 3.049 / 2.464 % | 2.30 % |
+| same: GPU / browser process | 0.195 / 0.197 / 0.296 % and 0.488 / 0.393 / 0.197 % | 0.00 % and 0.10 % |
+| same: Local Web UI server with `nekkod` (stands in for the desktop main process) | 4.103 / 4.131 / 2.859 % | 3.19 % |
+
+Largest chunks, raw bytes (the same on both machines to within the 5 KiB): `index` 5,477,763; `elk` 2,619,707; `es` 1,316,096; `chunk-NGNAAXSQ` 1,070,766; `store` 878,198; `cytoscape.esm` 869,880; `ghostty-web` 670,054; `katex` 499,252; `xterm` 411,836. Of these only `index`, `store` and `icons` load by startup; the full listing is in `perf-report.json` (`reportOnly.startup.build.chunks`) and the top 15 in the job summary.
+
+What each measures. Frame work is the gate's own measure (main-thread busy time per `AnimationFrame` span in a vsync-paced browser) over the whole streaming window; the 16 KB reply is traced from about 2.5 KB to the end (about 11.4 s, 680 frames), so the last third carries the largest replies. The gate's 28 KB reply for chat A in the concurrent probe is the one the gate streams; chat B's `done` events (9 turns in 8 s) are what refresh the session list. "Interactive" is the first frame, and a user-blocking task after it, with the rail and a board window on screen, from navigation start, on loopback (a real disk or network adds to it). Idle CPU is read per process from `ps` (macOS) or `/proc` (Linux) over a 10 s window, counting only processes alive at both ends, with the page reporting `visibilityState` "hidden" (a second tab in front) and the agent still streaming at the end of the window.
+
+Read before comparing. These are baselines of the code before the optimizations, on one machine each; the local idle figures move about 2x between runs, and the CI row is a single run, so a difference smaller than that spread is not a result. The first local idle attempt (before the read was changed to per-process) used the page's `TaskDuration` and `SystemInfo` CPU time, which disagreed with `ps` by up to 90x on some runs, so those figures are discarded and not quoted. The probes cannot see the desktop's Electron main process, only the Local Web UI server that runs the same engine. Source: #3382, [CI run](https://github.com/nekko-labs/nekko-agent/actions/runs/45711834653). Run one probe with `node scripts/perf/run.mjs --only <long-stream|concurrent|startup|idle> --no-gpu`.
+
+## Android: a streamed token patches the last block instead of rebuilding a 300-message chat (#3410, 2026-11-26)
+Area: renderer (Android app, main thread)
+Result: improvement (JVM unit-level timing of the per-token projection; no device or emulator frame stats)
+Conditions: Apple M1 Max, macOS 27.2, JDK 17 (Gradle toolchain), JVM unit test `StreamingProjectionBench` (not a phone, no Compose drawing). A 300-message chat (75 turns of prompt, reply with a tool call, tool result, reply; about 1 KB of prose per reply and 2 KB of tool output), then 3000 streamed `Text` tokens into a new turn. Each token runs `Transcript.apply`, `ChatController.project` and what `ChatScreen` derives per new `ChatUi` (list keys, `transcriptRows`, `ReplyTopics.voices`). Thread CPU time (`ThreadMXBean`) per token, median of 5 passes after 2 warm-up passes; 3 separate Gradle runs per side. The Mac was shared with other agents (load average 40 to 99), so wall-clock passes in the first two before runs scattered from 0.8 to 4.7 ms per token and were discarded for CPU time.
+
+| Metric (CPU ms per token, median of 5 passes, 3 runs) | Before | After |
+|---|---|---|
+| Steps shown (`showSteps = true`) | 0.803, 0.966, 0.947 | 0.118, 0.135, 0.139 |
+| Steps folded (`showSteps = false`) | 0.767, 0.903, 0.812 | 0.087, 0.098, 0.098 |
+
+Why: the saved transcript (`Transcript.fromMessages`), `QuestionReplies.project` and `TurnDetails.footers` were redone over every saved message on each token; they are now parsed once per `Session` instance (`ChatProjector`) and a token that only grew the live reply swaps the last block of the previous result. The screen keeps keys, row objects (so Compose can skip rows it already drew) and reply voices (a regex scan per message) for the earlier blocks. What remains per token is `transcriptRows`, which still walks every block. Streamed words are also applied once per frame (`DeltaCoalescer`), which the unit test cannot time. Source: #3410.
+## Streaming a long reply re-parses only the block being written (2026-11-26)
+Area: renderer
+Result: improvement
+Conditions: Apple M1 Max, macOS 27.2, Node v26.8.1, vitest 5.0.5 with jsdom, React `act` renders (no layout or paint), `ChatMarkdown` with `topics` on. A synthetic 15,197-character reply (headings, a bold/code/link paragraph with a `#123` chip, a two-item list and a code fence, repeated) fed as 379 cumulative 40-character deltas, old and new `Markdown.tsx` in the same process, run alternately 5 times. The machine was shared with other agents, so absolute numbers vary between rounds (before ran 3.88 to 18.93 ms); the ratio is the finding. An earlier 3-round run of the same script gave before 3.88-4.50 and after 0.72-2.46 ms/delta (one after round was a 2.46 outlier).
+
+| Metric (5 rounds) | Before | After |
+|---|---|---|
+| Mean per delta | 10.29, 9.93, 10.49, 9.79, 18.93 ms | 2.00, 2.37, 1.92, 2.14, 1.24 ms |
+| Second-half mean per delta | 14.15, 14.88, 14.95, 14.21, 25.72 ms | 2.38, 3.32, 2.80, 3.52, 1.85 ms |
+| p95 per delta | 32.93, 34.35, 38.98, 36.95, 87.59 ms | 9.52, 11.03, 8.86, 10.41, 4.65 ms |
+
+Why: `ChatMarkdown` rebuilt its render context from `text` on every delta, so no finished `TextSegment` ever held its `React.memo`; the context now depends only on stable inputs and the verification evidence is kept by value. A unit test counts renders of a finished block across deltas (3 before, 1 after). Not measured: real-browser frame time and the Electron harness; the new long-reply probes in `scripts/perf` had not landed.
+## pr:sessionList reads PR URLs from the summaries, and a batch channel (2026-11-26)
+Area: engine daemon
+Result: improvement (the store read behind each call)
+Conditions: Apple M1 Max, macOS 27.2, release `nekko-store` test build, machine busy with other builds (load average 43 while measuring), so read the ratio only. Synthetic chats in a temp data dir: 500 small chats and one large one (2,000 messages of 10 KB text and 20 screenshots, a 20.1 MB file). `crates/nekko-store/tests/summaries_timing.rs`, `time_pr_session_list_on_a_large_chat` (ignored by default); median of 9 calls.
+
+| Metric | Before | After |
+|---|---|---|
+| Store read per `pr:sessionList` call, large chat | 21.29 ms (`get` of the whole chat, PR URLs collected from its transcript, then a list for the sub-agents' PRs) | 0.058 ms (`summary(id)`) |
+
+The "before" list call is the kept-list `summaries()` of the store after the previous change, which is faster than the one `pr:sessionList` called when this was written (see the entry below: 5.077 ms per find at 500 chats, 50.908 ms at 2,000), so the real before is higher than 21.29 ms.
+
+Why: `pr:sessionList` read, parsed and restored the pictures of the whole chat on every PR poll and prefetch only to collect PR URLs the summaries already hold (rolled up from sub-agent chats). It now reads them from `SessionStore::summary(id)`, and `pr:sessionListMany` answers for up to 64 chats in one call, which the board's PR prefetch and the cards' shared 20 s poll use. Source: this PR.
+
+Unmeasured: the call's end-to-end time over IPC with `gh` or the GitHub API in it (the PR state itself is cached per URL by the daemon as before), and the request count per minute with many cards on screen, before and after.
+
+## Chat listings keep the file list and stop writing running chats (2026-11-26)
+Area: engine daemon
+Result: improvement (warm listing, one chat's summary, a listing while a chat runs)
+Conditions: Apple M1 Max (10 cores), macOS 27.2, release `nekko-store` test build; the machine was busy with other builds (load average 128 to 144 while measuring), so absolute numbers are noisy and only the before/after ratio within one run is meaningful. Synthetic chats (two messages, one 100 KB text reply each) in a temp data dir, never the real one; `crates/nekko-store/tests/summaries_timing.rs` (ignored by default), "before" is the same test on main 1749c1ecc with `summaries()` plus a find where the new test calls `summary(id)`. Warm = median of 15 calls in one process after the first. "Running" = a chat held with a new transcript before every call, as a turn's checkpoint does.
+
+| Metric | Before | After |
+|---|---|---|
+| 500 chats, cold `summaries()` | 887.5 ms | 498.1 ms |
+| 500 chats, warm `summaries()`, nothing running | 3.49 ms | 1.66 ms |
+| 500 chats, warm `summaries()`, one running chat | 4.28 ms | 1.89 ms |
+| 500 chats, one chat's summary (`pr:sessionList` lookup) | 5.077 ms per call (`summaries()` plus find, 100 calls) | 0.132 ms per call (`summary(id)`, 100 calls) |
+| 2,000 chats, cold `summaries()` | 3442.2 ms | 956.2 ms |
+| 2,000 chats, warm `summaries()`, nothing running | 45.49 ms | 7.74 ms |
+| 2,000 chats, warm `summaries()`, one running chat | 39.64 ms | 8.42 ms |
+| 2,000 chats, one chat's summary | 50.908 ms per call | 0.553 ms per call |
+
+An earlier run of the same test with 1 MB replies, under heavier load, gave the same direction (2,000 chats, running chat: 83.37 ms before, 18.20 ms after; one chat's summary 91.300 ms before, 1.622 ms after).
+
+Why: `summaries()` no longer calls `flush_all()` (a running chat's summary is made from its memory, with the user's on-disk fields, and cached per hold), keeps the chat file list in memory (only chats this store wrote are read again, plus a full look every 30 s for outside changes) instead of one `stat` per chat per call, and `summary(id)` checks one file and rolls up the sub-agents' PRs from the kept list. Source: this PR.
+
+Unmeasured: the real daemon under several running agents (event rate, disk writes saved by the 2 s save debounce now holding), a real chat folder with 1,000+ chats of mixed sizes, Windows.
+
+## iPhone saved chats and chat lists stop encoding and writing on the main thread (#3386, 2026-11-26)
+Area: renderer
+Result: improvement (main-thread time per save); not profiled in the running app
+Conditions: Apple M1 Max, macOS 27.2.1, Xcode 27.2, `swift test` (debug build on a macOS host, not an iPhone or the simulator), other builds running on the same machine so timings drift between runs. `XCTClockMetric`, 5 iterations. Synthetic chat of 300 messages of 2,000 characters (about 600 KB), the shape `SavedTranscripts` caps at 1 MB. Tests: `SavedTranscriptsTests.testMeasureEncodeAndHashOfASave`, `testMeasureMainThreadCostOfASave`, `testMeasureMainThreadCostOfAnUnchangedSave`.
+
+| Metric | Before | After |
+|---|---|---|
+| Main thread, 5 saves of a changed chat (before: encode and hash only, not counting the file write) | 0.475553-0.630217 s (values 0.519456, 0.630217, 0.529841, 0.502801, 0.475553 s) | 0.000058-0.000099 s (values 0.000058, 0.000094, 0.000099, 0.000091, 0.000074 s) |
+| Main thread, 10 saves of the same unchanged chat | the same full encode and hash each time (not measured separately) | 0.000131-0.000464 s (values 0.000169, 0.000191, 0.000464, 0.000131, 0.000209 s) |
+| Writes for 12 saves of one chat in a burst | 12 chat files and 12 index files (one per save; by construction) | 1 chat file and 1 index (`testABurstOfSavesIsOneWrite`) |
+
+Why: `ChatModel.reload` saved the whole session on the main thread after every read: serialise (up to twice), FNV-hash byte by byte, write the file and the index. Now an unchanged chat only moves in the recent list, and a changed one is queued, then encoded, hashed and written on a background queue, newest copy per chat; the chat list files (`saveList` after each summaries read) coalesce the same way. The encode and hash still cost the same, on another thread. Not measured: file write time on an iPhone, hitches in a long chat on a device. Source: #3386.
 
 ## Plum and Indigo window glow steps instead of fading every frame (#3136, 2026-11-20)
 Area: GPU/memory
@@ -376,6 +828,49 @@ Threads worth an article, with the entries that tell each story:
   performance problem.
 
 ## 2026-11
+
+### #3400 Nekko Cloud API: push in a few statements (2026-11-26)
+Area: engine daemon
+Result: improvement (on in-process Postgres; the effect against Neon is not measured)
+Conditions: Apple M1 Max, macOS, Node v26.8.1, the real server on a loopback port over in-memory PGlite (no network round trip per statement, so this understates the gain against Neon), pushes of 4 KB objects with fresh ids, 15 pushes per size per run, `dist/dev/load-probe.js --measure` built from 1749c1ecc (before) and from this branch (after), 3 runs each, alternated before/after; medians of the 15 per run
+
+| Metric | Before | After |
+|---|---|---|
+| Push of 50 objects, median ms (runs 1, 2, 3) | 44, 56, 41 | 23, 24, 23 |
+| Push of 200 objects, median ms (runs 1, 2, 3) | 222, 208, 154 | 76, 74, 74 |
+| Push of 200 objects, max ms over 15 pushes (runs 1, 2, 3) | 422, 307, 170 | 82, 99, 100 |
+
+Why: a push did a select, an optional history insert and an upsert per object (up to 600 statements for 200 objects) while holding the account's lock and a pooled connection; it now reads all stored revisions in one statement and writes small blobs many to a statement with `unnest` (blobs over 256 KB one by one, since an array parameter of blobs travels as hex text). Source: #3400, #3396 (reading the token no longer writes it), the API load probe from #3403.
+
+### #3398 Nekko Cloud API: no extra copy of each blob on pull (2026-11-26)
+Area: GPU/memory
+Result: no effect (within the noise of this method)
+Conditions: as in #3400, one pull page of 16 objects of 512 KB (8 MB stored, 10.67 MB of JSON on the wire), `--expose-gc`, peak RSS above a post-GC baseline sampled every 2 ms during the request, 5 pulls per run, 3 runs each, before (1749c1ecc) and after alternated; PGlite's own memory is in the process in both
+
+| Metric | Before | After |
+|---|---|---|
+| Peak RSS above baseline per pull, MB, run 1 | 78.3, 54.6, 60.0, 37.4, 42.4 (median 54.6) | 61.4, 60.3, 37.6, 33.6, 33.5 (median 37.6) |
+| Run 2 | 75.5, 54.5, 35.4, 37.3, 44.1 (median 44.1) | 85.0, 45.0, 37.1, 35.0, 35.4 (median 37.1) |
+| Run 3 | 71.8, 49.3, 41.9, 45.8, 37.3 (median 45.8) | 93.5, 45.6, 38.6, 34.6, 51.5 (median 45.6) |
+
+Why: `Buffer.from(r.blob).toString("base64url")` copied each stored blob first; it now encodes the stored buffer. Here the later pulls of each run read lower after (about 33 to 38 MB against 35 to 46 MB) but the first pull of every run, and a few later ones, are 60 to 93 MB in both, so the sampling cannot show the saving the copy's size (8 MB per page) predicts. The queue's 7x page factor is unchanged and should be re-measured on Fly first. Source: #3398.
+
+### #3342 Nekko Cloud API: heap capped to the machine, big requests queued for memory (2026-11-26)
+Area: engine daemon
+Result: measurement fix
+Conditions: production API on Fly `shared-cpu-1x` 256 MB (MemTotal 209.8 MB), Node v22.23.5, read over `fly ssh` on 2026-11-25; payload costs measured on an M-series MacBook Pro, Node v26.8.1, one run each, `--expose-gc`, peak RSS above a post-GC baseline sampled at every step
+
+| Metric | Before | After |
+|---|---|---|
+| V8 heap limit on the 256 MB machine | 259 MB (Node default) | 104 MB (`start.sh`, 50%) |
+| Node 22, `--max-old-space-size=104` alone | 152 MB heap limit | (not used: semi-space pinned) |
+| Node RSS idle after a restart | 92 MB (91,944 kB) | 84 MB (83,632 kB), 2026-11-25 16:02 UTC |
+| Peak RSS, one 24 MB push body | 62.7 MB | unchanged; queued |
+| Peak RSS, one 8 MB push body | 27.7 MB | unchanged; queued |
+| Peak RSS, one 8 MB pull page | 49.9 MB | unchanged; queued |
+| Peak RSS, one 16 MB pull object | 94.4 MB | unchanged; runs alone |
+
+Why: the machine was OOM-killed at 14:53:42 UTC on 2026-11-25 by a burst of pushes, then stalled for minutes twice by pulls of large pages that a client retried while the first was still running. The per-byte costs set the queue's estimates (3x a body, 7x a page, adding pg's receive buffer). Deployed 2026-11-25 16:01 UTC from 7cc6e9302; startup logged `memory: machine 210 MB, heap limit 104 MB (50%), request budget 98 MB`, and the Mac that had stalled the API twice finished its pull backlog with every request answered 200. Source: #3342, #3350.
 
 ### #2021 Light-theme alignment: baseline cold-paint failure (2026-11-06)
 Area: renderer. Result: no regression demonstrated; unchanged base also fails.
@@ -1550,7 +2045,21 @@ speed. Source: [#152](https://github.com/nekko-labs/nekko-agent/pull/152).
 
 ## Unmeasured
 
+- iPhone Mermaid idle teardown and cache pruning (2026-11-26, #3389): the renderer's WKWebView is now released after 60 s with no diagram drawn (and on a memory warning when idle), the memory cache is bounded to 48 MB of pixels as well as 120 drawings, and the disk cache is pruned to 30 days and 64 MB. The idle timer and the prune plan are unit-tested (`IdleReleaseTests`, `CachePrunerTests`), but the memory a live WebKit process holds, its release on a device, and the cache folder size over weeks of use are not measured. An Instruments Allocations/Activity Monitor reading of the app after drawing one diagram and then idling 70 s, before and after, and the size of `Caches/mermaid` on a heavily used phone, would settle it.
+- Nekko Cloud duplicate calls (2026-11-26, #3365): traffic-shape change. Counted against test stubs, not production: five `cloud:refresh` calls in a row made 2 stub calls (`/v1/auth/me`, `/v1/sync/state`) instead of 10, and six concurrent ones made 2 instead of 12; three overlapping iPhone `sync()` calls made 1 pull instead of 3, and a second sync 2 s after the first skipped `/v1/auth/me` and `/v1/sync/state` (the pull still ran). Wanted pictures are fetched 3 at a time (peak in-flight 3 in the unit test, with fake 15 ms fetches); the real wall-time effect is unmeasured. Not measured: how often real clients make these repeat calls.
+- **Stock Qwen3.8-27B MLX DFlash2 preload stopped (#3541, 2026-11-27).** Apple M1 Max, 64 GiB unified memory, macOS 27.2.1; isolated `mlx-vlm` 0.8.1 / MLX 0.32.5 on Metal. Verified the public Apache-2.0 [LM Studio 8-bit target at `241ebb5`](https://huggingface.co/lmstudio-community/Qwen3.8-27B-MLX-8bit/tree/241ebb5f1d60b122fd653da658836a55feb9e2b0) and [official full BF16 head at `015e795`](https://huggingface.co/incoai/Qwen3.8-27B-DFlash2/tree/015e795645c74b1a0eeef3b570031fb62e769bc5) against their manifests (31.1 GiB combined). The installed LM Studio copy was not read. The target-only `mlx_vlm.server` bound to loopback, but at 11.07 s `/health` still reported `model_ready: false` while evaluating the remaining parameters. The watchdog stopped the load as macOS memory pressure went from normal to warning (`1` to `2`), with the system-wide free percentage down from 86% to 39%. Swap was zero at the warning and 628.25 MiB at cleanup; the process exited and its port closed. **Baseline decode: not measured. DFlash2 decode: not attempted.** There is no streamed text, acceptance count, or throughput comparison. The LM Studio basename is supported when the configs match, but no successful 8-bit run was observed. The separate [4-bit run](#stock-qwen38-27b-with-a-real-mlx-dflash2-head-3541-2026-11-27) measured streaming and nonzero acceptance, with slower decode and different greedy text.
+
+- Nekko Cloud client retries (2026-11-26, #3363): traffic-shape change, nothing measured. By the code: a busy answer used to get 2 more attempts at 0.5 s and 2 s from every client (3 sends within 2.5 s); it now gets at most 2 more at 5 s and 10 s or the server's longer `Retry-After` (cap 60 s) plus 0-50% jitter, so 3 sends spread over at least 15 s; a 504 on `/v1/sync/push` and `/v1/sync/pull` is sent once instead of 3 times. Not measured: how often the live API answers busy, or its load while stalled. Unit tests check the schedule with injected sleeps only.
+- Relay reconnect jitter (2026-11-26, #3385, iPhone): the backoff of 1, 2, 4 ... 30 s now gets 0 to 50% random extra, so clients that lose a relay together spread their redials. Tested for bounds and spread (200 draws at attempt 3 all fall in 8 s to under 12 s and more than 100 distinct values), but the effect on a relay restart is not measured. Counting dials per second at the relay after restarting it with many connected clients, before and after, would settle it.
+- Visible-interval timers, hidden-pane animations and watch reads (2026-11-26): the ChatPane 500 ms and 4 s timers, the active-watch chips, `agentWatches`, the local-models monitor, `VoiceSettings` (1 s), `RemoteAccess` (5 s, several), `ConnectionsSettings`, `RunnerCard` and the limits clock (now one shared ticker) pause while the window is hidden or their pane is parked; the mascot and pixel animations hold their frame in a parked pane; a chat's next-wake read runs on `agent_watch` results and turn ends, with a 60 s fallback, not after every tool result and every 15 s. Unit tests show the pause and resume, but no CPU, wakeup or energy figure was measured, and neither was the count of `session:nextWatch` calls per turn. The idle-CPU-with-the-window-hidden probe being added to `scripts/perf` would settle the timers; a count of `nextAgentWatchAt` calls over one 20-tool-call turn on both revisions would settle the watch reads.
+- Replies queued for one socket are bounded, and live `tool_result` frames drop their pictures (2026-11-26): `rpc_socket`'s per-socket reply queue (`out_tx`) was unbounded, and the hub's `tool_result` frames carried each screenshot as a base64 data URL (replayed to every window that connects mid-turn, queued for every socket, the relay and the API client). Now a socket whose writer holds more than 64 MiB of replies is dropped (as a send past 30 s already was; a lone reply is always queued), and a live `tool_result` event carries `nekko-blob:<sha256>.<ext>` references for pictures of 4 KB or more (the saved chat still has the data URLs). Only unit-level sizes were checked: a 20,000-byte PNG made the event's JSON about 26.7 KB as a data URL and under 300 bytes as a reference (asserted in `a_tool_results_pictures_leave_the_event_as_blob_references`). Not measured: the hub ring's resident bytes, the relay's bytes per tool result, or nekkod's memory with a stalled socket during a screenshot-heavy turn, before and after. A turn of 30 one-megabyte screenshots with one window deliberately not reading, `private bytes` sampled every second on both revisions, would settle it.
+- Organization heartbeat off the fast path (2026-11-26, #3425): built but switched off, so no traffic change today. If turned on (API lease of at least 12 minutes, computer on the Relay account channel), by the code a sharing computer's heartbeat goes from every 30 s (2,880 a day) to every 10 minutes (144 a day), and the Computers list poll from 15 s to 60 s while the channel is up. Not measured.
+- Idle Nekko Cloud sync pass (2026-11-26, #3404): traffic-shape change, not measured on a real computer. By the code, one idle signed-in computer, base intervals before jitter: before, each 60 s pass made 3 requests (`/v1/auth/me`, `/v1/sync/state`, `/v1/sync/pull`) = 4,320 a day. After, without the Relay channel: a 60 s pull (1,440 a day) plus a two-request full read about every 10 minutes (about 144 x 2 = 288) = about 1,730 a day. With the channel up: a 5 minute pull (288 a day) plus the full read on the first pass at least 10 minutes after the last, which is every 10 to 15 minutes (96 to 144 x 2 = 192 to 288) = about 480 to 580 a day, plus a pull per channel `ready`, wake and nudge. The stub-API unit tests assert the per-pass counts (first pass 1+1+1, then 1 each) and not these daily totals. Not measured: real nudge rates, Neon write or read counts, or whether the database now scales to zero. The 30 s organization heartbeat is unchanged here.
+- Nekko Cloud timers, redial and nudges (2026-11-26, #3364): traffic-shape change, nothing measured. By the code: the 60 s sync loop and 30 s heartbeat keep their base intervals (average rate unchanged) but start spread over a quarter interval and vary +/-20% per wait; Relay redial goes from a fixed 5 s (session ended) or 60 s (failed) to 5 s doubling to 5 min with jitter; a redial inside the ticket's renew window makes 0 `/v1/relay/ticket` calls instead of 1; a burst of N nudges makes 1 pull pass instead of up to N, 0-3 s later. Not measured: real fleet request concurrency or Relay reconnect rate.
+- Nekko Cloud API efficiency pass (2026-11-26, #3396, #3401, #3402, #3400): not measured, only reasoned from the statements saved. Reading a token instead of writing it on every request (one write an hour per token now): requests per second, pool wait time and whether Neon's compute can sleep when only idle clients poll. Shares without their blob: the bytes read by delete, restore, versions and edit checks for a 10 MB share, and a version restore's memory. The feature switches' 15 s cache: queries per hour. Push on Neon: round trips saved per push at real network latency, against the PGlite numbers in #3400. A `fly ssh` view of RSS and `pg_stat_statements` before and after a deploy, with a Mac syncing, would settle these.
+- Exited process and agent-terminal buffers are freed (2026-11-26): an exited background process (`start_process`) kept up to 1,000,000 UTF-16 units each of unread and all-output buffers until something read it, and an exited agent terminal kept up to 256,000 units for as long as the daemon ran. Now the buffers are freed 10 minutes after exit (the saved command log still answers a terminal snapshot; a late `read_process` says the output was dropped) and an unread exited process is forgotten after an hour. Not measured: nekkod's private bytes over a long multi-chat session, before and after. A day of chats that each start a few `start_process` dev servers and builds, with private bytes sampled every minute on both revisions, would settle it.
 - iOS protocol tests in Docker are bounded (2026-11-10, #2495): `apps/ios/scripts/linux-test.sh` ran `swift test` in `swift:6.1-noble` with no limits. On a 32-core Windows PC with no `.wslconfig`, a `swift:6.1-noble` test container showed 21.66 GiB / 23.04 GiB in `docker stats` while the machine had 1.5 GB of 76.7 GB commit left, and `vmmemWSL` held 19.63 GB private (`Get-Process`); the user's low-memory card had seen it at about 23.6 GB. Now the container runs with `--memory 6g --memory-swap 6g --cpus 4` and `swift test --jobs 4` by default (`SWIFT_MEMORY`, `SWIFT_CPUS`), since SwiftPM sizes its jobs from the host's cores, not the CPU cap. Not measured: the capped run's peak memory and its wall time against the uncapped one, or whether 6 GB is enough for a cold build (an out-of-memory kill shows as exit 137). A cold and a warm `linux-test.sh` on both revisions, with `docker stats` sampled every second, would settle it.
+- Git status is read once per folder, pushed when the daemon changes git (2026-11-26): `useGitStatus` ran its own 15 s timer in every card, pane and subagent list that showed a chat or folder, so a chat shown in a card, its pane and its sub-agent list made three timers and three `workspace:gitStatus` calls per 15 s (the daemon coalesces them within its 5 s cache, but each is still a request, a chat-fields read and a cache lookup). Now one shared poller per key (`gitStatusPoller.ts`) re-reads every 30 s, when the window comes back from hidden, and on the daemon's new `git:changed` event (published when it stages, commits, pushes, switches or creates a PR, where it already invalidates its git cache). A commit made in the user's terminal or an agent's shell shows within 30 s instead of 15 s. Not measured: `workspace:gitStatus` calls per minute with a board of cards, before and after. Counting the calls at the daemon (or `git status` spawns) over five idle minutes with 30 cards, three of them also open as panes, on both revisions would settle it.
 - nekkod memory and background load (2026-11-09): nekkod aborted out of memory (`std::alloc::rust_oom`, symbolized from the fault offset against `nekkod.pdb`) 71 minutes after starting at about 220 MB, with 5-10 GPT chats running. Changes: each turn checkpoint deep-copied the whole transcript onto an unbounded channel (tens of MB per copy in a long chat, one per quick tool call); one pending copy per turn is now kept and the newest saved. Every chunk of command output parsed the whole chat file to check for a sandbox chat; that is read once per chat from its fields. `read_file` read any file whole, even for a line range; above 16 MB a range is streamed and a whole read takes only the head, and `edit_file` refuses above 64 MB. The hourly merged-worktree sweep and Settings' chat worktree list parsed every chat with its transcript (547 MB across 1,035 chats here); they read the fields only. `workspace:gitStatus` (every 15 s per card) read the whole chat; it reads the fields only. The connectivity probe hit two endpoints every 5 s while agents ran (14,118 logged requests to each in 39 h); it now tries the second only when the first fails, and waits 20 s between passes once online. Renderer: git status and the resource meter skip polls while the window is hidden, git status never queues a read behind one in flight, and the session cache counts tool screenshots toward its budget. Not measured: nekkod's peak private bytes over a multi-chat session, and the request count per hour, before and after. A two-hour run of five GPT chats on each revision with private bytes sampled every 30 s, and the `connections.log` line count over that run, would settle it.
 - Agent watch file pruning (2026-11-09): `agent-watches.json` was never pruned; one install held 686 watches, 685 of them finished, and the daemon re-read and parsed the whole file on every 15 s scheduler tick, every `sessions:summaries` listing and every `session:watches` poll, while each due watch's chat-exists check parsed the chat's full transcript (`SessionStore::get`). Now finished watches are pruned (7 days after they ended, at most 20 per chat, plus one carrier per chat and PR for the host's own PR watches) at engine start and when a watch finishes; the file is kept in memory and re-read only when its modified time or length changes; and the exists check and the resume check read only the chat's metadata (`SessionStore::meta`). Not measured: tick and listing CPU time, the file's size after the first prune, and engine memory, before and after. Timing `Watches::tick` and `sessions:summaries` against a copy of that 686-watch file on both revisions would settle it.
 - Idle hidden agent browsers stop rendering (2026-11-09, branch `perf/agent-browser-idle`): on the user's machine the Electron GPU process held about 250 threads, 3,600 handles and 700-900 MB with agent browser tabs open (up to 8 per chat, each closed only after 10 minutes idle). Every never-shown agent window counted as visible to Chromium (backgroundThrottling off, default `paintWhenInitiallyHidden`), so it kept its layers rasterized and drew about one frame a second for its whole life. Windows now start with `paintWhenInitiallyHidden: false` and throttling allowed, so their render widget is really hidden; each action wakes the tab (`setBackgroundThrottling(true)` then `(false)`, again on any frame commit while awake), and it sleeps 15 s after its last action; idle tabs close after 3 minutes instead of 10. `stopPainting`/`setFrameRate` were not used: in Electron 45 they only act on offscreen-rendering windows. One synthetic run each on a Ryzen 9 9950X3D / RTX 5090 desktop, Windows 11, Electron 45.0.0, 8 hidden 1100x760 windows of a page with a rAF canvas, a CSS animation and 12 composited full-size layers (not the app itself, which GPU Electron picked was not recorded): GPU process private bytes went from 76 MB with no tabs to 758 MB with the 8 idle as before, against 77 MB to 113 MB idle with the new options; idle rAF went from 1/s to 0/s per tab and a 100 ms interval from 10/s to 1/s. Not settled: once a tab has painted, sleeping did not return the memory (820 MB with all 8 woken, still 820 MB 20 s after they slept, 815 MB after closing them; the old options showed 535 MB after closing), and GPU threads were 118 before and 121 after 8 tabs under both options, so the user's thread and handle counts likely come from more than these windows. What would settle it: the GPU process's threads, handles and private bytes in the packaged app on the user's machine, with the same agent workload (several chats with browser tabs, then 5 minutes idle), on this build and the one before it.
@@ -1718,3 +2227,7 @@ Conditions: Linux AMD EPYC9V74 (4 threads), Chrome156.0.8078.4, Node22.23.4, one
 Separate profiled base/head cold p95:39.6/36.3ms, not gate-equivalent. Sampled `setCurrentTime` self-time fell175.837→0ms (113.407ms mount,62.430ms deletion across33 base switches). In-click style-recalculation total fell156.822→0ms; click duration median18.459→12.457ms. Whole-profile style/layout/paint still present; do not sum overlapping trace totals or infer a per-frame gain from cumulative CPU samples.
 
 Why: pause fresh SVGs without redundant zero-time seeks; cancel timers/listeners without seeking discarded SVGs; replace motion SVG by icon identity. Playback/reset and synchronous first-frame requirements unchanged. Both recovered head p95s meet33ms but first pair is slower; prior log-only head33.7ms misses. #1998 stays open; no budget reduction or increase in this PR. Main's separate48ms gate is not acceptance of this repair. Terminal skipped; Linux streaming/memory not requested. Source: [run42251252142](https://github.com/nekko-labs/nekko-agent/actions/runs/42251252142), artifact13521343207 ZIP SHA256 `0910a63aad23d1dfd6945c6cb37e224cb733147a64851de8e0bbfeb7f45add46`, [detailed provenance/limitations](../reports/cold-chat-paint-investigation.md). Diagnostic branch must never merge.
+- Android send confirmation (2026-11-26, #3411): not measured on a phone: bytes and frames per send over the relay, and the engine-side cost of the chat reads that no longer happen. A relay-side frame count of one send from a paired Android phone, before and after, would settle it.
+- Android chat open (2026-11-26, #3415): the 300-message `session:get` per open and re-read, and the `chat:pending` and `context:preview` reads that still follow each re-read, are unchanged and unmeasured. They wait on the engine contract in #3439. Bytes per open and decode time on Main for a 300-message chat, before and after the paged open, would settle it.
+- Android idle costs (2026-11-26, #3412): the computer page's 30 s poll and a chat's 15 s watch tick now stop while the screen is not started; the Keystore key is opened once per process instead of once per secure-store read; an agent event that changes no activity returns the same computers state; relay redials add 0 to 50% jitter. Not measured: calls made in the background and battery over a 30 minute idle with the app backgrounded (Energy Profiler or `adb shell dumpsys batterystats` plus Perfetto, before and after), the milliseconds a Keystore `getEntry` costs per read on a mid-range phone (a `Trace.beginSection` around `AndroidSecureStore.get` on cold start), and the allocation rate per streamed token in the repository. JVM unit tests cover the behaviour only.
+- Android streaming (2026-11-26, #3410): not measured on a phone or emulator: dropped frames and P90/P99 frame time while streaming into a 300-message chat, the recomposition count of the visible rows, the effect of the per-frame word join on frames, and battery over a long run. A Macrobenchmark `FrameTimingMetric` run streaming `android/scripts/fake-model.mjs` output into a 300-message chat, before and after on the same emulator or device, would settle it.

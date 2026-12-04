@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Running monitor: summaries that open</title>
+<style>
+/* Light Nekko and Dusk, from apps/desktop/src/renderer/styles.css */
+.light { --paper:#fbfbfd; --surface:#ffffff; --surface2:#f2f2f7; --ink:#17171d; --soft:#52525e; --faint:#6c6c77; --line:#e8e8ef; --accent:#5a2352; --info:#1f6680; --success:#3aa870; --attention:#c9871f; --warning:#c9871f; --dangerText:#b23b2e; --wash:color-mix(in srgb,#17171d 5%,transparent); --shadow:0 1px 2px rgba(23,23,29,.05),0 8px 28px rgba(23,23,29,.10); }
+.dusk { --paper:#0b0c14; --surface:#14151f; --surface2:#1d1f2c; --ink:#eaeaf4; --soft:#a3a4b6; --faint:#87899b; --line:#252735; --accent:#c084b5; --info:#6bb8d4; --success:#4ec98a; --attention:#e0a44a; --warning:#e0a44a; --dangerText:#ef7a6e; --wash:color-mix(in srgb,#eaeaf4 6%,transparent); --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 30px rgba(0,0,0,.45); }
+:root { --ease:cubic-bezier(.22,1,.36,1); }
+
+* { box-sizing:border-box; }
+body { margin:0; padding:32px 36px 60px; background:#d9d8df; color:#17171d; font-family:"Geist",-apple-system,"Segoe UI",system-ui,sans-serif; min-width:2200px; }
+header.top { max-width:1000px; margin:0 0 24px; }
+header.top h1 { margin:0 0 6px; font-size:22px; font-weight:650; }
+header.top p { margin:0; font-size:14px; color:#52525e; line-height:1.45; }
+h2.band { margin:36px 0 14px; font-size:15px; font-weight:650; color:#3b3a44; }
+.canvas { display:flex; gap:32px; align-items:flex-start; }
+.frame { flex:0 0 auto; }
+.frame .label { margin:0 0 4px 4px; font-size:13px; font-weight:650; color:#2c2b33; }
+.frame .note { margin:0 0 10px 4px; font-size:12px; color:#5b5a66; line-height:1.4; max-width:300px; min-height:34px; }
+.today .label::before { content:"Today · "; color:#8a5a10; }
+
+/* The HUD popover: w-72, one floating surface, nothing inside gets a card */
+.pop { width:288px; background:var(--surface); color:var(--ink); border-radius:12px; box-shadow:var(--shadow); padding:12px; font-size:12px; }
+.pop-head { display:flex; justify-content:space-between; align-items:baseline; margin:0 0 4px 0; padding:0 8px; }
+.pop-head b { font-size:12px; font-weight:600; }
+.num { font-variant-numeric:tabular-nums; white-space:nowrap; color:var(--faint); font-size:11px; }
+
+/* A section is a disclosure row; its body folds open */
+.sec + .sec { margin-top:2px; }
+.sum { display:flex; align-items:center; gap:8px; width:100%; min-height:32px; padding:4px 8px; border:0; border-radius:8px; background:transparent; color:inherit; font:inherit; text-align:left; cursor:pointer; transition:background-color 120ms var(--ease); }
+.sum:hover { background:var(--wash); }
+.sum .t { font-weight:500; white-space:nowrap; }
+.sum .c { color:var(--faint); font-weight:400; }
+.sum .grow { flex:1; min-width:0; }
+.chev { width:12px; height:12px; flex:0 0 12px; color:var(--faint); transition:transform 200ms var(--ease); }
+.open > .sum .chev, .open > .arow .chev { transform:rotate(90deg); }
+.fold { display:grid; grid-template-rows:0fr; transition:grid-template-rows 200ms var(--ease); }
+.fold > div { overflow:hidden; min-height:0; opacity:0; transition:opacity 160ms var(--ease); }
+.open > .fold { grid-template-rows:1fr; }
+.open > .fold > div { opacity:1; transition-delay:40ms; }
+.pop:not(.live) .fold, .pop:not(.live) .fold > div, .pop:not(.live) .chev { transition:none; }
+
+/* rows inside an open section */
+.row { display:flex; align-items:center; gap:8px; min-height:28px; padding:2px 8px 2px 28px; border-radius:8px; }
+.row:hover { background:var(--wash); }
+.row .n { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--soft); }
+.row .act { border:0; background:none; padding:0; font:inherit; font-size:11px; color:var(--faint); cursor:pointer; opacity:0; transition:opacity 120ms var(--ease); }
+.row:hover .act, .two:hover .act { opacity:1; }
+.act:hover { color:var(--ink); }
+.two { display:flex; align-items:center; gap:8px; padding:4px 8px 4px 28px; border-radius:8px; }
+.two:hover { background:var(--wash); }
+.two .m { flex:1; min-width:0; }
+.two .m .a { font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.two .m .d { color:var(--faint); font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:1px; }
+.two .r { text-align:right; }
+.two .r .act { display:block; margin:2px 0 0 auto; border:0; background:none; padding:0; font:inherit; font-size:11px; color:var(--faint); cursor:pointer; opacity:0; transition:opacity 120ms var(--ease); }
+.two .r .act.on { opacity:1; }
+
+/* an agent: a row of its own that opens again */
+.agent + .agent { margin-top:1px; }
+.arow { display:flex; align-items:center; gap:8px; width:100%; padding:4px 8px 4px 12px; border:0; border-radius:8px; background:transparent; color:inherit; font:inherit; text-align:left; cursor:pointer; transition:background-color 120ms var(--ease); }
+.arow:hover { background:var(--wash); }
+.arow .g { width:16px; height:16px; flex:0 0 16px; display:grid; place-items:center; }
+.arow .m { flex:1; min-width:0; }
+.arow .a { font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.arow .d { flex:1; min-width:0; color:var(--faint); font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.arow .line { display:flex; align-items:center; gap:8px; min-width:0; }
+.arow .line + .line { margin-top:1px; }
+.arow .a { flex:1; min-width:0; }
+.arow .g { align-self:flex-start; margin-top:1px; }
+.agent .row { padding-left:44px; }
+.agent .foot { display:flex; gap:16px; padding:4px 8px 6px 44px; }
+.agent .foot button { border:0; background:none; padding:0; font:inherit; font-size:11px; color:var(--accent); cursor:pointer; }
+.agent .foot button.quiet { color:var(--faint); }
+.shared { color:var(--faint); }
+
+.g svg { width:14px; height:14px; }
+.working { color:var(--success); } .needs { color:var(--attention); } .watching { color:var(--faint); }
+.gpu { color:var(--info); }
+.warn { color:var(--warning); }
+.rule { height:1px; background:var(--line); margin:8px 8px; }
+
+/* the stage: the popover sits on its chip and grows upward, like the real one */
+.stage { position:relative; width:320px; height:720px; background:var(--paper); border-radius:16px; padding:16px; display:flex; flex-direction:column; justify-content:flex-end; align-items:flex-end; }
+.chip { margin-top:8px; display:flex; gap:8px; align-items:center; padding:4px 12px; border-radius:999px; background:var(--surface); box-shadow:0 1px 2px rgba(0,0,0,.25); color:var(--faint); font-size:11px; font-variant-numeric:tabular-nums; }
+.bare { background:var(--paper); border-radius:16px; padding:16px; }
+
+/* the today frame, drawn as it ships */
+.old .lbl { color:var(--soft); font-weight:500; margin:12px 0 4px; }
+.old .l { display:flex; justify-content:space-between; padding:2px 0; }
+.old .l.sub { padding-left:12px; color:var(--soft); }
+.old .more { color:var(--faint); text-decoration:underline; padding:2px 0 2px 12px; }
+.old .t1 { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:8px; }
+
+/* number table */
+table.cmp { border-collapse:collapse; font-size:12px; color:var(--ink); }
+table.cmp th, table.cmp td { padding:6px 10px; text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+table.cmp th:first-child, table.cmp td:first-child { text-align:left; }
+table.cmp th { font-weight:500; color:var(--soft); }
+table.cmp tr.tot td { font-weight:600; border-top:1px solid var(--line); }
+table.cmp td.dim { color:var(--faint); }
+
+/* motion strip */
+.strip { display:flex; gap:16px; align-items:flex-end; }
+.strip .s { width:120px; }
+.strip .bar { background:var(--surface); border-radius:8px; box-shadow:var(--shadow); width:100%; }
+.strip .cap { font-size:11px; color:var(--soft); margin-top:6px; text-align:center; font-variant-numeric:tabular-nums; }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <h1>Running monitor: one summary per kind, each opens</h1>
+  <p>The Running part of the monitor chip's popover (and the Agent board dock). Collapsed, it is five lines: Nekko, Agents, Local models, Simulators, Browsers, each with its memory, CPU and GPU. A line opens to its rows; an agent opens again to its processes. The popover grows and shrinks with what is open. Memory is the private working set, Task Manager's Memory column, so shared pages are not counted once per process.</p>
+</header>
+
+<h2 class="band">1 · Today and the proposal</h2>
+<div class="canvas">
+  <div class="frame today">
+    <p class="label">every process, always open</p>
+    <p class="note">Each agent shows its three largest processes and an "N more". Memory is the full working set, so the same shared pages are counted in every process.</p>
+    <div class="bare dusk"><div class="pop old" id="today"></div></div>
+  </div>
+  <div class="frame">
+    <p class="label">Collapsed (the default)</p>
+    <p class="note">Five lines. A kind with nothing running is gone, not greyed out. Nekko is always there.</p>
+    <div class="bare dusk"><div class="pop" data-open=""></div></div>
+  </div>
+  <div class="frame">
+    <p class="label">Try it</p>
+    <p class="note">Click any line. The popover sits on its chip and grows upward; nothing scrolls until it reaches the top of the window.</p>
+    <div class="stage dusk">
+      <div class="pop live" id="live" data-open="agents"></div>
+      <div class="chip">◷ 2 · 18% CPU · 61% RAM · GPU 41%</div>
+    </div>
+  </div>
+  <div class="frame">
+    <p class="label">Try it, Light Nekko</p>
+    <p class="note">Same popover in the light theme.</p>
+    <div class="stage light">
+      <div class="pop live" data-open="nekko"></div>
+      <div class="chip">◷ 2 · 18% CPU · 61% RAM · GPU 41%</div>
+    </div>
+  </div>
+</div>
+
+<h2 class="band">2 · Each line open</h2>
+<div class="canvas">
+  <div class="frame">
+    <p class="label">Nekko open</p>
+    <p class="note">The app itself: the window, the service, and what it runs for nobody in particular. Agents are not in this total any more.</p>
+    <div class="bare dusk"><div class="pop" data-open="nekko"></div></div>
+  </div>
+  <div class="frame">
+    <p class="label">Agents open</p>
+    <p class="note">One line per agent: status glyph, chat, the app it runs in and how many processes, what it all costs.</p>
+    <div class="bare dusk"><div class="pop" data-open="agents"></div></div>
+  </div>
+  <div class="frame">
+    <p class="label">One agent open</p>
+    <p class="note">Its processes, named for what they are: the agent app, Nekko's MCP server it started, shells counted together, then builds and servers, each with Stop on hover.</p>
+    <div class="bare dusk"><div class="pop" data-open="agents a1"></div></div>
+  </div>
+  <div class="frame">
+    <p class="label">Local models, Simulators, Browsers open</p>
+    <p class="note">The rows each kind already has (Unload, Shut down, Stop), under one summary line.</p>
+    <div class="bare dusk"><div class="pop" data-open="models sims browsers"></div></div>
+  </div>
+</div>
+
+<h2 class="band">3 · The numbers and the motion</h2>
+<div class="canvas">
+  <div class="frame">
+    <p class="label">Why one agent drops from 549 MB to about 300 MB</p>
+    <p class="note">Measured on this machine, 2026-12-03. Every Claude Code chat runs its own claude.exe and its own Nekko MCP server; the MCP server is mostly the shared Electron image.</p>
+    <div class="bare dusk" style="width:420px">
+      <table class="cmp">
+        <tr><th>Process</th><th>Working set (today)</th><th>Private (proposed)</th></tr>
+        <tr><td>claude</td><td>352 MB</td><td>267 MB</td></tr>
+        <tr><td>Nekko MCP server</td><td>115 MB</td><td>18 MB</td></tr>
+        <tr><td>Shells · 3</td><td>22 MB</td><td>6 MB</td></tr>
+        <tr><td class="dim">the other 10</td><td class="dim">60 MB</td><td class="dim">about 10 MB</td></tr>
+        <tr class="tot"><td>The agent</td><td>549 MB</td><td>about 300 MB</td></tr>
+      </table>
+    </div>
+  </div>
+  <div class="frame">
+    <p class="label">Opening and closing</p>
+    <p class="note">Height eases open in 200ms on --ease-out, rows fade in 40ms behind it; closing is 160ms. The chevron turns 90°. Reduced motion keeps only the fades.</p>
+    <div class="bare dusk" style="width:560px">
+      <div class="strip">
+        <div class="s"><div class="bar" style="height:76px"></div><div class="cap">collapsed · 190px</div></div>
+        <div class="s"><div class="bar" style="height:116px"></div><div class="cap">80ms in</div></div>
+        <div class="s"><div class="bar" style="height:140px"></div><div class="cap">200ms · Agents open</div></div>
+        <div class="s"><div class="bar" style="height:188px"></div><div class="cap">+ one agent · 470px</div></div>
+      </div>
+    </div>
+  </div>
+  <div class="frame">
+    <p class="label">Rules for the build</p>
+    <div class="bare dusk" style="width:420px;color:var(--soft);font-size:12px;line-height:1.55">
+      Open state is kept per section across popover openings, so it opens the way you left it.<br>
+      A kind's line shows GPU only when something in it uses the GPU.<br>
+      A browser or simulator an agent started counts once: in its kind, and named in the agent's rows as "Chromium, in Browsers".<br>
+      The popover has no fixed height; past the window's height (minus 24px) it scrolls inside, keeping its summary lines in view.<br>
+      Stop and Shut down are faint until the row is hovered or focused.
+    </div>
+  </div>
+</div>
+
+<script>
+const icon = {
+  chev:'<svg class="chev" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 2.5 8 6l-3.5 3.5"/></svg>',
+  working:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2.5c2 0 4 .5 4 .5s.5 2 .5 4c-1.5 2.5-4 4.5-6 5.5L4.5 9c1-2 3-5 5-6.5Z"/><circle cx="10" cy="6" r="1"/><path d="M4.5 9 2.5 9.5l1-2.5M7 11.5l-.5 2 2.5-1"/></svg>',
+  needs:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="8" r="6"/><path d="M6.4 6.3a1.7 1.7 0 1 1 2.4 1.5c-.5.3-.8.6-.8 1.2"/><circle cx="8" cy="11.2" r=".4" fill="currentColor"/></svg>',
+  watching:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h4L3 10h4M9 8h3.5L9 12h3.5"/></svg>',
+};
+
+const DATA = {
+  nekko: { mem:'1.4 GB', cpu:'1.6%', rows:[
+    ['App window','860 MB · 1.1%'], ['Nekko Agent Service','410 MB · 0.4%'], ['Terminals · 2','48 MB'], ['Connectors · 3','92 MB · <0.1%'] ] },
+  agents: [
+    { id:'a1', st:'working', title:"This chat's original work is still split across two PRs", app:'Claude Code', n:13, mem:'393 MB', cpu:'1.3%', rows:[
+      ['Claude Code','267 MB · <0.1%',false], ['vite (node)','96 MB · 1.2%',true], ['Nekko MCP server','18 MB',false], ['Shells · 3','6 MB',true], ['Chromium, in Browsers','',false,true], ['the other 5','6 MB',false] ] },
+    { id:'a2', st:'needs', title:'nekko agent (both ios and android)', app:'Claude Code', n:6, mem:'262 MB', cpu:'<0.1%', rows:[
+      ['Claude Code','221 MB',false], ['Nekko MCP server','20 MB',false], ['gradle daemon','14 MB',true], ['Shells · 2','7 MB',true], ['iPhone 17 Pro, in Simulators','',false,true] ] },
+    { id:'a3', st:'working', title:'Fix flaky loopback itest', app:'Codex', n:4, mem:'188 MB', cpu:'2.1%', rows:[
+      ['Codex','140 MB · 0.3%',false], ['cargo test','44 MB · 1.8%',true], ['Shells · 2','4 MB',true] ] },
+    { id:'a4', st:'watching', title:'Watch the nightly bench', app:'Claude Code', n:3, mem:'231 MB', cpu:'', rows:[
+      ['Claude Code','205 MB',false], ['Nekko MCP server','16 MB',false], ['Shells · 1','10 MB',true] ] },
+  ],
+  agentsSum:{ mem:'1.1 GB', cpu:'3.4%', gpu:'2%' },
+  models:{ mem:'6.2 GB VRAM', gpu:'41%', rows:[ { a:'Qwen3 8B', d:'GPU · 32K context · 6.2 GB', act:'Unload' } ] },
+  sims:{ mem:'2.6 GB', cpu:'4.2%', rows:[
+    { a:'iPhone 17 Pro · iOS 26', d:'nekko agent (both ios and android) · 12 min', r:'1.8 GB · 3.9%', act:'Shut down' },
+    { a:'Pixel 9 · Android 16', d:'Idle 9 min', r:'820 MB · 0.3%', act:'Shut down' } ] },
+  browsers:{ mem:'540 MB', cpu:'0.9%', gpu:'2%', rows:[
+    { a:'Chromium, headless', d:"This chat's original work is still split…", r:'380 MB · 0.8%', act:'Stop' },
+    { a:'Chrome for Testing', d:'Fix flaky loopback itest', r:'160 MB · <0.1%', act:'Stop' } ] },
+};
+
+const metrics = (m) => [m.mem, m.cpu, m.gpu && `<span class="gpu">GPU ${m.gpu}</span>`].filter(Boolean).join(' · ');
+
+function section(key, title, count, m, body) {
+  return `<div class="sec" data-k="${key}">
+    <button class="sum" type="button" data-toggle="${key}" aria-expanded="false">${icon.chev}<span class="t">${title}${count ? ` <span class="c">· ${count}</span>` : ''}</span><span class="grow"></span><span class="num">${metrics(m)}</span></button>
+    <div class="fold"><div>${body}</div></div></div>`;
+}
+
+function panel() {
+  const n = DATA.nekko;
+  const nekko = section('nekko','Nekko','',{mem:n.mem,cpu:n.cpu}, n.rows.map(([a,b]) => `<div class="row"><span class="n">${a}</span><span class="num">${b}</span></div>`).join(''));
+  const agents = section('agents','Agents',DATA.agents.length,DATA.agentsSum, DATA.agents.map((g) => `<div class="agent" data-k="${g.id}">
+      <button class="arow" type="button" data-toggle="${g.id}"><span class="g ${g.st}">${icon[g.st]}</span><span class="m"><div class="line"><span class="a">${g.title}</span>${icon.chev}</div><div class="line"><span class="d">${g.app} · ${g.n} processes</span><span class="num">${[g.mem,g.cpu].filter(Boolean).join(' · ')}</span></div></span></button>
+      <div class="fold"><div>${g.rows.map(([a,b,stop,link]) => `<div class="row"><span class="n${link ? ' shared' : ''}">${a}</span>${b ? `<span class="num">${b}</span>` : ''}${stop ? '<button class="act" type="button">Stop</button>' : ''}</div>`).join('')}
+        <div class="foot"><button type="button">Open chat</button></div></div></div></div>`).join(''));
+  const two = (rows) => rows.map((r) => `<div class="two"><div class="m"><div class="a">${r.a}</div><div class="d">${r.d}</div></div><div class="r">${r.r ? `<span class="num">${r.r}</span>` : ''}<button class="act${r.r ? '' : ' on'}" type="button">${r.act}</button></div></div>`).join('');
+  const models = section('models','Local models',DATA.models.rows.length,DATA.models, two(DATA.models.rows));
+  const sims = section('sims','Simulators',DATA.sims.rows.length,DATA.sims, two(DATA.sims.rows));
+  const browsers = section('browsers','Browsers',DATA.browsers.rows.length,DATA.browsers, two(DATA.browsers.rows));
+  return `<div class="pop-head"><b>Running</b><span class="num">4.6 GB in all</span></div>${nekko}${agents}${models}${sims}${browsers}`;
+}
+
+function applyOpen(pop) {
+  const open = new Set((pop.dataset.open || '').split(/\s+/).filter(Boolean));
+  pop.querySelectorAll('[data-k]').forEach((el) => {
+    const on = open.has(el.dataset.k);
+    el.classList.toggle('open', on);
+    const btn = el.querySelector(':scope > [data-toggle]');
+    if (btn) btn.setAttribute('aria-expanded', String(on));
+  });
+}
+
+document.querySelectorAll('.pop[data-open]').forEach((pop) => {
+  pop.innerHTML = panel();
+  applyOpen(pop);
+  if (!pop.classList.contains('live')) return;
+  pop.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-toggle]');
+    if (!t) return;
+    const open = new Set((pop.dataset.open || '').split(/\s+/).filter(Boolean));
+    const k = t.dataset.toggle;
+    open.has(k) ? open.delete(k) : open.add(k);
+    pop.dataset.open = [...open].join(' ');
+    applyOpen(pop);
+  });
+});
+
+document.getElementById('today').innerHTML = `
+  <div class="lbl">Nekko <span style="float:right;color:var(--faint);font-weight:400">4.6 GB in all</span></div>
+  <div class="l"><span>App window</span><span class="num">860 MB · 1.1%</span></div>
+  <div class="l"><span>Nekko Agent Service</span><span class="num">480 MB · 0.3%</span></div>
+  <div class="lbl">Agents</div>
+  <div class="t1">This chat's original work is still s…</div>
+  <div class="l" style="color:var(--faint)"><span>Claude Code</span><span class="num">549 MB · <0.1%</span></div>
+  <div class="l sub"><span>claude</span><span class="num">338 MB · <0.1%</span></div>
+  <div class="l sub"><span>Nekko Agent</span><span class="num">115 MB</span></div>
+  <div class="l sub"><span>bash</span><span class="num">11 MB</span></div>
+  <div class="more">10 more</div>
+  <div class="t1">nekko agent (both ios and androi…</div>
+  <div class="l" style="color:var(--faint)"><span>Claude Code</span><span class="num">506 MB · <0.1%</span></div>
+  <div class="l sub"><span>claude</span><span class="num">252 MB · <0.1%</span></div>
+  <div class="l sub"><span>Nekko Agent</span><span class="num">117 MB</span></div>
+  <div class="l sub"><span>pwsh</span><span class="num" style="text-decoration:underline">Stop</span></div>
+  <div class="more">4 more</div>`;
+</script>
+</body>
+</html>

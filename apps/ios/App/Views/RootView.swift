@@ -127,6 +127,11 @@ struct RootView: View {
                 app.openPair = false
                 open(.pair)
             }
+            .onChange(of: app.openComputer) { _, id in
+                guard let id else { return }
+                app.openComputer = nil
+                open(.computer(id))
+            }
             .onChange(of: app.openChat) { _, id in
                 guard let id else { return }
                 // A `?listen=1` for another chat is stale once this one opens.
@@ -157,11 +162,11 @@ struct RootView: View {
     private func takeNewChat() {
         guard app.newChatRequested, store.ready else { return }
         app.newChatRequested = false
-        if !store.computers.isEmpty || phoneRuns { open(.newChat) }
+        if !store.computers.isEmpty || phoneRuns { open(.newChat) } else { app.newChatKind = nil }
     }
 
     /// This iPhone runs chats of its own, so the chat list shows with no computer paired.
-    private var phoneRuns: Bool { phone.isSetUp || !phone.chats.isEmpty }
+    private var phoneRuns: Bool { phone.isSetUp || (phone.available && !phone.chats.isEmpty) }
 
     private var covered: Bool { app.prefs.appLock && (app.lock.locked || phase != .active) }
 

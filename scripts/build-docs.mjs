@@ -23,7 +23,10 @@ import { basename, dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Marked } from 'marked';
 import { writeContributors } from './build-contributors.mjs';
-import { writeDesignSystem } from './build-design-system.mjs';
+import { build as buildDesignSystem, writeDesignSystem } from './build-design-system.mjs';
+import { ZIP_NAME, writeBrandZip } from './make-brand-kit.mjs';
+import { decorateEnglish, localize, pageSources } from './site-languages/catalog.mjs';
+import { runtimeMessages } from './site-languages/runtime-messages.mjs';
 
 // The text of a rendered heading: its tags dropped and marked's entities turned
 // back into characters, so the layout can escape it once like any other string.
@@ -327,11 +330,8 @@ ${rendered.html}
       <ul class="results" role="listbox" aria-label="Results"></ul>
     </dialog>
     <script src="/docs.js?v=${ASSET_VERSION}" defer></script>
-    <script src="/analytics.js?v=1" defer></script>
-    <script>
-      window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
-    </script>
-    <script defer src="/_vercel/insights/script.js"></script>
+    <script src="/analytics-config.js?v=1" defer></script>
+    <script src="/analytics.js?v=5" defer></script>
   </body>
 </html>
 `;
@@ -651,10 +651,8 @@ ${sections}
       <a href="/status">Status</a>
       <a href="/privacy">Privacy</a>
     </footer>
-    <script>
-      window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
-    </script>
-    <script defer src="/_vercel/insights/script.js"></script>
+    <script src="/analytics-config.js?v=1" defer></script>
+    <script src="/analytics.js?v=5" defer></script>
     <script src="/pixelwave.js?v=1" defer></script>
     <script>
       // The rail marks the release being read: the last section whose top has passed the nav.
@@ -682,6 +680,20 @@ function replaceBetween(text, start, end, body) {
   const block = `${start}\n${body}\n${end}`;
   if (a === -1 || b === -1) return `${text.trimEnd()}\n\n${block}\n`;
   return text.slice(0, a) + block + text.slice(b + end.length);
+}
+
+export function analyticsConfig(root = repo) {
+  const source = readFileSync(join(root, 'crates', 'nekkod', 'src', 'telemetry.rs'), 'utf8');
+  const constant = (name) => {
+    const match = source.match(new RegExp(`const ${name}: &str = \"([^\"]+)\";`));
+    if (!match) throw new Error(`telemetry.rs is missing public analytics constant ${name}`);
+    return match[1];
+  };
+  const projectToken = constant('PROJECT_KEY');
+  const parsed = new URL(constant('HOST'));
+  if (!projectToken.startsWith('phc_')) throw new Error('telemetry PROJECT_KEY must be a public PostHog project token');
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password) throw new Error('telemetry HOST must be an HTTPS origin without credentials');
+  return `window.NekkoAnalyticsConfig = ${JSON.stringify({ projectToken, apiHost: parsed.origin })};\n`;
 }
 
 export function build() {
@@ -719,6 +731,10 @@ export function build() {
   for (const [name, file] of media) files.set(`docs/media/${name}`, readFileSync(file));
   // With initials here; the deploy adds avatars once the contributor cache exists.
   files.set('whatsnew.html', whatsNewPage(loadWhatsNew()));
+
+  // Build the website configuration from the public write-only constants the
+  // app already ships, so production analytics needs no extra Vercel variables.
+  files.set('analytics-config.js', analyticsConfig());
 
   // Copy the shared plan catalog so the pricing page can render from it without
   // drifting from the app's copy. Gitignored: Vercel writes it on every deploy.
@@ -819,14 +835,29 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     }
     console.log(`${COMMITTED.join(' and ')} up to date`);
   } else {
+    // Refresh the English outputs first, then derive every locale from that
+    // same release and docs build. No translation service runs on Vercel.
     write(files);
     console.log(`wrote ${files.size} files to apps/website`);
     console.log(writeDesignSystem(site));
+    console.log(`brand/${ZIP_NAME}: ${writeBrandZip().length} files`);
     console.log(await writeRelease());
     console.log(await writeContributors(site));
     // The page again, now with the avatars that refresh just cached.
     const avatars = avatarsFrom(JSON.parse(readFileSync(join(site, 'contributors.json'), 'utf8')));
-    writeFileSync(join(site, 'whatsnew.html'), whatsNewPage(loadWhatsNew(), avatars));
+    files.set('whatsnew.html', whatsNewPage(loadWhatsNew(), avatars));
+    const generated = new Map([...files, ...buildDesignSystem()]);
+    for (const [path, html] of generated) {
+      if (path.endsWith('.html')) writeFileSync(join(site, path), decorateEnglish(html));
+    }
+    rmSync(join(site, 'l'), { recursive: true, force: true });
+    const localized = localize(pageSources(generated), { messages: runtimeMessages() });
+    for (const [path, html] of localized) {
+      const file = join(site, path);
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, html);
+    }
+    console.log(`wrote ${localized.size} localized pages and search indexes`);
     console.log(`whatsnew.html: ${avatars.size} cached avatars available`);
   }
 }

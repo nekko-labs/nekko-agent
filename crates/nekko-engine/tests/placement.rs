@@ -41,6 +41,7 @@ fn flash_next() -> ModelFacts {
             experts: Some(512.0),
             experts_used: Some(10.0),
         }),
+        kv_f16_only: false,
     }
 }
 
@@ -61,6 +62,7 @@ fn dense_14b() -> ModelFacts {
             experts: None,
             experts_used: None,
         }),
+        kv_f16_only: false,
     }
 }
 
@@ -153,13 +155,16 @@ fn experts_in_ram_move_bytes_but_layers_stay_on_the_gpu() {
 fn a_dense_model_that_fits_runs_gpu_only_with_two_sessions() {
     let out = recommend(&dense_14b(), &machine(24.0, 23.0, 64.0, 50.0), 0.0);
     assert_eq!(out["request"]["runOn"], "gpu", "{out}");
-    assert!(n(&out, &["request", "sessions"]) >= 1.0);
+    assert_eq!(out["request"]["sessions"], 2, "{out}");
     assert_eq!(out["plan"]["verdict"], "fits");
 }
 
 #[test]
 fn a_dense_model_too_big_for_the_card_moves_feed_forward_first() {
-    let out = recommend(&dense_14b(), &machine(8.0, 7.5, 32.0, 24.5), 0.0);
+    // 8.25 GB, not 8: with q8_0 counted at its real 1.0625 bytes an element
+    // (#3325) the q8_0 split no longer fits an 8 GB card at 32k, and this case
+    // is about the order of what moves, not where that edge sits.
+    let out = recommend(&dense_14b(), &machine(8.25, 7.75, 32.0, 24.5), 0.0);
     assert_eq!(out["request"]["runOn"], "hybrid", "{out}");
     assert!(n(&out, &["request", "cpuFfnLayers"]) > 0.0, "{out}");
     assert_eq!(n(&out, &["request", "gpuLayers"]), 40.0, "every layer stays on the GPU: {out}");
@@ -170,6 +175,7 @@ fn no_gpu_means_cpu_only() {
     let hw = Hardware { devices: vec![], unified: false, ram_total: 32.0 * GB, ram_free: 24.0 * GB };
     let out = recommend(&dense_14b(), &hw, 0.0);
     assert_eq!(out["request"]["runOn"], "cpu", "{out}");
+    assert_eq!(out["request"]["sessions"], 1);
     assert!(out["why"][0]["sentence"].as_str().unwrap().contains("no graphics card"));
 }
 
@@ -185,6 +191,36 @@ fn a_mac_puts_everything_in_one_pool() {
     assert!(plan.unified);
     assert_eq!(plan.ram.weights, 0.0, "nothing counted twice");
     assert_eq!(plan.disk_tables, 21.0 * GB);
+}
+
+#[test]
+fn m1_max_uses_live_shared_memory_and_starts_at_one_session() {
+    let facts = ModelFacts {
+        weights: Some(25.9 * GB),
+        layers: Some(24.0),
+        head_dim: Some(128.0),
+        max_context: Some(1048576.0),
+        kv_layout: Some(KvLayout { full_per_token: 8192.0, sliding_per_token: 40960.0, sliding_window: 1024.0 }),
+        ..ModelFacts::default()
+    };
+    let hw = Hardware { unified: true, ..machine(64.0, 58.0, 64.0, 52.0) };
+    let out = recommend(&facts, &hw, 0.0);
+    assert_eq!(out["request"]["sessions"], 1);
+    assert_eq!(out["request"]["contextTokens"], 262144);
+    let single = Request::from_value(&out["request"], 24.0);
+    let four = Request { sessions: 4.0, ..single.clone() };
+    let roomy = place(&facts, &single, &hw, 0.0);
+    let parallel = place(&facts, &four, &hw, 0.0);
+    assert_eq!(roomy.vram_avail, 50.0 * GB);
+    assert_eq!(parallel.vram.weights, roomy.vram.weights);
+    assert_eq!(parallel.vram.kv, 4.0 * roomy.vram.kv);
+    assert_eq!(parallel.verdict, "fits", "a fit is not a performance recommendation");
+    let busy = Hardware { ram_free: 33.0 * GB, ..hw };
+    assert_eq!(place(&facts, &four, &busy, 0.0).verdict, "wont-load");
+    assert_eq!(place(&facts, &single, &busy, 0.0).verdict, "fits");
+    assert_eq!(place(&facts, &four, &busy, 5.0 * GB).verdict, "fits", "credit the loaded model on reload");
+    let crowded = Hardware { ram_free: 29.0 * GB, ..busy };
+    assert!(n(&recommend(&facts, &crowded, 0.0), &["request", "contextTokens"]) < 262144.0);
 }
 
 #[test]
@@ -205,7 +241,7 @@ fn unknown_geometry_is_unknown_not_a_guess() {
 
 fn args(params: Value, help: &[&str]) -> Vec<String> {
     let model = json!({ "path": "/m.gguf", "id": "m", "layers": 48 });
-    build_args(&model, "9000", &params, &Companions::default(), &|f| help.contains(&f), false)
+    build_args(&model, "9000", &params, &Companions::default(), &|f| help.contains(&f), false, None)
 }
 
 fn has(args: &[String], pair: &[&str]) -> bool {
@@ -233,6 +269,15 @@ fn an_older_build_gets_override_tensor_patterns() {
     );
     let ffn = args(json!({ "cpuFfnLayers": 2 }), &[]);
     assert!(has(&ffn, &["--override-tensor", r"blk\.(0|1)\.ffn_(up|down|gate|gate_up)\.=CPU"]), "{ffn:?}");
+}
+
+#[test]
+fn single_session_does_not_use_llama_servers_automatic_parallelism() {
+    for params in [json!({}), json!({ "parallelSlots": 1 })] {
+        let a = args(params, &["--kv-unified"]);
+        assert!(has(&a, &["--parallel", "1"]), "{a:?}");
+        assert!(!a.contains(&"--kv-unified".to_string()), "{a:?}");
+    }
 }
 
 #[test]
@@ -281,6 +326,7 @@ fn dump_fixture() {
             parallel_slots: None,
             max_context_tokens: None,
             options: PlanOptions::default(),
+            engine_kv: true,
         });
         let speed = rec(&facts, &hw, 0.0, Goal::Speed, None);
         let context = rec(&facts, &hw, 0.0, Goal::Context, None);

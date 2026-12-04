@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
-import { accountAllowed, authenticate, issueToken, type Plan, SYNC_PLANS } from "./auth.js";
+import { accountAllowed, authenticate, issueToken, type Plan, SYNC_PLANS, TOKEN_PURPOSES, type TokenPurpose } from "./auth.js";
 import type { Stripe } from "./billing.js";
+import type { ProviderLookup } from "./auth-providers.js";
 import type { Db } from "./db.js";
 import { featuresFor, type Features } from "./features.js";
 import type { MachineDriver } from "./fly.js";
@@ -12,6 +13,8 @@ export interface SignInConfig {
   supabaseUrl: string;
   supabaseAnonKey: string;
   verify: VerifyAccessToken;
+  /** The OAuth providers Supabase has on; absent means email code only. */
+  providers?: ProviderLookup;
 }
 
 interface UserRow {
@@ -199,7 +202,9 @@ export function registerAccount(
   // What the app needs to start a Supabase sign-in. Both values are public.
   app.get("/v1/auth/config", async (_req, reply) => {
     if (!signIn) return reply.code(503).send({ error: "sign-in-not-configured" });
-    return { supabaseUrl: signIn.supabaseUrl, supabaseAnonKey: signIn.supabaseAnonKey };
+    // `providers` lists the OAuth buttons the apps may show; an app that finds none shows the emailed code alone.
+    const providers = await (signIn.providers?.() ?? Promise.resolve([])).catch(() => []);
+    return { supabaseUrl: signIn.supabaseUrl, supabaseAnonKey: signIn.supabaseAnonKey, providers };
   });
 
   // Trade a Supabase access token for this device's Nekko Cloud token. The
@@ -209,6 +214,8 @@ export function registerAccount(
     const body = (req.body ?? {}) as Record<string, unknown>;
     const accessToken = typeof body.accessToken === "string" ? body.accessToken : "";
     if (!accessToken || accessToken.length > 8192) return reply.code(400).send({ error: "accessToken is required" });
+    const purpose = body.purpose ?? null;
+    if (purpose !== null && !TOKEN_PURPOSES.includes(purpose as TokenPurpose)) return reply.code(400).send({ error: "bad purpose" });
     let identity: SupabaseIdentity;
     try {
       identity = await signIn.verify(accessToken);
@@ -222,7 +229,7 @@ export function registerAccount(
     }
     try {
       const user = await userForIdentity(db, identity);
-      const token = await issueToken(db, user.id, clean(body.label, 60) || null);
+      const token = await issueToken(db, user.id, clean(body.label, 60) || null, purpose as TokenPurpose | null);
       return reply.code(201).send({ token, account: account(user) });
     } catch (e) {
       if (e instanceof AccountConflict) return reply.code(409).send({ error: "account-conflict", message: e.message });
@@ -243,7 +250,7 @@ export function registerAccount(
   // stay, so signing in again on the same device keeps its keys; revoking the
   // device (DELETE /v1/sync/devices/:id) is the stronger step.
   app.delete("/v1/auth/session", async (req, reply) => {
-    const caller = await authenticate(db, req);
+    const caller = await authenticate(db, req, "*");
     if (!caller) return reply.code(401).send({ error: "unauthenticated" });
     await db.query("update api_tokens set revoked_at = now() where id = $1", [caller.tokenId]);
     return reply.code(204).send();
@@ -259,6 +266,7 @@ export function registerAccount(
     let subject: string | null;
     try {
       subject = await deleteAccount(db, caller.userId, deletion);
+      app.presence.forgetUser(caller.userId);
     } catch (e) {
       if (e instanceof BillingTeardownFailed) {
         req.log.error({ err: e.message }, "account deletion stopped: the Stripe subscription could not be cancelled");

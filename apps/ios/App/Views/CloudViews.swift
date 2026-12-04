@@ -12,6 +12,7 @@ struct CloudView: View {
     @State private var error: String?
     @State private var busy = false
     @State private var approving: CloudSync.Device?
+    @State private var confirmingSignOut = false
     @State private var approveCode = ""
     @State private var recoveryText = ""
 
@@ -34,9 +35,10 @@ struct CloudView: View {
                     }
                     Section {
                         if let a = cloud.account {
-                            LabeledContent(a.email, value: a.plan == "team" ? "Team" : a.plan == "pro" ? "Pro" : "Free")
+                            LabeledContent(a.email, value: a.plan == "team" ? "Enterprise" : a.plan == "pro" ? "Pro" : "Free")
                         }
-                        Button("Sign out", role: .destructive) { Task { await cloud.signOut() } }
+                        Button("Sign out", role: .destructive) { confirmingSignOut = true }
+                            .accessibilityIdentifier("cloud.signOut")
                     } header: { SectionHeader("Account") } footer: {
                         Text("Signing out keeps the synced chats on this iPhone until you forget everything in Settings.").foregroundStyle(palette.inkSoft)
                     }
@@ -48,6 +50,12 @@ struct CloudView: View {
         .navigationTitle("Nekko Cloud")
         .navigationBarTitleDisplayMode(.inline)
         .task { if cloud.signedIn { await run { try await cloud.sync() } } }
+        .confirmationDialog("Sign out of Nekko Cloud?", isPresented: $confirmingSignOut, titleVisibility: .visible) {
+            Button("Sign out", role: .destructive) { Task { await cloud.signOut() } }
+                .accessibilityIdentifier("cloud.signOut.confirm")
+        } message: {
+            Text("Synced chats stay on this iPhone until you forget everything in Settings.")
+        }
         // Approving types the join code the computer shows: it checks the computer's key here, and this iPhone there.
         .alert(approving.map { "Approve \($0.label)?" } ?? "", isPresented: Binding(get: { approving != nil }, set: { if !$0 { approving = nil } }),
                presenting: approving) { d in
@@ -93,10 +101,10 @@ struct CloudView: View {
 
     private var subline: String {
         switch cloud.phase {
-        case .needsPlan: return "Sync is part of Nekko Cloud Pro and Team."
-        case .notSetUp: return "Open Settings → Sync on your computer and turn it on first."
+        case .needsPlan: return "Sync is part of Nekko Cloud Pro and Enterprise."
+        case .notSetUp: return "Open Settings → Nekko Cloud on your computer and turn on sync first."
         case .needsJoin: return "Use your recovery key, or approve this iPhone on a computer."
-        case .awaitingApproval: return "Type this iPhone's code in Settings → Sync on a computer."
+        case .awaitingApproval: return "Type this iPhone's code in Settings → Nekko Cloud on a computer."
         case .idle, .syncing, .error:
             let n = cloud.chats.count
             let when = cloud.lastSyncAt.map { " · synced \($0.formatted(.relative(presentation: .named)))" } ?? ""
@@ -131,7 +139,7 @@ struct CloudView: View {
                     .accessibilityIdentifier("cloud.joinCode")
                 Button("Check now") { Task { await run { try await cloud.sync() } } }.disabled(busy)
             } header: { SectionHeader("This iPhone's code") } footer: {
-                Text("On your computer: Settings → Sync → Devices → Approve, then type this code. It proves to each device that the other is yours; don't share it with anyone else.").foregroundStyle(palette.inkSoft)
+                Text("On your computer: Settings → Nekko Cloud → Devices → Approve, then type this code. It proves to each device that the other is yours; don't share it with anyone else.").foregroundStyle(palette.inkSoft)
             }
         case .idle, .syncing, .error:
             Section {
@@ -142,6 +150,9 @@ struct CloudView: View {
                     NavigationLink(value: Route.syncedChat(c.id)) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(c.title).foregroundStyle(palette.ink).lineLimit(1)
+                            if let name = cloud.groupName(for: c) {
+                                Text(name).font(.caption).foregroundStyle(palette.inkSoft).lineLimit(1)
+                            }
                             Text(Date(timeIntervalSince1970: c.updatedAt / 1000).formatted(.relative(presentation: .named)))
                                 .font(.caption).foregroundStyle(palette.inkFaint)
                         }
@@ -164,7 +175,7 @@ struct CloudView: View {
                     }
                 }
             } header: { SectionHeader("Devices") } footer: {
-                Text("Remove a device on a computer: Settings → Sync.").foregroundStyle(palette.inkSoft)
+                Text("Remove a device on a computer: Settings → Nekko Cloud.").foregroundStyle(palette.inkSoft)
             }
             CloudMachinesSection()
         default:
@@ -199,7 +210,7 @@ struct CloudSignInView: View {
                     .padding(14).background(palette.accent.opacity(0.13), in: RoundedRectangle(cornerRadius: 18))
                 VStack(spacing: 6) {
                     Text(sent ? "Check your email" : "Sign in to Nekko Cloud").font(.title2.weight(.semibold)).foregroundStyle(palette.ink)
-                    Text(sent ? "We sent a 6-digit code to \(email)." : "Keep your chats on every device, end-to-end encrypted. Nekko Labs can't read them.")
+                    Text(sent ? "We sent a 6-digit code to \(email)." : "Keep your chats on every device.")
                         .font(.subheadline).foregroundStyle(palette.inkSoft).multilineTextAlignment(.center)
                 }
                 if sent {

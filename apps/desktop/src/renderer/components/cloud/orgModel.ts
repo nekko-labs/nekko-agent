@@ -2,6 +2,29 @@ import { cloudError, type CloudStatus, type FleetComputerView, type FleetList, t
 
 /** How often the Computers list is refreshed while the Organization section is on screen. */
 export const FLEET_POLL_MS = 15_000;
+/**
+ * The slower refresh while this computer is on the Relay account channel (presence and a `fleet`
+ * nudge refresh the list sooner). Used only with `FLEET_FAST_PATH`.
+ */
+export const FLEET_POLL_CONNECTED_MS = 60_000;
+/**
+ * OFF until the Nekko Cloud API's fleet lease outlasts the engine's slow 10 minute heartbeat
+ * (`crates/nekko-cloud/src/orgs.rs`, `SLOW_HEARTBEAT_ENABLED`). Turn both on together, with that API
+ * change deployed: a slower poll beside the 30 s beat would only make the Computers list staler.
+ */
+export const FLEET_FAST_PATH = false;
+
+/** How often to read the Computers list: a minute while the account channel is up and the fast path is on, else 15 s. */
+export function fleetPollMs(relayConnected: boolean, fastPath: boolean = FLEET_FAST_PATH): number {
+  return fastPath && relayConnected ? FLEET_POLL_CONNECTED_MS : FLEET_POLL_MS;
+}
+
+/** Who is online on the account channel, as one string, so a change in it can refresh the list. */
+export function relayPresenceKey(status: CloudStatus | null): string {
+  const relay = status?.relay;
+  if (!relay?.connected) return '';
+  return relay.online.map((d) => d.dev).sort().join(',') || '-';
+}
 /** Local models shown on a computer before the rest fold behind "+N more". */
 export const MODELS_SHOWN = 3;
 
@@ -34,7 +57,7 @@ export function orgErrorText(e: unknown): string {
   const raw = cloudError(e);
   if (UNKNOWN_CHANNEL.test(raw)) return 'Organizations are not available in this version of Nekko Agent yet. Update the app and try again.';
   if (/orgs-not-available/.test(raw)) return 'Organizations are not available for your account yet.';
-  if (/plan-required/.test(raw)) return 'Creating an organization needs Nekko Cloud Pro or Team.';
+  if (/plan-required/.test(raw)) return 'Creating an organization needs Nekko Cloud Pro or Enterprise.';
   if (/last-owner/.test(raw)) return 'An organization needs at least one owner.';
   if (/needs-synced-device/.test(raw)) return 'Unlock your account on this computer to see this organization\'s computers.';
   return raw || 'Something went wrong. Try again.';
@@ -157,6 +180,17 @@ export function reachNote(c: Pick<FleetComputerView, 'you' | 'online' | 'reach' 
     case 'locked': return 'This computer needs your account\'s newest key first. Open Sync.';
     default: return null;
   }
+}
+
+/** One line per CI runner on an online computer, or none (decision 0064). */
+export function runnerLines(c: Pick<FleetComputerView, 'online' | 'runners'>): string[] {
+  if (!c.online) return [];
+  return (c.runners ?? []).map((r) => {
+    const what = r.busy > 0
+      ? `running ${r.busy === 1 ? 'a job' : `${r.busy} jobs`} (${r.busy} of ${Math.max(r.slots, r.busy)} VMs)`
+      : { off: 'off', waiting: 'waiting', ready: `ready (${r.slots} ${r.slots === 1 ? 'VM' : 'VMs'})`, running: 'starting a job', draining: 'finishing a job', cleaning: 'cleaning up', error: 'needs attention' }[r.state] ?? r.state;
+    return `CI runner ${r.label}: ${what}`;
+  });
 }
 
 /** The slice of `window.nekko` that opens a chat on a listed computer. */

@@ -701,7 +701,7 @@ struct PrChecksView: View {
         switch s {
         case .pass: palette.success
         case .fail: palette.danger
-        case .pending: palette.running
+        case .pending: palette.info
         default: palette.inkFaint
         }
     }
