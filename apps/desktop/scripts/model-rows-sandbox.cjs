@@ -7,6 +7,7 @@ const out = process.env.NEKKO_INTEGRATION_OUT;
 const baseline = process.env.NEKKO_TEST_LABEL === 'model-rows-before';
 app.setPath('userData', fs.mkdtempSync(path.join(out, 'profile-')));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+const js = (v) => JSON.stringify(v).replace(/[<>\/\u2028\u2029]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
 app.whenReady().then(async () => {
   const report = { captures: [], checks: [], errors: [] };
   session.defaultSession.webRequest.onBeforeRequest((req, done) => done({ cancel: !/^(file:|data:|blob:)/.test(req.url) }));
@@ -21,8 +22,8 @@ app.whenReady().then(async () => {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   const run = source => win.webContents.executeJavaScript(source);
   const wait = async (source) => { for (let i = 0; i < 80; i++) { if (await run(source)) return; await sleep(100); } throw Error(`Timed out: ${source}`); };
-  const click = (label) => run(`[...document.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')===${JSON.stringify(label)} || b.textContent.trim()===${JSON.stringify(label)}).click()`);
-  const jump = section => run(`(() => { const workspace = document.querySelector('.models-workspace'); const target = document.querySelector(${JSON.stringify(section.startsWith('[') ? section : `[data-models-section=${section}]`)}); workspace.scrollTo({ top: workspace.scrollTop + target.getBoundingClientRect().top - workspace.getBoundingClientRect().top, behavior: 'instant' }); })()`);
+  const click = (label) => run(`[...document.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')===${js(label)} || b.textContent.trim()===${js(label)}).click()`);
+  const jump = section => run(`(() => { const workspace = document.querySelector('.models-workspace'); const target = document.querySelector(${js(section.startsWith('[') ? section : `[data-models-section=${section}]`)}); workspace.scrollTo({ top: workspace.scrollTop + target.getBoundingClientRect().top - workspace.getBoundingClientRect().top, behavior: 'instant' }); })()`);
   const familyOrder = `Array.from(document.querySelectorAll('[data-model-family]'), el => el.dataset.modelFamily).join(',')`;
   const variantOrder = `Array.from(document.querySelectorAll('[data-library-row]'), el => el.dataset.libraryRow).join(',')`;
   const sort = value => run(`(() => { const el = document.querySelector('[data-model-sort]'); el.value = '${value}'; el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
