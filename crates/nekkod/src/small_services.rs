@@ -248,6 +248,8 @@ pub async fn pick_folder(ctx: &Ctx) -> Result<Option<String>, String> {
 /// Automations). Add a name here when something new is written to the data
 /// folder.
 pub const WIPE_OWNED: &[&str] = &[
+    // The chat list's saved index, beside the chats wiped above.
+    nekko_store::CHAT_LIST_INDEX,
     // Sign-ins, keys and remote access.
     "tokens.json",
     // A dev build's stand-ins for the OS keystore (keys.rs).

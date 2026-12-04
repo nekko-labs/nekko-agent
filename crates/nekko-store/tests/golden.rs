@@ -33,13 +33,24 @@ fn every_fixture_summarizes_exactly_as_the_ts_host_does() {
 
 #[test]
 fn the_store_lists_the_golden_set_as_the_ts_lister_would() {
-    // SessionStore reads `<data>/sessions`; the fixtures dir is laid out that way.
-    let store = SessionStore::new(golden());
+    // SessionStore reads `<data>/sessions` and saves its chat-list index there:
+    // a copy of the fixtures, so the listing writes nothing into the repo.
+    let data = std::env::temp_dir().join(format!("nekko-store-golden-{}", std::process::id()));
+    std::fs::create_dir_all(data.join("sessions")).unwrap();
+    let mut fixtures = 0;
+    for e in std::fs::read_dir(golden().join("sessions")).unwrap().flatten() {
+        std::fs::copy(e.path(), data.join("sessions").join(e.file_name())).unwrap();
+        fixtures += 1;
+    }
+    let store = SessionStore::new(&data);
     let summaries = store.summaries();
     // The one fixture summarizeSession throws on is skipped, as the TS lister skips it.
     assert!(summaries.iter().all(|s| s["id"] != "s_nomsgs"));
-    assert_eq!(summaries.len(), std::fs::read_dir(golden().join("sessions")).unwrap().count() - 1);
+    assert_eq!(summaries.len(), fixtures - 1);
     assert!(summaries.iter().all(|s| s.get("messages").is_none()));
+    // A second launch lists the same, from the index the first one saved.
+    assert_eq!(SessionStore::new(&data).summaries(), summaries);
+    std::fs::remove_dir_all(data).ok();
 }
 
 /// A chat file as the TS host laid it out (two-space JSON): the store now

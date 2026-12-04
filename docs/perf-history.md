@@ -40,6 +40,22 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #4132 Launch reads only changed chats, from a saved chat-list index (2026-12-04)
+Area: engine daemon
+Result: improvement (launches after the first); no effect on a launch with no saved index
+Conditions: Windows 11 Pro desktop; a copy of a real data folder's `sessions/` (1,718 chats, 1.13 GB of chat JSON, the largest 19.5 MB, plus 437 MB of pictures) with an empty `settings.json`; `dev-daemon` builds (release optimizations, no LTO); before is the `main` build the desktop app was running that day, after is this branch. A launch is spawn to `NEKKOD_READY`, then the calls a window makes at once (`.scratch/boot-perf/measure.mjs`); the three chats left mid-reply were restored from the source before every run. Cold is a fresh copy of the folder, never read before (the file cache and Defender see new files); warm is the same folder launched again. One run per cold row, three per warm row.
+
+| Launch | Before: ready / chat list | After, no saved index yet | After, index saved |
+|---|---|---|---|
+| Cold (fresh copy) | 15,110 ms / 18,282 ms | 15,385 ms / 19,452 ms | 409 ms / 585 ms |
+| Warm, run 1 | 758 ms / 4,803 ms | 772 ms / 4,110 ms | 292 ms / 479 ms |
+| Warm, run 2 | 749 ms / 4,497 ms | | 282 ms / 459 ms |
+| Warm, run 3 | 708 ms / 4,492 ms | | 275 ms / 446 ms |
+
+"Chat list" is when the first `sessions:summaries` answered (13.5 MB). `settings:get` answered within 40 ms of ready in every run, so ready is what the window's settings wait on. An earlier version of this branch built the index before ready even when none was saved: warm ready went from about 0.7 s to 3,546 ms on such a launch (the chat list still came sooner, 3,704 ms), so a launch with no index now searches the files' bytes as before and leaves building the index to the first listing.
+
+Why: before it reported ready, nekkod read every chat file to find the chats left mid-reply, and the first chat listing of every launch parsed every chat file again to summarize it; both now come from the chat list's index, saved in the data folder between launches (`chat-list.index`, keyed per file by mtime and size and by a fingerprint of the summary code), so a launch reads only the chat files changed since. Source: #4132.
+
 ### #4004 Wall motion: panels and windows stop jittering (2026-12-03)
 Area: renderer
 Result: improvement

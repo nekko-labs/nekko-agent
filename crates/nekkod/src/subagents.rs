@@ -297,11 +297,15 @@ pub fn fill_short_chats(store: &SessionStore) -> usize {
     const RECENT_MS: u64 = 30 * 24 * 60 * 60 * 1000;
     let now = nekko_js::now_ms();
     let mut filled = 0;
-    for mut child in store.list_containing("\"claudeCodeSubagent\"") {
-        let updated = child.get("updatedAt").and_then(Value::as_u64).unwrap_or(0);
-        if child.get("transcriptFilledAt").is_some() || now.saturating_sub(updated) > RECENT_MS {
+    // From the chat list's index: only the sub-agent chats this would fill are read (#4132).
+    for listed in store.with_field("claudeCodeSubagent") {
+        let updated = listed.get("updatedAt").and_then(Value::as_u64).unwrap_or(0);
+        if listed.get("transcriptFilledAt").is_some() || now.saturating_sub(updated) > RECENT_MS {
             continue;
         }
+        let Some(mut child) = listed.get("id").and_then(Value::as_str).and_then(|id| store.get_refs(id)) else {
+            continue;
+        };
         let Some(messages) = saved_transcript(store, &child) else { continue };
         if let Some(obj) = child.as_object_mut() {
             obj.insert("messages".into(), Value::Array(messages));
