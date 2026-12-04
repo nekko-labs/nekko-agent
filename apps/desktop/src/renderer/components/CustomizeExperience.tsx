@@ -2,10 +2,9 @@ import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { useStore } from '../store.js';
 import { saveSettings, openSettingsGroup } from '../settingsIndex.js';
 import { Modal } from './primitives/Modal.js';
-import { AgentOutputDetail } from './AgentOutputDetail.js';
 import { WorkingStepsChoice } from './WorkingStepsSetting.js';
 import { ThemePresetPicker } from './ThemePresetPicker.js';
-import { SimpleModeSettings } from './SimpleModeSettings.js';
+import { WhatShowsSettings } from './WhatShowsSettings.js';
 import { CloseIcon } from '../icons.js';
 import { readTone, withTone, TONES } from '../experienceTone.js';
 import './customizeExperience.css';
@@ -59,10 +58,7 @@ export function ExperienceControls({ onSettings }: { onSettings: (group: string)
     <h2 className="text-2xl font-medium">Make Nekko work your way</h2>
     <p className="mt-2 text-sm text-ink-soft">Choose what you see and how your agents work. The same capabilities, with the details you want.</p>
     <section className="customize-section">
-      <h3>Agent output detail</h3>
-      <p>Choose how much working detail your agents show. Same answer, three ways, just like in the introduction. This changes the view, not permissions or answer length.</p>
-      <AgentOutputDetail />
-      <h3 className="mt-(--q-section)">Working steps</h3>
+      <h3>Working steps</h3>
       <p>Smart shows the steps when the agent works on a project and folds them in conversations.</p>
       <WorkingStepsChoice />
     </section>
@@ -90,9 +86,7 @@ export function ExperienceControls({ onSettings }: { onSettings: (group: string)
       <button className="btn btn-ghost mt-3" onClick={() => onSettings('general')}>Standing instructions →</button>
     </section>
     <section className="customize-section">
-      <h3>Monitors and visible controls</h3>
-      <p>The Monitors panel’s Configure menu chooses which monitors appear in both modes. Simple and Detailed remember whether the panel is open separately.</p>
-      <SimpleModeSettings />
+      <WhatShowsSettings />
     </section>
   </div>;
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { parseSimpleChoices, simpleShown } from '@nekko-agent/shared';
-import { MINIMAL_HIDES, PROFILES, currentLevel, levelForProfile, monitorsDefault, validEmail } from './aboutYou.js';
+import { simpleShown } from '@nekko-agent/shared';
+import { MINIMAL_HIDES, PROFILES, currentLevel, levelChoices, levelForProfile, monitorsDefault, validEmail } from './aboutYou.js';
 import { ONBOARDING_STEPS, SKIPPABLE_STEP_IDS, WIDE_STEP_IDS } from './onboardingMachine.js';
 
 describe('setup about-you answers', () => {
@@ -12,12 +12,12 @@ describe('setup about-you answers', () => {
     expect(PROFILES.filter((p) => monitorsDefault(p.level)).map((p) => p.id)).toEqual(['developer']);
   });
 
-  it('Minimal hides real Simple mode controls, and reads back as Minimal', () => {
-    const choices = parseSimpleChoices(Object.fromEntries(MINIMAL_HIDES.map((id) => [id, 'hide'])));
-    for (const id of MINIMAL_HIDES) expect(simpleShown(id, false, choices, { changes: true })).toBe(false);
-    expect(currentLevel(false, choices as Record<string, string>)).toBe('minimal');
-    expect(currentLevel(false, {})).toBe('regular');
-    expect(currentLevel(true, {})).toBe('detailed');
+  it('turns each level into What shows choices that read back as that level', () => {
+    const minimal = levelChoices('minimal');
+    for (const id of MINIMAL_HIDES) expect(simpleShown(id, minimal, { changes: true })).toBe(false);
+    expect(levelChoices('regular')).toEqual({});
+    expect(simpleShown('stats', levelChoices('detailed'))).toBe(true);
+    for (const level of ['minimal', 'regular', 'detailed'] as const) expect(currentLevel(levelChoices(level))).toBe(level);
   });
 
   it('accepts what Nekko Cloud accepts', () => {

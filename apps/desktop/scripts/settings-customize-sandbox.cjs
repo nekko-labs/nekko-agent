@@ -30,7 +30,7 @@ app.whenReady().then(async () => {
       // Same Appearance card before/after; only its parent section changes.
       await run('[...document.querySelectorAll("section")].find(e => e.querySelector("h2")?.textContent === "Appearance").scrollIntoView({block:"start"})');
       await shot(`appearance-${width}`);
-      await run('document.getElementById("settings-simple").scrollIntoView({block:"start"})');
+      await run('(document.getElementById("what-shows") || document.getElementById("settings-simple")).scrollIntoView({block:"start"})');
       await shot(`simple-${width}`);
       report.checks[`overflow-${width}`] = await run('document.documentElement.scrollWidth <= innerWidth');
     }
@@ -47,7 +47,7 @@ app.whenReady().then(async () => {
       }
       await sleep(200);
       report.checks.saved = await run('settingsFixture.patches.some(p => p.showTips === true) && settingsFixture.patches.some(p => p.sidebarViews?.skills === true)');
-      report.checks.membership = await run(`['settings-style', 'settings-animations', 'settings-simple', 'customization'].every(id => document.getElementById(id)?.closest('[data-settings-group]')?.dataset.settingsGroup === 'customize')`);
+      report.checks.membership = await run(`['settings-style', 'settings-animations', 'what-shows', 'customization'].every(id => document.getElementById(id)?.closest('[data-settings-group]')?.dataset.settingsGroup === 'customize')`);
       report.checks.separate = await run('!!document.querySelector("[data-settings-group=system]") && !!document.querySelector("[data-settings-group=computers]")');
       // Chromium suspends rAF in a never-shown window. Drain only this navigation
       // helper's two mount frames explicitly; this checks destinations, not frame timing.

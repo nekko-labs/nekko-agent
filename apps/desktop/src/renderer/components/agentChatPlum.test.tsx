@@ -6,10 +6,10 @@ import { cssRule, hasSelector, stylesheet } from '../tests/css.js';
 
 vi.mock('../store.js', (original) => liveStore(original as never));
 vi.mock('../liveRuns.js', async (original) => ({ ...(await original<object>()), useLiveRun: () => undefined }));
-// Suggestions are Detailed-only (#1687), so render the composer in Detailed.
+// Suggestions are off by default, so render the composer with every piece on.
 vi.mock('../simpleMode.js', async (original) => {
-  const { simpleShown } = await import('@nekko-agent/shared');
-  return { ...(await original<object>()), useExpertMode: () => [true, () => {}], useShown: (id: string) => simpleShown(id, true, {}) };
+  const { everyPieceOn, simpleShown } = await import('@nekko-agent/shared');
+  return { ...(await original<object>()), useShown: (id: string) => simpleShown(id, everyPieceOn()) };
 });
 const css = stylesheet('styles.css');
 const palette = ":is([data-preset^='x-plum'], [data-preset^='x-indigo'])";

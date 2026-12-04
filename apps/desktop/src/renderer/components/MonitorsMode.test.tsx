@@ -10,7 +10,7 @@ import { DEFAULT_WALL_STATE, MONITORS, sanitizeMonitorsDock, type CommandWallSta
  * per-mode filter on the monitors would fail these tests.
  */
 const mode = vi.hoisted(() => ({ expert: false }));
-vi.mock('../simpleMode.js', async (original) => ({ ...(await original<object>()), useExpertMode: () => [mode.expert, vi.fn()] }));
+vi.mock('../simpleMode.js', async (original) => ({ ...(await original<object>()), useWasDetailed: () => mode.expert }));
 vi.mock('../store.js', () => ({ useStore: (select: (s: unknown) => unknown) => select({ settings: {} }) }));
 vi.mock('../useLimits.js', () => ({ useProviderLimitsPortfolio: () => ({ byToken: {}, answered: new Set(), nextRefreshAt: null }) }));
 vi.mock('../accountEmails.js', async (orig) => ({ ...(await orig<typeof import('../accountEmails.js')>()), useAccountEmails: () => ({}) }));
@@ -28,7 +28,7 @@ function render(dock: Partial<CommandWallState['dock']>, setState = vi.fn()) {
 const shown = (html: string) => [...html.matchAll(/data-monitor="([a-zA-Z]+)"/g)].map((m) => m[1]);
 const checked = (keys: MonitorKey[]) => Object.fromEntries(ALL.map((k) => [k, keys.includes(k)])) as Record<MonitorKey, boolean>;
 
-describe('Monitors in Simple and Detailed', () => {
+describe('Monitors, carried over from Simple and Detailed', () => {
   const picks: MonitorKey[][] = [ALL, ['hardware', 'budget'], ['utilization', 'running'], ['running']];
   for (const expert of [false, true]) {
     it.each(picks)(`shows exactly the checked monitors in ${expert ? 'Detailed' : 'Simple'} (%s ...)`, (...keys) => {
@@ -59,7 +59,7 @@ describe('Monitors in Simple and Detailed', () => {
     expect(sanitizeMonitorsDock({ ...dock, simpleShow: true }).simpleShow).toBe(true);
   });
 
-  it('writes the panel toggle to the current mode only, never the checked monitors', () => {
+  it('writes the panel toggle to both saved states, never the checked monitors', () => {
     for (const expert of [false, true]) {
       mode.expert = expert;
       const setState = vi.fn();
@@ -67,8 +67,8 @@ describe('Monitors in Simple and Detailed', () => {
       findToggle(state, setState)();
       const next = setState.mock.calls[0][0](state) as CommandWallState;
       expect(next.dock.monitors).toEqual(state.dock.monitors);
-      expect(next.dock.show).toBe(expert ? false : true);
-      expect(next.dock.simpleShow).toBe(expert ? true : false);
+      expect(next.dock.show).toBe(false);
+      expect(next.dock.simpleShow).toBe(false);
     }
   });
 });

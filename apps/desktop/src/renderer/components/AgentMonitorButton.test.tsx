@@ -6,7 +6,7 @@ const live = vi.hoisted(() => ({ running: new Set<string>() }));
 vi.mock('../liveRuns.js', async (original) => ({ ...(await original<object>()), useLiveRunsVersion: () => 0, getLiveRun: (id: string) => (live.running.has(id) ? {} : undefined) }));
 vi.mock('../simpleMode.js', async (original) => {
   const { simpleShown } = await import('@nekko-agent/shared');
-  return { ...(await original<object>()), useShown: (id: string, context?: object) => simpleShown(id, false, {}, context) };
+  return { ...(await original<object>()), useShown: (id: string, context?: object) => simpleShown(id, {}, context) };
 });
 import { AgentMonitorButton } from './PlanRail.js';
 
