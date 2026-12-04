@@ -142,6 +142,8 @@
     <string name="chat_paste_as_plain_text">Als reinen Text einfügen</string>
     <string name="chat_pasted_as_text">Als Text eingefügt</string>
     <string name="chat_use_formatting">Formatierung verwenden</string>
+    <string name="chat_undo">Rückgängig</string>
+    <string name="chat_redo">Wiederholen</string>
     <string name="chat_add_row">Zeile hinzufügen</string>
     <string name="chat_add_column">Spalte hinzufügen</string>
     <string name="chat_format_bold">Fett</string>

@@ -142,6 +142,8 @@
     <string name="chat_paste_as_plain_text">プレーンテキストとして貼り付け</string>
     <string name="chat_pasted_as_text">テキストとして貼り付けました</string>
     <string name="chat_use_formatting">書式を使う</string>
+    <string name="chat_undo">元に戻す</string>
+    <string name="chat_redo">やり直す</string>
     <string name="chat_add_row">行を追加</string>
     <string name="chat_add_column">列を追加</string>
     <string name="chat_format_bold">太字</string>
