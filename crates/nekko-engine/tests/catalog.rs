@@ -164,6 +164,47 @@ async fn the_bonsai_repo_marks_q2_0_stock_and_the_ternary_builds_not() {
     assert_eq!(mlx["quants"][0]["stock"], false);
 }
 
+#[test]
+fn a_search_alternates_popular_and_trending_with_each_repo_once() {
+    use nekko_engine::catalog::interleave_search;
+    let rows = |ids: &[&str]| ids.iter().map(|id| json!({ "id": id })).collect::<Vec<_>>();
+    let ids = |v: Vec<Value>| v.into_iter().map(|r| r["id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!(ids(interleave_search(rows(&["a", "b", "c"]), rows(&["new", "a", "d"]))), ["a", "new", "b", "c", "d"]);
+    assert_eq!(ids(interleave_search(rows(&["a"]), vec![])), ["a"]);
+    assert_eq!(ids(interleave_search(vec![], rows(&["new"]))), ["new"]);
+}
+
+/// A release from this week has almost no downloads yet: the trending list is
+/// what brings it into the results (Qwen4 on 2026-12-04, searched as "qwen 4").
+#[tokio::test]
+async fn a_new_release_found_only_by_trending_is_in_the_results() {
+    let search = |sort: &str| {
+        format!(
+            "{HF_API}/models?filter=gguf&search=qwen%204&sort={sort}&direction=-1&limit=2&full=true",
+            HF_API = nekko_engine::catalog::HF_API
+        )
+    };
+    let tree = |file: &str| json!({ "status": 200, "body": json!([{ "type": "file", "path": file, "size": 1000 }]).to_string() });
+    let mut hf = Map::new();
+    hf.insert(search("downloads"), json!({ "status": 200, "body": json!([{ "id": "unsloth/Qwen3.5-4B-GGUF", "downloads": 1_700_000 }, { "id": "Qwen/Qwen3-4B-GGUF", "downloads": 900_000 }]).to_string() }));
+    hf.insert(
+        search("trendingScore"),
+        json!({ "status": 200, "body": json!([{ "id": "unsloth/Qwen4-35B-A3B-GGUF", "downloads": 0 }]).to_string() }),
+    );
+    for (repo, file) in [
+        ("unsloth/Qwen3.5-4B-GGUF", "Qwen3.5-4B-Q4_K_M.gguf"),
+        ("Qwen/Qwen3-4B-GGUF", "Qwen3-4B-Q4_K_M.gguf"),
+        ("unsloth/Qwen4-35B-A3B-GGUF", "Qwen4-35B-A3B-Q4_K_M.gguf"),
+    ] {
+        hf.insert(format!("{}/models/{repo}/tree/main?recursive=true", nekko_engine::catalog::HF_API), tree(file));
+    }
+    let script = Arc::new(Script { hf, requests: Mutex::default() });
+    let catalog = Catalog::new(script, Box::new(|| None), Box::new(|| false));
+    let found: Vec<String> =
+        catalog.search("qwen 4", 2, false).await.iter().map(|m| m["id"].as_str().unwrap().to_string()).collect();
+    assert_eq!(found, ["unsloth/Qwen3.5-4B-GGUF", "unsloth/Qwen4-35B-A3B-GGUF"]);
+}
+
 #[tokio::test]
 async fn a_model_is_cached() {
     let g = golden();

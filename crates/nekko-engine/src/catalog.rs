@@ -800,11 +800,25 @@ impl Catalog {
             "safetensors" => "filter=safetensors&pipeline_tag=text-generation",
             _ => "filter=gguf",
         };
-        let url = format!(
-            "{HF_API}/models?{filter}&search={}&sort=downloads&direction=-1&limit={limit}&full=true",
-            encode_uri_component(q)
-        );
-        let Some(Value::Array(mut rows)) = self.get_json(url).await else { return Vec::new() };
+        let url = |sort: &str| {
+            format!(
+                "{HF_API}/models?{filter}&search={}&sort={sort}&direction=-1&limit={limit}&full=true",
+                encode_uri_component(q)
+            )
+        };
+        // Hugging Face's download count trails a release by days, so a model
+        // published this week sorts below hundreds of older matches by
+        // downloads alone. The trending list carries it from day one.
+        let (popular, trending) = tokio::join!(self.get_json(url("downloads")), self.get_json(url("trendingScore")));
+        let as_rows = |v: Option<Value>| match v {
+            Some(Value::Array(rows)) => Some(rows),
+            _ => None,
+        };
+        let (popular, trending) = (as_rows(popular), as_rows(trending));
+        if popular.is_none() && trending.is_none() {
+            return Vec::new();
+        }
+        let mut rows = interleave_search(popular.unwrap_or_default(), trending.unwrap_or_default());
         // The known MLX head is usable by mlx-vlm but is not tagged `mlx` upstream.
         let head = "incoai/Qwen3.8-27B-DFlash2";
         if mlx_format
@@ -951,6 +965,28 @@ impl Catalog {
             self.search(&nekko_js::display(query), 20, false).await
         } else {
             self.curated().await
+        }
+    }
+}
+
+/// The most downloaded and the trending answers to one search, alternating
+/// (most downloaded first) with each repo once, so a new release and the
+/// established ones both reach the first page.
+pub fn interleave_search(popular: Vec<Value>, trending: Vec<Value>) -> Vec<Value> {
+    let id_of = |row: &Value| nekko_js::coalesce(row.get("id"), row.get("modelId")).map(nekko_js::display);
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::with_capacity(popular.len() + trending.len());
+    let (mut a, mut b) = (popular.into_iter(), trending.into_iter());
+    loop {
+        let (x, y) = (a.next(), b.next());
+        if x.is_none() && y.is_none() {
+            return out;
+        }
+        for row in [x, y].into_iter().flatten() {
+            // A row with no id is kept as it was; the search drops it later.
+            if id_of(&row).is_none_or(|id| seen.insert(id)) {
+                out.push(row);
+            }
         }
     }
 }
