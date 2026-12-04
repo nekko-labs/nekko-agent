@@ -21,7 +21,7 @@ nekkoagent.com/docs/nekko-agent-vs-lm-studio, targeting searches such as
 
 ## Status
 
-`[draft; pending Philip's review of competitor claims and sources before publish]`
+Approved for publication.
 
 Pages added to `docs/hub/nav.json` under a new "Compare" section. Sources:
 - Ollama: https://ollama.com and https://github.com/ollama/ollama
