@@ -405,7 +405,10 @@ mod tests {
         assert_eq!(unsupported_reason("basalt", &m), Some("Requires NVIDIA driver 580 or newer"));
         let rows = list(&m, &json!({}), None);
         let basalt = by_id(&rows, "basalt");
-        assert_eq!((basalt["state"].clone(), basalt["reason"].clone()), (json!("unsupported"), json!("Requires NVIDIA driver 580 or newer")));
+        assert_eq!(
+            (basalt["state"].clone(), basalt["reason"].clone()),
+            (json!("unsupported"), json!("Requires NVIDIA driver 580 or newer"))
+        );
         assert!(basalt.get("runtime").is_none(), "no Install on a machine that cannot run it");
         // Choosing it does not help: an unusable engine is never in use.
         let installed = json!({ "basalt": { "binPath": "/e/basalt" }, "llama": { "binPath": "/e/llama" } });
@@ -415,7 +418,10 @@ mod tests {
         assert_eq!(unsupported_reason("basalt", &Machine { basalt_hw_ok: None, ..m.clone() }), None);
         // An RTX 40 series card is a Basalt "50 series only" case whatever the driver.
         assert_eq!(
-            unsupported_reason("basalt", &Machine { basalt_hw_ok: Some(true), ..machine("linux", "x64", &["NVIDIA GeForce RTX 4090"]) }),
+            unsupported_reason(
+                "basalt",
+                &Machine { basalt_hw_ok: Some(true), ..machine("linux", "x64", &["NVIDIA GeForce RTX 4090"]) }
+            ),
             Some("NVIDIA RTX 50 series only")
         );
     }

@@ -19,7 +19,14 @@ fn golden() -> Value {
 
 fn norm(root: &str, v: &Value) -> Value {
     match v {
-        Value::String(s) => Value::String(s.replace(root, "<root>").replace('\\', "/")),
+        // A path inside an embedded JSON string (Basalt's config) has its Windows
+        // backslashes escaped, so fold that spelling of the root too.
+        Value::String(s) => Value::String(
+            s.replace(&root.replace('\\', "\\\\"), "<root>")
+                .replace(root, "<root>")
+                .replace("\\\\", "/")
+                .replace('\\', "/"),
+        ),
         Value::Array(a) => Value::Array(a.iter().map(|x| norm(root, x)).collect()),
         Value::Object(m) => Value::Object(m.iter().map(|(k, x)| (k.clone(), norm(root, x))).collect()),
         other => other.clone(),

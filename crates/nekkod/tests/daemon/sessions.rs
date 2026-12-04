@@ -1231,6 +1231,7 @@ async fn the_import_channels_hold_up_under_odd_paths_requests_and_load() {
     std::fs::create_dir_all(data.join("sessions")).unwrap();
     let export = data.join("grok-export.zip");
     grok_export_of(&export, &["conv-1", "conv-2", "conv-3", "conv-4", "conv-5", "conv-6"]);
+    #[cfg(unix)]
     let fifo = data.join("pipe");
     #[cfg(unix)]
     assert!(std::process::Command::new("mkfifo").arg(&fifo).status().unwrap().success());
@@ -1240,6 +1241,7 @@ async fn the_import_channels_hold_up_under_odd_paths_requests_and_load() {
     };
 
     // Paths that are not a file to read: refused at once, a pipe with no writer included.
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut odd =
         vec![data.to_string_lossy().to_string(), "/dev/zero".into(), "relative/path.zip".into(), String::new()];
     #[cfg(unix)]
