@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react';
-import { PixelSkeleton } from './PixelSkeleton.js';
+import { HairlineSkeleton } from './HairlineSkeleton.js';
 
 /**
  * Loading skeletons in the shape of what is loading: a chat's transcript, a
- * list of rows, a whole page. Each piece is a PixelSkeleton, so they share the
- * house pixel language; the group announces itself once to a screen reader and
+ * list of rows, a whole page. Each piece is a HairlineSkeleton, staggered so the
+ * pieces type in reading order; the group announces itself once to a screen reader and
  * waits a beat before it shows, so a load that lands quickly never flashes one.
  */
 
@@ -21,21 +21,21 @@ function Exchanges({ count }: { count: number }) {
   return <>
     {Array.from({ length: count }, (_, i) => (
       <div key={i} className="flex flex-col gap-5">
-        <div className="flex justify-end"><PixelSkeleton className="h-8 rounded-2xl" style={{ width: i % 2 ? '34%' : '46%' }} /></div>
+        <div className="flex justify-end"><HairlineSkeleton className="h-8 rounded-2xl" index={i * 4} style={{ width: i % 2 ? '34%' : '46%' }} /></div>
         <div className="flex flex-col gap-2">
-          {LINE_WIDTHS.slice((i % 2) * 3, (i % 2) * 3 + 3).map((width, j) => <PixelSkeleton key={j} className="h-4 rounded-md" style={{ width }} />)}
+          {LINE_WIDTHS.slice((i % 2) * 3, (i % 2) * 3 + 3).map((width, j) => <HairlineSkeleton key={j} className="h-4 rounded-md" index={i * 4 + j + 1} style={{ width }} />)}
         </div>
       </div>
     ))}
   </>;
 }
 
-/** One row: a glyph and a title, on the row rhythm (40 on a page, 32 dense). */
-function Row({ index, dense = false }: { index: number; dense?: boolean }) {
+/** One row: a glyph and a title, on the row rhythm (40 on a page, 32 dense). `order` is where it types in among its group's pieces. */
+function Row({ index, order = index, dense = false }: { index: number; order?: number; dense?: boolean }) {
   return (
     <div className={`flex items-center gap-2 px-3 ${dense ? 'h-8' : 'h-10'}`}>
-      <PixelSkeleton className="h-4 w-4 shrink-0 rounded" />
-      <PixelSkeleton className="h-4 rounded-md" style={{ width: ROW_WIDTHS[index % ROW_WIDTHS.length] }} />
+      <HairlineSkeleton className="h-4 w-4 shrink-0 rounded" index={order} />
+      <HairlineSkeleton className="h-4 rounded-md" index={order + 1} style={{ width: ROW_WIDTHS[index % ROW_WIDTHS.length] }} />
     </div>
   );
 }
@@ -58,7 +58,7 @@ export function RowsSkeleton({ label, rows = 5, dense = false, className }: { la
 export function LinesSkeleton({ label, lines = 6, className }: { label: string; lines?: number; className?: string }) {
   return (
     <SkeletonGroup label={label} className={`flex flex-col gap-2 p-4 ${className ?? ''}`}>
-      {Array.from({ length: lines }, (_, i) => <PixelSkeleton key={i} className="h-4 rounded-md" style={{ width: LINE_WIDTHS[i % LINE_WIDTHS.length] }} />)}
+      {Array.from({ length: lines }, (_, i) => <HairlineSkeleton key={i} className="h-4 rounded-md" index={i} style={{ width: LINE_WIDTHS[i % LINE_WIDTHS.length] }} />)}
     </SkeletonGroup>
   );
 }
@@ -82,11 +82,11 @@ export function ViewSkeleton({ view, agentPanel = true }: { view: string; agentP
   }
   return (
     <SkeletonGroup label="Loading this page" className="mx-auto flex w-full max-w-[720px] flex-col gap-5 p-5">
-      <PixelSkeleton className="h-6 w-40 rounded-md" />
+      <HairlineSkeleton className="h-6 w-40 rounded-md" />
       {[0, 1].map((g) => (
         <div key={g} className="flex flex-col gap-2">
-          <PixelSkeleton className="h-4 w-24 rounded-md" />
-          {Array.from({ length: 4 }, (_, i) => <Row key={i} index={g * 3 + i} />)}
+          <HairlineSkeleton className="h-4 w-24 rounded-md" index={1 + g * 5} />
+          {Array.from({ length: 4 }, (_, i) => <Row key={i} index={g * 3 + i} order={g * 5 + 2 + i} />)}
         </div>
       ))}
     </SkeletonGroup>

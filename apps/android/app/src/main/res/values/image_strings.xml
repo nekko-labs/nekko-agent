@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="image_kind_text">Chat</string>
     <string name="image_kind_image">Image</string>
     <string name="image_model">Local image model</string>
     <string name="image_models_loading">Reading image models from the computer…</string>

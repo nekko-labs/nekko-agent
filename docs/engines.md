@@ -1,6 +1,6 @@
 # Engines
 
-An engine (Nekko Agent also calls it a runtime) is the program that actually runs a local model. Nekko Agent manages four engines for text models. You install each from **Models › Model server › Configure › Runtimes** and nothing is downloaded until you press Install.
+An engine (Nekko Agent also calls it a runtime) is the program that actually runs a local model. Nekko Agent manages four engines for text models. You install each from **Models › Local model server › Engines**: an engine you do not have shows a download mark beside its size. Select it and Nekko Agent asks first, showing how much disk space it takes and what it downloads with it (AirLLM brings Python and PyTorch, for example). Nothing is downloaded until you press Install.
 
 A drafter is a small companion model that works alongside the main one to speed up replies. The model's **Ways to run** section shows which drafters Nekko has tested and measured. See [Drafters](drafters.md) for the full explanation.
 

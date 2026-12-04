@@ -81,6 +81,10 @@ data class ChatEnv(
     val imageGeneration: Boolean = false,
 )
 
+/** The composer's context gauge, with [draftTokens] of unsent message counted as the desktop's does. */
+fun ChatUi.contextGauge(draftTokens: Long = 0): com.nekko.protocol.ContextGauge? =
+    com.nekko.protocol.ContextGauge.of(context, contextReported, contextCatalogWindow, draftTokens, contextStreamed)
+
 /** Everything the chat screen renders. Pure projection of [ChatState] + [ChatEnv]. */
 data class ChatUi(
     val ready: Boolean,
@@ -134,6 +138,12 @@ data class ChatUi(
     val privacyMarks: List<com.nekko.protocol.PrivacyMark> = emptyList(),
     /** [context]'s count plus about one token per four characters streamed this turn; null until the computer answers. */
     val contextTokens: Long? = null,
+    /** A Claude Agent chat's context as Claude Code reported it; it replaces [context]'s estimate in the gauge. */
+    val contextReported: com.nekko.protocol.ContextGauge.Reported? = null,
+    /** The chat's model's window from the computer's model list, when the provider gives one. */
+    val contextCatalogWindow: Long? = null,
+    /** About one token per four characters the running reply has streamed; 0 between turns. */
+    val contextStreamed: Long = 0,
     val chatType: String? = null,
     val imageParams: com.nekko.protocol.ImageChatParams? = null,
     /** The chat's folder on the computer, shown after + in the composer; null for none. */
@@ -788,9 +798,11 @@ class ChatController(
         }
 
         /** Mid-turn the computer's count lags: add about one token per four characters streamed, as the desktop's live gauge does. */
-        fun liveTokens(context: ContextUsage?, turn: LiveTurn): Long? {
-            val used = context?.usedTokens ?: return null
-            if (!turn.running) return used
+        fun liveTokens(context: ContextUsage?, turn: LiveTurn): Long? = context?.usedTokens?.let { it + streamedTokens(turn) }
+
+        /** What the running reply has added, about one token per four characters; 0 between turns. */
+        fun streamedTokens(turn: LiveTurn): Long {
+            if (!turn.running) return 0
             val chars = turn.blocks.sumOf { b ->
                 when (b) {
                     is Block.User -> b.text.length
@@ -798,7 +810,7 @@ class ChatController(
                     is Block.Tool -> b.label.length + (b.output?.length ?: 0)
                 }
             }
-            return used + (chars + 3) / 4
+            return (chars + 3L) / 4
         }
 
         /** [projector] keeps the parsed saved transcript between calls; a new one (the default) parses it afresh. */
@@ -870,6 +882,9 @@ class ChatController(
                 context = state.context,
                 privacyMarks = state.privacyMarks,
                 contextTokens = liveTokens(state.context, turn),
+                contextReported = state.session?.claudeCodeContext,
+                contextCatalogWindow = modelId?.let { id -> env.models[providerId]?.firstOrNull { it.id == id }?.contextLength },
+                contextStreamed = streamedTokens(turn),
             )
         }
     }

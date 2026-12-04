@@ -31,6 +31,7 @@
  "chatWorktrees:remove",
  "cloud:beginOAuth",
  "cloud:cancelOAuth",
+ "cloud:providers",
  "cloud:refresh",
  "cloud:sendCode",
  "cloud:signOut",

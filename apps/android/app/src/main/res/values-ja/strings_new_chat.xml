@@ -50,4 +50,15 @@
     <string name="plan_detail_credits">%1$sプランでは、このモデルはプランに含まれる使用量ではなく利用クレジットで動作します。</string>
     <string name="plan_detail_not_in_plan">%1$sプランにはこのモデルは含まれません。</string>
     <string name="plan_detail_seat">プレミアムシートでは週間使用量の%1$d%%までこのモデルが含まれ、スタンダードシートでは利用クレジットを使います。</string>
+    <string name="newchat_q_work_on">何に取り組みましょうか?</string>
+    <string name="newchat_q_make">何を作りたいですか?</string>
+    <string name="newchat_q_figure_out">一緒に何を解き明かしましょうか?</string>
+    <string name="newchat_q_mind">何を考えていますか?</string>
+    <string name="newchat_q_fresh_eyes">新しい視点が必要なものは?</string>
+    <string name="newchat_q_explore">何を探ってみたいですか?</string>
+    <string name="newchat_q_simpler">何をシンプルにしましょうか?</string>
+    <string name="newchat_q_idea">どのアイデアを形にしましょうか?</string>
+    <string name="newchat_q_start">どこから始めましょうか?</string>
+    <string name="newchat_q_hand">何をお手伝いしましょうか?</string>
+    <string name="context_new_chat_folder">フォルダーのガイドラインはチャット開始後に数えられます。</string>
 </resources>

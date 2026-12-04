@@ -5,21 +5,11 @@ import { useStore } from '../../store.js';
 import { TerminalPane } from '../TerminalPane.js';
 import { TerminalIcon } from '../../icons.js';
 import { useClaudeCodeStatus } from './ClaudeAgent.js';
-import { useInlineTerminal } from './ClaudeSetup.js';
+import { nextAccountFolder, useInlineTerminal } from './ClaudeSetup.js';
 import { claudeProfileConflict } from './claudeProfiles.js';
 import { accountIdentity, identityLine } from '../../providerAccounts.js';
 
-/**
- * The Claude Code folder for another account on a login: `account-2`,
- * `account-3`..., the first no saved provider uses. The user never names it:
- * the account names itself from its sign-in ("Nekko Labs · Team").
- */
-export function nextAccountFolder(providers: ProviderConfig[]): string {
-  for (let n = 2; ; n++) {
-    const name = `account-${n}`;
-    if (!claudeProfileConflict(providers, name)) return name;
-  }
-}
+export { nextAccountFolder };
 
 /** The saved Claude subscription accounts as `claudeAccountCheck` compares them. */
 function savedIdentities(providers: ProviderConfig[]): (ClaudeCodeIdentity & { label: string })[] {

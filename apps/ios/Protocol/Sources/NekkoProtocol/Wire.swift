@@ -164,6 +164,8 @@ public enum Channels {
         MonitorChannels.modelUnload,
         // Privacy Shield's marks for the composer's draft (PrivacyMarks.swift, decision 0141).
         PrivacyChannels.preview,
+        // The composer's suggested next message (#4027).
+        MonitorChannels.chatSuggest,
         artifactRead, previewFetch,
         // The fleet's CI runners through the computer (#3517) and chats' text for search (#3563).
         fleetRunners, "sessions:finderText",
@@ -441,6 +443,10 @@ public struct Session: Equatable, Sendable {
     /// Recipients this chat has written to through an MCP tool (decision 0063):
     /// writing to one of them again does not ask for its recipient.
     public var knownRecipients: [String] = []
+    /// What Claude Code reported about a Claude Agent chat's context after its last turn
+    /// (`claudeCodeContext`), for the chat's current model only; nil otherwise.
+    public var claudeCodeUsed: Int64? = nil
+    public var claudeCodeWindow: Int64? = nil
     /// The chat's other folders (`supportingWorkspaceIds`), beside its primary `workspaceId`.
     public var supportingWorkspaceIds: [String] = []
 
@@ -460,6 +466,8 @@ public struct Session: Equatable, Sendable {
 
     public static func from(_ v: JSONValue?) -> Session? {
         guard let v, let id = v.str("id") else { return nil }
+        // `reportedClaudeCodeContext`: another model's figure never stands for this one's.
+        let reported = v.str("modelId") != nil && v["claudeCodeContext"]?.str("modelId") == v.str("modelId") ? v["claudeCodeContext"] : nil
         return Session(
             id: id, title: v.str("title") ?? "", providerId: v.str("providerId"), modelId: v.str("modelId"),
             workspaceId: v.str("workspaceId"), mode: v.str("mode"),
@@ -478,6 +486,8 @@ public struct Session: Equatable, Sendable {
             disabledTools: v["disabledTools"]?.array?.compactMap(\.string) ?? [],
             allowedMcpTools: v["allowedMcpTools"]?.array?.compactMap(\.string) ?? [],
             knownRecipients: v["knownRecipients"]?.array?.compactMap(\.string) ?? [],
+            claudeCodeUsed: reported?.long("used").flatMap { $0 >= 0 ? $0 : nil },
+            claudeCodeWindow: reported?.long("window").flatMap { $0 > 0 ? $0 : nil },
             supportingWorkspaceIds: v["supportingWorkspaceIds"]?.array?.compactMap(\.string) ?? [])
     }
 }

@@ -22,6 +22,8 @@ struct MarkdownComposerField: View {
     /// Privacy Shield's marks (decision 0141): each value is tinted where it stands, and
     /// listed under the box with the placeholder the model reads instead.
     var privacyMarks: [PrivacyMark] = []
+    /// The ghost suggestion's "use it" (the placeholder is the suggestion): fills the box with it.
+    var useSuggestion: (() -> Void)?
     @State private var editor = MarkdownEditorState()
     @Environment(\.palette) private var palette
 
@@ -57,9 +59,21 @@ struct MarkdownComposerField: View {
             ZStack(alignment: .topLeading) {
                 if text.isEmpty {
                     Text(placeholder).foregroundStyle(palette.inkFaint).allowsHitTesting(false).accessibilityHidden(true)
+                        .padding(.trailing, useSuggestion == nil ? 0 : 44)
                 }
                 MarkdownEditor(text: $text, focused: $focused, editor: editor, placeholder: placeholder,
                                identifier: identifier, onPasteImages: onPasteImages, privacyMarks: privacyMarks)
+            }
+            .overlay(alignment: .trailing) {
+                if text.isEmpty, let useSuggestion {
+                    Button(action: useSuggestion) {
+                        Image(systemName: "arrow.right").font(.body.weight(.semibold)).foregroundStyle(palette.accent)
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Use suggestion")
+                    .accessibilityIdentifier("composer.useSuggestion")
+                }
             }
             let shown = PrivacyPreview.ranges(in: text, marks: privacyMarks)
             if !shown.isEmpty { PrivacyMarksLine(marks: shown.map(\.mark)) }

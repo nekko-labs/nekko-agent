@@ -50,4 +50,15 @@
     <string name="plan_detail_credits">在 %1$s 方案中，此模型使用用量额度，而不是方案包含的用量。</string>
     <string name="plan_detail_not_in_plan">%1$s 方案不包含此模型。</string>
     <string name="plan_detail_seat">高级席位最多包含每周用量的 %1$d%%；标准席位使用用量额度。</string>
+    <string name="newchat_q_work_on">我们来做什么?</string>
+    <string name="newchat_q_make">你想做点什么?</string>
+    <string name="newchat_q_figure_out">我们可以一起弄清楚什么?</string>
+    <string name="newchat_q_mind">你在想什么?</string>
+    <string name="newchat_q_fresh_eyes">有什么需要换个角度看看?</string>
+    <string name="newchat_q_explore">你想探索什么?</string>
+    <string name="newchat_q_simpler">有什么可以变得更简单?</string>
+    <string name="newchat_q_idea">我们把哪个想法变成现实?</string>
+    <string name="newchat_q_start">我们从哪里开始?</string>
+    <string name="newchat_q_hand">需要我帮你做什么?</string>
+    <string name="context_new_chat_folder">文件夹的指南在聊天开始后计入。</string>
 </resources>

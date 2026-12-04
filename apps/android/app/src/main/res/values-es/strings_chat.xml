@@ -92,9 +92,6 @@
     <string name="chat_privacy_marks">Privacy Shield reemplaza %1$s antes de que el modelo lo lea</string>
     <string name="chat_add_details_for">Añade detalles para /%1$s (opcional)</string>
     <string name="chat_queue_follow_up">Pon en cola un seguimiento…</string>
-    <string name="chat_do_it_here">Hacerlo aquí</string>
-    <string name="chat_here_uses_more_context">Aquí usa más contexto</string>
-    <string name="chat_in_a_subagent">En un subagente</string>
     <string name="chat_message_slash_skills">Mensaje, / para habilidades</string>
     <string name="chat_message_your_computer">Escribe a tu computadora</string>
     <string name="chat_hide_formatting">Ocultar formato</string>
@@ -359,4 +356,11 @@
     <string name="chat_clip_cancel_watch">Cancelar clip</string>
     <string name="chat_clip_cancelling">Cancelando…</string>
     <string name="chat_clip_cancel_failed">No se pudo cancelar el clip: %1$s</string>
+    <string name="chat_use_suggestion">Usar sugerencia</string>
+    <string name="chat_hide_keyboard">Ocultar teclado</string>
+    <string name="chat_kind_agent">Agente</string>
+    <string name="chat_kind_photo">Foto</string>
+    <string name="chat_kind_video">Vídeo</string>
+    <string name="chat_story_prompt">¿Qué historia hacemos?</string>
+    <string name="chat_video_offline">Vuelve a conectar para crear un vídeo. Los vídeos se crean en tu ordenador y nunca se ponen en cola para más tarde.</string>
 </resources>
