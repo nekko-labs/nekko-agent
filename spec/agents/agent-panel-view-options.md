@@ -27,7 +27,7 @@ Implemented in the shared desktop and Local Web UI renderer: right-click an acti
 
 ## Bounded agent groups
 
-Implemented for the shared desktop and Local Web UI renderer: every active group initially mounts up to **20 top-level rows**, after filtering and sorting. This includes Project, Activity, Date, Computer, None, Terminals and Photos and videos. **Show more (N)** mounts all remaining rows in that group in one click, not another page. Completed lists separately start at 20 when opened and expand fully in the same way. Expansion is local to the mounted panel, independent per list, and resets when the grouping changes.
+Implemented for the shared desktop and Local Web UI renderer: every active group initially mounts up to **20 top-level rows**, after filtering and sorting. This includes Project, Activity, Date, Computer, None, Terminals and Photos and videos. **Show more (N)** mounts all remaining rows in that group in one click, not another page. Completed lists separately start at 20 when opened and expand fully in the same way. Expansion is independent per list, is saved in `localStorage` (`nekko.agentPanelExpanded`, `nekko.agentPanelExpandedArchived`) so it survives leaving the panel and restarts (see *Everything in the panel stays as left* below), and resets when the grouping changes.
 
 Hidden rows are not mounted and do not initiate PR-detail prefetches. Lightweight session summaries remain available for correct ordering, group counts, activity indicators and search; this is renderer partial mounting, not backend pagination or transcript loading. Subagent rows remain nested beneath a mounted parent. No storage, permissions or network access are added.
 
@@ -40,6 +40,20 @@ Acceptance: boundary tests for 0, 19, 20, 21 and larger lists; independent one-c
 Implemented: project, status, date and Archived group labels use the theme's primary accent color and 14px medium sentence-case text (no caps or letter spacing since the 2026-11 design pass), with accent disclosure chevrons. Vertical groups have 20px of separation and a faint inset 1px divider centred in each gap (2026-11 panel polish), with 4px between each heading and its contents. Horizontal groups use a 24px gap and a vertical divider instead, retaining their column alignment and compact card density. Dividers appear only between groups, never before the first, and do not intercept input or replace the project drag/drop padding. Collapsing, project actions, drag/drop, and ungrouped lists are unchanged. No new storage, network access or permissions.
 
 Verification: CSS/markup regression tests cover spacing, theme-aware dividers and unchanged drag/drop padding. Matching isolated full-App Electron captures were inspected in light/dark at 1440px for both column and row layouts. The 760px captures verify the bottom-navigation icon and horizontal scrolling, but the vertical panel is hidden/covered on both base and change (existing narrow-drawer limitation, [#1909](https://github.com/nekko-labs/nekko-agent/issues/1909)); narrow column visual acceptance is not claimed. Group collapse/expand and divider placement checks pass. Packaged-app verification remains separate.
+
+### Everything in the panel stays as left (2026-12-04)
+
+Leaving the Agents panel (Models, Settings, another view) and coming back, or restarting, leaves everything in it as the user left it:
+
+- **Folded groups.** A folded project, activity, date or computer group (`nekko.agentPanelCollapsed`) and a folded chat group sub-heading (`nekko.agentPanelCollapsedClusters`, see [chat groups](chat-groups.md)).
+- **Show archived.** A project's Show archived, and the Archived fold, open or closed (`nekko.agentPanelShowArchived`). The Archived fold still starts closed.
+- **Show more.** A group, or an archived list, past its first 20 rows (`nekko.agentPanelExpanded`, `nekko.agentPanelExpandedArchived`). Changing the grouping still starts these over.
+- **Sub-agents.** A chat's sub-agent Show more (`nekko.subagentListExpanded`, see [sub-agent tree](subagent-tree-and-plan-check-marks.md)) and a chat's folded sub-agents (`nekko.hiddenSubagents`, already saved).
+- **Scroll position.** Each list (Agents, Terminals, Files…) comes back scrolled where it was. This lasts while the app runs, not across restarts.
+
+All of this is local to this profile's storage; nothing is sent anywhere and no permissions are added. Opening a chat still unfolds its group and chat group, as does the open chat moving to another group; coming back to the panel with the same chat open, or the chat list loading, does not. Menus, drags, renames and the multi-select are not kept. The chat finder's search text and filters are not kept.
+
+Verification: mounted (jsdom) tests in `AgentPanelFolds.test.tsx` change each of these, unmount and remount the panel, and check it came back as left, including a fold holding the open chat; opening another chat inside a fold still unfolds it. With saving switched off, every one of the come-back tests fails. Not checked in the running app.
 
 ## Sticky group headings in the vertical panel
 

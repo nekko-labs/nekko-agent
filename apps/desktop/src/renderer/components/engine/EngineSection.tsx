@@ -383,6 +383,7 @@ export function EngineSection({
               mlx={Boolean(status.mlxInstall?.available.length)}
               preferMlx={prefersMlx(status)}
               airllmBackend={status.airllmInstall?.available[0]?.backend}
+              engines={status.engines}
             />
           )}
           {shown === 'downloads' && <DownloadsPanel jobs={modelJobs} onChanged={refresh} />}

@@ -89,6 +89,7 @@
     <string name="chat_remove_skill">Quitar habilidad /%1$s</string>
     <string name="chat_remove_saved_prompt">Quitar prompt guardado /%1$s</string>
     <string name="chat_message">Mensaje</string>
+    <string name="chat_privacy_marks">Privacy Shield reemplaza %1$s antes de que el modelo lo lea</string>
     <string name="chat_add_details_for">Añade detalles para /%1$s (opcional)</string>
     <string name="chat_queue_follow_up">Pon en cola un seguimiento…</string>
     <string name="chat_message_slash_skills">Mensaje, / para habilidades</string>
@@ -142,6 +143,8 @@
     <string name="chat_paste_as_plain_text">Pegar como texto sin formato</string>
     <string name="chat_pasted_as_text">Pegado como texto</string>
     <string name="chat_use_formatting">Usar formato</string>
+    <string name="chat_undo">Deshacer</string>
+    <string name="chat_redo">Rehacer</string>
     <string name="chat_add_row">Añadir fila</string>
     <string name="chat_add_column">Añadir columna</string>
     <string name="chat_format_bold">Negrita</string>

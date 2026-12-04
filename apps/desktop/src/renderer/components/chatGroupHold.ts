@@ -30,6 +30,22 @@ export function takeHeld(id: string): HeldPatch | undefined {
   return patch;
 }
 
+/**
+ * Drop a deleted group or tag from every held choice, so a new chat does not
+ * bring it back when its first message is sent. A held group the predicate
+ * matches is forgotten (the chat starts in no group); a matching tag comes off.
+ */
+export function dropFromHeld({ group, tag }: { group?: (value: string) => boolean; tag?: (tag: string) => boolean }): void {
+  let any = false;
+  for (const [id, patch] of held) {
+    const next: HeldPatch = { ...patch };
+    if (group && typeof next.chatGroup === 'string' && group(next.chatGroup)) { delete next.chatGroup; any = true; }
+    if (tag && next.tags?.some(tag)) { next.tags = next.tags.filter((t) => !tag(t)); any = true; }
+    held.set(id, next);
+  }
+  if (any) changed();
+}
+
 /** A chat with no messages holds its choices instead of saving them; one that is not in the list yet does too. */
 export const isUnsent = (summary: { messageCount: number } | undefined): boolean => !summary || summary.messageCount === 0;
 

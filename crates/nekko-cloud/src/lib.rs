@@ -192,6 +192,11 @@ struct Live {
     /// Computers of this account that can be reached, from the last fleet
     /// lists (`org/device`), with how to reach them (decision 0102).
     fleet_targets: BTreeMap<String, fleet_link::FleetTarget>,
+    /// The account's other computers, from their `reach` records (decision 0128),
+    /// by account device id. Holds room secrets: memory only, never saved.
+    account_computers: BTreeMap<String, fleet_link::FleetTarget>,
+    /// When every `reach` record was last read straight from the store.
+    reach_read_at: Option<std::time::Instant>,
     /// A fleet HELLO named a device or epoch this computer hadn't heard of: reading the account again.
     fleet_catching_up: bool,
     /// Library files the last pass could not sync, per path, and why (`tooLarge`, `unreadable`).
@@ -1029,6 +1034,8 @@ impl Cloud {
             live.orgs = None;
             // How to reach this account's computers goes with the sign-in.
             live.fleet_targets.clear();
+            live.account_computers.clear();
+            live.reach_read_at = None;
         }
         Ok(self.changed())
     }
@@ -1902,6 +1909,7 @@ impl Cloud {
         let Some(keyring) = self.keyring(kid) else { return Ok(()) };
         match collection {
             chat_groups::COLLECTION => self.apply_chat_group(account_id, &keyring, kid, oid, rev, blob)?,
+            reach::REACH => self.apply_reach(&keyring, account_id, kid, oid, rev, blob)?,
             records::ACCOUNT => {
                 if Self::account_oid(&keyring, kid).as_deref() != Ok(oid) {
                     return Ok(());

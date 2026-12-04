@@ -10,7 +10,7 @@
 //! It is written whatever the per-kind sync switches say, as org keys are
 //! (decision 0086): it is how devices connect, not something synced for the owner.
 
-use crate::{Cloud, ConnectInfo, e, lock};
+use crate::{Cloud, ConnectInfo, FleetTarget, e, lock};
 use nekko_sync::{object_id, seal_record};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -130,9 +130,184 @@ impl Cloud {
     }
 }
 
+/// How often every `reach` record is read again straight from the store. A pull
+/// brings a changed record sooner; this catches the ones written before this
+/// device's sync cursor, and a device added since.
+pub const REACH_READ_EVERY: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+
+/// A `reach` record read back: the computer, and how to reach it (none for a tombstone).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReachRecord {
+    pub device_id: String,
+    pub name: String,
+    pub connect: Option<ConnectInfo>,
+}
+
+/// Parse a `reach` plaintext. A record whose routes or room don't check out reads as a tombstone.
+pub fn parse_reach(plain: &[u8]) -> Option<ReachRecord> {
+    let v: Value = serde_json::from_slice(plain).ok()?;
+    if v["v"].as_u64() != Some(1) {
+        return None;
+    }
+    let device_id = v["deviceId"].as_str().filter(|d| !d.is_empty() && d.len() <= 64)?.to_string();
+    if v["deleted"].as_bool() == Some(true) {
+        return Some(ReachRecord { device_id, name: String::new(), connect: None });
+    }
+    let name: String = v["name"].as_str().unwrap_or("").trim().chars().take(60).collect();
+    let text = |k: &str| v[k].as_str().unwrap_or("").to_string();
+    let routes = v["routes"].as_array().map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect());
+    let connect = ConnectInfo::new(routes.unwrap_or_default(), text("room"), text("secret"), text("hostKey"));
+    Some(ReachRecord { device_id, name, connect })
+}
+
+impl Cloud {
+    /// Keep (or drop) one of the account's other computers from its `reach` record.
+    fn keep_reach(&self, rec: ReachRecord) {
+        let me = lock(&self.state).device_id.clone().unwrap_or_default();
+        if rec.device_id == me {
+            return;
+        }
+        let mut live = lock(&self.live);
+        match rec.connect {
+            Some(connect) => {
+                let name = if rec.name.is_empty() { "Another computer".to_string() } else { rec.name };
+                let target = FleetTarget {
+                    org_id: String::new(),
+                    device_id: rec.device_id.clone(),
+                    name,
+                    os: String::new(),
+                    connect,
+                };
+                live.account_computers.insert(rec.device_id, target);
+            }
+            None => {
+                live.account_computers.remove(&rec.device_id);
+            }
+        }
+    }
+
+    /// A pulled `reach` record: another computer of the account changed how it is reached.
+    pub(crate) fn apply_reach(
+        &self,
+        keyring: &nekko_sync::Keyring,
+        account: &str,
+        kid: u32,
+        oid: &str,
+        rev: u64,
+        blob: &str,
+    ) -> Result<(), String> {
+        let Ok(mut plain) = nekko_sync::open_record(keyring, account, kid, REACH, oid, rev, blob) else {
+            return Ok(());
+        };
+        let rec = parse_reach(&plain);
+        plain.zeroize();
+        // The record must be the one filed under its computer's id: the server can't swap computers.
+        let Some(rec) = rec.filter(|r| object_id(keyring, REACH, &r.device_id).as_deref() == Ok(oid)) else {
+            return Ok(());
+        };
+        self.keep_reach(rec);
+        self.edit(|s| {
+            s.revisions.insert(oid.to_string(), rev);
+        })
+    }
+
+    /// Whether every `reach` record is due a read straight from the store.
+    pub fn reach_read_due(&self) -> bool {
+        self.fleet_ready() && lock(&self.live).reach_read_at.is_none_or(|at| at.elapsed() >= REACH_READ_EVERY)
+    }
+
+    /// Read every other trusted device's `reach` record straight from the store
+    /// (decision 0128): how this desktop learns the account's computers with no
+    /// pairing (#3795). A device with no record (a phone, or remote access off
+    /// there) is dropped.
+    pub async fn read_reach(&self) -> Result<(), String> {
+        let token = self.token()?;
+        let account_id = self.account_id()?;
+        let epoch = self.key_id();
+        let ring = self.keyring(epoch).ok_or("This device has no sync keys yet.")?;
+        let me = lock(&self.state).device_id.clone().unwrap_or_default();
+        lock(&self.live).reach_read_at = Some(std::time::Instant::now());
+        let devices: Vec<String> = self
+            .account_record()
+            .filter(|r| r.epoch == epoch)
+            .map(|r| r.devices.into_iter().map(|d| d.id).filter(|id| *id != me).collect())
+            .unwrap_or_default();
+        let mut found = std::collections::BTreeSet::new();
+        for device in &devices {
+            let oid = object_id(&ring, REACH, device).map_err(|err| err.to_string())?;
+            let o = match self.api.get(&token, &format!("/v1/sync/objects/{REACH}/{oid}")).await {
+                Ok(o) => o,
+                Err(err) if err.status == 404 => continue,
+                Err(err) => return Err(err.message),
+            };
+            let (Some(got), Some(rev), Some(kid), Some(blob)) =
+                (o["objectId"].as_str(), o["revision"].as_u64(), o["keyId"].as_u64(), o["blob"].as_str())
+            else {
+                continue;
+            };
+            if got != oid || o["collection"].as_str() != Some(REACH) || kid != u64::from(epoch) {
+                continue;
+            }
+            // Never older than a revision seen before (a rollback).
+            if lock(&self.state).revisions.get(&oid).is_some_and(|seen| *seen > rev) {
+                found.insert(device.clone());
+                continue;
+            }
+            let Ok(mut plain) = nekko_sync::open_record(&ring, &account_id, epoch, REACH, &oid, rev, blob) else {
+                continue;
+            };
+            let rec = parse_reach(&plain).filter(|r| r.device_id == *device);
+            plain.zeroize();
+            if let Some(rec) = rec {
+                found.insert(device.clone());
+                self.keep_reach(rec);
+                self.edit(|s| {
+                    let seen = s.revisions.entry(oid).or_insert(0);
+                    *seen = (*seen).max(rev);
+                })?;
+            }
+        }
+        // A computer no longer trusted, or with no record now, is no longer offered.
+        lock(&self.live).account_computers.retain(|id, _| found.contains(id));
+        Ok(())
+    }
+
+    /// The account's other computers that can be reached with no pairing, by name.
+    /// None while signed out or locked.
+    pub fn account_computers(&self) -> Vec<FleetTarget> {
+        if !self.fleet_ready() {
+            lock(&self.live).account_computers.clear();
+            return Vec::new();
+        }
+        let mut out: Vec<FleetTarget> = lock(&self.live).account_computers.values().cloned().collect();
+        out.sort_by_key(|t| t.name.to_lowercase());
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_record_reads_back_and_a_bad_one_reads_as_gone() {
+        let info = ConnectInfo::new(
+            vec!["wss://nekko-agent-relay.fly.dev".into()],
+            "faa985fa39488785".into(),
+            "0123456789abcdef".into(),
+            "BAAA".into(),
+        )
+        .unwrap();
+        let back = parse_reach(&reach_plain("dev-1", "MacBook Pro", Some(&info))).unwrap();
+        assert_eq!(back, ReachRecord { device_id: "dev-1".into(), name: "MacBook Pro".into(), connect: Some(info) });
+        let gone = parse_reach(&reach_plain("dev-1", "MacBook Pro", None)).unwrap();
+        assert_eq!(gone.connect, None);
+        let bad = parse_reach(
+            br#"{"v":1,"deviceId":"dev-1","name":"x","routes":["http://no"],"room":"r","secret":"s","hostKey":"k"}"#,
+        );
+        assert_eq!(bad.unwrap().connect, None, "no usable route: not offered");
+        assert_eq!(parse_reach(br#"{"v":2,"deviceId":"dev-1"}"#), None);
+    }
 
     #[test]
     fn the_record_carries_every_route_and_the_tombstone_only_the_device() {

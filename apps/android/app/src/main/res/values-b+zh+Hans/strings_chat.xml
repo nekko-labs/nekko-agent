@@ -89,6 +89,7 @@
     <string name="chat_remove_skill">移除技能 /%1$s</string>
     <string name="chat_remove_saved_prompt">移除已存提示词 /%1$s</string>
     <string name="chat_message">消息</string>
+    <string name="chat_privacy_marks">Privacy Shield 会在模型读取前替换 %1$s</string>
     <string name="chat_add_details_for">为 /%1$s 添加详情（可选）</string>
     <string name="chat_queue_follow_up">排队发送后续消息…</string>
     <string name="chat_message_slash_skills">消息，输入 / 使用技能</string>
@@ -142,6 +143,8 @@
     <string name="chat_paste_as_plain_text">粘贴为纯文本</string>
     <string name="chat_pasted_as_text">已粘贴为文本</string>
     <string name="chat_use_formatting">使用格式</string>
+    <string name="chat_undo">撤销</string>
+    <string name="chat_redo">重做</string>
     <string name="chat_add_row">添加行</string>
     <string name="chat_add_column">添加列</string>
     <string name="chat_format_bold">粗体</string>

@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { chatWithHeld, heldReadyToApply, heldVersion, holdChoice, isUnsent, subscribeHeld, takeHeld } from './chatGroupHold.js';
+import { chatWithHeld, dropFromHeld, heldReadyToApply, heldVersion, holdChoice, isUnsent, subscribeHeld, takeHeld } from './chatGroupHold.js';
 import { createPortal } from 'react-dom';
 import type { SessionSummary } from '@nekko-agent/shared';
 import { useStore } from '../store.js';
 import { ChatGroupTagPicker, type PickerCreate } from './ChatGroupTagPicker.js';
 import { useFloatingMenu } from './floatingMenu.js';
-import { assignChatGroupPlan, chatGroupColorValue, chatGroupLabel, createChatGroup, type ChatGroup } from '../views/chatGroups.js';
+import { confirmDeletion } from './DeleteConfirmation.js';
+import { assignChatGroupPlan, chatGroupColorValue, chatGroupLabel, createChatGroup, deleteChatGroupPlan, type ChatGroup } from '../views/chatGroups.js';
 import { addStoredChatTag, normalizeChatTags, toggleChatTag, chatTagKey } from '../views/chatTags.js';
 import { chatGroupTagCatalog, useChatGroupPrefs } from '../views/useChatGroupPrefs.js';
 
@@ -68,7 +69,27 @@ export function useChatGroupTagActions(ids: ReadonlyArray<string>, hold = false)
       }));
     }
   };
-  return { chats, catalog, pickGroup, toggleTag, create };
+  /** Delete a group everywhere; its chats (archived too) stay, out of any group. Asks first when chats are in it. */
+  const deleteGroup = async (group: ChatGroup) => {
+    const plan = deleteChatGroupPlan(prefs.defined, sessions, group);
+    const n = plan.ids.length;
+    if (n > 0 && !await confirmDeletion(`Delete the group "${group.name ?? 'Untitled group'}"? Its ${n} chat${n === 1 ? '' : 's'} stay where they are.`)) return;
+    // Resolve held values before the group's entry goes, while they still point at it.
+    dropFromHeld({ group: (value) => catalog.index.resolve(value)?.key === group.key });
+    prefs.updateDefined(plan.defined);
+    if (n > 0) void saveChatPatches(plan.ids.map((id): [string, Patch] => [id, { chatGroup: null }]));
+  };
+  /** Delete a tag everywhere: off the saved list and every chat carrying it. Asks first when chats carry it. */
+  const deleteTag = async (tag: string) => {
+    const key = chatTagKey(tag);
+    const carrying = sessions.filter((s) => (s.tags ?? []).some((t) => chatTagKey(t) === key));
+    const n = carrying.length;
+    if (n > 0 && !await confirmDeletion(`Delete the tag "#${tag}"? It comes off ${n} chat${n === 1 ? '' : 's'}.`)) return;
+    dropFromHeld({ tag: (t) => chatTagKey(t) === key });
+    prefs.updateStoredTags(prefs.storedTags.filter((t) => chatTagKey(t) !== key));
+    if (n > 0) void saveChatPatches(carrying.map((s): [string, Patch] => [s.id, { tags: normalizeChatTags(s.tags).filter((t) => chatTagKey(t) !== key) }]));
+  };
+  return { chats, catalog, pickGroup, toggleTag, create, deleteGroup, deleteTag };
 }
 
 /**
@@ -93,7 +114,7 @@ export function useApplyHeldChatGroupTags(ids: ReadonlyArray<string>): void {
 
 /** The picker for these chats, wired to the saves. Picking a group, toggling a tag or creating keeps it open; clicking outside or Escape closes it. */
 export function ChatGroupTagPickerFor({ ids, onClose, hold = false }: { ids: ReadonlyArray<string>; onClose: () => void; hold?: boolean }) {
-  const { chats, catalog, pickGroup, toggleTag, create } = useChatGroupTagActions(ids, hold);
+  const { chats, catalog, pickGroup, toggleTag, create, deleteGroup, deleteTag } = useChatGroupTagActions(ids, hold);
   return (
     <ChatGroupTagPicker
       groups={catalog.groups}
@@ -103,6 +124,8 @@ export function ChatGroupTagPickerFor({ ids, onClose, hold = false }: { ids: Rea
       onPickGroup={pickGroup}
       onToggleTag={toggleTag}
       onCreate={create}
+      onDeleteGroup={(g) => void deleteGroup(g)}
+      onDeleteTag={(t) => void deleteTag(t)}
       onClose={onClose}
     />
   );

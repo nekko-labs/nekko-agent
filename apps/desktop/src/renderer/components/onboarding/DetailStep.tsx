@@ -1,10 +1,10 @@
 import { useOnboardingT } from '../../onboardingMessages.js';
 import React, { useEffect, useId, useState } from 'react';
 import { useStore } from '../../store.js';
-import { useExpertMode, useSimpleChoices } from '../../simpleMode.js';
+import { replaceChoices, useSimpleChoices } from '../../simpleMode.js';
 import { loadWallState, saveWallState, toWallSetting } from '../../commandWall.js';
 import { ChevronDownIcon, FileIcon, PencilIcon, TerminalIcon } from '../../icons.js';
-import { LEVELS, MINIMAL_HIDES, currentLevel, levelForProfile, monitorsDefault, type DetailLevel } from './aboutYou.js';
+import { LEVELS, currentLevel, levelChoices, levelForProfile, monitorsDefault, type DetailLevel } from './aboutYou.js';
 import { SetupNekko } from './AboutYouSteps.js';
 
 type CommitRef = React.MutableRefObject<(() => Promise<void | boolean>) | null>;
@@ -144,24 +144,21 @@ export function DetailChoices({ level, onChange, recommended }: { level: DetailL
 
 /**
  * Minimal, Regular or Detailed, with a sample chat that replays at the chosen
- * level, and the Monitors switch. Applied on Next: Detailed turns on Detailed
- * mode; Minimal is Simple mode with MINIMAL_HIDES hidden; the switch opens or
- * closes the Monitors panel in both modes.
+ * level, and the Monitors switch. Applied on Next as What shows choices
+ * (`levelChoices`); the switch opens or closes the Monitors panel.
  */
 export function DetailStep({ commitRef }: { commitRef: CommitRef }) {
   const t = useOnboardingT();
   const profile = useStore((s) => s.settings?.workProfile);
-  const [expert, setExpert] = useExpertMode();
-  const [choices, setChoice] = useSimpleChoices();
+  const [choices] = useSimpleChoices();
   const recommended = levelForProfile(profile);
-  const [level, setLevel] = useState<DetailLevel>(() => (profile ? recommended : currentLevel(expert, choices as Record<string, string>)));
+  const [level, setLevel] = useState<DetailLevel>(() => (profile ? recommended : currentLevel(choices)));
   const [monitorsPick, setMonitorsPick] = useState<boolean | null>(null);
   const monitors = monitorsPick ?? monitorsDefault(level);
 
   useEffect(() => {
     commitRef.current = async () => {
-      setExpert(level === 'detailed');
-      for (const id of MINIMAL_HIDES) setChoice(id, level === 'minimal' ? 'hide' : null);
+      replaceChoices(levelChoices(level));
       const settings = useStore.getState().settings;
       if (!settings) return;
       const storage = typeof localStorage === 'undefined' ? undefined : localStorage;
@@ -171,7 +168,7 @@ export function DetailStep({ commitRef }: { commitRef: CommitRef }) {
       useStore.setState({ settings: await window.nekko.updateSettings({ commandWall: toWallSetting(next) }) });
     };
     return () => { commitRef.current = null; };
-  }, [commitRef, level, monitors, setExpert, setChoice]);
+  }, [commitRef, level, monitors]);
 
   return (
     <div className="flex w-full items-center gap-8">
@@ -186,7 +183,7 @@ export function DetailStep({ commitRef }: { commitRef: CommitRef }) {
           </span>
           <input type="checkbox" role="switch" className="quiet-switch" checked={monitors} onChange={(e) => setMonitorsPick(e.target.checked)} />
         </label>
-        <p className="mt-3 text-2xs text-ink-faint">Switch any time with Simple / Detailed, or in Settings › Simple mode.</p>
+        <p className="mt-3 text-2xs text-ink-faint">Change any piece later in Settings › Customize › What shows.</p>
       </div>
       <DetailPreview level={level} monitors={monitors} />
     </div>

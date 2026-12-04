@@ -162,6 +162,8 @@ public enum Channels {
         // The Expert monitor and a chat's context gauge (Monitor.swift).
         MonitorChannels.systemStats, MonitorChannels.gpuStats, MonitorChannels.engineStatus, MonitorChannels.contextPreview,
         MonitorChannels.modelUnload,
+        // Privacy Shield's marks for the composer's draft (PrivacyMarks.swift, decision 0141).
+        PrivacyChannels.preview,
         // The composer's suggested next message (#4027).
         MonitorChannels.chatSuggest,
         artifactRead, previewFetch,

@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { findDaemon, isMissingDllExit, nativeConfig } from './engine-process.js';
+import { exitName, findDaemon, isMissingDllExit, nativeConfig } from './engine-process.js';
 
 describe("the daemon's native config", () => {
   const facts = { isPackaged: true, appPath: '/a', userData: '/u', version: '0.8.1', resourcesPath: '/r', exePath: '/r/../NekkoAgent.exe', pid: 42 };
@@ -24,6 +24,19 @@ describe('a daemon Windows cannot load', () => {
     expect(isMissingDllExit(-1073741515)).toBe(true);
     expect(isMissingDllExit(1)).toBe(false);
     expect(isMissingDllExit(null)).toBe(false);
+  });
+});
+
+describe('how a crashed daemon is named in a report', () => {
+  it('names a Windows status code in hex, however Node signs it', () => {
+    expect(exitName(3221226505, null)).toBe('0xC0000409');
+    expect(exitName(-1073740791, null)).toBe('0xC0000409');
+  });
+
+  it('keeps a plain code or a signal as it is', () => {
+    expect(exitName(1, null)).toBe('1');
+    expect(exitName(null, 'SIGSEGV')).toBe('SIGSEGV');
+    expect(exitName(null, null)).toBe('unknown');
   });
 });
 

@@ -499,6 +499,8 @@ interface UiState {
   newTerminalInPane: (paneId: string, dir: Direction) => Promise<void>;
   /** Point an open window at something else (an explorer at another folder). */
   retargetPane: (paneId: string, refId: string) => void;
+  /** Show chat `toId` wherever chat `fromId` is open (windows, workspace anchors), with its draft. */
+  swapChat: (fromId: string, toId: string) => void;
   /** Drag a window onto a side of another one, anywhere in the same workspace. */
   movePane: (paneId: string, targetPaneId: string, dir: Direction) => void;
   /** Trade two windows' places, leaving the workspace's shape alone. */
@@ -1607,7 +1609,13 @@ export const useStore = create<UiState>((set, get) => ({
   },
 
   deleteChatForever: async (sessionId, confirmed = false) => {
-    if (!confirmed && !await confirmDeletion('Delete this chat forever? It cannot be recovered.')) return;
+    // The engine deletes the chat's sub-agents, at any depth, with it.
+    const gone = new Set(withSubagents([sessionId], get().sessions));
+    const kids = gone.size - 1;
+    const question = kids
+      ? `Delete this chat and its ${kids === 1 ? 'sub-agent' : `${kids} sub-agents`} forever? They cannot be recovered.`
+      : 'Delete this chat forever? It cannot be recovered.';
+    if (!confirmed && !await confirmDeletion(question)) return;
     try {
       await window.nekko.abortChat(sessionId);
     } catch { /* nothing running */ }
@@ -1619,16 +1627,16 @@ export const useStore = create<UiState>((set, get) => ({
     }
     // Remove open views only after the host confirms permanent deletion.
     for (const ws of get().workspaces) {
-      if (ws.anchor.kind === 'chat' && ws.anchor.refId === sessionId) {
+      if (ws.anchor.kind === 'chat' && gone.has(ws.anchor.refId)) {
         get().closeWorkspace(ws.id);
       } else {
         for (const pane of allPanes(ws.root)) {
-          if (pane.kind === 'chat' && pane.refId === sessionId) get().closePane(pane.id);
+          if (pane.kind === 'chat' && gone.has(pane.refId)) get().closePane(pane.id);
         }
       }
     }
     set((s) => ({
-      ...(s.activeSessionId === sessionId ? { activeSessionId: null } : {}),
+      ...(s.activeSessionId && gone.has(s.activeSessionId) ? { activeSessionId: null } : {}),
     }));
     await get().refreshSessions();
   },
@@ -1690,6 +1698,28 @@ export const useStore = create<UiState>((set, get) => ({
       const ws = s.workspaces.find((w) => allPanes(w.root).some((p) => p.id === paneId));
       if (!ws) return {};
       return updateWorkspace(s, ws.id, (w) => ({ ...w, root: retargetInTree(w.root, paneId, refId) }));
+    });
+  },
+
+  swapChat: (fromId, toId) => {
+    set((s) => {
+      let changed = false;
+      const workspaces = s.workspaces.map((w) => {
+        let root = w.root;
+        for (const p of allPanes(w.root)) {
+          if (p.kind === 'chat' && p.refId === fromId) root = retargetInTree(root, p.id, toId);
+        }
+        const anchor = w.anchor.kind === 'chat' && w.anchor.refId === fromId ? { ...w.anchor, refId: toId } : w.anchor;
+        if (root === w.root && anchor === w.anchor) return w;
+        changed = true;
+        return { ...w, root, anchor };
+      });
+      const draft = s.draftBySession[fromId];
+      return {
+        ...(changed ? { workspaces } : {}),
+        ...(draft && !s.draftBySession[toId] ? { draftBySession: { ...s.draftBySession, [toId]: draft } } : {}),
+        ...(s.activeSessionId === fromId ? { activeSessionId: toId } : {}),
+      };
     });
   },
 

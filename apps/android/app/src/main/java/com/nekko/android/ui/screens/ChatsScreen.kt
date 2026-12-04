@@ -72,6 +72,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import com.nekko.android.ui.components.RowDivider
+import com.nekko.android.ui.components.RowsSkeleton
 import com.nekko.android.ui.security.SafetyExitDialogs
 import com.nekko.android.ui.security.SafetyExitMenuItems
 import com.nekko.android.ui.security.SafetyExits
@@ -606,13 +607,14 @@ fun ChatsScreen(
                                         }
                                     }
                                 }
+                            } else if (all.chats.isEmpty() && s.conn == RelayState.ONLINE && s.summariesLoading) {
+                                item(key = "loading") { RowsSkeleton(Modifier.padding(horizontal = 16.dp)) }
                             } else if (all.chats.isEmpty()) {
                                 item(key = "empty") {
                                     Text(
                                         stringResource(
                                             when {
                                                 s.conn != RelayState.ONLINE -> R.string.chats_empty_offline
-                                                s.summariesLoading -> R.string.chats_loading
                                                 else -> R.string.chats_empty
                                             },
                                         ),

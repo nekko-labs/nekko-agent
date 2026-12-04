@@ -90,7 +90,7 @@ export function PlanRail({ sessionId, session, onMinimize }: {
         <ControlPanelIcon className="h-3.5 w-3.5 shrink-0 text-ink-faint" />
         <span className="min-w-0 flex-1 truncate text-xs font-medium text-ink-soft">Agent Monitor</span>
         {/* Minimizing hides the panel and brings back the header's Agent
-            Monitor button, which reopens it (in Simple, while agents work). */}
+            Monitor button, which reopens it (shown while agents work). */}
         {onMinimize && <button type="button" className="-mr-1 grid h-5 w-5 shrink-0 place-items-center rounded-md text-ink-faint hover:bg-surface-2 hover:text-ink" data-plan-minimize onClick={onMinimize} title="Minimize Agent Monitor" aria-label="Minimize Agent Monitor"><MinimizeIcon className="h-3.5 w-3.5" /></button>}
       </header>
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 py-3">
