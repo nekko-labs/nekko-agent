@@ -482,8 +482,13 @@ mod flyx_tests {
         assert_eq!(basalt_capable_from(Some("8.9, 621.40")), Some(false));
         assert_eq!(flyx_capable_from(Some("8.9, 621.40")), Some(true));
         // Every GPU must qualify; no reading says nothing.
-        assert_eq!(basalt_capable_from(Some("12.0, 621.40
-8.9, 621.40")), Some(false));
+        assert_eq!(
+            basalt_capable_from(Some(
+                "12.0, 621.40
+8.9, 621.40"
+            )),
+            Some(false)
+        );
         assert_eq!(basalt_capable_from(None), None);
     }
 }

@@ -151,7 +151,8 @@ jobs:
       - if: runner.os == 'Linux'
         run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked
+      # Every crate, even after one fails: a failure in one crate must not hide the rest.
+      - run: cargo test --workspace --locked --no-fail-fast
 
   capture:
     needs: scope

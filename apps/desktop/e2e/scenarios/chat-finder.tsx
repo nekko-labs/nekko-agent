@@ -27,7 +27,7 @@ const full = titles.map(([title, age, prompt, reply, workspaceId, providerId], i
 } as any));
 const sessions = full.map((s) => summarizeSession(s));
 const opened: string[] = [];
-Object.assign(window, { nekko: new Proxy({ listSessionSummaries: async () => sessions, getSession: async (id: string) => full.find((s) => s.id === id) ?? null, listTerminals: async () => [], runningSessions: async () => [], pendingInput: async () => ({}) } as any, { get(t, k: string) { if (k in t) return t[k]; if (k.startsWith('on')) return () => () => {}; return () => Promise.resolve(null); } }) });
+Object.assign(window, { nekko: new Proxy({ listSessionSummaries: async () => sessions, getSession: async (id: string) => full.find((s) => s.id === id) ?? null, listTerminals: async () => [], runningSessions: async () => [], pendingInput: async () => ({}), getGitStatus: async () => ({ repo: false }) } as any, { get(t, k: string) { if (k in t) return t[k]; if (k.startsWith('on')) return () => () => {}; return () => Promise.resolve(null); } }) });
 const providers = [
   { id: 'eng', label: 'Nekko Agent engine', kind: 'llamacpp', baseUrl: 'http://127.0.0.1:8080', enabled: true },
   { id: 'ant', label: 'Claude API', kind: 'anthropic', baseUrl: 'https://api.anthropic.com', enabled: true },

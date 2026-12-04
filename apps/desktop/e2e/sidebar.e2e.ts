@@ -26,7 +26,8 @@ for (const theme of ['light', 'dark'] as const) for (const width of [1200, 400])
     await page.evaluate(`(() => {
       document.documentElement.dataset.theme = '${theme}';
       const archived = integration.records()[0];
-      Object.assign(archived, { archivedAt: Date.now(), id: 'archived', title: 'Archived conversation' });
+      // Something has been sent in each chat, so none is a draft: drafts offer Delete, not Archive (#3896).
+      Object.assign(archived, { archivedAt: Date.now(), id: 'archived', title: 'Archived conversation', messages: [{ id: 'sent', role: 'user', content: 'Hello', createdAt: 1 }] });
       integration.records().push({ ...archived, id: 'active', title: 'Active conversation', archivedAt: undefined });
       integration.records().push({ ...archived, id: 'project-archived', title: 'Archived project conversation', workspaceId: 'finished-project' });
       const s = integration.state();
@@ -154,7 +155,7 @@ for (const theme of ['light', 'dark'] as const) for (const width of [1200, 400])
       };
       await rowMenu('project-archived');
       await shot(`archived-menu-${theme}-${width}`);
-      await expect(page.locator('[role=menu] [role=menuitem]')).toHaveText(['Restore chat', 'Delete forever']);
+      await expect(page.locator('[role=menu] [role=menuitem]')).toHaveText(['Groups and Tags', 'Restore chat', 'Delete forever']);
       await page.getByRole('menuitem', { name: 'Restore chat' }).click();
       await called(`(c) => c.method === 'options' && c.id === 'project-archived' && c.options.archivedAt === null`);
       await expect(page.locator('[role=menu]')).toHaveCount(0);

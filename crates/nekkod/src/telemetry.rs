@@ -538,7 +538,9 @@ pub async fn route(channel: &str, args: &[Value]) -> Result<Value, String> {
         "telemetry:status" => {
             let s = state();
             let code = if s.enabled { support_code_of(&s.install_id) } else { None };
-            Ok(json!({ "enabled": s.enabled, "configured": !key().is_empty(), "queued": s.queue.len(), "supportCode": code }))
+            Ok(
+                json!({ "enabled": s.enabled, "configured": !key().is_empty(), "queued": s.queue.len(), "supportCode": code }),
+            )
         }
         _ => Err(format!("unknown channel {channel}")),
     }
