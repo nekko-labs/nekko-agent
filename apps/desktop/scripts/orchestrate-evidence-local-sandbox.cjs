@@ -71,7 +71,7 @@ app.whenReady().then(async () => {
       `, true);
       await webContents.executeJavaScript("document.querySelector('[data-chat-mode-button]').click()", true); await wait(400);
       check(`${name}: Approach visible`, await webContents.executeJavaScript(`document.querySelector('section[aria-label="Approach"]')?.checkVisibility()`, true));
-      check(`${name}: existing Tool style remains Code mode`, await webContents.executeJavaScript("document.querySelector('[data-mode-fly=tools]').innerText.includes('code mode')", true));
+      check(`${name}: existing Tool style remains Code mode`, await webContents.executeJavaScript("document.querySelector('[data-code-mode-row] [role=switch]')?.getAttribute('aria-checked') === 'true'", true));
       check(`${name}: ${before ? 'no existing control' : 'defaults off'}`, (await checked()) === (before ? null : 'false'));
       await webContents.executeJavaScript(`document.querySelector('section[aria-label="Approach"]').scrollIntoView({block:'end'}); 0`, true);
       if (!before) {
