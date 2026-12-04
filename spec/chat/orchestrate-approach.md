@@ -7,7 +7,7 @@ area: chat
 
 **Intent.** Give a chat an explicit opt-in to coordinate scoped work across agents and review their results, without making the user change how the model reaches its tools.
 
-**Selection contract.** On desktop, open **Mode → Approach → Orchestrate**. On iPhone and Android, open **Run settings → Approach → Orchestrate** from the chat's model menu in Detailed view. Only `session.orchestrate === true` turns it on; chats without the field show it off. The switch saves one Boolean for this chat through `session:setOptions`. The local and phone gates reject other values. Saving or applying a mode and opening a new chat do not copy this choice; a background turn save does not overwrite a more recent choice. Tool list / Code mode remain a separate setting.
+**Selection contract.** On desktop, open **Mode → Approach → Orchestrate**. On iPhone and Android, open **Run settings → Approach → Orchestrate** from the chat's model menu in Detailed view. Only `session.orchestrate === true` turns it on; chats without the field show it off. The switch saves one Boolean for this chat through `session:setOptions`. The local and phone gates reject other values. Saving or applying a mode and opening a new chat do not copy this choice; a background turn save does not overwrite a more recent choice. Code mode remains a separate setting: on desktop it is its own switch right after Orchestrate under Approach (since 2026-12-04).
 
 **Boundaries.** Changing this switch is not consent to use another provider, widen tool access, or relax existing approval, privacy, sandbox or routing policy. It does not enable delegation in contexts where delegation is unavailable.
 
