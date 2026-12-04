@@ -41,6 +41,9 @@ pub const DIRECT: &[&str] = &[
     "delegation_targets",
     "report_experiment",
     "report_artifact",
+    // Behind `search_tools`, models went looking for the user's notes on disk and in
+    // connectors instead (#4094).
+    "recall_memory",
 ];
 
 /// Above this many estimated tokens, `run_code`'s index lists names only.
@@ -242,6 +245,9 @@ mod tests {
         );
         assert!(offered[1]["description"].as_str().unwrap().contains("- read_file: Read a file."));
         assert_eq!(offer(vec![json!({ "name": "ask_user" })], &[]).len(), 1);
+        // The user's notes are one call away, not behind `search_tools` (#4094).
+        let (direct, _) = split(vec![json!({ "name": "recall_memory" }), tool("grep", "Search.")]);
+        assert_eq!(direct.iter().map(name).collect::<Vec<_>>(), ["recall_memory"]);
     }
 
     #[test]

@@ -5068,7 +5068,12 @@ impl TurnTools {
         .await
         .unwrap_or_default();
         if found.is_empty() {
-            return result(id, "No memory note matches that. There is no saved note about it.");
+            // A keyword search: a note in other words or another language is missed, so this
+            // must not tell the model the note does not exist (#4094).
+            return result(
+                id,
+                "No memory note uses these words. Notes may say it with other words or in another language: try other keywords before telling the user there is no note.",
+            );
         }
         if let Some(frame) = lock(&self.session).get_mut("memoryFrame").filter(|f| f.is_object()) {
             nekko_context::mark_shown(frame, &found);

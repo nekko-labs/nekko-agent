@@ -147,7 +147,7 @@ pub const RECALL_MEMORY: &str = "recall_memory";
 fn recall_memory_tool() -> Value {
     serde_json::json!({
         "name": RECALL_MEMORY,
-        "description": "Search the user's long-term memory notes. Notes about the topic of a message are usually added to it already (\"# Memory recalled: <title>\"); call this when you need something about the user that is not in your context, for example their setup, people, projects or past decisions. Search with a few distinctive keywords, and try the words a note would use (notes are often written in English, whatever language the user writes in). Returns at most a few notes; nothing found means there is no such note, so do not guess.",
+        "description": "Search the user's long-term memory notes. Notes about the topic of a message are usually added to it already (\"# Memory recalled: <title>\"); call this when you need something about the user that is not in your context, for example their setup, people, projects or past decisions. Search with a few distinctive keywords, and try the words a note would use (notes are often written in English, whatever language the user writes in). Returns at most a few notes, a long one cut to the parts that match; nothing found means no note uses those words, so try other keywords, and do not guess.",
         "parameters": {
             "type": "object",
             "properties": {
