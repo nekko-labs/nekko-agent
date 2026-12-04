@@ -187,7 +187,7 @@ export function ModelDetail({
                 ? <>Two are marked below: <strong>{quantOf(picks.balanced)}</strong>, balanced for speed, and <strong>{quantOf(picks.best)}</strong>, the best quality this machine holds.</>
                 : picks.best
                   ? <><strong>{quantOf(picks.best)}</strong> is our pick for this machine, marked below.</>
-                  : <><strong>Q4_K_M</strong> is the usual choice{picks.balanced ? ', marked below' : ''}.</>}
+                  : <>{memory && !picks.balanced ? 'None of these fits this machine\'s memory. ' : ''}<strong>Q4_K_M</strong> is the usual choice{picks.balanced ? ', marked below' : ''}.</>}
             </p>}
             {releasesOf(model.quants).map(({ variant, quants }) => (
             <Group
@@ -671,20 +671,24 @@ function PickChip({ label }: { label: string }) {
  * The builds to point at when the question is "which of these", from the newest
  * release (releases come newest first). `best` is the largest build this machine
  * holds with room to spare; unquantized builds (F16, BF16, F32) rank last, since
- * Q8_0 gives effectively the same answers at half the size. `balanced` is Q4_K_M
- * when it fits (or nothing does, or memory is unknown), otherwise `best`; without
- * a Q4_K_M it is `best`, or the lightest build when memory is unknown. They are the
- * same build when nothing bigger fits. A build whose format the engine cannot run
- * (`checks`) is never a pick; one that only needs a newer engine still is, since
- * Update fixes that.
+ * Q8_0 gives effectively the same answers at half the size. When nothing has room
+ * to spare, `best` is the largest build that still runs with a limited context
+ * (`tight`). `balanced` is Q4_K_M when it fits (or memory is unknown), otherwise
+ * `best`; without a Q4_K_M it is `best`, or the lightest build when memory is
+ * unknown. They are the same build when nothing bigger fits. A build this machine
+ * cannot hold is never a pick, so when every build is too big there is none. A
+ * build whose format the engine cannot run (`checks`) is never a pick; one that
+ * only needs a newer engine still is, since Update fixes that.
  */
 export function recommendedBuilds(quants: CatalogQuant[], memory: EngineMemory | undefined, checks: Record<string, ModelLoadCheck>): { balanced: CatalogQuant | null; best: CatalogQuant | null } {
   const allowed = quants.filter((q) => !(checks[q.file]?.level === 'blocked' && checks[q.file]?.cause !== 'engineAge'));
   const runnable = allowed.filter((q) => q.variant === allowed[0]?.variant);
-  const fits = (q: CatalogQuant) => !!memory && downloadFitVerdict(q.sizeBytes, memory.budgetBytes) === 'fits';
+  const verdict = (q: CatalogQuant) => (memory ? downloadFitVerdict(q.sizeBytes, memory.budgetBytes) : 'unknown');
+  const fits = (q: CatalogQuant) => verdict(q) === 'fits';
   const full = (q: CatalogQuant) => /^(BF16|FP?16|FP?32)/.test(quantOf(q).toUpperCase());
-  const best = runnable.filter(fits).sort((a, b) => Number(full(a)) - Number(full(b)) || (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0))[0] ?? null;
-  const q4 = runnable.find((q) => quantOf(q).toUpperCase().startsWith('Q4_K_M'));
+  const largest = (of: CatalogQuant[]) => of.sort((a, b) => Number(full(a)) - Number(full(b)) || (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0))[0] ?? null;
+  const best = largest(runnable.filter(fits)) ?? largest(runnable.filter((q) => verdict(q) === 'tight'));
+  const q4 = runnable.find((q) => quantOf(q).toUpperCase().startsWith('Q4_K_M') && verdict(q) !== 'wont-load');
   const lightest = runnable.filter((q) => q.sizeBytes).sort((a, b) => (a.sizeBytes ?? 0) - (b.sizeBytes ?? 0))[0] ?? null;
   const balanced = q4 && (!best || fits(q4)) ? q4 : best ?? (memory ? null : lightest);
   return { balanced, best };
