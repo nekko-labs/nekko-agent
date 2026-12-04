@@ -171,7 +171,13 @@ impl Cloud {
         match rec.connect {
             Some(connect) => {
                 let name = if rec.name.is_empty() { "Another computer".to_string() } else { rec.name };
-                let target = FleetTarget { org_id: String::new(), device_id: rec.device_id.clone(), name, os: String::new(), connect };
+                let target = FleetTarget {
+                    org_id: String::new(),
+                    device_id: rec.device_id.clone(),
+                    name,
+                    os: String::new(),
+                    connect,
+                };
                 live.account_computers.insert(rec.device_id, target);
             }
             None => {
@@ -190,7 +196,9 @@ impl Cloud {
         rev: u64,
         blob: &str,
     ) -> Result<(), String> {
-        let Ok(mut plain) = nekko_sync::open_record(keyring, account, kid, REACH, oid, rev, blob) else { return Ok(()) };
+        let Ok(mut plain) = nekko_sync::open_record(keyring, account, kid, REACH, oid, rev, blob) else {
+            return Ok(());
+        };
         let rec = parse_reach(&plain);
         plain.zeroize();
         // The record must be the one filed under its computer's id: the server can't swap computers.
@@ -294,7 +302,9 @@ mod tests {
         assert_eq!(back, ReachRecord { device_id: "dev-1".into(), name: "MacBook Pro".into(), connect: Some(info) });
         let gone = parse_reach(&reach_plain("dev-1", "MacBook Pro", None)).unwrap();
         assert_eq!(gone.connect, None);
-        let bad = parse_reach(br#"{"v":1,"deviceId":"dev-1","name":"x","routes":["http://no"],"room":"r","secret":"s","hostKey":"k"}"#);
+        let bad = parse_reach(
+            br#"{"v":1,"deviceId":"dev-1","name":"x","routes":["http://no"],"room":"r","secret":"s","hostKey":"k"}"#,
+        );
         assert_eq!(bad.unwrap().connect, None, "no usable route: not offered");
         assert_eq!(parse_reach(br#"{"v":2,"deviceId":"dev-1"}"#), None);
     }

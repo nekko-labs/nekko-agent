@@ -466,7 +466,10 @@ async fn a_desktop_reaches_a_computer_of_its_account_with_no_pairing_and_no_org(
     laptop.cloud.read_reach().await.unwrap();
     let found = laptop.cloud.account_computers();
     assert_eq!(found.len(), 1, "{found:?}");
-    assert_eq!((found[0].name.as_str(), found[0].device_id.as_str(), found[0].org_id.as_str()), ("Desk-PC", desk_device.as_str(), ""));
+    assert_eq!(
+        (found[0].name.as_str(), found[0].device_id.as_str(), found[0].org_id.as_str()),
+        ("Desk-PC", desk_device.as_str(), "")
+    );
     assert_eq!(found[0].connect.routes, std::slice::from_ref(&relay));
     let target = laptop.cloud.fleet_target("", &desk_device).expect("an account target");
     assert_eq!(target.connect.room, room);

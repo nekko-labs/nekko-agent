@@ -153,6 +153,9 @@ pub struct Computers {
     cloud: std::sync::OnceLock<Arc<nekko_cloud::Cloud>>,
     /// The pairing lobby this computer has open, if any: one at a time.
     lobby: Mutex<Option<HostLobby>>,
+    /// Each account computer's link (#3795): how it was dialled and when, so a
+    /// changed `reach` record or a refused link is dialled again.
+    account_dials: Mutex<HashMap<String, (nekko_cloud::ConnectInfo, std::time::Instant)>>,
 }
 
 struct HostLobby {
@@ -282,6 +285,7 @@ impl Computers {
             tunnel: std::sync::OnceLock::new(),
             cloud: std::sync::OnceLock::new(),
             lobby: Mutex::default(),
+            account_dials: Mutex::default(),
         })
     }
 
@@ -777,8 +781,11 @@ impl Computers {
     pub async fn sync_account(self: &Arc<Self>, targets: Vec<nekko_cloud::FleetTarget>) {
         let Some(cloud) = self.cloud.get().cloned() else { return };
         let wanted: Vec<String> = targets.iter().map(|t| fleet_link_id(&t.device_id)).collect();
-        let gone: Vec<String> =
-            lock(&self.list).iter().filter(|p| p.is_account() && !wanted.contains(&p.id)).map(|p| p.id.clone()).collect();
+        let gone: Vec<String> = lock(&self.list)
+            .iter()
+            .filter(|p| p.is_account() && !wanted.contains(&p.id))
+            .map(|p| p.id.clone())
+            .collect();
         let mut changed = !gone.is_empty();
         for id in gone {
             self.unlink(&id);
@@ -792,15 +799,26 @@ impl Computers {
         };
         for target in targets {
             let id = fleet_link_id(&target.device_id);
-            let known = lock(&self.list).iter().position(|p| p.id == id);
-            if let Some(i) = known {
-                // Its name follows the record; how it is dialled changes only with a new link.
-                let mut list = lock(&self.list);
-                if list[i].is_account() && list[i].name != target.name {
-                    list[i].name = target.name.clone();
+            let known = lock(&self.list).iter().find(|p| p.id == id).cloned();
+            let mut color = None;
+            if let Some(p) = known {
+                if !p.is_account() {
+                    continue;
+                }
+                // Its name follows the record.
+                if p.name != target.name {
+                    if let Some(q) = lock(&self.list).iter_mut().find(|q| q.id == id) {
+                        q.name = target.name.clone();
+                    }
                     changed = true;
                 }
-                continue;
+                if !self.redial_due(&id, &target.connect) {
+                    continue;
+                }
+                // A new room or route, or a link that was refused: dial it again, in its colour.
+                color = Some(p.color);
+                self.unlink(&id);
+                changed = true;
             }
             if paired_rooms.contains(&target.connect.room) {
                 continue;
@@ -826,7 +844,7 @@ impl Computers {
                 pair_code: None,
                 fleet: Some(crate::fleet::signer(cloud.clone(), String::new())),
             };
-            let color = lock(&self.list).len() as u32;
+            let color = color.unwrap_or_else(|| lock(&self.list).len() as u32);
             let paired = Paired {
                 id: id.clone(),
                 name: target.name.clone(),
@@ -838,6 +856,7 @@ impl Computers {
                 fleet: Some(String::new()),
             };
             lock(&self.list).push(paired);
+            lock(&self.account_dials).insert(id.clone(), (target.connect.clone(), std::time::Instant::now()));
             self.open(&id, cfg);
             changed = true;
         }
@@ -847,8 +866,24 @@ impl Computers {
         }
     }
 
+    /// Whether an account computer's link should be dialled again: its `reach`
+    /// record now says something else, or it refused this computer (or its
+    /// pairing changed) at least [`ACCOUNT_REDIAL`] ago. A refused link never
+    /// retries by itself, and the computer may only now have caught up with
+    /// the account, as a just-signed-in laptop's first dial often finds.
+    fn redial_due(&self, id: &str, connect: &nekko_cloud::ConnectInfo) -> bool {
+        let Some((dialled, at)) = lock(&self.account_dials).get(id).cloned() else { return true };
+        if dialled != *connect {
+            return true;
+        }
+        let dead =
+            lock(&self.links).get(id).is_none_or(|c| matches!(c.status().state, State::Denied(_) | State::Stale));
+        dead && at.elapsed() >= ACCOUNT_REDIAL
+    }
+
     /// Stop a link that was never paired: nothing to sign out of, nothing kept.
     fn unlink(&self, id: &str) {
+        lock(&self.account_dials).remove(id);
         if let Some(c) = lock(&self.links).remove(id) {
             c.stop();
         }
@@ -1012,6 +1047,9 @@ impl Computers {
 /// How long before the one retry of a fleet link the computer refused for
 /// not knowing this device or key epoch yet (it catches up meanwhile).
 const FLEET_RETRY: Duration = Duration::from_secs(3);
+/// How soon an account computer that refused this one, or whose pairing changed,
+/// is dialled again (#3795): it may not have caught up with the account yet.
+const ACCOUNT_REDIAL: Duration = Duration::from_secs(60);
 
 /// A fleet link's id here: `f` and the first 11 hex digits of the account device id.
 fn fleet_link_id(device_id: &str) -> String {
@@ -1301,6 +1339,32 @@ mod tests {
         c.drop_fleet_unless_ready().await;
         let ids: Vec<String> = lock(&c.list).iter().map(|p| p.id.clone()).collect();
         assert_eq!(ids, ["ab12cd34"]);
+    }
+
+    #[test]
+    fn an_account_computer_is_dialled_again_when_its_record_changes_or_it_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = computers(dir.path());
+        let info = |room: &str| {
+            nekko_cloud::ConnectInfo::new(
+                vec!["wss://nekko-agent-relay.fly.dev".into()],
+                room.into(),
+                "0123456789abcdef".into(),
+                "BAAA".into(),
+            )
+            .unwrap()
+        };
+        let id = fleet_link_id("7e1f0a9c-2b3d-4e5f");
+        assert!(c.redial_due(&id, &info("faa985fa39488785")), "never dialled");
+        let now = std::time::Instant::now();
+        lock(&c.account_dials).insert(id.clone(), (info("faa985fa39488785"), now));
+        // No live link (refused, say) but dialled just now: not yet, so a refusing computer isn't hammered.
+        assert!(!c.redial_due(&id, &info("faa985fa39488785")));
+        assert!(c.redial_due(&id, &info("0b1c2d3e4f506172")), "a new room is dialled at once");
+        lock(&c.account_dials).insert(id.clone(), (info("faa985fa39488785"), now - ACCOUNT_REDIAL));
+        assert!(c.redial_due(&id, &info("faa985fa39488785")), "a minute on, a refused link is tried again");
+        c.unlink(&id);
+        assert!(lock(&c.account_dials).is_empty());
     }
 
     #[test]
