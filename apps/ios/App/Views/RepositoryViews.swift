@@ -129,3 +129,110 @@ struct RepositoryPicker: View {
         }
     }
 }
+
+/// "Choose the folder…" from an agent's question (`pickFolder`, #2415). A phone cannot browse the
+/// computer's disk (`dir:list` is never allowed), so this offers the folders saved on the computer
+/// that the chat does not have yet, and a typed path for any other. Each add is a Change (Face ID
+/// or the passcode); `done` gets the line the agent reads.
+struct FolderPicker: View {
+    var load: () async throws -> [WorkspaceFolder]
+    var addSaved: (WorkspaceFolder) async throws -> String
+    var addTyped: (String) async throws -> String
+    var done: (String) -> Void
+    @Environment(\.palette) private var palette
+    @Environment(\.dismiss) private var dismiss
+    @State private var folders: [WorkspaceFolder]?
+    @State private var loadError: String?
+    @State private var path = ""
+    @State private var adding: String?
+    @State private var problem: String?
+    private static let typed = "typed"
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let problem {
+                    Label(problem, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(palette.danger)
+                        .accessibilityIdentifier("folders.error")
+                }
+                Section {
+                    if let loadError {
+                        Label(loadError, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(palette.danger)
+                    } else if let folders {
+                        if folders.isEmpty {
+                            Text("No other folders are saved on the computer. Type a path below.").foregroundStyle(palette.inkSoft)
+                        }
+                        ForEach(folders) { f in row(f) }
+                    } else {
+                        HStack { Spacer(); ProgressView(); Spacer() }
+                    }
+                }
+                Section("Another folder") {
+                    TextField("Folder path on the computer", text: $path)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                        .submitLabel(.done).onSubmit(addPath)
+                        .accessibilityIdentifier("folders.path")
+                    Button(action: addPath) {
+                        HStack(spacing: 6) {
+                            if adding == Self.typed { ProgressView().controlSize(.small) }
+                            Text(adding == Self.typed ? "Adding…" : "Add folder")
+                        }
+                        .frame(minHeight: 44)
+                    }
+                    .disabled(adding != nil || path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .accessibilityIdentifier("folders.add")
+                }
+            }
+            .appBackground()
+            .navigationTitle("Choose a folder on the computer")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(adding != nil) } }
+            .task { await refresh() }
+            .accessibilityIdentifier("folders.list")
+        }
+    }
+
+    private func row(_ f: WorkspaceFolder) -> some View {
+        Button { run(f.id) { try await addSaved(f) } } label: {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "folder").foregroundStyle(palette.inkSoft).frame(width: 22)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(f.name).font(.body.weight(.medium)).foregroundStyle(palette.ink)
+                    if let p = f.path, !p.isEmpty {
+                        Text(p).font(.caption).foregroundStyle(palette.inkSoft).lineLimit(2).truncationMode(.middle)
+                    }
+                }
+                Spacer(minLength: 0)
+                if adding == f.id {
+                    HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Adding…").font(.caption) }
+                        .foregroundStyle(palette.inkSoft)
+                }
+            }
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(adding != nil)
+        .accessibilityHint("Add folder")
+        .accessibilityIdentifier("folders.row")
+    }
+
+    private func refresh() async {
+        do { folders = try await load(); loadError = nil } catch { loadError = error.localizedDescription }
+    }
+
+    private func addPath() {
+        let p = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !p.isEmpty else { return }
+        run(Self.typed) { try await addTyped(p) }
+    }
+
+    private func run(_ id: String, _ work: @escaping () async throws -> String) {
+        guard adding == nil else { return }
+        adding = id
+        problem = nil
+        Task {
+            defer { adding = nil }
+            do { done(try await work()) } catch { problem = error.localizedDescription }
+        }
+    }
+}

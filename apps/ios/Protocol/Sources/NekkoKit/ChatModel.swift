@@ -904,6 +904,35 @@ public final class ChatModel {
         return ChatEnvironment.note(folder: folder.name, at: folder.path ?? path)
     }
 
+    /// "Choose the folder…" (`pickFolder`): the computer's saved folders this chat does not have yet,
+    /// read fresh. A phone cannot browse the computer's disk (`dir:list` is never allowed), so a
+    /// folder not saved there is typed as a path (`addTypedFolder`).
+    public func foldersToPick() async throws -> [WorkspaceFolder] {
+        try requireOwnComputer()
+        let saved = try await store.refreshWorkspaces()
+        guard let s = session else { throw RelayError("This chat isn’t loaded yet.") }
+        return ChatEnvironment.pickable(saved, primary: s.workspaceId, supporting: s.supportingWorkspaceIds)
+    }
+
+    /// A saved folder picked on the phone, added by its id (its path is not sent back). Returns the note.
+    public func addSavedFolder(_ folder: WorkspaceFolder) async throws -> String {
+        try requireOwnComputer()
+        try await include(folderId: folder.id)
+        return ChatEnvironment.note(folder: folder.name, at: folder.path ?? folder.name)
+    }
+
+    /// A path typed on the phone: saved on the computer and added, as `addFolder`. One the chat
+    /// already has is still named for the agent, since the person picked it.
+    public func addTypedFolder(_ path: String) async throws -> String {
+        let p = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !p.isEmpty else { throw RelayError("Type the folder’s path on the computer.") }
+        let note = try await addFolder(path: p)
+        if !note.isEmpty { return note }
+        let known = store.workspaces.first { f in f.path.map { ChatEnvironment.samePath($0, p) } == true }
+        let name = known?.name ?? p.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? p
+        return ChatEnvironment.note(folder: name, at: known?.path ?? p)
+    }
+
     /// Clones (or reuses) a repository on the computer and adds it to this chat. Returns the note for
     /// the answer. Throws `RepoFolderNeeded` when no repositories folder is chosen on the computer.
     public func addRepository(_ repo: RemoteRepo) async throws -> String {

@@ -462,7 +462,10 @@ struct ChatView: View {
                     ClipPickerCard(request: q, offer: offer) { answers in try await chat.answer(answers) }.id(q.callId)
                 } else {
                     QuestionCard(request: q, actions: .init(addFolder: { try await chat.addFolder(path: $0) },
-                                                            addRepo: { try await chat.addRepository($0) })) { answers in try await chat.answer(answers) }.id(q.callId)
+                                                            addRepo: { try await chat.addRepository($0) },
+                                                            foldersToPick: { try await chat.foldersToPick() },
+                                                            addSavedFolder: { try await chat.addSavedFolder($0) },
+                                                            addTypedFolder: { try await chat.addTypedFolder($0) })) { answers in try await chat.answer(answers) }.id(q.callId)
                 }
             }
             if !chat.queuedPrompts.isEmpty { QueueList(chat: chat) }
@@ -1076,6 +1079,10 @@ struct QuestionCard: View {
     struct Actions {
         var addFolder: (String) async throws -> String
         var addRepo: (RemoteRepo) async throws -> String
+        /// "Choose the folder…": the computer's saved folders the chat lacks, one of them, or a typed path.
+        var foldersToPick: () async throws -> [WorkspaceFolder]
+        var addSavedFolder: (WorkspaceFolder) async throws -> String
+        var addTypedFolder: (String) async throws -> String
     }
 
     let request: AskRequest
@@ -1091,6 +1098,8 @@ struct QuestionCard: View {
     @State private var actionNotes: [String: ChatEnvironment.ActionNote] = [:]
     /// The question whose repository list is open.
     @State private var repoFor: String?
+    /// The question whose folder choice is open.
+    @State private var folderFor: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -1148,6 +1157,11 @@ struct QuestionCard: View {
         .sheet(isPresented: Binding(get: { repoFor != nil }, set: { if !$0 { repoFor = nil } })) {
             RepositoryPicker { repo in try await repoPicked(repo) }
         }
+        .sheet(isPresented: Binding(get: { folderFor != nil }, set: { if !$0 { folderFor = nil } })) {
+            if let actions {
+                FolderPicker(load: actions.foldersToPick, addSaved: actions.addSavedFolder, addTyped: actions.addTypedFolder) { note in folderPicked(note) }
+            }
+        }
     }
 
     private var current: AskQuestion? { request.questions.indices.contains(step) ? request.questions[step] : nil }
@@ -1158,7 +1172,7 @@ struct QuestionCard: View {
     private func advance() {
         guard !busy else { return }
         // The picked option's action runs once, before the answer moves on: a folder the agent found
-        // is added, or the repository list opens. A failed one keeps this question open.
+        // is added, or the repository list or the folder choice opens. A failed one keeps this question open.
         if let actions, let q = current,
            let opt = ChatEnvironment.pendingAction(q, chosen: picked[q.id] ?? [], done: actionNotes), let action = opt.action {
             switch action {
@@ -1181,7 +1195,10 @@ struct QuestionCard: View {
                     }
                 }
                 return
-            case .pickFolder: break
+            case .pickFolder:
+                failed = nil
+                folderFor = q.id
+                return
             }
         }
         proceed()
@@ -1198,6 +1215,14 @@ struct QuestionCard: View {
         let label = ChatEnvironment.pendingAction(q, chosen: picked[q.id] ?? [], done: [:])?.label ?? ""
         actionNotes[q.id] = .init(label: label, note: note)
         repoFor = nil
+        proceed()
+    }
+    /// A folder chosen in the folder choice: added, then the answer moves on.
+    private func folderPicked(_ note: String) {
+        guard let q = request.questions.first(where: { $0.id == folderFor }) else { return }
+        let label = ChatEnvironment.pendingAction(q, chosen: picked[q.id] ?? [], done: [:])?.label ?? ""
+        actionNotes[q.id] = .init(label: label, note: note)
+        folderFor = nil
         proceed()
     }
     private func send() {

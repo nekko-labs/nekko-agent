@@ -27,8 +27,6 @@ final class RepoEnvironmentTests: XCTestCase {
         let options = try XCTUnwrap(AskRequest.from(raw)?.questions.first?.options)
         XCTAssertEqual(options.map(\.action), [.addFolder(path: "/work/app"), .connectRepo, .pickFolder, nil, nil, nil, nil, nil, nil])
         XCTAssertEqual(options.map(\.label), ["A", "B", "C", "D", "E", "F", "G", "H", "I"], "an unusable action is a plain option, never dropped")
-        XCTAssertFalse(try XCTUnwrap(options[2].action).runsOnPhone, "pickFolder stays a plain answer")
-        XCTAssertTrue(try XCTUnwrap(options[0].action).runsOnPhone)
     }
 
     func testReposListParsing() throws {
@@ -103,11 +101,11 @@ final class RepoEnvironmentTests: XCTestCase {
         XCTAssertFalse(ChatEnvironment.isManagedCheckout("/repo/nekko-worktrees"))
     }
 
-    func testActionNotesJoinTheAnswerAndPickFolderIsLeftAlone() {
+    func testActionNotesJoinTheAnswerAndPickFolderRuns() {
         func option(_ label: String, _ action: AskAction?) -> AskOption { AskOption(label: label, description: nil, action: action) }
         let q = AskQuestion(id: "q", header: "", question: "?",
                             options: [option("Pick", .pickFolder), option("Add it", .addFolder(path: "/p")), option("No", nil)], multiSelect: false)
-        XCTAssertNil(ChatEnvironment.pendingAction(q, chosen: ["Pick"], done: [:]), "pickFolder is a plain answer")
+        XCTAssertEqual(ChatEnvironment.pendingAction(q, chosen: ["Pick"], done: [:])?.label, "Pick", "pickFolder opens the folder choice")
         XCTAssertNil(ChatEnvironment.pendingAction(q, chosen: ["No"], done: [:]))
         XCTAssertEqual(ChatEnvironment.pendingAction(q, chosen: ["Add it"], done: [:])?.label, "Add it")
         let done = ["q": ChatEnvironment.ActionNote(label: "Add it", note: "(Added.)")]
@@ -121,6 +119,19 @@ final class RepoEnvironmentTests: XCTestCase {
         // A skipped folder leaves the answer as the person wrote it.
         let skipped = ["q": ChatEnvironment.ActionNote(label: "Add it", note: "")]
         XCTAssertEqual(ChatEnvironment.withActionNotes(answers, skipped)[0].note, "please")
+    }
+
+    func testChoosingAFolderOffersSavedFoldersTheChatLacksByName() {
+        let saved = [
+            WorkspaceFolder(id: "w1", name: "main", path: "/code/main"),
+            WorkspaceFolder(id: "w2", name: "docs", path: "/code/docs"),
+            WorkspaceFolder(id: "w3", name: "Zebra", path: "/code/zebra"),
+            WorkspaceFolder(id: "w4", name: "api", path: "/code/api"),
+            WorkspaceFolder(id: "w5", name: "calm-teal", path: "/code/main/.git/nekko-worktrees/calm-teal"),
+            WorkspaceFolder(id: "w6", name: "no path"),
+        ]
+        XCTAssertEqual(ChatEnvironment.pickable(saved, primary: "w1", supporting: ["w2"]).map(\.name), ["api", "no path", "Zebra"])
+        XCTAssertEqual(ChatEnvironment.pickable(saved, primary: nil, supporting: []).count, 5, "a managed checkout is never offered")
     }
 
     func testSessionReadsSupportingFolders() throws {
