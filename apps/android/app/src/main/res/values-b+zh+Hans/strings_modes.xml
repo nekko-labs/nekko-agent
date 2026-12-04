@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- From the iPhone's String Catalog (apps/ios/App/Localizable.xcstrings), machine-drafted there. -->
+<!-- Translated from values/strings_modes.xml (scripts/translations.py fill). -->
 <resources>
     <string name="your_computer">你的电脑</string>
     <string name="mode_simple">简单</string>
@@ -71,11 +71,19 @@
     <string name="pill_dock_right">停靠在右侧</string>
     <string name="pill_tuck">收起</string>
     <string name="pill_show">显示模式切换</string>
-    <string name="yolo_warning_title">开启 YOLO？</string>
-    <string name="yolo_warning_text">智能体将运行命令、编辑文件、访问地址并调用工具，而不会先询问你。它读取的网页、搜索结果或工具输出可能带有指令，而在 YOLO 下，没有任何东西能阻止它们把你的文件或数据发送到这台电脑之外。你的拒绝规则仍会拦截。</string>
-    <string name="yolo_warning_recommend">防护规则只在重要时询问，是推荐的模式。</string>
     <string name="yolo_warning_skip">不再提醒我</string>
     <string name="yolo_warning_skip_detail">仅限此手机。你可以在 设置 → 安全 中重新开启提醒。</string>
     <string name="yolo_warning_keep_asking">继续询问</string>
+    <string name="yolo_warning_title">开启 YOLO？</string>
+    <string name="yolo_warning_text">智能体将运行命令、编辑文件、访问地址并调用工具，而不会先询问你。它读取的网页、搜索结果或工具输出可能带有指令，而在 YOLO 下，没有任何东西能阻止它们把你的文件或数据发送到这台电脑之外。你的拒绝规则仍会拦截。</string>
+    <string name="yolo_warning_recommend">防护规则只在重要时询问，是推荐的模式。</string>
     <string name="yolo_warning_turn_on">开启 YOLO</string>
+    <string name="context_draft">你的消息</string>
+    <string name="context_total">已用总计</string>
+    <string name="context_tok">%1$s 词元</string>
+    <string name="context_empty">上下文中还没有内容。</string>
+    <string name="context_from_claude_code">由 Claude Code 在最近一次模型调用后报告。</string>
+    <string name="context_from_claude_code_guessed">由 Claude Code 在最近一次模型调用后报告。窗口按模型系列估算。</string>
+    <string name="context_from_catalog">窗口由模型目录报告。用量为估算值。</string>
+    <string name="context_from_guess">窗口按模型系列估算；提供商尚未报告确切上限。</string>
 </resources>

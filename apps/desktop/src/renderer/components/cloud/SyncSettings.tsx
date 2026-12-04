@@ -7,6 +7,7 @@ import { CODE_LIFETIME_MS, CloudSignIn, type PendingCode, hasBeenWelcomed } from
 import { RecoveryKeyDialog } from './RecoveryKeyDialog.js';
 import { DeleteAccountDialog } from './DeleteAccountDialog.js';
 import { SyncVisual } from './SyncVisual.js';
+import { useDevicePoll } from './devicePoll.js';
 import { InviteFriends, PlanRow, TeamSwitches, planLabel } from './PlanAndBilling.js';
 import { LogOutIcon } from '../../gentleface-icons.js';
 import './cloud.css';
@@ -78,6 +79,10 @@ export function SyncSettings({ fleet }: { fleet?: React.ReactNode } = {}) {
   const synced = !!status && ['idle', 'syncing', 'paused', 'error'].includes(phase);
   const problem = error || status?.sync.error;
 
+  // Only a computer that holds the keys can approve, so only it watches for a device asking to join.
+  const shownRef = useRef<HTMLDivElement>(null);
+  useDevicePoll(synced, shownRef, setStatus);
+
   return (
     <>
       <SettingsSection id="cloud-account" title="Account" aria-label="Nekko Cloud account" data-testid="cloud-account"
@@ -111,7 +116,7 @@ export function SyncSettings({ fleet }: { fleet?: React.ReactNode } = {}) {
       {/* Everything below needs an account: it appears once you sign in. */}
       {signedIn && (
         <SettingsSection id="sync" title="Sync" aria-label="Sync" data-testid="sync-settings"
-          help="Your chats on every device, end-to-end encrypted. Nekko Labs can't read them."
+          help="Your chats on every device."
           meta={<PhasePill status={status} />}>
           <div className="sync-card-hero mt-(--q-inline)"><SyncVisual phase={phase} others={others} /></div>
 
@@ -140,7 +145,7 @@ export function SyncSettings({ fleet }: { fleet?: React.ReactNode } = {}) {
                   <button className="btn btn-ghost shrink-0 py-1! text-xs!" onClick={() => setRecovery({ key: null })}>Confirm it</button>
                 </div>
               )}
-              <div className="sync-row">
+              <div className="sync-row" ref={shownRef}>
                 <div className="text-sm">
                   <div className="font-medium text-ink">{syncLine(status)}</div>
                   <div className="mt-(--q-tight) text-xs text-ink-faint">{detailLine(status)}</div>
@@ -229,7 +234,7 @@ function JoinSetup({ status, busy, act }: { status: CloudStatus; busy: string; a
         <>
           {awaiting ? (
             <div>
-              <p className="text-sm text-ink-soft">On a device that already syncs, open <strong>Settings → Sync</strong>, choose <strong>Approve</strong> next to <strong>{status.sync.devices.find((d) => d.thisDevice)?.label ?? 'this device'}</strong>, and enter this code:</p>
+              <p className="text-sm text-ink-soft">On a device that already syncs, open <strong>Settings → Nekko Cloud</strong>, choose <strong>Approve</strong> next to <strong>{status.sync.devices.find((d) => d.thisDevice)?.label ?? 'this device'}</strong>, and enter this code:</p>
               <div className="fingerprint my-(--q-group)" data-testid="sync-join-code">{status.sync.joinCode ?? '…'}</div>
               <p className="text-xs text-ink-faint">Use the code only on a device you trust.</p>
             </div>

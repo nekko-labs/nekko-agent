@@ -162,7 +162,7 @@ struct RootView: View {
     private func takeNewChat() {
         guard app.newChatRequested, store.ready else { return }
         app.newChatRequested = false
-        if !store.computers.isEmpty || phoneRuns { open(.newChat) }
+        if !store.computers.isEmpty || phoneRuns { open(.newChat) } else { app.newChatKind = nil }
     }
 
     /// This iPhone runs chats of its own, so the chat list shows with no computer paired.

@@ -131,10 +131,9 @@ async fn blocked_connection_fails_the_job_and_writes_nothing() {
         "dest": format!("{root}/head.gguf"),
     }));
     downloads.start(req);
-    let job = wait_for(&downloads, "dflash2-head", |j| {
-        matches!(j["state"].as_str(), Some("done" | "failed" | "cancelled"))
-    })
-    .await;
+    let job =
+        wait_for(&downloads, "dflash2-head", |j| matches!(j["state"].as_str(), Some("done" | "failed" | "cancelled")))
+            .await;
     assert_eq!(job["state"], "failed", "a blocked fetch must leave the job in failed state");
     assert!(
         !std::path::Path::new(&format!("{root}/head.gguf")).exists(),

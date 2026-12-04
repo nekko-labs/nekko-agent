@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { accountAllowed, authenticate, issueToken, type Plan, SYNC_PLANS, TOKEN_PURPOSES, type TokenPurpose } from "./auth.js";
 import type { Stripe } from "./billing.js";
+import type { ProviderLookup } from "./auth-providers.js";
 import type { Db } from "./db.js";
 import { featuresFor, type Features } from "./features.js";
 import type { MachineDriver } from "./fly.js";
@@ -12,6 +13,8 @@ export interface SignInConfig {
   supabaseUrl: string;
   supabaseAnonKey: string;
   verify: VerifyAccessToken;
+  /** The OAuth providers Supabase has on; absent means email code only. */
+  providers?: ProviderLookup;
 }
 
 interface UserRow {
@@ -199,7 +202,9 @@ export function registerAccount(
   // What the app needs to start a Supabase sign-in. Both values are public.
   app.get("/v1/auth/config", async (_req, reply) => {
     if (!signIn) return reply.code(503).send({ error: "sign-in-not-configured" });
-    return { supabaseUrl: signIn.supabaseUrl, supabaseAnonKey: signIn.supabaseAnonKey };
+    // `providers` lists the OAuth buttons the apps may show; an app that finds none shows the emailed code alone.
+    const providers = await (signIn.providers?.() ?? Promise.resolve([])).catch(() => []);
+    return { supabaseUrl: signIn.supabaseUrl, supabaseAnonKey: signIn.supabaseAnonKey, providers };
   });
 
   // Trade a Supabase access token for this device's Nekko Cloud token. The

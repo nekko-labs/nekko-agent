@@ -228,6 +228,8 @@ interface UiState {
    * its own transcript through the session cache.
    */
   sessions: SessionSummary[];
+  /** The chat list has arrived at least once: until then an empty list means "not here yet", not "none". */
+  sessionsLoaded: boolean;
   sessionCtxEstimate: Record<string, number>;
   setSessionCtxEstimate: (sessionId: string, tokens: number | null) => void;
   activeSessionId: string | null;
@@ -730,6 +732,7 @@ export const useStore = create<UiState>((set, get) => ({
   settings: null,
   view: 'command',
   sessions: [],
+  sessionsLoaded: false,
   sessionCtxEstimate: {},
   setSessionCtxEstimate: (sessionId, tokens) => set((state) => {
     if (tokens == null) {
@@ -924,7 +927,7 @@ export const useStore = create<UiState>((set, get) => ({
     const kept = get().sessions.filter((x) => !ids.has(x.id) && (createdAtSeq.get(x.id) ?? -1) >= asked);
     for (const [id, seq] of createdAtSeq) if (ids.has(id) || seq < asked) createdAtSeq.delete(id);
     const sessions = reuseSessions(get().sessions, kept.length ? [...kept, ...listed] : listed);
-    if (sessions !== get().sessions) set({ sessions });
+    if (sessions !== get().sessions || !get().sessionsLoaded) set({ sessions, sessionsLoaded: true });
     // A restored layout can point at chats that were archived or deleted since
     // (another client, the retention purge). Drop those windows now that the
     // truth is known; terminals are pruned in refreshTerminals.

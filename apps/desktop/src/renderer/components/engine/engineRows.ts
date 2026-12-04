@@ -1,7 +1,7 @@
 import type { ChatEngineId, EngineInstall, EngineOption, EngineStatus } from '@nekko-agent/shared';
 
 /** What a row's install, uninstall and download progress go through. */
-export type EngineRuntime = 'llama' | 'mlx' | 'airllm' | 'diffusion';
+export type EngineRuntime = 'llama' | 'mlx' | 'airllm' | 'diffusion' | 'flyx';
 
 /** One engine in the Engines block, and the one thing its row offers. */
 export interface EngineRow {

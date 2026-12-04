@@ -20,7 +20,7 @@ export interface StripeConfig {
   webhookSecret: string;
   /** Stripe price id per paid plan; a plan without one can't be bought here. */
   prices: Partial<Record<Exclude<Plan, "free">, string>>;
-  /** Stripe price id of the yearly price per paid plan (Pro: $180 a year). */
+  /** Stripe price id of the yearly price per paid plan. */
   yearly?: Partial<Record<Exclude<Plan, "free">, string>>;
   /** Trial and referral terms (offers.ts); the defaults have no trial and referrals off. */
   settings?: BillingSettings;

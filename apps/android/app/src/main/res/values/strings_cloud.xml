@@ -4,7 +4,7 @@
     <string name="cloud_title">Nekko Cloud</string>
     <string name="cloud_settings_signed_out">Sign in to reach every computer on your account</string>
     <string name="cloud_sign_in_title">Sign in to Nekko Cloud</string>
-    <string name="cloud_sign_in_body">Keep your chats on every device, end-to-end encrypted. Nekko Labs can\'t read them.</string>
+    <string name="cloud_sign_in_body">Keep your chats on every device.</string>
     <string name="cloud_check_email">Check your email</string>
     <string name="cloud_code_sent">We sent a 6-digit code to %1$s.</string>
     <string name="cloud_code_label">Sign-in code</string>
@@ -30,9 +30,9 @@
     <string name="cloud_phase_idle">Up to date</string>
     <string name="cloud_phase_error">Needs attention</string>
     <string name="cloud_sub_needs_plan">Sync is part of Nekko Cloud Pro and Enterprise.</string>
-    <string name="cloud_sub_not_set_up">Open Settings → Sync on your computer and turn it on first.</string>
+    <string name="cloud_sub_not_set_up">Open Settings → Nekko Cloud on your computer and turn on sync first.</string>
     <string name="cloud_sub_needs_join">Use your recovery key, or approve this phone on a computer.</string>
-    <string name="cloud_sub_awaiting">Type this phone\'s code in Settings → Sync on a computer.</string>
+    <string name="cloud_sub_awaiting">Type this phone\'s code in Settings → Nekko Cloud on a computer.</string>
     <string name="cloud_sub_chats_one">%1$d chat, end-to-end encrypted</string>
     <string name="cloud_sub_chats_other">%1$d chats, end-to-end encrypted</string>
     <string name="cloud_synced_ago">synced %1$s ago</string>
@@ -46,7 +46,7 @@
     <string name="cloud_join_footer">This phone shows a one-time code; type it on a computer that already syncs.</string>
     <string name="cloud_code_header">This phone\'s code</string>
     <string name="cloud_check_now">Check now</string>
-    <string name="cloud_code_footer">On your computer: Settings → Sync → Devices → Approve, then type this code. It proves to each device that the other is yours; don\'t share it with anyone else.</string>
+    <string name="cloud_code_footer">On your computer: Settings → Nekko Cloud → Devices → Approve, then type this code. It proves to each device that the other is yours; don\'t share it with anyone else.</string>
 
     <string name="cloud_chats_header">Synced chats</string>
     <string name="cloud_chats_empty">Nothing synced yet.</string>
@@ -58,7 +58,7 @@
     <string name="cloud_approve">Approve</string>
     <string name="cloud_approve_title">Approve %1$s?</string>
     <string name="cloud_approve_text">Type the code %1$s shows. Only approve it if it\'s yours: it will be able to read everything you sync.</string>
-    <string name="cloud_devices_footer">Remove a device on a computer: Settings → Sync.</string>
+    <string name="cloud_devices_footer">Remove a device on a computer: Settings → Nekko Cloud.</string>
 
     <string name="cloud_account_header">Account</string>
     <string name="cloud_plan_free">Free</string>

@@ -103,7 +103,7 @@ object Routes {
     const val PHONE = "phone?chat={chat}&open={open}"
     const val VOICE = "voice"
     const val CHAT = "chat/{id}"
-    const val NEW = "new"
+    const val NEW = "new?kind={kind}"
     const val PAIR = "pair?link={link}"
     const val COMPUTERS = "computers"
     const val COMPUTER = "computers/{id}"
@@ -123,6 +123,8 @@ object Routes {
     const val PERMISSIONS = "settings/permissions"
     const val CLOUD = "settings/cloud"
 
+    /** New chat, opened on [kind] (a Photo or Video row of a chat's **+**) or as an agent chat. */
+    fun new(kind: com.nekko.protocol.NewChatKind? = null) = if (kind == null) "new" else "new?kind=${kind.wire}"
     fun chat(id: String) = "chat/${Uri.encode(id)}"
     /** This phone's chats, opened on [chat] when one is given (a row of the chat list, #2108). */
     fun phone(chat: String? = null) = if (chat == null) "phone" else "phone?chat=${Uri.encode(chat)}"
@@ -175,7 +177,7 @@ fun NekkoNavHost(
             is DeepLink.Chat -> nav.navigate(Routes.chat(l.id)) { launchSingleTop = true }
             is DeepLink.Computer -> nav.navigate(Routes.computer(l.id)) { launchSingleTop = true }
             // Over whatever is open; Back from New chat returns there.
-            DeepLink.Share, DeepLink.NewChat -> nav.navigate(Routes.NEW) { launchSingleTop = true }
+            DeepLink.Share, DeepLink.NewChat -> nav.navigate(Routes.new()) { launchSingleTop = true }
             DeepLink.Talk -> nav.navigate(Routes.VOICE) { launchSingleTop = true }
             is DeepLink.OpenRouterKey, DeepLink.ChatGptSignedIn -> nav.navigate(Routes.phone()) { launchSingleTop = true }
             is DeepLink.CloudCallback -> nav.navigate(Routes.CLOUD) { launchSingleTop = true }
@@ -187,7 +189,7 @@ fun NekkoNavHost(
 
     // Start fresh from Simple's "chat getting long" line: New chat opens on that chat's model.
     var freshPick by remember { mutableStateOf<ModelPick?>(null) }
-    val startFresh: (ModelPick?) -> Unit = { freshPick = it; nav.navigate(Routes.NEW) }
+    val startFresh: (ModelPick?) -> Unit = { freshPick = it; nav.navigate(Routes.new()) }
 
     // A phone paired before the first run existed never sees it.
     LaunchedEffect(repo) { FirstRun.atLaunch(phonePrefs, repo.state.first { it.ready }.computers.isNotEmpty()) }
@@ -266,12 +268,13 @@ fun NekkoNavHost(
                         text?.let { shareInbox.putDraft(newId, it) }
                         nav.navigate(Routes.chat(newId))
                     },
-                    onNewChat = { nav.navigate(Routes.NEW) },
+                    onNewChat = { nav.navigate(Routes.new()) },
+                    onNewKind = { nav.navigate(Routes.new(it)) },
                     onSettings = { nav.navigate(Routes.SETTINGS) },
                     onStartFresh = startFresh,
                 )
             }
-            composable(Routes.NEW) {
+            composable(Routes.NEW, arguments = listOf(navArgument("kind") { type = NavType.StringType; nullable = true; defaultValue = null })) { entry ->
                 // The phone's default model for the active computer (Settings → New chats).
                 val defaults = remember(phonePrefs) { NewChatDefaults(phonePrefs) }
                 val c by repo.state.collectAsStateWithLifecycle()
@@ -285,6 +288,7 @@ fun NekkoNavHost(
                 val newChatPhone by newChatApp.phoneChats.state.collectAsStateWithLifecycle()
                 NewChatScreen(
                     repo = repo,
+                    startKind = com.nekko.protocol.NewChatKind.parse(entry.arguments?.getString("kind")),
                     phonePick = phonePick,
                     startPick = startPick,
                     shared = shared,
@@ -371,7 +375,7 @@ fun NekkoNavHost(
                     onBack = { nav.popBackStack() },
                     onConnectors = { nav.navigate(Routes.CONNECTORS) },
                     // The prompt is New chat's text to edit; nothing goes until Start.
-                    onStartChat = { text -> shareInbox.offer(text); nav.navigate(Routes.NEW) },
+                    onStartChat = { text -> shareInbox.offer(text); nav.navigate(Routes.new()) },
                 )
             }
             composable(Routes.CONNECTORS) {
@@ -477,7 +481,7 @@ private fun Panes(
             PaneContent.Chats -> ChatsScreen(
                 repo = repo,
                 onOpenChat = slot.open,
-                onNewChat = { nav.navigate(Routes.NEW) },
+                onNewChat = { nav.navigate(Routes.new()) },
                 onPair = { nav.navigate(Routes.pair()) },
                 onComputers = { nav.navigate(Routes.COMPUTERS) },
                 onSettings = { nav.navigate(Routes.SETTINGS) },
@@ -497,7 +501,7 @@ private fun Panes(
             is PaneContent.Chat -> {
                 val id = c.id
                 if (id == null) {
-                    EmptyChatPane(slot, onNewChat = { nav.navigate(Routes.NEW) })
+                    EmptyChatPane(slot, onNewChat = { nav.navigate(Routes.new()) })
                 } else {
                     val vm = viewModel(viewModelStoreOwner = panes.stores.owner(c.key), key = c.key) {
                         ChatViewModel(id, repo, AndroidMic(context), phonePrefs)
@@ -510,7 +514,8 @@ private fun Panes(
                             text?.let { shareInbox.putDraft(newId, it) }
                             slot.open(newId)
                         },
-                        onNewChat = { nav.navigate(Routes.NEW) },
+                        onNewChat = { nav.navigate(Routes.new()) },
+                        onNewKind = { nav.navigate(Routes.new(it)) },
                         onStartFresh = startFresh,
                     )
                 }
@@ -636,7 +641,7 @@ private fun PhoneComputerHome(
     ChatsScreen(
         repo = repo,
         onOpenChat = { nav.navigate(Routes.chat(it)) },
-        onNewChat = { nav.navigate(Routes.NEW) },
+        onNewChat = { nav.navigate(Routes.new()) },
         onPair = { nav.navigate(Routes.pair()) },
         onComputers = { nav.navigate(Routes.COMPUTERS) },
         onSettings = { nav.navigate(Routes.SETTINGS) },

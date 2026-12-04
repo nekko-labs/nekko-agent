@@ -50,4 +50,15 @@
     <string name="plan_detail_credits">Avec le forfait %1$s, ce modèle utilise des crédits d’utilisation, pas l’utilisation incluse dans le forfait.</string>
     <string name="plan_detail_not_in_plan">Le forfait %1$s n’inclut pas ce modèle.</string>
     <string name="plan_detail_seat">Les sièges premium incluent ce modèle jusqu’à %1$d %% de l’utilisation hebdomadaire ; les sièges standard utilisent des crédits d’utilisation.</string>
+    <string name="newchat_q_work_on">Sur quoi travaille-t-on ?</string>
+    <string name="newchat_q_make">Que voulez-vous créer ?</string>
+    <string name="newchat_q_figure_out">Que pouvons-nous résoudre ensemble ?</string>
+    <string name="newchat_q_mind">À quoi pensez-vous ?</string>
+    <string name="newchat_q_fresh_eyes">Qu’est-ce qui mérite un regard neuf ?</string>
+    <string name="newchat_q_explore">Que voulez-vous explorer ?</string>
+    <string name="newchat_q_simpler">Que pouvons-nous simplifier ?</string>
+    <string name="newchat_q_idea">À quelle idée donner vie ?</string>
+    <string name="newchat_q_start">Par où commencer ?</string>
+    <string name="newchat_q_hand">Pour quoi voulez-vous un coup de main ?</string>
+    <string name="context_new_chat_folder">Les consignes du dossier comptent dès que la discussion commence.</string>
 </resources>

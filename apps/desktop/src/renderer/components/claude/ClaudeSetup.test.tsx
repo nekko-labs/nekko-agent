@@ -2,39 +2,55 @@ import React from 'react';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { ProviderConfig } from '@nekko-agent/shared';
-import { ClaudeConnectFlow, ClaudeHowItWorks, ClaudeSetup, claudeFlowStep, claudeInstallCommand, claudeSourceLine, claudeIdentityLine } from './ClaudeSetup.js';
+import { ClaudeHowItWorks, ClaudeSetup, claudeCodeScreen, claudeFlowStep, claudeInstallCommand, claudeSourceLine, claudeIdentityLine, claudeWizardProgress, nextAccountFolder } from './ClaudeSetup.js';
 
 const noop = () => {};
 const setup = (props: Partial<React.ComponentProps<typeof ClaudeSetup>> = {}) =>
-  renderToStaticMarkup(<ClaudeSetup apiOpen={false} connected={null} onChoice={noop} onConnectApi={noop} onConnected={noop} onDone={noop} {...props} />);
+  renderToStaticMarkup(<ClaudeSetup connected={null} onChoice={noop} onConnectApi={noop} onConnected={noop} onDone={noop} {...props} />);
 
-describe('Claude setup', () => {
-  it('starts by looking for Claude Code, with both columns pickable and neither chosen', () => {
+describe('Claude setup wizard', () => {
+  it('starts with one question, neither answer chosen, and the comparison put away', () => {
     const html = setup();
-    expect(html).toContain('Checking if Claude Code is already installed');
-    expect(html).toContain('aria-checked="false"');
+    expect(html).toContain('How do you pay for Claude?');
+    expect(html).toContain('Claude subscription');
+    expect(html).toContain('API key or cloud account');
     expect(html).not.toContain('aria-checked="true"');
-    expect(html).toContain('Subscription');
-    expect(html).toContain('>API<');
-    // No Connect button and no diagram until a column is chosen.
-    expect(html).not.toContain('<tfoot>');
+    expect(html).toMatch(/<button[^>]*disabled[^>]*>Continue<\/button>/);
+    // The comparison and the diagram wait behind the disclosure.
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).not.toContain('claude-wiz-compare');
     expect(html).not.toContain('How Nekko works with Claude');
+    // Still looking for Claude Code: said on the subscription answer, never blocking it.
+    expect(html).toContain('Checking…');
     // Nekko never asks for a Claude login.
     expect(html).not.toContain('type="password"');
+    expect(html).toContain('aria-valuenow="1"');
   });
 
-  it('puts Connect under the chosen column and shows its diagram', () => {
+  it('goes straight to Claude Code when the subscription was already chosen', () => {
+    const html = setup({ initialChoice: 'subscription' });
+    expect(html).toContain('Looking for Claude Code');
+    expect(html).toContain('>Back</button>');
+    expect(html).toContain('aria-valuenow="2"');
+  });
+
+  it('asks where an API account lives, Anthropic first', () => {
     const html = setup({ initialChoice: 'api' });
-    expect(html).toContain('Connect: add a key or cloud account');
-    expect(html).toContain('Claude, built in');
-    expect(html).not.toContain('Hands the turn to Claude Code');
+    expect(html).toContain('Where do you have access?');
+    for (const name of ['Anthropic API key', 'Amazon Bedrock', 'Google Vertex AI', 'Microsoft Foundry']) expect(html).toContain(name);
+    expect(html).toMatch(/aria-checked="true" data-claude-option="anthropic"/);
+    expect(setup({ initialChoice: 'api', apiKind: 'bedrock' })).toMatch(/aria-checked="true" data-claude-option="bedrock"/);
   });
 
-  it('shows the connected banner clearly', () => {
-    const html = setup({ connected: { title: 'Claude is connected', detail: 'Using Work.' } });
+  it('ends on a clear connected step', () => {
+    const html = setup({ initialChoice: 'subscription', connected: { title: 'Claude is connected', detail: 'me@example.com · Max plan' } });
     expect(html).toContain('role="status"');
     expect(html).toContain('Claude is connected');
+    expect(html).toContain('me@example.com · Max plan');
     expect(html).toContain('Start a chat');
+    expect(html).toContain('>Done</button>');
+    expect(html).toContain('Add another account');
+    expect(html).toContain('aria-valuenow="4"');
   });
 
   it('draws the subscription with the gated features off and Claude Code outside Nekko', () => {
@@ -48,14 +64,10 @@ describe('Claude setup', () => {
   });
 });
 
-describe('Claude subscription workflow', () => {
+describe('Claude subscription steps', () => {
   const missing = { installed: false, message: 'not found' } as const;
   const signedOut = { installed: true, version: '2.1.319', loggedIn: false, authMethod: 'none' } as const;
   const signedIn = { installed: true, version: '2.1.319', loggedIn: true, authMethod: 'claude.ai', auth: 'subscription', email: 'me@example.com', subscriptionType: 'max' } as const;
-  const flow = (status: Parameters<typeof claudeFlowStep>[0], props: Partial<React.ComponentProps<typeof ClaudeConnectFlow>> = {}) =>
-    renderToStaticMarkup(<ClaudeConnectFlow status={status} step={claudeFlowStep(status, false)} busy={false} blocked={false} checking={false} onStart={noop} onRecheck={noop} {...props} />);
-  const states = (html: string) => [...html.matchAll(/data-flow="(\w+)" data-state="(\w+)"/g)].map((m) => `${m[1]}:${m[2]}`);
-  const buttons = (html: string) => (html.match(/claude-flow-go/g) ?? []).length;
 
   it('works out the step from what Claude Code reports', () => {
     expect(claudeFlowStep(null, false)).toBeNull();
@@ -63,39 +75,30 @@ describe('Claude subscription workflow', () => {
     expect(claudeFlowStep(signedOut, false)).toBe('signin');
     expect(claudeFlowStep(signedIn, false)).toBe('connect');
     expect(claudeFlowStep(signedIn, true)).toBe('done');
-    expect(claudeFlowStep(null, true)).toBe('done');
   });
 
-  it('marks finished steps done and offers one button, on the current step', () => {
-    expect(states(flow(missing))).toEqual(['install:active', 'signin:waiting', 'connect:waiting']);
-    expect(flow(missing)).toContain('>Install Claude Code</button>');
-    expect(buttons(flow(missing))).toBe(1);
-    expect(states(flow(signedOut))).toEqual(['install:done', 'signin:active', 'connect:waiting']);
-    expect(flow(signedOut)).toContain('Version 2.1.319');
-    expect(buttons(flow(signedOut))).toBe(1);
-    expect(states(flow(signedIn))).toEqual(['install:done', 'signin:done', 'connect:active']);
-    expect(flow(signedIn)).toContain('Signed in as me@example.com · Max plan.');
-    expect(states(flow(signedIn, { step: 'done' }))).toEqual(['install:done', 'signin:done', 'connect:done']);
-    expect(buttons(flow(signedIn, { step: 'done' }))).toBe(0);
+  it('shows one Claude Code screen at a time, the running terminal first', () => {
+    expect(claudeCodeScreen(null, undefined)).toBe('checking');
+    expect(claudeCodeScreen('install', undefined)).toBe('install');
+    expect(claudeCodeScreen('install', 'install')).toBe('installing');
+    expect(claudeCodeScreen('signin', undefined)).toBe('signin');
+    expect(claudeCodeScreen('signin', 'signin')).toBe('waiting');
+    // Signed in while the sign-in terminal is still closing: keep waiting, never flash back.
+    expect(claudeCodeScreen('connect', 'signin')).toBe('waiting');
   });
 
-  it('shows no button while a step runs or while it is still checking', () => {
-    const running = flow(signedOut, { busy: true });
-    expect(running).toContain('data-working="true"');
-    expect(running).toContain('Finish in your browser');
-    expect(buttons(running)).toBe(0);
-    expect(flow(null)).toContain('Checking this computer');
-    expect(buttons(flow(null))).toBe(0);
+  it('fills the progress line by step, with both paths the same length', () => {
+    expect(claudeWizardProgress('choose', false)).toBe(0);
+    expect(claudeWizardProgress('code', false)).toBe(claudeWizardProgress('api-source', false));
+    expect(claudeWizardProgress('account', false)).toBe(claudeWizardProgress('api-key', false));
+    expect(claudeWizardProgress('account', true)).toBe(3);
   });
 
-  it('refuses a login that is already connected', () => {
-    expect(flow(signedIn, { blocked: true })).toMatch(/<button[^>]*disabled[^>]*>Already connected/);
-  });
-
-  it('only shows the workflow on the subscription choice', () => {
-    expect(setup()).not.toContain('claude-flow');
-    expect(setup({ initialChoice: 'api' })).not.toContain('claude-flow');
-    expect(setup({ initialChoice: 'subscription' })).toContain('class="claude-flow"');
+  it('signs another account in to a folder of its own, never one already tried', () => {
+    const p = (account?: string) => ({ id: account ?? 'usual', kind: 'claude-code' as const, label: 'x', baseUrl: '', enabled: true, ...(account ? { claudeCode: { account } } : {}) });
+    expect(nextAccountFolder([p()])).toBe('account-2');
+    expect(nextAccountFolder([p(), p('account-2')])).toBe('account-3');
+    expect(nextAccountFolder([p()], ['account-2'])).toBe('account-3');
   });
 });
 

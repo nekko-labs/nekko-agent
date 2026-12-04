@@ -9,6 +9,7 @@ pub mod catalog;
 pub mod download;
 pub mod drafters;
 pub mod engines;
+pub mod flyx;
 pub mod folders;
 pub mod gguf;
 pub mod gpu_adapters;

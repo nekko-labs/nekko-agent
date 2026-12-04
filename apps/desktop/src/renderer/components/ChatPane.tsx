@@ -47,7 +47,8 @@ import { useModelCatalogVersion } from '../modelCatalog.js';
 import { SubagentBanner } from './SubagentBanner.js';
 import { useGitStatus } from '../useGitStatus.js';
 import { anchorLiveRun, beginResumedRun, clearLiveRun, engineLost, getLiveRun, lastHeardAt, onRunOrphaned, takeFinishedRun, useLiveRun, type LiveRun } from '../liveRuns.js';
-import { getCachedSession, holdTranscript, loadSession, putCachedSession, withSummaryFields } from '../sessionCache.js';
+import { getCachedSession, loadSession, putCachedSession, withSummaryFields } from '../sessionCache.js';
+import { TranscriptSkeleton } from './Skeleton.js';
 import { retryUntilAnswered } from '../retryUntilAnswered.js';
 import { usePaneVisible } from '../paneVisibility.js';
 import { useParkedAnimations } from '../parkedAnimations.js';
@@ -692,6 +693,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // Painted straight from the session cache when this chat was open recently;
   // the host copy is fetched regardless and replaces it (stale-while-revalidate).
   const [session, setSession] = useState<Session | null>(() => getCachedSession(sessionId) ?? null);
+  // Whether the host has answered for this chat yet; a chat it no longer has comes back null.
+  const [fetched, setFetched] = useState(false);
   // A Claude Code sub-agent's chat is a copy to watch: Claude Code holds the real one.
   // Another computer's chat synced here through Nekko Cloud is a read-only copy (#3143): it carries on there, or here as a fork.
   const syncedHome = !computer && session?.home?.deviceId ? session.home : null;
@@ -1088,7 +1091,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     const cached = getCachedSession(sessionId);
     let live = true;
     let stopLoad: (() => void) | undefined;
-    const release = holdTranscript();
     // After the first paint: the frame (and a cached transcript) goes on
     // screen before any of this is even asked for.
     const cancel = afterPaint(() => {
@@ -1096,13 +1098,14 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       stopLoad = retryUntilAnswered((retried) => loadSession(sessionId).then((s) => {
         if (!live) return;
         setSession(s);
+        setFetched(true);
         if (!cached) seedBrain(s);
         if (retried) refreshCtx();
-      }).finally(release));
+      }));
       refreshCtx();
       useStore.getState().refreshSessionPrs(sessionId);
     });
-    return () => { live = false; stopLoad?.(); cancel(); release(); };
+    return () => { live = false; stopLoad?.(); cancel(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId]);
 
@@ -2970,6 +2973,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const columnWidth = Math.max(0, (paneWidth || 800) - 60);
   const estimate = useCallback((row: TranscriptRow) => estimateRowHeight(row, columnWidth), [columnWidth]);
   const hasLive = !!(held || getLiveRun(sessionId));
+  // Not cached and not fetched yet: its messages are on the way, so show their shape rather than an empty pane.
+  const transcriptPending = !session && !fetched && !hasLive;
   const welcomeState = chatWelcomeState({ loaded: !!session, messages: session?.messages.length ?? 0, streaming, hasLive, hasProvider, modelId, imageMode });
   const wavePreset = useStore((s) => s.resolvedPreset);
   const emptyWave = showEmptyAgentWave({ loaded: !!session, messages: session?.messages.length ?? 0, running: streaming || hasLive, readOnly: readOnly || !!session?.archivedAt, composer: surface === 'composer', enabled: settings?.backgroundAnimation !== false }) ? pixelWaveFor(wavePreset) : null;
@@ -3304,7 +3309,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                       onProvider={setProviderId} onModel={(pid, mid) => { pickedModel.current = { sessionId, providerId: pid, modelId: mid }; setProviderId(pid); setModelId(mid); setUnavailableModel(null); void window.nekko.setSessionOptions(sessionId, { providerId: pid, modelId: mid, autoModel: mid === AUTO_MODEL_ID }).then((s) => { if (s) { useStore.getState().rememberModel(pid, mid); window.dispatchEvent(new CustomEvent('nekko-session-brain', { detail: { id: sessionId, session: s } })); } }).catch((e) => useStore.getState().pushToast('error', String(e))); }} />}
                 </div>}
               </div>
-            ) : undefined}
+            ) : transcriptPending ? <TranscriptSkeleton className="pt-5" /> : undefined}
             footer={
               <>
                 {/* The reply being written: repaints once a frame on its own. */}
