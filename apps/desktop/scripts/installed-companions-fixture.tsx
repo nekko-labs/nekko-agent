@@ -29,5 +29,5 @@ Object.assign(window, { fixture: { loads }, nekko: {
 } });
 useStore.setState({ settings: { providers: [] } as NonNullable<ReturnType<typeof useStore.getState>['settings']> });
 createRoot(document.getElementById('root')!).render(<main className="mx-auto max-w-5xl p-5">
-  <ModelsHome providerId="nekko-engine" mode="installed" models={models} canLoad resident={[]} settings={{ port: 11500, autoStart: false, bind: 'local' }} onChanged={() => {}} />
+  <ModelsHome providerId="nekko-engine" models={models} canLoad resident={[]} settings={{ port: 11500, autoStart: false, bind: 'local' }} onChanged={() => {}} />
 </main>);

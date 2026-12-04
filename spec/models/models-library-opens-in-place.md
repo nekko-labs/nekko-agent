@@ -22,7 +22,7 @@ Philip, 2026-12-04: "It's confusing having a second click on the right side afte
   2. **On this machine** (one file) or **n variants on this machine**: the variant rows, each with its own Load and settings, and installed drafter and LoRA companions under their base as before.
   3. What the first variant needs on the GPU.
   4. **Other sizes and builds**, folded: the publisher's other quantizations, with a picker when the family comes from more than one repository. When Ways to run is shown above, this list does not repeat it, and its Download buttons stay quiet so the page keeps one primary button.
-- **Find new models is unchanged:** its list and details stay side by side, since a search result is read before it is chosen.
+- ~~**Find new models is unchanged:** its list and details stay side by side, since a search result is read before it is chosen.~~ Superseded 2026-12-04 by [one list and one search](models-one-list.md): a model not downloaded yet opens in place too.
 
 ## Not in this change
 

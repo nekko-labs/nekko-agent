@@ -5,11 +5,11 @@ installed, or by driving a server you already run (Ollama, LM Studio, vLLM). Eit
 it loads a model with the settings you choose and tells you honestly whether it will fit
 before you wait through the load. This is what the Models page shows you and why.
 
-For supported models, the model's page shows **Ways to run**: a list of tested combinations of engine and drafter, each with our measured numbers. In **On this machine**, a model opens under its own row and its ways to run are ordered for the engine you use: that engine's ways first, fastest first, a line when another engine runs it faster, and the rest folded under **On other engines**. See [Drafters](drafters.md) for what a drafter is and how each one works.
+For supported models, the model's page shows **Ways to run**: a list of tested combinations of engine and drafter, each with our measured numbers. In the **Models** list, a model opens under its own row and its ways to run are ordered for the engine you use: that engine's ways first, fastest first, a line when another engine runs it faster, and the rest folded under **On other engines**. See [Drafters](drafters.md) for what a drafter is and how each one works.
 
 ## Create and edit photos
 
-Open **Photo** to make pictures from a prompt. If you do not have a picture model yet, choose one of the models picked for your computer and press **Download and set up**. Nekko handles the model and its supporting files; they are not separate models you need to choose yourself. The image engine is also installed when needed. Downloads are shared with **Models → Downloads**, where you can check progress or cancel.
+Open **Photo** to make pictures from a prompt. If you do not have a picture model yet, choose one of the models picked for your computer and press **Download and set up**. Nekko handles the model and its supporting files; they are not separate models you need to choose yourself. The image engine is also installed when needed. Downloads are shared with the **Models** list, where they lead the list with their progress and a cancel button.
 
 You can also find **Create pictures** and **Edit photos** recommendations in Models, or filter the model library to **Pictures**. Pictures and Video list the models Nekko has set up, which download with their supporting files and start. A search can find others: they wait behind **Show more from Hugging Face**, limited to well-known publishers, and may need extra files or not start. Open a downloaded model to see its setup checklist: model, supporting files and image engine. **Finish photo setup** installs missing parts. “Ready” requires both supporting files and the engine; a custom model without a known file set remains an advanced, unverified setup. A model that only edits is labeled accordingly.
 
@@ -129,13 +129,13 @@ An engine is the program that runs a model. **Models > Local model server > Engi
 - Basalt is a managed engine on RTX 50 series hardware: Install adds it (with its CUDA runtime) and it runs the `.basalt` packs in your library, listed as "Basalt pack". It is not part of Fastest or Most stable. See [Basalt](engines.md#basalt).
 - AirLLM (added by #3662 while this was open) is a row with Install and Uninstall only; it is never in use.
 
-Finding a new model follows the engine in use: press **Use** on MLX and **Find new models** opens on MLX checkpoints.
+Finding a new model follows the engine in use: press **Use** on MLX and a search covers MLX checkpoints.
 
 **System models** is a separate section below Engines and above the local library, even before you download a chat model. It holds the on-device speech engines for dictation. Selecting a speech engine here does not change your default chat model.
 
-**On this machine, or Find new models.** Under **Models**, the switch picks between the models you have and getting a new one from Hugging Face. Each installed row shows what it does, the parameter count when known, the disk size, and whether it fits on your GPU. A failed load shows a warning and its explanation. Use the **star** to put a model in your chat picker’s favorites, or the **check** to make a chat or vision model the default for new chats. The **trash** deletes files managed by Nekko that the engine can remove; files borrowed from another app stay untouched. When a family has more than one variant, choose the family and use the controls on the exact variant. Select a model for GPU and context details. Models currently in memory appear above the library under **Loaded models**. The agent server (for the CLI and MCP) is in **Settings > Server**.
+**One list, one search.** Under **Models**, one box searches both the models you have and Hugging Face. The list leads with anything downloading (with its progress and a cancel button), then the models on this machine that match, then, under **From Hugging Face**, the ones you can download. Any row opens in place: a model you have opens to its variants and settings, a new one to its builds, each with **Download**. Each installed row shows what it does, the parameter count when known, the disk size, and whether it fits on your GPU. A failed load shows a warning and its explanation. Use the **star** to put a model in your chat picker’s favorites, or the **check** to make a chat or vision model the default for new chats. The **trash** deletes files managed by Nekko that the engine can remove; files borrowed from another app stay untouched. When a family has more than one variant, choose the family and use the controls on the exact variant. Select a model for GPU and context details. Models currently in memory appear above the library under **Loaded models**. The agent server (for the CLI and MCP) is in **Settings > Server**.
 
-**Best for this machine.** In Find new models, the **Best for this machine** tab after
+**Best for this machine.** The **Best for this machine** tab after
 **Video** shows a pick per task (chat, coding, a small fast model for routing, embeddings,
 vision) made for this machine's GPU and memory, in place of the model list.
 Each pick says what it costs before you download it: its parameters, the memory it takes out
@@ -159,6 +159,10 @@ into its real builds with their real download sizes. Downloads resume after an
 interruption and only land once the file parses as a GGUF, so a half-finished model never
 shows up looking complete. A GGUF you already have is adopted without being copied, and
 pointing the models folder at an existing library adopts everything in it.
+
+**Model folders.** Folded above the list, **Model folders** shows every folder Nekko scans: its own (where downloads go) and the ones it found from Ollama, LM Studio, Jan and other apps. Open a folder to see the models found in it. Switch a folder off to stop scanning it, remove it, or **Add a folder** by its path. Folders Nekko recognises that the list does not cover yet appear under **Also on this machine**.
+
+**Searching for a new release.** A search asks Hugging Face for both the most downloaded and the trending matches, so a model released this week appears even before its download count catches up.
 
 **One address, several models.** The engine serves on `http://127.0.0.1:11500/v1` by
 default, with a `llama-server` process per loaded model behind it. Several models stay

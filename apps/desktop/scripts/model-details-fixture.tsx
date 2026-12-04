@@ -36,5 +36,5 @@ const bridge = {
 Object.assign(window, { nekko: new Proxy(bridge, { get(target, key: string) { return Reflect.get(target, key) ?? (key.startsWith('on') ? () => () => {} : async () => null); } }), detailFixture: { theme: (name: string) => { document.documentElement.dataset.theme = name; } } });
 createRoot(document.getElementById('root')!).render(<main className="mx-auto h-screen max-w-7xl overflow-y-auto p-6">
   <h1 className="mb-4 text-xl font-semibold">On this machine</h1>
-  <ModelsHome providerId="nekko-engine" mode="installed" models={[model]} canLoad resident={[]} settings={{ autoload: [] } as unknown as EngineSettings} memory={{ kind: 'unified', budgetBytes: 64 * GiB }} onChanged={() => {}} />
+  <ModelsHome providerId="nekko-engine" models={[model]} canLoad resident={[]} settings={{ autoload: [] } as unknown as EngineSettings} memory={{ kind: 'unified', budgetBytes: 64 * GiB }} onChanged={() => {}} />
 </main>);

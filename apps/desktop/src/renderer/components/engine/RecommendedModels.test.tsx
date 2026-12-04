@@ -22,7 +22,7 @@ describe('the recommendations block', () => {
     expect(html).toContain('Qwen3 Coder Next');
     expect(html).toContain('46.5 GB</span> of 96.0 GB at 32k context');
     expect(html).toContain('~117 tok/s');
-    // Open, not folded behind a summary: it leads Find new models.
+    // Open, not folded behind a summary: it is the Best for this machine tab.
     expect(html).not.toContain('<details');
   });
 

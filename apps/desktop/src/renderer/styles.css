@@ -631,6 +631,10 @@ select:not([multiple]):not([size]) {
 }
 @keyframes inline-terminal-fade { from { opacity: 0; } }
 
+/* What a Models row opens to (a folder's models, a model's details, a download's files): it fades in under its row. */
+.models-open-in { animation: inline-terminal-in var(--dur-med) var(--ease-out); }
+@media (prefers-reduced-motion: reduce) { .models-open-in { animation-name: inline-terminal-fade; } }
+
 /* A card dragged into order in the Agents panel: a space with a line opens where
    it will land and the cards below glide down for it, following the pointer. The
    carried card stays, faded, where it came from. Every row has a closed space
