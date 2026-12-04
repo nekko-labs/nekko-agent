@@ -205,14 +205,95 @@ async fn github_login(token: &str) -> String {
 /// `collectConnectorSnippets(text, session)`: up to five resources per
 /// connected connector the chat has not switched off, as `{ label, origin,
 /// body }` context snippets, or none if they take longer than 2.5 s.
+///
+/// Without a prompt (the context gauge's `context:preview`, refreshed on every
+/// step of a turn) the answer is reused for a few minutes: asking GitHub's
+/// `/user/repos` and every other connector each 1.5 s spent rate limits for an
+/// estimate. A turn's own prompt (`text`) is always read live.
 pub async fn snippets(ctx: &Ctx, text: Option<&str>, session: &Value) -> Vec<Value> {
     let connectors = nekko_turn::chat_connectors(connectors_of(&crate::settings::current(ctx).await), session);
-    nekko_connectors::snippets(NET.as_ref(), &connectors, text, SNIPPET_WAIT).await
+    if text.is_some() {
+        return nekko_connectors::snippets(NET.as_ref(), &connectors, text, SNIPPET_WAIT).await;
+    }
+    PREVIEW_SNIPPETS
+        .get_or_fetch(&connectors, || nekko_connectors::snippets(NET.as_ref(), &connectors, None, SNIPPET_WAIT))
+        .await
+}
+
+/// How long the gauge reuses connector snippets, and a failed or empty read
+/// (a timeout or a refused token) before trying again.
+const PREVIEW_FRESH: Duration = Duration::from_secs(5 * 60);
+const PREVIEW_EMPTY_FRESH: Duration = Duration::from_secs(60);
+
+static PREVIEW_SNIPPETS: LazyLock<SnippetCache> = LazyLock::new(SnippetCache::default);
+
+/// Prompt-less snippets per set of connectors. The key is a hash of the
+/// connectors as configured (tokens and settings included), so connecting,
+/// disconnecting, a new token or a removed repository reads afresh. The lock
+/// is held across the read, so previews arriving together share one.
+#[derive(Default)]
+struct SnippetCache(tokio::sync::Mutex<std::collections::HashMap<u64, (std::time::Instant, Vec<Value>)>>);
+
+impl SnippetCache {
+    async fn get_or_fetch<F, Fut>(&self, connectors: &[Value], fetch: F) -> Vec<Value>
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = Vec<Value>>,
+    {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        serde_json::to_string(connectors).unwrap_or_default().hash(&mut hasher);
+        let key = hasher.finish();
+        let mut cache = self.0.lock().await;
+        let now = std::time::Instant::now();
+        let fresh = |(at, found): &(std::time::Instant, Vec<Value>)| {
+            now.duration_since(*at) < if found.is_empty() { PREVIEW_EMPTY_FRESH } else { PREVIEW_FRESH }
+        };
+        if let Some(hit) = cache.get(&key).filter(|e| fresh(e)) {
+            return hit.1.clone();
+        }
+        let found = fetch().await;
+        cache.retain(|_, e| fresh(e));
+        cache.insert(key, (std::time::Instant::now(), found.clone()));
+        found
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::plausible_token;
+    use super::{SnippetCache, plausible_token};
+    use serde_json::{Value, json};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[tokio::test]
+    async fn the_gauge_reuses_snippets_until_the_connectors_change() {
+        let cache = SnippetCache::default();
+        let reads = AtomicUsize::new(0);
+        let read = || async {
+            reads.fetch_add(1, Ordering::SeqCst);
+            vec![json!({ "label": "nekko-labs/nekko-agent", "origin": "github", "body": "repo" })]
+        };
+        let github = vec![json!({ "kind": "github", "connected": true, "token": "a" })];
+        let first = cache.get_or_fetch(&github, read).await;
+        assert_eq!(cache.get_or_fetch(&github, read).await, first);
+        assert_eq!(reads.load(Ordering::SeqCst), 1, "a second preview is served from the cache");
+        let new_token = vec![json!({ "kind": "github", "connected": true, "token": "b" })];
+        cache.get_or_fetch(&new_token, read).await;
+        assert_eq!(reads.load(Ordering::SeqCst), 2, "a changed connector reads afresh");
+    }
+
+    #[tokio::test]
+    async fn an_empty_read_is_retried_sooner() {
+        let cache = SnippetCache::default();
+        let github = vec![json!({ "kind": "github", "connected": true, "token": "a" })];
+        cache.get_or_fetch(&github, || async { Vec::<Value>::new() }).await;
+        // Age the empty entry past its shorter window, but not the full one.
+        for e in cache.0.lock().await.values_mut() {
+            e.0 -= super::PREVIEW_EMPTY_FRESH;
+        }
+        let again = cache.get_or_fetch(&github, || async { vec![json!({ "label": "x" })] }).await;
+        assert_eq!(again.len(), 1);
+    }
 
     #[test]
     fn only_a_github_token_counts_as_a_cli_sign_in() {
