@@ -13,4 +13,11 @@
     <string name="repos_none">No se encontraron repositorios.</string>
     <string name="repos_cancelled">No se añadió nada. Elige un repositorio u otra respuesta.</string>
     <string name="repos_add_failed">No se pudo añadir el repositorio.</string>
+    <string name="folders_title">Elige una carpeta del ordenador</string>
+    <string name="folders_none">No hay más carpetas guardadas en el ordenador. Escribe una ruta abajo.</string>
+    <string name="folders_other">Otra carpeta…</string>
+    <string name="folders_path">Ruta de la carpeta en el ordenador</string>
+    <string name="folders_add">Añadir carpeta</string>
+    <string name="folders_cancelled">No se añadió nada. Elige una carpeta u otra respuesta.</string>
+    <string name="folders_add_failed">No se pudo añadir la carpeta.</string>
 </resources>

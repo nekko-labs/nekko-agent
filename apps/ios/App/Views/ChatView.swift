@@ -65,7 +65,7 @@ struct ChatView: View {
             if let chat {
                 content(chat)
             } else {
-                ProgressView()
+                TranscriptSkeleton().padding(.horizontal, 16).padding(.top, 20).frame(maxHeight: .infinity, alignment: .top)
             }
         }
         .background { AppBackdrop() }
@@ -127,7 +127,8 @@ struct ChatView: View {
                         Text("\(n) earlier messages are on \(store.active?.name ?? "your computer").")
                             .font(.footnote).foregroundStyle(palette.inkFaint).frame(maxWidth: .infinity)
                     }
-                    if !chat.ready { ProgressView().frame(maxWidth: .infinity).padding(.top, 40) }
+                    // A chat with nothing to show yet types in its shape; one showing its saved messages keeps the small spinner.
+                    if !chat.ready { if chat.blocks.isEmpty { TranscriptSkeleton().padding(.top, 20) } else { ProgressView().frame(maxWidth: .infinity).padding(.top, 40) } }
                     // Simple folds each turn's reasoning and tool steps to one line, unless chosen in Settings.
                     let rows = rowCache.rows(chat)
                     let footers = chat.turnDetails
@@ -1416,9 +1417,14 @@ struct Composer: View {
                 // "Hide keyboard" action is on the text view itself.
                 MarkdownComposerField(text: $text, focused: $focused,
                                       placeholder: ghost ?? (chat.isImageChat ? (images.isEmpty ? "Describe an image to generate" : "Describe the change") : chat.running ? "Queue a follow-up" : "Message"),
-                                      onPasteImages: pasteImages, boxed: false,
+                                      onPasteImages: pasteImages, boxed: false, privacyMarks: chat.privacyMarks,
                                       useSuggestion: ghost == nil ? nil : { text = ghost ?? "" })
                     .padding(.horizontal, 12).padding(.top, 10)
+                    // Privacy Shield's marks, asked of the computer once typing pauses (decision 0141).
+                    .task(id: text) {
+                        guard (try? await Task.sleep(for: .milliseconds(500))) != nil else { return }
+                        await chat.previewPrivacy(text)
+                    }
                 actionRow
                 .padding(.horizontal, 4)
                 // The desktop's details row: effort and model, then the context ring at the right.

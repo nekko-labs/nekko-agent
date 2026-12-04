@@ -84,6 +84,37 @@ class ChatEnvironment(
         return ActionNotes.folder(folder.name, folder.path ?: path)
     }
 
+    /**
+     * "Choose the folder…" (`pickFolder`): the computer's saved folders this chat does not have yet,
+     * read fresh. A phone cannot browse the computer's disk (`dir:list` is never allowed), so a
+     * folder not saved there is typed as a path ([addTypedFolder]).
+     */
+    suspend fun foldersToPick(): List<WorkspaceFolder> {
+        val saved = WorkspaceFolder.list(read(Channels.WORKSPACE_LIST, emptyList()))
+        if (saved.isNotEmpty()) onFolders(saved)
+        val session = Session.from(read(Channels.SESSION_GET, listOf(JsonPrimitive(sessionId))))
+        return ChatFolders.pickable(saved, session?.workspaceId, session?.supportingWorkspaceIds.orEmpty())
+    }
+
+    /** Add a saved folder to this chat by its id (its path is not sent back). Returns the line the agent reads. */
+    suspend fun addSavedFolder(folder: WorkspaceFolder): String {
+        include(folder.id)
+        return ActionNotes.folder(folder.name, folder.path ?: folder.name)
+    }
+
+    /**
+     * A path typed on the phone: saved on the computer and added to this chat, as [addFolder]. One the
+     * chat already has is still named for the agent, since the user picked it.
+     */
+    suspend fun addTypedFolder(path: String): String {
+        val p = path.trim()
+        require(p.isNotEmpty()) { "Type the folder's path on the computer." }
+        return addFolder(p).ifEmpty {
+            val known = folders().firstOrNull { f -> f.path?.let { ChatFolders.samePath(it, p) } == true }
+            ActionNotes.folder(known?.name ?: p.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\'), known?.path ?: p)
+        }
+    }
+
     /** Add [id] to the chat's supporting folders, keeping the primary; nothing is sent when it is already there. */
     private suspend fun include(id: String, known: Session? = null) {
         val session = known ?: Session.from(read(Channels.SESSION_GET, listOf(JsonPrimitive(sessionId))))

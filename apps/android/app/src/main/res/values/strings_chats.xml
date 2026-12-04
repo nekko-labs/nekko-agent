@@ -84,6 +84,7 @@
     <string name="chats_no_match">No chats match “%1$s”.</string>
     <string name="chats_empty_offline">Chats appear here once your computer is online.</string>
     <string name="chats_loading">Loading chats…</string>
+    <string name="chats_chat_loading">Loading this chat</string>
     <string name="chats_empty">No chats yet. Start one with New chat.</string>
     <string name="chats_needs_you">Needs you</string>
     <string name="chats_no_active_agents">No active agents</string>

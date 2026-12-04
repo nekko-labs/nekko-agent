@@ -74,6 +74,7 @@
     <string name="chats_no_match">Aucune discussion ne correspond à « %1$s ».</string>
     <string name="chats_empty_offline">Les discussions apparaissent ici une fois votre ordinateur en ligne.</string>
     <string name="chats_loading">Chargement des discussions…</string>
+    <string name="chats_chat_loading">Chargement de cette discussion</string>
     <string name="chats_empty">Aucune discussion pour l’instant. Lancez-en une avec Nouvelle discussion.</string>
     <string name="chats_needs_you">Besoin de vous</string>
     <string name="chats_no_active_agents">Aucun agent actif</string>

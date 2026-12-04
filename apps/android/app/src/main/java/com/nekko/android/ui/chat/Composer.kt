@@ -105,6 +105,15 @@ import androidx.compose.ui.layout.ContentScale
 import com.nekko.android.chat.PhotoTray
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import com.nekko.protocol.PrivacyMark
+import com.nekko.protocol.PrivacyPreview
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.ui.semantics.clearAndSetSemantics
 
 /**
  * Prompt box: the text across the full width, and inside the box below it **+**
@@ -174,6 +183,10 @@ fun Composer(
     voiceControls: (@Composable (com.nekko.android.voice.VoiceComposer) -> Unit)? = null,
     /** The line over the box that sets it apart from a transcript; New chat has none (#2459). */
     topLine: Boolean = true,
+    /** Privacy Shield's marks (decision 0141): each value tinted where it stands, and listed under the text with its placeholder. */
+    privacyMarks: List<PrivacyMark> = emptyList(),
+    /** The text stopped changing for a moment: the chat asks the computer for [privacyMarks]. */
+    onDraftPause: (suspend (String) -> Unit)? = null,
 ) {
     val p = Nekko.palette
     val scope = rememberCoroutineScope()
@@ -334,7 +347,7 @@ fun Composer(
                         cursorBrush = SolidColor(p.accent),
                         maxLines = 6,
                         // The source with light styling; what is sent is exactly what was typed.
-                        visualTransformation = remember(p) { MarkdownStyling(p.inkFaint, p.accent, p.code) },
+                        visualTransformation = remember(p, privacyMarks) { MarkdownStyling(p.inkFaint, p.accent, p.code, privacyMarks, p.infoSoft) },
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
@@ -369,6 +382,15 @@ fun Composer(
                         }
                     }
                 }
+                if (onDraftPause != null) {
+                    // Privacy Shield's marks, asked of the computer once typing pauses (decision 0141).
+                    LaunchedEffect(text) {
+                        delay(500)
+                        onDraftPause(text)
+                    }
+                }
+                val shownMarks = remember(text, privacyMarks) { PrivacyPreview.ranges(text, privacyMarks).map { it.mark }.distinct() }
+                if (shownMarks.isNotEmpty()) PrivacyMarksLine(shownMarks, Modifier.padding(horizontal = 8.dp))
                 // One action row (#4029): + , the folder and mode, then the flexible space, mic and Send.
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     val recording = mic?.state is MicState.Recording
@@ -926,5 +948,29 @@ private fun RecordingBar(st: MicState.Recording) {
             color = p.inkFaint,
             modifier = Modifier.testTag("chat.dictation.hint"),
         )
+    }
+}
+
+/** Under the draft: each value Privacy Shield will replace, and what the model reads instead. */
+@Composable
+internal fun PrivacyMarksLine(marks: List<PrivacyMark>, modifier: Modifier = Modifier) {
+    val p = Nekko.palette
+    val label = stringResource(R.string.chat_privacy_marks, marks.joinToString(", ") { it.value })
+    val line = buildAnnotatedString {
+        marks.take(3).forEachIndexed { i, m ->
+            if (i > 0) append("  ·  ")
+            withStyle(SpanStyle(color = p.ink)) { append(m.value) }
+            withStyle(SpanStyle(color = p.inkFaint)) { append(" → ") }
+            withStyle(SpanStyle(color = p.info, fontFamily = FontFamily.Monospace)) { append(m.token) }
+        }
+        if (marks.size > 3) withStyle(SpanStyle(color = p.inkSoft)) { append("  +${marks.size - 3}") }
+    }
+    Row(
+        modifier.fillMaxWidth().testTag("composer.privacyMarks").clearAndSetSemantics { contentDescription = label },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(Icons.Outlined.Shield, contentDescription = null, tint = p.info, modifier = Modifier.size(14.dp))
+        Text(line, style = MaterialTheme.typography.labelSmall, color = p.inkFaint, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }

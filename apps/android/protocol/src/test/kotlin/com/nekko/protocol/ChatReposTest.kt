@@ -111,13 +111,26 @@ class ChatReposTest {
         assertFalse(ChatFolders.isManagedCheckout("/code/app/nekko-worktrees"))
     }
 
+    @Test fun `choosing a folder offers the saved folders the chat lacks, checkouts left out, by name`() {
+        val saved = listOf(
+            WorkspaceFolder("w1", "main", "/code/main"),
+            WorkspaceFolder("w2", "docs", "/code/docs"),
+            WorkspaceFolder("w3", "Zebra", "/code/zebra"),
+            WorkspaceFolder("w4", "api", "/code/api"),
+            WorkspaceFolder("w5", "calm-teal", "/code/main/.git/nekko-worktrees/calm-teal"),
+            WorkspaceFolder("w6", "no path"),
+        )
+        assertEquals(listOf("api", "no path", "Zebra"), ChatFolders.pickable(saved, "w1", listOf("w2")).map { it.name })
+        assertEquals(6 - 1, ChatFolders.pickable(saved, null, emptyList()).size)
+    }
+
     private val ask = AskQuestion("q1", "Where", "Which?", listOf(
         AskOption("Add it", null, AskAction.AddFolder("/code/app")), AskOption("Pick", null, AskAction.PickFolder), AskOption("Plain", null),
     ), false)
 
     @Test fun `the pending action is the picked option that a phone runs, once`() {
         assertEquals("Add it", ActionNotes.pending(ask, listOf("Add it"), emptyMap())?.label)
-        assertNull("pickFolder stays a plain answer", ActionNotes.pending(ask, listOf("Pick"), emptyMap()))
+        assertEquals("pickFolder opens the folder choice", "Pick", ActionNotes.pending(ask, listOf("Pick"), emptyMap())?.label)
         assertNull(ActionNotes.pending(ask, listOf("Plain"), emptyMap()))
         assertNull("already ran", ActionNotes.pending(ask, listOf("Add it"), mapOf("q1" to ActionNotes.Done("Add it", "(note)"))))
         assertNotNull("another option picked since", ActionNotes.pending(ask, listOf("Add it"), mapOf("q1" to ActionNotes.Done("Other", "(note)"))))

@@ -89,6 +89,7 @@
     <string name="chat_remove_skill">移除技能 /%1$s</string>
     <string name="chat_remove_saved_prompt">移除已存提示词 /%1$s</string>
     <string name="chat_message">消息</string>
+    <string name="chat_privacy_marks">Privacy Shield 会在模型读取前替换 %1$s</string>
     <string name="chat_add_details_for">为 /%1$s 添加详情（可选）</string>
     <string name="chat_queue_follow_up">排队发送后续消息…</string>
     <string name="chat_message_slash_skills">消息，输入 / 使用技能</string>

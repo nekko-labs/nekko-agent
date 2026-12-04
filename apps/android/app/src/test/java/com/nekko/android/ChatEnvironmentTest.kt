@@ -109,4 +109,32 @@ class ChatEnvironmentTest {
         try { env().addFolder("/nowhere"); fail() } catch (e: IllegalStateException) { assertEquals("Couldn't add /nowhere: it isn't a folder this app can open.", e.message) }
         assertEquals(listOf(Channels.WORKSPACE_ADD_BY_PATH), changes.map { it.channel })
     }
+
+    @Test fun `choosing a folder reads the saved folders fresh and leaves out the chat's`() = runTest {
+        replies[Channels.WORKSPACE_LIST] = """[{"id":"w1","name":"main","path":"/code/main"},{"id":"w2","name":"docs","path":"/code/docs"},{"id":"w3","name":"api","path":"/code/api"}]"""
+        assertEquals(listOf("w3"), env().foldersToPick().map { it.id })
+        assertEquals(listOf("w1", "w2", "w3"), saved.map { it.id })
+        assertTrue(changes.isEmpty())
+    }
+
+    @Test fun `a saved folder is added by its id, never its path`() = runTest {
+        val note = env().addSavedFolder(WorkspaceFolder("w3", "api", "/code/api"))
+        assertEquals("(Added the folder api to this chat's environment at /code/api. Work there by its full path.)", note)
+        assertEquals(listOf(Channels.SESSION_SET_SUPPORTING_WORKSPACES), changes.map { it.channel })
+        assertEquals(listOf("w2", "w3"), changes[0].args[1].jsonArray.map { (it as JsonPrimitive).content })
+    }
+
+    @Test fun `a typed path is saved on the computer, and one the chat has is still named`() = runTest {
+        replies[Channels.WORKSPACE_ADD_BY_PATH] = """[{"id":"w1","name":"main","path":"/code/main"},{"id":"w7","name":"side","path":"/code/side"}]"""
+        assertEquals("(Added the folder side to this chat's environment at /code/side. Work there by its full path.)", env().addTypedFolder(" /code/side "))
+        assertEquals(listOf(Channels.WORKSPACE_ADD_BY_PATH, Channels.SESSION_SET_SUPPORTING_WORKSPACES), changes.map { it.channel })
+        changes.clear()
+        assertEquals("(Added the folder main to this chat's environment at /code/main. Work there by its full path.)", env().addTypedFolder("/code/main/"))
+        assertTrue("already in the chat: nothing to change", changes.isEmpty())
+        try {
+            env().addTypedFolder("  ")
+            fail("an empty path is refused")
+        } catch (_: IllegalArgumentException) {
+        }
+    }
 }

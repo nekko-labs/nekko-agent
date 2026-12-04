@@ -196,6 +196,7 @@ export const PHONE_CHANNELS = [
   'pr:create',
   'pr:diff',
   'pr:sessionList',
+  'privacy:preview',
   'preview:fetch',
   'providers:list',
   'providers:saveSealed',
@@ -402,6 +403,7 @@ export const PHONE_CHAT_READ_CHANNELS: readonly string[] = [
   'models:list',
   'monitor:summary',
   'pr:sessionList',
+  'privacy:preview',
   'providers:list',
   'providers:sealKey',
   // The connected GitHub or GitLab account's repositories, for a chat's environment (decision 0136).
@@ -432,6 +434,14 @@ export const PHONE_MONITOR_READ_CHANNELS: readonly string[] = ['context:preview'
  */
 export const PHONE_ACTIVITY_READ_CHANNELS: readonly string[] = ['activity:state'];
 export const PHONE_ACTIVITY_VIEW = ['chatActive', 'headless', 'strain', 'userActive'] as const;
+/**
+ * `privacy:preview(chatId, draft)` from a phone (decision 0141): Privacy Shield's
+ * marks in the draft. The phone sends its draft, up to `draftChars`, and reads
+ * back only whether the shield is on, where the model is, and the draft's own
+ * findings, each a value, its placeholder and its kind. The chat's other
+ * findings, allowed values and terms stay on the computer.
+ */
+export const PHONE_PRIVACY_PREVIEW = { draftChars: 20_000, findingView: ['kind', 'token', 'value'] } as const;
 export const PHONE_READ_CHANNELS: readonly string[] = [
   ...SERVICE_READ_CHANNELS,
   ...PHONE_CHAT_READ_CHANNELS,
@@ -1269,6 +1279,10 @@ export function screenPhoneCall(
     case 'chat:suggest':
       if (typeof args[0] !== 'string' || args[0] === '') throw new PhoneAccessError('value-invalid', 'chat id');
       return {};
+    case 'privacy:preview':
+      if (typeof args[0] !== 'string' || args[0] === '') throw new PhoneAccessError('value-invalid', 'chat id');
+      if (typeof args[1] !== 'string' || args[1].length > PHONE_PRIVACY_PREVIEW.draftChars) throw new PhoneAccessError('value-invalid', 'draft');
+      return {};
     case 'settings:update':
       return { settingsPatch: checkPhoneSettingsPatch(args[0]) };
     case 'session:setOptions': {
@@ -1502,6 +1516,8 @@ export function redactPhoneResult(channel: string, result: unknown): unknown {
     }
     case 'context:preview':
       return phoneContextView(result);
+    case 'privacy:preview':
+      return phonePrivacyPreviewView(result);
     case 'chat:suggest':
       return phoneSuggestionsView(result);
     case 'model:unload':
@@ -1724,6 +1740,7 @@ export async function callFromPhone(
   if (channel === 'activity:state') callArgs = [];
   // A chat's own context only: the phone never attaches a path.
   if (channel === 'context:preview') callArgs = [args[0], []];
+  if (channel === 'privacy:preview') callArgs = [args[0], args[1]];
   if (channel === 'chat:suggest') callArgs = [args[0]];
   if (channel === 'model:unload') callArgs = [args[0], args[1]];
   if (channel === 'session:fork') callArgs = args[1] == null ? [args[0]] : [args[0], args[1]];
@@ -1757,6 +1774,19 @@ export async function callFromPhone(
   const result = await dispatch(channel, callArgs);
   if (channel === 'session:get' && thumb) return redactPhoneResult(channel, await thumbnailPhoneImages(result, thumb));
   return redactPhoneResult(channel, result);
+}
+
+/** `privacy:preview` for a phone: the shield's state and the draft's findings only. */
+export function phonePrivacyPreviewView(result: unknown): Obj | null {
+  if (!isObj(result)) return null;
+  const findings = Array.isArray(result.findings) ? result.findings : [];
+  return {
+    enabled: result.enabled === true,
+    reach: result.reach === 'cloud' || result.reach === 'local' || result.reach === 'external' ? result.reach : 'cloud',
+    findings: findings
+      .filter((f): f is Obj => isObj(f) && f.inDraft === true && typeof f.value === 'string' && f.value !== '')
+      .map((f) => pick(f, PHONE_PRIVACY_PREVIEW.findingView)),
+  };
 }
 
 /** The policy as data: what `phone-access.json` holds for the Rust gate. */
@@ -1800,6 +1830,7 @@ export function phoneAccessPolicy() {
     engineKeys: [...PHONE_ENGINE_KEYS],
     modelServerView: [...PHONE_MODEL_SERVER_VIEW],
     activityView: [...PHONE_ACTIVITY_VIEW],
+    privacyPreview: { draftChars: PHONE_PRIVACY_PREVIEW.draftChars, findingView: [...PHONE_PRIVACY_PREVIEW.findingView] },
     modelSettingChannels: [...PHONE_MODEL_SETTING_CHANNELS],
     presetPathKeys: [...PHONE_PRESET_PATH_KEYS],
     chatSendKeys: [...PHONE_CHAT_SEND_KEYS],

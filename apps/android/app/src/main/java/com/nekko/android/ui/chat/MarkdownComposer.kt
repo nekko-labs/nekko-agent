@@ -267,10 +267,18 @@ internal class MarkdownDraft {
 }
 
 /** The source drawn with light styling: bold looks bold with its `**` dimmed, headings larger, markers tinted, code monospaced. */
-internal class MarkdownStyling(private val faint: Color, private val accent: Color, private val codeFill: Color) : VisualTransformation {
+internal class MarkdownStyling(
+    private val faint: Color,
+    private val accent: Color,
+    private val codeFill: Color,
+    /** Privacy Shield's marks (decision 0141): a tint behind each value it will replace, as the desktop's marks. */
+    private val marks: List<com.nekko.protocol.PrivacyMark> = emptyList(),
+    private val markFill: Color = Color.Unspecified,
+) : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
         val spans = MarkdownHighlight.spans(text.text)
-        if (spans.isEmpty()) return TransformedText(text, OffsetMapping.Identity)
+        val marked = com.nekko.protocol.PrivacyPreview.ranges(text.text, marks)
+        if (spans.isEmpty() && marked.isEmpty()) return TransformedText(text, OffsetMapping.Identity)
         val styled = AnnotatedString(
             text.text,
             spanStyles = spans.mapNotNull { s ->
@@ -286,13 +294,14 @@ internal class MarkdownStyling(private val faint: Color, private val accent: Col
                     MarkdownSpan.Kind.Fence -> SpanStyle(fontFamily = FontFamily.Monospace)
                 }
                 if (s.end <= text.length && s.length > 0) AnnotatedString.Range(style, s.start, s.end) else null
-            },
+            } + marked.map { AnnotatedString.Range(SpanStyle(background = markFill), it.start, it.end) },
         )
         return TransformedText(styled, OffsetMapping.Identity)
     }
 
-    override fun equals(other: Any?) = other is MarkdownStyling && other.faint == faint && other.accent == accent && other.codeFill == codeFill
-    override fun hashCode() = listOf(faint, accent, codeFill).hashCode()
+    override fun equals(other: Any?) = other is MarkdownStyling && other.faint == faint && other.accent == accent &&
+        other.codeFill == codeFill && other.marks == marks && other.markFill == markFill
+    override fun hashCode() = listOf(faint, accent, codeFill, marks, markFill).hashCode()
 }
 
 /** The field's hardware-keyboard rules: Tab and Shift-Tab; Ctrl-Z undoes, Ctrl-Shift-Z and Ctrl-Y redo. */
