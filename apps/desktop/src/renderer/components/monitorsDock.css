@@ -38,9 +38,9 @@
 .monitors-dock__background { display: flex; flex-shrink: 0; min-width: 0; padding: 0 12px 8px; }
 /* The dock's own controls are boxed. Switches (.quiet-switch), the show/hide
    pill, the monitor header's icons and the app views a monitor hosts
-   (Automations) and the Simulators rows keep their own quiet look. The :where() leaves them out
+   (Automations), the Simulators rows and the computer switch keep their own quiet look. The :where() leaves them out
    without raising this rule over the dock's later, narrower button rules. */
-.monitors-dock button:not(.quiet-switch):where(:not(.monitors-dock__toggle, .monitors-dock__monitor-header button, .monitors-dock__app button, .monitors-dock__icon-action, .running-monitor__link, .simulator-rows button)),
+.monitors-dock button:not(.quiet-switch):where(:not(.monitors-dock__toggle, .monitors-dock__monitor-header button, .monitors-dock__app button, .monitors-dock__icon-action, .running-monitor__link, .simulator-rows button, .monitors-computer-switch button)),
 .monitors-dock input[type='number'] {
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -51,7 +51,32 @@
 }
 .monitors-dock button { cursor: pointer; }
 @media (hover: hover) {
-  .monitors-dock button:not(.quiet-switch):where(:not(.monitors-dock__toggle, .monitors-dock__monitor-header button, .monitors-dock__app button, .monitors-dock__icon-action, .running-monitor__link, .simulator-rows button)):hover:not(:disabled) { background: var(--surface); }
+  .monitors-dock button:not(.quiet-switch):where(:not(.monitors-dock__toggle, .monitors-dock__monitor-header button, .monitors-dock__app button, .monitors-dock__icon-action, .running-monitor__link, .simulator-rows button, .monitors-computer-switch button)):hover:not(:disabled) { background: var(--surface); }
+}
+/* Which computer the monitors read: an icon per computer on a wash pill that
+   slides to the chosen one (the tab pill, design-system.md). It shrinks with the
+   toolbar instead of pushing Configure off the edge. */
+.monitors-computer-switch { position: relative; display: flex; flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; gap: 2px; }
+/* Room goes in order: the count first, then Configure's word (its icon, label
+   and tooltip stay), and only then does the switch scroll. */
+.monitors-dock__toolbar { container-type: inline-size; }
+.monitors-dock__count { flex-shrink: 1000; }
+@container (max-width: 300px) {
+  .monitors-dock__configure-label { display: none; }
+  .monitors-dock__toolbar:has(.monitors-computer-switch) .monitors-dock__count { display: none; }
+  .monitors-computer-switch { margin-right: auto; }
+}
+.monitors-computer-switch__pill { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 6px; background: var(--q-wash-strong); pointer-events: none; transition: transform var(--dur-med) var(--ease-out), width var(--dur-med) var(--ease-out); }
+.monitors-dock .monitors-computer-switch button { position: relative; display: grid; flex-shrink: 0; place-items: center; width: 24px; height: 24px; padding: 4px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-faint); transition: color var(--dur-fast) ease; }
+.monitors-dock .monitors-computer-switch button[aria-checked='true'] { color: var(--ink); }
+.monitors-dock .monitors-computer-switch button[aria-disabled='true'] { opacity: .45; cursor: default; }
+/* Inside the scroller, so the ring sits inside the button or it would be clipped. */
+.monitors-dock .monitors-computer-switch button:focus-visible { outline-offset: -2px; }
+@media (hover: hover) {
+  .monitors-dock .monitors-computer-switch button:hover:not([aria-disabled='true']) { color: var(--ink); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .monitors-computer-switch__pill { transition: none; }
 }
 .monitors-dock button:disabled { opacity: .5; cursor: default; }
 .monitors-dock button:not(.quiet-switch):focus-visible,
