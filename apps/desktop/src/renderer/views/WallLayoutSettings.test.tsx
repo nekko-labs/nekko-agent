@@ -20,7 +20,7 @@ describe('wall layout settings', () => {
     const html = renderToStaticMarkup(<WallLayoutSettings settings={settings} update={() => {}} />);
     for (const gone of ['Wall layout', 'Focused', 'Dynamic', 'wall-layout-setting']) expect(html).not.toContain(gone);
     for (const label of ['Fixed grid', 'Grid rows', 'Grid columns', 'Multi-agent lays windows out']) expect(html).toContain(label);
-    expect(html).toMatch(/id="wall-fixed-grid" type="checkbox" checked=""/);
+    expect(html).toMatch(/id="wall-fixed-grid"[^>]*type="checkbox"[^>]*checked=""/);
     expect(html).toContain('<option value="3" selected="">3</option>');
     expect(html).toContain('<option value="4" selected="">4</option>');
     expect(html).not.toContain('<option value="7"');
