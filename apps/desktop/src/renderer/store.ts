@@ -1,10 +1,11 @@
 import { resolveThemeAppearance } from './themeMode.js';
 import { confirmDeletion } from './components/DeleteConfirmation.js';
+import { showSubagentsWorking } from './components/SubagentsWorkingDialog.js';
 import { needsProviderSetup } from './components/providers/providerSetup.js';
 import { create } from 'zustand';
 import { rememberSplashColours } from './splash.js';
 import type { AppSettings, ComputerCatalog, ComputerStatus, Session, SessionSummary, ProviderConfig, ProviderKind, ModelInfo, TerminalInfo, InstalledSkillRecord, SkillDef, PrInfo, HypergateInfo } from '@nekko-agent/shared';
-import { computerIdOf, AUTO_ARCHIVE_CHOICES, agentsToAutoArchive, autoArchiveDays, DEFAULT_IMAGE_CHAT_PARAMS, isArchived, getMarketSkill, marketToSkillDef, normalizeInstallTarget, summarizeSession } from '@nekko-agent/shared';
+import { computerIdOf, AUTO_ARCHIVE_CHOICES, agentsToAutoArchive, autoArchiveDays, DEFAULT_IMAGE_CHAT_PARAMS, isArchived, getMarketSkill, marketToSkillDef, normalizeInstallTarget, summarizeSession, withSubagents, workingSubagents } from '@nekko-agent/shared';
 import type { MascotMood } from './components/Mascot.js';
 import { setPageZoom, syncTitleBarOverlay } from './chrome.js';
 import { isScreenWindow } from './displays.js';
@@ -227,6 +228,8 @@ interface UiState {
    * its own transcript through the session cache.
    */
   sessions: SessionSummary[];
+  /** The chat list has arrived at least once: until then an empty list means "not here yet", not "none". */
+  sessionsLoaded: boolean;
   sessionCtxEstimate: Record<string, number>;
   setSessionCtxEstimate: (sessionId: string, tokens: number | null) => void;
   activeSessionId: string | null;
@@ -729,6 +732,7 @@ export const useStore = create<UiState>((set, get) => ({
   settings: null,
   view: 'command',
   sessions: [],
+  sessionsLoaded: false,
   sessionCtxEstimate: {},
   setSessionCtxEstimate: (sessionId, tokens) => set((state) => {
     if (tokens == null) {
@@ -923,7 +927,7 @@ export const useStore = create<UiState>((set, get) => ({
     const kept = get().sessions.filter((x) => !ids.has(x.id) && (createdAtSeq.get(x.id) ?? -1) >= asked);
     for (const [id, seq] of createdAtSeq) if (ids.has(id) || seq < asked) createdAtSeq.delete(id);
     const sessions = reuseSessions(get().sessions, kept.length ? [...kept, ...listed] : listed);
-    if (sessions !== get().sessions) set({ sessions });
+    if (sessions !== get().sessions || !get().sessionsLoaded) set({ sessions, sessionsLoaded: true });
     // A restored layout can point at chats that were archived or deleted since
     // (another client, the retention purge). Drop those windows now that the
     // truth is known; terminals are pruned in refreshTerminals.
@@ -1443,6 +1447,23 @@ export const useStore = create<UiState>((set, get) => ({
 
   archiveChat: async (sessionId) => {
     if (isDraftChat(get().sessions, sessionId)) return get().discardDraftChat(sessionId);
+    // Archiving takes the sub-agents with it and stops them, so one still
+    // working blocks it. Checked before the abort below, which stops them too.
+    const [running, pending] = await Promise.all([
+      window.nekko.runningSessions().catch(() => null),
+      window.nekko.pendingInput().catch(() => null),
+    ]);
+    if (!running || !pending) {
+      get().pushToast('error', 'Could not archive the chat: could not check whether its sub-agents are still working. Try again.');
+      return;
+    }
+    const busy = new Set([...running, ...Object.keys(pending)]);
+    const working = workingSubagents(sessionId, get().sessions, (id) => busy.has(id));
+    if (working.length) {
+      const openId = await showSubagentsWorking(working);
+      if (openId) get().openChatPane(openId);
+      return;
+    }
     try {
       // Stop a run first: an archived chat is read-only, and a turn still
       // writing to it would contradict that.
@@ -1452,19 +1473,26 @@ export const useStore = create<UiState>((set, get) => ({
       const saved = await window.nekko.setSessionOptions(sessionId, { archivedAt: Date.now() });
       if (!saved || !isArchived(saved)) throw new Error('The engine did not save the archive. Restart with an updated engine and try again.');
       // Only close the workspace once the engine confirms the archive was saved.
+      // The sub-agents it archived with it (#3958) close with it.
+      const gone = new Set(withSubagents([sessionId], get().sessions));
       set((s) => {
         const workspaces = s.workspaces
-          .filter((w) => !(w.anchor.kind === 'chat' && w.anchor.refId === sessionId))
+          .filter((w) => !(w.anchor.kind === 'chat' && gone.has(w.anchor.refId)))
           .map((w) => {
-            const pane = findPaneByRef(w.root, 'chat', sessionId);
-            return pane ? { ...w, root: removePane(w.root, pane.id), activePaneId: w.activePaneId === pane.id ? null : w.activePaneId } : w;
+            let root = w.root;
+            let activePaneId = w.activePaneId;
+            for (const id of gone) {
+              const pane = root && findPaneByRef(root, 'chat', id);
+              if (pane) { root = removePane(root, pane.id); if (activePaneId === pane.id) activePaneId = null; }
+            }
+            return root === w.root ? w : { ...w, root, activePaneId };
           })
           .filter((w) => w.root !== null)
           .map((w) => ({ ...w, activePaneId: w.activePaneId ?? allPanes(w.root)[0]?.id ?? null }));
         return {
           workspaces,
           activeWorkspaceId: workspaces.some((w) => w.id === s.activeWorkspaceId) ? s.activeWorkspaceId : workspaces[workspaces.length - 1]?.id ?? null,
-          activeSessionId: s.activeSessionId === sessionId ? null : s.activeSessionId,
+          activeSessionId: s.activeSessionId && gone.has(s.activeSessionId) ? null : s.activeSessionId,
         };
       });
       if (!archiveTipPending && get().settings?.showTips !== false && !get().settings?.completionTipSeen) {
@@ -1508,7 +1536,8 @@ export const useStore = create<UiState>((set, get) => ({
       } catch { /* left for the next sweep */ }
     }
     if (!done.length) return 0;
-    const gone = new Set(done);
+    // Their sub-agents were archived with them (#3958): their windows close too.
+    const gone = new Set(withSubagents(done, get().sessions));
     set((s) => {
       const workspaces = s.workspaces
         .filter((w) => !(w.anchor.kind === 'chat' && gone.has(w.anchor.refId)))

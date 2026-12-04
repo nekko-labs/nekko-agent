@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { ImportChatsSection } from '../components/ImportChatsSection.js';
 import { AboutYouSection } from './AboutYouSettings.js';
 import { ProfilesSection } from '../components/profiles/ProfilesSection.js';
 import { allowModeChange } from '../components/YoloWarning.js';
@@ -54,12 +55,21 @@ import { useExpertMode, useShown } from '../simpleMode.js';
 import { forwardWheelToContent } from '../railWheel.js';
 import { AgentServerSection } from '../components/server/AgentServerSection.js';
 import { ChoiceList, SettingRow, SettingsLabel, SettingsSection } from '../components/SettingsSection.js';
+import { RowsSkeleton } from '../components/Skeleton.js';
 
 const SANDBOX_OPTS: Array<{ value: SandboxMode; label: string; desc: string }> = [
-  { value: 'workspace-jail', label: 'Workspace jail', desc: 'File access is confined to your added folders.' },
+  {
+    value: 'workspace-jail',
+    label: 'Workspace jail',
+    desc: 'Chats reach only their own folders. Outside paths ask first; No restrictions mode refuses them instead.',
+  },
   { value: 'ask-everything', label: 'Ask everything', desc: 'Every write or command asks for approval.' },
   { value: 'docker', label: 'Docker', desc: 'Run shell commands inside a container if Docker is present.' },
-  { value: 'off', label: 'Off', desc: 'Nothing is confined (power users).' },
+  {
+    value: 'off',
+    label: 'Off',
+    desc: 'Outside paths ask first, except in No restrictions mode, which has no folder limit (power users).',
+  },
 ];
 
 const ACTION_TEXT: Record<GuardrailAction, string> = { allow: 'text-success-text', ask: 'text-warning-text', deny: 'text-danger-text' };
@@ -529,6 +539,7 @@ export function SettingsView() {
                 ))}
               </SettingsSection>
               <ErrorBoundary label="Backup"><BackupSection settings={settings} onSettings={(s) => { useStore.setState({ settings: s }); applyTheme(); }} /></ErrorBoundary>
+              <ErrorBoundary label="Import chats"><ImportChatsSection /></ErrorBoundary>
               <ErrorBoundary label="Data and privacy"><DataSection onSettings={(s) => { useStore.setState({ settings: s }); applyTheme(); }} /></ErrorBoundary>
             </SettingsGroup>
             <p className="mt-(--q-section) text-center text-2xs text-ink-faint">Nekko Agent · open source · MIT</p>
@@ -1121,7 +1132,7 @@ function GitManagementSection({ settings, update }: { settings: AppSettings; upd
         </div>
         <p className="text-xs text-ink-faint">Every worktree of your projects' repositories. Removing one frees the folder: Git refuses if it has uncommitted changes, and its branch is deleted only once merged. Only chat worktrees are removed automatically.</p>
         <div className="-mx-3 mt-(--q-inline)">
-          {worktrees === null && <p className="px-3 text-xs text-ink-faint">Loading...</p>}
+          {worktrees === null && <RowsSkeleton label="Loading worktrees" rows={3} />}
           {worktrees?.length === 0 && <p className="px-3 text-xs text-ink-faint">No worktrees in your projects.</p>}
           {worktrees && <WorktreeGroups worktrees={worktrees} busy={busy} onRemove={(w) => void remove(w)} />}
         </div>
@@ -1477,7 +1488,14 @@ export function InternetRecoverySetting({ settings, update }: { settings: AppSet
     id="internet-recovery"
     title="Automatically resume after internet restoration"
     detailId="internet-recovery-hint"
-    detail="Off by default. Continue the same interrupted online model request when this computer reconnects (up to 30 minutes). Additional provider usage may incur charges. Completed tools are not replayed."
+    detail={<>
+      Off by default. Continue the same interrupted online model request when this computer reconnects (up to 30 minutes). Additional provider usage may incur charges. Completed tools are not replayed.
+      {/* Plain words rather than a tinted box: the warning ink carries it (design system). */}
+      <span role="note" className="mt-(--q-tight) block" data-settings-internet-recovery-new-message>
+        <span className="font-medium text-warning-text">Claude Agent and agent app chats get a new message.</span>{' '}
+        Claude Code and agent apps such as Codex CLI run their own requests, so Nekko can't repeat the one that was cut off: it sends a short message asking the agent to carry on. That is a new request to the provider. Where unattended runs aren't allowed (a Claude plan without Anthropic's approval, or an app on a consumer plan), use Continue in the chat.
+      </span>
+    </>}
     control={<Toggle on={settings.autoResumeOnInternetRestore === true} onChange={(v) => update({ autoResumeOnInternetRestore: v })}
       aria-label="Automatically resume after internet restoration" aria-describedby="internet-recovery-hint" />}
   />;

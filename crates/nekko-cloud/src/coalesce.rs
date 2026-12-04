@@ -5,7 +5,7 @@ use futures_util::{StreamExt, TryStreamExt};
 use std::time::{Duration, Instant};
 
 /// A refresh this recent, for the same sign-in, answers `cloud:refresh` without asking again
-/// (Settings > Sync on every mount, sign-in, and Plan on every window focus all ask).
+/// (Settings > Nekko Cloud on every mount, sign-in, and Plan on every window focus all ask).
 pub const REFRESH_WITHIN: Duration = Duration::from_secs(5);
 
 /// When the account and sync state were last read, and under which token.

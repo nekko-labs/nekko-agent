@@ -7,7 +7,7 @@ import fixture from './recommendations.fixture.json';
 const recs = fixture as unknown as Record<'rtx4060' | 'cpu', Recommendations>;
 const picks = (r: Recommendations) => r.tasks.filter((t) => t.task === 'chat' || t.task === 'code');
 const chat = picks(recs.rtx4060)[0];
-const render = (phase: FirstModelPhase, engineReady = false) =>
+const render = (phase: FirstModelPhase, engineReady = false, extra: Partial<React.ComponentProps<typeof FirstModelSteps>> = {}) =>
   renderToStaticMarkup(
     <FirstModelSteps
       recs={recs.rtx4060}
@@ -19,11 +19,35 @@ const render = (phase: FirstModelPhase, engineReady = false) =>
       onSetUp={vi.fn()}
       onCancel={vi.fn()}
       onStart={vi.fn()}
+      onPreference={vi.fn()}
+      preferenceAnswered
+      {...extra}
       onShowAll={vi.fn()}
     />,
   );
 const job = (j: Partial<DownloadJob>): DownloadJob => ({ id: 'j', kind: 'model', label: 'x', target: 'x', state: 'downloading', receivedBytes: 0, startedAt: 0, ...j });
 const model = (file: string): LocalModel => ({ id: `r/${file}`, name: 'Qwen3.5 9B', path: `/m/${file}`, sizeBytes: 1, addedAt: 0 });
+
+describe('the preference question', () => {
+  const ready = firstModelPhase([], [model(chat.pick!.files[0])], picks(recs.rtx4060));
+  const ask = (examples = {}) => render(ready, true, { preferenceAnswered: false, examples });
+
+  it('is a quiet radio list with the three tags, one primary button and one example each', () => {
+    const html = ask({ recommended: 'about 35 s a website, 397 tok/s, 545 W', reliable: 'about 73 s a website, 182 tok/s, 425 W' });
+    expect(html).toContain('role="radiogroup"');
+    expect(html.match(/role="radio"/g)).toHaveLength(3);
+    for (const t of ['Recommended', 'Fastest', 'Most reliable']) expect(html).toContain(t);
+    expect(html.match(/btn-primary/g)).toHaveLength(1);
+    expect(html).toContain('about 35 s a website, 397 tok/s, 545 W');
+    expect(html).toContain('about 73 s a website, 182 tok/s, 425 W');
+    expect(html).not.toContain('card');
+    expect(html).toContain('aria-checked="true"');
+  });
+
+  it('shows no figures when the feed has none', () => {
+    expect(ask()).not.toContain('tok/s');
+  });
+});
 
 describe('the first local model screen', () => {
   it('asks one question and hides the expert vocabulary', () => {

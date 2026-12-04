@@ -20,8 +20,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 /**
- * Nekko Agent's palette, carried over from `apps/mobile/src/ui/theme.ts` (which
- * mirrors the desktop's tokens) so the phone reads as the same product.
+ * Nekko Agent's palette, the desktop's tokens (docs/design-system.md) so the phone
+ * reads as the same product. Dark is Dusk. The state colours are the desktop's
+ * `-text` values, which pass 4.5:1 as words, so they serve glyphs and words alike.
  */
 @Immutable
 data class Palette(
@@ -41,10 +42,20 @@ data class Palette(
     val dangerSoft: Color,
     val warning: Color,
     val warningSoft: Color,
-    val running: Color,
+    /** An agent waiting on you. */
+    val attention: Color,
+    val attentionSoft: Color,
+    /** Petrol: notices, tips, "New", and work in flight that has not started yet (connecting, pending). */
+    val info: Color,
+    val infoSoft: Color,
+    /** A quiet state: watching. Never a colour of its own. */
+    val neutral: Color,
     val userBubble: Color,
     val userInk: Color,
     val code: Color,
+    /** The desktop's context-source colours (`--cat-*`) that have no other token. */
+    val catGuideline: Color,
+    val catIndex: Color,
 )
 
 val LightPalette = Palette(
@@ -58,39 +69,51 @@ val LightPalette = Palette(
     accent = Color(0xFF5A2352),
     accentInk = Color(0xFFFFFFFF),
     accentSoft = Color(0x215A2352),
-    success = Color(0xFF1E7A4A),
-    successSoft = Color(0x241E7A4A),
-    danger = Color(0xFFB42318),
-    dangerSoft = Color(0x24B42318),
-    warning = Color(0xFF8F5C0A),
-    warningSoft = Color(0x248F5C0A),
-    running = Color(0xFF1D4ED8),
+    success = Color(0xFF226F49),
+    successSoft = Color(0x24226F49),
+    danger = Color(0xFFAF392C),
+    dangerSoft = Color(0x24AF392C),
+    warning = Color(0xFF87580C),
+    warningSoft = Color(0x2487580C),
+    attention = Color(0xFFA0490A),
+    attentionSoft = Color(0x24A0490A),
+    info = Color(0xFF1F6680),
+    infoSoft = Color(0x241F6680),
+    neutral = Color(0xFF8A8F98),
     userBubble = Color(0xFF5A2352),
     userInk = Color(0xFFFFFFFF),
     code = Color(0xFFF2F2F7),
+    catGuideline = Color(0xFFA06FBF),
+    catIndex = Color(0xFF3F9E97),
 )
 
 val DarkPalette = Palette(
-    paper = Color(0xFF0C0C11),
-    surface = Color(0xFF16161C),
-    surface2 = Color(0xFF20202A),
-    line = Color(0xFF26262F),
-    ink = Color(0xFFECEAF3),
-    inkSoft = Color(0xFFA3A1B0),
-    inkFaint = Color(0xFF8E8E9B),
+    paper = Color(0xFF0B0C14),
+    surface = Color(0xFF14151F),
+    surface2 = Color(0xFF1D1F2C),
+    line = Color(0xFF252735),
+    ink = Color(0xFFEAEAF4),
+    inkSoft = Color(0xFFA3A4B6),
+    inkFaint = Color(0xFF87899B),
     accent = Color(0xFFC084B5),
     accentInk = Color(0xFF0C0C11),
     accentSoft = Color(0x2EC084B5),
-    success = Color(0xFF4CC38A),
-    successSoft = Color(0x294CC38A),
-    danger = Color(0xFFEF6A5B),
-    dangerSoft = Color(0x29EF6A5B),
-    warning = Color(0xFFE3A446),
-    warningSoft = Color(0x29E3A446),
-    running = Color(0xFF60A5FA),
+    success = Color(0xFF4EC98A),
+    successSoft = Color(0x2E4EC98A),
+    danger = Color(0xFFEF6A5D),
+    dangerSoft = Color(0x2EEF6A5D),
+    warning = Color(0xFFE0A44A),
+    warningSoft = Color(0x2EE0A44A),
+    attention = Color(0xFFF58A3A),
+    attentionSoft = Color(0x2EF58A3A),
+    info = Color(0xFF6BB8D4),
+    infoSoft = Color(0x2E6BB8D4),
+    neutral = Color(0xFF8A8F98),
     userBubble = Color(0xFF3A1438),
-    userInk = Color(0xFFECEAF3),
+    userInk = Color(0xFFEAEAF4),
     code = Color(0xFF101016),
+    catGuideline = Color(0xFFC08ADB),
+    catIndex = Color(0xFF5BC8C0),
 )
 
 /**

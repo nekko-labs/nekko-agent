@@ -2,6 +2,7 @@
 //! for any other.
 
 use crate::hub::Hub;
+use nekko_store::chat_and_descendants;
 use nekko_term::{
     CreateSpec, Registry, RegistryEvent, TAIL_DEFAULT, TAIL_MAX, TerminalViewer, UpdatePatch, detect_shells,
     resolve_shell,
@@ -343,7 +344,15 @@ impl Table {
                     Value::Object(o) if o.get("via").is_some_and(Value::is_string) => Value::Object(o.clone()),
                     _ => json!({ "via": "this computer" }),
                 };
-                ctx.turns.pending.approve_by(sid, cid, arg(&args, 2) == &json!(true), by);
+                // "Allow all this session" / "Always allow all" from this computer's
+                // prompt also switch the chat's folder boundary off, before the turn
+                // resumes; the scope is a fourth string argument.
+                let approved = arg(&args, 2) == &json!(true);
+                let allow_all = matches!(arg(&args, 3).as_str(), Some("session" | "always"));
+                if approved && allow_all && ctx.turns.pending.is_waiting(sid, cid) {
+                    ctx.turns.allow_outside_folders(sid);
+                }
+                ctx.turns.pending.approve_by(sid, cid, approved, by);
                 Ok(Value::Null)
             }),
         );
@@ -846,6 +855,10 @@ impl Table {
             crate::activity::CHANNELS,
             handler!(|ctx, channel, args| crate::activity::route(ctx, channel, &args).await),
         );
+        t.add(
+            crate::processes::CHANNELS,
+            handler!(|ctx, channel, args| crate::processes::route(ctx, channel, &args).await),
+        );
         t.add(crate::servers::CHANNELS, handler!(|ctx, channel, args| crate::servers::route(channel, &args).await));
         t.add(
             crate::simulators::CHANNELS,
@@ -856,6 +869,19 @@ impl Table {
         t.add(
             SESSION_CHANNELS,
             handler!(|ctx, channel, args| {
+                // An import files ChatGPT chats under an account; which ChatGPT accounts are
+                // signed in here is read from settings and the stored tokens (#2259, Q8).
+                if matches!(channel, "sessions:previewImport" | "sessions:import") {
+                    let settings = crate::settings::current(ctx).await;
+                    let connected = crate::import::connected_chatgpt(&settings, |key| ctx.oauth.stored(key));
+                    let (store, request, channel) = (ctx.sessions.clone(), arg(&args, 0).clone(), channel.to_string());
+                    return tokio::task::spawn_blocking(move || match channel.as_str() {
+                        "sessions:import" => crate::import::import(&store, &request, &connected),
+                        _ => crate::import::preview(&store, &request, &connected),
+                    })
+                    .await
+                    .map_err(|e| e.to_string())?;
+                }
                 // A deleted Claude Agent chat's Claude Code child goes with it.
                 if channel == "session:delete"
                     && let Some(id) = args.first().and_then(Value::as_str)
@@ -868,6 +894,16 @@ impl Table {
                     || (channel == "session:setOptions"
                         && arg(&args, 1).get("archivedAt").is_some_and(|v| !v.is_null()));
                 let id = str_arg(&args, 0).unwrap_or_default().to_string();
+                // Not while a sub-agent below it is still working: archiving would stop it.
+                if closing && channel == "session:setOptions" {
+                    let (store, root, busy) = (ctx.sessions.clone(), id.clone(), busy_chats(ctx));
+                    let kids = tokio::task::spawn_blocking(move || working_subagents(&root, &store.summaries(), &busy))
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    if !kids.is_empty() {
+                        return Err(subagents_working_message(&kids));
+                    }
+                }
                 // Continue at the limit's reset, or not any more (limit_resume.rs).
                 let failure_changed = channel == "session:setOptions" && arg(&args, 1).get("turnFailure").is_some();
                 let protected: Option<ProtectedSession> = if channel == "sessions:clearHistory" {
@@ -996,31 +1032,6 @@ pub async fn stop_chat(ctx: &Ctx, session_id: &str) -> Result<Value, String> {
     Ok(Value::Null)
 }
 
-/// `root` first, then every chat below it by `parentSessionId`, at any depth.
-fn chat_and_descendants(root: &str, chats: &[Value]) -> Vec<String> {
-    let mut children: HashMap<&str, Vec<&str>> = HashMap::new();
-    for chat in chats {
-        if let (Some(parent), Some(id)) =
-            (chat.get("parentSessionId").and_then(Value::as_str), chat.get("id").and_then(Value::as_str))
-        {
-            children.entry(parent).or_default().push(id);
-        }
-    }
-    let mut ids = vec![root.to_string()];
-    let mut seen: HashSet<String> = ids.iter().cloned().collect();
-    let mut next = 0;
-    while next < ids.len() {
-        let below = children.get(ids[next].as_str()).cloned().unwrap_or_default();
-        for id in below {
-            if seen.insert(id.to_string()) {
-                ids.push(id.to_string());
-            }
-        }
-        next += 1;
-    }
-    ids
-}
-
 ///The chats with a turn (or an image turn) running.
 pub fn running_chats(ctx: &Ctx) -> Vec<String> {
     let mut ids: Vec<String> = Vec::new();
@@ -1030,6 +1041,83 @@ pub fn running_chats(ctx: &Ctx) -> Vec<String> {
         }
     }
     ids
+}
+
+/// At startup: archive the sub-agents an archive left live under their parent
+/// before archiving took sub-agents along (#3958), at their parent's time, so
+/// restoring the parent brings them back with it. Returns how many it archived.
+pub fn archive_orphaned_subagents(store: &nekko_store::SessionStore) -> usize {
+    let chats = store.summaries();
+    let at = |c: &Value| c.get("archivedAt").filter(|v| nekko_js::truthy(Some(v))).cloned();
+    let by_id: HashMap<&str, &Value> =
+        chats.iter().filter_map(|c| Some((c.get("id").and_then(Value::as_str)?, c))).collect();
+    let mut done: HashSet<String> = HashSet::new();
+    for chat in &chats {
+        let Some(id) = chat.get("id").and_then(Value::as_str) else { continue };
+        let parent = chat.get("parentSessionId").and_then(Value::as_str).and_then(|p| by_id.get(p));
+        let Some(parent_at) = parent.and_then(|p| at(p)) else { continue };
+        if at(chat).is_some() || done.contains(id) {
+            continue;
+        }
+        // It and everything still live below it, at its parent's time.
+        for kid in chat_and_descendants(id, &chats) {
+            if by_id.get(kid.as_str()).is_none_or(|c| at(c).is_some()) || !done.insert(kid.clone()) {
+                continue;
+            }
+            if let Err(e) = store.set_options(&kid, &json!({ "archivedAt": parent_at })) {
+                eprintln!("nekkod: could not archive sub-agent {kid} with its archived parent: {e}");
+                done.remove(&kid);
+            }
+        }
+    }
+    done.len()
+}
+
+/// The chats at work: a turn or image turn running, or waiting on an answer.
+fn busy_chats(ctx: &Ctx) -> HashSet<String> {
+    let mut busy: HashSet<String> = running_chats(ctx).into_iter().collect();
+    busy.extend(ctx.turns.pending.snapshot().as_object().into_iter().flat_map(|m| m.keys().cloned()));
+    busy
+}
+
+/// The sub-agents below `root`, at any depth, still working and not archived,
+/// as (id, title). Archiving a chat takes its sub-agents with it and stops
+/// them, so a chat with any cannot be archived until they finish.
+pub fn working_subagents(root: &str, chats: &[Value], busy: &HashSet<String>) -> Vec<(String, String)> {
+    let by_id: HashMap<&str, &Value> =
+        chats.iter().filter_map(|c| Some((c.get("id").and_then(Value::as_str)?, c))).collect();
+    chat_and_descendants(root, chats)
+        .into_iter()
+        .skip(1)
+        .filter(|id| busy.contains(id))
+        .filter_map(|id| {
+            let chat = by_id.get(id.as_str())?;
+            if nekko_js::truthy(chat.get("archivedAt")) {
+                return None;
+            }
+            let title = chat.get("title").and_then(Value::as_str).unwrap_or_default().to_string();
+            Some((id, title))
+        })
+        .collect()
+}
+
+/// Why a chat with [`working_subagents`] was not archived; the desktop's
+/// popup says the same (`subagentsWorkingMessage`).
+pub fn subagents_working_message(kids: &[(String, String)]) -> String {
+    let named: Vec<String> =
+        kids.iter().map(|(_, t)| format!("\"{}\"", if t.is_empty() { "Sub-agent" } else { t })).collect();
+    if named.len() == 1 {
+        format!(
+            "The sub-agent {} is still working. It must complete its work before you can archive this chat.",
+            named[0]
+        )
+    } else {
+        format!(
+            "{} sub-agents are still working: {}. They must complete their work before you can archive this chat.",
+            named.len(),
+            named.join(", ")
+        )
+    }
 }
 
 /// `chat:activity`: how many chats are working, by where they are in the
@@ -1333,6 +1421,10 @@ const SESSION_CHANNELS: &[&str] = &[
     "sessions:clearHistory",
     "sessions:historyUsage",
     "sessions:purgeArchived",
+    "sessions:previewImport",
+    "sessions:import",
+    "sessions:undoImport",
+    "sessions:importBatches",
     "session:get",
     "session:blob",
     "session:page",
@@ -1454,6 +1546,8 @@ async fn session_op(
                 Ok(json!({ "bytes": bytes, "count": count }))
             }
             "sessions:purgeArchived" => store.purge_archived(delete_log).map(|n| json!(n)),
+            "sessions:undoImport" => crate::import::undo(&store, id, delete_log),
+            "sessions:importBatches" => Ok(crate::import::batches(&store)),
             // `session:get(id, { pictures: 'refs' })`: the window's opt-in to keep
             // `nekko-blob:` references where pictures are (decision 0072, `session:blob`).
             // Every other caller, the phones, CLI and MCP included, gets data URLs as ever.
@@ -1506,6 +1600,62 @@ async fn session_op(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn startup_archives_sub_agents_left_live_under_an_archived_parent() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = nekko_store::SessionStore::new(tmp.path());
+        std::fs::create_dir_all(store.dir()).unwrap();
+        for chat in [
+            json!({ "id": "s_root", "archivedAt": 100 }),
+            json!({ "id": "s_kid", "parentSessionId": "s_root" }),
+            json!({ "id": "s_grandkid", "parentSessionId": "s_kid" }),
+            json!({ "id": "s_own", "parentSessionId": "s_root", "archivedAt": 5 }),
+            json!({ "id": "s_live" }),
+            json!({ "id": "s_live_kid", "parentSessionId": "s_live" }),
+        ] {
+            let mut chat = chat;
+            chat["updatedAt"] = json!(1);
+            chat["messages"] = json!([]);
+            let path = store.dir().join(format!("{}.json", chat["id"].as_str().unwrap()));
+            std::fs::write(path, chat.to_string()).unwrap();
+        }
+        assert_eq!(archive_orphaned_subagents(&store), 2);
+        let at = |id: &str| store.meta(id).unwrap().get("archivedAt").cloned().unwrap_or(Value::Null);
+        assert_eq!((at("s_kid"), at("s_grandkid")), (json!(100), json!(100)));
+        assert_eq!(at("s_own"), json!(5));
+        assert_eq!((at("s_live"), at("s_live_kid")), (Value::Null, Value::Null));
+        assert_eq!(archive_orphaned_subagents(&store), 0, "nothing left to do the next time");
+        // Restoring the parent brings them back with it (#3958).
+        store.set_options("s_root", &json!({ "archivedAt": null })).unwrap();
+        assert_eq!((at("s_kid"), at("s_grandkid"), at("s_own")), (Value::Null, Value::Null, json!(5)));
+    }
+
+    #[test]
+    fn a_chat_with_a_sub_agent_still_working_names_it_and_cannot_be_archived() {
+        let chats = [
+            json!({ "id": "root", "title": "Parent" }),
+            json!({ "id": "kid", "parentSessionId": "root", "title": "Fix the build" }),
+            json!({ "id": "grandkid", "parentSessionId": "kid", "title": "" }),
+            json!({ "id": "done", "parentSessionId": "root", "title": "Finished" }),
+            json!({ "id": "gone", "parentSessionId": "root", "title": "Archived", "archivedAt": 5 }),
+            json!({ "id": "other", "title": "Someone else" }),
+        ];
+        let busy = |ids: &[&str]| ids.iter().map(|s| s.to_string()).collect::<HashSet<_>>();
+        // The chat itself running, an archived sub-agent or an unrelated chat do not count.
+        assert!(working_subagents("root", &chats, &busy(&["root", "gone", "other"])).is_empty());
+        let kids = working_subagents("root", &chats, &busy(&["grandkid"]));
+        assert_eq!(kids, [("grandkid".to_string(), String::new())]);
+        assert_eq!(
+            subagents_working_message(&kids),
+            "The sub-agent \"Sub-agent\" is still working. It must complete its work before you can archive this chat."
+        );
+        let kids = working_subagents("root", &chats, &busy(&["kid", "grandkid"]));
+        assert_eq!(
+            subagents_working_message(&kids),
+            "2 sub-agents are still working: \"Fix the build\", \"Sub-agent\". They must complete their work before you can archive this chat."
+        );
+    }
 
     #[test]
     fn stopping_a_chat_reaches_every_sub_agent_below_it_and_nothing_else() {
@@ -1585,7 +1735,18 @@ mod tests {
             if channel == "sessions:summaries" {
                 assert!(nekko_remote::phone::screen(channel, &[]).is_ok());
                 let phone = nekko_remote::phone::redact(channel, got.clone());
-                assert_eq!(phone, got);
+                // #3914: the phone view drops the fields no phone reads from the list (`summaryOmit`) and
+                // keeps every other summary field exactly as the computer sends it.
+                let omit = &nekko_remote::phone::policy().summary_omit;
+                assert!(omit.iter().any(|k| k == "recentTurns"));
+                let mut kept = got.clone();
+                for row in kept.as_array_mut().unwrap() {
+                    assert!(row["recentTurns"].is_array(), "the computer's own list still carries recentTurns");
+                    for k in omit {
+                        row.as_object_mut().unwrap().remove(k);
+                    }
+                }
+                assert_eq!(phone, kept);
                 for row in phone.as_array().unwrap() {
                     assert!(row.get("messages").is_none());
                     assert!(row.get("prompt").is_none());

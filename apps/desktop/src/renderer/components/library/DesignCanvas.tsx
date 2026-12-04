@@ -4,6 +4,7 @@ import type { DesignVersion } from '../../artifactsIndex.js';
 import { SERVED_PREVIEW_SANDBOX } from '../ArtifactPreview.js';
 import { FilePane } from '../FilePane.js';
 import { SlideToggle, type SlideOption } from './SlideToggle.js';
+import { LinesSkeleton } from '../Skeleton.js';
 import {
   FRAME, ZOOM, dotSpacing, fitView, frameSize, isAnimating, keyAction, readPreviewHand, readPreviewState, readPreviewTargets, readPreviewWheel, readPreviewZoomKey, wheelZoom, zoomAt,
   zoomKey, zoomKeyAction,
@@ -307,7 +308,7 @@ export function DesignCanvas({ path, title, versions, onVersion, onSource }: {
                 width: size.width, height: size.height, pointerEvents: hand || dragging ? 'none' : 'auto', visibility: view ? 'visible' : 'hidden',
                 transform: placed,
               }} />
-          : <p className="p-5 text-xs text-ink-faint">Loading…</p>}
+          : <LinesSkeleton label="Loading the design" className="p-5" />}
         {served && highlight && (
           // Drawn by the canvas over the design, never inside it; the pointer passes through.
           <div ref={layer} className="design-canvas-targets" data-design-targets aria-hidden="true"

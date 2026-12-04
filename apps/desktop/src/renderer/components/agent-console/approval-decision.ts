@@ -36,6 +36,8 @@ export async function decideApproval(
   const settings = approved && scope === 'always'
     ? await api.updateSettings({ defaultChatMode: 'yolo' })
     : null;
-  await api.approveTool(sessionId, callId, approved);
+  // "Allow all" also opens the chat's folder boundary, daemon side.
+  const allowAll = approved && (scope === 'session' || scope === 'always') ? scope : undefined;
+  await (allowAll ? api.approveTool(sessionId, callId, approved, allowAll) : api.approveTool(sessionId, callId, approved));
   return { session, settings };
 }

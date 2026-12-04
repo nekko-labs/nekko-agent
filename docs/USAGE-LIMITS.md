@@ -28,7 +28,7 @@ Provider groups have dividers and more breathing room. The dropdown has 12px inn
 
 ## Utilization and Budget on the Agents wall
 
-Utilization lists every enabled cloud provider on its own row, led by the provider's logo. A Claude plan card left over from an older build says the plan sign-in is no longer available and points to adding an API key in Models.
+Utilization lists every enabled cloud provider on its own row, led by the provider's logo. Subscription labels are shortened to `(sub)` here, for example `Claude (sub) · personal`. A Claude plan card left over from an older build says the plan sign-in is no longer available and points to adding an API key in Models.
 
 Each quota bar is green through 60% used, yellow above 60% and below 80%, and red from 80% used. ChatGPT bars show how much quota is left, but their colour still follows how much you've used: for example, **40% left** is still green. These colours don't change the provider's limits.
 

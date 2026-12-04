@@ -30,7 +30,11 @@ If the request changed or was answered elsewhere, the message says **No longer p
 
 ## Draft photos and appearance on iPhone
 
-Photos added with **+ → Photos** or **Paste image** appear inside the message composer. Tap a thumbnail to preview it, or its remove button to leave it out. Adding or removing a photo saves the draft immediately on the phone; reopening the app restores its text and attachments. Photos stay local until you send the message.
+Photos added with **+ → Photos** or **Paste image** appear inside the message composer, above the message. Tap a thumbnail to preview it, or its remove button to leave it out. Adding or removing a photo saves the draft immediately on the phone; reopening the app restores its text and attachments. Photos stay local until you send the message.
+
+**+** starts with what the desktop's create menu has: **Agent** (a chat), **Photo** (an image chat), **Video** (a video chat) and **Terminal**. In New chat, Agent, Photo and Video choose what the new chat is; in a chat they open a new one of that kind, and Terminal opens that chat's terminals. Image and video chats run on a paired computer.
+
+After a reply, an empty message box shows the model's likely next message as its placeholder, as on the desktop. Tap the arrow at the end of the box to type it in, then edit or send it. Nothing is sent until you do. While the keyboard is up, the button just above it hides the keyboard.
 
 The primary Home Screen icon follows iOS icon appearance: the light version keeps the white Nekko outline on plum, and the dark version uses the brand-plum outline on charcoal. Choose **Dark** or **Automatic** in the Home Screen customization controls. The seasonal alternate icon is unchanged.
 
@@ -55,6 +59,8 @@ A desktop can connect to another computer the same way a phone does (Settings, C
 **Treat a connected computer like sitting at this one.** A phone asks for Face ID or the passcode before a change. A computer does not: the check is its own screen lock. It can start a chat in No restrictions mode, and an agent in No restrictions mode can do anything your account can on this computer, including reading files and keys. So a stolen, unlocked laptop can act on your other computers until you revoke it under *Paired devices*. What the computer can't do directly is call the app's own settings for provider keys, sign-ins and remote access, open a terminal, or attach a file from this computer to a chat.
 
 If you turn on step-up (Settings, Security), raising a chat's mode from a computer is refused until you confirm it on this computer.
+
+**Missing a running agent?** Click **Refresh** (just left of the view options in the Agents sidebar). It checks for changes to enabled Nekko Cloud sync data and reads live activity from connected computers. Synced chat history is not live activity. A computer that doesn't answer within 15 seconds is listed as not refreshed, so the button never waits on it for long. If a computer can’t be reached, check **Settings > Computers**. For a Tailscale route, make sure Tailscale is connected on both computers and the other computer is awake.
 
 **Watching another computer.** Once a computer is connected, the Monitors panel has a switch beside its title. Pick the computer, and Hardware, Local models and Utilization all read that one: its CPU, memory and GPU, the models its Model Server holds, and its cloud plans' quota and token use. A model's Settings, Open Model Server and Manage providers stay with this computer, so they hide while you watch another.
 
@@ -313,8 +319,11 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 > **Simple and Detailed** (iPhone and Android): on iPhone the chat's **More** menu (or the chats list's view menu) picks the
 > mode; on Android the switch at the top left of a chat does. The phone remembers it. On an open folding phone each chat pane has its own switch, shown as a dial icon. Both modes show, as the message box's bottom row, one control for the chat's **model
 > and effort** (an effort dial beside the model's name; tap it to change either) and the chat's
-> **context window** (a ring that fills as the window does, with the tokens in use; tap it to see
-> what fills it). **Detailed** adds a monitor under the chat's title: your computer's CPU, memory,
+> **context window** (a ring that fills as the window does, green, amber from 60% and red from 85%,
+> with the tokens in use; Simple shows the ring alone). Tap it to see what fills it, as on the
+> desktop: where the numbers come from, a bar in each source's colour, a row per source, Free space
+> and Total in use. New chat shows the same row, with the computer the chat starts on; its ring
+> counts what the chat starts with plus what you type. **Detailed** adds a monitor under the chat's title: your computer's CPU, memory,
 > GPU and GPU memory as dials (with temperatures where the computer has sensors) and how many
 > models its Model Server holds. Tap it for the whole monitor: each loaded model with where it
 > runs (GPU, GPU + CPU, CPU), its context size and memory, and **Unload**; models still loading;

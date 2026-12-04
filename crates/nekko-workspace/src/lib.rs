@@ -10,6 +10,7 @@
 //! of a missing value, `JSON.stringify(x, null, 2)` layout). Held to the TS
 //! functions by a frozen golden set (`tests/golden`).
 
+pub mod benchmarks;
 pub mod comments;
 pub mod design;
 pub mod files;

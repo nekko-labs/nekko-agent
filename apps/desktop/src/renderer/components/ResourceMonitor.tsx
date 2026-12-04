@@ -6,7 +6,8 @@ import { useStore } from '../store.js';
 import { useShown } from '../simpleMode.js';
 import { ChevronIcon } from '../icons.js';
 import { BackgroundChip, useBackgroundState } from './BackgroundChip.js';
-import { SimulatorChipSegment, SimulatorRows } from './Simulators.js';
+import { SimulatorChipSegment } from './Simulators.js';
+import { RunningPanel } from './RunningMonitor.js';
 
 /**
  * Resource monitoring: one sampler, two surfaces.
@@ -401,8 +402,9 @@ export function ResourceHud() {
     >
       {open && (
         <div
-          className="absolute bottom-full right-0 mb-2 w-72 rounded-xl border border-line p-3 text-2xs"
-          style={{ background: 'var(--surface)', boxShadow: 'var(--shadow-md)' }}
+          className="absolute bottom-full right-0 mb-2 w-72 overflow-y-auto rounded-xl border border-line p-3 text-2xs"
+          // It grows upward with what the Running lines open, and scrolls inside past the window's top.
+          style={{ background: 'var(--surface)', boxShadow: 'var(--shadow-md)', maxHeight: 'calc(100dvh - 64px)', overscrollBehavior: 'contain' }}
         >
           <div className="mb-2 flex items-center justify-between font-semibold text-ink">
             <span>Monitors</span>
@@ -466,7 +468,8 @@ export function ResourceHud() {
           {(monitors.gpu || monitors.vram) && !gpu && (
             <p className="mt-2 border-t border-line pt-2 text-ink-faint">No GPU stats available on this machine.</p>
           )}
-          <div className="mt-2 empty:hidden"><SimulatorRows /></div>
+          {/* What Nekko runs, as the Agent board's Running monitor shows it (#4008). */}
+          <div className="mt-2 border-t border-line pt-1" data-hud-running><RunningPanel /></div>
         </div>
       )}
 

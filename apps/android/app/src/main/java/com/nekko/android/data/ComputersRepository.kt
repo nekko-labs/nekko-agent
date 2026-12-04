@@ -1366,6 +1366,9 @@ class ComputersRepository(
         changeWorkspace(Channels.WORKSPACE_ADD_BY_PATH, p)
     }
 
+    /** The saved folders after a change made elsewhere (a repository added to a chat). */
+    fun setWorkspaces(list: List<WorkspaceFolder>) = _state.update { it.copy(workspaces = list) }
+
     /** Forget a saved folder (a signed Change). The computer never deletes the folder on disk. */
     suspend fun removeWorkspace(id: String) {
         changeWorkspace(Channels.WORKSPACE_REMOVE, id)

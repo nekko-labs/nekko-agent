@@ -104,7 +104,7 @@ export interface EngineInstall {
 }
 
 /** The engines that can run a chat model. */
-export type ChatEngineId = 'llama' | 'mlx' | 'omlx' | 'basalt' | 'squid5090' | 'airllm';
+export type ChatEngineId = 'llama' | 'mlx' | 'omlx' | 'basalt' | 'squid5090' | 'airllm' | 'flyx';
 
 /**
  * One row of the Models page's Engines block, as the daemon decides it for
@@ -126,7 +126,7 @@ export interface EngineOption {
   /** Among the usable engines; absent when there is only one to pick from. */
   labels?: Array<'fastest' | 'stable'>;
   /** The install channel's runtime id, when Nekko installs this engine itself. */
-  runtime?: 'llama' | 'mlx' | 'airllm';
+  runtime?: 'llama' | 'mlx' | 'airllm' | 'flyx';
   installed?: boolean;
   version?: string;
   source?: EngineSource;
@@ -134,8 +134,8 @@ export interface EngineOption {
   inUse?: boolean;
 }
 
-/** The managed runtimes the model server installs: llama.cpp, stable-diffusion.cpp, MLX and AirLLM. */
-export type EngineRuntime = 'llama' | 'diffusion' | 'mlx' | 'airllm';
+/** The managed runtimes the model server installs: llama.cpp, stable-diffusion.cpp, MLX, AirLLM and flyx. */
+export type EngineRuntime = 'llama' | 'diffusion' | 'mlx' | 'airllm' | 'flyx';
 
 export interface EngineInstallPreview {
   runtime: EngineRuntime;
@@ -206,6 +206,11 @@ export interface EngineSettings {
   /** Start the router when Nekko Agent starts. */
   autoStart: boolean;
   /**
+   * The daemon has once queued the DFlash2 drafter for a stock Qwen3.8-27B
+   * already in the library (NVIDIA only), so a head someone deletes stays gone.
+   */
+  dflash2HeadQueued?: boolean;
+  /**
    * Model ids to load right after the router binds, in order.
    *
    * `autoStart` brings the endpoint up; this is which models are resident when
@@ -247,6 +252,15 @@ export interface EngineSettings {
    * one that is not installed yet, waits; it never blocks a load.
    */
   chatEngine?: ChatEngineId;
+  /**
+   * The user's run-option preference for the first local model (and future
+   * recommendations). Set by the first-local-model preference question.
+   *
+   * - `recommended`: the Nekko team pick for this machine's GPU.
+   * - `fastest`: the combo with the highest measured decode speed.
+   * - `reliable`: llama.cpp + MTP, most stable, no separate downloads.
+   */
+  preference?: 'recommended' | 'fastest' | 'reliable';
 }
 
 /** Overload protection's reserve when the settings name none. */
@@ -306,6 +320,8 @@ export interface EngineStatus {
   engines?: EngineOption[];
   /** AirLLM (NVIDIA on Windows/Linux, or Apple Silicon); `available` is empty elsewhere. */
   airllmInstall?: EngineInstall;
+  /** flyx (NVIDIA RTX 30 series or newer on Windows/Linux); `available` is empty elsewhere. */
+  flyxInstall?: EngineInstall;
   running: boolean;
   startedAt?: number;
   resident: ResidentModel[];
@@ -608,7 +624,8 @@ export function unsupportedLoadReason(model: {
   if (model.format === 'mlx') {
     return model.mlxRunnable ? undefined : `${name} is an MLX model, which runs on Apple Silicon Macs only.`;
   }
-  if (model.format === 'safetensors') {
+  // A DSpine drafter folder is a safetensors folder of `draft` modality: never AirLLM's.
+  if (model.format === 'safetensors' && model.modality !== 'draft') {
     return model.airllmRunnable ? undefined
       : model.airllmNote ?? `${name} needs AirLLM, which runs on an NVIDIA GPU (Windows or Linux) or an Apple Silicon Mac.`;
   }
@@ -791,6 +808,10 @@ export interface LocalModel {
    */
   lastLoadError?: string;
   layers?: number;
+  /** Multi-token-prediction layers in the GGUF (`<arch>.nextn_predict_layers`), counted in `layers`. */
+  mtpLayers?: number;
+  /** A DSpine drafter folder: the block count of the target it was made for. */
+  draftTargetLayers?: number;
   kvHeads?: number;
   headDim?: number;
   maxContext?: number;
@@ -848,6 +869,14 @@ export interface EngineLoadPreset {
   threadsBatch?: number;
   /** AirLLM only: how the one-time layer split stores the weights. 8-bit and 4-bit need an NVIDIA GPU. */
   airllmCompression?: AirllmCompression;
+  /**
+   * The run-option combo that produced these load settings.
+   *
+   * Set by `engine:downloadRunOption` when the user selects a way to run from
+   * the model's Ways to run section. The load drawer shows this combo as the
+   * active selection. Format: `<model>/<engine>/<drafter>`.
+   */
+  runOption?: import('./run_options.js').ComboId;
   /** Which Hybrid preset produced these settings, so the drawer reopens on it. */
   splitPreset?: SplitPreset;
   /** The old simple slider's position. Read for presets saved before the meter. */

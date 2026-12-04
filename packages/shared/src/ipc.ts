@@ -2,7 +2,7 @@
 
 import type { AppSettings, UsageSummary } from './settings.js';
 import type { ProviderConfig, ModelInfo } from './models.js';
-import type { Session, SendOptions, AgentEvent, PendingInput, ReplySuggestions } from './chat.js';
+import type { Session, SendOptions, AgentEvent, PendingInput, ReplySuggestions, ImportBatch, ImportPreview, ImportReceipt, ImportRequest, ImportUndoResult } from './chat.js';
 import type { TerminalInfo, TerminalSnapshot, ShellOption, SshHost } from './terminal.js';
 import type { ContextBundle } from './context.js';
 import type { MemoryEntry, MemoryScope } from './memory.js';
@@ -37,6 +37,7 @@ import type { GuardrailRule } from './guardrails.js';
 import type { OAuthProvider, OAuthSessionInfo, OAuthStatus } from './oauth.js';
 import type { SubscriptionLimits } from './limits.js';
 import type { AppInfo, UpdateInfo } from './update.js';
+import type { BenchResultsResponse } from './benchmarks.js';
 
 /**
  * The arguments a window's `getSession(id, opts)` sends: the id alone (every
@@ -97,6 +98,10 @@ export const IpcChannels = {
   engineCatalogModel: 'engine:catalogModel',
   engineCatalogDetail: 'engine:catalogDetail',
   engineCatalogChecks: 'engine:catalogChecks',
+  /** The curated run-option combos for a model (or all models when unfiltered). */
+  engineRunOptions: 'engine:runOptions',
+  /** Queue the base + drafter downloads for a pinned run-option combo. */
+  engineDownloadRunOption: 'engine:downloadRunOption',
   engineDownloadModel: 'engine:downloadModel',
   engineDownloadCompanions: 'engine:downloadCompanions',
   engineImageCompanions: 'engine:imageCompanions',
@@ -157,6 +162,10 @@ export const IpcChannels = {
   serversList: 'servers:list',
   /** Booted iOS simulators and Android emulators, their CPU and the chat that last used each (#2814). */
   simulatorsState: 'simulators:state',
+  /** Every process Nekko started, grouped by the chat, terminal, model or connector it was started for, and the app's own (#4008). */
+  processesList: 'processes:list',
+  /** End one of Nekko's processes and everything under it. */
+  processesStop: 'processes:stop',
   /** Shut a booted simulator down; iOS can be booted again (`simulators:boot`) as the Undo. */
   simulatorsShutdown: 'simulators:shutdown',
   simulatorsBoot: 'simulators:boot',
@@ -241,6 +250,10 @@ export const IpcChannels = {
   sessionTruncate: 'session:truncate',
   sessionsClear: 'sessions:clear',
   sessionsPurgeArchived: 'sessions:purgeArchived',
+  sessionsPreviewImport: 'sessions:previewImport',
+  sessionsImport: 'sessions:import',
+  sessionsUndoImport: 'sessions:undoImport',
+  sessionsImportBatches: 'sessions:importBatches',
   sessionsHistoryUsage: 'sessions:historyUsage',
   sessionsClearHistory: 'sessions:clearHistory',
   sessionFork: 'session:fork',
@@ -271,7 +284,10 @@ export const IpcChannels = {
   workspaceFiles: 'workspace:files',
   workspaceGitStatus: 'workspace:gitStatus',
   workspaceIcon: 'workspace:icon',
+  workspaceProjectKey: 'workspace:projectKey',
   workspaceChatProject: 'workspace:chatProject',
+  workspacePreviewProjectIconPublish: 'workspace:previewProjectIconPublish',
+  workspacePublishProjectIcon: 'workspace:publishProjectIcon',
   sandboxConfigure: 'sandbox:configure',
   sandboxStatus: 'sandbox:status',
   sandboxCleanup: 'sandbox:cleanup',
@@ -359,6 +375,8 @@ export const IpcChannels = {
 
   vaizerCatalog: 'vaizer:catalog',
   vaizerSkillMd: 'vaizer:skillMd',
+
+  benchResults: 'bench:results',
 
   skillSourcesList: 'skillSources:list',
   skillSourcesPreview: 'skillSources:preview',
@@ -463,6 +481,7 @@ export const IpcChannels = {
   remotePair: 'remote:pair',
   remotePairComputer: 'remote:pairComputer',
   computersList: 'computers:list',
+  computersRefresh: 'computers:refresh',
   computersPair: 'computers:pair',
   computersRename: 'computers:rename',
   computersSetColor: 'computers:setColor',
@@ -552,20 +571,28 @@ export const IpcChannels = {
   cloudVerifyCode: 'cloud:verifyCode',
   cloudBeginOAuth: 'cloud:beginOAuth',
   cloudCancelOAuth: 'cloud:cancelOAuth',
+  cloudProviders: 'cloud:providers',
   cloudSignOut: 'cloud:signOut',
   cloudDeleteAccount: 'cloud:deleteAccount',
+  cloudProjectIcons: 'cloud:projectIcons',
+  cloudSetProjectIcon: 'cloud:setProjectIcon',
   cloudBillingPlans: 'cloud:billingPlans',
   cloudBillingCheckout: 'cloud:billingCheckout',
   cloudBillingPortal: 'cloud:billingPortal',
+  cloudReferral: 'cloud:referral',
+  cloudReferralAttribute: 'cloud:referralAttribute',
   cloudTeamFeatures: 'cloud:teamFeatures',
   cloudSetTeamFeature: 'cloud:setTeamFeature',
   syncTurnOn: 'sync:turnOn',
   syncConfirmRecoveryKey: 'sync:confirmRecoveryKey',
   syncRestore: 'sync:restore',
   syncRequestJoin: 'sync:requestJoin',
+  syncDevices: 'sync:devices',
   syncApprove: 'sync:approve',
   syncRevoke: 'sync:revoke',
   syncNow: 'sync:now',
+  chatGroupsList: 'chatGroups:list',
+  chatGroupsChange: 'chatGroups:change',
   syncSetEnabled: 'sync:setEnabled',
   syncSetKind: 'sync:setKind',
   syncDeleteAll: 'sync:deleteAll',
@@ -701,6 +728,9 @@ export type AuditEvent = { at: number; turnId?: string } & (
   | { type: 'redactions'; counts: Record<string, number> }
 );
 
+export type ChatGroupDefinition = { id: string; name?: string; color: string | number };
+export type ChatGroupChange = { import?: ChatGroupDefinition[]; upsert?: ChatGroupDefinition[]; remove?: string[] };
+
 export interface NekkoApi {
   /** Nekko Cloud sign-in and end-to-end encrypted sync (crates/nekko-cloud). */
   cloudStatus(): Promise<import('./cloud.js').CloudStatus>;
@@ -709,13 +739,21 @@ export interface NekkoApi {
   cloudVerifyCode(email: string, code: string): Promise<import('./cloud.js').CloudStatus>;
   cloudBeginOAuth(provider: import('./cloud.js').CloudOAuthProvider): Promise<{ authUrl: string }>;
   cloudCancelOAuth(): Promise<import('./cloud.js').CloudStatus>;
+  /** The OAuth sign-in providers switched on in Supabase; empty (email code only) when unknown. */
+  cloudProviders(): Promise<import('./cloud.js').CloudOAuthProvider[]>;
   cloudSignOut(): Promise<import('./cloud.js').CloudStatus>;
   /** Erase the Nekko Cloud account (`DELETE /v1/account`), then forget it on this device. */
+  getPersonalProjectIcons(): Promise<import('./cloud.js').PersonalProjectIcons | null>;
+  setPersonalProjectIcon(accountId: string, projectKey: string, pngDataUrl: string | null): Promise<import('./cloud.js').PersonalProjectIcons>;
   cloudDeleteAccount(): Promise<import('./cloud.js').CloudStatus>;
   /** Plans on sale (#2724); refused unless billing is on for this account. */
   cloudBillingPlans(): Promise<{ plans: import('./cloud.js').BillingPlan[] }>;
-  /** A Stripe Checkout page for `plan`, to open in the browser. */
-  cloudBillingCheckout(plan: 'pro'): Promise<{ url: string }>;
+  /** A Stripe Checkout page for `plan`, to open in the browser; `code` is an offer code from a discount link, `interval` defaults to month. */
+  cloudBillingCheckout(plan: 'pro', code?: string, interval?: 'month' | 'year'): Promise<import('./cloud.js').BillingCheckout>;
+  /** Invite friends: this account's referral link and what it earned; refused unless billing is on. */
+  cloudReferral(): Promise<import('./cloud.js').ReferralInfo>;
+  /** Attribute this account to the friend whose invite link it came from (a saved `r-` code). */
+  cloudReferralAttribute(code: string): Promise<{ result: string }>;
   /** Stripe's Customer Portal for this account, to open in the browser. */
   cloudBillingPortal(): Promise<{ url: string }>;
   /** Nekko team accounts only (decision 0092): each unreleased feature's switch. */
@@ -743,10 +781,14 @@ export interface NekkoApi {
   syncConfirmRecoveryKey(text: string): Promise<import('./cloud.js').CloudStatus>;
   syncRestore(text: string): Promise<import('./cloud.js').CloudStatus>;
   syncRequestJoin(): Promise<{ joinCode: string; status: import('./cloud.js').CloudStatus }>;
+  /** Reads the sync device list again (one call); the Nekko Cloud page polls it while open. */
+  syncDevices(): Promise<import('./cloud.js').CloudStatus>;
   /** Approve a device that asked to join, with the join code its screen shows. */
   syncApprove(deviceId: string, joinCode: string): Promise<import('./cloud.js').CloudStatus>;
   syncRevoke(deviceId: string): Promise<import('./cloud.js').CloudStatus>;
   syncNow(): Promise<import('./cloud.js').CloudStatus>;
+  chatGroupsList(): Promise<ChatGroupDefinition[]>;
+  chatGroupsChange(change: ChatGroupChange): Promise<ChatGroupDefinition[]>;
   syncSetEnabled(on: boolean): Promise<import('./cloud.js').CloudStatus>;
   /** Turn one kind of record (Chats, Library) on or off for this computer's sync (#3089). */
   syncSetKind(kind: import('./cloud.js').SyncKind, on: boolean): Promise<import('./cloud.js').CloudStatus>;
@@ -783,7 +825,7 @@ export interface NekkoApi {
   voiceTranscribe(wav: number[]): Promise<string>;
   voicePermission(action?: 'status' | 'request' | 'settings'): Promise<import('./voice.js').VoicePermission>;
   getSettings(): Promise<AppSettings>;
-  updateSettings(patch: Partial<AppSettings>): Promise<AppSettings>;
+  updateSettings(patch: Partial<AppSettings>, expectedPrompts?: NonNullable<AppSettings['prompts']>): Promise<AppSettings>;
 
   listProviders(): Promise<ProviderConfig[]>;
   saveProvider(p: ProviderConfig): Promise<ProviderConfig[]>;
@@ -923,6 +965,17 @@ export interface NekkoApi {
   engineImageCompanions(modelId: string): Promise<import('./engine.js').ImageCompanionStatus | null>;
   /** Fetch the text encoders and VAE an image model is missing. */
   engineDownloadImageCompanions(modelId: string): Promise<{ ok: boolean; message: string }>;
+  /**
+   * The curated run-option combos for a model (or all when no key is given).
+   * Each combo names the base download, an optional drafter download, the
+   * engine it runs on, and a short label.
+   */
+  engineRunOptions(modelKey?: string): Promise<import('./run_options.js').RunOption[]>;
+  /**
+   * Queue the base model and drafter for a run-option combo, skipping files
+   * already on disk or already in the queue.
+   */
+  engineDownloadRunOption(comboId: string): Promise<{ ok: boolean; message: string }>;
   /* Decision models: Laya locally, TypeSafe Jev hosted. */
   decisionsCatalog(): Promise<import('./decisions.js').DecisionCatalogEntry[]>;
   decisionsModels(): Promise<import('./decisions.js').InstalledDecisionModel[]>;
@@ -992,6 +1045,10 @@ export interface NekkoApi {
   serversList?(): Promise<import('./servers.js').ServedSites>;
   /** Booted simulators and emulators (`simulators:state`). Absent where the host has none to show. */
   simulatorsState?(): Promise<import('./simulators.js').SimulatorsState>;
+  /** What Nekko is running and who started it (processes:list). Absent where the host does not report it. */
+  processesList?(): Promise<import('./processes.js').ProcessesState>;
+  /** End one of Nekko's processes and what it started (processes:stop). */
+  processesStop?(pid: number): Promise<{ ok: boolean; stopped: number }>;
   simulatorsShutdown?(id: string): Promise<{ ok: boolean; canUndo: boolean }>;
   simulatorsBoot?(id: string): Promise<{ ok: boolean }>;
   simulatorsOpen?(id: string): Promise<{ ok: boolean }>;
@@ -1073,7 +1130,8 @@ export interface NekkoApi {
    * fallback. Never persists anything.
    */
   fillPromptPart(sessionId: string, part: string, draft: string): Promise<string | null>;
-  approveTool(sessionId: string, toolCallId: string, approved: boolean): Promise<void>;
+  /** `scope` on "Allow all this session" / "Always allow all": the chat's folder boundary goes off too. */
+  approveTool(sessionId: string, toolCallId: string, approved: boolean, scope?: 'session' | 'always'): Promise<void>;
   /**
    * Answer an `ask_user` call, which unblocks the turn that asked. Passing no
    * answers is a refusal to answer: the agent is told to pick and carry on
@@ -1156,6 +1214,15 @@ export interface NekkoApi {
   clearSessions(scope: import('./chat.js').ChatClearScope): Promise<number>;
   /** Compatibility no-op: archived history is retained indefinitely. */
   purgeExpiredArchives(): Promise<number>;
+  /** What an export file holds, read on this computer. Writes nothing. The file says whose export it is; `provider` is only for a caller that already knows. */
+  previewImport(request: { path: string; provider?: string }): Promise<ImportPreview>;
+  /** Bring another provider's export file in as read-only chats (#2259). `path` is a file the person picked.
+   *  `only`: the source chat ids to bring in; without it, every chat in the file. `memories`: the saved-memory entries to bring in; without it, none. */
+  importExport(request: ImportRequest): Promise<ImportReceipt>;
+  /** Take one import back out; chats changed since stay. */
+  undoImport(batchId: string): Promise<ImportUndoResult>;
+  /** Every import whose chats or notes are still here, newest first. */
+  importBatches(): Promise<ImportBatch[]>;
   /** All local chat JSON and command-log bytes; count is archived chats only. Symlinks are not followed. */
   getHistoryUsage(): Promise<{ bytes: number; count: number }>;
   /** Delete archived chats in the selected updatedAt range; returns how many were removed. */
@@ -1225,7 +1292,10 @@ export interface NekkoApi {
   getGitStatus(id: string, force?: boolean): Promise<import('./workspace.js').GitStatus>;
   /** A saved folder's own icon, read from the repo (`ICON_FILES` in crates/nekko-workspace/src/icon.rs), or null. */
   getWorkspaceIcon(id: string): Promise<import('./workspace.js').WorkspaceIcon | null>;
+  getWorkspaceProjectKey(id: string): Promise<string | null>;
   getChatProject(id: string): Promise<import('./workspace.js').ChatProject | null>;
+  previewProjectIconPublish(request: import('./workspace.js').ProjectIconPublishRequest): Promise<import('./workspace.js').ProjectIconPublishPreview>;
+  publishProjectIcon(request: import('./workspace.js').ProjectIconPublishRequest, confirmation: string): Promise<import('./workspace.js').ProjectIconPublication>;
   /** Every chat's isolated worktree across the configured projects, including deleted chats'. */
   listChatWorktrees(): Promise<import('./workspace.js').ChatWorktreeInfo[]>;
   /**
@@ -1389,6 +1459,9 @@ export interface NekkoApi {
   /** Vaizer skills hub (optional integration): catalog + SKILL.md fetch. */
   vaizerCatalog(refresh?: boolean): Promise<import('./vaizer.js').VaizerCatalog>;
   vaizerSkillMd(slug: string): Promise<string | null>;
+
+  /** Benchmarks feed from nekko-bench (cached, with bundled snapshot fallback). */
+  benchResults(refresh?: boolean): Promise<BenchResultsResponse>;
   /**
    * Skills from GitHub. `listSkillSources` reads the cache unless `refresh`
    * (true = every shelf, a repo = that one); preview/fetch/search use the network.
@@ -1521,6 +1594,8 @@ export interface NekkoApi {
   /** A pairing code that enrolls a computer, not a phone. */
   startComputerPairing(): Promise<import('./remote.js').PairingGrant>;
   listComputers(): Promise<import('./computers.js').ComputerStatus[]>;
+  /** Refresh live activity on paired computers; return the labels that could not be reached. */
+  refreshConnectedActivity(): Promise<string[]>;
   /** Connect to a computer with its pairing link. Rejects with what to do next. */
   pairComputer(link: import('./computers.js').ComputerPairingLink): Promise<import('./computers.js').ComputerStatus>;
   renameComputer(id: string, name: string): Promise<import('./computers.js').ComputerStatus[]>;

@@ -137,7 +137,29 @@ pub fn chat_plaintext(chat: &Value, device_id: &str, device: &str) -> Result<Cha
         pictures.borrow_mut().insert(name, Some(bytes));
         Some(reference)
     });
+    // A detected project icon travels with the chat. Keep only the bounded
+    // image field, not the whole object (other inline attachments stay stripped).
+    let icon = c
+        .pointer("/chatProject/icon/dataUrl")
+        .and_then(Value::as_str)
+        .filter(|s| {
+            s.len() <= 24_000
+                && ["png", "jpeg", "webp", "gif", "svg+xml"].iter().any(|mime| {
+                    s.strip_prefix(&format!("data:image/{mime};base64,")).is_some_and(|body| {
+                        use base64::Engine;
+                        !body.is_empty() && base64::engine::general_purpose::STANDARD.decode(body).is_ok()
+                    })
+                })
+        })
+        .map(str::to_owned);
     strip_inline_data(&mut c);
+    if let Some(slot) = c.pointer_mut("/chatProject/icon") {
+        if let Some(url) = icon {
+            slot["dataUrl"] = Value::String(url);
+        } else {
+            *slot = Value::Null;
+        }
+    }
     let bytes = serde_json::to_vec(&json!({ "v": 1, "chat": c })).unwrap_or_default();
     if bytes.len() > MAX_CHAT_BYTES {
         return Err(Skip::TooLarge);
@@ -448,6 +470,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn project_icon_survives_without_exempting_other_inline_data() {
+        use base64::Engine;
+        let url = format!(
+            "data:image/svg+xml;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(include_bytes!("../../../.github/icon.svg"))
+        );
+        assert!(url.len() > INLINE_DATA_MIN);
+        let chat = json!({"id":"s1", "chatProject":{"icon":{"file":".github/icon.svg","dataUrl":url}}, "other":url});
+        let plain = chat_plaintext(&chat, "a", "Desk").unwrap();
+        let decoded: Value = serde_json::from_slice(&plain.bytes).unwrap();
+        assert_eq!(decoded["chat"]["chatProject"]["icon"]["dataUrl"], url);
+        assert_eq!(decoded["chat"]["other"], IMAGE_NOTE);
+    }
+
+    #[test]
     fn pictures_travel_apart_and_text_is_kept() {
         use base64::Engine;
         let bytes = vec![7u8; 3000];
@@ -582,9 +619,9 @@ mod tests {
         let plain_a = pins_plaintext("dev-a", &entries_a);
         let rec_a = parse_pins(&plain_a).unwrap();
         assert_eq!(rec_a.device_id, "dev-a");
-        assert_eq!(rec_a.entries["chat-1"].pinned, true);
+        assert!(rec_a.entries["chat-1"].pinned);
         assert_eq!(rec_a.entries["chat-1"].at, 100.0);
-        assert_eq!(rec_a.entries["chat-2"].pinned, false);
+        assert!(!rec_a.entries["chat-2"].pinned);
 
         // Device B pins chat-2 later, unpins chat-1 earlier.
         let mut entries_b: BTreeMap<String, PinsEntry> = BTreeMap::new();
@@ -596,8 +633,8 @@ mod tests {
         // Merge: chat-1 at=100 (dev-a) beats at=60 (dev-b); chat-2 at=200 (dev-b) beats at=50 (dev-a).
         let pair_ab = [&rec_a, &rec_b];
         let merged = merge_pins(&pair_ab);
-        assert_eq!(merged["chat-1"].0.pinned, true); // dev-a's pin wins
-        assert_eq!(merged["chat-2"].0.pinned, true); // dev-b's pin wins
+        assert!(merged["chat-1"].0.pinned); // dev-a's pin wins
+        assert!(merged["chat-2"].0.pinned); // dev-b's pin wins
 
         // Tie on timestamp: lexicographically larger device id wins.
         let mut entries_c: BTreeMap<String, PinsEntry> = BTreeMap::new();
@@ -611,7 +648,7 @@ mod tests {
         // dev-d > dev-c lexicographically, so dev-d's unpin wins.
         let pair_cd = [&rec_c, &rec_d];
         let tie = merge_pins(&pair_cd);
-        assert_eq!(tie["chat-3"].0.pinned, false);
+        assert!(!tie["chat-3"].0.pinned);
         assert_eq!(tie["chat-3"].1, "dev-d");
 
         // Tombstoned/absent chats: a chat not in the summaries is simply not applied; the record

@@ -1,0 +1,136 @@
+<!doctype html><html lang="en" data-theme="dark"><meta charset="utf-8"><title>Skeleton loaders: ten options</title>
+<style>
+html[data-theme=dark]{--paper:#0b0c14;--surface:#14151f;--s2:#1d1f2c;--ink:#eaeaf4;--soft:#9290a3;--line:#252735;--accent:#c084b5}
+html[data-theme=light]{--paper:#fbfbfd;--surface:#fff;--s2:#eaeaf1;--ink:#17171d;--soft:#6b6a78;--line:#e2e2ea;--accent:#5a2352}
+*{box-sizing:border-box}
+body{margin:0;padding:32px 40px 60px;background:var(--paper);color:var(--ink);font:13px/1.45 system-ui,-apple-system,sans-serif}
+header{display:flex;align-items:baseline;gap:20px;margin-bottom:28px}
+h1{font-size:18px;margin:0;font-weight:600}
+header p{margin:0;color:var(--soft)}
+header nav{margin-left:auto;display:flex;gap:8px}
+button{font:12px system-ui;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:36px 28px}
+figure{margin:0}
+figcaption{margin-bottom:10px;min-height:58px}
+figcaption b{display:block;font-size:14px;font-weight:600}
+figcaption span{color:var(--soft);font-size:12px}
+figure.today figcaption b::after{content:"current";margin-left:8px;font-size:10px;font-weight:500;color:var(--soft);border:1px solid var(--line);border-radius:6px;padding:1px 6px;vertical-align:2px}
+.pane{position:relative;height:330px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:20px 18px;display:flex;flex-direction:column;gap:14px;overflow:hidden}
+.ex{display:flex;flex-direction:column;gap:8px}
+.q{align-self:flex-end;height:28px;border-radius:14px}
+.l{height:12px;border-radius:6px}
+.rows{margin-top:auto;border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:12px}
+.row{display:flex;gap:10px;align-items:center}
+.g{width:14px;height:14px;border-radius:4px;flex:none}
+.t{height:12px;border-radius:6px}
+.sk{position:relative;display:block;overflow:hidden;background:var(--s2)}
+.sk canvas{position:absolute;inset:0;width:100%;height:100%}
+
+/* 1 Quiet blocks: flat fill, one slow breath for the whole group */
+.o1 .sk{animation:breathe 2s ease-in-out infinite}
+@keyframes breathe{50%{opacity:.5}}
+
+/* 2 Soft sweep: one accent-tinted band crossing every bar at once (fixed attachment keeps it continuous) */
+.o2 .sk{background:linear-gradient(100deg,var(--s2) 40%,color-mix(in oklab,var(--accent) 18%,var(--s2)) 50%,var(--s2) 60%) 0 0/200vw 10000px fixed;animation:sweep 2.2s linear infinite}
+@keyframes lsweep{from{background-position:100% 0}to{background-position:0 0}}
+@keyframes sweep{from{background-position:100vw 0}to{background-position:-100vw 0}}
+
+/* 3 Cascade: each bar breathes a beat after the one above, so a ripple runs down the chat */
+.o3 .sk{animation:breathe 1.6s ease-in-out infinite;animation-delay:calc(var(--i)*110ms)}
+
+/* 4 Dot matrix: bars built from the empty-agent wave's dots, a brighter crest drifting across */
+.o4 .sk{background:radial-gradient(circle,color-mix(in oklab,var(--ink) 22%,transparent) 1.1px,transparent 1.5px) 0 0/5px 5px}
+.o4 .sk::after{content:"";position:absolute;inset:0;background:radial-gradient(circle,var(--accent) 1.2px,transparent 1.6px) 0 0/5px 5px;-webkit-mask:linear-gradient(90deg,transparent 35%,#000 50%,transparent 65%) 0 0/200vw 10000px fixed;mask:linear-gradient(90deg,transparent 35%,#000 50%,transparent 65%) 0 0/200vw 10000px fixed;animation:msweep 2.4s linear infinite}
+.o4 .q,.o4 .l,.o4 .t,.o4 .g{border-radius:3px}
+@keyframes msweep{from{-webkit-mask-position:100vw 0;mask-position:100vw 0}to{-webkit-mask-position:-100vw 0;mask-position:-100vw 0}}
+
+/* 5 Ordered dither: solid bars, a Bayer-dithered highlight sweeps through (canvas) */
+
+/* 6 ASCII ghost text: monospace shade glyphs with a gradient running through them */
+.o6 .sk{background:none;font:600 12px/12px ui-monospace,Menlo,monospace;white-space:nowrap;letter-spacing:-1px}
+.o6 .sk::before{content:"░░░▒▒▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓";background:linear-gradient(90deg,color-mix(in oklab,var(--ink) 18%,transparent) 40%,var(--accent) 50%,color-mix(in oklab,var(--ink) 18%,transparent) 60%) 0 0/300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:lsweep 2.4s linear infinite}
+.o6 .q{font-size:28px;line-height:28px}
+.o6 .q::before{content:"▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓"}
+.o6 .g::before{content:"▓";font-size:14px;line-height:14px}
+
+/* 7 Typing in: lines draw left to right like a reply streaming, hold, then clear and go again */
+.o7 .sk{animation:type 3.2s cubic-bezier(.22,1,.36,1) infinite;animation-delay:calc(var(--i)*120ms)}
+@keyframes type{0%{clip-path:inset(0 100% 0 0)}35%,80%{clip-path:inset(0 0 0 0);opacity:1}100%{clip-path:inset(0 0 0 0);opacity:0}}
+
+/* 8 Hairline: outline only, a light runs along the edge. The quietest option */
+.o8 .sk{background:linear-gradient(90deg,var(--line) 38%,var(--accent) 50%,var(--line) 62%) 0 0/300% 100%;padding:1px;-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);animation:lsweep 2.6s linear infinite}
+
+/* 9 Stepped pixel ends: smooth fill, but each bar ends in a pixel staircase. Pixel nod, no noise */
+.o9 .sk{border-radius:0;animation:breathe 2s ease-in-out infinite;clip-path:polygon(0 0,calc(100% - 12px) 0,calc(100% - 12px) 25%,calc(100% - 8px) 25%,calc(100% - 8px) 50%,calc(100% - 4px) 50%,calc(100% - 4px) 75%,100% 75%,100% 100%,0 100%)}
+.o9 .g{clip-path:none}
+
+/* 10 Progress line + ghost outline: a thin indeterminate line at the top, a still faint layout below */
+.o10 .pane::before{content:"";position:absolute;left:0;right:0;top:0;height:2px;background:linear-gradient(90deg,transparent,var(--accent),transparent) 0 0/40% 100% no-repeat;animation:bar 1.4s cubic-bezier(.4,0,.2,1) infinite}
+.o10 .sk{opacity:.55}
+@keyframes bar{from{background-position:-60% 0}to{background-position:160% 0}}
+
+/* 11 Glow pulse: bars tinted with the accent, a soft blurred light drifting behind them */
+.o11 .sk{background:color-mix(in oklab,var(--accent) 12%,var(--s2))}
+.o11 .pane::after{content:"";position:absolute;width:180px;height:180px;border-radius:50%;background:var(--accent);filter:blur(60px);opacity:.18;top:20px;left:-60px;animation:drift 4s ease-in-out infinite alternate;pointer-events:none}
+@keyframes drift{to{left:200px;top:120px}}
+
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important}}
+</style>
+<header><h1>Skeleton loaders</h1><p>Chat transcript and chat list, loading. Each frame is live.</p>
+<nav><button id="theme">Light theme</button><button id="replay">Replay</button></nav></header>
+<main>
+<figure class="today" data-canvas="noise"><figcaption><b>0 · Pixel dissolve</b><span>Random 8px cells in four shades, dissolve in over 320ms, then still. Reads as static noise and fights the text it stands in for.</span></figcaption></figure>
+<figure class="o1"><figcaption><b>1 · Quiet blocks</b><span>Flat rounded bars, the whole group breathing slowly. No texture. The safe, Linear/Apple-style default.</span></figcaption></figure>
+<figure class="o2"><figcaption><b>2 · Soft sweep</b><span>One faint accent band crosses every bar at once, as a single light, not per-bar shimmers.</span></figcaption></figure>
+<figure class="o3"><figcaption><b>3 · Cascade</b><span>Each bar breathes a beat after the one above. A ripple reads down the chat in reading order.</span></figcaption></figure>
+<figure class="o4"><figcaption><b>4 · Dot matrix</b><span>Bars built from the empty-agent wave's dots, with an accent crest drifting through. Keeps the house language, ordered instead of noisy.</span></figcaption></figure>
+<figure class="o5" data-canvas="dither"><figcaption><b>5 · Ordered dither sweep</b><span>Solid bars; a Bayer-dithered highlight passes through them. The pixel idea done with order rather than randomness.</span></figcaption></figure>
+<figure class="o6"><figcaption><b>6 · ASCII ghost text</b><span>Lines set in shade glyphs (░▒▓) with light running through them. Literal ASCII art; the most "Nekko".</span></figcaption></figure>
+<figure class="o7"><figcaption><b>7 · Typing in</b><span>Lines draw left to right, staggered, like a reply streaming in. Ties loading to what chats actually do.</span></figcaption></figure>
+<figure class="o8"><figcaption><b>8 · Hairline</b><span>Outlines only, a light travelling along the edges. Nearly invisible; suits fast loads and dense panes.</span></figcaption></figure>
+<figure class="o9"><figcaption><b>9 · Stepped pixel ends</b><span>Smooth fills that end in a small pixel staircase. A quiet nod to the pixel brand with none of the noise.</span></figcaption></figure>
+<figure class="o10"><figcaption><b>10 · Progress line + ghost</b><span>A thin indeterminate line on the pane's top edge; the layout below sits still and faint.</span></figcaption></figure>
+<figure class="o11"><figcaption><b>11 · Glow drift</b><span>Accent-tinted bars with one blurred light drifting slowly behind them. Warmest, most atmospheric.</span></figcaption></figure>
+</main>
+<script>
+const LW=['88%','76%','52%','82%','64%','71%'],RW=['62%','48%','74%'];
+const pane=()=>{let i=0;const sk=(c,w)=>`<span class="sk ${c}" style="--i:${i++};${w?`width:${w}`:''}"></span>`;
+  let h='<div class="pane">';
+  for(let e=0;e<2;e++){h+=`<div class="ex">${sk('q',e?'34%':'46%')}`;for(let j=0;j<3;j++)h+=sk('l',LW[e*3+j]);h+='</div>';}
+  h+='<div class="rows">';for(let r=0;r<3;r++)h+=`<div class="row">${sk('g')}${sk('t',RW[r])}</div>`;
+  return h+'</div></div>';};
+document.querySelectorAll('figure').forEach(f=>f.insertAdjacentHTML('beforeend',pane()));
+
+// Canvas options: today's noise dissolve (0) and the ordered dither sweep (5).
+const noise=(c,r)=>{let h=(c*374761393+r*668265263)|0;h=Math.imul(h^(h>>>13),1274126177);return((h^(h>>>16))>>>0)/4294967296};
+const BAYER=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5].map(v=>(v+.5)/16);
+const cv=[];
+document.querySelectorAll('figure[data-canvas]').forEach(f=>f.querySelectorAll('.sk').forEach(s=>{
+  const c=document.createElement('canvas');s.append(c);cv.push({kind:f.dataset.canvas,s,c,pane:f.querySelector('.pane')});}));
+let start=performance.now();
+function draw(now){
+  const css=getComputedStyle(document.documentElement),paper=css.getPropertyValue('--paper'),accent=css.getPropertyValue('--accent'),ink=css.getPropertyValue('--ink');
+  const t=now-start,dpr=devicePixelRatio||1;
+  for(const {kind,s,c,pane} of cv){
+    const w=s.clientWidth,h=s.clientHeight;c.width=Math.round(w*dpr);c.height=Math.round(h*dpr);
+    const x=c.getContext('2d');x.scale(dpr,dpr);
+    if(kind==='noise'){ // mirrors PixelSkeleton.tsx at 1x
+      const p=Math.min(1,t/320),cell=8,ox=s.offsetLeft;
+      const shades=[[0,paper,.5],[1,paper,.38],[2,accent,.16],[3,accent,.09]];
+      for(let r=0;r<Math.ceil(h/cell);r++)for(let col=0;col<Math.ceil(w/cell);col++){
+        const n=noise(col+(ox>>3),r+(s.offsetTop>>3)),sh=n<.38?0:n<.7?1:n<.88?2:3,[ins,colr,a]=shades[sh];
+        if(p<n*.9)continue;x.globalAlpha=a*Math.min(1,(p-n*.9)/.1);x.fillStyle=colr;x.fillRect(col*cell+ins,r*cell+ins,cell-ins*2,cell-ins*2);}
+    } else { // dither: 2px pixels, band follows one sweep across the whole pane
+      const px=2,W=pane.clientWidth,pos=((t/2400)%1)*(W+160)-80,ox=s.getBoundingClientRect().left-pane.getBoundingClientRect().left;
+      x.fillStyle=accent;x.globalAlpha=.55;
+      for(let yy=0;yy<h/px;yy++)for(let xx=0;xx<w/px;xx++){
+        const d=(ox+xx*px-pos)/38,v=Math.exp(-d*d);
+        if(v>BAYER[(yy%4)*4+(xx%4)])x.fillRect(xx*px,yy*px,px,px);}
+    }
+  }
+  if(!matchMedia('(prefers-reduced-motion: reduce)').matches)requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+document.getElementById('theme').onclick=e=>{const d=document.documentElement,l=d.dataset.theme==='dark';d.dataset.theme=l?'light':'dark';e.target.textContent=l?'Dark theme':'Light theme';};
+document.getElementById('replay').onclick=()=>{start=performance.now();document.querySelectorAll('.sk,.pane').forEach(el=>{el.getAnimations().forEach(a=>{a.cancel();a.play();});});};
+</script></html>

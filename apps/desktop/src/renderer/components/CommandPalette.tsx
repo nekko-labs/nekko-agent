@@ -223,10 +223,8 @@ export function CommandPalette() {
   if (!paletteOpen) return null;
 
   const openChat = (id: string, findText?: string) => {
-    const s = useStore.getState();
     if (findText) useStore.setState({ findSeed: { sessionId: id, query: findText } });
-    if (s.view !== 'command') setView('command');
-    s.openChatPane(id);
+    useStore.getState().focusChatOnWall(id);
   };
 
   /** Commands and chats run and close; a setting changes in place and the palette stays. */

@@ -701,7 +701,7 @@ struct PaneStatusDot: View {
         let activity = content.chatId.flatMap { store.activity[$0] }
         Image(systemName: "circle.fill")
             .font(.system(size: 8))
-            .foregroundStyle(activity == .needsYou ? palette.warning : activity == .running ? palette.running : palette.inkFaint)
+            .foregroundStyle(activity == .needsYou ? palette.attention : activity == .running ? palette.success : palette.inkFaint)
             .symbolEffect(.pulse, options: .repeating, isActive: activity == .needsYou && !focused && !reduceMotion)
             .accessibilityHidden(true)
     }

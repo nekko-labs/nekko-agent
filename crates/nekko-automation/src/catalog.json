@@ -37,6 +37,10 @@
    "connector": "github"
   },
   {
+   "op": "github.claimComment",
+   "connector": "github"
+  },
+  {
    "op": "gitlab.setCommitStatus",
    "connector": "gitlab"
   },

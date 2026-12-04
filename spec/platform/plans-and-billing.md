@@ -19,14 +19,49 @@ Someone on the free plan can subscribe to Nekko Cloud Pro, then manage or cancel
 - To turn billing on: sign in to Nekko Cloud in the app with a team email, then use **Plans and billing** under the account in Settings > Sync. Everyone else never sees the switch, and its routes answer 404 to them.
 - A feature the service can't run stays hidden whatever the switch says: billing needs Stripe keys on the service.
 
+## Prices, trial, offers and referrals
+
+**No price, code or term is kept in this repository.** They are decided and held outside it:
+
+- **Prices** are Stripe prices. The Cloud API reads the monthly and the yearly price from Stripe at runtime (their ids are the Fly secrets `STRIPE_PRICE_PRO` and `STRIPE_PRICE_PRO_YEARLY`); the pricing page and the app show what Stripe answers, and show "Coming soon" when the API has no price.
+- **Offer codes** are Stripe Promotion Codes. A code is honoured when Stripe says it exists, is active, has not expired, has redemptions left and its coupon is valid; the API keeps no list. A discount comes from the coupon behind the code. A free-trial offer is a promotion code whose metadata `trial_days` is the trial length that replaces the standard one.
+- **Trial length and referral terms** are server settings (environment or Fly secrets), with neutral defaults (no trial, referrals off): `NEKKO_BILLING_TRIAL_DAYS`, `NEKKO_REFERRALS_ENABLED`, `NEKKO_REFERRAL_TRIAL_DAYS`, `NEKKO_REFERRAL_CREDIT_MONTHS`, `NEKKO_REFERRAL_CAP_PER_YEAR`, and `NEKKO_LINK_BASE` for the link shown in Invite friends.
+- The seller shown on invoices is set in the Stripe account.
+- The values themselves live in a private offers file that is passed to the setup script (see Setting up Stripe); nothing in the repo, its tests or its docs states them.
+
+How checkout uses them:
+
+- Checkout starts the configured trial (none when it is 0). A code carried from a link or typed in the app is checked against Stripe. A discounting code is pre-applied as the promotion code (Stripe does not allow a code box together with a pre-applied discount, so that checkout has no code box); every other checkout keeps `allow_promotion_codes`. A trial code lengthens the trial when longer than the standard one. An unknown, inactive, expired or used-up code never blocks checkout: it is ignored and `codeStatus` says why. The code is kept on the subscription (`offer_code` metadata) for reporting.
+- `GET /v1/offers/<code>` (anonymous, same gate as the plans) answers what a code is worth in words made from Stripe's data, or 404 `{valid: false}`. The link page and the pricing page show only that text.
+
+## Discount links
+
+- `nekkoagent.com/go/<code>` is one static page. It asks the Cloud API whether the code is valid; for a valid offer, or a friend's invite link (`/go/r-<code>`, see Referrals), it saves the code in **this browser's local storage for 30 days** and shows what the API says it gives, with buttons for Download, Open Nekko Agent (`nekko-agent://offer?code=<code>`) and See pricing. An unknown, inactive, expired or malformed code (or an API that cannot be reached, or billing that is off) is not saved, and the page says the link is not active and points at the ordinary download and pricing.
+- The pricing page shows the saved offer, in the API's words, with **Forget this code**. Nothing is shown for a code that no longer works.
+- The desktop and web app keep the code the same way: the deep link saves it (a toast confirms), and **Upgrade** in Settings > Sync shows "Offer ... applies at checkout" with Remove, or **Have a code?** to type one. The code is sent only with the checkout request; the Cloud API decides what it is worth. A code it does not honour is dropped and checkout is the standard one.
+- Privacy: the code is saved only because the visitor opened the link, stays on their device, and is never sent to analytics (`/go/<code>` is reported as `/go`, also for referrers). `/go/` is `noindex` and disallowed in robots.txt. The privacy policy says so.
+
+## Referrals
+
+- Switched on by `NEKKO_REFERRALS_ENABLED`. Every paying account (Pro or Enterprise) then has a personal code (`r-` and eight letters or digits, made on first use) and link. Settings > Sync shows it under **Invite friends** with Copy link, how many friends joined and how many credits were earned this year.
+- A friend who opens the link gets their code saved (like any discount link) and, once signed in, the app attributes the account to the inviter (`PUT /v1/referrals/attribution`; checkout does it again if the app did not). The first inviter stays; nobody can invite themselves (also a database check); an account that already pays is not attributed.
+- The friend's checkout starts with the referral trial setting. The inviter gets credit worth the configured number of months of the monthly Pro price (read from Stripe) as a negative Stripe customer balance, applied to their next invoices, on the friend's **first paid invoice** (`invoice.paid` with an amount above zero, so a free trial does not count). A referrer can earn at most the configured number of credits in any 365 days; an invite past the cap earns nothing and is not retried later.
+- Idempotent: one `referral_credits` row per referred account claims the invoice (a repeated or later event finds it), and the Stripe call carries an idempotency key. If Stripe fails the webhook answers 500, the row stays `pending` and Stripe's retry finishes it. A referrer with no Stripe customer (a plan set by hand) is skipped.
+- Everything is behind the billing switch.
+- Not covered: refunds or chargebacks do not claw a credit back; one person making many accounts is limited only by the cap and by Stripe collecting a card for every trial.
+
 ## Paying
 
-- **Pro** is bought through Stripe Checkout (a Stripe-hosted page in the browser). Promotion codes are accepted. One subscription per account: an account already on Pro or Enterprise is sent to manage it instead.
+- **Pro** is bought through Stripe Checkout (a Stripe-hosted page in the browser). Promotion codes are accepted (or one is pre-applied, see above). Checkout takes `plan`, an optional `interval` (`month` by default, or `year`) and an optional `code`. One subscription per account: an account already on Pro or Enterprise is sent to manage it instead.
 - **Enterprise** (stored as the plan `team`; called Team until 2026-11-22) is "talk to us" (hello@nekkoagent.com) until seats can be given to an organization's members. An Enterprise plan is still set by hand.
 - **Manage billing** opens Stripe's Customer Portal: card, invoices, cancel. A plan set by hand has nothing to manage there.
 - After paying, the browser lands on a short "You're all set" page; the app shows the new plan on its next refresh.
 - The plan follows Stripe, not the event that announced it: every subscription event makes the service ask Stripe what the customer pays for now. A failed card keeps the plan while Stripe retries (past due); when Stripe gives up, the account drops to Free. Data is not deleted on a downgrade: reading, revoking and deleting synced data never depend on the plan.
 - Deleting the account deletes the Stripe customer first, which cancels the subscription at once. If Stripe can't be reached, nothing is deleted and the app can try again.
+
+## Setting up Stripe
+
+`node scripts/stripe-setup.mjs --offers <path>` (a dry run unless `--apply` is added) creates the Stripe objects from a **private offers file** given at run time; `--help` prints the file's schema. It creates the product `nekko-cloud-pro`, the monthly and yearly prices (lookup keys `nekko_pro_monthly` and `nekko_pro_yearly`), and for each offer a coupon `nekko-<code>` and a promotion code (inactive where the file says inactive; a trial offer gets a marker coupon and `trial_days` metadata). It is idempotent (fixed ids and lookup keys), reads `STRIPE_SECRET_KEY` from the environment only (inject it with `hypergate run`), and never edits what Stripe already holds: a price or coupon that disagrees with the file is reported and the script exits 2. `--apply` creates what is missing and prints the `fly secrets set` line with the price ids and the trial and referral settings. The webhook endpoint (add `invoice.paid` to the events), the Customer Portal and tax settings stay manual in the dashboard.
 
 ## Privacy and security
 
@@ -37,8 +72,13 @@ Someone on the free plan can subscribe to Nekko Cloud Pro, then manage or cancel
 ## Status
 
 - Implemented: switches, team accounts, Checkout, Portal, webhook and account deletion in the Cloud API (`apps/nekko-agent-api`, `src/features.ts`, `src/billing.ts`), with tests against a stand-in Stripe.
-- Implemented (desktop and Local Web UI): under the account in Settings > Sync, **Upgrade** with the Pro price on Free and **Manage billing** on a paid plan, both opening Stripe in the browser; the plan refreshes when the window comes back. Team accounts also see **Plans and billing: Off, Team only, Everyone** there (Everyone asks first). While billing is off nothing links to plans: the "See plans" buttons in Sync and Organization are gone, since nekkoagent.com/pricing doesn't exist yet; Organization's points to the Upgrade row once billing is on.
+- Implemented (desktop and Local Web UI): under the account in Settings > Sync, **Upgrade** with the Pro price (from Stripe) on Free and **Manage billing** on a paid plan, both opening Stripe in the browser; the plan refreshes when the window comes back. Team accounts also see **Plans and billing: Off, Team only, Everyone** there (Everyone asks first). While billing is off nothing links to plans: the "See plans" buttons in Sync and Organization are gone, since nekkoagent.com/pricing doesn't exist yet; Organization's points to the Upgrade row once billing is on.
 - Implemented (#3187): the sign-in walkthrough's Choose a plan step. With billing on for the account, Pro there opens the same Stripe Checkout; with billing off it runs a test checkout that charges nothing and changes no plan ([the walkthrough](nekko-cloud-sign-in-walkthrough.md)).
 - Implemented (#3192): a pricing page on nekkoagent.com (still noindex, not linked from nav or sitemap) that renders tiers and the full comparison from `packages/shared/src/plan-catalog.json` via the build. Pro's price comes from the billing API at runtime; until billing is on the page shows "Coming soon" for Pro under the not-yet banner.
-- Planned: a docs page at launch; phones; Enterprise seats per organization; yearly prices.
-- Not done, needs Philip: a Stripe account, the Pro product and price, the webhook endpoint, and the secrets on Fly. No live charge has been made.
+- Zero-data-retention (ZDR) mode is not built, so the catalog lists it as `soon` and no plan is described as including it. Plan copy does not headline end-to-end encrypted sync until the outside cryptography review in `docs/SYNC-ENCRYPTION.md` is done.
+- Implemented: checkout with a configurable trial, a yearly interval and a pre-applied Stripe promotion code; offer lookup for the link and pricing pages.
+- Implemented: `/go/<code>` and the saved offer on the pricing page; the app saves the code from `nekko-agent://offer` or a typed code and sends it with checkout (`cloud:billingCheckout` takes the code and interval).
+- Implemented: referral codes and links, attribution, credit on the first paid invoice with the cap, and Invite friends in Settings > Sync (migration 0023).
+- Implemented: `scripts/stripe-setup.mjs`, tested against a stand-in Stripe. Never run against a real account yet.
+- Planned: a docs page at launch; phones; Enterprise seats per organization.
+- Not done, needs Philip: a Stripe account, then `scripts/stripe-setup.mjs --offers <private file> --apply`, the webhook endpoint (with `invoice.paid`), and the Fly secrets it prints.

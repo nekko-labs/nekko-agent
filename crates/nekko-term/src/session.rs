@@ -81,6 +81,9 @@ pub struct TerminalInfo {
     /// the desktop. The desktop shows a badge while this is non-empty.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub viewers: Vec<TerminalViewer>,
+    /// The shell's process id, for the daemon's Running monitor. Never sent.
+    #[serde(skip)]
+    pub pid: Option<u32>,
 }
 
 /// A remote viewer of a terminal, as the remote layer names it. Display only:
@@ -335,6 +338,7 @@ impl Registry {
             exit_code: None,
             session_id: spec.session_id.filter(|s| !s.is_empty()),
             viewers: Vec::new(),
+            pid: None,
         };
 
         let mut env = spec.env;
@@ -342,6 +346,7 @@ impl Registry {
         env.push(("NEKKO_TERMINAL_ID".into(), id.clone()));
         match spawn_pty(&spec.shell, &spec.cwd, cols, rows, &env) {
             Ok(parts) => {
+                info.pid = parts.child.process_id();
                 let (input_tx, input_rx) = std::sync::mpsc::channel::<Vec<u8>>();
                 let term = Arc::new(Term {
                     id: id.clone(),

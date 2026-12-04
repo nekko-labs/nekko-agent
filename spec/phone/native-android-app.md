@@ -146,7 +146,7 @@ The iPhone's plan sheet (PlanSheet.swift, the desktop's `PlanSheet.tsx`) on Andr
 
 `[implemented; emulator-verified (ComposerEvidenceTest: the box and its model row; a prompt typed, a folder picked, Start makes the chat in that folder and the prompt goes after it), not on a physical phone]`
 
-- **The box:** online, New chat opens on the chat's own message box (`Composer`, without the line over it, in a rounded frame) instead of the form. The first prompt is typed there, with photos from **+** (up to 4, as in a chat). The Chat / Image toggle stays at the box's top right (#2448).
+- **The box:** online, New chat opens on the chat's own message box (`Composer`, without the line over it, in a rounded frame) instead of the form. The first prompt is typed there, with photos from **+** (up to 4, as in a chat). The Chat / Image toggle that sat at the box's top right (#2448) is gone since 2026-12-03: **+** chooses a chat, photo, video or terminal ([#4030](https://github.com/nekko-labs/nekko-agent/issues/4030)).
 - **The bottom row:** **+**, the folder (*None* or one of the computer's saved folders), Simple's asks-first icon (the chat's mode dialog, picked before the chat exists), and Start where Send is.
 - **Below the box:** the model (it opens the model list in a sheet) and the effort (*Computer default* or a level the model takes), then *Starts on <computer>*. Run on and Automatic stay under the box.
 - **Start:**
@@ -197,16 +197,25 @@ The iPhone's photo editing in image chats (PhotoEdit.swift, decisions 0067 and 0
 
 ### The dark launcher icon and the Spooky icon (#2118, 2026-11-17)
 
-`[implemented; JVM test (SpookyIconTest: October on the Spooky theme only); emulator-verified (LauncherIconsDeviceTest: the three icons drawn as the launcher gets them, and SpookyIcon.sync enabling exactly one alias), not on a physical phone or a real home screen]`
+`[implemented; JVM test (SeasonalIconTest, formerly SpookyIconTest: October on the Spooky theme only); emulator-verified (LauncherIconsDeviceTest: the three icons drawn as the launcher gets them, and the sync enabling exactly one alias), not on a physical phone or a real home screen]`
 
-The iPhone's dark Home Screen icon (#2044) and Spooky alternate icon (SpookyIcon.swift) on Android.
+The iPhone's dark Home Screen icon (#2044) and Spooky alternate icon (SeasonalIcon.swift) on Android.
 
 - **Dark:** in night mode the adaptive icon's tile is solid deep plum (`#190019`, `drawable-night/ic_launcher_background`) and the cat soft pink (`#C99BB3`, `values-night` `ic_launcher_mark`), as the iPhone's AppIcon-Dark. Launchers that read the night resources show it.
 - **Spooky:**
   - **The icon:** the harvest night of falling leaves and pumpkins, rendered from the iPhone's AppIcon-Spooky `icon.svg` without its cat, with the scene in the adaptive icon's visible centre, and the usual cat (white) on top.
-  - **The switch:** the launcher entry is two activity aliases of MainActivity, `.LauncherDefault` and `.LauncherSpooky`; exactly one is enabled. `SpookyIcon.sync` enables the Spooky one from October 1 through Halloween when the theme on screen is Spooky (`autumn`), else the usual one, and changes nothing when it already matches.
+  - **The switch:** the launcher entry is activity aliases of MainActivity, `.LauncherDefault`, `.LauncherSpooky` and (since #2411) `.LauncherWinter`; exactly one is enabled. `SeasonalIcon.sync` enables the Spooky one from October 1 through Halloween when the theme on screen is Spooky (`autumn`), else the usual one, and changes nothing when it already matches.
   - **When:** it runs in `onStop`, never while the app is in front, because on some phones disabling the alias the app opened from closes it.
   - **Unlike the iPhone:** no system confirmation is shown, and some launchers move or re-add the icon when it changes.
+
+### The Winter icon (#2411, 2026-12-02)
+
+`[implemented in source; JVM test (SeasonalIconTest: December through February on the Winter theme only); LauncherIconsDeviceTest extended to draw it and check the switch, not yet run on an emulator]`
+
+The iPhone's `AppIcon-Winter` on Android, switched the same way as Spooky's.
+
+- **The icon:** the snowy night under the aurora, rendered from the iPhone's AppIcon-Winter `icon.svg` without its cat (`drawable-nodpi/ic_launcher_winter_background.png`), with the scene in the adaptive icon's visible centre, and the usual cat (white) on top (`mipmap-anydpi/ic_launcher_winter.xml`).
+- **The switch:** `.LauncherWinter`, enabled by `SeasonalIcon.sync` from December 1 through the end of February when the theme on screen is Winter (`winter`); otherwise the Spooky rule, or the usual icon. It runs in `onStop`, as Spooky's does.
 
 ### In the car: Android Auto through messaging notifications (#2782, 2026-11-17)
 
@@ -229,3 +238,26 @@ The iPhone's CarPlay app (#2781, spec/phone/carplay.md), as far as Android Auto 
 - **Not in the car on Android:** the Work list, Results, Allow / Deny, Stop and new chats. Android Auto takes only Reply and Mark as read from a messaging notification, and a templated app would need a category Google accepts. Speech is Android Auto's (Google's) recognizer, not the phone's own as on CarPlay.
 - **Shared grammar:** the iPhone's car command grammar and chat matching are pinned by `packages/shared/fixtures/car-commands.json` (the iPhone's CarCommandsTests and Android's CarCommandsTest). Android's port, `CarCommands`, isn't used yet: it is ready for a car app if a category allows one.
 - **Like CarPlay:** the app lock doesn't hide the car's conversation (the driver can't unlock there; see carplay.md, open question 3).
+
+### New chat and the composer laid out like the desktop, with its context window (2026-12-02)
+
+`[implemented 2026-12-02; JVM tests (ContextGaugeTest: tones, the count, rows, free space, Claude Code's report) and on an API 36 emulator (ComposerEvidenceTest.contextRingLikeTheDesktop: a chat's row and breakdown, New chat's ring before and after typing, over a synthetic computer); not on a physical phone, a foldable or with TalkBack]`
+
+User intent (Philip, 2026-12-02, approving [the design](../../nekko-designs/phone-chat-like-desktop-design.html)): the context ring shows in a **new chat** too; tapping it opens the desktop's breakdown (the coloured bar, where the numbers come from, a row per source, Free space, Total in use); and the composer's controls are in the desktop's order, the same in New chat and in a chat. This supersedes the Android cells of [phone-composer-matches-the-desktop.md](phone-composer-matches-the-desktop.md) for asks first.
+
+- **Inside the box:** **+**, the folder chip, the tool-policy chip (its icon and name, in Simple and Expert alike; Expert no longer names it in the row below), the formatting toggle; at the right the mic and Send. The chips shorten first on a narrow phone, so the mic and Send always show.
+- **The details row under it:** the effort dial and the model, the computer (New chat only: a chat's computer is fixed once it starts), and the context ring with its count at the right (`12k / 200k`, `~` before a window guessed from the model family). Simple shows the ring alone; its numbers are in the breakdown. The ring is green, amber from 60% and red from 85%, as the desktop's `fillTone`.
+- **The breakdown** (tap the ring): a bottom sheet with *Context window* and `used / window (n%)`; the provenance line (*Window reported by the model catalog. Usage is estimated.* when the computer's model list gives the window; *Window estimated from model family; ...* when it doesn't; *Reported by Claude Code after its last model call.* for a Claude Agent chat, whose report replaces the estimate as one *Claude Code* row); a bar in the desktop's source colours (`--cat-*`, carried into the palette as `neutral`, `info`, `catGuideline`, `catIndex`); a row per source with tokens and share, biggest first, including *Your message* (the unsent draft, about one token per four characters) and *This reply* (what a running reply has streamed); *Free space*; *Total in use*. The Expert monitor's "This chat" shows the same breakdown.
+- **New chat's ring:** before the chat exists the phone asks `context:preview` for a chat id the computer doesn't hold, which the computer counts as a fresh chat (its base system prompt and core memory), adds the draft, and measures against the chosen model's window (the model list's, else the family guess with `~`). With a folder picked, the breakdown says the folder's guidelines count once the chat starts: the computer can't count them, nor the model's own instructions, until the chat has a folder and model. A computer that refuses leaves the ring empty.
+- **New chat's greeting:** Nekko's pixel cat beside the desktop's clean-start question, turning every 8 s (still while there's a draft or with animations off), as the iPhone's `NewChatGreeting`.
+- **Not yet:** New chat counting the folder's guidelines and the model's instructions before the chat exists (needs `context:preview` to take a new chat's folder and model); the desktop's skill row in the gauge (the phone's armed skill isn't counted).
+
+## Repositories in a chat's environment (implemented, native-unverified, #2415)
+
+**User intent:** add a GitHub or GitLab repository to a chat's environment from the phone, and let the agent's `ask_user` options do it, as the desktop does since #2404 ([chat environment](../context/chat-environment-folders-and-repositories.md)).
+
+- **Repositories sheet.** The composer's **+** menu has **Add repository** (as on the iPhone and the desktop's + › Repository): a search field ("Search repositories"), each repository as `owner/name` with its provider (GitHub or GitLab), a lock when private and its description, and an "Add repository" button ("Adding…" while it works). The list is `repos:list` (a read; the search is sent to the computer after typing stops). Picking one is `repos:clone` as a signed Change (a proof per call) with the repository's `provider`, `fullName`, `cloneUrl` and `webUrl` (what the desktop and iPhone send) and `{ sessionId }`; the returned folder is added to the chat's supporting folders with `session:setSupportingWorkspaces` (a signed Change), keeping the primary, because a phone cannot call `session:setWorkspace`. Success says "Added <owner/name> to this chat" and the saved folders refresh.
+- **What the phone cannot do.** With no GitHub or GitLab connected the sheet says to connect one in Connectors on the computer. When no repositories folder is chosen yet (`needsFolder`), nothing is cloned and the sheet says to choose it on the computer (Settings > General > Repositories folder; decision 0136). A sandbox chat's repository is recorded for its sandbox.
+- **Question card actions.** An option's `action` is read tolerantly (anything unknown or malformed is a plain answer). `addFolder` runs `workspace:addByPath` (a signed Change) when the person continues, adds the matching folder to the chat, and skips quietly when the chat already has the folder or the path is inside `.git/nekko-worktrees`. `connectRepo` opens the Repositories sheet; picking one clones and adds it. `pickFolder` stays a plain answer (the phone has no computer folder browser yet). Either way the answer's note gets `(Added the folder <name> to this chat's environment at <path>. Work there by its full path.)` or `(Added the repository <owner/name> ...)`. A failed or dismissed action keeps the question open with a short message.
+- **Needs** the computer to allow `repos:list` and `repos:clone` for phones (decision 0136); an older computer refuses them and the sheet shows the refusal.
+- **Verified:** JVM tests for action parsing, the list and clone replies, the supporting-folder update, the answer note and the call sequence; compiles with the device tests. Not run on a device or emulator.

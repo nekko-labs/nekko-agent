@@ -27,6 +27,21 @@ describe('local draft picker', () => {
     expect(dflash2DraftName(ggufHead)).toBe('Qwen3.8-27B-DFlash2');
     expect(pick({ ...gguf, name: 'Qwen3.8 27B' }, ggufHead)).toEqual(['local-head']);
     expect(pick(gguf, { ...ggufHead, format: undefined })).toEqual(['local-head']);
+    // LM Studio's conversion keeps the MTP layer as a 65th block and names itself Qwen_Qwen3.8 27B.
+    expect(pick({ ...gguf, name: 'Qwen_Qwen3.8 27B', layers: 65, mtpLayers: 1 }, ggufHead)).toEqual(['local-head']);
+    expect(pick({ ...gguf, name: 'Qwen_Qwen3.8 27B', layers: 65 }, ggufHead)).toEqual([]);
+  });
+
+  it('offers a DSpine folder only beside the GGUF it was made for', () => {
+    const dspine: LocalModel = { ...gguf, id: 'dspine', name: 'Qwen3.8-27B-DSpine-b16', format: 'safetensors', modality: 'draft', architecture: 'qwen3', draftTargetLayers: 64, layers: 5, sizeBytes: 4_051_834_182 };
+    expect(pick(gguf, dspine, ggufHead)).toEqual(['dspine', 'local-head']);
+    // With the MTP layer counted as a 65th block.
+    expect(pick({ ...gguf, layers: 65, mtpLayers: 1 }, dspine)).toEqual(['dspine']);
+    // Another model's block count, another architecture, an MLX target: not offered.
+    expect(pick({ ...gguf, layers: 36 }, dspine)).toEqual([]);
+    expect(pick({ ...gguf, architecture: 'llama' }, dspine)).toEqual([]);
+    expect(pick(mlx, dspine)).toEqual([]);
+    expect(pick(gguf, { ...dspine, draftTargetLayers: undefined })).toEqual([]);
   });
 
   it.each(['Qwen3.8-27B GSQ-RCO', 'Qwen3.8-27B-abliterated', 'Huihui Qwen3.8-27B', 'Qwen3.5-27B', 'Qwen3.8-32B'])(

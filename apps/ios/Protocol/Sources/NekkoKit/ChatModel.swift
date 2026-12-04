@@ -114,7 +114,25 @@ public final class ChatModel {
     }
     /// `turn.running`, changing only when it does: views that need just this
     /// (the composer's Send / Stop) don't redraw on every streamed token.
-    public private(set) var running = false
+    public private(set) var running = false {
+        didSet {
+            guard running != oldValue else { return }
+            if running {
+                // A new turn: the old suggestion and any read in flight are stale.
+                suggestion = nil
+                suggestTask?.cancel()
+                wantsSuggestion = false
+            } else {
+                wantsSuggestion = true
+            }
+        }
+    }
+    /// The next message the computer suggests after a turn (`chat:suggest`), pinned to the assistant
+    /// message it followed. Read `suggestedNext`, which drops it once it is stale.
+    private var suggestion: ChatSuggestion?
+    /// A turn just ended: ask once the re-read shows its last message.
+    private var wantsSuggestion = false
+    private var suggestTask: Task<Void, Never>?
     /// A prompt the computer never started on, handed back to the composer.
     public private(set) var unsent: UnsentPrompt?
     public private(set) var loadError: String?
@@ -249,6 +267,7 @@ public final class ChatModel {
         agentStateRead?.cancel()
         agentStateRead = nil
         agentStateDirty = false
+        suggestTask?.cancel()
     }
 
     /// The connection came back: re-read, in case events were missed.
@@ -322,6 +341,7 @@ public final class ChatModel {
             }
             await refreshAgentState()
             _ = await (skillsDone, contextRead)
+            askSuggestion()
         } catch {
             // Out of reach: the saved copy (if any) says so itself, under "Saved copy from …".
             showSavedCopy()
@@ -338,6 +358,29 @@ public final class ChatModel {
     /// This chat's audit trail: every turn, tool call and approval, and who answered.
     public func auditTrail() async throws -> [AuditEvent] {
         AuditEvent.trail(try await store.remote().call(Channels.auditRead, [.string(sessionId)]))
+    }
+
+    /// The suggestion for the box's ghost placeholder: only while the chat is idle and its last
+    /// message is still the assistant's one the suggestion was asked after.
+    public var suggestedNext: String? {
+        guard let suggestion, suggestion.isCurrent(running: running, anchor: ChatSuggestion.anchor(session?.messages ?? [])) else { return nil }
+        return suggestion.next
+    }
+
+    /// After a turn ends and the chat is re-read, ask the computer for the next message. Never offline,
+    /// in an image chat or on the phone's saved copy; any error just means no suggestion.
+    private func askSuggestion() {
+        guard wantsSuggestion, !running, !isImageChat, savedAt == nil, store.conn == .online,
+              let anchor = ChatSuggestion.anchor(session?.messages ?? []), let r = try? store.remote() else { return }
+        wantsSuggestion = false
+        suggestTask?.cancel()
+        let id = sessionId
+        suggestTask = Task { [weak self] in
+            let raw = try? await r.call(MonitorChannels.chatSuggest, [.string(id)])
+            guard let self, !Task.isCancelled, let found = ChatSuggestion.from(raw, messageId: anchor),
+                  found.isCurrent(running: self.running, anchor: ChatSuggestion.anchor(self.session?.messages ?? [])) else { return }
+            self.suggestion = found
+        }
     }
 
     /// One `context:preview` at a time; a re-read asked for meanwhile is dropped.
@@ -374,6 +417,15 @@ public final class ChatModel {
             }
         }
         if next != contextTokens { contextTokens = next }
+    }
+
+    /// The composer ring's reading: the computer's count, or Claude Code's own figure,
+    /// against the catalog's window when it has one, plus the streaming reply and the draft.
+    public func contextReading(draft: Int64 = 0) -> ContextReading? {
+        let reported = session.flatMap { s in s.claudeCodeUsed.map { (used: $0, window: s.claudeCodeWindow) } }
+        let catalog = providerId.flatMap { p in store.models[p]?.first { $0.id == modelId }?.contextLength }
+        let live = context.flatMap { c in contextTokens.map { $0 - c.usedTokens } } ?? 0
+        return ContextReading(usage: context, reported: reported, catalogWindow: catalog, live: live, draft: draft)
     }
 
     /// The chat's own effort; nil follows the computer's setting.
@@ -821,6 +873,51 @@ public final class ChatModel {
         _ = try await store.call(guarded: Channels.sessionSetOptions,
                                  [.string(sessionId), .object(["knownRecipients": .array(left.map(JSONValue.string))])])
         await reload()
+    }
+
+    // MARK: Environment: folders and repositories (#2415)
+
+    /// Adds a saved folder to this chat's supporting folders (the primary stays; a phone cannot
+    /// change it). Does nothing when the chat already has it.
+    private func include(folderId id: String) async throws {
+        guard let s = session else { throw RelayError("This chat isn’t loaded yet.") }
+        guard let ids = ChatEnvironment.supporting(adding: id, primary: s.workspaceId, supporting: s.supportingWorkspaceIds) else { return }
+        _ = try await store.call(change: Channels.sessionSetSupportingWorkspaces, [.string(sessionId), .array(ids.map(JSONValue.string))])
+        await reload()
+    }
+
+    private func requireOwnComputer() throws {
+        guard store.activeId == computerId else { throw RelayError("This chat belongs to another computer.") }
+        guard store.conn == .online else { throw RelayError("Connect to the computer to change this chat’s folders.") }
+    }
+
+    /// An `addFolder` option: saves the folder at `path` and adds it to this chat. Returns the note
+    /// for the answer, or "" when there is nothing to add (the chat has it, or it is a managed checkout).
+    public func addFolder(path: String) async throws -> String {
+        try requireOwnComputer()
+        if ChatEnvironment.isManagedCheckout(path) { return "" }
+        if let s = session, ChatEnvironment.isInChat(path: path, primary: s.workspaceId, supporting: s.supportingWorkspaceIds, folders: store.workspaces) { return "" }
+        guard let folder = try await store.addWorkspaceFolder(path: path) else {
+            throw RelayError("Couldn’t add \(path): the computer doesn’t list it as a folder.")
+        }
+        try await include(folderId: folder.id)
+        return ChatEnvironment.note(folder: folder.name, at: folder.path ?? path)
+    }
+
+    /// Clones (or reuses) a repository on the computer and adds it to this chat. Returns the note for
+    /// the answer. Throws `RepoFolderNeeded` when no repositories folder is chosen on the computer.
+    public func addRepository(_ repo: RemoteRepo) async throws -> String {
+        try requireOwnComputer()
+        switch try await store.cloneRepo(repo, sessionId: sessionId) {
+        case .needsFolder(let suggested):
+            throw RepoFolderNeeded(suggested: suggested)
+        case .sandbox:
+            await reload()
+            return ChatEnvironment.note(repository: repo.fullName, at: RepoText.sandboxPlace)
+        case .cloned(_, let folderId, let path, _):
+            if let folderId { try await include(folderId: folderId) }
+            return ChatEnvironment.note(repository: repo.fullName, at: path)
+        }
     }
 
     public func answer(_ answers: [AskAnswer]) async throws {

@@ -25,24 +25,26 @@ enum BrandColor {
     static let nekkoEyes = Color.white
     static let nekkoNose = Color(red: 0x85 / 255, green: 0x4F / 255, blue: 0x6C / 255)
 
-    // Dark Nekko's state and ink tokens (`Palette.make(dark: true)`), for status glyphs on a
-    // fixed dark surface that cannot read the theme: the Live Activity card and the watch.
-    /// `--ink-faint` in dark: watching (Zz) and done (check), as in the app's list.
-    static let inkFaintOnDark = Color(red: 0x8E / 255, green: 0x8E / 255, blue: 0x9B / 255)
-    /// `--success` in dark: working (the rocket).
-    static let successOnDark = Color(red: 0x4C / 255, green: 0xC3 / 255, blue: 0x8A / 255)
-    /// `--warning` in dark: an agent waiting on you (the question mark).
-    static let attentionOnDark = Color(red: 0xE3 / 255, green: 0xA4 / 255, blue: 0x46 / 255)
-    /// `--danger` in dark: stopped on an error (the cross).
-    static let dangerOnDark = Color(red: 0xEF / 255, green: 0x6A / 255, blue: 0x5B / 255)
+    // Dusk's state and ink tokens (`Palette.make(dark: true)`, docs/design-system.md), for status
+    // glyphs on a fixed dark surface that cannot read the theme: the Live Activity card and the watch.
+    /// `--ink-faint` in Dusk: quiet marks (a clock, an info check) on the car screen and the watch.
+    static let inkFaintOnDark = Color(red: 0x87 / 255, green: 0x89 / 255, blue: 0x9B / 255)
+    /// `--neutral`: watching (Zz). A quiet state, never a colour of its own.
+    static let neutralOnDark = Color(red: 0x8A / 255, green: 0x8F / 255, blue: 0x98 / 255)
+    /// `--success-text` in Dusk: working (the rocket) and done (the check).
+    static let successOnDark = Color(red: 0x4E / 255, green: 0xC9 / 255, blue: 0x8A / 255)
+    /// `--attention-text` in Dusk: an agent waiting on you (the question mark).
+    static let attentionOnDark = Color(red: 0xF5 / 255, green: 0x8A / 255, blue: 0x3A / 255)
+    /// `--danger-text` in Dusk: stopped on an error (the cross).
+    static let dangerOnDark = Color(red: 0xEF / 255, green: 0x6A / 255, blue: 0x5D / 255)
 
     #if os(iOS)
     // The basic palette's state tokens in light and dark (`Palette.make`), for the Home
     // Screen widget, which follows the phone's appearance but cannot read the theme.
-    /// `--success`: the computer is online.
-    static let success = adaptive(light: (0x1A, 0x70, 0x43), dark: (0x4C, 0xC3, 0x8A))
-    /// `--warning`: chats waiting on you.
-    static let attention = adaptive(light: (0x87, 0x57, 0x09), dark: (0xE3, 0xA4, 0x46))
+    /// `--success-text`: the computer is online.
+    static let success = adaptive(light: (0x22, 0x6F, 0x49), dark: (0x4E, 0xC9, 0x8A))
+    /// `--attention-text`: chats waiting on you.
+    static let attention = adaptive(light: (0xA8, 0x4C, 0x0A), dark: (0xF5, 0x8A, 0x3A))
 
     private static func adaptive(light: (Int, Int, Int), dark: (Int, Int, Int)) -> Color {
         Color(UIColor { traits in

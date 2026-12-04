@@ -29,6 +29,17 @@ describe('which project a chat belongs to', () => {
     const a = { id: 'a', parentSessionId: 'b' }, b = { id: 'b', parentSessionId: 'a' };
     expect(projectOfChat(a, projects, [a, b])).toBeNull();
   });
+  it('uses the kept project key for remote chats and does not borrow a matching local folder ID', () => {
+    const home = { deviceId: 'other', device: 'Other Mac' };
+    const remote = { id: 'r', home, workspaceId: 'w1' };
+    expect(projectOfChat(remote, projects)).toBeNull();
+    const match = projectOfChat({ ...remote, chatProject: {
+      name: app.name, workspaceId: app.id, icon: null, projectKey: 'local:source', nested: false,
+    } }, projects);
+    expect(match?.project.projectKey).toBe('local:source');
+    expect(match?.project.id).not.toBe(app.id);
+    expect(match?.canStart).toBe(false);
+  });
   it('is null with nothing to go on', () => {
     expect(projectOfChat({ id: 'c' }, projects)).toBeNull();
     expect(projectOfChat({ id: 'c', workspaceId: 'w1' }, [])).toBeNull();

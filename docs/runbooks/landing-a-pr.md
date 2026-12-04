@@ -74,6 +74,7 @@ Nekko Cloud: Sync: each chat belongs to the computer that started it
 | Connected Computers | Pairing computers and phones, federation, running on another computer, computer names and icons |
 | CI Runners | The CI runner product: setup, images, VMs, jobs, the runner picker |
 | Nekko Cloud | Cloud API, accounts and sign-in, sync, Relay, the Cloud console, plans and billing |
+| Nekko App | The `nekko-agent` GitHub App, `@nekko-agent` mentions and their replies, and the chat-app surfaces (Slack, Teams, Discord) |
 | Optimizations | Speed, memory, CPU, GPU and load work, the perf harness and perf-history |
 | CI | This repo's CI and test health: failing or flaky tests, lint on `main`, workflows |
 | Releases | Versioning, release and packaging pipelines, nightly and TestFlight distribution |
@@ -99,6 +100,7 @@ Nekko Cloud: Sync: each chat belongs to the computer that started it
 | Usage & Limits | Usage, plan limits, continuing at a limit reset |
 | Telemetry | Analytics, consent, error reports, feedback |
 | Setup | First-run setup and page introductions |
+| Chat Import | Bringing chats and memory in from another assistant's data export |
 | Localization | Languages and translations |
 | Profiles | App profiles |
 | Orchestrate | Mode → Orchestrate, delegating to local and hosted workers |

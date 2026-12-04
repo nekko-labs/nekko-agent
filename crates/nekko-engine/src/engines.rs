@@ -20,6 +20,9 @@ pub struct Machine {
     pub arch: String,
     /// The graphics cards' names, as the GPU probe reports them.
     pub gpus: Vec<String>,
+    /// Whether every NVIDIA GPU here meets flyx's compute-cap (>= 8.0, Ampere)
+    /// and driver (>= 580) requirements. `None` means nvidia-smi did not answer.
+    pub flyx_hw_ok: Option<bool>,
 }
 
 struct Entry {
@@ -35,7 +38,7 @@ struct Entry {
 }
 
 /// Every engine, in the order the ones this machine cannot run are listed.
-const CATALOG: [Entry; 6] = [
+const CATALOG: [Entry; 7] = [
     Entry {
         id: "llama",
         name: "llama.cpp",
@@ -72,6 +75,13 @@ const CATALOG: [Entry; 6] = [
         built: true,
     },
     Entry {
+        id: "flyx",
+        name: "flyx",
+        detail: "An NVIDIA inference engine for GGUF models. Runs on RTX 30 series and newer.",
+        runtime: Some("flyx"),
+        built: true,
+    },
+    Entry {
         id: "squid5090",
         name: "squid5090",
         detail: "Built for one RTX 5090. Runs Inkling 2 Mini.",
@@ -87,13 +97,14 @@ const CATALOG: [Entry; 6] = [
 /// decoded chat 1.6x to 6.7x faster, where plain mlx-lm is 13 to 16% ahead of
 /// plain llama.cpp (`docs/benchmarks.md`, Apple M5 Max). The rest is not
 /// measured by us: squid5090 and Basalt lead on what each is built for and
-/// reports on its one GPU family, and oMLX sits with MLX, whose decoder it
-/// uses, until it is benchmarked the same way.
-pub const SPEED: [&str; 5] = ["squid5090", "basalt", "llama", "omlx", "mlx"];
+/// reports on its one GPU family, flyx is placed ahead of llama.cpp on NVIDIA
+/// (it runs GGUF inference with a streaming CUDA path), and oMLX sits with MLX
+/// until it is benchmarked the same way.
+pub const SPEED: [&str; 6] = ["squid5090", "basalt", "flyx", "llama", "omlx", "mlx"];
 
 /// Most stable first: the two that have run the most models for the longest,
 /// then the newer ones in the order they have settled.
-pub const STABILITY: [&str; 5] = ["mlx", "llama", "omlx", "basalt", "squid5090"];
+pub const STABILITY: [&str; 6] = ["mlx", "llama", "flyx", "omlx", "basalt", "squid5090"];
 
 /// Engines that are installed and run models on request but are never picked
 /// for speed or stability, and never the engine in use: AirLLM streams layers
@@ -127,6 +138,17 @@ fn is_rtx_5090(name: &str) -> bool {
         .is_some()
 }
 
+/// An NVIDIA RTX 30 series card or newer (flyx requires RTX 30+, driver >= 580).
+/// RTX 20 series and older are not matched.
+fn is_flyx_capable(name: &str) -> bool {
+    static RTX_3040: OnceLock<Regex> = OnceLock::new();
+    is_blackwell(name)
+        || RTX_3040
+            .get_or_init(|| Regex::with_flags(r"rtx\s*[34][0-9][0-9][0-9]", "i").expect("a valid built-in pattern"))
+            .find(name)
+            .is_some()
+}
+
 /// Why this machine cannot run an engine, as the short words its row shows
 /// ("macOS only"), or `None` when it can.
 pub fn unsupported_reason(id: &str, m: &Machine) -> Option<&'static str> {
@@ -144,6 +166,15 @@ pub fn unsupported_reason(id: &str, m: &Machine) -> Option<&'static str> {
         "airllm" => (!crate::airllm::supported(&m.platform, &m.arch)).then_some("Windows, Linux or Apple Silicon only"),
         // Linux and Windows builds exist; the card is what decides.
         "basalt" => (mac || !m.gpus.iter().any(|g| is_blackwell(g))).then_some("NVIDIA RTX 50 series only"),
+        "flyx" => {
+            if mac || m.arch != "x64" || !m.gpus.iter().any(|g| is_flyx_capable(g)) {
+                Some("NVIDIA RTX 30 series or newer")
+            } else if m.flyx_hw_ok == Some(false) {
+                Some("Requires NVIDIA driver 580 or newer")
+            } else {
+                None
+            }
+        }
         "squid5090" => {
             if mac || !m.gpus.iter().any(|g| is_rtx_5090(g)) {
                 Some("NVIDIA RTX 5090 only")
@@ -264,7 +295,12 @@ mod tests {
     use super::*;
 
     fn machine(platform: &str, arch: &str, gpus: &[&str]) -> Machine {
-        Machine { platform: platform.into(), arch: arch.into(), gpus: gpus.iter().map(|g| g.to_string()).collect() }
+        Machine {
+            platform: platform.into(),
+            arch: arch.into(),
+            gpus: gpus.iter().map(|g| g.to_string()).collect(),
+            flyx_hw_ok: None,
+        }
     }
 
     fn both() -> Value {
@@ -286,7 +322,7 @@ mod tests {
     fn an_apple_silicon_mac_runs_mlx_and_llama_and_says_why_not_the_nvidia_engines() {
         let m = machine("darwin", "arm64", &["Apple M1 Max"]);
         let rows = list(&m, &both(), None);
-        assert_eq!(ids(&rows), ["llama", "mlx", "airllm", "omlx", "basalt", "squid5090"]);
+        assert_eq!(ids(&rows), ["llama", "mlx", "airllm", "omlx", "basalt", "flyx", "squid5090"]);
         assert!(by_id(&rows, "airllm").get("labels").is_none());
         assert!(by_id(&rows, "airllm").get("inUse").is_none());
         assert_eq!(by_id(&rows, "airllm")["runtime"], "airllm");
@@ -298,6 +334,7 @@ mod tests {
         assert_eq!(by_id(&rows, "omlx")["state"], "planned");
         assert_eq!(by_id(&rows, "omlx")["reason"], NOT_BUILT);
         assert_eq!(by_id(&rows, "basalt")["reason"], "NVIDIA RTX 50 series only");
+        assert_eq!(by_id(&rows, "flyx")["reason"], "NVIDIA RTX 30 series or newer");
         assert_eq!(by_id(&rows, "squid5090")["reason"], "NVIDIA RTX 5090 only");
     }
 
@@ -308,9 +345,37 @@ mod tests {
         let windows = machine("win32", "x64", &["NVIDIA GeForce RTX 5090"]);
         assert_eq!(unsupported_reason("squid5090", &windows), Some("Linux only"));
         assert_eq!(unsupported_reason("basalt", &windows), None);
+        assert_eq!(unsupported_reason("flyx", &windows), None); // RTX 5090 (Blackwell) is flyx capable
         let linux = machine("linux", "x64", &["NVIDIA GeForce RTX 5090"]);
         assert_eq!(unsupported_reason("squid5090", &linux), None);
+        assert_eq!(unsupported_reason("flyx", &linux), None);
         assert_eq!(unsupported_reason("llama", &machine("linux", "x64", &[])), None);
+        // RTX 20 series is not flyx capable.
+        let rtx2 = machine("win32", "x64", &["NVIDIA GeForce RTX 2080"]);
+        assert_eq!(unsupported_reason("flyx", &rtx2), Some("NVIDIA RTX 30 series or newer"));
+        // macOS is never flyx capable.
+        assert_eq!(
+            unsupported_reason("flyx", &machine("darwin", "arm64", &["Apple M4"])),
+            Some("NVIDIA RTX 30 series or newer")
+        );
+    }
+
+    #[test]
+    fn old_driver_gives_a_specific_reason_even_on_a_capable_gpu() {
+        // RTX 3080 (Ampere, compute cap 8.6) with driver 575 (< 580) → old driver.
+        let m = Machine {
+            platform: "win32".into(),
+            arch: "x64".into(),
+            gpus: vec!["NVIDIA GeForce RTX 3080".into()],
+            flyx_hw_ok: Some(false),
+        };
+        assert_eq!(unsupported_reason("flyx", &m), Some("Requires NVIDIA driver 580 or newer"));
+        // Same GPU but driver 580 → ok.
+        let m_ok = Machine { flyx_hw_ok: Some(true), ..m.clone() };
+        assert_eq!(unsupported_reason("flyx", &m_ok), None);
+        // nvidia-smi absent → flyx_hw_ok is None → fall through to GPU name check only.
+        let m_none = Machine { flyx_hw_ok: None, ..m_ok };
+        assert_eq!(unsupported_reason("flyx", &m_none), None);
     }
 
     #[test]
@@ -340,13 +405,15 @@ mod tests {
 
     #[test]
     fn one_usable_engine_gets_no_label() {
-        let m = machine("win32", "x64", &["NVIDIA GeForce RTX 4070"]);
+        // RTX 2080 is not flyx capable (pre-30 series), so only llama is usable here.
+        let m = machine("win32", "x64", &["NVIDIA GeForce RTX 2080"]);
         let rows = list(&m, &json!({ "llama": { "binPath": "C:/e/llama-server.exe", "version": "b12532" } }), None);
-        assert_eq!(ids(&rows), ["llama", "airllm", "mlx", "omlx", "basalt", "squid5090"]);
+        assert_eq!(ids(&rows), ["llama", "airllm", "mlx", "omlx", "basalt", "flyx", "squid5090"]);
         assert!(by_id(&rows, "llama").get("labels").is_none());
         assert_eq!(by_id(&rows, "llama")["inUse"], json!(true));
         assert_eq!(by_id(&rows, "mlx")["reason"], "macOS only");
         assert_eq!(by_id(&rows, "omlx")["reason"], "macOS only");
+        assert_eq!(by_id(&rows, "flyx")["reason"], "NVIDIA RTX 30 series or newer");
     }
 
     #[test]
@@ -364,16 +431,41 @@ mod tests {
         assert_eq!(in_use(&m, &both(), Some("basalt")), "llama");
         assert_eq!(in_use(&m, &both(), Some("omlx")), "llama");
         assert_eq!(in_use(&m, &both(), Some("nonsense")), "llama");
+        // flyx is never in use on a Mac (NVIDIA only).
+        assert_eq!(in_use(&m, &both(), Some("flyx")), "llama");
         // AirLLM is never the engine in use, even chosen and installed.
-        let with_airllm = json!({ "llama": { "binPath": "/e/llama-server" }, "airllm": { "binPath": "/e/airllm/venv/bin/python" } });
+        let with_airllm =
+            json!({ "llama": { "binPath": "/e/llama-server" }, "airllm": { "binPath": "/e/airllm/venv/bin/python" } });
         assert_eq!(in_use(&m, &with_airllm, Some("airllm")), "llama");
+    }
+
+    #[test]
+    fn flyx_is_in_use_once_installed_and_never_before() {
+        let rtx = machine("win32", "x64", &["NVIDIA GeForce RTX 5090"]);
+        let llama = json!({ "binPath": "/e/llama-server", "version": "b12751", "source": "managed" });
+        let flyx = json!({ "binPath": "/e/flyx/flyx.exe", "version": "flyx 0.2.3", "source": "managed" });
+        // Only llama.cpp installed: it is in use, and flyx is offered, not in use.
+        let only_llama = json!({ "llama": llama, "flyx": { "available": [{ "id": "0.2.3" }] } });
+        assert_eq!(in_use(&rtx, &only_llama, None), "llama");
+        let rows = list(&rtx, &only_llama, None);
+        assert_eq!(by_id(&rows, "flyx")["runtime"], "flyx");
+        assert!(by_id(&rows, "flyx").get("installed").is_none() && by_id(&rows, "flyx").get("inUse").is_none());
+        // Both installed, nothing chosen: the faster one is in use; choosing llama.cpp wins.
+        let both = json!({ "llama": llama, "flyx": flyx });
+        assert_eq!(in_use(&rtx, &both, None), "flyx");
+        assert_eq!(in_use(&rtx, &both, Some("llama")), "llama");
+        assert_eq!(by_id(&list(&rtx, &both, None), "flyx")["inUse"], true);
     }
 
     #[test]
     fn with_nothing_installed_the_fastest_installable_engine_is_the_one_to_get() {
         let none = json!({ "llama": { "available": [] }, "mlx": { "available": [] } });
+        // On a Mac with nothing installed, llama.cpp is the fastest to get.
         assert_eq!(in_use(&machine("darwin", "arm64", &[]), &none, None), "llama");
-        assert_eq!(in_use(&machine("linux", "x64", &["NVIDIA GeForce RTX 5090"]), &none, None), "llama");
+        // On Linux with an RTX 5090 (flyx capable) and nothing installed, flyx is fastest.
+        assert_eq!(in_use(&machine("linux", "x64", &["NVIDIA GeForce RTX 5090"]), &none, None), "flyx");
+        // On Linux with an RTX 2080 (not flyx capable), llama is fastest.
+        assert_eq!(in_use(&machine("linux", "x64", &["NVIDIA GeForce RTX 2080"]), &none, None), "llama");
         let rows = list(&machine("darwin", "arm64", &[]), &none, None);
         assert_eq!(ids(&rows)[0], "llama");
         assert!(by_id(&rows, "llama").get("installed").is_none());

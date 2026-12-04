@@ -26,16 +26,20 @@
 //! Merging is per chat, newest `updatedAt` wins; a chat a turn is running in
 //! is never overwritten (its local copy is newer by the time it saves).
 
+mod chat_groups;
 mod coalesce;
 mod fleet_link;
+pub mod github_app;
 mod http;
 pub mod library;
 mod org_records;
 mod orgs;
 mod pace;
+mod project_icons;
 pub mod reach;
 pub mod records;
 pub mod relay_channel;
+pub mod reusable;
 pub mod state;
 pub use nekko_vault as vault;
 
@@ -65,23 +69,31 @@ const PICTURE_FETCHES: usize = 3;
 pub use orgs::{HEARTBEAT, HostInfo, ModelFuture};
 
 pub const CHANNELS: &[&str] = &[
+    "chatGroups:list",
+    "chatGroups:change",
     "cloud:status",
     "cloud:refresh",
     "cloud:sendCode",
     "cloud:verifyCode",
     "cloud:beginOAuth",
     "cloud:cancelOAuth",
+    "cloud:providers",
     "cloud:signOut",
     "cloud:deleteAccount",
+    "cloud:projectIcons",
+    "cloud:setProjectIcon",
     "cloud:billingPlans",
     "cloud:billingCheckout",
     "cloud:billingPortal",
+    "cloud:referral",
+    "cloud:referralAttribute",
     "cloud:teamFeatures",
     "cloud:setTeamFeature",
     "sync:turnOn",
     "sync:confirmRecoveryKey",
     "sync:restore",
     "sync:requestJoin",
+    "sync:devices",
     "sync:approve",
     "sync:revoke",
     "sync:now",
@@ -109,6 +121,15 @@ pub const EVENT: &str = "cloud:status";
 
 /// The OAuth providers offered next to the emailed code.
 pub const OAUTH_PROVIDERS: &[&str] = &["github", "google", "apple"];
+
+/// The providers listed in `/v1/auth/config`'s `providers`, limited to ones this engine can start.
+fn enabled_providers(cfg: &Value) -> Vec<&'static str> {
+    OAUTH_PROVIDERS
+        .iter()
+        .copied()
+        .filter(|p| cfg["providers"].as_array().is_some_and(|l| l.iter().any(|v| v.as_str() == Some(p))))
+        .collect()
+}
 
 const PUSH_BATCH: usize = 50;
 /// Plaintext per push request; a chat bigger than this goes alone. Base64 of a full batch, or of
@@ -153,6 +174,7 @@ struct Live {
     /// the same one again waits five minutes, so a failing write isn't retried every few seconds.
     reach_kicked: Option<(String, std::time::Instant)>,
     syncing: bool,
+    reusable_version: u64,
     progress: Option<(usize, usize)>,
     /// The last `/v1/sync/state`.
     remote: Option<Value>,
@@ -182,6 +204,7 @@ pub struct Cloud {
     dir: PathBuf,
     api: Api,
     sessions: Arc<SessionStore>,
+    reusable: std::sync::OnceLock<Arc<dyn reusable::Store>>,
     vault: Box<dyn Vault>,
     publish: Arc<dyn Fn(Value) + Send + Sync>,
     busy: Arc<dyn Fn(&str) -> bool + Send + Sync>,
@@ -209,6 +232,8 @@ pub struct Cloud {
     nudge_window_ms: std::sync::atomic::AtomicU64,
     /// When the account and sync state were last read in full.
     full_read: Mutex<pace::FullRead>,
+    /// Per-repo GitHub App installation token cache (decision 0140, phase 3).
+    app_token_cache: github_app::AppTokenCache,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -232,6 +257,7 @@ impl Cloud {
             api: Api { base: o.api_url, http },
             dir: o.dir,
             sessions: o.sessions,
+            reusable: Default::default(),
             vault: o.vault,
             publish: o.publish,
             busy: o.busy,
@@ -249,6 +275,7 @@ impl Cloud {
             nudge_full: Default::default(),
             nudge_window_ms: std::sync::atomic::AtomicU64::new(pace::NUDGE_WINDOW.as_millis() as u64),
             full_read: Mutex::default(),
+            app_token_cache: github_app::new_cache(),
         })
     }
 
@@ -303,6 +330,8 @@ impl Cloud {
 
     pub async fn route(self: &Arc<Self>, channel: &str, args: &[Value]) -> Result<Value, String> {
         match channel {
+            "chatGroups:list" => Ok(self.list_chat_groups()),
+            "chatGroups:change" => self.change_chat_groups(args.first().cloned().unwrap_or(Value::Null)),
             "cloud:status" => Ok(self.status()),
             "cloud:refresh" => {
                 self.refresh_coalesced().await?;
@@ -317,14 +346,33 @@ impl Cloud {
                 }
                 Ok(self.changed())
             }
+            "cloud:providers" => Ok(self.providers().await),
             "cloud:signOut" => self.sign_out().await,
             "cloud:deleteAccount" => self.delete_account().await,
+            "cloud:projectIcons" => Ok(self.project_icons()),
+            "cloud:setProjectIcon" => self.set_project_icon(args),
             // Plans and billing (#2724): the app opens the answered `url` in the browser.
             "cloud:billingPlans" => self.api.get(&self.token()?, "/v1/billing/plans").await.map_err(e),
             "cloud:billingCheckout" => {
-                let body = json!({ "plan": arg(args, 0) });
+                let mut body = json!({ "plan": arg(args, 0) });
+                // An offer code from a discount link and the yearly price; the API ignores a code it does not honour.
+                for (i, key) in [(1, "code"), (2, "interval")] {
+                    let v = arg(args, i);
+                    if !v.is_empty() {
+                        body[key] = json!(v);
+                    }
+                }
                 self.api
                     .send(&self.token()?, reqwest::Method::POST, "/v1/billing/checkout", Some(body))
+                    .await
+                    .map_err(e)
+            }
+            // Invite friends.
+            "cloud:referral" => self.api.get(&self.token()?, "/v1/referrals/me").await.map_err(e),
+            "cloud:referralAttribute" => {
+                let body = json!({ "code": arg(args, 0) });
+                self.api
+                    .send(&self.token()?, reqwest::Method::PUT, "/v1/referrals/attribution", Some(body))
                     .await
                     .map_err(e)
             }
@@ -350,6 +398,7 @@ impl Cloud {
             "sync:confirmRecoveryKey" => self.confirm_recovery_key(&arg(args, 0)),
             "sync:restore" => self.restore(&arg(args, 0)).await,
             "sync:requestJoin" => self.request_join().await,
+            "sync:devices" => self.read_devices().await,
             "sync:approve" => self.approve(&arg(args, 0), &arg(args, 1)).await,
             "sync:revoke" => self.revoke(&arg(args, 0)).await,
             "sync:now" => {
@@ -371,6 +420,10 @@ impl Cloud {
             "sync:setKind" => {
                 let kind = arg(args, 0);
                 let on = args.get(1).and_then(Value::as_bool).unwrap_or(false);
+                let _one = self.run.lock().await;
+                if kind == reusable::COLLECTION && self.reusable.get().is_none() {
+                    return Err("Saved prompts and skills sync is unavailable on this computer.".into());
+                }
                 let mut known = false;
                 self.edit(|s| known = s.set_kind(&kind, on))?;
                 if !known {
@@ -470,6 +523,17 @@ impl Cloud {
                 _ => format!("Nekko Cloud didn't take this Mac's runners: {}", err.message),
             }),
         }
+    }
+
+    /// Mint (or return a cached) GitHub App installation token for `repo`
+    /// ("owner/name") so automation replies post as `nekko-agent[bot]`.
+    ///
+    /// Returns `Err(BrokerError::NotSignedIn)` when no Cloud token is stored.
+    /// All other errors are logged by the caller and the action falls back to
+    /// the user's own GitHub token.
+    pub async fn broker_github_token(&self, repo: &str, github_token: &str) -> Result<String, github_app::BrokerError> {
+        let cloud_token = self.vault.get("token").ok_or(github_app::BrokerError::NotSignedIn)?;
+        github_app::broker_token(&self.app_token_cache, &self.api, &cloud_token, repo, github_token).await
     }
 
     fn key_id(&self) -> u32 {
@@ -590,9 +654,11 @@ impl Cloud {
 
     /// What Settings shows. Local only, no network.
     pub fn status(&self) -> Value {
-        let s = lock(&self.state).clone();
+        let (s, signed_in) = {
+            let s = lock(&self.state);
+            (s.clone(), self.signed_in_project_account(&s).is_some())
+        };
         let live = lock(&self.live);
-        let signed_in = s.account.is_some() && self.vault.get("token").is_some();
         let has_keys = s.key_id.is_some_and(|k| self.keyring(k).is_some());
         let remote_key = live.remote.as_ref().and_then(|r| r.get("currentKeyId")).and_then(Value::as_u64);
         let my_device = s.device_id.clone();
@@ -692,6 +758,9 @@ impl Cloud {
         };
         json!({
             "signedIn": signed_in,
+            "projectIcons": if signed_in {
+                s.account.as_ref().map(|a| json!({ "accountId": a.id, "version": s.project_icons_version }))
+            } else { None },
             // Decision 0116: the account channel, while this account may use Nekko Cloud Relay.
             "relay": if self.relay_included() { self.relay.status() } else { Value::Null },
             "account": s.account.as_ref().map(|a| json!({
@@ -706,7 +775,12 @@ impl Cloud {
                 "phase": phase,
                 "enabled": s.enabled,
                 // What syncs on this computer, kind by kind (#3089).
-                "kinds": { "chats": s.kind_on("chats"), "library": s.kind_on("library") },
+                "kinds": if self.reusable.get().is_some() {
+                    json!({ "chats": s.kind_on("chats"), "library": s.kind_on("library"), "reusable": s.reusable_on })
+                } else {
+                    json!({ "chats": s.kind_on("chats"), "library": s.kind_on("library") })
+                },
+                "reusableVersion": live.reusable_version,
                 "recoveryConfirmed": s.recovery_confirmed,
                 "keyEpoch": s.key_id,
                 "lastSyncAt": s.last_sync_at,
@@ -724,8 +798,30 @@ impl Cloud {
         })
     }
 
+    /// `sync:devices`: the Nekko Cloud page reads the device list again every few seconds while it
+    /// is open, so a device that asks to join shows up with Approve without a Sync now (#4031). One
+    /// call (`/v1/sync/state`, not the account); the status is published only when the list changed.
+    async fn read_devices(&self) -> Result<Value, String> {
+        let token = self.token()?;
+        let remote = self.api.get(&token, "/v1/sync/state").await.map_err(e)?;
+        let moved = {
+            let mut live = lock(&self.live);
+
+            // Signed out (or into another account) during the read: sign-out already cleared this.
+            if self.token().as_deref() != Ok(token.as_str()) {
+                return Err("The Nekko Cloud account changed. Try again.".into());
+            }
+
+            let before = live.remote.as_ref().and_then(|r| r.get("devices")).cloned();
+            let moved = before.as_ref() != remote.get("devices");
+            live.remote = Some(remote);
+            moved
+        };
+        Ok(if moved { self.changed() } else { self.status() })
+    }
+
     /// `cloud:refresh` from a window: the account and sync state are read again unless a refresh
-    /// finished in the last few seconds (Settings > Sync on every mount, sign-in and Plan on every
+    /// finished in the last few seconds (Settings > Nekko Cloud on every mount, sign-in and Plan on every
     /// window focus all ask), and callers that arrive together share one.
     async fn refresh_coalesced(&self) -> Result<(), String> {
         let token = self.token()?;
@@ -743,7 +839,14 @@ impl Cloud {
         let token = self.token()?;
         let me = self.api.get(&token, "/v1/auth/me").await.map_err(e)?;
         let account = Account::from_api(&me["account"]);
-        self.edit(|s| s.account = Some(account))?;
+        {
+            let mut s = lock(&self.state);
+            if self.token().as_deref() != Ok(token.as_str()) || s.account.as_ref().is_some_and(|a| a.id != account.id) {
+                return Err("The Nekko Cloud account changed. Try again.".into());
+            }
+            s.account = Some(account);
+            s.save(&self.dir)?;
+        }
         let remote = self.api.get(&token, "/v1/sync/state").await.map_err(e)?;
         lock(&self.live).remote = Some(remote);
         lock(&self.full_read).done(&token, Instant::now());
@@ -774,6 +877,16 @@ impl Cloud {
         }
         *cached = Some(s.clone());
         Ok(s)
+    }
+
+    /// The OAuth providers Nekko Cloud says are switched on in Supabase (`providers` in its auth
+    /// config, which reads Supabase's public settings). Anything that goes wrong, and an API that
+    /// does not list them yet, gives none: the emailed code alone, never a button that cannot work.
+    async fn providers(&self) -> Value {
+        match self.api.config().await {
+            Ok(cfg) => json!(enabled_providers(&cfg)),
+            Err(_) => json!([]),
+        }
     }
 
     async fn send_code(&self, email: &str) -> Result<Value, String> {
@@ -878,14 +991,17 @@ impl Cloud {
             lock(&self.live).orgs = None;
             self.forget_keys();
         }
-        self.vault.set("token", &token)?;
-        self.edit(|s| {
-            if other_account {
+        {
+            let mut s = lock(&self.state);
+            if s.account.as_ref().is_some_and(|old| old.id != account.id) {
                 s.reset_sync();
+                s.chat_groups.clear();
             }
             s.account = Some(account);
             s.last_error = None;
-        })?;
+            s.save(&self.dir)?;
+            self.vault.set("token", &token)?;
+        }
         let _ = self.refresh().await;
         if self.ready() {
             self.kick();
@@ -900,7 +1016,10 @@ impl Cloud {
         if let Some(token) = token {
             let _ = self.api.send(&token, reqwest::Method::DELETE, "/v1/auth/session", None).await;
         }
-        self.vault.delete("token");
+        {
+            let _state = lock(&self.state);
+            self.vault.delete("token");
+        }
         // The device key and keyrings stay: signing in again to the same account
         // picks sync up where it was. Another account's sign-in clears them.
         self.edit(|s| s.enabled = false)?;
@@ -1145,7 +1264,12 @@ impl Cloud {
     ) -> Result<(), String> {
         let old = lock(&self.state).key_id;
         self.store_keyring(epoch, keyring)?;
-        self.edit(|s| s.key_id = Some(epoch))?;
+        self.edit(|s| {
+            if s.key_id != Some(epoch) {
+                chat_groups::carry_to_epoch(&mut s.chat_groups);
+                s.key_id = Some(epoch);
+            }
+        })?;
         self.keep_account(record, oid, rev)?;
         if let Some(old) = old.filter(|o| *o != epoch) {
             for k in 1..=old {
@@ -1613,6 +1737,11 @@ impl Cloud {
             return Ok(()); // the new epoch's record isn't written yet
         }
         self.edit(|s| {
+            if !s.chat_groups_ready {
+                s.chat_groups_ready = true;
+                s.cursor = 0;
+                s.rewinds += 1;
+            }
             if !s.z_ready {
                 s.z_ready = true;
                 s.z_catchup = s.cursor > 0;
@@ -1637,15 +1766,18 @@ impl Cloud {
                 eprintln!("nekkod: apply_merged_pins: {err}");
             }
             self.prove(token, self.key_id()).await?;
+            let icons_again = self.push_project_icons(token).await?;
             let chats_again = self.push(token).await?;
+            let groups_again = self.push_chat_groups(token).await?;
             let library_again = self.push_library(token).await?;
+            let reusable_again = self.push_reusable(token).await?;
             // This device's pins record; a failure waits for the next pass.
             let pins_again = self.push_pins(token).await.unwrap_or(false);
             // How this computer is reached (decision 0128); a failure waits for the next pass.
             if let Err(err) = self.push_reach(token).await {
                 eprintln!("nekkod: {err}");
             }
-            if !chats_again && !library_again && !pins_again {
+            if !chats_again && !groups_again && !library_again && !reusable_again && !pins_again && !icons_again {
                 return Ok(());
             }
         }
@@ -1769,6 +1901,7 @@ impl Cloud {
         }
         let Some(keyring) = self.keyring(kid) else { return Ok(()) };
         match collection {
+            chat_groups::COLLECTION => self.apply_chat_group(account_id, &keyring, kid, oid, rev, blob)?,
             records::ACCOUNT => {
                 if Self::account_oid(&keyring, kid).as_deref() != Ok(oid) {
                     return Ok(());
@@ -1780,6 +1913,12 @@ impl Cloud {
                         return Err(REMOVED.into());
                     }
                 }
+            }
+            reusable::COLLECTION => {
+                let Ok(plain) = open_record(&keyring, account_id, kid, collection, oid, rev, blob) else {
+                    return Ok(());
+                };
+                self.apply_reusable(&keyring, oid, rev, kid, &plain)?;
             }
             records::CHAT => {
                 let Ok(plain) = open_record(&keyring, account_id, kid, collection, oid, rev, blob) else {
@@ -1870,6 +2009,7 @@ impl Cloud {
                         }
                         let synced = Synced {
                             updated_at: theirs,
+                            project_key: chat["chatProject"]["projectKey"].as_str().map(str::to_owned),
                             digest: records::digest(&plain),
                             deleted: false,
                             key_id: kid,
@@ -1903,6 +2043,7 @@ impl Cloud {
                                 id.clone(),
                                 Synced {
                                     updated_at: at,
+                                    project_key: None,
                                     digest: String::new(),
                                     deleted: true,
                                     key_id: kid,
@@ -1919,6 +2060,7 @@ impl Cloud {
             records::PICTURE => self.apply_picture(&keyring, account_id, kid, oid, rev, blob, seen_before)?,
             LIBRARY => self.apply_library(&keyring, account_id, kid, oid, rev, blob)?,
             records::PINS => self.apply_pins(&keyring, account_id, kid, oid, rev, blob)?,
+            project_icons::COLLECTION => self.apply_project_icon(&keyring, account_id, kid, oid, rev, blob)?,
             _ => {}
         }
         Ok(())
@@ -2284,7 +2426,14 @@ impl Cloud {
                 continue;
             }
             let known = st.chats.get(id).filter(|k| k.key_id == key_id);
-            if known.is_some_and(|k| !k.deleted && k.homed && k.pictured && k.updated_at == updated) {
+            let project_key = s["chatProject"]["projectKey"].as_str();
+            if known.is_some_and(|k| {
+                !k.deleted
+                    && k.homed
+                    && k.pictured
+                    && k.updated_at == updated
+                    && k.project_key.as_deref() == project_key
+            }) {
                 continue;
             }
             let Some(chat) = self.sessions.get(id) else { continue };
@@ -2311,6 +2460,7 @@ impl Cloud {
                         plain.bytes,
                         Synced {
                             updated_at: updated,
+                            project_key: chat["chatProject"]["projectKey"].as_str().map(str::to_owned),
                             digest,
                             deleted: false,
                             key_id,
@@ -2347,6 +2497,7 @@ impl Cloud {
                     records::tombstone(at),
                     Synced {
                         updated_at: at,
+                        project_key: None,
                         digest: String::new(),
                         deleted: true,
                         key_id,
@@ -2863,5 +3014,20 @@ mod push_batch_tests {
         assert_eq!(push_batches(&[2 * mb, 3 * mb, 2 * mb, 15 * mb, mb]), vec![0..2, 2..3, 3..4, 4..5]);
         // Never an empty request, whatever the sizes.
         assert!(push_batches(&[20 * mb, 20 * mb]).iter().all(|r| !r.is_empty()));
+    }
+}
+
+#[cfg(test)]
+mod provider_tests {
+    use super::*;
+
+    #[test]
+    fn only_listed_providers_show_and_none_without_the_field() {
+        assert_eq!(enabled_providers(&json!({ "providers": ["google", "apple", "azure"] })), vec!["google", "apple"]);
+        assert_eq!(enabled_providers(&json!({ "providers": ["apple", "github"] })), vec!["github", "apple"]);
+        // An API that does not list providers yet, or a bad body: the emailed code alone.
+        assert!(enabled_providers(&json!({ "supabaseUrl": "https://x" })).is_empty());
+        assert!(enabled_providers(&json!({ "providers": "google" })).is_empty());
+        assert!(enabled_providers(&Value::Null).is_empty());
     }
 }

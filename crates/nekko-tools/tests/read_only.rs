@@ -53,12 +53,15 @@ async fn a_read_only_root_is_readable_but_never_writable() {
         let ok = call(&ctx, "write_file", json!({ "path": ws.join("out.md").to_string_lossy(), "content": "y" })).await;
         assert!(!ok.is_error, "{}", ok.output);
     }
-    // Outside both, the jail still refuses a read.
+    // Outside both, the jail still refuses a read in a mode that has a boundary
+    // (No restrictions has none).
     let other = temp("other");
     std::fs::write(other.join("x"), "x").unwrap();
-    let ctx = context(&ws, &skill, SandboxMode::WorkspaceJail);
+    let mut ctx = context(&ws, &skill, SandboxMode::WorkspaceJail);
+    ctx.mode = ChatMode::Guardrails;
+    ctx.approver = approver_fn(|_: ToolCall, _: String, _: Severity| async { false });
     let read = call(&ctx, "read_file", json!({ "path": other.join("x").to_string_lossy() })).await;
-    assert!(read.is_error && read.output.contains("outside the workspace"), "{}", read.output);
+    assert!(read.is_error && read.output.contains("outside this chat's folders"), "{}", read.output);
 }
 
 #[cfg(unix)]

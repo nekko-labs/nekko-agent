@@ -42,6 +42,16 @@ pub fn start(ctx: &Ctx, auto_start_engine: bool) {
     // A Hypergate gateway saved before the renames: its name and token brought forward.
     crate::hypergate::start_migration(ctx);
     {
+        // Sub-agents an older archive left live under their archived parent go with it.
+        let store = ctx.sessions.clone();
+        tokio::spawn(async move {
+            let swept = tokio::task::spawn_blocking(move || crate::routes::archive_orphaned_subagents(&store)).await;
+            if let Ok(n @ 1..) = swept {
+                eprintln!("[sessions] archived {n} sub-agent chat(s) with their archived parent");
+            }
+        });
+    }
+    {
         // Sub-agent chats that stopped recording early, from Claude Code's own copy (#2645).
         let store = ctx.sessions.clone();
         tokio::spawn(async move {
@@ -54,6 +64,7 @@ pub fn start(ctx: &Ctx, auto_start_engine: bool) {
     {
         crate::auto_continue::start(ctx);
         crate::limit_resume::start(ctx);
+        crate::connectivity_resume::start(ctx);
         let ctx = ctx.clone();
         tokio::spawn(async move {
             tokio::time::sleep(SWEEP_FIRST).await;

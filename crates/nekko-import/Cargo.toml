@@ -1,0 +1,15 @@
+[package]
+name = "nekko-import"
+description = "Reads another provider's data export into chats Nekko Agent can store: bounded archive reading and one parser per export format."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+# The pure-Rust inflate backend the rest of the workspace already uses (nekko-sync).
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+zip = { version = "9.8", default-features = false, features = ["deflate-flate2"] }

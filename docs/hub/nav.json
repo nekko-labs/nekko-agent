@@ -52,6 +52,12 @@
           "description": "Control AI agent context and persistent memory, understand approvals and sandbox boundaries, and recover from tool loops or interrupted work."
         },
         {
+          "slug": "import-chats",
+          "title": "Import chats",
+          "source": "docs/import-chats.md",
+          "description": "Bring your chat history and Claude's saved memory in from a Grok, ChatGPT or Claude data export, as read-only chats kept on this computer, with undo."
+        },
+        {
           "slug": "chat-progress",
           "title": "Verification and PR progress",
           "source": "docs/chat-progress.md",
@@ -130,6 +136,12 @@
           "description": "Compare the engines Nekko Agent manages for local models: llama.cpp, MLX-LM and AirLLM, what each runs, where, and the tradeoffs."
         },
         {
+          "slug": "drafters",
+          "title": "Drafters",
+          "source": "docs/drafters.md",
+          "description": "What a drafter is and how it speeds up replies: MTP, DFlash 2, DSpine and Basalt packs, the engine each one needs, our measured numbers and the risks of each."
+        },
+        {
           "slug": "openclaw",
           "title": "Use Nekko with OpenClaw",
           "source": "docs/openclaw.md",
@@ -205,7 +217,7 @@
           "slug": "sync-encryption",
           "title": "Encrypted sync",
           "source": "docs/SYNC-ENCRYPTION.md",
-          "description": "How Pro and Enterprise sync your chats without Nekko Cloud being able to read them."
+          "description": "The design of chat sync on Pro and Enterprise, and its status."
         },
         {
           "slug": "cli",

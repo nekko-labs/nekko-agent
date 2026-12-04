@@ -826,6 +826,28 @@ async fn a_runner_vm_with_a_job_is_waited_for_by_name() {
 }
 
 #[tokio::test]
+async fn a_tick_under_way_when_the_build_asks_holds_it_until_a_later_tick_ends() {
+    let rig = Rig::new();
+    old_image(&rig);
+    // A tick that may be starting a runner VM no count shows yet (#2384).
+    let under_way = rig.slot.begin_tick();
+    let job = rig.job(Fake::default());
+    job.build(request(Kind::Tools)).unwrap();
+    while !rig.views.lock().unwrap().iter().any(|v| v.state == ImageState::Waiting) {
+        tokio::task::yield_now().await;
+    }
+    rig.slot.end_tick(under_way);
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    assert_eq!(job.status().state, ImageState::Waiting, "that tick began before the build asked");
+    let next = rig.slot.begin_tick();
+    rig.slot.end_tick(next);
+    finish(&job).await;
+    let views = rig.views.lock().unwrap();
+    assert!(views.iter().any(|v| v.state == ImageState::Waiting && v.detail == "Waiting for a free VM slot"));
+    assert_eq!(job.status().state, ImageState::Ready);
+}
+
+#[tokio::test]
 async fn the_build_holds_a_macos_place_from_its_first_vm_stage_to_its_end() {
     let rig = Rig::new();
     let job = rig.job(Fake::default());
@@ -897,6 +919,10 @@ fn the_gates_wait_with_a_reason() {
     assert_eq!(waiting_reason(&unknown, Stage::Download), None, "a download boots no VM");
     let one = Readings { vms: 1, runner_vms: 1, ..ok };
     assert_eq!(waiting_reason(&one, Stage::Tools), None, "one place is enough");
+    // A runner VM may be starting that neither count shows yet (#2384).
+    let stale = Readings { runner_vms_stale: true, ..ok };
+    assert_eq!(waiting_reason(&stale, Stage::Install).as_deref(), Some("Waiting for a free VM slot"));
+    assert_eq!(waiting_reason(&stale, Stage::Download), None, "a download boots no VM");
     let battery = Readings { on_battery: true, ..ok };
     assert_eq!(waiting_reason(&battery, Stage::Download), None, "a download may run on battery");
     assert!(waiting_reason(&battery, Stage::Install).is_some());

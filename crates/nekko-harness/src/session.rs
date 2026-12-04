@@ -532,6 +532,11 @@ impl Session {
         }
     }
 
+    /// The spawned process's id (on Windows the `cmd` shim), while it runs.
+    pub fn pid(&self) -> Option<u32> {
+        self.pid
+    }
+
     /// Whether the child is still running.
     pub fn alive(&mut self) -> bool {
         matches!(self.child.try_wait(), Ok(None))

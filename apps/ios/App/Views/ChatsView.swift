@@ -625,7 +625,7 @@ struct ChatsView: View {
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             if s.archived {
                 Button { restore(s) } label: { Label("Restore", systemImage: "arrow.uturn.backward") }
-                    .tint(palette.running)
+                    .tint(palette.info)
             } else if store.pcSettings.effectiveAction == .delete && !PhoneProviders.isPhoneChat(s.id) {
                 Button(role: .destructive) { askDelete(s) } label: { Label("Delete", systemImage: "trash") }
             } else {
@@ -963,7 +963,7 @@ struct RowBackground: View {
 
     private var tint: Color? {
         if selected { return palette.accent.opacity(0.12) }
-        if needsYou { return palette.warning.opacity(0.07) }
+        if needsYou { return palette.attention.opacity(0.07) }
         return nil
     }
 
@@ -1280,7 +1280,7 @@ struct ComputerMenu: View {
     private var dot: Color {
         switch state {
         case .online: return palette.success
-        case .connecting: return palette.running
+        case .connecting: return palette.info
         case .offline: return palette.warning
         case .denied: return palette.danger
         case .idle: return palette.inkFaint
