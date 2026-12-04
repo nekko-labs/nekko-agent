@@ -589,8 +589,8 @@ fn a_reply_too_large_for_the_relay_becomes_an_error() {
     // Small: the result as is.
     let small = open_reply(core.reply("c1", Some(json!(1)), Ok(json!({ "ok": true }))));
     assert_eq!(small, json!({ "type": "res", "id": 1, "result": { "ok": true } }));
-    // ~9.6 MB of JSON: sealed and base64'd it is over the phone limit.
-    let big = Value::Array((0..1200).map(|i| json!({ "id": format!("s{i}"), "title": "x".repeat(8000) })).collect());
+    // ~31 MB of JSON: over the 30 MB phone limit.
+    let big = Value::Array((0..3900).map(|i| json!({ "id": format!("s{i}"), "title": "x".repeat(8000) })).collect());
     let reply = open_reply(core.reply("c1", Some(json!(2)), Ok(big)));
     assert_eq!(reply["id"], json!(2));
     assert!(reply.get("result").is_none());

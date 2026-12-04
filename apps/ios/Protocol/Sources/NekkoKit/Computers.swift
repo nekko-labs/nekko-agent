@@ -1311,47 +1311,49 @@ public final class ComputersStore {
         let ticket = attentionId.map { beginAttention($0) }
         summariesLoading = true
         lastError = nil
-        do {
-            async let summaries = c.call(Channels.sessionsSummaries)
-            async let providers = c.call(Channels.providersList)
-            async let settings = c.call(Channels.settingsGet)
-            async let workspaces = orNil { try await c.call(Channels.workspaceList) }
-            async let info = orNil { try await c.call(Channels.appInfo) }
-            async let pending = orNil { try await c.call(Channels.chatPending, [], timeout: 5) }
-            let s = try await settings
-            let r = (try await summaries, try await providers, s, await workspaces, await info, await pending)
-            guard client === c else { return }
-            self.summaries = SessionSummary.visible(r.0)
-            self.subagents = SessionSummary.subagents(r.0)
-            self.providers = PublicProvider.list(r.1)
+        async let summaries = attempt { try await c.call(Channels.sessionsSummaries) }
+        async let providers = attempt { try await c.call(Channels.providersList) }
+        async let settings = attempt { try await c.call(Channels.settingsGet) }
+        async let workspaces = orNil { try await c.call(Channels.workspaceList) }
+        async let info = orNil { try await c.call(Channels.appInfo) }
+        async let pending = orNil { try await c.call(Channels.chatPending, [], timeout: 5) }
+        let reads = (await summaries, await providers, await settings)
+        let r = (await workspaces, await info, await pending)
+        guard client === c else { return }
+        // Each read lands on its own: a chat list the computer can't send must not
+        // leave the model picker empty and the phone unable to send (#3913).
+        if case .success(let list) = reads.1 { self.providers = PublicProvider.list(list) }
+        if case .success(let s) = reads.2 {
             // Only public projections leave this block.
-            self.defaults = RemoteDefaults.from(r.2)
-            self.appearance = Appearance.from(r.2)
-            self.pcSettings = PcSettings.from(r.2)
-            self.workspaces = WorkspaceFolder.list(r.3)
+            self.defaults = RemoteDefaults.from(s)
+            self.appearance = Appearance.from(s)
+            self.pcSettings = PcSettings.from(s)
+        }
+        self.workspaces = WorkspaceFolder.list(r.0)
+        let appInfo = AppInfo.from(r.1)
+        hostVersion = appInfo.version
+        quitFromPhone = appInfo.quitFromPhone
+        imageGeneration = appInfo.imageGeneration
+        learnPlatform(appInfo.platform, for: activeId, name: appInfo.computerName ?? appInfo.hostname)
+        // A failed read says nothing about the icon; an answer without one clears it.
+        if r.1 != nil, let id = activeId { learnIcon(appInfo.machineIcon, for: id) }
+        switch reads.0 {
+        case .success(let list):
+            self.summaries = SessionSummary.visible(list)
+            self.subagents = SessionSummary.subagents(list)
             // Approvals and questions already waiting when we (re)connect.
-            if let attentionId, let ticket { replaceAttention(r.5, on: attentionId, ticket: ticket) }
-            let appInfo = AppInfo.from(r.4)
-            hostVersion = appInfo.version
-            quitFromPhone = appInfo.quitFromPhone
-            imageGeneration = appInfo.imageGeneration
-            learnPlatform(appInfo.platform, for: activeId, name: appInfo.computerName ?? appInfo.hostname)
-            // A failed read says nothing about the icon; an answer without one clears it.
-            if r.4 != nil, let id = activeId { learnIcon(appInfo.machineIcon, for: id) }
-            summariesLoading = false
+            if let attentionId, let ticket { replaceAttention(r.2, on: attentionId, ticket: ticket) }
             summariesLoaded = true
             savedListAt = nil
             saveList()
             // A chat deleted on the computer (or by another device) leaves no copy here.
-            transcripts.keepOnly(Set((r.0.array ?? []).compactMap { $0.str("id") }))
-        } catch {
-            if client === c {
-                if let attentionId, let ticket { replaceAttention(nil, on: attentionId, ticket: ticket) }
-                summariesLoading = false
-                summariesLoaded = true
-                lastError = error.localizedDescription
-            }
+            transcripts.keepOnly(Set((list.array ?? []).compactMap { $0.str("id") }))
+        case .failure:
+            if let attentionId, let ticket { replaceAttention(nil, on: attentionId, ticket: ticket) }
         }
+        summariesLoading = false
+        summariesLoaded = true
+        lastError = [reads.0, reads.1, reads.2].lazy.compactMap { if case .failure(let e) = $0 { e.localizedDescription } else { nil } }.first
     }
 
     /// Saved folders belong to the computer, not the phone's file system.
@@ -1814,6 +1816,11 @@ extension ComputersStore {
 
 func orNil<T: Sendable>(_ body: @Sendable () async throws -> T) async -> T? {
     try? await body()
+}
+
+/// A read's answer or its error, so parallel reads can each land on their own.
+func attempt<T: Sendable>(_ body: @Sendable () async throws -> T) async -> Result<T, Error> {
+    do { return .success(try await body()) } catch { return .failure(error) }
 }
 
 /// Hands the first settled status of a hello probe to its waiter, once.

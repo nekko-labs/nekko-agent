@@ -192,7 +192,7 @@ pub fn policy() -> &'static Policy {
             thumb_chars: v["sessionView"]["thumbChars"].as_u64().unwrap_or(0) as usize,
             photo_side: v["sessionView"]["photoSide"].as_u64().unwrap_or(0) as u32,
             photo_chars: v["sessionView"]["photoChars"].as_u64().unwrap_or(0) as usize,
-            max_frame_bytes: v["maxFrameBytes"].as_u64().unwrap_or(9 * 1024 * 1024) as usize,
+            max_frame_bytes: v["maxFrameBytes"].as_u64().unwrap_or(30 * 1024 * 1024) as usize,
             finder: crate::phone_finder::Limits::from_policy(&v["finderView"]),
             upload: Upload::from(&v["upload"]),
             changes_view: crate::phone_changes::Limits::from_policy(&v["changesView"]),
@@ -2943,7 +2943,7 @@ mod tests {
 
         #[test]
         fn a_chat_too_large_for_a_frame_is_cut_rather_than_refused() {
-            let long = "x".repeat(6_000_000);
+            let long = "x".repeat(20_000_000); // past half of the 30 MB frame
             let chat =
                 json!({ "id": "s1", "messages": [{ "id": "m", "role": "tool", "toolResult": { "output": long } }] });
             let view = computer_session_view(chat);

@@ -118,7 +118,7 @@ export interface RelayLimits {
 }
 
 export const DEFAULT_LIMITS: RelayLimits = {
-  maxFrameBytes: 10 * 1024 * 1024,
+  maxFrameBytes: 32 * 1024 * 1024,
   maxClientsPerRoom: 16,
   maxRooms: 10_000,
   ratePerSec: 40,
