@@ -46,6 +46,7 @@ let machine = 'mac';
 let legacy = false;
 let chosen: string | undefined;
 const saves: unknown[] = [];
+const installs: Array<[string | null, string]> = [];
 // The page as it is on main, before flyx: the same machines without that row, and llama.cpp alone has nothing to compare.
 let baseline = false;
 const engines = () => {
@@ -75,13 +76,15 @@ const bridge = {
     memory: { kind: 'unified', budgetBytes: 48 * 1024 ** 3 },
   }),
   engineSettingsSave: async (patch: { chatEngine?: string }) => { saves.push(patch); if (patch.chatEngine) chosen = patch.chatEngine; return {}; },
-  // flyx is one 60 MB binary with no build to pick; the size comes from here, never from the row.
+  // What the daemon's install preview said on an RTX 5090 under Windows (2026-12-04): flyx is one
+  // 60 MB binary; AirLLM is uv plus Python, PyTorch and airllm. Sizes come from here, never from the row.
   engineInstallPreview: async (runtime: string) => runtime === 'flyx'
-    ? { runtime, version: 'flyx 0.2.3', sizeBytes: 59_979_776, files: [] }
+    ? { runtime, version: 'flyx 0.2.3', sizeBytes: 59_979_776, files: [{ name: 'flyx-0.2.3-windows-x86_64-cuda13.exe', sizeBytes: 59_979_776 }] }
     // Basalt's preview is its archive plus the pinned CUDA 13 runtime, as the daemon sums them.
-    : runtime === 'basalt' ? { runtime, version: 'basalt 0.6.2', sizeBytes: 94_944_908 + 426_314_199, files: [] }
-    : runtime === 'airllm' ? { runtime, version: 'airllm 4.0.1', sizeBytes: 2.6 * 1024 ** 3, files: [] }
-    : { runtime, version: 'mlx-lm 0.31.3 (uv 0.12.21)', build, sizeBytes: 420 * 1024 ** 2, files: [] },
+    : runtime === 'basalt' ? { runtime, version: 'basalt 0.6.2', sizeBytes: 94_944_908 + 426_314_199, files: [{ name: 'basalt 0.6.2', sizeBytes: 94_944_908 }, { name: 'CUDA 13 runtime', sizeBytes: 426_314_199 }] }
+    : runtime === 'airllm' ? { runtime, version: 'airllm 4.0.1 (uv 0.12.21)', sizeBytes: 2_726_297_600, files: [{ name: 'uv-x86_64-pc-windows-msvc.zip', sizeBytes: 17_825_792 }, { name: 'Python, PyTorch and airllm 4.0.1', sizeBytes: 2_708_471_808 }] }
+    : { runtime, version: 'mlx-lm 0.31.3 (uv 0.12.21)', build, sizeBytes: 420 * 1024 ** 2, files: [{ name: 'uv-aarch64-apple-darwin.tar.gz', sizeBytes: 17 * 1024 ** 2 }, { name: 'Python and mlx-lm 0.31.3', sizeBytes: 403 * 1024 ** 2 }] },
+  engineInstall: async (buildId: string | undefined, runtime: string) => { installs.push([buildId ?? null, runtime]); return { ok: true, message: 'Installing.' }; },
   engineModels: async () => machine.includes('5090') && !legacy ? [...models, pack] : [...models], engineDownloads: async () => [], engineCatalog: async () => [],
   voiceStatus: async () => ({ engine: 'apple', supported: false, apple: { supported: true, installed: true, installing: false, locale: 'en-US' }, whisper: { installed: false, installing: false, progress: 0 } }),
   decisionsCatalog: async () => [], decisionsModels: async () => [], listProviders: async () => [],
@@ -95,6 +98,7 @@ const mount = () => { useStore.setState((state) => ({ settings: { ...saved, them
 Object.assign(window, { fixture: {
   machine: (name: string) => { machine = name; chosen = undefined; mount(); },
   saves: () => saves,
+  installs: () => installs,
   baseline: (on: boolean) => { baseline = on; },
   legacy: (on: boolean) => { legacy = on; },
   // A fresh page in the current theme: a hidden window does not finish a theme's colour transitions.

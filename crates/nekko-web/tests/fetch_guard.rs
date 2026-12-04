@@ -60,3 +60,24 @@ async fn every_redirect_hop_is_checked_again() {
     let err = fetch_url(&url, None, &Cancel::new(), &approved).await.unwrap_err();
     assert!(matches!(&err, FetchError::Local { host, .. } if host == "localhost"), "{err:?}");
 }
+
+/// A request with no reply is `Unreachable`, so the daemon can check whether
+/// this computer lost its internet; a reply it cannot use is `Failed`.
+#[tokio::test]
+async fn no_reply_is_unreachable_and_an_unusable_reply_is_failed() {
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let url = format!("http://127.0.0.1:{closed}/page");
+    let err = fetch_url(&url, None, &Cancel::new(), &hosts(&["127.0.0.1"])).await.unwrap_err();
+    assert_eq!(err, FetchError::Unreachable(format!("Could not fetch {url}: fetch failed")));
+
+    use axum::http::header;
+    use axum::routing::get;
+    let app = axum::Router::new().route("/pic", get(|| async { ([(header::CONTENT_TYPE, "image/png")], "png") }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let err = fetch_url(&format!("http://127.0.0.1:{port}/pic"), None, &Cancel::new(), &hosts(&["127.0.0.1"]))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, FetchError::Failed(_)), "{err:?}");
+}

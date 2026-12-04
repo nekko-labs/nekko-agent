@@ -15,6 +15,10 @@ Philip asked (2026-11-10), for the phone composer on iOS and Android:
 
 The desktop composer (`ChatPane.tsx`, the `composer-bar` row and the details row under it) is the reference.
 
+On both phones, [the desktop's panel, a create menu on +, and the suggested next message](phone-composer-panel-and-create-menu.md) (2026-12-03) removes the Chat / Image toggle below: **+** now chooses a chat, photo, video or terminal.
+
+On iPhone, [iPhone new chat and composer laid out like the desktop](iphone-composer-and-context-like-the-desktop.md) (2026-12-02) supersedes the asks-first and model/effort/context rows below: the mode is named in the box in both modes, and the context ring is in New chat too, with the desktop's breakdown.
+
 ## The desktop row the phones follow
 
 Under the text, left to right: **+** (Photo / Video, File, Folder, Repository, Automate, Skill), the **folder picker**, and in Simple the **asks-first** control as just its icon; then, at the right, the **mic** and **Send**. Under that row: the **model and effort**, the asks-first control with its name in Expert, and the **context** ring at the far right.

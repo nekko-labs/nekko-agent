@@ -19,6 +19,8 @@ struct MarkdownComposerField: View {
     var onPasteImages: () -> Void = {}
     /// Draws its own card; false when it sits in a box that holds its buttons too (the chat's composer).
     var boxed = true
+    /// The ghost suggestion's "use it" (the placeholder is the suggestion): fills the box with it.
+    var useSuggestion: (() -> Void)?
     @State private var editor = MarkdownEditorState()
     @Environment(\.palette) private var palette
 
@@ -54,9 +56,21 @@ struct MarkdownComposerField: View {
             ZStack(alignment: .topLeading) {
                 if text.isEmpty {
                     Text(placeholder).foregroundStyle(palette.inkFaint).allowsHitTesting(false).accessibilityHidden(true)
+                        .padding(.trailing, useSuggestion == nil ? 0 : 44)
                 }
                 MarkdownEditor(text: $text, focused: $focused, editor: editor, placeholder: placeholder,
                                identifier: identifier, onPasteImages: onPasteImages)
+            }
+            .overlay(alignment: .trailing) {
+                if text.isEmpty, let useSuggestion {
+                    Button(action: useSuggestion) {
+                        Image(systemName: "arrow.right").font(.body.weight(.semibold)).foregroundStyle(palette.accent)
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Use suggestion")
+                    .accessibilityIdentifier("composer.useSuggestion")
+                }
             }
         }
         .padding(.horizontal, boxed ? 12 : 0).padding(.vertical, boxed ? 8 : 0)

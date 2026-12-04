@@ -3,9 +3,11 @@ import type { EngineBuild, EngineInstallPreview, EngineStatus } from '@nekko-age
 import { useStore } from '../../store.js';
 import { useVisibleInterval } from '../../visibleInterval.js';
 import { ChevronIcon } from '../../icons.js';
+import { GfDownloadIcon } from '../../gentleface-icons.js';
 import { StatusDot } from '../primitives/index.js';
 import { formatBytes } from '../runtimes/verdict.js';
 import { EngineUpdateStatus } from './EngineUpdateStatus.js';
+import { EngineInstallDialog } from './EngineInstallDialog.js';
 import { useDownloadAction } from './useDownloadAction.js';
 import { engineGroups, engineInUse, type EngineGroup, type EngineRow, type EngineRuntime } from './engineRows.js';
 
@@ -70,41 +72,54 @@ export function EngineGroups({ groups, builds = [], loading = false, open = true
   </section>;
 }
 
-/** A row's words: the name, what marks it, and one line under it. */
-function RowShell({ row, children, trailing }: { row: EngineRow; children?: React.ReactNode; trailing?: React.ReactNode }) {
+/** A row's words: the name, what marks it, and one line under it. Selecting them does what `onSelect` says (install or use). */
+function RowShell({ row, children, trailing, onSelect, selectLabel }: { row: EngineRow; children?: React.ReactNode; trailing?: React.ReactNode; onSelect?: () => void; selectLabel?: string }) {
+  const words = <>
+    <span className={`block text-sm font-medium ${row.disabled ? 'text-ink-faint' : row.inUse ? 'text-accent' : ''}`}>
+      {row.name}
+      {row.labels.map((label) => <span key={label} className="ml-2 whitespace-nowrap text-xs font-normal text-info-text">{label}</span>)}
+      {row.inUse && <span className="ml-2 inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-normal text-ink-soft"><StatusDot tone="success" size={7} />In use</span>}
+    </span>
+    <span className="mt-(--q-tight) block text-xs text-ink-faint">{row.detail}</span>
+  </>;
   // A row that cannot be picked takes no hover wash (`aria-disabled`) and has no actions to reveal.
   return <li className="quiet-row min-h-(--q-row) flex-wrap gap-2 px-2!" data-quiet-row aria-disabled={row.disabled || undefined}
     data-engine={row.id} data-engine-state={row.disabled ? 'disabled' : row.inUse ? 'in-use' : row.installed ? 'installed' : 'available'}>
     {/* Wide enough to read: in a narrow column the version and the action drop to their own line. */}
     <div className="min-w-0 flex-[1_1_16rem]">
-      <p className={`text-sm font-medium ${row.disabled ? 'text-ink-faint' : row.inUse ? 'text-accent' : ''}`}>
-        {row.name}
-        {row.labels.map((label) => <span key={label} className="ml-2 whitespace-nowrap text-xs font-normal text-info-text">{label}</span>)}
-        {row.inUse && <span className="ml-2 inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-normal text-ink-soft"><StatusDot tone="success" size={7} />In use</span>}
-      </p>
-      <p className="mt-(--q-tight) text-xs text-ink-faint">{row.detail}</p>
+      {onSelect
+        ? <button type="button" className="block w-full min-w-0 cursor-pointer text-left" title={selectLabel} onClick={onSelect} data-engine-select>{words}</button>
+        : words}
       {children}
     </div>
     {trailing && <div className="flex min-w-0 flex-wrap items-center gap-2">{trailing}</div>}
   </li>;
 }
 
-/** An engine Nekko installs itself: its size before, its progress during, Use or Uninstall after. */
+/**
+ * An engine Nekko installs itself: a download mark and its size before, its
+ * progress during, Use or Uninstall after. Installing always asks first, with
+ * the disk space and the parts it brings, read from the install preview.
+ */
 function ManagedRow({ row, runtime, builds, open, onChanged }: { row: EngineRow; runtime: EngineRuntime; builds: EngineBuild[]; open: boolean; onChanged: () => void }) {
   const pushToast = useStore((s) => s.pushToast);
   const download = useDownloadAction({ runtime });
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<EngineInstallPreview | null>(null);
   const [buildId, setBuildId] = useState('');
+  const [asking, setAsking] = useState(false);
+  const [checked, setChecked] = useState(false);
   const missing = !row.installed && !row.disabled;
 
   useEffect(() => {
     if (!open || !missing) return;
     let live = true;
     setPreview(null);
+    setChecked(false);
     window.nekko.engineInstallPreview(runtime, buildId || undefined)
       .then((p) => { if (live) setPreview(p); })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => { if (live) setChecked(true); });
     return () => { live = false; };
   }, [open, missing, runtime, buildId]);
 
@@ -121,13 +136,13 @@ function ManagedRow({ row, runtime, builds, open, onChanged }: { row: EngineRow;
       onChanged();
     }
   };
-  const install = () => act(() => download.run(async () => {
+  const install = () => { setAsking(false); void act(() => download.run(async () => {
     // The image engine is installed by build id, which only its release names.
     if (runtime !== 'diffusion') return window.nekko.engineInstall(undefined, runtime);
     const found = preview ?? await window.nekko.engineInstallPreview('diffusion', buildId || undefined);
     if (!found) return { ok: false, message: 'No matching release could be read. Check the connection and try again.' };
     return window.nekko.engineInstall(found.build.id, 'diffusion');
-  }));
+  })); };
   const uninstall = () => {
     if (!window.confirm(`Remove ${row.name}? Models are kept. Stop the model server first.`)) return;
     void act(() => window.nekko.engineUninstall(runtime));
@@ -140,19 +155,25 @@ function ManagedRow({ row, runtime, builds, open, onChanged }: { row: EngineRow;
   const size = missing && preview ? formatBytes(preview.sizeBytes) : undefined;
   const meta = row.meta ?? size;
   const waiting = busy || download.active;
-  return <RowShell row={row} trailing={<>
+  const ask = () => { if (!waiting) setAsking(true); };
+  const select = row.action === 'install' && !waiting ? ask : row.action === 'use' && !waiting ? () => void use() : undefined;
+  const selectLabel = row.action === 'install' ? `Install ${row.name}` : row.action === 'use' ? `Use ${row.name}` : undefined;
+  return <RowShell row={row} onSelect={select} selectLabel={selectLabel} trailing={<>
     {meta && <span className="font-mono text-2xs text-ink-faint" data-engine-meta>{meta}</span>}
     {missing && builds.length > 1 && <select className="quiet-field py-1 text-xs" aria-label={`${row.name} build`} disabled={waiting} value={buildId} onChange={(e) => setBuildId(e.target.value)}>
       <option value="">Recommended build</option>
       {builds.map((b) => <option key={b.id} value={b.id}>{b.backend} · {b.requires}</option>)}
     </select>}
     {row.action === 'use' && <button type="button" className="btn btn-ghost py-1 text-xs" disabled={waiting} onClick={() => void use()}>Use</button>}
-    {row.action === 'install' && <button type="button" className={`btn ${row.primary ? 'btn-primary' : 'btn-ghost'} py-1 text-xs`} disabled={waiting} onClick={() => void install()}>
-      {download.active ? 'Downloading…' : busy ? 'Starting…' : 'Install'}
-    </button>}
+    {row.action === 'install' && (waiting
+      ? <span className="text-xs text-ink-faint" data-engine-installing>{download.active ? 'Downloading…' : 'Starting…'}</span>
+      : <button type="button" className={`btn ${row.primary ? 'btn-primary' : 'btn-ghost'} px-2! py-1`} aria-label={`Install ${row.name}`} title={`Install ${row.name}`} onClick={ask} data-engine-install>
+        <GfDownloadIcon className="h-4 w-4" />
+      </button>)}
     {row.removable && <button type="button" className="btn btn-ghost quiet-row-action py-1 text-xs text-danger-text" disabled={waiting} onClick={uninstall}>Uninstall</button>}
   </>}>
     {/* llama.cpp's transfer already shows under Model server, below. */}
     {runtime !== 'llama' && <EngineUpdateStatus download={download} onChanged={onChanged} />}
+    {asking && <EngineInstallDialog name={row.name} preview={preview} loading={!checked} onInstall={install} onClose={() => setAsking(false)} />}
   </RowShell>;
 }

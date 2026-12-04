@@ -1,5 +1,5 @@
 // Capture script for layout-evidence-integration.cjs (NEKKO_LAYOUT_SANDBOX=skeleton-evidence-sandbox.cjs):
-// a wall of PixelSkeleton cards at mount, mid-reveal and settled, plus the standalone Create plus-menu.
+// the loading skeletons (chat, chat list, file, photo) as a 100ms frame sequence for a GIF, plus the standalone Create plus-menu.
 const { app, BrowserWindow, session, screen } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -28,14 +28,11 @@ app.whenReady().then(async () => {
     const rect = JSON.parse(await run("JSON.stringify((()=>{const m=document.querySelector('.create-menu');if(!m)return null;const r=m.getBoundingClientRect();return{x:Math.max(0,Math.round(r.left-16)),y:Math.max(0,Math.round(r.top-8)),width:Math.round(r.width+32),height:Math.round(r.height+16)};})())"));
     if (rect) await shot('plus-menu-open', rect);
     else report.errors.push('plus menu did not mount');
-    // Pixel skeletons wall: shoot mount, mid-reveal (~160ms) and settled.
+    // Loading skeletons: one frame every 100ms across a full cycle, so the motion can be assembled into a GIF.
     await run('(async () => { await layoutFixture.showSkeletons(); })()');
-    for (let i = 0; i < 20 && !(await run("!!document.querySelector('.pixel-skeleton canvas')")); i++) await sleep(60);
-    await shot('pixel-skeletons-00');
-    await sleep(160);
-    await shot('pixel-skeletons-160');
-    await sleep(400);
-    await shot('pixel-skeletons-settled');
+    for (let i = 0; i < 20 && !(await run("!!document.querySelector('[data-skeleton]')")); i++) await sleep(60);
+    const area = { x: 0, y: 0, width: 1200, height: 760 };
+    for (let f = 0; f < 36; f++) { const t = Date.now(); await shot(`skeletons-${String(f).padStart(2, '0')}`, area); await sleep(Math.max(0, 100 - (Date.now() - t))); }
   } catch (e) { report.errors.push(String(e && e.stack || e)); }
   fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2));

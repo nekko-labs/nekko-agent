@@ -18,12 +18,20 @@ Someone pressing Sign in to Nekko Cloud for the first time, or choosing to creat
 - **One window, one picture.** The frosted sign-in window with the prism edge. At the top, one drawing (laptop, phone, Nekko, a lock) morphs from step to step: the devices step aside for Account, Nekko slides over to watch the browser, an envelope lands for the emailed code, the ring turns green when you are in, ciphertext flows to the cloud during Sync, and everything connects at the end. Content fades in from the side it came from and the window eases to each step's height. Reduced motion keeps only fades and a still picture.
 - **Steps.**
   1. **Welcome** (first run only): "Your Nekko, on every device". Create your account, or I already have an account.
-  2. **Account**: GitHub, Google, Apple (finished in the browser, with a waiting view that can reopen the page or cancel) or an emailed 6-digit code. Errors, including the invite-only refusal, show under the choices.
+  2. **Account**: the GitHub, Google and Apple buttons that are switched on (see Which providers show), each finished in the browser with a waiting view that can reopen the page or cancel, and always an emailed 6-digit code. Errors, including the invite-only refusal, show under the choices.
   3. **You're in**: the signed-in email. No Back from here on: closing keeps you signed in.
   4. **Choose a plan** (only when the account can't sync yet): Free, Pro (chosen by default) or Team as rows. Free goes on; Team opens an email to hello@nekkoagent.com; Pro pays.
   5. **Sync** (only when the plan allows it): turns sync on for this computer and shows the recovery key to save and type back. An account that already syncs elsewhere is told to finish adding this computer in Settings > Sync.
   6. **All set**: the account and plan, whether sync is on and the key saved (or why not), and a nudge to sign in on the iPhone.
 - Step dots show on the first run only, and drop the plan or sync dot once the account shows they don't apply.
+
+## Which providers show (#3938)
+
+- A provider button shows only when the Supabase project has that provider switched on. Nekko Cloud reads Supabase's public auth settings (`GET <supabase-url>/auth/v1/settings`, answered to the public anon key, `external.google` and so on), keeps the answer for 5 minutes, and lists the enabled ones as `providers` in `GET /v1/auth/config`. The desktop engine passes that list on as the `cloud:providers` channel; the Local Web UI shares the same sign-in window.
+- Until the list arrives, or when anything goes wrong (Supabase or Nekko Cloud unreachable, an older Nekko Cloud that does not list providers, an unexpected answer), no provider button shows: the window offers the emailed code alone and the "or" divider is dropped. A failure is remembered for 30 seconds, so an outage is not asked about on every sign-in window.
+- Order is always GitHub, Google, Apple. An app never offers a provider it does not know, whatever the list says.
+- The emailed code is always there. Its emails go out through Resend from a nekkoagent.com sender once custom SMTP is set (Supabase's own mailer only reaches members of the Supabase organization). Setup is in [the sign-in providers runbook](../../docs/runbooks/cloud-sign-in-providers.md), applied by `scripts/supabase-auth-config.mjs`.
+- iPhone and Android still draw all three buttons until they read `providers` too: [#3951](https://github.com/nekko-labs/nekko-agent/issues/3951) (iPhone), [#3952](https://github.com/nekko-labs/nekko-agent/issues/3952) (Android). Both phones already use the browser flow for Apple, so they need only the Services ID, not native Sign in with Apple.
 
 ## Paying (test mode until billing is live)
 

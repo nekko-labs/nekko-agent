@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- From the iPhone's String Catalog (apps/ios/App/Localizable.xcstrings), machine-drafted there. -->
+<!-- Translated from values/strings_modes.xml (scripts/translations.py fill). -->
 <resources>
     <string name="your_computer">seu computador</string>
     <string name="mode_simple">Simples</string>
@@ -71,11 +71,19 @@
     <string name="pill_dock_right">Fixar à direita</string>
     <string name="pill_tuck">Recolher</string>
     <string name="pill_show">Mostrar o seletor de modo</string>
-    <string name="yolo_warning_title">Ativar o YOLO?</string>
-    <string name="yolo_warning_text">O agente vai executar comandos, editar arquivos, acessar endereços e chamar ferramentas sem perguntar antes. Uma página da web, um resultado de busca ou a saída de uma ferramenta que ele lê pode trazer instruções, e no YOLO nada impede que elas enviem seus arquivos ou dados para fora deste computador. Suas regras de negação continuam bloqueando.</string>
-    <string name="yolo_warning_recommend">Proteções só pergunta quando importa e é o modo recomendado.</string>
     <string name="yolo_warning_skip">Não me avisar de novo</string>
     <string name="yolo_warning_skip_detail">Só neste telefone. Você pode reativar o aviso em Ajustes → Segurança.</string>
     <string name="yolo_warning_keep_asking">Continuar perguntando</string>
+    <string name="yolo_warning_title">Ativar o YOLO?</string>
+    <string name="yolo_warning_text">O agente vai executar comandos, editar arquivos, acessar endereços e chamar ferramentas sem perguntar antes. Uma página da web, um resultado de busca ou a saída de uma ferramenta que ele lê pode trazer instruções, e no YOLO nada impede que elas enviem seus arquivos ou dados para fora deste computador. Suas regras de negação continuam bloqueando.</string>
+    <string name="yolo_warning_recommend">Proteções só pergunta quando importa e é o modo recomendado.</string>
     <string name="yolo_warning_turn_on">Ativar o YOLO</string>
+    <string name="context_draft">Sua mensagem</string>
+    <string name="context_total">Total em uso</string>
+    <string name="context_tok">%1$s tok</string>
+    <string name="context_empty">Nada no contexto ainda.</string>
+    <string name="context_from_claude_code">Informado pelo Claude Code após a última chamada ao modelo.</string>
+    <string name="context_from_claude_code_guessed">Informado pelo Claude Code após a última chamada ao modelo. Janela estimada pela família do modelo.</string>
+    <string name="context_from_catalog">Janela informada pelo catálogo de modelos. O uso é estimado.</string>
+    <string name="context_from_guess">Janela estimada pela família do modelo; o provedor não informou o limite exato.</string>
 </resources>

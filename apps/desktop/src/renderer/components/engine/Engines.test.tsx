@@ -66,10 +66,11 @@ describe('the Engines block', () => {
     expect(missing[0]).toMatchObject({ id: 'flyx', runtime: 'flyx', action: 'install', primary: true, installed: false, removable: false });
     const installed = chat([option('flyx', 'flyx', { labels: ['fastest'], runtime: 'flyx', installed: true, version: 'flyx 0.2.3', source: 'managed' }), llama]);
     expect(installed[0]).toMatchObject({ action: 'use', primary: false, installed: true, removable: true, meta: 'flyx 0.2.3' });
-    // The row renders with its own Install button; the size comes from the install preview, never a number in the row.
+    // The row renders a download mark that asks before installing; the size comes from the install preview, never a number in the row.
     const html = render([option('flyx', 'flyx', { runtime: 'flyx' }), llama]);
     expect(html).toContain('data-engine="flyx"');
-    expect(html).toContain('Install');
+    expect(html).toContain('aria-label="Install flyx"');
+    expect(html).not.toContain('>Install<');
   });
 
   it("never removes an engine that is the person's own install", () => {
