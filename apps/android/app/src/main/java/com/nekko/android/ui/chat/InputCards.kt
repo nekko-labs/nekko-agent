@@ -214,6 +214,7 @@ fun QuestionCard(request: AskRequest, onAnswer: suspend (List<AskAnswer>) -> Uni
     // What each question's environment action did (#2415), sent with that answer so the agent reads where it went.
     var actionNotes by remember(request.callId) { mutableStateOf(emptyMap<String, ActionNotes.Done>()) }
     var repoOpen by remember(request.callId) { mutableStateOf(false) }
+    var folderOpen by remember(request.callId) { mutableStateOf(false) }
     val submit = { answers: List<AskAnswer> ->
         busy = true
         error = null
@@ -236,13 +237,14 @@ fun QuestionCard(request: AskRequest, onAnswer: suspend (List<AskAnswer>) -> Uni
             else submit(ActionNotes.append(form.answers(request), actionNotes))
         }
     }
-    // Advance, first running the picked option's action once: add the folder the agent found, or pick
-    // a repository. A failed or cancelled action keeps the question open. `pickFolder` stays a plain answer.
+    // Advance, first running the picked option's action once: add the folder the agent found, pick a
+    // repository, or choose a folder on the computer. A failed or cancelled action keeps the question open.
     val goNext = goNext@{
         if (busy) return@goNext
         val opt = environment?.let { ActionNotes.pending(q, form.picked[q.id].orEmpty(), actionNotes) }
         when (val action = opt?.action) {
             is AskAction.ConnectRepo -> { error = null; repoOpen = true }
+            is AskAction.PickFolder -> { error = null; folderOpen = true }
             is AskAction.AddFolder -> {
                 busy = true
                 error = null
@@ -277,6 +279,18 @@ fun QuestionCard(request: AskRequest, onAnswer: suspend (List<AskAnswer>) -> Uni
                 }
                 actionNotes = actionNotes + (q.id to ActionNotes.Done(opt?.label ?: "", note))
                 repoOpen = false
+                advance()
+            },
+        )
+    }
+    if (folderOpen && environment != null) {
+        val opt = ActionNotes.pending(q, form.picked[q.id].orEmpty(), actionNotes)
+        FolderPickerSheet(
+            environment,
+            onDismiss = { folderOpen = false; error = resources.getString(R.string.folders_cancelled) },
+            onAdded = { note ->
+                actionNotes = actionNotes + (q.id to ActionNotes.Done(opt?.label ?: "", note))
+                folderOpen = false
                 advance()
             },
         )

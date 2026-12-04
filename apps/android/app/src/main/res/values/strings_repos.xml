@@ -13,4 +13,12 @@
     <string name="repos_none">No repositories found.</string>
     <string name="repos_cancelled">Nothing was added. Pick a repository, or choose another answer.</string>
     <string name="repos_add_failed">Couldn’t add the repository.</string>
+    <!-- "Choose the folder…" from an agent's question (#2415): the computer's saved folders, or a typed path. -->
+    <string name="folders_title">Choose a folder on the computer</string>
+    <string name="folders_none">No other folders are saved on the computer. Type a path below.</string>
+    <string name="folders_other">Another folder…</string>
+    <string name="folders_path">Folder path on the computer</string>
+    <string name="folders_add">Add folder</string>
+    <string name="folders_cancelled">Nothing was added. Choose a folder, or choose another answer.</string>
+    <string name="folders_add_failed">Couldn’t add the folder.</string>
 </resources>
