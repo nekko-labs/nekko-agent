@@ -14,6 +14,7 @@ import { importedBlock, transcriptReadOnly } from '../importedChats.js';
 import { ConnectivityNotices, mergeConnectivityNotices, rememberedConnectivityNotices } from './ConnectivityNotices.js';
 import { ChatBackgroundWork, useClaudeBackgroundTasks } from './ClaudeBackgroundTasks.js';
 import { CleanStartGreeting } from './CleanStartGreeting.js';
+import { captureFirstSend, playFirstSend } from './firstSendMotion.js';
 import { shouldShowFirstPromptIntro } from '../firstPromptIntroGate.js';
 import { PrWatchContinuation } from './PrWatchContinuation.js';
 import { canOfferPrWatch } from '../prWatchContinuation.js';
@@ -446,7 +447,7 @@ function ChatHeader({
     );
   }
   return (
-    <header className="flex items-center justify-between gap-2 border-b border-line px-3 py-2">
+    <header data-first-send-chrome className="flex items-center justify-between gap-2 border-b border-line px-3 py-2">
       <div className="flex min-w-0 flex-1 items-center gap-2">
         {lead}
         <span className="truncate text-sm font-medium" title={title} dir="auto">{title}</span>
@@ -981,6 +982,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   }, [findSeed, surface]);
   const transcriptRef = useRef<VirtualTranscriptHandle>(null);
   const composerRef = useRef<MarkdownEditorElement>(null);
+  const firstSendOrigin = useRef<ReturnType<typeof captureFirstSend>>(null);
+  const firstSendMotion = useRef<ReturnType<typeof playFirstSend>>(undefined);
+  const captureSendOrigin = () => {
+    firstSendOrigin.current = captureFirstSend(paneRef.current, composerRef.current);
+  };
   // A dragged composer height, or null to size to the draft. See COMPOSER_H_KEY.
   const [composerH, setComposerH] = useState<number | null>(readComposerHeight);
   const composerSectionRef = useRef<HTMLDivElement>(null);
@@ -1884,6 +1890,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       useStore.getState().pushToast('error', 'Could not check image setup. Try again or open Model Server.');
       return false;
     }
+    captureSendOrigin();
     if (fromDraft) { setDraft(''); clearDraft(sessionId); if (images.length) setPendingImages([]); }
     setEditOffer(false);
     beginTurn(true);
@@ -1988,6 +1995,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       // the reason is shown once per turn that actually moves providers.
       useStore.getState().pushToast('info', pick.reason);
     }
+    captureSendOrigin();
     if (override === undefined) { setDraft(''); setPendingImages([]); setPendingVideos([]); setAttachmentNotes({}); setFreshPaths([]); clearDraft(sessionId); }
     setActiveSkill(null);
     setReuseOffer(null);
@@ -2993,14 +3001,23 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     // If saving fails it simply shows again next time.
     void window.nekko.updateSettings({ firstPromptIntroSeen: true }).then((next) => useStore.setState({ settings: next }), () => {});
   }, []);
-  // Leaving the clean start because the user sent (the welcome is gone, it is
-  // still the same focused chat) plays the composer-into-chat expansion once.
-  const wasCleanStart = useRef(false);
-  const [expanding, setExpanding] = useState(false);
+  // A local, admitted send captured the old geometry before clearing the draft.
+  // Consume it in the first active layout, before paint. Navigation never arms it.
   useLayoutEffect(() => {
-    if (wasCleanStart.current && !cleanStart && cleanStartWanted && !welcomeState.welcome) setExpanding(true);
-    wasCleanStart.current = cleanStart;
-  }, [cleanStart, cleanStartWanted, welcomeState.welcome]);
+    if (cleanStart) return;
+    const origin = firstSendOrigin.current;
+    firstSendOrigin.current = null;
+    if (origin && paneRef.current && paneShown && cleanStartWanted && surface === 'full' && !welcomeState.welcome) {
+      firstSendMotion.current?.cancel();
+      firstSendMotion.current = playFirstSend(paneRef.current, origin);
+    }
+  }, [cleanStart, cleanStartWanted, paneShown, surface, welcomeState.welcome]);
+  useLayoutEffect(() => { firstSendMotion.current?.syncPrompt(); }, [rows]);
+  useLayoutEffect(() => () => {
+    firstSendOrigin.current = null;
+    firstSendMotion.current?.cancel();
+    firstSendMotion.current = undefined;
+  }, [sessionId, paneShown, surface]);
   const onCompacted = useCallback(() => {
     refreshCtxRef.current();
     loadSession(sessionId).then((s) => { if (s) setSession(s); }).catch(() => {});
@@ -3196,7 +3213,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     <ChatCodeRun.Provider value={codeRun}>
     <ChatImages.Provider value={chatImages}>
     {/* Portaled popups (the Mode panel and its lists) bubble here through React but are not part of the chat. */}
-    <div ref={paneRef} onContextMenu={(e) => { if (surface === 'composer' || e.defaultPrevented || !e.currentTarget.contains(e.target as Node) || (e.target as HTMLElement).closest('a, img, textarea, [contenteditable], [data-agent-logs]')) return; e.preventDefault(); const picked = window.getSelection(); setChatMenu({ x: e.clientX, y: e.clientY, selection: picked && e.currentTarget.contains(picked.anchorNode) ? picked.toString() : '' }); }} data-session-id={sessionId} data-pane-hidden={paneShown ? undefined : ''} data-chat-surface={surface} data-clean-start={cleanStart || undefined} data-chat-expanding={expanding || undefined} onAnimationEnd={expanding ? (e) => { if (e.animationName === 'composer-expand-in') setExpanding(false); } : undefined} className="relative flex h-full min-h-0 min-w-0 overflow-hidden">
+    <div ref={paneRef} onContextMenu={(e) => { if (surface === 'composer' || e.defaultPrevented || !e.currentTarget.contains(e.target as Node) || (e.target as HTMLElement).closest('a, img, textarea, [contenteditable], [data-agent-logs]')) return; e.preventDefault(); const picked = window.getSelection(); setChatMenu({ x: e.clientX, y: e.clientY, selection: picked && e.currentTarget.contains(picked.anchorNode) ? picked.toString() : '' }); }} data-session-id={sessionId} data-pane-hidden={paneShown ? undefined : ''} data-chat-surface={surface} data-clean-start={cleanStart || undefined} className="relative flex h-full min-h-0 min-w-0 overflow-hidden">
       {savePrompt && canSavePrompt && <SavePromptDialog kind={savePrompt.kind} initialBody={savePrompt.body} onClose={() => setSavePrompt(null)} />}
       {contextChangeNotice && <ContextChangeNotice tokens={ctx ? ctxUsed : undefined} change={contextChangeNotice} hasAttachments={pendingImages.length + pendingVideos.length + freshPaths.length > 0} onClose={closeContextNotice} onMove={movePromptToNewChat} />}
       {chatMenu && <ContextMenu x={chatMenu.x} y={chatMenu.y} onClose={() => setChatMenu(null)}>
