@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Nekko Agent by NekkoLabs | Personal, local AI agent</title>
+    <title>Nekko Agent | Free local AI agent and model server</title>
     <meta
       name="description"
-      content="Nekko Agent is a free, open source, local-first AI coding and cowork desktop app that runs models via Ollama, LM Studio or vLLM. By NekkoLabs, Tokyo."
+      content="Nekko Agent is a free, open-source local AI agent and model server. Run AI models on your own computer, offline, side by side with ChatGPT and Claude."
     />
     <link rel="canonical" href="https://nekkoagent.com/" />
     <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1" />
@@ -19,10 +19,10 @@
     <meta property="og:site_name" content="Nekko Agent" />
     <meta property="og:url" content="https://nekkoagent.com/" />
     <meta property="og:locale" content="en_US" />
-    <meta property="og:title" content="Nekko Agent by NekkoLabs | Personal, local AI agent" />
+    <meta property="og:title" content="Nekko Agent | Free local AI agent and model server" />
     <meta
       property="og:description"
-      content="Nekko Agent is a free, open source, local-first AI coding and cowork desktop app that runs models via Ollama, LM Studio or vLLM. By NekkoLabs, Tokyo."
+      content="Nekko Agent is a free, open-source local AI agent and model server. Run AI models on your own computer, offline, side by side with ChatGPT and Claude."
     />
     <meta property="og:image" content="https://nekkoagent.com/og.png?v=plum-3" />
     <meta property="og:image:width" content="1200" />
@@ -30,10 +30,10 @@
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:alt" content="Nekko Agent by NekkoLabs: your personal AI agent, on your computer and your phone" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Nekko Agent by NekkoLabs | Personal, local AI agent" />
+    <meta name="twitter:title" content="Nekko Agent | Free local AI agent and model server" />
     <meta
       name="twitter:description"
-      content="Nekko Agent is a free, open source, local-first AI coding and cowork desktop app that runs models via Ollama, LM Studio or vLLM. By NekkoLabs, Tokyo."
+      content="Nekko Agent is a free, open-source local AI agent and model server. Run AI models on your own computer, offline, side by side with ChatGPT and Claude."
     />
     <meta name="twitter:image" content="https://nekkoagent.com/og.png?v=plum-3" />
     <link rel="stylesheet" href="styles.css?v=18" />
@@ -47,14 +47,17 @@
             "@type": "Organization",
             "@id": "https://nekkolabs.com/#organization",
             "name": "NekkoLabs",
-            "url": "https://nekkolabs.com"
+            "alternateName": "Nekko Labs",
+            "url": "https://nekkolabs.com",
+            "logo": "https://nekkoagent.com/logo.svg",
+            "sameAs": ["https://github.com/nekko-labs"]
           },
           {
             "@type": "WebSite",
             "@id": "https://nekkoagent.com/#website",
             "url": "https://nekkoagent.com/",
             "name": "Nekko Agent",
-            "alternateName": ["Neko Agent", "NekoAgent", "Nekko AI"],
+            "alternateName": ["Nekko", "Neko Agent", "NekoAgent", "Nekko AI"],
             "description": "AI help for coding and everyday work: a fast local model server and an AI agent in one app, alongside the online models you already use.",
             "inLanguage": "en",
             "publisher": { "@id": "https://nekkolabs.com/#organization" }
@@ -63,8 +66,12 @@
             "@type": "SoftwareApplication",
             "@id": "https://nekkoagent.com/#app",
             "name": "Nekko Agent",
-            "alternateName": ["Neko Agent", "NekoAgent", "Nekko AI"],
+            "alternateName": ["Nekko", "Neko Agent", "NekoAgent", "Nekko AI"],
             "url": "https://nekkoagent.com/",
+            "image": "https://nekkoagent.com/og.png",
+            "screenshot": "https://nekkoagent.com/media/hero-colour-1920.webp",
+            "keywords": "local AI, local AI agent, local LLM, local model server, offline AI, open-source AI agent, AI coding agent, llama.cpp, Ollama alternative, LM Studio alternative",
+            "subjectOf": { "@id": "https://nekkoagent.com/video#video" },
             "applicationCategory": "DeveloperApplication",
             "applicationSubCategory": "AI assistant for coding and everyday work",
             "operatingSystem": "macOS, Windows, Linux",
@@ -139,10 +146,10 @@
       <!-- ===== hero: one lavender band holds the headline, the app rises out of it ===== -->
       <div class="hero-band">
       <section class="hero">
-        <p class="eyebrow reveal">FREE &amp; OPEN SOURCE · RUNS ON YOUR COMPUTER · BY NEKKOLABS</p>
+        <p class="eyebrow reveal">FREE &amp; OPEN SOURCE · LOCAL AI ON YOUR COMPUTER · BY NEKKOLABS</p>
         <h1 class="display reveal">Nekko Agent</h1>
         <p class="tagline reveal">
-          The personal, local agent<br />
+          The personal, local AI agent<br />
           <span class="grad">you can trust.</span>
         </p>
         <!-- A 13.7 s intro (what Nekko is, built in Rust, where it is faster; source in
@@ -156,7 +163,7 @@
                  data-replay
                  data-src-dark="media/hero-v2.mp4" data-poster-dark="media/hero-v2-poster.webp"
                  data-src-light="media/hero-v2-light.mp4" data-poster-light="media/hero-v2-light-poster.webp"></video>
-          <figcaption class="hero-replay-caption"><strong>Local code edits. 5× faster than Ollama.</strong> 2.5 s vs 13.9 s, whole-file rename benchmark. <a href="/docs/benchmarks" data-cta="hero-benchmark-method">Method and raw runs →</a></figcaption>
+          <figcaption class="hero-replay-caption"><strong>Local code edits. 5× faster than Ollama.</strong> 2.5 s vs 13.9 s, whole-file rename benchmark. <a href="/docs/benchmarks" data-cta="hero-benchmark-method">Method and raw runs →</a> <a href="/video" data-cta="hero-watch-video">Watch the full video →</a></figcaption>
         </figure>
         <p class="lede reveal">
           Cloud models are great. Would you trust them with your data and even your
@@ -443,7 +450,7 @@
       </section>
 
       <section id="local" class="chapter">
-        <h2 class="reveal">Your own model server, built in</h2>
+        <h2 class="reveal">Local AI with your own model server, built in</h2>
         <p class="chapter-lede reveal">Nekko comes with its own engine, so running AI on your computer takes a few clicks rather than a weekend of setup. Find a model, see whether it fits your machine, and start using it.</p>
         <div class="split reveal">
           <ul class="check">
@@ -575,6 +582,7 @@
       <span class="micro">MIT · Made with ❤️ by the <a href="https://nekkolabs.com/#team" target="_blank" rel="noopener" data-cta="footer-nekko-labs-team">Nekko Labs team</a></span>
       <a href="/docs" data-cta="footer-docs">Docs</a>
       <a href="/whatsnew" data-cta="footer-whatsnew">What's new</a>
+      <a href="/video" data-cta="footer-video">Video</a>
       <a href="/beta" data-cta="footer-beta">Beta</a>
       <a href="/status" data-cta="footer-status">Status</a>
       <a href="/privacy" data-cta="footer-privacy">Privacy</a>

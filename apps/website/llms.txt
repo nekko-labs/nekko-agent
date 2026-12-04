@@ -9,6 +9,7 @@
 - [Docs for AI agents](https://nekkoagent.com/docs/for-agents): how to find, cite and use capabilities; separate product guidance from contributor instructions.
 - [Complete documentation](https://nekkoagent.com/llms-full.txt): every published guide in one Markdown file.
 - [What's new](https://nekkoagent.com/whatsnew): the highlights of each release line, with the pull request and author of each.
+- [Intro video](https://nekkoagent.com/video): a short overview of Nekko Agent and a replay of the published code-edit benchmark against Ollama.
 - [Current releases](https://github.com/nekko-labs/nekko-agent/releases): verify that a source feature is included in the user's installed version. Do not treat main-branch implementation as a released installer.
 
 ## Capabilities and boundaries
