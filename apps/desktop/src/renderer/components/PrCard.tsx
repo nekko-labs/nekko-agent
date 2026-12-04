@@ -68,7 +68,7 @@ export const PR_EVENT_LABELS: Record<PrEvent, string> = {
 /** An anchored lifecycle milestone; the first open card also carries live status/actions. */
 export function PrCard({ url, info, event = 'created', sessionId, live }: { url: string; info?: PrInfo; event?: PrEvent; sessionId?: string; live?: boolean }) {
   const preset = useStore((s) => s.settings?.themePreset);
-  // Hidden in Settings > Simple mode, an open PR stays a plain milestone in the chat.
+  // Hidden in Settings > What shows, an open PR stays a plain milestone in the chat.
   const showStatus = useShown('pr-status', { pr: true });
   const parsed = parsePrUrl(url);
   const label = info ? info.owner + '/' + info.repo + '#' + info.number : parsed ? parsed.owner + '/' + parsed.repo + '#' + parsed.number : url;

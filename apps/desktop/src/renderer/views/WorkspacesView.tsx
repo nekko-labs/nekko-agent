@@ -124,13 +124,47 @@ function clampSidebarWidth(px: number): number {
 /** Chats whose sub-agent tree the user folded away, kept across restarts. */
 const HIDDEN_SUBAGENTS_KEY = 'nekko.hiddenSubagents';
 
-function readHiddenSubagents(): Set<string> {
+// The panel's disclosure state outlives the panel: leaving it (Models, Settings,
+// another view) and coming back, or restarting, leaves everything as it was left.
+/** Panel groups folded away. */
+export const COLLAPSED_GROUPS_KEY = 'nekko.agentPanelCollapsed';
+/** Chat group sub-headings folded away, per panel group. */
+export const COLLAPSED_CLUSTERS_KEY = 'nekko.agentPanelCollapsedClusters';
+/** Groups whose archived chats are shown (a project's Show archived, the Archived fold). */
+export const SHOW_ARCHIVED_KEY = 'nekko.agentPanelShowArchived';
+/** Groups past their Show more, and archived lists past theirs. */
+export const EXPANDED_GROUPS_KEY = 'nekko.agentPanelExpanded';
+export const EXPANDED_ARCHIVED_KEY = 'nekko.agentPanelExpandedArchived';
+
+function readStringSet(key: string): Set<string> {
   try {
-    const saved = JSON.parse(localStorage.getItem(HIDDEN_SUBAGENTS_KEY) ?? '[]');
+    const saved = JSON.parse(localStorage.getItem(key) ?? '[]');
     if (Array.isArray(saved)) return new Set(saved.filter((id): id is string => typeof id === 'string'));
   } catch { /* private mode or bad JSON */ }
   return new Set();
 }
+
+function saveStringSet(key: string, set: Set<string>): void {
+  try { localStorage.setItem(key, JSON.stringify([...set])); } catch { /* private mode */ }
+}
+
+/** A set of keys held in state and saved to `localStorage` on every change. */
+function usePersistedSet(key: string) {
+  const [set, setState] = useState<Set<string>>(() => readStringSet(key));
+  const update = useCallback((next: Set<string> | ((previous: Set<string>) => Set<string>)) => setState((previous) => {
+    const value = typeof next === 'function' ? next(previous) : next;
+    if (value !== previous) saveStringSet(key, value);
+    return value;
+  }), [key]);
+  return [set, update] as const;
+}
+
+/** Where each list (Agents, Terminals, Files…) was scrolled to, so coming back to the panel lands there (this run only). */
+const savedListScroll = new Map<string, number>();
+/** For tests: forget the remembered scroll positions. */
+export function resetAgentListScroll() { savedListScroll.clear(); }
+
+const readHiddenSubagents = () => readStringSet(HIDDEN_SUBAGENTS_KEY);
 
 function readSidebarWidth(): number {
   try {
@@ -555,14 +589,14 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
     const timer = window.setInterval(() => setNow(Date.now()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
-  /** Chat group sub-headings folded away, per panel group, while the panel is mounted. */
-  const [collapsedClusters, setCollapsedClusters] = useState<Set<string>>(new Set());
+  // Folds and expansions outlive the panel: going to Models and back leaves each as it was left.
+  const [collapsed, setCollapsed] = usePersistedSet(COLLAPSED_GROUPS_KEY);
+  const [collapsedClusters, setCollapsedClusters] = usePersistedSet(COLLAPSED_CLUSTERS_KEY);
   const [hiddenSubagents, setHiddenSubagents] = useState(readHiddenSubagents);
   const toggleSubagents = (id: string) => setHiddenSubagents((previous) => {
     const next = new Set(previous);
     if (!next.delete(id)) next.add(id);
-    try { localStorage.setItem(HIDDEN_SUBAGENTS_KEY, JSON.stringify([...next])); } catch { /* private mode */ }
+    saveStringSet(HIDDEN_SUBAGENTS_KEY, next);
     return next;
   });
   /** Groups whose archived chats are expanded under their active ones. */
@@ -572,10 +606,10 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   const computersShown = useShown('computers', { computers: computers.length > 0 || homes.length > 0 });
   const computerCatalogs = useStore((s) => s.computerCatalogs);
   const showTips = useStore((s) => s.settings?.showTips !== false);
-  const [showArchived, setShowArchived] = useState<Set<string>>(new Set());
-  /** Expansion is per grouping and list, and lasts while the panel is mounted. */
-  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
-  const [expandedArchived, setExpandedArchived] = useState<Set<string>>(new Set());
+  const [showArchived, setShowArchived] = usePersistedSet(SHOW_ARCHIVED_KEY);
+  /** Expansion is per grouping and list; changing the grouping starts it over. */
+  const [expandedGroups, setExpandedGroups] = usePersistedSet(EXPANDED_GROUPS_KEY);
+  const [expandedArchived, setExpandedArchived] = usePersistedSet(EXPANDED_ARCHIVED_KEY);
   const [sidebarW, setSidebarW] = useState(readSidebarWidth);
   const saveSidebarW = (px: number) => {
     const w = clampSidebarWidth(px);
@@ -1047,6 +1081,13 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   // before this render commits, then fly the movers from there. Not when the
   // grouping itself changed: then every card moves and none of them is news.
   const listRef = useRef<HTMLDivElement>(null);
+  // Come back to the list where it was left, before paint, and before the open
+  // chat's row is brought into view (which only scrolls when it is out of sight).
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (list) list.scrollTop = savedListScroll.get(shows) ?? 0;
+  }, [shows]);
+  const rememberListScroll = (e: React.UIEvent<HTMLDivElement>) => { savedListScroll.set(shows, e.currentTarget.scrollTop); };
   const layoutSig = view.groupBy + '|' + groups.map((g) => g.key + ':' + g.items.map((e) => e.key + (e.s?.chatGroup ? '~' + e.s.chatGroup : '')).join(',')).join('|');
   const lastLayout = useRef(layoutSig);
   const cardsBefore = useRef<Map<string, CardSpot> | null>(null);
@@ -1065,10 +1106,20 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   const selectedGroupKey = selectedGroup?.key;
   const selectedArchived = !!selectedGroup?.archived.some((s) => s.id === selectedId);
   const selectedChatGroup = chatIndex.resolve(sessions.find((s) => s.id === selectedId)?.chatGroup)?.key ?? '';
+  // Where the open chat sat when last seen. Mounting is not a reason to unfold: coming
+  // back to the panel with the same chat open keeps the folds the user left.
+  const revealedAt = useRef({ id: selectedId, group: selectedGroupKey, chatGroup: selectedChatGroup, archived: selectedArchived });
   useEffect(() => {
     setSelected([]);
     setSelectedArchivedIds([]);
+    const previous = revealedAt.current;
+    revealedAt.current = { id: selectedId, group: selectedGroupKey, chatGroup: selectedChatGroup, archived: selectedArchived };
     if (!selectedGroupKey) return;
+    // Unfold for a chat newly opened, or for the open chat moving to another group or
+    // chat group; not when its group first becomes known (the chat list loading).
+    const moved = previous.group !== undefined
+      && (previous.group !== selectedGroupKey || previous.chatGroup !== selectedChatGroup || previous.archived !== selectedArchived);
+    if (previous.id === selectedId && !moved) return;
     // The open chat's own chat group heading opens with it.
     if (selectedChatGroup) setCollapsedClusters((previous) => {
       const keys = (['a', 'x'] as const).map((kind) => `${selectedGroupKey}\u0000${kind}\u0000${selectedChatGroup}`).filter((k) => previous.has(k));
@@ -1351,6 +1402,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
         <SlideToggle label="Show windows" options={SHOWS_OPTIONS} value={shows} onChange={setShows} iconOnly className="agent-panel-shows" />
       </div>
       <div ref={listRef} className="agent-panel-list min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain px-2 pb-3" data-agent-panel-list
+        onScroll={rememberListScroll}
         // A chat dragged across the list never shows the no-drop cursor in the
         // gaps between groups and cards: the whole list accepts it, and a drop
         // that no group takes just ends the drag. Inner targets (groups,
@@ -1571,7 +1623,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
                           onRenameStart={s ? () => setRenamingId(s.id) : undefined}
                           onRename={s ? (title) => void renameChat(s.id, title) : undefined}
                         />
-                        {s && !hiddenSubagents.has(s.id) && <SubagentList children={kids} statuses={statuses} selectedId={selectedId}
+                        {s && !hiddenSubagents.has(s.id) && <SubagentList parentId={s.id} children={kids} statuses={statuses} selectedId={selectedId}
                           expandByDefault={settings?.expandSubagents === true} activeRowRef={activeRowRef} onOpen={onOpenChat} />}
                       </div>
                       {entry.key === lastSlot && dropSpaceRow(!!space && space.before === null)}

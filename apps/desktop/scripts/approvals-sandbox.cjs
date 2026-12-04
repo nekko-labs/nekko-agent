@@ -84,7 +84,7 @@ app.whenReady().then(async () => {
     await scene('expert'); await click('.composer-details-toggle'); await shot('collapsed');
     // Mode lives on the box's bottom row (#2348), outside the details, so it stays when they collapse.
     if (!baseline) await check('Collapsed details keep Mode on the bottom row and bring back no approvals chip', `!document.querySelector('[data-composer-details].is-open') && !document.querySelector('[data-asks-first]') && !!document.querySelector('[data-composer-mode-row] [data-chat-mode-button]')`);
-    await run(`location.hash='#settings'; location.reload()`); await sleep(300); await wait('[data-simple-mode-settings]');
+    await run(`location.hash='#settings'; location.reload()`); await sleep(300); await wait('[data-what-shows]');
     await run(`document.querySelector('[data-simple-area="Chat · message box"]').scrollIntoView({block:'start'})`); await shot('preview');
     if (win.isVisible() || win.isFocused()) throw Error('Fixture was visible or focused');
   } catch (e) { report.errors.push(String(e.stack || e)); report.page = await run('({url:location.href,text:document.body.innerText.slice(0,2000),html:document.body.innerHTML.slice(-1000)})'); }

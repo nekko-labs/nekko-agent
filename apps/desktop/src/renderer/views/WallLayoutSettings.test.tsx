@@ -16,12 +16,11 @@ describe('wall layout settings', () => {
     expect(html).not.toMatch(/id="expand-subagents"[^>]*checked/);
     expect(renderToStaticMarkup(<WallLayoutSettings settings={{ ...settings, expandSubagents: true }} update={() => {}} />)).toMatch(/id="expand-subagents"[^>]*checked=""/);
   });
-  it('offers Focused and Dynamic, and a Fixed grid toggle with bounded rows and columns', () => {
+  it('leaves Single agent and Multi-agent to the View menu, and offers a Fixed grid toggle with bounded rows and columns', () => {
     const html = renderToStaticMarkup(<WallLayoutSettings settings={settings} update={() => {}} />);
-    expect(html).toContain('<option value="grid" selected="">Dynamic</option>');
-    expect(html).not.toContain('value="fixed"');
-    for (const label of ['Focused', 'Dynamic', 'Fixed grid', 'Grid rows', 'Grid columns', 'Ctrl/Cmd+Shift+1 or 2']) expect(html).toContain(label);
-    expect(html).toMatch(/id="wall-fixed-grid" type="checkbox" checked=""/);
+    for (const gone of ['Wall layout', 'Focused', 'Dynamic', 'wall-layout-setting']) expect(html).not.toContain(gone);
+    for (const label of ['Fixed grid', 'Grid rows', 'Grid columns', 'Multi-agent lays windows out']) expect(html).toContain(label);
+    expect(html).toMatch(/id="wall-fixed-grid"[^>]*type="checkbox"[^>]*checked=""/);
     expect(html).toContain('<option value="3" selected="">3</option>');
     expect(html).toContain('<option value="4" selected="">4</option>');
     expect(html).not.toContain('<option value="7"');

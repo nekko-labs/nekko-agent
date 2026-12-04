@@ -2,7 +2,8 @@
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { LiveTurn } from '../src/renderer/components/agent-console/LiveTurn';
-import { useExpertMode } from '../src/renderer/simpleMode';
+import { everyPieceOn } from '@nekko-agent/shared';
+import { replaceChoices } from '../src/renderer/simpleMode';
 import { applyEvent, getLiveRun } from '../src/renderer/liveRuns';
 import { RowKeyContext, RowMemoryContext } from '../src/renderer/components/agent-console/rowState';
 import '../src/renderer/styles.css';
@@ -18,7 +19,7 @@ applyEvent({ type: 'tool_call', sessionId, call: { id: 'older', name: 'read_file
 applyEvent({ type: 'tool_call', sessionId, call: { id: 'newer', name: 'read_file', input: { path: 'src/quick-read.ts' } } }, T + 200);
 applyEvent({ type: 'tool_result', sessionId, result: { toolCallId: 'newer', output: 'Read complete' } }, T + 700);
 function Fixture() {
-  const [, mode] = useExpertMode();
+  const mode = (detailed: boolean) => replaceChoices(detailed ? everyPieceOn() : {});
   const [held, setHeld] = useState<ReturnType<typeof getLiveRun>>(undefined);
   (window as any).timingFixture = {
     mode,

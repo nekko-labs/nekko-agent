@@ -1128,6 +1128,7 @@ private fun rememberAttach(vm: ChatViewModel): AttachUi {
         clearError = { vm.photos.clearError(); vm.clips.clearError() },
         clips = clips,
         onRemoveClip = vm::removeClip,
+        onPasteImages = { uris -> vm.addPhotos(context.contentResolver, uris) },
     )
 }
 

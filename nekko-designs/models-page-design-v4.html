@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Models v4 · three directions: open in place, a page per model, an engine grid</title>
+<style>
+:root{font:14px/1.4 Geist,system-ui,sans-serif;color:#2e2330;background:#f3edf3;--paper:#fcf8fb;--surface:#f4eaf2;--surface-2:#ede0eb;--line:#e5d7e3;--ink:#2e2330;--soft:#6e5d6f;--faint:#8a7a8b;--accent:#773460;--accent-soft:#f2e5ef;--wash:#f4eaf2;--info:#1f6680;--success:#2f7d57;--warning:#a8661c;--danger:#a23a3a;--seg1:#b98aae;--seg2:#7fa9c4;--seg3:#d7c6d4}
+.dusk{--paper:#0b0c14;--surface:#1d1f2c;--surface-2:#252735;--line:#252735;--ink:#eaeaf4;--soft:#a3a4b6;--faint:#87899b;--accent:#c084b5;--accent-soft:#2a1f2d;--wash:#1d1f2c;--info:#6bb8d4;--success:#5fbf8a;--warning:#e0a458;--danger:#e07a7a;--seg1:#9a6b90;--seg2:#4f87a6;--seg3:#33354a;color:var(--ink)}
+*{box-sizing:border-box}body{margin:24px}h1{font-size:22px;margin:0 0 4px}.lede{color:var(--soft);margin:0 0 8px;max-width:960px;font-size:13px}
+.dir{margin:40px 0 12px;font-size:18px}.dir small{display:block;font-size:13px;font-weight:400;color:var(--soft);margin-top:4px;max-width:960px}
+.canvas{display:flex;flex-wrap:wrap;gap:32px;align-items:flex-start}
+figure{margin:0;width:720px}figure.narrow{width:360px}figure.mid{width:460px}
+figcaption{font-size:12px;font-weight:600;color:var(--soft);margin:0 0 8px}figcaption small{display:block;font-weight:400;color:var(--faint);margin-top:2px}
+.frame{background:var(--paper);border-radius:14px;padding:20px;color:var(--ink)}
+h2{font-size:16px;font-weight:600;margin:0}h3{font-size:20px;font-weight:600;margin:0}
+.s{font-size:12px}.f{color:var(--faint)}.so{color:var(--soft)}.mono{font-family:"Geist Mono",ui-monospace,monospace}.num{font-variant-numeric:tabular-nums}
+.i{color:var(--info)}.ok{color:var(--success)}.warn{color:var(--warning)}.dz{color:var(--danger)}.acc{color:var(--accent)}
+.top{display:flex;align-items:center;gap:16px}.top .grow{flex:1}
+.field{height:32px;border-radius:8px;background:var(--wash);color:var(--faint);font-size:12px;display:flex;align-items:center;padding:0 10px;width:200px}
+.tabs{display:flex;gap:4px;margin-top:8px}.tab{font-size:12px;color:var(--soft);padding:4px 10px;border-radius:7px}.tab.on{background:var(--wash);color:var(--ink)}
+.engine{display:flex;align-items:center;gap:8px;margin-top:20px;font-size:12px;color:var(--soft)}
+.select{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:8px;background:var(--wash);color:var(--ink);font-weight:500;font-size:12px}.select::after{content:"▾";color:var(--faint);font-size:10px}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--success);margin-right:6px;vertical-align:1px}
+.cap{flex:1;max-width:220px;height:6px;border-radius:3px;background:var(--surface-2);display:flex;overflow:hidden}.cap i{display:block;height:100%}
+.list{margin-top:20px}
+.row{display:flex;align-items:center;gap:8px;min-height:40px;padding:8px;margin:0 -8px;border-radius:8px}
+.row.hover{background:var(--wash)}.row.open{background:var(--accent-soft)}
+.row .main{flex:1;min-width:0}.row .name{font-weight:500}.row .detail{font-size:12px;color:var(--faint);margin-top:4px}
+.row .right{font-size:12px;color:var(--faint);text-align:right}
+.chev{color:var(--faint);font-size:11px;width:14px;display:inline-block}
+.tag{font-size:12px;color:var(--info);margin-left:8px;font-weight:400}.def{font-size:11px;color:var(--accent);margin-left:8px;font-weight:400}
+.open-body{padding:12px 0 20px 22px}
+.glabel{font-size:12px;font-weight:500;color:var(--soft);margin:20px 0 8px}.glabel:first-child{margin-top:0}.glabel .f{font-weight:400}
+.help{font-size:12px;color:var(--faint);margin:-4px 0 8px}.help a{color:var(--faint)}
+.way{display:grid;grid-template-columns:18px minmax(0,1fr) 150px 96px;align-items:center;column-gap:12px;min-height:40px;padding:6px 8px;margin:0 -8px;border-radius:8px;font-size:12px}
+.way.on{background:var(--accent-soft)}.way.on .wn{color:var(--accent)}.way.off .wn{color:var(--faint)}
+.radio{width:14px;height:14px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--faint)}.way.on .radio{box-shadow:inset 0 0 0 4px var(--accent)}
+.wn{font-weight:500;font-size:13px;color:var(--ink)}.wn .d{font-weight:400;color:var(--soft)}
+.sp{display:flex;flex-direction:column;gap:4px}.sp .n{color:var(--soft)}.bar{height:4px;border-radius:2px;background:var(--surface-2);overflow:hidden}.bar i{display:block;height:100%;background:var(--faint)}.way.on .bar i{background:var(--accent)}
+.st{text-align:right;color:var(--faint)}
+.btn{font:500 12px inherit;font-family:inherit;height:28px;padding:0 12px;border:0;border-radius:8px;background:var(--wash);color:var(--ink);display:inline-flex;align-items:center}
+.btn.p{background:var(--accent);color:#fff}.dusk .btn.p{background:#190019;color:#eaeaf4;box-shadow:inset 0 0 0 1px #854f6c}.btn.q{background:none;color:var(--soft)}.btn.d{background:none;color:var(--danger)}
+.actions{display:flex;gap:8px;align-items:center;margin-top:20px}
+.meter{display:flex;gap:2px;height:8px;margin:8px 0 4px}.meter i{border-radius:3px}
+.slider{display:flex;align-items:center;gap:0;height:16px;margin-top:8px}.slider .t{height:4px;border-radius:2px}.slider .k{width:14px;height:14px;border-radius:50%;background:var(--accent);margin:0 -7px;position:relative}
+.legend{display:flex;gap:12px;font-size:12px;color:var(--faint)}.legend b{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px;vertical-align:0}
+.notice{display:flex;align-items:center;gap:12px;font-size:12px;color:var(--info);margin-top:12px}.notice span{flex:1}
+.rule{height:1px;background:var(--line);margin:20px 0}
+.crumb{font-size:12px;color:var(--faint);margin-bottom:12px}.crumb b{color:var(--soft);font-weight:500}
+.hero{display:flex;align-items:flex-start;gap:16px}.hero .grow{flex:1}
+.quants{display:flex;flex-wrap:wrap;gap:4px}.qt{font-size:12px;padding:6px 10px;border-radius:8px;color:var(--soft);line-height:1.3}.qt b{display:block;font-weight:500;color:var(--ink)}.qt.on{background:var(--wash)}.qt.on b{color:var(--accent)}.qt.no b{color:var(--faint)}
+.eng{font-size:12px;font-weight:500;color:var(--soft);margin:12px 0 4px;display:flex;align-items:center;gap:6px}
+.part{display:flex;align-items:center;gap:12px;min-height:32px;font-size:12px}.part span:first-child{flex:1;color:var(--ink)}
+table{border-collapse:collapse;width:100%;font-size:12px}th{text-align:left;font-weight:500;color:var(--soft);padding:0 8px 8px}td{padding:10px 8px;vertical-align:top}
+tr.hover td{background:var(--wash)}tr.hover td:first-child{border-radius:8px 0 0 8px}tr.hover td:last-child{border-radius:0 8px 8px 0}
+th.use{color:var(--ink)}td.use{background:color-mix(in srgb,var(--wash) 55%,transparent)}
+.cell b{display:block;font-weight:500;font-size:13px;color:var(--ink)}.cell span{color:var(--faint)}.cell.pick b{color:var(--accent)}.cell.pick b::before{content:"✓ ";}.cell.na b{color:var(--faint);font-weight:400;font-size:12px}
+.pop{background:var(--surface);border-radius:12px;padding:12px;width:300px;box-shadow:0 12px 32px rgba(46,35,48,.16)}
+.pop .way{grid-template-columns:18px minmax(0,1fr) 70px;margin:0;padding:6px 8px}
+.mini{font-size:12px;color:var(--faint);margin-top:8px}
+.narrow .way{grid-template-columns:18px minmax(0,1fr) 72px}.narrow .way .st{grid-column:2 / 4;text-align:left;margin-top:2px}
+.narrow .open-body{padding-left:8px}
+.wide .way{grid-template-columns:18px minmax(0,1fr) 230px 80px}
+.mid .way{grid-template-columns:18px minmax(0,1fr) 110px 64px}
+.chev{font-size:13px}
+.mid .pop .way{grid-template-columns:18px minmax(0,1fr) 70px}
+</style>
+
+<h1>Models v4 · three directions</h1>
+<p class="lede">Today a model is two clicks in two columns: pick a family on the left, then work in "Model Details" on the right. These three directions drop the side pane and put what now decides speed up front: the <b>engine in use</b>, the <b>bundle</b> (weights plus drafter, plus a projector for vision), and the <b>ways to run</b> each model, with our measured numbers. One concept carries through all three: a model's <b>way to run</b> is one pick of size (quant) + drafter + engine, and the library row shows the one that will load. Qwen3.8-27B numbers are the nekko-bench website workload on an RTX 5090 (run-options-design.html); Gemma and Qwen3.5-9B numbers are placeholders.</p>
+
+<!-- ============================== A ============================== -->
+<h2 class="dir">A · One list, a model opens in place <small>Recommended. The page stays one column. The engine is a line above the list you can change in one click. A row opens downward (no second pane), and what opens is the choice of way to run, ranked by speed on this machine, with the one that loads selected. Smallest change to build: ModelsHome loses its right column and ModelLibrary + RunOptionsSection merge into the open row.</small></h2>
+<div class="canvas">
+
+<figure><figcaption>A1 / Light · Qwen3.8-27B open, flyx in use<small>The row line already says what loads (Q4_K_M + DSpine, 397 tok/s). Opening it shows the other ways on this engine; picking one changes what Load loads, and a way not on disk swaps Load for Download with its size.</small></figcaption>
+<div class="frame">
+ <div class="top"><h2 class="grow">Models</h2><div class="field">Filter my models</div></div>
+ <div class="tabs"><span class="tab on">On this machine · 4</span><span class="tab">Find new models</span><span class="tab">Downloads</span><span class="tab">Folders</span></div>
+ <div class="engine">Runs on <span class="select">flyx 0.2.3</span><span class="i">Fastest here</span><span style="flex:1"></span><span class="cap"><i style="width:61%;background:var(--accent)"></i></span><span class="num">19.4 of 32 GB · RTX 5090</span></div>
+ <div class="list">
+  <div class="row open"><span class="chev">▾</span><div class="main"><div class="name">Qwen3.8-27B<span class="def">Default</span></div><div class="detail">Q4_K_M + DSpine drafter · 397 tok/s · 19.4 GB</div></div><div class="right"><span class="dot"></span>In memory</div></div>
+  <div class="open-body">
+   <div class="glabel">Ways to run on flyx <span class="f">· measured on this RTX 5090</span></div>
+   <p class="help">A drafter makes replies arrive faster; the answers stay the same. <a href="#">About drafters</a></p>
+   <div class="way on"><span class="radio"></span><div class="wn">Q4_K_M <span class="d">+ DSpine</span><span class="tag">Recommended · Fastest</span></div><div class="sp"><span class="n num">397 tok/s · 35 s a site</span><span class="bar"><i style="width:100%"></i></span></div><div class="st num">19.4 GB</div></div>
+   <div class="way"><span class="radio"></span><div class="wn">Q4_K_M <span class="d">+ MTP, built in</span></div><div class="sp"><span class="n num">319 tok/s · 44 s a site</span><span class="bar"><i style="width:80%"></i></span></div><div class="st num">15.7 GB</div></div>
+   <div class="way"><span class="radio"></span><div class="wn">Q4_K_M <span class="d">+ DFlash2</span></div><div class="sp"><span class="n num">308 tok/s · 45 s a site</span><span class="bar"><i style="width:78%"></i></span></div><div class="st">Get 1.0 GB</div></div>
+   <p class="mini">On llama.cpp this model peaks at 251 tok/s (DFlash2). <a href="#" style="color:var(--faint)">Compare engines</a></p>
+   <div class="glabel" style="margin-top:20px">Memory at 32k context <span class="f">· 23.6 of 32 GB</span></div>
+   <div class="meter"><i style="flex:15.7;background:var(--seg1)"></i><i style="flex:3.7;background:var(--seg2)"></i><i style="flex:4.2;background:var(--seg3)"></i><i style="flex:8.4;background:var(--surface-2)"></i></div>
+   <div class="legend"><span><b style="background:var(--seg1)"></b>Weights 15.7 GB</span><span><b style="background:var(--seg2)"></b>Drafter 3.7 GB</span><span><b style="background:var(--seg3)"></b>Context 4.2 GB</span></div>
+   <div class="actions"><button class="btn p">Reload with this</button><button class="btn">Context 32k</button><button class="btn q">Files</button><span style="flex:1"></span><button class="btn d">Delete</button></div>
+  </div>
+  <div class="row hover"><span class="chev">▸</span><div class="main"><div class="name">Gemma 4 E4B</div><div class="detail">Q4_K_M + Gemma assistant drafter · 340 tok/s · 5.6 GB · Vision</div></div><div class="right ok">✓ Fits</div></div>
+  <div class="row"><span class="chev">▸</span><div class="main"><div class="name">Qwen3.5-9B</div><div class="detail">Q4_K_M, no drafter for it yet · 160 tok/s · 6.1 GB · 2 sizes on disk</div></div><div class="right ok">✓ Fits</div></div>
+  <div class="row"><span class="chev">▸</span><div class="main"><div class="name">BGE Small</div><div class="detail">Embeddings · from LM Studio · 67 MB</div></div><div class="right f">llama.cpp</div></div>
+ </div>
+</div></figure>
+
+<figure><figcaption>A2 / Dusk · same model with llama.cpp in use<small>The ways re-rank for the engine in use. When another installed engine is clearly faster for this model, one Petrol line says so and offers the switch; nothing else is greyed out.</small></figcaption>
+<div class="frame dusk">
+ <div class="top"><h2 class="grow">Models</h2><div class="field">Filter my models</div></div>
+ <div class="tabs"><span class="tab on">On this machine · 4</span><span class="tab">Find new models</span><span class="tab">Downloads</span><span class="tab">Folders</span></div>
+ <div class="engine">Runs on <span class="select">llama.cpp b12532</span><span class="i">Most stable</span><span style="flex:1"></span><span class="cap"><i style="width:0%"></i></span><span class="num">0 of 32 GB · RTX 5090</span></div>
+ <div class="list">
+  <div class="row open"><span class="chev">▾</span><div class="main"><div class="name">Qwen3.8-27B<span class="def">Default</span></div><div class="detail">Q4_K_M + DFlash2 drafter · 251 tok/s · 16.7 GB</div></div><div class="right ok">✓ Fits</div></div>
+  <div class="open-body">
+   <div class="glabel">Ways to run on llama.cpp <span class="f">· measured on this RTX 5090</span></div>
+   <div class="way on"><span class="radio"></span><div class="wn">Q4_K_M <span class="d">+ DFlash2</span><span class="tag">Recommended</span></div><div class="sp"><span class="n num">251 tok/s · 49 s a site</span><span class="bar"><i style="width:63%"></i></span></div><div class="st num">16.7 GB</div></div>
+   <div class="way"><span class="radio"></span><div class="wn">Q4_K_M <span class="d">+ MTP, built in</span><span class="tag">Most reliable</span></div><div class="sp"><span class="n num">182 tok/s · 73 s a site</span><span class="bar"><i style="width:46%"></i></span></div><div class="st num">15.7 GB</div></div>
+   <div class="way"><span class="radio"></span><div class="wn">Q4_K_M <span class="d">no drafter</span></div><div class="sp"><span class="n num">73 tok/s · 191 s a site</span><span class="bar"><i style="width:18%"></i></span></div><div class="st num">15.7 GB</div></div>
+   <div class="notice"><span>On flyx this model runs at 397 tok/s with DSpine, 1.6 times faster.</span><button class="btn">Use flyx</button></div>
+   <div class="actions"><button class="btn p">Load</button><button class="btn">Context 32k</button><button class="btn q">Files</button><span style="flex:1"></span><button class="btn d">Delete</button></div>
+  </div>
+  <div class="row"><span class="chev">▸</span><div class="main"><div class="name">Gemma 4 E4B</div><div class="detail">Q4_K_M + Gemma assistant drafter · 290 tok/s · 5.6 GB · Vision</div></div><div class="right ok">✓ Fits</div></div>
+ </div>
+</div></figure>
+
+<figure class="narrow"><figcaption>A3 / 360px<small>Same rows. Each way wraps its numbers under its name; nothing moves sideways.</small></figcaption>
+<div class="frame">
+ <h2>Models</h2>
+ <div class="engine" style="margin-top:12px">Runs on <span class="select">flyx 0.2.3</span><span class="i">Fastest</span></div>
+ <div class="list">
+  <div class="row open"><span class="chev">▾</span><div class="main"><div class="name">Qwen3.8-27B</div><div class="detail">Q4_K_M + DSpine · 397 tok/s · 19.4 GB</div></div></div>
+  <div class="open-body">
+   <div class="glabel">Ways to run on flyx</div>
+   <div class="way on"><span class="radio"></span><div class="wn">Q4_K_M <span class="d">+ DSpine</span></div><div class="st num">19.4 GB</div><div class="st i">Recommended · 397 tok/s</div></div>
+   <div class="way"><span class="radio"></span><div class="wn">Q4_K_M <span class="d">+ MTP</span></div><div class="st num">15.7 GB</div><div class="st num">319 tok/s · 44 s a site</div></div>
+   <div class="way"><span class="radio"></span><div class="wn">Q4_K_M <span class="d">+ DFlash2</span></div><div class="st">Get 1.0 GB</div><div class="st num">308 tok/s · 45 s a site</div></div>
+   <div class="actions"><button class="btn p">Reload with this</button><button class="btn q">Files</button></div>
+  </div>
+  <div class="row"><span class="chev">▸</span><div class="main"><div class="name">Gemma 4 E4B</div><div class="detail">Q4_K_M + assistant · 340 tok/s</div></div></div>
+ </div>
+</div></figure>
+
+<figure class="mid"><figcaption>A4 / Files, behind the Files button<small>The bundle, once: every file this model loads with, where it came from, and which way uses it. A drafter is never its own row in the list any more.</small></figcaption>
+<div class="frame">
+ <div class="glabel">Files for Qwen3.8-27B <span class="f">· 21.3 GB on disk</span></div>
+ <div class="part"><span>Weights · Q4_K_M</span><span class="f mono">15.7 GB</span><span class="f">all ways</span></div>
+ <div class="part"><span>DSpine drafter</span><span class="f mono">3.7 GB</span><span class="f">flyx</span></div>
+ <div class="part"><span>Vision projector</span><span class="f mono">0.9 GB</span><span class="f">all ways</span></div>
+ <div class="part"><span>Weights · Q8_0 <span class="f">from LM Studio</span></span><span class="f mono">28.6 GB</span><span class="f">not used</span></div>
+ <p class="mini">Deleting a file a way needs takes that way off the list. Undo in the toast.</p>
+</div></figure>
+</div>
+
+<!-- ============================== B ============================== -->
+<h2 class="dir">B · Each model gets its own page <small>The library is a plain list that navigates; a model opens full width with a back link, like Agents. Room for a real speed chart across every engine at once, the size picker and the bundle. Find new models opens the same page, so a model looks the same before and after download. Bigger build: a route per model.</small></h2>
+<div class="canvas">
+
+<figure class="mid"><figcaption>B1 / Library<small>One click per model, always to the same place. Each row says what loads and how fast on the engine in use.</small></figcaption>
+<div class="frame">
+ <div class="top"><h2 class="grow">Models</h2><div class="field" style="width:150px">Filter my models</div></div>
+ <div class="engine">Runs on <span class="select">flyx 0.2.3</span><span class="i">Fastest here</span></div>
+ <div class="list">
+  <div class="row hover"><div class="main"><div class="name">Qwen3.8-27B<span class="def">Default</span></div><div class="detail">+ DSpine · 397 tok/s · 19.4 GB</div></div><div class="right"><span class="dot"></span>In memory</div><span class="chev">›</span></div>
+  <div class="row"><div class="main"><div class="name">Gemma 4 E4B</div><div class="detail">+ assistant drafter · 340 tok/s · 5.6 GB</div></div><div class="right ok">✓ Fits</div><span class="chev">›</span></div>
+  <div class="row"><div class="main"><div class="name">Qwen3.5-9B</div><div class="detail">no drafter yet · 160 tok/s · 6.1 GB</div></div><div class="right ok">✓ Fits</div><span class="chev">›</span></div>
+  <div class="row"><div class="main"><div class="name">BGE Small</div><div class="detail">Embeddings · from LM Studio · 67 MB</div></div><div class="right f">llama.cpp</div><span class="chev">›</span></div>
+ </div>
+</div></figure>
+
+<figure class="wide"><figcaption>B2 / A model's page<small>Every way to run, grouped by engine, on one speed scale, so "the engine matters" is visible without a word. Selecting a way under an engine that is not in use offers to switch with it. Size is a picker above, and the ways re-measure for it.</small></figcaption>
+<div class="frame">
+ <div class="crumb">‹ <b>Models</b></div>
+ <div class="hero"><div class="grow"><h3>Qwen3.8-27B</h3><p class="s f" style="margin:4px 0 0">27B · Vision · lmstudio-community/Qwen3.8-27B-GGUF</p><p class="s so" style="margin:8px 0 0"><span class="dot"></span>In memory on flyx · Q4_K_M + DSpine · 397 tok/s</p></div><button class="btn">Unload</button></div>
+ <div class="glabel" style="margin-top:20px">Size</div>
+ <div class="quants"><span class="qt on"><b>Q4_K_M ✓</b>15.7 GB · best balance</span><span class="qt"><b>Q6_K</b>22.1 GB · fits</span><span class="qt"><b>Q8_0 ✓</b>28.6 GB · tight at 32k</span><span class="qt no"><b>BF16</b>54 GB · too big here</span></div>
+ <div class="glabel" style="margin-top:20px">Ways to run Q4_K_M <span class="f">· measured on this RTX 5090 · <a href="#" style="color:var(--faint)">About drafters</a></span></div>
+ <div class="eng"><span class="dot"></span>flyx · in use</div>
+ <div class="way on"><span class="radio"></span><div class="wn">+ DSpine<span class="tag">Recommended · Fastest</span></div><div class="sp"><span class="n num">397 tok/s · 35 s a site · 545 W</span><span class="bar"><i style="width:100%"></i></span></div><div class="st num">19.4 GB ✓</div></div>
+ <div class="way"><span class="radio"></span><div class="wn">+ MTP, built in</div><div class="sp"><span class="n num">319 tok/s · 44 s a site · 500 W</span><span class="bar"><i style="width:80%"></i></span></div><div class="st num">15.7 GB ✓</div></div>
+ <div class="way"><span class="radio"></span><div class="wn">+ DFlash2</div><div class="sp"><span class="n num">308 tok/s · 45 s a site · 556 W</span><span class="bar"><i style="width:78%"></i></span></div><div class="st">Get 1.0 GB</div></div>
+ <div class="eng">llama.cpp</div>
+ <div class="way"><span class="radio"></span><div class="wn">+ DFlash2</div><div class="sp"><span class="n num">251 tok/s · 49 s a site · 409 W</span><span class="bar"><i style="width:63%"></i></span></div><div class="st">Get 1.0 GB</div></div>
+ <div class="way"><span class="radio"></span><div class="wn">+ MTP, built in<span class="tag">Most reliable</span></div><div class="sp"><span class="n num">182 tok/s · 73 s a site · 425 W</span><span class="bar"><i style="width:46%"></i></span></div><div class="st num">15.7 GB ✓</div></div>
+ <div class="way"><span class="radio"></span><div class="wn">no drafter</div><div class="sp"><span class="n num">73 tok/s · 191 s a site · 497 W</span><span class="bar"><i style="width:18%"></i></span></div><div class="st num">15.7 GB ✓</div></div>
+ <details class="s f" style="margin-top:8px"><summary>Risks of each</summary></details>
+ <div class="rule"></div>
+ <div class="glabel">Memory at 32k context <span class="f">· 23.6 of 32 GB</span></div>
+ <div class="meter"><i style="flex:15.7;background:var(--seg1)"></i><i style="flex:3.7;background:var(--seg2)"></i><i style="flex:4.2;background:var(--seg3)"></i><i style="flex:8.4;background:var(--surface-2)"></i></div>
+ <div class="legend"><span><b style="background:var(--seg1)"></b>Weights 15.7 GB</span><span><b style="background:var(--seg2)"></b>Drafter 3.7 GB</span><span><b style="background:var(--seg3)"></b>Context 4.2 GB</span></div>
+ <div class="glabel" style="margin-top:20px">In this bundle</div>
+ <div class="part"><span>Weights Q4_K_M · Q8_0</span><span class="f mono">44.3 GB</span></div>
+ <div class="part"><span>DSpine drafter</span><span class="f mono">3.7 GB</span></div>
+ <div class="part"><span>Vision projector</span><span class="f mono">0.9 GB</span></div>
+ <div class="actions"><button class="btn">Set as default</button><button class="btn q">Use with OpenClaw</button><span style="flex:1"></span><button class="btn d">Delete model</button></div>
+</div></figure>
+
+<figure class="mid"><figcaption>B3 / The same page from Find new models<small>Nothing on disk yet: the Recommended way carries the page's one filled button, with the engine install folded into it.</small></figcaption>
+<div class="frame">
+ <div class="crumb">‹ <b>Find new models</b></div>
+ <h3>Qwen3.8-27B</h3><p class="s f" style="margin:4px 0 0">27B · Vision · not downloaded</p>
+ <div class="glabel" style="margin-top:20px">Ways to run Q4_K_M</div>
+ <div class="eng">flyx · not installed</div>
+ <div class="way on"><span class="radio"></span><div class="wn">+ DSpine<span class="tag">Recommended</span></div><div class="sp"><span class="n num">397 tok/s</span><span class="bar"><i style="width:100%"></i></span></div><div class="st num">19.4 GB</div></div>
+ <div class="way"><span class="radio"></span><div class="wn">+ MTP</div><div class="sp"><span class="n num">319 tok/s</span><span class="bar"><i style="width:80%"></i></span></div><div class="st num">15.7 GB</div></div>
+ <div class="eng"><span class="dot"></span>llama.cpp · in use</div>
+ <div class="way"><span class="radio"></span><div class="wn">+ MTP<span class="tag">Most reliable</span></div><div class="sp"><span class="n num">182 tok/s</span><span class="bar"><i style="width:46%"></i></span></div><div class="st num">15.7 GB</div></div>
+ <div class="actions"><button class="btn p">Download 19.4 GB and install flyx</button></div>
+ <p class="mini">flyx is 57 MB and becomes the engine in use. Cancel any time from Downloads.</p>
+</div></figure>
+</div>
+
+<!-- ============================== C ============================== -->
+<h2 class="dir">C · An engine grid <small>For the power user. Rows are models, columns are the engines this machine can run, and each cell is that model's best way on that engine. The engine in use is the shaded column; the check is what loads. A cell opens a small popover for the other drafters and sizes. Densest and the most honest about engines, but the most new for a newcomer, and it gets wide with a third engine.</small></h2>
+<div class="canvas">
+
+<figure><figcaption>C1 / Grid, flyx in use<small>Load appears on the hovered row. A cell for a way not on disk shows what it would download.</small></figcaption>
+<div class="frame">
+ <div class="top"><h2 class="grow">Models</h2><div class="field" style="width:160px">Filter my models</div></div>
+ <p class="s f" style="margin:8px 0 20px">Best measured way per engine on this RTX 5090. ✓ is what loads.</p>
+ <table>
+  <tr><th>Model</th><th class="use"><span class="dot"></span>flyx · in use</th><th>llama.cpp</th><th>AirLLM</th><th></th></tr>
+  <tr class="hover"><td><b style="font-weight:500">Qwen3.8-27B</b><br><span class="f">Vision · 27B</span></td><td class="use cell pick"><b>397 tok/s</b><span>+ DSpine · 19.4 GB</span></td><td class="cell"><b>251 tok/s</b><span>+ DFlash2 · get 1.0 GB</span></td><td class="cell na"><b>Not for GGUF</b></td><td style="text-align:right"><button class="btn p">Reload</button></td></tr>
+  <tr><td><b style="font-weight:500">Gemma 4 E4B</b><br><span class="f">Vision · 4B</span></td><td class="use cell pick"><b>340 tok/s</b><span>+ assistant · 5.6 GB</span></td><td class="cell"><b>290 tok/s</b><span>+ assistant · 5.6 GB</span></td><td class="cell na"><b>Not for GGUF</b></td><td></td></tr>
+  <tr><td><b style="font-weight:500">Qwen3.5-9B</b><br><span class="f">Chat · 9B</span></td><td class="use cell pick"><b>160 tok/s</b><span>no drafter · 6.1 GB</span></td><td class="cell"><b>140 tok/s</b><span>no drafter · 6.1 GB</span></td><td class="cell na"><b>Not for GGUF</b></td><td></td></tr>
+  <tr><td><b style="font-weight:500">Llama 4 Scout</b><br><span class="f">Chat · 109B · safetensors</span></td><td class="use cell na"><b>Too big for 32 GB</b></td><td class="cell na"><b>Too big for 32 GB</b></td><td class="cell pick"><b>3 tok/s</b><span>layer by layer · background only</span></td><td></td></tr>
+  <tr><td><b style="font-weight:500">BGE Small</b><br><span class="f">Embeddings</span></td><td class="use cell na"><b>Not for embeddings</b></td><td class="cell pick"><b>Ready</b><span>67 MB · from LM Studio</span></td><td class="cell na"><b>-</b></td><td></td></tr>
+ </table>
+</div></figure>
+
+<figure class="mid"><figcaption>C2 / A cell's popover<small>Qwen3.8-27B under flyx: the other drafters and sizes on that engine. Picking one moves the check; the grid stays put.</small></figcaption>
+<div class="frame" style="background:transparent;padding:0">
+ <div class="pop">
+  <div class="glabel" style="margin:0 0 4px">Qwen3.8-27B on flyx</div>
+  <div class="way on"><span class="radio"></span><div class="wn">Q4_K_M <span class="d">+ DSpine</span></div><div class="st num">397 tok/s</div></div>
+  <div class="way"><span class="radio"></span><div class="wn">Q4_K_M <span class="d">+ MTP</span></div><div class="st num">319 tok/s</div></div>
+  <div class="way"><span class="radio"></span><div class="wn">Q4_K_M <span class="d">+ DFlash2</span></div><div class="st">Get 1.0 GB</div></div>
+  <div class="way"><span class="radio"></span><div class="wn">Q8_0 <span class="d">+ MTP</span></div><div class="st num">214 tok/s</div></div>
+  <p class="mini" style="margin:8px 8px 0">Q8_0 numbers are a placeholder.</p>
+ </div>
+</div></figure>
+</div>
+</html>

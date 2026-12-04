@@ -37,8 +37,11 @@ export function ModelDetail({
   onBack,
   onQueued,
   embedded = false,
+  runOptions = true,
 }: {
   modelId: string;
+  /** False where the page already shows this model's ways to run above it. */
+  runOptions?: boolean;
   /** Library rows that came from this repo, so the page can say "you have this". */
   installed: LocalModel[];
   /** This machine's memory pool, for per-build "will it run here" chips. */
@@ -251,7 +254,7 @@ export function ModelDetail({
                         <CheckIcon className="h-3 w-3" /> in your library
                       </Badge>
                     ) : (
-                      <ModelDownloadButton modelId={modelId} quant={q.label} variant={waysHavePrimary ? 'quiet' : 'primary'} prepare={() => prepareDownload(q)} onResult={(res) => {
+                      <ModelDownloadButton modelId={modelId} quant={q.label} variant={waysHavePrimary || !runOptions ? 'quiet' : 'primary'} prepare={() => prepareDownload(q)} onResult={(res) => {
                         pushToast(res.ok ? 'info' : 'error', res.message);
                         if (res.ok) onQueued();
                       }} />
@@ -263,7 +266,7 @@ export function ModelDetail({
             ))}
           </section>
 
-          {modelKeyOf(modelId, model.name) && (
+          {runOptions && modelKeyOf(modelId, model.name) && (
             <RunOptionsSection modelKey={modelKeyOf(modelId, model.name)!} onPrimary={setWaysHavePrimary} />
           )}
 

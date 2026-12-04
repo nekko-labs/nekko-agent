@@ -882,10 +882,14 @@ impl Table {
                     .await
                     .map_err(|e| e.to_string())?;
                 }
+                // A deleted chat's sub-agents go with it (session_op), found
+                // now, while their parent is still there to find them by.
+                let deleting = match args.first().and_then(Value::as_str) {
+                    Some(id) if channel == "session:delete" => chat_tree(ctx, id).await,
+                    _ => Vec::new(),
+                };
                 // A deleted Claude Agent chat's Claude Code child goes with it.
-                if channel == "session:delete"
-                    && let Some(id) = args.first().and_then(Value::as_str)
-                {
+                for id in &deleting {
                     ctx.turns.harness.close(id).await;
                     ctx.turns.agent_apps.close(id).await;
                     ctx.turns.secrets.forget(id);
@@ -930,7 +934,9 @@ impl Table {
                 if failure_changed {
                     crate::limit_resume::follow(ctx, &id, &result);
                 }
-                if closing {
+                if !deleting.is_empty() {
+                    stop_chats(ctx, &deleting).await?;
+                } else if closing {
                     stop_chat(ctx, &id).await?;
                 }
                 Ok(result)
@@ -1016,13 +1022,20 @@ pub async fn stop_chat(ctx: &Ctx, session_id: &str) -> Result<Value, String> {
     // Include detached delegated descendants: their parent turn may already have ended.
     // Found from the cached summaries, off the async threads: reading every chat
     // file here (list_meta) made Close and Archive wait seconds on a big folder (#3120).
-    let ids = {
-        let (store, root) = (ctx.sessions.clone(), session_id.to_string());
-        tokio::task::spawn_blocking(move || chat_and_descendants(&root, &store.summaries()))
-            .await
-            .unwrap_or_else(|_| vec![session_id.to_string()])
-    };
-    for id in &ids {
+    stop_chats(ctx, &chat_tree(ctx, session_id).await).await
+}
+
+/// A chat and its sub-agents at any depth, from the cached summaries.
+async fn chat_tree(ctx: &Ctx, session_id: &str) -> Vec<String> {
+    let (store, root) = (ctx.sessions.clone(), session_id.to_string());
+    tokio::task::spawn_blocking(move || chat_and_descendants(&root, &store.summaries()))
+        .await
+        .unwrap_or_else(|_| vec![session_id.to_string()])
+}
+
+/// [`stop_chat`] for chats already found.
+async fn stop_chats(ctx: &Ctx, ids: &[String]) -> Result<Value, String> {
+    for id in ids {
         ctx.admission.abort(id);
         ctx.image_turns.abort(id);
         ctx.turns.abort_session(id);
@@ -1575,9 +1588,14 @@ async fn session_op(
                 _ => Value::Null,
             }),
             "session:images" => Ok(Value::Array(store.images(id, arg(&args, 1).as_f64().unwrap_or(1.0)))),
+            // A deleted chat takes its sub-agents, at any depth, with it. Deepest
+            // first, so a delete that stops part way never leaves one without its parent.
             "session:delete" => {
-                delete_log(id)?;
-                store.delete(id).map(|()| Value::Null)
+                for chat in chat_and_descendants(id, &store.summaries()).iter().rev() {
+                    delete_log(chat)?;
+                    store.delete(chat)?;
+                }
+                Ok(Value::Null)
             }
             // The execution-mode rules and the sandbox refusal are the store's (`setSessionOptions`).
             "session:setOptions" => or_null(store.set_options(id, arg(&args, 1))),
@@ -1781,6 +1799,34 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[tokio::test]
+    async fn deleting_a_chat_deletes_its_sub_agents_at_any_depth() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Arc::new(nekko_store::SessionStore::new(tmp.path()));
+        std::fs::create_dir_all(store.dir()).unwrap();
+        for chat in [
+            json!({ "id": "s_root" }),
+            json!({ "id": "s_kid", "parentSessionId": "s_root" }),
+            json!({ "id": "s_grandkid", "parentSessionId": "s_kid", "archivedAt": 5 }),
+            json!({ "id": "s_other" }),
+            json!({ "id": "s_other_kid", "parentSessionId": "s_other" }),
+        ] {
+            let mut chat = chat;
+            chat["updatedAt"] = json!(1);
+            chat["messages"] = json!([]);
+            let path = store.dir().join(format!("{}.json", chat["id"].as_str().unwrap()));
+            std::fs::write(path, chat.to_string()).unwrap();
+        }
+        let got = session_op(store.clone(), None, None, None, None, "session:delete", vec![json!("s_root")]).await;
+        assert_eq!(got, Ok(Value::Null));
+        let exists = |id: &str| store.dir().join(format!("{id}.json")).exists();
+        assert!(!exists("s_root") && !exists("s_kid") && !exists("s_grandkid"));
+        assert!(exists("s_other") && exists("s_other_kid"), "other chats and their sub-agents stay");
+        // Deleting a sub-agent leaves its parent.
+        session_op(store.clone(), None, None, None, None, "session:delete", vec![json!("s_other_kid")]).await.unwrap();
+        assert!(exists("s_other") && !exists("s_other_kid"));
     }
 
     #[tokio::test]
