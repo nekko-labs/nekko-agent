@@ -7,7 +7,7 @@ area: platform
 
 `[implemented; unit-tested (engine allow-list, scrubbing, queue, onboarding step, Settings card); sends to the Nekko Agent PostHog project (686111), Discard client IP data on; a hand-sent `app_started` in the engine's batch shape arrived on 2026-10-24 with no IP or location stored; not yet sent from a running app or the packaged app]`
 
-**User intent:** let people who want to help send anonymous reports of which features get used and what breaks. Off unless they say yes, and never personal data, never sold.
+**User intent:** let people who want to help send reports of which features get used and what breaks, roughly where and when (updated 2026-12-04, [decision 0145](../../docs/decisions/0145-usage-reports-include-approximate-location-and-an-optional-account-link.md): the line is "never your content", no longer "anonymous"). Off unless they say yes, and never personal data, never sold.
 
 ## How people choose
 
@@ -18,10 +18,11 @@ area: platform
 ## The promises (shown wherever the choice is offered)
 
 - Off unless you turn it on. Turn it off any time in Settings.
-- Anonymous: a random id, your app version, OS and hardware, and which features, models and modes you use. No name, email, IP location or account.
+- Includes a random id, your approximate location (city and country, looked up from your IP address, which is not kept), your time zone and when you use the app, your app version, OS and hardware, and which features, models and modes you use.
 - Never your chats, prompts, files, folder names or model replies.
 - Error reports are scrubbed of secrets, personal details and file paths.
-- Never sold or shared. Used only to fix bugs and decide what to build.
+- Not tied to your name or email unless you link your Nekko Cloud account in Settings, so we can contact you about a problem.
+- Never sold or shared. Used only to fix bugs, help you with problems and decide what to build.
 
 ## What is sent
 
@@ -29,9 +30,10 @@ Each event carries:
 - **The install id:** random, and replaced each time the switch is turned on, so turning it off and on again starts a new, unlinked id.
 - **The app's facts:** app, version, OS, OS version and CPU type, the same facts Send feedback may share.
 - `[added 2026-12-04; unit-tested]` **The install id again, as `anonymous_id`:** PostHog requires the id field to be called `distinct_id`, so it stays, and every event also carries `anonymous_id`, the same id in the form a person can read out: its first ten hex digits, `7F3A9-0C21B` (`support_code_of` in `telemetry.rs`, `supportCode` in `packages/shared/src/telemetry.ts`). Settings > Help improve Nekko Agent shows it as the **Support code**, with Copy, while reports are on; Send feedback includes it with the app info ([send-feedback.md](send-feedback.md)), so a note can be matched to that install's error reports. It changes whenever the install id does.
-- **Two flags for PostHog:** no person profile (`$process_person_profile: false`) and no location lookup (`$geoip_disable: true`).
+- `[added 2026-12-04; unit-tested, not yet seen arriving in PostHog]` **The account, only when the person links it:** a second switch under the reports switch, **Link reports to my Nekko Cloud account** (`settings.telemetry.linkAccount`), off by default and reset whenever reports are turned off or on (`telemetryChoice`). While it is on and the engine is signed in to Nekko Cloud, every event sent carries the account's id as `account_id` (`mark_account` in `telemetry.rs`, applied as each batch goes, like `internal`), never the email. `distinct_id` stays the install id and person profiles stay off; the team finds a person's reports by filtering on `account_id` and looks the account up in Nekko Cloud to contact them. Unlinking, signing out or turning reports off stops it for everything not yet sent. It is its own choice, not part of the first one, because people agreed to anonymous reports: the promise now says "No name, email, IP location or account, unless you choose to link your Nekko Cloud account in Settings", and the privacy policy's "Usage and crash reports from the app" section (version 2026-12-04) covers both.
+- **Flags for PostHog:** no person profile (`$process_person_profile: false`). `[updated 2026-12-04, decision 0145; unit-tested, not yet seen arriving in PostHog]` Location by the terms accepted (`settings.telemetry.terms`, `TELEMETRY_TERMS` = 2): under version 2, no `$geoip_disable`, so PostHog's GeoIP adds the city and country, and `timezone` carries the system time zone (`Asia/Tokyo`); the project's **Discard client IP data** stays on, so the IP is used for the lookup and never stored. Under version 1 (anyone who turned reports on before 2026-12-04 and has not accepted the update) `$geoip_disable: true` and no time zone, as they agreed. Settings shows those people what changed and **Accept the updated reports**, and the main window says so in a toast with **Review** at most once a week (`renderer/telemetryTerms.ts`); turning reports on accepts the current terms.
 - `[added 2026-11-25, #3303; unit-tested, not yet seen arriving in PostHog]` **The team's own use, marked:** when the engine is signed in to Nekko Cloud with a Nekko team account (`staff`, [decision 0092](../../docs/decisions/0092-unreleased-cloud-features-sit-behind-a-team-switch.md)), every event it sends carries `internal: true`, checked at each send. Philip asked for the team's usage to be hidden from the analytics; it is marked rather than dropped so the team's crashes and errors still arrive. Nobody else's events carry the property, so the promises above are unchanged. Events from a team member's install while signed out of Nekko Cloud are not marked.
-- `[updated 2026-11-26, #3362; unit-tested]` **When it happened:** the event envelope's `timestamp` is RFC 3339 UTC set when the engine queues the event, not when the once-a-minute batch is later sent. `local_hour` (0 to 23) and `weekday` (`Mon`…) are derived from that same instant for time-of-day use. Never the time zone or offset.
+- `[updated 2026-11-26, #3362; unit-tested]` **When it happened:** the event envelope's `timestamp` is RFC 3339 UTC set when the engine queues the event, not when the once-a-minute batch is later sent. `local_hour` (0 to 23) and `weekday` (`Mon`…) are derived from that same instant for time-of-day use. The time zone itself only under terms version 2 (see Flags for PostHog above).
 
 `[updated 2026-11-12, #2678: hardware, opens and closes, models, modes, voice, CI runners and clicks; engine and renderer unit-tested; not yet seen arriving from a running app]` Philip asked for as much as can help decide what to build, anonymous only.
 

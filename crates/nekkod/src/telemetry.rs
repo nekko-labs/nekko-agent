@@ -6,7 +6,11 @@
 //!   `distinct_id` and again as `anonymous_id` in the readable form Settings
 //!   shows and Send feedback includes ([`support_code_of`]), the app
 //!   version, edition, OS, OS version and CPU type, the UTC occurrence time,
-//!   and the local hour and weekday it happened (never the time zone);
+//!   and the local hour and weekday it happened;
+//! - once the person accepted the reports' second terms ([`LOCATION_TERMS`]):
+//!   the system time zone, and PostHog's GeoIP lookup of the city and country
+//!   (the project discards the IP itself before storing anything). Under the
+//!   first terms, which promised no location, neither;
 //! - the machine at start ([`hardware`]): CPU model and cores, RAM, GPU name
 //!   and VRAM, rounded to whole gigabytes;
 //! - which features, models and modes get used ([`EVENTS`]), with the few
@@ -20,10 +24,13 @@
 //!   which could echo a prompt.
 //!
 //! Never chat text, prompts, file contents, folder names, model output or
-//! account names. The one account-derived fact: an engine signed in to Nekko
+//! account names. Two account-derived facts: an engine signed in to Nekko
 //! Cloud with a Nekko team account marks its events `internal: true`, so the
-//! team's own use can be filtered out ([`mark_internal`]). PostHog is told not to look up the IP's location and not to
-//! build a person profile. Everything goes through Settings > Connections as
+//! team's own use can be filtered out ([`mark_internal`]); and someone who
+//! chose to link their reports to their account (`telemetry.linkAccount`, a
+//! second switch, off by default) has each event carry their Nekko Cloud
+//! account id as `account_id` ([`mark_account`]), never their email. PostHog is told not to look up the IP's location and not to
+//! build a person profile (no location under the first terms). Everything goes through Settings > Connections as
 //! `telemetry`, so All connections off stops it and its log shows every send.
 
 use crate::routes::Ctx;
@@ -171,6 +178,13 @@ const EVENTS: &[(&str, &[&str])] = &[
     ("error", &["source", "message", "stack"]),
 ];
 
+/// The version of the reports' terms that added the approximate location
+/// (PostHog's GeoIP city and country) and the time zone. Someone who turned
+/// reports on under version 1 ("no IP location") keeps version 1 until they
+/// accept the new terms in the app (`TELEMETRY_TERMS` in
+/// packages/shared/src/telemetry.ts).
+const LOCATION_TERMS: u64 = 2;
+
 /// Events only the engine sends; `telemetry:capture` refuses them from the UI.
 const ENGINE_ONLY: &[&str] = &["app_started", "turn_started", "voice_used", "runner_job"];
 
@@ -183,6 +197,12 @@ struct State {
     /// Signed in to Nekko Cloud with a team account (decision 0092): every
     /// event sent carries `internal: true`.
     internal: bool,
+    /// The person chose to link their reports to their Nekko Cloud account.
+    link_account: bool,
+    /// Which version of the reports' terms the person accepted (`settings.telemetry.terms`; absent: 1).
+    terms: u64,
+    /// The signed-in account's id, read at each send; None when signed out.
+    account_id: Option<String>,
 }
 
 fn cell() -> &'static Mutex<State> {
@@ -208,6 +228,8 @@ pub fn configure(settings: &Value) {
     let id = t["installId"].as_str().unwrap_or_default().to_string();
     let mut s = state();
     s.enabled = t["enabled"].as_bool() == Some(true) && !id.is_empty();
+    s.link_account = s.enabled && t["linkAccount"].as_bool() == Some(true);
+    s.terms = t["terms"].as_u64().unwrap_or(1);
     s.install_id = id;
     if !s.enabled {
         s.queue.clear();
@@ -274,7 +296,14 @@ fn push(event: &str, props: &Value, mut s: std::sync::MutexGuard<'static, State>
         p.insert("anonymous_id".into(), json!(code));
     }
     p.insert("$process_person_profile".into(), json!(false));
-    p.insert("$geoip_disable".into(), json!(true));
+    if s.terms >= LOCATION_TERMS {
+        // Accepted: PostHog looks up the city and country, and the zone gives local time.
+        if let Ok(zone) = iana_time_zone::get_timezone() {
+            p.insert("timezone".into(), json!(zone));
+        }
+    } else {
+        p.insert("$geoip_disable".into(), json!(true));
+    }
     let ev = json!({
         "event": event,
         "distinct_id": s.install_id,
@@ -371,6 +400,30 @@ pub fn set_internal(on: bool) {
     state().internal = on;
 }
 
+/// Whose account the reports are linked to, read at each send (signed out: None).
+pub fn set_account(id: Option<String>) {
+    state().account_id = id;
+}
+
+/// The account a report goes out linked to: only when the person chose to
+/// link their reports and is signed in.
+fn linked_account(s: &State) -> Option<&str> {
+    if !s.link_account {
+        return None;
+    }
+    s.account_id.as_deref().filter(|id| !id.is_empty())
+}
+
+/// Each event carries the linked account's id as `account_id`, so the team
+/// can find that person's error reports and contact them about a problem.
+fn mark_account(batch: &mut [Value], account_id: &str) {
+    for ev in batch {
+        if let Some(p) = ev["properties"].as_object_mut() {
+            p.insert("account_id".into(), json!(account_id));
+        }
+    }
+}
+
 /// Mark each event as the Nekko team's own use (`internal: true`), so the
 /// PostHog project's internal-user filter leaves it out. Nobody else's
 /// reports carry the property.
@@ -393,6 +446,11 @@ async fn flush() {
         let mut batch = std::mem::take(&mut s.queue);
         if s.internal {
             mark_internal(&mut batch);
+        }
+        // Applied as the batch goes, so unlinking or signing out stops it for
+        // everything not yet sent.
+        if let Some(account) = linked_account(&s) {
+            mark_account(&mut batch, account);
         }
         batch
     };
@@ -455,6 +513,7 @@ pub fn start(ctx: Ctx) {
                 }
                 _ = tick.tick() => {
                     set_internal(ctx.cloud.is_staff());
+                    set_account(ctx.cloud.signed_in_account_id());
                     flush().await
                 }
             }
@@ -623,7 +682,8 @@ mod tests {
         assert_eq!(p["screen"], "settings");
         assert!(p.get("path").is_none() && p.get("chat").is_none());
         assert_eq!(p["$process_person_profile"], false);
-        assert_eq!(p["$geoip_disable"], true);
+        assert_eq!(p["$geoip_disable"], true, "first terms: no location");
+        assert!(p.get("timezone").is_none(), "first terms: no time zone");
         assert!(p["local_hour"].as_u64().is_some_and(|h| h < 24), "{p}");
         assert_eq!(p["weekday"].as_str().map(str::len), Some(3));
 
@@ -655,6 +715,13 @@ mod tests {
         assert_eq!(c["distinct_id"], "7f3a90c2-1b4d-4e5f-8a9b-0c1d2e3f4a5b");
         assert_eq!(c["properties"]["anonymous_id"], "7F3A9-0C21B");
         assert_eq!(support_code().as_deref(), Some("7F3A9-0C21B"));
+        configure(
+            &json!({ "telemetry": { "enabled": true, "installId": "7f3a90c2-1b4d-4e5f-8a9b-0c1d2e3f4a5b", "terms": 2 } }),
+        );
+        capture("click", &json!({ "screen": "chat", "control": "send" }));
+        let located = state().queue.pop().unwrap();
+        assert!(located["properties"].get("$geoip_disable").is_none(), "second terms: PostHog may look up the city");
+        assert_eq!(located["properties"]["$process_person_profile"], false);
         configure(&json!({ "telemetry": { "enabled": false, "installId": "7f3a90c2-1b4d-4e5f-8a9b-0c1d2e3f4a5b" } }));
         assert_eq!(support_code(), None, "no code while reports are off");
     }
@@ -665,6 +732,21 @@ mod tests {
         assert_eq!(support_code_of("i-1"), None);
         assert_eq!(support_code_of("zzzzzzzzzzzz"), None);
         assert_eq!(support_code_of(""), None);
+    }
+
+    #[test]
+    fn reports_carry_the_account_only_when_linked_and_signed_in() {
+        let mut s = State { link_account: false, account_id: Some("acct-1".into()), ..State::default() };
+        assert_eq!(linked_account(&s), None, "not linked");
+        s.link_account = true;
+        assert_eq!(linked_account(&s), Some("acct-1"));
+        s.account_id = None;
+        assert_eq!(linked_account(&s), None, "signed out");
+
+        let mut batch = vec![json!({ "event": "error", "distinct_id": "i-1", "properties": { "source": "renderer" } })];
+        mark_account(&mut batch, "acct-1");
+        assert_eq!(batch[0]["properties"]["account_id"], "acct-1");
+        assert_eq!(batch[0]["distinct_id"], "i-1", "the install id stays the event's id");
     }
 
     #[test]

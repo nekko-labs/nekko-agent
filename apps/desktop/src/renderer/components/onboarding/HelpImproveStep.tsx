@@ -5,7 +5,7 @@ import { useStore } from '../../store.js';
 import { Toggle } from '../primitives/Toggle.js';
 
 /**
- * Asks once whether to send anonymous usage and crash reports. Off unless
+ * Asks once whether to send usage and crash reports. Off unless
  * switched on here; saved on Next, and skipping leaves it off.
  */
 export function HelpImproveStep({
@@ -34,12 +34,12 @@ export function HelpImproveStep({
     <div className="w-full">
       <h1 className="text-center text-2xl font-semibold tracking-tight">{t('help')}</h1>
       <p className="mx-auto mt-2 max-w-md text-center text-sm text-ink-soft">
-        Optional. Anonymous reports of which features get used and what breaks help us fix bugs and decide what to build.
+        Optional. Reports of which features get used and what breaks help us fix bugs and decide what to build. Never your chats or files.
       </p>
       <div className="mt-5 rounded-xl border p-4" style={{ borderColor: 'var(--line)' }}>
         <div className="flex items-center justify-between gap-3">
-          <span className="text-sm font-semibold">Send anonymous usage and crash reports</span>
-          <Toggle label="Send anonymous usage and crash reports" value={on} onChange={setOn} />
+          <span className="text-sm font-semibold">Send usage and crash reports</span>
+          <Toggle label="Send usage and crash reports" value={on} onChange={setOn} />
         </div>
         <ul className="mt-3 list-disc space-y-1 pl-5 text-xs text-ink-soft">
           {TELEMETRY_PROMISES.map((p) => <li key={p}>{p}</li>)}
