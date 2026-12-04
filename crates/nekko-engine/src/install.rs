@@ -31,15 +31,16 @@ pub trait InstallIo: Send + Sync {
     /// Like [`run`] but returns the exit code and combined stdout+stderr
     /// regardless of success or failure. Callers that need to distinguish a
     /// non-zero exit (probe failure) from a spawn/timeout error use this.
-    /// The default delegates to `run`, returning 0 on success and 1 otherwise.
-    fn run_with_status(&self, cmd: String, args: Vec<String>, timeout_ms: u64) -> BoxFuture<(i32, String)> {
+    ///
+    /// Returns `None` when the process could not be spawned or timed out
+    /// (no verdict possible). Returns `Some((code, output))` when the process
+    /// ran and exited, even with a non-zero code.
+    ///
+    /// The default delegates to `run`: success maps to `Some((0, output))`.
+    /// A `None` from `run` (spawn error or timeout) maps to `None` here too.
+    fn run_with_status(&self, cmd: String, args: Vec<String>, timeout_ms: u64) -> BoxFuture<Option<(i32, String)>> {
         let fut = self.run(cmd, args, timeout_ms);
-        Box::pin(async move {
-            match fut.await {
-                Some(out) => (0, out),
-                None => (1, String::new()),
-            }
-        })
+        Box::pin(async move { fut.await.map(|out| (0, out)) })
     }
     /// `where <name>` on Windows, `which <name>` elsewhere (`finder`): what it
     /// prints, or `None` when nothing is found.
@@ -102,7 +103,7 @@ impl InstallIo for SystemIo {
         })
     }
 
-    fn run_with_status(&self, cmd: String, args: Vec<String>, timeout_ms: u64) -> BoxFuture<(i32, String)> {
+    fn run_with_status(&self, cmd: String, args: Vec<String>, timeout_ms: u64) -> BoxFuture<Option<(i32, String)>> {
         Box::pin(async move {
             let mut c = tokio::process::Command::new(&cmd);
             c.args(&args).stdin(std::process::Stdio::null()).kill_on_drop(true);
@@ -113,9 +114,10 @@ impl InstallIo for SystemIo {
                     let code = out.status.code().unwrap_or(1);
                     let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
                     text.push_str(&String::from_utf8_lossy(&out.stderr));
-                    (code, text)
+                    Some((code, text))
                 }
-                _ => (1, String::new()), // spawn error or timeout
+                // spawn error or timeout: no verdict
+                _ => None,
             }
         })
     }
@@ -647,7 +649,17 @@ impl Installer {
     }
 
     /// Download and unpack a build; the job carries the rest (`install`).
-    pub async fn install(self: &Arc<Self>, build_id: Option<&str>) -> Value {
+    /// Start a download for the best-matching engine build.
+    ///
+    /// `build_id` pins a specific build from `candidates`; `None` picks the first (best) one.
+    /// `group` and `group_label` attach the job to a named download group so it appears
+    /// alongside the model that triggered the update rather than as a standalone job.
+    pub async fn install(
+        self: &Arc<Self>,
+        build_id: Option<&str>,
+        group: Option<&str>,
+        group_label: Option<&str>,
+    ) -> Value {
         let gpu = (self.gpu)().await;
         let adapters = (self.adapters)().await;
         let cuda = self.cuda_support(gpu.as_ref()).await;
@@ -717,6 +729,8 @@ impl Installer {
             target: nekko_js::display(&build["id"]),
             url: asset.url.clone(),
             dest: archive,
+            group: group.map(str::to_string),
+            group_label: group_label.map(str::to_string),
             verify: Some(verify),
             after: Some(after),
             ..Request::default()

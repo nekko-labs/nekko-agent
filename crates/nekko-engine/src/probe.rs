@@ -2,7 +2,7 @@
 //! check whether the engine in use can actually read it.
 //!
 //! The check the header supplies (`minEngineBuild`) covers what the author
-//! recorded; this covers what the engine reports at runtime — including
+//! recorded; this covers what the engine reports at runtime, including
 //! tokenizer types the header table does not know yet, like `qwen4` on
 //! llama.cpp b12658. It is the engine's own verdict, not a lookup.
 //!
@@ -69,13 +69,17 @@ pub async fn probe_tokenizer(
         return None;
     }
 
-    let (code, output) = io
+    // `None` means the process could not be spawned or timed out: no verdict.
+    let Some((code, output)) = io
         .run_with_status(
             tokenize_path,
             vec!["-m".into(), first_shard.into(), "-p".into(), "hi".into(), "--ids".into(), "--verbose".into()],
             30_000,
         )
-        .await;
+        .await
+    else {
+        return None;
+    };
 
     let ok = code == 0;
     let reason = if ok {

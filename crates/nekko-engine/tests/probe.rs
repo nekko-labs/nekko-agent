@@ -9,17 +9,22 @@ use std::time::Duration;
 
 /* ------------------------------------------------------------------ fake IO */
 
+/// Simulates a tokenize binary that ran and exited.
 struct FakeIo {
-    /// (exit_code, output) returned by run_with_status.
-    result: (i32, String),
+    /// `Some((code, output))` = ran and exited; `None` = spawn/timeout failure.
+    result: Option<(i32, String)>,
 }
 
 impl FakeIo {
     fn ok() -> Arc<Self> {
-        Arc::new(FakeIo { result: (0, "Token count: 1\n   1: 'hi'\n".into()) })
+        Arc::new(FakeIo { result: Some((0, "Token count: 1\n   1: 'hi'\n".into())) })
     }
     fn fail(msg: &str) -> Arc<Self> {
-        Arc::new(FakeIo { result: (1, msg.to_string()) })
+        Arc::new(FakeIo { result: Some((1, msg.to_string())) })
+    }
+    /// Simulates spawn failure or timeout: the process never ran.
+    fn spawn_error() -> Arc<Self> {
+        Arc::new(FakeIo { result: None })
     }
 }
 
@@ -34,13 +39,11 @@ impl InstallIo for FakeIo {
     }
 
     fn run(&self, _cmd: String, _args: Vec<String>, _timeout_ms: u64) -> BoxFuture<Option<String>> {
-        let (code, ref out) = self.result;
-        let out = out.clone();
-        let ok = code == 0;
-        Box::pin(async move { ok.then_some(out) })
+        let result = self.result.clone();
+        Box::pin(async move { result.and_then(|(code, out)| (code == 0).then_some(out)) })
     }
 
-    fn run_with_status(&self, _cmd: String, _args: Vec<String>, _timeout_ms: u64) -> BoxFuture<(i32, String)> {
+    fn run_with_status(&self, _cmd: String, _args: Vec<String>, _timeout_ms: u64) -> BoxFuture<Option<(i32, String)>> {
         let result = self.result.clone();
         Box::pin(async move { result })
     }
@@ -195,6 +198,74 @@ fn load_check_ignores_verdict_for_external_engine() {
     // External engine: verdict does not block it.
     let engine = EngineInUse { source: Source::External, version: Some("b12658".into()), backend: None };
     assert!(load_check(&model, &engine).is_none());
+}
+
+/* ------- probe returns None on spawn error / timeout (fix #1 regression guard) */
+
+#[tokio::test]
+async fn probe_returns_none_on_spawn_or_timeout_error() {
+    let dir = tempfile::tempdir().unwrap();
+    // Both binaries present so the absence check passes.
+    let server = dir.path().join("llama-server");
+    let tokenize_name = nekko_engine::probe::tokenizer_binary_name();
+    let tokenize = dir.path().join(tokenize_name);
+    std::fs::write(&server, b"fake").unwrap();
+    std::fs::write(&tokenize, b"fake").unwrap();
+    let shard = dir.path().join("model.gguf");
+    std::fs::write(&shard, b"fake").unwrap();
+
+    // FakeIo::spawn_error simulates "process could not be started" (None from run_with_status).
+    let result =
+        probe_tokenizer(&server.to_string_lossy(), &shard.to_string_lossy(), "b12969", FakeIo::spawn_error().as_ref())
+            .await;
+
+    assert!(result.is_none(), "a spawn/timeout failure must give no verdict, got: {result:?}");
+}
+
+/* ---- load_check reason names the fix depending on engine vs pin (fix #2) --- */
+
+#[test]
+fn load_check_blocked_reason_names_update_when_behind_pin() {
+    use nekko_engine::load_check::{Cause, EngineInUse, Level, Source, load_check};
+
+    // b12658 is older than the pin (b12969).
+    let model = json!({
+        "name": "Qwen4 35B",
+        "engineReads": { "version": "b12658", "ok": false, "reason": "This engine build doesn't know this model's tokenizer." }
+    });
+    let engine = EngineInUse { source: Source::Managed, version: Some("b12658".into()), backend: None };
+    let check = load_check(&model, &engine).unwrap();
+    assert_eq!(check.level, Level::Blocked);
+    assert_eq!(check.cause, Cause::EngineAge);
+    // Must say "Update" (not just re-state the problem), and must not be empty.
+    assert!(
+        check.reason.to_lowercase().contains("update"),
+        "expected 'Update' in reason for behind-pin engine: {}",
+        check.reason
+    );
+    assert!(!check.reason.is_empty(), "reason must not be empty");
+}
+
+#[test]
+fn load_check_blocked_reason_names_newest_release_when_at_pin() {
+    use nekko_engine::load_check::{Cause, EngineInUse, Level, Source, load_check};
+
+    // b12969 is the pin — no update available through the normal path.
+    let model = json!({
+        "name": "Qwen5 35B",
+        "engineReads": { "version": "b12969", "ok": false, "reason": "unknown pre-tokenizer type: 'qwen5'" }
+    });
+    let engine = EngineInUse { source: Source::Managed, version: Some("b12969".into()), backend: None };
+    let check = load_check(&model, &engine).unwrap();
+    assert_eq!(check.level, Level::Blocked);
+    assert_eq!(check.cause, Cause::EngineAge);
+    // Must reference the pin and the newest-release offer; must NOT say "Update the engine" alone.
+    assert!(
+        check.reason.contains("b12969") || check.reason.contains("newer"),
+        "expected pin tag or 'newer' in at-pin reason: {}",
+        check.reason
+    );
+    assert!(!check.reason.is_empty(), "reason must not be empty");
 }
 
 /* --------------------------------------- real hardware probe (ignored by default) */
