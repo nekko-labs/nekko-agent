@@ -131,10 +131,9 @@ async fn blocked_connection_fails_the_job_and_writes_nothing() {
         "dest": format!("{root}/head.gguf"),
     }));
     downloads.start(req);
-    let job = wait_for(&downloads, "dflash2-head", |j| {
-        matches!(j["state"].as_str(), Some("done" | "failed" | "cancelled"))
-    })
-    .await;
+    let job =
+        wait_for(&downloads, "dflash2-head", |j| matches!(j["state"].as_str(), Some("done" | "failed" | "cancelled")))
+            .await;
     assert_eq!(job["state"], "failed", "a blocked fetch must leave the job in failed state");
     assert!(
         !std::path::Path::new(&format!("{root}/head.gguf")).exists(),
@@ -202,6 +201,211 @@ async fn runs_the_queue_as_the_host_does() {
         }
         std::fs::remove_dir_all(dir).ok();
     }
+}
+
+/// A scripted queue over `replies` (`url` to a reply), on a fixed clock.
+fn queue(replies: Value) -> (Downloads, Arc<Script>) {
+    let script = Arc::new(Script { replies: replies.as_object().unwrap().clone(), requests: Mutex::default() });
+    (Downloads::new(script.clone(), Arc::new(|| 1.7e12), |_| {}), script)
+}
+
+fn job(id: &str, kind: &str, group: Option<&str>, url: &str, dest: &Path) -> Request {
+    let mut v = json!({ "id": id, "kind": kind, "label": id, "target": "owner/repo", "url": url, "dest": dest.to_string_lossy() });
+    if let Some(g) = group {
+        v["group"] = json!(g);
+    }
+    Request::from_value(&v)
+}
+
+fn settled(j: &Value) -> bool {
+    matches!(j["state"].as_str(), Some("done" | "failed" | "cancelled"))
+}
+
+/// The `Range` header of the newest request, if it had one.
+fn last_range(script: &Script) -> Option<Value> {
+    script.requests.lock().unwrap().last().and_then(|r| r["headers"].get("Range").cloned())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cancelling_a_model_group_deletes_every_job_of_it() {
+    let dir = scratch("group-cancel");
+    let hang = json!({ "status": 200, "length": "100", "chunks": ["first"], "hang": true });
+    let (downloads, script) = queue(json!({
+        "https://hf.test/main": { "status": 200, "length": "3", "chunks": ["abc"] },
+        "https://hf.test/shard": hang,
+        "https://hf.test/other-main": { "status": 200, "length": "3", "chunks": ["xyz"] },
+        "https://hf.test/other-shard": hang,
+    }));
+    let (kept, empty) = (dir.join("kept"), dir.join("empty"));
+    std::fs::create_dir_all(&kept).unwrap();
+
+    // One job done and one in flight, in a folder holding an unrelated file.
+    downloads.start(job("m", "model", Some("m"), "https://hf.test/main", &kept.join("main.gguf")));
+    wait_for(&downloads, "m", |j| j["state"] == "done").await;
+    std::fs::write(kept.join("notes.txt"), "mine").unwrap();
+    downloads.start(job("m:s", "model", Some("m"), "https://hf.test/shard", &kept.join("shard.gguf")));
+    wait_for(&downloads, "m:s", |j| j["receivedBytes"].as_f64().unwrap() >= 5.0).await;
+    assert!(kept.join("main.gguf").exists() && kept.join("shard.gguf.part").exists());
+
+    // Cancelling the finished one reaches the one still running.
+    downloads.cancel("m");
+    for id in ["m", "m:s"] {
+        assert_eq!(wait_for(&downloads, id, settled).await["state"], "cancelled", "{id}");
+    }
+    for gone in ["main.gguf", "shard.gguf", "shard.gguf.part"] {
+        assert!(!kept.join(gone).exists(), "{gone}");
+    }
+    assert_eq!(std::fs::read_to_string(kept.join("notes.txt")).unwrap(), "mine", "a file that was not a job");
+
+    // A new download of it starts from byte 0.
+    downloads.start(job("m:s", "model", Some("m"), "https://hf.test/shard", &kept.join("shard.gguf")));
+    wait_for(&downloads, "m:s", |j| j["receivedBytes"].as_f64().unwrap() >= 5.0).await;
+    assert_eq!(last_range(&script), None, "no Range: nothing to resume");
+    downloads.cancel("m:s");
+    wait_for(&downloads, "m:s", settled).await;
+
+    // The other way round, and in a folder nothing else lives in: it goes too.
+    downloads.start(job("o", "model", Some("o"), "https://hf.test/other-main", &empty.join("main.gguf")));
+    wait_for(&downloads, "o", |j| j["state"] == "done").await;
+    downloads.start(job("o:s", "model", Some("o"), "https://hf.test/other-shard", &empty.join("shard.gguf")));
+    wait_for(&downloads, "o:s", |j| j["receivedBytes"].as_f64().unwrap() >= 5.0).await;
+    downloads.cancel("o:s");
+    for id in ["o", "o:s"] {
+        assert_eq!(wait_for(&downloads, id, settled).await["state"], "cancelled", "{id}");
+    }
+    assert!(!empty.exists(), "the emptied model folder is removed");
+    assert!(kept.exists(), "a folder with a file in it is kept");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cancelling_a_model_keeps_a_sidecar_another_download_of_the_repo_relies_on() {
+    let dir = scratch("shared-sidecar");
+    let hang = json!({ "status": 200, "length": "100", "chunks": ["first"], "hang": true });
+    let (downloads, _) = queue(json!({
+        "https://hf.test/q4": { "status": 200, "length": "3", "chunks": ["abc"] },
+        "https://hf.test/proj": { "status": 200, "length": "3", "chunks": ["prj"] },
+        "https://hf.test/q4-shard": hang,
+        "https://hf.test/q8": hang,
+    }));
+    let (q4, q8) = (dir.join("q4"), dir.join("q8"));
+    let proj = dir.join("mmproj.gguf");
+
+    // Q4: its main file and the projector are done, a shard is in flight.
+    downloads.start(job("q4", "model", Some("q4"), "https://hf.test/q4", &q4.join("main.gguf")));
+    downloads.start(job("q4:mmproj", "model", Some("q4"), "https://hf.test/proj", &proj));
+    wait_for(&downloads, "q4", |j| j["state"] == "done").await;
+    wait_for(&downloads, "q4:mmproj", |j| j["state"] == "done").await;
+    downloads.start(job("q4:s", "model", Some("q4"), "https://hf.test/q4-shard", &q4.join("shard.gguf")));
+    wait_for(&downloads, "q4:s", |j| j["receivedBytes"].as_f64().unwrap() >= 5.0).await;
+    // Q8 skipped the projector (on disk), so it has no job for it.
+    downloads.start(job("q8", "model", Some("q8"), "https://hf.test/q8", &q8.join("main.gguf")));
+    wait_for(&downloads, "q8", |j| j["receivedBytes"].as_f64().unwrap() >= 5.0).await;
+
+    downloads.cancel("q4");
+    for id in ["q4", "q4:mmproj", "q4:s"] {
+        assert_eq!(wait_for(&downloads, id, settled).await["state"], "cancelled", "{id}");
+    }
+    assert!(!q4.join("main.gguf").exists() && !q4.join("shard.gguf.part").exists());
+    assert!(proj.exists(), "the projector Q8 relies on is kept");
+    let q8_job = downloads.list().into_iter().find(|j| j["id"] == "q8").unwrap();
+    assert_eq!(q8_job["state"], "downloading", "the other download is untouched");
+    assert!(q8.join("main.gguf.part").exists());
+
+    // Without another download of the repo, the same projector goes.
+    downloads.cancel("q8");
+    wait_for(&downloads, "q8", settled).await;
+    downloads.start(job("p", "model", Some("p"), "https://hf.test/q4", &dir.join("p.gguf")));
+    wait_for(&downloads, "p", |j| j["state"] == "done").await;
+    downloads.start(job("p:mmproj", "model", Some("p"), "https://hf.test/proj", &proj));
+    wait_for(&downloads, "p:mmproj", |j| j["state"] == "done").await;
+    downloads.start(job("p:s", "model", Some("p"), "https://hf.test/q4-shard", &dir.join("p-shard.gguf")));
+    wait_for(&downloads, "p:s", |j| j["receivedBytes"].as_f64().unwrap() >= 5.0).await;
+    downloads.cancel("p");
+    wait_for(&downloads, "p:s", settled).await;
+    assert!(!proj.exists() && !dir.join("p.gguf").exists(), "nothing else uses it: deleted as before");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cancelling_a_model_never_deletes_a_file_another_active_job_writes() {
+    let dir = scratch("shared-dest");
+    let (downloads, _) = queue(json!({
+        "https://hf.test/first": { "status": 200, "length": "3", "chunks": ["abc"] },
+        "https://hf.test/second": { "status": 206, "length": "100", "chunks": ["z"], "hang": true },
+    }));
+    let dest = dir.join("mmproj.gguf");
+    let part = dir.join("mmproj.gguf.part");
+    // The first download has all its bytes and sits in its (held) check.
+    let release = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let gate = release.clone();
+    let mut first = job("a:mmproj", "model", Some("a"), "https://hf.test/first", &dest);
+    first.verify = Some(Arc::new(move |_| {
+        let gate = gate.clone();
+        Box::pin(async move {
+            while !gate.load(std::sync::atomic::Ordering::SeqCst) {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+            None
+        })
+    }));
+    downloads.start(first);
+    wait_for(&downloads, "a:mmproj", |j| j["state"] == "verifying").await;
+
+    // A second quant planned the same file, and is cancelled.
+    downloads.start(job("b:mmproj", "model", Some("b"), "https://hf.test/second", &dest));
+    wait_for(&downloads, "b:mmproj", |j| j["receivedBytes"].as_f64().unwrap() >= 4.0).await;
+    downloads.cancel("b:mmproj");
+    assert_eq!(wait_for(&downloads, "b:mmproj", settled).await["state"], "cancelled");
+    assert!(part.exists(), "the other job's .part survives");
+
+    release.store(true, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(wait_for(&downloads, "a:mmproj", settled).await["state"], "done");
+    assert!(dest.exists() && !part.exists());
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cancelling_a_finished_model_leaves_it_alone() {
+    let dir = scratch("cancel-done");
+    let (downloads, _) = queue(json!({ "https://hf.test/a": { "status": 200, "length": "3", "chunks": ["abc"] } }));
+    downloads.start(job("a", "model", Some("a"), "https://hf.test/a", &dir.join("a.gguf")));
+    wait_for(&downloads, "a", |j| j["state"] == "done").await;
+    downloads.cancel("a");
+    assert_eq!(downloads.list()[0]["state"], "done");
+    assert!(dir.join("a.gguf").exists());
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cancelling_a_queued_model_deletes_a_leftover_part() {
+    let dir = scratch("queued-cancel");
+    let (downloads, _) =
+        queue(json!({ "https://hf.test/q": { "status": 200, "length": "100", "chunks": ["first"], "hang": true } }));
+    std::fs::write(dir.join("q.gguf.part"), "old").unwrap();
+    downloads.start(job("q", "model", None, "https://hf.test/q", &dir.join("q.gguf")));
+    downloads.cancel("q");
+    assert_eq!(wait_for(&downloads, "q", settled).await["state"], "cancelled");
+    assert!(!dir.join("q.gguf.part").exists());
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cancelling_an_engine_download_keeps_its_part_to_resume() {
+    let dir = scratch("engine-cancel");
+    let (downloads, script) =
+        queue(json!({ "https://hf.test/e": { "status": 206, "length": "95", "chunks": ["more"], "hang": true } }));
+    std::fs::write(dir.join("e.zip.part"), "first").unwrap();
+    downloads.start(job("e", "engine", None, "https://hf.test/e", &dir.join("e.zip")));
+    wait_for(&downloads, "e", |j| j["receivedBytes"].as_f64().unwrap() >= 9.0).await;
+    downloads.cancel("e");
+    assert_eq!(wait_for(&downloads, "e", settled).await["state"], "cancelled");
+    assert_eq!(std::fs::read_to_string(dir.join("e.zip.part")).unwrap(), "firstmore");
+    assert_eq!(last_range(&script), Some(json!("bytes=5-")));
+    downloads.start(job("e", "engine", None, "https://hf.test/e", &dir.join("e.zip")));
+    wait_for(&downloads, "e", |j| j["state"] == "downloading").await;
+    assert_eq!(last_range(&script), Some(json!("bytes=9-")), "an engine download resumes");
+    std::fs::remove_dir_all(dir).ok();
 }
 
 #[test]

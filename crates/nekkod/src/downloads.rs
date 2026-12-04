@@ -380,6 +380,8 @@ impl ModelDownloads {
                 let cancel = channel == "engine:cancelDownload";
                 // A job that is not ours is unknown (the host's queue holds nothing
                 // since the runtime installs moved here): nothing to do, as before.
+                // Cancelling a model discards it (and its whole group); the queue
+                // deletes the files once the transfer has stopped.
                 if self.ours(&id) {
                     if cancel {
                         self.queue.cancel(&id);
@@ -401,11 +403,15 @@ impl ModelDownloads {
 }
 
 /// A `<file>.part` untouched this long is an abandoned download (#1035).
+/// A cancelled model leaves none (its files are deleted at once, so a new
+/// download starts from byte 0); what remains is a runtime install's cancel
+/// or a download the app stopped on.
 pub const STALE_PART: std::time::Duration = std::time::Duration::from_secs(7 * 86_400);
 
 /// Remove `.part` files under `dir` not written for [`STALE_PART`]; the queue
 /// is not kept across restarts, so only a new download of the same file would
-/// have resumed one. Returns the bytes freed. Never follows a symlink.
+/// have resumed one (a cancelled model's `.part` is deleted, never resumed).
+/// Returns the bytes freed. Never follows a symlink.
 pub fn sweep_stale_parts(dir: &std::path::Path, now: std::time::SystemTime) -> u64 {
     let mut freed = 0;
     let mut stack = vec![dir.to_path_buf()];

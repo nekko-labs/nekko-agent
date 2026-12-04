@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { DownloadJob } from '@nekko-agent/shared';
 import { createDownloadActions, matchesDownload, type DownloadTarget } from './downloadActionState.js';
 import { EngineUpdateStatus } from './EngineUpdateStatus.js';
-import { DownloadProgress } from './DownloadProgress.js';
+import { DownloadProgress, downloadPercent, downloadStatusLabel } from './DownloadProgress.js';
 import { groupDownloads } from './downloadGroups.js';
 
 const target: DownloadTarget = { model: 'org/repo', quant: 'Q4' };
@@ -94,6 +94,27 @@ describe('inline progress', () => {
   it('says verifying until installation completes', () => {
     const group = groupDownloads([job({ state: 'verifying' })])[0];
     expect(renderToStaticMarkup(<DownloadProgress group={group} />)).toContain('Verifying…');
+  });
+});
+
+describe('progress helpers', () => {
+  it('has no percent until every size is known, then clamps a whole percent', () => {
+    expect(downloadPercent()).toBeUndefined();
+    const group = groupDownloads([job({ state: 'downloading' })])[0];
+    expect(downloadPercent(group)).toBeUndefined();
+    expect(downloadPercent({ ...group, receivedBytes: 42.4, totalBytes: 100 })).toBe(42);
+    expect(downloadPercent({ ...group, receivedBytes: 999, totalBytes: 100 })).toBe(100);
+    expect(downloadPercent({ ...group, receivedBytes: -5, totalBytes: 100 })).toBe(0);
+    expect(downloadPercent({ ...group, receivedBytes: NaN, totalBytes: 100 })).toBeUndefined();
+  });
+  it('says verifying only once nothing is still downloading or queued', () => {
+    expect(downloadStatusLabel()).toBe('Downloading…');
+    const of = (...states: DownloadJob['state'][]) => ({ jobs: states.map((state, i) => job({ id: `j${i}`, state })), receivedBytes: 0 });
+    expect(downloadStatusLabel(of('verifying'))).toBe('Verifying…');
+    expect(downloadStatusLabel(of('verifying', 'done'))).toBe('Verifying…');
+    expect(downloadStatusLabel(of('verifying', 'downloading'))).toBe('Downloading…');
+    expect(downloadStatusLabel(of('verifying', 'queued'))).toBe('Downloading…');
+    expect(downloadStatusLabel(of('downloading'))).toBe('Downloading…');
   });
 });
 
