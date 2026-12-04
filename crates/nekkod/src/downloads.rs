@@ -196,7 +196,7 @@ impl ModelDownloads {
     /// If the probe fails and the installed engine is behind the pinned build,
     /// queue an engine update. After the update completes, `reprobe_failing_models`
     /// runs and clears the outdated verdict.
-    async fn probe_model_group(&self, _group_id: &str, first_shard: &str) -> Result<(), String> {
+    async fn probe_model_group(&self, group_id: &str, first_shard: &str) -> Result<(), String> {
         use nekko_engine::load_check::{EngineInUse, Source};
         use nekko_engine::probe::probe_tokenizer;
 
@@ -213,36 +213,49 @@ impl ModelDownloads {
             return Ok(());
         };
 
-        // Skip non-llama modalities (image, MLX, flyx, basalt, diffusion):
-        // the probe is for GGUF/llama.cpp models only. We detect this by looking
-        // at the shard extension rather than the library row (the row may not exist
-        // yet during the first listing after a download).
-        let shard_path = nekko_tools::path::native::resolve(&[first_shard]);
-        if !shard_path.to_lowercase().ends_with(".gguf") {
+        // Find the library row now, before probing, so we can check the
+        // modality and get the model id. Only llama.cpp modalities are probed:
+        // chat, vision, embedding, and draft (which llama.cpp serves as a speculative
+        // decoding draft). Image (Stable Diffusion/FLUX), audio (Whisper/Parakeet)
+        // and other runtimes do not use llama-tokenize at all.
+        let list = self.library.list().await?;
+        let model_row = acquire::downloaded_model(&list, &serde_json::json!({ "dest": first_shard }));
+        let Some(model_row) = model_row else { return Ok(()) };
+
+        let modality = model_row.get("modality").and_then(Value::as_str).unwrap_or_default();
+        match modality {
+            "chat" | "vision" | "embedding" | "draft" => {}
+            _ => return Ok(()),
+        }
+
+        let model_id = model_row.get("id").and_then(Value::as_str).map(str::to_string).unwrap_or_default();
+        if model_id.is_empty() {
             return Ok(());
         }
 
+        // Look up the model's group label for the engine-update job (fix #4).
+        let group_label = model_row
+            .get("name")
+            .and_then(Value::as_str)
+            .map(|n| format!("Updating the engine for {n}"))
+            .unwrap_or_else(|| "Updating the engine for this model".into());
+
+        let shard_path = nekko_tools::path::native::resolve(&[first_shard]);
         let io = nekko_engine::install::SystemIo { client: reqwest::Client::new(), github_api: None };
         let verdict = probe_tokenizer(bin_path, &shard_path, version, &io).await;
 
-        // No tokenize binary next to the server → no verdict, skip.
+        // No tokenize binary next to the server, or spawn/timeout failure → no verdict, skip.
         let Some(verdict) = verdict else { return Ok(()) };
-
-        // Find the library row matched by the shard's location.
-        let list = self.library.list().await?;
-        let model_id = acquire::downloaded_model(&list, &serde_json::json!({ "dest": first_shard }))
-            .and_then(|m| m.get("id").and_then(Value::as_str).map(str::to_string));
-
-        let Some(model_id) = model_id else { return Ok(()) };
 
         self.library.save_engine_reads(&model_id, Some(verdict.to_value())).await?;
 
-        // If the probe failed and the engine is behind the pin, queue an update.
+        // If the probe failed and the engine is behind the pin, queue an update
+        // as part of the model's download group so the UI shows one coherent item.
         if !verdict.ok {
             if let Some(installed_version) = install.get("version").and_then(Value::as_str) {
                 if nekko_engine::builds::outdated_llama("llama", installed_version).is_some() {
                     if let Some(installs) = self.library.get_installs() {
-                        let result = installs.llama.install(None).await;
+                        let result = installs.llama.install(None, Some(group_id), Some(&group_label)).await;
                         crate::logs::note(&format!(
                             "nekkod: engine probe failed for {model_id}, queuing engine update: {}",
                             result["message"].as_str().unwrap_or_default()
@@ -281,6 +294,11 @@ impl ModelDownloads {
             let needs_reprobe = reads.and_then(|r| r.get("ok")).and_then(Value::as_bool) == Some(false)
                 && reads.and_then(|r| r.get("version")).and_then(Value::as_str) != Some(version);
             if !needs_reprobe {
+                continue;
+            }
+            // Only re-probe llama.cpp modalities (same set as probe_model_group).
+            let modality = row.get("modality").and_then(Value::as_str).unwrap_or_default();
+            if !matches!(modality, "chat" | "vision" | "embedding" | "draft") {
                 continue;
             }
             let Some(path) = row.get("path").and_then(Value::as_str) else { continue };

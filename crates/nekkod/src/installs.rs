@@ -237,7 +237,7 @@ impl Installs {
                     "airllm" => self.airllm.install().await,
                     "basalt" => self.basalt.install().await,
                     "flyx" => self.flyx.install().await,
-                    _ => self.installer(runtime).install(build).await,
+                    _ => self.installer(runtime).install(build, None, None).await,
                 }
             }
             "engine:installPreview" => {

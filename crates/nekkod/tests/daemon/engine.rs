@@ -496,6 +496,228 @@ pub(crate) fn fake_llama() -> std::path::PathBuf {
     path
 }
 
+/// The stand-in `llama-tokenize`, built beside this test if `cargo test` did not
+/// build examples. Controlled by a `<model>.probe_fail` marker file.
+pub(crate) fn fake_llama_tokenize() -> std::path::PathBuf {
+    let exe = format!("fake_llama_tokenize{}", std::env::consts::EXE_SUFFIX);
+    let deps = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
+    let path = deps.parent().unwrap().join("examples").join(exe);
+    if !path.is_file() {
+        let target = deps.parent().unwrap().parent().unwrap();
+        let ok = Command::new(env!("CARGO"))
+            .args(["build", "-p", "nekkod", "--example", "fake_llama_tokenize"])
+            .env("CARGO_TARGET_DIR", target)
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok, "the fake llama-tokenize builds");
+    }
+    path
+}
+
+/// An engine archive that also contains a fake `llama-tokenize` binary (marker-driven).
+/// Returns `(build_id, archive_name, archive_bytes)`.
+fn engine_archive_with_tokenize(
+    dir: &std::path::Path,
+    tokenize_bin: &std::path::Path,
+) -> (String, &'static str, Vec<u8>) {
+    let (build, name, server_exe, tokenize_exe) = if cfg!(windows) {
+        ("win-x64-cpu", "llama-b12969-bin-win-cpu-x64.zip", "llama-server.exe", "llama-tokenize.exe")
+    } else if cfg!(target_os = "macos") {
+        ("macos-arm64-metal", "llama-b12969-bin-macos-arm64.tar.gz", "llama-server", "llama-tokenize")
+    } else if cfg!(target_arch = "aarch64") {
+        ("linux-arm64-cpu", "llama-b12969-bin-ubuntu-arm64.tar.gz", "llama-server", "llama-tokenize")
+    } else {
+        ("linux-x64-cpu", "llama-b12969-bin-ubuntu-x64.tar.gz", "llama-server", "llama-tokenize")
+    };
+    let src = dir.join("tok-archive-src/build/bin");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(src.join(server_exe), "not really llama-server").unwrap();
+    std::fs::copy(tokenize_bin, src.join(tokenize_exe)).unwrap();
+    let out = dir.join(name);
+    let args: Vec<String> = if name.ends_with(".zip") {
+        vec![
+            "-a".into(),
+            "-cf".into(),
+            out.to_string_lossy().into(),
+            "-C".into(),
+            dir.join("tok-archive-src").to_string_lossy().into(),
+            "build".into(),
+        ]
+    } else {
+        vec![
+            "-czf".into(),
+            out.to_string_lossy().into(),
+            "-C".into(),
+            dir.join("tok-archive-src").to_string_lossy().into(),
+            "build".into(),
+        ]
+    };
+    let status = Command::new("tar").args(&args).stdin(Stdio::null()).status().expect("tar runs");
+    assert!(status.success(), "tar {args:?}");
+    (build.to_string(), name, std::fs::read(out).unwrap())
+}
+
+/// Pre-seed a managed engine install with a given version and the fake binaries,
+/// without going through the download queue. Returns the `binPath`.
+fn seed_managed_engine(
+    data_dir: &std::path::Path,
+    build_id: &str,
+    version: &str,
+    server_bin: &std::path::Path,
+    tokenize_bin: &std::path::Path,
+) -> String {
+    let (server_exe, tokenize_exe) =
+        if cfg!(windows) { ("llama-server.exe", "llama-tokenize.exe") } else { ("llama-server", "llama-tokenize") };
+    let engine_dir = data_dir.join("engine").join(build_id).join("build/bin");
+    std::fs::create_dir_all(&engine_dir).unwrap();
+    std::fs::copy(server_bin, engine_dir.join(server_exe)).unwrap();
+    std::fs::copy(tokenize_bin, engine_dir.join(tokenize_exe)).unwrap();
+    let bin_path = engine_dir.join(server_exe).to_string_lossy().into_owned();
+    let record = json!({
+        "buildId": build_id,
+        "version": version,
+        "backend": "cpu",
+        "binPath": bin_path,
+        "installedAt": 0.0,
+    });
+    let engine_meta = data_dir.join("engine");
+    std::fs::create_dir_all(&engine_meta).unwrap();
+    std::fs::write(engine_meta.join("engine.json"), serde_json::to_string_pretty(&record).unwrap()).unwrap();
+    bin_path
+}
+
+/// Engine probe: after a model group downloads, the daemon runs `llama-tokenize`
+/// against the first shard, saves the verdict, queues an engine update when the
+/// engine is behind the pin, and re-probes after the update clears the block.
+///
+/// Layout:
+/// * Fake HF serves a tiny GGUF (chat modality).
+/// * Pre-seeded managed engine at version `b1` (behind the pin `b12969`).
+/// * A `<model>.probe_fail` marker makes the fake tokenize exit non-zero initially.
+/// * Fake GitHub serves the b12969 archive for the update.
+/// * After the engine installs, the marker is removed and the re-probe passes.
+#[tokio::test(flavor = "multi_thread")]
+async fn probe_saves_verdict_queues_update_in_model_group_and_reprobe_clears_block() {
+    let root = std::env::temp_dir().join(format!("nekkod-probe-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let data = root.join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("settings.json"), r#"{"engine":{"modelFolders":[]}}"#).unwrap();
+
+    let hf = fake_hugging_face(tiny_gguf("llama", "Tiny")).await;
+    let tokenize_bin = fake_llama_tokenize();
+
+    // Build the engine archive that contains the fake llama-tokenize binary.
+    let (build_id, archive_name, archive_bytes) = engine_archive_with_tokenize(&root, &tokenize_bin);
+    let gh = fake_github(archive_name, archive_bytes).await;
+
+    // Pre-seed the managed engine at version b1 (behind the pin b12969).
+    // The probe will fire after the model downloads and find this engine.
+    let fake_server = root.join(format!("fake-server{}", std::env::consts::EXE_SUFFIX));
+    std::fs::write(&fake_server, b"not really llama-server").unwrap();
+    seed_managed_engine(&data, &build_id, "b1", &fake_server, &tokenize_bin);
+
+    let home = root.join("home");
+    let h = home.to_string_lossy().to_string();
+    let d = start_with_env(
+        &data,
+        json!({
+            "huggingFaceUrl": format!("http://127.0.0.1:{hf}"),
+            "githubApiUrl": format!("http://127.0.0.1:{gh}"),
+        }),
+        &[("HOME", Some(&h)), ("USERPROFILE", Some(&h)), ("OLLAMA_MODELS", None), ("HF_HOME", None)],
+    );
+
+    // Download the model.
+    let (status, started) =
+        post(d.port, "engine:downloadModel", json!(["acme/tiny-GGUF", "Q4_K_M"]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{started}");
+    assert_eq!(started["ok"], true, "{started}");
+    let model_id_job = started["jobId"].as_str().unwrap().to_string();
+    // e.g. "model:acme/tiny-GGUF:Q4_K_M"
+    let group_id = model_id_job.clone();
+
+    // Wait for the main model shard to land (it will trigger probe_model_group).
+    let done = job_until(d.port, &model_id_job, |j| {
+        j["state"] != "queued" && j["state"] != "downloading" && j["state"] != "verifying"
+    })
+    .await;
+    assert_eq!(done["state"], "done", "model shard: {done}");
+
+    // Wait for all companion jobs to finish too (probe fires when all are done).
+    for extra in ["mmproj-F16.gguf", "tokenizer.json"] {
+        job_until(d.port, &format!("{model_id_job}:{extra}"), |j| j["state"] == "done").await;
+    }
+
+    // The model's first shard path; we place the probe_fail marker beside it.
+    let model_path = data.join("models/chat/acme_tiny-GGUF/tiny-Q4_K_M.gguf");
+    let marker_path = data.join("models/chat/acme_tiny-GGUF/tiny-Q4_K_M.gguf.probe_fail");
+    std::fs::write(&marker_path, "unknown pre-tokenizer type: 'qwen4'").unwrap();
+
+    // Poll for engineReads.ok=false in library.json (probe ran, found the marker).
+    let library_path = data.join("models/library.json");
+    let lib_model_id = "chat/acme_tiny-GGUF/tiny-Q4_K_M";
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let verdict = loop {
+        assert!(Instant::now() < deadline, "engineReads never appeared in library.json");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let Ok(raw) = std::fs::read_to_string(&library_path) else { continue };
+        let Ok(lib) = serde_json::from_str::<Value>(&raw) else { continue };
+        if let Some(reads) = lib["models"][lib_model_id].get("engineReads") {
+            break reads.clone();
+        }
+    };
+    assert_eq!(verdict["ok"], false, "probe must have failed: {verdict}");
+    assert_eq!(verdict["version"].as_str(), Some("b1"), "verdict version: {verdict}");
+    assert!(!verdict["reason"].as_str().unwrap_or_default().is_empty(), "reason must not be empty: {verdict}");
+
+    // The engine update job must have been queued inside the model's group.
+    let engine_job_id = format!("engine:llama:{build_id}");
+    let engine_job = {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            assert!(Instant::now() < deadline, "engine update job never appeared");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            let (_, jobs) = post(d.port, "engine:downloads", json!([]), Some(TOKEN)).await;
+            if let Some(j) = jobs.as_array().and_then(|a| a.iter().find(|j| j["id"] == engine_job_id)) {
+                break j.clone();
+            }
+        }
+    };
+    // The job must carry the model's group so it appears in the same download group.
+    assert_eq!(
+        engine_job["group"].as_str(),
+        Some(group_id.as_str()),
+        "engine update must be in the model's group: {engine_job}"
+    );
+
+    // Remove the marker so the re-probe after engine install passes.
+    let _ = std::fs::remove_file(&marker_path);
+
+    // Wait for the engine install to complete.
+    job_until(d.port, &engine_job_id, |j| j["state"] == "done" || j["state"] == "failed").await;
+
+    // Poll for engineReads.ok=true (reprobe after engine install cleared the block).
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        assert!(Instant::now() < deadline, "engineReads never updated to ok=true after reprobe");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let Ok(raw) = std::fs::read_to_string(&library_path) else { continue };
+        let Ok(lib) = serde_json::from_str::<Value>(&raw) else { continue };
+        let reads = &lib["models"][lib_model_id]["engineReads"];
+        if reads["ok"] == true {
+            // Verdict was updated with the new engine version (b12969).
+            assert_ne!(reads["version"].as_str(), Some("b1"), "re-probe must use new engine version");
+            break;
+        }
+    }
+
+    drop(d);
+    let _ = std::fs::remove_file(&model_path);
+    std::fs::remove_dir_all(root).ok();
+}
+
 /// The Engines block's rows come with the status: every engine is listed, the
 /// installed one is in use, and a choice is saved with the server's settings.
 #[tokio::test(flavor = "multi_thread")]
