@@ -48,6 +48,8 @@ final class ChatCardTests: XCTestCase {
         XCTAssertEqual(ChatCard.guessContextWindow("opus"), 1_000_000)
         XCTAssertEqual(ChatCard.guessContextWindow("gpt-5"), 400_000)
         XCTAssertEqual(ChatCard.guessContextWindow("gpt-5.6-terra"), 272_000)
+        XCTAssertEqual(ChatCard.guessContextWindow("gpt-6.2-astra"), 1_050_000)
+        XCTAssertEqual(ChatCard.guessContextWindow("gpt-6.2-sol"), 128_000)
         XCTAssertEqual(ChatCard.guessContextWindow("o3"), 200_000)
         XCTAssertEqual(ChatCard.guessContextWindow("qwen3"), 128_000)
         XCTAssertEqual(ChatCard.fill(used: 59, window: 100), .room)

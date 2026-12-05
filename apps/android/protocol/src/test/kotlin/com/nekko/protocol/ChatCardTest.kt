@@ -47,6 +47,8 @@ class ChatCardTest {
         assertEquals(1_000_000L, ChatCard.guessContextWindow("opus"))
         assertEquals(400_000L, ChatCard.guessContextWindow("gpt-5"))
         assertEquals(272_000L, ChatCard.guessContextWindow("gpt-5.6-terra"))
+        assertEquals(1_050_000L, ChatCard.guessContextWindow("gpt-6.2-astra"))
+        assertEquals(128_000L, ChatCard.guessContextWindow("gpt-6.2-sol"))
         assertEquals(200_000L, ChatCard.guessContextWindow("o3"))
         assertEquals(128_000L, ChatCard.guessContextWindow("qwen3"))
         assertEquals(ChatCard.Fill.ROOM, ChatCard.fill(59, 100))

@@ -63,6 +63,8 @@ describe('GPT context guesses', () => {
     expect(guessContextWindow('gpt-5-codex')).toBe(400_000);
     expect(guessContextWindow('gpt-4.1-mini')).toBe(1_047_576);
     expect(guessContextWindow('gpt-5.6-sol')).toBe(272_000);
+    expect(guessContextWindow('gpt-6.2-astra')).toBe(1_050_000);
+    expect(guessContextWindow('gpt-6.2-sol')).toBe(128_000);
     expect(guessContextWindow('gpt-6-sol')).toBe(128_000);
     expect(guessContextWindow('unknown')).toBe(128_000);
   });
