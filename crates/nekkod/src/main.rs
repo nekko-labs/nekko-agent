@@ -110,6 +110,7 @@ mod simulators;
 mod skill_sources;
 mod small_services;
 mod spawn;
+mod speed_snapshot;
 mod speeds;
 mod storage;
 mod storage_runners;
