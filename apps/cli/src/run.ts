@@ -220,7 +220,7 @@ export async function runCli(argv: string[]): Promise<void> {
     if (cmd === 'status') {
       const [s, sessions, remote] = await Promise.all([
         client.getSettings(),
-        client.listSessions(),
+        client.listSessionSummaries(),
         client.remoteStatus(),
       ]);
       if (json) {
@@ -248,13 +248,13 @@ export async function runCli(argv: string[]): Promise<void> {
       return;
     }
     if (cmd === 'sessions') {
-      const list = await client.listSessions();
+      const list = await client.listSessionSummaries();
       if (json) {
         return void print(
           list.map((s) => ({
             id: s.id,
             title: s.title,
-            messages: s.messages.length,
+            messages: s.messageCount,
             updatedAt: s.updatedAt,
           })),
           true,
@@ -263,7 +263,7 @@ export async function runCli(argv: string[]): Promise<void> {
       if (!list.length) return void console.log('No sessions yet.');
       for (const s of list) {
         console.log(
-          `${s.id}  ${new Date(s.updatedAt).toISOString().slice(0, 16).replace('T', ' ')}  ${s.messages.length}msg  ${s.title}`,
+          `${s.id}  ${new Date(s.updatedAt).toISOString().slice(0, 16).replace('T', ' ')}  ${s.messageCount}msg  ${s.title}`,
         );
       }
       return;
@@ -271,7 +271,7 @@ export async function runCli(argv: string[]): Promise<void> {
     if (cmd === 'chat') {
       const text = await promptInput(_, flags);
       let sessionId = value(flags, 'session');
-      if (!sessionId && !flags.new) sessionId = (await client.listSessions())[0]?.id;
+      if (!sessionId && !flags.new) sessionId = (await client.listSessionSummaries())[0]?.id;
       if (!sessionId) sessionId = (await client.createSession(value(flags, 'workspace'))).id;
       const session = await client.getSession(sessionId);
       if (!session) throw new CliError(`Session ${sessionId} not found`, EXIT_CODES.usage);
