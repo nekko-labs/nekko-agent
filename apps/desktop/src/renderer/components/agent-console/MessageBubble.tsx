@@ -11,6 +11,7 @@ import { isWatchWake } from '../../agentWatches.js';
 import { WatchWakeRow } from './WatchRow.js';
 import { DoneRow } from './TurnStatsLine.js';
 import { missingPicture, PictureNotHere } from './PictureNotHere.js';
+import { formatBytes } from '../storageFormat.js';
 
 /**
  * One message. Memoized: a transcript row re-renders only when its message (or
@@ -58,6 +59,9 @@ export const MessageBubble = memo(function MessageBubble({
   const [editing, setEditing] = useRowState('editing', false);
   const isUser = message.role === 'user';
   const displayText = isUser && message.skill ? message.skill.input : message.content;
+  // Edit, Reset here and Split here re-send words and pictures only: on a message carrying an
+  // imported chat's attachments they would drop them without saying so, so they are not offered.
+  const resendable = !message.attachments?.length;
   const [draft, setDraft] = useRowState('edit-draft', displayText);
   if (message.role === 'tool') return null;
   if (isRecoveryNotice(message)) return <RecoveryNotice />;
@@ -177,6 +181,7 @@ export const MessageBubble = memo(function MessageBubble({
             })}
           </div>
         ) : null}
+        {isUser && message.attachments?.length ? <AttachedTexts attachments={message.attachments} /> : null}
         {!isUser && message.reasoning && (
           <ReasoningBlock text={message.reasoning} live={false} duration={message.reasoningSeconds ?? null} />
         )}
@@ -191,13 +196,13 @@ export const MessageBubble = memo(function MessageBubble({
               <span className="text-ink-faint/70" title={fmtDateTime(message.createdAt)}>{fmtTime(message.createdAt)}</span>
             )}
             <button onClick={copy} title="Copy prompt" className="inline-flex items-center gap-1 hover:text-ink">{copied ? <CheckIcon className="h-3 w-3" /> : <CopyIcon className="h-3 w-3" />}{copied ? 'Copied' : 'Copy'}</button>
-            {onResend && <button onClick={() => { setDraft(displayText); setEditing(true); }} title="Edit & resend" className="hover:text-ink">Edit</button>}
+            {resendable && onResend && <button onClick={() => { setDraft(displayText); setEditing(true); }} title="Edit & resend" className="hover:text-ink">Edit</button>}
             {!isUser && onRestart && (
               <button onClick={() => onRestart(message.id)} title="Keep the chat up to this reply and delete everything after it" className="hover:text-ink" data-message-restart>
                 Restart from here
               </button>
             )}
-            {onReset && (
+            {resendable && onReset && (
               <button
                 onClick={() => onReset(message.id, displayText)}
                 title="Rewind the chat to this message and re-run it (its images are sent again)"
@@ -216,7 +221,7 @@ export const MessageBubble = memo(function MessageBubble({
                 Delete
               </button>
             )}
-            {onSplit && (
+            {resendable && onSplit && (
               <button
                 onClick={() => onSplit(message.id)}
                 title="Start a new chat with the conversation before this message, and this message (with its images) waiting in its message box"
@@ -275,6 +280,23 @@ function GeneratedImages({ message, entering, onImageClick, onImageContextMenu, 
           {model} · {g.width}×{g.height}{g.video?.frames && g.video.fps ? ` · ${g.video.frames} frames at ${g.video.fps} fps (${(g.video.frames / g.video.fps).toFixed(1)} s clip)` : g.video ? ' · clip' : ''} · {g.steps} steps · CFG {g.cfgScale} · seed {g.seed} · {(g.ms / 1000).toFixed(1)}s
         </p>
       )}
+    </div>
+  );
+}
+
+/**
+ * The documents attached to a message in an imported chat (#4097): closed, by name and size;
+ * open, their text as plain text. Never rendered as markup and never run.
+ */
+function AttachedTexts({ attachments }: { attachments: NonNullable<ChatMessage['attachments']> }) {
+  return (
+    <div className="mb-2 flex flex-col gap-2 text-start">
+      {attachments.map((a, i) => (
+        <details key={`${a.name}-${i}`} className="min-w-0">
+          <summary className="cursor-pointer text-xs text-ink-soft hover:text-ink">{a.name}<span className="text-ink-faint"> · {formatBytes(new TextEncoder().encode(a.text).length)}</span></summary>
+          <pre className="models-open-in mt-1 max-h-[320px] overflow-auto whitespace-pre-wrap break-words font-mono text-xs text-ink">{a.text}</pre>
+        </details>
+      ))}
     </div>
   );
 }

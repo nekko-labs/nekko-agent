@@ -9,7 +9,8 @@ pub struct Chat {
     pub title: String,
     pub created_at: u64,
     pub updated_at: u64,
-    /// `{id, role, content, createdAt}`, oldest first, roles `user` and `assistant` only.
+    /// `{id, role, content, createdAt, attachments?}`, oldest first, roles `user` and `assistant`
+    /// only. `attachments` is `[{name, text}]`: an attached document's text, kept beside `content`.
     pub messages: Vec<Value>,
     /// Messages on a branch other than the one kept.
     pub off_branch: usize,
@@ -19,6 +20,8 @@ pub struct Chat {
     pub missing_attachments: usize,
     /// Messages with no text of their own (tool calls and the like), left out.
     pub no_text: usize,
+    /// Attachments whose text came in on their message.
+    pub attachment_texts: usize,
 }
 
 /// What was left out, for the receipt. A count here is not an error.
@@ -30,11 +33,12 @@ pub struct Counts {
     pub unreadable: usize,
     /// Conversations the file lists again under an id it already gave.
     pub repeated: usize,
-    /// The three per-chat counts below, summed over the chats that came out.
+    /// The per-chat counts below, summed over the chats that came out.
     pub off_branch: usize,
     pub other_senders: usize,
     pub missing_attachments: usize,
     pub no_text: usize,
+    pub attachment_texts: usize,
     /// Memory entries with nothing in them, or too long to take.
     pub memory_skipped: usize,
 }
@@ -104,6 +108,7 @@ impl Export {
                 self.counts.other_senders += chat.other_senders;
                 self.counts.missing_attachments += chat.missing_attachments;
                 self.counts.no_text += chat.no_text;
+                self.counts.attachment_texts += chat.attachment_texts;
                 let account = self.account.clone();
                 sink(account.as_deref(), chat);
             }
