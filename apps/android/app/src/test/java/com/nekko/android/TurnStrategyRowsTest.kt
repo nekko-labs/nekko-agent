@@ -1,6 +1,8 @@
 package com.nekko.android.ui.screens
 
 import com.nekko.android.chat.ChatProjector
+import com.nekko.android.ui.chat.strategySummary
+import com.nekko.protocol.TurnStrategy
 import com.nekko.protocol.Session
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -24,5 +26,14 @@ class TurnStrategyRowsTest {
                 rows.filterNot { it is TranscriptRow.Steps }.map(::rowKey),
             )
         }
+    }
+
+    @Test fun `the collapsed line names the role only when it orchestrates, then the model`() {
+        val direct = TurnStrategy(TurnStrategy.Tools.CODE, TurnStrategy.Orchestration.DIRECT, modelId = "gpt-6.2-astra")
+        assertEquals("Code mode · gpt-6.2-astra", strategySummary("Code mode", "Direct", direct))
+        val coordinator = TurnStrategy(TurnStrategy.Tools.CODE, TurnStrategy.Orchestration.COORDINATOR)
+        assertEquals("Code mode · Orchestration", strategySummary("Code mode", "Orchestration", coordinator))
+        val external = TurnStrategy(TurnStrategy.Tools.CLAUDE_CODE, TurnStrategy.Orchestration.EXTERNAL, modelId = "")
+        assertEquals("Claude Code", strategySummary("Claude Code", "Managed by Claude Code", external))
     }
 }
