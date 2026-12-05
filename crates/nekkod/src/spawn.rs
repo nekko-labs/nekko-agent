@@ -238,6 +238,28 @@ async fn prepare_sub_agent(
         return Err("Offline chats cannot start sub-agents.".into());
     }
     let Some(inp) = input.as_object() else { return Err("Sub-agent input must be an object.".into()) };
+    // Normalize: an empty or whitespace-only provider_id / model_id carries no routing
+    // intent and behaves like an omitted field (inherit the parent's provider and model).
+    // Values with surrounding whitespace around a real ID are still rejected below.
+    let normalized_buf: serde_json::Map<String, Value>;
+    let inp: &serde_json::Map<String, Value> = {
+        let blank = |k: &str| {
+            inp.get(k).is_some_and(|v| v.as_str().is_some_and(|s| js::trim(s).is_empty()))
+        };
+        if blank("provider_id") || blank("model_id") {
+            normalized_buf = inp
+                .iter()
+                .filter(|(k, v)| {
+                    (k.as_str() != "provider_id" && k.as_str() != "model_id")
+                        || !v.as_str().is_some_and(|s| js::trim(s).is_empty())
+                })
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect();
+            &normalized_buf
+        } else {
+            inp
+        }
+    };
     let task = inp.get("task").and_then(Value::as_str).filter(|t| !js::trim(t).is_empty());
     let Some(task) = task.map(str::to_string) else {
         return Err("A nonblank task is required for the sub-agent.".into());
@@ -251,7 +273,7 @@ async fn prepare_sub_agent(
             && !exact(v)
         {
             return Err(format!(
-                "{key} must be a nonblank exact ID without surrounding whitespace. To inherit this chat's provider and model, omit provider_id and model_id entirely rather than sending them empty; to route elsewhere, call delegation_targets first and pass an exact ID it returns."
+                "{key} must be a nonblank exact ID without surrounding whitespace. To route elsewhere, call delegation_targets first and pass an exact ID it returns."
             ));
         }
     }

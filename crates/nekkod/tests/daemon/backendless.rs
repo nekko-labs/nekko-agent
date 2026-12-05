@@ -256,6 +256,61 @@ async fn spawn_agent_refuses_what_prepare_sub_agent_refuses() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn spawn_agent_blank_ids_inherit_parent_provider_and_model() {
+    let data = std::env::temp_dir().join(format!("nekkod-spawn-blank-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    let workspace = data.join("project");
+    std::fs::create_dir_all(data.join("sessions")).unwrap();
+    std::fs::create_dir_all(&workspace).unwrap();
+    let chat =
+        json!({ "id": "s_blank", "title": "Blank", "workspaceId": "w1", "messages": [], "createdAt": 1, "updatedAt": 1 });
+    std::fs::write(data.join("sessions/s_blank.json"), chat.to_string()).unwrap();
+    // Script order: parent spawns (blank IDs) → child runs → parent gets result.
+    let model = scripted_model(vec![
+        call_tool("e1", "spawn_agent", json!({ "task": "delegate it", "provider_id": "", "model_id": "" })),
+        say_text("child done"),
+        say_text("parent done"),
+    ])
+    .await;
+    let settings = json!({
+        "providers": [{ "id": "p1", "kind": "openai-compat", "label": "Scripted", "enabled": true, "baseUrl": format!("http://127.0.0.1:{}/v1", model.port) }],
+        "workspaces": [{ "id": "w1", "name": "project", "path": workspace.to_string_lossy() }],
+        "defaultChatMode": "yolo",
+    });
+    std::fs::write(data.join("settings.json"), settings.to_string()).unwrap();
+    let d = start_with(&data);
+    let opts = json!({ "sessionId": "s_blank", "providerId": "p1", "modelId": "synthetic", "text": "delegate" });
+    let (status, body) = post(d.port, "chat:send", json!([opts]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let saved: Value =
+        serde_json::from_str(&std::fs::read_to_string(data.join("sessions/s_blank.json")).unwrap()).unwrap();
+    let out_e1 = saved["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["role"] == "tool" && m["toolResult"]["toolCallId"] == "e1")
+        .map(|m| m["toolResult"]["output"].as_str().unwrap_or_default().to_string())
+        .unwrap_or_else(|| panic!("no result for e1: {saved}"));
+    // Blank IDs must not be rejected as invalid.
+    assert!(!out_e1.contains("must be a nonblank exact ID"), "blank IDs should not be rejected: {out_e1}");
+    // A child session should have been created using the parent's provider and model.
+    let children: Vec<Value> = std::fs::read_dir(data.join("sessions"))
+        .unwrap()
+        .flatten()
+        .map(|e| {
+            serde_json::from_str::<Value>(&std::fs::read_to_string(e.path()).unwrap_or_default())
+                .unwrap_or(Value::Null)
+        })
+        .filter(|s| s.get("parentSessionId").is_some())
+        .collect();
+    assert_eq!(children.len(), 1, "one child session should have been created: {saved}");
+    assert_eq!(children[0]["providerId"], "p1", "child should inherit parent provider");
+    assert_eq!(children[0]["modelId"], "synthetic", "child should inherit parent model");
+    drop(d);
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_chat_that_runs_out_of_context_is_compacted_and_carried_on() {
     let data = std::env::temp_dir().join(format!("nekkod-backendless-ac-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&data);
