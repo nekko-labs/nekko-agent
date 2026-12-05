@@ -1382,7 +1382,7 @@ struct Composer: View {
             }
             // Simple: a long chat suggests starting fresh, with what that saves.
             if !prefs.expertMode, !prefs.longChatDismissed.contains(chat.sessionId),
-               let saving = SimpleMode.longChatSaving(longChatContext, used: chat.contextTokens) {
+               let saving = SimpleMode.longChatSaving(longChatContext, used: chat.contextTokens, window: longChatWindow) {
                 LongChatNote(tokens: saving, startFresh: startFresh, dismiss: { prefs.dismissLongChat(chat.sessionId) })
             }
             // Voice and dictation say what they heard above the box, with the other notes.
@@ -1825,6 +1825,15 @@ struct Composer: View {
         }
         #endif
         return chat.context
+    }
+
+    /// The ring's window for the long-chat note, so both measure against the
+    /// catalog's size (#4182); the screenshot capture keeps its own.
+    private var longChatWindow: Int64? {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-uiTestLongChat") { return nil }
+        #endif
+        return chat.contextReading()?.window
     }
 
     /// A new chat on the same computer with this chat's model (the long-chat note's Start fresh).

@@ -78,6 +78,14 @@ final class SimpleModeTests: XCTestCase {
         XCTAssertNil(SimpleMode.longChatSaving(nil, used: 190_000))
     }
 
+    /// #4182: the computer guessed 200k for a model the catalog lists at 1.05M; the ring's window wins.
+    func testLongChatUsesTheRingsWindow() throws {
+        let full = try usage(170_000, window: 200_000)
+        XCTAssertNil(SimpleMode.longChatSaving(full, used: nil, window: 1_050_000))
+        XCTAssertEqual(SimpleMode.longChatSaving(try usage(900_000, window: 200_000), used: nil, window: 1_050_000), 112_000)
+        XCTAssertEqual(SimpleMode.longChatSaving(full, used: nil, window: nil), 112_000, "without the ring's window the computer's stands")
+    }
+
     func testStepsSummaryText() {
         XCTAssertEqual(StepFold.summary(steps: 4, thought: true, running: false), "Took 4 steps")
         XCTAssertEqual(StepFold.summary(steps: 1, thought: false, running: false), "Took 1 step")

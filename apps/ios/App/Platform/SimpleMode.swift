@@ -136,8 +136,11 @@ enum SimpleMode {
 
     /// Simple's "this chat is getting long" note: from 85% of the window, the
     /// conversation's tokens that starting fresh would save; nil below that.
-    static func longChatSaving(_ context: ContextUsage?, used: Int64?) -> Int64? {
-        guard let context, let window = context.contextWindow, window > 0 else { return nil }
+    /// `window` is the ring's (Claude Code's report, then the model catalog),
+    /// so the note and the ring measure against the same size; without it the
+    /// computer's own figure stands.
+    static func longChatSaving(_ context: ContextUsage?, used: Int64?, window ringWindow: Int64? = nil) -> Int64? {
+        guard let context, let window = ringWindow ?? context.contextWindow, window > 0 else { return nil }
         let inUse = max(used ?? 0, context.usedTokens)
         guard Double(inUse) >= Double(window) * 0.85 else { return nil }
         let conversation = context.sources.first { $0.source == "conversation" }?.tokens ?? 0
