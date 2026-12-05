@@ -148,7 +148,7 @@ async fn single_entry_and_legacy_edit_work_but_mixed_and_missing_inputs_never_wr
             ]}),
             "Use either edits or old_string/new_string, not both.",
         ),
-        (json!({"path":r.file()}), "old_string not found"),
+        (json!({"path":r.file()}), "old_string key is missing"),
         (json!({"path":r.file(),"edits":[{"old_string":"old"}]}), "new_string must be a string"),
     ] {
         let bad = edit(&ctx, input).await;

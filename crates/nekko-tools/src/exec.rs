@@ -362,6 +362,28 @@ async fn edit_file(call: &ToolCall, ctx: &ToolContext) -> Outcome {
             format!("{path_note}Edited {p} ({} replacements)", call.input["edits"].as_array().map_or(0, Vec::len)),
         ));
     }
+    // When neither `edits` nor `old_string` is present in the call, the model
+    // likely used a misspelled key or placed arguments at the top level instead
+    // of inside an edits entry. Report the expected shape rather than the
+    // misleading "not found" that fires when the key count is 0.
+    if call.input.get("old_string").is_none() {
+        const TYPO_KEYS: &[&str] = &[
+            "old_str", "new_str", "oldString", "newString",
+            "old", "new", "search", "replace",
+        ];
+        let found = TYPO_KEYS.iter().find(|&&k| call.input.get(k).is_some()).copied();
+        let msg = if let Some(key) = found {
+            format!(
+                "edit_file expects path and edits: [{{old_string, new_string}}]. \
+                 Got key {key:?}; did you mean old_string inside an edits entry?"
+            )
+        } else {
+            "edit_file expects path and edits: [{old_string, new_string}]. \
+             The old_string key is missing."
+                .to_string()
+        };
+        return Ok(ToolResult::err(call, msg));
+    }
     // `cur.split(old_string)`: undefined splits nothing off; anything else is
     // String(x), null included.
     let old = arg(call, "old_string").map(|v| js::to_string(Some(v)));
