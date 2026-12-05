@@ -13,6 +13,10 @@ const label = process.env.NEKKO_TEST_LABEL || 'after';
 const before = label === 'before';
 const feedPath = process.env.NEKKO_BENCH_FEED || path.join(os.homedir(), 'code', 'nekko-bench', 'results', 'index.json');
 const feed = JSON.parse(fs.readFileSync(feedPath, 'utf8'));
+// The daemon estimator's answers for an RTX 5090 and an RTX 4090 machine
+// (`machine:speedEstimates`, `speedScale`, `gpuRoomBytes`), written by
+// `DUMP=<file> cargo test -p nekko-machine --test speed_fixture -- --ignored`.
+const speeds = process.env.NEKKO_SPEEDS ? JSON.parse(fs.readFileSync(process.env.NEKKO_SPEEDS, 'utf8')) : null;
 const profile = fs.mkdtempSync(path.join(out, 'profile-'));
 app.setPath('userData', profile);
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -21,6 +25,8 @@ const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const website = (combo) => feed.results.find((r) => r.combo === combo && r.workload === 'website');
 const DSPINE = 'qwen3.8-27b/flyx/dspine';
 const MTP = 'qwen3.8-27b/llama/mtp';
+// A speed as the app shows one: whole above 10 tok/s, one decimal below.
+const shown = (n) => (n >= 10 ? Math.round(n).toLocaleString('en-US') : n.toFixed(1));
 const line = (r) => `about ${Math.round(r.wallS / r.prompts)} s a website, ${Math.round(r.decodeTps)} tok/s, ${Math.round(r.avgWatts)} W`;
 
 app.whenReady().then(async () => {
@@ -42,7 +48,9 @@ app.whenReady().then(async () => {
   const show = async (mode, theme, width) => {
     await run(`document.documentElement.setAttribute('data-theme', ${JSON.stringify(theme)}); fixture.mode = ${JSON.stringify(mode)}; fixture.render()`);
     win.setContentSize(width, 1000);
-    await wait(mode.startsWith('model')
+    await wait(mode === 'recs-5090'
+      ? `!!document.querySelector('[data-recommendation]')`
+      : mode.startsWith('model')
       ? `!!document.querySelector('[data-run-options]') || ${before} && !!document.querySelector('h1')`
       : `!!document.querySelector('[data-first-local-model="ready"]')`);
     await delay(300);
@@ -67,6 +75,19 @@ app.whenReady().then(async () => {
     await win.loadFile(path.join(out, 'index.html'));
     await run('1');
     await run(`fixture.setFeed(${JSON.stringify(feed)})`);
+    if (speeds) await run(`fixture.setSpeeds(${JSON.stringify(speeds)})`);
+    // Each build's speed, as the estimator answered it, with its breakdown a hover away.
+    const figures = () => run(`[...document.querySelectorAll('[data-speed-basis]')].map(e => e.innerText)`);
+    const hoverFirstFigure = async (name) => {
+      await run(`document.querySelector('[data-speed-basis]').dispatchEvent(new PointerEvent('pointerover', { bubbles: true }))`);
+      await wait(`!!document.querySelector('[data-speed-tip]')`);
+      // The tip fades in; a hidden window paints it only when asked, so give it time and a fresh frame.
+      await run(`document.getAnimations().forEach(a => a.finish())`);
+      await delay(600);
+      await capture(name);
+      await run(`document.querySelector('[data-speed-basis]').dispatchEvent(new PointerEvent('pointerout', { bubbles: true }))`);
+      await delay(200);
+    };
 
     for (const theme of ['light', 'dark']) {
       const t = theme === 'dark' ? 'dusk' : 'light';
@@ -100,7 +121,14 @@ app.whenReady().then(async () => {
           verify(`${at}: risks sit behind one disclosure, closed`, (await run(`document.querySelectorAll('[data-run-options] details').length === 1 && !document.querySelector('[data-run-options] details').open`)));
           verify(`${at}: no em dash in Ways to run`, !(await run(`document.querySelector('[data-run-options]').textContent`)).includes('\u2014'));
           verify(`${at}: no horizontal overflow`, await run('document.documentElement.scrollWidth <= innerWidth'), await run('document.documentElement.scrollWidth + ">" + innerWidth'));
+          if (speeds) {
+            const want = ['Qwen3.8-27B-Q4_K_M.gguf', 'Qwen3.8-27B-Q6_K.gguf', 'Qwen3.8-27B-Q8_0.gguf'].map(f => `~${shown(speeds.speeds5090.estimates[f].averageTokensPerSecond)} tok/s`);
+            await wait(`document.querySelectorAll('[data-speed-basis]').length === 3`);
+            assert.deepEqual(await figures(), want, 'variant speeds');
+            report.checks.push(`${at}: each build shows the estimator's average (${want.join(', ')})`);
+          }
         }
+        if (!before && speeds && width === 1280) await hoverFirstFigure(`model-hover-${t}-${width}`);
         await show('preference-5090', theme, width);
         await capture(`preference-${t}-${width}`);
         if (!before) {
@@ -118,13 +146,38 @@ app.whenReady().then(async () => {
     }
 
     // Another GPU: the numbers are the measured card's and the label says so.
-    await show('model-4080', 'light', 1280);
-    await capture('model-4080-light-1280');
+    if (speeds) {
+      // Best for this machine: each pick shows its average, with the same breakdown.
+      await show('recs-5090', 'light', 1280);
+      await capture('recs-light-1280');
+    }
+    if (!before && speeds) {
+      const picks = speeds.recs5090.tasks.filter((t) => t.pick?.speed?.averageTokensPerSecond != null);
+      const shownPicks = await run(`Object.fromEntries([...document.querySelectorAll('[data-recommendation]')].map(r => [r.dataset.recommendation, r.querySelector('[data-speed-basis]')?.innerText ?? null]))`);
+      for (const t of picks) verify(`recommendations: ${t.task} shows its average (~${shown(t.pick.speed.averageTokensPerSecond)} tok/s)`, shownPicks[t.task] === `~${shown(t.pick.speed.averageTokensPerSecond)} tok/s`, String(shownPicks[t.task]));
+      await hoverFirstFigure('recs-hover-light-1280');
+    }
+    await show('model-4090', 'light', 1280);
+    await capture('model-4090-light-1280');
     if (!before) {
-      verify('4080: label says the numbers are another GPU', (await run(`document.querySelector('[data-run-options-measured]')?.innerText`)) === 'Measured on NVIDIA GeForce RTX 5090, not your GPU');
-      verify('4080: picks still tag Recommended on flyx + DSpine and Most reliable on llama + MTP', (await run(rowText(DSPINE))).includes('Recommended') && (await run(rowText(MTP))).includes('Most reliable'));
-      verify('4080: exactly one filled primary button on the whole model page', (await run(`document.querySelectorAll('button.btn-primary').length`)) === 1);
-      verify('4080: exactly one filled primary button in Ways to run', (await run(`document.querySelectorAll('[data-run-options] .btn-primary').length`)) === 1);
+      if (speeds) {
+        const s = speeds.scale4090['NVIDIA GeForce RTX 5090'];
+        verify('4090: label says the numbers are scaled from another GPU', (await run(`document.querySelector('[data-run-options-measured]')?.innerText`)) === 'Measured on NVIDIA GeForce RTX 5090, scaled to your GPU');
+        const scaled = `~${Math.round(website(DSPINE).decodeTps * s)} tok/s`;
+        verify(`4090: flyx + DSpine shows the 5090's ${Math.round(website(DSPINE).decodeTps)} tok/s scaled by ${s} (${scaled})`, (await run(rowText(DSPINE))).includes(scaled), await run(rowText(DSPINE)));
+        verify('4090: the 5090\'s power draw is not shown for this card', !(await run(rowText(DSPINE))).includes(' W'));
+        // On a 24 GB card the Q4_K_M fits; the bigger builds are split, more of them in system RAM the bigger they are.
+        const want = ['Qwen3.8-27B-Q4_K_M.gguf', 'Qwen3.8-27B-Q6_K.gguf', 'Qwen3.8-27B-Q8_0.gguf'].map(f => speeds.speeds4090.estimates[f]);
+        verify(`4090: Q4_K_M fits, Q6_K and Q8_0 are split (${want.map(e => e.detail.cpuShare ?? 0).join(' / ')} in system RAM)`, want[0].detail.cpuShare == null && want[1].detail.cpuShare > 0 && want[2].detail.cpuShare > want[1].detail.cpuShare);
+        await wait(`document.querySelectorAll('[data-speed-basis]').length === 3`);
+        assert.deepEqual(await figures(), want.map(e => `~${shown(e.averageTokensPerSecond)} tok/s`), '4090 variant speeds');
+        report.checks.push('4090: each build shows the estimator\'s average for this card');
+      } else {
+        verify('4090: label says the numbers are another GPU', (await run(`document.querySelector('[data-run-options-measured]')?.innerText`)) === 'Measured on NVIDIA GeForce RTX 5090, not your GPU');
+      }
+      verify('4090: picks still tag Recommended on flyx + DSpine and Most reliable on llama + MTP', (await run(rowText(DSPINE))).includes('Recommended') && (await run(rowText(MTP))).includes('Most reliable'));
+      verify('4090: exactly one filled primary button on the whole model page', (await run(`document.querySelectorAll('button.btn-primary').length`)) === 1);
+      verify('4090: exactly one filled primary button in Ways to run', (await run(`document.querySelectorAll('[data-run-options] .btn-primary').length`)) === 1);
     }
   } catch (error) { report.errors.push(error.stack || String(error)); }
   if (!before && report.errors.length === 0) report.checks.push('no renderer errors');

@@ -1,6 +1,6 @@
 import { ModelDownloadButton } from './ModelDownloadButton.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { CatalogModelDetail, CatalogQuant, EngineMemory, LocalModel, ModelLoadCheck } from '@nekko-agent/shared';
+import type { CatalogModelDetail, CatalogQuant, EngineMemory, LocalModel, ModelLoadCheck, SpeedEstimates } from '@nekko-agent/shared';
 import { downloadFitVerdict, modelKeyOf, modelModality } from '@nekko-agent/shared';
 import { DiffusionInstallCard } from './DiffusionInstallCard.js';
 import { loadCatalogDetail } from './catalogDetails.js';
@@ -12,6 +12,8 @@ import { HoverTip } from '../HoverTip.js';
 import { formatBytes, formatCount } from '../runtimes/verdict.js';
 import { gpuGuidance, type LibraryModel } from './modelFamilies.js';
 import { RunOptionsSection } from './RunOptionsSection.js';
+import { SpeedFigure } from './SpeedFigure.js';
+import { speedFigure } from './recommendationText.js';
 
 /**
  * One model's own page.
@@ -102,6 +104,18 @@ export function ModelDetail({
     setChecks(next);
     return next[file];
   };
+
+  // How fast each build runs here, before any is downloaded: one ask per model, from sizes alone.
+  const [speeds, setSpeeds] = useState<SpeedEstimates | null>(null);
+  useEffect(() => {
+    let live = true;
+    setSpeeds(null);
+    const query = model && !model.dependent ? speedQuery(model) : null;
+    if (query) window.nekko.machineSpeedEstimates?.(query).then(r => live && setSpeeds(r)).catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [model]);
 
   const picks = useMemo(() => (model ? recommendedBuilds(model.quants.filter(q => !q.companion && !model.dependent), memory, checks) : { balanced: null, best: null }), [model, memory, checks]);
 
@@ -212,6 +226,11 @@ export function ModelDetail({
                     <span className="w-20 shrink-0 tabular-nums text-ink-faint">
                       {q.sizeBytes ? formatBytes(q.sizeBytes) : 'size unknown'}
                     </span>
+                    {speeds && Object.keys(speeds.estimates).length > 0 && (
+                      <span className="w-28 shrink-0" onClick={e => e.stopPropagation()}>
+                        {speeds.estimates[q.file] && <SpeedFigure speed={speedFigure(speeds.estimates[q.file], speeds.hardware)} basis={speeds.estimates[q.file].basis} className="text-ink-faint" />}
+                      </span>
+                    )}
                     <span className="min-w-0 flex-1 truncate text-xs text-ink-faint">{q.note ?? ''}</span>
                     {pick && (
                       <span className="inline-flex shrink-0 items-center gap-1">
@@ -580,6 +599,18 @@ function ago(ms: number): string {
   const months = Math.round(days / 30);
   if (months < 18) return `${months}mo ago`;
   return `${Math.round(days / 365)}y ago`;
+}
+
+/**
+ * What `machine:speedEstimates` needs of a model page: its GGUF builds with a
+ * known size (MLX and transformers folders run on other engines, which the
+ * estimate is not calibrated for). `null` when there is nothing to ask.
+ */
+export function speedQuery(model: Pick<CatalogModelDetail, 'id' | 'name' | 'quants'>) {
+  const builds = model.quants
+    .filter(q => !q.companion && !q.format && (q.sizeBytes ?? 0) > 0)
+    .map(q => ({ file: q.file, quant: quantOf(q), sizeBytes: q.sizeBytes }));
+  return builds.length ? { repo: model.id, name: model.name, builds } : null;
 }
 
 /** The quantization alone (`Q8_0`), without the release a label may carry. */

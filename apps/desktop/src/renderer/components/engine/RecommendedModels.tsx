@@ -6,6 +6,7 @@ import { formatBytes, formatTokens } from '../runtimes/verdict.js';
 import { StatusDot } from '../primitives/index.js';
 import { fitText, hardwareText, isDownloaded, memoryText, nudgeTitle, speedText } from './recommendationText.js';
 import { pictureTimeText } from './pictureModelText.js';
+import { SpeedFigure } from './SpeedFigure.js';
 import { contextFitText, memorySplit, paramsLabel } from './modelFacts.js';
 
 /**
@@ -155,7 +156,7 @@ export function RecommendationList({
       <div className="mt-(--q-inline) flex flex-wrap items-center gap-x-4 gap-y-1 text-2xs text-ink-faint">
         <span className="inline-flex items-center gap-1.5"><span className="inline-block h-1.5 w-2.5 rounded-sm bg-meter-model" aria-hidden />weights</span>
         <span className="inline-flex items-center gap-1.5"><span className="inline-block h-1.5 w-2.5 rounded-sm bg-meter-context" aria-hidden />context and working memory</span>
-        <span>{feedText(recs)} Speeds are for the start of a conversation: ~ marks an estimate, "here" what this machine measured.</span>
+        <span>{feedText(recs)} Speeds are the average over a typical reply, reading included (hover one for its parts): ~ marks an estimate, "here" what this machine measured.</span>
       </div>
     </section>
   );
@@ -222,11 +223,7 @@ function TaskPickRow({
             <span title="Weights, the conversation's memory at this task's context, and the engine's working buffers">
               <span className="text-ink">{formatBytes(p.memoryBytes)}</span> of {formatBytes(recs.budget.bytes)} at {formatTokens(p.contextTokens)} context
             </span>
-            {speed && (
-              <span className="text-ink-soft" title={speed.title} data-speed-basis={p.speed?.basis ?? 'unknown'}>
-                {speed.text}
-              </span>
-            )}
+            {speed && <SpeedFigure speed={speed} basis={p.speed?.basis} />}
           </p>
           {context && <p className="mt-(--q-tight) text-xs text-ink-faint" data-context-fit>Context: {context}</p>}
           {t.belowTargetSpeed && (
