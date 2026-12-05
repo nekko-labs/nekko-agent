@@ -21,8 +21,7 @@ export function ConnectorsView() {
         {!hasAppChrome && <h1 className="view-title">Connectors</h1>}
         <div className="mt-1 flex items-start justify-between gap-3">
           <p className="text-xs text-ink-soft">
-            Pull issues, messages, and docs into context. Credentials are stored locally and validated on
-            connect.
+            Browse connected services on demand. Save only the snapshots you want in new chats.
           </p>
           <PageGuideButton name="Connectors" onClick={intro.open} />
         </div>

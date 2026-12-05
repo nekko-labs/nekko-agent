@@ -36,6 +36,8 @@ describe('Agent Monitor project group', () => {
     expect(markup).toContain('data-project-source="jira"');
     expect(markup).toContain('Project');
     expect(markup).toContain('Jira');
+    expect(markup).toContain('Load tasks');
+    expect(markup).toContain('Tasks load on request.');
     expect(markup).not.toContain('role="tablist"');
     state.settings.connectors.push({ kind: 'asana', connected: true });
     expect(renderToStaticMarkup(<MonitorProject sessionId="s" />)).toContain('role="tablist"');

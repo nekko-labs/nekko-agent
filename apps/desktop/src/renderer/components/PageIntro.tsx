@@ -102,13 +102,13 @@ export const CONNECTORS_GUIDE: PageGuide = {
   page: 'connectors',
   name: 'Connectors',
   eyebrow: 'Bring your other apps in',
-  lead: 'Connect the apps where your work lives, so an agent can read your issues, messages and documents when you ask it to.',
+  lead: 'Connect the apps where your work lives, then browse their resources when you need them.',
   steps: [
     ['Connect an app', 'Pick an app and add its sign-in details. They stay on this computer and are checked when you connect.'],
-    ['Ask about it', 'In a chat, ask about what is in that app. The agent pulls in what it needs to answer.'],
+    ['Browse on demand', 'Choose Browse resources to view results. Save a specific snapshot if you want new chats to start with that text.'],
     ['Chat from a messaging app', 'Messaging channels let you talk to an agent from an app like Telegram. Only chats you allow can reach it.'],
   ],
-  tryThis: 'Connect one app you use every day, then ask a chat to summarize what changed there this week.',
+  tryThis: 'Connect an app you use every day, then browse its resources and preview a snapshot.',
   cta: 'Explore Connectors',
 };
 
