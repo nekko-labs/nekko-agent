@@ -486,7 +486,12 @@ pub async fn image_input_for(ctx: &Ctx, provider: &Value, model_id: &str) -> boo
 /// for at most once a minute; `None` for providers whose list is not asked.
 async fn listing(ctx: &Ctx, provider: &Value) -> Option<(Vec<(String, u64)>, Vec<(String, String)>)> {
     let kind = provider.get("kind").and_then(Value::as_str).unwrap_or("");
-    let asks = matches!(kind, "ollama" | "lmstudio" | "vllm" | "llamacpp" | "engine" | "openai-compat" | "openrouter");
+    // ChatGPT's catalog carries each model's window (`context_window`) and is
+    // cached; the OpenAI API's list has no windows, so it is not asked.
+    let asks = matches!(
+        kind,
+        "ollama" | "lmstudio" | "vllm" | "llamacpp" | "engine" | "openai-compat" | "openrouter" | "chatgpt"
+    );
     let id = provider.get("id").and_then(Value::as_str).unwrap_or("").to_string();
     if !asks || id.is_empty() {
         return None;

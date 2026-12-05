@@ -69,6 +69,8 @@ object ChatCard {
         if (id in setOf("opus", "sonnet", "haiku")) return 1_000_000
         if ("claude" in id) return 200_000
         if ("gemini" in id) return 1_000_000
+        // The ChatGPT catalog lists GPT-6.2 Astra's window; other GPT-6 ids stay unknown.
+        if (Regex("""(?:^|/)gpt-6\.2-astra(?:$|[-/])""").containsMatchIn(id)) return 1_050_000
         if (Regex("""(?:^|/)gpt-5\.6-(?:sol|terra|luna)(?:$|[-/])""").containsMatchIn(id)) return 272_000
         if (Regex("""(?:^|/)gpt-5(?:-(?:mini|nano|codex))?(?:$|-\d{4}-\d{2}-\d{2}$)""").containsMatchIn(id)) return 400_000
         if ("gpt-4.1" in id) return 1_047_576

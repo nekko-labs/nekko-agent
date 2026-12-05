@@ -88,6 +88,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekko.android.chat.ChatController
 import com.nekko.android.chat.ChatViewModel
+import com.nekko.android.chat.contextGauge
 import com.nekko.android.ui.chat.ApprovalCard
 import com.nekko.android.ui.chat.BlockView
 import com.nekko.android.ui.chat.PurposeGroupCard
@@ -272,7 +273,10 @@ private fun ChatScreenContent(
     PollHardware(vm.hardware, online, full = showHardware, light = simple.visibility("hardware") == SimpleVisibility.AUTO)
     // Simple's "chat getting long" line, until dismissed for this chat.
     var longChatDismissed by rememberSaveable(vm.sessionId) { mutableStateOf(false) }
-    val savings = chat.context?.let { c -> SimpleMode.freshSavings(chat.contextTokens ?: c.usedTokens, c.contextWindow, c.sources) }
+    // Measured against the gauge's window (Claude Code's report, then the model catalog), as the ring is (#4182).
+    val savings = chat.context?.let { c ->
+        SimpleMode.freshSavings(chat.contextTokens ?: c.usedTokens, chat.contextGauge()?.window ?: c.contextWindow, c.sources)
+    }
     var showMenu by remember { mutableStateOf(false) }
     val pinned by vm.pinned.collectAsStateWithLifecycle()
     var showRename by remember { mutableStateOf(false) }

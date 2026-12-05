@@ -156,6 +156,8 @@ export function guessContextWindow(modelId: string | undefined): number {
   if (id.includes('gemini')) return 1_000_000;
   // Codex subscription generations have a smaller window than the API's
   // GPT-5 family. Live catalog values still take precedence over this guess.
+  // The ChatGPT catalog lists GPT-6.2 Astra's window; other GPT-6 ids stay unknown.
+  if (/(?:^|\/)gpt-6\.2-astra(?:$|[-/])/.test(id)) return 1_050_000;
   if (/(?:^|\/)gpt-5\.6-(?:sol|terra|luna)(?:$|[-/])/.test(id)) return 272_000;
   if (/(?:^|\/)gpt-5(?:-(?:mini|nano|codex))?(?:$|-\d{4}-\d{2}-\d{2}$)/.test(id)) return 400_000;
   if (id.includes('gpt-4.1')) return 1_047_576;
