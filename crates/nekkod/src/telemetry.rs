@@ -165,6 +165,8 @@ const EVENTS: &[(&str, &[&str])] = &[
             "running_agents",
             "connectors",
             "mcp_servers",
+            "fusion_strategy",
+            "orchestration",
         ],
     ),
     ("voice_used", &["engine"]),
@@ -172,6 +174,53 @@ const EVENTS: &[(&str, &[&str])] = &[
     ("screen_viewed", &["screen"]),
     ("click", &["screen", "control"]),
     ("feature_used", &["feature"]),
+    // Once a day: how fast one local model build ran under one configuration
+    // since the last snapshot (speed_snapshot.rs). Numbers and fixed words; a
+    // model is named only when it is a public build the model list knows.
+    (
+        "local_speed_snapshot",
+        &[
+            "model_known",
+            "model",
+            "quant",
+            "architecture",
+            "params_b",
+            "moe",
+            "experts",
+            "experts_used",
+            "size_gb",
+            "engine",
+            "drafter",
+            "context_tokens",
+            "sessions",
+            "kv_cache",
+            "gpu_layers",
+            "total_layers",
+            "cpu_moe_layers",
+            "flash_attention",
+            "placement",
+            "replies",
+            "replies_total",
+            "decode_tps",
+            "decode_tps_p10",
+            "decode_tps_p90",
+            "prefill_tps",
+            "prefill_replies",
+            "context_depth",
+            "draft_acceptance",
+            "engine_build",
+            "vram_gb",
+            "ram_bandwidth_gbps",
+            "cpu_physical_cores",
+            "gpu_class",
+            "backend",
+            "est_decode_tps",
+            "est_prefill_tps",
+            "est_average_tps",
+            "est_basis",
+            "est_cpu_share",
+        ],
+    ),
     // The Send feedback sheet opened, and which way in (`rail`, `palette`,
     // `about`, `menu`, `tray`, `link`). Never what the note says.
     ("feedback_opened", &["source"]),
@@ -186,7 +235,7 @@ const EVENTS: &[(&str, &[&str])] = &[
 const LOCATION_TERMS: u64 = 2;
 
 /// Events only the engine sends; `telemetry:capture` refuses them from the UI.
-const ENGINE_ONLY: &[&str] = &["app_started", "turn_started", "voice_used", "runner_job"];
+const ENGINE_ONLY: &[&str] = &["app_started", "turn_started", "voice_used", "runner_job", "local_speed_snapshot"];
 
 #[derive(Default)]
 struct State {
@@ -234,6 +283,11 @@ pub fn configure(settings: &Value) {
     if !s.enabled {
         s.queue.clear();
     }
+}
+
+/// Whether reports are on.
+pub fn enabled() -> bool {
+    state().enabled
 }
 
 /// Queue an event if reports are on and `event` is one of [`EVENTS`]. Other
@@ -514,6 +568,8 @@ pub fn start(ctx: Ctx) {
                 _ = tick.tick() => {
                     set_internal(ctx.cloud.is_staff());
                     set_account(ctx.cloud.signed_in_account_id());
+                    // Today's local speed snapshot, when one is due (looks hourly).
+                    crate::speed_snapshot::maybe_send(&ctx).await;
                     flush().await
                 }
             }
@@ -675,6 +731,29 @@ mod tests {
         capture_turn(None, &json!({ "provider": "chatgpt", "model_missing_reason": "invented" }));
         let invalid = state().queue.pop().expect("turn queued");
         assert!(invalid["properties"].get("model_missing_reason").is_none());
+
+        // The chat's Fusion and orchestration strategies ride on the turn.
+        capture_turn(
+            None,
+            &json!({ "provider": "fusion", "fusion_strategy": "local-first", "orchestration": "swarm" }),
+        );
+        let strategies = state().queue.pop().expect("turn queued");
+        assert_eq!(strategies["properties"]["fusion_strategy"], "local-first");
+        assert_eq!(strategies["properties"]["orchestration"], "swarm");
+
+        // The daily speed snapshot: its numbers and words only, never a file, and only from the engine.
+        assert!(ENGINE_ONLY.contains(&"local_speed_snapshot"));
+        capture(
+            "local_speed_snapshot",
+            &json!({ "model_known": false, "architecture": "gemma3", "drafter": "mtp", "decode_tps": 72.0,
+                "file": "my-secret-model.gguf", "path": "C:/Users/a/models/x.gguf" }),
+        );
+        let snap = state().queue.pop().expect("snapshot queued");
+        assert_eq!(
+            (snap["properties"]["drafter"].clone(), snap["properties"]["decode_tps"].clone()),
+            (json!("mtp"), json!(72.0))
+        );
+        assert!(snap["properties"].get("file").is_none() && snap["properties"].get("path").is_none());
 
         capture("screen_viewed", &json!({ "screen": "settings", "path": "/Users/a/secret", "chat": "hello" }));
         let q = state().queue.clone();

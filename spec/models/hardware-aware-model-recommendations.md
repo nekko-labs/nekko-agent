@@ -111,4 +111,4 @@ The fit is a dot and a word now, not a filled chip, and Download is a quiet acce
 
 ## Privacy
 
-The profile and the recommendations are computed and kept on the machine. Building the feed contacts Hugging Face from a developer's machine, never from the app. Sharing measured speeds back to improve the feed is a later, opt-in step and does not exist yet.
+The profile and the recommendations are computed and kept on the machine. Building the feed contacts Hugging Face from a developer's machine, never from the app. Measured speeds go back to us only in the opt-in usage reports, as a daily snapshot by model and configuration ([Opt-in usage and crash reports](../platform/opt-in-usage-and-crash-reports.md), Local speed snapshots), with the estimate beside each so the calibration can be checked.

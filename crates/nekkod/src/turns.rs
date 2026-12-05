@@ -5271,21 +5271,10 @@ impl TurnTools {
         )
     }
 
-    /// The chat's Fusion strategy when the chat is in Fusion (`fusionEnabled`
-    /// in shared/fusion.ts: Auto with provider switching, not offline or
-    /// incognito), from `settings.fusion.strategy`, Balanced by default.
+    /// The chat's Fusion strategy when the chat is in Fusion ([`fusion_strategy_of`]).
     fn fusion_strategy(&self) -> Option<String> {
         let s = lock(&self.session).clone();
-        let on = s.get("autoModel") == Some(&Value::Bool(true))
-            && s.get("autoProviderSwitch") == Some(&Value::Bool(true))
-            && !js::truthy(s.get("offline"))
-            && !js::truthy(s.get("incognito"));
-        on.then(|| {
-            let settings = self.turns.settings.get();
-            let strategy = settings.pointer("/fusion/strategy").and_then(Value::as_str).unwrap_or("balanced");
-            let known = ["balanced", "economical", "quality", "local-first", "capacity"];
-            (if known.contains(&strategy) { strategy } else { "balanced" }).to_string()
-        })
+        fusion_strategy_of(&s, &self.turns.settings.get())
     }
 
     /// An offline or Local only chat: no cloud media.
@@ -5461,6 +5450,21 @@ mod strategy_metrics_tests {
             Some(json!({ "quality": "cheap", "complex": false }))
         );
     }
+}
+
+/// A chat's Fusion strategy when the chat is in Fusion (`fusionEnabled` in
+/// shared/fusion.ts: Auto with provider switching, not offline or incognito),
+/// from `settings.fusion.strategy`, Balanced by default. `None` outside Fusion.
+pub(crate) fn fusion_strategy_of(session: &Value, settings: &Value) -> Option<String> {
+    let on = session.get("autoModel") == Some(&Value::Bool(true))
+        && session.get("autoProviderSwitch") == Some(&Value::Bool(true))
+        && !js::truthy(session.get("offline"))
+        && !js::truthy(session.get("incognito"));
+    on.then(|| {
+        let strategy = settings.pointer("/fusion/strategy").and_then(Value::as_str).unwrap_or("balanced");
+        let known = ["balanced", "economical", "quality", "local-first", "capacity"];
+        (if known.contains(&strategy) { strategy } else { "balanced" }).to_string()
+    })
 }
 
 #[cfg(test)]

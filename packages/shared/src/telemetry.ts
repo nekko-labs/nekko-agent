@@ -8,7 +8,7 @@
  */
 export const TELEMETRY_PROMISES = [
   'Off unless you turn it on. Turn it off any time in Settings.',
-  'Includes a random id, your approximate location (city and country, looked up from your IP address, which is not kept), your time zone and when you use the app, your app version, OS and hardware, and which features, models and modes you use.',
+  'Includes a random id, your approximate location (city and country, looked up from your IP address, which is not kept), your time zone and when you use the app, your app version, OS and hardware, which features, models, modes and settings you use, and how fast local models run on your computer.',
   'Never your chats, prompts, files, folder names or model replies.',
   'Error reports are scrubbed of secrets, personal details and file paths.',
   'Not tied to your name or email unless you link your Nekko Cloud account in Settings, so we can contact you about a problem.',
