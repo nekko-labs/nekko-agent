@@ -40,6 +40,18 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #4202 CLI and MCP list chats from summaries (2026-12-06)
+Area: engine daemon
+Result: improvement (a failure becomes a sub-second listing)
+Conditions: Windows 11 Pro desktop; the CLI talking to the desktop app's running `dev-daemon`, warm, over a real data folder with 1,754 chats (about 1.3 GB of chat files); `nekko-agent sessions --json`, one run each. Before is the `main` CLI build, after is this branch built with `tsc`.
+
+| Command | Before | After |
+|---|---|---|
+| `nekko-agent sessions --json` | failed after 25,146 ms: `Cannot create a string longer than 0x1fffffe8 characters` | 1,754 chats in 394 ms |
+| `nekko-agent status` | not measured (lists the same way) | 271 ms |
+
+Why: the CLI client (and so the MCP `list_sessions` and `status` tools) listed chats through `sessions:list`, every chat with every message, only to count messages; it now uses `sessions:summaries`, the chat-list index the app already reads. Source: #4202.
+
 ### #4132 Launch reads only changed chats, from a saved chat-list index (2026-12-04)
 Area: engine daemon
 Result: improvement (launches after the first); no effect on a launch with no saved index
