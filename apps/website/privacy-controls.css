@@ -45,13 +45,6 @@ html[data-theme='dark'] .privacy-controls {
 .privacy-manage[hidden],
 .privacy-close[hidden] { display: none; }
 
-.privacy-kicker {
-  margin: 0 0 4px;
-  color: var(--privacy-muted);
-  font-size: 12px;
-  font-weight: 600;
-}
-
 .privacy-panel h2 {
   margin: 0 0 8px;
   color: var(--privacy-ink);
@@ -169,4 +162,56 @@ html[data-theme='dark'] .privacy-controls {
   }
   .privacy-panel { padding: 20px 16px 16px; }
   .privacy-choice { width: 100%; padding-inline: 8px; }
+}
+
+/* Phones with the site menu reach the choices from the menu once answered (analytics.js marks it). */
+@media (max-width: 900px) {
+  html.privacy-in-menu .privacy-manage { display: none; }
+}
+
+/* The question's hand-heart, and the promise underlined so it reads as one. */
+.privacy-title-glyph {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.12em;
+  color: var(--privacy-focus);
+}
+.privacy-promise {
+  color: var(--privacy-ink);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+/* A quick thank-you after analytics is turned on: it settles in and leaves after four seconds. */
+.privacy-thanks {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 18px;
+  border: 1px solid var(--privacy-line);
+  border-radius: 999px;
+  color: var(--privacy-ink);
+  background: var(--privacy-paper);
+  box-shadow: 0 8px 24px rgba(22, 22, 28, 0.14);
+  font-size: 14px;
+  font-weight: 650;
+  animation: privacy-thanks-in 220ms ease-out both;
+  transition: opacity 220ms ease-in, transform 220ms ease-in;
+}
+.privacy-thanks-heart {
+  width: 16px;
+  height: 16px;
+  color: #d4537e;
+  animation: privacy-thanks-beat 600ms ease-out 120ms both;
+}
+html[data-theme='dark'] .privacy-thanks-heart { color: #f08fb4; }
+.privacy-thanks-out { opacity: 0; transform: translateY(6px); }
+@keyframes privacy-thanks-in { from { opacity: 0; transform: translateY(8px) scale(0.96); } to { opacity: 1; transform: none; } }
+@keyframes privacy-thanks-beat { 0% { transform: scale(0.6); } 50% { transform: scale(1.18); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .privacy-thanks, .privacy-thanks-heart { animation: none; }
+  .privacy-thanks { transition: none; }
 }

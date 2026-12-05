@@ -1183,9 +1183,9 @@ html { -webkit-tap-highlight-color: transparent; }
 :root[data-theme='dark'] .nav { background: color-mix(in srgb, var(--bg-2) 94%, transparent); }
 .glass { background: color-mix(in srgb, var(--bg-2) 94%, transparent); }
 
-/* A 320px phone: the hero carries the same download, so the nav drops its
-   Download button rather than clip it, and the version tag gives the label
-   room. */
+/* A 320px phone: the version tag gives the hero's download label room. (The
+   home page's phone header keeps its Download as an icon: see "phone header"
+   below.) */
 @media (max-width: 379px) {
   .nav .btn-sm { display: none; }
   .dl-main-v { display: none; }
@@ -1355,4 +1355,88 @@ video { filter: brightness(1.0001); }
 }
 @media (prefers-reduced-motion: reduce) {
   .install-help, .install-help.ih-out { animation: none; }
+}
+
+/* ---- phone header: below 900px the bar drops its white rim for a soft
+   glow. On the home page it shows the cat without the wordmark and carries
+   sticker buttons (language, menu, then a labelled Download, the same family
+   as "Download for Windows"), with room on both sides for their offset
+   shadows. The look switch and, once answered, the privacy choices move into
+   the menu. ---- */
+.nav-settings { display: none; }
+@media (max-width: 900px) {
+  .nav, :root[data-theme='dark'] .nav {
+    border-color: transparent;
+    box-shadow: 0 0 0 1px rgba(169, 101, 156, 0.08), 0 0 24px rgba(169, 101, 156, 0.22), 0 10px 28px rgba(169, 101, 156, 0.16);
+  }
+  :root[data-theme='dark'] .nav {
+    box-shadow: 0 0 0 1px rgba(201, 155, 179, 0.1), 0 0 26px rgba(201, 155, 179, 0.26), 0 12px 34px rgba(133, 79, 108, 0.34);
+  }
+  .nav::before, :root[data-theme='dark'] .nav::before { background: none; }
+
+  .nav:has(> .nav-menu) { gap: 8px; padding: 9px 14px 11px; }
+  .nav:has(> .nav-menu) > .brand { font-size: 0; letter-spacing: 0; margin-right: auto; }
+  .nav:has(> .nav-menu) > .brand .brand-mark { width: 30px; height: 23px; margin: 0; vertical-align: middle; }
+  .nav:has(> .nav-menu) > .theme-toggle { display: none; }
+  .nav:has(> .nav-menu) > .website-language-menu { order: 1; }
+  .nav:has(> .nav-menu) > .nav-menu { order: 2; }
+  .nav:has(> .nav-menu) > .btn-sm { order: 3; }
+  .nav:has(> .nav-menu) > .nav-menu,
+  .nav:has(> .nav-menu) > .website-language-menu summary,
+  .nav:has(> .nav-menu) > .btn-sm,
+  .nav-sticker {
+    box-sizing: border-box; height: 36px; min-height: 36px; border-radius: 10px;
+    border: 2px solid var(--sticker); box-shadow: 3px 3px 0 var(--sticker);
+    transition: transform 0.12s ease, box-shadow 0.12s ease;
+  }
+  .nav:has(> .nav-menu) > .nav-menu,
+  .nav:has(> .nav-menu) > .website-language-menu summary { width: 36px; min-width: 36px; background: var(--bg-2); color: var(--ink); }
+  .nav:has(> .nav-menu) > .btn-sm {
+    display: inline-flex; align-items: center; gap: 7px; min-width: 0; padding: 0 12px 0 9px;
+    font-size: 13px; font-weight: 700; color: #ffffff; background: linear-gradient(100deg, #190019 0%, #3a1438 100%);
+  }
+  .nav:has(> .nav-menu) > .btn-sm .btn-ico { width: 16px; height: 16px; }
+  .nav:has(> .nav-menu) > .nav-menu[aria-expanded='true'],
+  .nav:has(> .nav-menu) > .website-language-menu[open] summary,
+  .nav:has(> .nav-menu) > :is(.nav-menu, .btn-sm):active,
+  .nav:has(> .nav-menu) > .website-language-menu summary:active,
+  .nav-sticker:active, .nav-sticker[aria-pressed='true'] {
+    transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--sticker);
+  }
+
+  /* inside the open menu: the look switch, then (once answered) privacy choices */
+  .nav.nav-open .nav-settings {
+    display: grid; gap: 12px; align-self: stretch; margin-top: 8px; padding: 14px 4px 6px; border-top: 1px solid var(--line);
+  }
+  /* the open menu is solid so the page does not show through its links */
+  .nav.nav-open, :root[data-theme='dark'] .nav.nav-open { background: var(--bg-2); }
+  .nav-setting { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; font-weight: 650; color: var(--ink); text-align: left; }
+  .nav-setting[hidden] { display: none; }
+  .nav-setting small { display: block; font-size: 12px; font-weight: 450; color: var(--muted); }
+  .nav-setting-buttons { display: inline-flex; gap: 8px; }
+  .nav-sticker {
+    display: inline-flex; align-items: center; gap: 6px; height: 36px; min-height: 36px; padding: 0 12px;
+    background: var(--bg-2); color: var(--ink); font: inherit; font-size: 13px; font-weight: 650; cursor: pointer;
+  }
+  .nav-sticker svg { width: 16px; height: 16px; flex: none; }
+  .nav-sticker[aria-pressed='true'] { background: color-mix(in srgb, var(--lavender) 18%, var(--bg-2)); }
+  .nav-sticker:focus-visible { outline: 3px solid #854f6c; outline-offset: 3px; }
+}
+/* the narrowest phones keep Download as an icon rather than drop it */
+@media (max-width: 359px) {
+  .nav:has(> .nav-menu) > .btn-sm { display: inline-flex; width: 36px; padding: 0; gap: 0; justify-content: center; font-size: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav-sticker, .nav:has(> .nav-menu) > :is(.nav-menu, .btn-sm) { transition: none; }
+}
+
+/* ---- the hero's byline: one short, bold line ---- */
+.hero .eyebrow.eyebrow-by { font-size: 13px; font-weight: 700; letter-spacing: 0.14em; color: var(--ink); }
+.eyebrow-by a { color: #854f6c; text-decoration: none; }
+:root[data-theme='dark'] .eyebrow-by a { color: #c99bb3; }
+@media (hover: hover) {
+  .eyebrow-by a:hover { text-decoration: underline; text-underline-offset: 4px; }
+}
+@media (max-width: 560px) {
+  .hero .eyebrow.eyebrow-by { font-size: 12px; letter-spacing: 0.12em; }
 }
