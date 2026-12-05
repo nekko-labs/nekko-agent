@@ -1,8 +1,5 @@
 //! The shell tool's limits, which the TS golden set cannot reach in a test's
-//! time (its timeout is two minutes, its buffer ten megabytes). The expected
-//! messages are what Node's `exec` produced for the same situations
-//! (`timeout: 500` and `maxBuffer: 4`, run on Node 24), as the TS tool wraps
-//! them: `Command failed: ${e.message}\n${stdout}${stderr}`.
+//! time (its timeout is two minutes, its buffer ten megabytes).
 
 use nekko_tools::{
     BashLimits, Cancel, ChatMode, CommandLog, SandboxMode, Severity, ToolCall, ToolContext, ToolResult, Workspace,
@@ -42,12 +39,12 @@ fn short(timeout_ms: u64) -> BashLimits {
 }
 
 #[tokio::test]
-async fn a_timeout_reads_as_nodes() {
+async fn a_timeout_reports_timed_out_with_the_command() {
     let ctx = context(short(500));
     let started = Instant::now();
     let res = bash(&ctx, SLEEP_30).await;
     assert!(res.is_error);
-    assert_eq!(res.output, format!("Command failed: Command failed: {SLEEP_30}\n\n"));
+    assert_eq!(res.output, format!("Command timed out: {SLEEP_30}\n"));
     assert!(started.elapsed() < Duration::from_secs(10), "took {:?}", started.elapsed());
 }
 
@@ -59,7 +56,7 @@ async fn a_timeout_kills_the_whole_tree() {
     let started = Instant::now();
     let res = bash(&ctx, NESTED_SLEEP).await;
     assert!(res.is_error);
-    assert!(res.output.starts_with(&format!("Command failed: Command failed: {NESTED_SLEEP}\n")), "{}", res.output);
+    assert!(res.output.starts_with(&format!("Command timed out: {NESTED_SLEEP}\n")), "{}", res.output);
     // The grandchild died with its parent: it never got to print.
     #[cfg(not(windows))]
     assert!(!res.output.contains("42"), "{}", res.output);

@@ -379,6 +379,21 @@ impl WorkflowHost for Engine {
                     stderr: out.stderr,
                     killed: true,
                 },
+                Some(Failure::TimedOut) => ShellResult {
+                    error: Some(format!("Command timed out: {cmd}")),
+                    stdout: out.stdout,
+                    stderr: out.stderr,
+                    killed: true,
+                },
+                Some(Failure::NonZeroExit) => {
+                    let code = out.exit_code.map_or_else(|| "?".to_string(), |c| c.to_string());
+                    ShellResult {
+                        error: Some(format!("Command failed (exit code {code}): {cmd}\n{}", out.stderr)),
+                        stdout: out.stdout,
+                        stderr: out.stderr,
+                        killed: false,
+                    }
+                }
                 Some(Failure::Error(e)) => {
                     ShellResult { stdout: out.stdout, stderr: out.stderr, error: Some(e), killed: false }
                 }
