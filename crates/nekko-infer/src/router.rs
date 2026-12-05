@@ -73,6 +73,8 @@ pub struct DecodeSample {
     pub predicted_ms: f64,
     /// Prompt tokens processed (not counting the cached prefix).
     pub prompt_n: f64,
+    /// Time spent processing them (prefill); 0 when the server did not say.
+    pub prompt_ms: f64,
     /// Requests in flight on the same model when it finished, this one included:
     /// more than one shares the GPU, so its speed is not the model's.
     pub concurrent: usize,
@@ -611,6 +613,7 @@ fn timings(tail: &[u8]) -> Option<DecodeSample> {
         predicted_n: n("predicted_n")?,
         predicted_ms: n("predicted_ms")?,
         prompt_n: n("prompt_n").unwrap_or(0.0),
+        prompt_ms: n("prompt_ms").unwrap_or(0.0),
         concurrent: 0,
     };
     (sample.predicted_n > 0.0 && sample.predicted_ms > 0.0).then_some(sample)
@@ -705,7 +708,7 @@ data: [DONE]
 
 "#;
         let s = timings(sse).unwrap();
-        assert_eq!((s.predicted_n, s.predicted_ms, s.prompt_n), (64.0, 485.4, 4.0));
+        assert_eq!((s.predicted_n, s.predicted_ms, s.prompt_n, s.prompt_ms), (64.0, 485.4, 4.0, 14.2));
         let plain = br#"{"choices":[],"timings":{"prompt_n":14,"predicted_n":64,"predicted_ms":480.2}}"#;
         assert_eq!(timings(plain).unwrap().predicted_n, 64.0);
         assert!(timings(b"data: [DONE]").is_none());

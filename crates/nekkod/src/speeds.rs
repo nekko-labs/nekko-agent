@@ -1,5 +1,5 @@
-//! Decode speeds measured here: the engine router's meter hears how fast each
-//! local reply decoded, and the sample is kept against the model file and this
+//! Decode and prefill speeds measured here: the engine router's meter hears how
+//! fast each local reply read its prompt and decoded, and the sample is kept against the model file and this
 //! machine (`nekko-machine`'s `measured.rs`), where the recommendations read it.
 //!
 //! Nothing happens on the reply's path: the router reports after the last
@@ -55,7 +55,9 @@ impl Speeds {
     async fn record(&self, model_id: String, s: DecodeSample) {
         // A model the library does not know (an external server's name) has no file to keep it against.
         if let Some(path) = self.path_of(&model_id).await {
-            self.machine.record_decode(&path, s.predicted_n, s.predicted_ms, s.concurrent <= 1).await;
+            let alone = s.concurrent <= 1;
+            self.machine.record_decode(&path, s.predicted_n, s.predicted_ms, alone).await;
+            self.machine.record_prefill(&path, s.prompt_n, s.prompt_ms, alone).await;
         }
     }
 }

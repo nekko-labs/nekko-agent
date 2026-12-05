@@ -527,6 +527,7 @@ function makeWebClient(): NekkoApi {
     machineRecommendations: (opts) => call(IpcChannels.machineRecommendations, opts),
     backgroundState: () => call(IpcChannels.backgroundState),
     machineDismissNudge: (task) => call(IpcChannels.machineDismissNudge, task ?? null),
+    machineSpeedEstimates: (query) => call(IpcChannels.machineSpeedEstimates, query),
     getGpuStats: () => call(IpcChannels.gpuStats),
     getSystemStats: () => call(IpcChannels.systemStats),
     serversList: () => call(IpcChannels.serversList),

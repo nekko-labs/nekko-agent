@@ -9,6 +9,10 @@
 //! samples belong to the machine they were taken on (GPU and engine backend):
 //! a new card or a CPU build starts the file's record over.
 //!
+//! Prefill (how fast a prompt is read) is kept beside decode, from the same
+//! replies: only a reply that read at least [`MIN_PROMPT_TOKENS`] new prompt
+//! tokens counts, since a short or cached prompt is all per-request overhead.
+//!
 //! Pictures and clips are kept beside them, in seconds each: a sample is one
 //! picture (or clip) the daemon asked a picture model for, timed from the
 //! request to the result with the model already loaded, at whatever size and
@@ -28,6 +32,8 @@ const KEEP: usize = 20;
 pub const MIN_SAMPLES: usize = 3;
 /// Shorter replies are dominated by per-request overhead, not decode.
 pub const MIN_TOKENS: f64 = 32.0;
+/// Fewer new prompt tokens say more about request overhead than about prefill.
+pub const MIN_PROMPT_TOKENS: f64 = 256.0;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -48,6 +54,9 @@ pub struct LocalSpeeds {
     /// Seconds a picture or clip, by the picture model's weights file name.
     #[serde(default)]
     pub pictures: BTreeMap<String, Record>,
+    /// Prefill tokens per second, by weights file name, as `files`.
+    #[serde(default)]
+    pub prefill: BTreeMap<String, Record>,
 }
 
 /// A local figure for one picture file: the median seconds and how many pictures it is from.
@@ -93,6 +102,13 @@ impl LocalSpeeds {
         })
     }
 
+    /// The median prefill speed for `file` on `machine`, once there are enough replies.
+    pub fn prefill_speed(&self, file: &str, machine: &str) -> Option<LocalSpeed> {
+        let r = self.prefill.get(&file_key(file)).filter(|r| r.machine == machine)?;
+        (r.samples.len() >= MIN_SAMPLES)
+            .then(|| LocalSpeed { tokens_per_second: median(&r.samples).round(), samples: r.samples.len() })
+    }
+
     /// The median seconds a picture for `file` on `machine`, once there are enough of them.
     pub fn picture_seconds(&self, file: &str, machine: &str) -> Option<LocalSeconds> {
         let r = self.pictures.get(&file_key(file)).filter(|r| r.machine == machine)?;
@@ -103,6 +119,11 @@ impl LocalSpeeds {
     /// Add one reply's speed; a record from another machine starts over.
     pub fn add(&mut self, file: &str, machine: &str, tokens_per_second: f64, now: u64) {
         Self::push(self.files.entry(file_key(file)).or_default(), machine, tokens_per_second, now);
+    }
+
+    /// Add one reply's prefill speed; a record from another machine starts over.
+    pub fn add_prefill(&mut self, file: &str, machine: &str, tokens_per_second: f64, now: u64) {
+        Self::push(self.prefill.entry(file_key(file)).or_default(), machine, tokens_per_second, now);
     }
 
     /// Add one picture's seconds; a record from another machine starts over.
@@ -169,6 +190,25 @@ impl MeasuredSpeeds {
         true
     }
 
+    /// Record one reply's prefill: `prompt_n` new prompt tokens read in
+    /// `prompt_ms`, with the model to itself or not. `false` when it does not count.
+    pub fn record_prefill(
+        &self,
+        file: &str,
+        machine: &str,
+        prompt_n: f64,
+        prompt_ms: f64,
+        alone: bool,
+        now: u64,
+    ) -> bool {
+        if !alone || prompt_n < MIN_PROMPT_TOKENS || !prompt_ms.is_finite() || prompt_ms <= 0.0 {
+            return false;
+        }
+        let tps = prompt_n / prompt_ms * 1000.0;
+        self.save(|s| s.add_prefill(file, machine, tps, now));
+        true
+    }
+
     /// Record one picture or clip that took `ms`. `false` when it does not count.
     pub fn record_picture(&self, file: &str, machine: &str, ms: f64, now: u64) -> bool {
         if !ms.is_finite() || ms <= 0.0 {
@@ -232,6 +272,25 @@ mod tests {
         let again = MeasuredSpeeds::new(Some(&dir));
         assert_eq!(again.snapshot().files["a.gguf"].samples, vec![128.0]);
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn prefill_counts_only_long_prompts_read_alone_and_keeps_its_own_median() {
+        let dir = std::env::temp_dir().join(format!("nekko-measured-prefill-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // A file written before prefill was kept has no `prefill`.
+        std::fs::write(dir.join(FILE), r#"{"format":1,"files":{}}"#).unwrap();
+        let m = MeasuredSpeeds::new(Some(&dir));
+        assert!(!m.record_prefill("/m/a.gguf", "x", 100.0, 10.0, true, 1), "a short or cached prompt");
+        assert!(!m.record_prefill("/m/a.gguf", "x", 4096.0, 500.0, false, 1), "shared the model");
+        for ms in [500.0, 400.0, 512.0] {
+            assert!(m.record_prefill("/m/a.gguf", "x", 4096.0, ms, true, 1));
+        }
+        let again = MeasuredSpeeds::new(Some(&dir)).snapshot();
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(again.prefill_speed("A.gguf", "x"), Some(LocalSpeed { tokens_per_second: 8192.0, samples: 3 }));
+        assert_eq!(again.prefill_speed("a.gguf", "y"), None, "another machine");
+        assert_eq!(again.speed("a.gguf", "x"), None, "prefill is not decode");
     }
 
     #[test]

@@ -204,6 +204,7 @@ const api: NekkoApi = {
   machineRecommendations: (opts) => inv(IpcChannels.machineRecommendations, opts),
   backgroundState: () => inv(IpcChannels.backgroundState),
   machineDismissNudge: (task) => inv(IpcChannels.machineDismissNudge, task ?? null),
+  machineSpeedEstimates: (query) => inv(IpcChannels.machineSpeedEstimates, query),
   getGpuStats: heldWhileHidden(() => inv(IpcChannels.gpuStats), pageHidden),
   getSystemStats: () => inv(IpcChannels.systemStats),
   serversList: () => inv(IpcChannels.serversList),
