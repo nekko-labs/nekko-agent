@@ -569,6 +569,7 @@ async fn bash(call: &ToolCall, ctx: &ToolContext) -> Outcome {
                 Some(Failure::Error(message)) => Some(Failure::Error(s.redact(&message))),
                 other => other,
             },
+            exit_code: outcome.exit_code,
         },
         _ => outcome,
     };
@@ -596,6 +597,17 @@ async fn bash(call: &ToolCall, ctx: &ToolContext) -> Outcome {
         Some(Failure::Error(message)) => {
             let output = format!("{cwd_note}Command failed: {message}\n{}{}", outcome.stdout, outcome.stderr);
             log_text("[command failed]\n");
+            ToolResult::err(call, js::slice16(&output, cap))
+        }
+        Some(Failure::NonZeroExit) => {
+            let code = outcome.exit_code.map_or_else(|| "?".to_string(), |c| c.to_string());
+            let output = format!("{cwd_note}Command failed (exit code {code}): {command}\n{}{}", outcome.stdout, outcome.stderr);
+            log_text("[command failed]\n");
+            ToolResult::err(call, js::slice16(&output, cap))
+        }
+        Some(Failure::TimedOut) => {
+            let output = format!("{cwd_note}Command timed out: {command}\n{}{}", outcome.stdout, outcome.stderr);
+            log_text("[command timed out]\n");
             ToolResult::err(call, js::slice16(&output, cap))
         }
         Some(Failure::Cancelled) => {

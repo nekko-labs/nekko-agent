@@ -60,7 +60,7 @@
         "command": "exit 3"
       },
       "result": {
-        "output": "Command failed: Command failed: exit 3\n\n",
+        "output": "Command failed (exit code 3): exit 3\n",
         "isError": true
       },
       "approvals": [],
@@ -80,7 +80,7 @@
         "command": "echo partial&& exit 4"
       },
       "result": {
-        "output": "Command failed: Command failed: echo partial&& exit 4\n\npartial\n",
+        "output": "Command failed (exit code 4): echo partial&& exit 4\npartial\n",
         "isError": true
       },
       "approvals": [],
@@ -104,7 +104,7 @@
         "command": ">&2 echo bad&& exit 5"
       },
       "result": {
-        "output": "Command failed: Command failed: >&2 echo bad&& exit 5\nbad\n\nbad\n",
+        "output": "Command failed (exit code 5): >&2 echo bad&& exit 5\nbad\n",
         "isError": true
       },
       "approvals": [],

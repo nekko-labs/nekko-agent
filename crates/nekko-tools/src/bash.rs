@@ -77,8 +77,12 @@ pub(crate) fn apply_env(cmd: &mut tokio::process::Command, env: &[EnvChange]) {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Failure {
-    /// What Node's `exec` error would say in `e.message`.
+    /// A spawn error, maxBuffer overflow, or bad argument type.
     Error(String),
+    /// The command exited with a non-zero status code.
+    NonZeroExit,
+    /// The command was killed because it exceeded the timeout.
+    TimedOut,
     Cancelled,
 }
 
@@ -87,6 +91,8 @@ pub struct RunOutcome {
     pub stdout: String,
     pub stderr: String,
     pub failure: Option<Failure>,
+    /// The exit code of the shell process, when it exited on its own.
+    pub exit_code: Option<i32>,
 }
 
 /// Runs `bash` commands. [`ShellRunner`] is the real one; tests and, later,
@@ -335,18 +341,20 @@ async fn run_shell(req: RunRequest<'_>) -> RunOutcome {
 
     let stdout = out.text();
     let stderr = err.text();
-    let success = exit.flatten().is_some_and(|s| s.success());
+    let flat_exit = exit.flatten();
+    let success = flat_exit.as_ref().is_some_and(|s| s.success());
+    let exit_code = flat_exit.and_then(|s| s.code());
     let failure = match killed {
         Some(Kill::MaxBuffer(s)) => {
             let name = if s == Stream::Out { "stdout" } else { "stderr" };
             Some(Failure::Error(format!("{name} maxBuffer length exceeded")))
         }
         Some(Kill::Cancel) => Some(Failure::Cancelled),
-        Some(Kill::Timeout) => Some(Failure::Error(format!("Command failed: {}\n{stderr}", req.command))),
-        None if !success => Some(Failure::Error(format!("Command failed: {}\n{stderr}", req.command))),
+        Some(Kill::Timeout) => Some(Failure::TimedOut),
+        None if !success => Some(Failure::NonZeroExit),
         None => None,
     };
-    RunOutcome { stdout, stderr, failure }
+    RunOutcome { stdout, stderr, failure, exit_code }
 }
 
 /// Killing everything a command started.
