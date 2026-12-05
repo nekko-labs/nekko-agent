@@ -80,10 +80,6 @@ export function MonitorProject({ sessionId, projectPath }: { sessionId: string; 
     }
   }, []);
 
-  useEffect(() => {
-    if (current && !loaded[current]) void load(current);
-  }, [current, loaded, load]);
-
   const fileSource = !current && file && 'path' in file ? file : null;
   const data: Loaded | undefined = current ? loaded[current]
     : fileSource ? { items: fileSource.items }
@@ -98,7 +94,7 @@ export function MonitorProject({ sessionId, projectPath }: { sessionId: string; 
       <summary className="flex cursor-pointer items-center gap-2 text-xs font-medium text-ink-soft">
         <span className="flex-1">Project{data && 'items' in data && <span className="ml-1 tabular-nums">{data.items.length}</span>}</span>
         {(current || fileSource) && <button type="button" className="rounded px-1 text-2xs normal-case tracking-normal hover:bg-surface-2 disabled:opacity-50" disabled={busy}
-          onClick={(e) => { e.preventDefault(); if (current) void load(current); else void reload(); }} title="Reload tasks">{busy ? 'Loading…' : 'Refresh'}</button>}
+          onClick={(e) => { e.preventDefault(); if (current) void load(current); else void reload(); }} title={current && !data ? 'Load tasks from this connector' : 'Reload tasks'}>{busy ? 'Loading…' : current && !data ? 'Load tasks' : 'Refresh'}</button>}
       </summary>
       {sourceLabel && sources.length <= 1 && <p className="mt-1 flex items-center gap-2 text-2xs text-ink-faint" data-project-label>
         {current ? <ConnectorIcon kind={current} size={12} /> : <span aria-hidden className="font-mono">#</span>}
@@ -121,7 +117,7 @@ export function MonitorProject({ sessionId, projectPath }: { sessionId: string; 
         {none ? <p className="text-2xs leading-snug text-ink-faint">
             No project tracker yet. <button type="button" className="underline hover:text-ink" onClick={() => useStore.getState().setView('connectors')}>Connect Linear, Jira or Asana</button>{projectPath ? ', or add a TASKS.md to this repo.' : '.'}
           </p>
-          : !data ? <p className="text-2xs text-ink-faint">Loading tasks…</p>
+          : !data ? <p className="text-2xs text-ink-faint">{current && !busy ? 'Tasks load on request.' : 'Loading tasks…'}</p>
           : 'error' in data ? <p className="text-2xs" style={{ color: 'var(--danger)' }}>{data.error}</p>
           : data.items.length === 0 ? <p className="text-2xs text-ink-faint">No open tasks.</p>
           : <ul className="max-h-64 space-y-0.5 overflow-y-auto">{data.items.slice(0, 50).map((t) => (
