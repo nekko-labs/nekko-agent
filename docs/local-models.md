@@ -141,11 +141,21 @@ Finding a new model follows the engine in use: press **Use** on MLX and a search
 vision) made for this machine's GPU and memory, in place of the model list.
 Each pick says what it costs before you download it: its parameters, the memory it takes out
 of what the machine has for models (a bar shows the weights and the context separately), the
-download size, how much context fits in what is left, and the speed to expect at the start
-of a conversation. **Quants** lists every build of that model with the same figures, so you
-can trade a little quality for a longer context, or the other way round. A speed with no `~` was measured with that file on that kind of hardware, a
-`~` speed is estimated from the hardware's memory bandwidth, and "rough" means the estimate
-was calibrated on a different kind of GPU. Once you have used a model, "here" marks the speed
+download size, how much context fits in what is left, and the speed to expect. **Quants** lists every build of that model with the same figures, so you
+can trade a little quality for a longer context, or the other way round.
+
+**Speeds.** A speed is the average over a typical reply: reading about 1,000 new tokens (your
+message and a file or tool result), then writing 500, some 8,000 tokens into a conversation.
+Hover it for its parts: how fast the prompt is read and how long until the first word, how fast
+the reply is written at the start and deeper in, and the hardware and calibration behind each.
+Writing is bound by the memory bandwidth of the GPU (or of system RAM, which Windows reads from
+the memory modules), reading by its compute, both calibrated on our llama.cpp benchmarks. A speed with no `~` was measured with that file on that kind of hardware, a
+`~` speed is estimated, and "rough" means the estimate was calibrated on a different kind of
+hardware, or the model is a mixture of experts sized from its name. Every build on a model's
+page shows the same average beside its size, before you download it; a build too big for the
+graphics card is estimated split between the card and system RAM, as the engine loads it. Speeds leave out speculative decoding, which
+Nekko turns on by default and which writes replies that repeat text (code edits) several times
+faster. Once you have used a model, "here" marks the speed
 your own replies ran at (the median of the last 20), which then also decides whether it is fast
 enough to stay the pick. A GPU we have no figures for gets no speed rather than a guess. When nothing fits that is fast enough for a task, the pick is the fastest
 that fits and says so. The list comes with the app and works offline; **Check this
