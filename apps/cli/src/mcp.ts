@@ -294,7 +294,7 @@ async function callTool(client: Client, name: string, args: Record<string, any>)
     }
     case 'nekko-agent_list_sessions':
       return JSON.stringify(
-        (await client.listSessions()).map((s) => ({ id: s.id, title: s.title, messages: s.messages.length, updatedAt: s.updatedAt })),
+        (await client.listSessionSummaries()).map((s) => ({ id: s.id, title: s.title, messages: s.messageCount, updatedAt: s.updatedAt })),
         null,
         2,
       );
@@ -473,7 +473,7 @@ async function callTool(client: Client, name: string, args: Record<string, any>)
     case 'nekko-agent_runtime_stop':
       return JSON.stringify(await stopRuntime(client, args.providerId, args.force === true));
     case 'nekko-agent_status': {
-      const [s, sessions, remote] = await Promise.all([client.getSettings(), client.listSessions(), client.remoteStatus()]);
+      const [s, sessions, remote] = await Promise.all([client.getSettings(), client.listSessionSummaries(), client.remoteStatus()]);
       return JSON.stringify(
         {
           providers: s.providers.map((p) => ({ id: p.id, label: p.label, kind: p.kind })),

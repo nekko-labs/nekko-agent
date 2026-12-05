@@ -38,6 +38,7 @@ import type {
   StopResult,
   LoadParams,
   LoadResult,
+  SessionSummary,
 } from '@nekko-agent/shared';
 
 /** The data dir for the in-process (local) client. NEKKO_DATA_DIR wins, then ~/.nekko/nekko-agent. */
@@ -110,7 +111,12 @@ export interface Client {
   updateSettings(patch: Partial<AppSettings>): Promise<AppSettings>;
   listProviders(): Promise<ProviderConfig[]>;
   listModels(providerId: string): Promise<ModelInfo[]>;
-  listSessions(): Promise<Session[]>;
+  /**
+   * Every chat without its transcript (`sessions:summaries`). Listing full
+   * sessions loads every message of every chat, which on a long-used install
+   * passes a gigabyte and overflows Node's longest string.
+   */
+  listSessionSummaries(): Promise<SessionSummary[]>;
   createSession(workspaceId?: string): Promise<Session>;
   getSession(id: string): Promise<Session | null>;
   listWorkspaces(): Promise<WorkspaceFolder[]>;
@@ -286,7 +292,7 @@ function httpClient(url: string, token?: string): Client {
     updateSettings: (patch) => call('settings:update', patch),
     listProviders: () => call('providers:list'),
     listModels: (id) => call('models:list', id),
-    listSessions: () => call('sessions:list'),
+    listSessionSummaries: () => call('sessions:summaries'),
     createSession: (w) => call('session:create', w),
     getSession: (id) => call('session:get', id),
     listWorkspaces: () => call('workspace:list'),

@@ -11,7 +11,7 @@ import { findNekkod } from './engine.js';
 
 const toolCases = [
   ['chat', 'getSession', { sessionId: 'session', prompt: 'hello' }],
-  ['list_sessions', 'listSessions', {}],
+  ['list_sessions', 'listSessionSummaries', {}],
   ['new_session', 'createSession', {}],
   ['get_session', 'getSession', { sessionId: 'session' }],
   ['workspace_list', 'listWorkspaces', {}],
