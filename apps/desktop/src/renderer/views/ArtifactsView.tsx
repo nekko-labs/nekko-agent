@@ -244,8 +244,8 @@ export function ArtifactsView() {
   const folders = workspaces.map((w) => `${w.id}:${w.path}`).join('|');
   useEffect(() => {
     let live = true;
-    // Each folder's own designs folder, and those of the repos one level inside it.
-    Promise.all(workspaces.map((w) => readProjectDesignFolders((path) => window.nekko.listDir(path), w)))
+    // Each folder's own designs folder, those of the repos one level inside it, and what their live git worktrees add.
+    Promise.all(workspaces.map((w) => readProjectDesignFolders((path) => window.nekko.listDir(path), w, { worktrees: true })))
       .then((lists) => { if (live) setFromFolders(lists.flat().flatMap((f) => folderDesigns(f.project, f.files))); });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
