@@ -203,7 +203,7 @@
         "preview": "Only for w1."
       },
       {
-        "id": "conn:github",
+        "id": "conn:github:id:resource-12",
         "source": "connector",
         "label": "Open issue #12",
         "origin": "github",

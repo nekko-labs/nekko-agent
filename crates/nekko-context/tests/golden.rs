@@ -118,7 +118,7 @@ fn builds_the_turn_context_exactly_as_the_ts_host_does() {
         guidelines: guidelines.iter().map(|g| (g.path.clone(), g.content.clone())).collect(),
         rule_indexes: Vec::new(),
         memory: memory.clone(),
-        connector_snippets: triples("connectorSnippets", "label", "origin", "body"),
+        connector_snippets: fx["connectorSnippets"].as_array().unwrap().clone(),
         index_snippets: triples("indexSnippets", "relPath", "path", "body"),
         history: Some(&history),
         system_text: Some(&system),

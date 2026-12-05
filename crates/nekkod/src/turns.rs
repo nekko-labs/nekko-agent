@@ -3250,11 +3250,7 @@ fn context_block(
         let s = |k: &str| v.get(k).map(js::display).unwrap_or_default();
         (s(a), s(b), s(c))
     };
-    let connector = facts
-        .get("connectorSnippets")
-        .and_then(Value::as_array)
-        .map(|a| a.iter().map(|s| triple(s, "label", "origin", "body")).collect())
-        .unwrap_or_default();
+    let connector = facts.get("connectorSnippets").and_then(Value::as_array).cloned().unwrap_or_default();
     let index = facts
         .get("indexSnippets")
         .and_then(Value::as_array)

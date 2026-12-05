@@ -14,8 +14,8 @@ pub struct AssembleInput<'a> {
     pub rule_indexes: Vec<(String, String)>,
     /// Memory notes, as `parse_memory` returns them.
     pub memory: Vec<Value>,
-    /// Connector snippets: (label, origin, body).
-    pub connector_snippets: Vec<(String, String, String)>,
+    /// Connector results as collected: id, label, origin and body.
+    pub connector_snippets: Vec<Value>,
     /// Workspace search snippets: (relPath, path, body).
     pub index_snippets: Vec<(String, String, String)>,
     /// The transcript, so the window counts it.
@@ -115,8 +115,12 @@ pub fn assemble(input: AssembleInput) -> Bundle {
     let mut items = Vec::new();
     let mut contents = Vec::new();
     let mut push = |source: &'static str, id: String, label: String, origin: String, content: &str| {
-        let included = !input.excluded.contains(&id);
-        let pinned = input.pinned.contains(&id);
+        // Older chats stored a single preference for an entire connector.
+        let selected = |set: &HashSet<String>| {
+            set.contains(&id) || (source == "connector" && set.contains(&format!("conn:{origin}")))
+        };
+        let included = !selected(&input.excluded);
+        let pinned = selected(&input.pinned);
         contents.push((id.clone(), content.to_string()));
         items.push(Item {
             id,
@@ -175,8 +179,19 @@ pub fn assemble(input: AssembleInput) -> Bundle {
             field(m, "body"),
         );
     }
-    for (label, origin, body) in &input.connector_snippets {
-        push("connector", format!("conn:{origin}"), label.clone(), origin.clone(), body);
+    let mut seen = HashSet::new();
+    for (slot, snippet) in input.connector_snippets.iter().enumerate() {
+        let origin = field(snippet, "origin");
+        let label = field(snippet, "label");
+        let body = field(snippet, "body");
+        let key =
+            snippet.get("id").filter(|v| v.is_number() || v.as_str().is_some_and(|s| !s.is_empty())).map(js::display);
+        let id = match key {
+            Some(key) if seen.insert((origin, key.clone())) => format!("conn:{origin}:id:{key}"),
+            // Malformed/legacy rows must still never borrow another row's body.
+            _ => format!("conn:{origin}:row:{slot}"),
+        };
+        push("connector", id, label.into(), origin.into(), body);
     }
     for (rel, path, body) in &input.index_snippets {
         push("index-snippet", format!("idx:{path}"), rel.clone(), path.clone(), body);
