@@ -143,10 +143,12 @@ describe('Mode panel markup', () => {
     store.settings = { ...store.settings, savedModes: [...STARTER_MODES, saved] };
     session = { ...session, incognito: true };
     const out = html();
-    // The chat's own changes are the point: updating Careful carries the primary styling.
+    // The chat's own changes are the point: updating Careful is primary and sits last, on the right.
     expect(out).toContain('class="mode-btn is-primary">Update “Careful”</button>');
     // Saving the chat's settings again is the secondary one.
+    // Update sits last in the header, on the right, after the save-new button.
     expect(out).not.toContain('class="mode-btn is-primary">Save mode</button>');
+    expect(out.indexOf('Save mode</button>')).toBeLessThan(out.indexOf('Update '));
   });
   it('keeps Save mode primary while no mode is edited', () => {
     const out = html();
@@ -154,7 +156,7 @@ describe('Mode panel markup', () => {
     expect(out).toContain('Not a saved mode');
     expect(out).toContain('class="mode-btn"');
     expect(out).not.toContain('class="mode-btn is-primary">Save mode</button>');
-  });;
+  });
   it('locks internet on for a cloud model and approvals in a sandbox', () => {
     expect(renderToStaticMarkup(<ModePanel {...deps({ isCloudModel: true })} />)).toMatch(/aria-checked="true" aria-label="Internet access" class="quiet-switch mt-px" disabled/);
     session = { ...base, executionMode: 'sandbox' };

@@ -21,7 +21,7 @@ Desktop and Local Web UI Mode changes now persist changed fields as defaults for
 
 **User intent:** "in the mode panel, when making changes, switch the primary button to be updating the saved option and the secondary button is to create new." Philip's call: with the chat's own changes in play, updating the saved mode is the action the eye should land on, not saving a copy.
 
-**What ships:** in the Mode panel header, a chat edited away from a saved mode now shows *Update "name"* with the primary styling and *Save mode* as a plain secondary button beside Revert; *Delete* and the rest of the header are unchanged. While the chat matches a saved mode, *Save as new* stays the primary button as before, and a chat that matches no mode at all keeps *Save mode* primary. The emphasis only moves in the edited state; no setting, write or saved-mode schema changed. *Verified:* Mode panel unit tests assert the classes in both states; not yet exercised in a running app.
+**What ships:** in the Mode panel header, a chat edited away from a saved mode now shows *Update "name"* with the primary styling, sitting last on the right with the save-new button (*Save mode* / *Save as new*) to its left as the secondary action; *Revert* stays beside the changed-from note and *Delete* is unchanged. While the chat matches a saved mode, *Save as new* stays the primary button as before, and a chat that matches no mode at all keeps *Save mode* primary. The emphasis and order only move in the edited state; no setting, write or saved-mode schema changed. *Verified:* Mode panel unit tests assert the classes and order in both states; not yet exercised in a running app.
 
 ### Composer folders (#2339)
 
