@@ -75,6 +75,11 @@ pub struct DecodeSample {
     pub prompt_n: f64,
     /// Time spent processing them (prefill); 0 when the server did not say.
     pub prompt_ms: f64,
+    /// Prompt tokens served from the cache: with `prompt_n`, how deep into the conversation the reply was.
+    pub cache_n: f64,
+    /// Tokens a speculative drafter proposed, and how many the model kept (0 without one).
+    pub draft_n: f64,
+    pub draft_accepted: f64,
     /// Requests in flight on the same model when it finished, this one included:
     /// more than one shares the GPU, so its speed is not the model's.
     pub concurrent: usize,
@@ -614,6 +619,9 @@ fn timings(tail: &[u8]) -> Option<DecodeSample> {
         predicted_ms: n("predicted_ms")?,
         prompt_n: n("prompt_n").unwrap_or(0.0),
         prompt_ms: n("prompt_ms").unwrap_or(0.0),
+        cache_n: n("cache_n").unwrap_or(0.0),
+        draft_n: n("draft_n").unwrap_or(0.0),
+        draft_accepted: n("draft_n_accepted").unwrap_or(0.0),
         concurrent: 0,
     };
     (sample.predicted_n > 0.0 && sample.predicted_ms > 0.0).then_some(sample)
@@ -702,13 +710,14 @@ mod meter_tests {
     fn reads_the_last_timings_in_a_tail() {
         let sse = br#"data: {"choices":[{"delta":{"content":"a \"timings\": in text"}}]}
 
-data: {"choices":[{"finish_reason":"length","index":0,"delta":{}}],"object":"chat.completion.chunk","timings":{"cache_n":10,"prompt_n":4,"prompt_ms":14.2,"predicted_n":64,"predicted_ms":485.4,"predicted_per_second":129.8}}
+data: {"choices":[{"finish_reason":"length","index":0,"delta":{}}],"object":"chat.completion.chunk","timings":{"cache_n":10,"prompt_n":4,"prompt_ms":14.2,"predicted_n":64,"predicted_ms":485.4,"predicted_per_second":129.8,"draft_n":40,"draft_n_accepted":30}}
 
 data: [DONE]
 
 "#;
         let s = timings(sse).unwrap();
         assert_eq!((s.predicted_n, s.predicted_ms, s.prompt_n, s.prompt_ms), (64.0, 485.4, 4.0, 14.2));
+        assert_eq!((s.cache_n, s.draft_n, s.draft_accepted), (10.0, 40.0, 30.0));
         let plain = br#"{"choices":[],"timings":{"prompt_n":14,"predicted_n":64,"predicted_ms":480.2}}"#;
         assert_eq!(timings(plain).unwrap().predicted_n, 64.0);
         assert!(timings(b"data: [DONE]").is_none());

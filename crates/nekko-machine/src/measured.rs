@@ -13,6 +13,13 @@
 //! replies: only a reply that read at least [`MIN_PROMPT_TOKENS`] new prompt
 //! tokens counts, since a short or cached prompt is all per-request overhead.
 //!
+//! Each counted reply is also kept against the configuration it ran with
+//! ([`RunConfig`]: engine, drafter, context, sessions, KV cache, layers), with
+//! how deep into the conversation it was and how many drafted tokens the model
+//! kept, for the daily speed snapshot opt-in usage reports send (`configs`).
+//! A record remembers how many of its replies were already reported, so a
+//! snapshot carries only what changed.
+//!
 //! Pictures and clips are kept beside them, in seconds each: a sample is one
 //! picture (or clip) the daemon asked a picture model for, timed from the
 //! request to the result with the model already loaded, at whatever size and
@@ -34,6 +41,8 @@ pub const MIN_SAMPLES: usize = 3;
 pub const MIN_TOKENS: f64 = 32.0;
 /// Fewer new prompt tokens say more about request overhead than about prefill.
 pub const MIN_PROMPT_TOKENS: f64 = 256.0;
+/// Configuration records kept at most; the least recently used go first.
+const CONFIGS_MAX: usize = 200;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -57,6 +66,116 @@ pub struct LocalSpeeds {
     /// Prefill tokens per second, by weights file name, as `files`.
     #[serde(default)]
     pub prefill: BTreeMap<String, Record>,
+    /// Replies by file and the configuration they ran with ([`config_key`]).
+    #[serde(default)]
+    pub configs: BTreeMap<String, ConfigRecord>,
+    /// When the last speed snapshot was queued, in ms since the epoch.
+    #[serde(default)]
+    pub snapshot_at: u64,
+}
+
+/// What a model was started with, as the engine started it: the part of a
+/// load that changes how fast it replies.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunConfig {
+    /// `llama`, `flyx`, `mlx`, `mlx-dflash2`, `airllm`, `basalt`.
+    pub runtime: String,
+    /// `none`, `ngram`, `mtp`, `dflash2`, `dspine`, `draft`, `default`.
+    pub drafter: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_tokens: Option<f64>,
+    /// Sessions served at once (`parallelSlots`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sessions: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kv_cache: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu_layers: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_layers: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpu_moe_layers: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flash_attention: Option<String>,
+    /// `gpu`, `cpu` or `split`, as the server placed it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placement: Option<String>,
+}
+
+/// One file's replies under one configuration, on one machine.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigRecord {
+    pub machine: String,
+    /// The weights file's key ([`file_key`]); never reported.
+    pub file: String,
+    pub config: RunConfig,
+    /// Decode tokens/s of the recent replies, oldest first.
+    pub decode: Vec<f64>,
+    /// Prefill tokens/s of the recent replies that read enough new prompt.
+    #[serde(default)]
+    pub prefill: Vec<f64>,
+    /// Tokens of conversation before each recent reply (cached plus new prompt).
+    #[serde(default)]
+    pub depth: Vec<f64>,
+    /// Drafted and accepted tokens, all replies counted.
+    #[serde(default)]
+    pub drafted: f64,
+    #[serde(default)]
+    pub accepted: f64,
+    /// Replies counted, and how many of them a snapshot already carried.
+    pub replies: u64,
+    #[serde(default)]
+    pub reported: u64,
+    pub updated_at: u64,
+}
+
+/// One reply's timings, as the router read them.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct ReplyTimings {
+    pub predicted_n: f64,
+    pub predicted_ms: f64,
+    pub prompt_n: f64,
+    pub prompt_ms: f64,
+    pub cache_n: f64,
+    pub draft_n: f64,
+    pub draft_accepted: f64,
+}
+
+/// The key a configuration record is kept under: the file and every setting.
+pub fn config_key(file: &str, c: &RunConfig) -> String {
+    let n = |v: Option<f64>| v.map_or(String::new(), |x| x.to_string());
+    let t = |v: &Option<String>| v.clone().unwrap_or_default();
+    [
+        file_key(file),
+        c.runtime.clone(),
+        c.drafter.clone(),
+        n(c.context_tokens),
+        n(c.sessions),
+        t(&c.kv_cache),
+        n(c.gpu_layers),
+        n(c.cpu_moe_layers),
+        t(&c.flash_attention),
+        t(&c.placement),
+    ]
+    .join("|")
+}
+
+/// The median of `v`, `None` when empty.
+pub fn median_of(v: &[f64]) -> Option<f64> {
+    (!v.is_empty()).then(|| median(v))
+}
+
+/// The `q` quantile (0 to 1) of `v`, nearest rank; `None` when empty.
+pub fn quantile_of(v: &[f64], q: f64) -> Option<f64> {
+    if v.is_empty() {
+        return None;
+    }
+    let mut s = v.to_vec();
+    s.sort_by(f64::total_cmp);
+    let i = ((s.len() - 1) as f64 * q).round() as usize;
+    Some(s[i.min(s.len() - 1)])
 }
 
 /// A local figure for one picture file: the median seconds and how many pictures it is from.
@@ -124,6 +243,73 @@ impl LocalSpeeds {
     /// Add one reply's prefill speed; a record from another machine starts over.
     pub fn add_prefill(&mut self, file: &str, machine: &str, tokens_per_second: f64, now: u64) {
         Self::push(self.prefill.entry(file_key(file)).or_default(), machine, tokens_per_second, now);
+    }
+
+    /// Add one reply to the record for `file` under `config`. Only a reply
+    /// that counts as decode is added ([`MIN_TOKENS`]); its prefill counts
+    /// when it read [`MIN_PROMPT_TOKENS`] new prompt tokens.
+    pub fn add_reply(&mut self, file: &str, machine: &str, config: &RunConfig, t: &ReplyTimings, now: u64) {
+        let key = config_key(file, config);
+        let r = self.configs.entry(key).or_insert_with(|| ConfigRecord {
+            machine: machine.to_string(),
+            file: file_key(file),
+            config: config.clone(),
+            ..ConfigRecord::default()
+        });
+        if r.machine != machine {
+            *r = ConfigRecord {
+                machine: machine.to_string(),
+                file: file_key(file),
+                config: config.clone(),
+                ..ConfigRecord::default()
+            };
+        }
+        let keep = |v: &mut Vec<f64>, x: f64| {
+            v.push(x);
+            if v.len() > KEEP {
+                v.remove(0);
+            }
+        };
+        keep(&mut r.decode, t.predicted_n / t.predicted_ms * 1000.0);
+        keep(&mut r.depth, t.cache_n + t.prompt_n);
+        if t.prompt_n >= MIN_PROMPT_TOKENS && t.prompt_ms > 0.0 {
+            keep(&mut r.prefill, t.prompt_n / t.prompt_ms * 1000.0);
+        }
+        if t.draft_n > 0.0 {
+            r.drafted += t.draft_n;
+            r.accepted += t.draft_accepted.min(t.draft_n);
+        }
+        r.replies += 1;
+        r.updated_at = now;
+        if self.configs.len() > CONFIGS_MAX
+            && let Some(oldest) = self.configs.iter().min_by_key(|(_, r)| r.updated_at).map(|(k, _)| k.clone())
+        {
+            self.configs.remove(&oldest);
+        }
+    }
+
+    /// The records on `machine` with replies no snapshot has carried yet,
+    /// the busiest first, at most `max`.
+    pub fn unreported(&self, machine: &str, max: usize) -> Vec<(String, ConfigRecord)> {
+        let mut out: Vec<(String, ConfigRecord)> = self
+            .configs
+            .iter()
+            .filter(|(_, r)| r.machine == machine && r.replies > r.reported)
+            .map(|(k, r)| (k.clone(), r.clone()))
+            .collect();
+        out.sort_by_key(|(_, r)| std::cmp::Reverse(r.replies - r.reported));
+        out.truncate(max);
+        out
+    }
+
+    /// Mark `keys` as carried by the snapshot queued at `now`.
+    pub fn mark_reported(&mut self, keys: &[String], now: u64) {
+        for k in keys {
+            if let Some(r) = self.configs.get_mut(k) {
+                r.reported = r.replies;
+            }
+        }
+        self.snapshot_at = now;
     }
 
     /// Add one picture's seconds; a record from another machine starts over.
@@ -209,6 +395,40 @@ impl MeasuredSpeeds {
         true
     }
 
+    /// Record one reply against the configuration it ran with. `false` when
+    /// it does not count (shared the model, or too short to say anything).
+    pub fn record_reply(
+        &self,
+        file: &str,
+        machine: &str,
+        config: &RunConfig,
+        t: &ReplyTimings,
+        alone: bool,
+        now: u64,
+    ) -> bool {
+        if !alone || t.predicted_n < MIN_TOKENS || t.predicted_ms.is_nan() || t.predicted_ms <= 0.0 {
+            return false;
+        }
+        self.save(|s| s.add_reply(file, machine, config, t, now));
+        true
+    }
+
+    /// What a snapshot at `now` would carry, when one is due: a day since the
+    /// last, and replies no snapshot has carried yet.
+    pub fn snapshot_due(&self, machine: &str, now: u64, every_ms: u64, max: usize) -> Vec<(String, ConfigRecord)> {
+        self.with(|s| {
+            if now.saturating_sub(s.snapshot_at) < every_ms {
+                return Vec::new();
+            }
+            s.unreported(machine, max)
+        })
+    }
+
+    /// Mark `keys` as reported, and the snapshot as taken at `now`.
+    pub fn mark_reported(&self, keys: &[String], now: u64) {
+        self.save(|s| s.mark_reported(keys, now));
+    }
+
     /// Record one picture or clip that took `ms`. `false` when it does not count.
     pub fn record_picture(&self, file: &str, machine: &str, ms: f64, now: u64) -> bool {
         if !ms.is_finite() || ms <= 0.0 {
@@ -291,6 +511,70 @@ mod tests {
         assert_eq!(again.prefill_speed("A.gguf", "x"), Some(LocalSpeed { tokens_per_second: 8192.0, samples: 3 }));
         assert_eq!(again.prefill_speed("a.gguf", "y"), None, "another machine");
         assert_eq!(again.speed("a.gguf", "x"), None, "prefill is not decode");
+    }
+
+    fn timings(tps: f64) -> ReplyTimings {
+        ReplyTimings {
+            predicted_n: 100.0,
+            predicted_ms: 100.0 / tps * 1000.0,
+            prompt_n: 1000.0,
+            prompt_ms: 250.0,
+            cache_n: 7000.0,
+            draft_n: 50.0,
+            draft_accepted: 40.0,
+        }
+    }
+
+    #[test]
+    fn replies_are_kept_by_configuration_and_a_snapshot_carries_only_what_changed() {
+        let dir = std::env::temp_dir().join(format!("nekko-measured-configs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let m = MeasuredSpeeds::new(Some(&dir));
+        let plain = RunConfig {
+            runtime: "llama".into(),
+            drafter: "ngram".into(),
+            context_tokens: Some(32768.0),
+            ..RunConfig::default()
+        };
+        let mtp = RunConfig { drafter: "mtp".into(), ..plain.clone() };
+        assert!(
+            !m.record_reply("/m/A.gguf", "x", &plain, &ReplyTimings { predicted_n: 8.0, ..timings(50.0) }, true, 1),
+            "too short"
+        );
+        assert!(!m.record_reply("/m/A.gguf", "x", &plain, &timings(50.0), false, 1), "shared the model");
+        for tps in [50.0, 60.0, 55.0] {
+            assert!(m.record_reply("/m/A.gguf", "x", &plain, &timings(tps), true, 2));
+        }
+        assert!(m.record_reply("/m/a.gguf", "x", &mtp, &timings(90.0), true, 3));
+        let day = 24 * 3600 * 1000;
+        // Two configurations of one file, the busier first.
+        let due = m.snapshot_due("x", day, day, 20);
+        assert_eq!(due.len(), 2);
+        let (_, r) = &due[0];
+        assert_eq!((r.replies, r.config.drafter.as_str(), r.file.as_str()), (3, "ngram", "a.gguf"));
+        assert_eq!(median_of(&r.decode).map(f64::round), Some(55.0));
+        assert_eq!((median_of(&r.prefill), median_of(&r.depth)), (Some(4000.0), Some(8000.0)));
+        assert_eq!((r.drafted, r.accepted), (150.0, 120.0));
+        m.mark_reported(&due.iter().map(|(k, _)| k.clone()).collect::<Vec<_>>(), day);
+        // Not a day later: nothing. A day later, only the configuration with new replies.
+        assert!(m.snapshot_due("x", day + 1, day, 20).is_empty());
+        assert!(m.record_reply("/m/a.gguf", "x", &mtp, &timings(95.0), true, 4));
+        let again = MeasuredSpeeds::new(Some(&dir)).snapshot_due("x", 2 * day, day, 20);
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(again.len(), 1);
+        assert_eq!((again[0].1.config.drafter.as_str(), again[0].1.replies - again[0].1.reported), ("mtp", 1));
+        // Another machine's records are not this one's.
+        assert!(MeasuredSpeeds::new(None).snapshot_due("y", 2 * day, day, 20).is_empty());
+    }
+
+    #[test]
+    fn quantiles_take_the_nearest_rank() {
+        let v = [10.0, 20.0, 30.0, 40.0, 50.0];
+        assert_eq!(
+            (quantile_of(&v, 0.1), quantile_of(&v, 0.5), quantile_of(&v, 0.9)),
+            (Some(10.0), Some(30.0), Some(50.0))
+        );
+        assert_eq!(quantile_of(&[], 0.5), None);
     }
 
     #[test]
