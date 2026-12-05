@@ -350,7 +350,7 @@ export interface ImportReceipt {
   offBranchMessages: number;
   otherSenderMessages: number;
   missingAttachments: number;
-  /** Messages with no text of their own, such as tool steps: left out. */
+  /** Messages with no text of their own (ChatGPT: reasoning and tool calls): left out. */
   noTextMessages: number;
   /** Archive entries refused for where they point or what they are. */
   rejectedEntries: number;
