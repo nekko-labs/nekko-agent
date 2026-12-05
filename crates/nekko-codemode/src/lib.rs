@@ -90,7 +90,7 @@ pub fn specs(wrapped: &[Value]) -> [Value; 2] {
     let run = json!({
         "name": RUN_CODE,
         "description": format!(
-            "Run JavaScript (not TypeScript) as the body of an async function. Call tools with `await tools.<name>(input)`: each returns the tool's output as a string (JSON.parse it when it is JSON) and throws a ToolError when the tool fails. Calls run one at a time. Use loops and filters to do several steps in one run, and `return` only what you need: the return value (JSON-encoded unless a string) and console.log lines are all you see. No network, files, modules or timers except through tools; each call is approved and guarded like a direct call. Tools:\n{}",
+            "Run JavaScript (not TypeScript) as the body of an async function. Call tools with `await tools.<name>(input)`: each returns the tool's output as a string (JSON.parse it when it is JSON) and throws a ToolError on failure — including when a command exits non-zero (grep finding nothing, a file missing). Wrap independent calls in try/catch; a thrown error aborts the whole script. The error has `.output` (the full output), `.tool` (the tool name), and `.exitCode` (when the output names one). Calls run one at a time. Use loops and filters to do several steps in one run, and `return` only what you need: the return value (JSON-encoded unless a string) and console.log lines are all you see. No network, files, or modules except through tools; `setTimeout` and `clearTimeout` are available (`setInterval` is not). Each call is approved and guarded like a direct call. Tools:\n{}",
             index(wrapped)
         ),
         "parameters": { "type": "object", "required": ["code"], "properties": {
