@@ -170,3 +170,8 @@ html[data-theme='dark'] .privacy-controls {
   .privacy-panel { padding: 20px 16px 16px; }
   .privacy-choice { width: 100%; padding-inline: 8px; }
 }
+
+/* Phones with the site menu reach the choices from the menu once answered (analytics.js marks it). */
+@media (max-width: 900px) {
+  html.privacy-in-menu .privacy-manage { display: none; }
+}

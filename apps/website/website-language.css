@@ -49,22 +49,12 @@ header:has(> .website-language-menu[open]) { overflow: visible; }
 @media (max-width: 900px) {
   .nav.nav-open .nav-links { max-block-size: 65dvh; overflow-y: auto; }
 }
+/* The home page's phone header sizes its own buttons (styles.css, "phone header"). */
 @media (max-width: 560px) {
-  .nav:has(.theme-toggle + .website-language-menu) { gap: 8px; }
-  .nav .website-language-menu summary { width: 32px; height: 32px; border-radius: 8px; }
-}
-@media (max-width: 400px) {
-  .nav:has(.theme-toggle + .website-language-menu) > .btn-sm {
-    min-width: 44px; min-height: 44px; padding: 0; justify-content: center;
-    gap: 0; font-size: 0;
-  }
-}
-@media (max-width: 330px) {
-  .nav:has(.theme-toggle + .website-language-menu) > .brand { font-size: 0; }
+  .nav:not(:has(> .nav-menu)) .website-language-menu summary { width: 32px; height: 32px; border-radius: 8px; }
 }
 @media (pointer: coarse) {
-  .website-language-menu summary, .website-language-options button,
-  .nav:has(.theme-toggle + .website-language-menu) :is(.theme-toggle, .nav-menu) {
+  .website-language-options button, .nav:not(:has(> .nav-menu)) .website-language-menu summary {
     min-width: 44px; min-height: 44px;
   }
 }

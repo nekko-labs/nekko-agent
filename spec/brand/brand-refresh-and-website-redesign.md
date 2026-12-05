@@ -113,3 +113,12 @@ The demo slots are the existing `.media` lightbox placeholders with a `data-demo
 - **Footer** (homepage and privacy page): "MIT · Made with ❤️ by the Nekko Labs team", with "Nekko Labs team" linking to nekkolabs.com/#team. The heart is an emoji at Philip's request.
 - **Download section lede:** "Free, open-source software. Built by an investor-free team, independent from any external influences."
 - **Below the download button:** the build-from-source commands and the macOS "damaged" quarantine note are gone; one "Read the install guidance" link (the README's How to run section, which covers both) replaces them. The Windows SmartScreen note stays.
+
+## Phone header and hero byline (2026-12-05)
+
+`[implemented and verified headlessly against a local server; not yet deployed]` Philip asked for a calmer, more on-brand phone header and a bolder, shorter byline. Design: `nekko-designs/website-mobile-header-design.html`.
+
+- **Glow, not a white line (below 900px, every page).** The bar drops its white rim, inner highlights and sheen for a soft plum glow (lilac in White, stronger plum in Dark). Desktop keeps the glass bar.
+- **Home page phone header.** The cat without the "NEKKO AGENT" wordmark, then language, menu and a labelled **Download**, all sticker buttons (2px outline, 3px hard offset shadow that presses in), the same family as "Download for Windows". The buttons are 44px for touch and the bar is inset 14px on both sides so the right-hand shadow never meets the edge. Below 360px Download keeps only its icon instead of being dropped.
+- **The look switch is in the menu.** On phones the Dark/White button leaves the bar; the open menu ends with a **Look** row of two sticker buttons, the current look pressed in. The choice is saved exactly as the bar button saves it. The open menu is solid so the page no longer shows through.
+- **Hero byline.** "FREE & OPEN SOURCE · LOCAL AI ON YOUR COMPUTER · BY NEKKOLABS" became "BROUGHT TO YOU BY NEKKO LABS": Space Mono Bold, full ink, the cat mark before it and "NEKKO LABS" in plum linking to nekkolabs.com. Everywhere, not just phones. Japanese: 提供: NEKKO LABS.

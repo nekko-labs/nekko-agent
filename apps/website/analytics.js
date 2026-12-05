@@ -11,6 +11,7 @@
   var root = null;
   var panel = null;
   var manageButton = null;
+  var menuRow = null;
   var sdkStarted = false;
   var sdkConsentActive = false;
   var posthogClient = null;
@@ -229,7 +230,7 @@
     var link = document.createElement('link');
     link.id = STYLE_ID;
     link.rel = 'stylesheet';
-    link.href = '/privacy-controls.css?v=2';
+    link.href = '/privacy-controls.css?v=3';
     document.head.appendChild(link);
   }
 
@@ -246,7 +247,14 @@
     if (!panel || !manageButton) return;
     panel.hidden = true;
     manageButton.hidden = false;
-    manageButton.focus();
+    // On a phone the choices live in the menu, so focus returns to the menu button.
+    if (choicesInMenu()) document.querySelector('.nav > .nav-menu')?.focus();
+    else manageButton.focus();
+  }
+
+  // Phones with the site menu (below 900px) reach the choices from the menu once answered, not a floating button.
+  function choicesInMenu() {
+    return !!menuRow && window.matchMedia('(max-width: 900px)').matches;
   }
 
   function openPanel() {
@@ -288,12 +296,12 @@
     } else if (choice === 'rejected') {
       title.textContent = t('Analytics is off');
       copy.textContent = t('We’re not collecting website analytics. The site works the same either way.');
-      note.textContent = t('We remember this choice on this browser. You can change it now.');
+      note.textContent = choicesInMenu() ? t('You can change this anytime from the menu.') : t('You can change this anytime from Privacy choices.');
       actions.appendChild(button(t('Keep off'), closePanel));
       actions.appendChild(button(t('Yes, enable analytics'), function () { setChoice('accepted'); }, true));
       manageButton.textContent = t('Privacy choices · analytics off');
     } else {
-      title.textContent = t('Enable website analytics?');
+      title.textContent = t('Help the Nekko team?');
       copy.textContent = t('Optional analytics help us understand how people use the site. We never sell or share this data for advertising.');
       note.textContent = '';
       actions.appendChild(button(t('Keep off'), function () { setChoice('rejected'); }));
@@ -303,6 +311,37 @@
 
     panel.hidden = !open && choice !== 'undecided' && choice !== 'signal';
     manageButton.hidden = !panel.hidden;
+    if (menuRow) {
+      menuRow.hidden = choice === 'undecided';
+      menuRow.querySelector('small').textContent = choice === 'accepted' ? t('Website analytics is on') : t('Website analytics is off');
+      document.documentElement.classList.toggle('privacy-in-menu', !menuRow.hidden);
+    }
+  }
+
+  // The privacy row in the phone menu's settings (made by site.js's navSettings, or here when site.js is not on the page).
+  function mountMenuRow() {
+    var links = document.querySelector('.nav > .nav-menu') && document.querySelector('.nav .nav-links');
+    if (!links) return;
+    var box = links.querySelector('.nav-settings');
+    if (!box) { box = document.createElement('div'); box.className = 'nav-settings'; links.appendChild(box); }
+    menuRow = document.createElement('div');
+    menuRow.className = 'nav-setting';
+    menuRow.hidden = true;
+    var label = document.createElement('span');
+    label.textContent = t('Privacy choices');
+    label.appendChild(document.createElement('small'));
+    var change = document.createElement('button');
+    change.type = 'button';
+    change.className = 'nav-sticker';
+    change.textContent = t('Change');
+    change.setAttribute('aria-label', t('Change privacy choices'));
+    change.addEventListener('click', function () {
+      var nav = document.querySelector('.nav.nav-open');
+      if (nav) nav.querySelector('.nav-menu')?.click();
+      openPanel();
+    });
+    menuRow.append(label, change);
+    box.appendChild(menuRow);
   }
 
   function mountControls() {
@@ -328,6 +367,7 @@
     close.textContent = t('Close');
     close.setAttribute('aria-label', t('Close privacy choices'));
     panel = root.querySelector('.privacy-panel');
+    mountMenuRow();
     manageButton = root.querySelector('.privacy-manage');
     panel.querySelector('[data-privacy-close]').addEventListener('click', closePanel);
     manageButton.addEventListener('click', openPanel);

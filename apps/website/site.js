@@ -1,4 +1,13 @@
 const tSite = window.NekkoSiteLanguage?.t ?? ((text, values = {}) => text.replace(/\{(\w+)\}/g, (whole, name) => values[name] ?? whole));
+// The settings at the foot of the phone menu (the look switch, and analytics.js's privacy choices);
+// shown only while the menu is open below 900px. Null on a page without the phone menu.
+function navSettings() {
+  const links = document.querySelector('.nav > .nav-menu') && document.querySelector('.nav .nav-links');
+  if (!links) return null;
+  let box = links.querySelector('.nav-settings');
+  if (!box) { box = document.createElement('div'); box.className = 'nav-settings'; links.append(box); }
+  return box;
+}
 // Nekko Agent marketing site: starfield backdrop, scroll reveals, OS highlight.
 (function () {
   // ---- drifting starfield (space-travel feel, honors reduced motion) ----
@@ -627,13 +636,49 @@ const tSite = window.NekkoSiteLanguage?.t ?? ((text, values = {}) => text.replac
   const system = window.matchMedia('(prefers-color-scheme: dark)');
   const saved = () => { try { return localStorage.getItem('nekko-theme'); } catch (e) { return null; } };
   const current = () => (root.dataset.theme === 'dark' ? 'dark' : 'white');
+  // On a phone the switch lives in the menu instead: one button per look, the current one pressed in.
+  const ICON = {
+    white: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg>',
+    dark: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/></svg>',
+  };
+  const picks = {};
+  const settings = navSettings();
+  if (settings) {
+    const row = document.createElement('div');
+    row.className = 'nav-setting';
+    const label = document.createElement('span');
+    label.id = 'nav-look-label';
+    label.textContent = tSite('Look');
+    const group = document.createElement('div');
+    group.className = 'nav-setting-buttons';
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-labelledby', label.id);
+    for (const look of ['white', 'dark']) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'nav-sticker';
+      b.innerHTML = ICON[look];
+      b.append(look === 'white' ? tSite('White') : tSite('Dark'));
+      b.addEventListener('click', () => choose(look));
+      picks[look] = b;
+      group.append(b);
+    }
+    row.append(label, group);
+    settings.prepend(row);
+  }
   const sync = () => {
     const now = current();
     const next = now === 'dark' ? 'white' : 'dark';
     btn.setAttribute('aria-label', `${NAME[now]} look. Switch to the ${NAME[next]} look`);
     btn.title = `Switch to the ${NAME[next]} look`;
+    for (const [look, b] of Object.entries(picks)) b.setAttribute('aria-pressed', String(look === now));
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.content = THEME_COLOR[now];
+  };
+  const choose = (look) => {
+    root.dataset.theme = look;
+    sync();
+    try { localStorage.setItem('nekko-theme', look); } catch (e) { /* private mode: the choice lasts this page only */ }
   };
   sync();
   // No pick yet: keep following the system if it changes while the page is open.
@@ -643,12 +688,7 @@ const tSite = window.NekkoSiteLanguage?.t ?? ((text, values = {}) => text.replac
     root.dataset.theme = system.matches ? 'dark' : 'white';
     sync();
   });
-  btn.addEventListener('click', () => {
-    const next = current() === 'dark' ? 'white' : 'dark';
-    root.dataset.theme = next;
-    sync();
-    try { localStorage.setItem('nekko-theme', next); } catch (e) { /* private mode: the choice lasts this page only */ }
-  });
+  btn.addEventListener('click', () => choose(current() === 'dark' ? 'white' : 'dark'));
 })();
 
 // ---- phone menu: the nav links fold behind a button below 900px ----
