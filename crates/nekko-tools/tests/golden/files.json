@@ -1727,6 +1727,26 @@
           }
         },
         {
+          "call": {
+            "name": "edit_file",
+            "input": {
+              "path": "readme.md",
+              "old_str": "Main docs",
+              "new_str": "README docs"
+            }
+          }
+        },
+        {
+          "call": {
+            "name": "edit_file",
+            "input": {
+              "path": "readme.md",
+              "search": "docs",
+              "replace": "text"
+            }
+          }
+        },
+        {
           "changes": true
         }
       ],
@@ -1810,7 +1830,7 @@
         },
         {
           "result": {
-            "output": "old_string not found in file.",
+            "output": "edit_file expects path and edits: [{old_string, new_string}]. The old_string key is missing.",
             "isError": true
           },
           "approvals": []
@@ -1887,6 +1907,20 @@
           "result": {
             "output": "Edited <ROOT>/ws/app/crlf-lines.txt",
             "isError": false
+          },
+          "approvals": []
+        },
+        {
+          "result": {
+            "output": "edit_file expects path and edits: [{old_string, new_string}]. Got key \"old_str\"; did you mean old_string inside an edits entry?",
+            "isError": true
+          },
+          "approvals": []
+        },
+        {
+          "result": {
+            "output": "edit_file expects path and edits: [{old_string, new_string}]. Got key \"search\"; did you mean old_string inside an edits entry?",
+            "isError": true
           },
           "approvals": []
         },
