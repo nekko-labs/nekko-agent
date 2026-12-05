@@ -314,7 +314,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     let agent_watches = watches::Watches::new(data_dir.clone(), sessions.clone(), hub.clone());
     let machine = Arc::new(nekko_machine::Machine::new(Some(data_dir.clone()), Box::new(engine_bin)));
     let library = library::Library::new(settings.clone(), machine.clone(), engine.clone());
-    let _ = engine.speeds.sink.set(speeds::Speeds::new(machine.clone(), library.clone()));
+    let _ = engine.speeds.sink.set(speeds::Speeds::new(machine.clone(), library.clone(), engine.server.clone()));
     #[cfg(unix)]
     let runners = runner::Runners::start(
         data_dir.clone(),

@@ -203,6 +203,11 @@ fn kept_resident(c: &Child) -> bool {
 #[derive(Clone, Debug)]
 struct Child {
     params: Value,
+    /// The engine it runs on (`llama`, `flyx`, `mlx`…) and the drafter it was
+    /// started with ([`drafter_of`]), for the speeds measured with it. Unknown
+    /// for a model the daemon found still loaded.
+    runtime: Option<&'static str>,
+    drafter: Option<&'static str>,
     prompt_caching: Option<bool>,
     started_at: f64,
     last_used_at: f64,
@@ -722,6 +727,8 @@ impl ModelServer {
             };
             let child = Child {
                 params,
+                runtime: None,
+                drafter: None,
                 prompt_caching: None,
                 started_at: nekko_js::to_number(c.get("startedAt")),
                 last_used_at: nekko_js::to_number(c.get("lastUsedAt")),
@@ -918,24 +925,22 @@ impl ModelServer {
         } else {
             None
         };
-        let engine = self
-            .env
-            .engine(if image {
-                "diffusion"
-            } else if dflash2.is_some() {
-                "mlx-dflash2"
-            } else if airllm {
-                "airllm"
-            } else if mlx {
-                "mlx"
-            } else if basalt {
-                "basalt"
-            } else if prefer_flyx {
-                "flyx"
-            } else {
-                "llama"
-            })
-            .await;
+        let runtime: &'static str = if image {
+            "diffusion"
+        } else if dflash2.is_some() {
+            "mlx-dflash2"
+        } else if airllm {
+            "airllm"
+        } else if mlx {
+            "mlx"
+        } else if basalt {
+            "basalt"
+        } else if prefer_flyx {
+            "flyx"
+        } else {
+            "llama"
+        };
+        let engine = self.env.engine(runtime).await;
         let Some(Engine { bin, in_use }) = engine else {
             let message = if image {
                 "Install stable-diffusion.cpp from Model Server to run this image-generation model.".to_string()
@@ -1223,6 +1228,13 @@ impl ModelServer {
                 return reply(false, e);
             }
         };
+        let drafter = drafter_of(
+            runtime,
+            &args,
+            flyx_drafter.as_ref().map(|(kind, _)| *kind),
+            default_head.is_some(),
+            params.get("speculative") == Some(&Value::Bool(false)),
+        );
 
         let vram_before = self.vram().await;
         let before = vram_before.map(|(free, _)| free);
@@ -1372,6 +1384,8 @@ impl ModelServer {
         let now = self.env.now();
         let child = Child {
             params,
+            runtime: Some(runtime),
+            drafter: Some(drafter),
             prompt_caching: Some(caching),
             started_at: now,
             last_used_at: now,
@@ -1570,6 +1584,12 @@ impl ModelServer {
                 if let Some(on) = c.loaded_on {
                     m.insert("loadedOn".into(), json!(on));
                 }
+                if let Some(r) = c.runtime {
+                    m.insert("runtime".into(), json!(r));
+                }
+                if let Some(d) = c.drafter {
+                    m.insert("drafter".into(), json!(d));
+                }
                 // What it was loaded with, so the load drawer can tell saved
                 // settings the running copy does not use yet.
                 m.insert("params".into(), c.params.clone());
@@ -1746,6 +1766,40 @@ fn dspine_fits(drafter: &Value, target: &Value) -> Result<(), String> {
     Ok(())
 }
 
+/// The speculative drafter a load runs with, as the speeds measured with it
+/// name it: `none`, `ngram` (llama.cpp's `--spec-default` lookup), `mtp` (the
+/// model's own MTP head, with n-gram beside it), `dflash2` (a DFlash2 head:
+/// the NVIDIA default for Qwen3.8-27B, or MLX's), `dspine` (flyx), `draft` (a
+/// separate draft model), or `default` (flyx's own choice). Read from the
+/// arguments the engine was started with, so it is what actually ran.
+pub fn drafter_of(
+    runtime: &str,
+    args: &[String],
+    flyx: Option<&'static str>,
+    dflash2_head: bool,
+    off: bool,
+) -> &'static str {
+    let has = |flag: &str| args.iter().any(|a| a == flag);
+    let spec_type = args.iter().position(|a| a == "--spec-type").and_then(|i| args.get(i + 1));
+    match runtime {
+        "mlx-dflash2" => "dflash2",
+        "mlx" if has("--draft-model") => "draft",
+        "flyx" if off => "none",
+        "flyx" => flyx.unwrap_or("default"),
+        "llama" if dflash2_head && has("--spec-draft-model") => "dflash2",
+        "llama" if spec_type.is_some_and(|t| t.contains("draft-mtp")) => {
+            if has("--spec-draft-model") {
+                "draft"
+            } else {
+                "mtp"
+            }
+        }
+        "llama" if has("--spec-draft-model") || has("--model-draft") || has("-md") => "draft",
+        "llama" if has("--spec-default") => "ngram",
+        _ => "none",
+    }
+}
+
 /// The drafter flyx is asked to attach: `(kind, path)`, or none for flyx's
 /// own default. `asked` is the run option's drafter; an explicit draft model
 /// names its own. A drafter that does not match the target is refused.
@@ -1854,5 +1908,23 @@ mod tests {
         let s = json!({ "port": 11500, "bind": "local", "apiKey": "" });
         assert_eq!(serve_config(&s), Ok(json!({ "port": 11500, "host": "127.0.0.1", "corsOrigins": [] })));
         assert_eq!(serve_config(&json!({ "port": 11500 })).unwrap()["host"], "127.0.0.1");
+    }
+    #[test]
+    fn a_load_names_the_drafter_its_arguments_start() {
+        let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // llama.cpp: plain n-gram lookup, the model's own MTP head, a draft model, the DFlash2 head, none.
+        assert_eq!(drafter_of("llama", &a(&["-m", "x.gguf", "--spec-default"]), None, false, false), "ngram");
+        assert_eq!(drafter_of("llama", &a(&["--spec-type", "draft-mtp,ngram-mod"]), None, false, false), "mtp");
+        let draft = a(&["--spec-draft-model", "d.gguf", "--spec-type", "draft-mtp"]);
+        assert_eq!(drafter_of("llama", &draft, None, false, false), "draft");
+        assert_eq!(drafter_of("llama", &draft, None, true, false), "dflash2");
+        assert_eq!(drafter_of("llama", &a(&["-m", "x.gguf"]), None, false, true), "none");
+        // flyx names its own; MLX by its arguments.
+        assert_eq!(drafter_of("flyx", &[], Some("dspine"), false, false), "dspine");
+        assert_eq!(drafter_of("flyx", &[], None, false, false), "default");
+        assert_eq!(drafter_of("flyx", &[], Some("dspine"), false, true), "none");
+        assert_eq!(drafter_of("mlx-dflash2", &[], None, false, false), "dflash2");
+        assert_eq!(drafter_of("mlx", &a(&["--draft-model", "d"]), None, false, false), "draft");
+        assert_eq!(drafter_of("airllm", &[], None, false, false), "none");
     }
 }

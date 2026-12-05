@@ -275,6 +275,18 @@ impl Machine {
         self.speeds.record_prefill(path, &machine, prompt_n, prompt_ms, alone, nekko_js::now_ms())
     }
 
+    /// The same reply against the configuration the model was started with.
+    pub async fn record_reply(
+        &self,
+        path: &str,
+        config: &crate::measured::RunConfig,
+        t: &crate::measured::ReplyTimings,
+        alone: bool,
+    ) -> bool {
+        let machine = crate::measured::machine_key(&self.profile(false).await);
+        self.speeds.record_reply(path, &machine, config, t, alone, nekko_js::now_ms())
+    }
+
     /// One picture or clip the picture model at `path` made in `ms`, already loaded.
     pub async fn record_picture(&self, path: &str, ms: f64) -> bool {
         let machine = crate::measured::machine_key(&self.profile(false).await);
