@@ -231,7 +231,14 @@ fn execute(
         return fail(format!("Could not start the sandbox: {e}"));
     }
     // Armed once the prelude has run, so only the model's code is cut short.
-    rt.set_interrupt_handler(Some(Box::new(move || Instant::now() >= deadline || cancelled())));
+    // `cancelled` is behind Rc so both the interrupt handler (fires during JS
+    // ticks) and the sleep loop (fires between JS calls, while Rust sleeps
+    // waiting for a timer) can reach it.
+    let cancelled = Rc::new(cancelled);
+    let cancelled_ih = cancelled.clone();
+    rt.set_interrupt_handler(Some(Box::new(move || {
+        Instant::now() >= deadline || cancelled_ih.as_ref()()
+    })));
     let out = ctx.with(|ctx| -> Run {
         // The model's code is an async function body: `return` is its result.
         let wrapped = format!(
@@ -279,6 +286,11 @@ fn execute(
                         if now >= end {
                             break;
                         }
+                        // Check Stop on every sleep chunk so the user is not
+                        // stuck waiting until a long timer fires.
+                        if cancelled.as_ref()() {
+                            break 'outer Err("interrupted: stopped by user".into());
+                        }
                         std::thread::sleep((end - now).min(Duration::from_millis(10)));
                     }
                     // If the sleep ended because the deadline arrived before the
@@ -292,12 +304,18 @@ fn execute(
                     // Remove the timer from the queue before firing (the callback
                     // may register new timers; borrow must not be held across JS).
                     timers.borrow_mut().retain(|t| t.id != id || t.cancelled);
-                    // Fire the callback via the JS helper.  Exceptions inside
-                    // the callback are caught and cleared so the script can
-                    // continue; a callback that rejects a promise will show up
-                    // when the pending jobs are drained.
-                    if let Ok(fire) = ctx.globals().get::<_, Function<'_>>("__nekko_fire_timer") {
-                        let _ = fire.call::<(u32,), ()>((id,)).catch(&ctx);
+                    // Fire the callback via the JS helper.  If the callback
+                    // throws, append the message to __nekko_logs so the model
+                    // sees it, then continue (a rejecter callback will show up
+                    // when the pending jobs are drained).
+                    if let Ok(fire) = ctx.globals().get::<_, Function<'_>>("__nekko_fire_timer")
+                        && let Err(e) = fire.call::<(u32,), ()>((id,)).catch(&ctx)
+                    {
+                        let msg = format!("Uncaught in setTimeout callback: {e}");
+                        let encoded = serde_json::to_string(&msg).unwrap_or_else(|_| "\"(timer error)\"".into());
+                        let _ = ctx.eval::<(), _>(
+                            format!("globalThis.__nekko_logs.push({encoded});").as_bytes(),
+                        );
                     }
                 }
             }
@@ -537,6 +555,40 @@ mod tests {
             run("while (true) {}", &[], &Limits::default(), Box::new(|| true), Box::new(|_, _| (String::new(), false)));
         assert!(out.is_error);
         assert_eq!(out.output, "Stopped.");
+    }
+
+    #[test]
+    fn stop_during_timer_sleep_honours_stop() {
+        // Stop must be respected even when the execution loop is sleeping
+        // in Rust waiting for a timer, not inside a JS tick.
+        let stop_at = Instant::now() + Duration::from_millis(100);
+        let started = Instant::now();
+        let out = run(
+            "await new Promise((r) => setTimeout(r, 10000));",
+            &[],
+            &Limits::default(),
+            Box::new(move || Instant::now() >= stop_at),
+            Box::new(|_, _| (String::new(), false)),
+        );
+        assert!(out.is_error, "{}", out.output);
+        assert_eq!(out.output, "Stopped.", "expected Stopped., got: {}", out.output);
+        assert!(started.elapsed() < Duration::from_secs(1), "stop was not honoured promptly");
+    }
+
+    #[test]
+    fn timer_callback_exception_is_logged() {
+        // A callback that throws does not abort the script.  The error
+        // appears in the console lines returned to the model.
+        let (out, _) = go(
+            "setTimeout(() => { throw new Error('boom from timer'); }, 0); \
+             await new Promise((r) => setTimeout(r, 50)); \
+             return 'done';",
+            Limits::default(),
+        );
+        assert!(!out.is_error, "{}", out.output);
+        assert!(out.output.starts_with("done"), "{}", out.output);
+        assert!(out.output.contains("Uncaught in setTimeout callback"), "{}", out.output);
+        assert!(out.output.contains("boom from timer"), "{}", out.output);
     }
 
     #[test]
