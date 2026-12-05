@@ -12,6 +12,10 @@
   var panel = null;
   var manageButton = null;
   var menuRow = null;
+  var thanksTimer = 0;
+  // Gentleface (MIT) 16px glyphs: hand-heart (line-round) after the question, heart (solid-round) in the thank-you.
+  var HAND_HEART = 'M8.653 6.87C8.444 6.957 8.226 7 8 7C7.774 7 7.556 6.957 7.347 6.87C7.138 6.783 6.953 6.66 6.793 6.5L5.146 4.854C4.796 4.503 4.552 4.236 4.412 4.05C4.137 3.683 4 3.333 4 3C4 2.362 4.174 1.869 4.521 1.521C4.869 1.174 5.362 1 6 1C6.537 1 7.018 1.128 7.445 1.384C7.61 1.483 7.778 1.607 7.948 1.758C7.964 1.772 7.982 1.788 8 1.805C8.018 1.788 8.036 1.772 8.052 1.758C8.222 1.607 8.39 1.483 8.555 1.384C8.982 1.128 9.463 1 10 1C10.638 1 11.131 1.174 11.479 1.521C11.826 1.869 12 2.362 12 3C12 3.333 11.862 3.683 11.587 4.05C11.448 4.236 11.204 4.503 10.854 4.854L9.207 6.5C9.047 6.66 8.862 6.783 8.653 6.87ZM10.146 4.146C10.463 3.83 10.677 3.598 10.788 3.45C10.929 3.261 11 3.111 11 3C11 2.638 10.924 2.381 10.771 2.229C10.619 2.076 10.362 2 10 2C9.648 2 9.338 2.08 9.07 2.241C8.957 2.309 8.838 2.398 8.714 2.508C8.633 2.579 8.513 2.694 8.354 2.854C8.256 2.951 8.138 3 8 3C7.862 3 7.744 2.951 7.646 2.854C7.487 2.694 7.367 2.579 7.286 2.508C7.162 2.398 7.043 2.309 6.93 2.241C6.662 2.08 6.352 2 6 2C5.638 2 5.381 2.076 5.229 2.229C5.076 2.381 5 2.638 5 3C5 3.111 5.071 3.261 5.213 3.45C5.323 3.598 5.537 3.83 5.854 4.146L7.5 5.793C7.638 5.931 7.805 6 8 6C8.195 6 8.362 5.931 8.5 5.793L10.146 4.146ZM6.97 8.323C7.185 8.108 7.445 8 7.75 8L8 8C8.254 8 8.5 8.047 8.736 8.14C8.993 8.242 9.219 8.391 9.414 8.586C9.609 8.781 9.758 9.007 9.86 9.264C9.953 9.5 10 9.746 10 10C10 10.254 9.953 10.5 9.86 10.736C9.823 10.828 9.781 10.916 9.732 11L9.793 11C10.126 11 10.411 10.882 10.646 10.646L11.017 10.276C11.033 10.164 11.063 10.055 11.105 9.948C11.182 9.755 11.293 9.586 11.439 9.439C11.586 9.293 11.755 9.182 11.948 9.105C12.125 9.035 12.309 9 12.5 9C12.691 9 12.875 9.035 13.052 9.105C13.245 9.182 13.414 9.293 13.561 9.439C13.707 9.586 13.818 9.755 13.895 9.948C13.965 10.125 14 10.309 14 10.5L14 12.5C14 12.818 13.941 13.125 13.824 13.42C13.697 13.741 13.512 14.024 13.268 14.268C13.024 14.512 12.741 14.697 12.42 14.824C12.125 14.941 11.818 15 11.5 15L4.5 15C4.359 15 4.241 14.952 4.144 14.856C4.048 14.759 4 14.641 4 14.5C4 14.359 4.048 14.241 4.144 14.144C4.241 14.048 4.359 14 4.5 14L11.5 14C11.691 14 11.875 13.965 12.052 13.895C12.245 13.818 12.414 13.707 12.561 13.561C12.707 13.414 12.818 13.245 12.895 13.052C12.965 12.875 13 12.691 13 12.5L13 10.5C13 10.362 12.951 10.244 12.854 10.146C12.756 10.049 12.638 10 12.5 10C12.362 10 12.244 10.049 12.146 10.146C12.049 10.244 12 10.362 12 10.5C12 10.638 11.951 10.756 11.854 10.854L11.354 11.354C11.147 11.561 10.908 11.72 10.638 11.832C10.367 11.944 10.086 12 9.793 12L8 12C7.859 12 7.741 11.952 7.644 11.856C7.548 11.759 7.5 11.641 7.5 11.5C7.5 11.359 7.548 11.241 7.644 11.144C7.741 11.048 7.859 11 8 11C8.276 11 8.512 10.902 8.707 10.707C8.902 10.512 9 10.276 9 10C9 9.724 8.902 9.488 8.707 9.293C8.512 9.098 8.276 9 8 9L7.75 9C7.721 9 7.697 9.01 7.677 9.03L5.03 11.677C4.936 11.771 4.827 11.846 4.705 11.902C4.58 11.959 4.452 11.963 4.323 11.914C4.194 11.866 4.101 11.778 4.044 11.653C3.986 11.524 3.98 11.396 4.028 11.269C4.076 11.142 4.164 11.049 4.293 10.991C4.304 10.986 4.314 10.979 4.323 10.97L6.97 8.323ZM2.707 14.707C2.512 14.902 2.276 15 2 15C1.724 15 1.488 14.902 1.293 14.707C1.098 14.512 1 14.276 1 14L1 11C1 10.724 1.098 10.488 1.293 10.293C1.488 10.098 1.724 10 2 10C2.276 10 2.512 10.098 2.707 10.293C2.902 10.488 3 10.724 3 11L3 14C3 14.276 2.902 14.512 2.707 14.707Z';
+  var HEART = 'M9.207 13.5C9.047 13.66 8.862 13.783 8.653 13.87C8.444 13.957 8.226 14 8 14C7.774 14 7.556 13.957 7.347 13.87C7.138 13.783 6.953 13.66 6.793 13.5L2.146 8.854C1.83 8.537 1.566 8.131 1.353 7.634C1.118 7.085 1 6.541 1 6C1 5.452 1.097 4.928 1.292 4.428C1.476 3.956 1.734 3.535 2.066 3.166C2.393 2.802 2.764 2.519 3.179 2.316C3.61 2.105 4.051 2 4.5 2C4.913 2 5.331 2.065 5.755 2.194C6.147 2.313 6.522 2.48 6.882 2.696C7.23 2.905 7.538 3.143 7.807 3.412C7.875 3.48 7.939 3.549 8 3.619C8.061 3.549 8.125 3.48 8.193 3.412C8.462 3.143 8.77 2.905 9.118 2.696C9.478 2.48 9.853 2.313 10.245 2.194C10.669 2.065 11.087 2 11.5 2C11.949 2 12.39 2.105 12.821 2.316C13.236 2.519 13.607 2.802 13.934 3.166C14.266 3.535 14.524 3.956 14.708 4.428C14.903 4.928 15 5.452 15 6C15 6.541 14.882 7.085 14.647 7.634C14.434 8.131 14.17 8.537 13.854 8.854L9.207 13.5Z';
   var sdkStarted = false;
   var sdkConsentActive = false;
   var posthogClient = null;
@@ -179,7 +183,11 @@
     else stopPostHog();
     var restoreFocus = panel && panel.contains(document.activeElement);
     render(false);
-    if (restoreFocus && panel.hidden) manageButton.focus();
+    if (restoreFocus && panel.hidden) {
+      if (choicesInMenu()) document.querySelector('.nav > .nav-menu')?.focus();
+      else manageButton.focus();
+    }
+    if (choice === 'accepted') thank();
   }
 
   function syncStoredChoice(event) {
@@ -232,6 +240,37 @@
     link.rel = 'stylesheet';
     link.href = '/privacy-controls.css?v=3';
     document.head.appendChild(link);
+  }
+
+  function glyph(path, className) {
+    var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('class', className);
+    var p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    p.setAttribute('d', path);
+    p.setAttribute('fill', 'currentColor');
+    svg.appendChild(p);
+    return svg;
+  }
+
+  // A quick thank-you after someone turns analytics on, gone after four seconds.
+  function thank() {
+    if (!root) return;
+    var old = root.querySelector('.privacy-thanks');
+    if (old) old.remove();
+    clearTimeout(thanksTimer);
+    var note = document.createElement('p');
+    note.className = 'privacy-thanks';
+    note.setAttribute('role', 'status');
+    note.appendChild(glyph(HEART, 'privacy-thanks-heart'));
+    note.appendChild(document.createTextNode(t('Thank you!')));
+    root.appendChild(note);
+    manageButton.hidden = true;
+    thanksTimer = setTimeout(function () {
+      note.classList.add('privacy-thanks-out');
+      setTimeout(function () { note.remove(); render(false); }, 240);
+    }, 4000);
   }
 
   function button(label, action, primary) {
@@ -301,8 +340,13 @@
       actions.appendChild(button(t('Yes, enable analytics'), function () { setChoice('accepted'); }, true));
       manageButton.textContent = t('Privacy choices · analytics off');
     } else {
-      title.textContent = t('Help the Nekko team?');
-      copy.textContent = t('Optional analytics help us understand how people use the site. We never sell or share this data for advertising.');
+      title.textContent = t('Help the Nekko team?') + ' ';
+      title.appendChild(glyph(HAND_HEART, 'privacy-title-glyph'));
+      copy.textContent = t('Analytics help us understand how people use the site.') + ' ';
+      var promise = document.createElement('span');
+      promise.className = 'privacy-promise';
+      promise.textContent = t('We never sell or share this data.');
+      copy.appendChild(promise);
       note.textContent = '';
       actions.appendChild(button(t('Keep off'), function () { setChoice('rejected'); }));
       actions.appendChild(button(t('Yes, enable analytics'), function () { setChoice('accepted'); }, true));
@@ -310,7 +354,8 @@
     }
 
     panel.hidden = !open && choice !== 'undecided' && choice !== 'signal';
-    manageButton.hidden = !panel.hidden;
+    // The thank-you holds the corner for its four seconds.
+    manageButton.hidden = !panel.hidden || !!root.querySelector('.privacy-thanks');
     if (menuRow) {
       menuRow.hidden = choice === 'undecided';
       menuRow.querySelector('small').textContent = choice === 'accepted' ? t('Website analytics is on') : t('Website analytics is off');
@@ -350,7 +395,6 @@
     root.className = 'privacy-controls ph-no-capture';
     root.innerHTML = '<section class="privacy-panel" role="region" aria-labelledby="nekko-privacy-title">' +
       '<button class="privacy-close" type="button" data-privacy-close aria-label="Close privacy choices">Close</button>' +
-      '<p class="privacy-kicker"></p>' +
       '<h2 id="nekko-privacy-title" data-privacy-title></h2>' +
       '<p data-privacy-copy></p>' +
       '<p class="privacy-note" data-privacy-note></p>' +
@@ -362,7 +406,6 @@
     var policy = root.querySelector('.privacy-policy-link');
     policy.textContent = t('Privacy details');
     policy.href = window.NekkoSiteLanguage?.path('/privacy#website-analytics') || '/privacy#website-analytics';
-    root.querySelector('.privacy-kicker').textContent = t('Website analytics');
     var close = root.querySelector('[data-privacy-close]');
     close.textContent = t('Close');
     close.setAttribute('aria-label', t('Close privacy choices'));

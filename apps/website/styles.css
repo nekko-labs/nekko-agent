@@ -1374,9 +1374,9 @@ video { filter: brightness(1.0001); }
   }
   .nav::before, :root[data-theme='dark'] .nav::before { background: none; }
 
-  .nav:has(> .nav-menu) { gap: 10px; padding: 10px 14px 12px; }
+  .nav:has(> .nav-menu) { gap: 8px; padding: 9px 14px 11px; }
   .nav:has(> .nav-menu) > .brand { font-size: 0; letter-spacing: 0; margin-right: auto; }
-  .nav:has(> .nav-menu) > .brand .brand-mark { width: 34px; height: 26px; margin: 0; vertical-align: middle; }
+  .nav:has(> .nav-menu) > .brand .brand-mark { width: 30px; height: 23px; margin: 0; vertical-align: middle; }
   .nav:has(> .nav-menu) > .theme-toggle { display: none; }
   .nav:has(> .nav-menu) > .website-language-menu { order: 1; }
   .nav:has(> .nav-menu) > .nav-menu { order: 2; }
@@ -1385,17 +1385,17 @@ video { filter: brightness(1.0001); }
   .nav:has(> .nav-menu) > .website-language-menu summary,
   .nav:has(> .nav-menu) > .btn-sm,
   .nav-sticker {
-    box-sizing: border-box; height: 44px; min-height: 44px; border-radius: 12px;
+    box-sizing: border-box; height: 36px; min-height: 36px; border-radius: 10px;
     border: 2px solid var(--sticker); box-shadow: 3px 3px 0 var(--sticker);
     transition: transform 0.12s ease, box-shadow 0.12s ease;
   }
   .nav:has(> .nav-menu) > .nav-menu,
-  .nav:has(> .nav-menu) > .website-language-menu summary { width: 44px; min-width: 44px; background: var(--bg-2); color: var(--ink); }
+  .nav:has(> .nav-menu) > .website-language-menu summary { width: 36px; min-width: 36px; background: var(--bg-2); color: var(--ink); }
   .nav:has(> .nav-menu) > .btn-sm {
-    display: inline-flex; align-items: center; gap: 7px; min-width: 0; padding: 0 14px 0 11px;
-    font-size: 14px; font-weight: 700; color: #ffffff; background: linear-gradient(100deg, #190019 0%, #3a1438 100%);
+    display: inline-flex; align-items: center; gap: 7px; min-width: 0; padding: 0 12px 0 9px;
+    font-size: 13px; font-weight: 700; color: #ffffff; background: linear-gradient(100deg, #190019 0%, #3a1438 100%);
   }
-  .nav:has(> .nav-menu) > .btn-sm .btn-ico { width: 18px; height: 18px; }
+  .nav:has(> .nav-menu) > .btn-sm .btn-ico { width: 16px; height: 16px; }
   .nav:has(> .nav-menu) > .nav-menu[aria-expanded='true'],
   .nav:has(> .nav-menu) > .website-language-menu[open] summary,
   .nav:has(> .nav-menu) > :is(.nav-menu, .btn-sm):active,
@@ -1415,7 +1415,7 @@ video { filter: brightness(1.0001); }
   .nav-setting small { display: block; font-size: 12px; font-weight: 450; color: var(--muted); }
   .nav-setting-buttons { display: inline-flex; gap: 8px; }
   .nav-sticker {
-    display: inline-flex; align-items: center; gap: 6px; height: 40px; min-height: 40px; padding: 0 12px;
+    display: inline-flex; align-items: center; gap: 6px; height: 36px; min-height: 36px; padding: 0 12px;
     background: var(--bg-2); color: var(--ink); font: inherit; font-size: 13px; font-weight: 650; cursor: pointer;
   }
   .nav-sticker svg { width: 16px; height: 16px; flex: none; }
@@ -1424,7 +1424,7 @@ video { filter: brightness(1.0001); }
 }
 /* the narrowest phones keep Download as an icon rather than drop it */
 @media (max-width: 359px) {
-  .nav:has(> .nav-menu) > .btn-sm { display: inline-flex; width: 44px; padding: 0; gap: 0; justify-content: center; font-size: 0; }
+  .nav:has(> .nav-menu) > .btn-sm { display: inline-flex; width: 36px; padding: 0; gap: 0; justify-content: center; font-size: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   .nav-sticker, .nav:has(> .nav-menu) > :is(.nav-menu, .btn-sm) { transition: none; }
@@ -1432,7 +1432,6 @@ video { filter: brightness(1.0001); }
 
 /* ---- the hero's byline: one short, bold line ---- */
 .hero .eyebrow.eyebrow-by { font-size: 13px; font-weight: 700; letter-spacing: 0.14em; color: var(--ink); }
-.eyebrow-by .brand-mark { width: 20px; height: 15px; margin-right: 8px; vertical-align: -2px; }
 .eyebrow-by a { color: #854f6c; text-decoration: none; }
 :root[data-theme='dark'] .eyebrow-by a { color: #c99bb3; }
 @media (hover: hover) {
