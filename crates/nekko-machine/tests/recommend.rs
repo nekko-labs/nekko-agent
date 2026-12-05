@@ -31,7 +31,7 @@ fn machine(
         platform: platform.into(),
         arch: if platform == "darwin" { "arm64" } else { "x64" }.into(),
         release: String::new(),
-        cpu: Cpu { model: None, cores: 16 },
+        cpu: Cpu { model: None, cores: 16, physical_cores: None, memory_bandwidth_g_bps: None },
         ram_bytes: ram_gib * GIB,
         unified,
         gpus,
@@ -135,12 +135,20 @@ fn windows_nvidia_runs_the_big_models_on_the_gpu() {
         let p = t.pick.as_ref().unwrap();
         assert_eq!(p.placement, Placement::Gpu, "{}", t.task);
         if let Some(s) = &p.speed {
-            let moe = feed.models.iter().find(|m| m.id == p.model_id).unwrap().experts.is_some();
-            // CUDA has its own dense calibration; its MoE figure is scaled by the ratio measured on Metal.
-            let want = if moe { SpeedBasis::EstimatedBorrowed } else { SpeedBasis::Estimated };
-            assert_eq!(s.basis, want, "{} {}", t.task, p.model_id);
+            // CUDA has its own dense and MoE calibrations; Qwen3.6 35B A3B was measured on this card.
+            assert!(
+                matches!(s.basis, SpeedBasis::Estimated | SpeedBasis::Measured),
+                "{} {}: {s:?}",
+                t.task,
+                p.model_id
+            );
+            // Reading included, the average is below writing; deep in a conversation writing is no faster.
+            let avg = s.average_tokens_per_second.unwrap_or_else(|| panic!("{} has no average: {s:?}", t.task));
+            assert!(avg < s.tokens_per_second && s.detail.decode_at_context <= s.tokens_per_second, "{s:?}");
+            assert!(s.detail.prefill.is_some() && s.detail.borrowed_from.is_none(), "{s:?}");
         }
     }
+    let _ = feed;
 }
 
 #[test]
@@ -150,21 +158,38 @@ fn mixture_of_experts_models_get_their_own_efficiency() {
         let o = r.tasks.iter().flat_map(|t| &t.options).find(|o| o.model_id == model && o.quant == quant);
         o.and_then(|o| o.speed.clone()).unwrap_or_else(|| panic!("{model} {quant}"))
     };
-    // Metal's MoE efficiency is measured (Qwen3.6 35B A3B at 108 tok/s on a 40-core M5 Max,
-    // where the dense efficiency would have promised 140); its Q8_0 is estimated with it.
+    let bpt = |model: &str, quant: &str| {
+        let m = feed.models.iter().find(|m| m.id == model).unwrap();
+        m.quants.iter().find(|q| q.label == quant).unwrap().bytes_per_token
+    };
+    // A token takes its bytes over efficiency x bandwidth, plus the backend's overhead.
+    let decode = |eff: f64, bandwidth: f64, overhead_ms: f64, bytes: f64| {
+        (1.0 / (bytes / (eff * bandwidth * 1e9) + overhead_ms / 1000.0)).round()
+    };
+    let cal = |b: &str| feed.calibration.get(b).unwrap();
+    // Metal's MoE efficiency is measured (Qwen3.6 35B A3B at 108 tok/s on a 40-core M5 Max);
+    // its Q8_0 is estimated with it.
     let m5 = rec(&apple("Apple M5 Max", 128.0, 40), feed);
-    let estimated = speed(&m5, "qwen3.6-35b-a3b", "Q8_0");
-    let bpt = feed.models.iter().find(|m| m.id == "qwen3.6-35b-a3b").unwrap().quants[0].bytes_per_token;
-    assert_eq!((estimated.tokens_per_second, estimated.basis), ((0.46 * 614e9 / bpt).round(), SpeedBasis::Estimated));
-    // CUDA borrows the MoE-to-dense ratio: 0.52 x 0.46 / 0.6.
+    let s = speed(&m5, "qwen3.6-35b-a3b", "Q8_0");
+    let metal = cal("metal");
+    let want =
+        decode(metal.moe_efficiency.unwrap(), 614.0, metal.token_overhead_ms.unwrap(), bpt("qwen3.6-35b-a3b", "Q8_0"));
+    assert_eq!((s.tokens_per_second, s.basis), (want, SpeedBasis::Estimated));
+    // CUDA measured its own MoE efficiency too.
     let cuda = rec(&rtx_5090(), feed);
     let s = speed(&cuda, "gemma-4-26b-a4b", "UD-Q4_K_M");
-    let g = feed.models.iter().find(|m| m.id == "gemma-4-26b-a4b").unwrap();
-    let bpt = g.quants.iter().find(|q| q.label == "UD-Q4_K_M").unwrap().bytes_per_token;
-    assert_eq!(
-        (s.tokens_per_second, s.basis),
-        ((0.52 * 0.46 / 0.6 * 1792e9 / bpt).round(), SpeedBasis::EstimatedBorrowed)
-    );
+    let c = cal("cuda");
+    let want =
+        decode(c.moe_efficiency.unwrap(), 1792.0, c.token_overhead_ms.unwrap(), bpt("gemma-4-26b-a4b", "UD-Q4_K_M"));
+    assert_eq!((s.tokens_per_second, s.basis), (want, SpeedBasis::Estimated));
+    // The CPU has none: its dense efficiency scaled by CUDA's MoE-to-dense ratio, borrowed.
+    let cpu = rec(&cpu_only(), feed);
+    let s = speed(&cpu, "qwen3.6-35b-a3b", "UD-Q4_K_M");
+    let own = cal("cpu");
+    let eff = own.efficiency.unwrap() * c.moe_efficiency.unwrap() / c.efficiency.unwrap();
+    let want = decode(eff, 50.0, own.token_overhead_ms.unwrap(), bpt("qwen3.6-35b-a3b", "UD-Q4_K_M"));
+    assert_eq!((s.tokens_per_second, s.basis), (want, SpeedBasis::EstimatedBorrowed));
+    assert_eq!(s.detail.borrowed_from.as_deref(), Some("cuda"));
 }
 
 #[test]
@@ -173,8 +198,10 @@ fn windows_amd_on_vulkan_says_its_speed_is_borrowed() {
     assert_complete(&r, "7900 XTX");
     assert_eq!(r.hardware.class_id.as_deref(), Some("amd-rx-7900-xtx"));
     assert_eq!(r.hardware.backend, "vulkan");
-    let chat = task(&r, "chat").pick.as_ref().unwrap();
-    assert_eq!(chat.speed.as_ref().unwrap().basis, SpeedBasis::EstimatedBorrowed);
+    // Vulkan's figures were measured on an NVIDIA card: on an AMD one they are borrowed.
+    let s = task(&r, "chat").pick.as_ref().unwrap().speed.clone().unwrap();
+    assert_eq!(s.basis, SpeedBasis::EstimatedBorrowed);
+    assert_eq!(s.detail.borrowed_from.as_deref(), Some("vulkan:nvidia"));
 }
 
 #[test]
@@ -184,6 +211,9 @@ fn a_small_nvidia_card_on_the_default_vulkan_build_still_gets_a_set() {
     for t in &r.tasks {
         assert!(t.pick.as_ref().unwrap().memory_bytes <= 7.0 * GIB * 0.9, "{}", t.task);
     }
+    // An NVIDIA card is what Vulkan was measured on: its own figure, not a borrowed one.
+    let s = task(&r, "chat").pick.as_ref().unwrap().speed.clone().unwrap();
+    assert_eq!((s.basis, s.detail.borrowed_from), (SpeedBasis::Estimated, None));
 }
 
 #[test]
@@ -247,7 +277,19 @@ fn cpu_only_runs_small_models_and_is_honest_about_speed() {
     assert_eq!(r.budget.placement, Placement::Cpu);
     assert_eq!(r.budget.bytes, 12.0 * GIB, "16 GB less the OS and apps");
     assert_eq!(r.hardware.backend, "cpu");
-    assert_eq!(task(&r, "chat").pick.as_ref().unwrap().speed.as_ref().unwrap().basis, SpeedBasis::EstimatedBorrowed);
+    // The CPU is calibrated in its own right; without a bandwidth read from the machine, 50 GB/s is assumed.
+    let s = task(&r, "chat").pick.as_ref().unwrap().speed.clone().unwrap();
+    assert_eq!(s.basis, SpeedBasis::Estimated);
+    assert_eq!((s.detail.bandwidth_g_bps, s.detail.bandwidth_probed), (Some(50.0), false));
+    // Read from the machine (two DDR5-6400 modules), the bandwidth is its own and writing is faster.
+    let mut fast = cpu_only();
+    fast.cpu.memory_bandwidth_g_bps = Some(102.0);
+    fast.cpu.physical_cores = Some(8);
+    let f = task(&rec(&fast, bundled_feed()), "chat").pick.clone().unwrap();
+    let fs = f.speed.unwrap();
+    assert_eq!((fs.detail.bandwidth_g_bps, fs.detail.bandwidth_probed), (Some(102.0), true));
+    assert_eq!(fs.detail.tflops, Some(1.3), "8 cores at the nominal 160 GFLOPS");
+    assert!(fs.average_tokens_per_second.is_some(), "{fs:?}");
 }
 
 #[test]
@@ -319,7 +361,7 @@ fn the_kv_cache_matches_what_llama_cpp_allocates() {
 #[test]
 fn every_candidate_is_in_the_feed() {
     let feed = bundled_feed();
-    assert_eq!(feed.format, 1);
+    assert_eq!(feed.format, 2);
     for t in &feed.tasks {
         for c in &t.candidates {
             let m = feed.models.iter().find(|m| &m.id == c).unwrap_or_else(|| panic!("{} names {c}", t.id));
@@ -540,4 +582,110 @@ fn picks_say_what_each_quant_needs_and_how_much_context_fits() {
             }
         }
     }
+}
+
+/* ------------------------------------------------- a model page's builds */
+
+fn builds(repo: &str, name: &str, list: &[(&str, &str, f64)]) -> nekko_machine::speed::BuildsQuery {
+    let builds: Vec<_> = list
+        .iter()
+        .map(|(file, quant, gb)| serde_json::json!({ "file": file, "quant": quant, "sizeBytes": gb * 1e9 }))
+        .collect();
+    serde_json::from_value(serde_json::json!({ "repo": repo, "name": name, "builds": builds })).unwrap()
+}
+
+fn estimates(p: &HardwareProfile, q: &nekko_machine::speed::BuildsQuery) -> nekko_machine::BuildEstimates {
+    nekko_machine::estimate_builds(p, bundled_feed(), &LocalSpeeds::default(), q)
+}
+
+#[test]
+fn a_model_page_gets_the_feeds_own_figures_for_the_feeds_own_file() {
+    let feed = bundled_feed();
+    let m = feed.models.iter().find(|m| m.id == "qwen3.6-35b-a3b").unwrap();
+    let q = m.quants.iter().find(|q| q.label == "UD-Q4_K_M").unwrap();
+    let file = q.files[0].rsplit('/').next().unwrap();
+    let e = estimates(&rtx_5090(), &builds(&m.repo, &m.name, &[(file, "UD-Q4_K_M", q.size_bytes / 1e9)]));
+    let s = &e.estimates[file];
+    // Measured on this card's class with CUDA: decode and prefill as measured.
+    assert_eq!((s.tokens_per_second, s.basis), (276.6, SpeedBasis::Measured));
+    assert_eq!(
+        s.detail.prefill.as_ref().map(|p| (p.tokens_per_second, p.basis)),
+        Some((12278.0, SpeedBasis::Measured))
+    );
+    assert_eq!(e.reply.reply_tokens, 500.0);
+    // Another repository's build of a model the feed knows takes its shape.
+    let other = estimates(
+        &rtx_5090(),
+        &builds("bartowski/Qwen_Qwen3.6-35B-A3B-GGUF", "Qwen3.6 35B A3B", &[("x-Q4_K_M.gguf", "Q4_K_M", 21.0)]),
+    );
+    let o = &other.estimates["x-Q4_K_M.gguf"];
+    assert!(o.detail.moe && o.detail.build == nekko_machine::speed::BuildSource::Family, "{o:?}");
+    assert!(o.detail.bytes_per_token < 21e9 * 0.15, "only the routed experts are read: {o:?}");
+}
+
+#[test]
+fn a_build_the_feed_does_not_know_is_sized_from_its_name_or_file() {
+    let p = rtx_5090();
+    let q = builds(
+        "someone/Brand-New-30B-A3B-GGUF",
+        "Brand New 30B A3B",
+        &[("Brand-New-30B-A3B-Q4_K_M.gguf", "Q4_K_M", 18.0)],
+    );
+    let s = &estimates(&p, &q).estimates["Brand-New-30B-A3B-Q4_K_M.gguf"];
+    assert_eq!(s.detail.build, nekko_machine::speed::BuildSource::Name);
+    assert_eq!((s.detail.bytes_per_token, s.detail.active_params), ((18e9 * 3.0 / 30.0_f64).round(), Some(3e9)));
+    // A dense one: 95% of the file, and no KV cache read it could know.
+    let q = builds("someone/Plain-12B-GGUF", "Plain 12B", &[("Plain-12B-Q8_0.gguf", "Q8_0", 12.5)]);
+    let s = &estimates(&p, &q).estimates["Plain-12B-Q8_0.gguf"];
+    assert_eq!(s.detail.build, nekko_machine::speed::BuildSource::Size);
+    assert_eq!(s.detail.decode_at_context, s.tokens_per_second, "no KV term without the model's shape");
+    // A mixture of experts whose name does not say its active size, and a build of no size: no figure.
+    let q = builds(
+        "someone/Mixtral-8x7B-GGUF",
+        "Mixtral 8x7B",
+        &[("Mixtral-8x7B-Q4_K_M.gguf", "Q4_K_M", 26.0), ("x.gguf", "Q4_K_M", 0.0)],
+    );
+    assert!(estimates(&p, &q).estimates.is_empty());
+}
+
+#[test]
+fn a_build_too_big_for_the_gpu_is_split_with_system_ram_and_slower_for_it() {
+    // An 8 GB card: a 12B Q4 fits, a 12B Q8 is split.
+    let mut p = rtx_4060_vulkan();
+    p.cpu.memory_bandwidth_g_bps = Some(96.0);
+    p.cpu.physical_cores = Some(8);
+    let q = builds(
+        "someone/Plain-12B-GGUF",
+        "Plain 12B",
+        &[("Plain-12B-Q4_K_M.gguf", "Q4_K_M", 4.0), ("Plain-12B-Q8_0.gguf", "Q8_0", 12.5)],
+    );
+    let e = estimates(&p, &q);
+    let (small, big) = (&e.estimates["Plain-12B-Q4_K_M.gguf"], &e.estimates["Plain-12B-Q8_0.gguf"]);
+    assert_eq!(small.detail.cpu_share, None);
+    let share = big.detail.cpu_share.unwrap();
+    let room = 7.0 * GIB * 0.9 - GIB;
+    assert_eq!(share, ((1.0 - room / 12.5e9) * 100.0).round() / 100.0);
+    // Reading the RAM's share at its own pace: well under the card's speed for the size.
+    let on_card = small.tokens_per_second * 4.0 / 12.5;
+    assert!(big.tokens_per_second < on_card * 0.6, "{} against {on_card}", big.tokens_per_second);
+    assert!(big.average_tokens_per_second.unwrap() < small.average_tokens_per_second.unwrap());
+}
+
+#[test]
+fn macs_read_prompts_at_their_own_generations_pace() {
+    // The same 8B build on each: reading speed per TFLOPS, and where it comes from.
+    let q = builds("someone/Plain-8B-GGUF", "Plain 8B", &[("Plain-8B-Q4_K_M.gguf", "Q4_K_M", 5.0)]);
+    let prefill = |p: &HardwareProfile| {
+        let s = estimates(p, &q).estimates["Plain-8B-Q4_K_M.gguf"].clone();
+        let part = s.detail.prefill.clone().unwrap();
+        (part.basis, s.detail.borrowed_from, part.tokens_per_second / s.detail.tflops.unwrap())
+    };
+    // An M5's GPU has matrix units: its own figure, from our M5 Max run and llama.cpp's M5 rows.
+    let (basis, from, m5) = prefill(&apple("Apple M5 Max", 128.0, 40));
+    assert_eq!((basis, from), (SpeedBasis::Estimated, None));
+    // An M2 has none: llama.cpp's public table, named as such and marked rough.
+    let (basis, from, m2) = prefill(&apple("Apple M2", 16.0, 10));
+    assert_eq!(basis, SpeedBasis::EstimatedBorrowed);
+    assert_eq!(from.as_deref(), Some("public llama.cpp results for M1 to M4 chips"));
+    assert!(m5 > 2.0 * m2, "{m5} against {m2}");
 }

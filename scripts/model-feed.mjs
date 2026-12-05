@@ -294,7 +294,9 @@ async function build(source, previous) {
   const { $comment, ...hardware } = source.hardware;
   const calibration = Object.fromEntries(Object.entries(source.calibration).filter(([k]) => k !== '$comment'));
   return {
-    format: 1,
+    // 2 (2026-12-05): decode is efficiency and a per-token overhead, with prefill
+    // beside it (speed.rs); a daemon reading format 1 would over-promise from it.
+    format: 2,
     version: source.version,
     tasks: source.tasks,
     models,

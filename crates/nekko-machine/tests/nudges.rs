@@ -15,7 +15,7 @@ fn pc(gpu: &str, vram: f64) -> HardwareProfile {
         platform: "win32".into(),
         arch: "x64".into(),
         release: String::new(),
-        cpu: Cpu { model: None, cores: 16 },
+        cpu: Cpu { model: None, cores: 16, physical_cores: None, memory_bandwidth_g_bps: None },
         ram_bytes: 64.0 * GIB,
         unified: false,
         gpus: vec![Gpu { name: gpu.into(), vram_bytes: vram * GIB, cores: None }],

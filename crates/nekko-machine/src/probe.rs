@@ -269,6 +269,12 @@ impl Machine {
         self.speeds.record(path, &machine, predicted_n, predicted_ms, alone, nekko_js::now_ms())
     }
 
+    /// The same reply's prefill: `prompt_n` new prompt tokens read in `prompt_ms`.
+    pub async fn record_prefill(&self, path: &str, prompt_n: f64, prompt_ms: f64, alone: bool) -> bool {
+        let machine = crate::measured::machine_key(&self.profile(false).await);
+        self.speeds.record_prefill(path, &machine, prompt_n, prompt_ms, alone, nekko_js::now_ms())
+    }
+
     /// One picture or clip the picture model at `path` made in `ms`, already loaded.
     pub async fn record_picture(&self, path: &str, ms: f64) -> bool {
         let machine = crate::measured::machine_key(&self.profile(false).await);

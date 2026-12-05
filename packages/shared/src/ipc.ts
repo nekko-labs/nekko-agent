@@ -139,6 +139,8 @@ export const IpcChannels = {
   /** Background automations on a local model, and how many are paused for the user. */
   backgroundState: 'background:state',
   machineDismissNudge: 'machine:dismissNudge',
+  /** How fast each build on a model's page runs here: decode, prefill and the average reply (2026-12-05). */
+  machineSpeedEstimates: 'machine:speedEstimates',
   /** Whether memory is low, which app holds the most, and what Nekko holds (the tray's low-memory prompt). */
   memoryState: 'memory:state',
   /** Ask an app to close as a person would, so it can still ask to save. Never Nekko's own or the system's. */
@@ -1043,6 +1045,8 @@ export interface NekkoApi {
   backgroundState(): Promise<import('./background.js').BackgroundState>;
   /** Keep a task's current pick as seen (every task with none), so its upgrade nudge goes. */
   machineDismissNudge(task?: string): Promise<{ ok: boolean }>;
+  /** How fast each build of a model runs on this machine, before it is downloaded (`machine:speedEstimates`). */
+  machineSpeedEstimates?(query: import('./recommendations.js').SpeedEstimatesQuery): Promise<import('./recommendations.js').SpeedEstimates>;
   /** GPU/VRAM stats for the metrics bar + Agent board (null if unavailable). */
   getGpuStats(): Promise<import('./models.js').GpuStats | null>;
   /** CPU load + RAM use for the monitor surfaces (null if unavailable). */
