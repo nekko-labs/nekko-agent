@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatMessage, SessionSummary } from '@nekko-agent/shared';
-import { folderDesigns, helperCandidates, mainCheckoutPath, movedPaths, readProjectDesignFolders, relocate, sessionArtifacts, withFolderDesigns } from './artifactsIndex.js';
+import { folderDesigns, groupDesignVersions, helperCandidates, mainCheckoutPath, movedPaths, readProjectDesignFolders, relocate, sessionArtifacts, withFolderDesigns } from './artifactsIndex.js';
 
 const msg = (id: string, content: string, createdAt: number, extra: Partial<ChatMessage> = {}): ChatMessage => ({ id, role: 'assistant', content, createdAt, ...extra });
 const claudeWrite = (file_path: string) => ({ id: file_path, name: 'Write', input: { file_path, content: 'x' }, executedBy: 'claude-code' as const });
@@ -102,5 +102,51 @@ describe('designs made out of sight', () => {
     expect(found.map((f) => [f.project, f.files.map((x) => x.name)])).toEqual([['code', ['scratch-design.html']], ['floop', ['task-details-design.html']]]);
     expect(asked).not.toContain(`${root}/node_modules/nekko-designs`);
     expect(asked).not.toContain(`${root}/.git/nekko-designs`);
+  });
+
+  // #4177: a branch's design is saved in its worktree and lands on main only when it merges.
+  it("lists only what a repo's live worktrees add to its designs, and groups a branch's -v2 with main's design", async () => {
+    const repo = `${root}/floop`;
+    const disk: Record<string, Array<{ name: string; dir: boolean }>> = {
+      [root]: [{ name: 'floop', dir: true }],
+      [repo]: [{ name: 'nekko-designs', dir: true }, { name: '.worktrees', dir: true }, { name: '.claude', dir: true }, { name: 'src', dir: true }],
+      [`${repo}/nekko-designs`]: [{ name: 'header-design.html', dir: false }, { name: 'login', dir: true }],
+      [`${repo}/nekko-designs/login`]: [{ name: 'index.html', dir: false }],
+      [`${repo}/.worktrees`]: [{ name: 'mobile-header', dir: true }, { name: 'untouched', dir: true }, { name: '.tmp', dir: true }],
+      // A worktree is a whole checkout: main's designs are in it too, and must not be listed twice.
+      [`${repo}/.worktrees/mobile-header/nekko-designs`]: [
+        { name: 'header-design.html', dir: false }, { name: 'header-design-v2.html', dir: false }, { name: 'login', dir: true }, { name: 'signup', dir: true },
+      ],
+      [`${repo}/.worktrees/mobile-header/nekko-designs/signup`]: [{ name: 'index.html', dir: false }],
+      [`${repo}/.worktrees/untouched/nekko-designs`]: [{ name: 'header-design.html', dir: false }, { name: 'login', dir: true }],
+      [`${repo}/.claude/worktrees`]: [{ name: 'quick-fix', dir: true }],
+      [`${repo}/.claude/worktrees/quick-fix/nekko-designs`]: [{ name: 'banner-design.html', dir: false }],
+    };
+    const asked: string[] = [];
+    const listDir = async (path: string) => {
+      asked.push(path);
+      if (!disk[path]) throw new Error('ENOENT');
+      return disk[path].map((e) => ({ ...e, path: `${path}/${e.name}` }));
+    };
+    const found = await readProjectDesignFolders(listDir, { name: 'code', path: root }, { worktrees: true });
+    expect(found.map((f) => [f.project, f.files.map((x) => x.path.slice(repo.length))])).toEqual([
+      ['floop', ['/nekko-designs/header-design.html', '/nekko-designs/login/index.html']],
+      ['floop · mobile-header', ['/.worktrees/mobile-header/nekko-designs/header-design-v2.html', '/.worktrees/mobile-header/nekko-designs/signup/index.html']],
+      ['floop · quick-fix', ['/.claude/worktrees/quick-fix/nekko-designs/banner-design.html']],
+    ]);
+    // A subfolder main already lists is not opened again in each worktree, and nothing is looked for in `.tmp`.
+    expect(asked).not.toContain(`${repo}/.worktrees/mobile-header/nekko-designs/login`);
+    expect(asked).not.toContain(`${repo}/.worktrees/.tmp/nekko-designs`);
+    // Without the option (finding a file a chat named) worktrees are not looked at.
+    expect((await readProjectDesignFolders(listDir, { name: 'code', path: root })).map((f) => f.project)).toEqual(['floop']);
+
+    // The worktree's v2 joins main's first version, and stands for the design.
+    const entries = found.flatMap((f) => folderDesigns(f.project, f.files));
+    const header = groupDesignVersions(entries).find((e) => e.versions);
+    expect(header?.sessionTitle).toBe('floop · mobile-header');
+    expect(header?.versions?.map((v) => [v.version, v.path.slice(repo.length)])).toEqual([
+      [1, '/nekko-designs/header-design.html'],
+      [2, '/.worktrees/mobile-header/nekko-designs/header-design-v2.html'],
+    ]);
   });
 });
