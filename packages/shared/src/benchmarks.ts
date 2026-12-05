@@ -85,6 +85,20 @@ export interface BenchResultsResponse {
   fetchedAt?: number;
   feed: BenchFeed;
   hardwareClass: string;
+  /**
+   * By a measured GPU's name (`hardware.gpu`): this machine's memory bandwidth
+   * over that GPU's, to scale a figure measured there to this machine. Only
+   * GPUs other than this one's class, and only where the hardware table knows
+   * both (2026-12-05).
+   */
+  speedScale?: Record<string, number>;
+  /**
+   * What a model's weights may take on this machine's GPU beside a typical
+   * reply's context. Another GPU's figures are not scaled for a way whose
+   * downloads are bigger: a model that does not fit runs split with system
+   * RAM, which bandwidth alone does not predict (2026-12-05).
+   */
+  gpuRoomBytes?: number;
 }
 
 /**

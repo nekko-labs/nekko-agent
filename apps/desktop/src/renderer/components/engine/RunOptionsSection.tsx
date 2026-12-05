@@ -15,7 +15,7 @@ import { ExternalIcon, HelpIcon } from '../../icons.js';
 import { HoverTip } from '../HoverTip.js';
 import { formatBytes } from '../runtimes/verdict.js';
 import { useStore } from '../../store.js';
-import { measuredFor, pickedCombos, type Measured } from './runOptionNumbers.js';
+import { measuredFor, measuredText, pickedCombos, type Measured } from './runOptionNumbers.js';
 
 export const DRAFTER_DOCS = 'https://nekkoagent.com/docs/drafters';
 const openDocs = (url: string) => { void window.nekko.openPath(url).catch(() => undefined); };
@@ -125,8 +125,8 @@ function OptionRow({
       </div>
       {measured && (
         <div className="flex shrink-0 gap-3 tabular-nums text-ink-faint" data-run-option-numbers>
-          <span>{Math.round(measured.tps)} tok/s</span>
-          {measured.perSiteS != null && <span>{Math.round(measured.perSiteS)} s a website</span>}
+          <span title={measuredText(measured).title} data-run-option-scaled={measured.scale != null ? '' : undefined}>{measuredText(measured).text}</span>
+          {measured.perSiteS != null && <span>{measured.scale != null ? '~' : ''}{Math.round(measured.perSiteS)} s a website</span>}
           {measured.watts != null && <span className="hidden sm:inline">{Math.round(measured.watts)} W</span>}
         </div>
       )}
@@ -172,6 +172,8 @@ export function RunOptionsSection({ modelKey, onPrimary, engine }: {
   const [options, setOptions] = useState<RunOption[]>([]);
   const [feed, setFeed] = useState<BenchFeed | null>(null);
   const [hardwareClass, setHardwareClass] = useState<string | null>(null);
+  const [speedScale, setSpeedScale] = useState<Record<string, number> | undefined>(undefined);
+  const [gpuRoom, setGpuRoom] = useState<number | undefined>(undefined);
   const [engines, setEngines] = useState<EngineOption[]>([]);
   const [installSize, setInstallSize] = useState<Record<string, number>>({});
   const [onDisk, setOnDisk] = useState<Set<string>>(new Set());
@@ -193,7 +195,7 @@ export function RunOptionsSection({ modelKey, onPrimary, engine }: {
       .catch(() => undefined);
     // refresh=true fetches at most every 6 h, so it is safe on open.
     window.nekko.benchResults(true)
-      .then((resp) => { if (live) { setFeed(resp.feed); setHardwareClass(resp.hardwareClass); } })
+      .then((resp) => { if (live) { setFeed(resp.feed); setHardwareClass(resp.hardwareClass); setSpeedScale(resp.speedScale); setGpuRoom(resp.gpuRoomBytes); } })
       .catch(() => undefined);
     window.nekko.engineStatus().then((s) => { if (live) setEngines(s.engines ?? []); }).catch(() => undefined);
     window.nekko.engineModels()
@@ -221,8 +223,15 @@ export function RunOptionsSection({ modelKey, onPrimary, engine }: {
   };
 
   // A way this version cannot run yet shows no numbers: they would read as an offer.
-  const measuredOf = (opt: RunOption) => (feed && hardwareClass && opt.runnable ? measuredFor(feed, opt.id, hardwareClass) : null);
+  const measuredAnywhere = (opt: RunOption) => (feed && hardwareClass && opt.runnable ? measuredFor(feed, opt.id, hardwareClass, speedScale) : null);
+  // Another GPU's figures say nothing of a way too big for this one: it would run split with system RAM.
+  const tooBigHere = (opt: RunOption) => gpuRoom != null && opt.base.sizeBytes + (opt.extra?.sizeBytes ?? 0) > gpuRoom;
+  const measuredOf = (opt: RunOption) => {
+    const m = measuredAnywhere(opt);
+    return m && !m.exact && tooBigHere(opt) ? null : m;
+  };
   const anyMeasured = options.map(measuredOf).find((m) => m != null) ?? null;
+  const hiddenElsewhere = anyMeasured ? null : options.map(measuredAnywhere).find((m) => m != null && !m.exact) ?? null;
   const approximate = anyMeasured != null && options.some((o) => measuredOf(o)?.exact === false);
 
   const handleDownload = async (opt: RunOption) => {
@@ -279,9 +288,14 @@ export function RunOptionsSection({ modelKey, onPrimary, engine }: {
       <div className="flex flex-wrap items-baseline gap-x-2">
         {/* Inside an opened library row it is one group among the row's others, not a page section. */}
         <h2 className={engine ? 'quiet-group-label' : 'text-base font-semibold'}>{engine && options.some((o) => o.engine === engine.id) ? `Ways to run on ${engine.name}` : 'Ways to run'}</h2>
+        {hiddenElsewhere && (
+          <span className="text-xs text-ink-faint" data-run-options-measured>
+            Measured on {hiddenElsewhere.gpu}, not shown: this model does not fit your GPU
+          </span>
+        )}
         {anyMeasured && (
           <span className="text-xs text-ink-faint" data-run-options-measured>
-            {approximate ? `Measured on ${anyMeasured.gpu}, not your GPU` : `Measured on ${anyMeasured.gpu}`}
+            {!approximate ? `Measured on ${anyMeasured.gpu}` : anyMeasured.scale != null ? `Measured on ${anyMeasured.gpu}, scaled to your GPU` : `Measured on ${anyMeasured.gpu}, not your GPU`}
           </span>
         )}
       </div>
