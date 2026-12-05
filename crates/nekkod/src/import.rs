@@ -120,6 +120,7 @@ pub fn import(store: &nekko_store::SessionStore, request: &Value, connected: &[C
 
     let (mut staged, mut duplicates) = (0, 0);
     let (mut off_branch, mut other_senders, mut missing_attachments, mut no_text) = (0, 0, 0, 0);
+    let mut attachment_texts = 0;
     let mut failed: Option<String> = None;
     let read = nekko_import::read_each(kind, &mut archive, &mut |account, chat| {
         if failed.is_some() || only.as_ref().is_some_and(|ids| !ids.contains(&chat.external_id.as_str())) {
@@ -155,6 +156,7 @@ pub fn import(store: &nekko_store::SessionStore, request: &Value, connected: &[C
                 other_senders += chat.other_senders;
                 missing_attachments += chat.missing_attachments;
                 no_text += chat.no_text;
+                attachment_texts += chat.attachment_texts;
             }
             Ok(None) => duplicates += 1,
             Err(e) => failed = Some(e),
@@ -202,6 +204,7 @@ pub fn import(store: &nekko_store::SessionStore, request: &Value, connected: &[C
         "offBranchMessages": off_branch,
         "otherSenderMessages": other_senders,
         "missingAttachments": missing_attachments,
+        "attachmentTexts": attachment_texts,
         "noTextMessages": no_text,
         "rejectedEntries": rejected,
     }))

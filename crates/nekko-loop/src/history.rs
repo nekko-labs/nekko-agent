@@ -49,6 +49,31 @@ pub fn with_turn_context(m: &Value) -> Value {
     out
 }
 
+/// A message as the model is sent it when it carries documents' text from an imported chat
+/// (`attachments`, #4097): each one after the words typed, under its file name. Plain text; the
+/// transcript keeps them apart, so what the person typed stays as they typed it.
+pub fn with_attachments(m: &Value) -> Value {
+    let Some(list) = m.get("attachments").and_then(Value::as_array).filter(|a| !a.is_empty()) else {
+        return m.clone();
+    };
+    let mut parts: Vec<String> = Vec::with_capacity(list.len() + 1);
+    let content = m.get("content").and_then(Value::as_str).unwrap_or_default();
+    if !content.is_empty() {
+        parts.push(content.to_string());
+    }
+    for a in list {
+        let name = a.get("name").and_then(Value::as_str).unwrap_or_default();
+        let text = a.get("text").and_then(Value::as_str).unwrap_or_default();
+        parts.push(format!("[Attached file: {name}]\n{text}"));
+    }
+
+    let mut out = m.clone();
+    let Some(o) = out.as_object_mut() else { return out };
+    o.remove("attachments");
+    o.insert("content".into(), Value::String(parts.join("\n\n")));
+    out
+}
+
 /// A picture-only reply from an image chat, as one line a chat model can read.
 pub fn as_seen_by_chat_model(m: &Value) -> Value {
     let generated = m.get("generated").filter(|g| js::truthy(Some(g)));
@@ -176,5 +201,41 @@ mod turn_context_tests {
         assert_eq!(with_turn_context(&assistant), assistant);
         let picture = json!({ "role": "user", "images": ["a.png"], "turnContext": "ctx" });
         assert_eq!(with_turn_context(&picture)["content"], "Additional context provided with this message:\n\nctx");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn an_attachments_text_reaches_the_model_after_the_message_under_its_name() {
+        let m = json!({ "id": "m1", "role": "user", "content": "Summarise this.", "createdAt": 1,
+            "attachments": [{ "name": "notes.txt", "text": "abc" }, { "name": "Pasted text", "text": "typed" }] });
+
+        let sent = with_attachments(&m);
+
+        assert_eq!(
+            sent,
+            json!({ "id": "m1", "role": "user", "createdAt": 1,
+                "content": "Summarise this.\n\n[Attached file: notes.txt]\nabc\n\n[Attached file: Pasted text]\ntyped" })
+        );
+    }
+
+    #[test]
+    fn a_message_that_is_only_an_attachment_sends_just_the_attachment() {
+        let m = json!({ "role": "user", "content": "", "attachments": [{ "name": "a.md", "text": "# A" }] });
+
+        assert_eq!(with_attachments(&m)["content"], "[Attached file: a.md]\n# A");
+    }
+
+    #[test]
+    fn a_message_without_attachments_is_sent_as_it_is() {
+        let m = json!({ "role": "user", "content": "Hi", "attachments": [] });
+        let odd = json!({ "role": "user", "content": "Hi", "attachments": "not a list" });
+
+        assert_eq!(with_attachments(&m), m);
+        assert_eq!(with_attachments(&odd), odd);
     }
 }

@@ -20,6 +20,12 @@ const CHATS: &str = "conversations.json";
 /// The most one memory entry may hold. Longer ones are skipped and counted.
 pub const MEMORY_BYTES: usize = 64 * 1024;
 
+/// The most one attachment's text may hold. Longer text is skipped and counted, never cut.
+pub const ATTACHMENT_BYTES: usize = 64 * 1024;
+
+/// What an attachment with no file name is called: text pasted in as an attachment.
+const PASTED: &str = "Pasted text";
+
 /// Whether an archive's entry names look like Claude's `conversations` zip.
 pub fn looks_like(names: &[String]) -> bool {
     names.iter().any(|n| n == CHATS)
@@ -155,7 +161,7 @@ fn chat(entry: &Value) -> Option<Option<Chat>> {
     let off_branch = all.len() - branch.len();
 
     let count = |m: &Value, key: &str| m.get(key).and_then(Value::as_array).map_or(0, Vec::len);
-    let (mut other_senders, mut missing_attachments, mut no_text) = (0, 0, 0);
+    let (mut other_senders, mut missing_attachments, mut no_text, mut attachment_texts) = (0, 0, 0, 0);
     let mut messages = Vec::new();
     for m in branch {
         let role = match m.get("sender").and_then(Value::as_str) {
@@ -167,20 +173,37 @@ fn chat(entry: &Value) -> Option<Option<Chat>> {
                 continue;
             }
         };
-        // Uploads are not part of the export; an attachment's extracted text is not merged in.
-        missing_attachments += count(m, "files") + count(m, "attachments");
+        // Uploads are not part of the export. An attachment's extracted text is, and stays beside
+        // the words typed, never merged into them.
+        missing_attachments += count(m, "files");
+        let mut attached = Vec::new();
+        for a in m.get("attachments").and_then(Value::as_array).into_iter().flatten() {
+            let body = a.get("extracted_content").and_then(Value::as_str).unwrap_or_default();
+            if body.trim().is_empty() || body.len() > ATTACHMENT_BYTES {
+                missing_attachments += 1;
+                continue;
+            }
+            let name = a.get("file_name").and_then(Value::as_str).map(str::trim).filter(|n| !n.is_empty());
+            attached.push(serde_json::json!({ "name": title(Some(name.unwrap_or(PASTED))), "text": body }));
+        }
+
         let text = m.get("text").and_then(Value::as_str).unwrap_or_default();
-        if text.trim().is_empty() {
+        if text.trim().is_empty() && attached.is_empty() {
             no_text += 1;
             continue;
         }
 
-        messages.push(serde_json::json!({
+        let mut message = serde_json::json!({
             "id": format!("m_{}", id(m)?),
             "role": role,
             "content": text,
             "createdAt": made(m),
-        }));
+        });
+        if !attached.is_empty() {
+            attachment_texts += attached.len();
+            message["attachments"] = Value::Array(attached);
+        }
+        messages.push(message);
     }
     if messages.is_empty() {
         return Some(None);
@@ -196,6 +219,7 @@ fn chat(entry: &Value) -> Option<Option<Chat>> {
         other_senders,
         missing_attachments,
         no_text,
+        attachment_texts,
     }))
 }
 
@@ -327,18 +351,48 @@ mod tests {
         let mut with_files = message("m1", "human", "See these.", ROOT, 0);
         with_files["files"] =
             json!([{ "file_uuid": "f1", "file_name": "a.png" }, { "file_uuid": "f2", "file_name": "b.png" }]);
-        with_files["attachments"] =
-            json!([{ "file_name": "notes.txt", "file_size": 3, "file_type": "txt", "extracted_content": "abc" }]);
         let mut a = export(vec![conversation("conv-f", "Files", vec![with_files])]);
 
         let out = read(&mut a).unwrap();
 
-        assert_eq!(out.counts.missing_attachments, 3);
+        assert_eq!(out.counts.missing_attachments, 2);
+        assert_eq!(texts(&out.chats[0]), [("user", "See these.")]);
+        assert!(out.chats[0].messages[0].get("attachments").is_none());
+    }
+
+    #[test]
+    fn an_attachments_text_stays_on_its_message_beside_the_words_typed() {
+        let mut with_text = message("m1", "human", "Summarise this.", ROOT, 0);
+        with_text["attachments"] = json!([
+            { "file_name": "notes.txt", "file_size": 3, "file_type": "txt", "extracted_content": "abc" },
+            { "file_name": "  ", "file_size": 5, "file_type": "", "extracted_content": "typed" },
+            { "file_name": "empty.txt", "file_size": 0, "file_type": "txt", "extracted_content": "  " },
+            { "file_name": "huge.txt", "file_type": "txt", "extracted_content": "x".repeat(ATTACHMENT_BYTES + 1) }
+        ]);
+        let mut a = export(vec![conversation("conv-a", "Notes", vec![with_text])]);
+
+        let out = read(&mut a).unwrap();
+
+        let m = &out.chats[0].messages[0];
+        assert_eq!(m["content"], "Summarise this.", "the words typed stay as they were");
         assert_eq!(
-            texts(&out.chats[0]),
-            [("user", "See these.")],
-            "an attachment's text is not merged into the message"
+            m["attachments"],
+            json!([{ "name": "notes.txt", "text": "abc" }, { "name": "Pasted text", "text": "typed" }])
         );
+        assert_eq!((out.counts.attachment_texts, out.counts.missing_attachments), (2, 2), "empty and too long");
+    }
+
+    #[test]
+    fn a_message_that_is_only_an_attachment_is_kept() {
+        let mut only = message("m1", "human", "", ROOT, 0);
+        only["attachments"] = json!([{ "file_name": "a.md", "file_type": "md", "extracted_content": "# A" }]);
+        let mut a = export(vec![conversation("conv-o", "Only", vec![only])]);
+
+        let out = read(&mut a).unwrap();
+
+        let m = &out.chats[0].messages[0];
+        assert_eq!((m["content"].as_str(), &m["attachments"][0]["text"]), (Some(""), &json!("# A")));
+        assert_eq!(out.counts.no_text, 0);
     }
 
     #[test]
