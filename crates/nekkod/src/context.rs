@@ -206,16 +206,12 @@ pub fn preview(
     let elide = nekko_loop::fit::elision_for(&system_text, &[], history, Some(window as f64), 0);
     let history = nekko_loop::fit::apply_elision(history.to_vec(), elide);
     let prefs = session.and_then(|s| s.get("contextPrefs"));
-    let triple = |v: &Value| {
-        let f = |k: &str| v.get(k).map(nekko_js::display).unwrap_or_default();
-        (f("label"), f("origin"), f("body"))
-    };
     let bundle = nekko_context::assemble(nekko_context::AssembleInput {
         attached: nekko_context::collect_attached(&attached),
         guidelines: guidance.guidelines,
         rule_indexes: guidance.indexes,
         memory,
-        connector_snippets: connector_snippets.iter().map(triple).collect(),
+        connector_snippets: connector_snippets.to_vec(),
         index_snippets: Vec::new(),
         history: Some(&history),
         system_text: Some(&system_text),

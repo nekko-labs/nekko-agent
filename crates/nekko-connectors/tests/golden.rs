@@ -162,5 +162,5 @@ async fn snippets_take_five_per_connector_and_skip_failures() {
         nekko_connectors::snippets(&http, connectors.as_array().unwrap(), None, std::time::Duration::from_secs(5))
             .await;
     assert_eq!(got.len(), 5, "{got:?}");
-    assert_eq!(got[0], json!({ "label": "G0", "origin": "discord", "body": "Discord server" }));
+    assert_eq!(got[0], json!({ "id": "g0", "label": "G0", "origin": "discord", "body": "Discord server" }));
 }

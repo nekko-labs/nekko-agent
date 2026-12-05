@@ -6,6 +6,8 @@ split-from: SPEC.md (2026-10-22)
 
 # Workspaces, indexing & connectors
 
+Each connector result keeps its own source ID, title and text in the Context Inspector and in the prompt. Excluding one resource does not exclude its siblings; an existing connector-wide exclusion still covers the whole connector.
+
 - **Workspaces** `[shipped]`, multi-root folder add/remove/activate, chats bound to one primary workspace plus optional supporting workspaces so index + per-project memory engage across every selected folder while tools keep the primary as their working directory. The composer presents a chat's folders as its **Environment**, local folders plus repositories cloned from a connected GitHub or GitLab, and the agent asks when a project is missing `[implemented 2026-11-09]`: see [Chat environment](chat-environment-folders-and-repositories.md).
 - **Indexer** `[shipped]`, workspace file tree, regex-based code outline, search; index-grounded context merged across a chat's selected primary and supporting folders.
 - **Projects page** `[removed 2026-07-18]`, the dedicated Projects view (folder add/remove, index status, file browser) was retired to keep the rail focused. Folders are added from a chat's **+ → Folder** menu or the Context Inspector; files are browsed in the right panel's Folders accordions; the index keeps powering `@` file mentions and context under the hood.
