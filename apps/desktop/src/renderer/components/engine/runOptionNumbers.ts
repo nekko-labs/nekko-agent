@@ -13,29 +13,46 @@ export interface Measured {
   gpu: string;
   /** False when it was measured on another GPU than this machine's. */
   exact: boolean;
+  /**
+   * Set when `tps` and `perSiteS` were scaled from that GPU to this one by
+   * memory bandwidth: this machine's over the measured one's. The power figure
+   * is dropped then, since it was another card's.
+   */
+  scale?: number;
+  /** The measured speed before scaling. */
+  measuredTps?: number;
 }
 
-function toMeasured(r: BenchResult, exact: boolean): Measured | null {
+function toMeasured(r: BenchResult, exact: boolean, scale?: number): Measured | null {
   if (r.decodeTps == null) return null;
-  return {
-    tps: r.decodeTps,
-    perSiteS: r.wallS != null && r.prompts ? r.wallS / r.prompts : undefined,
-    watts: r.avgWatts,
-    gpu: r.hardware.gpu,
-    exact,
-  };
+  const perSiteS = r.wallS != null && r.prompts ? r.wallS / r.prompts : undefined;
+  if (!exact && scale != null && scale > 0) {
+    return { tps: r.decodeTps * scale, perSiteS: perSiteS != null ? perSiteS / scale : undefined, gpu: r.hardware.gpu, exact, scale, measuredTps: r.decodeTps };
+  }
+  return { tps: r.decodeTps, perSiteS, watts: r.avgWatts, gpu: r.hardware.gpu, exact };
 }
 
 /**
  * The website-workload figures for a combo on this machine, or on the nearest
- * measured GPU (flagged `exact: false`) when this one was not measured.
+ * measured GPU (flagged `exact: false`) when this one was not measured. With
+ * `speedScale` (`bench:results`, by the measured GPU's name) another GPU's
+ * figures are scaled to this one; without it they are that GPU's as measured.
  */
-export function measuredFor(feed: BenchFeed, comboId: string, hardwareClass: string): Measured | null {
+export function measuredFor(feed: BenchFeed, comboId: string, hardwareClass: string, speedScale?: Record<string, number>): Measured | null {
   const web = (rows: BenchResult[]) => rows.find((r) => r.workload === 'website');
   const mine = web(resultsFor(feed, comboId, hardwareClass));
   if (mine) return toMeasured(mine, true);
   const other = web(feed.results.filter((r) => r.combo === comboId));
-  return other ? toMeasured(other, false) : null;
+  return other ? toMeasured(other, false, speedScale?.[other.hardware.gpu]) : null;
+}
+
+/** "~60 tok/s" for a scaled figure, with the run it came from in its reason. */
+export function measuredText(m: Measured): { text: string; title?: string } {
+  if (m.scale == null) return { text: `${Math.round(m.tps)} tok/s` };
+  return {
+    text: `~${Math.round(m.tps)} tok/s`,
+    title: `Measured on ${m.gpu} at ${Math.round(m.measuredTps ?? 0)} tok/s, then scaled to your GPU by memory bandwidth (${m.scale.toFixed(2)}x). A rough guide: an engine can use a slower card's bandwidth better or worse.`,
+  };
 }
 
 /** The three picks for a model as combo ids. A `"*"` pick holds engine ids; those resolve to that engine's best combo. */
@@ -65,7 +82,7 @@ export function pickedCombos(
 export function exampleLine(m: Measured): string {
   const parts = [
     m.perSiteS != null ? `about ${Math.round(m.perSiteS)} s a website` : null,
-    `${Math.round(m.tps)} tok/s`,
+    `${m.scale != null ? '~' : ''}${Math.round(m.tps)} tok/s`,
     m.watts != null ? `${Math.round(m.watts)} W` : null,
   ];
   return parts.filter(Boolean).join(', ');

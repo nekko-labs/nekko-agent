@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BenchFeed, BenchResult, RunOption } from '@nekko-agent/shared';
-import { exampleLine, measuredFor, pickedCombos } from './runOptionNumbers.js';
+import { exampleLine, measuredFor, measuredText, pickedCombos } from './runOptionNumbers.js';
 
 const row = (combo: string, tps: number, wallS: number, watts: number, cls = 'nvidia-rtx-5090'): BenchResult => ({
   combo, workload: 'website', decodeTps: tps, wallS, prompts: 3, avgWatts: watts,
@@ -32,6 +32,21 @@ describe('run option numbers', () => {
     const m = measuredFor(feed, 'qwen3.8-27b/flyx/dspine', 'nvidia-rtx-4080')!;
     expect(m.exact).toBe(false);
     expect(m.gpu).toBe('NVIDIA GeForce RTX 5090');
+    expect(measuredText(m)).toEqual({ text: '397 tok/s' });
+  });
+
+  it('scales another GPU\'s figures to this one by memory bandwidth, and drops its power draw', () => {
+    // An RTX 4080 (717 GB/s) against the 5090 the run was on (1792 GB/s).
+    const scale = { 'NVIDIA GeForce RTX 5090': 0.4 };
+    const m = measuredFor(feed, 'qwen3.8-27b/flyx/dspine', 'nvidia-rtx-4080', scale)!;
+    expect(m).toMatchObject({ exact: false, scale: 0.4, measuredTps: 397.1 });
+    expect(m.watts).toBeUndefined();
+    expect(Math.round(m.tps)).toBe(159);
+    expect(exampleLine(m)).toBe('about 87 s a website, ~159 tok/s');
+    expect(measuredText(m).text).toBe('~159 tok/s');
+    expect(measuredText(m).title).toContain('Measured on NVIDIA GeForce RTX 5090 at 397 tok/s');
+    // This machine's own class is never scaled.
+    expect(measuredFor(feed, 'qwen3.8-27b/flyx/dspine', 'nvidia-rtx-5090', scale)).toMatchObject({ exact: true, tps: 397.1, watts: 545.2 });
   });
 
   it('uses combo picks for a measured class and resolves engine picks elsewhere', () => {

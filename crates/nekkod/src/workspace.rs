@@ -846,8 +846,28 @@ async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, 
                 .map(|d| d.name)
                 .unwrap_or_default();
             let hardware_class = nekko_workspace::benchmarks::hardware_class_of(&gpu_name);
+            // Each measured GPU, scaled to this one by memory bandwidth (`speedScale`).
+            let measured: Vec<(String, Option<f64>)> = feed["results"]
+                .as_array()
+                .map(|rows| {
+                    let mut seen = std::collections::BTreeSet::new();
+                    rows.iter()
+                        .filter_map(|r| {
+                            let name = r["hardware"]["gpu"].as_str()?.to_string();
+                            seen.insert(name.clone()).then(|| (name, r["hardware"]["vramGb"].as_f64()))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let profile = ctx.machine.profile(false).await;
+            let scales = nekko_machine::recommend::speed_scales(&profile, &ctx.machine.feed(), &measured);
+            let room = nekko_machine::recommend::gpu_room(&profile, &ctx.machine.feed());
             if let Some(obj) = feed.as_object_mut() {
                 obj.insert("hardwareClass".into(), serde_json::json!(hardware_class));
+                obj.insert("speedScale".into(), serde_json::json!(scales));
+                if let Some(room) = room {
+                    obj.insert("gpuRoomBytes".into(), serde_json::json!(room));
+                }
             }
             Ok(feed)
         }

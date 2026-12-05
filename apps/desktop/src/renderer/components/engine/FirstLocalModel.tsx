@@ -132,7 +132,7 @@ export function FirstLocalModel({ onShowAll }: { onShowAll: () => void }) {
         const next: PreferenceExamples = {};
         for (const pref of ['recommended', 'fastest', 'reliable'] as const) {
           const id = picked[pref];
-          const m = id ? measuredFor(resp.feed, id, resp.hardwareClass) : null;
+          const m = id ? measuredFor(resp.feed, id, resp.hardwareClass, resp.speedScale) : null;
           if (m) next[pref] = exampleLine(m);
         }
         setExamples(next);

@@ -92,8 +92,14 @@ Pressing Download on a row calls `engine:downloadRunOption(comboId)`:
 Each row shows one comparable example from the website workload of one run:
 decode tok/s, the time for one website (the run's wall time over its prompts) and
 average GPU watts. The heading names the GPU they were measured on. When the
-machine's GPU was not measured, the nearest measured card's numbers are shown
-and the heading says "Measured on <GPU>, not your GPU". Results and picks are
+machine's GPU was not measured, the nearest measured card's numbers are scaled to
+it by memory bandwidth (this card's over the measured one's, from the hardware
+table; `speedScale` on `bench:results`, by the measured GPU's name): the speed reads
+"~159 tok/s", the time for a website scales with it, the measured card's power
+draw is left out, and the speed's tooltip gives the measured figure and the ratio
+(updated 2026-12-05, #4185). The heading says "Measured on <GPU>, scaled to your
+GPU". Where the table does not know either card, the measured card's numbers are
+shown as measured and the heading says "Measured on <GPU>, not your GPU". Results and picks are
 matched against the machine's class (`nvidia-rtx-5090`, from `hardwareClassOf`),
 spelled the same way in the feed (picks by prefix, `nvidia-rtx-50`). A way this version cannot run yet shows no numbers.
 
