@@ -420,9 +420,10 @@ export function ModePanel({
             <div className="mode-save">
               {!active && <span className="mode-dirty">{edited ? `Changed from ${edited.name}` : 'Not a saved mode'}</span>}
               {!active && edited && <button className="mode-btn" onClick={() => void actions.applyMode(edited)}>Revert</button>}
-              {!active && edited && <button className="mode-btn" onClick={() => void actions.updateMode(edited.id)}>Update “{edited.name}”</button>}
+              {/* The chat’s own changes are the point: updating the saved mode is the primary action, saving it again secondary. */}
+              {!active && edited && <button className="mode-btn is-primary" onClick={() => void actions.updateMode(edited.id)}>Update “{edited.name}”</button>}
               {active && <button className="mode-btn" onClick={() => void actions.deleteMode(active.id)} aria-label={`Delete ${active.name}`}><CloseIcon className="h-3 w-3" /> Delete</button>}
-              <button className={`mode-btn ${active ? '' : 'is-primary'}`} onClick={() => setSaving({ name: '', makeDefault: false })}><PlusIcon className="h-3 w-3" /> {active ? 'Save as new' : 'Save mode'}</button>
+              <button className="mode-btn" onClick={() => setSaving({ name: '', makeDefault: false })}><PlusIcon className="h-3 w-3" /> {active ? 'Save as new' : 'Save mode'}</button>
             </div>
           )}
         </div>

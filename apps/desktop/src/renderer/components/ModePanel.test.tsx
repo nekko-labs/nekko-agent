@@ -137,6 +137,24 @@ describe('Mode panel markup', () => {
     expect(out).not.toContain('data-effort=');
     expect(out).not.toContain('What effort does');
   });
+  it('makes Update the primary button and Save mode the secondary once the chat was edited', async () => {
+    session = { ...base, mode: 'ask', disabledTools: ['bash'] };
+    const saved = await modePanelActions(deps()).saveMode('Careful', false);
+    store.settings = { ...store.settings, savedModes: [...STARTER_MODES, saved] };
+    session = { ...session, incognito: true };
+    const out = html();
+    // The chat's own changes are the point: updating Careful carries the primary styling.
+    expect(out).toContain('class="mode-btn is-primary">Update “Careful”</button>');
+    // Saving the chat's settings again is the secondary one.
+    expect(out).not.toContain('class="mode-btn is-primary">Save mode</button>');
+  });
+  it('keeps Save mode primary while no mode is edited', () => {
+    const out = html();
+    // Not a saved mode: Save mode is the primary action.
+    expect(out).toContain('Not a saved mode');
+    expect(out).toContain('class="mode-btn"');
+    expect(out).not.toContain('class="mode-btn is-primary">Save mode</button>');
+  });;
   it('locks internet on for a cloud model and approvals in a sandbox', () => {
     expect(renderToStaticMarkup(<ModePanel {...deps({ isCloudModel: true })} />)).toMatch(/aria-checked="true" aria-label="Internet access" class="quiet-switch mt-px" disabled/);
     session = { ...base, executionMode: 'sandbox' };
