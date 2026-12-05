@@ -21,9 +21,6 @@ pub const CHANNELS: &[&str] = &[
     "connector:exclude",
 ];
 
-/// How long a turn waits for the connectors' context before going without (TS: 2.5 s).
-const SNIPPET_WAIT: Duration = Duration::from_millis(2500);
-
 /// How long `gh` gets to print its token before the card falls back to a pasted one.
 const GH_WAIT: Duration = Duration::from_secs(8);
 
@@ -202,97 +199,64 @@ async fn github_login(token: &str) -> String {
     }
 }
 
-/// `collectConnectorSnippets(text, session)`: up to five resources per
-/// connected connector the chat has not switched off, as `{ label, origin,
-/// body }` context snippets, or none if they take longer than 2.5 s.
-///
-/// Without a prompt (the context gauge's `context:preview`, refreshed on every
-/// step of a turn) the answer is reused for a few minutes: asking GitHub's
-/// `/user/repos` and every other connector each 1.5 s spent rate limits for an
-/// estimate. A turn's own prompt (`text`) is always read live.
-pub async fn snippets(ctx: &Ctx, text: Option<&str>, session: &Value) -> Vec<Value> {
-    let connectors = nekko_turn::chat_connectors(connectors_of(&crate::settings::current(ctx).await), session);
-    if text.is_some() {
-        return nekko_connectors::snippets(NET.as_ref(), &connectors, text, SNIPPET_WAIT).await;
-    }
-    PREVIEW_SNIPPETS
-        .get_or_fetch(&connectors, || nekko_connectors::snippets(NET.as_ref(), &connectors, None, SNIPPET_WAIT))
-        .await
-}
-
-/// How long the gauge reuses connector snippets, and a failed or empty read
-/// (a timeout or a refused token) before trying again.
-const PREVIEW_FRESH: Duration = Duration::from_secs(5 * 60);
-const PREVIEW_EMPTY_FRESH: Duration = Duration::from_secs(60);
-
-static PREVIEW_SNIPPETS: LazyLock<SnippetCache> = LazyLock::new(SnippetCache::default);
-
-/// Prompt-less snippets per set of connectors. The key is a hash of the
-/// connectors as configured (tokens and settings included), so connecting,
-/// disconnecting, a new token or a removed repository reads afresh. The lock
-/// is held across the read, so previews arriving together share one.
-#[derive(Default)]
-struct SnippetCache(tokio::sync::Mutex<std::collections::HashMap<u64, (std::time::Instant, Vec<Value>)>>);
-
-impl SnippetCache {
-    async fn get_or_fetch<F, Fut>(&self, connectors: &[Value], fetch: F) -> Vec<Value>
-    where
-        F: FnOnce() -> Fut,
-        Fut: std::future::Future<Output = Vec<Value>>,
+/// Static, user-reviewed copies only. Deliberately has no prompt, HTTP client or cache.
+/// Once the first user turn is saved, history carries its context; never re-attach it.
+pub fn chat_defaults(settings: &Value, session: &Value) -> Vec<Value> {
+    if !session.is_object()
+        || crate::connections::offline(session)
+        || crate::worktrees::execution_mode(session) == "sandbox"
+        || nekko_js::truthy(session.get("incognito"))
+        || session["messages"].as_array().is_some_and(|ms| ms.iter().any(|m| m["role"] == "user"))
     {
-        use std::hash::{Hash, Hasher};
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        serde_json::to_string(connectors).unwrap_or_default().hash(&mut hasher);
-        let key = hasher.finish();
-        let mut cache = self.0.lock().await;
-        let now = std::time::Instant::now();
-        let fresh = |(at, found): &(std::time::Instant, Vec<Value>)| {
-            now.duration_since(*at) < if found.is_empty() { PREVIEW_EMPTY_FRESH } else { PREVIEW_FRESH }
-        };
-        if let Some(hit) = cache.get(&key).filter(|e| fresh(e)) {
-            return hit.1.clone();
-        }
-        let found = fetch().await;
-        cache.retain(|_, e| fresh(e));
-        cache.insert(key, (std::time::Instant::now(), found.clone()));
-        found
+        return vec![];
     }
+    let Some(saved) = settings["connectorChatDefaults"].as_array() else {
+        return vec![];
+    };
+    let active = nekko_turn::chat_connectors(connectors_of(settings), session);
+    let mut out: Vec<Value> = Vec::new();
+    for item in saved {
+        let (Some(origin), Some(id), Some(label), Some(body)) =
+            (item["origin"].as_str(), item["id"].as_str(), item["label"].as_str(), item["body"].as_str())
+        else {
+            continue;
+        };
+        if id.trim().is_empty()
+            || label.trim().is_empty()
+            || !active.iter().any(|c| c["connected"] == true && c["kind"] == origin)
+            || out.iter().filter(|x| x["origin"] == origin).count() >= 5
+            || out.iter().any(|x| x["origin"] == origin && x["id"] == id)
+        {
+            continue;
+        }
+        out.push(json!({"origin":origin,"id":id,"label":label.chars().take(160).collect::<String>(),"body":body.chars().take(1000).collect::<String>()}));
+    }
+    out
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{SnippetCache, plausible_token};
-    use serde_json::{Value, json};
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use super::{chat_defaults, plausible_token};
+    use serde_json::json;
 
-    #[tokio::test]
-    async fn the_gauge_reuses_snippets_until_the_connectors_change() {
-        let cache = SnippetCache::default();
-        let reads = AtomicUsize::new(0);
-        let read = || async {
-            reads.fetch_add(1, Ordering::SeqCst);
-            vec![json!({ "label": "nekko-labs/nekko-agent", "origin": "github", "body": "repo" })]
-        };
-        let github = vec![json!({ "kind": "github", "connected": true, "token": "a" })];
-        let first = cache.get_or_fetch(&github, read).await;
-        assert_eq!(cache.get_or_fetch(&github, read).await, first);
-        assert_eq!(reads.load(Ordering::SeqCst), 1, "a second preview is served from the cache");
-        let new_token = vec![json!({ "kind": "github", "connected": true, "token": "b" })];
-        cache.get_or_fetch(&new_token, read).await;
-        assert_eq!(reads.load(Ordering::SeqCst), 2, "a changed connector reads afresh");
-    }
-
-    #[tokio::test]
-    async fn an_empty_read_is_retried_sooner() {
-        let cache = SnippetCache::default();
-        let github = vec![json!({ "kind": "github", "connected": true, "token": "a" })];
-        cache.get_or_fetch(&github, || async { Vec::<Value>::new() }).await;
-        // Age the empty entry past its shorter window, but not the full one.
-        for e in cache.0.lock().await.values_mut() {
-            e.0 -= super::PREVIEW_EMPTY_FRESH;
+    #[test]
+    fn connector_context_is_opt_in_and_once_only() {
+        let mut s = json!({"connectors":[{"kind":"github","connected":true,"token":"not-a-real-token"}]});
+        assert!(chat_defaults(&s, &json!({})).is_empty());
+        let snapshot = json!({"origin":"github","id":"1","label":"Guide","body":"Reviewed text"});
+        s["connectorChatDefaults"] = json!([snapshot, snapshot]);
+        assert_eq!(chat_defaults(&s, &json!({})), vec![snapshot]);
+        for chat in [
+            json!({"messages":[{"role":"user","content":"hello!"}]}),
+            json!({"disabledConnectors":["github"]}),
+            json!({"incognito":true}),
+            json!({"offline":true}),
+            json!(null),
+        ] {
+            assert!(chat_defaults(&s, &chat).is_empty(), "{chat}");
         }
-        let again = cache.get_or_fetch(&github, || async { vec![json!({ "label": "x" })] }).await;
-        assert_eq!(again.len(), 1);
+        s["connectors"][0]["connected"] = json!(false);
+        assert!(chat_defaults(&s, &json!({})).is_empty());
     }
 
     #[test]

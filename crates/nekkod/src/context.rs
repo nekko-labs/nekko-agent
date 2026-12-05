@@ -254,16 +254,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: Vec<Value>) -> Result<Value, 
         return Err(format!("{channel} is unsupported for sandbox sessions"));
     }
     let settings = crate::settings::current(ctx).await;
-    let connected = settings
-        .get("connectors")
-        .and_then(Value::as_array)
-        .is_some_and(|cs| cs.iter().any(|c| nekko_js::truthy(c.get("connected")) && nekko_js::truthy(c.get("token"))));
-    let offline = session.as_ref().is_some_and(|s| nekko_js::truthy(s.get("offline")));
-    let connector = if session.is_none() || offline || !connected {
-        Vec::new()
-    } else {
-        crate::connectors::snippets(ctx, None, session.as_ref().unwrap_or(&Value::Null)).await
-    };
+    let connector = crate::connectors::chat_defaults(&settings, session.as_ref().unwrap_or(&Value::Null));
     let data_dir: PathBuf = store.dir().parent().map(PathBuf::from).unwrap_or_default();
     tokio::task::spawn_blocking(move || {
         Ok(preview(&data_dir, session.as_ref(), &settings, &attached, &connector, crate::admission::platform()))
