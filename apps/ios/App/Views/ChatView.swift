@@ -143,7 +143,7 @@ struct ChatView: View {
                             TurnDetailsView(details: details)
                         case .summary(let turn, let steps, let thought, let running):
                             StepsSummaryRow(text: StepFold.summary(steps: steps, thought: thought, running: running),
-                                            open: openSteps.contains(turn)) {
+                                            open: openSteps.contains(turn), running: running) {
                                 if openSteps.contains(turn) { openSteps.remove(turn) } else { openSteps.insert(turn) }
                             }
                             .id("steps-\(turn)")
@@ -186,10 +186,13 @@ struct ChatView: View {
                                    sendNow: { sendNow() })
                             .id("waiting-\(item.id)")
                     }
-                    if chat.turn.running && chat.turn.approval == nil && chat.turn.question == nil {
+                    // The running turn's folded steps line already says it is working, with the spinner:
+                    // no second line. The chat belongs to its computer, so neither names it (#4181).
+                    let stepsLineRunning = items.contains { if case .summary(_, _, _, true) = $0 { true } else { false } }
+                    if chat.turn.running && chat.turn.approval == nil && chat.turn.question == nil
+                        && (chat.turn.compacting || !stepsLineRunning) {
                         // A compaction holds the whole turn until it ends, however long it takes (as on the desktop).
-                        let working = chat.turn.compacting ? String(localized: "Compacting context")
-                            : chat.turn.blocks.isEmpty ? "Working…" : "Working on \(store.active?.name ?? "your computer")…"
+                        let working = chat.turn.compacting ? String(localized: "Compacting context") : String(localized: "Working…")
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small)
                             Text(working).font(.footnote).foregroundStyle(palette.inkSoft)
@@ -2021,12 +2024,22 @@ enum StepFold {
 struct StepsSummaryRow: View {
     let text: String
     let open: Bool
+    /// The turn is still going: the line carries the spinner the separate working line used to.
+    var running = false
     var toggle: () -> Void
     @Environment(\.palette) private var palette
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "list.bullet").font(.caption).foregroundStyle(palette.inkFaint).accessibilityHidden(true)
+            Group {
+                if running {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: "list.bullet").font(.caption).foregroundStyle(palette.inkFaint)
+                }
+            }
+            .frame(width: 18)
+            .accessibilityHidden(true)
             Text(text).font(.footnote).foregroundStyle(palette.inkSoft).lineLimit(1)
             Spacer(minLength: 8)
             Button(action: toggle) {

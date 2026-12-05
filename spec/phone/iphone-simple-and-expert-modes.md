@@ -144,6 +144,7 @@ The same change as the desktop ([Desktop Simple and Expert modes](../desktop/des
   - `terminal`: Terminal in the + menu and Terminals in More.
   - `ph-monitors`: the Monitors row at the bottom of the chats list. The foldable Monitors pane and screen stay.
 - **Steps in Simple (2026-10-28):** each turn folds to one line with its time when known (*Took 3 steps · 14s*), and **Show steps** opens it.
+- **One working line (2026-12-05, #4181):** while a turn runs, its folded line (*Working · 5 steps so far*) carries the spinner, and the separate status row under the transcript is gone. That row stays only when there is no folded line yet (before the first step, or with steps shown in full) and reads *Working…* or *Compacting context*. Neither names the computer: a chat belongs to the computer it runs on. Android already showed one line.
 - **Touch targets:** the slim row's switch and gauges keep a 34 dp look with 48 dp touch areas.
 - **Verified:** `ChatModesTest` (5 tests) passes on a headless arm64 emulator after platform-tools moved to r37 (2026-10-28).
 - **The preview** starts on Simple. A row just changed is ringed in the accent colour for a moment.

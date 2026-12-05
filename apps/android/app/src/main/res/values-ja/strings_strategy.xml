@@ -9,8 +9,19 @@
     <string name="strategy_direct">直接</string>
     <string name="strategy_coordinator">オーケストレーション</string>
     <string name="strategy_worker">ワーカー</string>
-    <string name="strategy_external">Claude Code は独自にツールを管理します。</string>
-    <string name="strategy_model">モデル: %1$s</string>
-    <string name="strategy_subagent_model">予定のサブエージェントモデル: %1$s</string>
-    <string name="strategy_deferred">委任時に選択</string>
+    <string name="strategy_external_role">Claude Code が管理</string>
+    <string name="strategy_reason_not_needed">不要</string>
+    <string name="strategy_reason_requested">リクエストあり</string>
+    <string name="strategy_reason_separable">独立した作業</string>
+    <string name="strategy_reason_unavailable">ここでは利用不可</string>
+    <string name="strategy_reason_off">オフ</string>
+    <string name="strategy_at_delegation">委任時</string>
+    <string name="strategy_at_delegation_title">委任時</string>
+    <string name="strategy_tools_label">ツール</string>
+    <string name="strategy_role_label">役割</string>
+    <string name="strategy_model_label">モデル</string>
+    <string name="strategy_subagents_label">サブエージェント</string>
+    <string name="strategy_subagents_spoken">サブエージェント: %1$s</string>
+    <string name="strategy_expanded">展開</string>
+    <string name="strategy_collapsed">折りたたみ</string>
 </resources>
