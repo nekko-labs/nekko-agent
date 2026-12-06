@@ -94,6 +94,12 @@
           "description": "Switch off every network connection at once or one by one, and see how often each one is used."
         },
         {
+          "slug": "git-panel",
+          "title": "Git panel",
+          "source": "docs/git-panel.md",
+          "description": "See every open pull request and merge request you made across GitHub and GitLab, with checks and comments. Merge, reply, and clean up merged branches and idle worktrees."
+        },
+        {
           "slug": "usage-reports",
           "title": "Usage and crash reports",
           "source": "docs/usage-reports.md",
