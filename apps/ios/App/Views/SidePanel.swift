@@ -56,14 +56,6 @@ struct SidePanelHost<Content: View>: View {
                     .allowsHitTesting(p == 0)
                     .accessibilityHidden(p > 0)
                     .environment(panel)
-                if edgeSwipe && p == 0 {
-                    // Below the navigation bar, so the bar's leading button keeps its taps.
-                    Color.clear.contentShape(Rectangle())
-                        .frame(width: 20)
-                        .padding(.top, 120)
-                        .gesture(drag(width: width))
-                        .accessibilityHidden(true)
-                }
                 if p > 0 {
                     SidePanelGlass()
                         .opacity(p)
@@ -86,18 +78,21 @@ struct SidePanelHost<Content: View>: View {
                         .accessibilityAction(.escape) { panel.settle(open: false) }
                 }
             }
-            .simultaneousGesture(p > 0 ? drag(width: width) : nil)
+            // Closed, only a drag from the left edge opens it. A gesture rather than an edge view,
+            // which the accessibility audit reads as an unlabelled element.
+            .simultaneousGesture(p > 0 || edgeSwipe ? drag(width: width, fromEdge: p == 0) : nil)
             .environment(panel)
         }
         .sensoryFeedback(.impact(weight: .light), trigger: panel.opens)
     }
 
     /// Opens from the edge or closes from anywhere, with the finger, then settles by where it was flung.
-    private func drag(width: CGFloat) -> some Gesture {
+    private func drag(width: CGFloat, fromEdge: Bool) -> some Gesture {
         DragGesture(minimumDistance: 12, coordinateSpace: .global)
             .onChanged { v in
                 let from = dragFrom ?? panel.progress
                 if dragFrom == nil {
+                    if fromEdge && v.startLocation.x > 24 { return }
                     // A vertical drag is the panel's scroll, not a close.
                     guard abs(v.translation.width) > abs(v.translation.height) else { return }
                     dragFrom = from
@@ -234,6 +229,9 @@ struct SidePanelView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PanelPress())
+        // The title alone is the label (tests and Voice Control match it); the detail is its value.
+        .accessibilityLabel(title)
+        .accessibilityValue(detail ?? "")
         .accessibilityIdentifier(id)
     }
 

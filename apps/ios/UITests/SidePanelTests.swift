@@ -72,12 +72,15 @@ final class SidePanelTests: XCTestCase {
         let app = launch(theme: "light")
         XCTAssertTrue(app.buttons["chats.menu"].firstMatch.waitForExistence(timeout: 15))
         sleep(1)
+        // The edge swipe adds nothing VoiceOver can land on (an edge view once did).
+        auditAccessibility(app, "side-panel-chats")
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
         start.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
         XCTAssertTrue(app.buttons["panel.chats"].waitForExistence(timeout: 5), "a swipe from the left edge opens it")
         XCTAssertTrue(app.buttons["chats.menu.search"].exists, "the swipe offers the list's search too")
         sleep(1)
         attach(app, "side-panel-light-open")
+        auditAccessibility(app, "side-panel-open")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         XCTAssertTrue(waitGone(app.buttons["panel.chats"], 5), "a tap beside it closes it")
 
@@ -97,5 +100,13 @@ final class SidePanelTests: XCTestCase {
         shot.name = name
         shot.lifetime = .keepAlways
         add(shot)
+    }
+}
+
+extension XCUIApplication {
+    /// The side panel's More opens in place and is remembered: open it when a row under it is wanted.
+    func openPanelMore() {
+        if !buttons["panel.computers"].waitForExistence(timeout: 2) { buttons["panel.more"].firstMatch.tap() }
+        _ = buttons["panel.computers"].waitForExistence(timeout: 3)
     }
 }
