@@ -38,11 +38,19 @@ Issue [#4240](https://github.com/nekko-labs/nekko-agent/issues/4240). Design opt
 - **Review** groups what can go by kind and reason, with the safe groups checked; each group opens to its items. **Delete** re-checks each item, removes it, and offers **Undo** in a toast (branches are recreated at their commit; a removed worktree comes back when its branch still exists).
 - **Planned**: worktrees on other computers and cloud machines. Today "cloud" means branches on the host.
 
-## Connect step `[implemented 2026-12-06]`
+## Connect step `[updated 2026-12-06; PR #4260 adds GHE, Gitea, Forgejo, Bitbucket, Azure]`
 
-- With no Git host connected, the Git page shows an illustration (two branches meeting at a merge, with Nekko on it, drawn in theme tokens), one line on what the page does, and a tile per host.
-- **GitHub** and **GitLab** connect right there with the Connectors page's own steps (`useConnectorSetup`): GitHub uses a signed-in `gh` CLI in one click when there is one, or a token; GitLab takes a token and, for self-managed GitLab, the instance address.
-- **Bitbucket, Gitea and Forgejo** are listed as not supported yet, with **Ask for it**, which opens a prefilled GitHub issue for the person to read and submit. **Another host** takes a name and an optional address and does the same. Nothing is sent by the app.
+- With no Git host connected, the Git page shows an illustration (two branches meeting at a merge, with Nekko on it, drawn in theme tokens), one line on what the page does, and a live connect tile per host.
+- All seven hosts connect through `useConnectorSetup` (the same shared component the Connectors page uses):
+  - **GitHub** -- `gh` CLI one-click or PAT; no extra fields.
+  - **GitLab** -- PAT; optional `site` field for self-managed GitLab.
+  - **GitHub Enterprise Server (GHE)** -- PAT; `site` field (instance URL) shown early before the token. Icon reuses GitHub's mark (Lobe Icons MIT).
+  - **Gitea** -- PAT; `site` field shown early. Simple Icons CC0 mark.
+  - **Forgejo** -- PAT; `site` field shown early. Simple Icons CC0 mark.
+  - **Bitbucket Cloud** -- Bitbucket app password; `workspace` field. Simple Icons CC0 mark.
+  - **Azure DevOps (Azure Repos)** -- PAT; `orgUrl` field shown early. Neutral generic diamond mark drawn in theme tokens (no Microsoft trademark used).
+- **Another host** tile at the bottom for anything not listed; no data is sent by the app.
+- Design note: GHE is a separate `ConnectorKind` (`'ghe'`) rather than `'github'` with a site, because a user can connect both GitHub.com and a GHE instance simultaneously, and the validation URL differs.
 
 ## Privacy and security
 
@@ -53,6 +61,8 @@ Issue [#4240](https://github.com/nekko-labs/nekko-agent/issues/4240). Design opt
 ## Not yet
 
 - **Send to agent** on a failing check or a comment (route it to the chat that owns the branch): designed, not built.
-- Bitbucket, Gitea, Forgejo, Azure DevOps and GitHub Enterprise Server reads.
 - Worktree counts from other computers and cloud machines.
 - Live verification against real GitHub and GitLab accounts in the packaged app.
+- Live Docker integration tests for Gitea and Forgejo: test containers were not running at build time; the engine code exists and unit tests pass.
+- Bitbucket thread/comment API (not supported yet -- the merge action works; threads return empty).
+- Azure DevOps thread/comment API (same -- merge action works; threads return empty).

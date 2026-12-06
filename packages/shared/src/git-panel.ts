@@ -6,8 +6,16 @@
  * the Git page draw them.
  */
 
-/** A Git host the panel can read. Others are listed in the connect step but not readable yet. */
-export type GitProviderKind = 'github' | 'gitlab';
+/**
+ * A Git host the panel can read.
+ *
+ * Design note — why 'ghe' is a separate kind rather than 'github' with a site:
+ * Users can connect both GitHub.com and a GitHub Enterprise Server at the same
+ * time, so they need two separate connector slots. Using 'ghe' makes the slot
+ * unambiguous and mirrors the GitLab pattern ('gitlab' + site). The PR-ref
+ * convention (#N) is the same as GitHub.com, so gitPrRef handles both.
+ */
+export type GitProviderKind = 'github' | 'gitlab' | 'gitea' | 'forgejo' | 'bitbucket' | 'azure' | 'ghe';
 
 /** One connected (or detected) Git host. */
 export interface GitProviderStatus {
@@ -18,7 +26,11 @@ export interface GitProviderStatus {
   via?: 'connector' | 'gh' | 'env';
   /** The account login, when the host said. */
   account?: string;
-  /** GitLab's instance origin (https://gitlab.com unless self-managed). */
+  /**
+   * Instance origin for self-hosted or enterprise hosts:
+   * GitLab (https://gitlab.com unless self-managed), GHE (https://github.company.com),
+   * Gitea/Forgejo (the instance address), Azure DevOps (https://dev.azure.com/{org}).
+   */
   site?: string;
 }
 
@@ -240,7 +252,10 @@ export function gitPrGroup(pr: GitPr): GitPrGroup {
   return 'waiting';
 }
 
-/** The short reference a host uses: `#12` on GitHub, `!12` on GitLab. */
+/**
+ * The short reference a host uses.
+ * GitLab uses `!N` for merge requests; all other supported hosts use `#N`.
+ */
 export function gitPrRef(pr: Pick<GitPr, 'provider' | 'number'>): string {
   return `${pr.provider === 'gitlab' ? '!' : '#'}${pr.number}`;
 }
