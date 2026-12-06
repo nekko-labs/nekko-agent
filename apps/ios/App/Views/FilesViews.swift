@@ -35,6 +35,15 @@ struct FoldersView: View {
                 Text("No saved folders on \(store.active?.name ?? "this computer").")
                     .foregroundStyle(palette.inkSoft)
             }
+            if !store.workspaces.isEmpty {
+                Section("Design artifacts") {
+                    ForEach(store.workspaces) { w in
+                        NavigationLink { FilesScreen(root: .folder(w.id), title: w.name, initialPath: "nekko-designs") } label: {
+                            Label(w.name, systemImage: "square.grid.2x2")
+                        }
+                    }
+                }
+            }
             ForEach(store.workspaces) { w in
                 HStack {
                     NavigationLink { FilesScreen(root: .folder(w.id), title: w.name) } label: {
@@ -114,6 +123,7 @@ struct FoldersView: View {
 struct FilesScreen: View {
     let root: FileRoot
     let title: String
+    var initialPath = ""
     @Environment(ComputersStore.self) private var store
     @Environment(\.palette) private var palette
     @State private var model: FilesModel?
@@ -121,7 +131,7 @@ struct FilesScreen: View {
     var body: some View {
         Group {
             if let model {
-                FolderList(model: model, path: "", title: title)
+                FolderList(model: model, path: initialPath, title: title)
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }

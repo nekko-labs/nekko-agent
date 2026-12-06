@@ -122,7 +122,7 @@ import java.util.Locale
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ComputerScreen(repo: ComputersRepository, computerId: String, onBack: () -> Unit, onProviders: () -> Unit) {
+fun ComputerScreen(repo: ComputersRepository, computerId: String, onBack: () -> Unit, onProviders: () -> Unit, openLocalModels: Boolean = false) {
     val s by repo.state.collectAsStateWithLifecycle()
     val p = Nekko.palette
     val scope = rememberCoroutineScope()
@@ -229,11 +229,11 @@ fun ComputerScreen(repo: ComputersRepository, computerId: String, onBack: () -> 
                     iconError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.danger) }
                 }
                 val models = s.providers.filter { it.enabled }.flatMap { s.models[it.id].orEmpty() }
-                if (models.isNotEmpty()) {
+                if (models.isNotEmpty() || openLocalModels) {
                     // Folded by default, with All / Cloud / Local, as on the iPhone (#2059).
-                    var modelsOpen by rememberSaveable(c.id) { mutableStateOf(false) }
+                    var modelsOpen by rememberSaveable(c.id) { mutableStateOf(openLocalModels) }
                     val foldState = stringResource(if (modelsOpen) R.string.chats_expanded else R.string.chats_collapsed)
-                    var modelScope by rememberSaveable(c.id) { mutableStateOf(com.nekko.android.data.ModelScope.ALL) }
+                    var modelScope by rememberSaveable(c.id) { mutableStateOf(if (openLocalModels) com.nekko.android.data.ModelScope.LOCAL else com.nekko.android.data.ModelScope.ALL) }
                     SectionHeader(stringResource(R.string.settings_models))
                     NCard(Modifier.padding(horizontal = 16.dp)) {
                         Row(

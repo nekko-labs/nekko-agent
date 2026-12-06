@@ -106,7 +106,10 @@ object Routes {
     const val NEW = "new?kind={kind}"
     const val PAIR = "pair?link={link}"
     const val COMPUTERS = "computers"
-    const val COMPUTER = "computers/{id}"
+    const val PAIRED = "paired-computers"
+    const val FLEET = "fleet-computers"
+    const val COMPUTER = "computers/{id}?local={local}"
+    fun localModels(id: String) = computer(id) + "?local=true"
     fun computer(id: String) = "computers/${Uri.encode(id)}"
     const val SETTINGS = "settings"
     const val LICENSES = "settings/licenses"
@@ -395,18 +398,20 @@ fun NekkoNavHost(
                 val app = LocalContext.current.applicationContext as? com.nekko.android.NekkoApp
                 UsageScreen(repo = repo, onBack = { nav.popBackStack() }, phonePrefs = phonePrefs, phone = app?.phoneChats)
             }
-            composable(Routes.COMPUTERS) {
+            for (destination in listOf(Routes.COMPUTERS, Routes.PAIRED, Routes.FLEET)) composable(destination) {
                 ComputersScreen(
+                    accountOnly = when (destination) { Routes.FLEET -> true; Routes.PAIRED -> false; else -> null },
                     repo = repo,
                     onBack = { nav.popBackStack() },
                     onPair = { nav.navigate(Routes.pair()) },
                     onOpen = { id -> nav.navigate(Routes.computer(id)) },
                 )
             }
-            composable(Routes.COMPUTER, arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
+            composable(Routes.COMPUTER, arguments = listOf(navArgument("id") { type = NavType.StringType }, navArgument("local") { type = NavType.BoolType; defaultValue = false })) { entry ->
                 ComputerScreen(
                     repo = repo,
                     computerId = entry.arguments?.getString("id").orEmpty(),
+                    openLocalModels = entry.arguments?.getBoolean("local") == true,
                     onBack = { nav.popBackStack() },
                     onProviders = { nav.navigate(Routes.PROVIDERS) },
                 )
@@ -484,6 +489,7 @@ private fun Panes(
                 onNewChat = { nav.navigate(Routes.new()) },
                 onPair = { nav.navigate(Routes.pair()) },
                 onComputers = { nav.navigate(Routes.COMPUTERS) },
+                onDrawerRoute = { nav.navigate(it) },
                 onSettings = { nav.navigate(Routes.SETTINGS) },
                 onPullRequests = { nav.navigate(Routes.PULL_REQUESTS) },
                 onMonitors = { panes.update(running) { l -> if (l[slot.side.other] == PaneContent.Monitors) l else l.replace(slot.side.other, PaneContent.Monitors) } },
@@ -644,6 +650,7 @@ private fun PhoneComputerHome(
         onNewChat = { nav.navigate(Routes.new()) },
         onPair = { nav.navigate(Routes.pair()) },
         onComputers = { nav.navigate(Routes.COMPUTERS) },
+        onDrawerRoute = { nav.navigate(it) },
         onSettings = { nav.navigate(Routes.SETTINGS) },
         onMonitors = { nav.navigate(Routes.MONITORS) },
         onPullRequests = { nav.navigate(Routes.PULL_REQUESTS) },

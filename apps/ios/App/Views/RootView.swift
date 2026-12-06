@@ -7,6 +7,8 @@ enum Route: Hashable {
     case chat(String)
     case newChat
     case computers
+    case fleetComputers
+    case computerModels(String, ModelScope)
     /// One paired computer's page: round trip, models, providers, hardware, connection.
     case computer(String)
     case settings
@@ -230,6 +232,9 @@ struct RouteView: View {
         case .chat(let id): ChatScreen(sessionId: id)
         case .newChat: NewChatView(path: $path, opened: openChat)
         case .computers: ComputersView()
+        case .fleetComputers:
+            List { CloudFleetSection(initiallyExpanded: true) }.appBackground().navigationTitle("Fleet computers")
+        case .computerModels(let id, let scope): ComputerDetailView(computerId: id, tool: scope)
         case .computer(let id): ComputerDetailView(computerId: id)
         case .settings: SettingsView()
         case .pair: PairView { path.removeAll() }

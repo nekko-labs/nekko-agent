@@ -18,6 +18,18 @@ import androidx.compose.foundation.layout.fillMaxHeight
 
 import androidx.compose.foundation.layout.IntrinsicSize
 
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import com.nekko.android.ui.Routes
 import androidx.annotation.StringRes
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalResources
@@ -219,6 +231,7 @@ fun ChatsScreen(
     onCustomize: (() -> Unit)? = null,
     /** The welcome's Connect with Nekko Cloud (decision 0128). */
     onCloud: () -> Unit = {},
+    onDrawerRoute: (String) -> Unit = {},
 ) {
     val s by repo.state.collectAsStateWithLifecycle()
     val outbox by repo.outbox.state.collectAsStateWithLifecycle()
@@ -479,6 +492,7 @@ fun ChatsScreen(
     // The quit confirmation, for the connection row's ⋮ and the computer menu alike.
     active?.let { SafetyExitDialogs(exits, it.name) }
 
+    var navigationOpen by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
         Scaffold(
             containerColor = p.paper,
@@ -491,15 +505,7 @@ fun ChatsScreen(
                         expandedHeight = 56.dp,
                         navigationIcon = {
                             ComputerPill(
-                                s, all, exits, compact = pane != null,
-                                onSearch = { searching = true },
-                                onComputers = onComputers,
-                                onPullRequests = onPullRequests,
-                                onFilter = { id ->
-                                    setFilter(id.orEmpty())
-                                    // A computer picked: it becomes the active one too, as on the iPhone.
-                                    if (id != null && id != ChatPlace.PHONE && id != s.activeId) scope.launch { repo.connect(id) }
-                                },
+                                s, all, compact = pane != null, onClick = { navigationOpen = true },
                             )
                         },
                         actions = {
@@ -681,6 +687,17 @@ fun ChatsScreen(
             details = { AgentDetails(hardware, null, computerName, modelName, monitor::unload, monitor.actions) },
             visible = !searching,
         )
+        if (navigationOpen) ChatsDrawer(
+            s, all, exits, close = { navigationOpen = false },
+            onSearch = { searching = true }, onPullRequests = onPullRequests,
+            onNew = { if (all.shown.singleOrNull()?.isPhone == true) onOpenPhone(null) else onNewChat() },
+            phoneAvailable = phoneState?.available == true, navigate = onDrawerRoute,
+            onFilter = { id ->
+                setFilter(id.orEmpty())
+                // A computer picked: it becomes the active one too, as on the iPhone.
+                if (id != null && id != ChatPlace.PHONE && id != s.activeId) scope.launch { repo.connect(id) }
+            },
+        )
     }
 }
 
@@ -715,22 +732,14 @@ internal fun worstConn(states: List<RelayState>): RelayState =
 private fun ComputerPill(
     s: com.nekko.android.data.ComputersState,
     all: AllChats,
-    exits: SafetyExits,
-    /** A folding phone's pane: the name gets less room beside the centred title. */
     compact: Boolean,
-    onSearch: () -> Unit,
-    onComputers: () -> Unit,
-    onPullRequests: () -> Unit,
-    /** A place id to show only it, or null for every place. */
-    onFilter: (String?) -> Unit,
+    onClick: () -> Unit,
 ) {
     val p = Nekko.palette
     val only = all.shown.singleOrNull()
     // Every place shown: "Computers"; one: its name. With no computer chosen yet the pill still opens the menu, as on the iPhone.
     val name = only?.name ?: stringResource(R.string.chats_computers)
     val template = stringResource(R.string.chats_n_of_m_online)
-    var open by remember { mutableStateOf(false) }
-    var exitsOpen by remember { mutableStateOf(false) }
     val online = s.computers.count { s.connOf(it.id) == RelayState.ONLINE }
     val caption = onlineCaption(online, s.computers.size, template)
     // The dot stands for the computers the list shows; this phone is always reachable.
@@ -747,14 +756,13 @@ private fun ComputerPill(
         RelayState.IDLE -> p.inkFaint
     }
     val description = pillDescription(name, stringResource(connName(conn)), online, s.computers.size, stringResource(R.string.simple_computer_menu), template)
-    val close = { open = false; exitsOpen = false }
     Box {
         Box(
             Modifier
                 .padding(start = 4.dp)
                 .heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(999.dp))
-                .clickable(role = Role.Button, onClick = { open = true })
+                .clickable(role = Role.Button, onClick = onClick)
                 // Before clearAndSetSemantics, which would clear a tag that came after it.
                 .testTag("chats.menu")
                 .clearAndSetSemantics { contentDescription = description },
@@ -773,70 +781,138 @@ private fun ComputerPill(
                 Icon(Icons.Filled.ArrowDropDown, contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(18.dp))
             }
         }
-        DropdownMenu(expanded = open, onDismissRequest = close) {
-            if (exitsOpen) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.simple_sign_out_or_disconnect), fontWeight = FontWeight.SemiBold) },
-                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.simple_back_to_menu)) },
-                    onClick = { exitsOpen = false },
-                )
-                HorizontalDivider(color = p.line)
-                SafetyExitMenuItems(s, exits, onPicked = close)
-                return@DropdownMenu
+    }
+}
+
+@Composable
+private fun ChatsDrawer(
+    s: com.nekko.android.data.ComputersState,
+    all: AllChats,
+    exits: SafetyExits,
+    close: () -> Unit,
+    onSearch: () -> Unit,
+    onPullRequests: () -> Unit,
+    onNew: () -> Unit,
+    phoneAvailable: Boolean,
+    navigate: (String) -> Unit,
+    onFilter: (String?) -> Unit,
+) {
+    val p = Nekko.palette
+    val only = all.shown.singleOrNull()
+    val caption = onlineCaption(s.computers.count { s.connOf(it.id) == RelayState.ONLINE }, s.computers.size, stringResource(R.string.chats_n_of_m_online))
+    var exitsOpen by remember { mutableStateOf(false) }
+    DrawerSurface(close, onNew) {
+        if (exitsOpen) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.simple_sign_out_or_disconnect), fontWeight = FontWeight.SemiBold) },
+                leadingIcon = { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.simple_back_to_menu)) },
+                onClick = { exitsOpen = false },
+            )
+            HorizontalDivider(color = p.line)
+            SafetyExitMenuItems(s, exits, onPicked = close)
+            return@DrawerSurface
+        }
+        @Composable
+        fun destination(@StringRes label: Int, route: String) = DropdownMenuItem(
+            text = { Text(stringResource(label)) }, onClick = { close(); navigate(route) },
+        )
+        if (s.active != null) {
+            DrawerHeading(R.string.drawer_work)
+            destination(R.string.drawer_library, Routes.FILES)
+        }
+        DrawerHeading(R.string.chats_computers)
+        destination(R.string.drawer_paired, Routes.PAIRED)
+        if (s.computers.any { it.fromAccount }) destination(R.string.drawer_fleet, Routes.FLEET)
+        if (s.active != null || phoneAvailable) {
+            DrawerHeading(R.string.drawer_tools)
+            val pc = s.active?.takeUnless { only?.isPhone == true }
+            if (pc != null) {
+                destination(R.string.drawer_providers, Routes.PROVIDERS)
+                destination(R.string.drawer_local, Routes.localModels(pc.id))
+            } else if (phoneAvailable) destination(R.string.drawer_providers, Routes.phoneProviders())
+            if (s.active != null) destination(R.string.settings_automations, Routes.AUTOMATIONS)
+        }
+        DrawerHeading(R.string.drawer_more)
+        // Show chats from: every place, or one (the iPhone's #1741), only when there is a choice.
+        if (all.places.size > 1) {
+            Text(
+                stringResource(R.string.chats_show_chats_from),
+                style = MaterialTheme.typography.labelMedium,
+                color = p.inkSoft,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+            @Composable
+            fun place(text: String, detail: String?, on: Boolean, tag: String, lead: @Composable () -> Unit, pick: () -> Unit) = DropdownMenuItem(
+                text = {
+                    Column {
+                        Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkSoft, maxLines = 1) }
+                    }
+                },
+                leadingIcon = lead,
+                trailingIcon = { Icon(Icons.Filled.Check, contentDescription = null, tint = if (on) p.accent else Color.Transparent) },
+                onClick = { close(); pick() },
+                modifier = Modifier.semantics { selected = on }.testTag(tag),
+            )
+            place(stringResource(R.string.chats_all_computers), caption, all.shown.size > 1, "chats.from.all", { Icon(Icons.Filled.Computer, contentDescription = null, tint = p.inkSoft) }) { onFilter(null) }
+            all.places.forEach { pl ->
+                val detail = if (pl.isPhone) stringResource(R.string.chats_phone_own_models) else stringResource(connName(s.connOf(pl.id)))
+                place(pl.name, detail, only?.id == pl.id, "chats.from.${pl.id}", { Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { PlaceMark(pl, true, 18.dp) } }) { onFilter(pl.id) }
             }
-            // Show chats from: every place, or one (the iPhone's #1741), only when there is a choice.
-            if (all.places.size > 1) {
-                Text(
-                    stringResource(R.string.chats_show_chats_from),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = p.inkSoft,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-                @Composable
-                fun place(text: String, detail: String?, on: Boolean, tag: String, lead: @Composable () -> Unit, pick: () -> Unit) = DropdownMenuItem(
-                    text = {
-                        Column {
-                            Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkSoft, maxLines = 1) }
-                        }
-                    },
-                    leadingIcon = lead,
-                    trailingIcon = { Icon(Icons.Filled.Check, contentDescription = null, tint = if (on) p.accent else Color.Transparent) },
-                    onClick = { close(); pick() },
-                    modifier = Modifier.semantics { selected = on }.testTag(tag),
-                )
-                place(stringResource(R.string.chats_all_computers), caption, all.shown.size > 1, "chats.from.all", { Icon(Icons.Filled.Computer, contentDescription = null, tint = p.inkSoft) }) { onFilter(null) }
-                all.places.forEach { pl ->
-                    val detail = if (pl.isPhone) stringResource(R.string.chats_phone_own_models) else stringResource(connName(s.connOf(pl.id)))
-                    place(pl.name, detail, only?.id == pl.id, "chats.from.${pl.id}", { Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { PlaceMark(pl, true, 18.dp) } }) { onFilter(pl.id) }
+            HorizontalDivider(color = p.line)
+        }
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.simple_search_chats)) },
+            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+            onClick = { close(); onSearch() },
+            modifier = Modifier.testTag("chats.menu.search"),
+        )
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.prs_menu)) },
+            leadingIcon = { Icon(androidx.compose.ui.res.painterResource(R.drawable.connector_github), contentDescription = null, modifier = Modifier.size(20.dp), tint = androidx.compose.material3.LocalContentColor.current) },
+            onClick = { close(); onPullRequests() },
+            modifier = Modifier.testTag("chats.menu.pullRequests"),
+        )
+        if (s.active != null) HorizontalDivider(color = p.line)
+        if (s.active != null) DropdownMenuItem(
+            text = { Text(stringResource(R.string.simple_sign_out_or_disconnect)) },
+            leadingIcon = { Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null) },
+            trailingIcon = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
+            onClick = { exitsOpen = true },
+            modifier = Modifier.testTag("chats.menu.safety"),
+        )
+    }
+}
+
+@Composable
+private fun DrawerHeading(@StringRes label: Int) {
+    Text(stringResource(label), Modifier.padding(start = 12.dp, top = 20.dp, bottom = 8.dp).semantics { heading() },
+        style = MaterialTheme.typography.titleSmall, color = Nekko.palette.inkSoft)
+}
+
+/** Anchor to the chat pane itself, including on either side of a hinge. The focusable popup
+ * owns Back and outside clicks; the bounded body scrolls independently of Close and New. */
+@Composable
+internal fun DrawerSurface(close: () -> Unit, onNew: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val p = Nekko.palette
+    val title = stringResource(R.string.simple_computer_menu)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val width = maxWidth
+        val height = maxHeight
+        Popup(alignment = Alignment.TopStart, onDismissRequest = close, properties = PopupProperties(focusable = true)) {
+            Row(Modifier.size(width, height).background(p.ink.copy(alpha = 0.22f)).onPreviewKeyEvent {
+                if (it.key == Key.Escape && it.type == KeyEventType.KeyUp) { close(); true } else false
+            }) {
+                Column(Modifier.width((width - 32.dp).coerceIn(0.dp, 400.dp)).fillMaxHeight().background(p.surface)
+                    .semantics { paneTitle = title }.testTag("chats.drawer").systemBarsPadding().padding(horizontal = 8.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        IconButton(onClick = close) { Icon(Icons.Filled.Close, stringResource(R.string.drawer_close)) }
+                        TextButton(onClick = { close(); onNew() }, modifier = Modifier.testTag("chats.drawer.new")) { Text(stringResource(R.string.drawer_new)) }
+                    }
+                    Column(Modifier.verticalScroll(rememberScrollState()), content = content)
                 }
-                HorizontalDivider(color = p.line)
+                Spacer(Modifier.weight(1f).fillMaxHeight().clickable(onClick = close).clearAndSetSemantics {})
             }
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.simple_search_chats)) },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                onClick = { close(); onSearch() },
-                modifier = Modifier.testTag("chats.menu.search"),
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.prs_menu)) },
-                leadingIcon = { Icon(androidx.compose.ui.res.painterResource(R.drawable.connector_github), contentDescription = null, modifier = Modifier.size(20.dp), tint = androidx.compose.material3.LocalContentColor.current) },
-                onClick = { close(); onPullRequests() },
-                modifier = Modifier.testTag("chats.menu.pullRequests"),
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.chats_computers)) },
-                leadingIcon = { Icon(Icons.Filled.Computer, contentDescription = null) },
-                onClick = { close(); onComputers() },
-            )
-            if (s.active != null) HorizontalDivider(color = p.line)
-            if (s.active != null) DropdownMenuItem(
-                text = { Text(stringResource(R.string.simple_sign_out_or_disconnect)) },
-                leadingIcon = { Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null) },
-                trailingIcon = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
-                onClick = { exitsOpen = true },
-                modifier = Modifier.testTag("chats.menu.safety"),
-            )
         }
     }
 }

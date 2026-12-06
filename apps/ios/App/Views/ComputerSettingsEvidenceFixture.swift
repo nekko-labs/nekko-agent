@@ -17,11 +17,13 @@ struct ComputerSettingsEvidenceFixture: View {
     @State private var ready = false
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ZStack {
                 Color.clear
                 if ready {
-                    if ProcessInfo.processInfo.arguments.contains("-uiTestGeneralMenuEvidence") {
+                    if ProcessInfo.processInfo.arguments.contains("-uiTestDrawer") {
+                        ChatsView(path: $path)
+                    } else if ProcessInfo.processInfo.arguments.contains("-uiTestGeneralMenuEvidence") {
                         List { Text("A chat on Studio Mac") }
                             .navigationTitle("Chats")
                             .toolbar {
@@ -35,7 +37,7 @@ struct ComputerSettingsEvidenceFixture: View {
                 }
             }
             .navigationDestination(for: Route.self) { route in
-                if case .computer(let id) = route { ComputerDetailView(computerId: id) }
+                RouteView(route: route, path: $path) { path.append(.chat($0)) }
             }
         }
         .environment(store)

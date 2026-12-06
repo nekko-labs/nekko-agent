@@ -265,6 +265,16 @@ private fun FoldersPage(repo: ComputersRepository, onClose: () -> Unit, open: (F
     Page(stringResource(R.string.tools_files_title), onClose, close = true) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding).testTag("files.folders"), contentPadding = PaddingValues(vertical = 8.dp)) {
             if (c.workspaces.isEmpty()) item { Note(stringResource(R.string.tools_files_no_folders, computer), Modifier.padding(16.dp)) }
+            if (c.workspaces.isNotEmpty()) item {
+                Text(stringResource(R.string.files_design_artifacts), modifier = Modifier.padding(16.dp).semantics { heading() })
+            }
+            itemsIndexed(c.workspaces, key = { _, w -> "designs:${w.id}" }) { _, w ->
+                TextButton(
+                    enabled = online,
+                    onClick = { open(FilesPage.Folder(filesOn(repo, FileRoot.Folder(w.id)), "nekko-designs", w.name)) },
+                    modifier = Modifier.padding(horizontal = 8.dp).testTag("files.designs.${w.id}"),
+                ) { Text(w.name) }
+            }
             itemsIndexed(c.workspaces, key = { _, w -> w.id }) { _, w ->
                 Box {
                     Row(

@@ -7,7 +7,11 @@ struct CloudFleetSection: View {
     @Environment(CloudSync.self) private var cloud
     @Environment(ComputersStore.self) private var store
     @Environment(\.palette) private var palette
-    @State private var expanded = false
+    @State private var expanded: Bool
+
+    init(initiallyExpanded: Bool = false) {
+        _expanded = State(initialValue: initiallyExpanded)
+    }
 
     private var fleet: CloudFleet {
         cloud.fleet(pairedComputerIds: Set(store.computers.map(\.id)))

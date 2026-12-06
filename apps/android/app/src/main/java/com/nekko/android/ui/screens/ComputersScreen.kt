@@ -75,8 +75,9 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ComputersScreen(repo: ComputersRepository, onBack: () -> Unit, onPair: () -> Unit, onOpen: (String) -> Unit = {}) {
+fun ComputersScreen(repo: ComputersRepository, onBack: () -> Unit, onPair: () -> Unit, onOpen: (String) -> Unit = {}, accountOnly: Boolean? = null) {
     val s by repo.state.collectAsStateWithLifecycle()
+    val listed = s.computers.filter { accountOnly == null || it.fromAccount == accountOnly }
     val p = Nekko.palette
     val scope = rememberCoroutineScope()
     var renaming by remember { mutableStateOf<Computer?>(null) }
@@ -86,7 +87,7 @@ fun ComputersScreen(repo: ComputersRepository, onBack: () -> Unit, onPair: () ->
         containerColor = p.paper,
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.settings_computers)) },
+                title = { Text(stringResource(when (accountOnly) { true -> R.string.drawer_fleet; false -> R.string.drawer_paired; null -> R.string.settings_computers })) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = p.paper),
                 navigationIcon = {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.settings_back)) }
@@ -95,15 +96,15 @@ fun ComputersScreen(repo: ComputersRepository, onBack: () -> Unit, onPair: () ->
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
-            Text(
+            if (accountOnly != true) Text(
                 stringResource(R.string.settings_computers_intro),
                 style = MaterialTheme.typography.bodyLarge,
                 color = p.inkSoft,
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
-            if (s.computers.isNotEmpty()) SectionHeader(stringResource(R.string.settings_paired))
+            if (accountOnly == null && listed.isNotEmpty()) SectionHeader(stringResource(R.string.settings_paired))
             Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                s.computers.forEach { c ->
+                listed.forEach { c ->
                     ComputerCard(
                         c = c,
                         s = s,
@@ -114,12 +115,13 @@ fun ComputersScreen(repo: ComputersRepository, onBack: () -> Unit, onPair: () ->
                         onOpen = { onOpen(c.id) },
                     )
                 }
-                Button(onClick = onPair, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(top = 4.dp)) {
+                if (accountOnly != true) Button(onClick = onPair, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(top = 4.dp)) {
                     Icon(Icons.Outlined.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.size(8.dp))
-                    Text(if (s.computers.isEmpty()) stringResource(R.string.settings_pair_computer) else stringResource(R.string.settings_pair_another))
+                    Text(if (listed.isEmpty()) stringResource(R.string.settings_pair_computer) else stringResource(R.string.settings_pair_another))
                 }
             }
+            if (accountOnly == true) return@Column
             SectionHeader(stringResource(R.string.settings_how_it_works))
             NCard(Modifier.padding(horizontal = 16.dp)) {
                 Step(1, stringResource(R.string.settings_how_1))

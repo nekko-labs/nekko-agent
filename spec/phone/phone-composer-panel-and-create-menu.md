@@ -71,3 +71,9 @@ While the keyboard is up, both phones show a small hide-keyboard button just abo
 - No Chat / Image toggle; + lists Agent, Photo, Video, Terminal, then attachments, in the new chat and the chat.
 - Android: one action row and one details row on a 360 dp phone at 1.3 font scale; the hide-keyboard button shows only with the keyboard up.
 - The phone gate: `chat:suggest` is read-class, takes a chat id only, and returns text only (tests in `phone-suggest.test.ts` and `phone.rs`).
+
+## Chats header and workspace drawer (#4236)
+
+On iOS and Android, **New** at the top right of Chats opens the existing composer directly. There is no intermediate creation menu. The composer plus keeps its existing actions. Opening the drawer or choosing New does not introduce a new draft storage policy.
+
+The leading menu opens a sliding drawer. Work contains Library, where a project’s Design artifacts shortcut opens its `nekko-designs` folder. Computers separates paired computers from fleet computers. Tools contains Cloud providers, Local models, and Automations. Entries use the existing account and computer context and must not grant access to an unavailable computer. The drawer fits the available chat-list pane, including a folded cover or a short pane, and can be closed without navigating.

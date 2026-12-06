@@ -2,6 +2,17 @@ package com.nekko.android
 
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.performScrollTo
+import com.nekko.android.ui.Routes
+import com.nekko.android.ui.screens.DrawerSurface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -104,13 +115,14 @@ class ChatListViewTest {
         override suspend fun callWithTimeout(timeoutMs: Long, channel: String, vararg args: JsonElement) = answer(channel)
     }
 
-    private fun show(onOpen: (String) -> Unit = {}): ComputersRepository {
+    private fun show(account: MutableStateFlow<List<com.nekko.protocol.Reach>> = MutableStateFlow(emptyList()), onRoute: (String) -> Unit = {}, onNew: () -> Unit = {}, onOpen: (String) -> Unit = {}): ComputersRepository {
         val repo = ComputersRepository(
             store = object : SecureStore {
                 private val map = HashMap<String, String>()
                 override suspend fun get(key: String) = map[key]
                 override suspend fun set(key: String, value: String?) { if (value == null) map.remove(key) else map[key] = value }
             },
+            accountReach = account,
             remotes = { config, _ -> remote(config) },
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
             deviceName = { "Pixel" },
@@ -124,13 +136,74 @@ class ChatListViewTest {
         compose.setContent {
             NekkoTheme(dark = false) {
                 key(screenPrefs) {
-                    ChatsScreen(repo, onOpenChat = onOpen, onNewChat = {}, onPair = {}, onComputers = {}, onSettings = {}, phonePrefs = screenPrefs)
+                    ChatsScreen(repo, onOpenChat = onOpen, onDrawerRoute = onRoute, onNewChat = onNew, onPair = {}, onComputers = {}, onSettings = {}, phonePrefs = screenPrefs)
                 }
             }
         }
         compose.waitUntil(10_000) { repo.state.value.summaries.isNotEmpty() && repo.state.value.workspaces.isNotEmpty() }
         settle()
         return repo
+    }
+
+    @Test fun drawerRoutesAndNewUseExistingActions() {
+        val routes = mutableListOf<String>()
+        var newChats = 0
+        val repo = show(onRoute = { routes.add(it) }, onNew = { newChats++ })
+        val rows = listOf("Library" to Routes.FILES, "Paired computers" to Routes.PAIRED,
+            "Cloud providers" to Routes.PROVIDERS, "Local models" to Routes.localModels(repo.state.value.activeId!!),
+            "Automations" to Routes.AUTOMATIONS)
+        for ((label, route) in rows) {
+            compose.onNodeWithTag("chats.menu").performClick()
+            compose.onNodeWithText("Fleet computers").assertDoesNotExist()
+            compose.onNodeWithText(label).performScrollTo().performClick()
+            compose.onNodeWithTag("chats.drawer").assertDoesNotExist()
+            assertEquals(route, routes.last())
+        }
+        compose.onNodeWithTag("chats.menu").performClick()
+        shot("drawer")
+        compose.onNodeWithTag("chats.drawer.new").performClick()
+        compose.onNodeWithTag("chats.drawer").assertDoesNotExist()
+        assertEquals(1, newChats)
+        assertEquals(rows.size, routes.size)
+    }
+
+    @Test fun fleetRowTracksAccountDiscovery() {
+        val account = MutableStateFlow(emptyList<com.nekko.protocol.Reach>())
+        var route: String? = null
+        val repo = show(account = account, onRoute = { route = it })
+        compose.onNodeWithTag("chats.menu").performClick()
+        compose.onNodeWithText("Fleet computers").assertDoesNotExist()
+        account.value = listOf(com.nekko.protocol.Reach("office", "Office", listOf("wss://example.invalid"), "office", "unused", "unused"))
+        compose.waitUntil { repo.state.value.computers.any { it.fromAccount } }
+        compose.onNodeWithText("Fleet computers").performScrollTo().performClick()
+        compose.onNodeWithTag("chats.drawer").assertDoesNotExist()
+        assertEquals(Routes.FLEET, route)
+        account.value = emptyList()
+        compose.waitUntil { repo.state.value.computers.none { it.fromAccount } }
+        compose.onNodeWithTag("chats.menu").performClick()
+        compose.onNodeWithText("Fleet computers").assertDoesNotExist()
+    }
+
+    @Test fun shortPaneKeepsHeaderVisibleAndBackDismisses() {
+        var open by mutableStateOf(true)
+        compose.setContent {
+            NekkoTheme(dark = false) {
+                Box(Modifier.size(280.dp, 240.dp)) {
+                    if (open) DrawerSurface(close = { open = false }, onNew = { error("Not selected") }) {
+                        repeat(12) { Text("Row $it", Modifier.height(48.dp)) }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithTag("chats.drawer").assertWidthIsEqualTo(248.dp)
+        compose.onNodeWithText("Row 11").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("chats.drawer.new").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Close navigation").performClick()
+        compose.onNodeWithTag("chats.drawer").assertDoesNotExist()
+        compose.runOnIdle { open = true }
+        compose.onNodeWithTag("chats.drawer").assertIsDisplayed()
+        Espresso.pressBack()
+        compose.onNodeWithTag("chats.drawer").assertDoesNotExist()
     }
 
     @Test fun projectGroupsShowTheRecentFewAndReorderOnThePhone() {

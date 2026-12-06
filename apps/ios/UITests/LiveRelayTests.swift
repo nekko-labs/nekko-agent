@@ -861,7 +861,7 @@ final class LiveRelayTests: XCTestCase {
 
         // Pair a computer from Settings → Paired computers, as a second place.
         menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        app.buttons["Computers"].firstMatch.tap()
+        app.buttons["drawer.paired"].firstMatch.tap()
         let pair = app.buttons["Pair another computer"].firstMatch
         XCTAssertTrue(pair.waitForExistence(timeout: 5), "Pair another computer")
         pair.tap()
@@ -934,6 +934,7 @@ final class LiveRelayTests: XCTestCase {
 
         // Show chats from → This iPhone: only its chat.
         menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        app.buttons["chats.menu.filter"].tap()
         let onlyHere = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "This iPhone")).firstMatch
         XCTAssertTrue(onlyHere.waitForExistence(timeout: 5), "This iPhone in Show chats from")
         onlyHere.tap()

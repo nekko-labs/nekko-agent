@@ -13,7 +13,7 @@ final class ComputersTests: XCTestCase {
         pair(app)
         openMenu(app)
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "relay.example.com")).firstMatch
-        XCTAssertTrue(app.buttons["Computers"].tapUntil { row.exists }, "the menu opens Computers")
+        XCTAssertTrue(app.buttons["drawer.paired"].tapUntil { row.exists }, "the menu opens Computers")
 
         // The row opens the computer's page; Rename and Forget live in its Edit menu.
         row.tap()
@@ -42,7 +42,7 @@ final class ComputersTests: XCTestCase {
         app.launch()
         pair(app)
         openMenu(app)
-        XCTAssertTrue(app.buttons["Computers"].waitForExistence(timeout: 5), "the menu is open")
+        XCTAssertTrue(app.buttons["drawer.paired"].waitForExistence(timeout: 5), "the menu is open")
         XCTAssertFalse(app.buttons["Connect"].exists, "nothing to connect: every paired computer stays connected")
         XCTAssertFalse(app.buttons["Forget…"].exists, "forgetting is on the computer's page")
         XCTAssertFalse(app.buttons["chats.menu.safety"].exists, "safety exits stay on the computer's page")

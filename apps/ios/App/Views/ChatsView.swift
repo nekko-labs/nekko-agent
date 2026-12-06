@@ -74,7 +74,7 @@ struct ChatsView: View {
         .navigationTitle("Chats")
         .toolbar {
             RootMascot(working: listActivity.values.contains(.running), pull: pull)
-            ToolbarItem(placement: .topBarLeading) { ComputerMenu(path: $path, feedback: $sendingFeedback, search: { searching = true }) }
+            ToolbarItem(placement: .topBarLeading) { ComputerMenu(path: $path, feedback: $sendingFeedback, search: { searching = true }, newChat: newChat) }
             ToolbarItem(placement: .topBarTrailing) { viewMenu }
             ToolbarItem(placement: .topBarTrailing) {
                 // Offline too: a chat started now begins when the computer is back.
@@ -1086,6 +1086,9 @@ struct ComputerMenu: View {
     @Binding var feedback: Bool
     /// Shows the chat list's search field; nil where there is no list to search.
     var search: (() -> Void)?
+    var newChat: (() -> Void)?
+    @State private var presented = false
+    @State private var afterDismiss: (() -> Void)?
     @Environment(AppModel.self) private var app
     @Environment(ComputersStore.self) private var store
     @Environment(PhoneChats.self) private var phone
@@ -1093,77 +1096,7 @@ struct ComputerMenu: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        Menu {
-            // The two independent controls stay at the top, in a compact icon bar.
-            // They do not depend on a computer or Cloud account.
-            ControlGroup {
-                if let search {
-                    Button(action: search) { Label("Search", systemImage: "magnifyingglass") }
-                        .accessibilityIdentifier("chats.menu.search")
-                }
-                Button { path.append(.settings) } label: { Label("Settings", systemImage: "gearshape") }
-                    .accessibilityIdentifier("chats.menu.settings")
-            }
-            if places.count > 1 {
-                Picker("Show chats from", selection: Binding(get: { filter }, set: show)) {
-                    Label("All computers", systemImage: "square.stack.3d.up").tag(String?.none)
-                    ForEach(store.computers) { c in
-                        // A menu reads the two texts as title and subtitle: the subtitle is its connection.
-                        Label {
-                            Text(c.name)
-                            Text(stateName(store.state(of: c.id)))
-                        } icon: {
-                            if let icon = c.icon { Image("computer-\(icon)") } else { Image(systemName: "desktopcomputer") }
-                        }
-                        .tag(Optional(c.id))
-                    }
-                    if places.contains(where: \.phone) {
-                        Label {
-                            Text(ChatPlace.phoneName)
-                            Text("Its own models")
-                        } icon: { Image(systemName: "iphone") }
-                        .tag(Optional(PhoneProviders.computerId))
-                    }
-                }
-                .pickerStyle(.inline)
-                .accessibilityIdentifier("chats.menu.filter")
-            }
-            Button { path.append(.computers) } label: { Label("Computers", systemImage: "desktopcomputer") }
-            Divider()
-            Button { path.append(.automations) } label: { Label("Automations", systemImage: "bolt.badge.clock") }
-            Button { path.append(.pullRequests) } label: { Label("Pull requests", systemImage: "arrow.triangle.pull") }
-                .accessibilityIdentifier("chats.menu.pullRequests")
-            Button { path.append(.files) } label: { Label("Files", systemImage: "folder") }
-                .accessibilityIdentifier("computer.files")
-            Button { path.append(.logs) } label: { Label("Logs", systemImage: "doc.text.magnifyingglass") }
-                .accessibilityIdentifier("computer.logs")
-            Button { feedback = true } label: { Label("Send feedback", systemImage: "envelope") }
-                .accessibilityIdentifier("computer.feedback")
-            Divider()
-            // CloudSync owns one account today. This disclosure names that real account and
-            // opens destinations whose state already follows it; it never pretends to switch
-            // the engine, providers, chats or keys to another profile.
-            Menu {
-                Button { path.append(.cloud) } label: { Label("Profile", systemImage: "person.crop.circle") }
-                    .accessibilityIdentifier("chats.menu.account.profile")
-                Button { path.append(.customize) } label: { Label("Customization", systemImage: "slider.horizontal.3") }
-                    .accessibilityIdentifier("chats.menu.account.customize")
-                Button { path.append(.usage) } label: { Label("Usage and limits", systemImage: "gauge.with.dots.needle.33percent") }
-                    .accessibilityIdentifier("chats.menu.account.usage")
-                Button { path.append(.connectors) } label: { Label("Connectors", systemImage: "point.3.connected.trianglepath.dotted") }
-                    .accessibilityIdentifier("chats.menu.account.connectors")
-            } label: {
-                Label {
-                    Text(accountTitle)
-                    Text(accountDetail)
-                } icon: {
-                    Image(systemName: cloud.signedIn ? "person.crop.circle.fill" : "person.crop.circle.badge.plus")
-                }
-            }
-            .accessibilityLabel("Account, \(accountTitle), \(accountDetail)")
-            .accessibilityIdentifier("chats.menu.account")
-            // Exit actions stay on the affected computer's page or in Profile (#3687).
-        } label: {
+        Button { presented = true } label: {
             // The computers in view are the title's companion: their state, the name, and a chevron into the menu.
             HStack(spacing: 6) {
                 Circle().fill(dot).frame(width: 8, height: 8)
@@ -1197,6 +1130,142 @@ struct ComputerMenu: View {
         }
         .accessibilityLabel(label)
         .accessibilityIdentifier("chats.menu")
+        .fullScreenCover(isPresented: $presented, onDismiss: {
+            let action = afterDismiss
+            afterDismiss = nil
+            action?()
+        }) { drawer }
+    }
+
+    private func finish(_ action: @escaping () -> Void) {
+        afterDismiss = action
+        presented = false
+    }
+
+    private func navigate(_ route: Route) { finish { path.append(route) } }
+
+    private var drawer: some View {
+        GeometryReader { bounds in
+            ZStack(alignment: .leading) {
+                palette.ink.opacity(0.22).ignoresSafeArea()
+                    .onTapGesture { presented = false }.accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack {
+                        Button { presented = false } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }
+                            .accessibilityLabel("Close navigation").keyboardShortcut(.cancelAction)
+                        Spacer()
+                        if let newChat {
+                            Button { finish(newChat) } label: { Text("New").frame(minWidth: 44, minHeight: 44) }
+                                .accessibilityLabel("New chat").accessibilityIdentifier("drawer.new")
+                        }
+                    }
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 20) {
+                            group("Work") { row("Library", "folder", .files, "computer.files") }
+                            group("Computers") {
+                                row("Paired computers", "desktopcomputer", .computers, "drawer.paired")
+                                if cloud.fleet(pairedComputerIds: Set(store.computers.map(\.id))).visible {
+                                    row("Fleet computers", "cloud", .fleetComputers, "drawer.fleet")
+                                }
+                            }
+                            group("Tools") {
+                                if let id = store.activeId, !showsPhone {
+                                    row("Cloud providers", "cloud", .computerModels(id, .cloud), "drawer.providers")
+                                    row("Local models", "cpu", .computerModels(id, .local), "drawer.models")
+                                } else if phone.available {
+                                    row("Cloud providers", "cloud", .phoneModels, "drawer.providers")
+                                }
+                                row("Automations", "bolt.badge.clock", .automations, "drawer.automations")
+                            }
+                            group("More") { otherActions }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 8)
+                    }
+                }
+                .padding(.horizontal, 20)
+                .frame(width: min(400, max(0, bounds.size.width - 32)))
+                .background(palette.surface.ignoresSafeArea())
+            }
+        }
+        .presentationBackground(.clear)
+        .accessibilityAction(.escape) { presented = false }
+        .task(id: cloud.fleetRefreshKey) {
+            guard cloud.fleetEnabled, cloud.signedIn else { return }
+            try? await cloud.loadMachines()
+        }
+    }
+
+    private func group<Rows: View>(_ title: LocalizedStringKey, @ViewBuilder rows: () -> Rows) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(palette.inkSoft)
+                .accessibilityAddTraits(.isHeader).padding(.bottom, 8)
+            rows()
+        }
+    }
+
+    private func row(_ title: LocalizedStringKey, _ icon: String, _ route: Route, _ id: String) -> some View {
+        Button { navigate(route) } label: {
+            Label(title, systemImage: icon).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+        }.buttonStyle(.plain).foregroundStyle(palette.ink).accessibilityIdentifier(id)
+    }
+
+    @ViewBuilder private var otherActions: some View {
+        if let search {
+            Button { finish(search) } label: { Label("Search", systemImage: "magnifyingglass").frame(minHeight: 44) }
+                .accessibilityIdentifier("chats.menu.search")
+        }
+        row("Settings", "gearshape", .settings, "chats.menu.settings")
+        if places.count > 1 {
+            Picker("Show chats from", selection: Binding(get: { filter }, set: { id in finish { show(id) } })) {
+                Label("All computers", systemImage: "square.stack.3d.up").tag(String?.none)
+                ForEach(store.computers) { c in
+                    // A menu reads the two texts as title and subtitle: the subtitle is its connection.
+                    Label {
+                        Text(c.name)
+                        Text(stateName(store.state(of: c.id)))
+                    } icon: {
+                        if let icon = c.icon { Image("computer-\(icon)") } else { Image(systemName: "desktopcomputer") }
+                    }
+                    .tag(Optional(c.id))
+                }
+                if places.contains(where: \.phone) {
+                    Label {
+                        Text(ChatPlace.phoneName)
+                        Text("Its own models")
+                    } icon: { Image(systemName: "iphone") }
+                    .tag(Optional(PhoneProviders.computerId))
+                }
+            }
+            .pickerStyle(.menu)
+            .accessibilityIdentifier("chats.menu.filter")
+        }
+        row("Pull requests", "arrow.triangle.pull", .pullRequests, "chats.menu.pullRequests")
+        row("Logs", "doc.text.magnifyingglass", .logs, "computer.logs")
+        Button { finish { feedback = true } } label: { Label("Send feedback", systemImage: "envelope").frame(minHeight: 44) }
+            .accessibilityIdentifier("computer.feedback")
+        // CloudSync owns one account today. This disclosure names that real account and
+        // opens destinations whose state already follows it; it never pretends to switch
+        // the engine, providers, chats or keys to another profile.
+        Menu {
+            Button { navigate(.cloud) } label: { Label("Profile", systemImage: "person.crop.circle") }
+                .accessibilityIdentifier("chats.menu.account.profile")
+            Button { navigate(.customize) } label: { Label("Customization", systemImage: "slider.horizontal.3") }
+                .accessibilityIdentifier("chats.menu.account.customize")
+            Button { navigate(.usage) } label: { Label("Usage and limits", systemImage: "gauge.with.dots.needle.33percent") }
+                .accessibilityIdentifier("chats.menu.account.usage")
+            Button { navigate(.connectors) } label: { Label("Connectors", systemImage: "point.3.connected.trianglepath.dotted") }
+                .accessibilityIdentifier("chats.menu.account.connectors")
+        } label: {
+            Label {
+                Text(accountTitle)
+                Text(accountDetail)
+            } icon: {
+                Image(systemName: cloud.signedIn ? "person.crop.circle.fill" : "person.crop.circle.badge.plus")
+            }
+        }
+        .accessibilityLabel("Account, \(accountTitle), \(accountDetail)")
+        .accessibilityIdentifier("chats.menu.account")
     }
 
     private var accountTitle: String {

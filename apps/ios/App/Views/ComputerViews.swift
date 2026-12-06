@@ -10,6 +10,7 @@ import SwiftUI
 /// open-at-launch and forget live in the Edit menu.
 struct ComputerDetailView: View {
     let computerId: String
+    var tool: ModelScope? = nil
     @Environment(AppModel.self) private var app
     @Environment(ComputersStore.self) private var store
     @Environment(CloudSync.self) private var cloud
@@ -31,16 +32,33 @@ struct ComputerDetailView: View {
     var body: some View {
         Group {
             if let c = store.computers.first(where: { $0.id == computerId }), let model {
-                content(c, model)
+                if let tool {
+                    List {
+                        if tool == .local {
+                            let rows = tool.models(model.models, providers: model.providers)
+                            if rows.isEmpty { Text("No models in this group.") }
+                            ForEach(Array(rows.enumerated()), id: \.offset) { _, info in
+                                modelRow(info, loaded: model.loadedIds.contains(info.id) || info.loaded, model)
+                            }
+                        } else {
+                            ForEach(model.providers.filter { tool.includes($0) }) { provider in
+                                providerRow(provider, c, model)
+                            }
+                            if model.isActive, !model.models.isEmpty || !model.providers.isEmpty { addProviderButton }
+                        }
+                    }.pawRefreshable { await model.refresh() }
+                } else {
+                    content(c, model)
+                }
             } else {
                 ContentUnavailableView("This computer was forgotten", systemImage: "desktopcomputer")
             }
         }
         .appBackground()
-        .navigationTitle("Computer")
+        .navigationTitle(tool == .local ? Text("Local models") : tool == .cloud ? Text("Cloud providers") : Text("Computer"))
         .navigationBarTitleDisplayMode(.inline)
         .task(id: "\(computerId):\(store.activeId ?? ""):\(store.conn):\(scenePhase)") {
-            guard scenePhase == .active else { return }
+            guard tool == nil, scenePhase == .active else { return }
             await FleetRunnersSection.poll(store, computerId) { fleetRunners = $0 }
         }
         .task(id: computerId) {
@@ -133,10 +151,7 @@ struct ComputerDetailView: View {
                 }
                 Section {
                     ForEach(m.providers) { p in providerRow(p, c, m) }
-                    if m.isActive {
-                        Button { addingProvider = true } label: { Label("Add a provider", systemImage: "plus") }
-                            .accessibilityIdentifier("computer.addProvider")
-                    }
+                    if m.isActive { addProviderButton }
                 } header: { SectionTitle("Providers") } footer: {
                     Text("A key you add here is sealed to \(c.name) before it leaves this iPhone, and never kept on the phone.").foregroundStyle(palette.inkSoft)
                 }
@@ -202,6 +217,11 @@ struct ComputerDetailView: View {
         } message: {
             Text("Only this iPhone sees this name. Leave it empty to use the computer’s own name.")
         }
+    }
+
+    private var addProviderButton: some View {
+        Button { addingProvider = true } label: { Label("Add a provider", systemImage: "plus") }
+            .accessibilityIdentifier("computer.addProvider")
     }
 
     private func hero(_ c: Computer, _ s: MachineSummary?) -> some View {
