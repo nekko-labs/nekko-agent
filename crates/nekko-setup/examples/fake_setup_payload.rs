@@ -2,9 +2,12 @@
 //! anything: writes and deletes 300 MB of scratch data over about eight
 //! seconds, then exits 0 (or 2 with NEKKO_FAKE_FAIL set).
 //!
+//! Named apart from nekkod's `fake_installer` example: examples share one
+//! output folder, so two of the same name overwrite each other (#4257).
+//!
 //! ```text
-//! cargo build -p nekko-setup --example fake_installer
-//! nekko-setup pack --installer target/debug/examples/fake_installer.exe --version 0.0.0 --installed-bytes 300000000 --out fake-setup.exe
+//! cargo build -p nekko-setup --example fake_setup_payload
+//! nekko-setup pack --installer target/debug/examples/fake_setup_payload.exe --version 0.0.0 --installed-bytes 300000000 --out fake-setup.exe
 //! ```
 
 use std::io::Write;
