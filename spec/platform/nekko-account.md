@@ -1,87 +1,170 @@
 ---
-title: Nekko account web pages
+title: "Nekko account: surfaces, states and account lifecycle"
 area: platform
-status: active
+status: in-progress
 ---
 
-# Nekko account web pages
+# Nekko account
 
-Tracking: Floop #4589 (private tracker). Design: [web-account-design.html](../../nekko-designs/web-account-design.html).
+Decision: [0151](../../docs/decisions/0151-one-nekko-account-managed-in-the-app-and-on-the-web.md). Plans spec: [plans-and-billing.md](plans-and-billing.md). Data rights spec: [nekko-cloud-data-rights.md](nekko-cloud-data-rights.md).
 
-The web account pages at `nekkoagent.com/account` are the billing and account management surface for Nekko Cloud. They complement the in-app experience: phone users who cannot purchase inside the iOS app manage billing here, and company buyers expect a web billing page they can share with an accountant.
+Implementation: task F (desktop and Local Web UI), G (web account pages at nekkoagent.com/account), H (phone apps).
 
-The page is noindex, nofollow and not in the sitemap. It is an app page, not a marketing page.
+Designs:
+- Desktop app and Local Web UI: [nekko-designs/account-and-billing-design.html](../../nekko-designs/account-and-billing-design.html)
+- Web: [nekko-designs/web-account-design.html](../../nekko-designs/web-account-design.html)
+- Phone: [nekko-designs/phone-account-design.html](../../nekko-designs/phone-account-design.html)
 
-## What "Nekko account" means
+## What a Nekko account is
 
-A Nekko account is the identity that signs in to Nekko Agent. Nekko Cloud is the subscription service it unlocks. The account pages do not use the name "Nekko Cloud" in their heading; they say "Your Nekko account."
+A person signs in once and gets one Nekko account. Nekko Cloud is the service
+the account unlocks (Relay, encrypted sync, cloud machines, the Pro plan). The
+account name is "Nekko account"; the service name is "Nekko Cloud". These are
+not the same thing and the UI never conflates them.
 
-## Sections
+## Where account management lives
 
-| Path or nav item | Purpose |
-| --- | --- |
-| Overview | Plan status, quick links, signed-in devices |
-| Plan and billing | All subscription states and flows |
-| Invoices | List and download |
-| Billing details | Invoice name, email, company, tax ID, address |
-| Data and consent | Export, email preferences, devices |
-| Close account | Grace period close or immediate delete |
+| Surface | URL / location | Who uses it |
+|---|---|---|
+| Desktop app | Settings > Account | Primary surface for desktop users |
+| Local Web UI | Settings > Account (same renderer as desktop) | Same as desktop |
+| Web | nekkoagent.com/account | Phone users paying, lost-device access, company buyers, accountants |
+| iPhone | Settings > Account (read-only plan, in-app delete) | iOS users; billing links open Safari |
+| Android | Settings > Account (read-only plan, in-app delete) | Android users; billing links open browser |
 
-## Subscription states
+The web pages at nekkoagent.com/account are the renamed existing console
+(`/console` redirects to `/account`). The nav item in the app previously
+called "Sync account" and the "Nekko Cloud" section are replaced by one
+"Account" section. Sync behavioral controls (what to sync, encryption) stay
+in a separate "Sync" section.
 
-| State | Trigger | UI |
-| --- | --- | --- |
-| free | No subscription | Start trial CTA with legal disclosure |
-| trialing | Trial active, card on file | Days remaining, upcoming charge, cancel |
-| trialing-no-card | Trial active, no card | Add card prompt, early-card bonus if available |
-| active | Paid and renewing | Renewal date, next invoice, cancel or switch interval |
-| active-cancels | Cancel at period end queued | Ends on date banner, Resume button |
-| past-due | Payment failed | Warning banner, Update card CTA |
+## Settings navigation change
 
-## Legal UX requirements
+Old (before task F): Settings > Sync account, Settings > Nekko Cloud (team-only).
 
-These requirements apply at trial start and plan upgrades.
+New: Settings > Account (plan, billing, devices, privacy, close account),
+Settings > Sync (what to sync, encryption key).
 
-- Renewal price and interval shown from the API (never hard-coded).
-- Trial end behaviour: "After [N] days, [price]/month. Cancel any time before then."
-- Renews until cancelled language.
-- Required age-confirmation checkbox: "I confirm I am 18 or older." Sent as `ageConfirmed: true`.
-- For EU, EEA and GB consumers when `requiresWithdrawalWaiver` is true: an un-ticked checkbox required before continuing: "I want Nekko Cloud Pro to start now and understand I lose my 14-day right of withdrawal." Sent as `withdrawalWaiver: true`.
-- Links to /terms, /subscription-terms and /privacy visible near the action.
-- Cancel is two steps with one optional reason field. No dark patterns.
+## Plan states and what the UI shows
 
-## Simulated billing
+| State | Plan badge | Key UI |
+|---|---|---|
+| Free | "Free" (neutral) | "Start Pro trial" button |
+| Trial, no card | "Trial" (warning) | Days left, "Add a card and get +N days", trial-end date |
+| Trial, card on file | "Trial" (warning) | Converts date and amount, Update payment method |
+| Active monthly | "Pro" (accent) | Renews date and amount, "Switch to yearly" |
+| Active yearly | "Pro" (accent) | Renews date and amount |
+| Cancels at period end | "Pro" (muted) | Access-until date, "Resume subscription" |
+| Past due | "Pro" (danger) | Payment failed banner, "Update payment method" |
 
-When the billing provider is in `simulated` mode, every billing surface shows a "Test mode" badge. Payment method input uses a named test-token picker (visa-success, mastercard-success, amex-success, visa-declines); no card number fields appear in either mode.
+Every plan state shows a "Test mode" tag in Petrol (info) while the simulated
+billing provider is active (`NEKKO_BILLING_PROVIDER=simulated`).
 
-## Phone and mobile layout
+## Legal UX requirements in every billing surface
 
-The page is designed for 390px width first. When users arrive via the app's Manage billing link (`?from=app`), a brief header "Manage your Nekko Cloud subscription" is shown. The sidebar nav collapses to horizontal scrollable tabs on narrow screens.
+The following must appear next to any button that starts a trial or a paid plan:
 
-## From-app deep link
+- What happens at trial end (conversion to paid, or drop to Free without card)
+- The renewal price and interval (from the API, never hard-coded)
+- That it renews until cancelled
+- How to cancel (Settings)
+- Links to Terms, Subscription terms and Privacy policy
 
-`/account?from=app` -- landing from the in-app Manage billing link.
-`/account?to=close` -- navigates directly to the Close account section after sign-in (used by the Play Store deletion redirect).
+EU/UK consumers: before confirming a paid action, an express request to start
+at once and an acknowledgement that the 14-day withdrawal right ends when the
+service starts. Wording is a placeholder pending lawyer review.
 
-## Account deletion URL (Play Store data safety)
+Prices and renewal amounts come from the billing API at runtime. No price or
+trial length is hard-coded in the UI. Bonus days shown as "+N days" where N
+comes from the API.
 
-Google Play's Data safety form requires a web URL that lets users delete their account without the app. The designated URL is:
+Cancellation is at most: one optional reason question, then confirm. No
+retention flow. No guilt copy. No hidden button.
 
-`https://nekkoagent.com/account/delete`
+## Payment method
 
-This redirects to `/account?to=close`. After sign-in the Close account section is shown immediately. The user can close the account (14-day grace) or delete immediately. This satisfies Play Store policy requirements.
+In simulated billing mode: a test card picker with named outcomes (success,
+insufficient funds, decline). No real card fields.
 
-## Implementation
+In live mode: an external Stripe Checkout page opened in the browser. No card
+fields in the app itself.
 
-- Plain JS, no framework. Tokens from `/ds/tokens.css`.
-- Shared helpers (`helpers.js`) are pure functions tested with vitest.
-- Auth follows the same pattern as the existing `/console` (email OTP + OAuth providers from `/v1/auth/config`).
-- API base: `https://nekko-agent-api.fly.dev` in production, `location.origin` on loopback.
-- The old `/console` path redirects to `/account` via vercel.json.
-- Pages are built with the existing site's npm build (`node scripts/build-docs.mjs`); no separate build step.
+Adding a card during the trial earns a bonus ("+N days", value from the API).
 
-## Related specs
+## Invoices
 
-- [plans-and-billing.md](plans-and-billing.md) -- pricing, Stripe integration, offers.
-- [nekko-cloud-data-rights.md](nekko-cloud-data-rights.md) -- export, erasure, closure.
-- [cloud-management-console.md](cloud-management-console.md) -- the original console spec; web account section added there.
+Invoices are numbered sequentially per seller (`NL-YYYY-NNNNNN`). Each
+invoice snapshots the seller and buyer details at the time it was issued.
+Invoices carry a stable URL at nekkoagent.com/invoices/NL-YYYY-NNNNNN for
+sharing.
+
+Invoices survive account deletion for tax-law retention (GDPR Art. 17(3)(b)).
+The privacy policy says so.
+
+EU B2B with a valid VAT ID: the tax line is replaced with a reverse-charge
+note ("VAT 0% - Reverse charge").
+
+## Billing details
+
+Personal or "Buying for a company". Company fields: legal name, tax ID type
+and value, billing address, invoice email. Validation is inline; submission is
+blocked while errors are present.
+
+Where required by the buyer's country (e.g. Japan), prices are shown tax-
+inclusive on invoices. The tax line is itemized before the total.
+
+## Account closing and deletion
+
+Two in-app paths (required by Apple 5.1.1(v) for iOS; provided on all
+platforms for consistency):
+
+1. **Close account (14-day grace)**: subscription cancelled at once, no
+   further charges. Account and data deleted after 14 days. Signing in during
+   the grace period shows a "Reopen account?" prompt.
+
+2. **Delete now**: immediate and permanent. Requires email confirmation.
+
+Both paths are available in-app on iOS and Android (not just on the web).
+
+What is deleted: account, sign-in, synced chats and files, subscription.
+What is kept: invoices and payment records (7 years, tax law).
+
+The close-account screen names exactly what is deleted and what is kept, the
+grace period duration and how to undo it, before asking for confirmation. No
+guilt copy.
+
+## Privacy and consent
+
+Reachable from Settings > Account > Privacy and data (desktop/web) and
+Settings > Account > Delete account / Download my data (phone):
+
+- Product update emails toggle (withdraw at any time)
+- Usage reports toggle (withdraw at any time)
+- Download my data (self-serve export, `GET /v1/account/export`)
+- Signed-in devices list with Sign out / Sign out all others
+
+## Phone-specific notes
+
+- Plan view is read-only in the app. Billing changes open the web.
+- "Manage billing" link wording depends on store country:
+  - US iOS and EU/EEA: may show "Subscribe at nekkoagent.com" where external
+    purchase links are permitted.
+  - Rest of world iOS: "Manage billing at nekkoagent.com" (management only).
+  - Android: "Manage billing at nekkoagent.com" (or external purchase link if
+    enrolled in Google's billing pilot).
+- In-app account deletion (Apple 5.1.1(v)) is designed in. Both close and
+  delete paths are reachable without leaving the app.
+
+## Status
+
+- Task F (desktop and Local Web UI): in progress.
+- **Task G (web account pages): shipped in PR #4289. `nekkoagent.com/account` is live. Tracking: Floop #4589.**
+  - Sections: Overview, Plan and billing (all states), Invoices, Billing details, Data and consent, Close account.
+  - Sign-in: email OTP + OAuth providers.
+  - Legal UX: age confirmation, EU/EEA/GB withdrawal waiver, renewal disclosure, all from API (no hard-coded values).
+  - Play Store deletion URL: `nekkoagent.com/account/delete`.
+  - `/console` staff tools (Organizations, cases, Hypergate setup) remain at `/console`; `/account` links to it for staff.
+- Task H (phone apps): planned.
+- Billing API (simulated provider): task A.
+- Legal pages: task D.
+- Welcome letter: task B.

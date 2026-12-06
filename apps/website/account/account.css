@@ -26,6 +26,8 @@ a{color:var(--accent)}
 .nav-item.on:hover{background:var(--accent-soft)}
 .nav-sign-out{font-size:12px;padding:6px 10px;border-radius:7px;color:var(--ink-faint);background:none;border:0;cursor:pointer;text-align:left;width:100%;margin-top:12px}
 .nav-sign-out:hover{color:var(--ink);background:var(--surface-2)}
+.nav-console-link{display:block;font-size:11px;padding:4px 10px;color:var(--ink-faint);text-decoration:none;margin-top:4px}
+.nav-console-link:hover{color:var(--ink-soft)}
 
 /* Page header area */
 .page-eyebrow{font-size:12px;color:var(--ink-faint);margin:0 0 4px}

@@ -52,6 +52,11 @@ function buildNav(activeKey) {
     so.disabled = true;
     try { await signOut(); login(); } catch (e) { so.disabled = false; }
   };
+  // Link to the management console (staff tools: Organizations, cases, Hypergate setup).
+  // /console is a separate page that is NOT redirected here.
+  const cl = el('a', 'Management console', nav);
+  cl.href = '/console';
+  cl.className = 'nav-console-link';
 }
 
 // -------------------------------------------------------------------------
