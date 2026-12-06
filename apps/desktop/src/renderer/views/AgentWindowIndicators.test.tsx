@@ -36,6 +36,12 @@ describe('agent status from events', () => {
     expect(statusFromEvent('session_meta')).toBeUndefined();
     expect(statusFromEvent('session_meta', 'input')).toBeUndefined();
   });
+  it('marks a saved remote send working before output, but not ordinary metadata', () => {
+    expect(statusFromEvent('session_meta', undefined, true)).toBe('working');
+    expect(statusFromEvent('session_meta', 'input', true)).toBeUndefined();
+    expect(statusFromEvent('done', 'working')).toBeNull();
+    expect(statusFromEvent('session_meta')).toBeUndefined();
+  });
   it('does not call a finished chat working again for news about the chat', () => {
     // After `done` the card has no status, and no second `done` would clear one.
     expect(statusFromEvent('done', 'working')).toBeNull();
@@ -53,6 +59,12 @@ describe('agent status from events', () => {
 });
 
 describe('agent window indicators', () => {
+  it('places a hydrated queued chat in Building before its first event and returns it to Done when cleared', () => {
+    localStorage.setItem('nekko.agentPanelView', JSON.stringify({ groupBy: 'status' }));
+    const panel = (queue: string[]) => renderSidebar({ sessions: [agentSummary('remote', { exchangeCount: 2, queue })] });
+    expect(panel(['Follow up'])).toContain('data-agent-group="status:building"');
+    expect(panel([])).toContain('data-agent-group="status:done"');
+  });
   it('shows a done check without watches and idle only for a watched sidebar chat', () => {
     // The Done activity group says it already and leaves the check out, so look at the chats by project.
     localStorage.setItem('nekko.agentPanelView', JSON.stringify({ groupBy: 'project' }));
