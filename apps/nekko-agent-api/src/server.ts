@@ -312,7 +312,7 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
       { driver: opts.machines?.driver, deleteAuthUser: opts.deleteAuthUser, billingProvider: activeBillingProvider }, features, opts.lifecycleSink ?? noLifecycleSink);
     registerAccountManagement(scope, opts.db, {
       ...opts.accountManagement,
-      cancelBillingNow: activeBillingProvider ? (userId) => activeBillingProvider.cancelBillingNow(userId) : undefined,
+      ...(activeBillingProvider ? { cancelBillingNow: (userId: string) => activeBillingProvider.cancelBillingNow(userId) } : {}),
       driver: opts.machines?.driver,
       sink: opts.lifecycleSink ?? opts.accountManagement?.sink,
     });
