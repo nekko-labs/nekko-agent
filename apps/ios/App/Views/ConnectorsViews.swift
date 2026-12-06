@@ -121,8 +121,9 @@ struct ConnectorMark: View {
     }
 }
 
-/// Connect one service: its fields and token. Connect checks the token with a
-/// real call and keeps nothing if the service turns it down.
+/// Connect one service (#4273): what it lets Nekko do first, then only the
+/// fields it needs and its token, then one Connect button. Connect checks the
+/// token with a real call and keeps nothing if the service turns it down.
 struct ConnectSheet: View {
     let kind: PhoneConnectors.Kind
     @Environment(ConnectorsModel.self) private var connectors
@@ -134,51 +135,107 @@ struct ConnectSheet: View {
     @State private var failed: String?
 
     var body: some View {
-        NavigationStack {
-            Form {
-                if !kind.fields.isEmpty {
-                    Section {
-                        ForEach(kind.fields) { f in
-                            TextField(f.label, text: Binding(get: { values[f.id] ?? "" }, set: { values[f.id] = $0 }),
-                                      prompt: Text(f.placeholder))
-                                .textInputAutocapitalization(.never).autocorrectionDisabled()
-                                .keyboardType(f.isURL ? .URL : f.id == "email" ? .emailAddress : .default)
-                                .accessibilityIdentifier("connect.field.\(f.id)")
-                        }
-                    }
+        ScrollView {
+            VStack(spacing: 0) {
+                ConnectorMark(kind: kind, size: 64).padding(.top, 8)
+                Text("Connect \(kind.label)").font(.title2.weight(.semibold)).foregroundStyle(palette.ink)
+                    .multilineTextAlignment(.center).padding(.top, 16)
+                    .accessibilityAddTraits(.isHeader)
+                Text(kind.category == .git ? "Nekko can work with your code from this iPhone." : "Nekko can see your open tasks from this iPhone.")
+                    .font(.body).foregroundStyle(palette.inkSoft).multilineTextAlignment(.center).padding(.top, 8)
+                VStack(spacing: 0) {
+                    ForEach(capabilities, id: \.icon) { c in capability(c) }
                 }
-                Section {
+                .padding(.top, 20)
+                VStack(spacing: 8) {
+                    ForEach(kind.fields) { f in
+                        TextField(f.label, text: Binding(get: { values[f.id] ?? "" }, set: { values[f.id] = $0 }), prompt: Text(f.placeholder))
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .keyboardType(f.isURL ? .URL : f.id == "email" ? .emailAddress : .default)
+                            .accessibilityLabel(f.label)
+                            .accessibilityIdentifier("connect.field.\(f.id)")
+                            .modifier(SheetField())
+                    }
                     SecureField(kind.tokenName, text: $token)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .accessibilityIdentifier("connect.token")
-                } header: { SectionHeader("Token") } footer: {
-                    Text(kind.hint + " " + String(localized: "Kept in this iPhone’s Keychain, on this device only."))
-                        .foregroundStyle(palette.inkSoft)
+                        .modifier(SheetField())
                 }
+                .padding(.top, 20)
                 if let failed {
-                    Section { Label(failed, systemImage: "exclamationmark.triangle").foregroundStyle(palette.danger) }
+                    Label(failed, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(palette.danger)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 12)
+                        .transition(.opacity)
                 }
-            }
-            .appBackground()
-            .keyboardDoneButton()
-            .navigationTitle("Connect \(kind.label)")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    if busy { ProgressView() } else {
-                        Button("Connect") { Task { await connect() } }
-                            .disabled(token.trimmingCharacters(in: .whitespaces).isEmpty)
-                            .accessibilityIdentifier("connect.save")
+                Button { Task { await connect() } } label: {
+                    Group {
+                        if busy { ProgressView().tint(palette.paper) } else { Text("Connect \(kind.label)").font(.headline) }
                     }
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .foregroundStyle(palette.paper)
+                    .background(palette.ink, in: Capsule())
+                    .opacity(ready ? 1 : 0.4)
                 }
+                .buttonStyle(.plain)
+                .disabled(!ready || busy)
+                .padding(.top, 20)
+                .accessibilityIdentifier("connect.save")
+                Text(kind.hint + " " + String(localized: "Kept in this iPhone’s Keychain, on this device only."))
+                    .font(.caption).foregroundStyle(palette.inkFaint).multilineTextAlignment(.center).padding(.top, 12)
             }
-            .onAppear {
-                // Reconnecting keeps the address and email it had.
-                if let c = connectors.connector(kind.id) { values = c.settings }
+            .padding(.horizontal, 20)
+            .padding(.top, 20)
+            .padding(.bottom, 20)
+            .animation(.easeOut(duration: 0.2), value: failed)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .overlay(alignment: .topTrailing) {
+            Button { dismiss() } label: {
+                Image(systemName: "xmark").font(.body.weight(.semibold)).foregroundStyle(palette.inkSoft)
+                    .frame(width: 44, height: 44)
+                    .overlay(Circle().strokeBorder(palette.line))
             }
+            .buttonStyle(.plain)
+            .padding(16)
+            .accessibilityLabel("Cancel")
+        }
+        .background(palette.surface.ignoresSafeArea())
+        .presentationCornerRadius(32)
+        .keyboardDoneButton()
+        .onAppear {
+            // Reconnecting keeps the address and email it had.
+            if let c = connectors.connector(kind.id) { values = c.settings }
         }
         .interactiveDismissDisabled(busy)
+    }
+
+    private var ready: Bool { !token.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    private struct Capability { let title: LocalizedStringKey; let detail: LocalizedStringKey; let icon: String }
+
+    /// What this kind of service lets Nekko do on the phone (spec: iphone-connectors-and-pull-requests).
+    private var capabilities: [Capability] {
+        kind.category == .git
+            ? [Capability(title: "Pull requests", detail: "Yours and your projects’", icon: "arrow.triangle.pull"),
+               Capability(title: "Checks", detail: "Passing, failing and running", icon: "checkmark.circle"),
+               Capability(title: "Prompts in one tap", detail: "Review, fix checks, summarize", icon: "text.bubble")]
+            : [Capability(title: "Your open tasks", detail: "From \(kind.label), on this iPhone", icon: "checklist")]
+    }
+
+    private func capability(_ c: Capability) -> some View {
+        HStack(spacing: 16) {
+            Image(systemName: c.icon).font(.title3).foregroundStyle(palette.inkSoft)
+                .frame(width: 48, height: 48)
+                .background(palette.surface2, in: RoundedRectangle(cornerRadius: 12))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(c.title).font(.headline).foregroundStyle(palette.ink)
+                Text(c.detail).font(.subheadline).foregroundStyle(palette.inkSoft)
+            }
+            Spacer(minLength: 8)
+            Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(palette.accent)
+        }
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .combine)
     }
 
     private func connect() async {
@@ -192,5 +249,15 @@ struct ConnectSheet: View {
         } catch {
             failed = error.localizedDescription
         }
+    }
+}
+
+/// A field in the connect sheet: a faint wash, no border.
+private struct SheetField: ViewModifier {
+    @Environment(\.palette) private var palette
+
+    func body(content: Content) -> some View {
+        content.padding(.horizontal, 16).frame(minHeight: 48)
+            .background(palette.surface2, in: RoundedRectangle(cornerRadius: 12))
     }
 }

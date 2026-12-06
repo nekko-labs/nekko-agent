@@ -564,6 +564,8 @@ final class LiveRelayTests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(waitForFrame(menu, in: app, 10))
         menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        // Logs sits under More in the side panel (#4273).
+        if !app.buttons["computer.logs"].firstMatch.waitForExistence(timeout: 3) { app.buttons["panel.more"].firstMatch.tap() }
         XCTAssertTrue(app.buttons["computer.logs"].firstMatch.tapUntil { app.navigationBars["Logs"].exists }, "the menu opens Logs")
         XCTAssertTrue(app.navigationBars["Logs"].waitForExistence(timeout: 10))
         let log = app.buttons["logs.row"].firstMatch
@@ -611,6 +613,8 @@ final class LiveRelayTests: XCTestCase {
         // Logs: this phone's, then each computer's.
         XCTAssertTrue(waitForFrame(menu, in: app, 10))
         menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        // Logs sits under More in the side panel (#4273).
+        if !app.buttons["computer.logs"].firstMatch.waitForExistence(timeout: 3) { app.buttons["panel.more"].firstMatch.tap() }
         XCTAssertTrue(app.buttons["computer.logs"].firstMatch.tapUntil { app.navigationBars["Logs"].exists }, "the menu opens Logs")
         XCTAssertTrue(app.buttons["logs.phone"].waitForExistence(timeout: 10), "Logs leads with this phone's connection log")
         XCTAssertTrue(app.buttons["logs.row"].firstMatch.waitForExistence(timeout: 20), "then the computer's logs")

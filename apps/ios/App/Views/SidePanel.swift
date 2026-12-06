@@ -1,0 +1,456 @@
+import NekkoKit
+import NekkoProtocol
+import SwiftUI
+
+/// The glass side panel's state (#4273): how far open it is, and what the
+/// chat list it opened over offers (search, feedback, New chat).
+@Observable @MainActor
+final class SidePanel {
+    /// 0 closed, 1 open; between while a finger drags it.
+    var progress: CGFloat = 0
+    /// The chat list's own actions, handed over as the panel opens.
+    var search: (() -> Void)?
+    var feedback: (() -> Void)?
+    var newChat: (() -> Void)?
+    /// Counts each settle open, for the haptic.
+    var opens = 0
+
+    /// The chat list hands over its actions as it appears, so the edge swipe offers them too.
+    func offer(search: (() -> Void)?, feedback: (() -> Void)?, newChat: (() -> Void)?) {
+        self.search = search
+        self.feedback = feedback
+        self.newChat = newChat
+    }
+
+    func settle(open: Bool, reduceMotion: Bool = UIAccessibility.isReduceMotionEnabled) {
+        // Critically damped: it follows through from the finger and never overshoots.
+        let curve: Animation = reduceMotion ? .easeOut(duration: open ? 0.2 : 0.15)
+            : .spring(response: open ? 0.42 : 0.32, dampingFraction: 1)
+        withAnimation(curve) { progress = open ? 1 : 0 }
+        if open { opens += 1 }
+    }
+}
+
+/// Hosts the side panel over the phone's screens: the screens slide aside and
+/// dim, and the glass fades in over them, following a finger from the left edge.
+struct SidePanelHost<Content: View>: View {
+    /// Open a destination from the panel; nil goes back to the chat list.
+    var go: (Route?) -> Void
+    /// The edge swipe opens it only on the chat list, where Back is not the gesture.
+    var edgeSwipe: Bool
+    @ViewBuilder var content: Content
+    @State private var panel = SidePanel()
+    /// Where a drag started from, as progress.
+    @State private var dragFrom: CGFloat?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        GeometryReader { geo in
+            let width = min(geo.size.width * 0.82, 340)
+            let p = panel.progress
+            ZStack(alignment: .topLeading) {
+                content
+                    .offset(x: reduceMotion ? 0 : 64 * p)
+                    .overlay { palette.paper.opacity(0.3 * p).ignoresSafeArea().allowsHitTesting(false) }
+                    .allowsHitTesting(p == 0)
+                    .accessibilityHidden(p > 0)
+                    .environment(panel)
+                if edgeSwipe && p == 0 {
+                    // Below the navigation bar, so the bar's leading button keeps its taps.
+                    Color.clear.contentShape(Rectangle())
+                        .frame(width: 20)
+                        .padding(.top, 120)
+                        .gesture(drag(width: width))
+                        .accessibilityHidden(true)
+                }
+                if p > 0 {
+                    SidePanelGlass()
+                        .opacity(p)
+                        .ignoresSafeArea()
+                        .accessibilityHidden(true)
+                    // Tapping beside the panel closes it.
+                    HStack(spacing: 0) {
+                        Color.clear.frame(width: width)
+                        Button { panel.settle(open: false) } label: { Color.clear.contentShape(Rectangle()) }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Close menu")
+                            .accessibilityIdentifier("panel.close")
+                    }
+                    .ignoresSafeArea()
+                    SidePanelView(panel: panel, go: { r in go(r); panel.settle(open: false) })
+                        .frame(width: width)
+                        .opacity(Double(min(1, p * 1.4)))
+                        .offset(x: reduceMotion ? 0 : -40 * (1 - p))
+                        .accessibilityAddTraits(.isModal)
+                        .accessibilityAction(.escape) { panel.settle(open: false) }
+                }
+            }
+            .simultaneousGesture(p > 0 ? drag(width: width) : nil)
+            .environment(panel)
+        }
+        .sensoryFeedback(.impact(weight: .light), trigger: panel.opens)
+    }
+
+    /// Opens from the edge or closes from anywhere, with the finger, then settles by where it was flung.
+    private func drag(width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 12, coordinateSpace: .global)
+            .onChanged { v in
+                let from = dragFrom ?? panel.progress
+                if dragFrom == nil {
+                    // A vertical drag is the panel's scroll, not a close.
+                    guard abs(v.translation.width) > abs(v.translation.height) else { return }
+                    dragFrom = from
+                }
+                panel.progress = min(1, max(0, from + v.translation.width / width))
+            }
+            .onEnded { v in
+                guard let from = dragFrom else { return }
+                dragFrom = nil
+                let flung = min(1, max(0, from + v.predictedEndTranslation.width / width))
+                panel.settle(open: flung > 0.5, reduceMotion: reduceMotion)
+            }
+    }
+}
+
+/// The frosted surface: the theme's paper over a blur, with a faint glow of
+/// the accent, fading out to the right so the panel has no edge.
+struct SidePanelGlass: View {
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Rectangle().fill(.ultraThinMaterial)
+            LinearGradient(colors: [palette.paper.opacity(0.84), palette.paper.opacity(0.6)], startPoint: .leading, endPoint: .trailing)
+            Circle().fill(palette.accent).opacity(0.16).frame(width: 280, height: 280).blur(radius: 80).offset(x: 60, y: 140)
+        }
+        .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.62),
+                                     .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing))
+    }
+}
+
+/// What the panel holds: search and New, the big destinations, More, where
+/// the chats come from, recent chats, and the account with Settings.
+struct SidePanelView: View {
+    let panel: SidePanel
+    var go: (Route?) -> Void
+    @Environment(AppModel.self) private var app
+    @Environment(ComputersStore.self) private var store
+    @Environment(PhoneChats.self) private var phone
+    @Environment(CloudSync.self) private var cloud
+    @Environment(ConnectorsModel.self) private var connectors
+    @Environment(\.palette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("sidePanel.more") private var moreOpen = false
+    @State private var accountOpen = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            top.padding(.trailing, 20)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    big("Chats", "house", 0, selected: true, id: "panel.chats") { go(nil) }
+                    big("Library", "folder", 1, id: "computer.files") { go(.files) }
+                    big("Git", "arrow.triangle.pull", 2, id: "chats.menu.pullRequests") { go(.pullRequests) }
+                    big("More", "square.grid.2x2", 3, id: "panel.more") {
+                        withAnimation(reduceMotion ? nil : .smooth(duration: 0.2)) { moreOpen.toggle() }
+                    }
+                    .accessibilityValue(moreOpen ? String(localized: "Expanded") : String(localized: "Collapsed"))
+                    if moreOpen { more.transition(.opacity) }
+                    if places.count > 1 { placesGroup }
+                    if !recent.isEmpty { recentGroup }
+                }
+                .padding(.top, 20)
+                .padding(.bottom, 20)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .scrollIndicators(.hidden)
+            .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.9),
+                                         .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+            foot.padding(.trailing, 20)
+        }
+        .padding(.leading, 20)
+        .padding(.top, 8)
+        .foregroundStyle(palette.ink)
+    }
+
+    /// Search the chats, and New chat.
+    private var top: some View {
+        HStack(spacing: 8) {
+            if let search = panel.search {
+                Button { act(search) } label: {
+                    Label("Search", systemImage: "magnifyingglass")
+                        .font(.body).foregroundStyle(palette.inkFaint)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .background(palette.ink.opacity(0.07), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("chats.menu.search")
+            } else {
+                Spacer()
+            }
+            if let newChat = panel.newChat {
+                Button { act(newChat) } label: {
+                    Image(systemName: "square.and.pencil").font(.body.weight(.medium))
+                        .frame(width: 44, height: 44)
+                        .background(palette.ink.opacity(0.07), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("New chat")
+                .accessibilityIdentifier("panel.new")
+            }
+        }
+    }
+
+    /// A destination you go to often, large like a title.
+    private func big(_ title: LocalizedStringKey, _ icon: String, _ index: Int, selected: Bool = false, id: String,
+                     action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 16) {
+                Image(systemName: icon).font(.title3).frame(width: 28)
+                    .foregroundStyle(selected ? palette.accent : palette.inkSoft)
+                Text(title).font(.title2.weight(.semibold))
+            }
+            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PanelPress())
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier(id)
+        .modifier(Arrive(index: index, progress: panel.progress))
+    }
+
+    private func row(_ title: LocalizedStringKey, _ icon: String, detail: String? = nil, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Image(systemName: icon).font(.body).frame(width: 24).foregroundStyle(palette.inkSoft)
+                Text(title).font(.body)
+                Spacer(minLength: 8)
+                if let detail { Text(detail).font(.caption).foregroundStyle(palette.inkFaint).lineLimit(1) }
+            }
+            .padding(.leading, 4)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PanelPress())
+        .accessibilityIdentifier(id)
+    }
+
+    @ViewBuilder private var more: some View {
+        row("Computers", "desktopcomputer", detail: computersDetail, id: "panel.computers") { go(.computers) }
+        if phone.available {
+            row("Models on this iPhone", "cpu", id: "panel.phoneModels") { go(.phoneModels) }
+        }
+        row("Connectors", "point.3.connected.trianglepath.dotted", detail: connectors.gitProvider?.label, id: "panel.connectors") { go(.connectors) }
+        // Bots take this row's place when they ship (nekko-designs/iphone-glass-side-panel-design.html, frame 9).
+        row("Automations", "bolt.badge.clock", id: "panel.automations") { go(.automations) }
+        row("Logs", "doc.text.magnifyingglass", id: "computer.logs") { go(.logs) }
+        if let feedback = panel.feedback {
+            row("Send feedback", "envelope", id: "computer.feedback") { act(feedback) }
+        }
+    }
+
+    private var computersDetail: String? {
+        guard store.computers.count > 1 else { return nil }
+        let online = store.computers.filter { store.state(of: $0.id) == .online }.count
+        return String(localized: "\(online) online")
+    }
+
+    // MARK: Show chats from
+
+    private var places: [ChatPlace] { ChatPlace.all(store: store, phone: phone) }
+
+    /// The filter as the list applies it: a forgotten computer's falls back to every computer.
+    private var filter: String? {
+        app.prefs.chatsFilter.flatMap { id in places.contains { $0.id == id } ? id : nil }
+    }
+
+    private var placesGroup: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            heading("Show chats from")
+            place(nil, name: String(localized: "All computers")) {
+                Image(systemName: "square.stack.3d.up").font(.footnote).foregroundStyle(palette.inkSoft)
+            }
+            ForEach(store.computers) { c in
+                place(c.id, name: c.name, state: store.state(of: c.id)) { Circle().fill(dot(store.state(of: c.id))).frame(width: 8, height: 8) }
+            }
+            if places.contains(where: \.phone) {
+                place(PhoneProviders.computerId, name: ChatPlace.phoneName) {
+                    Image(systemName: "iphone").font(.footnote).foregroundStyle(palette.inkSoft)
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("chats.menu.filter")
+    }
+
+    private func place(_ id: String?, name: String, state: RelayState? = nil, @ViewBuilder mark: () -> some View) -> some View {
+        Button {
+            app.prefs.chatsFilter = id
+            if let id, id != store.activeId, id != PhoneProviders.computerId { store.connect(id) }
+            go(nil)
+        } label: {
+            HStack(spacing: 10) {
+                mark().frame(width: 20)
+                Text(name).font(.body).lineLimit(1).truncationMode(.middle)
+                if let state, state != .online {
+                    Text(stateName(state)).font(.caption).foregroundStyle(palette.inkFaint)
+                }
+                Spacer(minLength: 8)
+                if filter == id { Image(systemName: "checkmark").font(.footnote.weight(.semibold)).foregroundStyle(palette.accent) }
+            }
+            .frame(minHeight: 40)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PanelPress())
+        .accessibilityLabel(name)
+        .accessibilityValue(state.map(stateName) ?? "")
+        .accessibilityAddTraits(filter == id ? .isSelected : [])
+    }
+
+    private func dot(_ state: RelayState) -> Color {
+        switch state {
+        case .online: return palette.success
+        case .connecting: return palette.info
+        case .offline: return palette.warning
+        case .denied: return palette.danger
+        case .idle: return palette.inkFaint
+        }
+    }
+
+    // MARK: Recent
+
+    /// The most recently active chats from where the list shows.
+    private var recent: [SessionSummary] {
+        let onPhone = filter == nil || filter == PhoneProviders.computerId
+        let computers = filter == PhoneProviders.computerId ? [] : store.chats(on: filter)
+        return Array((computers + (onPhone ? phone.summaries : [])).sorted { $0.updatedAt > $1.updatedAt }.prefix(8))
+    }
+
+    private var activity: [String: Activity] {
+        store.activity(on: filter == PhoneProviders.computerId ? nil : filter).merging(phone.activity) { a, _ in a }
+    }
+
+    private var recentGroup: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            heading("Recent")
+            ForEach(recent, id: \.id) { s in
+                Button { go(.chat(s.id)) } label: {
+                    HStack(spacing: 10) {
+                        ZStack { if let a = activity[s.id] { ChatStatusIcon(activity: a) } }.frame(width: 16)
+                        Text(s.title.isEmpty ? String(localized: "Untitled chat") : s.title).font(.body).lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(minHeight: 40)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PanelPress())
+                .accessibilityIdentifier("panel.recent")
+            }
+        }
+    }
+
+    private func heading(_ title: LocalizedStringKey) -> some View {
+        Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(palette.inkSoft)
+            .accessibilityAddTraits(.isHeader)
+            .padding(.top, 20).padding(.bottom, 4)
+    }
+
+    // MARK: Account and Settings
+
+    private var foot: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if accountOpen {
+                VStack(alignment: .leading, spacing: 0) {
+                    row("Profile", "person.crop.circle", id: "chats.menu.account.profile") { go(.cloud) }
+                    row("Customization", "slider.horizontal.3", id: "chats.menu.account.customize") { go(.customize) }
+                    row("Usage and limits", "gauge.with.dots.needle.33percent", id: "chats.menu.account.usage") { go(.usage) }
+                }
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+            HStack(spacing: 12) {
+                Button {
+                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.2)) { accountOpen.toggle() }
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: cloud.signedIn ? "person.crop.circle.fill" : "person.crop.circle.badge.plus")
+                            .font(.title2).foregroundStyle(palette.accent)
+                            .frame(width: 36, height: 36)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(accountTitle).font(.subheadline.weight(.medium)).lineLimit(1)
+                            Text(accountDetail).font(.caption).foregroundStyle(palette.inkFaint).lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .frame(minHeight: 52)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PanelPress())
+                .accessibilityLabel("Account, \(accountTitle), \(accountDetail)")
+                .accessibilityValue(accountOpen ? String(localized: "Expanded") : String(localized: "Collapsed"))
+                .accessibilityIdentifier("chats.menu.account")
+                Button { go(.settings) } label: {
+                    Image(systemName: "gearshape").font(.title3).foregroundStyle(palette.inkSoft).frame(width: 44, height: 44)
+                }
+                .buttonStyle(PanelPress())
+                .accessibilityLabel("Settings")
+                .accessibilityIdentifier("chats.menu.settings")
+            }
+        }
+        .padding(.bottom, 8)
+    }
+
+    private var accountTitle: String {
+        cloud.account?.email ?? String(localized: "Sign in to Nekko Cloud")
+    }
+
+    private var accountDetail: String {
+        guard let account = cloud.account, cloud.signedIn else {
+            return String(localized: "Keep chats on every device")
+        }
+        let plan = account.plan == "team" ? String(localized: "Enterprise") : account.plan == "pro" ? String(localized: "Pro") : String(localized: "Free")
+        let sync: String
+        switch cloud.phase {
+        case .idle: sync = String(localized: "Up to date")
+        case .syncing: sync = String(localized: "Syncing…")
+        case .needsJoin: sync = String(localized: "Add this iPhone")
+        case .awaitingApproval: sync = String(localized: "Waiting for approval")
+        case .needsPlan: sync = String(localized: "Sync isn’t included")
+        case .notSetUp: sync = String(localized: "Turn sync on on your computer")
+        case .error: sync = String(localized: "Needs attention")
+        case .signedOut: sync = ""
+        }
+        return sync.isEmpty ? plan : "\(plan) · \(sync)"
+    }
+
+    /// One of the chat list's own actions: the panel closes as it runs.
+    private func act(_ action: @escaping () -> Void) {
+        panel.settle(open: false)
+        action()
+    }
+}
+
+/// Rows rise in as the panel opens, a little after the one above, and follow a dragging finger.
+private struct Arrive: ViewModifier {
+    let index: Int
+    let progress: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let t = min(1, max(0, progress * 1.5 - CGFloat(index) * 0.08))
+        content.opacity(Double(t)).offset(x: reduceMotion ? 0 : -14 * (1 - t))
+    }
+}
+
+/// A row's press: a neutral wash and a slight scale, quickly.
+private struct PanelPress: ButtonStyle {
+    @Environment(\.palette) private var palette
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(palette.ink.opacity(configuration.isPressed ? 0.06 : 0), in: RoundedRectangle(cornerRadius: 10).inset(by: -4))
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}

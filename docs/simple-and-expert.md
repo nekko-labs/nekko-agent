@@ -55,5 +55,5 @@ The iPhone and Android apps still have their Simple and Detailed modes for now.
 - **The pill:** it shows while the hardware gauges do, on the iPhone and on Android alike. Tap the gauges and the pill opens into the agent's details (hardware, loaded models, this chat). Point at one gauge with a mouse for its reading in full. The pill slides away while you scroll on and comes back when you scroll back.
 - **Moving the pill:** touch and hold it, then drag. Let go near the left or right edge to dock it there, stacked; anywhere else it lies across the screen at that height. Drag it back near the top to put it under the bar again.
 - **Tucking the pill away:** swipe it into its edge (a side it is docked at, or up into the bar) and only a slim arrow tab stays. Tap the tab, or swipe it back out, to bring the pill back.
-- **Search** is in the computer menu at the top left: **Search chats**.
-- **Logs** in the same menu are grouped: what this phone logged, then each computer.
+- **Search** is at the top of the side panel (the button at the top left, or swipe in from the left edge on the iPhone): **Search chats**.
+- **Logs** are under **More** in the same panel, grouped: what this phone logged, then each computer.
