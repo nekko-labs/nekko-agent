@@ -489,11 +489,11 @@ async function showChangePlan(root, active, billing, toPlan, toInterval) {
 
   const cp = el('div', null, box);
   cp.className = 'change-preview';
-  if (preview.proratedCreditMinor < 0) {
+  if (preview.proratedCreditMinor > 0) {
     const r = el('div', null, cp);
     r.className = 'preview-row';
     el('span', 'Credit for unused time', r);
-    el('strong', formatMoney(-preview.proratedCreditMinor, preview.currency), r);
+    el('strong', formatMoney(preview.proratedCreditMinor, preview.currency), r);
   }
   if (preview.immediateChargeMinor > 0) {
     const r = el('div', null, cp);

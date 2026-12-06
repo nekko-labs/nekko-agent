@@ -546,7 +546,7 @@ export class SimulatedBillingProvider implements BillingProvider {
 
       // Age confirmation (18+): required for all paid services.
       if (body.ageConfirmed !== true) {
-        return reply.code(400).send({ error: "age-confirmation-required", detail: "Pass ageConfirmed: true to confirm you are 18 or older." });
+        return reply.code(422).send({ error: "age-confirmation-required", detail: "Pass ageConfirmed: true to confirm you are 18 or older." });
       }
 
       // One trial per verified email address.
@@ -717,7 +717,7 @@ export class SimulatedBillingProvider implements BillingProvider {
       // Withdrawal waiver check for EU/EEA/GB non-business plan upgrades.
       const changeDetails = await getDetails(db, caller.userId);
       if (requiresWaiver(changeDetails?.address_country, changeDetails?.is_company) && body.withdrawalWaiver !== true) {
-        return reply.code(400).send({
+        return reply.code(422).send({
           error: "withdrawal-waiver-required",
           detail: "EU/EEA/GB law requires you to confirm you want the service to start immediately and understand you lose your 14-day right of withdrawal.",
         });
@@ -1013,14 +1013,14 @@ function buildChangePreview(
       proratedCreditMinor: credit,
       immediateChargeMinor: Math.max(0, yearlyCents - credit),
       effectiveAt: null, currency,
-      note: `Switch to annual now. ${credit > 0 ? `${currency.toUpperCase()} ${(credit / 100).toFixed(2)} credit for unused monthly days.` : ""}`,
+      note: "Switch to yearly now; unused monthly days become a credit.",
     };
   } else {
     return {
       fromPlan, toPlan, fromInterval, toInterval,
       proratedCreditMinor: 0, immediateChargeMinor: 0,
       effectiveAt: sub.current_period_end, currency,
-      note: `Switch to monthly at the end of your current annual period (${sub.current_period_end}).`,
+      note: "Switch to monthly when your current yearly period ends.",
     };
   }
 }
