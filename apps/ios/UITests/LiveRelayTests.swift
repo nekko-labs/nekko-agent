@@ -330,14 +330,14 @@ final class LiveRelayTests: XCTestCase {
 
         // No Start or Send: leave the composer and resume the exact same
         // local prompt from the list, first by its row and then by New chat.
-        let back = app.navigationBars["New chat"].buttons.element(boundBy: 0)
-        back.tap()
+        let leaveNew = app.navigationBars["New chat"].buttons.element(boundBy: 0)
+        leaveNew.tap()
         let draftRow = app.buttons["chats.newDraft"]
         XCTAssertTrue(draftRow.waitForExistence(timeout: 5))
         draftRow.tap()
         XCTAssertTrue(prefilled.waitForExistence(timeout: 5))
         XCTAssertEqual(prefilled.value as? String, shared)
-        back.tap()
+        leaveNew.tap()
         app.navigationBars["Chats"].buttons["New chat"].tap()
         XCTAssertTrue(prefilled.waitForExistence(timeout: 5))
         XCTAssertEqual(prefilled.value as? String, shared)
