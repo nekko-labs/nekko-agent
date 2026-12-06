@@ -652,8 +652,15 @@ select:not([multiple]):not([size]) {
 .card-drop-space[data-open] .card-drop-line { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .card-drag-flow, .card-drop-space, .card-drop-line { transition: none; } }
 
+/* A group label is never smaller than the rows it names: on a page it matches a
+   row title in size and leads it in weight; in a popover it steps down with the
+   popover rows. */
 @utility quiet-group-label {
-  @apply text-xs font-medium text-ink-soft;
+  @apply text-sm font-semibold text-ink;
+}
+
+@utility quiet-group-label-dense {
+  @apply text-xs font-semibold text-ink-soft;
 }
 
 @utility catalog-row {

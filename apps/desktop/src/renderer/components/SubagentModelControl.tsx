@@ -121,7 +121,7 @@ export function SubagentModelControl({ settingsOverride, update, defaultOpen = f
   const section = (title: string, local: boolean) => {
     const rows = column(local).map(providerRows).filter(Boolean);
     if (!rows.length) return null;
-    return <section aria-label={`${title} models`}><h4 className="quiet-group-label px-3 pt-2">{title}</h4>{rows}</section>;
+    return <section aria-label={`${title} models`}><h4 className="quiet-group-label-dense px-3 pt-2">{title}</h4>{rows}</section>;
   };
   const cloud = section('Cloud', false);
   const localSection = section('Local', true);

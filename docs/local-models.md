@@ -5,7 +5,7 @@ installed, or by driving a server you already run (Ollama, LM Studio, vLLM). Eit
 it loads a model with the settings you choose and tells you honestly whether it will fit
 before you wait through the load. This is what the Models page shows you and why.
 
-For supported models, the model's page shows **Ways to run**: a list of tested combinations of engine and drafter, each with our measured numbers. In the **Models** list, a model opens under its own row and its ways to run are ordered for the engine you use: that engine's ways first, fastest first, a line when another engine runs it faster, and the rest folded under **On other engines**. See [Drafters](drafters.md) for what a drafter is and how each one works.
+For supported models, the model's page shows **Ways to run**: a list of tested combinations of engine and drafter, each with our measured numbers. In the **Models** list, a model opens under its own row, with its file's load settings already showing, and its ways to run are ordered for the engine you use: that engine's ways first, fastest first, a line when another engine runs it faster, and the rest folded under **On other engines**. See [Drafters](drafters.md) for what a drafter is and how each one works.
 
 ## Create and edit photos
 

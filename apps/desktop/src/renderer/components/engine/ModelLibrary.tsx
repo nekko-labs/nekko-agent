@@ -71,6 +71,7 @@ export function ModelLibrary({
   memory,
   companionsByBase,
   airllmBackend,
+  defaultOpen,
 }: {
   providerId: string;
   models: LibraryModel[];
@@ -91,10 +92,12 @@ export function ModelLibrary({
   autoloadIds?: Set<string>;
   /** The installed-library order selected by the Models page. */
   sortBy?: ModelSort;
+  /** A row whose settings start open (a model page opens on its file's settings). */
+  defaultOpen?: string;
 }) {
   const pushToast = useStore((s) => s.pushToast);
   const settingsId = useId();
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(defaultOpen ?? null);
   const [busy, setBusy] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
   const [importPath, setImportPath] = useState('');

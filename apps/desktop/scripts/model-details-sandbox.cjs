@@ -39,7 +39,12 @@ app.whenReady().then(async () => {
     await wait(250);
     await run(`document.querySelector('[data-model-family]').click()`);
     await wait(270);
-    await run(`document.querySelector('[data-model-row-toggle]').click()`);
+    await wait(700);
+    await capture('models-details-first-open');
+    const toggle = `document.querySelector('[data-model-row-toggle]')`;
+    // The model page opens on its file's settings; the base branch still needs the click.
+    if (out.endsWith('after')) await verify('the model file opens with its settings showing', `${toggle}.getAttribute('aria-expanded') === 'true'`);
+    await run(`if (${toggle}.getAttribute('aria-expanded') !== 'true') ${toggle}.click()`);
     await wait(640);
     await verify('installed model details and context estimate visible', `${ctx}.innerText.includes('256k') && ${allocation}.innerText.includes('Unified memory') && !!document.querySelector('[data-other-builds]')`);
     await capture('models-details-dark');

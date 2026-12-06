@@ -204,7 +204,8 @@ export const TYPE = [
   ['Section heading', '16 / 600', 'ink'],
   ['Row title, page', '14 / 500', 'ink'],
   ['Row title, popover', '12 / 500', 'ink'],
-  ['Group label', '12 / 500', 'ink-soft'],
+  ['Group label, page', '14 / 600', 'ink'],
+  ['Group label, popover', '12 / 600', 'ink-soft'],
   ['Detail, meta', '12 or 11 / 400', 'ink-faint'],
 ];
 const isColour = (v) => /^(#|rgb|color-mix)/.test(v);
