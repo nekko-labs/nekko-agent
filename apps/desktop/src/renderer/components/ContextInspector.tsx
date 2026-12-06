@@ -107,6 +107,7 @@ const HostContextInspector = memo(function HostContextInspector({ sessionId: sho
     if (!sessionId) return;
     window.nekko.previewContext(sessionId, []).then((b) => {
       setBundle(b);
+      if (!b) return;
       setExcluded(new Set(b.items.filter((i) => !i.included).map((i) => i.id)));
       setPinned(new Set(b.items.filter((i) => i.pinned).map((i) => i.id)));
     });
