@@ -12,7 +12,7 @@ Issue [#4240](https://github.com/nekko-labs/nekko-agent/issues/4240). Design opt
 ## Where it shows
 
 - **Git monitor** in the Monitors dock (`git`, after Budget; on by default; removable and minimizable like the others). With nothing connected it is one line and a Connect link to the Git page.
-- **Git page** in the nav (`git`, after Models), lazy-loaded off the entry chunk. The dock loads its monitor lazily too, so the Agents page paints before either is fetched.
+- **Git page** in the nav (`git`, right under Library for everyone since 2026-12-06: the default order, and a rail order someone saved earlier gets the same move once, `navOrderVersion` 2), lazy-loaded off the entry chunk. The dock loads its monitor lazily too, so the Agents page paints before either is fetched.
 - Both read one store, so the list read for one shows in the other, and an action in one updates both.
 
 ## What it shows `[implemented 2026-12-06; renderer unit and jsdom tests; hidden-window fixture captures, dark and light, wide and narrow]`
