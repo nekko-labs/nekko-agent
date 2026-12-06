@@ -1182,10 +1182,18 @@ export function CommandWall({
   );
 }
 
-/** Closing stops work before removing its view; minimizing only hides it. */
+/**
+ * Closing stops work before removing its view; minimizing only hides it.
+ * A chat waiting on you (a question, an approval or a secret) is not working,
+ * and stopping it would throw the request away, so Close only removes its
+ * window and the request stays open in the Agents panel.
+ */
 export async function closeWallAgent(pane: WbPane, remove: () => void): Promise<void> {
   try {
-    if (pane.kind === 'chat') await window.nekko.abortChat(pane.refId);
+    if (pane.kind === 'chat') {
+      const pending = await window.nekko.pendingInput();
+      if (!pending[pane.refId]) await window.nekko.abortChat(pane.refId);
+    }
     remove();
   } catch (error) {
     useStore.getState().pushToast('error', `Could not stop agent and watchers: ${String(error)}`);
