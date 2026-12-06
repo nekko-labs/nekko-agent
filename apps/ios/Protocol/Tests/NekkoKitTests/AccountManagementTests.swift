@@ -4,13 +4,16 @@ import FoundationNetworking
 #endif
 import XCTest
 @testable import NekkoKit
+@testable import NekkoProtocol
 
 /// Unit tests for account management methods on CloudSync:
 /// fetchProfile, updateProfile, fetchSessions, revokeSession,
 /// revokeOtherSessions, exportData, closeAccount, cancelClosure, deleteAccount.
 ///
-/// These run in the Linux Swift container used by CI ("ci:macos" label is for
-/// view/interaction tests; these are pure logic tests).
+/// These run on macOS CI via ios-native.yml ("ci:macos" / "deploy:ios"); the
+/// swift test step in that workflow uses the macOS SDK so JSONValue and @MainActor
+/// init are available.
+@MainActor
 final class AccountManagementTests: XCTestCase {
 
     // MARK: Helpers
@@ -64,7 +67,7 @@ final class AccountManagementTests: XCTestCase {
 
     // MARK: fetchProfile
 
-    @MainActor func testFetchProfile() async throws {
+    func testFetchProfile() async throws {
         let http = AccountMgmtHTTP { method, url, _, _ in
             XCTAssertEqual(method, "GET")
             XCTAssertTrue(url.path.hasSuffix("/v1/account/profile"))
@@ -80,7 +83,7 @@ final class AccountManagementTests: XCTestCase {
 
     // MARK: updateProfile
 
-    @MainActor func testUpdateProfile() async throws {
+    func testUpdateProfile() async throws {
         let http = AccountMgmtHTTP { method, url, _, body in
             XCTAssertEqual(method, "PUT")
             XCTAssertTrue(url.path.hasSuffix("/v1/account/profile"))
@@ -95,7 +98,7 @@ final class AccountManagementTests: XCTestCase {
 
     // MARK: fetchSessions
 
-    @MainActor func testFetchSessions() async throws {
+    func testFetchSessions() async throws {
         let http = AccountMgmtHTTP { _, _, _, _ in
             let json = """
             {"sessions":[
@@ -116,7 +119,7 @@ final class AccountManagementTests: XCTestCase {
 
     // MARK: revokeSession
 
-    @MainActor func testRevokeSession() async throws {
+    func testRevokeSession() async throws {
         let http = AccountMgmtHTTP { method, url, _, _ in
             XCTAssertEqual(method, "DELETE")
             XCTAssertTrue(url.path.hasSuffix("/v1/account/sessions/tok2"))
@@ -129,7 +132,7 @@ final class AccountManagementTests: XCTestCase {
 
     // MARK: revokeOtherSessions
 
-    @MainActor func testRevokeOtherSessions() async throws {
+    func testRevokeOtherSessions() async throws {
         let http = AccountMgmtHTTP { method, url, _, _ in
             XCTAssertEqual(method, "POST")
             XCTAssertTrue(url.path.hasSuffix("/v1/account/sessions/revoke-others"))
@@ -142,7 +145,7 @@ final class AccountManagementTests: XCTestCase {
 
     // MARK: exportData
 
-    @MainActor func testExportData() async throws {
+    func testExportData() async throws {
         let exportJSON = #"{"exportedAt":"2026-12-07T00:00:00Z","account":{"id":"u1"}}"#
         let http = AccountMgmtHTTP { method, url, _, _ in
             XCTAssertEqual(method, "GET")
@@ -154,7 +157,7 @@ final class AccountManagementTests: XCTestCase {
         XCTAssertEqual(String(data: data, encoding: .utf8), exportJSON)
     }
 
-    @MainActor func testExportDataRateLimited() async throws {
+    func testExportDataRateLimited() async throws {
         let http = AccountMgmtHTTP { _, _, _, _ in
             return (429, Data(#"{"error":"rate-limited"}"#.utf8), [:])
         }
@@ -169,7 +172,7 @@ final class AccountManagementTests: XCTestCase {
 
     // MARK: closeAccount
 
-    @MainActor func testCloseAccount() async throws {
+    func testCloseAccount() async throws {
         let deleteAt = "2026-12-21T00:00:00Z"
         let http = AccountMgmtHTTP { method, url, _, _ in
             XCTAssertEqual(method, "POST")
@@ -184,10 +187,11 @@ final class AccountManagementTests: XCTestCase {
 
     // MARK: cancelClosure
 
-    @MainActor func testCancelClosure() async throws {
-        var calls: [String] = []
+    func testCancelClosure() async throws {
+        // A Sendable-safe tracker: captures a class so the closure can record calls.
+        let tracker = PathTracker()
         let http = AccountMgmtHTTP { method, url, _, _ in
-            calls.append(url.path)
+            tracker.record(url.path)
             if url.path.hasSuffix("/v1/account/closure/cancel") {
                 XCTAssertEqual(method, "POST")
                 return (204, Data(), [:])
@@ -202,12 +206,12 @@ final class AccountManagementTests: XCTestCase {
         }
         let cloud = makeCloud(http: http)
         try await cloud.cancelClosure()
-        XCTAssertTrue(calls.contains(where: { $0.hasSuffix("/v1/account/closure/cancel") }))
+        XCTAssertTrue(tracker.paths.contains(where: { $0.hasSuffix("/v1/account/closure/cancel") }))
     }
 
     // MARK: deleteAccount
 
-    @MainActor func testDeleteAccount() async throws {
+    func testDeleteAccount() async throws {
         let http = AccountMgmtHTTP { method, url, _, _ in
             XCTAssertEqual(method, "DELETE")
             XCTAssertTrue(url.path.hasSuffix("/v1/account"))
@@ -221,6 +225,14 @@ final class AccountManagementTests: XCTestCase {
 }
 
 // MARK: Test infrastructure
+
+/// Thread-safe path recorder for use inside @Sendable closures.
+private final class PathTracker: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _paths: [String] = []
+    func record(_ path: String) { lock.withLock { _paths.append(path) } }
+    var paths: [String] { lock.withLock { _paths } }
+}
 
 private final class AccountMgmtSecrets: SecureStore, @unchecked Sendable {
     private let lock = NSLock()
