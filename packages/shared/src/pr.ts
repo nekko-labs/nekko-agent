@@ -529,8 +529,12 @@ function topLevelCommands(command: string, escape: string): string[] {
   return commands.filter(Boolean);
 }
 
-/** `gh pr create`, or a POST to the pulls API, as a command of its own (after env or `$var =` prefixes). */
-const CREATE_COMMAND_RE = /^(?:\$[A-Za-z_][\w:]*\s*=\s*|[A-Za-z_]\w*=\S*\s+)*gh\s+(?:pr\s+create(?:\s|$)|api\s+\/?(?:repos\/)?[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pulls(?:\s|$)(?=.*(?:-X|--method)\s+POST\b))/;
+/**
+ * `gh pr create`, or a POST to the pulls API, as a command of its own (after env or `$var =` prefixes),
+ * run directly or through `hypergate run [flags] -- gh ...`, which injects the GitHub token
+ * (by name or by path, quoted or not, or with PowerShell's `&`).
+ */
+const CREATE_COMMAND_RE = /^(?:\$[A-Za-z_][\w:]*\s*=\s*|[A-Za-z_]\w*=\S*\s+)*(?:(?:&\s*)?(?:"[^"]*?[Hh]ypergate(?:\.exe)?"|'[^']*?[Hh]ypergate(?:\.exe)?'|(?:\S*[\\/])?[Hh]ypergate(?:\.exe)?)\s+run(?:\s+(?!--(?:\s|$))\S+)*?\s+--\s+)?gh\s+(?:pr\s+create(?:\s|$)|api\s+\/?(?:repos\/)?[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pulls(?:\s|$)(?=.*(?:-X|--method)\s+POST\b))/;
 
 /** A line that is exactly a PR URL, as `gh pr create` prints the PR it opened. */
 const BARE_PR_URL_RE = /^https?:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/\d+$/;
