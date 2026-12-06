@@ -61,7 +61,7 @@ export const SIMPLE_ITEMS: readonly SimpleItem[] = [
   { id: 'change-lines', area: 'Chat · header', label: 'Lines added and removed', hint: 'The +12 −3 beside Changes', platforms: D, default: 'hide', needs: 'changes' },
   { id: 'logs', area: 'Chat · header', label: 'Agent logs', hint: 'The raw command log', platforms: D, default: 'hide' },
   { id: 'agent-monitor', area: 'Chat · header', label: 'Agent Monitor', hint: 'Sub-agents, queued work and artifacts, while agents run in the background', platforms: D, default: 'auto', when: 'agents' },
-  { id: 'hardware', area: 'Chat · header', label: 'Hardware strip', hint: 'CPU, memory and GPU dials under the title, while a local model runs', platforms: DP, default: 'auto', when: 'localModel' },
+  { id: 'hardware', area: 'Chat · header', label: 'Hardware strip', hint: 'CPU, memory and GPU dials under the title, while a local model runs', platforms: P, default: 'auto', when: 'localModel' },
   { id: 'computers', area: 'Agents wall', label: 'Connected computers', hint: 'Run on, the computer chip, grouping and icons, once a computer is connected', platforms: D, default: 'show', needs: 'computers' },
   { id: 'ph-subtitle', area: 'Chat · header', label: 'Model and computer under the title', hint: 'Like "Opus 5.5 · Studio Mac"', platforms: P, default: 'hide' },
   { id: 'thinking', area: 'Chat · conversation', label: 'Reasoning', hint: 'What the model thought, inside each group of working steps', platforms: DP, default: 'hide' },
