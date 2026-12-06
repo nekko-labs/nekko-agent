@@ -52,6 +52,8 @@ export function prReason(pr: GitPr): string {
   if (pr.autoMerge) return 'merges itself when ready';
   if (pr.ci === 'running') return pr.checks ? `checks ${pr.checks.passed}/${pr.checks.total}` : 'checks running';
   if (pr.review === 'required') return 'needs a review';
+  // Checks done and no review asked for, yet the host still says no: a rule or required check.
+  if (pr.mergeable === 'blocked') return 'blocked by branch rules';
   if (pr.review === 'approved') return pr.checks ? `approved · ${pr.checks.passed}/${pr.checks.total} checks` : 'approved';
   return pr.ci === 'passing' ? 'checks passed' : 'no checks';
 }
