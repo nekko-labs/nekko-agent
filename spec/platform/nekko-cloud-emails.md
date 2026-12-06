@@ -25,6 +25,7 @@ Every meaningful event in a Nekko account lifecycle sends one plain-text-and-HTM
 | `plan_changed` | Plan or interval changes | From/to plan names, effective date |
 | `subscription_canceled` | Subscription canceled | Access-until date; how to resume |
 | `subscription_resumed` | Canceled subscription resumed | Confirms Pro is active again |
+| `renewal_reminder` | 30 days before an annual subscription renews | States renewal date, charge amount, how to cancel; sent once per period (`renewal_reminder_sent_at` guard); California ARL requires 15-60 days notice for automatic annual renewals |
 | `account_closing` | Account scheduled for deletion (14-day grace) | Delete date; sign in to cancel; delete now option |
 | `account_reopened` | Account restored by signing in during grace period | Confirms everything is as they left it |
 | `account_deleted` | Account permanently deleted | Confirms deletion; says invoices are retained for tax law; must be sent before suppression is applied (see privacy note below) |
@@ -70,8 +71,11 @@ The `account_created` template is a **draft** pending Philip's personal wording 
 
 ## Implemented vs planned
 
-**Implemented (this PR):**
-- All 14 event templates
+**Implemented (Floop #4591 integration pass):**
+- All 15 event templates (added `renewal_reminder`)
+- `trial_ending` with-card variant updated with charge date, amount and cancel URL (California ARL)
+- `renewal_reminder` template and dispatch in `TEMPLATES`; `renewal_reminder_sent_at` column in `sim_subscriptions` (migration 0028); 30-day job in `runTrialJob`
+- Welcome letter (`account_created`) false claims removed: "guardrail" tip, "drag a folder", sync scope
 - `sendLifecycleEmail` with idempotency and suppression
 - Migration 0026 (lifecycle_email_log)
 - `LifecycleSink` contract in lifecycle-events.ts

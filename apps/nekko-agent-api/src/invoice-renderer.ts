@@ -208,6 +208,15 @@ function pdfString(s: string): string {
   return out + ")";
 }
 
+/** Returns true if any character in the string is outside the Latin-1 (ISO 8859-1) range. */
+function hasNonLatin(s: string | null | undefined): boolean {
+  if (!s) return false;
+  for (let i = 0; i < s.length; i++) {
+    if (s.charCodeAt(i) > 255) return true;
+  }
+  return false;
+}
+
 /** Minimal valid PDF with text-only content. Latin-1 / ASCII only. */
 export function renderInvoicePdf(d: InvoiceRenderData): Buffer {
   const lines: string[] = [];
@@ -222,7 +231,12 @@ export function renderInvoicePdf(d: InvoiceRenderData): Buffer {
   };
   const gap = (n = 10) => { y -= n; };
 
+  // Detect non-Latin buyer details to show a limitation notice.
+  const nonLatinBuyer = hasNonLatin(d.buyer.name) || hasNonLatin(d.buyer.company) ||
+    hasNonLatin(d.buyer.address?.line1) || hasNonLatin(d.buyer.address?.city);
+
   if (d.mode === "simulated") addLine("TEST MODE - Simulated invoice - no money charged", 40, 9);
+  if (nonLatinBuyer) addLine("Note: some characters could not be shown in this PDF. The HTML invoice is the full legal document.", 40, 8);
   gap(4);
   addLine("INVOICE", 40, 22, true);
   addLine(d.number, 40, 11);

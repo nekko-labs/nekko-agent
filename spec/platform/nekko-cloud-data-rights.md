@@ -51,7 +51,10 @@ the desktop and phone apps call:
   rows), `machineHours` (usage log). `syncDevices` and `machineRows` are
   included when present. Synced data is end-to-end encrypted; the person's own
   devices hold its readable copy, and the ciphertext is not useful to export.
-  Invoices (from migration 0025) are included when that migration has run.
+  `billing` is included when simulated billing tables are present and contains
+  `details` (invoice name, address, tax ID), `subscription` (status, plan,
+  interval, trial end, renewal date, cancel flag), and `invoices` (up to 100
+  most recent: id, number, status, total, currency, paid date).
 - Rate-limited to 3 requests per hour per user (429 with `Retry-After`).
 - **401**: no valid token.
 

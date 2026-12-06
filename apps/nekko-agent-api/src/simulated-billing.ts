@@ -155,6 +155,7 @@ interface SubRow {
   retry_count: number; next_retry_at: string | null;
   age_confirmed_at: string | null;
   withdrawal_waiver_at: string | null; withdrawal_waiver_terms: string | null;
+  renewal_reminder_sent_at: string | null;
 }
 
 interface PmRow {
@@ -360,9 +361,41 @@ export class SimulatedBillingProvider implements BillingProvider {
     );
     for (const sub of endingSoon as (SubRow & { email: string })[]) {
       const pm = await getPaymentMethod(db, sub.user_id);
+      const { monthlyCents, yearlyCents, currency } = this.settings.catalog.pro;
+      const chargeAmount = sub.interval === "year" ? yearlyCents : monthlyCents;
       await sink({ kind: "trial_ending", userId: sub.user_id, email: sub.email,
-        key: sub.trial_ends_at!, data: { trialEndsAt: sub.trial_ends_at, hasPaymentMethod: !!pm, bonusDays: this.settings.catalog.trial.earlyCardBonusDays } }).catch(() => {});
+        key: sub.trial_ends_at!, data: {
+          trialEndsAt: sub.trial_ends_at,
+          hasPaymentMethod: !!pm,
+          bonusDays: this.settings.catalog.trial.earlyCardBonusDays,
+          // Required by California ARL: first charge date, amount and currency must be in trial_ending.
+          firstChargeAt: sub.trial_ends_at,
+          amountMinor: chargeAmount,
+          currency,
+        } }).catch(() => {});
       await db.query("update sim_subscriptions set trial_ending_notified_at = $1 where id = $2",
+        [now.toISOString(), sub.id]);
+    }
+
+    // --- Renewal reminder for annual subscriptions (30 days before renewal; California ARL requires 15-60 days) ---
+    // Window: renewal is in the future but no more than 30 days away. Idempotent via renewal_reminder_sent_at.
+    const inThirtyDays = addDays(now, 30);
+    const { rows: upcomingRenewals } = await db.query<SubRow>(
+      `select s.*, u.email from sim_subscriptions s join users u on u.id = s.user_id
+       where s.status = 'active' and s.interval = 'year'
+         and s.current_period_end > $1 and s.current_period_end <= $2
+         and s.renewal_reminder_sent_at is null`,
+      [now.toISOString(), inThirtyDays.toISOString()],
+    );
+    for (const sub of upcomingRenewals as (SubRow & { email: string })[]) {
+      const { yearlyCents, currency } = this.settings.catalog.pro;
+      await sink({ kind: "renewal_reminder", userId: sub.user_id, email: sub.email,
+        key: sub.id, data: {
+          renewalAt: sub.current_period_end,
+          amountMinor: yearlyCents,
+          currency,
+        } }).catch(() => {});
+      await db.query("update sim_subscriptions set renewal_reminder_sent_at = $1 where id = $2",
         [now.toISOString(), sub.id]);
     }
 
@@ -523,9 +556,10 @@ export class SimulatedBillingProvider implements BillingProvider {
       if (!user?.email_verified) return reply.code(403).send({ error: "email-not-verified" });
 
       // Withdrawal waiver: required for EU/EEA/GB non-business buyers.
+      // 422 Unprocessable Entity: the request was well-formed but the waiver consent is missing.
       const details = await getDetails(db, caller.userId);
       if (requiresWaiver(details?.address_country, details?.is_company) && body.withdrawalWaiver !== true) {
-        return reply.code(400).send({
+        return reply.code(422).send({
           error: "withdrawal-waiver-required",
           detail: "EU/EEA/GB law requires you to confirm you want the service to start immediately and understand you lose your 14-day right of withdrawal.",
         });
@@ -599,7 +633,7 @@ export class SimulatedBillingProvider implements BillingProvider {
 
       const { rows: userRow } = await db.query<{ email: string }>("select email from users where id = $1", [caller.userId]);
       await sink({ kind: "payment_method_added", userId: caller.userId, email: userRow[0]?.email ?? "",
-        key: id, data: { brand: tm.brand, last4: tm.last4, bonusDaysGranted } }).catch(() => {});
+        key: id, data: { brand: tm.brand, last4: tm.last4, bonusDays: bonusDaysGranted } }).catch(() => {});
 
       return { brand: tm.brand, last4: tm.last4, expMonth: tm.expMonth, expYear: tm.expYear, bonusDaysGranted };
     });
@@ -816,7 +850,8 @@ export class SimulatedBillingProvider implements BillingProvider {
     });
 
     // ---- POST /v1/billing/invoices/:id/link -> short-lived signed URL ----
-    app.post("/v1/billing/invoices/:id/link", async (req, reply) => {
+    // Also registered as GET because the desktop UI calls GET /v1/billing/invoices/:id/link.
+    const handleInvoiceLink = async (req: Parameters<typeof gate>[0], reply: Parameters<typeof gate>[1]) => {
       const caller = await gate(req, reply);
       if (!caller) return reply;
       const id = (req.params as { id: string }).id;
@@ -832,9 +867,14 @@ export class SimulatedBillingProvider implements BillingProvider {
       await db.query("delete from invoice_download_tokens where invoice_id = $1 and token <> $2 and expires_at < now()", [id, token]);
       const url = `${publicUrl}/v1/billing/invoices/${encodeURIComponent(id)}/download?token=${token}`;
       return { url, expiresIn: 600 };
-    });
+    };
+    app.post("/v1/billing/invoices/:id/link", handleInvoiceLink);
+    // GET alias: desktop UI calls GET instead of POST.
+    app.get("/v1/billing/invoices/:id/link", handleInvoiceLink);
 
-    // ---- GET /v1/billing/invoices/:id/download ---- (no-auth, token in query)
+    // ---- GET /v1/billing/invoices/:id/download ---- (token in query, or Bearer auth)
+    // The /link flow issues a short-lived token. The web UI may also call this route
+    // directly with a Bearer token (bypassing /link); Bearer auth is accepted as a fallback.
     app.get("/v1/billing/invoices/:id/download", async (req, reply) => {
       reply.header("cache-control", "no-store");
       const { id } = req.params as { id: string };
@@ -842,16 +882,28 @@ export class SimulatedBillingProvider implements BillingProvider {
       const token = q.token;
       const format = q.format === "pdf" ? "pdf" : "html";
 
-      const { rows } = await db.query<{ invoice_id: string; expires_at: string }>(
-        "select invoice_id, expires_at from invoice_download_tokens where token = $1",
-        [token],
-      );
-      const tok = rows[0];
-      if (!tok || tok.invoice_id !== id || new Date(tok.expires_at) <= new Date()) {
+      // Accept either a short-lived signed token (via /link) or a valid Bearer session.
+      let authorisedUserId: string | null = null;
+      if (token) {
+        const { rows } = await db.query<{ invoice_id: string; expires_at: string; user_id?: string }>(
+          "select t.invoice_id, t.expires_at, i.user_id from invoice_download_tokens t join sim_invoices i on i.id = t.invoice_id where t.token = $1",
+          [token],
+        );
+        const tok = rows[0];
+        if (!tok || tok.invoice_id !== id || new Date(tok.expires_at) <= new Date()) {
+          return reply.code(410).send({ error: "link-expired" });
+        }
+        authorisedUserId = tok.user_id ?? null;
+      } else if (req.headers.authorization) {
+        // Bearer auth fallback: web UI downloads directly without the /link step.
+        const caller = await authenticate(db, req).catch(() => null);
+        if (!caller) return reply.code(401).send({ error: "unauthorised" });
+        authorisedUserId = caller.userId;
+      } else {
         return reply.code(410).send({ error: "link-expired" });
       }
 
-      const { rows: invRows } = await db.query<InvoiceRow>("select * from sim_invoices where id = $1", [id]);
+      const { rows: invRows } = await db.query<InvoiceRow>("select * from sim_invoices where id = $1 and user_id = $2", [id, authorisedUserId]);
       const inv = invRows[0];
       if (!inv) return reply.code(404).send({ error: "not-found" });
 
@@ -929,6 +981,16 @@ export class SimulatedBillingProvider implements BillingProvider {
         trialRoute: "/v1/billing/trial",
         note: "In simulated mode, start the trial via POST /v1/billing/trial. No external checkout page.",
       });
+    });
+
+    // ---- POST /v1/billing/portal (simulated: not available) ----
+    // The Stripe provider redirects to a Stripe Customer Portal session. In simulated
+    // mode there is no external portal, so the app falls back to its built-in account
+    // management UI. Return 409 so the client knows to skip the redirect.
+    app.post("/v1/billing/portal", async (req, reply) => {
+      const caller = await gate(req, reply);
+      if (!caller) return reply;
+      return reply.code(409).send({ error: "not-available-in-simulated-mode" });
     });
   }
 }
