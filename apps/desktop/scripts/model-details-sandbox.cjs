@@ -43,6 +43,7 @@ app.whenReady().then(async () => {
     await capture('models-details-first-open');
     const toggle = `document.querySelector('[data-model-row-toggle]')`;
     // The model page opens on its file's settings; the base branch still needs the click.
+    if (out.endsWith('after')) await verify('the VRAM bar sits above the files on this machine', `(() => { const g = document.querySelector('[data-model-gpu-facts]'); const l = document.querySelector('[data-library-row]'); return !!g && !!l && !!(g.compareDocumentPosition(l) & Node.DOCUMENT_POSITION_FOLLOWING); })()`);
     if (out.endsWith('after')) await verify('the model file opens with its settings showing', `${toggle}.getAttribute('aria-expanded') === 'true'`);
     await run(`if (${toggle}.getAttribute('aria-expanded') !== 'true') ${toggle}.click()`);
     await wait(640);

@@ -60,8 +60,10 @@ export function busyNote(usedBytes: number, others: string[], fitsNow: number, f
   return `${names} and other apps hold ${used} of the GPU right now. Unload ${others.length === 1 ? 'it' : 'them'} to give this model the room.`;
 }
 
-export function ModelGpuFacts({ providerId, model, resident, others = [] }: {
+export function ModelGpuFacts({ providerId, model, resident, others = [], className = 'mt-(--q-group)' }: {
   providerId: string;
+  /** Its space above: a group gap after other content, the inline step when it opens a panel. */
+  className?: string;
   model: LocalModel;
   resident?: ResidentModel;
   /** The names of the other models in memory now, which hold part of the GPU. */
@@ -95,7 +97,7 @@ export function ModelGpuFacts({ providerId, model, resident, others = [] }: {
   const perThousand = (plan.kvCacheBytes / maxCtx) * 1024;
   const note = busyNote(plan.deviceTotalBytes - free, others, fitsNow, fitsFree);
   return (
-    <section className="mt-(--q-group)" data-model-gpu-facts aria-label="GPU memory estimate">
+    <section className={className} data-model-gpu-facts aria-label="GPU memory estimate">
       <div className="flex flex-wrap items-baseline justify-between gap-x-5 gap-y-1">
         <h4 className="text-sm font-semibold">VRAM on {plan.deviceName}</h4>
         <span className="text-xs text-ink-soft tabular-nums">{formatBytes(free)} of {formatBytes(plan.deviceTotalBytes)} available</span>
