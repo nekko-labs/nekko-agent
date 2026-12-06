@@ -466,6 +466,12 @@ export interface AppSettings {
    * A simulator no agent used (one you booted) is never shut down.
    */
   simulatorAutoShutdownMinutes?: number | null;
+  /**
+   * Stop a build daemon agents started (a Gradle or Kotlin daemon, an MSBuild
+   * node) once it has been idle this many minutes (#4243). Unset is 15; 0 is
+   * never. Never while a build runs, and never the adb server.
+   */
+  buildAutoStopMinutes?: number | null;
   /** Open the chat's Simulator panel when its agent starts using a simulator (default on). */
   simulatorPanelAutoOpen?: boolean;
   /**

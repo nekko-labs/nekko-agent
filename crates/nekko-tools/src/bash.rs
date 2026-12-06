@@ -252,6 +252,9 @@ fn command(req: &RunRequest<'_>, shell: &str) -> tokio::process::Command {
     }
     cmd.current_dir(req.cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
     apply_env(&mut cmd, req.env);
+    if let Some(chat) = req.owner.filter(|s| !s.is_empty()) {
+        cmd.env(crate::owners::CHAT_ENV, chat);
+    }
     cmd
 }
 

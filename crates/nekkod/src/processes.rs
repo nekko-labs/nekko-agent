@@ -13,19 +13,32 @@
 //! app that started this daemon, and its helpers) and the service (this
 //! daemon and what it runs for nobody in particular).
 //!
+//! A process whose parent has exited and that was never seen with an owner
+//! (a Gradle daemon, whose client exits as the build ends, and the Kotlin
+//! daemon under it) is traced by the chat its environment names
+//! ([`owners::CHAT_ENV`]); a process under it takes its owner.
+//!
+//! Build daemons ([`crate::builds`]) carry what they are and how long they
+//! have been idle; [`start_auto_stop`] ends the idle ones and
+//! [`stop_build_daemons`] the rest when the daemon quits (issue #4243).
+//!
 //! Cost: one process table read (sysinfo) per call, shared by every window
 //! for [`SHARE_FOR`], and command lines read only for Nekko's own processes.
-//! The window reads only while the monitor is on screen. Desktop and Local
+//! Environments are read only for Nekko's processes whose parent has exited,
+//! at most once per [`MARK_EVERY`] each. The window reads only while the
+//! monitor is on screen; auto stop reads once a minute. Desktop and Local
 //! Web UI only: no `processes:*` channel is in the phone's allowlist.
 
+use crate::builds::{self, Build};
 use crate::procgroup;
 use crate::routes::Ctx;
+use nekko_settings::SettingsStore;
 use nekko_tools::owners::{self, Owner};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub const CHANNELS: &[&str] = &["processes:list", "processes:stop"];
@@ -37,6 +50,15 @@ const COMMAND_MAX: usize = 400;
 /// A root's process may have started this long before its note (the note
 /// follows the spawn; clocks round to whole seconds).
 const NOTE_SLACK_MS: u64 = 2000;
+/// An orphan's environment is read again after this long: a Gradle daemon
+/// takes on the environment of each build's client, so it names the chat
+/// that built last.
+const MARK_EVERY: Duration = Duration::from_secs(30);
+/// A build daemon using less than this share of the machine (percent, all
+/// cores) is idle. An idle Gradle or Kotlin daemon uses next to nothing.
+const IDLE_CPU: f32 = 0.25;
+/// How often auto stop looks for idle build daemons.
+const AUTO_STOP_EVERY: Duration = Duration::from_secs(60);
 
 /// Whether the daemon's parent is the desktop app, whose processes are the
 /// window. The CLI, npx and Docker editions start it from something else.
@@ -60,6 +82,8 @@ pub struct Proc {
     /// Percent of the busiest GPU engine, as Task Manager's GPU column shows it.
     pub gpu: f32,
     pub command: Option<String>,
+    /// Seconds a build daemon has been idle; absent for every other process.
+    pub idle: Option<u64>,
 }
 
 /// A process in the answer.
@@ -80,6 +104,12 @@ pub struct Row {
     /// GPU and network processes under its first process), when it is one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub browser: Option<u32>,
+    /// What build daemon it is, when it is one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub build: Option<Build>,
+    /// Seconds a build daemon has been idle (under [`IDLE_CPU`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub idle_secs: Option<u64>,
 }
 
 fn is_zero(n: &f32) -> bool {
@@ -140,12 +170,14 @@ pub struct View {
 /// terminal), with when it started being that owner's.
 pub type Root = (u32, Owner, u64);
 
-/// Where a pid sits: the daemon's own tree, by owner.
+/// Where a pid sits: the daemon's own tree, by owner. `marks` are the owners
+/// orphans' environments name ([`owners::CHAT_ENV`]).
 pub fn build(
     procs: &[Proc],
     me: u32,
     members: &HashSet<u32>,
     roots: &[Root],
+    marks: &HashMap<u32, Owner>,
     sticky: &mut HashMap<(u32, u64), Owner>,
     desktop: bool,
 ) -> View {
@@ -175,18 +207,28 @@ pub fn build(
     let mut view = View::default();
     let mut groups: Vec<Group> = Vec::new();
     let mut seen: HashSet<(u32, u64)> = HashSet::new();
+    // The owner each process already placed has: a parent comes before its
+    // children (it is older), so a child whose root is out of reach (its
+    // parent's parent exited) takes its parent's.
+    let mut placed: HashMap<u32, Owner> = HashMap::new();
     let mut ordered: Vec<&Proc> = procs.iter().filter(|p| members.contains(&p.pid) || p.pid == me).collect();
     ordered.sort_by_key(|p| (p.start, p.pid));
     for p in ordered {
-        let row = |root: bool| Row {
-            pid: p.pid,
-            name: display_name(&p.name),
-            bytes: p.bytes,
-            cpu: p.cpu,
-            gpu: p.gpu,
-            command: p.command.clone(),
-            root,
-            browser: browser_of(p),
+        let row = |root: bool| {
+            let name = display_name(&p.name);
+            let build = builds::recognize(&name, p.command.as_deref());
+            Row {
+                pid: p.pid,
+                bytes: p.bytes,
+                cpu: p.cpu,
+                gpu: p.gpu,
+                command: p.command.clone(),
+                root,
+                browser: browser_of(p),
+                idle_secs: build.as_ref().and(p.idle),
+                build,
+                name,
+            }
         };
         if p.pid == me {
             view.service.total.add(p);
@@ -205,17 +247,28 @@ pub fn build(
                 owner = Some((o.clone(), q.pid == p.pid));
                 break;
             }
+            if q.pid != p.pid
+                && let Some(o) = placed.get(&q.pid)
+            {
+                owner = Some((o.clone(), false));
+                break;
+            }
             at = parent_of(q);
             hops += 1;
         }
+        // Out of reach of any root: the chat its environment names, else the
+        // owner it was last seen with.
         let key = (p.pid, p.start);
-        let owner = match owner {
+        let owner = match owner.or_else(|| marks.get(&p.pid).cloned().map(|o| (o, false))) {
             Some((o, root)) => {
                 sticky.insert(key, o.clone());
                 Some((o, root))
             }
             None => sticky.get(&key).cloned().map(|o| (o, false)),
         };
+        if let Some((o, _)) = &owner {
+            placed.insert(p.pid, o.clone());
+        }
         seen.insert(key);
         match owner {
             Some((o, root)) => {
@@ -318,10 +371,33 @@ pub fn tree_of(procs: &[Proc], pid: u32) -> Vec<u32> {
     order
 }
 
+/// What an orphan's environment names.
+#[derive(Debug, Clone, PartialEq)]
+enum Mark {
+    Chat(String),
+    Terminal(String),
+}
+
+/// The chat (or else the terminal) an environment names.
+fn mark_of<S: AsRef<std::ffi::OsStr>>(env: &[S]) -> Option<Mark> {
+    let value = |name: &str| {
+        env.iter().find_map(|e| {
+            let e = e.as_ref().to_string_lossy();
+            let (k, v) = e.split_once('=')?;
+            (k.eq_ignore_ascii_case(name) && !v.is_empty()).then(|| v.to_string())
+        })
+    };
+    value(owners::CHAT_ENV).map(Mark::Chat).or_else(|| value(owners::TERMINAL_ENV).map(Mark::Terminal))
+}
+
 struct Sampler {
     sys: sysinfo::System,
     gpu: nekko_machine::procstats::GpuSampler,
     sticky: HashMap<(u32, u64), Owner>,
+    /// Orphans' marks, with when each was read.
+    marks: HashMap<(u32, u64), (Instant, Option<Mark>)>,
+    /// When each build daemon was last busy, ms since the epoch.
+    busy: HashMap<(u32, u64), u64>,
     last: Option<(Instant, Value)>,
 }
 
@@ -331,6 +407,8 @@ impl Sampler {
             sys: sysinfo::System::new(),
             gpu: nekko_machine::procstats::GpuSampler::new(),
             sticky: HashMap::new(),
+            marks: HashMap::new(),
+            busy: HashMap::new(),
             last: None,
         }
     }
@@ -364,6 +442,7 @@ fn read(sys: &mut sysinfo::System, with_commands: impl FnOnce(&[Proc]) -> Vec<u3
                 cpu: p.cpu_usage() / cores,
                 gpu: 0.0,
                 command: None,
+                idle: None,
             })
             .collect()
     };
@@ -428,7 +507,71 @@ fn measure(procs: &mut [Proc], me: u32, members: &HashSet<u32>, gpu: &mut nekko_
     }
 }
 
-fn list(extra: Vec<Root>) -> Value {
+/// Every process, with command lines for Nekko's, and which are Nekko's:
+/// [`members`], and (Unix) the build daemons that left the daemon's session
+/// (a Gradle daemon calls `setsid`). Build daemons' idle times are brought
+/// up to date.
+fn snapshot(s: &mut Sampler, me: u32) -> (Vec<Proc>, HashSet<u32>) {
+    let detached: HashSet<u32> = procgroup::detached_pids().into_iter().collect();
+    let mut set = HashSet::new();
+    let mut procs = read(&mut s.sys, |procs| {
+        set = members(procs, me);
+        set.extend(detached.iter().copied().filter(|p| *p != me));
+        set.iter().copied().collect()
+    });
+    for p in procs.iter().filter(|p| detached.contains(&p.pid) && build_of(p).is_none()) {
+        set.remove(&p.pid);
+    }
+    let now = nekko_js::now_ms();
+    let mut live: HashSet<(u32, u64)> = HashSet::new();
+    for p in procs.iter_mut().filter(|p| set.contains(&p.pid)) {
+        if build_of(p).is_none() {
+            continue;
+        }
+        let key = (p.pid, p.start);
+        live.insert(key);
+        let since = s.busy.entry(key).or_insert(now);
+        if p.cpu >= IDLE_CPU {
+            *since = now;
+        }
+        p.idle = Some(now.saturating_sub(*since) / 1000);
+    }
+    s.busy.retain(|k, _| live.contains(k));
+    (procs, set)
+}
+
+fn build_of(p: &Proc) -> Option<Build> {
+    builds::recognize(&display_name(&p.name), p.command.as_deref())
+}
+
+/// The marks of Nekko's orphans (processes whose parent has exited), each
+/// environment read at most once per [`MARK_EVERY`].
+fn orphan_marks(s: &mut Sampler, procs: &[Proc], members: &HashSet<u32>) -> HashMap<u32, Mark> {
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, UpdateKind};
+    let by_pid: HashMap<u32, &Proc> = procs.iter().map(|p| (p.pid, p)).collect();
+    // A parent younger than the child is a reused pid: the real one is gone.
+    let orphan = |p: &Proc| p.parent.and_then(|q| by_pid.get(&q)).is_none_or(|q| q.start > p.start);
+    let want: HashSet<(u32, u64)> =
+        procs.iter().filter(|p| members.contains(&p.pid) && orphan(p)).map(|p| (p.pid, p.start)).collect();
+    let stale: Vec<(u32, u64)> =
+        want.iter().copied().filter(|k| s.marks.get(k).is_none_or(|(at, _)| at.elapsed() >= MARK_EVERY)).collect();
+    if !stale.is_empty() {
+        let pids: Vec<Pid> = stale.iter().map(|(p, _)| Pid::from_u32(*p)).collect();
+        s.sys.refresh_processes_specifics(
+            ProcessesToUpdate::Some(&pids),
+            false,
+            ProcessRefreshKind::nothing().with_environ(UpdateKind::Always),
+        );
+        for key in stale {
+            let mark = s.sys.process(Pid::from_u32(key.0)).and_then(|sp| mark_of(sp.environ()));
+            s.marks.insert(key, (Instant::now(), mark));
+        }
+    }
+    s.marks.retain(|k, _| want.contains(k));
+    s.marks.iter().filter_map(|((pid, _), (_, m))| m.clone().map(|m| (*pid, m))).collect()
+}
+
+fn list(extra: Vec<Root>, terminals: HashMap<String, Owner>) -> Value {
     let mut guard = lock(&SAMPLER);
     if let Some((at, value)) = guard.as_ref().and_then(|s| s.last.clone())
         && at.elapsed() < SHARE_FOR
@@ -437,34 +580,32 @@ fn list(extra: Vec<Root>) -> Value {
     }
     let sampler = guard.get_or_insert_with(Sampler::new);
     let me = std::process::id();
-    let mut member_set = HashSet::new();
-    let mut procs = read(&mut sampler.sys, |procs| {
-        member_set = members(procs, me);
-        member_set.iter().copied().collect()
-    });
+    let (mut procs, member_set) = snapshot(sampler, me);
     measure(&mut procs, me, &member_set, &mut sampler.gpu);
+    let marks: HashMap<u32, Owner> = orphan_marks(sampler, &procs, &member_set)
+        .into_iter()
+        .filter_map(|(pid, m)| {
+            let owner = match m {
+                Mark::Chat(session_id) => Owner::Chat { session_id, app: None },
+                Mark::Terminal(id) => terminals.get(&id)?.clone(),
+            };
+            Some((pid, owner))
+        })
+        .collect();
     let alive: HashMap<u32, u64> = procs.iter().map(|p| (p.pid, p.start)).collect();
     owners::prune(|pid, at| alive.get(&pid).is_some_and(|start| start.saturating_mul(1000) <= at + NOTE_SLACK_MS));
     let mut roots = owners::roots();
     roots.extend(extra);
-    let view = build(&procs, me, &member_set, &roots, &mut sampler.sticky, DESKTOP.load(Ordering::Relaxed));
+    let view = build(&procs, me, &member_set, &roots, &marks, &mut sampler.sticky, DESKTOP.load(Ordering::Relaxed));
     let value = json!({ "at": nekko_js::now_ms(), "view": view });
     sampler.last = Some((Instant::now(), value.clone()));
     value
 }
 
-/// End `pid` and everything under it, if it is one of Nekko's processes and
-/// not the daemon. Unix gets SIGTERM and a moment before SIGKILL.
-fn stop(pid: u32) -> Result<Value, String> {
-    let me = std::process::id();
-    let mut guard = lock(&SAMPLER);
-    let sampler = guard.get_or_insert_with(Sampler::new);
-    let procs = read(&mut sampler.sys, |_| Vec::new());
-    if pid == me || !members(&procs, me).contains(&pid) {
-        return Err("That process is not one Nekko started.".into());
-    }
-    let tree = tree_of(&procs, pid);
-    let sys = &sampler.sys;
+/// End `pid` and everything under it, children first. Unix gets SIGTERM and
+/// a moment before SIGKILL. Returns how many were ended.
+fn end_tree(sys: &sysinfo::System, procs: &[Proc], pid: u32) -> usize {
+    let tree = tree_of(procs, pid);
     let find = |p: u32| sys.process(sysinfo::Pid::from_u32(p));
     #[cfg(unix)]
     {
@@ -483,32 +624,134 @@ fn stop(pid: u32) -> Result<Value, String> {
             stopped += 1;
         }
     }
+    stopped
+}
+
+/// End `pid` and everything under it, if it is one of Nekko's processes and
+/// not the daemon.
+fn stop(pid: u32) -> Result<Value, String> {
+    let me = std::process::id();
+    let mut guard = lock(&SAMPLER);
+    let sampler = guard.get_or_insert_with(Sampler::new);
+    let (procs, members) = snapshot(sampler, me);
+    if pid == me || !members.contains(&pid) {
+        return Err("That process is not one Nekko started.".into());
+    }
+    let stopped = end_tree(&sampler.sys, &procs, pid);
     sampler.last = None;
     Ok(json!({ "ok": true, "stopped": stopped }))
 }
 
+/// The build daemons to end: those `pick` takes among Nekko's, none while a
+/// build client runs when `spare_builds` (its daemons are working however
+/// idle they look), and none under another one picked (ending that ends them).
+fn pick_builds(
+    procs: &[Proc],
+    members: &HashSet<u32>,
+    spare_builds: bool,
+    pick: impl Fn(&Proc, &Build) -> bool,
+) -> Vec<(u32, String)> {
+    let ours: Vec<&Proc> = procs.iter().filter(|p| members.contains(&p.pid)).collect();
+    if spare_builds && ours.iter().any(|p| builds::is_build_client(p.command.as_deref())) {
+        return Vec::new();
+    }
+    let picked: Vec<(u32, String)> = ours
+        .iter()
+        .filter_map(|p| {
+            let b = build_of(p)?;
+            (b.stoppable && pick(p, &b)).then_some((p.pid, b.label))
+        })
+        .collect();
+    let under: HashSet<u32> =
+        picked.iter().flat_map(|(pid, _)| tree_of(procs, *pid).into_iter().filter(move |p| p != pid)).collect();
+    picked.into_iter().filter(|(pid, _)| !under.contains(pid)).collect()
+}
+
+/// Build daemons idle for at least `minutes`.
+pub(crate) fn idle_builds(procs: &[Proc], members: &HashSet<u32>, minutes: u64) -> Vec<(u32, String)> {
+    pick_builds(procs, members, true, |p, _| p.idle.is_some_and(|s| s >= minutes * 60))
+}
+
+/// One auto stop pass: refresh idle times and end what has been idle `minutes`.
+fn auto_stop_tick(minutes: Option<u64>) -> usize {
+    let me = std::process::id();
+    let mut guard = lock(&SAMPLER);
+    let sampler = guard.get_or_insert_with(Sampler::new);
+    // Read even when auto stop is off, so idle times stay current for the monitor.
+    let (procs, members) = snapshot(sampler, me);
+    let Some(minutes) = minutes else { return 0 };
+    let mut ended = 0;
+    for (pid, label) in idle_builds(&procs, &members, minutes) {
+        let n = end_tree(&sampler.sys, &procs, pid);
+        eprintln!("nekkod: stopped the idle {label} (pid {pid}) after {minutes} min, {n} process(es)");
+        ended += n;
+    }
+    if ended > 0 {
+        sampler.last = None;
+    }
+    ended
+}
+
+/// Once a minute: end the build daemons idle longer than `buildAutoStopMinutes`
+/// (15 by default, 0 for never).
+pub fn start_auto_stop(settings: Arc<SettingsStore>) {
+    // The integration test looks more often than once a minute.
+    let every = std::env::var("NEKKO_BUILD_AUTO_STOP_EVERY_MS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .filter(|ms| *ms >= 100)
+        .map_or(AUTO_STOP_EVERY, Duration::from_millis);
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(every).await;
+            let minutes = builds::auto_stop_minutes(settings.shared().get("buildAutoStopMinutes"));
+            let _ = tokio::task::spawn_blocking(move || auto_stop_tick(minutes)).await;
+        }
+    });
+}
+
+/// On a graceful shutdown (main.rs): end every build daemon agents started.
+/// On Windows the job object would end them anyway; on macOS and Linux a
+/// Gradle daemon left the daemon's session and would outlive it.
+pub fn stop_build_daemons() -> usize {
+    let me = std::process::id();
+    let mut guard = lock(&SAMPLER);
+    let sampler = guard.get_or_insert_with(Sampler::new);
+    let (procs, members) = snapshot(sampler, me);
+    let mut ended = 0;
+    for (pid, label) in pick_builds(&procs, &members, false, |_, _| true) {
+        ended += end_tree(&sampler.sys, &procs, pid);
+        eprintln!("nekkod: stopped {label} (pid {pid}) on quit");
+    }
+    ended
+}
+
 /// The roots the daemon's services know of without a note: model servers,
-/// and terminals (a chat's or the user's).
-fn extra_roots(ctx: &Ctx) -> Vec<Root> {
+/// and terminals (a chat's or the user's); and each terminal's owner by its
+/// id, for what its environment names ([`owners::TERMINAL_ENV`]).
+fn extra_roots(ctx: &Ctx) -> (Vec<Root>, HashMap<String, Owner>) {
     let now = nekko_js::now_ms();
     let mut roots: Vec<Root> =
         ctx.engine.supervisor.list().into_iter().map(|c| (c.pid, Owner::Model { model_id: c.model_id }, now)).collect();
+    let mut terminals = HashMap::new();
     for t in ctx.terminals.list() {
-        let Some(pid) = t.pid else { continue };
         let owner = match t.session_id {
             Some(session_id) => Owner::Chat { session_id, app: None },
-            None => Owner::Terminal { id: t.id, name: t.title },
+            None => Owner::Terminal { id: t.id.clone(), name: t.title },
         };
-        roots.push((pid, owner, now));
+        if let Some(pid) = t.pid {
+            roots.push((pid, owner.clone(), now));
+        }
+        terminals.insert(t.id, owner);
     }
-    roots
+    (roots, terminals)
 }
 
 pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, String> {
     match channel {
         "processes:list" => {
-            let extra = extra_roots(ctx);
-            tokio::task::spawn_blocking(move || list(extra)).await.map_err(|e| e.to_string())
+            let (extra, terminals) = extra_roots(ctx);
+            tokio::task::spawn_blocking(move || list(extra, terminals)).await.map_err(|e| e.to_string())
         }
         "processes:stop" => {
             let pid = args
@@ -528,7 +771,40 @@ mod tests {
     use super::*;
 
     fn p(pid: u32, parent: u32, name: &str, start: u64, mb: u64) -> Proc {
-        Proc { pid, parent: Some(parent), name: name.into(), start, bytes: mb << 20, cpu: 1.0, gpu: 0.0, command: None }
+        Proc {
+            pid,
+            parent: Some(parent),
+            name: name.into(),
+            start,
+            bytes: mb << 20,
+            cpu: 1.0,
+            gpu: 0.0,
+            command: None,
+            idle: None,
+        }
+    }
+
+    const GRADLE: &str =
+        "java -cp gradle-daemon-main-9.8.1.jar org.gradle.launcher.daemon.bootstrap.GradleDaemon 9.8.1";
+    const KOTLIN: &str = "java -cp kotlin-daemon.jar org.jetbrains.kotlin.daemon.KotlinCompileDaemon";
+    const CLIENT: &str = "java -classpath gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain assembleDebug";
+
+    fn with(mut p: Proc, command: &str, idle: Option<u64>) -> Proc {
+        p.command = Some(command.into());
+        p.idle = idle;
+        p
+    }
+
+    /// An agent's Android build after it ended: the shell and the Gradle
+    /// client exited (pid 50 is gone), leaving the Gradle daemon and the
+    /// Kotlin daemon it started, and an adb server whose client exited.
+    fn android_leftovers() -> Vec<Proc> {
+        let mut procs = tree();
+        procs.push(with(p(51, 50, "java.exe", 500, 1711), GRADLE, Some(1200)));
+        procs.push(with(p(52, 51, "java.exe", 501, 2336), KOTLIN, Some(1200)));
+        procs.push(p(53, 52, "conhost.exe", 502, 1));
+        procs.push(with(p(54, 49, "adb.exe", 503, 2), "adb -L tcp:5037 fork-server server", Some(1200)));
+        procs
     }
 
     fn chat(id: &str, app: Option<&str>) -> Owner {
@@ -564,7 +840,7 @@ mod tests {
             (30, chat("c1", Some("Claude Code")), 200_500),
             (40, Owner::Model { model_id: "qwen".into() }, 400_000),
         ];
-        let view = build(&procs, 20, &members_of(&procs), &roots, &mut HashMap::new(), true);
+        let view = build(&procs, 20, &members_of(&procs), &roots, &HashMap::new(), &mut HashMap::new(), true);
         let g = &view.groups;
         assert_eq!(g.len(), 2);
         assert_eq!(g[0].owner, Owner::Chat { session_id: "c1".into(), app: None });
@@ -585,7 +861,7 @@ mod tests {
         let procs = tree();
         // Noted for pid 40 long before llama-server (started at 400 s) existed.
         let roots = vec![(40, chat("old", None), 10_000)];
-        let view = build(&procs, 20, &members_of(&procs), &roots, &mut HashMap::new(), false);
+        let view = build(&procs, 20, &members_of(&procs), &roots, &HashMap::new(), &mut HashMap::new(), false);
         assert!(view.groups.is_empty());
         assert!(view.window.is_none(), "no window outside the desktop app");
     }
@@ -595,13 +871,13 @@ mod tests {
         let mut procs = tree();
         let roots = vec![(30, chat("c1", None), 200_500)];
         let mut sticky = HashMap::new();
-        build(&procs, 20, &members_of(&procs), &roots, &mut sticky, false);
+        build(&procs, 20, &members_of(&procs), &roots, &HashMap::new(), &mut sticky, false);
         // The shell and node exit; esbuild's parent is gone and its pid 33 reused by an unrelated, younger process.
         procs.retain(|p| p.pid != 32 && p.pid != 33);
         procs.push(p(33, 1, "notepad.exe", 900, 10));
         let mut members = members_of(&procs);
         members.remove(&33);
-        let view = build(&procs, 20, &members, &roots, &mut sticky, false);
+        let view = build(&procs, 20, &members, &roots, &HashMap::new(), &mut sticky, false);
         let c1 = view
             .groups
             .iter()
@@ -618,7 +894,7 @@ mod tests {
         procs.push(p(37, 35, "chrome_crashpad_handler.exe", 304, 2));
         procs.push(p(38, 33, "git.exe", 305, 6));
         let roots = vec![(30, chat("c1", Some("Claude Code")), 200_500)];
-        let view = build(&procs, 20, &members_of(&procs), &roots, &mut HashMap::new(), false);
+        let view = build(&procs, 20, &members_of(&procs), &roots, &HashMap::new(), &mut HashMap::new(), false);
         let rows = &view.groups[0].processes;
         let browser = |pid: u32| rows.iter().find(|r| r.pid == pid).unwrap().browser;
         assert_eq!(browser(35), Some(35));
@@ -639,7 +915,7 @@ mod tests {
     fn the_answer_is_what_the_window_reads() {
         let procs = tree();
         let roots = vec![(30, chat("c1", Some("Claude Code")), 200_500)];
-        let view = build(&procs, 20, &members_of(&procs), &roots, &mut HashMap::new(), true);
+        let view = build(&procs, 20, &members_of(&procs), &roots, &HashMap::new(), &mut HashMap::new(), true);
         let v = serde_json::to_value(&view).unwrap();
         assert_eq!(v["groups"][0]["owner"], json!({ "kind": "chat", "sessionId": "c1" }));
         assert_eq!(v["groups"][0]["app"], "Claude Code");
@@ -647,6 +923,84 @@ mod tests {
         assert!(v["groups"][0]["processes"][0]["bytes"].is_u64());
         assert_eq!(v["service"]["count"], 3, "the daemon, the relay and the model server nobody noted");
         assert_eq!(v["window"]["count"], 2);
+    }
+
+    fn group_of(view: &View, pid: u32) -> Option<&Owner> {
+        view.groups.iter().find(|g| g.processes.iter().any(|r| r.pid == pid)).map(|g| &g.owner)
+    }
+
+    #[test]
+    fn an_orphaned_build_daemon_is_the_chat_its_environment_names_and_takes_what_it_started() {
+        let procs = android_leftovers();
+        let roots = vec![(30, chat("c1", Some("Claude Code")), 200_500)];
+        // Before #4243 the Kotlin daemon, under a Gradle daemon nobody noted, counted as the service.
+        let marks = HashMap::from([(51, chat("c2", None)), (54, chat("c2", None))]);
+        let view = build(&procs, 20, &members_of(&procs), &roots, &marks, &mut HashMap::new(), false);
+        let c2 = Owner::Chat { session_id: "c2".into(), app: None };
+        assert_eq!(group_of(&view, 51), Some(&c2), "the Gradle daemon");
+        assert_eq!(group_of(&view, 52), Some(&c2), "the Kotlin daemon under it, with no mark of its own");
+        assert_eq!(group_of(&view, 53), Some(&c2), "and what the Kotlin daemon runs");
+        assert_eq!(group_of(&view, 54), Some(&c2), "the adb server");
+        assert!(view.service.processes.iter().all(|r| ![51, 52, 53, 54].contains(&r.pid)));
+    }
+
+    #[test]
+    fn a_child_takes_its_parents_remembered_owner() {
+        let procs = android_leftovers();
+        // The Gradle daemon was seen while its client still ran under chat c1.
+        let mut sticky = HashMap::from([((51, 500), chat("c1", None))]);
+        let view = build(&procs, 20, &members_of(&procs), &[], &HashMap::new(), &mut sticky, false);
+        let c1 = Owner::Chat { session_id: "c1".into(), app: None };
+        assert_eq!(group_of(&view, 52), Some(&c1));
+        assert_eq!(sticky.get(&(52, 501)), Some(&c1), "remembered in its own right too");
+    }
+
+    #[test]
+    fn build_daemons_say_what_they_are_and_how_long_they_have_been_idle() {
+        let procs = android_leftovers();
+        let marks = HashMap::from([(51, chat("c2", None))]);
+        let view = build(&procs, 20, &members_of(&procs), &[], &marks, &mut HashMap::new(), false);
+        let rows: Vec<&Row> = view.groups.iter().flat_map(|g| &g.processes).collect();
+        let row = |pid: u32| *rows.iter().find(|r| r.pid == pid).unwrap();
+        assert_eq!(row(51).build.as_ref().map(|b| b.label.as_str()), Some("Gradle daemon 9.8.1"));
+        assert_eq!(row(51).idle_secs, Some(1200));
+        assert_eq!(row(53).build, None);
+        assert_eq!(row(53).idle_secs, None, "only build daemons carry an idle time");
+        let v = serde_json::to_value(row(52)).unwrap();
+        assert_eq!(
+            v["build"],
+            json!({ "family": "android", "tool": "kotlin", "label": "Kotlin compile daemon", "stoppable": true })
+        );
+        assert_eq!(v["idleSecs"], 1200);
+    }
+
+    #[test]
+    fn auto_stop_ends_idle_daemons_once_never_the_adb_server_nor_during_a_build() {
+        let mut procs = android_leftovers();
+        let members = members_of(&procs);
+        // The Kotlin daemon is under the Gradle daemon: ending that ends it.
+        assert_eq!(idle_builds(&procs, &members, 15), vec![(51, "Gradle daemon 9.8.1".to_string())]);
+        assert!(idle_builds(&procs, &members, 30).is_empty(), "20 minutes idle is not 30");
+        // The Gradle daemon worked a minute ago; the Kotlin daemon did not.
+        procs.iter_mut().find(|p| p.pid == 51).unwrap().idle = Some(60);
+        assert_eq!(idle_builds(&procs, &members, 15), vec![(52, "Kotlin compile daemon".to_string())]);
+        // A build in progress: nothing is idle, however it looks.
+        procs.push(with(p(60, 32, "java.exe", 600, 80), CLIENT, None));
+        let members = members_of(&procs);
+        assert!(idle_builds(&procs, &members, 15).is_empty());
+        // Quitting ends them anyway.
+        let all = pick_builds(&procs, &members, false, |_, _| true);
+        assert_eq!(all.iter().map(|(p, _)| *p).collect::<Vec<_>>(), vec![51]);
+    }
+
+    #[test]
+    fn a_mark_is_the_chat_else_the_terminal_its_environment_names() {
+        let env = |vars: &[&str]| mark_of(&vars.iter().map(std::ffi::OsString::from).collect::<Vec<_>>());
+        assert_eq!(env(&["PATH=/bin", "NEKKO_CHAT_ID=s_1"]), Some(Mark::Chat("s_1".into())));
+        assert_eq!(env(&["Nekko_Chat_Id=s_2"]), Some(Mark::Chat("s_2".into())), "Windows names ignore case");
+        assert_eq!(env(&["NEKKO_TERMINAL_ID=t_1"]), Some(Mark::Terminal("t_1".into())));
+        assert_eq!(env(&["NEKKO_TERMINAL_ID=t_1", "NEKKO_CHAT_ID=s_3"]), Some(Mark::Chat("s_3".into())));
+        assert_eq!(env(&["NEKKO_CHAT_ID=", "HOME=/x"]), None);
     }
 
     #[test]
