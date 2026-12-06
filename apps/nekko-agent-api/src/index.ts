@@ -136,9 +136,9 @@ if (billingProviderMode === "simulated") {
     try {
       const { readFile } = await import("node:fs/promises");
       catalog = JSON.parse(await readFile(catalogPath, "utf8")) as SimCatalog;
-      console.log(`simulated billing: loaded catalog from ${catalogPath}`);
+      console.log("simulated billing: catalog loaded from NEKKO_BILLING_SIM_CATALOG.");
     } catch (err) {
-      console.error(`simulated billing: could not read NEKKO_BILLING_SIM_CATALOG at ${catalogPath}:`, err);
+      console.error("simulated billing: could not read NEKKO_BILLING_SIM_CATALOG:", (err as NodeJS.ErrnoException)?.code ?? "unknown");
     }
   } else {
     console.warn("NEKKO_BILLING_SIM_CATALOG not set: simulated billing uses placeholder amounts.");
