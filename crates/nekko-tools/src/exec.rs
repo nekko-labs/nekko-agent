@@ -367,10 +367,7 @@ async fn edit_file(call: &ToolCall, ctx: &ToolContext) -> Outcome {
     // of inside an edits entry. Report the expected shape rather than the
     // misleading "not found" that fires when the key count is 0.
     if call.input.get("old_string").is_none() {
-        const TYPO_KEYS: &[&str] = &[
-            "old_str", "new_str", "oldString", "newString",
-            "old", "new", "search", "replace",
-        ];
+        const TYPO_KEYS: &[&str] = &["old_str", "new_str", "oldString", "newString", "old", "new", "search", "replace"];
         let found = TYPO_KEYS.iter().find(|&&k| call.input.get(k).is_some()).copied();
         let msg = if let Some(key) = found {
             format!(
@@ -623,7 +620,8 @@ async fn bash(call: &ToolCall, ctx: &ToolContext) -> Outcome {
         }
         Some(Failure::NonZeroExit) => {
             let code = outcome.exit_code.map_or_else(|| "?".to_string(), |c| c.to_string());
-            let output = format!("{cwd_note}Command failed (exit code {code}): {command}\n{}{}", outcome.stdout, outcome.stderr);
+            let output =
+                format!("{cwd_note}Command failed (exit code {code}): {command}\n{}{}", outcome.stdout, outcome.stderr);
             log_text("[command failed]\n");
             ToolResult::err(call, js::slice16(&output, cap))
         }
