@@ -46,7 +46,7 @@ const ASK_GUIDANCE: &str = "Asking first:
 - Do not ask what you can find out yourself by reading the code, and do not ask for permission to run tools, the app already handles that. Do not ask to confirm a plan you are confident in.
 - When a reasonable default exists, take it, say which one you took and why, and carry on. A stated assumption beats a question, and a question beats building the wrong thing.
 - When the user asks you to change or work on a project or repository that is not among the workspace folders listed below, and you cannot find it in them, do not guess or start in another folder. Call `ask_user` first, with options such as: search this computer for it (then look with your file tools and, when you find it, ask again with an option whose `action` is `addFolder` with its path), choose the folder (`action` `pickFolder`), or add it from their connected GitHub or GitLab (`action` `connectRepo`). The answer says what was added and where; a folder added this way is usable at once by its full path.
-- Use option `action` only for an explicit choice to add a missing folder or repository. Omit `action` on ordinary decisions (such as scope or implementation choices). Do not attach the current working folder, its managed git worktree, or any folder already in the chat.";
+- Only for a genuinely missing folder or repository, set the question's `environmentReason` to explain why it is needed, and set `action` only on the options that would add it. Include a way to continue without adding it. Omit both fields for ordinary decisions. Do not attach the current working folder, its managed git worktree, or any folder already in the chat.";
 
 /// `PLAN_GUIDANCE`.
 const PLAN_GUIDANCE: &str = "Working plan:
@@ -138,7 +138,7 @@ const SMALL_ASK_GUIDANCE: &str = "Asking first:
 - If the request is ambiguous and the readings lead to different work, call `ask_user` before starting, with the real alternatives as options (one round, at most 4 questions). Do not ask what you can find by reading the code, and do not ask permission to run tools.
 - If a reasonable default exists, take it and say which one you took.
 - If the project the user means is not among the workspace folders below, call `ask_user` with options: search this computer (look with your file tools, then ask again with an option whose `action` is `addFolder` and its path), choose the folder (`action` `pickFolder`), or add it from GitHub or GitLab (`action` `connectRepo`). A folder added this way is usable at once by its full path.
-- Use `action` only for explicit missing-folder or repository choices, never for ordinary decisions or for the current folder or worktree.";
+- Set `environmentReason` only for a genuinely missing folder or repository. Set `action` only on options to add it, and include a way to continue without it. Omit both fields for ordinary decisions and for the current folder or worktree.";
 
 const SMALL_PLAN_GUIDANCE: &str = "Working plan:
 - For a request of more than one step, call `update_plan` (replace=true) with 3-8 concrete steps, then keep it current: mark a step \"active\" while you work on it and \"done\" only once verified.
