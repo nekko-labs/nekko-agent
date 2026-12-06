@@ -1,6 +1,7 @@
 import rateLimit from "@fastify/rate-limit";
 import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
 import { registerAccount, type SignInConfig } from "./account.js";
+import { registerAccountManagement, type AccountManagementOptions } from "./account-management.js";
 import { registerBilling, type Stripe } from "./billing.js";
 import { accountGateFrom } from "./auth.js";
 import { DEFAULT_STAFF_EMAILS, type Feature, type Features, registerFeatures } from "./features.js";
@@ -63,6 +64,8 @@ export interface ServerOptions {
   accountsAllowedEmails?: string[];
   /** Stripe plans and billing (issue #2724); without it the /v1/billing routes are absent. */
   stripe?: Stripe;
+  /** Self-serve account management (Floop #4585): closure hook and machine teardown. */
+  accountManagement?: AccountManagementOptions;
   /** Nekko Cloud Relay tickets (decision 0116); without it the /v1/relay routes are absent. */
   relay?: RelayOptions;
   /** CI runner presence and the Cloud picker (decision 0064); tests pass a clock and keys. */
@@ -184,7 +187,7 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
   }
 
   // Console calls use explicit bearers, never cookies. Only configured web origins may preflight.
-  for (const path of ["hypergate/setup", "auth/*", "orgs", "orgs/*", "billing/*", "machines", "privacy/cases", "staff/privacy/cases", "staff/privacy/cases/*"]) {
+  for (const path of ["hypergate/setup", "auth/*", "orgs", "orgs/*", "billing/*", "machines", "privacy/cases", "staff/privacy/cases", "staff/privacy/cases/*", "account/profile", "account/sessions", "account/sessions/*", "account/closure", "account/closure/cancel", "account/export"]) {
     app.options("/v1/" + path, async (req, reply) => {
       if (!req.headers.origin || !canRead(req.headers.origin, req.url)) return reply.code(403).send();
       return reply.header("access-control-allow-methods", path === "hypergate/setup" ? "GET,PUT" : "GET,POST,PATCH,DELETE")
@@ -295,6 +298,7 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
     if (opts.fleetEnabled) registerFleet(scope, opts.db);
     if (opts.orgsEnabled) registerOrgs(scope, opts.db, { allowedEmails: opts.orgsAllowedEmails });
     registerAccount(scope, opts.db, opts.signIn, { max: auth.max, timeWindow: auth.windowMs }, { driver: opts.machines?.driver, deleteAuthUser: opts.deleteAuthUser, stripe: opts.stripe }, features, opts.lifecycleSink ?? noLifecycleSink);
+    registerAccountManagement(scope, opts.db, { ...opts.accountManagement, driver: opts.machines?.driver, sink: opts.lifecycleSink ?? opts.accountManagement?.sink });
     registerFeatures(scope, opts.db, features);
     if (opts.stripe) registerBilling(scope, opts.db, opts.stripe, features, opts.publicUrl ?? DEFAULT_PUBLIC_URL);
     if (opts.relay) registerRelay(scope, opts.db, features, opts.relay);

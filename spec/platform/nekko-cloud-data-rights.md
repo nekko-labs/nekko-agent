@@ -5,7 +5,7 @@ area: platform
 
 # Nekko Cloud data rights
 
-Issue: [#1611](https://github.com/nekko-labs/nekko-agent/issues/1611). Decision: [0043](../../docs/decisions/0043-account-deletion-is-a-hard-delete-that-tears-down-cloud-machines-first.md). Runbook: [privacy incident](../../docs/runbooks/privacy-incident.md).
+Issue: [#1611](https://github.com/nekko-labs/nekko-agent/issues/1611). Decisions: [0043](../../docs/decisions/0043-account-deletion-is-a-hard-delete-that-tears-down-cloud-machines-first.md), [0150](../../docs/decisions/0150-closing-an-account-has-a-grace-period-and-keeps-invoices.md). Runbook: [privacy incident](../../docs/runbooks/privacy-incident.md).
 
 ## Intent
 
@@ -41,13 +41,77 @@ the desktop and phone apps call:
 - Planned: the Delete account button in the desktop and phone apps, which
   call this route.
 
-## Export (planned)
+## Export (implemented 2026-12-07)
 
-For now an access or portability request is answered by hand: the person
-emails hello@nekkoagent.com and gets their account row, signups, signed-in
-devices and machines within a month. Synced data is end-to-end
-encrypted; the person's own devices already hold its readable copy.
-Planned: `GET /v1/account/export`.
+`GET /v1/account/export` answers with `Content-Type: application/json` and
+`Content-Disposition: attachment; filename="nekko-export-<id>.json"`:
+
+- **200**: JSON object with keys `account` (profile row), `sessions` (all
+  tokens), `consentHistory` (every consent change), `signups` (beta/waitlist
+  rows), `machineHours` (usage log). `syncDevices` and `machineRows` are
+  included when present. Synced data is end-to-end encrypted; the person's own
+  devices hold its readable copy, and the ciphertext is not useful to export.
+  Invoices (from migration 0025) are included when that migration has run.
+- Rate-limited to 3 requests per hour per user (429 with `Retry-After`).
+- **401**: no valid token.
+
+Planned: the Export button in the desktop and phone apps (tasks F, G, H).
+
+## Closing an account (implemented 2026-12-07)
+
+Decision: [0150](../../docs/decisions/0150-closing-an-account-has-a-grace-period-and-keeps-invoices.md).
+
+`POST /v1/account/closure`: begins the closing process.
+
+- Calls the billing cancellation hook so the subscription ends immediately.
+- Revokes all API tokens so the session cannot be used for new work.
+- Sets `delete_at = now() + 14 days` on the user row (a grace period).
+- Fires the `account_closing` lifecycle event (triggers a farewell email).
+- **204**: closure started. **401**: no valid token. **409**: already closing.
+
+`POST /v1/account/closure/cancel`: reopens the account during the grace period.
+
+- Clears `delete_at`, issues a new token, fires `account_reopened`.
+- The person signs in first (their tokens were revoked at closure), which
+  issues a new session token; calling `/v1/auth/me` with it shows
+  `closing: { deleteAt }` so the app can offer to reopen.
+- **200** with a new token and the account object. **400** if not closing.
+
+After the grace period, an hourly job (`sweepClosedAccounts`) hard-deletes
+the user: destroys cloud machines, deletes the user row (cascades to tokens,
+sync data, machine rows), puts the email hash on the suppression list, then
+deletes the Supabase Auth user. Invoices are retained for tax law (GDPR
+Art. 17(3)(b)); the invoice `user_id` column becomes NULL (migration 0025,
+`ON DELETE SET NULL`).
+
+Planned: the Close account screen in the desktop and phone apps (tasks F, G, H).
+
+## Signed-in devices (implemented 2026-12-07)
+
+`GET /v1/account/sessions`: lists all active (non-revoked) API tokens with
+`id`, `label`, `createdAt`, `lastUsedAt`, and a `current` flag for the
+calling token.
+
+`DELETE /v1/account/sessions/:id`: revokes a specific token by its id.
+
+`POST /v1/account/sessions/revoke-others`: revokes every active token except
+the one making the request; answers `{ revoked: N }`.
+
+Planned: the Signed-in devices screen in the desktop and phone apps (tasks F, G, H).
+
+## Profile and consent withdrawal (implemented 2026-12-07)
+
+`GET /v1/account/profile`: returns `{ displayName, marketing, productUpdates }`.
+
+`PUT /v1/account/profile`: updates any subset of those fields. Consent changes
+are appended to `consent_history` with the field kind, new value, and
+`policyVersion` (defaults to `"1"`), satisfying GDPR Art. 7(3) (withdrawal
+must be as easy as giving consent) and Art. 17 (right to erasure of consent).
+
+`consent_history` is included in the data export and deleted when the account
+is hard-deleted (cascade).
+
+Planned: the profile and consent screen in the desktop and phone apps (tasks F, G, H).
 
 ## Marketing consent (implemented 2026-11-03)
 

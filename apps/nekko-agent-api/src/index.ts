@@ -1,4 +1,5 @@
 import { retryAuthDeletions } from "./account.js";
+import { sweepClosedAccounts } from "./account-management.js";
 import { parseList } from "./auth.js";
 import { type Alert, emailAlerter } from "./alerts.js";
 import { createLifecycleSink } from "./emails/index.js";
@@ -117,6 +118,7 @@ if (!deleteAuthUser) console.warn("SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY not 
 const retryAuth = () => retryAuthDeletions(db, deleteAuthUser).catch(failed("Supabase user deletion retry"));
 startupJobs.push(retryAuth);
 setInterval(retryAuth, 60 * 60 * 1000).unref();
+
 // Organizations are limited to these accounts while they are proven (comma-separated emails); unset allows everyone.
 const orgsAllowedEmails = (process.env.NEKKO_ORGS_ALLOWED_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
 // Plans and billing (issue #2724); Enterprise (plan `team`) is "talk to us" until seats exist. Even when configured, nothing shows until a team account switches billing on.
@@ -167,6 +169,17 @@ try {
 }
 // Lifecycle emails: account welcome and billing events. Active only when the mailer is configured.
 const lifecycleSink = mailer ? createLifecycleSink(db, mailer) : undefined;
+
+// Account closure grace period: hard-delete accounts past their 14-day window.
+// Defined after lifecycleSink so the deletion confirmation email can be sent
+// before the suppression row is written (see spec/platform/nekko-cloud-emails.md).
+const closureDriver = machines?.driver;
+const sweepClosed = () => sweepClosedAccounts(db, { driver: closureDriver, deleteAuthUser }, lifecycleSink, (msg) => console.log(msg))
+  .then((n) => { if (n) console.log(`accounts hard-deleted after grace period: ${n}`); })
+  .catch(failed("account closure sweep"));
+startupJobs.push(sweepClosed);
+setInterval(sweepClosed, 60 * 60 * 1000).unref();
+
 const app = buildServer({ db, memoryGate, hypergateBridge, relayPresence, relay, accountsAllowedDomains, accountsAllowedEmails, stripe, staffEmails, privacyReviewers: parseList(process.env.NEKKO_PRIVACY_REVIEWER_SUBJECTS), fleetEnabled: process.env.NEKKO_FLEET_ENABLED === "1", orgsEnabled: process.env.NEKKO_ORGS_ENABLED === "1", orgsAllowedEmails, allowedOrigins, logger: true, signIn, machines, mailer, publicUrl: process.env.PUBLIC_URL || undefined, deleteAuthUser, alert, githubApp, lifecycleSink });
 const port = Number(process.env.PORT ?? 4320);
 await app.listen({ host: "0.0.0.0", port });
