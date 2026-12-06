@@ -605,17 +605,29 @@ async function showInvoices(root, active) {
       }
     };
 
-    // Download button
+    // Download button: fetch with auth token then trigger a blob download
     const dlBtn = el('button', 'PDF', invActions);
     dlBtn.className = 'inv-btn';
-    dlBtn.onclick = () => {
-      const a = document.createElement('a');
-      a.href = (typeof getBase === 'function' ? getBase() : 'https://nekko-agent-api.fly.dev') +
-        '/v1/billing/invoices/' + inv.id + '/download';
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-      a.setAttribute('download', '');
-      a.click();
+    dlBtn.onclick = async () => {
+      dlBtn.disabled = true;
+      try {
+        const res = await fetch(getBase() + '/v1/billing/invoices/' + inv.id + '/download', {
+          method: 'GET', cache: 'no-store', credentials: 'omit', redirect: 'error',
+          headers: getToken() ? {Authorization: 'Bearer ' + getToken()} : {},
+        });
+        if (!res.ok) throw new Error('Could not download invoice.');
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'invoice-' + (inv.number || inv.id) + '.pdf';
+        a.click();
+        URL.revokeObjectURL(url);
+      } catch (e) {
+        feedback(root, e.message);
+      } finally {
+        dlBtn.disabled = false;
+      }
     };
   }
 }

@@ -52,7 +52,7 @@ export async function api(path, method = 'GET', body) {
 export function getToken() { return token; }
 export function getBase() { return base; }
 
-/** Sign in with email code. Calls done(account) on success. */
+/** Sign in with email code (and OAuth providers if configured). Calls done(account) on success. */
 export function signIn(root, done, offerCallout) {
   root.replaceChildren();
   if (offerCallout) root.append(offerCallout);
@@ -60,8 +60,12 @@ export function signIn(root, done, offerCallout) {
   h1.className = 'sign-in-heading';
   el('p', 'Manage billing, invoices and account settings.', root);
 
+  // Load auth config to know which providers are available
+  let cfg = null;
+  const loadConfig = api('/v1/auth/config').then(c => { cfg = c; }).catch(() => {});
+
   form(root, 'Send code', [['email', 'Email address', 'email']], async ({email}) => {
-    const cfg = await api('/v1/auth/config');
+    if (!cfg) cfg = await api('/v1/auth/config');
     const host = new URL(cfg.supabaseUrl);
     if (local && ['127.0.0.1', 'localhost'].includes(host.hostname)) host.host = location.host;
     else if (host.protocol !== 'https:' || !host.hostname.endsWith('.supabase.co'))
@@ -79,9 +83,6 @@ export function signIn(root, done, offerCallout) {
       return r;
     };
 
-    // Show OAuth providers if any are configured
-    const providers = cfg.providers ?? [];
-
     await auth('otp', {email, create_user: false});
     root.replaceChildren();
     el('h1', 'Check your email', root).className = 'sign-in-heading';
@@ -93,10 +94,33 @@ export function signIn(root, done, offerCallout) {
       await done(session.account);
     });
     action(root, 'Use another email', () => signIn(root, done, offerCallout));
-
-    // Suppress unused variable warning - providers shown before OTP flow, not after
-    void providers;
   });
+
+  // Show OAuth provider buttons once config is loaded
+  loadConfig.then(() => {
+    if (!cfg || !root.isConnected) return;
+    const providers = cfg.providers ?? [];
+    if (!providers.length) return;
+    const divider = el('div', null, root);
+    divider.className = 'sign-in-divider';
+    el('span', 'or', divider);
+    for (const p of providers) {
+      const btn = el('button', 'Continue with ' + (p.name || p.id), root);
+      btn.className = 'provider-btn';
+      btn.type = 'button';
+      btn.onclick = () => {
+        // OAuth: redirect to Supabase's OAuth endpoint
+        const url = new URL(cfg.supabaseUrl + '/auth/v1/authorize');
+        url.searchParams.set('provider', p.id);
+        url.searchParams.set('redirect_to', location.origin + '/account');
+        location.assign(url.href);
+      };
+    }
+  }).catch(() => {});
+
+  const legal = el('p', null, root);
+  legal.className = 'sign-in-legal';
+  legal.innerHTML = 'By signing in you agree to our <a href="/terms">Terms</a> and <a href="/privacy">Privacy policy</a>.';
 }
 
 export async function signOut() {
