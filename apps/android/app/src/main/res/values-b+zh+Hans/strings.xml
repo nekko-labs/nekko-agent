@@ -19,4 +19,5 @@
     <string name="plan_display_one">显示 1 行</string>
     <string name="plan_display_hidden">完全隐藏</string>
     <string name="plan_completed_group">已完成（%1$d）</string>
+    <string name="effort_recommended">%1$s（推荐）</string>
 </resources>
