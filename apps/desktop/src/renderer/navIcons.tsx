@@ -100,6 +100,16 @@ export const ConnectorsColorIcon = (p: P) => (
   </Svg>
 );
 
+/** Git: an orange branch meeting the trunk at a merge. */
+export const GitColorIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M7 5.5v13M7 15.2c0-3.6 10-2.6 10-7" stroke="#ea580c" strokeWidth="2" strokeLinecap="round" />
+    <circle cx="7" cy="5.2" r="2.4" fill="#fb923c" />
+    <circle cx="7" cy="18.8" r="2.4" fill="#f97316" />
+    <circle cx="17" cy="7" r="2.4" fill="#fdba74" />
+  </Svg>
+);
+
 /** Memory — a two-tone pink brain. */
 export const MemoryColorIcon = (p: P) => (
   <Svg {...p}>

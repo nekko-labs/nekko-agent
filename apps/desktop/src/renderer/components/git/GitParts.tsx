@@ -1,0 +1,392 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import type { GitMergeMethod, GitPr, GitRepoHygiene, GitThread } from '@nekko-agent/shared';
+import { gitPrGroup, gitPrRef, gitRepoName } from '@nekko-agent/shared';
+import { Toggle } from '../primitives/index.js';
+import { ConnectorIcon } from '../../connectorIcons.js';
+import { BranchIcon, CheckIcon, ChevronDownIcon, CloudIcon, ExternalIcon, LaptopIcon, ShieldIcon, WorktreeIcon } from '../../icons.js';
+import { isThreads, useGitPanel } from './gitPanelStore.js';
+import { agoLabel, cleanupGroups, defaultCleanupSelection, gitOrgs, gitRepos, hygieneTotals, toggleOrg, type GitScope } from './gitScope.js';
+import './git.css';
+
+// --- Marks -----------------------------------------------------------------
+
+export type HostKind = 'github' | 'gitlab' | 'bitbucket' | 'gitea' | 'forgejo';
+
+/** Single-path marks from Simple Icons (CC0, credited in ASSETS.md) for hosts the Connectors page has no row for. */
+const EXTRA_MARKS: Record<'bitbucket' | 'gitea' | 'forgejo', { color: string; path: string }> = {
+  bitbucket: { color: '#0052CC', path: 'M.778 1.213a.768.768 0 00-.768.892l3.263 19.81c.084.5.515.868 1.022.873H19.95a.772.772 0 00.77-.646l3.27-20.03a.768.768 0 00-.768-.891zM14.52 15.53H9.522L8.17 8.466h7.561z' },
+  gitea: { color: '#609926', path: 'M4.209 4.603c-.247 0-.525.02-.84.088-.333.07-1.28.283-2.054 1.027C-.403 7.25.035 9.685.089 10.052c.065.446.263 1.687 1.21 2.768 1.749 2.141 5.513 2.092 5.513 2.092s.462 1.103 1.168 2.119c.955 1.263 1.936 2.248 2.89 2.367 2.406 0 7.212-.004 7.212-.004s.458.004 1.08-.394c.535-.324 1.013-.893 1.013-.893s.492-.527 1.18-1.73c.21-.37.385-.729.538-1.068 0 0 2.107-4.471 2.107-8.823-.042-1.318-.367-1.55-.443-1.627-.156-.156-.366-.153-.366-.153s-4.475.252-6.792.306c-.508.011-1.012.023-1.512.027v4.474l-.634-.301c0-1.39-.004-4.17-.004-4.17-1.107.016-3.405-.084-3.405-.084s-5.399-.27-5.987-.324c-.187-.011-.401-.032-.648-.032zm.354 1.832h.111s.271 2.269.6 3.597C5.549 11.147 6.22 13 6.22 13s-.996-.119-1.641-.348c-.99-.324-1.409-.714-1.409-.714s-.73-.511-1.096-1.52C1.444 8.73 2.021 7.7 2.021 7.7s.32-.859 1.47-1.145c.395-.106.863-.12 1.072-.12zm8.33 2.554c.26.003.509.127.509.127l.868.422-.529 1.075a.686.686 0 0 0-.614.359.685.685 0 0 0 .072.756l-.939 1.924a.69.69 0 0 0-.66.527.687.687 0 0 0 .347.763.686.686 0 0 0 .867-.206.688.688 0 0 0-.069-.882l.916-1.874a.667.667 0 0 0 .237-.02.657.657 0 0 0 .271-.137 8.826 8.826 0 0 1 1.016.512.761.761 0 0 1 .286.282c.073.21-.073.569-.073.569-.087.29-.702 1.55-.702 1.55a.692.692 0 0 0-.676.477.681.681 0 1 0 1.157-.252c.073-.141.141-.282.214-.431.19-.397.515-1.16.515-1.16.035-.066.218-.394.103-.814-.095-.435-.48-.638-.48-.638-.467-.301-1.116-.58-1.116-.58s0-.156-.042-.27a.688.688 0 0 0-.148-.241l.516-1.062 2.89 1.401s.48.218.583.619c.073.282-.019.534-.069.657-.24.587-2.1 4.317-2.1 4.317s-.232.554-.748.588a1.065 1.065 0 0 1-.393-.045l-.202-.08-4.31-2.1s-.417-.218-.49-.596c-.083-.31.104-.691.104-.691l2.073-4.272s.183-.37.466-.497a.855.855 0 0 1 .35-.077z' },
+  forgejo: { color: '#FB923C', path: 'M16.7773 0c1.6018 0 2.9004 1.2986 2.9004 2.9005s-1.2986 2.9004-2.9004 2.9004c-1.0854 0-2.0315-.596-2.5288-1.4787H12.91c-2.3322 0-4.2272 1.8718-4.2649 4.195l-.0007 2.1175a7.0759 7.0759 0 0 1 4.148-1.4205l.1176-.001 1.3385.0002c.4973-.8827 1.4434-1.4788 2.5288-1.4788 1.6018 0 2.9004 1.2986 2.9004 2.9005s-1.2986 2.9004-2.9004 2.9004c-1.0854 0-2.0315-.596-2.5288-1.4787H12.91c-2.3322 0-4.2272 1.8718-4.2649 4.195l-.0007 2.319c.8827.4973 1.4788 1.4434 1.4788 2.5287 0 1.602-1.2986 2.9005-2.9005 2.9005-1.6018 0-2.9004-1.2986-2.9004-2.9005 0-1.0853.596-2.0314 1.4788-2.5287l-.0002-9.9831c0-3.887 3.1195-7.0453 6.9915-7.108l.1176-.001h1.3385C14.7458.5962 15.692 0 16.7773 0ZM7.2227 19.9052c-.6596 0-1.1943.5347-1.1943 1.1943s.5347 1.1943 1.1943 1.1943 1.1944-.5347 1.1944-1.1943-.5348-1.1943-1.1944-1.1943Zm9.5546-10.4644c-.6596 0-1.1944.5347-1.1944 1.1943s.5348 1.1943 1.1944 1.1943c.6596 0 1.1943-.5347 1.1943-1.1943s-.5347-1.1943-1.1943-1.1943Zm0-7.7346c-.6596 0-1.1944.5347-1.1944 1.1943s.5348 1.1943 1.1944 1.1943c.6596 0 1.1943-.5347 1.1943-1.1943s-.5347-1.1943-1.1943-1.1943Z' },
+};
+
+export function HostMark({ kind, size = 16 }: { kind: HostKind; size?: number }) {
+  if (kind === 'github' || kind === 'gitlab') return <ConnectorIcon kind={kind} size={size} />;
+  const m = EXTRA_MARKS[kind];
+  return <svg width={size} height={size} viewBox="0 0 24 24" role="img" aria-label={kind} style={{ display: 'block' }}><path d={m.path} fill={m.color} /></svg>;
+}
+
+/** A PR's state as one glyph: checks failing, something waiting on you, checks running, passing, or a draft. */
+export function PrGlyph({ pr, size = 16 }: { pr: GitPr; size?: number }) {
+  const group = gitPrGroup(pr);
+  const state = pr.ci === 'failing' ? 'fail'
+    : group === 'needsYou' ? 'attn'
+    : pr.draft ? 'draft'
+    : pr.ci === 'running' ? 'run'
+    : pr.ci === 'passing' ? 'pass' : 'none';
+  const label = { fail: 'Checks failing', attn: 'Needs you', draft: 'Draft', run: 'Checks running', pass: 'Checks passed', none: 'No checks' }[state];
+  return (
+    <svg className={`git-glyph git-glyph--${state}`} width={size} height={size} viewBox="0 0 16 16" role="img" aria-label={label}>
+      <title>{label}</title>
+      {state === 'run' ? <>
+        <circle cx="8" cy="8" r="6.25" fill="none" stroke="var(--line)" strokeWidth="1.5" />
+        <path className="git-spin" d="M8 1.75a6.25 6.25 0 0 1 6.25 6.25" fill="none" stroke="var(--warning)" strokeWidth="1.6" strokeLinecap="round" />
+      </> : <circle cx="8" cy="8" r="6.25" fill="none" strokeWidth="1.5" strokeDasharray={state === 'draft' || state === 'none' ? '2.4 2.4' : undefined} />}
+      {state === 'pass' && <path d="M5.2 8.2l1.9 1.9 3.8-4" fill="none" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />}
+      {state === 'fail' && <path d="M5.7 5.7l4.6 4.6M10.3 5.7l-4.6 4.6" strokeWidth="1.6" strokeLinecap="round" />}
+      {state === 'attn' && <><path d="M6.3 6.3a1.8 1.8 0 1 1 2.5 1.6c-.5.3-.8.6-.8 1.2" fill="none" strokeWidth="1.5" strokeLinecap="round" /><circle cx="8" cy="11.4" r=".9" className="git-glyph__dot" /></>}
+    </svg>
+  );
+}
+
+// --- Words -----------------------------------------------------------------
+
+const METHOD_LABEL: Record<GitMergeMethod, string> = { squash: 'Squash and merge', merge: 'Create a merge commit', rebase: 'Rebase and merge' };
+
+/** Why a PR sits where it does, in a few words: the one thing to know. */
+export function prReason(pr: GitPr): string {
+  const bits: string[] = [];
+  if (pr.ci === 'failing') bits.push(pr.checks ? `${pr.checks.failed} check${pr.checks.failed === 1 ? '' : 's'} failing` : 'checks failing');
+  if (pr.review === 'changesRequested') bits.push('changes requested');
+  if (pr.unresolved > 0) bits.push(`${pr.unresolved} open thread${pr.unresolved === 1 ? '' : 's'}`);
+  if (pr.mergeable === 'conflicts') bits.push('conflicts');
+  if (bits.length) return bits.join(' · ');
+  if (pr.draft) return 'draft';
+  if (pr.autoMerge) return 'merges itself when ready';
+  if (pr.ci === 'running') return pr.checks ? `checks ${pr.checks.passed}/${pr.checks.total}` : 'checks running';
+  if (pr.review === 'required') return 'needs a review';
+  if (pr.review === 'approved') return pr.checks ? `approved · ${pr.checks.passed}/${pr.checks.total} checks` : 'approved';
+  return pr.ci === 'passing' ? 'checks passed' : 'no checks';
+}
+
+export const prDetail = (pr: GitPr) => `${gitRepoName(pr.repo)} ${gitPrRef(pr)} · ${prReason(pr)}`;
+
+const openUrl = (url: string) => void window.nekko.openPath(url);
+
+// --- Scope -----------------------------------------------------------------
+
+/** The org switches and the repository dropdown. All repos by default. */
+export function ScopeBar({ prs, scope, onChange, className = '' }: { prs: GitPr[]; scope: GitScope; onChange: (s: GitScope) => void; className?: string }) {
+  const orgs = gitOrgs(prs, scope);
+  const repos = gitRepos(prs, scope);
+  return (
+    <div className={`git-scope ${className}`}>
+      {orgs.length > 1 && <div className="git-scope__orgs" role="group" aria-label="Organizations">
+        {orgs.map((o) => (
+          <span key={o.key} className="git-org" data-on={o.on || undefined}>
+            <HostMark kind={o.provider} size={12} />
+            <span className="truncate">{o.name}</span>
+            <Toggle value={o.on} label={`Show ${o.name}`} onChange={(on) => onChange(toggleOrg(scope, o.key, on))} />
+          </span>
+        ))}
+      </div>}
+      <select className="quiet-field git-scope__repo" aria-label="Repository" value={scope.repo ?? ''} onChange={(e) => onChange({ ...scope, repo: e.target.value || null })}>
+        <option value="">All repos · {repos.length}</option>
+        {repos.map((r) => <option key={r.repo} value={r.repo}>{r.repo} · {r.open}</option>)}
+        {scope.repo && !repos.some((r) => r.repo === scope.repo) && <option value={scope.repo}>{scope.repo}</option>}
+      </select>
+    </div>
+  );
+}
+
+// --- Merge -----------------------------------------------------------------
+
+/** Closes a popover on an outside press or Escape. */
+function useDismiss(open: boolean, close: () => void, ref: React.RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) close(); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+    document.addEventListener('pointerdown', down, true);
+    document.addEventListener('keydown', key);
+    return () => { document.removeEventListener('pointerdown', down, true); document.removeEventListener('keydown', key); };
+  }, [open, close, ref]);
+}
+
+/**
+ * The merge split button. Its face is the one thing to do now: merge with the
+ * repository's default method when the PR is ready, otherwise turn on
+ * auto-merge. The menu holds the other methods (blocked ones say why) and,
+ * where the account may bypass the branch rules, Merge as admin behind one
+ * confirmation that says what it skips.
+ */
+export function MergeButton({ pr, size = 'sm' }: { pr: GitPr; size?: 'sm' | 'md' }) {
+  const merge = useGitPanel((s) => s.merge);
+  const busy = useGitPanel((s) => s.busy[pr.url]);
+  const [open, setOpen] = useState(false);
+  const [confirmAdmin, setConfirmAdmin] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const close = React.useCallback(() => { setOpen(false); setConfirmAdmin(false); }, []);
+  useDismiss(open, close, ref);
+  const ready = gitPrGroup(pr) === 'ready';
+  const blocked = ready ? null : pr.draft ? 'draft' : pr.ci === 'failing' ? 'checks failing' : pr.mergeable === 'conflicts' ? 'conflicts' : pr.review === 'changesRequested' ? 'changes requested' : pr.review === 'required' ? 'needs review' : pr.ci === 'running' ? 'checks running' : 'blocked';
+  const canAuto = !pr.autoMerge && !pr.draft && pr.mergeable !== 'conflicts';
+  const run = (method: GitMergeMethod, mode: 'now' | 'auto' | 'admin') => { close(); void merge(pr, method, mode); };
+  const face = ready
+    ? { label: pr.provider === 'gitlab' && pr.defaultMethod === 'merge' ? 'Merge' : METHOD_LABEL[pr.defaultMethod], act: () => run(pr.defaultMethod, 'now') }
+    : canAuto ? { label: 'Auto-merge', act: () => run(pr.defaultMethod, 'auto') } : null;
+  const btn = size === 'sm' ? 'btn py-0.5 text-xs' : 'btn';
+  if (busy) return <span className="git-busy text-xs text-ink-faint" role="status">{busy}…</span>;
+  if (!face && !pr.canAdminMerge) return null;
+  return (
+    <div className="git-merge" ref={ref}>
+      <span className="git-split">
+        {face && <button type="button" className={btn} onClick={face.act}>{face.label}</button>}
+        <button type="button" className={`${btn} git-split__more`} aria-haspopup="menu" aria-expanded={open} aria-label={`More ways to merge ${gitPrRef(pr)}`} onClick={() => setOpen((v) => !v)}>
+          {!face && <span className="mr-1">Merge</span>}<ChevronDownIcon className="h-3.5 w-3.5" />
+        </button>
+      </span>
+      {open && (
+        <div className="git-menu quiet-popover" role="menu" aria-label="Merge options">
+          {confirmAdmin ? (
+            <div className="git-confirm" role="alertdialog" aria-label={`Merge ${gitPrRef(pr)} as admin`}>
+              <strong>Merge {gitRepoName(pr.repo)} {gitPrRef(pr)} as admin?</strong>
+              <p>Skips the branch rules on <code>{pr.base}</code>: {blocked ?? 'nothing is blocking it'}. {METHOD_LABEL[pr.defaultMethod]}.</p>
+              <div className="git-confirm__actions">
+                <button type="button" className="btn btn-ghost py-0.5 text-xs" onClick={() => setConfirmAdmin(false)}>Cancel</button>
+                <button type="button" className="btn git-danger-fill py-0.5 text-xs" autoFocus onClick={() => run(pr.defaultMethod, 'admin')}>Merge as admin</button>
+              </div>
+            </div>
+          ) : <>
+            {canAuto && (
+              <button type="button" role="menuitem" className="git-menu__item" onClick={() => run(pr.defaultMethod, 'auto')}>
+                <span className="git-menu__title">Auto-merge when ready</span>
+                <span className="git-menu__detail">{METHOD_LABEL[pr.defaultMethod].toLowerCase()}, after review and checks</span>
+              </button>
+            )}
+            {pr.methods.map((m) => (
+              <button key={m} type="button" role="menuitem" className="git-menu__item" disabled={!ready} onClick={() => run(m, 'now')}>
+                <span className="git-menu__title">{METHOD_LABEL[m]}</span>
+                {!ready && <span className="git-menu__detail">{blocked}</span>}
+              </button>
+            ))}
+            {pr.canAdminMerge && <>
+              <hr className="git-menu__rule" />
+              <button type="button" role="menuitem" className="git-menu__item git-menu__item--danger" onClick={() => setConfirmAdmin(true)}>
+                <span className="git-menu__title"><ShieldIcon className="h-3.5 w-3.5" />Merge as admin</span>
+                <span className="git-menu__detail">{ready ? 'skips the branch rules' : `skips: ${blocked}`}</span>
+              </button>
+            </>}
+          </>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// --- Threads ---------------------------------------------------------------
+
+const timeAgo = (at: number) => agoLabel(at, Date.now()).replace('just now', 'now');
+
+function ReplyBox({ placeholder, onSend, busy }: { placeholder: string; onSend: (body: string) => Promise<boolean>; busy: boolean }) {
+  const [text, setText] = useState('');
+  const send = async () => { if (text.trim() && !busy && await onSend(text.trim())) setText(''); };
+  return (
+    <div className="git-reply">
+      <textarea className="quiet-field git-reply__field" rows={text.includes('\n') ? 3 : 1} placeholder={placeholder} aria-label={placeholder} value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } }} />
+      {text.trim() && <button type="button" className="btn btn-primary py-0.5 text-xs" disabled={busy} onClick={() => void send()}>Send</button>}
+    </div>
+  );
+}
+
+function Thread({ url, thread }: { url: string; thread: GitThread }) {
+  const comment = useGitPanel((s) => s.comment);
+  const resolve = useGitPanel((s) => s.resolve);
+  const busy = Boolean(useGitPanel((s) => s.busy[url]));
+  const [first, ...replies] = thread.comments;
+  return (
+    <div className="git-thread" data-resolved={thread.resolved || undefined}>
+      {thread.kind === 'review' && thread.path && <div className="git-thread__where">{thread.path}{thread.line ? `:${thread.line}` : ''}</div>}
+      {thread.diffHunk && <pre className="git-hunk">{thread.diffHunk.split('\n').slice(-4).map((l, i) => <span key={i} data-line={l[0] === '+' ? 'add' : l[0] === '-' ? 'del' : undefined}>{l}{'\n'}</span>)}</pre>}
+      {[first, ...replies].filter(Boolean).map((c) => (
+        <div key={c.id} className="git-comment">
+          <div className="git-comment__head"><span className="git-avatar" aria-hidden>{c.author.slice(0, 2).toUpperCase()}</span><strong>{c.mine ? 'You' : c.author}</strong><span className="text-ink-faint">{timeAgo(c.createdAt)}</span></div>
+          <div className="git-comment__body">{c.body}</div>
+        </div>
+      ))}
+      {!thread.resolved && <ReplyBox placeholder={thread.kind === 'review' ? `Reply to ${first?.mine ? 'this thread' : first?.author ?? 'this thread'}` : 'Add a comment'} busy={busy} onSend={(body) => comment(url, body, thread.kind === 'review' ? thread.id : undefined)} />}
+      {thread.kind === 'review' && thread.canResolve && (
+        <div className="git-thread__actions">
+          <button type="button" className="btn btn-ghost py-0.5 text-xs" disabled={busy} onClick={() => void resolve(url, thread.id, !thread.resolved)}>{thread.resolved ? 'Reopen' : 'Resolve'}</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A PR's threads: open review threads, then the conversation (with Add a comment), then resolved ones behind a disclosure. */
+export function PrThreads({ pr }: { pr: GitPr }) {
+  const state = useGitPanel((s) => s.threads[pr.url]);
+  const loadThreads = useGitPanel((s) => s.loadThreads);
+  const comment = useGitPanel((s) => s.comment);
+  const busy = Boolean(useGitPanel((s) => s.busy[pr.url]));
+  const [showResolved, setShowResolved] = useState(false);
+  useEffect(() => { void loadThreads(pr.url); }, [pr.url, loadThreads]);
+  if (state === undefined || state === 'loading') return <p className="git-faint" role="status">Loading comments…</p>;
+  if (!isThreads(state)) return <p className="git-error" role="alert">{state.error}</p>;
+  const open = state.threads.filter((t) => t.kind === 'review' && !t.resolved);
+  const conversation = state.threads.find((t) => t.kind === 'conversation');
+  const resolved = state.threads.filter((t) => t.kind === 'review' && t.resolved);
+  return (
+    <div className="git-threads">
+      {open.map((t) => <Thread key={t.id} url={pr.url} thread={t} />)}
+      {conversation && conversation.comments.length > 0 && <Thread url={pr.url} thread={conversation} />}
+      {(!conversation || conversation.comments.length === 0) && <ReplyBox placeholder={`Add a comment to ${gitPrRef(pr)}`} busy={busy} onSend={(body) => comment(pr.url, body)} />}
+      {resolved.length > 0 && (
+        <button type="button" className="git-disclosure" aria-expanded={showResolved} onClick={() => setShowResolved((v) => !v)}>
+          <ChevronDownIcon className="h-3 w-3" data-open={showResolved || undefined} />{resolved.length} resolved thread{resolved.length === 1 ? '' : 's'}
+        </button>
+      )}
+      {showResolved && resolved.map((t) => <Thread key={t.id} url={pr.url} thread={t} />)}
+    </div>
+  );
+}
+
+// --- Rows ------------------------------------------------------------------
+
+/**
+ * One PR: glyph, title, the reason it sits in its group. Pressing it opens its
+ * comments underneath; Merge and the comment count show on hover (always on
+ * touch), and stay while it is open.
+ */
+export function PrRow({ pr, open, onToggle, dense = false }: { pr: GitPr; open: boolean; onToggle: () => void; dense?: boolean }) {
+  const actionsId = useMemo(() => `git-pr-${pr.id.replace(/[^a-zA-Z0-9]/g, '')}`, [pr.id]);
+  return (
+    <div className="git-pr" data-open={open || undefined} data-dense={dense || undefined}>
+      <div className="git-pr__row">
+        <button type="button" className="git-pr__main" aria-expanded={open} aria-controls={actionsId} onClick={onToggle}>
+          <PrGlyph pr={pr} />
+          <span className="git-pr__text">
+            <span className="git-pr__title" data-draft={pr.draft || undefined}>{pr.title}</span>
+            <span className="git-pr__detail">{pr.provider === 'gitlab' && <HostMark kind="gitlab" size={10} />}{prDetail(pr)}</span>
+          </span>
+        </button>
+        <span className="git-pr__actions">
+          <MergeButton pr={pr} />
+          <button type="button" className="git-icon-btn" title="Open in the browser" aria-label={`Open ${gitPrRef(pr)} in the browser`} onClick={() => openUrl(pr.url)}><ExternalIcon className="h-3.5 w-3.5" /></button>
+        </span>
+      </div>
+      {open && <div id={actionsId} className="git-pr__more"><PrThreads pr={pr} /></div>}
+    </div>
+  );
+}
+
+// --- Cleanup ---------------------------------------------------------------
+
+/** Two lines: branches and worktrees, on the host and on this computer, and how many can go. */
+export function CleanupSummary({ repos, running, checkedAt, onReview, onRecheck }: { repos: GitRepoHygiene[]; running: boolean; checkedAt: number; onReview: () => void; onRecheck: () => void }) {
+  const t = hygieneTotals(repos);
+  const checking = running || t.pending > 0;
+  return (
+    <div className="git-cleanup">
+      <div className="git-cleanup__head">
+        <span className="git-label">Cleanup</span>
+        <span className="git-faint" role="status">{checking ? `Checking ${repos.length - t.pending} of ${repos.length} repos` : checkedAt ? `checked ${agoLabel(checkedAt, Date.now())}` : ''}</span>
+        {!checking && <button type="button" className="git-link" onClick={onRecheck}>Check again</button>}
+      </div>
+      {checking && repos.length > 0 && <div className="git-bar" aria-hidden><i style={{ width: `${Math.round(((repos.length - t.pending) / repos.length) * 100)}%` }} /></div>}
+      <div className="git-count">
+        <BranchIcon className="h-3.5 w-3.5" /><span className="git-count__name">Branches</span>
+        <span className="git-count__nums" title="On the host / on this computer"><CloudIcon className="h-3 w-3" />{t.branches.remote}<LaptopIcon className="h-3 w-3" />{t.branches.local}</span>
+        <span className="git-count__go">{t.branches.canGo} can go</span>
+      </div>
+      <div className="git-count">
+        <WorktreeIcon className="h-3.5 w-3.5" /><span className="git-count__name">Worktrees</span>
+        <span className="git-count__nums" title="On this computer"><LaptopIcon className="h-3 w-3" />{t.worktrees.local}</span>
+        <span className="git-count__go">{t.worktrees.canGo} can go</span>
+      </div>
+      {t.errors > 0 && <p className="git-error">{t.errors} repo{t.errors === 1 ? '' : 's'} could not be checked</p>}
+      {t.branches.canGo + t.worktrees.canGo > 0 && <button type="button" className="btn py-0.5 text-xs git-cleanup__review" onClick={onReview}>Review cleanup</button>}
+    </div>
+  );
+}
+
+/**
+ * The cleanup review: what can go, grouped by why, with the safe groups
+ * checked; what is kept, with why. Deleting offers Undo in a toast.
+ */
+export function CleanupReview({ repos, running, onClose }: { repos: GitRepoHygiene[]; running: boolean; onClose: () => void }) {
+  const cleanup = useGitPanel((s) => s.cleanup);
+  const groups = cleanupGroups(repos);
+  const [selected, setSelected] = useState<Set<string>>(() => defaultCleanupSelection(repos));
+  const [deleting, setDeleting] = useState(false);
+  const [openGroup, setOpenGroup] = useState<string | null>(null);
+  // Repos the check finishes while the review is open add their safe items.
+  const seen = useRef(new Set(repos.flatMap((r) => r.candidates.map((c) => c.id))));
+  useEffect(() => {
+    const fresh = repos.flatMap((r) => r.candidates).filter((c) => !seen.current.has(c.id));
+    if (!fresh.length) return;
+    fresh.forEach((c) => seen.current.add(c.id));
+    setSelected((s) => new Set([...s, ...fresh.filter((c) => c.safe).map((c) => c.id)]));
+  }, [repos]);
+  const kept = repos.flatMap((r) => r.kept);
+  const pending = repos.filter((r) => r.state === 'waiting' || r.state === 'checking').length;
+  const setGroup = (ids: string[], on: boolean) => setSelected((s) => { const n = new Set(s); ids.forEach((id) => (on ? n.add(id) : n.delete(id))); return n; });
+  const del = async () => { setDeleting(true); await cleanup([...selected]); setDeleting(false); onClose(); };
+  return (
+    <div className="git-review" role="dialog" aria-label="Review cleanup">
+      <div className="git-review__head">
+        <h3>Cleanup</h3>
+        {(running || pending > 0) && <span className="git-faint" role="status">{pending} repo{pending === 1 ? '' : 's'} still checking</span>}
+        <button type="button" className="git-link ml-auto" onClick={onClose}>Close</button>
+      </div>
+      {groups.length === 0 && <p className="git-faint">Nothing to clean up{pending ? ' yet' : ''}.</p>}
+      {(['branch', 'worktree'] as const).map((kind) => {
+        const gs = groups.filter((g) => g.kind === kind);
+        if (!gs.length) return null;
+        return (
+          <section key={kind} className="git-review__group">
+            <h4 className="git-label">{kind === 'branch' ? 'Branches' : 'Worktrees'}</h4>
+            {gs.map((g) => {
+              const ids = g.items.map((i) => i.id);
+              const on = ids.filter((id) => selected.has(id)).length;
+              return (
+                <div key={g.key} className="git-review__row">
+                  <label className="git-review__pick">
+                    <input type="checkbox" checked={on === ids.length} ref={(el) => { if (el) el.indeterminate = on > 0 && on < ids.length; }} onChange={(e) => setGroup(ids, e.target.checked)} />
+                    <span className="git-pr__text">
+                      <span className="git-pr__title">{g.label}</span>
+                      <span className="git-pr__detail">{g.items.length} · {summarizeWhere(g.items)}</span>
+                    </span>
+                  </label>
+                  <button type="button" className="git-icon-btn" aria-expanded={openGroup === g.key} aria-label={`Show ${g.label}`} onClick={() => setOpenGroup((k) => (k === g.key ? null : g.key))}><ChevronDownIcon className="h-3.5 w-3.5" data-open={openGroup === g.key || undefined} /></button>
+                  {openGroup === g.key && <ul className="git-review__items">
+                    {g.items.map((i) => (
+                      <li key={i.id}><label><input type="checkbox" checked={selected.has(i.id)} onChange={(e) => setGroup([i.id], e.target.checked)} /><code>{i.name}</code><span className="git-faint">{i.kind === 'remoteBranch' ? 'on the host' : i.kind === 'localBranch' ? 'this computer' : ''} · {repoLabel(repos, i.repoPath)}</span></label></li>
+                    ))}
+                  </ul>}
+                </div>
+              );
+            })}
+          </section>
+        );
+      })}
+      {kept.length > 0 && <p className="git-faint git-review__kept"><CheckIcon className="h-3 w-3" />Kept {kept.length}: {kept.slice(0, 3).map((k) => `${k.name} (${k.reason})`).join(', ')}{kept.length > 3 ? ', …' : ''}</p>}
+      <div className="git-review__foot">
+        <button type="button" className="btn git-danger-text" disabled={!selected.size || deleting} onClick={() => void del()}>{deleting ? 'Deleting…' : `Delete ${selected.size}`}</button>
+      </div>
+    </div>
+  );
+}
+
+function repoLabel(repos: GitRepoHygiene[], path: string) {
+  return gitRepoName(repos.find((r) => r.path === path)?.repo ?? path.replace(/\\/g, '/'));
+}
+
+function summarizeWhere(items: { kind: string }[]): string {
+  const remote = items.filter((i) => i.kind === 'remoteBranch').length;
+  const local = items.filter((i) => i.kind === 'localBranch').length;
+  const wt = items.filter((i) => i.kind === 'worktree').length;
+  return [remote && `${remote} on the host`, local && `${local} on this computer`, wt && `${wt} on this computer`].filter(Boolean).join(', ');
+}

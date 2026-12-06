@@ -49,7 +49,7 @@ export function isDraftChat(sessions: SessionSummary[], sessionId: string): bool
   return !!s && s.messageCount === 0 && !s.archivedAt && !s.parentSessionId && !s.taskId && !s.trainingRunId;
 }
 
-export type View = 'command' | 'artifacts' | 'models' | 'modelserver' | 'connectors' | 'memory' | 'settings' | 'design' | 'skills' | 'training' | 'workflows';
+export type View = 'command' | 'artifacts' | 'models' | 'modelserver' | 'connectors' | 'memory' | 'settings' | 'design' | 'skills' | 'training' | 'workflows' | 'git';
 
 /**
  * Nav destinations that live behind a Settings → Experimental toggle. The flag

@@ -48,7 +48,7 @@ import { CommandCenterView } from './views/CommandCenterView.js';
 import { ViewSkeleton } from './components/Skeleton.js';
 import { frameCommitted } from './framePainted.js';
 import {
-  ArtifactsView, ConnectorsView, DesignBoardView, MemoryView, ModelsWorkspace, OnboardingView,
+  ArtifactsView, ConnectorsView, DesignBoardView, GitView, MemoryView, ModelsWorkspace, OnboardingView,
   SettingsView, SkillsView, TrainingView, WorkflowsView, prefetchViews,
 } from './lazyViews.js';
 import { ClaudePlanSheet } from './components/claude/ClaudeAgent.js';
@@ -60,6 +60,7 @@ import {
   DesignColorIcon,
   ModelsColorIcon,
   ConnectorsColorIcon,
+  GitColorIcon,
   MemoryColorIcon,
   SettingsColorIcon,
 } from './navIcons.js';
@@ -76,6 +77,7 @@ const NAV: Array<{ view: View; labelKey: MessageKey; Icon: (p: { className?: str
   { view: 'workflows', labelKey: 'nav.workflows', Icon: AutomationsColorIcon },
   { view: 'design', labelKey: 'nav.design', Icon: DesignColorIcon },
   { view: 'models', labelKey: 'nav.models', Icon: ModelsColorIcon },
+  { view: 'git', labelKey: 'nav.git', Icon: GitColorIcon },
   { view: 'connectors', labelKey: 'nav.connectors', Icon: ConnectorsColorIcon },
   { view: 'memory', labelKey: 'nav.memory', Icon: MemoryColorIcon },
   { view: 'settings', labelKey: 'nav.settings', Icon: SettingsColorIcon },
@@ -407,6 +409,7 @@ export function App() {
           {view === 'design' && <DesignBoardView />}
           {(view === 'models' || view === 'modelserver') && <ModelsWorkspace />}
           {view === 'connectors' && <SettingsDestination><ConnectorsView /></SettingsDestination>}
+          {view === 'git' && <GitView />}
           {view === 'memory' && <MemoryView />}
           {view === 'settings' && <SettingsView />}
           </Suspense>)}
