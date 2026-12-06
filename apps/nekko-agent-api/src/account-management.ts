@@ -213,13 +213,15 @@ export function registerAccountManagement(
       display_name: string | null;
       marketing_consent: boolean;
       product_updates_consent: boolean;
-    }>("select display_name, marketing_consent, product_updates_consent from users where id = $1", [caller.userId]);
+      delete_at: Date | null;
+    }>("select display_name, marketing_consent, product_updates_consent, delete_at from users where id = $1", [caller.userId]);
     const u = rows[0];
     if (!u) return reply.code(404).send({ error: "not-found" });
     return {
       displayName: u.display_name,
       marketing: u.marketing_consent,
       productUpdates: u.product_updates_consent,
+      closing: u.delete_at ? { deleteAt: u.delete_at.toISOString() } : null,
     };
   });
 
@@ -284,12 +286,17 @@ export function registerAccountManagement(
 
       await tx.query(`update users set ${updates.join(", ")} where id = $1`, params);
 
-      const { rows: updated } = await tx.query<{ display_name: string | null; marketing_consent: boolean; product_updates_consent: boolean }>(
-        "select display_name, marketing_consent, product_updates_consent from users where id = $1",
+      const { rows: updated } = await tx.query<{ display_name: string | null; marketing_consent: boolean; product_updates_consent: boolean; delete_at: Date | null }>(
+        "select display_name, marketing_consent, product_updates_consent, delete_at from users where id = $1",
         [caller.userId],
       );
       const u = updated[0];
-      return { displayName: u.display_name, marketing: u.marketing_consent, productUpdates: u.product_updates_consent };
+      return {
+        displayName: u.display_name,
+        marketing: u.marketing_consent,
+        productUpdates: u.product_updates_consent,
+        closing: u.delete_at ? { deleteAt: u.delete_at.toISOString() } : null,
+      };
     });
   });
 

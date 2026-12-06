@@ -15,9 +15,9 @@ function scroller(tops: number[], atBottom = false) {
 }
 
 describe('Settings section nav', () => {
-  it('puts Profile first, then team support, then Nekko Cloud, unlabelled', () => {
-    expect(SETTINGS_GROUPS.slice(0, 3).map((g) => g.id)).toEqual(['profile', 'support', 'cloud']);
-    expect(SETTINGS_GROUPS.slice(0, 3).map(groupSection)).toEqual([undefined, undefined, undefined]);
+  it('puts Profile first, then team support, then Account, then Sync, unlabelled', () => {
+    expect(SETTINGS_GROUPS.slice(0, 4).map((g) => g.id)).toEqual(['profile', 'support', 'account', 'cloud']);
+    expect(SETTINGS_GROUPS.slice(0, 4).map(groupSection)).toEqual([undefined, undefined, undefined, undefined]);
   });
 
   it('files the rest under Nekko Agent, then Privacy and devices', () => {
@@ -39,7 +39,7 @@ describe('Settings section nav', () => {
   });
 
   it('while searching, picks the last group once scrolled to the bottom, even if it is short', () => {
-    expect(activeGroup(scroller([-800, -500, 80], true))).toBe('cloud');
+    expect(activeGroup(scroller([-800, -500, -200, 80], true))).toBe('cloud');
   });
 });
 
