@@ -30,6 +30,24 @@ Issue [#4240](https://github.com/nekko-labs/nekko-agent/issues/4240). Design opt
 - **Comments**: pressing a row opens it in place: open review threads first (file and line, the last diff lines, every comment), the conversation, then resolved threads behind a disclosure. Reply in a thread, resolve or reopen it, and add a comment to the PR. Enter sends, Shift+Enter is a new line.
 - The merge menu floats in the page body, so a scrolling monitor or column never clips it.
 
+## Send to agent `[implemented 2026-12-06; 19 unit tests]`
+
+When a row is opened with a failing CI or unresolved review threads, **Send to agent** appears next to each item:
+
+- **Failing checks**: the failing check list loads on demand via `getPrChecks`. Each failing check shows its name, a **Log** link to the Actions run, and **Send to agent**. Passing checks are not shown.
+- **Open review threads**: each unresolved thread shows **Send to agent** next to the existing Resolve/Reopen button.
+
+**Owner resolution** (renderer-side, from `SessionSummary`):
+1. The chat whose `prUrls` includes the PR's URL.
+2. The chat whose `gitWorktrees` has a branch matching the PR's head branch.
+3. No owner: creates a new chat in the workspace whose `repo.fullName === pr.repo` (falls back to the first workspace).
+
+**Send routing**:
+- Running chat: `queuePrompt` (message goes into the queue, chat continues).
+- Idle chat or new chat: `seedComposer` + `showNewChat` (composer pre-filled, chat brought into view).
+
+After sending: a toast with an **Open chat** action; the row item gains a **Sent** state (muted, pointer-events off).
+
 ## Cleanup check `[UI implemented 2026-12-06; engine in the same change]`
 
 - Runs in the background when a Git surface first shows, over the Git repositories among the project folders (worktrees of one repository counted once), and fills in repository by repository; a failing repository says why and never blocks the rest.
@@ -52,7 +70,6 @@ Issue [#4240](https://github.com/nekko-labs/nekko-agent/issues/4240). Design opt
 
 ## Not yet
 
-- **Send to agent** on a failing check or a comment (route it to the chat that owns the branch): designed, not built.
 - Bitbucket, Gitea, Forgejo, Azure DevOps and GitHub Enterprise Server reads.
 - Worktree counts from other computers and cloud machines.
 - Live verification against real GitHub and GitLab accounts in the packaged app.

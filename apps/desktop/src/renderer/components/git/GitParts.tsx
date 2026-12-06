@@ -1,10 +1,10 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { GitMergeMethod, GitPr, GitRepoHygiene, GitThread } from '@nekko-agent/shared';
+import type { GitCheckItem, GitMergeMethod, GitPr, GitRepoHygiene, GitThread } from '@nekko-agent/shared';
 import { gitPrGroup, gitPrRef, gitRepoName } from '@nekko-agent/shared';
 import { Toggle } from '../primitives/index.js';
 import { BranchIcon, CheckIcon, ChevronDownIcon, CloudIcon, ExternalIcon, LaptopIcon, ShieldIcon, WorktreeIcon } from '../../icons.js';
-import { isThreads, useGitPanel } from './gitPanelStore.js';
+import { isChecks, isThreads, useGitPanel } from './gitPanelStore.js';
 import { agoLabel, cleanupGroups, defaultCleanupSelection, gitOrgs, gitRepos, hygieneTotals, toggleOrg, type GitScope } from './gitScope.js';
 import { HostMark } from './gitHostIcons.js';
 import './git.css';
@@ -201,10 +201,12 @@ function ReplyBox({ placeholder, onSend, busy }: { placeholder: string; onSend: 
   );
 }
 
-function Thread({ url, thread }: { url: string; thread: GitThread }) {
+function Thread({ pr, thread }: { pr: GitPr; thread: GitThread }) {
   const comment = useGitPanel((s) => s.comment);
   const resolve = useGitPanel((s) => s.resolve);
-  const busy = Boolean(useGitPanel((s) => s.busy[url]));
+  const sendToAgent = useGitPanel((s) => s.sendToAgent);
+  const sent = useGitPanel((s) => s.sent.has(`${pr.url}:thread:${thread.id}`));
+  const busy = Boolean(useGitPanel((s) => s.busy[pr.url]));
   const [first, ...replies] = thread.comments;
   return (
     <div className="git-thread" data-resolved={thread.resolved || undefined}>
@@ -216,10 +218,15 @@ function Thread({ url, thread }: { url: string; thread: GitThread }) {
           <div className="git-comment__body">{c.body}</div>
         </div>
       ))}
-      {!thread.resolved && <ReplyBox placeholder={thread.kind === 'review' ? `Reply to ${first?.mine ? 'this thread' : first?.author ?? 'this thread'}` : 'Add a comment'} busy={busy} onSend={(body) => comment(url, body, thread.kind === 'review' ? thread.id : undefined)} />}
-      {thread.kind === 'review' && thread.canResolve && (
+      {!thread.resolved && <ReplyBox placeholder={thread.kind === 'review' ? `Reply to ${first?.mine ? 'this thread' : first?.author ?? 'this thread'}` : 'Add a comment'} busy={busy} onSend={(body) => comment(pr.url, body, thread.kind === 'review' ? thread.id : undefined)} />}
+      {thread.kind === 'review' && (
         <div className="git-thread__actions">
-          <button type="button" className="btn btn-ghost py-0.5 text-xs" disabled={busy} onClick={() => void resolve(url, thread.id, !thread.resolved)}>{thread.resolved ? 'Reopen' : 'Resolve'}</button>
+          {thread.canResolve && <button type="button" className="btn btn-ghost py-0.5 text-xs" disabled={busy} onClick={() => void resolve(pr.url, thread.id, !thread.resolved)}>{thread.resolved ? 'Reopen' : 'Resolve'}</button>}
+          {!thread.resolved && (
+            <button type="button" className="btn btn-ghost py-0.5 text-xs git-send-btn" data-sent={sent || undefined} disabled={busy} onClick={() => void sendToAgent(pr, { kind: 'thread', thread })}>
+              {sent ? 'Sent' : 'Send to agent'}
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -241,15 +248,50 @@ export function PrThreads({ pr }: { pr: GitPr }) {
   const resolved = state.threads.filter((t) => t.kind === 'review' && t.resolved);
   return (
     <div className="git-threads">
-      {open.map((t) => <Thread key={t.id} url={pr.url} thread={t} />)}
-      {conversation && conversation.comments.length > 0 && <Thread url={pr.url} thread={conversation} />}
+      {open.map((t) => <Thread key={t.id} pr={pr} thread={t} />)}
+      {conversation && conversation.comments.length > 0 && <Thread pr={pr} thread={conversation} />}
       {(!conversation || conversation.comments.length === 0) && <ReplyBox placeholder={`Add a comment to ${gitPrRef(pr)}`} busy={busy} onSend={(body) => comment(pr.url, body)} />}
       {resolved.length > 0 && (
         <button type="button" className="git-disclosure" aria-expanded={showResolved} onClick={() => setShowResolved((v) => !v)}>
           <ChevronDownIcon className="h-3 w-3" data-open={showResolved || undefined} />{resolved.length} resolved thread{resolved.length === 1 ? '' : 's'}
         </button>
       )}
-      {showResolved && resolved.map((t) => <Thread key={t.id} url={pr.url} thread={t} />)}
+      {showResolved && resolved.map((t) => <Thread key={t.id} pr={pr} thread={t} />)}
+    </div>
+  );
+}
+
+// --- Failing checks (shown in the opened PR row when ci === 'failing') -------
+
+/** A compact list of failing checks, each with a Log link and Send to agent. */
+export function FailingChecks({ pr }: { pr: GitPr }) {
+  const checksState = useGitPanel((s) => s.checks[pr.url]);
+  const loadChecks = useGitPanel((s) => s.loadChecks);
+  const sendToAgent = useGitPanel((s) => s.sendToAgent);
+  const sent = useGitPanel((s) => s.sent);
+  useEffect(() => { void loadChecks(pr.url); }, [pr.url, loadChecks]);
+  if (!checksState || checksState === 'loading') return <p className="git-faint" role="status">Loading checks…</p>;
+  if ('error' in checksState) return <p className="git-error" role="alert">Could not load checks: {checksState.error}</p>;
+  const failing = isChecks(checksState) ? checksState.items.filter((c: GitCheckItem) => c.state === 'fail') : [];
+  if (!failing.length) return null;
+  return (
+    <div className="git-failing-checks" aria-label="Failing checks">
+      <span className="git-label">Failing checks</span>
+      {failing.map((c: GitCheckItem) => {
+        const key = `${pr.url}:check:${c.name}`;
+        const wasSent = sent.has(key);
+        return (
+          <div key={c.name} className="git-check-row">
+            <span className="git-check-name truncate" title={c.name}>{c.name}</span>
+            <span className="git-check-actions">
+              {c.link && <a href={c.link} className="git-link text-xs" target="_blank" rel="noreferrer" onClick={(e) => { e.preventDefault(); openUrl(c.link!); }}>Log</a>}
+              <button type="button" className="btn btn-ghost py-0.5 text-xs git-send-btn" data-sent={wasSent || undefined} onClick={() => void sendToAgent(pr, { kind: 'check', check: c })}>
+                {wasSent ? 'Sent' : 'Send to agent'}
+              </button>
+            </span>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -278,7 +320,10 @@ export function PrRow({ pr, open, onToggle, dense = false }: { pr: GitPr; open: 
           <button type="button" className="git-icon-btn" title="Open in the browser" aria-label={`Open ${gitPrRef(pr)} in the browser`} onClick={() => openUrl(pr.url)}><ExternalIcon className="h-3.5 w-3.5" /></button>
         </span>
       </div>
-      {open && <div id={actionsId} className="git-pr__more"><PrThreads pr={pr} /></div>}
+      {open && <div id={actionsId} className="git-pr__more">
+        {pr.ci === 'failing' && <FailingChecks pr={pr} />}
+        <PrThreads pr={pr} />
+      </div>}
     </div>
   );
 }

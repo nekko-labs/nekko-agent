@@ -45,6 +45,14 @@ app.whenReady().then(async () => {
     await click('.git-pr__main', 'Daemon: stream tool output');
     await sleep(700);
     await shot('git-page-open-pr');
+    // Failing checks section with "Send to agent" buttons.
+    await shot('git-page-failing-checks');
+    // Click "Send to agent" on the first failing check.
+    await click('.git-failing-checks .git-send-btn', 'Send to agent');
+    await sleep(600);
+    await shot('git-page-check-sent');
+    // "Send to agent" in the open review thread.
+    await shot('git-page-thread-send');
     // The merge menu on a PR that only an admin can merge, then its confirmation.
     await show('page', 1480, 860);
     await run(js(() => { const row = [...document.querySelectorAll('.git-pr')].find((r) => r.textContent.includes('Skills catalog')); row.querySelector('button[aria-haspopup="menu"]').click(); }));

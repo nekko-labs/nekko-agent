@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { GitHygiene, GitMergeMethod, GitMergeRequest, GitPr, GitPrList, GitThreads } from '@nekko-agent/shared';
+import type { GitCheckItem, GitChecks, GitHygiene, GitMergeMethod, GitMergeRequest, GitPr, GitPrList, GitThread, GitThreads } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
 import { readScope, writeScope, type GitScope } from './gitScope.js';
 
@@ -15,8 +15,17 @@ export const PRS_REFRESH_MS = 60_000;
 export const HYGIENE_POLL_MS = 1500;
 
 export type ThreadState = GitThreads | 'loading' | { error: string };
+export type ChecksState = GitChecks | 'loading' | { error: string };
 
 export const isThreads = (t: ThreadState | undefined): t is GitThreads => typeof t === 'object' && t !== null && 'threads' in t;
+export const isChecks = (c: ChecksState | undefined): c is GitChecks => typeof c === 'object' && c !== null && 'items' in c;
+
+/** What `sendToAgent` sends back after routing the message. */
+export interface SendResult {
+  destination: 'queue' | 'send' | 'new';
+  sessionId: string;
+  chatName: string;
+}
 
 export interface GitPanelState {
   list: GitPrList | null;
@@ -26,12 +35,24 @@ export interface GitPanelState {
   hygiene: GitHygiene | null;
   scope: GitScope;
   threads: Record<string, ThreadState>;
+  /** Checks per PR URL, loaded on demand when the row opens and the PR has failing checks. */
+  checks: Record<string, ChecksState>;
+  /** Keys for items already sent: `${prUrl}:check:${name}` or `${prUrl}:thread:${id}`. */
+  sent: Set<string>;
   /** PR url to the action in flight on it ("Merging", "Replying"). */
   busy: Record<string, string>;
   load: (force?: boolean) => Promise<void>;
   checkHygiene: (force?: boolean) => Promise<void>;
   setScope: (scope: GitScope) => void;
   loadThreads: (url: string) => Promise<void>;
+  loadChecks: (url: string) => Promise<void>;
+  /**
+   * Send a failing check or unresolved thread to the chat that owns the PR's
+   * branch, or seed a new chat in the repository's project folder. Running
+   * chats get the message queued; idle chats and new chats get the composer
+   * seeded and are brought into view.
+   */
+  sendToAgent: (pr: GitPr, item: { kind: 'check'; check: GitCheckItem } | { kind: 'thread'; thread: GitThread }) => Promise<void>;
   merge: (pr: GitPr, method: GitMergeMethod, mode: GitMergeRequest['mode']) => Promise<boolean>;
   comment: (url: string, body: string, threadId?: string) => Promise<boolean>;
   resolve: (url: string, threadId: string, resolved: boolean) => Promise<boolean>;
@@ -72,6 +93,8 @@ export const useGitPanel = create<GitPanelState>((set, get) => {
     hygiene: null,
     scope: readScope(),
     threads: {},
+    checks: {},
+    sent: new Set(),
     busy: {},
 
     load: (force = false) => {
@@ -111,6 +134,118 @@ export const useGitPanel = create<GitPanelState>((set, get) => {
       } catch (e) {
         set((s) => ({ threads: { ...s.threads, [url]: { error: messageOf(e) } } }));
       }
+    },
+
+    loadChecks: async (url) => {
+      set((s) => ({ checks: { ...s.checks, [url]: isChecks(s.checks[url]) ? s.checks[url] : 'loading' } }));
+      try {
+        const result = await window.nekko.getPrChecks(url);
+        // Normalize to GitChecks shape: `getPrChecks` may return { checks, items, source, url }.
+        const checks: GitChecks = {
+          url: result?.url ?? url,
+          checks: result?.checks ?? 'none',
+          // Map PrCheck (nullable fields) -> GitCheckItem (optional fields).
+          items: (result?.items ?? []).map((c) => ({
+            name: c.name,
+            state: c.state,
+            workflow: c.workflow ?? undefined,
+            link: c.link ?? undefined,
+            description: c.description ?? undefined,
+          })),
+          source: result?.source ?? 'api',
+        };
+        set((s) => ({ checks: { ...s.checks, [url]: checks } }));
+      } catch (e) {
+        set((s) => ({ checks: { ...s.checks, [url]: { error: messageOf(e) } } }));
+      }
+    },
+
+    sendToAgent: async (pr, item) => {
+      const store = useStore.getState();
+      const sessions = store.sessions;
+      const settings = store.settings;
+      const workspaces = settings?.workspaces ?? [];
+
+      // --- Owner resolution ---
+      // 1. By PR URL (the chat that opened the PR).
+      let owner = sessions.find((s) => s.prUrls.includes(pr.url));
+      // 2. By worktree branch (a chat whose isolated checkout is on the PR's head branch).
+      if (!owner) {
+        owner = sessions.find((s) => Object.values(s.gitWorktrees ?? {}).some((wt) => wt.branch === pr.head));
+      }
+
+      // --- Message text ---
+      let text: string;
+      let sentKey: string;
+      if (item.kind === 'check') {
+        const c = item.check;
+        const parts = [`Failing check: **${c.name}**`];
+        if (c.workflow) parts.push(`Workflow: ${c.workflow}`);
+        if (c.description) parts.push(`Result: ${c.description}`);
+        if (c.link) parts.push(`Log: ${c.link}`);
+        parts.push(`\nPR: ${pr.url}\nBranch: \`${pr.head}\``);
+        text = parts.join('\n');
+        sentKey = `${pr.url}:check:${c.name}`;
+      } else {
+        const t = item.thread;
+        const where = t.path ? `${t.path}${t.line ? `:${t.line}` : ''}` : 'PR conversation';
+        const parts = [`Open review thread on ${where}`];
+        if (t.diffHunk) parts.push(`\`\`\`diff\n${t.diffHunk.split('\n').slice(-6).join('\n')}\n\`\`\``);
+        for (const c of t.comments) parts.push(`**${c.mine ? 'You' : c.author}**: ${c.body}`);
+        parts.push(`\nPR: ${pr.url}\nBranch: \`${pr.head}\``);
+        text = parts.join('\n\n');
+        sentKey = `${pr.url}:thread:${t.id}`;
+      }
+
+      // --- Route to destination ---
+      let sessionId: string;
+      let chatName: string;
+      let destination: 'queue' | 'send' | 'new';
+
+      if (owner) {
+        sessionId = owner.id;
+        chatName = owner.title || `Chat ${owner.id.slice(0, 6)}`;
+        // Queue if the chat is running; seed the composer if idle.
+        try {
+          const running = await window.nekko.runningSessions().catch(() => [] as string[]);
+          if (running.includes(sessionId)) {
+            await window.nekko.queuePrompt(sessionId, text);
+            destination = 'queue';
+          } else {
+            store.seedComposer(sessionId, text, []);
+            store.showNewChat(sessionId);
+            destination = 'send';
+          }
+        } catch (e) {
+          toast('error', `Could not send to chat: ${messageOf(e)}`);
+          return;
+        }
+      } else {
+        // Find the workspace whose repository matches the PR's `owner/name` repo.
+        // Fall back to the last-used workspace, then no folder.
+        const matched = workspaces.find((w) => w.repo?.fullName === pr.repo);
+        const workspaceId = matched?.id ?? workspaces[0]?.id;
+        try {
+          const created = await window.nekko.createSession(workspaceId);
+          sessionId = created.id;
+          chatName = 'New chat';
+          void store.refreshSessions();
+          store.seedComposer(sessionId, text, []);
+          store.showNewChat(sessionId);
+          destination = 'new';
+        } catch (e) {
+          toast('error', `Could not start a chat: ${messageOf(e)}`);
+          return;
+        }
+      }
+
+      // Mark as sent.
+      set((s) => { const sent = new Set(s.sent); sent.add(sentKey); return { sent }; });
+
+      const targetId = sessionId;
+      toast('success', destination === 'queue' ? `Queued in ${chatName}` : destination === 'new' ? `Started a chat` : `Sent to ${chatName}`, {
+        action: { label: 'Open chat', run: () => { store.showNewChat(targetId); } },
+      });
     },
 
     merge: (pr, method, mode) => withBusy(pr.url, MERGE_WORDS[mode], async () => {
@@ -183,5 +318,5 @@ export const useGitPanel = create<GitPanelState>((set, get) => {
 export function resetGitPanel(): void {
   clearTimeout(hygieneTimer);
   loadInFlight = null;
-  useGitPanel.setState({ list: null, loading: false, error: null, hygiene: null, threads: {}, busy: {}, scope: { hiddenOrgs: [], repo: null } });
+  useGitPanel.setState({ list: null, loading: false, error: null, hygiene: null, threads: {}, checks: {}, sent: new Set(), busy: {}, scope: { hiddenOrgs: [], repo: null } });
 }
