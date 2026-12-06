@@ -327,9 +327,9 @@ export function ModelsHome({
       <section id={detailId} key={`${f.key}-open`} className="models-open-in mb-(--q-group) min-w-0 px-2 pb-(--q-inline)" aria-label={`${setUpModelOf(f, picks)?.name ?? f.name} details`} data-model-family-open={f.key}>
         {waysKey && <RunOptionsSection modelKey={waysKey} engine={using && { id: using.id, name: using.name }} />}
         {installed ? <>
-          <h5 className={`${waysKey ? 'mt-(--q-group)' : 'mt-(--q-inline)'} quiet-group-label`}>{f.local.length === 1 ? 'On this machine' : `${f.local.length} variants on this machine`}</h5>
-          <div className="mt-(--q-heading)"><ModelLibrary key={f.key} providerId={providerId} models={f.local} companionsByBase={byBase} actions={actions} resident={resident} memory={memory} airllmBackend={airllmBackend} canLoad={canLoad} onChanged={onChanged} autoloadIds={new Set(settings.autoload ?? [])} sortBy={sortBy} /></div>
-          {firstVariant && <ModelGpuFacts key={firstVariant.id} providerId={providerId} model={firstVariant} resident={residentById.get(firstVariant.id)} others={residentNames(resident, models, firstVariant.id)} />}
+          {firstVariant && <ModelGpuFacts className={waysKey ? undefined : 'mt-(--q-inline)'} key={firstVariant.id} providerId={providerId} model={firstVariant} resident={residentById.get(firstVariant.id)} others={residentNames(resident, models, firstVariant.id)} />}
+          <h5 className={`${waysKey ? 'mt-(--q-group)' : 'mt-(--q-inline) [[data-model-gpu-facts]+&]:mt-(--q-group)'} quiet-group-label`}>{f.local.length === 1 ? 'On this machine' : `${f.local.length} variants on this machine`}</h5>
+          <div className="mt-(--q-heading)"><ModelLibrary key={f.key} providerId={providerId} models={f.local} companionsByBase={byBase} actions={actions} resident={resident} memory={memory} airllmBackend={airllmBackend} canLoad={canLoad} onChanged={onChanged} autoloadIds={new Set(settings.autoload ?? [])} sortBy={sortBy} defaultOpen={firstVariant?.id} /></div>
           {repositories.length > 0 && (
             <details className="mt-(--q-group) text-xs" data-other-builds>
               <summary className="cursor-pointer text-ink-faint hover:text-ink">Other sizes and builds</summary>

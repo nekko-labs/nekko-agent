@@ -137,7 +137,8 @@ app.whenReady().then(async () => {
       await sleep(400);
       await capture('basalt-after-library-pack-dark', 1280, 1100, 'dark', 'library');
       await check('A .basalt pack is listed as a Basalt pack, not as an unknown or unreadable GGUF', "(() => { const r = document.querySelector('[data-library-row=qwen-basalt]'); return !!r && r.innerText.includes('Basalt pack') && !r.innerText.includes('Unknown') && !r.innerText.includes('GGUF') && !r.querySelector('[data-model-fit=wont]'); })()");
-      await run("document.querySelector('[data-library-row=qwen-basalt] [data-model-row-toggle]').click()");
+      // The model opens on its file's settings; click only if this build still starts closed.
+      await run("(() => { const t = document.querySelector('[data-library-row=qwen-basalt] [data-model-row-toggle]'); if (t.getAttribute('aria-expanded') !== 'true') t.click(); })()");
       await wait("!!document.querySelector('[data-library-row=qwen-basalt] [data-basalt-pack]')");
       await sleep(500);
       await check('Its load drawer says Basalt runs it, offers Load, and has no llama.cpp placement controls', "(() => { const d = document.querySelector('[data-library-row=qwen-basalt] [data-engine-load-drawer]'); const t = d.innerText; return t.includes('Runs on Basalt') && !!d.querySelector('[data-load]') && !t.includes('Run on') && !t.includes('More controls') && !t.includes('Context'); })()");

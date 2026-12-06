@@ -90,8 +90,7 @@ app.whenReady().then(async () => {
       await check('Only one model is open at a time', `document.querySelectorAll('[data-model-family-open]').length===1 && !!document.querySelector('[data-model-family-open=qwen359b]')`);
       await run(`document.querySelector('[data-model-family=gemma4e4b]').click()`);
       await check('Family and variant switches contain no nested actions', `!document.querySelector('[data-model-family] button, [data-model-row-toggle] button')`);
-      await run(`${toggle('gemma')}.click()`);
-      await check('Clicking the variant row opens its own settings', `${toggle('gemma')}.getAttribute('aria-expanded')==='true' && !!document.querySelector('[data-library-row=gemma] [data-engine-load-drawer]')`);
+      await check('An opened model shows its variant settings without a second click', `${toggle('gemma')}.getAttribute('aria-expanded')==='true' && !!document.querySelector('[data-library-row=gemma] [data-engine-load-drawer]')`);
       await capture('wide-variant-expanded', 1280, 1050, 'dark', 'library');
       await run(`${toggle('gemma')}.click()`);
       await check('Clicking the variant row again closes settings, not the family', `${toggle('gemma')}.getAttribute('aria-expanded')==='false' && document.getElementById(${toggle('gemma')}.getAttribute('aria-controls')).inert && !!document.querySelector('[data-model-family-open=gemma4e4b]')`);
