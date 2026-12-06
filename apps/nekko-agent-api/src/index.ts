@@ -1,6 +1,7 @@
 import { retryAuthDeletions } from "./account.js";
 import { parseList } from "./auth.js";
 import { type Alert, emailAlerter } from "./alerts.js";
+import { createLifecycleSink } from "./emails/index.js";
 import { createPgDb } from "./db.js";
 import { expireDonations } from "./donations.js";
 import { migrate } from "./migrate.js";
@@ -164,7 +165,9 @@ try {
   console.error("NEKKO_GITHUB_APP_PRIVATE_KEY is set but invalid; the broker is off.", err instanceof Error ? err.message : err);
   githubApp = undefined;
 }
-const app = buildServer({ db, memoryGate, hypergateBridge, relayPresence, relay, accountsAllowedDomains, accountsAllowedEmails, stripe, staffEmails, privacyReviewers: parseList(process.env.NEKKO_PRIVACY_REVIEWER_SUBJECTS), fleetEnabled: process.env.NEKKO_FLEET_ENABLED === "1", orgsEnabled: process.env.NEKKO_ORGS_ENABLED === "1", orgsAllowedEmails, allowedOrigins, logger: true, signIn, machines, mailer, publicUrl: process.env.PUBLIC_URL || undefined, deleteAuthUser, alert, githubApp });
+// Lifecycle emails: account welcome and billing events. Active only when the mailer is configured.
+const lifecycleSink = mailer ? createLifecycleSink(db, mailer) : undefined;
+const app = buildServer({ db, memoryGate, hypergateBridge, relayPresence, relay, accountsAllowedDomains, accountsAllowedEmails, stripe, staffEmails, privacyReviewers: parseList(process.env.NEKKO_PRIVACY_REVIEWER_SUBJECTS), fleetEnabled: process.env.NEKKO_FLEET_ENABLED === "1", orgsEnabled: process.env.NEKKO_ORGS_ENABLED === "1", orgsAllowedEmails, allowedOrigins, logger: true, signIn, machines, mailer, publicUrl: process.env.PUBLIC_URL || undefined, deleteAuthUser, alert, githubApp, lifecycleSink });
 const port = Number(process.env.PORT ?? 4320);
 await app.listen({ host: "0.0.0.0", port });
 // A wedged process is killed so Fly restarts it: its health check alone never does (README "Liveness").

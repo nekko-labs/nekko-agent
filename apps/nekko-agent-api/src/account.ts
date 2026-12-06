@@ -7,6 +7,7 @@ import { featuresFor, type Features } from "./features.js";
 import type { MachineDriver } from "./fly.js";
 import { emailHash } from "./retention.js";
 import { type DeleteAuthUser, InvalidSession, type SupabaseIdentity, type VerifyAccessToken } from "./supabase.js";
+import { type LifecycleSink, noLifecycleSink } from "./lifecycle-events.js";
 
 export interface SignInConfig {
   /** Public: the app signs in to Supabase Auth with these. */
@@ -39,8 +40,9 @@ async function markVerified(tx: Db, userId: string, id: SupabaseIdentity): Promi
  * user row with the same email and no subject yet (a beta signup let in) is
  * linked; else a new free account. Supabase only issues sessions for
  * confirmed emails, so the email is proven.
+ * Returns the user row plus a flag indicating a first-ever sign-in (new insert).
  */
-export async function userForIdentity(db: Db, id: SupabaseIdentity): Promise<UserRow> {
+export async function userForIdentity(db: Db, id: SupabaseIdentity): Promise<UserRow & { isNew: boolean }> {
   return db.transaction(async (tx) => {
     const bySubject = await tx.query<UserRow>("select id, email, plan, auth_subject from users where auth_subject = $1", [id.subject]);
     if (bySubject.rows[0]) {
@@ -54,7 +56,7 @@ export async function userForIdentity(db: Db, id: SupabaseIdentity): Promise<Use
         }
       }
       await markVerified(tx, u.id, id);
-      return u;
+      return { ...u, isNew: false };
     }
     const byEmail = await tx.query<UserRow>("select id, email, plan, auth_subject from users where lower(email) = lower($1)", [id.email]);
     let user = byEmail.rows[0];
@@ -66,6 +68,7 @@ export async function userForIdentity(db: Db, id: SupabaseIdentity): Promise<Use
       // An unproven email can't take over an account someone made with it (a paid beta signup, say).
       throw new AccountConflict("Confirm your email address, then sign in again.");
     }
+    let isNew = false;
     if (user) {
       await tx.query("update users set auth_subject = $1, updated_at = now() where id = $2", [id.subject, user.id]);
       user.auth_subject = id.subject;
@@ -75,13 +78,14 @@ export async function userForIdentity(db: Db, id: SupabaseIdentity): Promise<Use
         [id.email, id.subject],
       );
       user = ins.rows[0];
+      isNew = true;
     }
     await markVerified(tx, user.id, id);
     await tx.query(
       "update signups set user_id = $1, status = 'joined', updated_at = now() where lower(email) = lower($2) and user_id is null",
       [user.id, id.email],
     );
-    return user;
+    return { ...user, isNew };
   });
 }
 
@@ -198,6 +202,7 @@ export function registerAccount(
   signInLimit: { max: number; timeWindow: number },
   deletion: AccountDeletion = {},
   features?: Features,
+  lifecycleSink: LifecycleSink = noLifecycleSink,
 ): void {
   // What the app needs to start a Supabase sign-in. Both values are public.
   app.get("/v1/auth/config", async (_req, reply) => {
@@ -230,6 +235,9 @@ export function registerAccount(
     try {
       const user = await userForIdentity(db, identity);
       const token = await issueToken(db, user.id, clean(body.label, 60) || null, purpose as TokenPurpose | null);
+      if (user.isNew) {
+        void lifecycleSink({ kind: "account_created", userId: user.id, email: user.email, key: user.id });
+      }
       return reply.code(201).send({ token, account: account(user) });
     } catch (e) {
       if (e instanceof AccountConflict) return reply.code(409).send({ error: "account-conflict", message: e.message });

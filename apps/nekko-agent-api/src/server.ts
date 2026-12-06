@@ -26,6 +26,7 @@ import type { RelayPresence } from "./relay-presence.js";
 import { registerSync } from "./sync.js";
 import { BusyError, budgetForMachine, MemoryGate, registerMemoryGate } from "./memory-gate.js";
 import { type GitHubAppConfig, registerGitHubApp } from "./github-app.js";
+import { type LifecycleSink, noLifecycleSink } from "./lifecycle-events.js";
 
 export interface ServerOptions {
   db: Db;
@@ -93,6 +94,8 @@ export interface ServerOptions {
    * the /v1/github/app-token route is absent and `nekko-app` stays unavailable.
    */
   githubApp?: GitHubAppConfig;
+  /** Lifecycle email sink; without it account events are silently dropped. */
+  lifecycleSink?: LifecycleSink;
   /** Request logging, redacted (see LOG_SERIALIZERS); an object adds pino options such as a stream (tests). */
   logger?: boolean | { stream: { write(line: string): void } };
 }
@@ -291,7 +294,7 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
     registerShares(scope, opts.db, features);
     if (opts.fleetEnabled) registerFleet(scope, opts.db);
     if (opts.orgsEnabled) registerOrgs(scope, opts.db, { allowedEmails: opts.orgsAllowedEmails });
-    registerAccount(scope, opts.db, opts.signIn, { max: auth.max, timeWindow: auth.windowMs }, { driver: opts.machines?.driver, deleteAuthUser: opts.deleteAuthUser, stripe: opts.stripe }, features);
+    registerAccount(scope, opts.db, opts.signIn, { max: auth.max, timeWindow: auth.windowMs }, { driver: opts.machines?.driver, deleteAuthUser: opts.deleteAuthUser, stripe: opts.stripe }, features, opts.lifecycleSink ?? noLifecycleSink);
     registerFeatures(scope, opts.db, features);
     if (opts.stripe) registerBilling(scope, opts.db, opts.stripe, features, opts.publicUrl ?? DEFAULT_PUBLIC_URL);
     if (opts.relay) registerRelay(scope, opts.db, features, opts.relay);
