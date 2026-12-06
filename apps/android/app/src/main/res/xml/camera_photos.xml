@@ -6,6 +6,4 @@
     <cache-path name="diagrams" path="diagram-share/" />
     <!-- A chat photo being copied or shared from the full-screen viewer (#2111), replaced by the next one. -->
     <cache-path name="photos" path="photo-share/" />
-    <!-- Data export shared from the Account screen (#4284); written, shared, then deleted. -->
-    <cache-path name="exports" path="data-export/" />
 </paths>

@@ -42,6 +42,8 @@ class AccountManagementTest {
         var displayName: String? = "Ada"
         var marketing = true
         var productUpdates = false
+        /** Override the HTTP status returned by GET /v1/account/export (default 200). */
+        var exportStatusOverride: Int? = null
         var sessions = listOf(
             session("s1", label = "MacBook Pro", isCurrent = true, hasSyncDevice = true),
             session("s2", label = "iPhone 15", isCurrent = false, hasSyncDevice = false),
@@ -107,8 +109,10 @@ class AccountManagementTest {
                     200 to buildJsonObject { put("revoked", revoked) }.toString()
                 }
 
-                method == "GET" && path == "/v1/account/export" ->
-                    200 to exportBody
+                method == "GET" && path == "/v1/account/export" -> {
+                    val status = exportStatusOverride ?: 200
+                    status to if (status == 200) exportBody else buildJsonObject { put("error", "rate-limited") }.toString()
+                }
 
                 method == "POST" && path == "/v1/account/closure" -> {
                     closingDeleteAt = "2026-01-14T00:00:00Z"
@@ -281,13 +285,7 @@ class AccountManagementTest {
     }
 
     @Test fun exportDataThrowsOnRateLimit() = runBlocking<Unit> {
-        val fake = object : FakeManagementCloud() {
-            override suspend fun send(method: String, url: String, headers: Map<String, String>, body: String?): Pair<Int, String> {
-                val path = try { java.net.URI(url).path } catch (_: Exception) { url }
-                if (method == "GET" && path == "/v1/account/export") return 429 to buildJsonObject { put("error", "rate-limited") }.toString()
-                return super.send(method, url, headers, body)
-            }
-        }
+        val fake = FakeManagementCloud().also { it.exportStatusOverride = 429 }
         val cloud = signedInCloud(fake)
 
         try {

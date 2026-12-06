@@ -20,11 +20,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.ExitToApp
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DevicesOther
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Email
-import androidx.compose.material.icons.outlined.ExitToApp
 import androidx.compose.material.icons.outlined.OpenInBrowser
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -200,9 +200,9 @@ fun AccountScreen(
             SectionHeader(stringResource(R.string.cloud_account_header))
             NCard(modifier = Modifier.padding(horizontal = 16.dp)) {
                 AccountInfoRow("Email", account.email)
-                if (account.displayName?.isNotBlank() == true) {
+                account.displayName?.takeIf { it.isNotBlank() }?.let { name ->
                     RowDivider()
-                    AccountInfoRow("Name", account.displayName)
+                    AccountInfoRow("Name", name)
                 }
             }
 
@@ -282,7 +282,8 @@ fun AccountScreen(
                             // Replace any previous export file.
                             val file = File(dir, "nekko-account-export.json")
                             file.writeBytes(bytes)
-                            val uri = FileProvider.getUriForFile(context, "${context.packageName}.photos", file)
+                            // Use the dedicated export FileProvider authority (account_export_paths.xml).
+                            val uri = FileProvider.getUriForFile(context, "${context.packageName}.exports", file)
                             val send = Intent(Intent.ACTION_SEND).apply {
                                 type = "application/json"
                                 putExtra(Intent.EXTRA_STREAM, uri)
@@ -302,7 +303,7 @@ fun AccountScreen(
                 AccountRow(
                     title = stringResource(R.string.account_close_account),
                     sub = stringResource(R.string.account_close_account_sub),
-                    icon = Icons.Outlined.ExitToApp,
+                    icon = Icons.AutoMirrored.Outlined.ExitToApp,
                     titleColor = p.danger,
                     modifier = Modifier.testTag("account.closeAccount"),
                     onClick = onClose,
@@ -323,7 +324,7 @@ fun AccountScreen(
             NCard(modifier = Modifier.padding(horizontal = 16.dp)) {
                 AccountRow(
                     title = stringResource(R.string.cloud_sign_out),
-                    icon = Icons.Outlined.ExitToApp,
+                    icon = Icons.AutoMirrored.Outlined.ExitToApp,
                     titleColor = p.danger,
                     hasChevron = false,
                     modifier = Modifier.testTag("account.signOut"),
