@@ -182,7 +182,7 @@ fun NewChatScreen(
     var touched by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     // A chat about a pull request (#2109) opens on the folder that holds its repository.
-    var workspaceId by rememberSaveable { mutableStateOf(if (shared != null) repo.drafts.draft(DraftStore.NEW_CHAT).workspaceId else null) }
+    var workspaceId by rememberSaveable(c.activeId) { mutableStateOf(repo.drafts.draft(DraftStore.NEW_CHAT).workspaceId) }
     /** How hard the model works (T201a); null follows the computer's own effort setting. */
     var effort by rememberSaveable { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -357,6 +357,7 @@ fun NewChatScreen(
                 repo.outbox.add(session.id, text, images = images)
                 repo.outbox.flushSoon()
             }
+            repo.drafts.clear(DraftStore.NEW_CHAT)
             onCreated(session.id)
         } finally {
             busy = false
@@ -990,11 +991,11 @@ private fun OfflineNewChat(
         Button(
             onClick = {
                 val chosen = pick ?: return@Button
-                repo.outbox.add(null, text.trim(), newChat = NewChatSpec(chosen.providerId, chosen.modelId, workspaceId))
+                repo.outbox.add(null, text.trim(), images = saved.images, newChat = NewChatSpec(chosen.providerId, chosen.modelId, workspaceId))
                 repo.drafts.clear(DraftStore.NEW_CHAT)
                 onQueued()
             },
-            enabled = pick != null && text.isNotBlank(),
+            enabled = pick != null && (text.isNotBlank() || saved.images.isNotEmpty()),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("newChat.startWhenOnline"),
         ) { Text(stringResource(R.string.chats_start_when_online)) }
     }
@@ -1038,7 +1039,7 @@ private fun NewChatComposer(
     catalogWindow: Long?,
     /** The chosen provider's limit line, under model ⟶ device. */
     limitLine: @Composable () -> Unit,
-) {
+) = androidx.compose.runtime.key(repo.drafts.computerId) {
     val p = Nekko.palette
     val simple = LocalSimple.current
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -1046,7 +1047,10 @@ private fun NewChatComposer(
     val lock = com.nekko.android.lock.LocalAppLock.current
     val scope = rememberCoroutineScope()
     // Photos stay on the phone until Start, as in a chat.
-    val photos = remember { com.nekko.android.chat.PhotoTray<androidx.compose.ui.graphics.ImageBitmap>() }
+    val saved = remember { repo.drafts.draft(DraftStore.NEW_CHAT) }
+    val photos = remember { com.nekko.android.chat.PhotoTray<androidx.compose.ui.graphics.ImageBitmap>().apply {
+        seed(saved.images.mapNotNull { url -> com.nekko.android.chat.ImageAttachments.preview(url)?.let { url to it } })
+    } }
     val photoState by photos.state.collectAsStateWithLifecycle()
     // Picked or pasted photos: read and shrunk here, kept on the phone until Start.
     fun addPhotos(uris: List<android.net.Uri>) {
@@ -1105,7 +1109,13 @@ private fun NewChatComposer(
     )
     // The ring before the chat exists: what a chat starts with (the computer's base system prompt and
     // core memory) plus the draft, against the chosen model's window.
-    var draft by remember { mutableStateOf(shared.orEmpty()) }
+    var draft by remember { mutableStateOf(shared ?: saved.text) }
+    val owner = remember { repo.drafts.computerId }
+    LaunchedEffect(draft, photoState.photos, workspaceId) {
+        if (repo.drafts.computerId == owner) repo.drafts.set(DraftStore.NEW_CHAT, repo.drafts.draft(DraftStore.NEW_CHAT).copy(
+            text = draft, images = photoState.photos.map { it.dataUrl }, workspaceId = workspaceId,
+        ))
+    }
     var base by remember { mutableStateOf<com.nekko.protocol.ContextUsage?>(null) }
     LaunchedEffect(Unit) {
         base = try {
@@ -1140,7 +1150,7 @@ private fun NewChatComposer(
             queued = emptyList(),
             onSend = { text, _, images -> onStart(text, images) },
             onStop = {},
-            initialText = shared,
+            initialText = shared ?: saved.text,
             attach = attach,
             mic = mic,
             onDraftChange = { text, _ -> draft = text },

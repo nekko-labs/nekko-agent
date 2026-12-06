@@ -96,8 +96,7 @@ struct RootView: View {
             // the screen in use, such as the Pair scanner mid-scan.
             .onChange(of: size) { old, new in
                 if old == .regular && new == .compact {
-                    let pushed = panes.paths[panes.layout.focusedId] ?? []
-                    path = (panes.layout.focusedChatId.map { [Route.chat($0)] } ?? []) + pushed
+                    path = panes.compactPath
                 } else if old == .compact && new == .regular, !path.isEmpty {
                     let carried = path
                     path = []
