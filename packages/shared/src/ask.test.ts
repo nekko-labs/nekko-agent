@@ -152,6 +152,7 @@ describe('option actions (#2404)', () => {
       questions: [{
         header: 'Project',
         question: 'Where is hypergate?',
+        environmentReason: 'The Hypergate checkout is missing from this chat.',
         options: [
           { label: 'Search this computer' },
           { label: 'Use /code/hypergate', action: { kind: 'addFolder', path: ' /code/hypergate ' } },
@@ -169,8 +170,16 @@ describe('option actions (#2404)', () => {
     expect(options[4]).toEqual({ label: 'Odd' });
   });
 
+  it('keeps accidental GPT action fields on ordinary choices inert', () => {
+    const request = ok({ questions: [{ question: 'What should New do?', environmentReason: ' ', options: [
+      { label: 'Open a draft', action: { kind: 'pickFolder', path: '' } },
+      { label: 'Open a menu', action: { kind: 'pickFolder', path: '' } },
+    ] }] });
+    expect(request.questions[0]!.options).toEqual([{ label: 'Open a draft' }, { label: 'Open a menu' }]);
+  });
+
   it('drops an addFolder action without a path', () => {
-    const request = ok({ questions: [{ header: 'h', question: 'q?', options: [{ label: 'a', action: { kind: 'addFolder' } }, 'b'] }] });
+    const request = ok({ questions: [{ header: 'h', question: 'q?', environmentReason: 'Missing project', options: [{ label: 'a', action: { kind: 'addFolder' } }, 'b'] }] });
     expect(request.questions[0]!.options[0]).toEqual({ label: 'a' });
   });
 });
