@@ -140,3 +140,63 @@ final class PhoneDirectCloudTests: XCTestCase {
         add(a)
     }
 }
+
+@MainActor
+final class DrawerEvidenceTests: XCTestCase {
+    private func pair(_ app: XCUIApplication) {
+        let start = app.buttons["welcome.tailscale"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        openWelcomePairing(app, choice: start)
+        let field = app.input("nekko-agent-pair:?relay=…")
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("relay=wss://relay.example.com&room=a1b2c3d4e5f60718&key=00112233445566778899aabbccddeeff&host=BJ7go4GGB9flqEQfjn77eO%2BWT5J%2Bxi8WJkMUlZycp%2BJNohdWg8JmKM5w1b22gUGNVRucsADtge0BdgHP9q8HUaE%3D")
+        app.buttons["Pair"].tap()
+        // Onboarded, pairing asks iOS for notifications straight away; answer it here
+        // rather than inside the next tap's interruption handling.
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
+        if allow.waitForExistence(timeout: 4) { allow.tap() }
+        // The pairing celebration covers the app until it goes; Let's go closes it early.
+        let celebrated = app.buttons["pairSuccess.done"]
+        if celebrated.waitForExistence(timeout: 2) { celebrated.tap() }
+        if app.buttons["Not now"].waitForExistence(timeout: 3) { app.buttons["Not now"].tap() }
+    }
+
+    func testNavigationAndNew() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-uiTestReset", "YES", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        pair(app)
+        func shot(_ name: String) {
+            let image = XCTAttachment(screenshot: app.screenshot())
+            image.name = name
+            image.lifetime = .keepAlways
+            add(image)
+        }
+        let baseline = ProcessInfo.processInfo.environment["NEKKO_EVIDENCE_BASELINE"] == "1"
+        let menu = app.buttons["chats.menu"]
+        let center = CGVector(dx: 0.5, dy: 0.5)
+        XCTAssertTrue(menu.waitForExistence(timeout: 15))
+        shot("01-chats")
+        menu.coordinate(withNormalizedOffset: center).tap()
+        let marker = app.buttons[baseline ? "Computers" : "drawer.paired"]
+        XCTAssertTrue(marker.waitForExistence(timeout: 5))
+        shot("02-navigation")
+        if baseline {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.9)).tap()
+            let new = app.navigationBars.buttons["New chat"]
+            XCTAssertTrue(new.waitForExistence(timeout: 5))
+            new.coordinate(withNormalizedOffset: center).tap()
+        } else {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
+            XCTAssertTrue(marker.waitForNonExistence(timeout: 5))
+            menu.coordinate(withNormalizedOffset: center).tap()
+            let new = app.buttons["drawer.new"]
+            XCTAssertTrue(new.waitForExistence(timeout: 5))
+            new.tap()
+        }
+        XCTAssertTrue(app.descendants(matching: .any)["newChat.prompt"].firstMatch.waitForExistence(timeout: 10))
+        shot("03-composer")
+    }
+}
