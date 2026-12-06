@@ -94,7 +94,7 @@ internal fun TurnStrategyRow(strategy: TurnStrategy) {
         append(summary)
         if (subagent != null) {
             append(" · ")
-            appendInlineContent("bots", "")
+            appendInlineContent("bots")
             append(" $subagent")
         }
     }
