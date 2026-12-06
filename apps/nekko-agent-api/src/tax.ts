@@ -1,0 +1,181 @@
+/**
+ * Tax computation for simulated billing. Country rates are in a lookup table
+ * driven by a "collecting in" setting on the server. The live Stripe path
+ * uses Stripe Tax instead.
+ *
+ * Supported:
+ *   EU27 standard VAT rates, GB VAT, NO VAT, CH VAT, JP Consumption Tax,
+ *   AU GST, NZ GST, SG GST, KR VAT, IN GST, CA GST.
+ *
+ * Not supported (US): state sales tax is handled by Stripe Tax in production.
+ */
+
+/** ISO 3166-1 alpha-2 country code. */
+export type CountryCode = string;
+
+/** EU member states (alpha-2). Used to determine EU VAT applicability. */
+export const EU_COUNTRIES = new Set<CountryCode>([
+  "AT","BE","BG","CY","CZ","DE","DK","EE","ES","FI","FR","GR","HR",
+  "HU","IE","IT","LT","LU","LV","MT","NL","PL","PT","RO","SE","SI","SK",
+]);
+
+/**
+ * Standard VAT/GST/consumption tax rate per country, as a fraction (0.20 = 20%).
+ * These are correct as of 2026-12-07; they must be updated when rates change.
+ */
+const STANDARD_RATES: Record<CountryCode, number> = {
+  // EU27
+  AT: 0.20, BE: 0.21, BG: 0.20, CY: 0.19, CZ: 0.21, DE: 0.19,
+  DK: 0.25, EE: 0.22, ES: 0.21, FI: 0.255, FR: 0.20, GR: 0.24,
+  HR: 0.25, HU: 0.27, IE: 0.23, IT: 0.22, LT: 0.21, LU: 0.17,
+  LV: 0.21, MT: 0.18, NL: 0.21, PL: 0.23, PT: 0.23, RO: 0.19,
+  SE: 0.25, SI: 0.22, SK: 0.20,
+  // Non-EU
+  GB: 0.20,
+  NO: 0.25,
+  CH: 0.081,
+  JP: 0.10,
+  AU: 0.10,
+  NZ: 0.15,
+  SG: 0.09,
+  KR: 0.10,
+  IN: 0.18,
+  CA: 0.05, // Federal GST only; provincial taxes not implemented
+};
+
+/** Human-readable tax name per jurisdiction, for invoice display. */
+const TAX_NAME: Record<CountryCode, string> = {
+  GB: "UK VAT", NO: "Norwegian VAT", CH: "Swiss VAT", JP: "JCT",
+  AU: "Australian GST", NZ: "New Zealand GST", SG: "Singapore GST",
+  KR: "Korean VAT", IN: "Indian GST", CA: "Canadian GST",
+};
+const taxName = (country: CountryCode): string =>
+  TAX_NAME[country] ?? (EU_COUNTRIES.has(country) ? "EU VAT" : "VAT");
+
+/** Validates tax ID formats. Returns true when the format is plausible (never verified with VIES). */
+export function validateTaxIdFormat(type: string, value: string): boolean {
+  const v = value.trim().toUpperCase().replace(/[\s.-]/g, "");
+  switch (type) {
+    case "eu_vat":    return /^[A-Z]{2}\w{2,13}$/.test(v);
+    case "gb_vat":    return /^GB\d{9}(\d{3})?$/.test(v) || /^GBGD\d{3}$/.test(v) || /^GBHA\d{3}$/.test(v);
+    case "au_abn":    return /^\d{11}$/.test(v);
+    case "jp_trn":    return /^T\d{13}$/.test(v);
+    case "ca_bn":     return /^\d{9}(RT\d{4})?$/.test(v);
+    case "in_gst":    return /^\d{2}[A-Z]{5}\d{4}[A-Z]{1}[A-Z\d]{1}Z[A-Z\d]{1}$/.test(v);
+    case "ch_vat":    return /^(CHE-)?\d{3}\.\d{3}\.\d{3}(MWST|TVA|IVA)?$/.test(v);
+    case "no_vat":    return /^NO\d{9}MVA$/.test(v);
+    default:          return value.trim().length > 0;
+  }
+}
+
+/** Extracts the country code from an EU VAT number (first two characters). */
+function euVatCountry(taxIdValue: string): CountryCode | null {
+  const v = taxIdValue.trim().toUpperCase().replace(/[\s.-]/g, "");
+  if (v.length < 2) return null;
+  const cc = v.slice(0, 2);
+  return EU_COUNTRIES.has(cc) ? cc : null;
+}
+
+export interface TaxInput {
+  /** Country of the buyer. */
+  buyerCountry: CountryCode | null | undefined;
+  /** Whether the buyer provided a VAT / GST registration number. */
+  taxIdType?: string | null;
+  taxIdValue?: string | null;
+  /** Countries/regions the seller is collecting tax in. 'EU' expands to all EU27. */
+  collectingIn: (CountryCode | "EU")[];
+  /** Countries where displayed consumer prices already include tax. */
+  consumerPricesIncludeTaxIn: (CountryCode | "EU")[];
+  /** The seller's country (for reverse-charge determination). */
+  sellerCountry?: CountryCode;
+  /** The price the customer sees (minor units). */
+  displayedPriceMinor: number;
+}
+
+export interface TaxResult {
+  /** Tax amount in minor units. */
+  taxMinor: number;
+  /** Net (pre-tax) amount in minor units. */
+  subtotalMinor: number;
+  /** Total (post-tax) amount in minor units. */
+  totalMinor: number;
+  /** Tax rate applied (0 when none collected). */
+  rate: number;
+  /** Short jurisdiction name, e.g. "EU VAT", "UK VAT". Empty when none collected. */
+  jurisdictionName: string;
+  /** Wording for invoice: null unless reverse charge applies. */
+  reverseChargeWording: string | null;
+  /** True when the displayed price already included the tax. */
+  priceWasInclusive: boolean;
+}
+
+function collectingInCountry(country: CountryCode, collectingIn: (CountryCode | "EU")[]): boolean {
+  for (const c of collectingIn) {
+    if (c === "EU" && EU_COUNTRIES.has(country)) return true;
+    if (c === country) return true;
+  }
+  return false;
+}
+
+function inclusiveInCountry(country: CountryCode, list: (CountryCode | "EU")[]): boolean {
+  for (const c of list) {
+    if (c === "EU" && EU_COUNTRIES.has(country)) return true;
+    if (c === country) return true;
+  }
+  return false;
+}
+
+/**
+ * Computes tax on a price. The displayed price may be tax-inclusive or tax-exclusive
+ * depending on `consumerPricesIncludeTaxIn`. When no tax is collected, tax is 0 and
+ * the price is left as-is.
+ */
+export function computeTax(input: TaxInput): TaxResult {
+  const country = input.buyerCountry?.toUpperCase() as CountryCode | undefined;
+  const noTax: TaxResult = {
+    taxMinor: 0, subtotalMinor: input.displayedPriceMinor,
+    totalMinor: input.displayedPriceMinor, rate: 0,
+    jurisdictionName: "", reverseChargeWording: null, priceWasInclusive: false,
+  };
+
+  if (!country || !collectingInCountry(country, input.collectingIn)) return noTax;
+
+  const rate = STANDARD_RATES[country];
+  if (!rate) return noTax;
+
+  // EU B2B reverse charge: buyer has a valid VAT number outside the seller's country.
+  const isEuBuyer = EU_COUNTRIES.has(country);
+  const sellerCountry = input.sellerCountry ?? "NL";
+  if (isEuBuyer && input.taxIdType === "eu_vat" && input.taxIdValue) {
+    const buyerVatCountry = euVatCountry(input.taxIdValue);
+    if (buyerVatCountry && buyerVatCountry !== sellerCountry) {
+      return {
+        taxMinor: 0, subtotalMinor: input.displayedPriceMinor,
+        totalMinor: input.displayedPriceMinor, rate: 0,
+        jurisdictionName: taxName(country),
+        reverseChargeWording: "Reverse charge: VAT to be accounted for by the recipient",
+        priceWasInclusive: false,
+      };
+    }
+  }
+
+  const jName = taxName(country);
+  const inclusive = inclusiveInCountry(country, input.consumerPricesIncludeTaxIn);
+  if (inclusive) {
+    // Extract tax from the inclusive price: tax = price - price / (1 + rate)
+    const subtotalMinor = Math.round(input.displayedPriceMinor / (1 + rate));
+    const taxMinor = input.displayedPriceMinor - subtotalMinor;
+    return {
+      taxMinor, subtotalMinor, totalMinor: input.displayedPriceMinor,
+      rate, jurisdictionName: jName, reverseChargeWording: null, priceWasInclusive: true,
+    };
+  } else {
+    // Add tax on top.
+    const taxMinor = Math.round(input.displayedPriceMinor * rate);
+    return {
+      taxMinor, subtotalMinor: input.displayedPriceMinor,
+      totalMinor: input.displayedPriceMinor + taxMinor,
+      rate, jurisdictionName: jName, reverseChargeWording: null, priceWasInclusive: false,
+    };
+  }
+}

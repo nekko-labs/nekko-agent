@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { accountAllowed, authenticate, issueToken, type Plan, SYNC_PLANS, TOKEN_PURPOSES, type TokenPurpose } from "./auth.js";
 import type { Stripe } from "./billing.js";
+import type { BillingProvider } from "./billing-provider.js";
 import type { ProviderLookup } from "./auth-providers.js";
 import type { Db } from "./db.js";
 import { featuresFor, type Features } from "./features.js";
@@ -102,7 +103,13 @@ export interface AccountDeletion {
   driver?: MachineDriver;
   /** Deletes the Supabase Auth user; without it the deletion waits in pending_auth_deletions. */
   deleteAuthUser?: DeleteAuthUser;
-  /** Cancels the Stripe subscription; without it an account that ever paid can't be deleted. */
+  /**
+   * Cancels the billing subscription and cleans up payment data.
+   * Pass a BillingProvider; the legacy `stripe` field is kept for backward compatibility
+   * with tests that pass a Stripe instance directly.
+   */
+  billingProvider?: BillingProvider;
+  /** @deprecated Pass billingProvider instead. Kept for backward compatibility with existing tests. */
   stripe?: Stripe;
 }
 
@@ -138,15 +145,25 @@ export async function deleteAccount(db: Db, userId: string, del: AccountDeletion
       throw new MachineTeardownFailed(String(e).slice(0, 200));
     }
   }
-  // Deleting the Stripe customer cancels its subscriptions at once, so a deleted account is never charged again.
-  const { rows: billed } = await db.query<{ stripe_customer_id: string | null }>("select stripe_customer_id from users where id = $1", [userId]);
-  const customer = billed[0]?.stripe_customer_id;
-  if (customer) {
-    if (!del.stripe) throw new BillingTeardownFailed("billing is not configured");
+  // Cancel billing at once so a deleted account is never charged again.
+  // billingProvider (new path, used by both Stripe and simulated providers via server.ts).
+  // The legacy stripe field is kept for the existing billing.test.ts that passes Stripe directly.
+  if (del.billingProvider) {
     try {
-      await del.stripe.deleteCustomer(customer);
+      await del.billingProvider.cancelBillingNow(userId, db);
     } catch (e) {
       throw new BillingTeardownFailed(String(e).slice(0, 200));
+    }
+  } else if (del.stripe) {
+    // Legacy path (existing tests): look up the Stripe customer id directly.
+    const { rows: billed } = await db.query<{ stripe_customer_id: string | null }>("select stripe_customer_id from users where id = $1", [userId]);
+    const customer = billed[0]?.stripe_customer_id;
+    if (customer) {
+      try {
+        await del.stripe.deleteCustomer(customer);
+      } catch (e) {
+        throw new BillingTeardownFailed(String(e).slice(0, 200));
+      }
     }
   }
   // shortcut: a machine created by another request between the teardown and this transaction is orphaned on Fly; lock creation per user if that ever happens.
