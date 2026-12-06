@@ -71,7 +71,7 @@ export function registerAccountManagement(
     if (!caller) return reply.code(401).send({ error: "unauthenticated" });
     if (exportRateLimited(caller.userId)) return reply.code(429).send({ error: "rate-limited" });
 
-    const [userRow, signupRows, sessionRows, syncDeviceRows, syncUsageRow, machineRows, orgRows, caseRows, referralRow, consentRows] = await Promise.all([
+    const [userRow, signupRows, sessionRows, syncDeviceRows, syncUsageRow, machineRows, orgRows, caseRows, referralRow, consentRows, billingDetailRows, subscriptionRows, invoiceRows] = await Promise.all([
       db.query<{
         id: string; email: string; plan: string; display_name: string | null;
         marketing_consent: boolean; product_updates_consent: boolean;
@@ -117,6 +117,37 @@ export function registerAccountManagement(
         "select kind, value, policy_version, recorded_at from consent_history where user_id = $1 order by recorded_at",
         [caller.userId],
       ),
+      // Billing details (from migration 0025; empty when billing is not enabled).
+      db.query<{
+        invoice_name: string | null; invoice_email: string | null; is_company: boolean;
+        company_name: string | null; tax_id_type: string | null; tax_id_value: string | null;
+        address_line1: string | null; address_city: string | null; address_country: string | null;
+      }>(
+        `select invoice_name, invoice_email, is_company, company_name, tax_id_type, tax_id_value,
+                address_line1, address_city, address_country
+           from sim_billing_details where user_id = $1`,
+        [caller.userId],
+      ).catch(() => ({ rows: [] as never[] })),
+      // Subscription (from migration 0025).
+      db.query<{
+        status: string; plan: string; interval: string;
+        trial_ends_at: string | null; current_period_end: string;
+        cancel_at_period_end: boolean; created_at: Date;
+      }>(
+        `select status, plan, interval, trial_ends_at, current_period_end,
+                cancel_at_period_end, created_at
+           from sim_subscriptions where user_id = $1 and canceled_at is null limit 1`,
+        [caller.userId],
+      ).catch(() => ({ rows: [] as never[] })),
+      // Invoice list (metadata only; not PDFs; user_id may be null post-deletion but export runs before deletion).
+      db.query<{
+        id: string; number: string | null; status: string;
+        total_minor: number; currency: string; paid_at: string | null; created_at: Date;
+      }>(
+        `select id, number, status, total_minor, currency, paid_at, created_at
+           from sim_invoices where user_id = $1 order by created_at desc limit 100`,
+        [caller.userId],
+      ).catch(() => ({ rows: [] as never[] })),
     ]);
 
     const user = userRow.rows[0];
@@ -195,7 +226,41 @@ export function registerAccountManagement(
             referredAt: referralRow.rows[0].referred_at,
           }
         : null,
-      // billing section added by task A (migration 0025) when available
+      billing: {
+        details: billingDetailRows.rows[0]
+          ? {
+              invoiceName: billingDetailRows.rows[0].invoice_name,
+              invoiceEmail: billingDetailRows.rows[0].invoice_email,
+              isCompany: billingDetailRows.rows[0].is_company,
+              companyName: billingDetailRows.rows[0].company_name,
+              taxIdType: billingDetailRows.rows[0].tax_id_type,
+              taxIdValue: billingDetailRows.rows[0].tax_id_value,
+              addressLine1: billingDetailRows.rows[0].address_line1,
+              city: billingDetailRows.rows[0].address_city,
+              country: billingDetailRows.rows[0].address_country,
+            }
+          : null,
+        subscription: subscriptionRows.rows[0]
+          ? {
+              status: subscriptionRows.rows[0].status,
+              plan: subscriptionRows.rows[0].plan,
+              interval: subscriptionRows.rows[0].interval,
+              trialEndsAt: subscriptionRows.rows[0].trial_ends_at,
+              currentPeriodEnd: subscriptionRows.rows[0].current_period_end,
+              cancelAtPeriodEnd: subscriptionRows.rows[0].cancel_at_period_end,
+              startedAt: subscriptionRows.rows[0].created_at,
+            }
+          : null,
+        invoices: invoiceRows.rows.map((r) => ({
+          id: r.id,
+          number: r.number,
+          status: r.status,
+          totalMinor: r.total_minor,
+          currency: r.currency,
+          paidAt: r.paid_at,
+          createdAt: r.created_at,
+        })),
+      },
     };
 
     return reply

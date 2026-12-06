@@ -99,8 +99,10 @@ The simulated provider **never accepts real card numbers**. Only named test meth
 | `GET /v1/billing/invoices` | List paid invoices | Invoice.list |
 | `GET /v1/billing/invoices/:id` | Full invoice with line items | Invoice.retrieve |
 | `POST /v1/billing/invoices/:id/link` | Issue 10-min download token | (no Stripe equivalent) |
-| `GET /v1/billing/invoices/:id/download` | Serve HTML or PDF via token | (no Stripe equivalent) |
+| `GET /v1/billing/invoices/:id/link` | Alias for the POST above (desktop UI uses GET) | (no Stripe equivalent) |
+| `GET /v1/billing/invoices/:id/download` | Serve HTML or PDF via token or Bearer session | (no Stripe equivalent) |
 | `POST /v1/billing/checkout` | Compat shim: returns `{mode:"simulated", trialRoute:"/v1/billing/trial"}` | Checkout.Session.create |
+| `POST /v1/billing/portal` | Returns 409 `not-available-in-simulated-mode` (Stripe provider opens the Customer Portal) | BillingPortal.Session.create |
 
 ### Private catalog
 
@@ -112,15 +114,17 @@ Amounts, trial lengths and offer codes stay out of the repo. Set `NEKKO_BILLING_
 
 ### Invoices
 
-Sequential numbers: `NL-YYYY-NNNNNN` with no gaps (allocated atomically via `invoice_counters` in a transaction). Invoices survive account deletion (`user_id ON DELETE SET NULL`). HTML (`renderInvoiceHtml`) and PDF (`renderInvoicePdf`) renderers are in `src/invoice-renderer.ts`. The PDF is minimal hand-written Latin-1; CJK characters are not supported (HTML handles them; noted as unfinished work).
+Sequential numbers: `NL-YYYY-NNNNNN` with no gaps (allocated atomically via `invoice_counters` in a transaction). Invoices survive account deletion (`user_id ON DELETE SET NULL`). HTML (`renderInvoiceHtml`) and PDF (`renderInvoicePdf`) renderers are in `src/invoice-renderer.ts`. The PDF is Latin-1 only; when buyer name or address contains characters outside Latin-1 (codepoint > 255), the PDF prepends a notice: "some characters could not be shown in this PDF. The HTML invoice is the full legal document." The HTML invoice always renders correctly and is the legal document of record.
 
 ### Lifecycle events
 
-Defined in `src/lifecycle-events.ts` (byte-identical across all branches): `trial_started`, `trial_ending` (3 days out, once), `trial_converted`, `trial_expired`, `payment_method_added`, `invoice_paid`, `payment_failed`, `plan_changed`, `subscription_canceled`, `subscription_resumed`, `account_closing`, `account_reopened`, `account_deleted`.
+Defined in `src/lifecycle-events.ts` (byte-identical across all branches): `trial_started`, `trial_ending` (3 days out, once; with-card copy includes first charge date, amount and cancel URL per California ARL), `trial_converted`, `trial_expired`, `payment_method_added`, `invoice_paid`, `payment_failed`, `plan_changed`, `subscription_canceled`, `subscription_resumed`, `renewal_reminder` (see below), `account_closing`, `account_reopened`, `account_deleted`.
 
 ### Trial job
 
 `runTrialJob(db, sink, now?)` runs hourly (and at startup). It fires `trial_ending` when the trial ends within 3 days (once per subscription), converts or expires trials that ended, charges the first invoice on conversion, and handles `past_due` retries (up to 3 attempts).
+
+**Renewal reminder**: the job also fires `renewal_reminder` for annual subscriptions whose `current_period_end` falls within 30 days, when `renewal_reminder_sent_at` is null (sent once per period). California ARL (Business and Professions Code 17602) requires 15-60 days notice before an automatic annual charge. The column resets on each renewal so the reminder fires once per year.
 
 ### Consumer protection fields
 

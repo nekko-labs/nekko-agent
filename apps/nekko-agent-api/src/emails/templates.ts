@@ -43,15 +43,15 @@ Welcome to Nekko Agent.
 
 I'm Philip, the founder of Nekko Labs. I wanted to send a quick note to say hello and explain what you've just signed up for.
 
-Nekko Agent is an AI assistant that runs on your computer. It can use local AI models - so your data stays on your device - or connect to online services when you want more power. Either way, you can see exactly what context it has and what guardrails are in place. No black boxes.
+Nekko Agent is an AI assistant that runs on your computer. It can use local AI models - so your data stays on your device - or connect to online services when you want more power. Either way, you can see exactly what context it has. No black boxes.
 
-With your Nekko account, your setup follows you. Your preferences, your connected services, your model choices - they sync from your phone to your computer and back. If you started a Pro trial, that's active across all your devices too.
+With your Nekko account, your chats follow you. They sync end-to-end encrypted between your devices when you sign in. If you started a Pro trial, that's active on all your devices too.
 
 Three things worth trying first:
 
-1. Ask it something about your files. Drag a folder into the chat and ask a question - it will tell you exactly what it read.
-2. Try switching models. The model picker is in the bottom of the chat. See how local and online compare for your use.
-3. Set a guardrail. In Settings, you can tell Nekko what it should never do. It sticks to it.
+1. Ask it something about your files. Drag a file or folder into the chat and ask a question - it will tell you exactly what it read.
+2. Try switching models. The model picker is in the bar at the bottom of the chat. See how local and online compare for your use.
+3. Customise a chat. In Settings you can set a custom prompt for any chat window, so Nekko knows your context up front.
 
 If you have questions, reply to this email. It reaches a real person - me or someone on the small team here. We're not a big company and we read everything.
 
@@ -65,13 +65,13 @@ Founder, Nekko Labs`;
 <p>Hi,</p>
 <p>Welcome to Nekko Agent.</p>
 <p>I'm Philip, the founder of Nekko Labs. I wanted to send a quick note to say hello and explain what you've just signed up for.</p>
-<p>Nekko Agent is an AI assistant that runs on your computer. It can use local AI models - so your data stays on your device - or connect to online services when you want more power. Either way, you can see exactly what context it has and what guardrails are in place. No black boxes.</p>
-<p>With your Nekko account, your setup follows you. Your preferences, your connected services, your model choices - they sync from your phone to your computer and back. If you started a Pro trial, that's active across all your devices too.</p>
+<p>Nekko Agent is an AI assistant that runs on your computer. It can use local AI models - so your data stays on your device - or connect to online services when you want more power. Either way, you can see exactly what context it has. No black boxes.</p>
+<p>With your Nekko account, your chats follow you. They sync end-to-end encrypted between your devices when you sign in. If you started a Pro trial, that's active on all your devices too.</p>
 <p style="font-weight:600;margin-bottom:4px">Three things worth trying first:</p>
 <ol style="padding-left:20px;line-height:1.8">
-  <li><strong>Ask it something about your files.</strong> Drag a folder into the chat and ask a question - it will tell you exactly what it read.</li>
-  <li><strong>Try switching models.</strong> The model picker is in the bottom of the chat. See how local and online compare for your use.</li>
-  <li><strong>Set a guardrail.</strong> In Settings, you can tell Nekko what it should never do. It sticks to it.</li>
+  <li><strong>Ask it something about your files.</strong> Drag a file or folder into the chat and ask a question - it will tell you exactly what it read.</li>
+  <li><strong>Try switching models.</strong> The model picker is in the bar at the bottom of the chat. See how local and online compare for your use.</li>
+  <li><strong>Customise a chat.</strong> In Settings you can set a custom prompt for any chat window, so Nekko knows your context up front.</li>
 </ol>
 <p>If you have questions, reply to this email. It reaches a real person - me or someone on the small team here. We're not a big company and we read everything.</p>
 <p>You can also find help at <a href="${esc(`${settings.baseUrl}/docs`)}" style="color:#5a2352">${esc(settings.baseUrl)}/docs</a>.</p>
@@ -136,22 +136,30 @@ export function tplTrialEnding(data: Data, settings: EmailSettings = DEFAULT_EMA
   const subject = "Your Nekko Pro trial ends in 3 days";
 
   if (hasCard) {
-    // They already have a card: reassure them they're set
+    // California ARL / best practice: state the first charge DATE, AMOUNT and how to cancel.
+    const amountMinor = num(data, "amountMinor");
+    const currency = str(data, "currency") || "usd";
+    const amountStr = amountMinor > 0 ? formatMoney(amountMinor, currency) : "";
+    const chargeDate = str(data, "firstChargeAt") || str(data, "trialEndsAt");
+    const chargeDateStr = chargeDate ? formatDate(chargeDate) : dateStr;
+
+    const chargeNote = amountStr
+      ? `Your card will be charged ${amountStr} on ${chargeDateStr}.`
+      : `Your first charge will occur on ${chargeDateStr}.`;
+
     const bodyText = `Hi,
 
-Your Nekko Pro trial ends on ${dateStr}. You're all set - your payment method is on file and Pro continues automatically.
+Your Nekko Pro trial ends on ${dateStr}. ${chargeNote} Pro continues automatically after that.
 
-Nothing you need to do. Your first invoice will arrive after the trial period.
-
-${billingUrl}
+To cancel before you are charged, go to ${billingUrl} and choose Cancel subscription.
 
 Philip
 Founder, Nekko Labs`;
 
     const bodyHtml = `
 <p>Hi,</p>
-<p>Your Nekko Pro trial ends on ${esc(dateStr)}. You're all set - your payment method is on file and Pro continues automatically.</p>
-<p>Nothing you need to do. Your first invoice will arrive after the trial period.</p>
+<p>Your Nekko Pro trial ends on ${esc(dateStr)}. ${esc(chargeNote)} Pro continues automatically after that.</p>
+<p>To cancel before you are charged, <a href="${esc(billingUrl)}" style="color:#5a2352">manage your subscription here</a>.</p>
 ${button("View billing", billingUrl)}`;
 
     return {
@@ -580,6 +588,47 @@ Founder, Nekko Labs`;
 }
 
 // ---------------------------------------------------------------------------
+// renewal_reminder - 30 days before annual renewal (California ARL requires 15-60 days)
+// ---------------------------------------------------------------------------
+
+export function tplRenewalReminder(data: Data, settings: EmailSettings = DEFAULT_EMAIL_SETTINGS): EmailContent {
+  const renewalAt = str(data, "renewalAt");
+  const amountMinor = num(data, "amountMinor");
+  const currency = str(data, "currency") || "usd";
+  const dateStr = renewalAt ? formatDate(renewalAt) : "in 30 days";
+  const amountStr = amountMinor > 0 ? formatMoney(amountMinor, currency) : "";
+  const billingUrl = `${settings.baseUrl}/account/billing`;
+
+  const subject = "Your Nekko Pro annual plan renews soon";
+
+  const chargeNote = amountStr
+    ? `Your card will be charged ${amountStr} on ${dateStr}.`
+    : `Your plan renews on ${dateStr}.`;
+
+  const bodyText = `Hi,
+
+Your Nekko Pro annual subscription renews on ${dateStr}. ${amountStr ? `The charge will be ${amountStr}.` : ""}
+
+Nothing to do if you want to continue. To cancel before you are charged, go to ${billingUrl} and choose Cancel subscription.
+
+Philip
+Founder, Nekko Labs`;
+
+  const bodyHtml = `
+<p>Hi,</p>
+<p>Your Nekko Pro annual subscription renews on ${esc(dateStr)}. ${amountStr ? `The charge will be ${esc(amountStr)}.` : ""}</p>
+<p>Nothing to do if you want to continue. To cancel before you are charged, <a href="${esc(billingUrl)}" style="color:#5a2352">manage your subscription here</a>.</p>
+${button("View billing", billingUrl)}
+<p style="color:#52525e;font-size:13px">This renewal reminder is sent 30 days before your annual charge, as required by law. ${esc(chargeNote)}</p>`;
+
+  return {
+    subject,
+    text: textLayout(bodyText, settings),
+    html: htmlLayout(bodyHtml, settings),
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Dispatch table: maps LifecycleEventKind to its template function
 // ---------------------------------------------------------------------------
 
@@ -599,6 +648,7 @@ export const TEMPLATES: Record<LifecycleEventKind, TemplateFn> = {
   plan_changed: tplPlanChanged,
   subscription_canceled: tplSubscriptionCanceled,
   subscription_resumed: tplSubscriptionResumed,
+  renewal_reminder: tplRenewalReminder,
   account_closing: tplAccountClosing,
   account_reopened: tplAccountReopened,
   account_deleted: tplAccountDeleted,

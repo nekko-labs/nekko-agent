@@ -317,7 +317,7 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
       sink: opts.lifecycleSink ?? opts.accountManagement?.sink,
     });
     registerFeatures(scope, opts.db, features);
-    if (activeBillingProvider) activeBillingProvider.registerRoutes(scope, opts.db, features, opts.publicUrl ?? DEFAULT_PUBLIC_URL);
+    if (activeBillingProvider) activeBillingProvider.registerRoutes(scope, opts.db, features, opts.publicUrl ?? DEFAULT_PUBLIC_URL, opts.lifecycleSink ?? noLifecycleSink);
     if (opts.relay) registerRelay(scope, opts.db, features, opts.relay);
     registerRunners(scope, opts.db, features, opts.runners);
   });
