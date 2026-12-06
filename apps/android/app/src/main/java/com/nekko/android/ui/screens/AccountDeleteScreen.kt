@@ -32,7 +32,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -63,7 +62,7 @@ fun AccountDeleteScreen(
 ) {
     val p = Nekko.palette
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
+    val errFallback = stringResource(R.string.cloud_failed)
 
     var confirmation by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -121,7 +120,7 @@ fun AccountDeleteScreen(
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
-                            error = e.message ?: context.getString(R.string.cloud_failed)
+                            error = e.message ?: errFallback
                         } finally {
                             busy = false
                         }

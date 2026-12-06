@@ -31,7 +31,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -59,7 +58,7 @@ import kotlinx.coroutines.launch
 fun AccountCloseScreen(cloud: CloudSync, onBack: () -> Unit, onClosed: () -> Unit) {
     val p = Nekko.palette
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
+    val errFallback = stringResource(R.string.cloud_failed)
 
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -118,7 +117,7 @@ fun AccountCloseScreen(cloud: CloudSync, onBack: () -> Unit, onClosed: () -> Uni
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
-                            error = e.message ?: context.getString(R.string.cloud_failed)
+                            error = e.message ?: errFallback
                         } finally {
                             busy = false
                         }

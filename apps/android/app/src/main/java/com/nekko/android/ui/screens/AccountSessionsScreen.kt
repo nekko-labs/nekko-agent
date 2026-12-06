@@ -35,7 +35,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -60,8 +59,8 @@ import kotlinx.coroutines.launch
 fun AccountSessionsScreen(cloud: CloudSync, onBack: () -> Unit) {
     val p = Nekko.palette
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-    val generic = context.getString(R.string.cloud_failed)
+    val generic = stringResource(R.string.cloud_failed)
+    val revokedFmt = stringResource(R.string.account_devices_revoked_count)
 
     var sessions by remember { mutableStateOf<List<CloudSession>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
@@ -205,7 +204,7 @@ fun AccountSessionsScreen(cloud: CloudSync, onBack: () -> Unit) {
                         try {
                             val n = cloud.revokeOtherSessions()
                             sessions = sessions.filter { it.isCurrent }
-                            toast = context.getString(R.string.account_devices_revoked_count, n)
+                            toast = String.format(revokedFmt, n)
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {

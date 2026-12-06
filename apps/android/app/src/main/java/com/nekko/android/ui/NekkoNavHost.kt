@@ -389,7 +389,8 @@ fun NekkoNavHost(
             }
             composable(Routes.ACCOUNT_DELETE) {
                 val app = LocalContext.current.applicationContext as com.nekko.android.NekkoApp
-                val email = app.cloud.view.value.account?.email.orEmpty()
+                val v by app.cloud.view.collectAsStateWithLifecycle()
+                val email = v.account?.email.orEmpty()
                 com.nekko.android.ui.screens.AccountDeleteScreen(
                     cloud = app.cloud,
                     accountEmail = email,

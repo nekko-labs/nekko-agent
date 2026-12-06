@@ -113,6 +113,16 @@ fun AccountScreen(
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
+    // Capture strings for use inside coroutines (stringResource() is composable-only).
+    val errFallback = stringResource(R.string.cloud_failed)
+    val downloadChooserTitle = stringResource(R.string.account_download_data)
+    val planLabel = when (account.plan) {
+        "pro" -> stringResource(R.string.account_plan_pro)
+        "team" -> stringResource(R.string.account_plan_enterprise)
+        "trial" -> stringResource(R.string.account_plan_trial)
+        else -> stringResource(R.string.account_plan_free)
+    }
+
     // Profile state: loaded once on entry.
     var marketing by remember { mutableStateOf(false) }
     var productUpdates by remember { mutableStateOf(false) }
@@ -127,19 +137,12 @@ fun AccountScreen(
         } catch (_: CancellationException) {
             throw CancellationException()
         } catch (e: Exception) {
-            error = e.message ?: context.getString(R.string.cloud_failed)
+            error = e.message ?: errFallback
         }
     }
 
     // Export: separate busy flag so the main spinner stays independent.
     var downloading by remember { mutableStateOf(false) }
-
-    fun planLabel(): String = when (account.plan) {
-        "pro" -> context.getString(R.string.account_plan_pro)
-        "team" -> context.getString(R.string.account_plan_enterprise)
-        "trial" -> context.getString(R.string.account_plan_trial)
-        else -> context.getString(R.string.account_plan_free)
-    }
 
     // 14-day grace period: account.closing is non-null once #4282 ships.
     val closing = account.closing
@@ -185,7 +188,7 @@ fun AccountScreen(
                                 cloud.cancelClosure()
                             } catch (e: Exception) {
                                 if (e is CancellationException) throw e
-                                error = e.message ?: context.getString(R.string.cloud_failed)
+                                error = e.message ?: errFallback
                             } finally {
                                 busy = false
                             }
@@ -210,7 +213,7 @@ fun AccountScreen(
             SectionHeader(stringResource(R.string.account_section_plan))
             NCard(modifier = Modifier.padding(horizontal = 16.dp)) {
                 Text(
-                    planLabel(),
+                    planLabel,
                     style = MaterialTheme.typography.bodyLarge,
                     color = p.ink,
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
@@ -289,11 +292,11 @@ fun AccountScreen(
                                 putExtra(Intent.EXTRA_STREAM, uri)
                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             }
-                            context.startActivity(Intent.createChooser(send, context.getString(R.string.account_download_data)))
+                            context.startActivity(Intent.createChooser(send, downloadChooserTitle))
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
-                            error = e.message ?: context.getString(R.string.cloud_failed)
+                            error = e.message ?: errFallback
                         } finally {
                             downloading = false
                         }
@@ -337,7 +340,7 @@ fun AccountScreen(
                             onSignedOut()
                         } catch (e: Exception) {
                             if (e is CancellationException) throw e
-                            error = e.message ?: context.getString(R.string.cloud_failed)
+                            error = e.message ?: errFallback
                         } finally {
                             busy = false
                         }
