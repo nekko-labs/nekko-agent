@@ -27,7 +27,7 @@ app.whenReady().then(async () => {
   win.webContents.on('console-message', (e) => { if (e.level === 'error') report.errors.push(e.message.slice(0, 300)); });
   const run = (s) => win.webContents.executeJavaScript(s, true);
   // JSON.stringify leaves <, >, / and U+2028/2029 raw; escape them before splicing into evaluated code.
-  const js = (v) => JSON.stringify(v).replace(/[<>/  ]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+  const js = (v) => JSON.stringify(v).replace(/[<>/\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
   const shot = async (name) => {
     await run('document.getAnimations().forEach(a => { try { a.finish(); } catch {} })');
     await win.capturePage(undefined, { stayHidden: true });
@@ -55,42 +55,47 @@ app.whenReady().then(async () => {
       b.fetchConnector = async (kind) => kind === 'linear'
         ? [{ id: 'l1', title: 'Fix the login redirect', subtitle: 'NEK-12 · In Progress' }, { id: 'l2', title: 'Group repositories by org', subtitle: 'NEK-14 · Todo' }]
         : repos.slice(0, 3).map(r => ({ id: r.id, title: r.fullName, subtitle: 'repo' }));
-      b.connectorRepos = async () => ({ repos, providers: [{ kind: 'github' }] });
+      window.repoReads = 0;
+      b.connectorRepos = async () => { window.repoReads++; return { repos, providers: [{ kind: 'github' }] }; };
       b.excludeConnectorRepos = async (kind, choice) => { window.calls.push(JSON.stringify(choice)); window.saved = window.saved.map(c => c.kind === kind ? { ...c, settings: { ...c.settings, ...choice } } : c); return list(); };
     })()`);
     await run(`layoutFixture.store.getState().setView('connectors')`);
     await sleep(1200);
-    // The sample fetch the row shows after connecting. GitHub's own Fetch
-    // sample exists only before the change; Linear's on both sides.
-    const clickIn = (kind, label) => run(`[...document.querySelector('[data-connector=${kind}]').querySelectorAll('button')].find(b => b.textContent.trim() === ${js(label)}).click()`);
-    if (baseline) await click('Fetch sample');
-    await clickIn('linear', 'Fetch sample'); await sleep(400);
-    await shot(baseline ? 'repos-before-v2' : 'repos-closed-v2');
-    if (baseline) return;
-
-    await check('GitHub has no Fetch sample beside its repository list', `![...${gh}.querySelectorAll('button')].some(b => b.textContent.trim() === 'Fetch sample')`);
-    await check('the sample starts closed with a count', `document.querySelector('[data-connector=linear] [data-connector-sample] button[aria-expanded=false]').textContent.includes('Sample2') && !document.querySelector('[data-connector=linear]').textContent.includes('Fix the login')`);
-    await clickIn('linear', 'Sample2'); await sleep(400);
-    await check('the sample opens', `document.querySelector('[data-connector=linear]').textContent.includes('Fix the login redirect')`);
-
-    await check('Repositories starts closed with a count', `${gh}.querySelector('[data-connector-repos] button[aria-expanded=false]').textContent.includes('Repositories7')`);
+    if (baseline) {
+      await click('Fetch sample');
+      await sleep(400);
+      await shot('repos-before-v2');
+      return;
+    }
+    await shot('repos-closed-v2');
+    await check('Repositories stays closed without a passive read', `!!${gh}.querySelector('[data-connector-repos] button[aria-expanded=false]') && window.repoReads === 0`);
     await click('Repositories'); await sleep(400);
+    await check('opening Repositories makes one read and shows the count', `window.repoReads === 1 && ${gh}.querySelector('[data-connector-repos] button[aria-expanded=true]').textContent.includes('Repositories7')`);
     await check('three owner groups, A to Z', `[...${gh}.querySelectorAll('[data-repo-group]')].map(g => g.dataset.repoGroup).join() === 'acme-corp,ermish,nekko-labs'`);
     await click('nekko-labs'); await sleep(350);
     await check('a group opens to its repositories', `${gh}.textContent.includes('hypergate')`);
     await check('no repository shows twice', `!${gh}.textContent.includes('nekko-labs/nekko-agent')`);
     await shot('repos-open-v2');
 
-    const hover = await run(`(() => { const r = ${gh}.querySelector('[aria-label="Remove nekko-labs/hypergate"]').closest('[data-quiet-row]').getBoundingClientRect(); return { x: Math.round(r.left + 40), y: Math.round(r.top + r.height / 2) }; })()`);
-    win.webContents.sendInputEvent({ type: 'mouseMove', x: hover.x, y: hover.y }); await sleep(300);
+    // Off-screen Windows Electron has no reliable native pointer target.
+    // Force the row's hover style in Chromium without moving the user's mouse.
+    const debuggerClient = win.webContents.debugger;
+    debuggerClient.attach('1.3');
+    await debuggerClient.sendCommand('DOM.enable');
+    await debuggerClient.sendCommand('CSS.enable');
+    await run(`${gh}.querySelector('[aria-label="Remove nekko-labs/hypergate"]').closest('[data-quiet-row]').setAttribute('data-evidence-hover', '')`);
+    const { root } = await debuggerClient.sendCommand('DOM.getDocument');
+    const { nodeId } = await debuggerClient.sendCommand('DOM.querySelector', { nodeId: root.nodeId, selector: '[data-evidence-hover]' });
+    await debuggerClient.sendCommand('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['hover'] });
+    await sleep(300);
     await check('a row shows Remove on hover', `getComputedStyle(${gh}.querySelector('[aria-label="Remove nekko-labs/hypergate"]')).opacity === '1'`);
     await shot('repos-hover-v2');
-    win.webContents.sendInputEvent({ type: 'mouseMove', x: 5, y: 5 });
+    await debuggerClient.sendCommand('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] });
+    debuggerClient.detach();
 
     await click('Remove nekko-labs/floop'); await sleep(350);
     await click('Remove acme-corp'); await sleep(350);
     await check('saves the removed repository and org', `window.calls.at(-1) === JSON.stringify({ excludedRepos: ['nekko-labs/floop'], excludedOwners: ['acme-corp'] })`);
-    await check('the stale sample list is cleared', `!${gh}.textContent.includes('nekko-labs/floop')`);
     await check('the count shows what is kept', `${gh}.querySelector('[data-connector-repos]').textContent.includes('4 of 7')`);
     await click('Removed'); await sleep(350);
     await check('removed items can be added back', `!!${gh}.querySelector('[aria-label="Add back acme-corp"]') && !!${gh}.querySelector('[aria-label="Add back nekko-labs/floop"]')`);

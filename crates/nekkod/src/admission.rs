@@ -616,16 +616,8 @@ async fn admit(
     };
 
     let text = s(&opts, "text").to_string();
-    let connected = settings
-        .get("connectors")
-        .and_then(Value::as_array)
-        .is_some_and(|cs| cs.iter().any(|c| nekko_js::truthy(c.get("connected")) && nekko_js::truthy(c.get("token"))));
-    // Context is not silently read from host connectors or indices for a sandbox chat.
-    let connector_snippets = if offline || !connected || sandbox {
-        json!([])
-    } else {
-        Value::Array(crate::connectors::snippets(ctx, Some(&text), &session).await)
-    };
+    let connector_snippets =
+        if sandbox { json!([]) } else { Value::Array(crate::connectors::chat_defaults(&settings, &session)) };
     let has_worktrees = session.get("gitWorktrees").and_then(Value::as_object).is_some_and(|m| !m.is_empty());
     let ids = crate::worktrees::session_workspace_ids(&session);
     let index_snippets =

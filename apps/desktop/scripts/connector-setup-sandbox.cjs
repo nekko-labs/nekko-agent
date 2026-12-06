@@ -47,7 +47,7 @@ app.whenReady().then(async () => {
       const list = async () => window.saved.map(c => ({ ...c }));
       b.listConnectors = list;
       b.getMessagingStatus = async () => ({ telegram: {}, discord: {}, slack: {} });
-      b.detectConnectors = async () => ({ github: { source: 'gh', account: 'octocat' } });
+      b.detectConnectors = async () => { window.calls.push('detect'); return { github: { source: 'gh', account: 'octocat' } }; };
       b.importConnectorCli = async (kind) => { window.calls.push('importCli:' + kind); window.saved.push({ kind, connected: true }); return list(); };
       b.connectConnector = async (kind, token, settings) => { window.calls.push('connect:' + kind + ':' + token); window.saved.push({ kind, connected: true }); return list(); };
       b.disconnectConnector = async (kind) => { window.saved = window.saved.filter(c => c.kind !== kind); return list(); };
@@ -62,7 +62,7 @@ app.whenReady().then(async () => {
     if (baseline) return;
 
     await check('no key field until a setup starts', `!document.querySelector('[data-connector] input')`);
-    await check('GitHub offers the CLI sign-in', `${row('github')}.textContent.includes('Ready: your GitHub CLI sign-in as @octocat')`);
+    await check('GitHub offers a token path without checking the sign-in on mount', `${row('github')}.textContent.includes('Use a token') && !window.calls.includes('detect')`);
 
     // GitLab: Connect opens step one only; Open fills in the token page and reveals step two.
     await click('gitlab', 'Connect'); await sleep(350);
@@ -80,7 +80,7 @@ app.whenReady().then(async () => {
 
     // GitHub: one click with the CLI sign-in, no token typed or shown.
     await click('github', 'Connect'); await sleep(500);
-    await check('GitHub connects from the CLI sign-in in one click', `window.calls.includes('importCli:github') && ${row('github')}.dataset.stage === 'connected'`);
+    await check('GitHub connects from the CLI sign-in in one click', `window.calls.slice(-2).join() === 'detect,importCli:github' && ${row('github')}.dataset.stage === 'connected'`);
     await check('no GitHub token was handled by the UI', `!window.calls.some(c => c.startsWith('connect:github'))`);
     await shot('github-connected');
 

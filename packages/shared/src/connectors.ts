@@ -61,6 +61,14 @@ export interface ConnectorResource {
   body?: string;
 }
 
+/** One app-wide, explicitly saved resource snapshot for future chats. */
+export interface ConnectorChatDefault {
+  origin: ConnectorKind;
+  id: string;
+  label: string;
+  body: string;
+}
+
 export const CONNECTOR_CATALOG: ConnectorMeta[] = [
   { kind: 'github', label: 'GitHub', auth: 'token', group: 'git', description: 'Repositories, issues, and pull requests via a personal access token.' },
   { kind: 'gitlab', label: 'GitLab', auth: 'token', group: 'git', description: 'Projects, merge requests, and commit statuses via a personal access token (gitlab.com or self-managed).' },

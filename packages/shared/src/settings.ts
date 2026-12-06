@@ -3,7 +3,7 @@
 import type { ProviderConfig } from './models.js';
 import type { GuardrailRule, SandboxMode } from './guardrails.js';
 import type { WorkspaceFolder } from './workspace.js';
-import type { ConnectorConfig } from './connectors.js';
+import type { ConnectorChatDefault, ConnectorConfig } from './connectors.js';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 
@@ -314,6 +314,8 @@ export interface AppSettings {
   /** The one-time offer to use the folder holding the user's repositories as `repoCloneDir` was made (answered either way). */
   repoCloneDirOffered?: boolean;
   connectors: ConnectorConfig[];
+  /** Opt-in text snapshots for new chats, not credentials or live connector queries. */
+  connectorChatDefaults?: ConnectorChatDefault[];
   defaultProviderId?: string;
   defaultModelId?: string;
   /** Show the mascot. */
