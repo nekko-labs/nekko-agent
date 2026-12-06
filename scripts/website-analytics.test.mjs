@@ -372,12 +372,24 @@ test('website hosting has no CSP that blocks the PostHog SDK or ingest host', ()
     rule.headers.filter((header) => header.key.toLowerCase() === 'content-security-policy')
       .map((header) => ({ source: rule.source, value: header.value })),
   );
-  const publicPolicies = policies.filter((policy) => policy.source !== '/console');
+  // Signed-in pages (/console, /account) hold session tokens and must not load analytics.
+  // They are exempt from the PostHog host requirement; instead they must deny framing.
+  const SIGNED_IN_PAGES = new Set(['/console', '/account']);
+  const publicPolicies = policies.filter((policy) => !SIGNED_IN_PAGES.has(policy.source));
   for (const policy of publicPolicies) {
     assert.match(policy.value, /script-src[^;]*https:\/\/us-assets\.i\.posthog\.com/);
     assert.match(policy.value, /connect-src[^;]*https:\/\/us\.i\.posthog\.com/);
   }
+  // /console has only the frame-ancestors sentinel (no analytics, no other directives).
   assert.deepEqual(policies.filter((policy) => policy.source === '/console').map((policy) => policy.value), ["frame-ancestors 'none'"]);
+  // /account must have a strict CSP with frame-ancestors and no analytics host.
+  const accountPolicies = policies.filter((policy) => policy.source === '/account');
+  assert.ok(accountPolicies.length >= 1, '/account must have a Content-Security-Policy header');
+  for (const policy of accountPolicies) {
+    assert.match(policy.value, /frame-ancestors 'none'/);
+    assert.doesNotMatch(policy.value, /us-assets\.i\.posthog\.com/, '/account CSP must not allow analytics SDK');
+    assert.doesNotMatch(policy.value, /us\.i\.posthog\.com/, '/account CSP must not allow analytics ingest');
+  }
 });
 
 function decodePostHogPayload(buffer) {
