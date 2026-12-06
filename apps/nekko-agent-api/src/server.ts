@@ -2,7 +2,8 @@ import rateLimit from "@fastify/rate-limit";
 import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
 import { registerAccount, type SignInConfig } from "./account.js";
 import { registerAccountManagement, type AccountManagementOptions } from "./account-management.js";
-import { registerBilling, type Stripe } from "./billing.js";
+import { registerBilling, StripeProvider, type Stripe } from "./billing.js";
+import type { BillingProvider } from "./billing-provider.js";
 import { accountGateFrom } from "./auth.js";
 import { DEFAULT_STAFF_EMAILS, type Feature, type Features, registerFeatures } from "./features.js";
 import type { Alert } from "./alerts.js";
@@ -66,6 +67,12 @@ export interface ServerOptions {
   stripe?: Stripe;
   /** Self-serve account management (Floop #4585): closure hook and machine teardown. */
   accountManagement?: AccountManagementOptions;
+  /**
+   * Simulated billing provider (NEKKO_BILLING_PROVIDER=simulated). Takes precedence over
+   * `stripe` when both are set, so tests and development can use simulated mode regardless
+   * of whether Stripe keys are present.
+   */
+  billingProvider?: BillingProvider;
   /** Nekko Cloud Relay tickets (decision 0116); without it the /v1/relay routes are absent. */
   relay?: RelayOptions;
   /** CI runner presence and the Cloud picker (decision 0064); tests pass a clock and keys. */
@@ -138,7 +145,7 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
     staff: new Set((opts.staffEmails ?? DEFAULT_STAFF_EMAILS).map((e) => e.trim().toLowerCase()).filter(Boolean)),
     // library-multiplayer joins once the service runs its relay (#2751).
     // nekko-app joins once the GitHub App private key is configured.
-    available: new Set<Feature>([...(opts.stripe ? ["billing"] as const : []), "library-cloud", "ci-fleet", ...(opts.relay ? ["cloud-relay"] as const : []), ...(opts.machines ? ["cloud-machines"] as const : []), ...(opts.githubApp ? ["nekko-app"] as const : [])]),
+    available: new Set<Feature>([...((opts.billingProvider ?? opts.stripe) ? ["billing"] as const : []), "library-cloud", "ci-fleet", ...(opts.relay ? ["cloud-relay"] as const : []), ...(opts.machines ? ["cloud-machines"] as const : []), ...(opts.githubApp ? ["nekko-app"] as const : [])]),
   };
   const gate = accountGateFrom(opts.accountsAllowedDomains, opts.accountsAllowedEmails);
   if (gate) app.decorate("accountGate", gate);
@@ -297,10 +304,20 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
     registerShares(scope, opts.db, features);
     if (opts.fleetEnabled) registerFleet(scope, opts.db);
     if (opts.orgsEnabled) registerOrgs(scope, opts.db, { allowedEmails: opts.orgsAllowedEmails });
-    registerAccount(scope, opts.db, opts.signIn, { max: auth.max, timeWindow: auth.windowMs }, { driver: opts.machines?.driver, deleteAuthUser: opts.deleteAuthUser, stripe: opts.stripe }, features, opts.lifecycleSink ?? noLifecycleSink);
-    registerAccountManagement(scope, opts.db, { ...opts.accountManagement, driver: opts.machines?.driver, sink: opts.lifecycleSink ?? opts.accountManagement?.sink });
+    // Determine which billing provider to use. billingProvider takes precedence over stripe
+    // (lets tests and dev run simulated mode even when Stripe keys are present).
+    const activeBillingProvider: BillingProvider | undefined =
+      opts.billingProvider ?? (opts.stripe ? new StripeProvider(opts.stripe) : undefined);
+    registerAccount(scope, opts.db, opts.signIn, { max: auth.max, timeWindow: auth.windowMs },
+      { driver: opts.machines?.driver, deleteAuthUser: opts.deleteAuthUser, billingProvider: activeBillingProvider }, features, opts.lifecycleSink ?? noLifecycleSink);
+    registerAccountManagement(scope, opts.db, {
+      ...opts.accountManagement,
+      cancelBillingNow: activeBillingProvider ? (userId) => activeBillingProvider.cancelBillingNow(userId) : undefined,
+      driver: opts.machines?.driver,
+      sink: opts.lifecycleSink ?? opts.accountManagement?.sink,
+    });
     registerFeatures(scope, opts.db, features);
-    if (opts.stripe) registerBilling(scope, opts.db, opts.stripe, features, opts.publicUrl ?? DEFAULT_PUBLIC_URL);
+    if (activeBillingProvider) activeBillingProvider.registerRoutes(scope, opts.db, features, opts.publicUrl ?? DEFAULT_PUBLIC_URL);
     if (opts.relay) registerRelay(scope, opts.db, features, opts.relay);
     registerRunners(scope, opts.db, features, opts.runners);
   });
