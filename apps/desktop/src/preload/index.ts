@@ -113,6 +113,7 @@ const api: NekkoApi = {
   cloudReferralAttribute: (code) => inv(IpcChannels.cloudReferralAttribute, code),
   cloudTeamFeatures: () => inv(IpcChannels.cloudTeamFeatures),
   cloudSetTeamFeature: (key, state) => inv(IpcChannels.cloudSetTeamFeature, key, state),
+  cloudApi: (method, path, body) => inv(IpcChannels.cloudApi, method, path, body !== undefined ? JSON.stringify(body) : undefined),
   connectionsStatus: () => inv(IpcChannels.connectionsStatus),
   connectionsEvents: (id, limit) => inv(IpcChannels.connectionsEvents, id, limit),
   connectionsClear: () => inv(IpcChannels.connectionsClear),

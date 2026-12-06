@@ -1,8 +1,7 @@
-//! Plans and billing (#2724) and the team switch (decision 0092) against a
-//! stub Nekko Cloud: the account's `staff` and `features` reach the status,
-//! the billing channels call the right routes, and a switch refreshes what
-//! the account sees.
+//! Plans and billing (#2724), the team switch (decision 0092), and the
+//! generic cloud:api proxy channel (Floop #4585) against a stub Nekko Cloud.
 
+use nekko_cloud::validate_api_path;
 use nekko_cloud::vault::{FileVault, Vault};
 use nekko_cloud::{Cloud, Options};
 use nekko_store::SessionStore;
@@ -128,4 +127,94 @@ async fn a_team_switch_refreshes_the_account_and_refuses_odd_keys() {
     assert_eq!(seen.lock().unwrap()[0], r#"PUT /v1/staff/features/billing {"state":"team"}"#);
     assert!(seen.lock().unwrap().iter().any(|l| l.starts_with("GET /v1/auth/me")));
     assert_eq!(cloud.status()["account"]["features"]["billing"], true);
+}
+
+// ------------------------------------------------------------------ cloud:api
+
+#[test]
+fn validate_api_path_allows_known_prefixes_and_exact_account() {
+    assert!(validate_api_path("/v1/account"));
+    assert!(validate_api_path("/v1/account/profile"));
+    assert!(validate_api_path("/v1/account/sessions"));
+    assert!(validate_api_path("/v1/account/sessions/revoke-others"));
+    assert!(validate_api_path("/v1/account/closure"));
+    assert!(validate_api_path("/v1/account/closure/cancel"));
+    assert!(validate_api_path("/v1/account/export"));
+    assert!(validate_api_path("/v1/billing/plans"));
+    assert!(validate_api_path("/v1/billing/checkout"));
+    assert!(validate_api_path("/v1/referrals/me"));
+    assert!(validate_api_path("/v1/offers/current"));
+}
+
+#[test]
+fn validate_api_path_rejects_disallowed_paths() {
+    // Disallowed prefixes.
+    assert!(!validate_api_path("/v1/sync/state"));
+    assert!(!validate_api_path("/v1/auth/me"));
+    assert!(!validate_api_path("/v1/staff/features"));
+    assert!(!validate_api_path("/v1/machines"));
+    // No trailing slash without a suffix for account.
+    assert!(!validate_api_path("/v1/account/"));
+    // Security: path traversal.
+    assert!(!validate_api_path("/v1/account/../auth/me"));
+    // Security: double slash.
+    assert!(!validate_api_path("/v1/account//profile"));
+    // Security: scheme injection.
+    assert!(!validate_api_path("http://evil.com/v1/account/profile"));
+    assert!(!validate_api_path("/v1/account/profile?url=https://evil.com"));
+    // Security: backslash.
+    assert!(!validate_api_path(r"/v1/account\profile"));
+    // Security: too long.
+    assert!(!validate_api_path(&format!("/v1/account/{}", "x".repeat(200))));
+    // Non-ASCII.
+    assert!(!validate_api_path("/v1/account/\u{00e9}"));
+}
+
+#[tokio::test]
+async fn cloud_api_proxies_account_routes() {
+    let (url, seen) = stub().await;
+    let dir = tempfile::tempdir().unwrap();
+    let cloud = signed_in(dir.path(), url);
+    // GET /v1/account/profile – stub answers with the default fallback JSON.
+    let res = cloud.route("cloud:api", &[json!("GET"), json!("/v1/account/profile")]).await;
+    assert!(res.is_ok(), "expected ok, got: {res:?}");
+    assert!(seen.lock().unwrap().iter().any(|l| l.starts_with("GET /v1/account/profile")));
+}
+
+#[tokio::test]
+async fn cloud_api_forwards_post_body() {
+    let (url, seen) = stub().await;
+    let dir = tempfile::tempdir().unwrap();
+    let cloud = signed_in(dir.path(), url);
+    let body = r#"{"marketing":true}"#;
+    cloud.route("cloud:api", &[json!("PUT"), json!("/v1/account/profile"), json!(body)]).await.unwrap();
+    assert!(seen.lock().unwrap().iter().any(|l| l.contains(r#"{"marketing":true}"#)));
+}
+
+#[tokio::test]
+async fn cloud_api_rejects_bad_method_and_bad_path() {
+    let (url, _) = stub().await;
+    let dir = tempfile::tempdir().unwrap();
+    let cloud = signed_in(dir.path(), url);
+    assert!(cloud.route("cloud:api", &[json!("PATCH"), json!("/v1/account/profile")]).await.is_err());
+    assert!(cloud.route("cloud:api", &[json!("GET"), json!("/v1/sync/state")]).await.is_err());
+    assert!(cloud.route("cloud:api", &[json!("GET"), json!("/v1/account/../auth/me")]).await.is_err());
+}
+
+#[tokio::test]
+async fn cloud_api_requires_sign_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let cloud_dir = dir.path().join("cloud");
+    std::fs::create_dir_all(&cloud_dir).unwrap();
+    let cloud = Cloud::new(Options {
+        dir: cloud_dir.clone(),
+        api_url: "http://localhost:1".into(),
+        device_label: "Test".into(),
+        sessions: Arc::new(SessionStore::new(dir.path())),
+        vault: Box::new(nekko_cloud::vault::FileVault::new(cloud_dir.join("secrets.json"))),
+        publish: Arc::new(|_| {}),
+        busy: Arc::new(|_| false),
+    });
+    let err = cloud.route("cloud:api", &[json!("GET"), json!("/v1/account/profile")]).await.unwrap_err();
+    assert!(err.contains("Sign in"), "expected sign-in error, got: {err}");
 }

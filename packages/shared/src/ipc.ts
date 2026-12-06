@@ -596,6 +596,8 @@ export const IpcChannels = {
   cloudReferralAttribute: 'cloud:referralAttribute',
   cloudTeamFeatures: 'cloud:teamFeatures',
   cloudSetTeamFeature: 'cloud:setTeamFeature',
+  // Generic account/billing/referral/offers API proxy (Floop #4585).
+  cloudApi: 'cloud:api',
   syncTurnOn: 'sync:turnOn',
   syncConfirmRecoveryKey: 'sync:confirmRecoveryKey',
   syncRestore: 'sync:restore',
@@ -774,6 +776,12 @@ export interface NekkoApi {
   /** Nekko team accounts only (decision 0092): each unreleased feature's switch. */
   cloudTeamFeatures(): Promise<import('./cloud.js').TeamFeatures>;
   cloudSetTeamFeature(key: import('./cloud.js').TeamFeatureKey, state: import('./cloud.js').TeamFeatureState): Promise<import('./cloud.js').TeamFeatures>;
+  /**
+   * Generic account/billing/referral/offers API proxy (Floop #4585).
+   * Forwards the request with the device token; path must start with
+   * /v1/account/, /v1/billing/, /v1/referrals/, /v1/offers/, or be exactly /v1/account.
+   */
+  cloudApi(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<unknown>;
   /** Settings > Connections: the switch and each connection's counts. */
   connectionsStatus(): Promise<import('./connections.js').ConnectionsStatus>;
   /** A connection's recent events, newest first. */

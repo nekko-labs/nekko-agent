@@ -89,6 +89,9 @@ pub const CHANNELS: &[&str] = &[
     "cloud:referralAttribute",
     "cloud:teamFeatures",
     "cloud:setTeamFeature",
+    // Generic account/billing/referral/offers API proxy (Floop #4585).
+    // Takes (method, path, body?) and forwards with the device token.
+    "cloud:api",
     "sync:turnOn",
     "sync:confirmRecoveryKey",
     "sync:restore",
@@ -253,6 +256,40 @@ fn e(err: HttpError) -> String {
     err.message
 }
 
+/// Validates a path for the `cloud:api` generic proxy channel.
+///
+/// Allowed prefixes: `/v1/account/`, `/v1/billing/`, `/v1/referrals/`, `/v1/offers/`,
+/// or the exact path `/v1/account` (no trailing slash).
+///
+/// Rejected: non-ASCII, `..` segments, `//`, any `://` scheme, backslashes,
+/// paths over 200 characters.
+pub fn validate_api_path(path: &str) -> bool {
+    const ALLOWED_PREFIXES: &[&str] = &["/v1/account/", "/v1/billing/", "/v1/referrals/", "/v1/offers/"];
+    if path.len() > 200 {
+        return false;
+    }
+    if !path.is_ascii() {
+        return false;
+    }
+    if path.contains("..") {
+        return false;
+    }
+    if path.contains("//") {
+        return false;
+    }
+    if path.contains("://") {
+        return false;
+    }
+    if path.contains('\\') {
+        return false;
+    }
+    if path == "/v1/account" {
+        return true;
+    }
+    // The suffix after the prefix must be non-empty (no bare trailing slash).
+    ALLOWED_PREFIXES.iter().any(|prefix| path.starts_with(prefix) && path.len() > prefix.len())
+}
+
 impl Cloud {
     pub fn new(o: Options) -> Arc<Cloud> {
         let mut state = State::load(&o.dir);
@@ -383,6 +420,39 @@ impl Cloud {
             }
             "cloud:billingPortal" => {
                 self.api.send(&self.token()?, reqwest::Method::POST, "/v1/billing/portal", None).await.map_err(e)
+            }
+            // Generic account/billing/referral/offers API proxy (Floop #4585).
+            // args[0] = method (GET/POST/PUT/DELETE), args[1] = path, args[2] = JSON body (optional).
+            "cloud:api" => {
+                let method_str = arg(args, 0).to_ascii_uppercase();
+                let path = arg(args, 1);
+                let body_str = if args.len() > 2 {
+                    args[2].as_str().map(str::to_string).unwrap_or_default()
+                } else {
+                    String::new()
+                };
+                // Validate method.
+                let method = match method_str.as_str() {
+                    "GET" => reqwest::Method::GET,
+                    "POST" => reqwest::Method::POST,
+                    "PUT" => reqwest::Method::PUT,
+                    "DELETE" => reqwest::Method::DELETE,
+                    _ => return Err("cloud:api: method must be GET, POST, PUT or DELETE".into()),
+                };
+                // Validate path: ASCII, no .., no //, no scheme, no backslash, max 200 chars,
+                // and must start with an allowed prefix or be exactly /v1/account.
+                if !validate_api_path(&path) {
+                    return Err("cloud:api: path not allowed".into());
+                }
+                let body: Option<Value> = if body_str.is_empty() {
+                    None
+                } else {
+                    match serde_json::from_str(&body_str) {
+                        Ok(v) => Some(v),
+                        Err(_) => return Err("cloud:api: body is not valid JSON".into()),
+                    }
+                };
+                self.api.send(&self.token()?, method, &path, body).await.map_err(e)
             }
             // Team accounts only (decision 0092); the API answers 404 to everyone else.
             "cloud:teamFeatures" => self.api.get(&self.token()?, "/v1/staff/features").await.map_err(e),

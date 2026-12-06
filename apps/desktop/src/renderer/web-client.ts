@@ -432,6 +432,7 @@ function makeWebClient(): NekkoApi {
     cloudReferralAttribute: (code) => call(IpcChannels.cloudReferralAttribute, code),
     cloudTeamFeatures: () => call(IpcChannels.cloudTeamFeatures),
     cloudSetTeamFeature: (key, state) => call(IpcChannels.cloudSetTeamFeature, key, state),
+    cloudApi: (method, path, body) => call(IpcChannels.cloudApi, method, path, body !== undefined ? JSON.stringify(body) : undefined),
     connectionsStatus: () => call(IpcChannels.connectionsStatus),
     connectionsEvents: (id, limit) => call(IpcChannels.connectionsEvents, id, limit),
     connectionsClear: () => call(IpcChannels.connectionsClear),

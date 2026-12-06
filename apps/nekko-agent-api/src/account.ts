@@ -23,9 +23,16 @@ interface UserRow {
   email: string;
   plan: Plan;
   auth_subject: string | null;
+  delete_at: Date | null;
 }
 
-const account = (u: UserRow) => ({ id: u.id, email: u.email, plan: u.plan, canSync: SYNC_PLANS.has(u.plan) });
+const account = (u: UserRow) => ({
+  id: u.id,
+  email: u.email,
+  plan: u.plan,
+  canSync: SYNC_PLANS.has(u.plan),
+  ...(u.delete_at ? { closing: { deleteAt: u.delete_at } } : {}),
+});
 
 export class AccountConflict extends Error {}
 
@@ -248,7 +255,7 @@ export function registerAccount(
   app.get("/v1/auth/me", async (req, reply) => {
     const caller = await authenticate(db, req);
     if (!caller) return reply.code(401).send({ error: "unauthenticated" });
-    const { rows } = await db.query<UserRow>("select id, email, plan, auth_subject from users where id = $1", [caller.userId]);
+    const { rows } = await db.query<UserRow>("select id, email, plan, auth_subject, delete_at from users where id = $1", [caller.userId]);
     // What this account may see of unreleased features, and whether it may switch them (a team account).
     const seen = features ? await featuresFor(db, features, caller.userId) : { staff: false, features: {} };
     return { account: { ...account(rows[0]), ...seen }, device: caller.deviceId };
