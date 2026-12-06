@@ -4,7 +4,8 @@ import type { GitCheckItem, GitMergeMethod, GitPr, GitRepoHygiene, GitThread } f
 import { gitPrGroup, gitPrRef, gitRepoName } from '@nekko-agent/shared';
 import { Toggle } from '../primitives/index.js';
 import { BranchIcon, CheckIcon, ChevronDownIcon, CloudIcon, ExternalIcon, LaptopIcon, ShieldIcon, WorktreeIcon } from '../../icons.js';
-import { isChecks, isThreads, useGitPanel } from './gitPanelStore.js';
+import { isChecks, isThreads, sendLabel, sendTarget, useGitPanel } from './gitPanelStore.js';
+import { useStore } from '../../store.js';
 import { agoLabel, cleanupGroups, defaultCleanupSelection, gitOrgs, gitRepos, hygieneTotals, toggleOrg, type GitScope } from './gitScope.js';
 import { HostMark } from './gitHostIcons.js';
 import './git.css';
@@ -223,9 +224,7 @@ function Thread({ pr, thread }: { pr: GitPr; thread: GitThread }) {
         <div className="git-thread__actions">
           {thread.canResolve && <button type="button" className="btn btn-ghost py-0.5 text-xs" disabled={busy} onClick={() => void resolve(pr.url, thread.id, !thread.resolved)}>{thread.resolved ? 'Reopen' : 'Resolve'}</button>}
           {!thread.resolved && (
-            <button type="button" className="btn btn-ghost py-0.5 text-xs git-send-btn" data-sent={sent || undefined} disabled={busy} onClick={() => void sendToAgent(pr, { kind: 'thread', thread })}>
-              {sent ? 'Sent' : 'Send to agent'}
-            </button>
+            <SendButton pr={pr} sent={sent} disabled={busy} onSend={() => void sendToAgent(pr, { kind: 'thread', thread })} />
           )}
         </div>
       )}
@@ -261,6 +260,20 @@ export function PrThreads({ pr }: { pr: GitPr }) {
   );
 }
 
+/** Send to agent, named for where it goes ("Send to <chat>", "Start a chat"). */
+function SendButton({ pr, sent, disabled, onSend }: { pr: GitPr; sent: boolean; disabled?: boolean; onSend: () => void }) {
+  const sessions = useStore((s) => s.sessions);
+  const workspaces = useStore((s) => s.settings?.workspaces);
+  const target = sendTarget(pr, sessions, workspaces ?? []);
+  const none = target.kind === 'none';
+  return (
+    <button type="button" className="btn btn-ghost py-0.5 text-xs git-send-btn" data-sent={sent || undefined} disabled={disabled || none}
+      title={none ? `No project folder for ${pr.repo}` : undefined} onClick={onSend}>
+      {sent ? 'Sent' : sendLabel(target)}
+    </button>
+  );
+}
+
 // --- Failing checks (shown in the opened PR row when ci === 'failing') -------
 
 /** A compact list of failing checks, each with a Log link and Send to agent. */
@@ -285,9 +298,7 @@ export function FailingChecks({ pr }: { pr: GitPr }) {
             <span className="git-check-name truncate" title={c.name}>{c.name}</span>
             <span className="git-check-actions">
               {c.link && <a href={c.link} className="git-link text-xs" target="_blank" rel="noreferrer" onClick={(e) => { e.preventDefault(); openUrl(c.link!); }}>Log</a>}
-              <button type="button" className="btn btn-ghost py-0.5 text-xs git-send-btn" data-sent={wasSent || undefined} onClick={() => void sendToAgent(pr, { kind: 'check', check: c })}>
-                {wasSent ? 'Sent' : 'Send to agent'}
-              </button>
+              <SendButton pr={pr} sent={wasSent} onSend={() => void sendToAgent(pr, { kind: 'check', check: c })} />
             </span>
           </div>
         );

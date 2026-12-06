@@ -20,11 +20,31 @@ export type ChecksState = GitChecks | 'loading' | { error: string };
 export const isThreads = (t: ThreadState | undefined): t is GitThreads => typeof t === 'object' && t !== null && 'threads' in t;
 export const isChecks = (c: ChecksState | undefined): c is GitChecks => typeof c === 'object' && c !== null && 'items' in c;
 
-/** What `sendToAgent` sends back after routing the message. */
-export interface SendResult {
-  destination: 'queue' | 'send' | 'new';
-  sessionId: string;
-  chatName: string;
+/** Where Send to agent goes: the chat that owns the PR's branch, a new chat in the repository's folder, or nowhere. */
+export type SendTarget =
+  | { kind: 'chat'; sessionId: string; title: string }
+  | { kind: 'new'; workspaceId: string }
+  | { kind: 'none' };
+
+type SessionLike = { id: string; title?: string; prUrls?: string[]; gitWorktrees?: Record<string, { branch?: string } | undefined> };
+type WorkspaceLike = { id: string; repo?: { fullName?: string } | null };
+
+/**
+ * The owner is the chat that opened the PR, else the chat whose worktree is on the PR's head
+ * branch; without one, a new chat in the project folder whose repository is the PR's. Never
+ * another repository's folder.
+ */
+export function sendTarget(pr: Pick<GitPr, 'url' | 'head' | 'repo'>, sessions: readonly SessionLike[], workspaces: readonly WorkspaceLike[]): SendTarget {
+  const owner = sessions.find((x) => x.prUrls?.includes(pr.url))
+    ?? sessions.find((x) => Object.values(x.gitWorktrees ?? {}).some((w) => w?.branch === pr.head));
+  if (owner) return { kind: 'chat', sessionId: owner.id, title: owner.title || 'its chat' };
+  const folder = workspaces.find((w) => w.repo?.fullName?.toLowerCase() === pr.repo.toLowerCase());
+  return folder ? { kind: 'new', workspaceId: folder.id } : { kind: 'none' };
+}
+
+/** The button's words for a target. */
+export function sendLabel(target: SendTarget): string {
+  return target.kind === 'chat' ? `Send to ${target.title}` : target.kind === 'new' ? 'Start a chat' : 'Send to agent';
 }
 
 export interface GitPanelState {
@@ -166,12 +186,10 @@ export const useGitPanel = create<GitPanelState>((set, get) => {
       const settings = store.settings;
       const workspaces = settings?.workspaces ?? [];
 
-      // --- Owner resolution ---
-      // 1. By PR URL (the chat that opened the PR).
-      let owner = sessions.find((s) => s.prUrls.includes(pr.url));
-      // 2. By worktree branch (a chat whose isolated checkout is on the PR's head branch).
-      if (!owner) {
-        owner = sessions.find((s) => Object.values(s.gitWorktrees ?? {}).some((wt) => wt.branch === pr.head));
+      const target = sendTarget(pr, store.sessions, store.settings?.workspaces ?? []);
+      if (target.kind === 'none') {
+        toast('error', `No project folder for ${pr.repo}. Add it in Folders, then send again.`);
+        return;
       }
 
       // --- Message text ---
@@ -197,55 +215,33 @@ export const useGitPanel = create<GitPanelState>((set, get) => {
         sentKey = `${pr.url}:thread:${t.id}`;
       }
 
-      // --- Route to destination ---
-      let sessionId: string;
-      let chatName: string;
-      let destination: 'queue' | 'send' | 'new';
-
-      if (owner) {
-        sessionId = owner.id;
-        chatName = owner.title || `Chat ${owner.id.slice(0, 6)}`;
-        // Queue if the chat is running; seed the composer if idle.
-        try {
+      // --- Route ---
+      // A running chat gets it queued for its next step; an idle chat, or a new one in the
+      // repository's folder, gets it sent now (the composer inbox with `run`).
+      try {
+        if (target.kind === 'chat') {
           const running = await window.nekko.runningSessions().catch(() => [] as string[]);
-          if (running.includes(sessionId)) {
-            await window.nekko.queuePrompt(sessionId, text);
-            destination = 'queue';
+          if (running.includes(target.sessionId)) {
+            await window.nekko.queuePrompt(target.sessionId, text);
+            toast('success', `Queued in ${target.title}`, { action: { label: 'Open chat', run: () => useStore.getState().showNewChat(target.sessionId) } });
           } else {
-            store.seedComposer(sessionId, text, []);
-            store.showNewChat(sessionId);
-            destination = 'send';
+            useStore.setState({ composerInbox: { sessionId: target.sessionId, text, run: true } });
+            store.showNewChat(target.sessionId);
+            toast('success', `Sent to ${target.title}`);
           }
-        } catch (e) {
-          toast('error', `Could not send to chat: ${messageOf(e)}`);
-          return;
-        }
-      } else {
-        // Find the workspace whose repository matches the PR's `owner/name` repo.
-        // Fall back to the last-used workspace, then no folder.
-        const matched = workspaces.find((w) => w.repo?.fullName === pr.repo);
-        const workspaceId = matched?.id ?? workspaces[0]?.id;
-        try {
-          const created = await window.nekko.createSession(workspaceId);
-          sessionId = created.id;
-          chatName = 'New chat';
+        } else {
+          const created = await window.nekko.createSession(target.workspaceId);
           void store.refreshSessions();
-          store.seedComposer(sessionId, text, []);
-          store.showNewChat(sessionId);
-          destination = 'new';
-        } catch (e) {
-          toast('error', `Could not start a chat: ${messageOf(e)}`);
-          return;
+          const branchNote = `Work on the PR's branch \`${pr.head}\`.\n\n`;
+          useStore.setState({ composerInbox: { sessionId: created.id, text: branchNote + text, run: true } });
+          store.showNewChat(created.id);
+          toast('success', 'Started a chat on it');
         }
+      } catch (e) {
+        toast('error', `Could not send it: ${messageOf(e)}`);
+        return;
       }
-
-      // Mark as sent.
-      set((s) => { const sent = new Set(s.sent); sent.add(sentKey); return { sent }; });
-
-      const targetId = sessionId;
-      toast('success', destination === 'queue' ? `Queued in ${chatName}` : destination === 'new' ? `Started a chat` : `Sent to ${chatName}`, {
-        action: { label: 'Open chat', run: () => { store.showNewChat(targetId); } },
-      });
+      set((st) => { const sent = new Set(st.sent); sent.add(sentKey); return { sent }; });
     },
 
     merge: (pr, method, mode) => withBusy(pr.url, MERGE_WORDS[mode], async () => {

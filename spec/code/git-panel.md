@@ -30,23 +30,16 @@ Issue [#4240](https://github.com/nekko-labs/nekko-agent/issues/4240). Design opt
 - **Comments**: pressing a row opens it in place: open review threads first (file and line, the last diff lines, every comment), the conversation, then resolved threads behind a disclosure. Reply in a thread, resolve or reopen it, and add a comment to the PR. Enter sends, Shift+Enter is a new line.
 - The merge menu floats in the page body, so a scrolling monitor or column never clips it.
 
-## Send to agent `[implemented 2026-12-06; 19 unit tests]`
+## Send to agent `[implemented 2026-12-06; renderer unit tests with a mocked engine; not yet tried on a real chat]`
 
-When a row is opened with a failing CI or unresolved review threads, **Send to agent** appears next to each item:
+Issue [#4258](https://github.com/nekko-labs/nekko-agent/issues/4258). In an opened PR row:
 
-- **Failing checks**: the failing check list loads on demand via `getPrChecks`. Each failing check shows its name, a **Log** link to the Actions run, and **Send to agent**. Passing checks are not shown.
-- **Open review threads**: each unresolved thread shows **Send to agent** next to the existing Resolve/Reopen button.
+- **Failing checks** load on demand (`pr:checks`): each failing check has its name, **Log**, and **Send to agent**. Passing checks are not listed.
+- **Open review threads** have **Send to agent** beside Resolve.
 
-**Owner resolution** (renderer-side, from `SessionSummary`):
-1. The chat whose `prUrls` includes the PR's URL.
-2. The chat whose `gitWorktrees` has a branch matching the PR's head branch.
-3. No owner: creates a new chat in the workspace whose `repo.fullName === pr.repo` (falls back to the first workspace).
+**Where it goes** (`sendTarget`): the chat that opened the PR (its `prUrls`), else the chat whose worktree is on the PR's head branch, else a **new chat** in the project folder whose repository is the PR's (matched without case). Never another repository's folder: with no such folder the button is disabled and says why. The button names the target: "Send to <chat>" or "Start a chat".
 
-**Send routing**:
-- Running chat: `queuePrompt` (message goes into the queue, chat continues).
-- Idle chat or new chat: `seedComposer` + `showNewChat` (composer pre-filled, chat brought into view).
-
-After sending: a toast with an **Open chat** action; the row item gains a **Sent** state (muted, pointer-events off).
+**How it is sent**: a running chat gets it **queued** for its next step (never interrupted); an idle chat, or the new chat, gets it **sent** at once and comes into view. A new chat's message starts with the PR's branch to work on. The context is the check's name, workflow, result and log link, or the thread's file:line, last diff lines and comments, plus the PR and branch. A queued send offers **Open chat** in its toast; the item then reads **Sent**.
 
 ## Cleanup check `[UI implemented 2026-12-06; engine in the same change]`
 
