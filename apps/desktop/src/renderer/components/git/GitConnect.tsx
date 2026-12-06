@@ -32,8 +32,8 @@ export function GitIllustration({ size = 'page' }: { size?: 'page' | 'dock' }) {
     <div className="git-art" style={{ width: w, height: w * 0.52 }} aria-hidden>
       <svg viewBox="0 0 260 136" width={w} height={w * 0.52} fill="none" strokeLinecap="round">
         <path d="M14 104H246" stroke="var(--line)" strokeWidth="2" />
-        <path className="git-art__branch" d="M44 104c22 0 26-58 56-58h34c22 0 30 58 52 58" stroke="var(--accent)" strokeWidth="2.5" />
-        <path className="git-art__branch git-art__branch--b" d="M70 104c16 0 18-28 40-28h40c18 0 22 28 36 28" stroke="var(--info)" strokeWidth="2.5" />
+        <path d="M44 104c22 0 26-58 56-58h34c22 0 30 58 52 58" stroke="var(--accent)" strokeWidth="2.5" />
+        <path d="M70 104c16 0 18-28 40-28h40c18 0 22 28 36 28" stroke="var(--info)" strokeWidth="2.5" />
         {[[44, 104], [100, 46], [134, 46], [186, 104], [110, 76], [150, 76], [228, 104]].map(([x, y], i) => (
           <circle key={i} cx={x} cy={y} r={i === 3 ? 7 : 4.5} fill="var(--paper)" stroke={i === 3 ? 'var(--success)' : i > 3 && i < 6 ? 'var(--info)' : i === 6 ? 'var(--ink-faint)' : 'var(--accent)'} strokeWidth="2.5" />
         ))}

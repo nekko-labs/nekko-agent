@@ -23,21 +23,21 @@ export function GitMonitor() {
   const [open, setOpen] = useState<string | null>(null);
   const [reviewing, setReviewing] = useState(false);
 
-  if (!list) return <p className="git-faint git-monitor__note" role="status">{error ? `Could not read pull requests: ${error}` : 'Reading your pull requests…'}</p>;
+  if (!list) return <p className="git-faint git-monitor__note monitors-dock__app" role="status">{error ? `Could not read pull requests: ${error}` : 'Reading your pull requests…'}</p>;
   const connected = list.providers.some((p) => p.connected);
   if (!connected) {
     return (
-      <p className="git-faint git-monitor__note">
+      <p className="git-faint git-monitor__note monitors-dock__app">
         Connect GitHub or GitLab to see your open pull requests here. <button type="button" className="git-link" onClick={() => setView('git')}>Connect</button>
       </p>
     );
   }
   const repos = hygieneInScope(hygiene, scope);
-  if (reviewing) return <div className="git-monitor"><CleanupReview repos={repos} running={Boolean(hygiene?.running)} onClose={() => setReviewing(false)} /></div>;
+  if (reviewing) return <div className="git-monitor monitors-dock__app"><CleanupReview repos={repos} running={Boolean(hygiene?.running)} onClose={() => setReviewing(false)} /></div>;
   const groups = groupPrs(list.prs, scope);
   const shown = groups.reduce((n, g) => n + g.prs.length, 0);
   return (
-    <div className="git-monitor">
+    <div className="git-monitor monitors-dock__app">
       <ScopeBar prs={list.prs} scope={scope} onChange={setScope} />
       {list.errors.map((e) => <p key={e.provider} className="git-error" role="alert">{e.provider === 'github' ? 'GitHub' : 'GitLab'}: {e.message}</p>)}
       {shown === 0 && <p className="git-faint">No open pull requests{scope.repo || scope.hiddenOrgs.length ? ' in this view' : ''}.</p>}

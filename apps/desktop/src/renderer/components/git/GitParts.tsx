@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { GitMergeMethod, GitPr, GitRepoHygiene, GitThread } from '@nekko-agent/shared';
 import { gitPrGroup, gitPrRef, gitRepoName } from '@nekko-agent/shared';
 import { Toggle } from '../primitives/index.js';
@@ -101,15 +102,15 @@ export function ScopeBar({ prs, scope, onChange, className = '' }: { prs: GitPr[
 // --- Merge -----------------------------------------------------------------
 
 /** Closes a popover on an outside press or Escape. */
-function useDismiss(open: boolean, close: () => void, ref: React.RefObject<HTMLElement | null>) {
+function useDismiss(open: boolean, close: () => void, ref: React.RefObject<HTMLElement | null>, menu?: React.RefObject<HTMLElement | null>) {
   useEffect(() => {
     if (!open) return;
-    const down = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) close(); };
+    const down = (e: PointerEvent) => { const t = e.target as Node; if (!ref.current?.contains(t) && !menu?.current?.contains(t)) close(); };
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
     document.addEventListener('pointerdown', down, true);
     document.addEventListener('keydown', key);
     return () => { document.removeEventListener('pointerdown', down, true); document.removeEventListener('keydown', key); };
-  }, [open, close, ref]);
+  }, [open, close, ref, menu]);
 }
 
 /**
@@ -125,8 +126,18 @@ export function MergeButton({ pr, size = 'sm' }: { pr: GitPr; size?: 'sm' | 'md'
   const [open, setOpen] = useState(false);
   const [confirmAdmin, setConfirmAdmin] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState<React.CSSProperties>({});
   const close = React.useCallback(() => { setOpen(false); setConfirmAdmin(false); }, []);
-  useDismiss(open, close, ref);
+  useDismiss(open, close, ref, menuRef);
+  // The menu floats in the body, so a scrolling monitor or column never clips it; it opens below
+  // the button, or above when there is no room, right edges aligned.
+  useLayoutEffect(() => {
+    if (!open || !ref.current) return;
+    const r = ref.current.getBoundingClientRect();
+    const right = Math.max(8, window.innerWidth - r.right);
+    setAt(window.innerHeight - r.bottom < 300 && r.top > 300 ? { right, bottom: window.innerHeight - r.top + 4 } : { right, top: r.bottom + 4 });
+  }, [open, confirmAdmin]);
   const ready = gitPrGroup(pr) === 'ready';
   const blocked = ready ? null : pr.draft ? 'draft' : pr.ci === 'failing' ? 'checks failing' : pr.mergeable === 'conflicts' ? 'conflicts' : pr.review === 'changesRequested' ? 'changes requested' : pr.review === 'required' ? 'needs review' : pr.ci === 'running' ? 'checks running' : 'blocked';
   const canAuto = !pr.autoMerge && !pr.draft && pr.mergeable !== 'conflicts';
@@ -145,8 +156,8 @@ export function MergeButton({ pr, size = 'sm' }: { pr: GitPr; size?: 'sm' | 'md'
           {!face && <span className="mr-1">Merge</span>}<ChevronDownIcon className="h-3.5 w-3.5" />
         </button>
       </span>
-      {open && (
-        <div className="git-menu quiet-popover" role="menu" aria-label="Merge options">
+      {open && createPortal(
+        <div ref={menuRef} className="git-menu quiet-popover" role="menu" aria-label="Merge options" style={at}>
           {confirmAdmin ? (
             <div className="git-confirm" role="alertdialog" aria-label={`Merge ${gitPrRef(pr)} as admin`}>
               <strong>Merge {gitRepoName(pr.repo)} {gitPrRef(pr)} as admin?</strong>
@@ -177,7 +188,8 @@ export function MergeButton({ pr, size = 'sm' }: { pr: GitPr; size?: 'sm' | 'md'
               </button>
             </>}
           </>}
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );
@@ -357,7 +369,7 @@ export function CleanupReview({ repos, running, onClose }: { repos: GitRepoHygie
                     <input type="checkbox" checked={on === ids.length} ref={(el) => { if (el) el.indeterminate = on > 0 && on < ids.length; }} onChange={(e) => setGroup(ids, e.target.checked)} />
                     <span className="git-pr__text">
                       <span className="git-pr__title">{g.label}</span>
-                      <span className="git-pr__detail">{g.items.length} · {summarizeWhere(g.items)}</span>
+                      <span className="git-pr__detail">{summarizeWhere(g.items)}</span>
                     </span>
                   </label>
                   <button type="button" className="git-icon-btn" aria-expanded={openGroup === g.key} aria-label={`Show ${g.label}`} onClick={() => setOpenGroup((k) => (k === g.key ? null : g.key))}><ChevronDownIcon className="h-3.5 w-3.5" data-open={openGroup === g.key || undefined} /></button>

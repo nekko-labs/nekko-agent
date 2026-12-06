@@ -1,0 +1,555 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Git panel design: five options</title>
+<style>
+:root{
+  --paper:#0b0c14;--win:#181a25;--surface:#14151f;--surface-2:#1d1f2c;--line:#252735;
+  --ink:#eaeaf4;--ink-soft:#a3a4b6;--ink-faint:#87899b;
+  --accent:#c084b5;--accent-soft:color-mix(in srgb,#c084b5 18%,transparent);--ring:color-mix(in srgb,#c084b5 45%,transparent);
+  --success:#4ec98a;--danger:#e0574a;--danger-text:#ef6a5d;--warning:#e0a44a;--attention:#f58a3a;--info:#6bb8d4;--neutral:#8a8f98;
+  --danger-soft:color-mix(in srgb,#e0574a 18%,transparent);--info-soft:color-mix(in srgb,#6bb8d4 14%,transparent);
+  --wash:rgba(255,255,255,.045);--shadow-float:0 8px 16px rgba(0,0,0,.45),0 2px 4px rgba(0,0,0,.3);
+  --mono:"Geist Mono",ui-monospace,Consolas,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:#07080d;color:var(--ink);font-family:Geist,Inter,system-ui,sans-serif;font-size:12px;line-height:1.4}
+button{font:inherit;color:inherit;border:0;background:transparent;padding:0;cursor:pointer}
+a{color:var(--accent);text-decoration:none}
+header.top{padding:36px 28px 0;max-width:1180px}
+header.top h1{margin:0;font-size:22px;font-weight:600}
+header.top p{margin:8px 0 0;color:var(--ink-soft);font-size:13px;max-width:820px}
+section.opt{padding:44px 28px 8px}
+section.opt > h2{margin:0;font-size:17px;font-weight:600;display:flex;gap:10px;align-items:baseline}
+section.opt > h2 em{font-style:normal;color:var(--accent);font-size:13px;font-weight:600}
+section.opt > p{margin:6px 0 0;color:var(--ink-soft);max-width:860px;font-size:13px}
+.proscons{display:flex;gap:28px;margin-top:10px;font-size:12px;color:var(--ink-soft);max-width:1100px}
+.proscons b{color:var(--ink);font-weight:600}
+.frames{display:flex;flex-wrap:wrap;gap:40px;align-items:flex-start;margin-top:22px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+figcaption{display:flex;flex-direction:column;gap:2px;max-width:420px;font-size:12px}
+figcaption span{color:var(--ink-faint)}
+.shot{border-radius:12px;outline:1px solid var(--line);overflow:hidden;position:relative}
+
+/* shared atoms */
+.ico{width:16px;height:16px;flex-shrink:0;color:var(--ink-soft)}
+.ico.s{width:14px;height:14px}.ico.xs{width:12px;height:12px}
+.row{display:flex;align-items:center;gap:8px;padding:6px 8px;margin:0 -8px;border-radius:8px;min-height:32px}
+.row.hl{background:var(--wash)}
+.row.sel{background:var(--accent-soft)}
+.tt{font-weight:500;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mt{color:var(--ink-faint);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stack{display:flex;flex-direction:column;min-width:0;flex:1;gap:1px}
+.num{font-variant-numeric:tabular-nums}
+.glabel{font-size:12px;font-weight:600;color:var(--ink-soft);display:flex;align-items:center;gap:6px;margin:0 0 4px}
+.glabel .c{font-weight:400;color:var(--ink-faint)}
+.group + .group{margin-top:16px}
+.btn{height:28px;padding:0 12px;border-radius:8px;background:var(--wash);color:var(--ink);font-weight:500;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.btn.sm{height:24px;padding:0 8px;font-size:12px;border-radius:6px}
+.btn.pri{background:#190019;outline:1px solid #854f6c;color:#f3dcea}
+.btn.ghost{background:transparent;color:var(--ink-soft)}
+.btn.danger{background:transparent;color:var(--danger-text)}
+.btn.dangerfill{background:var(--danger);color:#fff}
+.split{display:inline-flex}.split .btn:first-child{border-radius:8px 0 0 8px}.split .btn:last-child{border-radius:0 8px 8px 0;padding:0 6px;margin-left:1px}
+.split .btn.sm:first-child{border-radius:6px 0 0 6px}.split .btn.sm:last-child{border-radius:0 6px 6px 0}
+.sw{width:36px;height:20px;border-radius:10px;background:var(--surface-2);padding:2px;display:inline-flex;flex-shrink:0;outline:1px solid var(--line)}
+.sw i{width:16px;height:16px;border-radius:50%;background:var(--ink-faint);display:block}
+.sw.on{background:var(--accent);outline:0;justify-content:flex-end}.sw.on i{background:#fff}
+.org{display:inline-flex;align-items:center;gap:6px;padding:4px 6px 4px 8px;border-radius:8px;background:var(--wash);white-space:nowrap}
+.org.off{color:var(--ink-faint)}
+.field{height:32px;border-radius:8px;background:var(--wash);display:flex;align-items:center;gap:8px;padding:0 10px;color:var(--ink)}
+.field .ph{color:var(--ink-faint)}
+.chev{margin-left:auto}
+.hair{height:1px;background:var(--line);margin:14px 0}
+.pill{font-size:11px;color:var(--ink-faint)}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex-shrink:0}
+.kbd{font-family:var(--mono);font-size:10px;color:var(--ink-faint);padding:1px 4px;border-radius:4px;background:var(--wash)}
+.code{font-family:var(--mono);font-size:11px;background:var(--surface-2);border-radius:6px;padding:6px 8px;color:var(--ink-soft);white-space:pre;overflow:hidden}
+.code .add{color:var(--success)}.code .del{color:var(--danger-text)}
+.reply{min-height:32px;border-radius:8px;background:var(--wash);padding:7px 10px;color:var(--ink-faint);display:flex;align-items:center;gap:8px}
+.reply.focus{outline:1px solid var(--accent);box-shadow:0 0 0 3px var(--ring);color:var(--ink)}
+.avatar{width:18px;height:18px;border-radius:50%;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;font-size:9px;font-weight:600;color:#0b0c14}
+.pop{position:absolute;background:var(--surface);border-radius:12px;box-shadow:var(--shadow-float);outline:1px solid rgba(255,255,255,.05);padding:6px;z-index:5}
+.pop .row{margin:0;padding:6px 10px;min-height:32px}
+.pop .sep{height:1px;background:var(--line);margin:6px 4px}
+.bar{height:3px;border-radius:2px;background:var(--line);overflow:hidden}.bar i{display:block;height:100%;background:var(--info)}
+.spin{animation:spin 1.1s linear infinite;transform-origin:50% 50%}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+.hdr{display:flex;align-items:center;gap:8px;height:28px}
+.hdr h3{margin:0;font-size:13px;font-weight:600}
+.ib{width:24px;height:24px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;color:var(--ink-soft)}
+.tabs{display:inline-flex;gap:2px;padding:2px;border-radius:8px;background:var(--wash)}
+.tabs span{padding:3px 10px;border-radius:6px;color:var(--ink-soft)}
+.tabs span.on{background:var(--surface-2);color:var(--ink)}
+.chk{width:14px;height:14px;border-radius:4px;outline:1.5px solid var(--ink-faint);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+.chk.on{background:var(--accent);outline:0}
+.toast{position:absolute;left:50%;transform:translateX(-50%);bottom:14px;background:var(--surface);box-shadow:var(--shadow-float);border-radius:10px;padding:8px 12px;display:flex;gap:12px;align-items:center;white-space:nowrap;outline:1px solid rgba(255,255,255,.05)}
+table.cmp{border-collapse:collapse;margin-top:18px;font-size:12px;max-width:1180px}
+table.cmp th,table.cmp td{text-align:left;padding:8px 14px 8px 0;vertical-align:top}
+table.cmp th{color:var(--ink-soft);font-weight:600;border-bottom:1px solid var(--line)}
+table.cmp td{color:var(--ink-soft)}table.cmp td:first-child{color:var(--ink);font-weight:500;white-space:nowrap}
+.comp{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 32px;margin-top:18px;max-width:1180px}
+.comp div b{display:block;font-size:13px;margin-bottom:3px}
+.comp div{color:var(--ink-soft);font-size:12px}
+.comp div i{font-style:normal;color:var(--info)}
+</style>
+</head>
+<body>
+
+<!-- icon sprite -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="ci-pass" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="#4ec98a" stroke-width="1.5"/><path d="M5.2 8.2l1.9 1.9 3.8-4" fill="none" stroke="#4ec98a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="ci-fail" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="#e0574a" stroke-width="1.5"/><path d="M5.7 5.7l4.6 4.6M10.3 5.7l-4.6 4.6" stroke="#e0574a" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="ci-run" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="#252735" stroke-width="1.5"/><path d="M8 1.5a6.5 6.5 0 0 1 6.5 6.5" fill="none" stroke="#e0a44a" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="ci-none" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="#87899b" stroke-width="1.5" stroke-dasharray="2.4 2.4"/></symbol>
+    <symbol id="ci-attn" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="#f58a3a" stroke-width="1.5"/><path d="M6.3 6.3a1.8 1.8 0 1 1 2.5 1.6c-.5.3-.8.6-.8 1.2" fill="none" stroke="#f58a3a" stroke-width="1.5" stroke-linecap="round"/><circle cx="8" cy="11.4" r=".9" fill="#f58a3a"/></symbol>
+    <symbol id="gh" viewBox="0 0 16 16"><circle cx="8" cy="8.6" r="6" fill="#eaeaf4"/><path d="M3.4 5.2l.4-3.4 2.6 2M12.6 5.2l-.4-3.4-2.6 2" fill="#eaeaf4"/><circle cx="6" cy="8.4" r=".9" fill="#14151f"/><circle cx="10" cy="8.4" r=".9" fill="#14151f"/></symbol>
+    <symbol id="gl" viewBox="0 0 16 16"><path d="M8 14.6L1.3 9.4l1.6-6.9 1.9 5.2h6.4l1.9-5.2 1.6 6.9z" fill="#fc6d26"/><path d="M8 14.6L4.8 7.7h6.4z" fill="#e2432a"/></symbol>
+    <symbol id="i-pr" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="4" cy="3.5" r="1.6"/><circle cx="4" cy="12.5" r="1.6"/><circle cx="12" cy="12.5" r="1.6"/><path d="M4 5.1v5.8M12 10.9V6.5a2 2 0 0 0-2-2H7.5M9 3l-1.6 1.5L9 6"/></g></symbol>
+    <symbol id="i-branch" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="4.5" cy="3.5" r="1.6"/><circle cx="4.5" cy="12.5" r="1.6"/><circle cx="11.5" cy="5" r="1.6"/><path d="M4.5 5.1v5.8M11.5 6.6c0 3-7 2.4-7 4.3"/></g></symbol>
+    <symbol id="i-tree" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M1.8 4.2h4l1.2 1.4h7.2v7.6H1.8z"/><path d="M5 9.4h6M8 7.4v4" stroke-linecap="round"/></g></symbol>
+    <symbol id="i-cloud" viewBox="0 0 16 16"><path d="M4.5 12.5h7.2a2.8 2.8 0 0 0 .3-5.6A4 4 0 0 0 4.3 7.6a2.5 2.5 0 0 0 .2 4.9z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></symbol>
+    <symbol id="i-pc" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="12" height="8" rx="1.5"/><path d="M6 14h4M8 11v3"/></g></symbol>
+    <symbol id="i-chat" viewBox="0 0 16 16"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></symbol>
+    <symbol id="i-merge" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="4" cy="3.5" r="1.6"/><circle cx="4" cy="12.5" r="1.6"/><circle cx="12" cy="8.5" r="1.6"/><path d="M4 5.1v5.8M4.4 5.2c.8 2.3 3.4 3.3 6 3.3"/></g></symbol>
+    <symbol id="i-chev" viewBox="0 0 16 16"><path d="M4.5 6.2L8 9.7l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-right" viewBox="0 0 16 16"><path d="M6.2 4.5L9.7 8l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 4.5V2.5M13 4.5h-2"/><path d="M13 4.6A5.5 5.5 0 1 0 13.5 9"/></g></symbol>
+    <symbol id="i-min" viewBox="0 0 16 16"><path d="M4 8h8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-x" viewBox="0 0 16 16"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-ext" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2.5h4.5V7M13.5 2.5L8 8"/><path d="M11.5 9.5v3.5h-9v-9H6"/></g></symbol>
+    <symbol id="i-shield" viewBox="0 0 16 16"><path d="M8 1.8l5 2v4c0 3.2-2.2 5.3-5 6.4-2.8-1.1-5-3.2-5-6.4v-4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></symbol>
+    <symbol id="i-cat" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M3 6.5L3.6 2l2.6 2.3h3.6L12.4 2l.6 4.5c.6 3.8-2 6.5-5 6.5S2.4 10.3 3 6.5z"/></g></symbol>
+    <symbol id="i-search" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2l3.3 3.3"/></g></symbol>
+    <symbol id="i-check" viewBox="0 0 16 16"><path d="M3.8 8.3l2.7 2.7 5.7-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-broom" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 1.8L7.6 7.4"/><path d="M5.2 6.6l4.6 2.4-1.6 5.2c-2.1-.2-4.6-1.5-5.7-3.6z"/></g></symbol>
+    <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-more" viewBox="0 0 16 16"><g fill="currentColor"><circle cx="3.5" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12.5" cy="8" r="1.2"/></g></symbol>
+    <symbol id="i-pin" viewBox="0 0 16 16"><path d="M9.5 2l4.5 4.5-2 .7-2.4 2.4.2 3-1.3.9-6-6 .9-1.3 3 .2L8.8 4z M5.5 10.5L2 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+  </defs>
+</svg>
+
+<header class="top">
+  <h1>Git panel: five ways to see every open PR, merge it, and keep branches tidy</h1>
+  <p>Same data in every option: 7 open PRs and MRs across GitHub and GitLab, all repos by default, an org switch row and a repo dropdown, quick merge with an admin bypass, comments with replies, and an async cleanup check for branches and worktrees on this PC and in the cloud. Dusk theme, quiet-surfaces rules.</p>
+</header>
+
+<section class="opt">
+  <h2>What others do, and what we take</h2>
+  <div class="comp">
+    <div><b>GitHub /pulls dashboard</b>Cross-repo, but filter tabs (Created, Assigned, Review requests) instead of state. <i>Take:</i> "all repos" as the default scope; per-org filtering.</div>
+    <div><b>GitKraken Launchpad</b>One list across GitHub and GitLab, grouped by what needs attention, with pin and snooze. <i>Take:</i> group by "needs you / ready / waiting" instead of by repo; mixed providers in one list.</div>
+    <div><b>Graphite inbox</b>Sections for review requested, returned to you, waiting, merging; stacks shown as one unit. <i>Take:</i> section names in plain words; show a stack as one row.</div>
+    <div><b>VS Code GitHub PR extension</b>Side-bar tree per repo, comments read and answered inline next to the diff. <i>Take:</i> reply right where the comment is shown, never a trip to the browser.</div>
+    <div><b>GitHub Desktop, Fork, Tower</b>Repo and branch dropdowns, one repo at a time; prune merged branches is a menu item. <i>Take:</i> the repo dropdown; cleanup as one reviewed action, not a hidden command.</div>
+    <div><b>Agent workspace apps</b>Each agent workspace shows its branch, its PR and CI, and offers "fix with agent". <i>Take:</i> "Send to agent" on a failing check or a comment, routed to the agent that owns the branch. Nobody else can do this.</div>
+  </div>
+</section>
+
+<!-- ================================================================ A -->
+<section class="opt">
+  <h2>A. Git monitor in the side dock <em>side panel</em></h2>
+  <p>A sixth monitor beside Hardware and Budget, 368 wide, always on screen. Everything happens inside it: rows expand in place for comments, Merge opens a menu.</p>
+  <div class="proscons"><div><b>Good:</b> glanceable from every tab; zero clicks to see CI flip green.</div><div><b>Weak:</b> comment threads and check logs are cramped at 368px; competes for height with the other monitors.</div></div>
+  <div class="frames">
+
+    <figure><figcaption><b>A1 · Default: all repos</b><span>Grouped by what you need to do. Row actions appear on hover (row 1 of Ready shows them).</span></figcaption>
+    <div class="shot" style="width:368px;height:790px;background:var(--paper);padding:12px">
+      <div style="background:var(--surface);border-radius:12px;padding:10px 14px;display:flex;align-items:center;gap:8px;color:var(--ink-soft)"><svg class="ico s"><use href="#i-pc"/></svg><span style="font-weight:600;color:var(--ink)">Hardware</span><span class="mt" style="flex:1">CPU 34% · GPU 61%</span><svg class="ico s"><use href="#i-chev"/></svg></div>
+      <div style="background:var(--surface);border-radius:12px;padding:12px 16px 14px;margin-top:8px;height:710px;display:flex;flex-direction:column">
+        <div class="hdr"><svg class="ico s"><use href="#i-pr"/></svg><h3>Git</h3><span class="mt" style="flex:1">7 open</span><span class="ib"><svg class="ico s"><use href="#i-refresh"/></svg></span><span class="ib"><svg class="ico s"><use href="#i-min"/></svg></span></div>
+        <div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap">
+          <span class="org"><svg class="ico xs"><use href="#gh"/></svg>nekko-labs<span class="sw on" style="transform:scale(.8);margin:-2px -4px"><i></i></span></span>
+          <span class="org"><svg class="ico xs"><use href="#gl"/></svg>acme<span class="sw on" style="transform:scale(.8);margin:-2px -4px"><i></i></span></span>
+          <span class="org off"><svg class="ico xs"><use href="#gh"/></svg>Personal<span class="sw" style="transform:scale(.8);margin:-2px -4px"><i></i></span></span>
+        </div>
+        <div class="field" style="margin-top:8px"><span>All repos</span><span class="ph">· 9</span><svg class="ico s chev"><use href="#i-chev"/></svg></div>
+
+        <div class="group" style="margin-top:16px">
+          <div class="glabel">Needs you <span class="c">2</span></div>
+          <div class="row"><svg class="ico"><use href="#ci-fail"/></svg><div class="stack"><span class="tt">Daemon: stream tool output in chunks</span><span class="mt">nekko-agent #4181 · Windows daemon failed · changes requested</span></div></div>
+          <div class="row"><svg class="ico"><use href="#ci-attn"/></svg><div class="stack"><span class="tt">Desktop: tray badge for pending requests</span><span class="mt">hypergate #309 · Mika asked a question · 1h</span></div></div>
+        </div>
+        <div class="group">
+          <div class="glabel">Ready to merge <span class="c">2</span></div>
+          <div class="row hl" style="align-items:flex-start"><svg class="ico" style="margin-top:2px"><use href="#ci-pass"/></svg><div class="stack"><span class="tt">Vault: per-profile credential rotation</span><span class="mt">hypergate #312 · approved · 12/12 checks</span>
+            <div style="display:flex;gap:4px;margin-top:6px"><span class="split"><span class="btn sm">Squash and merge</span><span class="btn sm"><svg class="ico xs"><use href="#i-chev"/></svg></span></span><span class="btn sm ghost"><svg class="ico xs"><use href="#i-chat"/></svg>3</span><span class="btn sm ghost"><svg class="ico xs"><use href="#i-ext"/></svg></span></div></div></div>
+          <div class="row"><svg class="ico"><use href="#ci-pass"/></svg><div class="stack"><span class="tt">Bump runner image to 24.04</span><span class="mt"><svg class="ico xs" style="vertical-align:-2px"><use href="#gl"/></svg> acme/platform !142 · pipeline passed</span></div></div>
+        </div>
+        <div class="group">
+          <div class="glabel">Waiting <span class="c">3</span></div>
+          <div class="row"><svg class="ico spin"><use href="#ci-run"/></svg><div class="stack"><span class="tt">Git panel: open PRs across repos</span><span class="mt">nekko-agent #4188 · checks 7/12 · 4 min left</span></div></div>
+          <div class="row"><svg class="ico"><use href="#ci-pass"/></svg><div class="stack"><span class="tt">Skills catalog: cache upstream READMEs</span><span class="mt">vaizer #88 · needs 1 review</span></div></div>
+          <div class="row"><svg class="ico"><use href="#ci-none"/></svg><div class="stack"><span class="tt" style="color:var(--ink-soft)">Moon phases in the week strip</span><span class="mt">getsu #57 · draft</span></div></div>
+        </div>
+
+        <div style="margin-top:auto">
+          <div class="hair" style="margin:12px 0 10px"></div>
+          <div class="glabel" style="margin-bottom:6px">Cleanup <span class="c" style="margin-left:auto">checked 2 min ago</span></div>
+          <div class="row" style="min-height:28px;padding:3px 8px"><svg class="ico s"><use href="#i-branch"/></svg><span style="flex:1">Branches</span><span class="mt num"><svg class="ico xs" style="vertical-align:-2px"><use href="#i-cloud"/></svg> 61 · <svg class="ico xs" style="vertical-align:-2px"><use href="#i-pc"/></svg> 38</span><span class="num" style="color:var(--info);width:64px;text-align:right">34 can go</span></div>
+          <div class="row" style="min-height:28px;padding:3px 8px"><svg class="ico s"><use href="#i-tree"/></svg><span style="flex:1">Worktrees</span><span class="mt num"><svg class="ico xs" style="vertical-align:-2px"><use href="#i-cloud"/></svg> 4 · <svg class="ico xs" style="vertical-align:-2px"><use href="#i-pc"/></svg> 17</span><span class="num" style="color:var(--info);width:64px;text-align:right">9 can go</span></div>
+          <button class="btn sm" style="margin-top:6px"><svg class="ico xs"><use href="#i-broom"/></svg>Review cleanup</button>
+        </div>
+      </div>
+    </div></figure>
+
+    <figure><figcaption><b>A2 · Comments open in place</b><span>Tapping the comment count expands the row: unresolved threads first, reply inline, Send to agent routes the thread to the agent that owns the branch.</span></figcaption>
+    <div class="shot" style="width:368px;height:700px;background:var(--paper);padding:12px">
+      <div style="background:var(--surface);border-radius:12px;padding:12px 16px 14px;height:676px;display:flex;flex-direction:column;overflow:hidden">
+        <div class="hdr"><svg class="ico s"><use href="#i-pr"/></svg><h3>Git</h3><span class="mt" style="flex:1">7 open</span><span class="ib"><svg class="ico s"><use href="#i-refresh"/></svg></span><span class="ib"><svg class="ico s"><use href="#i-min"/></svg></span></div>
+        <div class="field" style="margin-top:10px"><span>All repos</span><span class="ph">· nekko-labs, acme</span><svg class="ico s chev"><use href="#i-chev"/></svg></div>
+        <div class="group" style="margin-top:16px">
+          <div class="glabel">Needs you <span class="c">2</span></div>
+          <div class="row sel"><svg class="ico"><use href="#ci-fail"/></svg><div class="stack"><span class="tt">Daemon: stream tool output in chunks</span><span class="mt">nekko-agent #4181 · daemon/chunked-tool-output</span></div><svg class="ico s"><use href="#i-chev"/></svg></div>
+          <div style="padding:8px 0 4px 24px;display:flex;flex-direction:column;gap:12px">
+            <div style="display:flex;align-items:center;gap:8px"><svg class="ico s"><use href="#ci-fail"/></svg><span style="flex:1;white-space:nowrap">ci · windows daemon</span><button class="btn sm ghost">Log</button><button class="btn sm"><svg class="ico xs"><use href="#i-cat"/></svg>Send to agent</button></div>
+            <div style="display:flex;flex-direction:column;gap:6px">
+              <div style="display:flex;align-items:center;gap:6px"><span class="avatar" style="background:#c99bb3">MK</span><b style="font-weight:500">Mika</b><span class="mt">requested changes · 2h</span></div>
+              <div class="code">crates/nekkod/src/tool.rs:214
+<span class="del">- let buf = read_all(&amp;mut out)?;</span>
+<span class="add">+ let buf = out.chunks(64 * 1024);</span></div>
+              <div style="color:var(--ink-soft)">Chunks can split a UTF-8 char. Decode on the boundary, not per chunk?</div>
+              <div style="display:flex;align-items:center;gap:6px"><span class="avatar" style="background:#6bb8d4">PE</span><span style="color:var(--ink-soft);flex:1">Good catch, fixing.</span><span class="mt">you · 1h</span></div>
+              <div class="reply focus">Pushed a fix in a3f9c1e, please take another look<span style="margin-left:auto" class="kbd">Enter</span></div>
+              <div style="display:flex;gap:4px"><button class="btn sm pri">Reply</button><button class="btn sm ghost">Resolve</button><button class="btn sm ghost"><svg class="ico xs"><use href="#i-cat"/></svg>Send to agent</button></div>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;color:var(--ink-faint)"><svg class="ico xs"><use href="#i-right"/></svg>2 resolved threads</div>
+            <div class="reply"><svg class="ico s"><use href="#i-plus"/></svg>Add a comment to #4181</div>
+          </div>
+          <div class="row"><svg class="ico"><use href="#ci-attn"/></svg><div class="stack"><span class="tt">Desktop: tray badge for pending requests</span><span class="mt">hypergate #309 · Mika asked a question</span></div></div>
+        </div>
+        <div class="group"><div class="glabel">Ready to merge <span class="c">2</span></div></div>
+      </div>
+    </div></figure>
+
+    <figure><figcaption><b>A3 · Merge menu with admin bypass</b><span>The method you used last in this repo is the default. Merge as admin shows only where you hold the bypass, says exactly what it skips, and asks once.</span></figcaption>
+    <div class="shot" style="width:368px;height:700px;background:var(--paper);padding:12px">
+      <div style="background:var(--surface);border-radius:12px;padding:12px 16px 14px;height:676px;display:flex;flex-direction:column">
+        <div class="hdr"><svg class="ico s"><use href="#i-pr"/></svg><h3>Git</h3><span class="mt" style="flex:1">7 open</span></div>
+        <div class="group" style="margin-top:12px">
+          <div class="glabel">Waiting <span class="c">3</span></div>
+          <div class="row hl" style="align-items:flex-start"><svg class="ico" style="margin-top:2px"><use href="#ci-pass"/></svg><div class="stack"><span class="tt">Skills catalog: cache upstream READMEs</span><span class="mt">vaizer #88 · checks pass · needs 1 review</span>
+            <div style="display:flex;gap:4px;margin-top:6px"><span class="split"><span class="btn sm">Auto-merge</span><span class="btn sm" style="background:var(--accent-soft)"><svg class="ico xs" style="color:var(--ink)"><use href="#i-chev"/></svg></span></span><span class="btn sm ghost"><svg class="ico xs"><use href="#i-chat"/></svg>0</span></div></div></div>
+        </div>
+        <div class="pop" style="left:44px;top:150px;width:300px">
+          <div class="row"><svg class="ico s" style="color:var(--accent)"><use href="#i-check"/></svg><div class="stack"><span class="tt">Auto-merge when ready</span><span class="mt">squash, after review and checks</span></div></div>
+          <div class="row"><span style="width:14px"></span><span class="tt" style="color:var(--ink-faint)">Squash and merge</span><span class="mt" style="margin-left:auto">needs review</span></div>
+          <div class="row"><span style="width:14px"></span><span class="tt" style="color:var(--ink-faint)">Create a merge commit</span></div>
+          <div class="row"><span style="width:14px"></span><span class="tt" style="color:var(--ink-faint)">Rebase and merge</span><span class="mt" style="margin-left:auto">off in repo</span></div>
+          <div class="sep"></div>
+          <div class="row hl"><svg class="ico s" style="color:var(--danger-text)"><use href="#i-shield"/></svg><div class="stack"><span class="tt" style="color:var(--danger-text)">Merge as admin</span><span class="mt">skips 1 required review on main</span></div></div>
+        </div>
+        <div style="position:absolute;left:28px;right:28px;top:400px;background:var(--surface-2);border-radius:12px;padding:14px 16px;box-shadow:var(--shadow-float);outline:1px solid color-mix(in srgb,var(--danger) 40%,transparent)">
+          <div style="font-weight:600;font-size:13px">Merge vaizer #88 as admin?</div>
+          <div style="color:var(--ink-soft);margin-top:4px">Bypasses the branch rules on <span style="font-family:var(--mono)">main</span>: 1 required review is missing. Checks pass. Squash, then delete the branch.</div>
+          <div style="display:flex;gap:6px;margin-top:12px;justify-content:flex-end"><button class="btn sm ghost">Cancel</button><button class="btn sm dangerfill">Merge as admin</button></div>
+        </div>
+        <div style="position:absolute;left:28px;bottom:28px;color:var(--ink-faint);font-size:11px;max-width:300px">GitLab MRs show "Merge immediately" here instead, only when the project allows skipping the train.</div>
+      </div>
+    </div></figure>
+
+    <figure><figcaption><b>A4 · Cleanup check running, then review</b><span>The check runs in the background per repo and fills in as each answers. Review lists only what is safe; dirty worktrees and branches with open PRs are kept and say why. Undo comes in a toast.</span></figcaption>
+    <div class="shot" style="width:368px;height:700px;background:var(--paper);padding:12px">
+      <div style="background:var(--surface);border-radius:12px;padding:12px 16px 14px;height:676px;display:flex;flex-direction:column;position:relative">
+        <div class="hdr"><svg class="ico s"><use href="#i-broom"/></svg><h3>Cleanup</h3><span style="flex:1"></span><span class="ib"><svg class="ico s"><use href="#i-x"/></svg></span></div>
+        <div style="display:flex;align-items:center;gap:8px;margin-top:8px;color:var(--ink-soft)"><svg class="ico s spin"><use href="#ci-run"/></svg>Checking 9 of 14 repos<span class="mt" style="margin-left:auto">acme/platform next</span></div>
+        <div class="bar" style="margin-top:6px"><i style="width:64%"></i></div>
+
+        <div class="group" style="margin-top:18px">
+          <div class="glabel">Branches <span class="c">34 of 99 can go</span></div>
+          <div class="row"><span class="chk on"><svg class="ico xs" style="color:#fff"><use href="#i-check"/></svg></span><div class="stack"><span class="tt">Merged into main</span><span class="mt">22 · 14 on GitHub, 8 on this PC</span></div><svg class="ico s"><use href="#i-right"/></svg></div>
+          <div class="row"><span class="chk on"><svg class="ico xs" style="color:#fff"><use href="#i-check"/></svg></span><div class="stack"><span class="tt">Gone from the remote</span><span class="mt">8 · local only, upstream deleted</span></div><svg class="ico s"><use href="#i-right"/></svg></div>
+          <div class="row"><span class="chk"></span><div class="stack"><span class="tt">No commits in 30 days</span><span class="mt">4 · not merged, check first</span></div><svg class="ico s"><use href="#i-right"/></svg></div>
+        </div>
+        <div class="group">
+          <div class="glabel">Worktrees <span class="c">9 of 21 can go</span></div>
+          <div class="row"><span class="chk on"><svg class="ico xs" style="color:#fff"><use href="#i-check"/></svg></span><div class="stack"><span class="tt">Branch merged, nothing uncommitted</span><span class="mt">7 · 6 on this PC, 1 on cloud runner nk-2</span></div><svg class="ico s"><use href="#i-right"/></svg></div>
+          <div class="row"><span class="chk"></span><div class="stack"><span class="tt">Idle 14 days, no agent attached</span><span class="mt">2 · not merged</span></div><svg class="ico s"><use href="#i-right"/></svg></div>
+          <div class="row"><svg class="ico s"><use href="#i-pin"/></svg><div class="stack"><span class="tt" style="color:var(--ink-faint)">Kept: 2 with uncommitted changes</span><span class="mt">git-panel, phone-overload</span></div></div>
+        </div>
+        <div style="display:flex;gap:6px;margin-top:auto;align-items:center"><span class="mt" style="flex:1">5 repos still checking</span><button class="btn danger">Delete 37</button></div>
+        <div class="toast" style="bottom:64px">Deleted 30 branches and 7 worktrees<a href="#">Undo</a></div>
+      </div>
+    </div></figure>
+  </div>
+</section>
+
+<!-- ================================================================ B -->
+<section class="opt">
+  <h2>B. Pull requests window on the wall <em>agent zone</em></h2>
+  <p>A window kind like Automations and Insights: added from Add window, placed in any zone, sized by hand. List on the left, the selected PR on the right with checks, the conversation and the merge bar.</p>
+  <div class="proscons"><div><b>Good:</b> room for real threads and check logs; sits beside the agent fixing the PR.</div><div><b>Weak:</b> costs a zone; out of sight on other tabs, so you miss CI going green.</div></div>
+  <div class="frames">
+
+    <figure><figcaption><b>B1 · On the wall</b><span>Two agents and the Pull requests window share the wall in Grid. The window takes a zone like any other.</span></figcaption>
+    <div class="shot" style="width:520px;height:340px;background:var(--paper);padding:10px;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:8px">
+      <div style="background:var(--win);border-radius:10px;padding:10px"><div style="display:flex;gap:6px;align-items:center"><svg class="ico s" style="color:var(--success)"><use href="#i-cat"/></svg><b style="font-weight:500">git-panel</b><span class="mt">working</span></div><div style="margin-top:10px;display:flex;flex-direction:column;gap:6px"><div class="bar" style="width:80%"><i style="width:100%;background:var(--line)"></i></div><div class="bar" style="width:60%"><i style="width:100%;background:var(--line)"></i></div><div class="bar" style="width:70%"><i style="width:100%;background:var(--line)"></i></div></div></div>
+      <div style="background:var(--win);border-radius:10px;padding:10px;grid-row:span 2;outline:2px solid var(--ring)"><div style="display:flex;gap:6px;align-items:center"><svg class="ico s"><use href="#i-pr"/></svg><b style="font-weight:500">Pull requests</b><span class="mt">7 open</span></div>
+        <div style="margin-top:10px;display:flex;flex-direction:column;gap:7px">
+          <div style="display:flex;gap:6px;align-items:center"><svg class="ico xs"><use href="#ci-fail"/></svg><span class="tt" style="font-size:11px">Daemon: stream tool output</span></div>
+          <div style="display:flex;gap:6px;align-items:center"><svg class="ico xs"><use href="#ci-attn"/></svg><span class="tt" style="font-size:11px">Desktop: tray badge</span></div>
+          <div style="display:flex;gap:6px;align-items:center"><svg class="ico xs"><use href="#ci-pass"/></svg><span class="tt" style="font-size:11px">Vault: per-profile rotation</span></div>
+          <div style="display:flex;gap:6px;align-items:center"><svg class="ico xs"><use href="#ci-pass"/></svg><span class="tt" style="font-size:11px">Bump runner image to 24.04</span></div>
+          <div style="display:flex;gap:6px;align-items:center"><svg class="ico xs spin"><use href="#ci-run"/></svg><span class="tt" style="font-size:11px">Git panel: open PRs</span></div>
+        </div></div>
+      <div style="background:var(--win);border-radius:10px;padding:10px"><div style="display:flex;gap:6px;align-items:center"><svg class="ico s" style="color:var(--attention)"><use href="#i-cat"/></svg><b style="font-weight:500">chunked-tool-output</b><span class="mt">needs you</span></div><div style="margin-top:10px;display:flex;flex-direction:column;gap:6px"><div class="bar" style="width:70%"><i style="width:100%;background:var(--line)"></i></div><div class="bar" style="width:85%"><i style="width:100%;background:var(--line)"></i></div></div></div>
+    </div></figure>
+
+    <figure><figcaption><b>B2 · Add window menu</b><span>Git gets two entries: the whole list, or just the cleanup view.</span></figcaption>
+    <div class="shot" style="width:300px;height:340px;background:var(--paper);padding:16px">
+      <div class="pop" style="position:static;width:268px">
+        <div class="row"><svg class="ico s"><use href="#i-cat"/></svg><span class="tt">New agent</span></div>
+        <div class="row"><svg class="ico s"><use href="#i-pc"/></svg><span class="tt">New terminal</span></div>
+        <div class="row"><svg class="ico s"><use href="#i-search"/></svg><span class="tt">Browser</span></div>
+        <div class="sep"></div>
+        <div class="row hl"><svg class="ico s"><use href="#i-pr"/></svg><div class="stack"><span class="tt">Pull requests</span><span class="mt">7 open · 2 need you</span></div></div>
+        <div class="row"><svg class="ico s"><use href="#i-broom"/></svg><div class="stack"><span class="tt">Branch cleanup</span><span class="mt">43 can go</span></div></div>
+        <div class="sep"></div>
+        <div class="row"><svg class="ico s"><use href="#i-cloud"/></svg><span class="tt">Automations</span></div>
+        <div class="row"><svg class="ico s"><use href="#i-chat"/></svg><span class="tt">Insights</span></div>
+      </div>
+    </div></figure>
+
+    <figure><figcaption><b>B3 · The window at full size</b><span>Failing PR selected. Checks with Send to agent, the thread with inline reply, and a merge bar that offers only what applies (here: wait, or admin).</span></figcaption>
+    <div class="shot" style="width:820px;height:600px;background:var(--win);display:flex;flex-direction:column">
+      <div style="display:flex;align-items:center;gap:8px;padding:10px 14px"><svg class="ico s"><use href="#i-pr"/></svg><b style="font-weight:600;font-size:13px">Pull requests</b><span class="mt">7 open</span><span style="flex:1"></span>
+        <span class="org"><svg class="ico xs"><use href="#gh"/></svg>nekko-labs<span class="sw on" style="transform:scale(.8);margin:-2px -4px"><i></i></span></span>
+        <span class="org"><svg class="ico xs"><use href="#gl"/></svg>acme<span class="sw on" style="transform:scale(.8);margin:-2px -4px"><i></i></span></span>
+        <span class="org off"><svg class="ico xs"><use href="#gh"/></svg>Personal<span class="sw" style="transform:scale(.8);margin:-2px -4px"><i></i></span></span>
+        <div class="field" style="width:150px;height:28px"><span>All repos</span><svg class="ico s chev"><use href="#i-chev"/></svg></div>
+        <span class="ib"><svg class="ico s"><use href="#i-x"/></svg></span></div>
+      <div style="display:flex;flex:1;min-height:0">
+        <div style="width:300px;padding:6px 18px 14px 22px;display:flex;flex-direction:column">
+          <div class="group"><div class="glabel">Needs you <span class="c">2</span></div>
+            <div class="row sel"><svg class="ico"><use href="#ci-fail"/></svg><div class="stack"><span class="tt">Daemon: stream tool output in chunks</span><span class="mt">nekko-agent #4181 · changes requested</span></div></div>
+            <div class="row"><svg class="ico"><use href="#ci-attn"/></svg><div class="stack"><span class="tt">Desktop: tray badge for pending</span><span class="mt">hypergate #309 · question</span></div></div></div>
+          <div class="group"><div class="glabel">Ready to merge <span class="c">2</span></div>
+            <div class="row"><svg class="ico"><use href="#ci-pass"/></svg><div class="stack"><span class="tt">Vault: per-profile credential rotation</span><span class="mt">hypergate #312 · approved</span></div></div>
+            <div class="row"><svg class="ico"><use href="#ci-pass"/></svg><div class="stack"><span class="tt">Bump runner image to 24.04</span><span class="mt">acme/platform !142</span></div></div></div>
+          <div class="group"><div class="glabel">Waiting <span class="c">3</span></div>
+            <div class="row"><svg class="ico spin"><use href="#ci-run"/></svg><div class="stack"><span class="tt">Git panel: open PRs across repos</span><span class="mt">nekko-agent #4188 · 7/12</span></div></div>
+            <div class="row"><svg class="ico"><use href="#ci-pass"/></svg><div class="stack"><span class="tt">Skills catalog: cache READMEs</span><span class="mt">vaizer #88 · needs review</span></div></div>
+            <div class="row"><svg class="ico"><use href="#ci-none"/></svg><div class="stack"><span class="tt" style="color:var(--ink-soft)">Moon phases in the week strip</span><span class="mt">getsu #57 · draft</span></div></div></div>
+          <div style="margin-top:auto;display:flex;align-items:center;gap:8px;color:var(--ink-soft)"><svg class="ico s"><use href="#i-broom"/></svg><span style="flex:1">43 branches and worktrees can go</span><a href="#">Review</a></div>
+        </div>
+        <div style="width:1px;background:var(--line);margin:6px 0"></div>
+        <div style="flex:1;padding:6px 22px 0;display:flex;flex-direction:column;min-width:0">
+          <div style="font-size:16px;font-weight:600">Daemon: stream tool output in chunks</div>
+          <div class="mt" style="margin-top:4px;font-size:12px"><span style="font-family:var(--mono)">daemon/chunked-tool-output</span> into <span style="font-family:var(--mono)">main</span> · nekko-agent #4181 · agent <a href="#">chunked-tool-output</a></div>
+          <div class="group" style="margin-top:16px"><div class="glabel">Checks <span class="c">11 of 12 passed</span></div>
+            <div class="row"><svg class="ico"><use href="#ci-fail"/></svg><span style="white-space:nowrap">ci · windows daemon</span><span class="mt" style="flex:1">failed after 6m</span><button class="btn sm ghost">Log</button><button class="btn sm ghost">Re-run</button><button class="btn sm"><svg class="ico xs"><use href="#i-cat"/></svg>Send to agent</button></div>
+            <div class="row" style="color:var(--ink-faint)"><svg class="ico"><use href="#ci-pass"/></svg>11 passed<svg class="ico xs"><use href="#i-right"/></svg></div></div>
+          <div class="group"><div class="glabel">Conversation <span class="c">1 open thread · 2 resolved</span></div>
+            <div style="display:flex;flex-direction:column;gap:6px">
+              <div style="display:flex;align-items:center;gap:6px"><span class="avatar" style="background:#c99bb3">MK</span><b style="font-weight:500">Mika</b><span class="mt">requested changes on crates/nekkod/src/tool.rs:214 · 2h</span></div>
+              <div class="code"><span class="del">- let buf = read_all(&amp;mut out)?;</span>
+<span class="add">+ let buf = out.chunks(64 * 1024);</span></div>
+              <div style="color:var(--ink-soft)">Chunks can split a UTF-8 char. Decode on the boundary, not per chunk?</div>
+              <div class="reply">Reply to Mika</div>
+              <div style="display:flex;gap:4px"><button class="btn sm ghost">Resolve</button><button class="btn sm ghost"><svg class="ico xs"><use href="#i-cat"/></svg>Send to agent</button></div>
+            </div></div>
+          <div class="reply" style="margin-top:14px"><svg class="ico s"><use href="#i-plus"/></svg>Add a comment</div>
+          <div style="margin-top:auto;display:flex;align-items:center;gap:8px;padding:12px 0 14px">
+            <span class="mt" style="flex:1;font-size:12px">1 failing, changes requested</span>
+            <button class="btn">Auto-merge when ready</button>
+            <span class="split"><span class="btn danger" style="background:var(--wash)"><svg class="ico s" style="color:var(--danger-text)"><use href="#i-shield"/></svg>Merge as admin</span><span class="btn"><svg class="ico xs"><use href="#i-chev"/></svg></span></span>
+          </div>
+        </div>
+      </div>
+    </div></figure>
+  </div>
+</section>
+
+<!-- ================================================================ C -->
+<section class="opt">
+  <h2>C. Dock summary, wall for the work <em>hybrid · recommended</em></h2>
+  <p>The dock keeps a short monitor: counts, only the PRs that need you, and one cleanup line. Clicking a PR opens it as its own wall window next to the agent that owns the branch. "All" opens option B's window.</p>
+  <div class="proscons"><div><b>Good:</b> glance in the dock, work in a zone; the dock monitor stays as short as Hardware.</div><div><b>Weak:</b> two surfaces to build and keep in sync (same store, so cheap).</div></div>
+  <div class="frames">
+
+    <figure><figcaption><b>C1 · Dock monitor, short</b><span>Only Needs you and Ready show rows. Everything else is a count. Merge on a ready row is one tap with the repo's default method.</span></figcaption>
+    <div class="shot" style="width:368px;height:420px;background:var(--paper);padding:12px">
+      <div style="background:var(--surface);border-radius:12px;padding:12px 16px 14px">
+        <div class="hdr"><svg class="ico s"><use href="#i-pr"/></svg><h3>Git</h3><span style="flex:1"></span><div class="field" style="height:24px;padding:0 8px;font-size:11px">All repos<svg class="ico xs chev"><use href="#i-chev"/></svg></div><span class="ib"><svg class="ico s"><use href="#i-min"/></svg></span></div>
+        <div style="display:flex;gap:16px;margin-top:10px">
+          <div><div style="font-size:16px;font-weight:600" class="num">7</div><div class="mt">open</div></div>
+          <div><div style="font-size:16px;font-weight:600;color:var(--attention)" class="num">2</div><div class="mt">need you</div></div>
+          <div><div style="font-size:16px;font-weight:600;color:var(--danger-text)" class="num">1</div><div class="mt">failing</div></div>
+          <div><div style="font-size:16px;font-weight:600;color:var(--success)" class="num">2</div><div class="mt">ready</div></div>
+          <div><div style="font-size:16px;font-weight:600" class="num">1</div><div class="mt">running</div></div>
+        </div>
+        <div class="group" style="margin-top:14px">
+          <div class="row"><svg class="ico"><use href="#ci-fail"/></svg><div class="stack"><span class="tt">Daemon: stream tool output in chunks</span><span class="mt">nekko-agent #4181 · changes requested</span></div></div>
+          <div class="row"><svg class="ico"><use href="#ci-attn"/></svg><div class="stack"><span class="tt">Desktop: tray badge for pending</span><span class="mt">hypergate #309 · Mika asked</span></div></div>
+          <div class="row hl"><svg class="ico"><use href="#ci-pass"/></svg><div class="stack"><span class="tt">Vault: per-profile credential rotation</span><span class="mt">hypergate #312 · approved</span></div><span class="btn sm">Merge</span></div>
+          <div class="row"><svg class="ico"><use href="#ci-pass"/></svg><div class="stack"><span class="tt">Bump runner image to 24.04</span><span class="mt">acme/platform !142</span></div></div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;margin-top:10px;color:var(--ink-soft)"><svg class="ico s"><use href="#i-broom"/></svg><span style="flex:1">43 can go · <span class="mt">99 branches, 21 worktrees</span></span><a href="#">All</a></div>
+      </div>
+      <div class="mt" style="margin:10px 4px 0;white-space:normal">Org switches live behind the repo dropdown here (C3), so the monitor stays two rows shorter.</div>
+    </div></figure>
+
+    <figure><figcaption><b>C2 · One PR as a wall window</b><span>Opens beside the agent that owns the branch, which gets a link back. Close it and the zone returns to the agent.</span></figcaption>
+    <div class="shot" style="width:760px;height:420px;background:var(--paper);padding:10px;display:grid;grid-template-columns:1fr 1fr;gap:8px">
+      <div style="background:var(--win);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:10px">
+        <div style="display:flex;gap:6px;align-items:center"><svg class="ico s" style="color:var(--attention)"><use href="#i-cat"/></svg><b style="font-weight:500">chunked-tool-output</b><span class="mt" style="flex:1">needs you</span><span class="btn sm ghost"><svg class="ico xs"><use href="#i-pr"/></svg>#4181</span></div>
+        <div style="color:var(--ink-soft)">The Windows daemon check fails in <span style="font-family:var(--mono)">tool_stream_utf8</span>. Want me to decode on the chunk boundary like Mika suggested?</div>
+        <div style="display:flex;gap:4px"><button class="btn sm pri">Yes, fix it</button><button class="btn sm ghost">Not now</button></div>
+        <div style="margin-top:auto" class="reply">Message chunked-tool-output</div>
+      </div>
+      <div style="background:var(--win);border-radius:10px;padding:12px 16px;outline:2px solid var(--ring);display:flex;flex-direction:column">
+        <div style="display:flex;gap:6px;align-items:center"><svg class="ico s"><use href="#ci-fail"/></svg><b style="font-weight:500;flex:1" class="tt">#4181 Daemon: stream tool output in chunks</b><span class="ib"><svg class="ico s"><use href="#i-ext"/></svg></span><span class="ib"><svg class="ico s"><use href="#i-x"/></svg></span></div>
+        <div class="tabs" style="margin-top:10px;align-self:flex-start"><span class="on">Conversation 3</span><span>Checks 11/12</span><span>Files 6</span></div>
+        <div style="display:flex;flex-direction:column;gap:6px;margin-top:12px">
+          <div style="display:flex;align-items:center;gap:6px"><span class="avatar" style="background:#c99bb3">MK</span><b style="font-weight:500">Mika</b><span class="mt">tool.rs:214 · 2h</span></div>
+          <div style="color:var(--ink-soft)">Chunks can split a UTF-8 char. Decode on the boundary?</div>
+          <div class="reply">Reply</div>
+          <div style="display:flex;gap:4px"><button class="btn sm ghost">Resolve</button><button class="btn sm ghost"><svg class="ico xs"><use href="#i-cat"/></svg>Send to agent</button></div>
+        </div>
+        <div class="reply" style="margin-top:12px"><svg class="ico s"><use href="#i-plus"/></svg>Add a comment</div>
+        <div style="margin-top:auto;display:flex;align-items:center;gap:6px"><span class="mt" style="flex:1">Blocked: 1 failing, changes requested</span><span class="split"><span class="btn sm">Auto-merge</span><span class="btn sm"><svg class="ico xs"><use href="#i-chev"/></svg></span></span></div>
+      </div>
+    </div></figure>
+
+    <figure><figcaption><b>C3 · Scope popover</b><span>The repo dropdown carries the org switches on top and repos below, grouped by org with their provider. "All repos" stays the default and the label says what is filtered.</span></figcaption>
+    <div class="shot" style="width:340px;height:420px;background:var(--paper);padding:14px">
+      <div class="pop" style="position:static;width:310px;padding:10px">
+        <div class="glabel" style="margin:2px 6px 6px">Organizations</div>
+        <div class="row" style="margin:0"><svg class="ico s"><use href="#gh"/></svg><span class="tt" style="flex:1">nekko-labs</span><span class="mt">6 open</span><span class="sw on"><i></i></span></div>
+        <div class="row" style="margin:0"><svg class="ico s"><use href="#gl"/></svg><span class="tt" style="flex:1">acme</span><span class="mt">1 open</span><span class="sw on"><i></i></span></div>
+        <div class="row" style="margin:0"><svg class="ico s"><use href="#gh"/></svg><span class="tt" style="flex:1;color:var(--ink-faint)">Personal</span><span class="mt">2 open</span><span class="sw"><i></i></span></div>
+        <div class="sep"></div>
+        <div class="field" style="margin:6px 4px"><svg class="ico s"><use href="#i-search"/></svg><span class="ph">Find a repo</span></div>
+        <div class="row sel" style="margin:0"><svg class="ico s" style="color:var(--accent)"><use href="#i-check"/></svg><span class="tt" style="color:var(--accent);flex:1">All repos</span><span class="mt">9</span></div>
+        <div class="row" style="margin:0"><span style="width:14px"></span><span class="tt" style="flex:1">nekko-agent</span><span class="mt">2</span></div>
+        <div class="row" style="margin:0"><span style="width:14px"></span><span class="tt" style="flex:1">hypergate</span><span class="mt">2</span></div>
+        <div class="row" style="margin:0"><span style="width:14px"></span><span class="tt" style="flex:1">vaizer</span><span class="mt">1</span></div>
+        <div class="row" style="margin:0"><span style="width:14px"></span><span class="tt" style="flex:1;color:var(--ink-faint)">getsu</span><span class="mt">1 draft</span></div>
+      </div>
+    </div></figure>
+  </div>
+</section>
+
+<!-- ================================================================ D -->
+<section class="opt">
+  <h2>D. Git drawer on each agent window <em>agent zone, per agent</em></h2>
+  <p>A fifth drawer beside Changes, Files, Browser and Logs. It opens scoped to that agent's worktree and PR, and widens to the repo or everything with one tab.</p>
+  <div class="proscons"><div><b>Good:</b> the PR, its CI and its comments sit right next to the agent that can fix them; no new surface to place.</div><div><b>Weak:</b> no home for PRs no agent owns; the all-repos view in a drawer is a second-class list.</div></div>
+  <div class="frames">
+
+    <figure><figcaption><b>D1 · This branch</b><span>The agent's worktree, its PR, live checks and the open thread. Auto-merge is the one primary action while checks run.</span></figcaption>
+    <div class="shot" style="width:900px;height:540px;background:var(--paper);padding:16px;display:flex;align-items:center">
+      <div style="width:420px;height:500px;background:var(--win);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:10px;position:relative;z-index:2">
+        <div style="display:flex;gap:6px;align-items:center"><svg class="ico s" style="color:var(--success)"><use href="#i-cat"/></svg><b style="font-weight:500;flex:1">git-panel</b>
+          <span class="ib"><svg class="ico s"><use href="#i-chat"/></svg></span><span class="ib"><svg class="ico s"><use href="#i-tree"/></svg></span><span class="ib" style="background:var(--accent-soft)"><svg class="ico s" style="color:var(--accent)"><use href="#i-pr"/></svg></span><span class="ib"><svg class="ico s"><use href="#i-search"/></svg></span></div>
+        <div style="color:var(--ink-soft)">Added the scope popover and the cleanup check. Pushed 3 commits; CI is running on #4188.</div>
+        <div class="code" style="white-space:pre-wrap">apps/desktop/src/renderer/git/GitMonitor.tsx  +214
+apps/desktop/src/renderer/git/scope.ts       +88</div>
+        <div style="margin-top:auto" class="reply">Message git-panel</div>
+      </div>
+      <div style="width:440px;height:452px;background:var(--win);border-radius:0 14px 14px 0;margin-left:-2px;padding:14px 18px;display:flex;flex-direction:column;position:relative;z-index:1">
+        <div style="display:flex;align-items:center;gap:8px"><div class="tabs"><span class="on">This branch</span><span>nekko-agent</span><span>All</span></div><span style="flex:1"></span><span class="ib"><svg class="ico s"><use href="#i-x"/></svg></span></div>
+        <div style="display:flex;align-items:center;gap:8px;margin-top:14px"><svg class="ico s"><use href="#i-tree"/></svg><span style="font-family:var(--mono);font-size:11px">.worktrees/git-panel</span><span class="mt">· 3 ahead · clean · this PC</span></div>
+        <div style="margin-top:12px;font-size:14px;font-weight:600">#4188 Git panel: open PRs across repos</div>
+        <div class="group" style="margin-top:12px"><div class="glabel">Checks <span class="c">7 of 12 · about 4 min</span></div>
+          <div class="row"><svg class="ico spin"><use href="#ci-run"/></svg><span style="flex:1">ci · build and unit tests</span><span class="mt num">3:12</span></div>
+          <div class="row"><svg class="ico spin"><use href="#ci-run"/></svg><span style="flex:1">ci · desktop capture (windows)</span><span class="mt num">2:40</span></div>
+          <div class="row" style="color:var(--ink-faint)"><svg class="ico"><use href="#ci-pass"/></svg>7 passed · 3 queued<svg class="ico xs"><use href="#i-right"/></svg></div></div>
+        <div class="group"><div class="glabel">Comments <span class="c">1 open</span></div>
+          <div class="row" style="align-items:flex-start"><span class="avatar" style="background:#c99bb3">MK</span><div class="stack"><span style="color:var(--ink-soft);white-space:normal">Can the org switches live inside the dropdown? The dock is tight.</span><span class="mt">Mika · scope.ts:40 · 20m</span></div></div>
+          <div style="display:flex;gap:4px;padding-left:26px"><button class="btn sm ghost">Reply</button><button class="btn sm ghost"><svg class="ico xs"><use href="#i-cat"/></svg>Send to git-panel</button></div></div>
+        <div style="margin-top:auto;display:flex;gap:6px;align-items:center"><span class="mt" style="flex:1">Merges itself when checks pass</span><button class="btn pri">Auto-merge</button><span class="ib"><svg class="ico s"><use href="#i-more"/></svg></span></div>
+      </div>
+    </div></figure>
+
+    <figure><figcaption><b>D2 · Widened to the repo</b><span>The repo tab shows every PR and the cleanup numbers for this repo only. "All" is the same list as A1.</span></figcaption>
+    <div class="shot" style="width:440px;height:540px;background:var(--win);padding:14px 18px;display:flex;flex-direction:column">
+      <div style="display:flex;align-items:center;gap:8px"><div class="tabs"><span>This branch</span><span class="on">nekko-agent</span><span>All</span></div><span style="flex:1"></span><span class="ib"><svg class="ico s"><use href="#i-x"/></svg></span></div>
+      <div class="group" style="margin-top:16px"><div class="glabel">Open <span class="c">2 of yours · 14 in repo</span><span style="margin-left:auto"><span class="tabs" style="font-size:11px"><span class="on">Mine</span><span>Everyone</span></span></span></div>
+        <div class="row"><svg class="ico"><use href="#ci-fail"/></svg><div class="stack"><span class="tt">Daemon: stream tool output in chunks</span><span class="mt">#4181 · agent chunked-tool-output · changes requested</span></div></div>
+        <div class="row"><svg class="ico spin"><use href="#ci-run"/></svg><div class="stack"><span class="tt">Git panel: open PRs across repos</span><span class="mt">#4188 · this agent · 7/12</span></div></div></div>
+      <div class="group"><div class="glabel">Branches</div>
+        <div class="row"><svg class="ico s"><use href="#i-cloud"/></svg><span style="flex:1">On GitHub</span><span class="num">212</span><span class="num" style="color:var(--info);width:80px;text-align:right">19 merged</span></div>
+        <div class="row"><svg class="ico s"><use href="#i-pc"/></svg><span style="flex:1">On this PC</span><span class="num">31</span><span class="num" style="color:var(--info);width:80px;text-align:right">11 can go</span></div></div>
+      <div class="group"><div class="glabel">Worktrees</div>
+        <div class="row"><svg class="ico s"><use href="#i-pc"/></svg><span style="flex:1">On this PC</span><span class="num">14</span><span class="num" style="color:var(--info);width:80px;text-align:right">6 can go</span></div>
+        <div class="row"><svg class="ico s"><use href="#i-cloud"/></svg><span style="flex:1">Cloud runners</span><span class="num">3</span><span class="num" style="color:var(--info);width:80px;text-align:right">1 can go</span></div>
+        <div class="row"><svg class="ico s spin"><use href="#ci-run"/></svg><span style="flex:1;color:var(--ink-faint)">Checking nk-2 runner</span></div></div>
+      <div style="margin-top:auto;display:flex;gap:6px"><button class="btn"><svg class="ico xs"><use href="#i-broom"/></svg>Review cleanup</button></div>
+    </div></figure>
+  </div>
+</section>
+
+<!-- ================================================================ E -->
+<section class="opt">
+  <h2>E. Git page <em>full screen, next to Models</em></h2>
+  <p>A page in the nav. Columns by state across every repo, with a cleanup column that fills per repo as the async check answers. Best for a weekly sweep, too heavy for a glance.</p>
+  <div class="proscons"><div><b>Good:</b> bulk work: merge everything ready, clean 14 repos, compare orgs; plenty of room for GitLab and GitHub side by side.</div><div><b>Weak:</b> takes you away from your agents; nothing tells you CI went green unless you come back.</div></div>
+  <div class="frames">
+    <figure><figcaption><b>E1 · Board and cleanup</b><span>Multi-select ready PRs to merge them in one go. The cleanup table is per repo, so a slow or failing provider never blocks the rest.</span></figcaption>
+    <div class="shot" style="width:1220px;height:560px;background:var(--paper);display:flex">
+      <div style="width:56px;background:var(--surface);display:flex;flex-direction:column;align-items:center;gap:18px;padding-top:18px">
+        <svg class="ico" style="color:var(--ink-faint)"><use href="#i-cat"/></svg><svg class="ico" style="color:var(--ink-faint)"><use href="#i-chat"/></svg><svg class="ico" style="color:var(--ink-faint)"><use href="#i-pc"/></svg><span class="ib" style="background:var(--accent-soft);width:32px;height:32px"><svg class="ico" style="color:var(--accent)"><use href="#i-pr"/></svg></span><svg class="ico" style="color:var(--ink-faint)"><use href="#i-cloud"/></svg>
+      </div>
+      <div style="flex:1;padding:22px 28px;display:flex;flex-direction:column;min-width:0">
+        <div style="display:flex;align-items:center;gap:10px">
+          <span style="font-size:20px;font-weight:600">Git</span><span class="mt" style="font-size:12px;flex:1">7 open across 9 repos</span>
+          <span class="org"><svg class="ico xs"><use href="#gh"/></svg>nekko-labs<span class="sw on" style="transform:scale(.8);margin:-2px -4px"><i></i></span></span>
+          <span class="org"><svg class="ico xs"><use href="#gl"/></svg>acme<span class="sw on" style="transform:scale(.8);margin:-2px -4px"><i></i></span></span>
+          <span class="org off"><svg class="ico xs"><use href="#gh"/></svg>Personal<span class="sw" style="transform:scale(.8);margin:-2px -4px"><i></i></span></span>
+          <div class="field" style="width:170px"><span>All repos</span><svg class="ico s chev"><use href="#i-chev"/></svg></div>
+          <div class="field" style="width:180px"><svg class="ico s"><use href="#i-search"/></svg><span class="ph">Find a PR</span></div>
+        </div>
+        <div style="display:flex;gap:28px;margin-top:22px;flex:1;min-height:0">
+          <div style="flex:1;min-width:0"><div class="glabel">Needs you <span class="c">2</span></div>
+            <div class="row"><svg class="ico"><use href="#ci-fail"/></svg><div class="stack"><span class="tt">Daemon: stream tool output in chunks</span><span class="mt">nekko-agent #4181 · changes requested</span></div></div>
+            <div class="row hl" style="align-items:flex-start"><svg class="ico" style="margin-top:2px"><use href="#ci-attn"/></svg><div class="stack"><span class="tt">Desktop: tray badge for pending requests</span><span class="mt">hypergate #309 · Mika asked</span>
+              <div style="color:var(--ink-soft);white-space:normal;margin-top:6px">"Should the badge count snoozed requests?"</div><div class="reply" style="margin-top:6px">Reply</div></div></div></div>
+          <div style="flex:1;min-width:0"><div class="glabel">Ready to merge <span class="c">2</span><span style="margin-left:auto" class="btn sm pri">Merge 2</span></div>
+            <div class="row sel"><span class="chk on"><svg class="ico xs" style="color:#fff"><use href="#i-check"/></svg></span><svg class="ico"><use href="#ci-pass"/></svg><div class="stack"><span class="tt">Vault: per-profile rotation</span><span class="mt">hypergate #312 · squash</span></div></div>
+            <div class="row sel"><span class="chk on"><svg class="ico xs" style="color:#fff"><use href="#i-check"/></svg></span><svg class="ico"><use href="#ci-pass"/></svg><div class="stack"><span class="tt">Bump runner image to 24.04</span><span class="mt">acme/platform !142 · merge</span></div></div></div>
+          <div style="flex:1;min-width:0"><div class="glabel">Waiting <span class="c">3</span></div>
+            <div class="row"><svg class="ico spin"><use href="#ci-run"/></svg><div class="stack"><span class="tt">Git panel: open PRs across repos</span><span class="mt">nekko-agent #4188 · 7/12</span></div></div>
+            <div class="row"><svg class="ico"><use href="#ci-pass"/></svg><div class="stack"><span class="tt">Skills catalog: cache READMEs</span><span class="mt">vaizer #88 · needs review</span></div><svg class="ico s" style="color:var(--danger-text)"><use href="#i-shield"/></svg></div>
+            <div class="row"><svg class="ico"><use href="#ci-none"/></svg><div class="stack"><span class="tt" style="color:var(--ink-soft)">Moon phases in the week strip</span><span class="mt">getsu #57 · draft</span></div></div></div>
+          <div style="width:1px;background:var(--line)"></div>
+          <div style="width:360px;flex-shrink:0;display:flex;flex-direction:column"><div class="glabel">Cleanup <span class="c">10 of 14 repos checked</span><span style="margin-left:auto" class="ib"><svg class="ico s"><use href="#i-refresh"/></svg></span></div>
+            <table style="border-collapse:collapse;width:100%;font-size:12px;margin-top:4px">
+              <tr style="color:var(--ink-faint);font-size:11px"><td style="padding:4px 0">Repo</td><td style="text-align:right">Branches <svg class="ico xs" style="vertical-align:-2px"><use href="#i-cloud"/></svg>/<svg class="ico xs" style="vertical-align:-2px"><use href="#i-pc"/></svg></td><td style="text-align:right">Worktrees</td><td style="text-align:right">Can go</td></tr>
+              <tr><td style="padding:7px 0">nekko-agent</td><td class="num" style="text-align:right">212 / 31</td><td class="num" style="text-align:right">17</td><td class="num" style="text-align:right;color:var(--info)">37</td></tr>
+              <tr><td style="padding:7px 0">hypergate</td><td class="num" style="text-align:right">24 / 6</td><td class="num" style="text-align:right">3</td><td class="num" style="text-align:right;color:var(--info)">4</td></tr>
+              <tr><td style="padding:7px 0">vaizer</td><td class="num" style="text-align:right">9 / 3</td><td class="num" style="text-align:right">1</td><td class="num" style="text-align:right;color:var(--info)">2</td></tr>
+              <tr><td style="padding:7px 0">getsu</td><td class="num" style="text-align:right">6 / 2</td><td class="num" style="text-align:right">0</td><td class="num" style="text-align:right;color:var(--ink-faint)">0</td></tr>
+              <tr style="color:var(--ink-faint)"><td style="padding:7px 0"><svg class="ico xs spin" style="vertical-align:-2px"><use href="#ci-run"/></svg> acme/platform</td><td style="text-align:right" colspan="3">checking</td></tr>
+              <tr><td style="padding:7px 0;color:var(--danger-text)">acme/infra</td><td style="text-align:right;color:var(--danger-text)" colspan="3">token can't list branches · <a href="#" style="color:var(--danger-text);text-decoration:underline">Reconnect</a></td></tr>
+              <tr style="color:var(--ink-faint)"><td style="padding:7px 0">+ 8 more</td><td colspan="3"></td></tr>
+            </table>
+            <div style="margin-top:auto;display:flex;align-items:center;gap:8px"><span class="mt" style="flex:1">43 can go · 2 dirty worktrees kept</span><button class="btn danger">Review and delete</button></div>
+          </div>
+        </div>
+      </div>
+    </div></figure>
+  </div>
+</section>
+
+<!-- ================================================================ compare -->
+<section class="opt" style="padding-bottom:60px">
+  <h2>Side panel or agent zone?</h2>
+  <p>Both, split by job: the dock is for knowing, a zone is for doing. A PR list you have to open to read is a list you stop checking; a comment thread at 368px is one you stop answering.</p>
+  <table class="cmp">
+    <tr><th>Option</th><th>Glance at CI</th><th>Reply to comments</th><th>Merge / admin</th><th>Cleanup</th><th>Cost to build</th></tr>
+    <tr><td>A. Dock monitor</td><td>Always visible</td><td>Cramped, inline</td><td>Menu in the row</td><td>Two lines + sheet</td><td>Low: one dock panel</td></tr>
+    <tr><td>B. Wall window</td><td>Only when placed</td><td>Roomy, split view</td><td>Merge bar</td><td>Footer link</td><td>Medium: new window kind</td></tr>
+    <tr><td>C. Dock + wall (recommended)</td><td>Always visible</td><td>Roomy, beside the agent</td><td>Dock for ready, window for the rest</td><td>Dock line, window for review</td><td>Medium: A's panel + B's PR view</td></tr>
+    <tr><td>D. Agent drawer</td><td>Per agent only</td><td>Next to the fixer</td><td>Drawer footer</td><td>Per repo</td><td>Low: drawer slot exists</td></tr>
+    <tr><td>E. Git page</td><td>Only on the page</td><td>Inline in the column</td><td>Bulk merge</td><td>Best: per-repo table</td><td>High: new page</td></tr>
+  </table>
+  <p style="margin-top:14px">Suggested path: ship C first (A's monitor trimmed to C1, B3's detail as the single-PR window), add D's "This branch" drawer next since it reuses the same PR view, and keep E's cleanup table as the "Review cleanup" sheet rather than a whole page.</p>
+</section>
+
+</body>
+</html>

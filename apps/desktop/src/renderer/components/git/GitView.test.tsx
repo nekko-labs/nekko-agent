@@ -111,14 +111,14 @@ describe('merging one PR', () => {
     await flush();
     const menus = [...host.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="menu"]')];
     act(() => menus[1].click());
-    expect(host.querySelector('[role="menu"]')!.textContent).not.toContain('Merge as admin');
+    expect(document.querySelector('[role="menu"]')!.textContent).not.toContain('Merge as admin');
     act(() => menus[1].click());
     act(() => menus[0].click());
-    const menu = host.querySelector('[role="menu"]')!;
+    const menu = document.querySelector('[role="menu"]')!;
     expect(menu.textContent).toContain('Squash and merge');
     expect(menu.textContent).toContain('needs review');
     act(() => [...menu.querySelectorAll('button')].find((b) => b.textContent?.includes('Merge as admin'))!.click());
-    const confirm = host.querySelector('[role="alertdialog"]')!;
+    const confirm = document.querySelector('[role="alertdialog"]')!;
     expect(confirm.textContent).toContain('Merge vaizer #88 as admin?');
     expect(confirm.textContent).toContain('Skips the branch rules on main: needs review.');
     expect(api.gitPanelMerge).not.toHaveBeenCalled();
