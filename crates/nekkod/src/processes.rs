@@ -512,16 +512,13 @@ fn measure(procs: &mut [Proc], me: u32, members: &HashSet<u32>, gpu: &mut nekko_
 /// (a Gradle daemon calls `setsid`). Build daemons' idle times are brought
 /// up to date.
 fn snapshot(s: &mut Sampler, me: u32) -> (Vec<Proc>, HashSet<u32>) {
-    let detached: HashSet<u32> = procgroup::detached_pids().into_iter().collect();
-    let mut set = HashSet::new();
+    let detached: HashSet<u32> = procgroup::detached_pids().into_iter().filter(|p| *p != me).collect();
+    let mut base = HashSet::new();
     let mut procs = read(&mut s.sys, |procs| {
-        set = members(procs, me);
-        set.extend(detached.iter().copied().filter(|p| *p != me));
-        set.iter().copied().collect()
+        base = members(procs, me);
+        base.union(&detached).copied().collect()
     });
-    for p in procs.iter().filter(|p| detached.contains(&p.pid) && build_of(p).is_none()) {
-        set.remove(&p.pid);
-    }
+    let set = with_detached_builds(base, &detached, &procs);
     let now = nekko_js::now_ms();
     let mut live: HashSet<(u32, u64)> = HashSet::new();
     for p in procs.iter_mut().filter(|p| set.contains(&p.pid)) {
@@ -538,6 +535,15 @@ fn snapshot(s: &mut Sampler, me: u32) -> (Vec<Proc>, HashSet<u32>) {
     }
     s.busy.retain(|k, _| live.contains(k));
     (procs, set)
+}
+
+/// Nekko's processes: `members`, and the build daemons among `detached`
+/// (processes that left the daemon's session). A detached process already
+/// among `members` (a terminal's shell, which a PTY puts in a session of its
+/// own, where the daemon's descendants are its members) stays whatever it is.
+fn with_detached_builds(mut members: HashSet<u32>, detached: &HashSet<u32>, procs: &[Proc]) -> HashSet<u32> {
+    members.extend(procs.iter().filter(|p| detached.contains(&p.pid) && build_of(p).is_some()).map(|p| p.pid));
+    members
 }
 
 fn build_of(p: &Proc) -> Option<Build> {
@@ -991,6 +997,21 @@ mod tests {
         // Quitting ends them anyway.
         let all = pick_builds(&procs, &members, false, |_, _| true);
         assert_eq!(all.iter().map(|(p, _)| *p).collect::<Vec<_>>(), vec![51]);
+    }
+
+    #[test]
+    fn only_build_daemons_join_from_outside_the_daemons_session_and_members_stay() {
+        let procs = android_leftovers();
+        // 51 and 52 left the session (a Gradle daemon calls setsid); so did 39, a
+        // terminal's shell (a PTY gives it a session), already a member; 99 is not Nekko's.
+        let mut shell = p(39, 20, "zsh", 450, 6);
+        shell.command = Some("/bin/zsh -l".into());
+        let procs: Vec<Proc> = procs.into_iter().chain([shell]).collect();
+        let members: HashSet<u32> = [30, 31, 39].into();
+        let detached: HashSet<u32> = [39, 51, 52, 99].into();
+        let mut got: Vec<u32> = with_detached_builds(members, &detached, &procs).into_iter().collect();
+        got.sort_unstable();
+        assert_eq!(got, vec![30, 31, 39, 51, 52]);
     }
 
     #[test]
