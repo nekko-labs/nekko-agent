@@ -96,7 +96,7 @@ export type WallLayoutMode = 'grid' | 'focus';
 export interface WallLayout { mode: WallLayoutMode; cols: number; rows: number; fixedGrid?: boolean }
 export type MonitorsSide = 'right' | 'left' | 'top' | 'bottom';
 /** The dock's monitors. unning replaced localModels and utomations on 2026-12-03 (#4008); sanitizeMonitorsDock migrates saved docks. */
-export type MonitorKey = 'running' | 'utilization' | 'budget' | 'hardware';
+export type MonitorKey = 'running' | 'utilization' | 'budget' | 'hardware' | 'git';
 export interface MonitorsDock {
   side: MonitorsSide;
   /** Whether the panel is open in Detailed. */
@@ -122,9 +122,10 @@ export const DEFAULT_MONITORS_DOCK: MonitorsDock = {
   // report. A Vitals panel was here until 2026-10-13, an Insights panel until
   // 2026-11-09, and Local models and Automations until 2026-12-03, when
   // Running took both in (sanitizeMonitorsDock migrates saved docks).
-  monitorOrder: ['running', 'hardware', 'utilization', 'budget'],
-  minimized: { running: false, hardware: false, utilization: false, budget: false },
-  monitors: { running: true, hardware: true, utilization: true, budget: true },
+  // Git (2026-12-06, #4240) comes last: your open pull requests and the cleanup check.
+  monitorOrder: ['running', 'hardware', 'utilization', 'budget', 'git'],
+  minimized: { running: false, hardware: false, utilization: false, budget: false, git: false },
+  monitors: { running: true, hardware: true, utilization: true, budget: true, git: true },
 };
 
 /** The saved Agent board wall; `root` is the renderer's split tree (`layout.ts`), checked on load. */

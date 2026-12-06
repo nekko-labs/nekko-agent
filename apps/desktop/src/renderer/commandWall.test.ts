@@ -407,8 +407,8 @@ describe('wall preferences and panel migration', () => {
     expect(MONITORS.map(p => p.key)).toEqual(Object.keys(DEFAULT_MONITORS_DOCK.monitors));
     expect(DEFAULT_MONITORS_DOCK).toEqual({ side: 'right', show: true, simpleShow: false,
       monitorOrder: MONITORS.map(p => p.key),
-      minimized: { running: false, utilization: false, budget: false, hardware: false },
-      monitors: { running: true, utilization: true, budget: true, hardware: true } });
+      minimized: { running: false, utilization: false, budget: false, hardware: false, git: false },
+      monitors: { running: true, utilization: true, budget: true, hardware: true, git: true } });
     expect(DEFAULT_WALL_STATE.hero).toBeNull();
     expect(DEFAULT_WALL_STATE.folded).toEqual({});
   });
@@ -463,7 +463,7 @@ describe('wall preferences and panel migration', () => {
     // Either on: Running is on, where the first of them sat.
     const one = sanitizeMonitorsDock({ monitors: { localModels: false, automations: true, budget: true }, monitorOrder: ['budget', 'automations', 'hardware', 'localModels'] });
     expect(one.monitors.running).toBe(true);
-    expect(one.monitorOrder).toEqual(['budget', 'running', 'hardware', 'utilization']);
+    expect(one.monitorOrder).toEqual(['budget', 'running', 'hardware', 'utilization', 'git']);
     expect(one.monitors).not.toHaveProperty('automations');
     expect(one.monitors).not.toHaveProperty('localModels');
     // Both off: Running stays off. Minimized only if every saved one was.
