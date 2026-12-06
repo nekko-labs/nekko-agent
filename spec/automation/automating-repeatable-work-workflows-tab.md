@@ -30,7 +30,7 @@ include stock checks, web-page updates, new GitHub PR reviews, project health,
 research briefings, and email summaries. Each explains the services or tools it
 needs. A back action returns to the ideas; templates and blank setup remain
 available without completing the guide. Desktop and narrow widths use the same
-wizard. Since 2026-11-10 (#2507) the page follows the quiet design system: one
+wizard. Since 2026-11-10 (#2507) the page follows the Agent theme: one
 page surface, each group a heading with one line of description and its ideas as
 rows (no cards, nested tiles or tinted notices), a one-line step indicator, one
 primary button per stage and the secondary actions as neutral buttons.

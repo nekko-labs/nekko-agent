@@ -76,7 +76,7 @@ Implemented first group and searchable navigation destination. The existing tele
 
 ## Quiet Settings and where each setting lives (#2563)
 
-User intent: Security settings moved to the quiet design system first; the rest of Settings should look and read the same way, and a setting should sit where people look for it.
+User intent: Security settings moved to the Agent theme first; the rest of Settings should look and read the same way, and a setting should sit where people look for it.
 
 Design, applied to every section (the design system's rules, nothing new):
 

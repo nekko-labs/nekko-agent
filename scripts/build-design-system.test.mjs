@@ -53,13 +53,13 @@ test('the real build: a static page an agent can read, plus Markdown and JSON', 
   const html = files.get('design-system.html');
   assert.doesNotMatch(html, /\{\{|<!-- ds:/, 'every placeholder is filled');
   for (const href of ['/ds/tokens.css', '/design-system.md', '/design-system.json', '/design-system.css', '/design-system.js']) assert.ok(html.includes(href), href);
-  assert.match(html, /<h1[^>]*>Quiet surfaces<\/h1>/);
+  assert.match(html, /<h1[^>]*>Agent theme<\/h1>/);
   // Every value is in the HTML itself, so a reader without script sees the spec sheet.
   for (const [, rows] of SPEC) for (const [name] of rows) assert.ok(html.includes(`<code>${name}</code>`), name);
   assert.match(html, /<td><span class="chip" style="background: #0b0c14"><\/span><span class="v">#0b0c14<\/span><\/td>/, 'Dusk paper in the table');
   for (const s of Object.keys(GLYPHS)) assert.ok(html.includes(`data-status="${s}"`), `${s} glyph rendered`);
   const md = files.get('design-system.md');
-  assert.match(md, /^# Nekko Agent design system: quiet surfaces/);
+  assert.match(md, /^# Nekko Agent design system: Agent theme/);
   assert.match(md, /\| `--paper` \| Page \| `#fbfbfd` \| `#0b0c14` \|/);
   assert.doesNotMatch(md, /\]\((?!https?:|#)/, 'every link in the Markdown is absolute');
   const json = JSON.parse(files.get('design-system.json'));
