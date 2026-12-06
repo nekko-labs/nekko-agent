@@ -90,6 +90,18 @@ export function issueRefUrl(number: string, slug: string | undefined, issue: boo
   return `https://github.com/${repo}/${issue ? 'issues' : 'pull'}/${number}`;
 }
 
+/**
+ * The GitHub repo of the project the chat is filed under (`repo:github:owner/repo`),
+ * for a chat whose folder is not a checkout and that has no PR of its own: a chat
+ * started in a parent folder still names its project's `#123`. A project guessed
+ * from the title is not enough.
+ */
+export function projectRepo(project: { projectKey?: string | null; fromTitle?: boolean } | null | undefined): ReplyRefs['repo'] {
+  if (!project || project.fromTitle) return undefined;
+  const m = /^repo:github:([A-Za-z0-9-]{1,39})\/([A-Za-z0-9._-]{1,100})$/.exec(project.projectKey ?? '');
+  return m ? { owner: m[1], repo: m[2] } : undefined;
+}
+
 /** The one repo every PR of the chat is in, when the folder gives none. */
 export function onlyRepo(prs: readonly { owner: string; repo: string }[]): ReplyRefs['repo'] {
   const repos = new Set(prs.map((p) => `${p.owner}/${p.repo}`.toLowerCase()));

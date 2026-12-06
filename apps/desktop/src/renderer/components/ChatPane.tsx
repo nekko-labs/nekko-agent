@@ -23,7 +23,7 @@ import { toolPaths } from '../artifactPaths.js';
 import { ChatArtifacts } from './ChatArtifacts.js';
 import { MarkdownSession } from './Markdown.js';
 import { MarkdownRefs } from './ReplyRefChips.js';
-import { onlyRepo, touchedFiles, type ReplyRefs } from '../replyRefs.js';
+import { onlyRepo, projectRepo, touchedFiles, type ReplyRefs } from '../replyRefs.js';
 import { ChatCodeRun, type ChatCodeRunTarget } from './ChatCodeRun.js';
 import { ContextMenu, ContextAction } from './ContextMenu.js';
 import { measuredUsageCost } from './ChatPane.cost.js';
@@ -2809,12 +2809,12 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const isCloudModel = !providerKind || !isLocalProvider(providerKind);
   const codeModeTotal = useMemo(() => chatCodeModeSavings(session?.messages), [session?.messages]);
   // A reply's `#123` and `RootView.swift:164` become chips: the repo this
-  // chat's folder pushes to (or its PRs' one repo) and the files it touched.
+  // chat's folder pushes to (else its PRs' one repo, else its project's) and the files it touched.
   const gitRepo = git?.github;
   const replyRefs = useMemo<ReplyRefs>(() => ({
-    repo: gitRepo ? { owner: gitRepo.owner, repo: gitRepo.repo } : onlyRepo(prs),
+    repo: gitRepo ? { owner: gitRepo.owner, repo: gitRepo.repo } : onlyRepo(prs) ?? projectRepo(session?.chatProject),
     files: touchedFiles(session?.messages),
-  }), [gitRepo?.owner, gitRepo?.repo, prs, session?.messages]);
+  }), [gitRepo?.owner, gitRepo?.repo, prs, session?.chatProject, session?.messages]);
   // Privacy Shield: while it is on, keep the engine's preview of this draft
   // current, and mark in the composer each value a cloud model reads as a
   // placeholder. The Shield menu reads the same shared preview for its count.
