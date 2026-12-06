@@ -9,6 +9,8 @@
   "trailingSlash": false,
   "headers": [
     {"source":"/console", "headers":[{"key":"Content-Security-Policy","value":"frame-ancestors 'none'"},{"key":"X-Frame-Options","value":"DENY"},{"key":"Cache-Control","value":"no-store"}]},
+    {"source":"/account", "headers":[{"key":"X-Frame-Options","value":"DENY"},{"key":"Cache-Control","value":"no-store"},{"key":"X-Robots-Tag","value":"noindex, nofollow"}]},
+    {"source":"/account/(.*)", "headers":[{"key":"Cache-Control","value":"no-store"},{"key":"X-Robots-Tag","value":"noindex, nofollow"}]},
     {
       "source": "/(.*)\\.(png|jpg|jpeg|svg|webp|ico|woff2)",
       "headers": [
@@ -51,6 +53,7 @@
     {"source": "/go/:code", "destination": "/go"}
   ],
   "redirects": [
+    {"source": "/account/delete", "destination": "/account?to=close", "permanent": false},
     {
       "source": "/(brand|press|press-kit|media-kit)",
       "destination": "/docs/brand",

@@ -1,7 +1,7 @@
 ---
 title: Nekko Cloud management console
 area: platform
-status: in-progress
+status: active
 ---
 
 # Nekko Cloud management console
@@ -17,3 +17,23 @@ The browser is not an unlocked Nekko device. Fleet descriptors, pairing secrets,
 Navigation wraps on narrow and folded screens, with the same scope and destructive confirmations. Pilot verification uses synthetic accounts; production Supabase, Stripe and legal fulfillment require separate operational verification.
 
 Hypergate has a separate [employee setup preview](hypergate-cloud-setup.md) within the console.
+
+## Web account pages (nekkoagent.com/account)
+
+The full account experience moved to `/account` as part of the Nekko Cloud launch. The old `/console` path redirects there. Tracking: Floop #4589 (private tracker). Design: [web-account-design.html](../../nekko-designs/web-account-design.html).
+
+The `/account` page is noindex and not in the sitemap; it is an app page, not a marketing page.
+
+**Sections:**
+- Overview: plan status block, quick actions, signed-in devices list.
+- Plan and billing: all subscription states (free, trial with/without card, active monthly/yearly, cancels at period end, past due, resume); trial start with legal disclosure; test payment method picker in simulated mode (no real card fields); plan change with proration preview; cancel in two steps with one optional reason.
+- Invoices: list with number, date, amount and status; signed view link; PDF download.
+- Billing details: invoice name, email, company name, tax ID, billing address.
+- Data and consent: account data export (self-serve JSON download), email preference toggles, signed-in devices with per-device sign-out.
+- Close account: 14-day grace period close or immediate delete; reopen banner while in grace period.
+
+**Legal UX:** Trial start and plan upgrades show the renewal price and interval from the API, the trial end date, a required age-confirmation checkbox, an un-ticked withdrawal waiver checkbox for EU/EEA/GB consumers (sent as `withdrawalWaiver: true`), and links to /terms, /subscription-terms and /privacy. Cancel is two steps with no retention maze.
+
+**Mobile:** 390px-wide layout tested; sidebar nav collapses to horizontal scrollable tabs. Phone users land here for billing management from the in-app Manage billing link (`?from=app` shows a brief header).
+
+**Play Store data safety:** Account deletion is reachable at `nekkoagent.com/account/delete` (redirects to `/account?to=close`, which navigates directly to the Close account section after sign-in).

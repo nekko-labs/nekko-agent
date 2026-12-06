@@ -157,8 +157,14 @@ Settings > Account > Delete account / Download my data (phone):
 
 ## Status
 
-- Planned: implementation by tasks F (desktop), G (web), H (phones).
-- Designs committed to nekko-designs/ (this PR).
+- Task F (desktop and Local Web UI): in progress.
+- **Task G (web account pages): shipped in PR #4289. `nekkoagent.com/account` is live. Tracking: Floop #4589.**
+  - Sections: Overview, Plan and billing (all states), Invoices, Billing details, Data and consent, Close account.
+  - Sign-in: email OTP + OAuth providers.
+  - Legal UX: age confirmation, EU/EEA/GB withdrawal waiver, renewal disclosure, all from API (no hard-coded values).
+  - Play Store deletion URL: `nekkoagent.com/account/delete`.
+  - `/console` staff tools (Organizations, cases, Hypergate setup) remain at `/console`; `/account` links to it for staff.
+- Task H (phone apps): planned.
 - Billing API (simulated provider): task A.
 - Legal pages: task D.
 - Welcome letter: task B.
