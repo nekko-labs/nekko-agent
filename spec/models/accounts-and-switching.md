@@ -18,7 +18,7 @@ area: models
 - The chip names the account beside the model ("Claude Opus  Personal") when its family has several.
 - For Claude subscriptions the tabs say once that a switch starts a new Claude Code conversation while the chat keeps its history.
 - Identities come from the sanitized sign-in statuses (Claude Code's `auth status`, OAuth emails); Claude Code status answers are shared for a minute so opening the picker does not spawn a process per account each time. Keys are never rendered.
-- Layout follows the [quiet surfaces design system](../../docs/design-system.md): one popover surface, no boxes inside it, families told apart by space and heading size; under 600px Cloud and Local stack in one scroll.
+- Layout follows the [Agent theme](../../docs/design-system.md): one popover surface, no boxes inside it, families told apart by space and heading size; under 600px Cloud and Local stack in one scroll.
 
 **No automatic rotation onto a Claude plan.** Switching is the user's click. Auto's opt-in **Follow capacity & cost** may still run a spent provider's turn on another provider (another ChatGPT plan, say), but never on a Claude Agent: the cross-provider pools leave out `claude-code` providers, and a Claude Agent chat has no Auto.
 

@@ -1,4 +1,4 @@
-# Design system: quiet surfaces
+# Design system: Agent theme
 
 How Nekko Agent looks and moves, and the rules every screen follows. Every UI change reads this first. The tokens live in `apps/desktop/src/renderer/styles.css` (listed in [TASKS.md](../TASKS.md#design-system--uiux)); this page is how a screen is put together from them. Why: [decision 0071](decisions/0071-quiet-surfaces.md) and [decision 0075](decisions/0075-quiet-design-system.md).
 
