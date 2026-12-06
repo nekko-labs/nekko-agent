@@ -1195,7 +1195,8 @@ export interface NekkoApi {
   /** Kill the shell and forget the terminal. */
   closeTerminal(id: string): Promise<void>;
 
-  previewContext(sessionId: string, attachedPaths: string[]): Promise<ContextBundle>;
+  /** Null when there is no estimate. Another computer's chat comes as totals per kind of source (`contextBundleOf`). */
+  previewContext(sessionId: string, attachedPaths: string[]): Promise<ContextBundle | null>;
   toggleContextItem(sessionId: string, itemId: string, included: boolean, pinned: boolean): Promise<ContextBundle>;
   setContextPrefs(sessionId: string, prefs: import('./chat.js').ContextPrefs): Promise<void>;
   /** The built-in system prompt text of each profile (decision 0095). */
