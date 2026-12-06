@@ -66,11 +66,7 @@ pub struct RunRequest<'a> {
 ///
 /// This function is a pure string transform so it is testable on any platform.
 pub fn clean_path_entries(path: &str) -> String {
-    path.split(';')
-        .map(|e| e.replace('"', ""))
-        .filter(|e| !e.is_empty())
-        .collect::<Vec<_>>()
-        .join(";")
+    path.split(';').map(|e| e.replace('"', "")).filter(|e| !e.is_empty()).collect::<Vec<_>>().join(";")
 }
 
 /// What every command the agent runs gets in its environment on this
