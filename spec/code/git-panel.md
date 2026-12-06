@@ -30,6 +30,17 @@ Issue [#4240](https://github.com/nekko-labs/nekko-agent/issues/4240). Design opt
 - **Comments**: pressing a row opens it in place: open review threads first (file and line, the last diff lines, every comment), the conversation, then resolved threads behind a disclosure. Reply in a thread, resolve or reopen it, and add a comment to the PR. Enter sends, Shift+Enter is a new line.
 - The merge menu floats in the page body, so a scrolling monitor or column never clips it.
 
+## Send to agent `[implemented 2026-12-06; renderer unit tests with a mocked engine; not yet tried on a real chat]`
+
+Issue [#4258](https://github.com/nekko-labs/nekko-agent/issues/4258). In an opened PR row:
+
+- **Failing checks** load on demand (`pr:checks`): each failing check has its name, **Log**, and **Send to agent**. Passing checks are not listed.
+- **Open review threads** have **Send to agent** beside Resolve.
+
+**Where it goes** (`sendTarget`): the chat that opened the PR (its `prUrls`), else the chat whose worktree is on the PR's head branch, else a **new chat** in the project folder whose repository is the PR's (matched without case). Never another repository's folder: with no such folder the button is disabled and says why. The button names the target: "Send to <chat>" or "Start a chat".
+
+**How it is sent**: a running chat gets it **queued** for its next step (never interrupted); an idle chat, or the new chat, gets it **sent** at once and comes into view. A new chat's message starts with the PR's branch to work on. The context is the check's name, workflow, result and log link, or the thread's file:line, last diff lines and comments, plus the PR and branch. A queued send offers **Open chat** in its toast; the item then reads **Sent**.
+
 ## Cleanup check `[UI implemented 2026-12-06; engine in the same change]`
 
 - Runs in the background when a Git surface first shows, over the Git repositories among the project folders (worktrees of one repository counted once), and fills in repository by repository; a failing repository says why and never blocks the rest.
@@ -52,7 +63,6 @@ Issue [#4240](https://github.com/nekko-labs/nekko-agent/issues/4240). Design opt
 
 ## Not yet
 
-- **Send to agent** on a failing check or a comment (route it to the chat that owns the branch): designed, not built.
 - Bitbucket, Gitea, Forgejo, Azure DevOps and GitHub Enterprise Server reads.
 - Worktree counts from other computers and cloud machines.
 - Live verification against real GitHub and GitLab accounts in the packaged app.

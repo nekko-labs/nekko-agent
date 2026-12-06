@@ -104,6 +104,16 @@
 .git-reply__field { font-size: 12px; padding: 6px 10px; resize: none; min-height: 30px; }
 .git-disclosure { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; padding: 0; color: var(--ink-faint); font-size: 11px; cursor: pointer; align-self: flex-start; }
 
+/* Send to agent: a sent state dims the button, failing checks list. */
+.git-send-btn { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.git-send-btn[data-sent] { color: var(--ink-faint); pointer-events: none; }
+.git-failing-checks { display: flex; flex-direction: column; gap: 4px; padding-bottom: 10px; border-bottom: 1px solid var(--line); margin-bottom: 10px; }
+.git-failing-checks .git-label { margin-bottom: 2px; }
+.git-check-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; padding: 4px 0; }
+/* The name gets its own line: a long target name on the button never squeezes it. */
+.git-check-name { flex-basis: 100%; font-size: 12px; color: var(--ink); min-width: 0; }
+.git-check-actions { display: flex; align-items: center; gap: 4px; min-width: 0; margin-left: -4px; }
+
 /* Cleanup: two count lines and the review. */
 .git-cleanup { display: flex; flex-direction: column; gap: 4px; }
 .git-cleanup__head { display: flex; align-items: baseline; gap: 8px; }
