@@ -4,6 +4,12 @@
 User-agent: *
 Allow: /
 Disallow: /go/
+# Draft legal pages: not indexed until launch
+Disallow: /terms
+Disallow: /subscription-terms
+Disallow: /dpa
+Disallow: /subprocessors
+Disallow: /privacy-next
 
 # Search
 User-agent: Googlebot

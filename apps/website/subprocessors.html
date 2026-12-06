@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en" data-theme="white">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sub-processors · Nekko Agent</title>
+    <meta name="robots" content="noindex" />
+    <meta name="theme-color" content="#fbf6f8" />
+    <script>(function(){var t=null;try{t=localStorage.getItem('nekko-theme');}catch(e){}if(t!=='white'&&t!=='dark')t=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'white';document.documentElement.dataset.theme=t;var m=document.querySelector('meta[name=theme-color]');if(m)m.content=t==='white'?'#fbf6f8':'#0c0c11';})();</script>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=plum-white-2" />
+    <link rel="stylesheet" href="styles.css?v=19" />
+    <link rel="stylesheet" href="fonts.css?v=1" />
+    <style>
+      .legal { max-width: 800px; margin: 0 auto; padding: 120px 20px 80px; line-height: 1.65; }
+      .legal h1 { font-size: clamp(32px, 5vw, 48px); margin: 0 0 8px; }
+      .legal h2 { font-size: 22px; margin: 40px 0 8px; }
+      .legal p, .legal li { color: var(--muted); }
+      .legal strong { color: var(--ink); }
+      .legal a { color: var(--accent); }
+      .draft-banner { background: rgba(169, 101, 156, 0.1); border: 1px solid rgba(169, 101, 156, 0.3); border-radius: 10px; padding: 12px 16px; margin-bottom: 32px; font-size: 14px; color: var(--muted); }
+      .sp-table { width: 100%; border-collapse: collapse; margin: 20px 0; font-size: 13px; }
+      .sp-table th { text-align: left; font-weight: 500; color: var(--ink); padding: 10px 12px; border-bottom: 2px solid var(--line); background: rgba(22,22,28,0.03); }
+      .sp-table td { padding: 10px 12px; border-bottom: 1px solid var(--line); color: var(--muted); vertical-align: top; }
+      .sp-table tr:last-child td { border-bottom: none; }
+      :root[data-theme='dark'] .sp-table th { background: rgba(255,255,255,0.04); }
+      .change-notice { margin-top: 32px; padding: 14px 18px; border-radius: 10px; border: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+    </style>
+  </head>
+  <body>
+    <header class="nav">
+      <a class="brand" href="/" aria-label="Nekko Agent home"><img class="brand-mark" src="/logo.svg?v=plum-white-2" alt="" width="30" height="23" /> NEKKO AGENT</a>
+      <nav class="nav-links" aria-label="Main navigation">
+        <a href="/#contributors">About us</a>
+        <a href="/docs">Docs</a>
+        <a href="/whatsnew">What's new</a>
+      </nav>
+    </header>
+
+    <main class="legal">
+      <div class="draft-banner">
+        <strong>Draft.</strong> Takes effect when Nekko Cloud opens to the public. Pending legal review.
+      </div>
+
+      <h1>Sub-processors</h1>
+      <p class="micro">Effective date: [at launch] &middot; Last updated: 7 December 2026</p>
+
+      <p>Nekko Labs LLC ("Nekko Labs") uses the following sub-processors to deliver Nekko Cloud. This list is maintained for customers who have accepted the <a href="/dpa">Data Processing Addendum</a>. Nekko Labs notifies customers of changes to this list at least 14 days before they take effect, as described in the DPA.</p>
+
+      <p>All sub-processors are contractually required to maintain data protection standards equivalent to those in the DPA. Where personal data is transferred to a country outside the European Economic Area or the United Kingdom, the transfer relies on Standard Contractual Clauses or other appropriate safeguards.</p>
+
+      <h2>Infrastructure and cloud</h2>
+
+      <table class="sp-table">
+        <thead>
+          <tr>
+            <th>Provider</th>
+            <th>Purpose</th>
+            <th>Personal data processed</th>
+            <th>Processing locations</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Fly.io</strong><br><a href="https://fly.io/legal/privacy-policy/" rel="noopener">Privacy policy</a></td>
+            <td>Hosts the Nekko Cloud API server and the Relay server.</td>
+            <td>Requests to the API (account operations, sync, cloud machines). Relay connections carry end-to-end encrypted content that Fly.io cannot decrypt, plus connection metadata (IP addresses, timing, sizes) and push notification tokens in transit. API logs contain no IP addresses (see the <a href="/privacy">Privacy policy</a>).</td>
+            <td>API: <strong>Virginia, United States</strong> (Fly region <code>iad</code>, next to the database in AWS us-east-1). Relay: <strong>Tokyo, Japan</strong> (Fly region <code>nrt</code>). Cloud machines: <strong>user's chosen region</strong>. [<em>Confirm backup and failover regions with Fly.io before launch.</em>]</td>
+          </tr>
+          <tr>
+            <td><strong>Neon</strong><br><a href="https://neon.tech/privacy" rel="noopener">Privacy policy</a></td>
+            <td>Hosts the primary database for Nekko Cloud accounts, subscriptions, sync devices, cloud machine records and usage.</td>
+            <td>All account and service data described in the <a href="/privacy">Privacy policy</a>.</td>
+            <td><strong>United States</strong> (AWS <code>us-east-1</code>). [<em>Confirm Neon's backup and replication regions.</em>]</td>
+          </tr>
+          <tr>
+            <td><strong>Vercel</strong><br><a href="https://vercel.com/legal/privacy-policy" rel="noopener">Privacy policy</a></td>
+            <td>Hosts the nekkoagent.com website, including the account console and legal pages.</td>
+            <td>IP addresses and request metadata in short-lived server logs (Vercel's standard hosting logs). No account content is stored by Vercel.</td>
+            <td><strong>United States</strong> (Vercel Inc. is a US company). Static assets are served from a global CDN. [<em>Confirm Vercel's log retention period.</em>]</td>
+          </tr>
+          <tr>
+            <td><strong>GitHub</strong><br><a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" rel="noopener">Privacy policy</a></td>
+            <td>Hosts the open-source repository and distributes release binaries (the desktop app download).</td>
+            <td>IP addresses and browser details in GitHub's access logs when a user downloads a release. No Nekko Cloud account data is shared with GitHub.</td>
+            <td><strong>United States</strong> (Microsoft Azure). [<em>Confirm GitHub's CDN regions.</em>]</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2>Authentication and identity</h2>
+
+      <table class="sp-table">
+        <thead>
+          <tr>
+            <th>Provider</th>
+            <th>Purpose</th>
+            <th>Personal data processed</th>
+            <th>Processing locations</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Supabase</strong><br><a href="https://supabase.com/privacy" rel="noopener">Privacy policy</a></td>
+            <td>Manages authentication for Nekko Cloud accounts (email code sign-in, and OAuth with Google, GitHub and Apple once configured).</td>
+            <td>Email address, sign-in provider identity, session tokens. Supabase stores these for the life of the account.</td>
+            <td><strong>United States</strong> (Supabase Inc. is a US company; infrastructure on AWS us-east-1). [<em>Confirm Supabase's hosting region for the Nekko Labs project before launch.</em>]</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2>Payments and invoicing</h2>
+
+      <table class="sp-table">
+        <thead>
+          <tr>
+            <th>Provider</th>
+            <th>Purpose</th>
+            <th>Personal data processed</th>
+            <th>Processing locations</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Stripe, Inc.</strong><br><a href="https://stripe.com/privacy" rel="noopener">Privacy policy</a></td>
+            <td>Processes subscription payments and manages billing, invoices and the customer payment portal.</td>
+            <td>Name and email address used to create a Stripe customer; billing address and tax details (if provided by the user); payment method details (held by Stripe only; Nekko Labs stores only the Stripe customer ID and subscription status). Invoice data.</td>
+            <td><strong>United States</strong> (Stripe Inc. is a US company). Stripe may use sub-processors in multiple countries to process payments. See <a href="https://stripe.com/privacy#third-parties" rel="noopener">Stripe's subprocessor list</a>.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2>Email delivery</h2>
+
+      <table class="sp-table">
+        <thead>
+          <tr>
+            <th>Provider</th>
+            <th>Purpose</th>
+            <th>Personal data processed</th>
+            <th>Processing locations</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Resend</strong><br><a href="https://resend.com/legal/privacy-policy" rel="noopener">Privacy policy</a></td>
+            <td>Delivers all transactional emails from Nekko Labs: account confirmation, sign-in codes, subscription receipts, trial reminders, renewal reminders, security alerts and service notifications.</td>
+            <td>Recipient email address; email delivery status (bounced, delivered, opened if tracked); message content of transactional emails (which may include name or account details).</td>
+            <td><strong>United States</strong> (Resend is a US company). [<em>Confirm Resend's data storage location.</em>]</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2>Analytics</h2>
+
+      <table class="sp-table">
+        <thead>
+          <tr>
+            <th>Provider</th>
+            <th>Purpose</th>
+            <th>Personal data processed</th>
+            <th>Processing locations</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>PostHog</strong><br><a href="https://posthog.com/privacy" rel="noopener">Privacy policy</a></td>
+            <td>Optional website analytics (only after the user consents in the website banner) and optional app usage and crash reports (only after the user enables them in Settings).</td>
+            <td>Website: random anonymous session identifier; page visits; button clicks; Core Web Vitals; browser and device details; approximate location (city and country, looked up from IP then IP is discarded). App reports: random install identifier (not linked to account unless the user enables account linking); app version, OS, hardware; feature and model usage; local model speed snapshots; error reports (scrubbed of personal data, file paths and secrets).</td>
+            <td><strong>United States</strong> (PostHog Inc. US cloud, <code>us.posthog.com</code>). PostHog discards client IP addresses before storage for Nekko Labs' project.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2>Push notifications</h2>
+
+      <table class="sp-table">
+        <thead>
+          <tr>
+            <th>Provider</th>
+            <th>Purpose</th>
+            <th>Personal data processed</th>
+            <th>Processing locations</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Apple (APNs)</strong><br><a href="https://www.apple.com/legal/privacy/" rel="noopener">Privacy policy</a></td>
+            <td>Delivers push notifications and Live Activity updates to iPhones.</td>
+            <td>Device push token; notification payload (which may include a brief plain-text status at the detail level the user chose; end-to-end encrypted content is not shared with Apple).</td>
+            <td><strong>United States</strong> (Apple Inc.).</td>
+          </tr>
+          <tr>
+            <td><strong>Google (Firebase Cloud Messaging)</strong><br><a href="https://policies.google.com/privacy" rel="noopener">Privacy policy</a></td>
+            <td>Delivers push notifications to Android devices.</td>
+            <td>Device push token; notification payload (same constraints as Apple above).</td>
+            <td><strong>United States</strong> (Google LLC).</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="change-notice">
+        <strong>Sub-processor changes.</strong> Nekko Labs notifies customers who have accepted the <a href="/dpa">Data Processing Addendum</a> of additions or replacements to this list at least 14 days before they take effect. If you have questions about sub-processors, email <a href="mailto:hello@nekkoagent.com">hello@nekkoagent.com</a>.
+      </div>
+
+    </main>
+
+    <footer>
+      <span class="footer-brand"><img class="brand-mark" src="/logo.svg?v=plum-white-2" alt="" width="26" height="20" /> NEKKO AGENT</span>
+      <span class="micro">MIT &middot; Made with &#10084;&#65039; by the <a href="https://nekkolabs.com/#team" target="_blank" rel="noopener">Nekko Labs team</a></span>
+      <a href="/docs">Docs</a>
+      <a href="/whatsnew">What's new</a>
+      <a href="/beta">Beta</a>
+      <a href="/status">Status</a>
+      <a href="/privacy">Privacy</a>
+    </footer>
+    <script src="/analytics-config.js?v=1" defer></script>
+    <script src="/analytics.js?v=6" defer></script>
+  </body>
+</html>
