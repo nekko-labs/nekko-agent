@@ -21,15 +21,21 @@ const PRS = [
   pr({ url: 'https://github.com/nekko-labs/vaizer/pull/88', repo: 'nekko-labs/vaizer', number: 88, title: 'Skills catalog: cache upstream READMEs', review: 'required', canAdminMerge: true, mergeable: 'blocked', updatedAt: NOW - 9_000_000 }),
   pr({ url: 'https://github.com/nekko-labs/getsu/pull/57', repo: 'nekko-labs/getsu', number: 57, title: 'Moon phases in the week strip', draft: true, ci: 'none', checks: undefined, review: 'none', updatedAt: NOW - 90_000_000 }),
 ];
-const repo = (name: string, path: string, over: Record<string, unknown>) => ({ repo: name, path, provider: 'github', state: 'done', branches: { local: 0, remote: 0 }, worktrees: { local: 0 }, candidates: [], kept: [], ...over });
+const remoteWt = (computerId: string, name: string, state: string, total: number, idle: number) => ({ computerId, name, state, total, idle });
+const repo = (name: string, path: string, over: Record<string, unknown>) => ({ repo: name, path, provider: 'github', state: 'done', branches: { local: 0, remote: 0 }, worktrees: { local: 0, remote: [] }, candidates: [], kept: [], ...over });
 const item = (kind: string, repoPath: string, name: string, reason: string) => ({ id: `${kind}:${repoPath}:${name}`, kind, repoPath, name, reason, sha: 'a3f9c1e', safe: reason !== 'stale' });
 const many = (n: number, kind: string, p: string, reason: string, prefix: string) => Array.from({ length: n }, (_, i) => item(kind, p, `${prefix}-${i + 1}`, reason));
 const HYGIENE = {
   running: true, checkedAt: NOW - 120_000, repos: [
-    repo('nekko-labs/nekko-agent', '/code/nekko-agent', { branches: { local: 31, remote: 212 }, worktrees: { local: 14 }, candidates: [...many(14, 'remoteBranch', '/code/nekko-agent', 'merged', 'ui/old'), ...many(8, 'localBranch', '/code/nekko-agent', 'gone', 'fix/gone'), ...many(4, 'localBranch', '/code/nekko-agent', 'stale', 'spike'), ...many(6, 'worktree', '/code/nekko-agent', 'idle', '.worktrees/done')], kept: [{ kind: 'worktree', repoPath: '/code/nekko-agent', name: '.worktrees/git-panel', reason: 'uncommitted changes' }] }),
-    repo('nekko-labs/hypergate', '/code/hypergate', { branches: { local: 6, remote: 24 }, worktrees: { local: 3 }, candidates: many(4, 'remoteBranch', '/code/hypergate', 'merged', 'vault/old') }),
-    repo('nekko-labs/vaizer', '/code/vaizer', { branches: { local: 3, remote: 9 }, worktrees: { local: 1 }, candidates: many(2, 'localBranch', '/code/vaizer', 'merged', 'skills/old') }),
-    repo('nekko-labs/getsu', '/code/getsu', { branches: { local: 2, remote: 6 } }),
+    repo('nekko-labs/nekko-agent', '/code/nekko-agent', {
+      branches: { local: 31, remote: 212 },
+      worktrees: { local: 14, remote: [remoteWt('mac-1', 'MacBook Pro', 'online', 5, 2), remoteWt('cloud-1', 'Cloud (fly.io)', 'online', 2, 2)] },
+      candidates: [...many(14, 'remoteBranch', '/code/nekko-agent', 'merged', 'ui/old'), ...many(8, 'localBranch', '/code/nekko-agent', 'gone', 'fix/gone'), ...many(4, 'localBranch', '/code/nekko-agent', 'stale', 'spike'), ...many(6, 'worktree', '/code/nekko-agent', 'idle', '.worktrees/done')],
+      kept: [{ kind: 'worktree', repoPath: '/code/nekko-agent', name: '.worktrees/git-panel', reason: 'uncommitted changes' }],
+    }),
+    repo('nekko-labs/hypergate', '/code/hypergate', { branches: { local: 6, remote: 24 }, worktrees: { local: 3, remote: [remoteWt('mac-1', 'MacBook Pro', 'online', 1, 0)] }, candidates: many(4, 'remoteBranch', '/code/hypergate', 'merged', 'vault/old') }),
+    repo('nekko-labs/vaizer', '/code/vaizer', { branches: { local: 3, remote: 9 }, worktrees: { local: 1, remote: [remoteWt('cloud-1', 'Cloud (fly.io)', 'offline', 0, 0)] }, candidates: many(2, 'localBranch', '/code/vaizer', 'merged', 'skills/old') }),
+    repo('nekko-labs/getsu', '/code/getsu', { branches: { local: 2, remote: 6 }, worktrees: { local: 0, remote: [] } }),
     repo('acme/platform', '/code/platform', { provider: 'gitlab', state: 'checking' }),
     repo('acme/infra', '/code/infra', { provider: 'gitlab', state: 'error', error: "token can't list branches" }),
   ],

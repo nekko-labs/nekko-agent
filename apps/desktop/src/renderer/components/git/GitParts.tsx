@@ -304,7 +304,9 @@ export function CleanupSummary({ repos, running, checkedAt, onReview, onRecheck 
       </div>
       <div className="git-count">
         <WorktreeIcon className="h-3.5 w-3.5" /><span className="git-count__name">Worktrees</span>
-        <span className="git-count__nums" title="On this computer"><LaptopIcon className="h-3 w-3" />{t.worktrees.local}</span>
+        <span className="git-count__nums" title={t.worktrees.remoteTotal > 0 ? 'Other computers / this computer' : 'On this computer'}>
+          {t.worktrees.remoteTotal > 0 && <><CloudIcon className="h-3 w-3" />{t.worktrees.remoteTotal}</>}<LaptopIcon className="h-3 w-3" />{t.worktrees.local}
+        </span>
         <span className="git-count__go">{t.worktrees.canGo} can go</span>
       </div>
       {t.errors > 0 && <p className="git-error">{t.errors} repo{t.errors === 1 ? '' : 's'} could not be checked</p>}
@@ -374,10 +376,47 @@ export function CleanupReview({ repos, running, onClose }: { repos: GitRepoHygie
         );
       })}
       {kept.length > 0 && <p className="git-faint git-review__kept"><CheckIcon className="h-3 w-3" />Kept {kept.length}: {kept.slice(0, 3).map((k) => `${k.name} (${k.reason})`).join(', ')}{kept.length > 3 ? ', …' : ''}</p>}
+      <RemoteWorktreesInfo repos={repos} />
       <div className="git-review__foot">
         <button type="button" className="btn git-danger-text" disabled={!selected.size || deleting} onClick={() => void del()}>{deleting ? 'Deleting…' : `Delete ${selected.size}`}</button>
       </div>
     </div>
+  );
+}
+
+/**
+ * Informational panel: idle worktrees on connected computers, grouped by
+ * computer. Cleanup there goes through that computer, never from here.
+ */
+function RemoteWorktreesInfo({ repos }: { repos: GitRepoHygiene[] }) {
+  // Aggregate: computerId -> { name, state, total, idle }.
+  const byComputer = new Map<string, { name: string; state: string; total: number; idle: number }>();
+  for (const r of repos) {
+    for (const cw of r.worktrees.remote) {
+      const existing = byComputer.get(cw.computerId);
+      if (existing) {
+        existing.total += cw.total;
+        existing.idle += cw.idle;
+      } else {
+        byComputer.set(cw.computerId, { name: cw.name, state: cw.state, total: cw.total, idle: cw.idle });
+      }
+    }
+  }
+  if (!byComputer.size) return null;
+  return (
+    <section className="git-review__group git-review__remote-wt">
+      <h4 className="git-label">Other computers</h4>
+      <p className="git-faint" style={{ marginBottom: 4 }}>Worktrees there: check on that computer to clean up.</p>
+      {[...byComputer.values()].map((c) => (
+        <div key={c.name} className="git-count" style={{ paddingLeft: 0 }}>
+          <CloudIcon className="h-3 w-3" />
+          <span className="git-count__name">{c.name}</span>
+          <span className="git-count__nums git-faint">
+            {c.state === 'offline' ? 'offline' : c.state === 'unreachable' ? 'unreachable' : `${c.total} worktree${c.total === 1 ? '' : 's'}${c.idle > 0 ? `, ${c.idle} idle` : ''}`}
+          </span>
+        </div>
+      ))}
+    </section>
   );
 }
 

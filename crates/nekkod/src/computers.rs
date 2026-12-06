@@ -445,6 +445,26 @@ impl Computers {
         !lock(&self.list).is_empty()
     }
 
+    /// Connected computers available for a cross-computer hygiene query:
+    /// `(id, name, client)` triples for computers that are online. The caller
+    /// decides the timeout; the read switch is not checked here because
+    /// `gitPanel:worktreesByRepo` is in `COMPUTER_ACCESS.read` and the remote
+    /// gate enforces it.
+    pub fn online_for_hygiene(&self) -> Vec<(String, String, Client)> {
+        let list = lock(&self.list);
+        let links = lock(&self.links);
+        list.iter()
+            .filter_map(|p| {
+                let client = links.get(&p.id)?;
+                if client.status().state == State::Online {
+                    Some((p.id.clone(), p.name.clone(), client.clone()))
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+
     /// Read a computer's chat list. False when it could not be read.
     async fn refreshed(self: &Arc<Self>, id: &str) -> bool {
         let Ok(client) = self.client(id) else { return false };
