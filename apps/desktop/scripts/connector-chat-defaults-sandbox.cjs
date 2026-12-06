@@ -74,11 +74,14 @@ app.whenReady().then(async () => {
     if (baseline) return;
     const linear = "document.querySelector('[data-connector=linear]')";
     const github = "document.querySelector('[data-connector=github]')";
-    const click = (scope, selector, label) => run(`(() => {
-      const element = [...${scope}.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.textContent.trim().startsWith(${JSON.stringify(label)}) && e.getClientRects().length);
-      if (!element) throw Error('Missing control: ' + ${JSON.stringify(label)});
+    // Keep control lookup and its arguments inside the renderer; do not splice
+    // selectors or labels into executable source.
+    await run(`window.clickConnectorControl = (scope, selector, label) => {
+      const root = scope ? document.querySelector(scope) : document;
+      const element = [...root.querySelectorAll(selector)].find((e) => e.textContent.trim().startsWith(label) && e.getClientRects().length);
+      if (!element) throw Error('Missing control: ' + label);
       element.click();
-    })()`);
+    }; void 0`);
     const select = (id) => run(`(() => {
       const element = ${linear}.querySelector('select');
       element.value = ${JSON.stringify(id)};
@@ -86,16 +89,16 @@ app.whenReady().then(async () => {
     })()`);
     const headline = 'Before release: confirm help links and check the status page.';
     await check('no passive connector reads on first render or resize', 'connectorCalls.length === 0');
-    await click(github, 'button', 'Repositories');
+    await run("clickConnectorControl('[data-connector=github]', 'button', 'Repositories')");
     await pause(150);
     await check('opening Repositories makes one explicit GitHub read', `JSON.stringify(connectorCalls) === '[["repos","github"]]'`);
-    await click(github, 'button', 'Repositories');
-    await click(linear, 'button', 'Browse resources');
+    await run("clickConnectorControl('[data-connector=github]', 'button', 'Repositories')");
+    await run("clickConnectorControl('[data-connector=linear]', 'button', 'Browse resources')");
     await pause(250);
     await check('browse sends no query or chat text', `JSON.stringify(connectorCalls.at(-1)) === '["fetch","linear"]'`);
     await check('browse does not persist and no resource is preselected', `!${linear}.querySelector('select').value && !${linear}.textContent.includes('Add to every new chat') && connectorCalls.length === 2`);
     await select('lin-23');
-    await click(linear, 'summary', 'What will be saved?');
+    await run("clickConnectorControl('[data-connector=linear]', 'summary', 'What will be saved?')");
     await run(`${linear}.scrollIntoView({ block: 'nearest' })`);
     await pause(300);
     await check('narrow preview shows exact text, consent and no connector message sharing', `${linear}.textContent.includes(${JSON.stringify(headline)}) && ${linear}.textContent.includes('This does not send chat messages to Linear.') && document.documentElement.scrollWidth <= innerWidth`);
@@ -108,16 +111,16 @@ app.whenReady().then(async () => {
     fs.mkdirSync(frames, { recursive: true });
     const startTime = Date.now();
     for (let i = 0; i < 48; i++) {
-      if (i === 4) await click(linear, 'button', 'Add to every new chat');
-      if (i === 18) await click(linear, 'summary', 'Saved for new chats');
-      if (i === 30) await click(linear, 'button', 'Remove');
+      if (i === 4) await run("clickConnectorControl('[data-connector=linear]', 'button', 'Add to every new chat')");
+      if (i === 18) await run("clickConnectorControl('[data-connector=linear]', 'summary', 'Saved for new chats')");
+      if (i === 30) await run("clickConnectorControl('[data-connector=linear]', 'button', 'Remove')");
       const image = await win.capturePage(undefined, { stayHidden: true });
       fs.writeFileSync(path.join(frames, String(i).padStart(3, '0') + '.png'), image.toPNG());
       if (i === 24) await saveImage('connectors-desktop-light-saved');
       await pause(Math.max(0, startTime + (i + 1) * 65 - Date.now()));
     }
     await check('save and remove persist only the reviewed snapshot, without fetching', `JSON.stringify(connectorCalls.slice(2)) === ${JSON.stringify(JSON.stringify([['settings', { connectorChatDefaults: [{ origin: 'linear', id: 'lin-23', label: 'Launch checklist', body: headline }] }], ['settings', { connectorChatDefaults: [] }]]))}`);
-    await click('document', 'button', 'Undo');
+    await run("clickConnectorControl(null, 'button', 'Undo')");
     await pause(250);
     await check('undo restores the saved snapshot without a fetch', `layoutFixture.settings.connectorChatDefaults[0].body === ${JSON.stringify(headline)} && connectorCalls.length === 5`);
     await run("layoutFixture.store.getState().setView('command')");
