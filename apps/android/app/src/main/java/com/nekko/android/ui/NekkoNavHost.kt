@@ -122,6 +122,10 @@ object Routes {
     const val CUSTOMIZE = "settings/customize"
     const val PERMISSIONS = "settings/permissions"
     const val CLOUD = "settings/cloud"
+    const val ACCOUNT = "settings/account"
+    const val ACCOUNT_SESSIONS = "settings/account/sessions"
+    const val ACCOUNT_CLOSE = "settings/account/close"
+    const val ACCOUNT_DELETE = "settings/account/delete"
 
     /** New chat, opened on [kind] (a Photo or Video row of a chat's **+**) or as an agent chat. */
     fun new(kind: com.nekko.protocol.NewChatKind? = null) = if (kind == null) "new" else "new?kind=${kind.wire}"
@@ -354,7 +358,47 @@ fun NekkoNavHost(
             }
             composable(Routes.CLOUD) {
                 val app = LocalContext.current.applicationContext as com.nekko.android.NekkoApp
-                com.nekko.android.ui.screens.CloudScreen(app, onBack = { nav.popBackStack() })
+                com.nekko.android.ui.screens.CloudScreen(app, onBack = { nav.popBackStack() },
+                    onAccount = { nav.navigate(Routes.ACCOUNT) { launchSingleTop = true } })
+            }
+            composable(Routes.ACCOUNT) {
+                val app = LocalContext.current.applicationContext as com.nekko.android.NekkoApp
+                com.nekko.android.ui.screens.AccountScreen(
+                    app = app,
+                    onBack = { nav.popBackStack() },
+                    onSessions = { nav.navigate(Routes.ACCOUNT_SESSIONS) { launchSingleTop = true } },
+                    onClose = { nav.navigate(Routes.ACCOUNT_CLOSE) { launchSingleTop = true } },
+                    onDelete = { nav.navigate(Routes.ACCOUNT_DELETE) { launchSingleTop = true } },
+                    onSignedOut = { nav.navigate(Routes.CLOUD) { popUpTo(Routes.SETTINGS) { inclusive = false }; launchSingleTop = true } },
+                )
+            }
+            composable(Routes.ACCOUNT_SESSIONS) {
+                val app = LocalContext.current.applicationContext as com.nekko.android.NekkoApp
+                com.nekko.android.ui.screens.AccountSessionsScreen(app.cloud, onBack = { nav.popBackStack() })
+            }
+            composable(Routes.ACCOUNT_CLOSE) {
+                val app = LocalContext.current.applicationContext as com.nekko.android.NekkoApp
+                com.nekko.android.ui.screens.AccountCloseScreen(
+                    cloud = app.cloud,
+                    onBack = { nav.popBackStack() },
+                    onClosed = {
+                        // Server revoked all tokens and signOut() ran; go back to the Cloud sign-in screen.
+                        nav.navigate(Routes.CLOUD) { popUpTo(Routes.SETTINGS) { inclusive = false }; launchSingleTop = true }
+                    },
+                )
+            }
+            composable(Routes.ACCOUNT_DELETE) {
+                val app = LocalContext.current.applicationContext as com.nekko.android.NekkoApp
+                val v by app.cloud.view.collectAsStateWithLifecycle()
+                val email = v.account?.email.orEmpty()
+                com.nekko.android.ui.screens.AccountDeleteScreen(
+                    cloud = app.cloud,
+                    accountEmail = email,
+                    onBack = { nav.popBackStack() },
+                    onDeleted = {
+                        nav.navigate(Routes.CLOUD) { popUpTo(Routes.SETTINGS) { inclusive = false }; launchSingleTop = true }
+                    },
+                )
             }
             composable(Routes.PERMISSIONS) {
                 com.nekko.android.permissions.PermissionsScreen(phonePrefs, onBack = { nav.popBackStack() })

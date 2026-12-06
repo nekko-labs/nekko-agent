@@ -65,4 +65,65 @@
     <string name="welcome_cloud_open">Abrir Nekko Cloud</string>
     <string name="welcome_tailscale_title">O vincula por Tailscale</string>
     <string name="welcome_tailscale_body">Instala Tailscale en tu computadora y en este teléfono, con la sesión iniciada en la misma tailnet. Luego activa Acceso remoto en Nekko Agent en la computadora y elige Vincular un teléfono.</string>
+    <string name="cloud_account_manage">Gestionar cuenta</string>
+
+    <!-- Account screen (#4284) -->
+    <string name="account_title">Cuenta</string>
+    <string name="account_section_plan">Plan</string>
+    <string name="account_plan_free">Nekko Cloud Free</string>
+    <string name="account_plan_trial">Nekko Cloud Trial</string>
+    <string name="account_plan_pro">Nekko Cloud Pro</string>
+    <string name="account_plan_enterprise">Nekko Cloud Enterprise</string>
+    <string name="account_manage_billing">Gestionar facturación</string>
+    <string name="account_manage_billing_sub">Gestiona tu cuenta en nekkoagent.com</string>
+    <string name="account_section_email_prefs">Preferencias de correo</string>
+    <string name="account_pref_marketing">Noticias y actualizaciones del producto</string>
+    <string name="account_pref_product_updates">Anuncios de funciones</string>
+    <string name="account_section_devices">Dispositivos conectados</string>
+    <string name="account_devices_current">este dispositivo</string>
+    <string name="account_devices_sign_out">Cerrar sesión</string>
+    <string name="account_devices_sign_out_others">Cerrar sesión en todos los demás dispositivos</string>
+    <string name="account_devices_sign_out_others_confirm">¿Cerrar sesión en %1$d otros dispositivos?</string>
+    <string name="account_devices_sign_out_others_confirm_msg">Esos dispositivos deberán iniciar sesión de nuevo para usar Nekko Cloud.</string>
+    <string name="account_devices_revoked_count">Sesión cerrada en %1$d dispositivo(s).</string>
+    <string name="account_section_data">Datos</string>
+    <string name="account_download_data">Descargar mis datos</string>
+    <string name="account_download_data_sub">Una copia de tu cuenta, chats y preferencias</string>
+    <string name="account_downloading">Preparando exportación…</string>
+    <string name="account_close_account">Cerrar cuenta</string>
+    <string name="account_close_account_sub">Período de gracia de 14 días, luego eliminada</string>
+    <string name="account_delete_account">Eliminar cuenta</string>
+    <string name="account_delete_account_sub">Permanente, tiene efecto inmediato</string>
+    <!-- Close account screen (#4284) -->
+    <string name="account_close_title">Cerrar tu cuenta</string>
+    <string name="account_close_section_deleted">Qué se elimina</string>
+    <string name="account_close_item_account">Tu cuenta e inicio de sesión</string>
+    <string name="account_close_item_chats">Chats y archivos sincronizados</string>
+    <string name="account_close_item_subscription">Suscripción (cancelada ahora)</string>
+    <string name="account_close_section_kept">Conservado por ley</string>
+    <string name="account_close_item_invoices">Facturas y registros de pago (7 años)</string>
+    <string name="account_close_grace">Tu cuenta se eliminará en 14 días. Puedes reabrirla en cualquier momento antes iniciando sesión de nuevo.</string>
+    <string name="account_close_confirm_btn">Cerrar cuenta</string>
+    <string name="account_close_working">Cerrando cuenta…</string>
+    <!-- Delete account screen (#4284) -->
+    <string name="account_delete_title">Eliminar tu cuenta</string>
+    <string name="account_delete_body">Esto es permanente. Tu cuenta, chats sincronizados y suscripción se eliminarán inmediatamente. Las facturas se conservan durante 7 años según lo exige la ley.</string>
+    <string name="account_delete_confirm_label">Escribe tu dirección de correo para confirmar</string>
+    <string name="account_delete_confirm_btn">Eliminar cuenta</string>
+    <string name="account_delete_working">Eliminando cuenta…</string>
+    <!-- Reopen account screen (#4284) -->
+    <string name="account_reopen_title">Tu cuenta se está cerrando</string>
+    <string name="account_reopen_body">Comenzaste a cerrar esta cuenta. Se eliminará permanentemente el %1$s a menos que la reabras ahora.</string>
+    <string name="account_reopen_btn">Reabrir cuenta</string>
+    <string name="account_reopen_working">Reabriendo…</string>
+    <string name="account_reopen_sign_out">Cerrar sesión en su lugar</string>
+    <!-- Signed-in devices screen (#4284) -->
+    <string name="account_sessions_title">Dispositivos conectados</string>
+    <string name="account_sessions_empty">Sin otros dispositivos.</string>
+    <string name="account_sessions_revoke_title">¿Cerrar sesión en %1$s?</string>
+    <string name="account_sessions_revoke_msg">Ese dispositivo deberá iniciar sesión de nuevo.</string>
+    <string name="account_sessions_revoke_btn">Cerrar sesión</string>
+    <string name="account_sessions_last_used">Usado por última vez %1$s</string>
+    <string name="account_sessions_never_used">Nunca usado</string>
+    <string name="account_sessions_has_sync">sincroniza chats</string>
 </resources>

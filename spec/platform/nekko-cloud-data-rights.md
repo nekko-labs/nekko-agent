@@ -38,8 +38,12 @@ the desktop and phone apps call:
   and an hourly job retries it. Nothing else about the person is kept.
 - Another account's data is never touched (tested).
 - Not undoable. Signing in again afterwards makes a new, empty account.
-- Planned: the Delete account button in the desktop and phone apps, which
-  call this route.
+- **Android client built** (#4284, 2026-12-07): `AccountDeleteScreen` requires the
+  user to type their email to confirm, then calls `cloud.deleteAccount()` which
+  clears local credentials first and calls `DELETE /v1/account` best-effort.
+  Also satisfies Google Play account-deletion policy (5.1.1(v)).
+- Planned: the iOS phone app (iPhone agent working in parallel, 2026-12-07) and the
+  desktop app.
 
 ## Export (implemented 2026-12-07)
 
@@ -57,6 +61,11 @@ the desktop and phone apps call:
   most recent: id, number, status, total, currency, paid date).
 - Rate-limited to 3 requests per hour per user (429 with `Retry-After`).
 - **401**: no valid token.
+
+**Android client built** (#4284, 2026-12-07): `cloud.exportDataBytes()` calls the
+endpoint, writes the response to the app cache, and shares it via Android's share
+sheet (`AccountExportFileProvider`, authority `${applicationId}.exports`). Rate-limit
+(429) surfaces as a user-visible error.
 
 Planned: the Export button in the desktop and phone apps (tasks F, G, H).
 
@@ -87,6 +96,12 @@ deletes the Supabase Auth user. Invoices are retained for tax law (GDPR
 Art. 17(3)(b)); the invoice `user_id` column becomes NULL (migration 0025,
 `ON DELETE SET NULL`).
 
+**Android client built** (#4284, 2026-12-07): `AccountCloseScreen` lists what gets
+deleted vs. kept for law (invoices, Art. 17(3)(b)); `cloud.closeAccount()` calls the
+endpoint and signs out locally. `cloud.cancelClosure()` calls the cancel endpoint and
+refreshes the account view. `AccountScreen` shows a reopen banner when
+`account.closing != null`.
+
 Planned: the Close account screen in the desktop and phone apps (tasks F, G, H).
 
 ## Signed-in devices (implemented 2026-12-07)
@@ -99,6 +114,10 @@ calling token.
 
 `POST /v1/account/sessions/revoke-others`: revokes every active token except
 the one making the request; answers `{ revoked: N }`.
+
+**Android client built** (#4284, 2026-12-07): `AccountSessionsScreen` shows active
+sessions with per-device sign-out and "Sign out all other devices". `cloud.revokeSession`,
+`cloud.revokeOtherSessions`.
 
 Planned: the Signed-in devices screen in the desktop and phone apps (tasks F, G, H).
 
@@ -113,6 +132,10 @@ must be as easy as giving consent) and Art. 17 (right to erasure of consent).
 
 `consent_history` is included in the data export and deleted when the account
 is hard-deleted (cascade).
+
+**Android client built** (#4284, 2026-12-07): `AccountScreen` shows email consent
+toggles (marketing, productUpdates); `cloud.accountProfile()` / `cloud.updateProfile()`.
+Email preferences saved optimistically.
 
 Planned: the profile and consent screen in the desktop and phone apps (tasks F, G, H).
 
