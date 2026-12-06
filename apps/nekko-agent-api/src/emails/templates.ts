@@ -43,17 +43,17 @@ Welcome to Nekko Agent.
 
 I'm Philip, the founder of Nekko Labs. I wanted to send a quick note to say hello and explain what you've just signed up for.
 
-Nekko Agent is an AI assistant that runs on your computer. It can use local AI models - so your data stays on your device - or connect to online services when you want more power. Either way, you can see exactly what context it has. No black boxes.
+Nekko Agent is an AI assistant that runs on your computer. It can use AI models that run on your own machine, so your data stays there, or connect to online services when you want more power. Either way, you can see what it is working with.
 
-With your Nekko account, your chats follow you. They sync end-to-end encrypted between your devices when you sign in. If you started a Pro trial, that's active on all your devices too.
+With Nekko Cloud Pro, your chats, Library and settings follow you to every device you sign in on, and Relay lets you reach your computers from anywhere. If you started a Pro trial, you have all of that now.
 
 Three things worth trying first:
 
-1. Ask it something about your files. Drag a file or folder into the chat and ask a question - it will tell you exactly what it read.
-2. Try switching models. The model picker is in the bar at the bottom of the chat. See how local and online compare for your use.
-3. Customise a chat. In Settings you can set a custom prompt for any chat window, so Nekko knows your context up front.
+1. Ask it about your own work. Open a project folder and ask a question about it.
+2. Try a different model. Switch between a model on your computer and an online one and see which suits you.
+3. Hand it a task. Watch each step as it works, and stop it whenever you like.
 
-If you have questions, reply to this email. It reaches a real person - me or someone on the small team here. We're not a big company and we read everything.
+If you have questions, reply to this email. It reaches a real person: me, or someone on our small team. We read everything.
 
 You can also find help at nekkoagent.com/docs.
 
@@ -65,15 +65,15 @@ Founder, Nekko Labs`;
 <p>Hi,</p>
 <p>Welcome to Nekko Agent.</p>
 <p>I'm Philip, the founder of Nekko Labs. I wanted to send a quick note to say hello and explain what you've just signed up for.</p>
-<p>Nekko Agent is an AI assistant that runs on your computer. It can use local AI models - so your data stays on your device - or connect to online services when you want more power. Either way, you can see exactly what context it has. No black boxes.</p>
-<p>With your Nekko account, your chats follow you. They sync end-to-end encrypted between your devices when you sign in. If you started a Pro trial, that's active on all your devices too.</p>
+<p>Nekko Agent is an AI assistant that runs on your computer. It can use AI models that run on your own machine, so your data stays there, or connect to online services when you want more power. Either way, you can see what it is working with.</p>
+<p>With Nekko Cloud Pro, your chats, Library and settings follow you to every device you sign in on, and Relay lets you reach your computers from anywhere. If you started a Pro trial, you have all of that now.</p>
 <p style="font-weight:600;margin-bottom:4px">Three things worth trying first:</p>
 <ol style="padding-left:20px;line-height:1.8">
-  <li><strong>Ask it something about your files.</strong> Drag a file or folder into the chat and ask a question - it will tell you exactly what it read.</li>
-  <li><strong>Try switching models.</strong> The model picker is in the bar at the bottom of the chat. See how local and online compare for your use.</li>
-  <li><strong>Customise a chat.</strong> In Settings you can set a custom prompt for any chat window, so Nekko knows your context up front.</li>
+  <li><strong>Ask it about your own work.</strong> Open a project folder and ask a question about it.</li>
+  <li><strong>Try a different model.</strong> Switch between a model on your computer and an online one and see which suits you.</li>
+  <li><strong>Hand it a task.</strong> Watch each step as it works, and stop it whenever you like.</li>
 </ol>
-<p>If you have questions, reply to this email. It reaches a real person - me or someone on the small team here. We're not a big company and we read everything.</p>
+<p>If you have questions, reply to this email. It reaches a real person: me, or someone on our small team. We read everything.</p>
 <p>You can also find help at <a href="${esc(`${settings.baseUrl}/docs`)}" style="color:#5a2352">${esc(settings.baseUrl)}/docs</a>.</p>
 ${button("Go to your account", accountUrl)}
 <p style="color:#52525e">Philip<br><span style="font-size:13px">Founder, Nekko Labs</span></p>`;
@@ -99,9 +99,9 @@ export function tplTrialStarted(data: Data, settings: EmailSettings = DEFAULT_EM
 
 Your Nekko Pro trial is now active${dateStr}.
 
-During the trial you have full access to Pro features: priority models, more context, and faster responses.
+During the trial you have everything in Pro: your chats, Library and settings on every device, Relay to reach your computers from anywhere, and Nekko Cloud machines for your phone.
 
-To keep Pro after the trial ends, add a payment method at any time. If you don't, your account drops to Free automatically - your data stays and nothing is deleted.
+To keep Pro after the trial ends, add a payment method at any time. If you don't, your account drops to Free automatically. Your data stays and nothing is deleted.
 
 ${billingUrl}
 
@@ -111,8 +111,8 @@ Founder, Nekko Labs`;
   const bodyHtml = `
 <p>Hi,</p>
 <p>Your Nekko Pro trial is now active${esc(dateStr)}.</p>
-<p>During the trial you have full access to Pro features: priority models, more context, and faster responses.</p>
-<p>To keep Pro after the trial ends, add a payment method at any time. If you don't, your account drops to Free automatically - your data stays and nothing is deleted.</p>
+<p>During the trial you have everything in Pro: your chats, Library and settings on every device, Relay to reach your computers from anywhere, and Nekko Cloud machines for your phone.</p>
+<p>To keep Pro after the trial ends, add a payment method at any time. If you don't, your account drops to Free automatically. Your data stays and nothing is deleted.</p>
 ${button("Manage billing", billingUrl)}`;
 
   return {
@@ -178,7 +178,7 @@ ${button("View billing", billingUrl)}`;
 
 Your Nekko Pro trial ends on ${dateStr}.
 
-After that, your account moves to Free - all your data stays and nothing is deleted. You can add a payment method any time to continue with Pro.${bonusLine}
+After that, your account moves to Free. All your data stays and nothing is deleted. You can add a payment method any time to continue with Pro.${bonusLine}
 
 ${billingUrl}
 
@@ -192,7 +192,7 @@ Founder, Nekko Labs`;
   const bodyHtml = `
 <p>Hi,</p>
 <p>Your Nekko Pro trial ends on ${esc(dateStr)}.</p>
-<p>After that, your account moves to Free - all your data stays and nothing is deleted. You can add a payment method any time to continue with Pro.</p>
+<p>After that, your account moves to Free. All your data stays and nothing is deleted. You can add a payment method any time to continue with Pro.</p>
 ${bonusHtml}
 ${button("Add a payment method", billingUrl)}`;
 
