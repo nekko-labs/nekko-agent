@@ -23,8 +23,9 @@ use nekko_acp as acp;
 use std::sync::atomic::AtomicUsize;
 use std::time::Instant;
 
-/// A chat's app process is ended after this long without a turn.
-pub const IDLE_REAP: Duration = Duration::from_secs(15 * 60);
+/// A chat's app process is ended after this long without a turn (short, as
+/// for Claude Code: a live process only saves the next turn's launch).
+pub const IDLE_REAP: Duration = Duration::from_secs(5 * 60);
 const REAP_EVERY: Duration = Duration::from_secs(60);
 /// How long Stop waits for the app to answer `session/cancel` before its process tree is ended.
 const CANCEL_GRACE: Duration = Duration::from_secs(5);
@@ -70,7 +71,7 @@ impl AgentApps {
         slot.lock_owned().await
     }
 
-    /// End a chat's app (the chat was deleted, or the daemon is stopping).
+    /// End a chat's app (the chat was deleted or archived, or the daemon is stopping).
     pub async fn close(&self, session_id: &str) {
         let slot = lock(&self.slots).remove(session_id);
         if let Some(slot) = slot {

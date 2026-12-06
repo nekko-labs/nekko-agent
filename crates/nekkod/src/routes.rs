@@ -889,9 +889,8 @@ impl Table {
                     _ => Vec::new(),
                 };
                 // A deleted Claude Agent chat's Claude Code child goes with it.
+                close_children(ctx, &deleting).await;
                 for id in &deleting {
-                    ctx.turns.harness.close(id).await;
-                    ctx.turns.agent_apps.close(id).await;
                     ctx.turns.secrets.forget(id);
                 }
                 let closing = channel == "session:delete"
@@ -937,7 +936,13 @@ impl Table {
                 if !deleting.is_empty() {
                     stop_chats(ctx, &deleting).await?;
                 } else if closing {
-                    stop_chat(ctx, &id).await?;
+                    // An archived chat's Claude Code child and agent-app process
+                    // end with it, and its sub-agents' (archived along), once
+                    // their turns are stopped, rather than idling to the reap.
+                    // Restoring it resumes the conversation (`--resume`).
+                    let tree = chat_tree(ctx, &id).await;
+                    stop_chats(ctx, &tree).await?;
+                    close_children(ctx, &tree).await;
                 }
                 Ok(result)
             }),
@@ -1043,6 +1048,15 @@ async fn stop_chats(ctx: &Ctx, ids: &[String]) -> Result<Value, String> {
         ctx.turns.watches.cancel_session(id).await?;
     }
     Ok(Value::Null)
+}
+
+/// End the chats' Claude Code children and agent-app processes (a delete or
+/// an archive). Each waits for its chat's turn, if one is still unwinding.
+async fn close_children(ctx: &Ctx, ids: &[String]) {
+    for id in ids {
+        ctx.turns.harness.close(id).await;
+        ctx.turns.agent_apps.close(id).await;
+    }
 }
 
 ///The chats with a turn (or an image turn) running.

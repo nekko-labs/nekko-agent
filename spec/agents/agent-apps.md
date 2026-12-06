@@ -91,7 +91,7 @@ A chat can run an installed ACP app over ACP (a provider of kind `acp-agent`, id
 
 How it behaves:
 
-- **One process per chat**, kept between messages and ended after 15 idle minutes. The chat stores the app's session id, the app and the folder, so a later message asks the app to `session/resume` or `session/load` it, else starts a new session. A change of app or folder starts a new one.
+- **One process per chat**, kept between messages and ended after 5 idle minutes (15 until 2026-12-06, #4220), or at once when the chat is archived or deleted. The chat stores the app's session id, the app and the folder, so a later message asks the app to `session/resume` or `session/load` it, else starts a new session. A change of app or folder starts a new one.
 - **Launch from a table, not from settings.** The daemon starts an app by catalog id from its own table (`crates/nekko-acp/src/catalog.rs`), so a provider config can only name an app Nekko already trusts. A test fails when that table and `packages/shared/src/agent-apps.ts` differ.
 - **Approvals** follow the chat's mode as a Claude Code prompt does: Ask asks every time, Guardrails lets read-only commands and edits inside the chat's folders run, YOLO allows, Plan asks. Only a one-time allow or reject is ever answered, never "always". Stop withdraws a waiting request and tells the app it was cancelled. Whether an app asks at all is its own setting (OpenCode allows its own edits by default).
 - **Folders and terminals.** `fs/*` only inside the chat's folders (links followed, git configuration refused). `terminal/*` runs in a Nekko terminal listed for the chat, allowed by the app's own permission request or else by the mode.
