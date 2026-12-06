@@ -283,6 +283,28 @@ async fn stop_cancels_the_turn_keeps_the_partial_reply_and_the_next_message_is_a
     assert_eq!(sent.matches("session/new").count(), 1, "{sent}");
 }
 
+/// Archiving a chat ends its app process at once (#4220); restored, the next
+/// message starts the app again and it brings the saved session back.
+#[tokio::test(flavor = "multi_thread")]
+async fn archiving_a_chat_ends_its_app_process() {
+    let rig = rig("archive", "guardrails");
+    send(&rig, "aA1", "hello").await;
+    let session_id = saved(&rig)["acpSessionId"].as_str().unwrap().to_string();
+    let sent = || std::fs::read_to_string(&rig.log).unwrap();
+    assert!(!sent().contains("session/load"), "{}", sent());
+    for at in [json!(42), Value::Null] {
+        let (status, body) =
+            post(rig.d.port, "session:setOptions", json!(["s_app", { "archivedAt": at }]), Some(TOKEN)).await;
+        assert_eq!(status, 200, "{body}");
+    }
+    let (_, end) = send(&rig, "aA2", "back again").await;
+    assert_eq!(end["stop"], "complete", "{end}");
+    let log = sent();
+    assert_eq!(log.matches("session/new").count(), 1, "{log}");
+    assert!(log.contains("session/load") && log.contains(&session_id), "a new process loaded the session: {log}");
+    assert_eq!(assistant_texts(&saved(&rig)).last().unwrap(), "You said: back again");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_dead_app_is_started_again_and_resumes_the_saved_session() {
     let rig = rig("resume", "guardrails");

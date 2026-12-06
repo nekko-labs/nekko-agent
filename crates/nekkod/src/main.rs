@@ -575,7 +575,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     telemetry::start(ctx.clone());
     // A setup email that didn't reach Nekko Cloud is sent again later.
     feedback::start_retry(ctx.clone());
-    // Claude Agent chats' idle Claude Code children are ended after 15 minutes.
+    // Claude Agent chats' idle Claude Code children are ended after 5 minutes.
     ctx.turns.harness.start_reaper();
     // Agent-app chats' idle app processes likewise, and the terminals they run commands in.
     ctx.turns.agent_apps.start_reaper();

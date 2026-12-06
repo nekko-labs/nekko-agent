@@ -832,6 +832,36 @@ async fn runs_turns_on_one_claude_code_process_and_keeps_its_session() {
     assert_eq!(pid(&replies[0]), pid(&replies[1]), "{replies:?}");
 }
 
+/// Archiving a chat ends its Claude Code child at once, as Delete does, rather
+/// than leaving it resident until the idle reap (#4220). Restored, the chat's
+/// next message starts a new child that resumes the same Claude Code session.
+#[tokio::test(flavor = "multi_thread")]
+async fn archiving_a_chat_ends_its_claude_code_child() {
+    let rig = rig("archive", "guardrails", true);
+    let launches = || std::fs::read_to_string(rig.data.join("claude-config/fake-launches.log")).unwrap_or_default();
+    let (status, body) = post(rig.d.port, "chat:turn", json!([spec(&rig, "ca1", "hello")]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    turn_record(&rig, "ca1", "s_cc").await;
+    let session_id = saved(&rig)["claudeCodeSessionId"].as_str().unwrap().to_string();
+    assert_eq!(launches(), format!("new {session_id}\n"));
+
+    let archive = |at: Value| json!(["s_cc", { "archivedAt": at }]);
+    let (status, body) = post(rig.d.port, "session:setOptions", archive(json!(42)), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let (status, body) = post(rig.d.port, "session:setOptions", archive(Value::Null), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+
+    let (status, _) = post(rig.d.port, "chat:turn", json!([spec(&rig, "ca2", "again")]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    turn_record(&rig, "ca2", "s_cc").await;
+    let after = saved(&rig);
+    assert_eq!(after["claudeCodeSessionId"], session_id.as_str(), "the same Claude Code session");
+    let replies = assistant_texts(&after);
+    let pid = |r: &str| r.split(':').next().unwrap().to_string();
+    assert_ne!(pid(&replies[0]), pid(&replies[1]), "the archived child was ended: {replies:?}");
+    assert_eq!(launches(), format!("new {session_id}\nresume {session_id}\n"));
+}
+
 /// Claude Code's shell commands reach the chat's command log, the agent
 /// window's Logs drawer (#3067), with their output; its other tools do not.
 #[tokio::test(flavor = "multi_thread")]
