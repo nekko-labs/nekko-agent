@@ -48,7 +48,7 @@ app.whenReady().then(async () => {
     // Failing checks section with "Send to agent" buttons.
     await shot('git-page-failing-checks');
     // Click "Send to agent" on the first failing check.
-    await click('.git-failing-checks .git-send-btn', 'Send to agent');
+    await click('.git-failing-checks .git-send-btn', 'Send to');
     await sleep(600);
     await shot('git-page-check-sent');
     // "Send to agent" in the open review thread.
