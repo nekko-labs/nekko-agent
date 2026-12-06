@@ -378,14 +378,14 @@ export class SimulatedBillingProvider implements BillingProvider {
     }
 
     // --- Renewal reminder for annual subscriptions (30 days before renewal; California ARL requires 15-60 days) ---
+    // Window: renewal is in the future but no more than 30 days away. Idempotent via renewal_reminder_sent_at.
     const inThirtyDays = addDays(now, 30);
-    const inTwentyNineDays = addDays(now, 29);
     const { rows: upcomingRenewals } = await db.query<SubRow>(
       `select s.*, u.email from sim_subscriptions s join users u on u.id = s.user_id
        where s.status = 'active' and s.interval = 'year'
-         and s.current_period_end <= $1 and s.current_period_end > $2
+         and s.current_period_end > $1 and s.current_period_end <= $2
          and s.renewal_reminder_sent_at is null`,
-      [inThirtyDays.toISOString(), inTwentyNineDays.toISOString()],
+      [now.toISOString(), inThirtyDays.toISOString()],
     );
     for (const sub of upcomingRenewals as (SubRow & { email: string })[]) {
       const { yearlyCents, currency } = this.settings.catalog.pro;
@@ -556,9 +556,10 @@ export class SimulatedBillingProvider implements BillingProvider {
       if (!user?.email_verified) return reply.code(403).send({ error: "email-not-verified" });
 
       // Withdrawal waiver: required for EU/EEA/GB non-business buyers.
+      // 422 Unprocessable Entity: the request was well-formed but the waiver consent is missing.
       const details = await getDetails(db, caller.userId);
       if (requiresWaiver(details?.address_country, details?.is_company) && body.withdrawalWaiver !== true) {
-        return reply.code(400).send({
+        return reply.code(422).send({
           error: "withdrawal-waiver-required",
           detail: "EU/EEA/GB law requires you to confirm you want the service to start immediately and understand you lose your 14-day right of withdrawal.",
         });
@@ -632,7 +633,7 @@ export class SimulatedBillingProvider implements BillingProvider {
 
       const { rows: userRow } = await db.query<{ email: string }>("select email from users where id = $1", [caller.userId]);
       await sink({ kind: "payment_method_added", userId: caller.userId, email: userRow[0]?.email ?? "",
-        key: id, data: { brand: tm.brand, last4: tm.last4, bonusDaysGranted } }).catch(() => {});
+        key: id, data: { brand: tm.brand, last4: tm.last4, bonusDays: bonusDaysGranted } }).catch(() => {});
 
       return { brand: tm.brand, last4: tm.last4, expMonth: tm.expMonth, expYear: tm.expYear, bonusDaysGranted };
     });

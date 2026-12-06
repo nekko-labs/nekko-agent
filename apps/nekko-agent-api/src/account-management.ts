@@ -10,6 +10,7 @@
  *   POST /v1/account/closure/cancel – reopen during the grace period
  */
 
+import { createHash } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { authenticate } from "./auth.js";
 import type { Db } from "./db.js";
@@ -531,7 +532,8 @@ export async function sweepClosedAccounts(
           [userId],
         );
         if (!check[0]) return; // already deleted or not yet past deadline
-        await tx.query("insert into email_suppressions (email_hash) values ((encode(sha256($1::bytea),'hex'))) on conflict do nothing", [check[0].email.trim().toLowerCase()]);
+        const emailHash = createHash("sha256").update(check[0].email.trim().toLowerCase(), "utf8").digest("hex");
+        await tx.query("insert into email_suppressions (email_hash) values ($1) on conflict do nothing", [emailHash]);
         await tx.query("delete from signups where user_id = $1 or lower(email) = lower($2)", [userId, check[0].email]);
         if (user.auth_subject) {
           await tx.query("insert into pending_auth_deletions (auth_subject) values ($1) on conflict do nothing", [user.auth_subject]);

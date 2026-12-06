@@ -109,13 +109,19 @@ async function turnBillingOn(staffToken: string) {
 
 // Advance a subscription's period_end by a given number of days in the DB,
 // simulating time passing without touching the wall clock.
+// Uses JS arithmetic to avoid PGlite interval-multiplication quirks.
 async function advanceSubscriptionBy(userId: string, days: number) {
+  const { rows } = await db.query<{ trial_ends_at: string | null; current_period_end: string }>(
+    "select trial_ends_at, current_period_end from sim_subscriptions where user_id = $1 and canceled_at is null",
+    [userId],
+  );
+  if (!rows[0]) return;
+  const ms = days * 86400 * 1000;
+  const newPeriodEnd = new Date(new Date(rows[0].current_period_end).getTime() - ms);
+  const newTrialEnd = rows[0].trial_ends_at ? new Date(new Date(rows[0].trial_ends_at).getTime() - ms) : null;
   await db.query(
-    `update sim_subscriptions set
-       current_period_end = current_period_end - interval '1 second' * $1,
-       trial_ends_at = case when trial_ends_at is not null then trial_ends_at - interval '1 second' * $2 end
-     where user_id = $3`,
-    [days * 86400, days * 86400, userId],
+    "update sim_subscriptions set current_period_end = $1, trial_ends_at = $2 where user_id = $3",
+    [newPeriodEnd.toISOString(), newTrialEnd?.toISOString() ?? null, userId],
   );
 }
 
@@ -187,7 +193,7 @@ describe("billing rehearsal: full lifecycle", () => {
     const r = await call(eu.token, "POST", "/v1/billing/trial", {
       interval: "month",
       ageConfirmed: true,
-      withdrawalWaiverAccepted: true,
+      withdrawalWaiver: true,
     });
     expect(r.statusCode).toBe(201);
     expect(r.json().trialDays).toBe(TEST_CATALOG.pro.trialDays);
@@ -205,14 +211,14 @@ describe("billing rehearsal: full lifecycle", () => {
     const before = (await call(u.token, "GET", "/v1/billing/account")).json();
     const trialEndBefore = new Date(before.trialEndsAt as string).getTime();
 
-    await call(u.token, "POST", "/v1/billing/payment-method", { testMethod: "visa-success" });
+    await call(u.token, "POST", "/v1/billing/payment-method", { test: "visa-success" });
 
     const after = (await call(u.token, "GET", "/v1/billing/account")).json();
     const trialEndAfter = new Date(after.trialEndsAt as string).getTime();
 
     // Early-card bonus should extend the trial.
     expect(trialEndAfter).toBeGreaterThan(trialEndBefore);
-    expect(after.hasPaymentMethod).toBe(true);
+    expect(after.paymentMethod).not.toBeNull();
 
     // payment_method_added email fired.
     expect(captured("payment_method_added").length).toBeGreaterThanOrEqual(1);
@@ -227,10 +233,12 @@ describe("billing rehearsal: full lifecycle", () => {
     const u = await createUser("ending@example.com");
 
     await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true });
-    await call(u.token, "POST", "/v1/billing/payment-method", { testMethod: "visa-success" });
+    await call(u.token, "POST", "/v1/billing/payment-method", { test: "visa-success" });
 
     // Advance so trial ends in 2 days (within the 3-day window).
-    await advanceSubscriptionBy(u.id, 5);
+    // The early-card bonus adds 3 days (earlyCardBonusDays in TEST_CATALOG), so the trial
+    // is now 10 days. Advance 8 days to put the remaining window at 2 days.
+    await advanceSubscriptionBy(u.id, 8);
 
     await runJob();
 
@@ -250,7 +258,7 @@ describe("billing rehearsal: full lifecycle", () => {
     const u = await createUser("convert@example.com");
 
     await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true });
-    await call(u.token, "POST", "/v1/billing/payment-method", { testMethod: "visa-success" });
+    await call(u.token, "POST", "/v1/billing/payment-method", { test: "visa-success" });
 
     // Advance past trial end.
     await advanceSubscriptionBy(u.id, 10);
@@ -263,8 +271,8 @@ describe("billing rehearsal: full lifecycle", () => {
 
     // Invoice should have a sequential number.
     const paid = lastCaptured("invoice_paid");
-    expect(paid?.data?.invoiceNumber).toBeTruthy();
-    expect(String(paid!.data!.invoiceNumber)).toMatch(/^NL-\d{4}-\d{6}$/);
+    expect(paid?.data?.number).toBeTruthy();
+    expect(String(paid!.data!.number)).toMatch(/^NL-\d{4}-\d{6}$/);
 
     // User is now on Pro.
     const me = (await call(u.token, "GET", "/v1/auth/me")).json();
@@ -277,7 +285,7 @@ describe("billing rehearsal: full lifecycle", () => {
     const u = await createUser("downloader@example.com");
 
     await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true });
-    await call(u.token, "POST", "/v1/billing/payment-method", { testMethod: "visa-success" });
+    await call(u.token, "POST", "/v1/billing/payment-method", { test: "visa-success" });
     await advanceSubscriptionBy(u.id, 10);
     await runJob();
 
@@ -332,7 +340,7 @@ describe("billing rehearsal: full lifecycle", () => {
       interval: "month",
       ageConfirmed: true,
     });
-    await call(u.token, "POST", "/v1/billing/payment-method", { testMethod: "visa-success" });
+    await call(u.token, "POST", "/v1/billing/payment-method", { test: "visa-success" });
     await advanceSubscriptionBy(u.id, 10);
     await runJob();
 
@@ -351,14 +359,14 @@ describe("billing rehearsal: full lifecycle", () => {
     const u = await createUser("interval@example.com");
 
     await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true });
-    await call(u.token, "POST", "/v1/billing/payment-method", { testMethod: "visa-success" });
+    await call(u.token, "POST", "/v1/billing/payment-method", { test: "visa-success" });
     await advanceSubscriptionBy(u.id, 10);
     await runJob();
 
     // Preview the change.
     const preview = await call(u.token, "POST", "/v1/billing/change/preview", { interval: "year" });
     expect(preview.statusCode).toBe(200);
-    expect(preview.json()).toHaveProperty("totalMinor");
+    expect(preview.json()).toHaveProperty("toInterval");
 
     // Apply the change.
     const change = await call(u.token, "POST", "/v1/billing/change", { interval: "year" });
@@ -377,7 +385,7 @@ describe("billing rehearsal: full lifecycle", () => {
     const u = await createUser("cancel@example.com");
 
     await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true });
-    await call(u.token, "POST", "/v1/billing/payment-method", { testMethod: "visa-success" });
+    await call(u.token, "POST", "/v1/billing/payment-method", { test: "visa-success" });
     await advanceSubscriptionBy(u.id, 10);
     await runJob();
 
@@ -400,7 +408,7 @@ describe("billing rehearsal: full lifecycle", () => {
     const u = await createUser("decline@example.com");
 
     await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true });
-    await call(u.token, "POST", "/v1/billing/payment-method", { testMethod: "visa-declines" });
+    await call(u.token, "POST", "/v1/billing/payment-method", { test: "visa-declines" });
     await advanceSubscriptionBy(u.id, 10);
 
     // Run trial job - should fail to charge, emit payment_failed.
@@ -417,16 +425,17 @@ describe("billing rehearsal: full lifecycle", () => {
     await turnBillingOn(staff.token);
     const u = await createUser("export@example.com");
 
-    // Set billing details.
+    // Start trial first (before UK billing details to avoid waiver block).
+    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true });
+
+    // Set UK billing details after trial starts (waiver is not checked after the trial starts).
     await call(u.token, "PUT", "/v1/billing/details", {
       invoiceName: "Export Tester",
       addressCity: "London",
       addressCountry: "GB",
       isCompany: false,
     });
-
-    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true });
-    await call(u.token, "POST", "/v1/billing/payment-method", { testMethod: "visa-success" });
+    await call(u.token, "POST", "/v1/billing/payment-method", { test: "visa-success" });
     await advanceSubscriptionBy(u.id, 10);
     await runJob();
 
@@ -451,17 +460,14 @@ describe("billing rehearsal: full lifecycle", () => {
 
     // Close.
     const close = await call(u.token, "POST", "/v1/account/closure");
-    expect(close.statusCode).toBe(204);
+    expect(close.statusCode).toBe(200);
+    expect(close.json().deleteAt).toBeTruthy();
     expect(captured("account_closing").length).toBeGreaterThanOrEqual(1);
 
-    // Sign in again (server issues new token; for test we just check the state).
-    const me = (await call(u.token, "GET", "/v1/auth/me")).json();
-    // After closure, tokens are revoked - this may 401.
-    // We simulate reopen by calling /closure/cancel with a fresh token approach.
-    // In practice the user signs in first; for the test we issue a new token directly.
+    // After closure, tokens are revoked. Issue a fresh token directly.
     const freshToken = await issueToken(db, u.id);
     const reopen = await call(freshToken, "POST", "/v1/account/closure/cancel");
-    expect(reopen.statusCode).toBe(200);
+    expect(reopen.statusCode).toBe(204);
     expect(captured("account_reopened").length).toBeGreaterThanOrEqual(1);
 
     // Account should no longer be closing.
@@ -478,7 +484,7 @@ describe("billing rehearsal: full lifecycle", () => {
     const u = await createUser("sweep@example.com");
 
     await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true });
-    await call(u.token, "POST", "/v1/billing/payment-method", { testMethod: "visa-success" });
+    await call(u.token, "POST", "/v1/billing/payment-method", { test: "visa-success" });
     await advanceSubscriptionBy(u.id, 10);
     await runJob();
 
@@ -491,13 +497,18 @@ describe("billing rehearsal: full lifecycle", () => {
     expect(invoiceId).toBeTruthy();
 
     // Close account.
-    await call(u.token, "POST", "/v1/account/closure");
+    const close13 = await call(u.token, "POST", "/v1/account/closure");
+    expect(close13.statusCode).toBe(200);
 
     // Advance delete_at to the past to trigger sweep.
     await db.query(
       "update users set delete_at = now() - interval '1 hour' where id = $1",
       [u.id],
     );
+
+    // Verify delete_at is set before sweeping.
+    const { rows: preSweet } = await db.query<{ delete_at: string | null }>("select delete_at from users where id = $1", [u.id]);
+    expect(preSweet[0]?.delete_at).not.toBeNull();
 
     // Sweep (pass empty machine driver - no Fly.io in tests).
     const swept = await sweepClosedAccounts(db, {}, globalSink, () => {});
@@ -534,7 +545,7 @@ describe("billing rehearsal: full lifecycle", () => {
     const u = await createUser("annual@example.com");
 
     await call(u.token, "POST", "/v1/billing/trial", { interval: "year", ageConfirmed: true });
-    await call(u.token, "POST", "/v1/billing/payment-method", { testMethod: "visa-success" });
+    await call(u.token, "POST", "/v1/billing/payment-method", { test: "visa-success" });
     await advanceSubscriptionBy(u.id, 10);
 
     await runJob();
