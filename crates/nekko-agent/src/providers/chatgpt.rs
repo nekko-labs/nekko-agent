@@ -78,7 +78,15 @@ impl ChatGptProvider {
         if let Some(tools) = &req.tools {
             let tools = tools
                 .iter()
-                .map(|t| json!({ "type": "function", "name": t.name, "description": t.description, "parameters": t.parameters }))
+                .map(|t| {
+                    let mut tool = json!({ "type": "function", "name": t.name, "description": t.description, "parameters": t.parameters });
+                    // Responses can default to strict schemas and require optional fields.
+                    // In ask_user, absent fields must stay absent, particularly option actions.
+                    if t.name == "ask_user" {
+                        tool["strict"] = json!(false);
+                    }
+                    tool
+                })
                 .collect();
             body.insert("tools".into(), Value::Array(tools));
         }
@@ -446,6 +454,31 @@ fn uuid_v4() -> String {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
+
+    #[test]
+    fn ask_user_opts_out_of_implicit_strict_schema_on_the_wire() {
+        let config = serde_json::from_value(json!({
+            "id": "p", "kind": "chatgpt", "baseUrl": "https://example.test", "accountId": "account"
+        }))
+        .unwrap();
+        let provider = super::ChatGptProvider::new(config, super::Io::default());
+        let schema = json!({ "type": "object", "properties": { "optional": { "type": "string" } } });
+        let req = super::ChatRequest {
+            model: "gpt-6.2-astra".into(),
+            tools: Some(
+                serde_json::from_value(json!([
+                    { "name": "ask_user", "description": "Ask", "parameters": schema },
+                    { "name": "another_tool", "description": "Other", "parameters": schema }
+                ]))
+                .unwrap(),
+            ),
+            ..Default::default()
+        };
+        let body = provider.chat_request(&req).unwrap().body.unwrap();
+        assert_eq!(body["tools"][0]["strict"], false);
+        assert_eq!(body["tools"][0]["parameters"], schema);
+        assert!(body["tools"][1].get("strict").is_none());
+    }
 
     #[test]
     fn resolved_catalog_default_and_future_rung_reach_the_wire_exactly() {
