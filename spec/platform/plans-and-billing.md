@@ -129,8 +129,8 @@ Defined in `src/lifecycle-events.ts` (byte-identical across all branches): `tria
 ### Consumer protection fields
 
 Stored on `sim_subscriptions` (and required from the client on the relevant routes):
-- `age_confirmed_at`: 18+ confirmation timestamp. Required on every trial start (all users globally).
-- `withdrawal_waiver_at` and `withdrawal_waiver_terms`: statutory 14-day withdrawal right waiver. Required for non-company buyers in EU/EEA/GB countries (determined from `sim_billing_details.address_country` and `is_company`). `GET /v1/billing/account` exposes `requiresWithdrawalWaiver: boolean` so the UI can show the checkbox before the user starts a trial or changes interval.
+- `age_confirmed_at`: 18+ confirmation timestamp. Required on every trial start (all users globally). Missing returns **422** `age-confirmation-required`.
+- `withdrawal_waiver_at` and `withdrawal_waiver_terms`: statutory 14-day withdrawal right waiver. Required for non-company buyers in EU/EEA/GB countries (determined from `sim_billing_details.address_country` and `is_company`). `GET /v1/billing/account` exposes `requiresWithdrawalWaiver: boolean` so the UI can show the checkbox before the user starts a trial or changes interval. Missing waiver returns **422** `withdrawal-waiver-required` on both `POST /v1/billing/trial` and `POST /v1/billing/change`.
 
 ### New env vars
 

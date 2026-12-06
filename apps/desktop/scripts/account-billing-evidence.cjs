@@ -70,10 +70,10 @@ const cloudApiStub = async (method, apiPath, body) => {
     fromPlan: 'pro', toPlan: 'pro',
     fromInterval: body && body.toInterval === 'year' ? 'month' : 'year',
     toInterval: (body && body.toInterval) || 'year',
-    proratedCreditMinor: 0,
+    proratedCreditMinor: (body && body.toInterval === 'year') ? 1099 : 0,
     immediateChargeMinor: (body && body.toInterval === 'year') ? 8901 : 0,
     effectiveAt: null, currency: 'usd',
-    note: (body && body.toInterval === 'year') ? 'Switch to yearly. You will be charged the difference now.' : 'Switch to monthly. Changes at next renewal.',
+    note: (body && body.toInterval === 'year') ? 'Switch to yearly now; unused monthly days become a credit.' : 'Switch to monthly when your current yearly period ends.',
   };
   if (apiPath === '/v1/billing/change' || apiPath === '/v1/billing/cancel' || apiPath === '/v1/billing/resume' || apiPath === '/v1/billing/trial') return {};
   if (apiPath === '/v1/billing/payment-method') return {};

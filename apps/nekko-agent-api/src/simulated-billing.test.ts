@@ -168,21 +168,21 @@ describe("trial", () => {
 
 // --- Age confirmation ---
 describe("age confirmation", () => {
-  it("returns 400 when ageConfirmed is missing", async () => {
+  it("returns 422 when ageConfirmed is missing", async () => {
     const staff = await user("philip@nekkolabs.com");
     await setBilling(staff.token, "on");
     const u = await user("age-test@example.com");
     const r = await call(u.token, "POST", "/v1/billing/trial", { interval: "month" });
-    expect(r.statusCode).toBe(400);
+    expect(r.statusCode).toBe(422);
     expect(r.json().error).toBe("age-confirmation-required");
   });
 
-  it("returns 400 when ageConfirmed is false", async () => {
+  it("returns 422 when ageConfirmed is false", async () => {
     const staff = await user("philip@nekkolabs.com");
     await setBilling(staff.token, "on");
     const u = await user("age-false@example.com");
     const r = await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: false });
-    expect(r.statusCode).toBe(400);
+    expect(r.statusCode).toBe(422);
     expect(r.json().error).toBe("age-confirmation-required");
   });
 });
@@ -237,9 +237,9 @@ describe("withdrawal waiver", () => {
     await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true });
     await call(u.token, "PUT", "/v1/billing/details", { addressCountry: "FR", isCompany: false });
 
-    // Without waiver -> 400.
+    // Without waiver -> 422.
     const noWaiver = await call(u.token, "POST", "/v1/billing/change", { interval: "year" });
-    expect(noWaiver.statusCode).toBe(400);
+    expect(noWaiver.statusCode).toBe(422);
     expect(noWaiver.json().error).toBe("withdrawal-waiver-required");
 
     // With waiver -> 200.
@@ -414,6 +414,20 @@ describe("plan change", () => {
     expect(body.fromInterval).toBe("month");
     expect(body.toInterval).toBe("year");
     expect(body.effectiveAt).toBeNull();
+  });
+
+  it("preview proratedCreditMinor is positive (not negative) so the UI shows it", async () => {
+    const u = await withActiveSubscription();
+    const r = await call(u.token, "POST", "/v1/billing/change/preview", { interval: "year" });
+    expect(r.statusCode).toBe(200);
+    const body = r.json();
+    // Credit for unused days must be a positive number so the UI shows it when > 0.
+    expect(body.proratedCreditMinor).toBeGreaterThanOrEqual(0);
+    // For a fresh trial there are days remaining, so the credit must be > 0.
+    expect(body.proratedCreditMinor).toBeGreaterThan(0);
+    // Note must be plain words with no date or currency amount embedded.
+    expect(body.note).not.toMatch(/\d{4}-\d{2}-\d{2}/); // no ISO date
+    expect(body.note).not.toMatch(/[A-Z]{3}\s+[\d.]+/);  // no "USD 12.34"
   });
 
   it("changes interval and returns effective date", async () => {
