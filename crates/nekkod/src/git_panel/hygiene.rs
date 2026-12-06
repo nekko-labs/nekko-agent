@@ -1,0 +1,522 @@
+//! Background hygiene check: stale branches and idle worktrees across all
+//! configured workspace git repos. The first call (or `force`) starts a
+//! background task and returns at once with `running: true`; later calls
+//! return the current snapshot.
+
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::Mutex;
+
+/// Per-process shared hygiene check state.
+#[derive(Default)]
+pub struct HygieneState {
+    pub running: bool,
+    pub checked_at: u64,
+    /// Repo entries in the order they were discovered.
+    pub repos: Vec<RepoState>,
+}
+
+pub struct RepoState {
+    pub path: String,
+    pub state: RepoCheckState,
+}
+
+#[derive(Clone)]
+pub enum RepoCheckState {
+    Waiting,
+    Checking,
+    Done(Value),
+    Error(String),
+}
+
+/// Return or start the hygiene check.
+pub async fn get_or_start(
+    ctx: &crate::routes::Ctx,
+    state: Arc<Mutex<HygieneState>>,
+    force: bool,
+) -> Result<Value, String> {
+    let settings = crate::settings::current(ctx).await;
+
+    {
+        let s = state.lock().await;
+        if !force && !s.running && s.checked_at > 0 {
+            return Ok(snapshot_to_json(&s));
+        }
+        if !force && s.running {
+            return Ok(snapshot_to_json(&s));
+        }
+    }
+
+    let repo_paths = discover_repo_paths(&settings);
+    if repo_paths.is_empty() {
+        let now = nekko_js::now_ms();
+        return Ok(json!({ "repos": [], "running": false, "checkedAt": now }));
+    }
+
+    {
+        let mut s = state.lock().await;
+        s.running = true;
+        s.checked_at = 0;
+        s.repos = repo_paths.iter().map(|p| RepoState { path: p.clone(), state: RepoCheckState::Waiting }).collect();
+    }
+
+    let initial = {
+        let s = state.lock().await;
+        snapshot_to_json(&s)
+    };
+
+    let state_clone = state.clone();
+    tokio::spawn(async move {
+        run_hygiene_check(state_clone, repo_paths).await;
+    });
+
+    Ok(initial)
+}
+
+async fn run_hygiene_check(state: Arc<Mutex<HygieneState>>, repo_paths: Vec<String>) {
+    for (i, path) in repo_paths.iter().enumerate() {
+        {
+            let mut s = state.lock().await;
+            if let Some(r) = s.repos.get_mut(i) {
+                r.state = RepoCheckState::Checking;
+            }
+        }
+
+        let path = path.clone();
+        let repo_result = tokio::task::spawn_blocking(move || check_one_repo(&path)).await;
+
+        let new_state = match repo_result {
+            Ok(Ok(v)) => RepoCheckState::Done(v),
+            Ok(Err(e)) => RepoCheckState::Error(e),
+            Err(e) => RepoCheckState::Error(e.to_string()),
+        };
+
+        {
+            let mut s = state.lock().await;
+            if let Some(r) = s.repos.get_mut(i) {
+                r.state = new_state;
+            }
+        }
+    }
+
+    {
+        let mut s = state.lock().await;
+        s.running = false;
+        s.checked_at = nekko_js::now_ms();
+    }
+}
+
+fn check_one_repo(path: &str) -> Result<Value, String> {
+    let remote_url = crate::worktrees::git(path, &["remote", "get-url", "origin"]).unwrap_or_default();
+    let repo_name = repo_name_from_remote(remote_url.trim(), path);
+    let provider = provider_from_remote(remote_url.trim());
+
+    // Fetch to prune deleted remote branches (non-fatal).
+    let _ =
+        crate::worktrees::run("git", &["fetch", "--prune", "--quiet", "origin"], path, None, Duration::from_secs(30));
+
+    let local_branches: Vec<String> =
+        crate::worktrees::git(path, &["for-each-ref", "--format=%(refname:short)", "refs/heads/"])
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| !l.is_empty())
+            .map(str::to_string)
+            .collect();
+
+    let remote_refs: Vec<String> =
+        crate::worktrees::git(path, &["for-each-ref", "--format=%(refname:short)", "refs/remotes/origin/"])
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| !l.is_empty() && !l.ends_with("/HEAD"))
+            .map(str::to_string)
+            .collect();
+
+    let branch_local = local_branches.len() as u64;
+    let branch_remote = remote_refs.len() as u64;
+
+    let default_branch = crate::worktrees::git(path, &["symbolic-ref", "refs/remotes/origin/HEAD"])
+        .ok()
+        .and_then(|s| s.trim().strip_prefix("refs/remotes/origin/").map(str::to_string))
+        .unwrap_or_else(|| "main".to_string());
+
+    let linked_worktrees = list_linked_worktrees(path);
+    let worktrees_local = linked_worktrees.len() as u64;
+
+    let checked_out: std::collections::HashSet<String> =
+        linked_worktrees.iter().filter_map(|wt| wt.get("branch").and_then(Value::as_str).map(str::to_string)).collect();
+
+    let mut candidates: Vec<Value> = Vec::new();
+    let mut kept: Vec<Value> = Vec::new();
+
+    // --- Local branches ---
+    for branch in &local_branches {
+        if branch == &default_branch {
+            kept.push(json!({ "kind": "localBranch", "repoPath": path, "name": branch, "reason": "default branch" }));
+            continue;
+        }
+        if checked_out.contains(branch) {
+            kept.push(json!({ "kind": "localBranch", "repoPath": path, "name": branch, "reason": "checked out in a worktree" }));
+            continue;
+        }
+
+        let sha = crate::worktrees::git(path, &["rev-parse", branch]).unwrap_or_default().trim().to_string();
+
+        let merged = crate::worktrees::git(
+            path,
+            &["merge-base", "--is-ancestor", branch, &format!("refs/remotes/origin/{default_branch}")],
+        )
+        .is_ok();
+
+        if merged {
+            candidates.push(json!({
+                "id": format!("localBranch:{path}:{branch}"),
+                "kind": "localBranch",
+                "repoPath": path,
+                "name": branch,
+                "reason": "merged",
+                "sha": sha,
+                "safe": true,
+            }));
+            continue;
+        }
+
+        let upstream = crate::worktrees::git(
+            path,
+            &["for-each-ref", "--format=%(upstream:track)", &format!("refs/heads/{branch}")],
+        )
+        .unwrap_or_default();
+        if upstream.trim() == "[gone]" {
+            candidates.push(json!({
+                "id": format!("localBranch:{path}:{branch}"),
+                "kind": "localBranch",
+                "repoPath": path,
+                "name": branch,
+                "reason": "gone",
+                "sha": sha,
+                "safe": true,
+            }));
+            continue;
+        }
+
+        let commit_date = crate::worktrees::git(path, &["log", "-1", "--format=%ct", branch]).unwrap_or_default();
+        let commit_ts: u64 = commit_date.trim().parse().unwrap_or(0);
+        let now_secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+        if commit_ts > 0 && now_secs.saturating_sub(commit_ts) > 30 * 24 * 3600 {
+            candidates.push(json!({
+                "id": format!("localBranch:{path}:{branch}"),
+                "kind": "localBranch",
+                "repoPath": path,
+                "name": branch,
+                "reason": "stale",
+                "sha": sha,
+                "safe": false,
+            }));
+        } else {
+            kept.push(json!({ "kind": "localBranch", "repoPath": path, "name": branch, "reason": "active" }));
+        }
+    }
+
+    // --- Remote-only branches (merged into origin/<default>) ---
+    for remote_ref in &remote_refs {
+        let branch_name = remote_ref.strip_prefix("origin/").unwrap_or(remote_ref);
+        if branch_name == default_branch {
+            continue;
+        }
+        let sha = crate::worktrees::git(path, &["rev-parse", remote_ref]).unwrap_or_default().trim().to_string();
+        let full_remote = format!("refs/remotes/{remote_ref}");
+        let merged = crate::worktrees::git(
+            path,
+            &["merge-base", "--is-ancestor", &full_remote, &format!("refs/remotes/origin/{default_branch}")],
+        )
+        .is_ok();
+        if merged {
+            candidates.push(json!({
+                "id": format!("remoteBranch:{path}:{branch_name}"),
+                "kind": "remoteBranch",
+                "repoPath": path,
+                "name": branch_name,
+                "reason": "merged",
+                "sha": sha,
+                "safe": true,
+            }));
+        }
+    }
+
+    // --- Linked worktrees ---
+    for wt in &linked_worktrees {
+        let wt_path = wt.get("path").and_then(Value::as_str).unwrap_or("");
+        let branch = wt.get("branch").and_then(Value::as_str).unwrap_or("");
+        if wt_path.is_empty() {
+            continue;
+        }
+
+        let head = crate::worktrees::git(wt_path, &["rev-parse", "HEAD"]).unwrap_or_default().trim().to_string();
+
+        let merged = !head.is_empty()
+            && crate::worktrees::git(
+                path,
+                &["merge-base", "--is-ancestor", &head, &format!("refs/remotes/origin/{default_branch}")],
+            )
+            .is_ok();
+
+        let dirty =
+            !crate::worktrees::git(wt_path, &["status", "--porcelain"]).map(|s| s.trim().is_empty()).unwrap_or(false);
+
+        if dirty {
+            kept.push(json!({ "kind": "worktree", "repoPath": path, "name": wt_path, "reason": "dirty" }));
+        } else if merged {
+            candidates.push(json!({
+                "id": format!("worktree:{path}:{wt_path}"),
+                "kind": "worktree",
+                "repoPath": path,
+                "name": wt_path,
+                "reason": "merged",
+                "sha": head,
+                "safe": true,
+            }));
+        } else {
+            kept.push(
+                json!({ "kind": "worktree", "repoPath": path, "name": wt_path, "branch": branch, "reason": "active" }),
+            );
+        }
+    }
+
+    Ok(json!({
+        "repo": repo_name,
+        "path": path,
+        "provider": provider,
+        "state": "done",
+        "branches": { "local": branch_local, "remote": branch_remote },
+        "worktrees": { "local": worktrees_local },
+        "candidates": candidates,
+        "kept": kept,
+    }))
+}
+
+fn list_linked_worktrees(path: &str) -> Vec<Value> {
+    let output = match crate::worktrees::git(path, &["worktree", "list", "--porcelain"]) {
+        Ok(s) => s,
+        Err(_) => return Vec::new(),
+    };
+    let mut trees: Vec<Value> = Vec::new();
+    let mut current: HashMap<String, String> = HashMap::new();
+    let mut is_first = true;
+
+    for line in output.lines() {
+        if line.is_empty() {
+            if !current.is_empty() {
+                if is_first {
+                    is_first = false;
+                } else {
+                    trees.push(json!({
+                        "path": current.get("path").cloned().unwrap_or_default(),
+                        "branch": current.get("branch").cloned().unwrap_or_default(),
+                    }));
+                }
+                current.clear();
+            }
+        } else if let Some(v) = line.strip_prefix("worktree ") {
+            current.insert("path".into(), v.to_string());
+        } else if let Some(v) = line.strip_prefix("branch ") {
+            let b = v.strip_prefix("refs/heads/").unwrap_or(v);
+            current.insert("branch".into(), b.to_string());
+        }
+    }
+    if !current.is_empty() && !is_first {
+        trees.push(json!({
+            "path": current.get("path").cloned().unwrap_or_default(),
+            "branch": current.get("branch").cloned().unwrap_or_default(),
+        }));
+    }
+    trees
+}
+
+pub fn discover_repo_paths(settings: &Value) -> Vec<String> {
+    let workspaces = settings.get("workspaces").and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut seen_commons: Vec<String> = Vec::new();
+    let mut paths: Vec<String> = Vec::new();
+    for ws in &workspaces {
+        let p = ws.get("path").and_then(Value::as_str).unwrap_or("");
+        if p.is_empty() {
+            continue;
+        }
+        let common = match crate::worktrees::git(p, &["rev-parse", "--git-common-dir"]) {
+            Ok(c) => {
+                if c.trim().starts_with('/') || (c.len() >= 2 && c.as_bytes()[1] == b':') {
+                    c.trim().to_string()
+                } else {
+                    format!("{p}/{}", c.trim())
+                }
+            }
+            Err(_) => continue,
+        };
+        let norm = normalize_path(&common);
+        if !seen_commons.contains(&norm) {
+            seen_commons.push(norm);
+            let root = crate::worktrees::git(p, &["rev-parse", "--show-toplevel"]).unwrap_or_else(|_| p.to_string());
+            paths.push(root.trim().to_string());
+        }
+    }
+    paths
+}
+
+pub fn snapshot_to_json(s: &HygieneState) -> Value {
+    let repos: Vec<Value> = s
+        .repos
+        .iter()
+        .map(|r| {
+            let short = r.path.rsplit('/').next().unwrap_or(&r.path);
+            match &r.state {
+                RepoCheckState::Waiting => json!({
+                    "repo": short, "path": r.path, "state": "waiting",
+                    "branches": { "local": 0, "remote": 0 },
+                    "worktrees": { "local": 0 }, "candidates": [], "kept": [],
+                }),
+                RepoCheckState::Checking => json!({
+                    "repo": short, "path": r.path, "state": "checking",
+                    "branches": { "local": 0, "remote": 0 },
+                    "worktrees": { "local": 0 }, "candidates": [], "kept": [],
+                }),
+                RepoCheckState::Done(v) => v.clone(),
+                RepoCheckState::Error(e) => json!({
+                    "repo": short, "path": r.path, "state": "error", "error": e,
+                    "branches": { "local": 0, "remote": 0 },
+                    "worktrees": { "local": 0 }, "candidates": [], "kept": [],
+                }),
+            }
+        })
+        .collect();
+    json!({ "repos": repos, "running": s.running, "checkedAt": s.checked_at })
+}
+
+fn normalize_path(p: &str) -> String {
+    let p = p.trim_end_matches(['/', '\\']);
+    if cfg!(windows) { p.to_lowercase().replace('\\', "/") } else { p.to_string() }
+}
+
+fn repo_name_from_remote(remote: &str, fallback: &str) -> String {
+    let clean = remote.trim_end_matches(".git").trim_end_matches('/');
+    if let Some(pos) = clean.rfind('/') {
+        let tail = &clean[pos + 1..];
+        let prev = &clean[..pos];
+        if let Some(prev_pos) = prev.rfind('/').or_else(|| prev.rfind(':')) {
+            return format!("{}/{tail}", &prev[prev_pos + 1..]);
+        }
+        return tail.to_string();
+    }
+    fallback.rsplit('/').next().unwrap_or(fallback).to_string()
+}
+
+fn provider_from_remote(remote: &str) -> Option<&'static str> {
+    if remote.contains("github.com") {
+        Some("github")
+    } else if remote.contains("gitlab") {
+        Some("gitlab")
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_snapshot_to_json_empty() {
+        let s = HygieneState::default();
+        let v = snapshot_to_json(&s);
+        assert_eq!(v["running"], serde_json::json!(false));
+        assert_eq!(v["checkedAt"], serde_json::json!(0u64));
+        assert!(v["repos"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn test_snapshot_to_json_waiting() {
+        let s = HygieneState {
+            running: true,
+            checked_at: 0,
+            repos: vec![RepoState { path: "/home/user/project".into(), state: RepoCheckState::Waiting }],
+        };
+        let v = snapshot_to_json(&s);
+        assert_eq!(v["running"], serde_json::json!(true));
+        let repos = v["repos"].as_array().unwrap();
+        assert_eq!(repos.len(), 1);
+        assert_eq!(repos[0]["state"], serde_json::json!("waiting"));
+        assert_eq!(repos[0]["repo"], serde_json::json!("project"));
+    }
+
+    #[test]
+    fn test_snapshot_to_json_done() {
+        let repo_data = serde_json::json!({
+            "repo": "acme/widget",
+            "path": "/home/user/widget",
+            "state": "done",
+            "branches": { "local": 5, "remote": 3 },
+            "worktrees": { "local": 2 },
+            "candidates": [],
+            "kept": [],
+        });
+        let s = HygieneState {
+            running: false,
+            checked_at: 1_700_000_000_000,
+            repos: vec![RepoState { path: "/home/user/widget".into(), state: RepoCheckState::Done(repo_data.clone()) }],
+        };
+        let v = snapshot_to_json(&s);
+        assert_eq!(v["running"], serde_json::json!(false));
+        let repos = v["repos"].as_array().unwrap();
+        assert_eq!(repos[0]["branches"]["local"], serde_json::json!(5u64));
+    }
+
+    #[test]
+    fn test_snapshot_to_json_error() {
+        let s = HygieneState {
+            running: false,
+            checked_at: 1_700_000_000_000,
+            repos: vec![RepoState {
+                path: "/home/user/broken".into(),
+                state: RepoCheckState::Error("git: not a repo".into()),
+            }],
+        };
+        let v = snapshot_to_json(&s);
+        let repos = v["repos"].as_array().unwrap();
+        assert_eq!(repos[0]["state"], serde_json::json!("error"));
+        assert_eq!(repos[0]["error"], serde_json::json!("git: not a repo"));
+    }
+
+    #[test]
+    fn test_discover_repo_paths_empty_settings() {
+        // No workspaces configured -> empty list.
+        let settings = serde_json::json!({ "workspaces": [] });
+        let paths = discover_repo_paths(&settings);
+        assert!(paths.is_empty());
+    }
+
+    #[test]
+    fn test_discover_repo_paths_missing_workspaces() {
+        let settings = serde_json::json!({});
+        let paths = discover_repo_paths(&settings);
+        assert!(paths.is_empty());
+    }
+
+    #[test]
+    fn test_repo_name_from_remote_github() {
+        // SSH remote.
+        let name = super::repo_name_from_remote("git@github.com:acme/widget.git", "/fallback/path");
+        assert_eq!(name, "acme/widget");
+    }
+
+    #[test]
+    fn test_repo_name_from_remote_https() {
+        let name = super::repo_name_from_remote("https://github.com/acme/widget.git", "/fallback");
+        assert_eq!(name, "acme/widget");
+    }
+
+    #[test]
+    fn test_provider_from_remote() {
+        assert_eq!(provider_from_remote("git@github.com:acme/w.git"), Some("github"));
+        assert_eq!(provider_from_remote("https://gitlab.example.com/a/b.git"), Some("gitlab"));
+        assert_eq!(provider_from_remote("https://bitbucket.org/x/y.git"), None);
+    }
+}

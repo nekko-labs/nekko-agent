@@ -98,6 +98,8 @@ pub struct Ctx {
     /// What the TS desktop backend used to serve (the local API server, CLI install, the
     /// webhook listener, the local relay, network visibility), for the desktop app.
     pub desktop: Option<Arc<crate::desktop::Desktop>>,
+    /// Git panel: open PRs/MRs, threads, merge actions, and hygiene (`gitPanel:*`).
+    pub git_panel: Arc<crate::git_panel::GitPanel>,
     /// Which handler answers each channel ([`Table`]).
     pub routes: Arc<Table>,
 }
@@ -976,6 +978,11 @@ impl Table {
         t.add(
             &["repository:review"],
             handler!(|ctx, channel, args| crate::repository_review::review(ctx, arg(&args, 0)).await),
+        );
+        // Git panel: PR/MR list, threads, merge, hygiene and cleanup (`gitPanel:*`).
+        t.add(
+            crate::git_panel::CHANNELS,
+            handler!(|ctx, channel, args| ctx.git_panel.route(ctx, channel, &args).await),
         );
         debug_assert!(t.twice.is_empty(), "channels registered twice: {:?}", t.twice);
         t

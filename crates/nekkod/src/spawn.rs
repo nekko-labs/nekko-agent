@@ -243,9 +243,7 @@ async fn prepare_sub_agent(
     // Values with surrounding whitespace around a real ID are still rejected below.
     let normalized_buf: serde_json::Map<String, Value>;
     let inp: &serde_json::Map<String, Value> = {
-        let blank = |k: &str| {
-            inp.get(k).is_some_and(|v| v.as_str().is_some_and(|s| js::trim(s).is_empty()))
-        };
+        let blank = |k: &str| inp.get(k).is_some_and(|v| v.as_str().is_some_and(|s| js::trim(s).is_empty()));
         if blank("provider_id") || blank("model_id") {
             normalized_buf = inp
                 .iter()
