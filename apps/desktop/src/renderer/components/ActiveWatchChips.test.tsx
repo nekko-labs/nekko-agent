@@ -39,13 +39,30 @@ describe('live composer watchers', () => {
   it('waits for host shutdown before removing a chat window', async () => {
     let finish!: () => void;
     const abort = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
-    window.nekko = { abortChat: abort } as never;
+    window.nekko = { abortChat: abort, pendingInput: async () => ({}) } as never;
     const remove = vi.fn();
     const closing = closeWallAgent({ id: 'pane', kind: 'chat', refId: 'chat' }, remove);
-    expect(abort).toHaveBeenCalledWith('chat');
+    await vi.waitFor(() => expect(abort).toHaveBeenCalledWith('chat'));
     expect(remove).not.toHaveBeenCalled();
     finish(); await closing;
     expect(remove).toHaveBeenCalledOnce();
+  });
+  it('keeps a chat that waits on you open: Close removes only its window', async () => {
+    const abort = vi.fn();
+    const question = { callId: 'q1', questions: [], askedAt: 1 };
+    window.nekko = { abortChat: abort, pendingInput: async () => ({ chat: { sessionId: 'chat', question } }) } as never;
+    const remove = vi.fn();
+    await closeWallAgent({ id: 'pane', kind: 'chat', refId: 'chat' }, remove);
+    expect(abort).not.toHaveBeenCalled();
+    expect(remove).toHaveBeenCalledOnce();
+  });
+  it('keeps the window when it cannot tell whether the chat waits on you', async () => {
+    const abort = vi.fn();
+    window.nekko = { abortChat: abort, pendingInput: async () => { throw new Error('engine away'); } } as never;
+    const remove = vi.fn();
+    await closeWallAgent({ id: 'pane', kind: 'chat', refId: 'chat' }, remove);
+    expect(abort).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
   });
   it('removes non-chat windows without aborting an agent', async () => {
     const abort = vi.fn(); window.nekko = { abortChat: abort } as never; const remove = vi.fn();
