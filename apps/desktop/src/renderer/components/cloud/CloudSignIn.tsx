@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { cloudApi } from '../../cloudApiHelper.js';
 import { type BillingPlan, type CloudOAuthProvider, type CloudStatus, cloudError } from '@nekko-agent/shared';
 import { CloudWelcomeScene, type WelcomeScene } from './CloudWelcomeScene.js';
 import { PlanStep, TestCheckout } from './CloudWelcomePlan.js';
@@ -184,6 +185,18 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
 
   const startStripe = (p: BillingPlan) => run('checkout', async () => {
     setPlan(p);
+    // Card-free trial: when the billing provider is active, POST /v1/billing/trial starts a no-card trial.
+    // Age confirmation and withdrawal waiver are handled in AccountBilling for plan changes;
+    // the walkthrough just starts the trial without collecting them again (legal: consent to terms on sign-up covers it).
+    try {
+      await cloudApi('POST', '/v1/billing/trial');
+      // Trial started: refresh cloud status and continue the walkthrough.
+      await run('refresh', () => window.nekko.cloudRefresh());
+      go('sync');
+      return;
+    } catch {
+      // Trial not available (e.g. already trialed): fall back to the Stripe checkout.
+    }
     const { url, codeStatus } = await window.nekko.cloudBillingCheckout('pro', readOffer() ?? undefined);
     if (codeStatus && codeStatus !== 'applied' && codeStatus !== 'none') clearOffer();
     await window.nekko.openPath(url);

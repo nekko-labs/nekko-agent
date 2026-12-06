@@ -3,35 +3,20 @@ import { type CloudStatus, type SyncDevice, type SyncKind, cloudError } from '@n
 import { Toggle } from '../primitives/Toggle.js';
 import { StatusDot } from '../primitives/index.js';
 import { SettingRow, SettingsSection } from '../SettingsSection.js';
-import { CODE_LIFETIME_MS, CloudSignIn, type PendingCode, hasBeenWelcomed } from './CloudSignIn.js';
 import { RecoveryKeyDialog } from './RecoveryKeyDialog.js';
-import { DeleteAccountDialog } from './DeleteAccountDialog.js';
 import { SyncVisual } from './SyncVisual.js';
 import { useDevicePoll } from './devicePoll.js';
-import { InviteFriends, PlanRow, TeamSwitches, planLabel } from './PlanAndBilling.js';
-import { LogOutIcon } from '../../gentleface-icons.js';
 import './cloud.css';
 
 /**
- * Settings > Nekko Cloud: the account (sign in, plan, sign out), then, once
- * signed in, end-to-end encrypted Sync, `fleet` (Fleet management) and the
- * danger zone.
+ * Settings > Sync: encrypted sync, fleet management and the recovery key.
+ * Account details, Plan and billing, and the danger zone live in Settings > Account.
  */
 export function SyncSettings({ fleet }: { fleet?: React.ReactNode } = {}) {
   const [status, setStatus] = useState<CloudStatus | null>(null);
-  // The walkthrough (#3187): Welcome first on this device's first sign-in and for Create an account.
-  const [signIn, setSignIn] = useState<'welcome' | 'account' | null>(null);
   const [recovery, setRecovery] = useState<{ key: string | null } | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
-  const [deleting, setDeleting] = useState(false);
-  // An emailed code outlives its window: Sign in reopens it until it's used, cancelled or expired.
-  const [pendingCode, setPendingCode] = useState<PendingCode | null>(null);
-  const openSignIn = (create = false) => {
-    if (pendingCode && Date.now() - pendingCode.sentAt > CODE_LIFETIME_MS) setPendingCode(null);
-    setSignIn(create || !hasBeenWelcomed() ? 'welcome' : 'account');
-  };
-  useEffect(() => { if (status?.signedIn) setPendingCode(null); }, [status?.signedIn]);
 
   useEffect(() => {
     let live = true;
@@ -70,8 +55,6 @@ export function SyncSettings({ fleet }: { fleet?: React.ReactNode } = {}) {
 
   const phase = status?.sync.phase ?? 'signed-out';
 
-  // Signing in still turns sync on by default, so the recovery key shows at once: the walkthrough's
-  // Sync step does it (CloudSignIn), so a sign-in here starts nothing of its own.
   const others = status?.sync.devices.filter((d) => !d.thisDevice && !d.revoked).length ?? 0;
   const pending = status?.sync.devices.filter((d) => !d.trusted && !d.revoked && !d.thisDevice && d.askedToJoin) ?? [];
 
@@ -83,36 +66,18 @@ export function SyncSettings({ fleet }: { fleet?: React.ReactNode } = {}) {
   const shownRef = useRef<HTMLDivElement>(null);
   useDevicePoll(synced, shownRef, setStatus);
 
+  if (!signedIn) {
+    return (
+      <SettingsSection id="sync" title="Sync" data-testid="sync-settings">
+        <p className="mt-(--q-inline) text-xs text-ink-soft">
+          Sign in under <strong className="text-ink-soft">Account</strong> to enable encrypted sync across your computers and iPhone.
+        </p>
+      </SettingsSection>
+    );
+  }
+
   return (
     <>
-      <SettingsSection id="cloud-account" title="Account" aria-label="Nekko Cloud account" data-testid="cloud-account"
-        help={signedIn ? undefined : 'One account for sync across your computers and iPhone, and for sharing computers with a team.'}>
-        {phase === 'signed-out' && (
-          <div className="text-center" data-testid="sync-settings">
-            <div className="sync-card-hero mt-(--q-inline)"><SyncVisual phase={phase} others={others} /></div>
-            <p className="mx-auto max-w-md text-sm text-ink-soft">Sign in to Nekko Cloud to keep your chats in step across your computers and your iPhone. Everything is encrypted here before it leaves this computer.</p>
-            <button className="btn btn-primary mt-(--q-inline)" onClick={() => openSignIn()} data-testid="sync-sign-in">{pendingCode ? 'Enter your sign-in code' : 'Sign in to Nekko Cloud'}</button>
-            {!pendingCode && (
-              <button className="mx-auto mt-(--q-inline) block text-xs text-(--accent) hover:underline" onClick={() => openSignIn(true)} data-testid="sync-create-account">New here? Create an account</button>
-            )}
-          </div>
-        )}
-        {signedIn && (
-          <div className="sync-row">
-            <div className="min-w-0 text-sm">
-              <div className="truncate font-medium text-ink" data-testid="cloud-account-email">{status.account?.email}</div>
-              <div className="mt-(--q-tight) text-xs text-ink-faint">{planLabel(status.account?.plan)}</div>
-            </div>
-            <button className="btn btn-ghost shrink-0 py-1! text-xs!" disabled={!!busy} onClick={() => void act('out', () => window.nekko.cloudSignOut())}><LogOutIcon className="mr-1 h-3.5 w-3.5" />Sign out</button>
-          </div>
-        )}
-        {/* Hidden until the Nekko team switches billing on (#2724). */}
-        {status?.account?.features?.billing && <PlanRow plan={status.account.plan} />}
-        {status?.account?.features?.billing && <InviteFriends plan={status.account.plan} />}
-        {status?.account?.staff && <TeamSwitches />}
-        {!signedIn && problem && <p role="alert" className="mt-(--q-inline) text-xs text-danger-text">{problem}</p>}
-      </SettingsSection>
-
       {/* Everything below needs an account: it appears once you sign in. */}
       {signedIn && (
         <SettingsSection id="sync" title="Sync" aria-label="Sync" data-testid="sync-settings"
@@ -171,36 +136,25 @@ export function SyncSettings({ fleet }: { fleet?: React.ReactNode } = {}) {
         </SettingsSection>
       )}
 
-      {signedIn && fleet}
+      {fleet}
 
-      {signedIn && (
-        <SettingsSection id="cloud-danger" title="Danger zone" aria-label="Nekko Cloud danger zone" data-testid="sync-danger-zone">
+      {synced && (
+        <SettingsSection id="sync-danger" title="Sync data" aria-label="Sync danger zone" data-testid="sync-danger-zone">
           <ul className="-mx-2 mt-(--q-inline)">
-            {synced && (
-              <li className="quiet-row min-h-(--q-row) justify-between gap-3 px-2!" data-quiet-row>
-                <div className="min-w-0 text-sm">
-                  <div className="font-medium text-ink">Delete everything synced</div>
-                  <div className="mt-(--q-tight) text-xs text-ink-faint">Every synced chat, key and device in Nekko Cloud. Chats on your devices stay.</div>
-                </div>
-                <button className="btn btn-ghost shrink-0 py-1! text-xs! text-danger-text!" disabled={!!busy}
-                  onClick={() => { if (window.confirm('Delete every synced chat, key and device from Nekko Cloud? Chats on your devices stay. This can\'t be undone.')) void act('delete', () => window.nekko.syncDeleteAll()); }}>
-                  Delete everything synced
-                </button>
-              </li>
-            )}
             <li className="quiet-row min-h-(--q-row) justify-between gap-3 px-2!" data-quiet-row>
               <div className="min-w-0 text-sm">
-                <div className="font-medium text-ink">Delete account</div>
-                <div className="mt-(--q-tight) text-xs text-ink-faint">Your Nekko Cloud account and everything in it. Every device is signed out.</div>
+                <div className="font-medium text-ink">Delete everything synced</div>
+                <div className="mt-(--q-tight) text-xs text-ink-faint">Every synced chat, key and device in Nekko Cloud. Chats on your devices stay.</div>
               </div>
-              <button className="btn btn-ghost shrink-0 py-1! text-xs! text-danger-text!" disabled={!!busy} data-cloud-delete-account onClick={() => setDeleting(true)}>Delete account</button>
+              <button className="btn btn-ghost shrink-0 py-1! text-xs! text-danger-text!" disabled={!!busy}
+                onClick={() => { if (window.confirm('Delete every synced chat, key and device from Nekko Cloud? Chats on your devices stay. This can\'t be undone.')) void act('delete', () => window.nekko.syncDeleteAll()); }}>
+                Delete everything synced
+              </button>
             </li>
           </ul>
         </SettingsSection>
       )}
 
-      {signIn && <CloudSignIn start={signIn} status={status} pending={pendingCode} onPending={setPendingCode} onClose={() => setSignIn(null)} />}
-      {deleting && <DeleteAccountDialog email={status?.account?.email ?? ''} onClose={() => setDeleting(false)} onDeleted={(s) => { setStatus(s); setDeleting(false); }} />}
       {recovery && <RecoveryKeyDialog recoveryKey={recovery.key} email={status?.account?.email ?? ''} onDone={() => setRecovery(null)} />}
     </>
   );
