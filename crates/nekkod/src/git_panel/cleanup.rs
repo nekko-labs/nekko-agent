@@ -1,189 +1,256 @@
-//! Cleanup (delete merged/stale branches and idle worktrees) with a 10-minute
-//! undo window.
+//! Cleanup: delete the branches and worktrees the person checked in the review,
+//! each re-checked first, with a 10-minute Undo.
+//!
+//! A branch goes only while it still points at the commit the check saw, so
+//! nothing pushed or committed since is lost, and Undo can put it back at that
+//! commit. Worktrees go through the Storage settings' own removal
+//! (`crate::worktrees::remove_many`), which refuses one that is in use,
+//! recent, dirty or unpushed.
 
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use tokio::sync::Mutex;
 
-/// One item in the undo log: enough to recreate the deleted thing.
-#[derive(Clone)]
+const UNDO_MS: u64 = 10 * 60 * 1000;
+
+/// Enough to put one removed thing back.
+#[derive(Clone, Debug, PartialEq)]
 struct UndoItem {
-    kind: String, // "localBranch" | "remoteBranch" | "worktree"
+    kind: String,
     repo_path: String,
-    name: String, // branch name or worktree path
-    sha: String,  // HEAD sha at delete time
+    /// Branch name, or the worktree's folder.
+    name: String,
+    sha: String,
+    /// A worktree's branch.
+    branch: String,
 }
 
-/// Pending undo records, keyed by token, with their expiry time (ms).
+/// Pending undo records by token, with their expiry (ms).
 #[derive(Default)]
 pub struct UndoStore {
     tokens: HashMap<String, (Vec<UndoItem>, u64)>,
 }
 
 impl UndoStore {
-    /// Add a new undo record and return a fresh token.
-    fn push(&mut self, items: Vec<UndoItem>) -> String {
-        let token = uuid_token();
-        let expires = nekko_js::now_ms() + 10 * 60 * 1000; // 10 minutes
-        self.tokens.insert(token.clone(), (items, expires));
-        self.sweep();
+    fn push(&mut self, items: Vec<UndoItem>, now: u64) -> String {
+        static SEQ: AtomicU64 = AtomicU64::new(1);
+        self.tokens.retain(|_, (_, exp)| *exp > now);
+        let token = format!("undo-{}-{now:x}-{}", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed));
+        self.tokens.insert(token.clone(), (items, now + UNDO_MS));
         token
     }
 
-    fn sweep(&mut self) {
-        let now = nekko_js::now_ms();
-        self.tokens.retain(|_, (_, exp)| *exp > now);
-    }
-
-    fn take(&mut self, token: &str) -> Option<(Vec<UndoItem>, u64)> {
-        self.tokens.remove(token)
+    fn take(&mut self, token: &str, now: u64) -> Result<Vec<UndoItem>, &'static str> {
+        match self.tokens.remove(token) {
+            Some((items, exp)) if exp > now => Ok(items),
+            Some(_) => Err("Undo is no longer available (it lasts 10 minutes)."),
+            None => Err("Undo is no longer available."),
+        }
     }
 }
 
-fn uuid_token() -> String {
-    // Generate a simple random-ish token without a uuid crate dependency.
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let ns = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().subsec_nanos();
-    let pid = std::process::id();
-    format!("undo-{pid}-{ns:08x}")
+fn text<'a>(v: &'a Value, key: &str) -> &'a str {
+    v.get(key).and_then(Value::as_str).unwrap_or("")
 }
 
-/// `gitPanel:cleanup` handler.
+/// `gitPanel:cleanup(ids)` -> `GitCleanupResult`.
 pub async fn run(
     ctx: &crate::routes::Ctx,
     hygiene: Arc<Mutex<crate::git_panel::hygiene::HygieneState>>,
     undo: Arc<Mutex<UndoStore>>,
     ids: Vec<String>,
 ) -> Result<Value, String> {
-    if ids.is_empty() {
-        return Ok(json!({ "done": [], "failed": [], "undoToken": null }));
-    }
-
-    let settings = crate::settings::current(ctx).await;
-
-    // Collect candidates from hygiene state for quick lookup.
-    let candidates: HashMap<String, Value> = {
+    // Only what the latest check offered can be deleted, never an arbitrary id.
+    let offered: HashMap<String, Value> = {
         let hs = hygiene.lock().await;
         hs.repos
             .iter()
-            .flat_map(|r| {
-                if let crate::git_panel::hygiene::RepoCheckState::Done(v) = &r.state {
-                    v.get("candidates").and_then(Value::as_array).cloned().unwrap_or_default()
-                } else {
-                    vec![]
+            .filter_map(|r| match &r.state {
+                crate::git_panel::hygiene::RepoCheckState::Done(v) => {
+                    v.get("candidates").and_then(Value::as_array).cloned()
                 }
+                _ => None,
             })
-            .filter_map(|c| {
-                let id = c.get("id").and_then(Value::as_str)?.to_string();
-                Some((id, c))
-            })
+            .flatten()
+            .filter_map(|c| Some((c.get("id")?.as_str()?.to_string(), c)))
             .collect()
     };
 
-    let mut done: Vec<Value> = Vec::new();
-    let mut failed: Vec<Value> = Vec::new();
-    let mut undo_items: Vec<UndoItem> = Vec::new();
-
-    for id in &ids {
-        // Verify the candidate still exists in hygiene.
-        let Some(candidate) = candidates.get(id) else {
-            failed.push(json!({ "id": id, "reason": "Not found in hygiene check results." }));
+    let (mut removed, mut failed, mut undo_items) = (Vec::new(), Vec::new(), Vec::new());
+    for id in ids {
+        let Some(item) = offered.get(&id).cloned() else {
+            failed
+                .push(json!({ "item": { "id": id }, "message": "It is no longer in the cleanup check. Check again." }));
             continue;
         };
-
-        let kind = candidate.get("kind").and_then(Value::as_str).unwrap_or("");
-        let repo_path = candidate.get("repoPath").and_then(Value::as_str).unwrap_or("");
-        let name = candidate.get("name").and_then(Value::as_str).unwrap_or("");
-        let sha = candidate.get("sha").and_then(Value::as_str).unwrap_or("");
-
-        let result: Result<(), String> = match kind {
-            "localBranch" => delete_local_branch(repo_path, name),
-            "remoteBranch" => delete_remote_branch(repo_path, name),
-            "worktree" => remove_worktree(&settings, repo_path, name),
-            _ => Err(format!("Unknown cleanup kind: {kind}")),
+        let (kind, repo, name, sha) = (
+            text(&item, "kind").to_string(),
+            text(&item, "repoPath").to_string(),
+            text(&item, "name").to_string(),
+            text(&item, "sha").to_string(),
+        );
+        let outcome = match kind.as_str() {
+            "worktree" => remove_worktree(ctx, &name).await,
+            "localBranch" | "remoteBranch" => {
+                let (k, r, n, s) = (kind.clone(), repo.clone(), name.clone(), sha.clone());
+                tokio::task::spawn_blocking(move || delete_branch(&k, &r, &n, &s)).await.map_err(|e| e.to_string())?
+            }
+            other => Err(format!("Unknown cleanup kind: {other}")),
         };
-
-        match result {
+        match outcome {
             Ok(()) => {
                 undo_items.push(UndoItem {
-                    kind: kind.to_string(),
-                    repo_path: repo_path.to_string(),
-                    name: name.to_string(),
-                    sha: sha.to_string(),
+                    kind,
+                    repo_path: repo,
+                    name,
+                    sha,
+                    branch: text(&item, "branch").to_string(),
                 });
-                done.push(json!({ "id": id, "kind": kind, "name": name }));
+                removed.push(item);
             }
-            Err(e) => {
-                failed.push(json!({ "id": id, "kind": kind, "name": name, "reason": e }));
-            }
+            Err(message) => failed.push(json!({ "item": item, "message": message })),
         }
     }
 
-    let undo_token = if undo_items.is_empty() {
-        Value::Null
-    } else {
-        let token = undo.lock().await.push(undo_items);
-        json!(token)
+    let token =
+        if undo_items.is_empty() { String::new() } else { undo.lock().await.push(undo_items, nekko_js::now_ms()) };
+    Ok(json!({ "removed": removed, "failed": failed, "undo": token }))
+}
+
+/// `gitPanel:undoCleanup(token)` -> `GitActionResult`.
+pub async fn undo(undo: Arc<Mutex<UndoStore>>, token: &str) -> Result<Value, String> {
+    let items = match undo.lock().await.take(token, nekko_js::now_ms()) {
+        Ok(items) => items,
+        Err(message) => return Ok(json!({ "ok": false, "message": message })),
     };
-
-    Ok(json!({ "done": done, "failed": failed, "undoToken": undo_token }))
-}
-
-/// `gitPanel:undoCleanup` handler.
-pub async fn undo(_ctx: &crate::routes::Ctx, undo: Arc<Mutex<UndoStore>>, token: &str) -> Result<Value, String> {
-    let now = nekko_js::now_ms();
-    let record = undo.lock().await.take(token);
-    let Some((items, expires)) = record else {
-        return Ok(json!({ "ok": false, "message": "Undo token not found or already used." }));
-    };
-    if now > expires {
-        return Ok(json!({ "ok": false, "message": "Undo window expired (10 minutes)." }));
-    }
-
-    let mut restored: Vec<Value> = Vec::new();
-    let mut errors: Vec<Value> = Vec::new();
-
-    for item in &items {
-        let result = match item.kind.as_str() {
-            "localBranch" => restore_local_branch(&item.repo_path, &item.name, &item.sha),
-            "remoteBranch" => Ok(()), // We do not push branches back to remote.
-            "worktree" => Ok(()),     // Worktree recreation is out of scope; just restore the branch.
-            _ => Err(format!("Unknown kind: {}", item.kind)),
-        };
-        match result {
-            Ok(()) => restored.push(json!({ "kind": item.kind, "name": item.name })),
-            Err(e) => errors.push(json!({ "kind": item.kind, "name": item.name, "reason": e })),
-        }
-    }
-
-    if errors.is_empty() {
-        Ok(json!({ "ok": true, "restored": restored }))
+    let total = items.len();
+    let errors = tokio::task::spawn_blocking(move || {
+        // Worktrees last: a worktree's branch may be one of the branches put back.
+        let mut ordered = items;
+        ordered.sort_by_key(|i| i.kind == "worktree");
+        ordered.iter().filter_map(|i| restore(i).err().map(|e| format!("{}: {e}", i.name))).collect::<Vec<_>>()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(if errors.is_empty() {
+        json!({ "ok": true, "message": format!("Put back {total} item{}.", if total == 1 { "" } else { "s" }) })
     } else {
-        Ok(json!({ "ok": false, "restored": restored, "errors": errors }))
+        json!({ "ok": false, "message": format!("Put back {} of {total}. {}", total - errors.len(), errors.join(" ")) })
+    })
+}
+
+async fn remove_worktree(ctx: &crate::routes::Ctx, root: &str) -> Result<(), String> {
+    let out = crate::worktrees::remove_many(ctx, vec![root.to_string()]).await?;
+    match out.get("failed").and_then(Value::as_array).and_then(|f| f.first()) {
+        Some(f) => Err(text(f, "error").to_string()),
+        None => Ok(()),
     }
 }
 
-// ----- Blocking git helpers (called in spawn_blocking) -----
-
-fn delete_local_branch(repo_path: &str, branch: &str) -> Result<(), String> {
-    // Re-verify: the branch must still be merged before deleting (-d refuses to
-    // delete unmerged branches; -D would force it, which we do not want).
-    crate::worktrees::git(repo_path, &["branch", "-d", branch]).map(|_| ()).map_err(|e| e.message)
+/// The ref a branch candidate names, and the command that deletes it.
+fn branch_ref(kind: &str, name: &str) -> String {
+    if kind == "remoteBranch" { format!("refs/remotes/origin/{name}") } else { format!("refs/heads/{name}") }
 }
 
-fn delete_remote_branch(repo_path: &str, branch: &str) -> Result<(), String> {
-    crate::worktrees::git(repo_path, &["push", "origin", "--delete", branch]).map(|_| ()).map_err(|e| e.message)
-}
-
-fn remove_worktree(settings: &Value, _repo_path: &str, wt_path: &str) -> Result<(), String> {
-    let now = std::time::SystemTime::now();
-    crate::worktrees::remove_idle(settings, wt_path, &|_| None, now, &[], None)
-}
-
-fn restore_local_branch(repo_path: &str, branch: &str, sha: &str) -> Result<(), String> {
+/// Delete a branch only while it still points at the commit the check saw.
+fn delete_branch(kind: &str, repo: &str, name: &str, sha: &str) -> Result<(), String> {
     if sha.is_empty() {
-        return Err("No SHA recorded; cannot restore branch.".into());
+        return Err("The check recorded no commit for it. Check again.".into());
     }
-    crate::worktrees::git(repo_path, &["branch", branch, sha]).map(|_| ()).map_err(|e| e.message)
+    let now = crate::worktrees::git(repo, &["rev-parse", "--verify", "--quiet", &branch_ref(kind, name)])
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default();
+    if !now.eq_ignore_ascii_case(sha) {
+        return Err("It changed since the check. Check again.".into());
+    }
+    let args: Vec<&str> =
+        if kind == "remoteBranch" { vec!["push", "origin", "--delete", name] } else { vec!["branch", "-D", name] };
+    crate::worktrees::git(repo, &args).map(|_| ()).map_err(|e| e.message)
+}
+
+fn restore(i: &UndoItem) -> Result<(), String> {
+    let git = |args: &[&str]| crate::worktrees::git(&i.repo_path, args).map(|_| ()).map_err(|e| e.message);
+    match i.kind.as_str() {
+        "localBranch" => git(&["branch", &i.name, &i.sha]),
+        "remoteBranch" => git(&["push", "origin", &format!("{}:refs/heads/{}", i.sha, i.name)]),
+        "worktree"
+            if !i.branch.is_empty()
+                && git(&["rev-parse", "--verify", "--quiet", &format!("refs/heads/{}", i.branch)]).is_ok() =>
+        {
+            git(&["worktree", "add", &i.name, &i.branch])
+        }
+        "worktree" if !i.sha.is_empty() => git(&["worktree", "add", "--detach", &i.name, &i.sha]),
+        _ => Err("Nothing recorded to put it back from.".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(kind: &str) -> UndoItem {
+        UndoItem {
+            kind: kind.into(),
+            repo_path: "/r".into(),
+            name: "b".into(),
+            sha: "abc".into(),
+            branch: String::new(),
+        }
+    }
+
+    #[test]
+    fn undo_tokens_are_unique_single_use_and_expire() {
+        let mut store = UndoStore::default();
+        let a = store.push(vec![item("localBranch")], 1_000);
+        let b = store.push(vec![item("remoteBranch")], 1_000);
+        assert_ne!(a, b);
+        assert_eq!(store.take(&a, 2_000).unwrap(), vec![item("localBranch")]);
+        assert!(store.take(&a, 2_000).is_err(), "single use");
+        assert!(store.take(&b, 1_000 + UNDO_MS + 1).is_err(), "expired");
+    }
+
+    #[test]
+    fn branch_refs_point_at_the_local_or_remote_tracking_ref() {
+        assert_eq!(branch_ref("localBranch", "fix/x"), "refs/heads/fix/x");
+        assert_eq!(branch_ref("remoteBranch", "fix/x"), "refs/remotes/origin/fix/x");
+    }
+
+    fn repo() -> (tempfile::TempDir, String) {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().to_string_lossy().to_string();
+        for args in [
+            vec!["init", "-q", "-b", "main"],
+            vec!["config", "user.email", "t@example.com"],
+            vec!["config", "user.name", "t"],
+            vec!["commit", "-q", "--allow-empty", "-m", "one"],
+            vec!["branch", "old"],
+        ] {
+            crate::worktrees::git(&p, &args).unwrap();
+        }
+        (dir, p)
+    }
+
+    #[test]
+    fn a_branch_goes_only_at_the_commit_the_check_saw_and_undo_puts_it_back() {
+        let (_dir, p) = repo();
+        let sha = crate::worktrees::git(&p, &["rev-parse", "old"]).unwrap().trim().to_string();
+        assert!(delete_branch("localBranch", &p, "old", "0000000000000000000000000000000000000000").is_err());
+        assert!(
+            crate::worktrees::git(&p, &["rev-parse", "--verify", "--quiet", "refs/heads/old"]).is_ok(),
+            "kept on a stale sha"
+        );
+        delete_branch("localBranch", &p, "old", &sha).unwrap();
+        assert!(crate::worktrees::git(&p, &["rev-parse", "--verify", "--quiet", "refs/heads/old"]).is_err());
+        restore(&UndoItem {
+            kind: "localBranch".into(),
+            repo_path: p.clone(),
+            name: "old".into(),
+            sha: sha.clone(),
+            branch: String::new(),
+        })
+        .unwrap();
+        assert_eq!(crate::worktrees::git(&p, &["rev-parse", "old"]).unwrap().trim(), sha);
+    }
 }

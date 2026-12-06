@@ -122,11 +122,13 @@ impl GitPanel {
                     .filter_map(Value::as_str)
                     .map(str::to_string)
                     .collect::<Vec<_>>();
-                cleanup::run(ctx, self.hygiene.clone(), self.undo.clone(), ids).await
+                let out = cleanup::run(ctx, self.hygiene.clone(), self.undo.clone(), ids).await;
+                self.invalidate_prs().await;
+                out
             }
             "gitPanel:undoCleanup" => {
                 let token = arg(0).as_str().ok_or("token required")?;
-                cleanup::undo(ctx, self.undo.clone(), token).await
+                cleanup::undo(self.undo.clone(), token).await
             }
             other => Err(format!("unknown channel {other}")),
         }

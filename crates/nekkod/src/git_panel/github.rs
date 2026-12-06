@@ -314,6 +314,22 @@ pub fn parse_github_url(url: &str) -> Option<(String, String, u64)> {
 
 /// Merge a GitHub PR via gh CLI (falling back to GraphQL).
 /// Returns a `GitActionResult` JSON object.
+/// The one-field read behind Merge as admin. Owner and name are JSON-quoted, so
+/// nothing in a URL can change the query.
+fn admin_query(owner: &str, repo: &str, number: u64) -> String {
+    let (o, r) = (json!(owner), json!(repo));
+    format!(
+        "query {{ repository(owner: {o}, name: {r}) {{ pullRequest(number: {number}) {{ viewerCanMergeAsAdmin }} }} }}"
+    )
+}
+
+fn can_admin_merge(answer: Option<&Value>) -> bool {
+    answer
+        .and_then(|v| v.pointer("/data/repository/pullRequest/viewerCanMergeAsAdmin"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+}
+
 pub async fn merge(ctx: &crate::routes::Ctx, url: &str, method: &str, mode: &str) -> Result<Value, String> {
     let (owner, repo, number) = parse_github_url(url).ok_or_else(|| "Not a valid GitHub PR URL.".to_string())?;
     let slug = format!("{owner}/{repo}");
@@ -323,15 +339,14 @@ pub async fn merge(ctx: &crate::routes::Ctx, url: &str, method: &str, mode: &str
     let token = crate::workspace::github_token(&settings);
 
     // Refuse admin unless the PR says canAdminMerge.
+    // Asked afresh, never from a cache: the PR info cache does not carry this field.
     if mode == "admin" {
-        let prs_ref = ctx.workspace.prs();
-        let info = prs_ref.cached_info(url, token.as_deref(), true).await;
-        if !info.get("viewerCanMergeAsAdmin").and_then(Value::as_bool).unwrap_or(false)
-            && !info.pointer("/canAdminMerge").and_then(Value::as_bool).unwrap_or(false)
-        {
+        let query = admin_query(&owner, &repo, number);
+        let answer = ctx.workspace.prs().graphql_query(&query, token.as_deref()).await;
+        if !can_admin_merge(answer.as_ref()) {
             return Ok(json!({
                 "ok": false,
-                "message": "Admin merge refused: you do not have repository admin rights on this PR."
+                "message": "Admin merge refused: this account cannot bypass the branch rules on this PR."
             }));
         }
     }
@@ -561,6 +576,24 @@ fn truncate(s: &str, max: usize) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn admin_merge_is_allowed_only_on_a_fresh_yes() {
+        let yes = json!({ "data": { "repository": { "pullRequest": { "viewerCanMergeAsAdmin": true } } } });
+        let no = json!({ "data": { "repository": { "pullRequest": { "viewerCanMergeAsAdmin": false } } } });
+        assert!(can_admin_merge(Some(&yes)));
+        assert!(!can_admin_merge(Some(&no)));
+        assert!(!can_admin_merge(Some(&json!({ "errors": [] }))));
+        assert!(!can_admin_merge(None));
+    }
+
+    #[test]
+    fn admin_query_quotes_owner_and_name() {
+        let q = admin_query("nekko-labs", "x\") { evil }", 7);
+        assert!(q.contains(r#"owner: "nekko-labs""#));
+        assert!(q.contains(r#"name: "x\") { evil }""#));
+        assert!(q.contains("pullRequest(number: 7)"));
+    }
 
     #[test]
     fn test_parse_iso_ms_utc() {

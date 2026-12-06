@@ -68,14 +68,20 @@ pub async fn get_or_start(
     };
 
     let state_clone = state.clone();
+    let ctx = ctx.clone();
     tokio::spawn(async move {
-        run_hygiene_check(state_clone, repo_paths).await;
+        run_hygiene_check(&ctx, state_clone, repo_paths).await;
     });
 
     Ok(initial)
 }
 
-async fn run_hygiene_check(state: Arc<Mutex<HygieneState>>, repo_paths: Vec<String>) {
+async fn run_hygiene_check(ctx: &crate::routes::Ctx, state: Arc<Mutex<HygieneState>>, repo_paths: Vec<String>) {
+    // Which worktrees can go is the Storage settings' own answer (decision 0122): quiet for
+    // 3 days, clean, pushed or merged, its chat not running, no program working in it.
+    // When that read fails, no worktree is offered.
+    let idle: Option<Vec<IdleWorktree>> = crate::worktrees::idle_preview(ctx).await.ok().map(|v| idle_worktrees(&v));
+    let gh_token = crate::workspace::github_token(&crate::settings::current(ctx).await);
     for (i, path) in repo_paths.iter().enumerate() {
         {
             let mut s = state.lock().await;
@@ -85,7 +91,9 @@ async fn run_hygiene_check(state: Arc<Mutex<HygieneState>>, repo_paths: Vec<Stri
         }
 
         let path = path.clone();
-        let repo_result = tokio::task::spawn_blocking(move || check_one_repo(&path)).await;
+        let (idle, gh_token) = (idle.clone(), gh_token.clone());
+        let repo_result =
+            tokio::task::spawn_blocking(move || check_one_repo(&path, idle.as_deref(), gh_token.as_deref())).await;
 
         let new_state = match repo_result {
             Ok(Ok(v)) => RepoCheckState::Done(v),
@@ -108,7 +116,7 @@ async fn run_hygiene_check(state: Arc<Mutex<HygieneState>>, repo_paths: Vec<Stri
     }
 }
 
-fn check_one_repo(path: &str) -> Result<Value, String> {
+fn check_one_repo(path: &str, idle: Option<&[IdleWorktree]>, gh_token: Option<&str>) -> Result<Value, String> {
     let remote_url = crate::worktrees::git(path, &["remote", "get-url", "origin"]).unwrap_or_default();
     let repo_name = repo_name_from_remote(remote_url.trim(), path);
     let provider = provider_from_remote(remote_url.trim());
@@ -141,6 +149,11 @@ fn check_one_repo(path: &str) -> Result<Value, String> {
         .and_then(|s| s.trim().strip_prefix("refs/remotes/origin/").map(str::to_string))
         .unwrap_or_else(|| "main".to_string());
 
+    // Deleting the head branch of an open PR closes the PR, so those are never offered.
+    // Without an answer from GitHub (gh missing, or not GitHub) branches on the host are
+    // offered unchecked only.
+    let open_heads = open_pr_heads(path, provider, gh_token);
+
     let linked_worktrees = list_linked_worktrees(path);
     let worktrees_local = linked_worktrees.len() as u64;
 
@@ -158,6 +171,10 @@ fn check_one_repo(path: &str) -> Result<Value, String> {
         }
         if checked_out.contains(branch) {
             kept.push(json!({ "kind": "localBranch", "repoPath": path, "name": branch, "reason": "checked out in a worktree" }));
+            continue;
+        }
+        if open_heads.as_ref().is_some_and(|o| o.contains(branch.as_str())) {
+            kept.push(json!({ "kind": "localBranch", "repoPath": path, "name": branch, "reason": "open PR" }));
             continue;
         }
 
@@ -224,6 +241,10 @@ fn check_one_repo(path: &str) -> Result<Value, String> {
         if branch_name == default_branch {
             continue;
         }
+        if open_heads.as_ref().is_some_and(|o| o.contains(branch_name)) {
+            kept.push(json!({ "kind": "remoteBranch", "repoPath": path, "name": branch_name, "reason": "open PR" }));
+            continue;
+        }
         let sha = crate::worktrees::git(path, &["rev-parse", remote_ref]).unwrap_or_default().trim().to_string();
         let full_remote = format!("refs/remotes/{remote_ref}");
         let merged = crate::worktrees::git(
@@ -239,7 +260,7 @@ fn check_one_repo(path: &str) -> Result<Value, String> {
                 "name": branch_name,
                 "reason": "merged",
                 "sha": sha,
-                "safe": true,
+                "safe": open_heads.is_some(),
             }));
         }
     }
@@ -247,39 +268,34 @@ fn check_one_repo(path: &str) -> Result<Value, String> {
     // --- Linked worktrees ---
     for wt in &linked_worktrees {
         let wt_path = wt.get("path").and_then(Value::as_str).unwrap_or("");
-        let branch = wt.get("branch").and_then(Value::as_str).unwrap_or("");
         if wt_path.is_empty() {
             continue;
         }
-
-        let head = crate::worktrees::git(wt_path, &["rev-parse", "HEAD"]).unwrap_or_default().trim().to_string();
-
-        let merged = !head.is_empty()
-            && crate::worktrees::git(
-                path,
-                &["merge-base", "--is-ancestor", &head, &format!("refs/remotes/origin/{default_branch}")],
-            )
-            .is_ok();
-
-        let dirty =
-            !crate::worktrees::git(wt_path, &["status", "--porcelain"]).map(|s| s.trim().is_empty()).unwrap_or(false);
-
-        if dirty {
-            kept.push(json!({ "kind": "worktree", "repoPath": path, "name": wt_path, "reason": "dirty" }));
-        } else if merged {
-            candidates.push(json!({
+        let branch = wt.get("branch").and_then(Value::as_str).unwrap_or("");
+        match idle.and_then(|list| list.iter().find(|w| normalize_path(&w.root) == normalize_path(wt_path))) {
+            Some(w) => candidates.push(json!({
                 "id": format!("worktree:{path}:{wt_path}"),
                 "kind": "worktree",
                 "repoPath": path,
                 "name": wt_path,
-                "reason": "merged",
-                "sha": head,
+                "reason": w.reason,
+                "sha": w.head,
+                "branch": w.branch,
                 "safe": true,
-            }));
-        } else {
-            kept.push(
-                json!({ "kind": "worktree", "repoPath": path, "name": wt_path, "branch": branch, "reason": "active" }),
-            );
+            })),
+            None => {
+                let dirty = !crate::worktrees::git(wt_path, &["status", "--porcelain"])
+                    .map(|s| s.trim().is_empty())
+                    .unwrap_or(false);
+                let reason = if idle.is_none() {
+                    "not checked"
+                } else if dirty {
+                    "uncommitted changes"
+                } else {
+                    "in use or recent"
+                };
+                kept.push(json!({ "kind": "worktree", "repoPath": path, "name": wt_path, "branch": branch, "reason": reason }));
+            }
         }
     }
 
@@ -293,6 +309,68 @@ fn check_one_repo(path: &str) -> Result<Value, String> {
         "candidates": candidates,
         "kept": kept,
     }))
+}
+
+/// A worktree "Remove idle worktrees" would remove, from `crate::worktrees::idle_preview`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct IdleWorktree {
+    pub root: String,
+    pub branch: String,
+    pub head: String,
+    /// `merged` (its PR merged) or `idle` (quiet, clean and pushed).
+    pub reason: &'static str,
+}
+
+pub fn idle_worktrees(preview: &Value) -> Vec<IdleWorktree> {
+    preview
+        .get("idle")
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .filter_map(|w| {
+                    Some(IdleWorktree {
+                        root: w.get("root")?.as_str()?.to_string(),
+                        branch: w.get("branch").and_then(Value::as_str).unwrap_or_default().to_string(),
+                        head: w.get("head").and_then(Value::as_str).unwrap_or_default().to_string(),
+                        reason: if w.get("reason").and_then(Value::as_str) == Some("merged") {
+                            "merged"
+                        } else {
+                            "idle"
+                        },
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The head branches of this repository's open PRs, from `gh`, or None when GitHub
+/// cannot say (gh missing or signed out, or the remote is not GitHub).
+fn open_pr_heads(path: &str, provider: Option<&str>, token: Option<&str>) -> Option<std::collections::HashSet<String>> {
+    if provider != Some("github") {
+        return None;
+    }
+    // The connector's token, when there is one, so this works with gh signed out. It goes in
+    // the environment, never on the command line.
+    let env: Vec<(String, String)> = token.map(|t| vec![("GH_TOKEN".to_string(), t.to_string())]).unwrap_or_default();
+    let (code, stdout, _) = crate::worktrees::run_with_env(
+        "gh",
+        &["pr", "list", "--state", "open", "--limit", "500", "--json", "headRefName"],
+        path,
+        None,
+        Duration::from_secs(30),
+        &env,
+    )
+    .ok()?;
+    if code != 0 {
+        return None;
+    }
+    parse_open_heads(&String::from_utf8_lossy(&stdout))
+}
+
+pub fn parse_open_heads(json_text: &str) -> Option<std::collections::HashSet<String>> {
+    let list: Vec<Value> = serde_json::from_str(json_text.trim()).ok()?;
+    Some(list.iter().filter_map(|p| p.get("headRefName")?.as_str().map(str::to_string)).collect())
 }
 
 fn list_linked_worktrees(path: &str) -> Vec<Value> {
@@ -422,6 +500,36 @@ fn provider_from_remote(remote: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn idle_worktrees_come_from_the_storage_preview() {
+        let preview = json!({ "idle": [
+            { "root": "/r/.worktrees/a", "branch": "a", "head": "111", "reason": "merged" },
+            { "root": "/r/.worktrees/b", "branch": "b", "head": "222", "reason": "pushed" },
+            { "branch": "no-root" },
+        ], "kept": { "running": 1 } });
+        assert_eq!(
+            idle_worktrees(&preview),
+            vec![
+                IdleWorktree {
+                    root: "/r/.worktrees/a".into(),
+                    branch: "a".into(),
+                    head: "111".into(),
+                    reason: "merged"
+                },
+                IdleWorktree { root: "/r/.worktrees/b".into(), branch: "b".into(), head: "222".into(), reason: "idle" },
+            ]
+        );
+        assert!(idle_worktrees(&json!({})).is_empty());
+    }
+
+    #[test]
+    fn open_pr_heads_parse_or_say_nothing() {
+        let heads = parse_open_heads(r#"[{"headRefName":"ui/git-panel"},{"headRefName":"fix/x"}]"#).unwrap();
+        assert!(heads.contains("ui/git-panel") && heads.contains("fix/x"));
+        assert!(parse_open_heads("[]").unwrap().is_empty());
+        assert!(parse_open_heads("gh: not logged in").is_none(), "no answer is not an empty answer");
+    }
 
     #[test]
     fn test_snapshot_to_json_empty() {

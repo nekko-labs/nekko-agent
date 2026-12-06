@@ -262,7 +262,8 @@ async fn spawn_agent_blank_ids_inherit_parent_provider_and_model() {
     let workspace = data.join("project");
     std::fs::create_dir_all(data.join("sessions")).unwrap();
     std::fs::create_dir_all(&workspace).unwrap();
-    let chat = json!({ "id": "s_blank", "title": "Blank", "workspaceId": "w1", "messages": [], "createdAt": 1, "updatedAt": 1 });
+    let chat =
+        json!({ "id": "s_blank", "title": "Blank", "workspaceId": "w1", "messages": [], "createdAt": 1, "updatedAt": 1 });
     std::fs::write(data.join("sessions/s_blank.json"), chat.to_string()).unwrap();
     // Script order: parent spawns (blank IDs) → child runs → parent gets result.
     let model = scripted_model(vec![
@@ -297,7 +298,8 @@ async fn spawn_agent_blank_ids_inherit_parent_provider_and_model() {
         .unwrap()
         .flatten()
         .map(|e| {
-            serde_json::from_str::<Value>(&std::fs::read_to_string(e.path()).unwrap_or_default()).unwrap_or(Value::Null)
+            serde_json::from_str::<Value>(&std::fs::read_to_string(e.path()).unwrap_or_default())
+                .unwrap_or(Value::Null)
         })
         .filter(|s| s.get("parentSessionId").is_some())
         .collect();
