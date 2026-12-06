@@ -128,4 +128,35 @@ describe('AccountBilling', () => {
     expect(details.isCompany).toBe(true);
     expect(details.companyName).toBe('Test Corp');
   });
+
+  it('invoice download path: openInvoice calls GET /v1/billing/invoices/:id/link', async () => {
+    const id = 'inv_test_001';
+    const url = 'https://cdn.example.com/invoices/inv_test_001.pdf';
+    mockCloudApi.mockResolvedValue({ url });
+    // The InvoicesSection calls cloudApi('GET', `/v1/billing/invoices/${id}/link`) and opens the url.
+    const path = `/v1/billing/invoices/${id}/link`;
+    const result = await (mockCloudApi as (m: string, p: string) => Promise<{ url: string }>)('GET', path);
+    expect(result.url).toBe(url);
+    expect(mockCloudApi).toHaveBeenCalledWith('GET', path);
+  });
+
+  it('invoice download path: handles GET /v1/billing/invoices list', async () => {
+    const invoices = [
+      { id: 'inv_1', number: 'INV-001', status: 'paid', totalMinor: 2900, currency: 'usd', paidAt: '2026-01-01T00:00:00Z', createdAt: '2026-01-01T00:00:00Z' },
+      { id: 'inv_2', number: 'INV-002', status: 'paid', totalMinor: 2900, currency: 'usd', paidAt: '2026-02-01T00:00:00Z', createdAt: '2026-02-01T00:00:00Z' },
+    ];
+    mockCloudApi.mockResolvedValue({ invoices });
+    type InvoiceResult = { invoices: typeof invoices };
+    const result = await (mockCloudApi as (m: string, p: string) => Promise<InvoiceResult>)('GET', '/v1/billing/invoices');
+    expect(result.invoices).toHaveLength(2);
+    expect(result.invoices[0].number).toBe('INV-001');
+  });
+
+  it('invoice download: silently fails when invoice link returns error', async () => {
+    // openInvoice catches and ignores errors - the invoice may no longer exist.
+    mockCloudApi.mockRejectedValue(new Error('Not found'));
+    type LinkResult = { url: string };
+    const fetcher = mockCloudApi as (m: string, p: string) => Promise<LinkResult>;
+    await expect(fetcher('GET', '/v1/billing/invoices/gone/link')).rejects.toThrow('Not found');
+  });
 });

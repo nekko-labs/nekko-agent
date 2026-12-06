@@ -5,6 +5,8 @@ import { SettingsSection, SettingRow } from '../SettingsSection.js';
 import { Toggle } from '../primitives/Toggle.js';
 import { CloudSignIn, type PendingCode, hasBeenWelcomed, CODE_LIFETIME_MS } from './CloudSignIn.js';
 import { AccountBilling } from './AccountBilling.js';
+import { DeleteAccountDialog } from './DeleteAccountDialog.js';
+import { planLabel, TeamSwitches } from './PlanAndBilling.js';
 import { GfDownloadIcon, GfRefreshIcon, LogOutIcon } from '../../gentleface-icons.js';
 import { cloudApi } from '../../cloudApiHelper.js';
 
@@ -90,6 +92,9 @@ export function AccountSettings() {
       {signedIn && status && (
         <AccountCloseSection status={status} busy={busy} setBusy={setBusy} setStatus={setStatus} />
       )}
+
+      {/* TeamSwitches: decision 0092 — how Nekko staff turn billing features on (team accounts only). */}
+      {signedIn && status?.account?.plan === 'team' && <TeamSwitches />}
 
       {signIn && (
         <CloudSignIn start={signIn} status={status} pending={pendingCode} onPending={setPendingCode} onClose={() => setSignIn(null)} />
@@ -270,10 +275,8 @@ function AccountDataSection({ status, busy, setBusy }: { status: CloudStatus; bu
             <SettingRow
               title="Product updates"
               detail="Release notes and feature announcements."
-              htmlFor="consent-product-updates"
               control={
                 <Toggle
-                  id="consent-product-updates"
                   label="Product updates emails"
                   value={profile.productUpdates}
                   disabled={savingConsent}
@@ -285,10 +288,8 @@ function AccountDataSection({ status, busy, setBusy }: { status: CloudStatus; bu
             <SettingRow
               title="Tips and offers"
               detail="Occasional tips and special offers. Unsubscribing never affects your plan."
-              htmlFor="consent-marketing"
               control={
                 <Toggle
-                  id="consent-marketing"
                   label="Tips and offers emails"
                   value={profile.marketing}
                   disabled={savingConsent}
@@ -362,6 +363,7 @@ function AccountCloseSection({ status, busy, setBusy, setStatus }: {
   const [profile, setProfile] = useState<AccountProfile | null>(null);
   const [closeError, setCloseError] = useState('');
   const [deleteAt, setDeleteAt] = useState<string | null>(null);
+  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -392,16 +394,9 @@ function AccountCloseSection({ status, busy, setBusy, setStatus }: {
     } catch (e) { setCloseError(cloudError(e)); } finally { setBusy(''); }
   };
 
-  const handleDeleteNow = async () => {
-    if (!window.confirm(
-      'Delete your account immediately? This cannot be undone. Every synced chat, key and device is deleted. This computer\'s local chats stay.',
-    )) return;
-    setBusy('delete');
-    setCloseError('');
-    try {
-      await window.nekko.cloudDeleteAccount();
-      setStatus(await window.nekko.cloudRefresh());
-    } catch (e) { setCloseError(cloudError(e)); } finally { setBusy(''); }
+  const handleDeleted = (s: CloudStatus) => {
+    setStatus(s);
+    setShowDeleteDialog(false);
   };
 
   if (deleteAt) {
@@ -451,7 +446,7 @@ function AccountCloseSection({ status, busy, setBusy, setStatus }: {
           <button
             className="btn btn-ghost shrink-0 py-1! text-xs! text-danger-text!"
             disabled={!!busy}
-            onClick={() => void handleDeleteNow()}
+            onClick={() => setShowDeleteDialog(true)}
             data-testid="account-delete-now"
           >
             Delete account
@@ -459,6 +454,13 @@ function AccountCloseSection({ status, busy, setBusy, setStatus }: {
         </li>
       </ul>
       {closeError && <p role="alert" className="mt-(--q-tight) text-xs text-danger-text">{closeError}</p>}
+      {showDeleteDialog && (
+        <DeleteAccountDialog
+          email={status.account?.email ?? ''}
+          onClose={() => setShowDeleteDialog(false)}
+          onDeleted={handleDeleted}
+        />
+      )}
     </SettingsSection>
   );
 }

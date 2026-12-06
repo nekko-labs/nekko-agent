@@ -29,7 +29,10 @@ import { cloudError } from '@nekko-agent/shared';
 import type { CloudStatus } from '@nekko-agent/shared';
 import { SettingsSection, SettingRow } from '../SettingsSection.js';
 import { Toggle } from '../primitives/Toggle.js';
+import { InviteFriends } from './PlanAndBilling.js';
+import { TrialLegalContent, trialLegalValid, type TrialLegalState } from './TrialLegal.js';
 import { cloudApi } from '../../cloudApiHelper.js';
+import { readOffer, saveOffer, clearOffer, normalizeOfferCode } from '../../offerCode.js';
 
 // ----- API types (mirror billing-provider.ts, kept local) -----
 
@@ -136,27 +139,35 @@ function BillingOverview({ billing, busy, setBusy, setBilling, onReload }: {
   onReload: () => Promise<void>;
 }) {
   const [trialError, setTrialError] = useState('');
-  const [ageConfirmed, setAgeConfirmed] = useState(false);
-  const [waiverAccepted, setWaiverAccepted] = useState(false);
+  const [trialLegal, setTrialLegal] = useState<TrialLegalState>({ ageConfirmed: false, waiverAccepted: false });
+  const [offerCode, setOfferCode] = useState(() => readOffer() ?? '');
+  const [offerInput, setOfferInput] = useState('');
+  const [showOfferInput, setShowOfferInput] = useState(false);
   const [changePreview, setChangePreview] = useState<ChangePreview | null>(null);
   const [changeError, setChangeError] = useState('');
   const [showCancel, setShowCancel] = useState(false);
   const [cancelError, setCancelError] = useState('');
 
   const startTrial = async () => {
-    if (!ageConfirmed) { setTrialError('Please confirm you are 18 or older.'); return; }
-    if (billing.requiresWithdrawalWaiver && !waiverAccepted) {
-      setTrialError('Please accept the withdrawal waiver to continue.');
+    if (!trialLegalValid(trialLegal, billing.requiresWithdrawalWaiver)) {
+      setTrialError(!trialLegal.ageConfirmed ? 'Please confirm you are 18 or older.' : 'Please accept the withdrawal waiver to continue.');
       return;
     }
     setBusy('trial');
     setTrialError('');
     try {
       await cloudApi('POST', '/v1/billing/trial', {
-        withdrawalWaiver: billing.requiresWithdrawalWaiver ? waiverAccepted : undefined,
+        ageConfirmed: true,
+        withdrawalWaiver: billing.requiresWithdrawalWaiver ? trialLegal.waiverAccepted : undefined,
       });
+      clearOffer();
       await onReload();
-    } catch (e) { setTrialError(cloudError(e)); } finally { setBusy(''); }
+    } catch (e) {
+      const msg = cloudError(e);
+      if (msg.includes('age-confirmation-required')) { setTrialError('Please confirm you are 18 or older.'); }
+      else if (msg.includes('withdrawal-waiver-required')) { setTrialError('Please accept the withdrawal waiver to continue.'); }
+      else { setTrialError(msg); }
+    } finally { setBusy(''); }
   };
 
   const loadPreview = async (toPlan: string, toInterval: string) => {
@@ -174,7 +185,7 @@ function BillingOverview({ billing, busy, setBusy, setBilling, onReload }: {
     try {
       await cloudApi('POST', '/v1/billing/change', {
         toPlan: changePreview.toPlan, toInterval: changePreview.toInterval,
-        withdrawalWaiver: billing.requiresWithdrawalWaiver && waiverAccepted ? true : undefined,
+        withdrawalWaiver: billing.requiresWithdrawalWaiver && trialLegal.waiverAccepted ? true : undefined,
       });
       setChangePreview(null);
       await onReload();
@@ -215,42 +226,44 @@ function BillingOverview({ billing, busy, setBusy, setBilling, onReload }: {
           <p className="mt-(--q-tight) text-xs text-ink-soft">
             Try Nekko Cloud Pro free, no payment card needed. When the trial ends you can subscribe or stay on the Free plan.
           </p>
-          <div className="mt-(--q-inline) space-y-2">
-            <label className="flex items-start gap-2 text-xs" data-testid="trial-age-confirm">
-              <input type="checkbox" className="mt-0.5 shrink-0" checked={ageConfirmed} onChange={(e) => setAgeConfirmed(e.target.checked)} />
-              <span>I confirm I am 18 years old or older.</span>
-            </label>
-            {billing.requiresWithdrawalWaiver && (
-              <label className="flex items-start gap-2 text-xs" data-testid="trial-withdrawal-waiver">
-                <input type="checkbox" className="mt-0.5 shrink-0" checked={waiverAccepted} onChange={(e) => setWaiverAccepted(e.target.checked)} />
-                <span>
-                  I understand that my trial begins immediately and I waive my right to withdraw from this purchase within
-                  the statutory cooling-off period (Consumer Rights Directive).
-                </span>
-              </label>
-            )}
+          <div className="mt-(--q-inline)">
+            <TrialLegalContent requiresWaiver={billing.requiresWithdrawalWaiver} state={trialLegal} onChange={setTrialLegal} />
           </div>
-          <p className="mt-(--q-inline) text-2xs text-ink-faint">
-            Your trial starts today. You will be reminded before it ends. To subscribe after the trial,
-            a payment method is needed. You can cancel at any time.{' '}
-            <button className="underline" type="button" onClick={() => void window.nekko.openPath('https://nekkoagent.com/terms')}>
-              Terms
-            </button>
-            {' '}&amp;{' '}
-            <button className="underline" type="button" onClick={() => void window.nekko.openPath('https://nekkoagent.com/privacy')}>
-              Privacy
-            </button>
-            .
-          </p>
           {trialError && <p role="alert" className="mt-(--q-tight) text-xs text-danger-text">{trialError}</p>}
           <button
             className="btn btn-primary mt-(--q-inline)"
-            disabled={!!busy || !ageConfirmed || (billing.requiresWithdrawalWaiver && !waiverAccepted)}
+            disabled={!!busy || !trialLegalValid(trialLegal, billing.requiresWithdrawalWaiver)}
             onClick={() => void startTrial()}
             data-testid="trial-start"
           >
             {busy === 'trial' ? 'Starting…' : 'Start free trial'}
           </button>
+        </div>
+        {/* Offer code: saved from nekko-agent://offer or typed in here */}
+        <div className="mt-(--q-tight)">
+          {offerCode ? (
+            <p className="text-xs text-ink-faint" data-testid="offer-code-saved">
+              Offer code <strong className="text-ink">{offerCode}</strong> saved.{' '}
+              <button className="underline" type="button" onClick={() => { clearOffer(); setOfferCode(''); }}>Remove</button>
+            </p>
+          ) : showOfferInput ? (
+            <form className="flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); const c = normalizeOfferCode(offerInput); if (c) { saveOffer(c); setOfferCode(c); setShowOfferInput(false); setOfferInput(''); } }}>
+              <input
+                className="quiet-field w-32 py-0.5 text-xs"
+                placeholder="Enter code"
+                value={offerInput}
+                onChange={(e) => setOfferInput(e.target.value)}
+                autoFocus
+                data-testid="offer-code-input"
+              />
+              <button type="submit" className="btn btn-ghost py-0.5! text-xs!" disabled={!normalizeOfferCode(offerInput)}>Apply</button>
+              <button type="button" className="btn btn-ghost py-0.5! text-xs!" onClick={() => { setShowOfferInput(false); setOfferInput(''); }}>Cancel</button>
+            </form>
+          ) : (
+            <button className="text-xs text-ink-faint underline" type="button" onClick={() => setShowOfferInput(true)} data-testid="offer-code-toggle">
+              Have a code?
+            </button>
+          )}
         </div>
       </div>
     );
@@ -297,6 +310,7 @@ function BillingOverview({ billing, busy, setBusy, setBilling, onReload }: {
             data-testid="billing-upcoming"
           />
         )}
+        {(plan === 'pro' || plan === 'team') && <InviteFriends plan={plan} />}
       </div>
     );
   }
@@ -370,19 +384,21 @@ function BillingOverview({ billing, busy, setBusy, setBilling, onReload }: {
             )}
             {billing.requiresWithdrawalWaiver && (
               <label className="mt-(--q-inline) flex items-start gap-2 text-xs" data-testid="change-withdrawal-waiver">
-                <input type="checkbox" className="mt-0.5 shrink-0" checked={waiverAccepted} onChange={(e) => setWaiverAccepted(e.target.checked)} />
+                <input type="checkbox" className="mt-0.5 shrink-0" checked={trialLegal.waiverAccepted} onChange={(e) => setTrialLegal((s) => ({ ...s, waiverAccepted: e.target.checked }))} />
                 <span>I understand that my new billing period begins immediately and waive my withdrawal right.</span>
               </label>
             )}
             {changeError && <p role="alert" className="mt-(--q-tight) text-xs text-danger-text">{changeError}</p>}
             <div className="mt-(--q-inline) flex gap-2">
-              <button className="btn btn-primary" disabled={!!busy || (billing.requiresWithdrawalWaiver && !waiverAccepted)} onClick={() => void applyChange()} data-testid="billing-change-confirm">
+              <button className="btn btn-primary" disabled={!!busy || (billing.requiresWithdrawalWaiver && !trialLegal.waiverAccepted)} onClick={() => void applyChange()} data-testid="billing-change-confirm">
                 {busy === 'change' ? 'Applying…' : 'Confirm'}
               </button>
               <button className="btn btn-ghost" disabled={!!busy} onClick={() => setChangePreview(null)} data-testid="billing-change-cancel">Cancel</button>
             </div>
           </div>
         )}
+
+        {(plan === 'pro' || plan === 'team') && <InviteFriends plan={plan} />}
 
         {/* Cancel / Resume flow */}
         <div className="mt-(--q-inline)">
