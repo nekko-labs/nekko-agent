@@ -177,7 +177,8 @@ async fn cloud_api_proxies_account_routes() {
     let cloud = signed_in(dir.path(), url);
     // GET /v1/account/profile – stub answers with the default fallback JSON.
     let res = cloud.route("cloud:api", &[json!("GET"), json!("/v1/account/profile")]).await;
-    assert!(res.is_ok(), "expected ok, got: {res:?}");
+    // No payload in the message: the response may carry account data.
+    assert!(res.is_ok(), "cloud:api GET /v1/account/profile failed");
     assert!(seen.lock().unwrap().iter().any(|l| l.starts_with("GET /v1/account/profile")));
 }
 
