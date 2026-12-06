@@ -80,7 +80,7 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CloudScreen(app: NekkoApp, onBack: () -> Unit) {
+fun CloudScreen(app: NekkoApp, onBack: () -> Unit, onAccount: () -> Unit = {}) {
     val p = Nekko.palette
     val cloud = app.cloud
     val v by cloud.view.collectAsStateWithLifecycle()
@@ -95,7 +95,7 @@ fun CloudScreen(app: NekkoApp, onBack: () -> Unit) {
         },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).testTag("cloud.view")) {
-            if (v.phase == CloudSync.Phase.SIGNED_OUT) CloudSignIn(app) else CloudSignedIn(cloud, v)
+            if (v.phase == CloudSync.Phase.SIGNED_OUT) CloudSignIn(app) else CloudSignedIn(cloud, v, onAccount)
         }
     }
 }
@@ -125,7 +125,7 @@ private class CloudRunner(private val generic: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CloudSignedIn(cloud: CloudSync, v: CloudSync.View) {
+private fun CloudSignedIn(cloud: CloudSync, v: CloudSync.View, onAccount: () -> Unit = {}) {
     val p = Nekko.palette
     val scope = rememberCoroutineScope()
     val generic = stringResource(R.string.cloud_failed)
@@ -212,6 +212,9 @@ private fun CloudSignedIn(cloud: CloudSync, v: CloudSync.View) {
                         Text(a.email, color = p.ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(when (a.plan) { "team" -> "Enterprise"; "pro" -> "Pro"; else -> stringResource(R.string.cloud_plan_free) }, color = p.inkSoft)
                     }
+                }
+                TextButton(onClick = onAccount, modifier = Modifier.testTag("cloud.manageAccount")) {
+                    Text(stringResource(R.string.cloud_account_manage), color = p.accent)
                 }
                 TextButton(onClick = { launch { cloud.signOut() } }, modifier = Modifier.testTag("cloud.signOut")) { Text(stringResource(R.string.cloud_sign_out), color = p.danger) }
             }
