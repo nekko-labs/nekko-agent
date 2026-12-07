@@ -3,7 +3,7 @@
 //! `tests/generated.rs` keeps the committed copies current.
 
 use crate::checks::{HOST_PATTERN, ID_PATTERN, PART_ID_PATTERN, PATH_PATTERN, SEMVER_PATTERN};
-use crate::manifest::{CONTRIBUTIONS, HOOK_EVENTS, LEVELS, Level, PERMISSIONS, PLATFORMS, THEME_TOKENS};
+use crate::manifest::{CONTRIBUTIONS, HOOK_EVENTS, HOOK_STDIN, LEVELS, Level, PERMISSIONS, PLATFORMS, THEME_TOKENS};
 use serde_json::{Value, json};
 
 /// Where the committed schema lives, from the repository root.
@@ -96,7 +96,8 @@ pub fn schema() -> Value {
                 "name": label(),
                 "matcher": { "type": "string", "maxLength": 500 },
                 "command": { "type": "string", "minLength": 1, "maxLength": 2000 },
-                "timeoutMs": { "type": "integer", "minimum": 1, "maximum": 600000 }
+                "timeoutMs": { "type": "integer", "minimum": 1, "maximum": 600000 },
+                "stdin": { "enum": HOOK_STDIN }
             }))), "hooks"),
             "connectors": described(list_of(json!({
                 "type": "object",
@@ -191,7 +192,7 @@ export interface PluginCommand {{ id: string; label: string; shortcut: string | 
 export interface PluginLayout {{ id: string; label: string; entry: string }}\n\
 export interface PluginSavedPrompt {{ id: string; label: string; text: string }}\n\
 export interface PluginSkill {{ path: string }}\n\
-export interface PluginHook {{ id: string; event: PluginHookEvent; name?: string; matcher?: string; command: string; timeoutMs?: number }}\n\
+export interface PluginHook {{ id: string; event: PluginHookEvent; name?: string; matcher?: string; command: string; timeoutMs?: number; stdin?: 'nekko' | 'claude-code' }}\n\
 /** A local connector has `command` and runs a program; a remote one has an https `url`. */\n\
 export interface PluginConnector {{ id: string; name: string; command?: string; args?: string[]; url?: string }}\n\
 \n\

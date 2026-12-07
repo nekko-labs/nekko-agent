@@ -224,7 +224,15 @@ pub struct Hook {
     pub command: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub timeout_ms: Option<u64>,
+    /// The JSON the hook reads on stdin: Nekko's (the default) or `claude-code`,
+    /// the shape Claude Code hooks expect (`tool_name`, `tool_input`, …), for
+    /// hooks brought over from a Claude Code plugin (#4331).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stdin: Option<String>,
 }
+
+/// The `stdin` shapes a hook may ask for.
+pub const HOOK_STDIN: &[&str] = &["nekko", "claude-code"];
 
 /// A connector (an MCP server) the plugin brings. Installed and listed under Connectors.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -832,30 +840,47 @@ impl Reader {
         });
 
         let mut seen = Vec::new();
-        out.hooks = self.list(c, "hooks", &["id", "event", "name", "matcher", "command", "timeoutMs"], |r, w, o| {
-            let id = r.part_id(w, o, &mut seen);
-            let event = match o.get("event").and_then(Value::as_str) {
-                Some(e) if HOOK_EVENTS.contains(&e) => Some(e.to_string()),
-                _ => {
-                    r.err(format!("{w}.event must be one of {}", HOOK_EVENTS.join(", ")));
-                    None
-                }
-            };
-            let name = r.text(o, "name", &format!("{w}.name"), false, MAX_LABEL);
-            let matcher = r.text(o, "matcher", &format!("{w}.matcher"), false, 500);
-            let command = r.text(o, "command", &format!("{w}.command"), true, MAX_COMMAND);
-            let timeout_ms = match o.get("timeoutMs") {
-                None => Some(None),
-                Some(t) => match t.as_u64() {
-                    Some(ms) if (1..=MAX_HOOK_TIMEOUT_MS).contains(&ms) => Some(Some(ms)),
+        out.hooks =
+            self.list(c, "hooks", &["id", "event", "name", "matcher", "command", "timeoutMs", "stdin"], |r, w, o| {
+                let id = r.part_id(w, o, &mut seen);
+                let event = match o.get("event").and_then(Value::as_str) {
+                    Some(e) if HOOK_EVENTS.contains(&e) => Some(e.to_string()),
                     _ => {
-                        r.err(format!("{w}.timeoutMs must be from 1 to {MAX_HOOK_TIMEOUT_MS}"));
+                        r.err(format!("{w}.event must be one of {}", HOOK_EVENTS.join(", ")));
                         None
                     }
-                },
-            };
-            Some(Hook { id: id?, event: event?, name, matcher, command: command?, timeout_ms: timeout_ms? })
-        });
+                };
+                let name = r.text(o, "name", &format!("{w}.name"), false, MAX_LABEL);
+                let matcher = r.text(o, "matcher", &format!("{w}.matcher"), false, 500);
+                let command = r.text(o, "command", &format!("{w}.command"), true, MAX_COMMAND);
+                let timeout_ms = match o.get("timeoutMs") {
+                    None => Some(None),
+                    Some(t) => match t.as_u64() {
+                        Some(ms) if (1..=MAX_HOOK_TIMEOUT_MS).contains(&ms) => Some(Some(ms)),
+                        _ => {
+                            r.err(format!("{w}.timeoutMs must be from 1 to {MAX_HOOK_TIMEOUT_MS}"));
+                            None
+                        }
+                    },
+                };
+                let stdin = match o.get("stdin") {
+                    None => Some(None),
+                    Some(Value::String(v)) if HOOK_STDIN.contains(&v.as_str()) => Some(Some(v.clone())),
+                    Some(_) => {
+                        r.err(format!("{w}.stdin must be one of {}", HOOK_STDIN.join(", ")));
+                        None
+                    }
+                };
+                Some(Hook {
+                    id: id?,
+                    event: event?,
+                    name,
+                    matcher,
+                    command: command?,
+                    timeout_ms: timeout_ms?,
+                    stdin: stdin?,
+                })
+            });
 
         let mut seen = Vec::new();
         out.connectors = self.list(c, "connectors", &["id", "name", "command", "args", "url", "token"], |r, w, o| {
@@ -1038,6 +1063,7 @@ mod tests {
                 matcher: None,
                 command: "x".into(),
                 timeout_ms: None,
+                stdin: None,
             }],
             ..Default::default()
         };

@@ -453,6 +453,12 @@
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 600000
+              },
+              "stdin": {
+                "enum": [
+                  "nekko",
+                  "claude-code"
+                ]
               }
             }
           },

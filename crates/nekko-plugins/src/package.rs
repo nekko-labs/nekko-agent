@@ -94,7 +94,8 @@ pub fn check_contents<'a>(manifest: &Manifest, paths: impl IntoIterator<Item = &
     for s in &c.skills {
         need(format!("contributes.skills \"{}\"", s.path), &format!("{}/SKILL.md", s.path));
     }
-    if manifest.level == Level::Style {
+    // A local connector's program may ship with it: the Local connector badge says it runs.
+    if manifest.level == Level::Style && !c.connectors.iter().any(|k| k.is_local()) {
         for p in paths.iter().filter(|p| is_code(p)) {
             errors.push(format!("{p} is code, which a Style plugin may not contain"));
         }
@@ -105,6 +106,14 @@ pub fn check_contents<'a>(manifest: &Manifest, paths: impl IntoIterator<Item = &
 /// Reads and checks a `.nekko` zip. `trusted` are the keys whose signature makes a package Verified.
 /// Every problem found is returned at once; nothing panics on a hostile archive.
 pub fn read_package<R: Read + Seek>(reader: R, trusted: &[(String, VerifyingKey)]) -> Result<Package, Vec<String>> {
+    package_from_files(unzip_checked(reader, true)?, trusted)
+}
+
+/// A zip's files, after the same checks a package's entries get (no links,
+/// no paths outside it, no duplicates, no encryption, within the limits).
+/// `need_manifest` is false for a zip that is not a `.nekko` package yet,
+/// such as a Claude Code plugin ([`crate::claude_code`]).
+pub fn unzip_checked<R: Read + Seek>(reader: R, need_manifest: bool) -> Result<BTreeMap<String, Vec<u8>>, Vec<String>> {
     let mut zip = zip::ZipArchive::new(reader).map_err(|_| vec!["this file is not a zip archive".to_string()])?;
     if zip.len() > MAX_ENTRIES {
         return Err(vec![format!("the package has more than {MAX_ENTRIES} files")]);
@@ -129,7 +138,8 @@ pub fn read_package<R: Read + Seek>(reader: R, trusted: &[(String, VerifyingKey)
         });
         indexes.push(i);
     }
-    let errors = check_entries(&entries);
+    let missing = format!("{MANIFEST_FILE} is missing");
+    let errors: Vec<String> = check_entries(&entries).into_iter().filter(|e| need_manifest || *e != missing).collect();
     if !errors.is_empty() {
         return Err(errors);
     }
@@ -150,9 +160,19 @@ pub fn read_package<R: Read + Seek>(reader: R, trusted: &[(String, VerifyingKey)
         left -= read;
         files.insert(entry.path.clone(), bytes);
     }
+    Ok(files)
+}
 
-    let text =
-        std::str::from_utf8(&files[MANIFEST_FILE]).map_err(|_| vec![format!("{MANIFEST_FILE} is not UTF-8 text")])?;
+/// A package from files already read and checked: the manifest, the files it
+/// names, and the signatures.
+pub fn package_from_files(
+    files: BTreeMap<String, Vec<u8>>,
+    trusted: &[(String, VerifyingKey)],
+) -> Result<Package, Vec<String>> {
+    let Some(manifest_bytes) = files.get(MANIFEST_FILE) else {
+        return Err(vec![format!("{MANIFEST_FILE} is missing")]);
+    };
+    let text = std::str::from_utf8(manifest_bytes).map_err(|_| vec![format!("{MANIFEST_FILE} is not UTF-8 text")])?;
     let manifest = parse_manifest(text)?;
     let errors = check_contents(&manifest, files.keys().map(String::as_str));
     if !errors.is_empty() {

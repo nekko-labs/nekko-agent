@@ -14,6 +14,12 @@
 //!   plugins that are on add, each with the plugin it came from (#4325). Skills,
 //!   hooks, connectors, themes and surfaces read this list, never a copy, so
 //!   turning a plugin off takes all of it away at once.
+//! - `plugins:claudeCode()` → the Claude Code plugins installed on this
+//!   computer (`~/.claude/plugins/cache`), each with the version installed
+//!   here as a Nekko plugin, if any (#4331). `inspect` and `install` take a
+//!   Claude Code plugin's folder or zip too, turned into a package
+//!   (`nekko_plugins::claude_code`), and the inspection then has
+//!   `imported: { from: "claude-code", notes }`.
 //! - `plugins:log(limit?)` → the plugin log, newest first: each install, update,
 //!   switch and removal, under the plugin's id and name.
 //!
@@ -31,7 +37,7 @@
 
 use crate::routes::Ctx;
 use base64::Engine as _;
-use nekko_plugins::{Package, Store, read_package};
+use nekko_plugins::{Package, Store, claude_code, package_from_files, unzip_checked};
 use serde_json::Value;
 use std::path::Path;
 use std::sync::Mutex;
@@ -44,6 +50,7 @@ pub const CHANNELS: &[&str] = &[
     "plugins:remove",
     "plugins:contributions",
     "plugins:log",
+    "plugins:claudeCode",
 ];
 
 /// One store change at a time, from any client.
@@ -52,13 +59,46 @@ static LOCK: Mutex<()> = Mutex::new(());
 /// Packages are small (20 MB at most); base64 adds a third.
 const MAX_DATA_CHARS: usize = 28 * 1024 * 1024;
 
-fn package(arg: Option<&Value>) -> Result<Package, String> {
-    let obj = arg.and_then(Value::as_object).ok_or("give the package as { path } or { data }")?;
+/// A package and, when it was a Claude Code plugin turned into one (#4331), what did not come over.
+struct Loaded {
+    package: Package,
+    notes: Option<Vec<String>>,
+}
+
+/// Files from a zip: a `.nekko` package as it is, a Claude Code plugin converted.
+fn from_zip<R: std::io::Read + std::io::Seek>(reader: R, marketplace: Option<&str>) -> Result<Loaded, String> {
     let joined = |errors: Vec<String>| errors.join("\n");
-    if let Some(path) = obj.get("path").and_then(Value::as_str) {
-        let file = std::fs::File::open(Path::new(path)).map_err(|e| format!("{path} could not be opened: {e}"))?;
-        return read_package(std::io::BufReader::new(file), &[]).map_err(joined);
+    let files = unzip_checked(reader, false).map_err(joined)?;
+    if claude_code::is_claude_code(&files) {
+        let c = claude_code::convert(files, marketplace).map_err(joined)?;
+        return Ok(Loaded { package: c.package, notes: Some(c.notes) });
     }
+    Ok(Loaded { package: package_from_files(files, &[]).map_err(joined)?, notes: None })
+}
+
+/// `{ path }` (a `.nekko` file, a zip, or a Claude Code plugin's folder, on
+/// this computer), or `{ data }` (a zip as base64). `marketplace` names the
+/// Claude Code marketplace a plugin came from, for its id.
+fn package(arg: Option<&Value>) -> Result<Loaded, String> {
+    let obj = arg.and_then(Value::as_object).ok_or("give the package as { path } or { data }")?;
+    let given = obj.get("marketplace").and_then(Value::as_str).map(str::to_string);
+    if let Some(path) = obj.get("path").and_then(Value::as_str) {
+        let p = Path::new(path);
+        // A folder in Claude Code's cache keeps its marketplace, however it was named.
+        let inferred = given.clone().or_else(|| nekko_js::home_dir().and_then(|h| claude_code::marketplace_of(&h, p)));
+        let marketplace = inferred.as_deref();
+        if p.is_dir() {
+            let files = claude_code::read_dir(p).map_err(|e| e.join("\n"))?;
+            if !claude_code::is_claude_code(&files) {
+                return Err(format!("{path} is not a Claude Code plugin: it has no {}", claude_code::CLAUDE_MANIFEST));
+            }
+            let c = claude_code::convert(files, marketplace).map_err(|e| e.join("\n"))?;
+            return Ok(Loaded { package: c.package, notes: Some(c.notes) });
+        }
+        let file = std::fs::File::open(p).map_err(|e| format!("{path} could not be opened: {e}"))?;
+        return from_zip(std::io::BufReader::new(file), marketplace);
+    }
+    let marketplace = given.as_deref();
     if let Some(data) = obj.get("data").and_then(Value::as_str) {
         if data.len() > MAX_DATA_CHARS {
             return Err("the package is larger than 20 MB".into());
@@ -66,9 +106,17 @@ fn package(arg: Option<&Value>) -> Result<Package, String> {
         let bytes = base64::engine::general_purpose::STANDARD
             .decode(data)
             .map_err(|_| "the package data is not base64".to_string())?;
-        return read_package(std::io::Cursor::new(bytes), &[]).map_err(joined);
+        return from_zip(std::io::Cursor::new(bytes), marketplace);
     }
     Err("give the package as { path } or { data }".into())
+}
+
+/// A Claude Code plugin's conversion notes, beside the inspection.
+fn with_notes(mut v: Value, notes: Option<Vec<String>>) -> Value {
+    if let Some(notes) = notes {
+        v["imported"] = serde_json::json!({ "from": "claude-code", "notes": notes });
+    }
+    v
 }
 
 /// The most log events one call returns.
@@ -84,10 +132,34 @@ fn route_blocking(data_dir: &Path, channel: &str, args: &[Value]) -> Result<Valu
     let id = || args.first().and_then(Value::as_str).map(str::to_string).ok_or("give the plugin's id");
     match channel {
         "plugins:list" => to_value(store.list()?),
-        "plugins:inspect" => to_value(store.inspect(&package(args.first())?)?),
+        "plugins:inspect" => {
+            let loaded = package(args.first())?;
+            Ok(with_notes(to_value(store.inspect(&loaded.package)?)?, loaded.notes))
+        }
         "plugins:install" => {
             let approve = args.get(1).and_then(Value::as_str);
-            to_value(store.install(&package(args.first())?, approve)?)
+            let loaded = package(args.first())?;
+            let mut out = to_value(store.install(&loaded.package, approve)?)?;
+            if out.get("inspection").is_some() {
+                out["inspection"] = with_notes(out["inspection"].take(), loaded.notes);
+            }
+            Ok(out)
+        }
+        "plugins:claudeCode" => {
+            // The Claude Code plugins on this computer, each with the version installed here, if any.
+            let home = nekko_js::home_dir().ok_or("this computer has no home folder")?;
+            let have = store.list()?;
+            let rows: Vec<Value> = claude_code::installed(&home)
+                .into_iter()
+                .map(|f| {
+                    let mut v = serde_json::to_value(&f).unwrap_or(Value::Null);
+                    if let Some(p) = have.iter().find(|p| p.id == f.id) {
+                        v["installedVersion"] = Value::String(p.version.clone());
+                    }
+                    v
+                })
+                .collect();
+            Ok(Value::Array(rows))
         }
         "plugins:setEnabled" => {
             let on = args.get(1).and_then(Value::as_bool).ok_or("say whether to turn it on (true) or off (false)")?;
@@ -201,7 +273,7 @@ mod tests {
         let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
         w.start_file("nekko.json", zip::write::SimpleFileOptions::default()).unwrap();
         std::io::Write::write_all(&mut w, manifest.to_string().as_bytes()).unwrap();
-        let pkg = read_package(std::io::Cursor::new(w.finish().unwrap().into_inner()), &[]).unwrap();
+        let pkg = nekko_plugins::read_package(std::io::Cursor::new(w.finish().unwrap().into_inner()), &[]).unwrap();
         let fp = store.inspect(&pkg).unwrap().fingerprint;
         store.install(&pkg, Some(&fp)).unwrap();
 
@@ -240,7 +312,7 @@ mod tests {
         let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
         w.start_file("nekko.json", zip::write::SimpleFileOptions::default()).unwrap();
         std::io::Write::write_all(&mut w, manifest.to_string().as_bytes()).unwrap();
-        let pkg = read_package(std::io::Cursor::new(w.finish().unwrap().into_inner()), &[]).unwrap();
+        let pkg = nekko_plugins::read_package(std::io::Cursor::new(w.finish().unwrap().into_inner()), &[]).unwrap();
         let fp = store.inspect(&pkg).unwrap().fingerprint;
         store.install(&pkg, Some(&fp)).unwrap();
 

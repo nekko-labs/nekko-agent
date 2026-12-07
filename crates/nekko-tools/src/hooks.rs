@@ -21,6 +21,14 @@
 //! the plugin's folder: it runs from there, with `NEKKO_WORKSPACE` set to the
 //! chat's folder and `NEKKO_PLUGIN_ID` to its plugin, and its label names the
 //! plugin. What it says reaches the model as untrusted text ([`is_plugin`]).
+//! It also gets `CLAUDE_PLUGIN_ROOT`, the plugin's folder.
+//!
+//! A hook brought over from a Claude Code plugin (#4331) has
+//! `stdin: "claude-code"` and reads Claude Code's JSON instead
+//! ([`claude_code_payload`]): `hook_event_name`, `tool_name` in Claude Code's
+//! names, `tool_input`, `tool_response`. Its answers already mean the same
+//! here: exit code 2 or `{"decision":"block"}` blocks, and so does
+//! `hookSpecificOutput.permissionDecision: "deny"`.
 //!
 //! Deliberate differences: a hook that times out has its whole process tree
 //! killed (Node signalled only the shell), and its output is decoded in one
@@ -152,6 +160,9 @@ pub async fn run_hook(
     if let Some(id) = rule.plugin() {
         cmd.env("NEKKO_PLUGIN_ID", id);
     }
+    if let Some(dir) = own {
+        cmd.env("CLAUDE_PLUGIN_ROOT", dir);
+    }
     let cwd = own.unwrap_or(cwd);
     cmd.current_dir(cwd)
         .stdin(Stdio::piped())
@@ -170,7 +181,11 @@ pub async fn run_hook(
         }
     };
     let tree = Tree::attach(&child);
-    let input = js::stringify(payload);
+    let input = if rule.str("stdin") == Some("claude-code") {
+        js::stringify(&claude_code_payload(event, session_id, cwd, payload))
+    } else {
+        js::stringify(payload)
+    };
     let stdin = child.stdin.take();
     // A hook may exit without reading stdin; a broken pipe is fine.
     let writer = tokio::spawn(async move {
@@ -230,9 +245,60 @@ pub fn label(rule: &HookRule) -> String {
     }
 }
 
+/// Claude Code's tool names, for the Nekko tools that have one.
+const CLAUDE_TOOL_NAMES: &[(&str, &str)] = &[
+    ("bash", "Bash"),
+    ("read_file", "Read"),
+    ("write_file", "Write"),
+    ("edit_file", "Edit"),
+    ("glob", "Glob"),
+    ("grep", "Grep"),
+    ("list_dir", "LS"),
+    ("fetch_url", "WebFetch"),
+    ("web_search", "WebSearch"),
+    ("spawn_agent", "Task"),
+    ("update_plan", "TodoWrite"),
+];
+
+/// The JSON a Claude Code hook expects on stdin, from Nekko's.
+pub fn claude_code_payload(event: &str, session_id: &str, cwd: &str, nekko: &Value) -> Value {
+    let event = if event == "TurnEnd" { "Stop" } else { event };
+    let mut out = json!({ "session_id": session_id, "cwd": cwd, "hook_event_name": event });
+    if let Some(tool) = nekko.get("tool") {
+        let name = tool.get("name").and_then(Value::as_str).unwrap_or_default();
+        let claude = CLAUDE_TOOL_NAMES.iter().find(|(n, _)| *n == name).map_or(name, |(_, c)| c);
+        out["tool_name"] = json!(claude);
+        let mut input = tool.get("input").cloned().unwrap_or(json!({}));
+        // Claude Code's file tools say `file_path`; Nekko's say `path`.
+        if let Some(obj) = input.as_object_mut()
+            && !obj.contains_key("file_path")
+            && let Some(p) = obj.get("path").cloned()
+        {
+            obj.insert("file_path".into(), p);
+        }
+        out["tool_input"] = input;
+    }
+    if let Some(result) = nekko.get("result") {
+        out["tool_response"] = result.clone();
+    }
+    if event == "Stop" {
+        out["stop_hook_active"] = json!(false);
+    }
+    out
+}
+
 /// `decisionOf(outcome)`: a block from exit code 2 or a JSON verdict on stdout.
 pub fn decision_of(outcome: &HookOutcome) -> Option<String> {
     let out = js::trim(&outcome.stdout);
+    // Claude Code's newer form: `{"hookSpecificOutput":{"permissionDecision":"deny",…}}`.
+    if out.starts_with('{')
+        && let Ok(Value::Object(v)) = serde_json::from_str::<Value>(out)
+        && let Some(h) = v.get("hookSpecificOutput").and_then(Value::as_object)
+        && h.get("permissionDecision").and_then(Value::as_str) == Some("deny")
+    {
+        let r = h.get("permissionDecisionReason").and_then(Value::as_str).map(js::trim).unwrap_or_default();
+        return Some(if r.is_empty() { "Blocked by a hook.".into() } else { r.to_string() });
+    }
     if out.starts_with('{')
         && let Ok(Value::Object(v)) = serde_json::from_str::<Value>(out)
         && matches!(v.get("decision").and_then(Value::as_str), Some("block" | "deny"))
@@ -441,6 +507,42 @@ mod tests {
         let own = vec![rule(json!({ "id": "o", "event": "PostToolUse", "command": "echo mine" }))];
         let out = post_tool_hooks(&own, &call, json!({ "toolCallId": "c1", "output": "ok" }), "s1", &chat).await;
         assert!(out.get("untrusted").is_none(), "the person's own hooks are trusted");
+        let _ = std::fs::remove_dir_all(&plugin_dir);
+    }
+
+    #[tokio::test]
+    async fn a_claude_code_hook_reads_claude_codes_json_and_can_deny() {
+        if cfg!(windows) {
+            return;
+        }
+        let plugin_dir = std::env::temp_dir().join(format!("nekko-hook-claude-{}", std::process::id()));
+        std::fs::create_dir_all(&plugin_dir).unwrap();
+        let chat = std::env::temp_dir().to_string_lossy().into_owned();
+        // Denies a Write to a .env file, the way Claude Code hooks are written.
+        let cmd = r#"input=$(cat); case "$input" in *'"tool_name":"Write"'*'.env'*) echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"no .env writes"}}';; esac; test -n "$CLAUDE_PLUGIN_ROOT""#;
+        let rules = vec![rule(json!({
+            "id": "claude.kit:pretooluse-1", "event": "PreToolUse", "command": cmd, "stdin": "claude-code",
+            "cwd": plugin_dir.to_string_lossy(), "plugin": { "id": "claude.kit", "name": "kit" }
+        }))];
+        let env_write = json!({ "id": "c1", "name": "write_file", "input": { "path": ".env", "content": "X=1" } });
+        let (block, _) = pre_tool_hooks(&rules, &env_write, "s1", &chat).await;
+        let block = block.expect("denied");
+        assert!(block.starts_with("Blocked by hook ") && block.ends_with(" from kit: no .env writes"), "{block}");
+        let ok = json!({ "id": "c2", "name": "write_file", "input": { "path": "a.ts", "content": "" } });
+        assert_eq!(pre_tool_hooks(&rules, &ok, "s1", &chat).await.0, None);
+
+        let p = claude_code_payload(
+            "PostToolUse",
+            "s1",
+            "/w",
+            &json!({ "tool": { "name": "edit_file", "input": { "path": "a" } }, "result": { "output": "ok" } }),
+        );
+        assert_eq!(
+            p,
+            json!({ "session_id": "s1", "cwd": "/w", "hook_event_name": "PostToolUse", "tool_name": "Edit", "tool_input": { "path": "a", "file_path": "a" }, "tool_response": { "output": "ok" } })
+        );
+        let stop = claude_code_payload("TurnEnd", "s1", "/w", &json!({ "stop": "complete" }));
+        assert_eq!(stop["hook_event_name"], "Stop");
         let _ = std::fs::remove_dir_all(&plugin_dir);
     }
 }

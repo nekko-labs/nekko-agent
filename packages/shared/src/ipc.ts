@@ -394,6 +394,7 @@ export const IpcChannels = {
   pluginsRemove: 'plugins:remove',
   pluginsContributions: 'plugins:contributions',
   pluginsLog: 'plugins:log',
+  pluginsClaudeCode: 'plugins:claudeCode',
 
   vaizerCatalog: 'vaizer:catalog',
   vaizerSkillMd: 'vaizer:skillMd',
@@ -1519,6 +1520,8 @@ export interface NekkoApi {
   removePlugin(id: string): Promise<import('./plugins.js').InstalledPlugin>;
   pluginContributions(): Promise<import('./plugins.js').PluginContributions>;
   pluginLog(limit?: number): Promise<import('./plugins.js').PluginLogEvent[]>;
+  /** The Claude Code plugins installed on the engine's computer, to add as Nekko plugins (#4331). */
+  claudeCodePlugins(): Promise<import('./plugins.js').ClaudeCodePlugin[]>;
   /** An app's config file and what Nekko has changed in it (OpenClaw first, #3774). */
   appConfigStatus(app: string): Promise<import('./app-config.js').AppConfigStatus>;
   appConfigPlan(app: string, action: import('./app-config.js').AppConfigAction, options?: import('./app-config.js').UseNekkoOptions): Promise<import('./app-config.js').AppConfigPlan>;

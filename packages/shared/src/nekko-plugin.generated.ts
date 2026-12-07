@@ -35,7 +35,7 @@ export interface PluginCommand { id: string; label: string; shortcut: string | n
 export interface PluginLayout { id: string; label: string; entry: string }
 export interface PluginSavedPrompt { id: string; label: string; text: string }
 export interface PluginSkill { path: string }
-export interface PluginHook { id: string; event: PluginHookEvent; name?: string; matcher?: string; command: string; timeoutMs?: number }
+export interface PluginHook { id: string; event: PluginHookEvent; name?: string; matcher?: string; command: string; timeoutMs?: number; stdin?: 'nekko' | 'claude-code' }
 /** A local connector has `command` and runs a program; a remote one has an https `url`. */
 export interface PluginConnector { id: string; name: string; command?: string; args?: string[]; url?: string }
 

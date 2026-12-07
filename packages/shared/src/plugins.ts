@@ -57,6 +57,23 @@ export interface PluginInspection {
   /** What an update asks for that the installed version did not. */
   accessGrows: string[];
   needsApproval: boolean;
+  /** Set when a Claude Code plugin was turned into this package (#4331): what did not come over. */
+  imported?: { from: 'claude-code'; notes: string[] };
+}
+
+/** A Claude Code plugin installed on the engine's computer (`~/.claude/plugins/cache`). */
+export interface ClaudeCodePlugin {
+  name: string;
+  marketplace: string;
+  version: string;
+  /** Its folder, to inspect and install from: `{ path, marketplace }`. */
+  path: string;
+  /** Turned on in Claude Code. */
+  enabled: boolean;
+  /** The id it gets as a Nekko plugin. */
+  id: string;
+  /** The version installed as a Nekko plugin, if it is. */
+  installedVersion?: string;
 }
 
 export type PluginInstallOutcome =
@@ -64,8 +81,15 @@ export type PluginInstallOutcome =
   | { status: 'updated'; plugin: InstalledPlugin; from: string }
   | { status: 'needsApproval'; inspection: PluginInspection };
 
-/** A package for `plugins:inspect` and `plugins:install`: a path on the engine's computer, or the bytes as base64. */
-export type PluginPackageRef = { path: string } | { data: string };
+/**
+ * A package for `plugins:inspect` and `plugins:install`: a path on the engine's
+ * computer (a `.nekko` file, a zip, or a Claude Code plugin's folder), or a zip
+ * as base64. A Claude Code plugin is turned into a package by the engine.
+ */
+export type PluginPackageRef = ({ path: string } | { data: string }) & {
+  /** The Claude Code marketplace a Claude Code plugin came from, for its id. */
+  marketplace?: string;
+};
 
 export interface PluginContribution {
   kind: string;
