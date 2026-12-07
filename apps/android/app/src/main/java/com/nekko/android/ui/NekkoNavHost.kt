@@ -537,6 +537,7 @@ private fun Panes(
                 onOpenPhone = { nav.navigate(Routes.phone(it)) },
                 onCustomize = { nav.navigate(Routes.CUSTOMIZE) { launchSingleTop = true } },
                 onCloud = { nav.navigate(Routes.CLOUD) { launchSingleTop = true } },
+                onRoute = { nav.navigate(it) { launchSingleTop = true } },
             )
             PaneContent.Monitors -> {
                 val vm = viewModel(viewModelStoreOwner = panes.stores.owner(c.key), key = c.key) { MonitorsViewModel(repo) }
@@ -696,7 +697,8 @@ private fun PhoneComputerHome(
         phone = phoneChats(),
         onOpenPhone = { nav.navigate(Routes.phone(it)) },
         onCustomize = { nav.navigate(Routes.CUSTOMIZE) { launchSingleTop = true } },
-                onCloud = { nav.navigate(Routes.CLOUD) { launchSingleTop = true } },
+        onCloud = { nav.navigate(Routes.CLOUD) { launchSingleTop = true } },
+        onRoute = { nav.navigate(it) { launchSingleTop = true } },
     )
 
 }
