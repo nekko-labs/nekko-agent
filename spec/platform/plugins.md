@@ -34,6 +34,7 @@ MCP servers are **Connectors**, next to the built-in connectors (GitHub, Slack, 
 
 - People add a connector by hand, or a plugin brings one. Either way it is listed under Connectors, a plugin's ones labelled with the plugin.
 - The consent sheet says when a connector runs a program on the computer (a local server) and which hosts a remote one talks to.
+- A connector never raises a plugin's level, but it shows its own badge beside it: **Local connector** (runs a program on your computer, danger colour, with the Full access warning and trust tick on the consent sheet) or **Remote connector** (talks to its host). A plugin with only connectors shows that badge and no level, so "Safe, styling only" is never shown for something that runs a program.
 - Connector output is untrusted content for the taint gate ([0054](../../docs/decisions/0054-gate-egress-in-chats-that-read-untrusted-content.md)), tools that act still ask ([0063](../../docs/decisions/0063-mcp-tools-that-can-act-ask-and-new-recipients-ask.md)), and private data going out still asks ([0065](../../docs/decisions/0065-outward-calls-that-carry-private-data-ask.md)).
 - Removing a plugin asks whether to remove the connectors it brought.
 
