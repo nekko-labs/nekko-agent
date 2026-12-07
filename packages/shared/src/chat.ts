@@ -826,7 +826,7 @@ export type AgentEvent =
    * (then re-read it), and never sent to a phone. A listener may apply it to a
    * summary it already has instead of reading the list again.
    */
-  | { type: 'session_meta'; sessionId: string; connectivityNotice?: ConnectivityNotice; summary?: Record<string, unknown> }
+  | { type: 'session_meta'; sessionId: string; turnStarted?: boolean; connectivityNotice?: ConnectivityNotice; summary?: Record<string, unknown> }
   /**
    * A Claude Agent chat's Claude Code now runs `tasks` background tasks (shell
    * commands, sub-agents). It keeps working after the turn's `done` and wakes

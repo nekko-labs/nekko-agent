@@ -509,7 +509,7 @@
       ],
       "files": {
         "<root>/models/k.bin": null,
-        "<root>/models/k.bin.part": "6669727374"
+        "<root>/models/k.bin.part": null
       },
       "requests": [
         {

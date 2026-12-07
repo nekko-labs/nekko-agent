@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Translated from values/strings_repos.xml (scripts/translations.py fill). -->
+<resources>
+    <string name="repos_title">リポジトリ</string>
+    <string name="repos_search">リポジトリを検索</string>
+    <string name="repos_add">リポジトリを追加</string>
+    <string name="repos_adding">追加中…</string>
+    <string name="repos_connect">コンピューターの「コネクタ」で GitHub または GitLab を接続してください。</string>
+    <string name="repos_needs_folder">まずコンピューターで、リポジトリの同期先を選んでください：設定 › 一般 › リポジトリフォルダ。</string>
+    <string name="repos_added">%1$s をこのチャットに追加しました</string>
+    <string name="repos_sandbox">%1$s をこのチャットのサンドボックス用に記録しました。サンドボックスの準備時にそこへクローンされます。</string>
+    <string name="repos_private">非公開</string>
+    <string name="repos_none">リポジトリが見つかりません。</string>
+    <string name="repos_cancelled">何も追加されていません。リポジトリを選ぶか、別の回答を選んでください。</string>
+    <string name="repos_add_failed">リポジトリを追加できませんでした。</string>
+    <string name="folders_title">コンピュータのフォルダを選択</string>
+    <string name="folders_none">コンピュータに保存されている他のフォルダはありません。下にパスを入力してください。</string>
+    <string name="folders_other">別のフォルダ…</string>
+    <string name="folders_path">コンピュータ上のフォルダのパス</string>
+    <string name="folders_add">フォルダを追加</string>
+    <string name="folders_cancelled">何も追加されませんでした。フォルダを選ぶか、別の回答を選んでください。</string>
+    <string name="folders_add_failed">フォルダを追加できませんでした。</string>
+</resources>

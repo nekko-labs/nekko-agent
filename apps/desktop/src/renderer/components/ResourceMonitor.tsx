@@ -1,10 +1,12 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { GpuStats, MonitorKind, SystemStats } from '@nekko-agent/shared';
-import { MONITOR_HINTS, MONITOR_KINDS, MONITOR_LABELS, gpuMemoryLabel, monitorSources, resolveMonitors } from '@nekko-agent/shared';
+import { MONITOR_HINTS, MONITOR_KINDS, MONITOR_LABELS, computerColor, gpuMemoryLabel,monitorSources, resolveMonitors } from '@nekko-agent/shared';
 import { readBrandKey } from '../brandStorage.js';
 import { useStore } from '../store.js';
 import { useShown } from '../simpleMode.js';
-import { ChevronIcon } from '../icons.js';
+import { COMPUTER_ICON_GLYPHS, ChevronIcon, ComputerIcon } from '../icons.js';
+import { thisComputerName } from './ComputerChip.js';
+import { HoverTip } from './HoverTip.js';
 import { BackgroundChip, useBackgroundState } from './BackgroundChip.js';
 import { SimulatorChipSegment } from './Simulators.js';
 import { RunningPanel } from './RunningMonitor.js';
@@ -402,8 +404,9 @@ export function ResourceHud() {
     >
       {open && (
         <div
-          className="absolute bottom-full right-0 mb-2 w-72 rounded-xl border border-line p-3 text-2xs"
-          style={{ background: 'var(--surface)', boxShadow: 'var(--shadow-md)' }}
+          className="absolute bottom-full right-0 mb-2 w-72 overflow-y-auto rounded-xl border border-line p-3 text-2xs"
+          // It grows upward with what the Running lines open, and scrolls inside past the window's top.
+          style={{ background: 'var(--surface)', boxShadow: 'var(--shadow-md)', maxHeight: 'calc(100dvh - 64px)', overscrollBehavior: 'contain' }}
         >
           <div className="mb-2 flex items-center justify-between font-semibold text-ink">
             <span>Monitors</span>
@@ -516,20 +519,63 @@ export function ResourceHud() {
   );
 }
 
-/** Which computer the Hardware monitor reads. Absent with none connected. */
+/**
+ * Which computer the monitors read: one icon per computer, this one first, on a
+ * pill that slides to the chosen one; the name is the tooltip. Absent with none
+ * connected. An offline computer stays in the row, faint, and says why it can't
+ * be picked instead of going missing.
+ */
 export function MonitorComputerSwitch() {
   const computers = useStore((s) => s.computers) ?? [];
+  const hereIcon = useStore((s) => s.settings?.machineIcon);
   const chosen = useWatchedComputer() ?? '';
-  if (!useShown('computers', { computers: computers.length > 0 })) return null;
+  const shown = useShown('computers', { computers: computers.length > 0 });
+  const group = useRef<HTMLDivElement>(null);
+  const [pill, setPill] = useState<{ x: number; w: number } | null>(null);
+  const options = [
+    { id: '', name: thisComputerName(), icon: hereIcon, color: undefined as string | undefined, online: true },
+    ...computers.map((c) => ({ id: c.id, name: c.name, icon: c.icon, color: computerColor(c), online: c.state === 'online' })),
+  ];
+  useLayoutEffect(() => {
+    const on = group.current?.querySelector<HTMLElement>('[aria-checked="true"]');
+    setPill(on ? { x: on.offsetLeft, w: on.offsetWidth } : null);
+  }, [chosen, computers.length, shown]);
+  if (!shown) return null;
+  const pick = (id: string) => { if (id !== chosen) watchComputer(id || null); };
+  const step = (from: number, dir: 1 | -1) => {
+    for (let i = 1; i <= options.length; i++) {
+      const next = options[(from + dir * i + options.length) % options.length];
+      if (next.online) { pick(next.id); group.current?.querySelector<HTMLElement>(`[data-computer-option="${next.id || 'here'}"]`)?.focus(); return; }
+    }
+  };
   return (
-    <select
-      className="input w-auto max-w-[110px] py-0.5 text-2xs"
-      aria-label="Computer the monitors read"
-      value={chosen}
-      onChange={(e) => watchComputer(e.target.value || null)}
-    >
-      <option value="">This computer</option>
-      {computers.map((c) => <option key={c.id} value={c.id} disabled={c.state !== 'online'}>{c.name}</option>)}
-    </select>
+    <div ref={group} role="radiogroup" aria-label="Computer the monitors read" className="monitors-computer-switch">
+      {pill && <span aria-hidden className="monitors-computer-switch__pill" style={{ width: pill.w, transform: `translateX(${pill.x}px)` }} />}
+      {options.map((o, i) => {
+        const on = o.id === chosen;
+        const Glyph = (o.icon && COMPUTER_ICON_GLYPHS[o.icon as keyof typeof COMPUTER_ICON_GLYPHS]) || ComputerIcon;
+        return (
+          <HoverTip key={o.id || 'here'} label={o.online ? o.name : `${o.name} is offline`}>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={on}
+              aria-label={o.name}
+              aria-disabled={!o.online || undefined}
+              tabIndex={on ? 0 : -1}
+              data-computer-option={o.id || 'here'}
+              style={on && o.color ? { color: o.color } : undefined}
+              onClick={() => { if (o.online) pick(o.id); }}
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); step(i, 1); }
+                else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); step(i, -1); }
+              }}
+            >
+              <Glyph className="monitors-dock__icon" />
+            </button>
+          </HoverTip>
+        );
+      })}
+    </div>
   );
 }

@@ -271,10 +271,24 @@ struct RunOptionRow: View {
         }
     }
 
+    @Environment(\.palette) private var palette
+
+    /// Incognito on reads as a warning, as on the desktop (#2600). It stays with this
+    /// chat: a new chat never starts in it.
+    static func warns(_ option: RunOption, _ value: JSONValue?) -> Bool {
+        option.key == "incognito" && value?.bool == true
+    }
+
     var body: some View {
         if option.values.isEmpty {
-            Toggle(title, isOn: Binding(get: { value?.bool == true }, set: { set(.bool($0)) }))
+            let warns = Self.warns(option, value)
+            Toggle(isOn: Binding(get: { value?.bool == true }, set: { set(.bool($0)) })) {
+                Text(title).foregroundStyle(warns ? palette.warning : palette.ink)
+            }
+                .tint(warns ? palette.warning : nil)
                 .frame(minHeight: 44)
+                .padding(.horizontal, warns ? 8 : 0)
+                .background(warns ? palette.warning.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 8))
                 .accessibilityIdentifier("run.\(option.key)")
         } else {
             Picker(title, selection: Binding(get: { option.shown(value) ?? option.values[0] }, set: { set(option.wire($0, current: value)) })) {
@@ -668,114 +682,173 @@ struct SpeedLines: View {
 
 // MARK: - Context
 
-/// The chat's context window in the composer, in Simple and Expert alike: a
-/// ring that fills as the window does, and the count. Tap for what fills it.
+/// The context window in the composer's details row, in a chat and in New chat, as the
+/// desktop's `ContextGauge`: a ring that fills as the window does and, in Expert, the count.
+/// Tap for the breakdown.
 struct ContextGauge: View {
-    let chat: ChatModel
+    let reading: ContextReading?
+    /// Expert shows the count beside the ring; Simple keeps it in the breakdown.
+    var countShown = true
+    /// Off while a reply streams, so the ring doesn't animate per step.
+    var animated = true
     @Environment(\.palette) private var palette
     @State private var open = false
 
     var body: some View {
-        let used = chat.contextTokens
-        let window = chat.context?.contextWindow
-        let fraction = used.flatMap { u in window.map { min(1, Double(u) / Double(max(1, $0))) } }
-        let tone = ContextUsage(usedTokens: used ?? 0, contextWindow: window).tone
-        let text = used.map { u in window.map { "\(MonitorFormat.tokens(u)) / \(MonitorFormat.tokens($0))" } ?? MonitorFormat.tokens(u) } ?? "–"
+        let tone = reading?.tone ?? .ok
         Button { open = true } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: 6) {
                 ZStack {
                     Circle().stroke(palette.surface2, lineWidth: 3)
-                    if let fraction {
+                    if let fraction = reading?.fraction {
                         Circle().trim(from: 0, to: fraction)
-                            .stroke(palette.tone(tone), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                            .stroke(palette.contextTone(tone), style: StrokeStyle(lineWidth: 3, lineCap: .round))
                             .rotationEffect(.degrees(-90))
-                            .animation(chat.running ? nil : .easeOut(duration: 0.3), value: fraction)
+                            .animation(animated ? .easeOut(duration: 0.3) : nil, value: fraction)
                     }
                 }
-                .frame(width: 16, height: 16)
-                Text(text).font(.caption.monospacedDigit()).foregroundStyle(tone == .ok ? palette.inkSoft : palette.tone(tone))
+                .frame(width: 14, height: 14)
+                if countShown {
+                    Text(reading?.count ?? "–").font(.caption.monospacedDigit())
+                        .foregroundStyle(tone == .ok ? palette.inkSoft : palette.contextTone(tone))
+                }
             }
             .padding(.horizontal, 8)
-            .frame(minHeight: 44)
+            .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(chat.context == nil)
+        .disabled(reading == nil)
         .accessibilityLabel("Context window")
-        .accessibilityValue(contextDescription(used: used, window: window))
+        .accessibilityValue(contextDescription(reading))
         .accessibilityIdentifier("chat.context")
-        .popover(isPresented: $open) {
-            ContextBreakdown(chat: chat).frame(minWidth: 280).fixedSize(horizontal: false, vertical: true).presentationCompactAdaptation(.popover)
+        .sheet(isPresented: $open) {
+            if let reading {
+                ContextBreakdown(reading: reading).padding(.top, 8)
+                    .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+                    .presentationBackground(palette.surface)
+            }
         }
     }
 }
 
-func contextDescription(used: Int64?, window: Int64?) -> String {
-    guard let used else { return String(localized: "Not known yet") }
-    guard let window else { return String(localized: "\(MonitorFormat.tokens(used)) tokens in use") }
-    return String(localized: "\(MonitorFormat.tokens(used)) of \(MonitorFormat.tokens(window)) tokens in use")
+extension Palette {
+    /// The ring's colours (`fillTone`): success, then warning from 60%, danger from 85%.
+    func contextTone(_ t: MonitorTone) -> Color { t == .ok ? success : tone(t) }
+
+    /// A context source's colour, as the desktop's `SOURCE_META` gives it.
+    func contextSource(_ s: String) -> Color {
+        switch s {
+        case "conversation", "draft", "claude-code": return accent
+        case "guideline": return catGuideline
+        case "memory": return warning
+        case "attached-file", "reply": return info
+        case "connector": return success
+        case "index-snippet": return catIndex
+        case "skill": return danger
+        default: return inkFaint
+        }
+    }
 }
 
+func contextDescription(_ r: ContextReading?) -> String {
+    guard let r else { return String(localized: "Not known yet") }
+    guard let window = r.window else { return String(localized: "\(MonitorFormat.contextTokens(r.used)) tokens in use") }
+    return String(localized: "\(MonitorFormat.contextTokens(r.used)) of \(MonitorFormat.contextTokens(window)) tokens in use")
+}
+
+/// The desktop's names (`SOURCE_META` in contextSources.ts).
 func contextSourceName(_ s: String) -> String {
     switch s {
     case "system": return String(localized: "System prompt")
     case "conversation": return String(localized: "Conversation")
-    case "attached-file": return String(localized: "Attached files")
+    case "attached-file": return String(localized: "Files")
     case "guideline": return String(localized: "Guidelines")
     case "memory": return String(localized: "Memory")
     case "connector": return String(localized: "Connectors")
     case "index-snippet": return String(localized: "Code index")
     case "skill": return String(localized: "Skill")
+    case "draft": return String(localized: "Your message")
+    case "reply": return String(localized: "This reply")
+    case "claude-code": return String(localized: "Claude Code")
     default: return s
     }
 }
 
-/// Where the chat's tokens go, biggest first, and what is left.
+/// The desktop's breakdown: where the numbers come from, a bar in the source colours, a row
+/// per source with its share of the window, Free space and Total in use.
 struct ContextBreakdown: View {
-    let chat: ChatModel
+    let reading: ContextReading
     @Environment(\.palette) private var palette
+    private static let number = IntegerFormatStyle<Int64>()
+
+    private var provenance: String {
+        switch reading.provenance {
+        case .claudeCode(let known):
+            return known ? String(localized: "Reported by Claude Code after its last model call.")
+                : String(localized: "Reported by Claude Code after its last model call. Window estimated from model family.")
+        case .catalog: return String(localized: "Window reported by the model catalog. Usage is estimated.")
+        case .estimated: return String(localized: "Window estimated from model family; the provider has not reported its exact limit.")
+        }
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Context window").font(.subheadline.weight(.semibold)).foregroundStyle(palette.ink)
-            if let c = chat.context {
-                let used = chat.contextTokens ?? c.usedTokens
-                Text(contextDescription(used: used, window: c.contextWindow)).font(.footnote).foregroundStyle(palette.inkSoft)
-                ForEach(c.sources) { s in
-                    HStack {
-                        Text(contextSourceName(s.source)).foregroundStyle(palette.ink)
-                        Spacer()
-                        Text(MonitorFormat.tokens(s.tokens)).monospacedDigit().foregroundStyle(palette.inkSoft)
-                        if let w = c.contextWindow {
-                            Text("\(Int((Double(s.tokens) / Double(w) * 100).rounded()))%").monospacedDigit().foregroundStyle(palette.inkFaint)
-                                .frame(minWidth: 36, alignment: .trailing)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Context window").font(.headline).foregroundStyle(palette.ink)
+                Spacer(minLength: 8)
+                Text(header).font(.footnote.monospacedDigit()).foregroundStyle(palette.inkFaint)
+            }
+            Text(provenance).font(.caption).foregroundStyle(palette.inkFaint)
+                .fixedSize(horizontal: false, vertical: true).padding(.top, 4).padding(.bottom, 12)
+            if let window = reading.window {
+                GeometryReader { g in
+                    HStack(spacing: 0) {
+                        ForEach(reading.rows) { r in
+                            palette.contextSource(r.source).frame(width: g.size.width * min(1, Double(r.tokens) / Double(window)))
                         }
+                        Spacer(minLength: 0)
                     }
-                    .font(.footnote)
                 }
-                if used > c.usedTokens {
-                    HStack {
-                        Text("This reply so far").foregroundStyle(palette.ink)
-                        Spacer()
-                        Text(MonitorFormat.tokens(used - c.usedTokens)).monospacedDigit().foregroundStyle(palette.inkSoft)
-                    }
-                    .font(.footnote)
-                }
-                if let w = c.contextWindow {
-                    Divider()
-                    HStack {
-                        Text("Free").foregroundStyle(palette.ink)
-                        Spacer()
-                        Text(MonitorFormat.tokens(max(0, w - used))).monospacedDigit().foregroundStyle(palette.inkSoft)
-                    }
-                    .font(.footnote.weight(.semibold))
-                }
-            } else {
-                Text("Not known yet").font(.footnote).foregroundStyle(palette.inkSoft)
+                .frame(height: 8).background(palette.surface2).clipShape(Capsule())
+                .padding(.bottom, 12).accessibilityHidden(true)
+            }
+            if reading.rows.isEmpty { Text("Nothing in context yet.").font(.subheadline).foregroundStyle(palette.inkFaint) }
+            ForEach(reading.rows) { r in row(Circle().fill(palette.contextSource(r.source)), contextSourceName(r.source), r.tokens) }
+            if let free = reading.free {
+                row(Circle().fill(palette.surface2).overlay(Circle().stroke(palette.line)), String(localized: "Free space"), free)
+            }
+            HStack {
+                Text("Total in use")
+                Spacer()
+                Text("\(reading.used.formatted(Self.number)) tok").monospacedDigit()
+            }
+            .font(.subheadline.weight(.medium)).foregroundStyle(palette.ink)
+            .padding(.top, 8).overlay(alignment: .top) { Rectangle().fill(palette.line).frame(height: 1) }
+            .padding(.top, 8)
+        }
+        .padding(.horizontal, 20).padding(.vertical, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var header: String {
+        let used = reading.used.formatted(Self.number)
+        guard let window = reading.window, let pct = reading.percentUsed else { return used }
+        return "\(used) / \(window.formatted(Self.number)) (\(pct)%)"
+    }
+
+    private func row(_ dot: some View, _ name: String, _ tokens: Int64) -> some View {
+        HStack(spacing: 10) {
+            dot.frame(width: 8, height: 8)
+            Text(name).foregroundStyle(palette.inkSoft).lineLimit(1)
+            Spacer(minLength: 8)
+            Text("\(tokens.formatted(Self.number)) tok").monospacedDigit().foregroundStyle(palette.inkFaint)
+            if let p = reading.percent(tokens) {
+                Text("\(p)%").monospacedDigit().foregroundStyle(palette.inkFaint).frame(minWidth: 48, alignment: .trailing)
             }
         }
-        .padding(16)
-        .accessibilityElement(children: .combine)
+        .font(.subheadline).frame(minHeight: 32)
     }
 }
 
@@ -1078,7 +1151,7 @@ struct AgentPanel: View {
                     Section("This chat") {
                         LabeledContent("Model", value: chat.modelName ?? String(localized: "Not chosen yet"))
                         LabeledContent("Effort", value: chat.effort.map(effortLabel) ?? String(localized: "Computer default"))
-                        if chat.context != nil { ContextBreakdown(chat: chat).listRowInsets(EdgeInsets()) }
+                        if let reading = chat.contextReading() { ContextBreakdown(reading: reading).listRowInsets(EdgeInsets()) }
                     }
                 }
                 if let error = monitor.error {

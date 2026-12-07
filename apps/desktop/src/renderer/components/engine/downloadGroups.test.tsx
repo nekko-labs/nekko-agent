@@ -1,9 +1,9 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { DownloadJob } from '@nekko-agent/shared';
 import { fileRole, groupDownloads, groupState } from './downloadGroups.js';
-import { DownloadsPanel } from './DownloadsPanel.js';
+import { DownloadsPanel, removeGroup } from './DownloadsPanel.js';
 
 const GB = 1024 ** 3;
 const group = 'model:org/Qwen3.8-GGUF:IQ3_S';
@@ -84,5 +84,27 @@ describe('downloads panel', () => {
     const html = renderToStaticMarkup(<DownloadsPanel jobs={[job({ id: 'model:a:Q4', label: 'A · Q4', group: 'model:a:Q4', file: 'a-Q4.gguf' })]} onChanged={() => {}} />);
     expect(html).not.toContain('data-download-file=');
     expect(html).toContain('A · Q4');
+  });
+
+  it('cancels every active job before dismissing the finished ones, whatever the order', async () => {
+    // qwen lists the finished projector first: dismissing it ahead of the cancel would keep its file.
+    const calls: string[] = [];
+    const api = {
+      engineCancelDownload: vi.fn(async (id: string) => { calls.push(`cancel ${id}`); }),
+      engineDismissDownload: vi.fn(async (id: string) => { calls.push(`dismiss ${id}`); }),
+    };
+    await removeGroup(qwen, api);
+    expect(calls).toEqual([
+      `cancel ${group}`,
+      `cancel ${group}:IQ3_S/Qwen3.8-IQ3_S-00002-of-00002.gguf`,
+      `dismiss ${group}:mmproj-Qwen3.8-BF16.gguf`,
+    ]);
+  });
+
+  it('only dismisses a group with nothing active', async () => {
+    const api = { engineCancelDownload: vi.fn(async () => {}), engineDismissDownload: vi.fn(async () => {}) };
+    await removeGroup(qwen.map((j) => ({ ...j, state: 'done' as const })), api);
+    expect(api.engineCancelDownload).not.toHaveBeenCalled();
+    expect(api.engineDismissDownload).toHaveBeenCalledTimes(3);
   });
 });

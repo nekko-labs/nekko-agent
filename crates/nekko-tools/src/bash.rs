@@ -56,13 +56,38 @@ pub struct RunRequest<'a> {
     pub owner: Option<&'a str>,
 }
 
+/// Strip stray double-quote characters from Windows PATH entries.
+///
+/// On Windows, cmd.exe treats an entry that contains `"` as malformed and
+/// silently ignores every directory entry that follows it. This means that a
+/// single bad entry such as `C:\Program Files\Tailscale"` (note the trailing
+/// quote) can hide cargo, python, ffmpeg, and anything else installed after it
+/// from every spawned shell.
+///
+/// This function is a pure string transform so it is testable on any platform.
+pub fn clean_path_entries(path: &str) -> String {
+    path.split(';').map(|e| e.replace('"', "")).filter(|e| !e.is_empty()).collect::<Vec<_>>().join(";")
+}
+
 /// What every command the agent runs gets in its environment on this
-/// platform. On Windows, `NoDefaultCurrentDirectoryInExePath` stops cmd.exe
-/// from looking in the current folder before PATH, so a workspace file named
-/// `git.bat` does not run in place of git. (PowerShell never runs a program
-/// from the current folder without `.\`.)
+/// platform. On Windows:
+/// - `NoDefaultCurrentDirectoryInExePath` stops cmd.exe from looking in the
+///   current folder before PATH, so a workspace file named `git.bat` does not
+///   run in place of git. (PowerShell never runs a program from the current
+///   folder without `.\`.)
+/// - PATH is cleaned with [`clean_path_entries`] to remove stray quote
+///   characters. Any caller in `env` that explicitly overrides PATH will
+///   overwrite this value via [`apply_env`]'s ordering.
 pub fn platform_env(windows: bool) -> Vec<EnvChange> {
-    if windows { vec![("NoDefaultCurrentDirectoryInExePath".into(), Some("1".into()))] } else { Vec::new() }
+    if windows {
+        let mut changes = vec![("NoDefaultCurrentDirectoryInExePath".into(), Some("1".into()))];
+        if let Ok(path) = std::env::var("PATH") {
+            changes.push(("PATH".into(), Some(clean_path_entries(&path))));
+        }
+        changes
+    } else {
+        Vec::new()
+    }
 }
 
 /// Apply [`platform_env`] and then `env` to a command about to spawn.
@@ -77,8 +102,12 @@ pub(crate) fn apply_env(cmd: &mut tokio::process::Command, env: &[EnvChange]) {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Failure {
-    /// What Node's `exec` error would say in `e.message`.
+    /// A spawn error, maxBuffer overflow, or bad argument type.
     Error(String),
+    /// The command exited with a non-zero status code.
+    NonZeroExit,
+    /// The command was killed because it exceeded the timeout.
+    TimedOut,
     Cancelled,
 }
 
@@ -87,6 +116,8 @@ pub struct RunOutcome {
     pub stdout: String,
     pub stderr: String,
     pub failure: Option<Failure>,
+    /// The exit code of the shell process, when it exited on its own.
+    pub exit_code: Option<i32>,
 }
 
 /// Runs `bash` commands. [`ShellRunner`] is the real one; tests and, later,
@@ -335,18 +366,20 @@ async fn run_shell(req: RunRequest<'_>) -> RunOutcome {
 
     let stdout = out.text();
     let stderr = err.text();
-    let success = exit.flatten().is_some_and(|s| s.success());
+    let flat_exit = exit.flatten();
+    let success = flat_exit.as_ref().is_some_and(|s| s.success());
+    let exit_code = flat_exit.and_then(|s| s.code());
     let failure = match killed {
         Some(Kill::MaxBuffer(s)) => {
             let name = if s == Stream::Out { "stdout" } else { "stderr" };
             Some(Failure::Error(format!("{name} maxBuffer length exceeded")))
         }
         Some(Kill::Cancel) => Some(Failure::Cancelled),
-        Some(Kill::Timeout) => Some(Failure::Error(format!("Command failed: {}\n{stderr}", req.command))),
-        None if !success => Some(Failure::Error(format!("Command failed: {}\n{stderr}", req.command))),
+        Some(Kill::Timeout) => Some(Failure::TimedOut),
+        None if !success => Some(Failure::NonZeroExit),
         None => None,
     };
-    RunOutcome { stdout, stderr, failure }
+    RunOutcome { stdout, stderr, failure, exit_code }
 }
 
 /// Killing everything a command started.
@@ -452,8 +485,33 @@ mod tests {
 
     #[test]
     fn windows_commands_never_run_a_program_from_the_current_folder() {
-        assert_eq!(platform_env(true), vec![("NoDefaultCurrentDirectoryInExePath".to_string(), Some("1".to_string()))]);
+        let env = platform_env(true);
+        // NoDefaultCurrentDirectoryInExePath is always first.
+        assert_eq!(env[0], ("NoDefaultCurrentDirectoryInExePath".to_string(), Some("1".to_string())));
         assert!(platform_env(false).is_empty());
+    }
+
+    #[test]
+    fn clean_path_entries_removes_stray_quotes() {
+        // A trailing quote on one entry does not bleed into adjacent entries.
+        assert_eq!(
+            clean_path_entries(r#"C:\Windows\system32";"C:\Program Files\Tailscale""#),
+            r"C:\Windows\system32;C:\Program Files\Tailscale"
+        );
+    }
+
+    #[test]
+    fn clean_path_entries_handles_common_cases() {
+        // Clean path: no change.
+        assert_eq!(clean_path_entries(r"C:\foo;C:\bar"), r"C:\foo;C:\bar");
+        // All entries quoted (wrapping quotes as some installers produce).
+        assert_eq!(clean_path_entries(r#""C:\foo";"C:\bar""#), r"C:\foo;C:\bar");
+        // Empty segments from doubled semicolons are dropped.
+        assert_eq!(clean_path_entries(r"C:\foo;;C:\bar"), r"C:\foo;C:\bar");
+        // Trailing semicolon is dropped.
+        assert_eq!(clean_path_entries(r"C:\foo;C:\bar;"), r"C:\foo;C:\bar");
+        // Empty string gives empty string.
+        assert_eq!(clean_path_entries(""), "");
     }
 
     #[cfg(windows)]

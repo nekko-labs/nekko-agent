@@ -22,6 +22,17 @@ struct TranscriptFollow: ViewModifier {
         private struct Size: Equatable {
             let height: CGFloat
             let distance: CGFloat
+            /// The content offset that shows the end: where `distance` is zero.
+            let end: CGFloat
+        }
+
+        /// Jump to the measured end without animation: the offset this geometry
+        /// reading says shows the end, so the correction does not depend on rows
+        /// the lazy stack has yet to realise.
+        private func showEnd(_ size: Size) {
+            var transaction = Transaction(animation: nil)
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { position.scrollTo(y: max(0, size.end)) }
         }
 
         func body(content: Content) -> some View {
@@ -37,9 +48,8 @@ struct TranscriptFollow: ViewModifier {
                     if readerMoving { readerScrolled() }
                 }
                 .onScrollGeometryChange(for: Size.self) { geometry in
-                    Size(height: geometry.contentSize.height,
-                         distance: geometry.contentSize.height + geometry.contentInsets.bottom
-                            - geometry.contentOffset.y - geometry.containerSize.height)
+                    let end = geometry.contentSize.height + geometry.contentInsets.bottom - geometry.containerSize.height
+                    return Size(height: geometry.contentSize.height, distance: end - geometry.contentOffset.y, end: end)
                 } action: { old, new in
                     #if DEBUG
                     if ProcessInfo.processInfo.arguments.contains("-refreshStream") {
@@ -48,6 +58,16 @@ struct TranscriptFollow: ViewModifier {
                     #endif
                     if readerMoving {
                         atBottom = new.distance <= 24
+                    } else if new.distance < -1 && new.end > 0 {
+                        // Past the end with nobody scrolling: the content shrank under the
+                        // offset (a reopened chat's saved copy replaced by a shorter live
+                        // read, or the loading spinner going away). The screen would stay
+                        // blank, the transcript above it, until the reader dragged (#4181).
+                        showEnd(new)
+                        atBottom = true
+                    } else if atBottom && new.height == old.height && new.distance > 1 && old.distance <= 1 {
+                        // Only the bottom inset grew (the bar gained a limit line or a chip): keep the end in view.
+                        showEnd(new)
                     } else if atBottom && new.height != old.height {
                         var transaction = Transaction(animation: nil)
                         transaction.disablesAnimations = true

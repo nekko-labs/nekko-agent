@@ -78,6 +78,8 @@ private final class RefreshFixtureConnection: RemoteConnection, @unchecked Senda
         }
         // The transcript arrives after the empty chat is on screen, as from a computer far away.
         else if ProcessInfo.processInfo.arguments.contains("-refreshSlowFirstRead") { try await Task.sleep(for: .seconds(1)) }
+        // The loading state held on screen for captures (the skeleton while a chat has nothing to show yet).
+        else if ProcessInfo.processInfo.arguments.contains("-refreshHoldFirstRead") { try await Task.sleep(for: .seconds(600)) }
         if read == 1 && ProcessInfo.processInfo.arguments.contains("-refreshStream") {
             let handler = lock.withLock { event }
             Task {

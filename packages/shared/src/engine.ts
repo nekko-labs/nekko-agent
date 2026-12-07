@@ -126,7 +126,7 @@ export interface EngineOption {
   /** Among the usable engines; absent when there is only one to pick from. */
   labels?: Array<'fastest' | 'stable'>;
   /** The install channel's runtime id, when Nekko installs this engine itself. */
-  runtime?: 'llama' | 'mlx' | 'airllm' | 'flyx';
+  runtime?: 'llama' | 'mlx' | 'airllm' | 'flyx' | 'basalt';
   installed?: boolean;
   version?: string;
   source?: EngineSource;
@@ -134,8 +134,8 @@ export interface EngineOption {
   inUse?: boolean;
 }
 
-/** The managed runtimes the model server installs: llama.cpp, stable-diffusion.cpp, MLX, AirLLM and flyx. */
-export type EngineRuntime = 'llama' | 'diffusion' | 'mlx' | 'airllm' | 'flyx';
+/** The managed runtimes the model server installs: llama.cpp, stable-diffusion.cpp, MLX, AirLLM, flyx and Basalt. */
+export type EngineRuntime = 'llama' | 'diffusion' | 'mlx' | 'airllm' | 'flyx' | 'basalt';
 
 export interface EngineInstallPreview {
   runtime: EngineRuntime;
@@ -252,6 +252,15 @@ export interface EngineSettings {
    * one that is not installed yet, waits; it never blocks a load.
    */
   chatEngine?: ChatEngineId;
+  /**
+   * The user's run-option preference for the first local model (and future
+   * recommendations). Set by the first-local-model preference question.
+   *
+   * - `recommended`: the Nekko team pick for this machine's GPU.
+   * - `fastest`: the combo with the highest measured decode speed.
+   * - `reliable`: llama.cpp + MTP, most stable, no separate downloads.
+   */
+  preference?: 'recommended' | 'fastest' | 'reliable';
 }
 
 /** Overload protection's reserve when the settings name none. */
@@ -606,7 +615,7 @@ export function unsupportedLoadReason(model: {
   modality?: ModelModality;
   name?: string;
   readable?: boolean;
-  format?: ModelFormat;
+  format?: LocalModelFormat;
   mlxRunnable?: boolean;
   airllmRunnable?: boolean;
   airllmNote?: string;
@@ -615,6 +624,7 @@ export function unsupportedLoadReason(model: {
   if (model.format === 'mlx') {
     return model.mlxRunnable ? undefined : `${name} is an MLX model, which runs on Apple Silicon Macs only.`;
   }
+  if (model.format === 'basalt') return undefined; // Whether Basalt is here is the load's to say: it names the install.
   // A DSpine drafter folder is a safetensors folder of `draft` modality: never AirLLM's.
   if (model.format === 'safetensors' && model.modality !== 'draft') {
     return model.airllmRunnable ? undefined
@@ -635,6 +645,21 @@ export function unsupportedLoadReason(model: {
 }
 
 /**
+ * The vocab-only probe's verdict for one model, stored as `engineReads` on
+ * the library row. The probe runs `llama-tokenize` against the first shard
+ * after each model group finishes downloading; `version` is the engine build
+ * tag at the time, so a stale verdict from an older engine is ignored.
+ */
+export interface EngineReads {
+  /** The llama.cpp build tag this verdict was taken with, e.g. `b12969`. */
+  version: string;
+  /** Whether the engine could read the model's tokenizer. */
+  ok: boolean;
+  /** User-visible reason when `!ok`; empty string when `ok`. */
+  reason: string;
+}
+
+/**
  * What the engine in use makes of a model (the engine's `load_check`): the
  * verdict that depends on which llama.cpp this is, as the model server's load
  * gate gives it. `blocked` is refused on every path that loads (the button,
@@ -651,6 +676,22 @@ export interface ModelLoadCheck {
 /** Blocked only because the engine is older than the file needs: updating the engine fixes it. */
 export function needsNewerEngine(model: { loadCheck?: ModelLoadCheck }): boolean {
   return model.loadCheck?.level === 'blocked' && model.loadCheck.cause === 'engineAge';
+}
+
+/**
+ * How many models failed the vocab-only probe at exactly `version`.
+ *
+ * When the managed engine is at the pinned build (`install.outdated` is
+ * absent) and this count is positive, there is no standard Update path: the
+ * model needs a build newer than the app ships. The Model server card shows a
+ * "Get newest llama.cpp" offer for this case.
+ */
+export function modelsProbeFailedAtVersion(
+  models: readonly { engineReads?: EngineReads }[],
+  version: string,
+): number {
+  if (!version) return 0;
+  return models.filter((m) => m.engineReads && !m.engineReads.ok && m.engineReads.version === version).length;
 }
 
 /**
@@ -741,8 +782,11 @@ export function engineForFormat(format: ModelFormat | undefined): EngineId {
   return format === 'mlx' ? 'mlx' : format === 'safetensors' ? 'airllm' : 'llamacpp';
 }
 
-/** What a model on disk is: a GGUF file, an MLX folder, or a Hugging Face safetensors folder. */
+/** What a model in the catalog is: a GGUF file, an MLX folder, or a Hugging Face safetensors folder. */
 export type ModelFormat = 'gguf' | 'mlx' | 'safetensors';
+
+/** What a model on disk can be: a catalog format, or a Basalt pack (one `.basalt` file, run only by Basalt). */
+export type LocalModelFormat = ModelFormat | 'basalt';
 
 /** A model on disk (a GGUF file, or an MLX or safetensors model folder), with whatever it told us. */
 export interface LocalModel {
@@ -754,8 +798,8 @@ export interface LocalModel {
   name: string;
   /** The GGUF file, or for an MLX or safetensors model its folder. */
   path: string;
-  /** Absent means GGUF, which every row was before MLX. */
-  format?: ModelFormat;
+  /** Absent means GGUF, which every row was before MLX. `basalt` is a single `.basalt` pack: only Basalt runs it, and its header is not a GGUF's. */
+  format?: LocalModelFormat;
   /** For an MLX model: whether this machine can run it (Apple Silicon). */
   mlxRunnable?: boolean;
   /** For a safetensors model: whether this machine can run it with AirLLM. */
@@ -787,6 +831,13 @@ export interface LocalModel {
    * server with each listing, since it depends on the engine, not the file.
    */
   loadCheck?: ModelLoadCheck;
+  /**
+   * The vocab-only probe verdict for this model, stored after every install.
+   * The daemon's `load_check` already derives `loadCheck` from it, so the UI
+   * uses `loadCheck` for blocking logic and `engineReads` only when it needs
+   * to distinguish the at-pin case (probe failed, no update available).
+   */
+  engineReads?: EngineReads;
   /**
    * Whether the engine in use is new enough for `minEngineBuild`, when both are
    * known. `loadCheck` names only the weight format when that also blocks a
@@ -860,6 +911,14 @@ export interface EngineLoadPreset {
   threadsBatch?: number;
   /** AirLLM only: how the one-time layer split stores the weights. 8-bit and 4-bit need an NVIDIA GPU. */
   airllmCompression?: AirllmCompression;
+  /**
+   * The run-option combo that produced these load settings.
+   *
+   * Set by `engine:downloadRunOption` when the user selects a way to run from
+   * the model's Ways to run section. The load drawer shows this combo as the
+   * active selection. Format: `<model>/<engine>/<drafter>`.
+   */
+  runOption?: import('./run_options.js').ComboId;
   /** Which Hybrid preset produced these settings, so the drawer reopens on it. */
   splitPreset?: SplitPreset;
   /** The old simple slider's position. Read for presets saved before the meter. */

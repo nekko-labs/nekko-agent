@@ -6,6 +6,7 @@ import { formatBytes, formatTokens } from '../runtimes/verdict.js';
 import { StatusDot } from '../primitives/index.js';
 import { fitText, hardwareText, isDownloaded, memoryText, nudgeTitle, speedText } from './recommendationText.js';
 import { pictureTimeText } from './pictureModelText.js';
+import { SpeedFigure } from './SpeedFigure.js';
 import { contextFitText, memorySplit, paramsLabel } from './modelFacts.js';
 
 /**
@@ -21,11 +22,11 @@ import { contextFitText, memorySplit, paramsLabel } from './modelFacts.js';
  * labelled by how sure it is. Quants opens every quant of that model with the
  * same figures, so a bigger or smaller build is one click away.
  *
- * It leads Find new models, the half of the Models page about getting a model;
- * an upgrade (a new GPU, or a newer list, ranking a better model above the one
- * the user has) is said above it.
+ * It is the Models list's Best for this machine tab, and what an empty library
+ * shows; an upgrade (a new GPU, or a newer list, ranking a better model above
+ * the one the user has) is said above it.
  */
-export function RecommendedModels({ models, onQueued, nudgesOnly = false }: { models: LocalModel[]; onQueued: () => void; /** On this machine: only an upgrade, the picks stay in Find. */ nudgesOnly?: boolean }) {
+export function RecommendedModels({ models, onQueued, nudgesOnly = false }: { models: LocalModel[]; onQueued: () => void; /** Above the list: only an upgrade, the picks stay in their tab. */ nudgesOnly?: boolean }) {
   const [recs, setRecs] = useState<Recommendations | null>(null);
   const [failed, setFailed] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -155,7 +156,7 @@ export function RecommendationList({
       <div className="mt-(--q-inline) flex flex-wrap items-center gap-x-4 gap-y-1 text-2xs text-ink-faint">
         <span className="inline-flex items-center gap-1.5"><span className="inline-block h-1.5 w-2.5 rounded-sm bg-meter-model" aria-hidden />weights</span>
         <span className="inline-flex items-center gap-1.5"><span className="inline-block h-1.5 w-2.5 rounded-sm bg-meter-context" aria-hidden />context and working memory</span>
-        <span>{feedText(recs)} Speeds are for the start of a conversation: ~ marks an estimate, "here" what this machine measured.</span>
+        <span>{feedText(recs)} Speeds are the average over a typical reply, reading included (hover one for its parts): ~ marks an estimate, "here" what this machine measured.</span>
       </div>
     </section>
   );
@@ -222,11 +223,7 @@ function TaskPickRow({
             <span title="Weights, the conversation's memory at this task's context, and the engine's working buffers">
               <span className="text-ink">{formatBytes(p.memoryBytes)}</span> of {formatBytes(recs.budget.bytes)} at {formatTokens(p.contextTokens)} context
             </span>
-            {speed && (
-              <span className="text-ink-soft" title={speed.title} data-speed-basis={p.speed?.basis ?? 'unknown'}>
-                {speed.text}
-              </span>
-            )}
+            {speed && <SpeedFigure speed={speed} basis={p.speed?.basis} />}
           </p>
           {context && <p className="mt-(--q-tight) text-xs text-ink-faint" data-context-fit>Context: {context}</p>}
           {t.belowTargetSpeed && (
@@ -254,7 +251,7 @@ function TaskPickRow({
       </div>
       <div className={`collapse-wrap ${open ? '' : 'collapsed'}`} aria-hidden={!open}>
         <div className="min-h-0 overflow-hidden">
-          {open && <QuantTable p={p} models={models} place={place} onDownload={onDownload} />}
+          {open && <QuantTable p={p} models={models} place={place} onDownload={onDownload} headerShowsPick={!state} />}
         </div>
       </div>
     </div>
@@ -267,11 +264,14 @@ export function QuantTable({
   models,
   place,
   onDownload,
+  headerShowsPick = true,
 }: {
   p: RecommendedOption;
   models: Pick<LocalModel, 'path'>[];
   place: string;
   onDownload: (result?: { ok: boolean; message: string }) => void;
+  /** The heading above carries the pick's progress and Cancel; false when it shows a status instead. */
+  headerShowsPick?: boolean;
 }) {
   return (
     <table className="mb-(--q-inline) ml-[112px] w-[calc(100%-112px)] text-xs" data-quant-table>
@@ -297,7 +297,7 @@ export function QuantTable({
               <td className="py-1 pr-4 text-right" title={`The longest context that fits in ${place} beside these weights`}>{q.fitContextTokens > 0 ? formatTokens(q.fitContextTokens) : 'none'}</td>
               <td className={`py-1 pr-4 ${FIT_TEXT_CLASS[q.fit]}`}>{FIT_WORD[q.fit]}</td>
               <td className="rounded-r-md py-1 pr-1 text-right">
-                {have ? <span className="text-ink-faint">Downloaded</span> : q.fit === 'tooBig' ? null : <ModelDownloadButton modelId={p.repo} quant={q.downloadLabel} onResult={onDownload} variant="quiet" />}
+                {have ? <span className="text-ink-faint">Downloaded</span> : q.fit === 'tooBig' ? null : <ModelDownloadButton modelId={p.repo} quant={q.downloadLabel} onResult={onDownload} variant="quiet" compact={pick && headerShowsPick} />}
               </td>
             </tr>
           );

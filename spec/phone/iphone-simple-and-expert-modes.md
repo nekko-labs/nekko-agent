@@ -77,7 +77,7 @@ The same change as the desktop ([Desktop Simple and Expert modes](../desktop/des
     - in a chat, its model, effort and context breakdown.
 
     It replaces the strip of dials and the bottom Monitor sheet.
-  - **Getting long (Simple only):** at 85% of the window, a line above the message box says *This chat is getting long. Starting fresh saves about N tokens.* N is the conversation's tokens.
+  - **Getting long (Simple only):** at 85% of the window, a line above the message box says *This chat is getting long. Starting fresh saves about N tokens.* N is the conversation's tokens. The window is the ring's: Claude Code's report, then the model catalog, then the computer's figure, so the line and the ring never disagree. The conversation is counted as the agent loop sends it: once a prompt nears the window, older bulky tool outputs are elided from what is sent, and the count leaves them out too. `[changed 2026-12-05, #4182]` A long agentic chat on GPT-6.2 Astra said 1.54M tokens against a 128k guess, though the catalog lists 1.05M and the model read far less. Android measures the same way.
     - **Start fresh** opens New chat on the same computer with the same model.
     - The line can be dismissed per chat. On the iPhone that is kept on the phone for the last 200 chats; on Android, while the chat stays open in the back stack.
   - **iPhone:** the chats list's large *Chats* title no longer draws, because the slim row sits under the bar. The cat is centred. Debug builds take `-uiTestLocalModel` and `-uiTestLongChat` for screenshots.
@@ -144,6 +144,7 @@ The same change as the desktop ([Desktop Simple and Expert modes](../desktop/des
   - `terminal`: Terminal in the + menu and Terminals in More.
   - `ph-monitors`: the Monitors row at the bottom of the chats list. The foldable Monitors pane and screen stay.
 - **Steps in Simple (2026-10-28):** each turn folds to one line with its time when known (*Took 3 steps · 14s*), and **Show steps** opens it.
+- **One working line (2026-12-05, #4181):** while a turn runs, its folded line (*Working · 5 steps so far*) carries the spinner, and the separate status row under the transcript is gone. That row stays only when there is no folded line yet (before the first step, or with steps shown in full) and reads *Working…* or *Compacting context*. Neither names the computer: a chat belongs to the computer it runs on. Android already showed one line.
 - **Touch targets:** the slim row's switch and gauges keep a 34 dp look with 48 dp touch areas.
 - **Verified:** `ChatModesTest` (5 tests) passes on a headless arm64 emulator after platform-tools moved to r37 (2026-10-28).
 - **The preview** starts on Simple. A row just changed is ringed in the accent colour for a moment.

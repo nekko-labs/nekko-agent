@@ -71,6 +71,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.IconButton
@@ -112,7 +113,8 @@ import com.nekko.android.monitors.HardwareState
 import com.nekko.android.ui.screens.ModelList
 import com.nekko.android.ui.simple.LocalSimple
 import com.nekko.android.ui.theme.Nekko
-import com.nekko.protocol.ContextUsage
+import com.nekko.protocol.ContextGauge
+import com.nekko.android.chat.contextGauge
 import com.nekko.protocol.Effort
 import com.nekko.protocol.EngineStatus
 import com.nekko.protocol.MonitorFormat
@@ -137,6 +139,7 @@ import kotlinx.serialization.json.put
 object ModeTags {
     const val MODEL_EFFORT = "chat.modelEffort"
     const val CONTEXT = "chat.context"
+    const val CONTEXT_SHEET = "chat.context.sheet"
     const val LONG_CHAT = "chat.longChat"
     const val MONITOR = "chat.monitor"
     const val MONITOR_SHEET = "monitor.sheet"
@@ -282,17 +285,26 @@ private val RUN_VALUE_LABELS = mapOf(
     "redact" to "On",
 )
 
+/** Incognito on reads as a warning, as on the desktop (#2600). It stays with this chat: a new chat never starts in it. */
+internal fun runOptionWarns(option: RunOption, value: JsonElement?): Boolean = option.key == "incognito" && option.isOn(value)
+
 /** One run setting: a switch, or a choice of its values. */
 @Composable
-private fun RunOptionRow(option: RunOption, value: JsonElement?, onSet: (JsonElement) -> Unit) {
+internal fun RunOptionRow(option: RunOption, value: JsonElement?, onSet: (JsonElement) -> Unit) {
     val p = Nekko.palette
     val title = RUN_OPTION_TITLES[option.key] ?: option.key
     if (option.values.isEmpty()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("run.${option.key}"), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = MaterialTheme.typography.bodyMedium, color = p.ink, modifier = Modifier.weight(1f))
+        val warns = runOptionWarns(option, value)
+        val row = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("run.${option.key}")
+        Row(
+            if (warns) row.background(p.warningSoft, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp) else row,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, color = if (warns) p.warning else p.ink, modifier = Modifier.weight(1f))
             Switch(
                 checked = option.isOn(value),
                 onCheckedChange = { onSet(JsonPrimitive(it)) },
+                colors = if (warns) SwitchDefaults.colors(checkedTrackColor = p.warning) else SwitchDefaults.colors(),
                 modifier = Modifier.semantics { contentDescription = title },
             )
         }
@@ -307,30 +319,23 @@ private fun RunOptionRow(option: RunOption, value: JsonElement?, onSet: (JsonEle
     }
 }
 
-/** Under the message box: the model and effort control on the left, the context ring on the right, each as Simple allows. */
+/**
+ * Under the message box, the desktop's details row: the effort dial and model on the left, the
+ * context ring at the right, each as Simple allows (Simple shows the ring alone). [draftTokens]
+ * counts the unsent message in the ring, as the desktop's gauge does.
+ */
 @Composable
-fun ChatOptionsRow(chat: ChatUi, enabled: Boolean, onOpenModelEffort: () -> Unit, asks: ChatMode?, onOpenAsks: () -> Unit, modifier: Modifier = Modifier) {
+fun ChatOptionsRow(chat: ChatUi, enabled: Boolean, onOpenModelEffort: () -> Unit, draftTokens: Long = 0, modifier: Modifier = Modifier) {
     val (model, effort) = modelEffortShown(chat)
     val simple = LocalSimple.current
     val context = simple.shown("context")
-    // Expert names the tool policy beside the model, as the desktop's details row does; Simple has its icon after + (ComposerAsksIcon).
-    val plainAsks = asks?.takeIf { simple.expert && simple.shown("asks") }
-    if (!model && !effort && !context && plainAsks == null) return
+    if (!model && !effort && !context) return
     Row(
         modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (model || effort) ModelEffortButton(chat, enabled, onOpenModelEffort, model, effort && (simple.expert || !model))
-        plainAsks?.let { mode ->
-            // It gives way first on a narrow phone, so the context ring keeps its width (#2448).
-            TextButton(onClick = onOpenAsks, enabled = enabled, modifier = Modifier.weight(1f, fill = false).testTag("chat.asksFirst")) {
-                PermissionIcon(mode)
-                Spacer(Modifier.size(4.dp))
-                Text(stringResource(asksTitleRes(mode)), style = MaterialTheme.typography.labelMedium, color = Nekko.palette.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        Spacer(Modifier.weight(1f))
-        if (context) ContextRing(chat)
+        Box(Modifier.weight(1f)) { if (model || effort) ModelEffortButton(chat, enabled, onOpenModelEffort, model, effort && (simple.expert || !model)) }
+        if (context) ContextRing(chat.contextGauge(draftTokens), ringOnly = !simple.expert)
     }
 }
 
@@ -367,7 +372,7 @@ private fun ModelEffortButton(chat: ChatUi, enabled: Boolean, onClick: () -> Uni
         Modifier
             .heightIn(min = 48.dp)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(start = 4.dp, end = 8.dp)
+            .padding(start = 4.dp, end = 6.dp)
             .testTag(ModeTags.MODEL_EFFORT)
             .semantics(mergeDescendants = true) {
                 contentDescription = label
@@ -377,7 +382,7 @@ private fun ModelEffortButton(chat: ChatUi, enabled: Boolean, onClick: () -> Uni
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (showEffort) EffortDial(level, levels.size, 18.dp)
-        if (showModel) Text(name, style = MaterialTheme.typography.labelLarge, color = if (enabled) p.ink else p.inkFaint, maxLines = 1, overflow = TextOverflow.MiddleEllipsis, modifier = Modifier.widthIn(max = 220.dp))
+        if (showModel) Text(name, style = MaterialTheme.typography.labelLarge, color = if (enabled) p.ink else p.inkFaint, maxLines = 1, overflow = TextOverflow.MiddleEllipsis, modifier = Modifier.weight(1f, fill = false))
         Icon(Icons.Outlined.UnfoldMore, contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(14.dp))
     }
 }
@@ -637,44 +642,59 @@ private fun SectionTitle(text: String) =
 
 private fun Modifier.clip16() = clip(RoundedCornerShape(16.dp))
 
-/** The chat's context window: a ring that fills as the window does and the count. Tap for what fills it. */
+/** The desktop's ring tones (`fillTone`): success, warning from 60%, danger from 85%. */
 @Composable
-private fun ContextRing(chat: ChatUi) {
+private fun contextTone(t: MonitorTone): Color = when (t) {
+    MonitorTone.OK -> Nekko.palette.success
+    MonitorTone.WARN -> Nekko.palette.warning
+    MonitorTone.HOT -> Nekko.palette.danger
+}
+
+/**
+ * The context window as the desktop's composer shows it: a 16dp ring that fills as the window
+ * does and the count (`12k / 200k`, `~` before a guessed window); [ringOnly] (Simple) leaves the
+ * count to the breakdown. A tap opens the breakdown in a bottom sheet. [note] adds a line under
+ * the provenance (New chat says what it can't count yet).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ContextRing(gauge: ContextGauge?, ringOnly: Boolean = false, note: String? = null) {
     val p = Nekko.palette
     var open by remember { mutableStateOf(false) }
-    val used = chat.contextTokens
-    val window = chat.context?.contextWindow
-    val fraction = used?.let { u -> window?.let { (u.toDouble() / it.coerceAtLeast(1)).coerceAtMost(1.0) } }
-    val tone = ContextUsage(used ?: 0, window).tone
-    val fill by animateFloatAsState((fraction ?: 0.0).toFloat(), label = "context")
-    val color = toneColor(tone)
+    val tone = gauge?.tone ?: MonitorTone.OK
+    val fill by animateFloatAsState(((gauge?.percent ?: 0.0) / 100).toFloat(), label = "context")
+    val color = contextTone(tone)
     val label = stringResource(R.string.context_window)
-    val description = contextDescription(used, window)
-    Box {
-        Row(
-            Modifier
-                .heightIn(min = 48.dp)
-                .clickable(enabled = chat.context != null, role = Role.Button) { open = true }
-                .padding(horizontal = 8.dp)
-                .testTag(ModeTags.CONTEXT)
-                .semantics(mergeDescendants = true) {
-                    contentDescription = label
-                    stateDescription = description
-                },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Canvas(Modifier.size(16.dp)) {
-                val w = 3.dp.toPx()
-                val inset = w / 2
-                val arc = Size(size.width - w, size.height - w)
-                drawArc(p.surface2, 0f, 360f, false, Offset(inset, inset), arc, style = Stroke(w))
-                if (fraction != null) drawArc(color, -90f, 360f * fill, false, Offset(inset, inset), arc, style = Stroke(w, cap = StrokeCap.Round))
-            }
-            Text(MonitorFormat.context(used, window), style = MaterialTheme.typography.labelMedium, color = if (tone == MonitorTone.OK) p.inkSoft else color)
+    val description = contextDescription(gauge?.used, gauge?.window)
+    Row(
+        Modifier
+            .heightIn(min = 48.dp)
+            .clickable(enabled = gauge != null, role = Role.Button) { open = true }
+            .padding(horizontal = 6.dp)
+            .testTag(ModeTags.CONTEXT)
+            .semantics(mergeDescendants = true) {
+                contentDescription = label
+                stateDescription = description
+            },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        // The desktop's ring: r 6.5 and a 3-wide stroke on a 16 grid.
+        Canvas(Modifier.size(16.dp)) {
+            val w = size.width * 3f / 16f
+            val inset = size.width * 1.5f / 16f
+            val arc = Size(size.width - inset * 2, size.height - inset * 2)
+            drawArc(p.surface2, 0f, 360f, false, Offset(inset, inset), arc, style = Stroke(w))
+            if (gauge?.percent != null) drawArc(color, -90f, 360f * fill, false, Offset(inset, inset), arc, style = Stroke(w, cap = StrokeCap.Round))
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            ContextBreakdown(chat, Modifier.widthIn(min = 260.dp).padding(horizontal = 16.dp, vertical = 8.dp))
+        if (!ringOnly) Text(
+            gauge?.count ?: "\u2013", style = MaterialTheme.typography.labelMedium,
+            color = if (tone == MonitorTone.OK) p.inkSoft else color, maxLines = 1,
+        )
+    }
+    if (open && gauge != null) {
+        ModalBottomSheet(onDismissRequest = { open = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = p.surface) {
+            ContextBreakdown(gauge, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 24.dp).testTag(ModeTags.CONTEXT_SHEET), note)
         }
     }
 }
@@ -696,31 +716,102 @@ private fun contextSourceName(s: String): String = when (s) {
     "connector" -> stringResource(R.string.context_connector)
     "index-snippet" -> stringResource(R.string.context_index)
     "skill" -> stringResource(R.string.context_skill)
+    "draft" -> stringResource(R.string.context_draft)
+    "reply" -> stringResource(R.string.context_reply)
+    "claude-code" -> "Claude Code"
     else -> s
 }
 
-/** Where the chat's tokens go, biggest first, and what is left. */
+/** The desktop's source colours (contextSources.ts, `--cat-*`), shared with its Context Inspector. */
 @Composable
-fun ContextBreakdown(chat: ChatUi, modifier: Modifier = Modifier) {
+private fun contextSourceColor(s: String): Color {
     val p = Nekko.palette
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(stringResource(R.string.context_window), style = MaterialTheme.typography.titleSmall, color = p.ink)
-        val c = chat.context
-        if (c == null) {
-            Text(stringResource(R.string.context_unknown), style = MaterialTheme.typography.bodySmall, color = p.inkSoft)
-            return@Column
+    return when (s) {
+        "system" -> p.neutral
+        "conversation", "claude-code", "draft" -> p.accent
+        "guideline" -> p.catGuideline
+        "memory" -> p.warning
+        "attached-file", "reply" -> p.info
+        "connector" -> p.success
+        "index-snippet" -> p.catIndex
+        "skill" -> p.danger
+        else -> p.neutral
+    }
+}
+
+/**
+ * The desktop gauge's breakdown: the total against the window, where the numbers come from, a
+ * bar in the sources' colours, a row per source with its share, Free space and Total in use.
+ */
+@Composable
+fun ContextBreakdown(gauge: ContextGauge, modifier: Modifier = Modifier, note: String? = null) {
+    val p = Nekko.palette
+    val nf = remember { java.text.NumberFormat.getIntegerInstance() }
+    val resources = LocalResources.current
+    val tok: (Long) -> String = { resources.getString(R.string.context_tok, nf.format(it)) }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+            Text(stringResource(R.string.context_window), style = MaterialTheme.typography.titleMedium, color = p.ink, modifier = Modifier.weight(1f))
+            val w = gauge.window
+            Text(
+                if (w != null) "${nf.format(gauge.used)} / ${nf.format(w)} (${Math.round(gauge.percent ?: 0.0)}%)" else nf.format(gauge.used),
+                style = MaterialTheme.typography.bodySmall, color = p.inkFaint,
+            )
         }
-        val used = chat.contextTokens ?: c.usedTokens
-        Text(contextDescription(used, c.contextWindow), style = MaterialTheme.typography.bodySmall, color = p.inkSoft)
-        c.sources.forEach { (source, tokens) ->
-            val share = c.contextWindow?.let { "${Math.round(tokens.toDouble() / it * 100)}%" }
-            BreakdownRow(contextSourceName(source), MonitorFormat.tokens(tokens), share)
+        Text(
+            stringResource(when (gauge.provenance) {
+                ContextGauge.Provenance.CLAUDE_CODE -> R.string.context_from_claude_code
+                ContextGauge.Provenance.CLAUDE_CODE_GUESSED_WINDOW -> R.string.context_from_claude_code_guessed
+                ContextGauge.Provenance.CATALOG -> R.string.context_from_catalog
+                ContextGauge.Provenance.GUESSED -> R.string.context_from_guess
+            }),
+            style = MaterialTheme.typography.bodySmall, color = p.inkFaint,
+        )
+        note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkFaint) }
+        Spacer(Modifier.height(8.dp))
+        if (gauge.window != null) {
+            val colors = gauge.rows.map { contextSourceColor(it.source) }
+            Canvas(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).testTag("context.bar")) {
+                drawRect(p.surface2)
+                var x = 0f
+                gauge.rows.forEachIndexed { i, r ->
+                    val w = size.width * ((r.percent ?: 0.0) / 100).toFloat()
+                    drawRect(colors[i], Offset(x, 0f), Size(w, size.height))
+                    x += w
+                }
+            }
+            Spacer(Modifier.height(8.dp))
         }
-        if (used > c.usedTokens) BreakdownRow(stringResource(R.string.context_reply), MonitorFormat.tokens(used - c.usedTokens), null)
-        c.contextWindow?.let { w ->
-            HorizontalDivider(color = p.line)
-            BreakdownRow(stringResource(R.string.context_free), MonitorFormat.tokens((w - used).coerceAtLeast(0)), null, bold = true)
+        if (gauge.rows.isEmpty()) Text(stringResource(R.string.context_empty), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+        gauge.rows.forEach { r ->
+            SourceRow(contextSourceColor(r.source), contextSourceName(r.source), tok(r.tokens), r.percent?.let { "${ContextGauge.share(it)}%" })
         }
+        gauge.free?.let { free ->
+            SourceRow(null, stringResource(R.string.context_free), tok(free), String.format(java.util.Locale.ROOT, "%.1f%%", gauge.freePercent ?: 0.0))
+        }
+        HorizontalDivider(color = p.line, modifier = Modifier.padding(top = 4.dp))
+        Row(Modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.context_total), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = p.ink, modifier = Modifier.weight(1f))
+            Text(tok(gauge.used), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = p.ink)
+        }
+    }
+}
+
+/** One source in the breakdown: its dot (Free space's is hollow), name, tokens and share. */
+@Composable
+private fun SourceRow(dot: Color?, name: String, tokens: String, share: String?) {
+    val p = Nekko.palette
+    Row(Modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Canvas(Modifier.size(8.dp)) {
+            if (dot != null) drawCircle(dot)
+            else {
+                drawCircle(p.surface2)
+                drawCircle(p.line, style = Stroke(1.dp.toPx()))
+            }
+        }
+        Text(name, style = MaterialTheme.typography.bodyMedium, color = p.inkSoft, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(tokens, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+        if (share != null) Text(share, style = MaterialTheme.typography.bodySmall, color = p.inkFaint, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.width(52.dp))
     }
 }
 
@@ -949,7 +1040,7 @@ fun AgentDetails(
             SectionTitle(stringResource(R.string.monitor_this_chat))
             BreakdownRow(stringResource(R.string.model_section), chat.modelName ?: chat.modelId ?: stringResource(R.string.model_choose), null)
             BreakdownRow(stringResource(R.string.effort_section), chat.effort?.let { effortLabel(it) } ?: stringResource(R.string.effort_computer_default), null)
-            if (chat.context != null) ContextBreakdown(chat, Modifier.clip16().background(p.surface).padding(12.dp))
+            chat.contextGauge()?.let { ContextBreakdown(it, Modifier.clip16().background(p.surface).padding(12.dp)) }
         }
     }
 }

@@ -31,6 +31,7 @@ pub const CHANNELS: &[&str] = &[
     "engine:cancelDownload",
     "engine:dismissDownload",
     "engine:hostDownloads",
+    "engine:downloadRunOption",
 ];
 
 /// Downloads from Hugging Face wherever the config says it is (`huggingFaceUrl`).
@@ -51,6 +52,10 @@ pub struct ModelDownloads {
     host_jobs: Mutex<Vec<Value>>,
     /// Every job's last state, so a finished model is followed up once.
     seen: Mutex<HashMap<String, String>>,
+    /// Per-group completion state, so a probe runs once per done group.
+    seen_groups: Mutex<HashMap<String, bool>>,
+    /// Engine job states, to detect when an install just completed.
+    seen_engine: Mutex<HashMap<String, String>>,
 }
 
 fn landed(p: &str) -> bool {
@@ -66,7 +71,16 @@ impl ModelDownloads {
                     me.changed(jobs);
                 }
             });
-            ModelDownloads { queue, library, catalog, hub, host_jobs: Mutex::default(), seen: Mutex::default() }
+            ModelDownloads {
+                queue,
+                library,
+                catalog,
+                hub,
+                host_jobs: Mutex::default(),
+                seen: Mutex::default(),
+                seen_groups: Mutex::default(),
+                seen_engine: Mutex::default(),
+            }
         })
     }
 
@@ -83,21 +97,55 @@ impl ModelDownloads {
         self.hub.publish("downloads:updated", Value::Array(self.merged(ours)), false);
     }
 
-    /// The queue changed: tell the UI, and follow up finished models.
+    /// The queue changed: tell the UI, follow up finished models, and run
+    /// engine-compat probes when a whole download group lands.
     fn changed(self: &Arc<Self>, jobs: Vec<Value>) {
         let finished = acquire::finished_model_jobs(&jobs, &mut self.seen.lock().unwrap());
+        let finished_groups = acquire::finished_model_groups(&jobs, &mut self.seen_groups.lock().unwrap());
+        let engine_installed = self.engine_jobs_just_done(&jobs);
         self.publish(jobs);
-        if finished.is_empty() {
-            return;
-        }
+
         let me = self.clone();
-        tokio::spawn(async move {
-            for job in finished {
-                if let Err(e) = me.on_model_downloaded(&job).await {
-                    eprintln!("nekkod: after downloading {}: {e}", job["id"]);
+        if !finished.is_empty() || !finished_groups.is_empty() || engine_installed {
+            tokio::spawn(async move {
+                for job in &finished {
+                    if let Err(e) = me.on_model_downloaded(job).await {
+                        eprintln!("nekkod: after downloading {}: {e}", job["id"]);
+                    }
                 }
+                for (group_id, first_shard) in &finished_groups {
+                    if let Err(e) = me.probe_model_group(group_id, first_shard).await {
+                        eprintln!("nekkod: probe after group {group_id}: {e}");
+                    }
+                }
+                if engine_installed {
+                    me.reprobe_failing_models().await;
+                }
+            });
+        }
+    }
+
+    /// Whether any engine install job just transitioned to `done`.
+    fn engine_jobs_just_done(&self, jobs: &[Value]) -> bool {
+        let mut seen = self.seen_engine.lock().unwrap();
+        let present: std::collections::HashSet<String> =
+            jobs.iter().filter_map(|j| j.get("id").and_then(Value::as_str).map(str::to_string)).collect();
+        seen.retain(|id, _| present.contains(id));
+        let mut any = false;
+        for j in jobs {
+            let kind = j.get("kind").and_then(Value::as_str).unwrap_or_default();
+            if kind != "engine" {
+                continue;
             }
-        });
+            let id = j.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+            let state = j.get("state").and_then(Value::as_str).unwrap_or_default().to_string();
+            let prev = seen.get(&id).map(String::as_str).unwrap_or_default();
+            if state == "done" && prev != "done" {
+                any = true;
+            }
+            seen.insert(id, state);
+        }
+        any
     }
 
     /// What finishing a model download sets up for free: the engine starts
@@ -142,6 +190,134 @@ impl ModelDownloads {
         Ok(())
     }
 
+    /// Run a vocab-only probe after all jobs in a download group land, and
+    /// save the verdict on the library row (`engineReads`).
+    ///
+    /// If the probe fails and the installed engine is behind the pinned build,
+    /// queue an engine update. After the update completes, `reprobe_failing_models`
+    /// runs and clears the outdated verdict.
+    async fn probe_model_group(&self, group_id: &str, first_shard: &str) -> Result<(), String> {
+        use nekko_engine::load_check::{EngineInUse, Source};
+        use nekko_engine::probe::probe_tokenizer;
+
+        let (_, _, install) = self.library.host_state().await;
+        let Some(install) = install else { return Ok(()) };
+        let engine = EngineInUse::from_install(&install);
+
+        // Only the managed engine: external engines are the user's concern.
+        if engine.source != Source::Managed {
+            return Ok(());
+        }
+        let Some(bin_path) = install.get("binPath").and_then(Value::as_str) else { return Ok(()) };
+        let Some(version) = install.get("version").and_then(Value::as_str).filter(|v| !v.is_empty()) else {
+            return Ok(());
+        };
+
+        // Find the library row now, before probing, so we can check the
+        // modality and get the model id. Only llama.cpp modalities are probed:
+        // chat, vision, embedding, and draft (which llama.cpp serves as a speculative
+        // decoding draft). Image (Stable Diffusion/FLUX), audio (Whisper/Parakeet)
+        // and other runtimes do not use llama-tokenize at all.
+        let list = self.library.list().await?;
+        let model_row = acquire::downloaded_model(&list, &serde_json::json!({ "dest": first_shard }));
+        let Some(model_row) = model_row else { return Ok(()) };
+
+        let modality = model_row.get("modality").and_then(Value::as_str).unwrap_or_default();
+        match modality {
+            "chat" | "vision" | "embedding" | "draft" => {}
+            _ => return Ok(()),
+        }
+
+        let model_id = model_row.get("id").and_then(Value::as_str).map(str::to_string).unwrap_or_default();
+        if model_id.is_empty() {
+            return Ok(());
+        }
+
+        // Look up the model's group label for the engine-update job (fix #4).
+        let group_label = model_row
+            .get("name")
+            .and_then(Value::as_str)
+            .map(|n| format!("Updating the engine for {n}"))
+            .unwrap_or_else(|| "Updating the engine for this model".into());
+
+        let shard_path = nekko_tools::path::native::resolve(&[first_shard]);
+        let io = nekko_engine::install::SystemIo { client: reqwest::Client::new(), github_api: None };
+        let verdict = probe_tokenizer(bin_path, &shard_path, version, &io).await;
+
+        // No tokenize binary next to the server, or spawn/timeout failure → no verdict, skip.
+        let Some(verdict) = verdict else { return Ok(()) };
+
+        self.library.save_engine_reads(&model_id, Some(verdict.to_value())).await?;
+
+        // If the probe failed and the engine is behind the pin, queue an update
+        // as part of the model's download group so the UI shows one coherent item.
+        // Re-use the installed build variant (CPU, CUDA, Metal …) by reading from
+        // `outdated.buildId`, which detect() already computes from engine.json.
+        // Passing `None` would let install() re-probe the hardware and pick the
+        // "best" build (e.g. CUDA on a CUDA machine), but the test fake-GitHub only
+        // serves the installed variant's archive — and in production we want the
+        // update to stay on the same backend the user already has.
+        if !verdict.ok
+            && let Some(installed_version) = install.get("version").and_then(Value::as_str)
+            && nekko_engine::builds::outdated_llama("llama", installed_version).is_some()
+            && let Some(installs) = self.library.get_installs()
+        {
+            let build_id = install.get("outdated").and_then(|o| o.get("buildId")).and_then(Value::as_str);
+            let result =
+                installs.llama.install(build_id, Some(group_id), Some(&group_label), Some("Engine update")).await;
+            crate::logs::note(&format!(
+                "nekkod: engine probe failed for {model_id}, queuing engine update: {}",
+                result["message"].as_str().unwrap_or_default()
+            ));
+        }
+
+        Ok(())
+    }
+
+    /// After an engine install lands, re-probe every model whose `engineReads`
+    /// verdict is failing. The new verdict uses the updated engine version and
+    /// will clear the block if the update fixed the incompatibility.
+    async fn reprobe_failing_models(&self) {
+        use nekko_engine::load_check::{EngineInUse, Source};
+        use nekko_engine::probe::probe_tokenizer;
+
+        let (_, _, install) = self.library.host_state().await;
+        let Some(install) = install else { return };
+        let engine = EngineInUse::from_install(&install);
+        if engine.source != Source::Managed {
+            return;
+        }
+        let Some(bin_path) = install.get("binPath").and_then(Value::as_str) else { return };
+        let Some(version) = install.get("version").and_then(Value::as_str).filter(|v| !v.is_empty()) else {
+            return;
+        };
+
+        let Ok(list) = self.library.list().await else { return };
+        let io = nekko_engine::install::SystemIo { client: reqwest::Client::new(), github_api: None };
+        for row in &list {
+            // Only re-probe models with a failing verdict from a different engine version.
+            let reads = row.get("engineReads");
+            let needs_reprobe = reads.and_then(|r| r.get("ok")).and_then(Value::as_bool) == Some(false)
+                && reads.and_then(|r| r.get("version")).and_then(Value::as_str) != Some(version);
+            if !needs_reprobe {
+                continue;
+            }
+            // Only re-probe llama.cpp modalities (same set as probe_model_group).
+            let modality = row.get("modality").and_then(Value::as_str).unwrap_or_default();
+            if !matches!(modality, "chat" | "vision" | "embedding" | "draft") {
+                continue;
+            }
+            let Some(path) = row.get("path").and_then(Value::as_str) else { continue };
+            let id = row.get("id").map(nekko_js::display).unwrap_or_default();
+            if let Some(verdict) = probe_tokenizer(bin_path, path, version, &io).await {
+                let v = verdict.to_value();
+                if let Err(e) = self.library.save_engine_reads(&id, Some(v)).await {
+                    eprintln!("nekkod: reprobe save for {id}: {e}");
+                }
+            }
+        }
+    }
+
     /// Queue the DFlash2 head when this library has a stock Qwen3.8-27B and
     /// no head, on a CUDA engine. The file is checked against its published
     /// SHA-256. Returns whether it was queued.
@@ -160,10 +336,8 @@ impl ModelDownloads {
         let mut req = Request::from_value(&plan["main"]);
         req.verify = Some(std::sync::Arc::new(|path: String| {
             Box::pin(async move {
-                let hash = tokio::task::spawn_blocking(move || nekko_engine::install::sha256_file(&path))
-                    .await
-                    .ok()
-                    .flatten();
+                let hash =
+                    tokio::task::spawn_blocking(move || nekko_engine::install::sha256_file(&path)).await.ok().flatten();
                 (hash.as_deref() != Some(drafters::DFLASH2_SHA256))
                     .then(|| "The DFlash2 drafter does not match its published checksum.".to_string())
             }) as nekko_engine::BoxFuture<Option<String>>
@@ -380,6 +554,8 @@ impl ModelDownloads {
                 let cancel = channel == "engine:cancelDownload";
                 // A job that is not ours is unknown (the host's queue holds nothing
                 // since the runtime installs moved here): nothing to do, as before.
+                // Cancelling a model discards it (and its whole group); the queue
+                // deletes the files once the transfer has stopped.
                 if self.ours(&id) {
                     if cancel {
                         self.queue.cancel(&id);
@@ -395,17 +571,152 @@ impl ModelDownloads {
                 self.publish(self.queue.list());
                 Ok(Value::Null)
             }
+            "engine:downloadRunOption" => Ok(self.download_run_option(&text(0)).await),
             other => Err(format!("{other} is not a download channel")),
         }
+    }
+
+    /// Queue the base model and drafter for a run-option combo, skipping files
+    /// already on disk or already in the queue. Downloads use the pinned HF
+    /// revision; sha256 and exact size are verified before the file is accepted.
+    /// Returns `{ ok, message }`.
+    async fn download_run_option(&self, combo_id: &str) -> Value {
+        use nekko_engine::run_options::{COMBOS, DSPINE_SAFETENSORS_BYTES, DSPINE_SAFETENSORS_SHA256};
+
+        let Some(combo) = COMBOS.iter().find(|c| c.id == combo_id) else {
+            return acquire::refusal("Unknown run option.");
+        };
+        if !combo.runnable {
+            return acquire::refusal("This option is not yet available.");
+        }
+
+        let dir = self.library.models_dir();
+        let mut started = 0u32;
+
+        // ---- Base model (always a single GGUF, pinned to its HF revision) ----
+        let base = &combo.base;
+        if let Some(file) = base.file {
+            let model = serde_json::json!({
+                "name": combo.model,
+                "quants": [{ "label": "Q4_K_M", "file": file }],
+            });
+            let plan = acquire::model_download_plan(&model, base.repo, "Q4_K_M", &dir, &landed);
+            let job_id = plan["main"]["id"].as_str().unwrap_or_default();
+            if plan["ok"] == true && !self.ours(job_id) {
+                let mut req = Request::from_value(&plan["main"]);
+                // Pin to the exact HF commit so the sha256 is meaningful.
+                if !base.revision.is_empty() {
+                    req.url = format!(
+                        "https://huggingface.co/{}/resolve/{}/{}?download=true",
+                        base.repo, base.revision, file
+                    );
+                }
+                // Verify exact size first (fast), then sha256 (slower but ensures integrity).
+                if let Some(sha) = base.sha256 {
+                    req.verify = Some(pinned_verify(sha, base.size_bytes));
+                }
+                self.queue.start(req);
+                started += 1;
+            }
+        }
+
+        // ---- Drafter (if any) ----
+        if let Some(extra) = &combo.extra {
+            if let Some(file) = extra.file {
+                // Single-file drafter (e.g. DFlash2): pin revision, verify sha256 + size.
+                let model = serde_json::json!({
+                    "name": combo.drafter,
+                    "quants": [{ "label": "Q4_K_M", "file": file }],
+                });
+                let plan = acquire::model_download_plan(&model, extra.repo, "Q4_K_M", &dir, &landed);
+                let job_id = plan["main"]["id"].as_str().unwrap_or_default();
+                if plan["ok"] == true && !self.ours(job_id) {
+                    let mut req = Request::from_value(&plan["main"]);
+                    if !extra.revision.is_empty() {
+                        req.url = format!(
+                            "https://huggingface.co/{}/resolve/{}/{}?download=true",
+                            extra.repo, extra.revision, file
+                        );
+                    }
+                    if let Some(sha) = extra.sha256 {
+                        req.verify = Some(pinned_verify(sha, extra.size_bytes));
+                    }
+                    self.queue.start(req);
+                    for e in plan["extras"].as_array().into_iter().flatten() {
+                        self.start(e, false);
+                    }
+                    started += 1;
+                }
+            } else {
+                // Folder drafter (DSpine): enumerate files via catalog, pin each URL to the
+                // revision, verify model.safetensors by sha256 + exact size.
+                let model = self.catalog.model(extra.repo).await;
+                let quants = model.get("quants").and_then(Value::as_array).cloned().unwrap_or_default();
+                let first = quants
+                    .iter()
+                    .find(|q| matches!(q.get("format").and_then(Value::as_str), Some("safetensors")))
+                    .or_else(|| quants.first())
+                    .cloned();
+                match first {
+                    None => return acquire::refusal(format!("Could not list files for {}.", extra.repo)),
+                    Some(quant) => {
+                        let label = quant.get("label").and_then(Value::as_str).unwrap_or_default().to_string();
+                        let plan = acquire::model_download_plan(&model, extra.repo, &label, &dir, &landed);
+                        let job_id = plan["main"]["id"].as_str().unwrap_or_default();
+                        if plan["ok"] == true && !self.ours(job_id) {
+                            let main_file = plan["main"]["file"].as_str().unwrap_or("").to_string();
+                            let mut main_req = Request::from_value(&plan["main"]);
+                            // Pin the main file (model.safetensors) to the pinned revision.
+                            if !extra.revision.is_empty() && !main_file.is_empty() {
+                                main_req.url = format!(
+                                    "https://huggingface.co/{}/resolve/{}/{}?download=true",
+                                    extra.repo, extra.revision, main_file
+                                );
+                            }
+                            // Verify model.safetensors by LFS sha256 and exact size.
+                            if main_file.ends_with("model.safetensors") {
+                                main_req.verify =
+                                    Some(pinned_verify(DSPINE_SAFETENSORS_SHA256, DSPINE_SAFETENSORS_BYTES));
+                            }
+                            self.queue.start(main_req);
+                            // Pin sidecar file URLs (config.json, plain git blob; no sha256 verify).
+                            for e in plan["extras"].as_array().into_iter().flatten() {
+                                let extra_file = e["file"].as_str().unwrap_or("").to_string();
+                                let mut req = Request::from_value(e);
+                                if !extra.revision.is_empty() && !extra_file.is_empty() {
+                                    req.url = format!(
+                                        "https://huggingface.co/{}/resolve/{}/{}?download=true",
+                                        extra.repo, extra.revision, extra_file
+                                    );
+                                }
+                                self.queue.start(req);
+                            }
+                            started += 1;
+                        }
+                    }
+                }
+            }
+        }
+
+        let message = if started == 0 {
+            "Files already downloaded or queued.".to_string()
+        } else {
+            format!("Queued {}.", combo.label)
+        };
+        json!({ "ok": true, "message": message })
     }
 }
 
 /// A `<file>.part` untouched this long is an abandoned download (#1035).
+/// A cancelled model leaves none (its files are deleted at once, so a new
+/// download starts from byte 0); what remains is a runtime install's cancel
+/// or a download the app stopped on.
 pub const STALE_PART: std::time::Duration = std::time::Duration::from_secs(7 * 86_400);
 
 /// Remove `.part` files under `dir` not written for [`STALE_PART`]; the queue
 /// is not kept across restarts, so only a new download of the same file would
-/// have resumed one. Returns the bytes freed. Never follows a symlink.
+/// have resumed one (a cancelled model's `.part` is deleted, never resumed).
+/// Returns the bytes freed. Never follows a symlink.
 pub fn sweep_stale_parts(dir: &std::path::Path, now: std::time::SystemTime) -> u64 {
     let mut freed = 0;
     let mut stack = vec![dir.to_path_buf()];
@@ -426,6 +737,25 @@ pub fn sweep_stale_parts(dir: &std::path::Path, now: std::time::SystemTime) -> u
     freed
 }
 
+/// Build a size+sha256 verify closure for a pinned asset. Used by
+/// `download_run_option` for each file that has a known sha256.
+/// Returns `Some(error)` when size or hash does not match.
+fn pinned_verify(sha: &'static str, size_bytes: u64) -> nekko_engine::download::Verify {
+    std::sync::Arc::new(move |path: String| {
+        Box::pin(async move {
+            if let Ok(meta) = std::fs::metadata(&path)
+                && meta.len() != size_bytes
+            {
+                return Some(format!("Size mismatch: expected {size_bytes} B, got {} B.", meta.len()));
+            }
+            let hash =
+                tokio::task::spawn_blocking(move || nekko_engine::install::sha256_file(&path)).await.ok().flatten();
+            (hash.as_deref() != Some(sha))
+                .then(|| format!("Checksum does not match the pinned value (expected sha256 {}).", &sha[..8]))
+        }) as nekko_engine::BoxFuture<Option<String>>
+    })
+}
+
 #[cfg(test)]
 mod stale_parts_tests {
     use super::*;
@@ -442,6 +772,91 @@ mod stale_parts_tests {
         assert_eq!(sweep_stale_parts(&d, later), 5);
         assert!(!d.join("gguf/repo/a.gguf.part").exists());
         assert!(d.join("gguf/repo/b.gguf").exists(), "finished models are never touched");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod run_option_verify_tests {
+    use super::*;
+    use nekko_engine::run_options::{COMBOS, DSPINE_SAFETENSORS_BYTES, DSPINE_SAFETENSORS_SHA256};
+
+    /// Every runnable combo that has a single-file asset carries a non-empty revision,
+    /// a sha256 and an exact size. These are the values the verify closures check.
+    #[test]
+    fn all_runnable_single_file_assets_have_pinned_revision_sha256_and_size() {
+        for combo in COMBOS.iter().filter(|c| c.runnable) {
+            for (role, asset) in [("base", &combo.base)].into_iter().chain(combo.extra.as_ref().map(|e| ("extra", e))) {
+                if asset.file.is_some() {
+                    // Single-file asset: must be pinned.
+                    assert!(
+                        !asset.revision.is_empty(),
+                        "{} {role}: revision must be set for a single-file asset",
+                        combo.id
+                    );
+                    assert!(asset.sha256.is_some(), "{} {role}: sha256 must be set for a single-file asset", combo.id);
+                    assert!(asset.size_bytes > 0, "{} {role}: size_bytes must be > 0", combo.id);
+                }
+            }
+        }
+    }
+
+    /// The DSpine folder asset carries a non-empty revision; model.safetensors
+    /// has its sha256 and size in the named constants used by the verify closure.
+    #[test]
+    fn dspine_folder_asset_has_revision_and_safetensors_sha256_is_non_empty() {
+        let dspine = COMBOS.iter().find(|c| c.id == "qwen3.8-27b/flyx/dspine").unwrap();
+        let extra = dspine.extra.as_ref().unwrap();
+        assert!(extra.file.is_none(), "DSpine is a folder download (file must be None)");
+        assert!(!extra.revision.is_empty(), "DSpine folder asset must have a pinned revision");
+        assert!(!DSPINE_SAFETENSORS_SHA256.is_empty(), "DSPINE_SAFETENSORS_SHA256 must be set");
+        const { assert!(DSPINE_SAFETENSORS_BYTES > 0, "DSPINE_SAFETENSORS_BYTES must be > 0") };
+    }
+
+    /// `pinned_verify` accepts a file with the right sha256 and size.
+    #[tokio::test]
+    async fn pinned_verify_accepts_correct_file() {
+        let d = std::env::temp_dir().join(format!("nekko-verify-ok-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let path = d.join("f.bin");
+        // Write known content; sha256("hello") is the standard test vector.
+        let content = b"hello";
+        std::fs::write(&path, content).unwrap();
+        let sha = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
+        let verify = pinned_verify(sha, content.len() as u64);
+        let result = verify(path.to_string_lossy().into_owned()).await;
+        assert!(result.is_none(), "correct sha256+size must pass: {result:?}");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// `pinned_verify` rejects a file with the wrong size (even before hashing).
+    #[tokio::test]
+    async fn pinned_verify_rejects_wrong_size() {
+        let d = std::env::temp_dir().join(format!("nekko-verify-sz-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let path = d.join("f.bin");
+        std::fs::write(&path, b"hello").unwrap();
+        let sha = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
+        let verify = pinned_verify(sha, 999);
+        let result = verify(path.to_string_lossy().into_owned()).await;
+        assert!(result.is_some(), "wrong size must fail");
+        assert!(result.unwrap().contains("Size mismatch"));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// `pinned_verify` rejects a file with the right size but wrong sha256.
+    #[tokio::test]
+    async fn pinned_verify_rejects_wrong_sha256() {
+        let d = std::env::temp_dir().join(format!("nekko-verify-sha-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let path = d.join("f.bin");
+        let content = b"hello";
+        std::fs::write(&path, content).unwrap();
+        let wrong_sha = "0000000000000000000000000000000000000000000000000000000000000000";
+        let verify = pinned_verify(wrong_sha, content.len() as u64);
+        let result = verify(path.to_string_lossy().into_owned()).await;
+        assert!(result.is_some(), "wrong sha256 must fail");
+        assert!(result.unwrap().contains("Checksum"));
         std::fs::remove_dir_all(&d).unwrap();
     }
 }

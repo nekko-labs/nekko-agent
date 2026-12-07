@@ -1,6 +1,8 @@
 # Engines
 
-An engine (Nekko Agent also calls it a runtime) is the program that actually runs a local model. Nekko Agent manages four engines for text models. You install each from **Models › Model server › Configure › Runtimes** and nothing is downloaded until you press Install.
+An engine (Nekko Agent also calls it a runtime) is the program that actually runs a local model. Nekko Agent manages four engines for text models. You install each from **Models › Local model server › Engines**: an engine you do not have shows a download mark beside its size. Select it and Nekko Agent asks first, showing how much disk space it takes and what it downloads with it (AirLLM brings Python and PyTorch, for example). Nothing is downloaded until you press Install.
+
+A drafter is a small companion model that works alongside the main one to speed up replies. The model's **Ways to run** section shows which drafters Nekko has tested and measured. See [Drafters](drafters.md) for the full explanation.
 
 **The engine follows the file.** A GGUF file runs in llama.cpp (or in flyx, once you choose it on an NVIDIA card), an MLX folder in MLX-LM, and an original Hugging Face checkpoint (safetensors) in AirLLM. A model's **Load settings** start with an **Engine** row that shows which engine will run it. The other engines are listed there with the kind of file each one needs. The info icon beside each engine opens the comparison below.
 
@@ -44,10 +46,22 @@ Servers you already run (Ollama, LM Studio, vLLM) are not managed engines. Nekko
 
 ## AirLLM
 
-**How it works in Nekko Agent.** AirLLM (Apache-2.0) runs a model one layer at a time. Only the layer in use sits in graphics memory, and the rest stays on disk. Nekko Agent installs `airllm` 4.0.1 with a pinned `uv` into a Python of its own, with the PyTorch build that matches your NVIDIA driver. AirLLM has no server of its own, so Nekko Agent runs a small script that serves the model over the same OpenAI-compatible API as the other engines. It reads original Hugging Face checkpoints: a folder with `config.json` and `.safetensors` files, from the Hugging Face cache, a folder you add, or **Find new models › Safetensors (AirLLM)**.
+**How it works in Nekko Agent.** AirLLM (Apache-2.0) runs a model one layer at a time. Only the layer in use sits in graphics memory, and the rest stays on disk. Nekko Agent installs `airllm` 4.0.1 with a pinned `uv` into a Python of its own, with the PyTorch build that matches your NVIDIA driver. AirLLM has no server of its own, so Nekko Agent runs a small script that serves the model over the same OpenAI-compatible API as the other engines. It reads original Hugging Face checkpoints: a folder with `config.json` and `.safetensors` files, from the Hugging Face cache, a folder you add, or a search under **Models** with **Safetensors (AirLLM)** chosen beside the search box.
 
 **The first load.** AirLLM splits the model into one file per layer, once. This needs about the model's size in free disk (about 55% of it with 8-bit compression, about 30% with 4-bit) and can take a long time for a big model. Nekko Agent checks the space first and won't start a split that can't fit. The split is kept under the engine folder, never in the model's own folder, and later loads reuse it. Deleting the model or uninstalling AirLLM removes it.
 
 **Compression.** 4-bit and 8-bit shrink the weights for a faster and smaller split, with a small cost in quality. They need an NVIDIA card. On a Mac, AirLLM runs uncompressed.
 
 **Tradeoffs.** Every new token reads the whole model from disk again, so replies take seconds to minutes per token. A fast NVMe drive helps most. That suits background automations and batch jobs, not live chat. It generates one reply at a time. On a Mac it runs Llama and Mistral-style models only and doesn't stream. Pictures in a message are dropped. On a machine without an NVIDIA card it falls back to the CPU, which is slower still. Nekko Agent hasn't measured its speed yet.
+
+## Basalt
+
+Basalt is NVIDIA's custom NVFP4 inference engine for Blackwell (RTX 50 series) GPUs. It runs `.basalt` packs: single-file bundles that bake weights, tokenizer, and a speculative-decoding drafter into one binary. Nekko Agent downloads Basalt v0.6.2 and installs it under its engine folder.
+
+**When it runs.** Basalt requires an NVIDIA Blackwell GPU (RTX 5050 through 5090, RTX PRO Blackwell, or the DGX Spark's GB10). On other hardware, the engine shows "NVIDIA RTX 50 series only" and is not installed or used.
+
+**How Nekko Agent runs a pack.** Basalt takes a JSON config file (not CLI flags) that names the pack, the listening address, and the alias it advertises under `/v1/models`. Nekko Agent generates that config at load time, writes it to a temporary file, and passes it to `basalt serve --config <path>`. The CUDA 13 runtime Basalt needs is downloaded with it (a pinned, checksummed copy of llama.cpp's CUDA runtime, about 430 MB) into Basalt's own folder, so it works without llama.cpp installed and is put first on PATH when the pack starts. The Install button shows the whole download size first.
+
+**When it is used.** A `.basalt` pack always loads on Basalt, by its format, the way a Hugging Face safetensors folder loads on AirLLM. Basalt is never picked for speed or stability and never takes a GGUF: press **Use** on its row if you want it shown as the engine in use.
+
+**Tradeoffs.** Only `.basalt` packs run; GGUF, MLX and safetensors files are not supported. Packs currently exist only for selected models. NVFP4 quantisation gives high speed at a small quality cost versus full precision.

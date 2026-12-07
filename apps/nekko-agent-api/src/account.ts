@@ -1,17 +1,22 @@
 import type { FastifyInstance } from "fastify";
 import { accountAllowed, authenticate, issueToken, type Plan, SYNC_PLANS, TOKEN_PURPOSES, type TokenPurpose } from "./auth.js";
 import type { Stripe } from "./billing.js";
+import type { BillingProvider } from "./billing-provider.js";
+import type { ProviderLookup } from "./auth-providers.js";
 import type { Db } from "./db.js";
 import { featuresFor, type Features } from "./features.js";
 import type { MachineDriver } from "./fly.js";
 import { emailHash } from "./retention.js";
 import { type DeleteAuthUser, InvalidSession, type SupabaseIdentity, type VerifyAccessToken } from "./supabase.js";
+import { type LifecycleSink, noLifecycleSink } from "./lifecycle-events.js";
 
 export interface SignInConfig {
   /** Public: the app signs in to Supabase Auth with these. */
   supabaseUrl: string;
   supabaseAnonKey: string;
   verify: VerifyAccessToken;
+  /** The OAuth providers Supabase has on; absent means email code only. */
+  providers?: ProviderLookup;
 }
 
 interface UserRow {
@@ -19,9 +24,16 @@ interface UserRow {
   email: string;
   plan: Plan;
   auth_subject: string | null;
+  delete_at: Date | null;
 }
 
-const account = (u: UserRow) => ({ id: u.id, email: u.email, plan: u.plan, canSync: SYNC_PLANS.has(u.plan) });
+const account = (u: UserRow) => ({
+  id: u.id,
+  email: u.email,
+  plan: u.plan,
+  canSync: SYNC_PLANS.has(u.plan),
+  ...(u.delete_at ? { closing: { deleteAt: u.delete_at } } : {}),
+});
 
 export class AccountConflict extends Error {}
 
@@ -36,8 +48,9 @@ async function markVerified(tx: Db, userId: string, id: SupabaseIdentity): Promi
  * user row with the same email and no subject yet (a beta signup let in) is
  * linked; else a new free account. Supabase only issues sessions for
  * confirmed emails, so the email is proven.
+ * Returns the user row plus a flag indicating a first-ever sign-in (new insert).
  */
-export async function userForIdentity(db: Db, id: SupabaseIdentity): Promise<UserRow> {
+export async function userForIdentity(db: Db, id: SupabaseIdentity): Promise<UserRow & { isNew: boolean }> {
   return db.transaction(async (tx) => {
     const bySubject = await tx.query<UserRow>("select id, email, plan, auth_subject from users where auth_subject = $1", [id.subject]);
     if (bySubject.rows[0]) {
@@ -51,7 +64,7 @@ export async function userForIdentity(db: Db, id: SupabaseIdentity): Promise<Use
         }
       }
       await markVerified(tx, u.id, id);
-      return u;
+      return { ...u, isNew: false };
     }
     const byEmail = await tx.query<UserRow>("select id, email, plan, auth_subject from users where lower(email) = lower($1)", [id.email]);
     let user = byEmail.rows[0];
@@ -63,6 +76,7 @@ export async function userForIdentity(db: Db, id: SupabaseIdentity): Promise<Use
       // An unproven email can't take over an account someone made with it (a paid beta signup, say).
       throw new AccountConflict("Confirm your email address, then sign in again.");
     }
+    let isNew = false;
     if (user) {
       await tx.query("update users set auth_subject = $1, updated_at = now() where id = $2", [id.subject, user.id]);
       user.auth_subject = id.subject;
@@ -72,13 +86,14 @@ export async function userForIdentity(db: Db, id: SupabaseIdentity): Promise<Use
         [id.email, id.subject],
       );
       user = ins.rows[0];
+      isNew = true;
     }
     await markVerified(tx, user.id, id);
     await tx.query(
       "update signups set user_id = $1, status = 'joined', updated_at = now() where lower(email) = lower($2) and user_id is null",
       [user.id, id.email],
     );
-    return user;
+    return { ...user, isNew };
   });
 }
 
@@ -88,7 +103,13 @@ export interface AccountDeletion {
   driver?: MachineDriver;
   /** Deletes the Supabase Auth user; without it the deletion waits in pending_auth_deletions. */
   deleteAuthUser?: DeleteAuthUser;
-  /** Cancels the Stripe subscription; without it an account that ever paid can't be deleted. */
+  /**
+   * Cancels the billing subscription and cleans up payment data.
+   * Pass a BillingProvider; the legacy `stripe` field is kept for backward compatibility
+   * with tests that pass a Stripe instance directly.
+   */
+  billingProvider?: BillingProvider;
+  /** @deprecated Pass billingProvider instead. Kept for backward compatibility with existing tests. */
   stripe?: Stripe;
 }
 
@@ -124,15 +145,25 @@ export async function deleteAccount(db: Db, userId: string, del: AccountDeletion
       throw new MachineTeardownFailed(String(e).slice(0, 200));
     }
   }
-  // Deleting the Stripe customer cancels its subscriptions at once, so a deleted account is never charged again.
-  const { rows: billed } = await db.query<{ stripe_customer_id: string | null }>("select stripe_customer_id from users where id = $1", [userId]);
-  const customer = billed[0]?.stripe_customer_id;
-  if (customer) {
-    if (!del.stripe) throw new BillingTeardownFailed("billing is not configured");
+  // Cancel billing at once so a deleted account is never charged again.
+  // billingProvider (new path, used by both Stripe and simulated providers via server.ts).
+  // The legacy stripe field is kept for the existing billing.test.ts that passes Stripe directly.
+  if (del.billingProvider) {
     try {
-      await del.stripe.deleteCustomer(customer);
+      await del.billingProvider.cancelBillingNow(userId, db);
     } catch (e) {
       throw new BillingTeardownFailed(String(e).slice(0, 200));
+    }
+  } else if (del.stripe) {
+    // Legacy path (existing tests): look up the Stripe customer id directly.
+    const { rows: billed } = await db.query<{ stripe_customer_id: string | null }>("select stripe_customer_id from users where id = $1", [userId]);
+    const customer = billed[0]?.stripe_customer_id;
+    if (customer) {
+      try {
+        await del.stripe.deleteCustomer(customer);
+      } catch (e) {
+        throw new BillingTeardownFailed(String(e).slice(0, 200));
+      }
     }
   }
   // shortcut: a machine created by another request between the teardown and this transaction is orphaned on Fly; lock creation per user if that ever happens.
@@ -195,11 +226,14 @@ export function registerAccount(
   signInLimit: { max: number; timeWindow: number },
   deletion: AccountDeletion = {},
   features?: Features,
+  lifecycleSink: LifecycleSink = noLifecycleSink,
 ): void {
   // What the app needs to start a Supabase sign-in. Both values are public.
   app.get("/v1/auth/config", async (_req, reply) => {
     if (!signIn) return reply.code(503).send({ error: "sign-in-not-configured" });
-    return { supabaseUrl: signIn.supabaseUrl, supabaseAnonKey: signIn.supabaseAnonKey };
+    // `providers` lists the OAuth buttons the apps may show; an app that finds none shows the emailed code alone.
+    const providers = await (signIn.providers?.() ?? Promise.resolve([])).catch(() => []);
+    return { supabaseUrl: signIn.supabaseUrl, supabaseAnonKey: signIn.supabaseAnonKey, providers };
   });
 
   // Trade a Supabase access token for this device's Nekko Cloud token. The
@@ -225,6 +259,9 @@ export function registerAccount(
     try {
       const user = await userForIdentity(db, identity);
       const token = await issueToken(db, user.id, clean(body.label, 60) || null, purpose as TokenPurpose | null);
+      if (user.isNew) {
+        void lifecycleSink({ kind: "account_created", userId: user.id, email: user.email, key: user.id });
+      }
       return reply.code(201).send({ token, account: account(user) });
     } catch (e) {
       if (e instanceof AccountConflict) return reply.code(409).send({ error: "account-conflict", message: e.message });
@@ -235,7 +272,7 @@ export function registerAccount(
   app.get("/v1/auth/me", async (req, reply) => {
     const caller = await authenticate(db, req);
     if (!caller) return reply.code(401).send({ error: "unauthenticated" });
-    const { rows } = await db.query<UserRow>("select id, email, plan, auth_subject from users where id = $1", [caller.userId]);
+    const { rows } = await db.query<UserRow>("select id, email, plan, auth_subject, delete_at from users where id = $1", [caller.userId]);
     // What this account may see of unreleased features, and whether it may switch them (a team account).
     const seen = features ? await featuresFor(db, features, caller.userId) : { staff: false, features: {} };
     return { account: { ...account(rows[0]), ...seen }, device: caller.deviceId };

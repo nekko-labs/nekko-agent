@@ -19,7 +19,7 @@ Under the Budget monitor's breakdown, for the selected range, six rows give a sh
 - **Main chats** and **Subagents** (a delegated child chat's turns). They add up to 100%.
 - **Cache reads** and **New input** (new input including cache writes), as shares of all input.
 
-Hovering a label says what it counts; hovering a value gives the exact token count. The rows appear only when the range has attributed usage. When the range starts before attribution did, a note says "Split since <date>; earlier usage is in the totals only".
+Hovering a label says what it counts; hovering a value gives the exact token count. The rows appear only when the range has attributed usage. When the range starts before attribution did, the split covers only the attributed part; no note says so `[updated 2026-12-05]`.
 
 ## How it is recorded
 

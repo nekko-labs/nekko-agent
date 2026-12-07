@@ -84,7 +84,7 @@ async fn machine_channels_are_served_without_a_backend() {
     // The profile is probed once and saved; the next answer is the saved one.
     let (status, profile) = post(d.port, "machine:profile", json!([])).await;
     assert_eq!(status, 200, "{profile}");
-    assert_eq!(profile["format"], json!(1), "{profile}");
+    assert_eq!(profile["format"], json!(2), "{profile}");
     assert!(profile["ramBytes"].as_f64().unwrap() > 0.0, "{profile}");
     assert!(profile["diskFreeBytes"].as_f64().unwrap() > 0.0, "{profile}");
     assert!(dir.join("machine-profile.json").is_file());
@@ -105,6 +105,22 @@ async fn machine_channels_are_served_without_a_backend() {
     // The first answer has nothing to compare with: no nudges, and the picks are remembered.
     assert_eq!(recs["nudges"], json!([]), "{recs}");
     assert!(dir.join("recommendations-seen.json").is_file());
+    // A model page's builds: the feed's own file and one it has never seen.
+    let builds = json!([{ "repo": "unsloth/Qwen3.5-4B-GGUF", "name": "Qwen3.5 4B", "builds": [
+        { "file": "Qwen3.5-4B-Q4_K_M.gguf", "quant": "Q4_K_M", "sizeBytes": 2_740_000_000u64 },
+        { "file": "Qwen3.5-4B-Q8_0.gguf", "quant": "Q8_0", "sizeBytes": 4_480_000_000u64 },
+        { "file": "Qwen3.5-4B-weird.gguf", "quant": "weird", "sizeBytes": 0 } ] }]);
+    let (status, est) = post(d.port, "machine:speedEstimates", builds).await;
+    assert_eq!(status, 200, "{est}");
+    assert_eq!(est["reply"]["replyTokens"], json!(500.0), "{est}");
+    assert!(est["estimates"].get("Qwen3.5-4B-weird.gguf").is_none(), "no size, no figure: {est}");
+    // A machine whose GPU the table does not list may have no figure; any it has is whole.
+    if let Some(e) = est["estimates"].get("Qwen3.5-4B-Q4_K_M.gguf") {
+        assert!(e["tokensPerSecond"].as_f64().unwrap() > 0.0, "{e}");
+        assert!(e["detail"]["reply"].is_object(), "{e}");
+    }
+    let (status, bad) = post(d.port, "machine:speedEstimates", json!([{ "nope": 1 }])).await;
+    assert_ne!(status, 200, "{bad}");
     let (status, ok) = post(d.port, "machine:dismissNudge", json!(["code"])).await;
     assert_eq!((status, ok), (200, json!({ "ok": true })));
 

@@ -3,7 +3,7 @@
 <resources>
     <string name="cloud_title">Nekko Cloud</string>
     <string name="cloud_sign_in_title">Se connecter à Nekko Cloud</string>
-    <string name="cloud_sign_in_body">Gardez vos discussions sur tous vos appareils, chiffrées de bout en bout. Nekko Labs ne peut pas les lire.</string>
+    <string name="cloud_sign_in_body">Gardez vos discussions sur tous vos appareils.</string>
     <string name="cloud_check_email">Consultez vos e-mails</string>
     <string name="cloud_code_sent">Nous avons envoyé un code à 6 chiffres à %1$s.</string>
     <string name="cloud_code_label">Code de connexion</string>
@@ -25,7 +25,7 @@
     <string name="cloud_join_header">Ou approuvez-le sur un ordinateur</string>
     <string name="cloud_join_ask">Demander à rejoindre</string>
     <string name="cloud_check_now">Vérifier maintenant</string>
-    <string name="cloud_code_footer">Sur votre ordinateur : Paramètres → Synchronisation → Appareils → Approuver, puis saisissez ce code. Il prouve à chaque appareil que l’autre est le vôtre ; ne le partagez avec personne.</string>
+    <string name="cloud_code_footer">Sur votre ordinateur : Paramètres → Nekko Cloud → Appareils → Approuver, puis saisissez ce code. Il prouve à chaque appareil que l’autre est le vôtre ; ne le partagez avec personne.</string>
     <string name="cloud_chats_header">Discussions synchronisées</string>
     <string name="cloud_chats_empty">Rien de synchronisé pour l’instant.</string>
     <string name="cloud_chat_read_only">Copie synchronisée · lecture seule</string>
@@ -34,7 +34,7 @@
     <string name="cloud_approve">Approuver</string>
     <string name="cloud_approve_title">Approuver %1$s ?</string>
     <string name="cloud_approve_text">Saisissez le code affiché par %1$s. N’approuvez que s’il est à vous : il pourra lire tout ce que vous synchronisez.</string>
-    <string name="cloud_devices_footer">Retirez un appareil depuis un ordinateur : Paramètres → Synchronisation.</string>
+    <string name="cloud_devices_footer">Retirez un appareil depuis un ordinateur : Paramètres → Nekko Cloud.</string>
     <string name="cloud_account_header">Compte</string>
     <string name="cloud_plan_free">Libre</string>
     <string name="cloud_sign_out">Se déconnecter</string>
@@ -49,9 +49,9 @@
     <string name="cloud_phase_needs_join">Ajouter ce téléphone</string>
     <string name="cloud_phase_syncing">Synchronisation…</string>
     <string name="cloud_sub_needs_plan">La synchronisation fait partie de Nekko Cloud Pro et Enterprise.</string>
-    <string name="cloud_sub_not_set_up">Ouvrez d’abord Paramètres → Synchronisation sur votre ordinateur et activez-la.</string>
+    <string name="cloud_sub_not_set_up">Ouvrez d’abord Paramètres → Nekko Cloud sur votre ordinateur et activez la synchronisation.</string>
     <string name="cloud_sub_needs_join">Utilisez votre clé de récupération, ou approuvez ce téléphone sur un ordinateur.</string>
-    <string name="cloud_sub_awaiting">Saisissez le code de ce téléphone dans Paramètres → Synchronisation sur un ordinateur.</string>
+    <string name="cloud_sub_awaiting">Saisissez le code de ce téléphone dans Paramètres → Nekko Cloud sur un ordinateur.</string>
     <string name="cloud_sub_chats_one">%1$d discussion, chiffrée de bout en bout</string>
     <string name="cloud_sub_chats_other">%1$d discussions, chiffrées de bout en bout</string>
     <string name="cloud_synced_ago">synchronisé il y a %1$s</string>
@@ -65,4 +65,65 @@
     <string name="welcome_cloud_open">Ouvrir Nekko Cloud</string>
     <string name="welcome_tailscale_title">Ou associez via Tailscale</string>
     <string name="welcome_tailscale_body">Installez Tailscale sur votre ordinateur et sur ce téléphone, connectés au même tailnet. Puis activez Accès à distance dans Nekko Agent sur l’ordinateur et choisissez Associer un téléphone.</string>
+    <string name="cloud_account_manage">Gérer le compte</string>
+
+    <!-- Account screen (#4284) -->
+    <string name="account_title">Compte</string>
+    <string name="account_section_plan">Formule</string>
+    <string name="account_plan_free">Nekko Cloud Free</string>
+    <string name="account_plan_trial">Nekko Cloud Trial</string>
+    <string name="account_plan_pro">Nekko Cloud Pro</string>
+    <string name="account_plan_enterprise">Nekko Cloud Enterprise</string>
+    <string name="account_manage_billing">Gérer la facturation</string>
+    <string name="account_manage_billing_sub">Gérez votre compte sur nekkoagent.com</string>
+    <string name="account_section_email_prefs">Préférences e-mail</string>
+    <string name="account_pref_marketing">Actualités et mises à jour produit</string>
+    <string name="account_pref_product_updates">Annonces de fonctionnalités</string>
+    <string name="account_section_devices">Appareils connectés</string>
+    <string name="account_devices_current">cet appareil</string>
+    <string name="account_devices_sign_out">Se déconnecter</string>
+    <string name="account_devices_sign_out_others">Déconnecter tous les autres appareils</string>
+    <string name="account_devices_sign_out_others_confirm">Déconnecter %1$d autres appareils ?</string>
+    <string name="account_devices_sign_out_others_confirm_msg">Ces appareils devront se reconnecter pour utiliser Nekko Cloud.</string>
+    <string name="account_devices_revoked_count">%1$d appareil(s) déconnecté(s).</string>
+    <string name="account_section_data">Données</string>
+    <string name="account_download_data">Télécharger mes données</string>
+    <string name="account_download_data_sub">Une copie de votre compte, chats et préférences</string>
+    <string name="account_downloading">Préparation de l\'export…</string>
+    <string name="account_close_account">Fermer le compte</string>
+    <string name="account_close_account_sub">Période de grâce de 14 jours, puis supprimé</string>
+    <string name="account_delete_account">Supprimer le compte</string>
+    <string name="account_delete_account_sub">Permanent, prend effet immédiatement</string>
+    <!-- Close account screen (#4284) -->
+    <string name="account_close_title">Fermer votre compte</string>
+    <string name="account_close_section_deleted">Ce qui est supprimé</string>
+    <string name="account_close_item_account">Votre compte et connexion</string>
+    <string name="account_close_item_chats">Chats et fichiers synchronisés</string>
+    <string name="account_close_item_subscription">Abonnement (annulé maintenant)</string>
+    <string name="account_close_section_kept">Conservé par la loi</string>
+    <string name="account_close_item_invoices">Factures et relevés de paiement (7 ans)</string>
+    <string name="account_close_grace">Votre compte sera supprimé dans 14 jours. Vous pouvez le rouvrir à tout moment avant en vous reconnectant.</string>
+    <string name="account_close_confirm_btn">Fermer le compte</string>
+    <string name="account_close_working">Fermeture du compte…</string>
+    <!-- Delete account screen (#4284) -->
+    <string name="account_delete_title">Supprimer votre compte</string>
+    <string name="account_delete_body">C\'est permanent. Votre compte, les chats synchronisés et l\'abonnement seront supprimés immédiatement. Les factures sont conservées pendant 7 ans comme l\'exige la loi.</string>
+    <string name="account_delete_confirm_label">Saisissez votre adresse e-mail pour confirmer</string>
+    <string name="account_delete_confirm_btn">Supprimer le compte</string>
+    <string name="account_delete_working">Suppression du compte…</string>
+    <!-- Reopen account screen (#4284) -->
+    <string name="account_reopen_title">Votre compte est en cours de fermeture</string>
+    <string name="account_reopen_body">Vous avez commencé à fermer ce compte. Il sera définitivement supprimé le %1$s sauf si vous le rouvrez maintenant.</string>
+    <string name="account_reopen_btn">Rouvrir le compte</string>
+    <string name="account_reopen_working">Réouverture…</string>
+    <string name="account_reopen_sign_out">Se déconnecter à la place</string>
+    <!-- Signed-in devices screen (#4284) -->
+    <string name="account_sessions_title">Appareils connectés</string>
+    <string name="account_sessions_empty">Aucun autre appareil.</string>
+    <string name="account_sessions_revoke_title">Déconnecter %1$s ?</string>
+    <string name="account_sessions_revoke_msg">Cet appareil devra se reconnecter.</string>
+    <string name="account_sessions_revoke_btn">Déconnecter</string>
+    <string name="account_sessions_last_used">Dernière utilisation %1$s</string>
+    <string name="account_sessions_never_used">Jamais utilisé</string>
+    <string name="account_sessions_has_sync">synchronise les chats</string>
 </resources>

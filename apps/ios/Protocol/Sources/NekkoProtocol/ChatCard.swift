@@ -78,6 +78,8 @@ public enum ChatCard {
         if ["opus", "sonnet", "haiku"].contains(id) { return 1_000_000 }
         if id.contains("claude") { return 200_000 }
         if id.contains("gemini") { return 1_000_000 }
+        // The ChatGPT catalog lists GPT-6.2 Astra's window; other GPT-6 ids stay unknown.
+        if matches(id, #"(?:^|/)gpt-6\.2-astra(?:$|[-/])"#) { return 1_050_000 }
         if matches(id, #"(?:^|/)gpt-5\.6-(?:sol|terra|luna)(?:$|[-/])"#) { return 272_000 }
         if matches(id, #"(?:^|/)gpt-5(?:-(?:mini|nano|codex))?(?:$|-\d{4}-\d{2}-\d{2}$)"#) { return 400_000 }
         if id.contains("gpt-4.1") { return 1_047_576 }

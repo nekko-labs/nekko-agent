@@ -3,7 +3,7 @@
 import type { ProviderConfig } from './models.js';
 import type { GuardrailRule, SandboxMode } from './guardrails.js';
 import type { WorkspaceFolder } from './workspace.js';
-import type { ConnectorConfig } from './connectors.js';
+import type { ConnectorChatDefault, ConnectorConfig } from './connectors.js';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 
@@ -95,9 +95,8 @@ export type WallLayoutMode = 'grid' | 'focus';
 /** `fixedGrid`: Dynamic draws even rows and columns (`rows` x `cols`) instead of the free-form split tree. */
 export interface WallLayout { mode: WallLayoutMode; cols: number; rows: number; fixedGrid?: boolean }
 export type MonitorsSide = 'right' | 'left' | 'top' | 'bottom';
-/** The dock's monitors. 
-unning replaced localModels and utomations on 2026-12-03 (#4008); sanitizeMonitorsDock migrates saved docks. */
-export type MonitorKey = 'running' | 'utilization' | 'budget' | 'hardware';
+/** The dock's monitors. unning replaced localModels and utomations on 2026-12-03 (#4008); sanitizeMonitorsDock migrates saved docks. */
+export type MonitorKey = 'running' | 'utilization' | 'budget' | 'hardware' | 'git';
 export interface MonitorsDock {
   side: MonitorsSide;
   /** Whether the panel is open in Detailed. */
@@ -123,9 +122,10 @@ export const DEFAULT_MONITORS_DOCK: MonitorsDock = {
   // report. A Vitals panel was here until 2026-10-13, an Insights panel until
   // 2026-11-09, and Local models and Automations until 2026-12-03, when
   // Running took both in (sanitizeMonitorsDock migrates saved docks).
-  monitorOrder: ['running', 'hardware', 'utilization', 'budget'],
-  minimized: { running: false, hardware: false, utilization: false, budget: false },
-  monitors: { running: true, hardware: true, utilization: true, budget: true },
+  // Git (2026-12-06, #4240) comes last: your open pull requests and the cleanup check.
+  monitorOrder: ['running', 'hardware', 'utilization', 'budget', 'git'],
+  minimized: { running: false, hardware: false, utilization: false, budget: false, git: false },
+  monitors: { running: true, hardware: true, utilization: true, budget: true, git: true },
 };
 
 /** The saved Agent board wall; `root` is the renderer's split tree (`layout.ts`), checked on load. */
@@ -289,6 +289,8 @@ export interface AppSettings {
   pullRequests?: { linkIssue?: boolean; includePrompt?: boolean; includeScreenshots?: boolean; watchUntilMergeReady?: boolean };
   theme: ThemeMode;
   navOrder?: string[];
+  /** Which default placements `navOrder` already has (the renderer's NAV_ORDER_VERSION); absent reads as 1. */
+  navOrderVersion?: number;
   /** Optional sidebar shortcuts. Both remain available from Settings. */
   sidebarViews?: { skills?: boolean; connectors?: boolean };
   accent: string;
@@ -315,6 +317,8 @@ export interface AppSettings {
   /** The one-time offer to use the folder holding the user's repositories as `repoCloneDir` was made (answered either way). */
   repoCloneDirOffered?: boolean;
   connectors: ConnectorConfig[];
+  /** Opt-in text snapshots for new chats, not credentials or live connector queries. */
+  connectorChatDefaults?: ConnectorChatDefault[];
   defaultProviderId?: string;
   defaultModelId?: string;
   /** Show the mascot. */
@@ -544,8 +548,12 @@ export interface AppSettings {
   messaging?: import('./messaging.js').MessagingSettings;
   /** Settings > Connections: All connections off, and the connections switched off one by one. See connections.ts. */
   connections?: import('./connections.js').ConnectionSettings;
-  /** Opt-in usage and crash reports (crates/nekkod/src/telemetry.rs). Off unless turned on; `installId` is random and replaced each time it is turned on. */
-  telemetry?: { enabled?: boolean; installId?: string };
+  /**
+   * Opt-in usage and crash reports (crates/nekkod/src/telemetry.rs). Off unless turned on; `installId` is random and replaced each time it is turned on.
+   * `linkAccount`: a second choice, off by default and reset whenever reports are turned off or on, to have each report carry the signed-in Nekko Cloud account id (`account_id`).
+   * `terms`: the version of the promises accepted (`TELEMETRY_TERMS`); absent means 1, which allowed no location.
+   */
+  telemetry?: { enabled?: boolean; installId?: string; linkAccount?: boolean; terms?: number };
 }
 
 /**

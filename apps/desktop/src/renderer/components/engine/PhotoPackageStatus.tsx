@@ -71,9 +71,9 @@ export function PhotoPackageStatus({ modelId, onChanged, onDefaults }: {
       <li>{setup.files?.ready ? '✓' : '○'} Supporting files · {setup.files?.ready ? 'on this computer' : setup.files ? `${formatBytes(setup.files.missingBytes)} to download` : 'custom setup — not automatically verified'}</li>
     </ul>}
     {!ready && setup && (!runtime || setup.files) && <button className="btn btn-outline mt-3 min-h-9 text-xs" disabled={busy || active} onClick={() => void install()}>{busy || active ? 'Setting up…' : 'Finish photo setup'}</button>}
-    {active && <p role="status" className="mt-2">Downloading setup files… You can follow progress or cancel in Models → Downloads.</p>}
+    {active && <p role="status" className="mt-2">Downloading setup files… You can follow progress or cancel at the top of the Models list.</p>}
     {stopped && !active && !ready && !error && <p role="status" className="mt-2">Setup stopped. Downloaded files are kept; retry to finish the missing parts.</p>}
-    {!ready && setup?.files && <p className="mt-2 text-ink-faint">Supporting-file size excludes the image engine. Downloads and cancellation are available in Models → Downloads.</p>}
+    {!ready && setup?.files && <p className="mt-2 text-ink-faint">Supporting-file size excludes the image engine. Downloads and cancellation are at the top of the Models list.</p>}
     {error && <p role="alert" className="mt-2 text-danger">{error}</p>}
     {!setup && error && <button className="btn btn-outline mt-2" onClick={() => { setError(''); void refresh().catch(e => setError(e.message)); }}>Check again</button>}
     {setup?.files && <details className="mt-3 text-ink-faint"><summary className="cursor-pointer">Package details</summary><ul className="mt-2 space-y-1">

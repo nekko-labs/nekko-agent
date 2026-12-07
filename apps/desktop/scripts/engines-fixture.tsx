@@ -29,21 +29,28 @@ const llama = { installed: true, version: 'b12532', source: 'managed' };
 const MACHINES: Record<string, Row[]> = {
   mac: [on('llama', { ...llama, labels: ['fastest'] }), on('mlx', { labels: ['stable'], installed: true, version: 'mlx-lm 0.31.3', source: 'managed' }), on('airllm'), off('omlx', NOT_BUILT, 'planned'), off('basalt', 'NVIDIA RTX 50 series only'), off('flyx', 'NVIDIA RTX 30 series or newer'), off('squid5090', 'NVIDIA RTX 5090 only')],
   'mac-no-mlx': [on('llama', { ...llama, labels: ['fastest'] }), on('mlx', { labels: ['stable'] }), on('airllm'), off('omlx', NOT_BUILT, 'planned'), off('basalt', 'NVIDIA RTX 50 series only'), off('flyx', 'NVIDIA RTX 30 series or newer'), off('squid5090', 'NVIDIA RTX 5090 only')],
-  linux5090: [on('flyx', { labels: ['fastest'] }), on('llama', { ...llama, labels: ['stable'] }), on('airllm'), off('basalt', NOT_BUILT, 'planned'), off('squid5090', NOT_BUILT, 'planned'), off('mlx', 'macOS only'), off('omlx', 'macOS only')],
-  windows5090: [on('flyx', { labels: ['fastest'] }), on('llama', { ...llama, labels: ['stable'] }), on('airllm'), off('basalt', NOT_BUILT, 'planned'), off('mlx', 'macOS only'), off('omlx', 'macOS only'), off('squid5090', 'Linux only')],
+  linux5090: [on('flyx', { labels: ['fastest'] }), on('llama', { ...llama, labels: ['stable'] }), on('airllm'), on('basalt'), off('squid5090', NOT_BUILT, 'planned'), off('mlx', 'macOS only'), off('omlx', 'macOS only')],
+  windows5090: [on('flyx', { labels: ['fastest'] }), on('llama', { ...llama, labels: ['stable'] }), on('airllm'), on('basalt'), off('mlx', 'macOS only'), off('omlx', 'macOS only'), off('squid5090', 'Linux only')],
   // The same machine once flyx is installed: it is the fastest installed engine, so it is in use.
-  'windows5090-flyx': [on('flyx', { labels: ['fastest'], installed: true, version: 'flyx 0.2.3', source: 'managed' }), on('llama', { ...llama, labels: ['stable'] }), on('airllm'), off('basalt', NOT_BUILT, 'planned'), off('mlx', 'macOS only'), off('omlx', 'macOS only'), off('squid5090', 'Linux only')],
+  'windows5090-flyx': [on('flyx', { labels: ['fastest'], installed: true, version: 'flyx 0.2.3', source: 'managed' }), on('llama', { ...llama, labels: ['stable'] }), on('airllm'), on('basalt'), off('mlx', 'macOS only'), off('omlx', 'macOS only'), off('squid5090', 'Linux only')],
+  // Basalt installed: Use and Uninstall, and a pack in the library to run on it.
+  'windows5090-basalt': [on('flyx', { labels: ['fastest'] }), on('llama', { ...llama, labels: ['stable'] }), on('airllm'), on('basalt', { installed: true, version: 'basalt 0.6.2', source: 'managed' }), off('mlx', 'macOS only'), off('omlx', 'macOS only'), off('squid5090', 'Linux only')],
+  // An RTX 5090 on an old driver: neither NVIDIA engine can run.
+  'windows5090-olddriver': [on('llama', llama), on('airllm'), off('basalt', 'Requires NVIDIA driver 580 or newer'), off('flyx', 'Requires NVIDIA driver 580 or newer'), off('mlx', 'macOS only'), off('omlx', 'macOS only'), off('squid5090', 'Linux only')],
   // An RTX 30 series card on an old driver.
   windows3080: [on('llama', llama), on('airllm'), off('basalt', 'NVIDIA RTX 50 series only'), off('flyx', 'Requires NVIDIA driver 580 or newer'), off('mlx', 'macOS only'), off('omlx', 'macOS only'), off('squid5090', 'NVIDIA RTX 5090 only')],
   pc: [on('llama', llama), off('mlx', 'macOS only'), off('omlx', 'macOS only'), off('basalt', 'NVIDIA RTX 50 series only'), off('airllm', 'Windows, Linux or Apple Silicon only'), off('flyx', 'NVIDIA RTX 30 series or newer'), off('squid5090', 'NVIDIA RTX 5090 only')],
 };
 let machine = 'mac';
+// What main's daemon says about Basalt (not built, no pack listed), for the "before" captures.
+let legacy = false;
 let chosen: string | undefined;
 const saves: unknown[] = [];
+const installs: Array<[string | null, string]> = [];
 // The page as it is on main, before flyx: the same machines without that row, and llama.cpp alone has nothing to compare.
 let baseline = false;
 const engines = () => {
-  let rows = MACHINES[machine];
+  let rows = MACHINES[machine].map((r) => legacy && r.id === 'basalt' && r.state === 'usable' ? off('basalt', NOT_BUILT, 'planned') : r);
   if (baseline) rows = rows.filter((r) => r.id !== 'flyx').map((r) => (r.id === 'llama' && /^(linux|windows)/.test(machine) ? { ...r, labels: undefined } : r));
   const picked = rows.find((r) => r.id === chosen && r.installed) ?? rows.find((r) => r.installed);
   return rows.map((r) => ({ ...r, inUse: r === picked || undefined }));
@@ -55,6 +62,8 @@ const models = [
   local('gemma', { name: 'Gemma-4-E4B-Q4_K_M', parameterSize: '7.5B', quantization: 'Q4_K_M', modality: 'vision', hasProjector: true, sizeBytes: 5 * 1024 ** 3, addedAt: 500, maxContext: 262144 }),
   local('qwen', { name: 'Qwen3.5-9B-Q4_K_M', modality: 'chat', sizeBytes: 6.1 * 1024 ** 3, addedAt: 400 }),
 ];
+// A Basalt pack as the library lists it: one file, not a GGUF, so its header was never read.
+const pack = local('qwen-basalt', { name: 'Qwen3.8-27B-QUASAR-NVFP4.basalt', format: 'basalt', readable: false, modality: 'chat', sizeBytes: 21_149_505_930, addedAt: 600 });
 let saved = { providers: [], onboarded: true, favoriteModels: [], voice: { enabled: true, engine: 'apple' } } as unknown as AppSettings;
 const bridge = {
   engineStatus: async () => ({
@@ -67,12 +76,16 @@ const bridge = {
     memory: { kind: 'unified', budgetBytes: 48 * 1024 ** 3 },
   }),
   engineSettingsSave: async (patch: { chatEngine?: string }) => { saves.push(patch); if (patch.chatEngine) chosen = patch.chatEngine; return {}; },
-  // flyx is one 60 MB binary with no build to pick; the size comes from here, never from the row.
+  // What the daemon's install preview said on an RTX 5090 under Windows (2026-12-04): flyx is one
+  // 60 MB binary; AirLLM is uv plus Python, PyTorch and airllm. Sizes come from here, never from the row.
   engineInstallPreview: async (runtime: string) => runtime === 'flyx'
-    ? { runtime, version: 'flyx 0.2.3', sizeBytes: 59_979_776, files: [] }
-    : runtime === 'airllm' ? { runtime, version: 'airllm 4.0.1', sizeBytes: 2.6 * 1024 ** 3, files: [] }
-    : { runtime, version: 'mlx-lm 0.31.3 (uv 0.12.21)', build, sizeBytes: 420 * 1024 ** 2, files: [] },
-  engineModels: async () => [...models], engineDownloads: async () => [], engineCatalog: async () => [],
+    ? { runtime, version: 'flyx 0.2.3', sizeBytes: 59_979_776, files: [{ name: 'flyx-0.2.3-windows-x86_64-cuda13.exe', sizeBytes: 59_979_776 }] }
+    // Basalt's preview is its archive plus the pinned CUDA 13 runtime, as the daemon sums them.
+    : runtime === 'basalt' ? { runtime, version: 'basalt 0.6.2', sizeBytes: 94_944_908 + 426_314_199, files: [{ name: 'basalt 0.6.2', sizeBytes: 94_944_908 }, { name: 'CUDA 13 runtime', sizeBytes: 426_314_199 }] }
+    : runtime === 'airllm' ? { runtime, version: 'airllm 4.0.1 (uv 0.12.21)', sizeBytes: 2_726_297_600, files: [{ name: 'uv-x86_64-pc-windows-msvc.zip', sizeBytes: 17_825_792 }, { name: 'Python, PyTorch and airllm 4.0.1', sizeBytes: 2_708_471_808 }] }
+    : { runtime, version: 'mlx-lm 0.31.3 (uv 0.12.21)', build, sizeBytes: 420 * 1024 ** 2, files: [{ name: 'uv-aarch64-apple-darwin.tar.gz', sizeBytes: 17 * 1024 ** 2 }, { name: 'Python and mlx-lm 0.31.3', sizeBytes: 403 * 1024 ** 2 }] },
+  engineInstall: async (buildId: string | undefined, runtime: string) => { installs.push([buildId ?? null, runtime]); return { ok: true, message: 'Installing.' }; },
+  engineModels: async () => machine.includes('5090') && !legacy ? [...models, pack] : [...models], engineDownloads: async () => [], engineCatalog: async () => [],
   voiceStatus: async () => ({ engine: 'apple', supported: false, apple: { supported: true, installed: true, installing: false, locale: 'en-US' }, whisper: { installed: false, installing: false, progress: 0 } }),
   decisionsCatalog: async () => [], decisionsModels: async () => [], listProviders: async () => [],
   machineRecommendations: async () => null,
@@ -85,7 +98,9 @@ const mount = () => { useStore.setState((state) => ({ settings: { ...saved, them
 Object.assign(window, { fixture: {
   machine: (name: string) => { machine = name; chosen = undefined; mount(); },
   saves: () => saves,
+  installs: () => installs,
   baseline: (on: boolean) => { baseline = on; },
+  legacy: (on: boolean) => { legacy = on; },
   // A fresh page in the current theme: a hidden window does not finish a theme's colour transitions.
   remount: () => mount(),
   theme: (theme: 'dark' | 'light') => { useStore.setState(state => ({ settings: { ...state.settings!, theme, themePreset: theme === 'dark' ? 'x-plum-dark' : 'x-plum-white' } })); useStore.getState().applyTheme(); },

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="panel_menu">Menu</string>
+    <string name="panel_close_menu">Fechar menu</string>
+    <string name="panel_expanded">Expandido</string>
+    <string name="panel_collapsed">Recolhido</string>
+    <string name="panel_library">Biblioteca</string>
+    <string name="panel_git">Git</string>
+    <string name="panel_more">Mais</string>
+    <string name="panel_connectors">Conectores</string>
+    <string name="panel_models_phone">Modelos neste telefone</string>
+    <string name="panel_profile">Perfil</string>
+    <string name="panel_customization">Personalização</string>
+    <string name="panel_sign_in">Entrar no Nekko Cloud</string>
+    <string name="panel_sign_in_detail">Mantenha os chats em todos os dispositivos</string>
+    <string name="panel_plan_free">Free</string>
+    <string name="panel_plan_pro">Pro</string>
+    <string name="panel_plan_team">Enterprise</string>
+    <string name="panel_online">%1$d online</string>
+    <string name="panel_untitled_chat">Chat sem título</string>
+    <string name="panel_show_more">Mostrar mais</string>
+</resources>

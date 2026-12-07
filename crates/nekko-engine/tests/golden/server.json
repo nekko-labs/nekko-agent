@@ -588,6 +588,25 @@
     },
     {
       "log": [
+        "0.00.137.849 I srv    load_model: loading model 'C:\\models\\Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf'",
+        "0.00.345.130 E llama_model_load: error loading model: error loading model vocabulary: unknown pre-tokenizer type: 'qwen4'",
+        "0.00.345.137 E llama_model_load_from_file_impl: failed to load model",
+        "0.00.481.222 E cmn  common_init_: failed to load model 'C:\\models\\Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf'",
+        "0.00.481.228 E srv    load_model: failed to load model, 'C:\\models\\Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf'",
+        "0.00.482.871 E srv  server_run_i: exiting due to model loading error"
+      ],
+      "out": "This engine build doesn't know this model's tokenizer, so the model is newer than the engine. Update the engine under Models → Server, then try again."
+    },
+    {
+      "log": [
+        "0.00.345.130 E llama_model_load: error loading model: something unforeseen in the weights",
+        "0.00.481.222 E cmn  common_init_: failed to load model 'C:\\models\\present.gguf'",
+        "0.00.482.871 E srv  server_run_i: exiting due to model loading error"
+      ],
+      "out": "Something unforeseen in the weights"
+    },
+    {
+      "log": [
         "I srv  load_model: loading model",
         "E llama_model_load: error loading model: create_model: something exotic happened",
         "main: exiting due to model loading error"
@@ -1622,17 +1641,17 @@
           "{\"ok\":true,\"message\":\"The engine is serving on port 11600.\"}",
           "null",
           "{\"ok\":true,\"message\":\"The engine is already running.\"}",
-          "{\"running\":true,\"startedAt\":1700000000000,\"resident\":[{\"id\":\"qwen\",\"sizeBytes\":4000000000,\"contextLength\":16384,\"gpuLayers\":36,\"totalLayers\":36,\"loadedOn\":\"gpu\",\"params\":{\"contextTokens\":16384},\"lastUsedAt\":1700000000000,\"startedAt\":1700000000000,\"expiresAt\":1700000900000}],\"loading\":[],\"log\":[\"Engine listening on http://0.0.0.0:11600/v1 (served by the engine daemon)\",\"Loaded qwen on port 40001.\",\"Autoloaded qwen.\",\"Autoload skipped gone: it is no longer in the library.\"],\"port\":11600}",
+          "{\"running\":true,\"startedAt\":1700000000000,\"resident\":[{\"id\":\"qwen\",\"sizeBytes\":4000000000,\"contextLength\":16384,\"gpuLayers\":36,\"totalLayers\":36,\"loadedOn\":\"gpu\",\"runtime\":\"llama\",\"drafter\":\"ngram\",\"params\":{\"contextTokens\":16384},\"lastUsedAt\":1700000000000,\"startedAt\":1700000000000,\"expiresAt\":1700000900000}],\"loading\":[],\"log\":[\"Engine listening on http://0.0.0.0:11600/v1 (served by the engine daemon)\",\"Loaded qwen on port 40001.\",\"Autoloaded qwen.\",\"Autoload skipped gone: it is no longer in the library.\"],\"port\":11600}",
           "{\"ok\":true,\"message\":\"Loaded gemma.\"}",
           "{\"ok\":true,\"message\":\"qwen is already loaded.\"}",
           "{\"ok\":true,\"message\":\"qwen is already loaded.\"}",
           "null",
           "null",
           "{\"ok\":true,\"message\":\"Loaded embed.\"}",
-          "[{\"id\":\"gemma\",\"sizeBytes\":4000000000,\"contextLength\":32768,\"gpuLayers\":10,\"totalLayers\":32,\"loadedOn\":\"gpu+cpu\",\"params\":{\"gpuLayers\":10,\"draftModelId\":\"draft\"},\"lastUsedAt\":1700000001000,\"startedAt\":1700000000000,\"expiresAt\":1700000901000},{\"id\":\"embed\",\"sizeBytes\":4000000000,\"contextLength\":65536,\"gpuLayers\":32,\"totalLayers\":32,\"loadedOn\":\"gpu\",\"params\":{},\"lastUsedAt\":1700000001000,\"startedAt\":1700000001000,\"expiresAt\":1700000901000}]",
+          "[{\"id\":\"gemma\",\"sizeBytes\":4000000000,\"contextLength\":32768,\"gpuLayers\":10,\"totalLayers\":32,\"loadedOn\":\"gpu+cpu\",\"runtime\":\"llama\",\"drafter\":\"draft\",\"params\":{\"gpuLayers\":10,\"draftModelId\":\"draft\"},\"lastUsedAt\":1700000001000,\"startedAt\":1700000000000,\"expiresAt\":1700000901000},{\"id\":\"embed\",\"sizeBytes\":4000000000,\"contextLength\":65536,\"gpuLayers\":32,\"totalLayers\":32,\"loadedOn\":\"gpu\",\"runtime\":\"llama\",\"drafter\":\"none\",\"params\":{},\"lastUsedAt\":1700000001000,\"startedAt\":1700000001000,\"expiresAt\":1700000901000}]",
           "null",
           "{\"ok\":true,\"message\":\"Loaded qwen.\"}",
-          "[{\"id\":\"embed\",\"sizeBytes\":4000000000,\"contextLength\":65536,\"gpuLayers\":32,\"totalLayers\":32,\"loadedOn\":\"gpu\",\"params\":{},\"lastUsedAt\":1700000001000,\"startedAt\":1700000001000,\"expiresAt\":1700000901000},{\"id\":\"qwen\",\"sizeBytes\":4000000000,\"contextLength\":8192,\"gpuLayers\":36,\"totalLayers\":36,\"loadedOn\":\"gpu\",\"params\":{\"contextTokens\":8192},\"lastUsedAt\":1700000001000,\"startedAt\":1700000001000,\"expiresAt\":1700000901000}]",
+          "[{\"id\":\"embed\",\"sizeBytes\":4000000000,\"contextLength\":65536,\"gpuLayers\":32,\"totalLayers\":32,\"loadedOn\":\"gpu\",\"runtime\":\"llama\",\"drafter\":\"none\",\"params\":{},\"lastUsedAt\":1700000001000,\"startedAt\":1700000001000,\"expiresAt\":1700000901000},{\"id\":\"qwen\",\"sizeBytes\":4000000000,\"contextLength\":8192,\"gpuLayers\":36,\"totalLayers\":36,\"loadedOn\":\"gpu\",\"runtime\":\"llama\",\"drafter\":\"ngram\",\"params\":{\"contextTokens\":8192},\"lastUsedAt\":1700000001000,\"startedAt\":1700000001000,\"expiresAt\":1700000901000}]",
           "{\"ok\":false,\"message\":\"nope is not loaded.\"}",
           "{\"ok\":true,\"message\":\"Unloaded qwen.\"}",
           "{\"ok\":false,\"message\":\"gemma is not loaded.\"}",
@@ -2058,7 +2077,7 @@
           "{\"ok\":false,\"message\":\"All resident models are processing requests. Wait for one to finish or increase the resident limit.\"}",
           "null",
           "{\"ok\":true,\"message\":\"Loaded gemma.\"}",
-          "{\"running\":true,\"startedAt\":1700000000000,\"resident\":[{\"id\":\"gemma\",\"sizeBytes\":4000000000,\"contextLength\":32768,\"gpuLayers\":0,\"totalLayers\":32,\"loadedOn\":\"cpu\",\"params\":{},\"lastUsedAt\":1700000000000,\"startedAt\":1700000000000,\"expiresAt\":1700000900000}],\"loading\":[],\"log\":[\"Engine listening on http://127.0.0.1:11500/v1 (served by the engine daemon)\",\"Draft model mlx is not usable with qwen; loading without it.\",\"x\",\"y\",\"z\",\"w\",\"Loaded qwen on port 40001.\",\"Unloading qwen to make room for gemma.\",\"Unloaded qwen.\",\"Loaded gemma on port 40002.\"],\"port\":11500}"
+          "{\"running\":true,\"startedAt\":1700000000000,\"resident\":[{\"id\":\"gemma\",\"sizeBytes\":4000000000,\"contextLength\":32768,\"gpuLayers\":0,\"totalLayers\":32,\"loadedOn\":\"cpu\",\"runtime\":\"llama\",\"drafter\":\"none\",\"params\":{},\"lastUsedAt\":1700000000000,\"startedAt\":1700000000000,\"expiresAt\":1700000900000}],\"loading\":[],\"log\":[\"Engine listening on http://127.0.0.1:11500/v1 (served by the engine daemon)\",\"Draft model mlx is not usable with qwen; loading without it.\",\"x\",\"y\",\"z\",\"w\",\"Loaded qwen on port 40001.\",\"Unloading qwen to make room for gemma.\",\"Unloaded qwen.\",\"Loaded gemma on port 40002.\"],\"port\":11500}"
         ],
         "calls": [
           {
@@ -2444,7 +2463,7 @@
           "{\"ok\":true}",
           "{\"ok\":true}",
           "{\"ok\":true}",
-          "[{\"id\":\"sd\",\"sizeBytes\":4000000000,\"loadedOn\":\"gpu\",\"params\":{},\"lastUsedAt\":1700000000000,\"startedAt\":1700000000000,\"expiresAt\":1700000060000},{\"id\":\"mlx\",\"sizeBytes\":4000000000,\"gpuLayers\":28,\"totalLayers\":28,\"loadedOn\":\"gpu\",\"params\":{},\"lastUsedAt\":1700000000000,\"startedAt\":1700000000000,\"expiresAt\":1700000060000}]",
+          "[{\"id\":\"sd\",\"sizeBytes\":4000000000,\"loadedOn\":\"gpu\",\"runtime\":\"diffusion\",\"drafter\":\"none\",\"params\":{},\"lastUsedAt\":1700000000000,\"startedAt\":1700000000000,\"expiresAt\":1700000060000},{\"id\":\"mlx\",\"sizeBytes\":4000000000,\"gpuLayers\":28,\"totalLayers\":28,\"loadedOn\":\"gpu\",\"runtime\":\"mlx\",\"drafter\":\"none\",\"params\":{},\"lastUsedAt\":1700000000000,\"startedAt\":1700000000000,\"expiresAt\":1700000060000}]",
           "{\"ok\":false,\"message\":\"qwen is not loaded.\"}",
           "null",
           "null",

@@ -19,13 +19,21 @@ export interface ProfileGpu {
 
 /** What this machine has: totals, not what is free right now. */
 export interface HardwareProfile {
-  format: 1;
+  /** 2 since 2026-12-05 (physical cores and RAM bandwidth); a format-1 profile is probed again. */
+  format: 2;
   /** When the probe ran, ms since the epoch. A saved profile is reused for a week. */
   probedAt: number;
   platform: string;
   arch: string;
   release: string;
-  cpu: { model?: string; cores: number };
+  cpu: {
+    model?: string;
+    /** Logical processors. */
+    cores: number;
+    physicalCores?: number;
+    /** Peak RAM bandwidth from the memory's own speed and width (Windows only for now). */
+    memoryBandwidthGBps?: number;
+  };
   ramBytes: number;
   /** One memory pool for CPU and GPU (Apple Silicon). */
   unified: boolean;
@@ -81,8 +89,8 @@ export interface RecommendedOption {
   quants?: RecommendedQuant[];
   placement: RecommendationPlacement;
   fit: RecommendationFit;
-  /** Decode tokens/s at the start of a conversation; absent where unknown or not what the task waits on. */
-  speed: { tokensPerSecond: number; basis: SpeedBasis; /** Replies a `measuredHere` figure is the median of. */ samples?: number } | null;
+  /** How fast it runs here; absent where unknown or not what the task waits on. */
+  speed: Speed | null;
   /** Slower than the task's minimum. */
   tooSlow: boolean;
 }
@@ -112,20 +120,106 @@ export interface TaskRecommendation {
   options: RecommendedOption[];
 }
 
+/** The device the speeds and budget are for (`machine:recommendations`, `machine:speedEstimates`). */
+export interface HardwareMatch {
+  /** The device the budget is measured against; `null` on a CPU-only machine. */
+  device: string | null;
+  /** The feed's hardware row; `null` for a GPU it does not list. */
+  classId: string | null;
+  bandwidthGBps: number | null;
+  /** The bandwidth is this machine's own RAM, read rather than assumed. */
+  bandwidthProbed?: boolean;
+  /** FP32 TFLOPS, for prefill; absent where the table has none. */
+  tflops?: number;
+  backend: string;
+  /** The device's memory: the GPU's (unified memory on Apple Silicon), or RAM without one. */
+  memoryBytes: number;
+}
+
+/**
+ * What a typical reply reads and writes: the average speed is its
+ * `replyTokens` over the time to read `promptTokens` and write them in a
+ * conversation already `contextTokens` long.
+ */
+export interface SpeedReply {
+  promptTokens: number;
+  replyTokens: number;
+  contextTokens: number;
+}
+
+/** One part of a reply's speed, with where the figure came from. */
+export interface SpeedPart {
+  tokensPerSecond: number;
+  basis: SpeedBasis;
+  /** Replies a `measuredHere` figure is the median of. */
+  samples?: number;
+}
+
+/** Where a build's size and shape came from, roughest last. */
+export type SpeedBuildSource = 'feed' | 'family' | 'name' | 'size';
+
+/** What went into a speed, for the breakdown on hover (`crates/nekko-machine/src/speed.rs`). */
+export interface SpeedDetail {
+  reply: SpeedReply;
+  /** Writing speed at the reply's point in the conversation (the KV cache read slows it a little). */
+  decodeAtContext: number;
+  /** Reading speed; absent without a compute figure for this device. */
+  prefill?: SpeedPart;
+  /** Reading the prompt: the wait before the first word. */
+  firstTokenSeconds?: number;
+  /** The whole reply, reading and writing. */
+  replySeconds?: number;
+  placement: RecommendationPlacement;
+  /** The share of the build that does not fit the GPU, left in system RAM as llama.cpp splits a load. */
+  cpuShare?: number;
+  backend: string;
+  hardware?: string;
+  bandwidthGBps?: number;
+  bandwidthProbed?: boolean;
+  tflops?: number;
+  bytesPerToken: number;
+  activeParams?: number;
+  moe: boolean;
+  build: SpeedBuildSource;
+  /** The backend an efficiency was borrowed from, when one was. */
+  borrowedFrom?: string;
+}
+
+/**
+ * How fast a build runs here. `tokensPerSecond` is decode at the start of a
+ * conversation (what a task's speed target is held to); `averageTokensPerSecond`
+ * is the figure to show: a typical reply's tokens over its whole time.
+ */
+export interface Speed {
+  tokensPerSecond: number;
+  basis: SpeedBasis;
+  /** Replies a `measuredHere` figure is the median of. */
+  samples?: number;
+  /** Absent when reading speed is unknown (no compute figure for this device). */
+  averageTokensPerSecond?: number;
+  /** Absent from daemons older than 2026-12-05. */
+  detail?: SpeedDetail;
+}
+
+/** `machine:speedEstimates`' question: a repository and the builds on its page. */
+export interface SpeedEstimatesQuery {
+  repo: string;
+  name?: string;
+  builds: { file: string; quant: string; sizeBytes?: number }[];
+}
+
+/** `machine:speedEstimates`' answer: by each build's `file`; a build with nothing to estimate from is absent. */
+export interface SpeedEstimates {
+  hardware: HardwareMatch;
+  reply: SpeedReply;
+  estimates: Record<string, Speed>;
+}
+
 export interface Recommendations {
   feedVersion: string;
   /** `update`: a signed list newer than the one this version shipped, fetched with an update check. */
   feedSource?: 'bundled' | 'update';
-  hardware: {
-    /** The device the budget is measured against; `null` on a CPU-only machine. */
-    device: string | null;
-    /** The feed's hardware row; `null` for a GPU it does not list. */
-    classId: string | null;
-    bandwidthGBps: number | null;
-    backend: string;
-    /** The device's memory: the GPU's (unified memory on Apple Silicon), or RAM without one. */
-    memoryBytes: number;
-  };
+  hardware: HardwareMatch;
   /** What a model may use: the roomiest GPU less the display's share, the GPU share of unified memory, or RAM less the OS's. */
   budget: { bytes: number; placement: RecommendationPlacement };
   tasks: TaskRecommendation[];

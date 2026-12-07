@@ -1,6 +1,8 @@
 package com.nekko.android.ui.screens
 
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
 import com.nekko.android.R
 import com.nekko.android.voice.DictationController
 import android.content.ActivityNotFoundException
@@ -63,6 +65,7 @@ import androidx.compose.material.icons.outlined.Difference
 import com.nekko.android.ui.chat.ChangesSheet
 import com.nekko.android.ui.chat.AuditSheet
 import androidx.compose.material3.CircularProgressIndicator
+import com.nekko.android.ui.components.TranscriptSkeleton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -85,6 +88,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekko.android.chat.ChatController
 import com.nekko.android.chat.ChatViewModel
+import com.nekko.android.chat.contextGauge
 import com.nekko.android.ui.chat.ApprovalCard
 import com.nekko.android.ui.chat.BlockView
 import com.nekko.android.ui.chat.PurposeGroupCard
@@ -198,6 +202,8 @@ fun ChatScreen(
     /** Simple's "chat getting long" line → New chat on this computer with [ModelPick] (the chat's model) chosen. */
     onStartFresh: ((ModelPick?) -> Unit)? = null,
     onSettings: (() -> Unit)? = null,
+    /** The composer's **+** → Photo or Video: New chat opened on that kind (#4030). */
+    onNewKind: ((com.nekko.protocol.NewChatKind) -> Unit)? = null,
 ) {
     // Simple or Expert and the per-control choices, read from the chat's own prefs so the screen works outside the app's provider;
     // a model loaded on the computer's Model Server brings the monitors into Simple too.
@@ -208,7 +214,7 @@ fun ChatScreen(
     val loaded = hardware.localModelLoaded
     val simple = remember(expert, raw, loaded, pill) { SimpleView(expert, SimpleMode.parse(raw), loaded, pill, vm::setPillPlace, vm::setExpert) }
     CompositionLocalProvider(LocalSimple provides simple) {
-        ChatScreenContent(vm, initialDraft, dictationOn, onBack, onOpenChat, pane, onNewChat, onStartFresh, onSettings)
+        ChatScreenContent(vm, initialDraft, dictationOn, onBack, onOpenChat, pane, onNewChat, onStartFresh, onSettings, onNewKind)
     }
 }
 
@@ -224,6 +230,7 @@ private fun ChatScreenContent(
     onNewChat: (() -> Unit)?,
     onStartFresh: ((ModelPick?) -> Unit)?,
     onSettings: (() -> Unit)?,
+    onNewKind: ((com.nekko.protocol.NewChatKind) -> Unit)?,
 ) {
     val simple = LocalSimple.current
     val showHardware = simple.shown("hardware")
@@ -239,6 +246,7 @@ private fun ChatScreenContent(
     val insert by vm.insert.collectAsStateWithLifecycle()
     var showChanges by remember { mutableStateOf(false) }
     var showAudit by remember { mutableStateOf(false) }
+    var showRepos by remember { mutableStateOf(false) }
     val auditLoad by vm.audit.collectAsStateWithLifecycle()
     // Read with the chat and after each turn: Changes shows only with something in it.
     // A short turn can start and end between two frames, so `running` alone may never appear to change.
@@ -265,7 +273,10 @@ private fun ChatScreenContent(
     PollHardware(vm.hardware, online, full = showHardware, light = simple.visibility("hardware") == SimpleVisibility.AUTO)
     // Simple's "chat getting long" line, until dismissed for this chat.
     var longChatDismissed by rememberSaveable(vm.sessionId) { mutableStateOf(false) }
-    val savings = chat.context?.let { c -> SimpleMode.freshSavings(chat.contextTokens ?: c.usedTokens, c.contextWindow, c.sources) }
+    // Measured against the gauge's window (Claude Code's report, then the model catalog), as the ring is (#4182).
+    val savings = chat.context?.let { c ->
+        SimpleMode.freshSavings(chat.contextTokens ?: c.usedTokens, chat.contextGauge()?.window ?: c.contextWindow, c.sources)
+    }
     var showMenu by remember { mutableStateOf(false) }
     val pinned by vm.pinned.collectAsStateWithLifecycle()
     var showRename by remember { mutableStateOf(false) }
@@ -424,6 +435,7 @@ private fun ChatScreenContent(
         )
     }
 
+    if (showRepos) com.nekko.android.ui.chat.RepositoriesSheet(vm.environment, onDismiss = { showRepos = false })
     if (showAudit) {
         AuditSheet(auditLoad.trail, auditLoad.error, onRefresh = vm::loadAudit, onDismiss = { showAudit = false })
     }
@@ -623,7 +635,7 @@ private fun ChatScreenContent(
             val transcript: @Composable (Modifier) -> Unit = { transcriptModifier ->
                 Box(transcriptModifier.onGloballyPositioned { floor = it.boundsInRoot().bottom }) {
                     when {
-                        !chat.ready -> CircularProgressIndicator(color = p.accent, modifier = Modifier.align(Alignment.Center))
+                        !chat.ready -> TranscriptSkeleton(Modifier.padding(horizontal = 16.dp, vertical = 20.dp))
                         keyed.isEmpty() && chat.error == null -> Text(
                             stringResource(R.string.chats_chat_empty),
                             style = MaterialTheme.typography.bodyLarge,
@@ -683,6 +695,18 @@ private fun ChatScreenContent(
                             }
                             item(key = "footer") {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    // A compaction holds the whole turn until it ends, however long it takes (as on the desktop).
+                                    if (chat.compacting) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.heightIn(min = 48.dp).semantics(mergeDescendants = true) {},
+                                        ) {
+                                            CircularProgressIndicator(color = p.inkSoft, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                                            Text(stringResource(R.string.chat_compacting), style = MaterialTheme.typography.bodySmall, color = p.inkSoft)
+                                        }
+                                    }
+                                    chat.compactionError?.let { Notice(stringResource(R.string.chat_compaction_failed, it), Tone.WARNING) }
                                     chat.error?.let { Notice(it, Tone.DANGER) }
                                     val rate = chat.rate
                                     // The last reply's own line already gives its speed.
@@ -733,7 +757,7 @@ private fun ChatScreenContent(
                         }
                     }, startAlways = alwaysNow == a.call.id, onStartedAlways = { alwaysNow = null })
                 }
-                vm.shownQuestion(chat.question)?.let { QuestionCard(it, onAnswer = vm::answer) }
+                vm.shownQuestion(chat.question)?.let { QuestionCard(it, onAnswer = vm::answer, environment = vm.environment) }
                 com.nekko.android.ui.chat.ClipWatchChips(watches, onCancel = vm::cancelClip)
                 prs.firstOrNull()?.takeIf { simple.shown("pr-status", pr = true) }?.let { pr -> PrChip(pr) { showPrs = true } }
                 // An archived chat reads like the desktop's: no message box until it is restored.
@@ -792,11 +816,16 @@ private fun ChatScreenContent(
                     val planUi by vm.plan.collectAsStateWithLifecycle()
                     val planMode by vm.planDisplay.collectAsStateWithLifecycle()
                     androidx.compose.runtime.key(vm.sessionId) { planUi?.let { com.nekko.android.ui.chat.PlanSheet(it, planMode, vm::setPlanDisplay, showPrs = simple.shown("pr-status", pr = true), onOpenChat = { id -> onOpenChat(id, null) }) } }
+                    // A small button over the transcript's bottom edge, only while the keyboard is open (#4028).
+                    com.nekko.android.ui.chat.FloatingKeyboardDismiss()
+                    val suggestion by vm.suggestion.collectAsStateWithLifecycle()
                     Composer(
                         restore = restore,
                         onRestored = vm::restored,
                         sendsLater = chat.sendsLater,
-                        offerSubagent = chat.offersSubagent,
+                        privacyMarks = chat.privacyMarks,
+                        onDraftPause = vm::previewPrivacy,
+                        suggestion = suggestion.takeIf { chat.chatType != "image" },
                         // A fork's prompt, else what was typed here last time (the saved draft).
                         initialText = initialDraft ?: vm.savedDraft.text.ifEmpty { null },
                         initialSkillName = vm.savedDraft.skill?.name.takeIf { initialDraft == null },
@@ -819,8 +848,14 @@ private fun ChatScreenContent(
                         queuedPrompts = chat.queuedPrompts,
                         onEditQueued = vm::editQueued,
                         onInterrupt = vm::interruptQueued,
-                        onNewAgent = onNewChat,
-                        onTerminal = vm::openTerminals,
+                        // The desktop's create rows at the top of + (#4030): Agent, Photo, Video, Terminal.
+                        create = com.nekko.android.ui.chat.CreateRows(
+                            onAgent = onNewChat,
+                            onPhoto = onNewKind?.let { go -> { go(com.nekko.protocol.NewChatKind.PHOTO) } },
+                            onVideo = onNewKind?.let { go -> { go(com.nekko.protocol.NewChatKind.VIDEO) } },
+                            onTerminal = vm::openTerminals,
+                        ),
+                        onAddRepository = { showRepos = true },
                         onVoiceConversation = if (dictationOn && chat.chatType != "image") ({ showVoiceConversation = true }) else null,
                         voiceControls = if (chat.chatType == "image") null else { composer ->
                             com.nekko.android.voice.ChatVoiceControls(
@@ -829,14 +864,14 @@ private fun ChatScreenContent(
                                 dictation = dictationCommands,
                             )
                         },
-                        // The desktop composer's order after + (#2448): the chat's folder, then Simple's asks-first icon.
-                        leading = {
+                        // The desktop composer's order after + (#2448): the chat's folder, then its tool policy.
+                        leading = { compact ->
                             chat.workspaceId?.let { id ->
                                 val name = computers.workspaces.firstOrNull { it.id == id }?.name ?: stringResource(R.string.chats_folder)
-                                com.nekko.android.ui.chat.ComposerFolderChip(name, enabled = chat.savedAt == null, onOpenFiles = vm::openFiles)
+                                com.nekko.android.ui.chat.ComposerFolderChip(name, enabled = chat.savedAt == null, onOpenFiles = vm::openFiles, modifier = Modifier.weight(1f, fill = false), compact = compact)
                             }
-                            if (chat.chatType != "image" && !simple.expert && simple.shown("asks")) {
-                                com.nekko.android.ui.chat.ComposerAsksIcon(chat.mode ?: vm.defaultMode, enabled = online) { showMode = true }
+                            if (chat.chatType != "image" && simple.shown("asks")) {
+                                com.nekko.android.ui.chat.ComposerAsksChip(chat.mode ?: vm.defaultMode, enabled = online, onClick = { showMode = true }, compact = compact)
                             }
                         },
                         footer = {
@@ -844,7 +879,10 @@ private fun ChatScreenContent(
                                 TextButton(onClick = { showImageSettings = true }, modifier = Modifier.testTag("image.settings")) {
                                     Text(stringResource(R.string.image_settings) + " · " + (chat.imageParams?.modelId ?: stringResource(R.string.image_model)))
                                 }
-                            } else ChatOptionsRow(chat, enabled = online, onOpenModelEffort = { showModelEffort = true }, asks = chat.mode ?: vm.defaultMode, onOpenAsks = { showMode = true })
+                            } else {
+                                val draftTokens by vm.draftTokens.collectAsStateWithLifecycle()
+                                ChatOptionsRow(chat, enabled = online, onOpenModelEffort = { showModelEffort = true }, draftTokens = draftTokens)
+                            }
                         },
                     )
                 }
@@ -1096,6 +1134,7 @@ private fun rememberAttach(vm: ChatViewModel): AttachUi {
         clearError = { vm.photos.clearError(); vm.clips.clearError() },
         clips = clips,
         onRemoveClip = vm::removeClip,
+        onPasteImages = { uris -> vm.addPhotos(context.contentResolver, uris) },
     )
 }
 

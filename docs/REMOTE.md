@@ -30,7 +30,11 @@ If the request changed or was answered elsewhere, the message says **No longer p
 
 ## Draft photos and appearance on iPhone
 
-Photos added with **+ → Photos** or **Paste image** appear inside the message composer. Tap a thumbnail to preview it, or its remove button to leave it out. Adding or removing a photo saves the draft immediately on the phone; reopening the app restores its text and attachments. Photos stay local until you send the message.
+Photos added with **+ → Photos** or **Paste image** appear inside the message composer, above the message. Tap a thumbnail to preview it, or its remove button to leave it out. Adding or removing a photo saves the draft immediately on the phone; reopening the app restores its text and attachments. Photos stay local until you send the message.
+
+**+** starts with what the desktop's create menu has: **Agent** (a chat), **Photo** (an image chat), **Video** (a video chat) and **Terminal**. In New chat, Agent, Photo and Video choose what the new chat is; in a chat they open a new one of that kind, and Terminal opens that chat's terminals. Image and video chats run on a paired computer.
+
+After a reply, an empty message box shows the model's likely next message as its placeholder, as on the desktop. Tap the arrow at the end of the box to type it in, then edit or send it. Nothing is sent until you do. While the keyboard is up, the button just above it hides the keyboard.
 
 The primary Home Screen icon follows iOS icon appearance: the light version keeps the white Nekko outline on plum, and the dark version uses the brand-plum outline on charcoal. Choose **Dark** or **Automatic** in the Home Screen customization controls. The seasonal alternate icon is unchanged.
 
@@ -65,6 +69,8 @@ If you turn on step-up (Settings, Security), raising a chat's mode from a comput
 **Using its models from here.** Each connected computer adds its Model Server to your model picker, so a chat on this computer can use a model running there. Only that computer's Model Server is reachable this way: a Claude or ChatGPT plan stays on the computer it signed in on. To stop this, turn off *Let connected computers use these models* on the Model Server's Server tab.
 
 **Create a fleet.** With a supported plan and an unlocked account, open Settings > Nekko Cloud > Fleet management, choose **Create a fleet**, and give it a name. To show this computer in the fleet, turn on **Share this computer** separately. Creating a fleet does not share your chats or computers. If Fleet management says it cannot load your fleets, choose **Try again**.
+
+**Your account's computers, with no organization.** Sign in to the same Nekko Cloud account on two computers (Pro or Team, sync on) and turn on **Remote access** on the one you want to reach. Within a few seconds the other one lists it under Settings, Computers as *From your Nekko Cloud account* and shows its chats live in the Agents panel: you can send, approve a tool call, or answer the agent's question from either. A chat that synced over before the link opened switches to the live chat by itself. Nothing is paired and nothing is saved; the computer goes when either side signs out or locks, or Remote access goes off there. To require pairing instead, turn off **Devices on your Nekko Cloud account connect without pairing** in Remote access on the computer being reached.
 
 **Your own computers, with no link.** When your computers share themselves with your organization in Nekko Cloud, any of them signed in to the same account and unlocked can open a chat on another without a pairing link. In the organization's Computers list, hover one of your own online computers and choose **Open chat**. It connects with your account's keys, adds the computer to Settings, Computers (as *Opened from your organization*) and opens a new chat there. The other computer needs **Remote access** on; otherwise its row says so. A teammate's computer is listed but can't be opened. Nothing is paired and nothing is saved: the link ends when you restart, sign out or lock, and the other computer cuts it within 15 seconds if it stops sharing, signs out, or your account removes this device. The same rules apply as for any connected computer above.
 
@@ -299,7 +305,10 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 > https. With more than one git provider connected, **Pull requests from** picks the one Pull
 > requests lists.
 >
-> **Pull requests** (Android): in the chat list's menu, as on the iPhone: **Mine** and **Projects**,
+> **The side panel** (Android): the pill at the top left of the chat list opens the same glass panel as
+> the iPhone's, with the same rows. Back closes it (it never opens from the left edge, which is Back).
+>
+> **Pull requests** (Android): **Git** in the side panel, as on the iPhone: **Mine** and **Projects**,
 > filters, **Add a repository**, and the same one-tap prompts. A prompt opens New chat on the
 > computer whose folder holds the repository, with the words filled in; nothing is sent until
 > **Start**.
@@ -315,8 +324,11 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 > **Simple and Detailed** (iPhone and Android): on iPhone the chat's **More** menu (or the chats list's view menu) picks the
 > mode; on Android the switch at the top left of a chat does. The phone remembers it. On an open folding phone each chat pane has its own switch, shown as a dial icon. Both modes show, as the message box's bottom row, one control for the chat's **model
 > and effort** (an effort dial beside the model's name; tap it to change either) and the chat's
-> **context window** (a ring that fills as the window does, with the tokens in use; tap it to see
-> what fills it). **Detailed** adds a monitor under the chat's title: your computer's CPU, memory,
+> **context window** (a ring that fills as the window does, green, amber from 60% and red from 85%,
+> with the tokens in use; Simple shows the ring alone). Tap it to see what fills it, as on the
+> desktop: where the numbers come from, a bar in each source's colour, a row per source, Free space
+> and Total in use. New chat shows the same row, with the computer the chat starts on; its ring
+> counts what the chat starts with plus what you type. **Detailed** adds a monitor under the chat's title: your computer's CPU, memory,
 > GPU and GPU memory as dials (with temperatures where the computer has sensors) and how many
 > models its Model Server holds. Tap it for the whole monitor: each loaded model with where it
 > runs (GPU, GPU + CPU, CPU), its context size and memory, and **Unload**; models still loading;

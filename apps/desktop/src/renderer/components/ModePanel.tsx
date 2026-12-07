@@ -23,11 +23,8 @@ import { loadSkillUsage, quickPicks } from '../skillUsage.js';
 const WORKTREE_DOCS = 'https://git-scm.com/docs/git-worktree';
 export const CODE_MODE_DOCS = 'https://nekkoagent.com/docs/code-mode';
 
-/** The two ways a chat's tools reach the model, as the Tools flyout offers them. */
-const TOOL_APPROACHES: Array<{ id: ToolApproach; label: string; description: string; isNew?: boolean }> = [
-  { id: 'list', label: 'Tool list', description: 'Every tool is offered by name with its full definition, on every model call, and every result comes back through the model.' },
-  { id: 'code', label: 'Code mode', isNew: true, description: 'The model writes JavaScript that calls your tools in a sandbox. It looks up a tool\'s definition only when it needs it, and only what the code returns reaches the model, so long tool lists and big results cost far fewer tokens. Each call is still approved and guarded.' },
-];
+/** What the Code mode switch does, behind its info icon. */
+const CODE_MODE_TIP = 'The model writes JavaScript that calls your tools in a sandbox, instead of being handed every tool definition. It looks up a tool only when it needs it, and only what the code returns reaches the model, so long tool lists and big results cost far fewer tokens. Which tools are on, and every approval, stay the same.';
 
 export const SAVED_MODE_GLYPH: Record<SavedModeIcon, (p: { className?: string }) => React.ReactElement> = {
   bolt: BoltIcon, dial: DialIcon, incognito: IncognitoIcon, box: CubeIcon, cap: CapIcon, sparkle: SparkleIcon, shield: ShieldIcon, 'globe-off': GlobeOffIcon,
@@ -344,7 +341,6 @@ export function ModePanel({
   const approach: ToolApproach = approachLock ? 'list' : session.toolApproach ?? 'list';
   const flyBody = (f: Fly) => f === 'tools'
     ? <>
-        <ToolApproachPicker approach={approach} locked={approachLock} onPick={(a) => void actions.setToolApproach(a)} />
         <p className="mode-group">{approach === 'code' ? 'Tools code can call' : 'Tools'}</p>
         <ToolsList session={session} onChange={onChange} tools={tools} />
       </>
@@ -454,9 +450,10 @@ export function ModePanel({
             <div className="mode-save">
               {!active && <span className="mode-dirty">{edited ? `Changed from ${edited.name}` : 'Not a saved mode'}</span>}
               {!active && edited && <button className="mode-btn" onClick={() => void actions.applyMode(edited)}>Revert</button>}
-              {!active && edited && <button className="mode-btn" onClick={() => void actions.updateMode(edited.id)}>Update “{edited.name}”</button>}
+              {/* The chat’s own changes are the point: updating the saved mode is the primary action, and it sits last, on the right, with the save-new button to its left. */}
               {active && <button className="mode-btn" onClick={() => void actions.deleteMode(active.id)} aria-label={`Delete ${active.name}`}><CloseIcon className="h-3 w-3" /> Delete</button>}
-              <button className={`mode-btn ${active ? '' : 'is-primary'}`} onClick={() => setSaving({ name: '', makeDefault: false })}><PlusIcon className="h-3 w-3" /> {active ? 'Save as new' : 'Save mode'}</button>
+              <button className="mode-btn" onClick={() => setSaving({ name: '', makeDefault: false })}><PlusIcon className="h-3 w-3" /> {active ? 'Save as new' : 'Save mode'}</button>
+              {!active && edited && <button className="mode-btn is-primary" onClick={() => void actions.updateMode(edited.id)}>Update “{edited.name}”</button>}
             </div>
           )}
         </div>
@@ -498,7 +495,7 @@ export function ModePanel({
               {tiles<ChatMode>('Approvals', approvals, (['ask', 'guardrails', 'yolo'] as const).map((m) => { const Icon = CHAT_MODE_ICON[m]; return [m, CHAT_MODE_LABEL[m], <Icon />, { 'data-chat-mode': m }]; }),
                 (v) => void (!sandbox && actions.setApprovals(v)))}
             </div>
-            {flyRow('tools', <WrenchIcon />, 'Tools', `${toolsOn} of ${toolsUsable} on${approach === 'code' ? ' · code mode' : ''}`)}
+            {flyRow('tools', <WrenchIcon />, 'Tools', `${toolsOn} of ${toolsUsable} on`)}
             {flyRow('mcp', <ServerIcon />, 'MCP servers', sandbox ? 'Off in Sandbox' : session.offline ? 'Off while offline' : `${mcpOn} of ${mcpServers.length} on`)}
             {flyRow('connectors', <PlugIcon />, 'Connectors', sandbox ? 'Off in Sandbox' : session.offline ? 'Off while offline' : `${connectorsOn} of ${connected.length} on`)}
           </section>
@@ -510,6 +507,7 @@ export function ModePanel({
               <span className="min-w-0 flex-1">{title('Orchestrate', 'Coordinate when you request delegation or list independent work. Ordinary turns stay direct. Tool style and approvals stay the same.')}</span>
               {sw(orchestrate, () => void actions.setOrchestrate(!orchestrate), 'Orchestrate')}
             </div>
+            <CodeModeRow on={approach === 'code'} locked={approachLock} onToggle={(on) => void actions.setToolApproach(on ? 'code' : 'list')} />
             {flyRow('skills', <SparkleIcon />, 'Skills', chosenSkills.length ? `${chosenSkills.length} added` : 'None', 'Pick saved skills this chat always has in its system prompt.')}
             {flyRow('prompts', <DocTextIcon />, 'Saved prompt', sandbox ? 'Off in Sandbox' : chosenPrompts.length ? `${chosenPrompts.length} added` : 'None', "Add saved prompts to this chat's system prompt, search them, or open the saved prompts to edit.")}
             <div className={`mode-row is-stacked ${sandbox ? 'is-disabled' : ''}`}>
@@ -542,11 +540,12 @@ export function ModePanel({
 /** Why a chat cannot use code mode: its tools run in a sandbox, or Claude Code or another agent app runs them. */
 export type ToolApproachLock = 'sandbox' | 'claude-agent' | 'agent-app' | 'unknown' | null;
 
-const LOCK_NOTE: Record<NonNullable<ToolApproachLock>, string> = {
-  sandbox: 'Sandbox chats use the tool list: their few tools run in the container.',
-  'claude-agent': "Claude Agent chats run Claude Code's own tools, so code mode doesn't apply and saves nothing. Pick a model other than Claude Code to use it.",
-  'agent-app': "Agent app chats run the app's own tools, so code mode doesn't apply and saves nothing. Pick a model to use it.",
-  unknown: 'Checking which model runs this chat. Code mode is not offered on Claude Code or other agent apps.',
+/** The one line under a locked Code mode switch saying why it is off. */
+const LOCK_LINE: Record<NonNullable<ToolApproachLock>, string> = {
+  sandbox: 'Sandbox chats always use the tool list.',
+  'claude-agent': "Claude Code doesn't allow this. It has its own, internal approach.",
+  'agent-app': "Agent apps don't allow this. They run their own tools.",
+  unknown: 'Checking which model runs this chat.',
 };
 
 /** Why the chat cannot pick code mode, if it cannot. Claude Code is locked from the moment it is known, and held until the provider list says. */
@@ -554,37 +553,28 @@ export function toolApproachLock(sandbox: boolean, engine: ChatEngine): ToolAppr
   return sandbox ? 'sandbox' : engine === 'claude-agent' ? 'claude-agent' : engine === 'agent-app' ? 'agent-app' : engine === 'unknown' ? 'unknown' : null;
 }
 
-/** The short why, shown on hovering a locked option. */
-const LOCK_HINT: Record<NonNullable<ToolApproachLock>, string> = {
-  sandbox: 'Sandbox chats always use the tool list.',
-  'claude-agent': "Claude Agent uses Claude Code's own tools. Pick a model other than Claude Code to choose.",
-  'agent-app': "An agent app uses its own tools. Pick a model to choose.",
-  unknown: 'Checking which model runs this chat.',
-};
-
 /**
- * The Tools flyout's choice of how tools reach the model: a tool list, or
- * code mode (new). A sandbox chat and a Claude Agent chat keep the list.
+ * The Approach column's Code mode switch: how the chat's tools reach the
+ * model, separate from which tools are on (the Tools row). Off and disabled,
+ * with one line saying why, where code mode can never apply.
  */
-export function ToolApproachPicker({ approach, locked = null, onPick }: { approach: ToolApproach; locked?: ToolApproachLock; onPick: (a: ToolApproach) => void }) {
+export function CodeModeRow({ on, locked = null, onToggle }: { on: boolean; locked?: ToolApproachLock; onToggle: (on: boolean) => void }) {
   return (
-    <div role="radiogroup" aria-label="How tools reach the model" data-tool-approaches>
-      <p className="mode-group">How tools reach the model</p>
-      {TOOL_APPROACHES.map((a) => {
-        const opt = (
-          <button key={a.id} role="radio" aria-checked={approach === a.id} disabled={!!locked} data-tool-approach={a.id} className="mode-opt disabled:cursor-not-allowed disabled:opacity-50" onClick={() => onPick(a.id)}>
-            <span className="mode-opt-ic">{a.id === 'code' ? <CodeIcon /> : <ListIcon />}</span>
-            <span className="min-w-0 flex-1">
-              <span className="mode-t">{a.label}{a.isNew && <span className="mode-badge is-accent">New</span>}{approach === a.id && <CheckIcon className="h-3.5 w-3.5 text-accent" />}</span>
-              <span className="mode-s">{a.description}</span>
-            </span>
-          </button>
-        );
-        // A disabled button may swallow pointer events, so the hint hangs on a wrapper.
-        return locked ? <HoverTip key={a.id} label={LOCK_HINT[locked]} side="top"><span className="block">{opt}</span></HoverTip> : opt;
-      })}
-      <a className="mode-link block" href={CODE_MODE_DOCS} data-code-mode-docs onClick={(e) => { e.preventDefault(); void window.nekko.openPath(CODE_MODE_DOCS); }}>What's code mode, and what does it save? <ExternalIcon className="inline h-2.5 w-2.5" /></a>
-      {locked && <p className="mode-note" data-tool-approach-lock={locked}>{LOCK_NOTE[locked]}</p>}
+    <div className={`mode-row ${locked ? 'is-disabled' : ''}`} data-code-mode-row>
+      <span className="mode-ic"><CodeIcon /></span>
+      <span className="min-w-0 flex-1">
+        <span className="mode-t">
+          Code mode
+          <span className="mode-badge is-accent">New</span>
+          {/* The column is narrow: the info icon both explains (hover) and opens the docs (click), so the title stays on one line. */}
+          <HoverTip label={`${CODE_MODE_TIP} Click to read what it saves.`} multiline side="top">
+            <a className="mode-info" href={CODE_MODE_DOCS} aria-label="What's code mode, and what does it save?" data-code-mode-docs
+              onClick={(e) => { e.preventDefault(); void window.nekko.openPath(CODE_MODE_DOCS); }}><InfoIcon /></a>
+          </HoverTip>
+        </span>
+        {locked && <span className="mode-s" data-tool-approach-lock={locked}>{LOCK_LINE[locked]}</span>}
+      </span>
+      <button role="switch" aria-checked={on && !locked} aria-label="Code mode" className="quiet-switch mt-px" disabled={!!locked} onClick={() => onToggle(!on)} />
     </div>
   );
 }

@@ -313,6 +313,138 @@ async fn the_daemon_keeps_and_reads_connectors() {
     let _ = std::fs::remove_dir_all(&data);
 }
 
+/// #4197: browsing is explicit, and only the reviewed copy rides on the first user message.
+#[tokio::test(flavor = "multi_thread")]
+async fn connector_chat_defaults_are_local_and_attached_once() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    const REVIEWED: &str = "Review the launch checklist on Tuesday.";
+    const LIVE_ONLY: &str = "Unselected details from the service.";
+    let hits = Arc::new(AtomicUsize::new(0));
+    let counted = hits.clone();
+    let service = axum::Router::new().fallback(move |req: axum::extract::Request| {
+        let counted = counted.clone();
+        async move {
+            counted.fetch_add(1, Ordering::SeqCst);
+            assert_eq!(req.method(), axum::http::Method::GET);
+            assert_eq!(req.uri().path(), "/api/v1/items");
+            assert_eq!(req.headers()["authorization"], "Bearer fake-floop-token");
+            axum::Json(
+                json!([{ "number": 42, "title": "Launch checklist", "body": format!("{REVIEWED} {LIVE_ONLY}") }]),
+            )
+        }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let service_url = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move { axum::serve(listener, service).await.unwrap() });
+    let model =
+        scripted_model(vec![say_text("Default reply"), say_text("First reply"), say_text("Follow-up reply")]).await;
+    let data = tempfile::tempdir().unwrap();
+    let mut d = start_with_env(
+        data.path(),
+        json!({}),
+        &[
+            ("HTTP_PROXY", Some("http://127.0.0.1:9")),
+            ("HTTPS_PROXY", Some("http://127.0.0.1:9")),
+            ("NO_PROXY", Some("127.0.0.1")),
+            ("TYPESAFE_API_KEY", None),
+        ],
+    );
+    boot_settled(data.path());
+    d.scratch = Some(data.keep());
+    let port = d.port;
+    let call = |channel, args| async move {
+        let (status, result) = post(port, channel, args, Some(TOKEN)).await;
+        assert_eq!(status, 200, "{channel}: {result}");
+        result
+    };
+    call(
+        "settings:update",
+        json!([{ "providers": [{
+        "id": "p1", "kind": "openai-compat", "label": "Scripted", "enabled": true,
+        "baseUrl": format!("http://127.0.0.1:{}/v1", model.port)
+    }] }]),
+    )
+    .await;
+    let connected = call("connector:connect", json!(["floop", "fake-floop-token", { "url": service_url }])).await;
+    assert_eq!(connected[0]["connected"], true, "{connected}");
+
+    let create = || async {
+        let chat = call("session:create", json!([{ "title": "Connector defaults" }])).await;
+        chat["id"].as_str().unwrap().to_string()
+    };
+    let send = |id: &str, text: &str| {
+        call("chat:send", json!([{ "sessionId": id, "providerId": "p1", "modelId": "synthetic", "text": text }]))
+    };
+    let preview = |id: &str| call("context:preview", json!([id]));
+    let connector_rows = |bundle: Value| -> Vec<Value> {
+        bundle["items"].as_array().unwrap().iter().filter(|row| row["source"] == "connector").cloned().collect()
+    };
+
+    let default_chat = create().await;
+    assert!(connector_rows(preview(&default_chat).await).is_empty());
+    send(&default_chat, "hello").await;
+    assert_eq!(hits.load(Ordering::SeqCst), 0, "neither preview nor a default hello reads the connected service");
+    let default_session = call("session:get", json!([default_chat])).await;
+    assert_eq!(default_session["messages"][0]["content"], "hello");
+    assert_eq!(default_session["messages"][1]["content"], "Default reply");
+
+    // The positive control proves the connector can reach the mock when asked.
+    let browsed = call("connector:fetch", json!(["floop", "launch"])).await;
+    assert_eq!(browsed[0]["body"], format!("{REVIEWED} {LIVE_ONLY}"));
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+    let snapshots =
+        json!([{ "origin": "floop", "id": browsed[0]["id"], "label": browsed[0]["title"], "body": REVIEWED }]);
+    let updated = call("settings:update", json!([{ "connectorChatDefaults": snapshots }])).await;
+    assert_eq!(updated["connectorChatDefaults"], snapshots);
+    let settings = call("settings:get", json!([])).await;
+    assert_eq!(settings["connectorChatDefaults"], snapshots);
+
+    let chat = create().await;
+    let rows = connector_rows(preview(&chat).await);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0]["id"], "conn:floop:id:42");
+    assert_eq!(rows[0]["label"], "#42 Launch checklist");
+    assert_eq!(rows[0]["included"], true);
+    assert_eq!(rows[0]["preview"], REVIEWED);
+
+    send(&chat, "hello").await;
+    assert!(connector_rows(preview(&chat).await).is_empty(), "the snapshot is now in history, not a new source");
+    send(&chat, "thanks").await;
+    assert_eq!(hits.load(Ordering::SeqCst), 1, "only explicit browsing called the service");
+
+    let saved = call("session:get", json!([chat])).await;
+    let messages = saved["messages"].as_array().unwrap();
+    assert_eq!(messages.len(), 4, "{saved}");
+    assert_eq!(messages[0]["content"], "hello");
+    assert_eq!(messages[0]["turnContext"].as_str().unwrap().matches(REVIEWED).count(), 1);
+    assert_eq!(messages[1]["content"], "First reply");
+    assert_eq!(messages[2]["content"], "thanks");
+    assert!(messages[2].get("turnContext").is_none(), "{saved}");
+    assert_eq!(messages[3]["content"], "Follow-up reply");
+
+    // The follow-up still sends the first user message unchanged as history.
+    let requests = model.requests.lock().unwrap();
+    let turns: Vec<_> = requests
+        .iter()
+        .map(|r| r["messages"].as_array().unwrap())
+        .filter(|ms| {
+            ms.last().and_then(|m| m["content"].as_str()).is_some_and(|c| c.ends_with("hello") || c == "thanks")
+        })
+        .collect();
+    assert_eq!(turns.len(), 3, "{requests:?}");
+    assert_eq!(turns[0].last().unwrap()["content"], "hello");
+    let first = turns[1].last().unwrap();
+    assert_eq!(first["role"], "user");
+    assert_eq!(first["content"].as_str().unwrap().matches(REVIEWED).count(), 1);
+    assert_eq!(turns[2].last().unwrap()["content"], "thanks");
+    assert!(turns[2].contains(first));
+    assert_eq!(serde_json::to_string(turns[2]).unwrap().matches(REVIEWED).count(), 1);
+    assert!(!requests.iter().any(|r| r.to_string().contains(LIVE_ONLY)), "no unreviewed text reaches the model");
+    server.abort();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn api_keys_and_sign_ins_move_to_the_keystore_and_a_wipe_deletes_them() {
     let data = std::env::temp_dir().join(format!("nekkod-keystore-{}", std::process::id()));

@@ -185,6 +185,24 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(connections.last?.config.hostKey, testHostKey, "the pin is kept with the secret")
     }
 
+    /// #3913: a chat list the computer refuses (too large for a phone) still leaves
+    /// the models and defaults, so the phone can start a chat and send.
+    func testAFailedChatListStillLoadsTheModelsAndDefaults() async throws {
+        let s = makeStore()
+        s.load()
+        _ = try await s.pair(PairingLink(relayUrl: "wss://r", room: room, key: key, hostKey: testHostKey))
+        let c = try XCTUnwrap(connections.last)
+        c.replies[Channels.sessionsSummaries] = { _ in throw RelayError("This reply is too large to send to a phone (16.1 MB). Open it on the computer.") }
+        c.online()
+        await settle()
+        XCTAssertEqual(s.providers.map(\.id), ["p", "off"])
+        XCTAssertEqual(s.defaults.defaultModelId, "m")
+        XCTAssertEqual(s.workspaces.map(\.id), ["w"])
+        XCTAssertTrue(s.summaries.isEmpty)
+        XCTAssertFalse(s.summariesLoading)
+        XCTAssertEqual(s.lastError, "This reply is too large to send to a phone (16.1 MB). Open it on the computer.")
+    }
+
     func testVersionPushKindsDismissalsAndTheTestNotification() async throws {
         let s = makeStore()
         s.load()

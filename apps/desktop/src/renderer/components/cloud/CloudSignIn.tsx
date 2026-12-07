@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { cloudApi } from '../../cloudApiHelper.js';
 import { type BillingPlan, type CloudOAuthProvider, type CloudStatus, cloudError } from '@nekko-agent/shared';
 import { CloudWelcomeScene, type WelcomeScene } from './CloudWelcomeScene.js';
 import { PlanStep, TestCheckout } from './CloudWelcomePlan.js';
 import { RecoveryKeySteps } from './RecoveryKeyDialog.js';
 import { planLabel } from './PlanAndBilling.js';
+import { TrialLegalContent, trialLegalValid, type TrialLegalState } from './TrialLegal.js';
 import { attributeSavedReferral, clearOffer, readOffer } from '../../offerCode.js';
 import './cloud.css';
 
@@ -20,9 +22,33 @@ export function hasBeenWelcomed() {
   try { return localStorage.getItem(WELCOMED_KEY) === '1'; } catch { return false; }
 }
 
-type Step = 'welcome' | 'account' | 'in' | 'plan' | 'checkout' | 'stripe' | 'sync' | 'done';
+type Step = 'welcome' | 'account' | 'in' | 'plan' | 'trial-legal' | 'checkout' | 'stripe' | 'sync' | 'done';
 type SyncState = { state: 'working' } | { state: 'key'; key: string } | { state: 'join' } | { state: 'on' } | { state: 'error'; message: string };
 const PROVIDER_NAMES: Record<CloudOAuthProvider, string> = { github: 'GitHub', google: 'Google', apple: 'Apple' };
+const PROVIDER_ORDER: CloudOAuthProvider[] = ['github', 'google', 'apple'];
+
+/** The sign-in providers to show: only ones Nekko Cloud says are switched on, in a fixed order. Anything else (an older engine, an error) is none, so the emailed code stands alone. */
+export function visibleProviders(listed: unknown): CloudOAuthProvider[] {
+  if (!Array.isArray(listed)) return [];
+  return PROVIDER_ORDER.filter((p) => listed.includes(p));
+}
+
+/** One button per enabled provider. Nothing at all when none is on. */
+export function ProviderButtons({ providers, disabled, onPick }: { providers: CloudOAuthProvider[]; disabled: boolean; onPick: (p: CloudOAuthProvider) => void }) {
+  if (!providers.length) return null;
+  const on = (p: CloudOAuthProvider) => providers.includes(p);
+  // Written out, not looped, so click-labels.mjs finds each fixed data-testid.
+  return (
+    <>
+      <div className="cw-stagger mt-(--q-group) space-y-2">
+        {on('github') && <button className="cloud-provider" disabled={disabled} onClick={() => onPick('github')} data-testid="cloud-github"><GitHubMark /> Continue with GitHub</button>}
+        {on('google') && <button className="cloud-provider" disabled={disabled} onClick={() => onPick('google')} data-testid="cloud-google"><GoogleMark /> Continue with Google</button>}
+        {on('apple') && <button className="cloud-provider" disabled={disabled} onClick={() => onPick('apple')} data-testid="cloud-apple"><AppleMark /> Continue with Apple</button>}
+      </div>
+      <div className="cloud-or">or</div>
+    </>
+  );
+}
 const SYNCING = ['idle', 'syncing', 'paused', 'error'];
 
 /**
@@ -55,8 +81,11 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
   const [busy, setBusy] = useState<'' | 'email' | 'code' | 'checkout' | CloudOAuthProvider>('');
   const [error, setError] = useState('');
   const [resendIn, setResendIn] = useState(pending ? Math.max(0, RESEND_AFTER_S - Math.floor((Date.now() - pending.sentAt) / 1000)) : 0);
+  const [providers, setProviders] = useState<CloudOAuthProvider[]>([]);
   const [oauth, setOAuth] = useState<{ provider: CloudOAuthProvider; url: string } | null>(null);
   const [plan, setPlan] = useState<BillingPlan | null>(null);
+  const [trialLegal, setTrialLegal] = useState<TrialLegalState>({ ageConfirmed: false, waiverAccepted: false });
+  const [requiresWaiver, setRequiresWaiver] = useState(false);
   const [testPro, setTestPro] = useState(false);
   const [checkout, setCheckout] = useState<'ready' | 'paying' | 'paid'>('ready');
   const [sync, setSync] = useState<SyncState | null>(null);
@@ -76,6 +105,13 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
     setPlanNeeded(!canSync);
     go('in');
   }, [signedIn]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Which providers are switched on is read once per window; until it answers, or if it fails, only the emailed code shows.
+  useEffect(() => {
+    let live = true;
+    void Promise.resolve(window.nekko?.cloudProviders?.()).then((l) => { if (live) setProviders(visibleProviders(l)); }).catch(() => {});
+    return () => { live = false; };
+  }, []);
 
   useEffect(() => {
     if (resendIn <= 0) return;
@@ -150,8 +186,45 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
     go(planNeeded ? 'plan' : canSync ? 'sync' : 'done');
   };
 
+  /** User picked Pro: load billing account to know if waiver is needed, then show the legal gate. */
   const startStripe = (p: BillingPlan) => run('checkout', async () => {
     setPlan(p);
+    setTrialLegal({ ageConfirmed: false, waiverAccepted: false });
+    // Load billing account to check withdrawal-waiver requirement before showing the legal step.
+    try {
+      const ba = await cloudApi<{ requiresWithdrawalWaiver: boolean }>('GET', '/v1/billing/account');
+      setRequiresWaiver(!!ba.requiresWithdrawalWaiver);
+    } catch {
+      setRequiresWaiver(false);
+    }
+    go('trial-legal');
+  });
+
+  /** User confirmed the legal gate: attempt a card-free trial. Fall back to Stripe checkout on failure. */
+  const confirmTrial = () => run('checkout', async () => {
+    try {
+      await cloudApi('POST', '/v1/billing/trial', {
+        ageConfirmed: true,
+        withdrawalWaiver: requiresWaiver ? trialLegal.waiverAccepted : undefined,
+      });
+      clearOffer();
+      await window.nekko.cloudRefresh();
+      go('sync');
+      return;
+    } catch (e) {
+      const msg = cloudError(e);
+      // Handle server-side legal checks: reflect them back into the state so the step stays.
+      if (msg.includes('withdrawal-waiver-required')) {
+        setRequiresWaiver(true);
+        setError('Please accept the withdrawal waiver to continue.');
+        return;
+      }
+      if (msg.includes('age-confirmation-required')) {
+        setError('Please confirm you are 18 or older.');
+        return;
+      }
+      // Not eligible for a trial: fall back to Stripe checkout.
+    }
     const { url, codeStatus } = await window.nekko.cloudBillingCheckout('pro', readOffer() ?? undefined);
     if (codeStatus && codeStatus !== 'applied' && codeStatus !== 'none') clearOffer();
     await window.nekko.openPath(url);
@@ -165,7 +238,7 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
     step === 'welcome' ? 'welcome'
       : step === 'account' ? (waitingForBrowser ? 'browser' : sub === 'code' ? 'code' : 'account')
         : step === 'in' ? 'in'
-          : step === 'plan' || step === 'stripe' ? 'plan'
+          : step === 'plan' || step === 'trial-legal' || step === 'stripe' ? 'plan'
             : step === 'sync' ? 'sync'
               : step === 'done' ? (syncOn ? 'done' : 'in')
                 : null;
@@ -177,13 +250,14 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
     ...((planNeeded === null || canSync) ? ['sync' as Step] : []),
     'done',
   ];
-  const dotFor: Step = step === 'in' ? dots[dots.indexOf('account') + 1]! : step === 'checkout' || step === 'stripe' ? 'plan' : step;
+  const dotFor: Step = step === 'in' ? dots[dots.indexOf('account') + 1]! : step === 'trial-legal' || step === 'checkout' || step === 'stripe' ? 'plan' : step;
   const dotIndex = dots.indexOf(dotFor);
 
   const back = (): (() => void) | null => {
     if (step === 'account' && sub === 'code') return () => { onPending(null); setDir('back'); setSub('start'); setError(''); };
     if (step === 'account' && waitingForBrowser) return null;
     if (step === 'account' && firstRun) return () => go('welcome', 'back');
+    if (step === 'trial-legal') return () => go('plan', 'back');
     if ((step === 'checkout' && checkout === 'ready') || step === 'stripe') return () => go('plan', 'back');
     return null;
   };
@@ -204,7 +278,7 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
             {step === 'welcome' && (
               <>
                 <h1 id="cw-title">Your way, on every device</h1>
-                <p className="cloud-lede">Your profile, computers, fleet and settings follow you to every device, end-to-end encrypted.</p>
+                <p className="cloud-lede">Your profile, computers, fleet and settings follow you to every device.</p>
                 <div className="cw-stagger mt-(--q-group) flex flex-col gap-2">
                   <button className="btn btn-primary w-full" onClick={() => { setIntent('create'); go('account'); }} data-testid="cw-create">Create your account</button>
                   <button className="btn btn-ghost w-full text-ink-soft! text-xs!" onClick={() => { setIntent('signin'); go('account'); }} data-testid="cw-have-account">I already have an account</button>
@@ -227,13 +301,8 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
               <>
                 <h1 id="cw-title">{intent === 'create' ? 'Create your account' : 'Sign in to Nekko Cloud'}</h1>
                 <p className="cloud-lede">{intent === 'create' ? 'Pick how you\'d like to sign in. It\'s the same for signing in later.' : 'Keep your chats on every device, end-to-end encrypted. Nekko Labs can\'t read them.'}</p>
-                <div className="cw-stagger mt-(--q-group) space-y-2">
-                  <button className="cloud-provider" disabled={!!busy} onClick={() => void beginOAuth('github')} data-testid="cloud-github"><GitHubMark /> Continue with GitHub</button>
-                  <button className="cloud-provider" disabled={!!busy} onClick={() => void beginOAuth('google')} data-testid="cloud-google"><GoogleMark /> Continue with Google</button>
-                  <button className="cloud-provider" disabled={!!busy} onClick={() => void beginOAuth('apple')} data-testid="cloud-apple"><AppleMark /> Continue with Apple</button>
-                </div>
-                <div className="cloud-or">or</div>
-                <form onSubmit={(e) => { e.preventDefault(); void sendCode(); }} className="space-y-2">
+                <ProviderButtons providers={providers} disabled={!!busy} onPick={(p) => void beginOAuth(p)} />
+                <form onSubmit={(e) => { e.preventDefault(); void sendCode(); }} className={providers.length ? 'space-y-2' : 'mt-(--q-group) space-y-2'}>
                   <input className="input w-full" type="email" autoComplete="email" placeholder="you@example.com" aria-label="Email"
                     value={email} onChange={(e) => setEmail(e.target.value)} data-testid="cloud-email" />
                   <button className={`btn ${validEmail(email) ? 'btn-primary' : 'btn-ghost'} w-full`} type="submit" disabled={!!busy || !validEmail(email)} data-testid="cloud-send-code">
@@ -266,6 +335,26 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
                 onPro={(p) => { if (status?.account?.features?.billing) void startStripe(p); else { setPlan(p); go('checkout'); } }} />
             )}
 
+            {step === 'trial-legal' && (
+              <>
+                <h1 id="cw-title">Start your free trial</h1>
+                <p className="cloud-lede">
+                  Try Nekko Cloud Pro free, no payment card needed. When the trial ends you can subscribe or stay on the Free plan.
+                </p>
+                <div className="mt-(--q-group)">
+                  <TrialLegalContent requiresWaiver={requiresWaiver} state={trialLegal} onChange={setTrialLegal} />
+                </div>
+                <button
+                  className="btn btn-primary mt-(--q-group) w-full"
+                  disabled={!!busy || !trialLegalValid(trialLegal, requiresWaiver)}
+                  onClick={() => void confirmTrial()}
+                  data-testid="cw-trial-confirm"
+                >
+                  {busy === 'checkout' ? 'Starting…' : 'Start free trial'}
+                </button>
+              </>
+            )}
+
             {step === 'stripe' && (
               <>
                 <h1 id="cw-title">Finish paying in your browser</h1>
@@ -291,10 +380,10 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
                 <ul className="cw-rows" data-testid="cw-done">
                   <DoneRow ok={!testPro} title={status?.account?.email ?? ''}
                     detail={testPro ? `${planLabel(status?.account?.plan)} · the Pro checkout was a test` : planLabel(status?.account?.plan)} />
-                  {syncOn ? <DoneRow ok title="Sync is on" detail={keyConfirmed || status?.sync.recoveryConfirmed ? 'Recovery key saved' : 'Confirm your recovery key in Settings > Sync'} />
-                    : sync?.state === 'join' ? <DoneRow title="Finish adding this computer" detail="In Settings > Sync" />
+                  {syncOn ? <DoneRow ok title="Sync is on" detail={keyConfirmed || status?.sync.recoveryConfirmed ? 'Recovery key saved' : 'Confirm your recovery key in Settings > Nekko Cloud'} />
+                    : sync?.state === 'join' ? <DoneRow title="Finish adding this computer" detail="In Settings > Nekko Cloud" />
                       : !canSync ? <DoneRow title="Sync is waiting for Pro" detail="Your chats stay on this computer" />
-                        : <DoneRow title="Sync is off" detail="Turn it on in Settings > Sync" />}
+                        : <DoneRow title="Sync is off" detail="Turn it on in Settings > Nekko Cloud" />}
                   <DoneRow title="Add your iPhone" detail="Sign in on it with the same account" />
                 </ul>
                 <button className="btn btn-primary mt-(--q-group) w-full" onClick={onClose} data-testid="cw-finish">Start using Nekko Agent</button>

@@ -1390,7 +1390,7 @@ async fn merged_head(ctx: &crate::routes::Ctx, root: &str, branch: &str) -> Opti
 }
 
 /// `storage:idleWorktrees`: what "Remove idle worktrees" would remove, and how many it keeps and why.
-async fn idle_preview(ctx: &crate::routes::Ctx) -> Result<Value, String> {
+pub(crate) async fn idle_preview(ctx: &crate::routes::Ctx) -> Result<Value, String> {
     let settings = crate::settings::current(ctx).await;
     let (store, running) = (ctx.sessions.clone(), crate::routes::running_chats(ctx));
     let states = tokio::task::spawn_blocking(move || {
@@ -1429,7 +1429,7 @@ async fn idle_preview(ctx: &crate::routes::Ctx) -> Result<Value, String> {
 }
 
 /// `storage:removeWorktrees`: each one checked again right before it goes; one failing never stops the rest.
-async fn remove_many(ctx: &crate::routes::Ctx, roots: Vec<String>) -> Result<Value, String> {
+pub(crate) async fn remove_many(ctx: &crate::routes::Ctx, roots: Vec<String>) -> Result<Value, String> {
     let sizes = crate::storage::worktree_bytes();
     let (mut removed, mut failed, mut freed) = (Vec::new(), Vec::new(), 0u64);
     for root in roots {

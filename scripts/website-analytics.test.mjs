@@ -39,6 +39,22 @@ class FakeElement {
     this._text = '';
   }
   appendChild(child) { child.parentNode = this; this.children.push(child); return child; }
+  append(...nodes) { for (const node of nodes) this.appendChild(node); }
+  get classList() {
+    const el = this;
+    const names = () => el.className.split(/\s+/).filter(Boolean);
+    const set = (list) => { el.className = list.join(' '); };
+    return {
+      add: (name) => { if (!names().includes(name)) set([...names(), name]); },
+      remove: (name) => set(names().filter((n) => n !== name)),
+      toggle: (name, on) => {
+        const want = on === undefined ? !names().includes(name) : !!on;
+        set(want ? [...names().filter((n) => n !== name), name] : names().filter((n) => n !== name));
+        return want;
+      },
+      contains: (name) => names().includes(name),
+    };
+  }
   insertBefore(child) { return this.appendChild(child); }
   remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((node) => node !== this); }
   setAttribute(name, value = '') { this.attributes.set(name, String(value)); if (name === 'id') this.id = String(value); if (name === 'class') this.className = String(value); }
@@ -93,6 +109,11 @@ function fakeDocument() {
     listeners: new Map(),
     cookie: '',
     createElement: (tag) => new FakeElement(tag),
+    createElementNS: (_ns, tag) => new FakeElement(tag),
+    createTextNode: (text) => { const node = new FakeElement('#text'); node._text = String(text); return node; },
+    // No site header on these pages, so the phone menu's privacy row is not mounted.
+    querySelector(selector) { return this.body.querySelector(selector); },
+    documentElement: new FakeElement('html'),
     addEventListener(name, fn) { this.listeners.set(name, fn); },
     getElementById(id) { return this.head.querySelector(`#${id}`) || this.body.querySelector(`#${id}`); },
   };
@@ -131,9 +152,14 @@ function runAnalytics({ choice, gpc = false, dnt = '0', hostname = 'nekkoagent.c
       for (const listener of windowListeners.get(event.type) || []) listener.call(this, event);
     },
   };
-  const context = { window, document, navigator: window.navigator, location, localStorage, Element: FakeElement, URL, console };
+  const timers = [];
+  const setTimeout = (fn, ms) => { timers.push({ fn, ms }); return timers.length; };
+  const clearTimeout = () => {};
+  // Runs the timers queued so far, and any they queue, in order.
+  const flushTimers = () => { while (timers.length) timers.shift().fn(); };
+  const context = { window, document, navigator: window.navigator, location, localStorage, Element: FakeElement, URL, console, setTimeout, clearTimeout };
   runInNewContext(analyticsSource, context, { filename: 'analytics.js' });
-  return { window, document, localStorage, root: document.body.querySelector('.privacy-controls') };
+  return { window, document, localStorage, timers, flushTimers, root: document.body.querySelector('.privacy-controls') };
 }
 
 test('deploy analytics config uses the existing public telemetry constants without env vars', () => {
@@ -154,18 +180,18 @@ test('all public pages use one consent controller and no Vercel Analytics loader
   for (const page of staticPages) {
     const html = read(`apps/website/${page}`);
     assert.match(html, /analytics-config\.js\?v=1/, page);
-    assert.match(html, /analytics\.js\?v=5/, page);
+    assert.match(html, /analytics\.js\?v=6/, page);
     assert.doesNotMatch(html, /_vercel\/insights|window\.vaq?\s*=/, page);
   }
   const generated = build();
   for (const [path, body] of generated) {
     if (!path.endsWith('.html')) continue;
     assert.match(String(body), /analytics-config\.js\?v=1/, path);
-    assert.match(String(body), /analytics\.js\?v=5/, path);
+    assert.match(String(body), /analytics\.js\?v=6/, path);
     assert.doesNotMatch(String(body), /_vercel\/insights|window\.vaq?\s*=/, path);
   }
   const design = read('scripts/design-system/page.html');
-  assert.match(design, /analytics\.js\?v=5/);
+  assert.match(design, /analytics\.js\?v=6/);
   assert.doesNotMatch(design, /_vercel\/insights|window\.vaq?\s*=/);
 });
 
@@ -173,7 +199,10 @@ test('undecided visitors get Keep off and an explicit primary opt-in without loa
   const page = runAnalytics();
   assert.equal(page.window.NekkoAnalytics.choice(), 'undecided');
   assert.equal(page.document.insertedScripts.length, 1, 'only the test anchor script exists');
-  assert.match(page.root.querySelector('[data-privacy-copy]').textContent, /Optional analytics.*never sell or share this data for advertising/);
+  assert.match(page.root.querySelector('[data-privacy-copy]').textContent, /^Analytics help us understand how people use the site\. We never sell or share this data\.$/);
+  assert.equal(page.root.querySelector('.privacy-promise').textContent, 'We never sell or share this data.');
+  assert.match(page.root.querySelector('[data-privacy-title]').textContent, /^Help the Nekko team\?/);
+  assert.ok(page.root.querySelector('.privacy-title-glyph'), 'the question carries its glyph');
   assert.equal(page.root.querySelector('[data-privacy-note]').hidden, true);
   const actions = page.root.querySelector('[data-privacy-actions]');
   assert.deepEqual(actions.children.map((button) => button.textContent), ['Keep off', 'Yes, enable analytics']);
@@ -328,7 +357,10 @@ test('privacy disclosures match consent, session identity, disabled recording, r
     /84 months/,
     /never sell personal information or share it for cross-context behavioural advertising/,
   ]) assert.match(policy, claim);
-  assert.match(read('apps/website/site.js'), /policyVersion: '2026-11-26'/);
+  // The beta form records the version the page shows, so the two never drift.
+  const shown = /Version (\d{4}-\d{2}-\d{2}) ·/.exec(policy)?.[1];
+  assert.ok(shown, 'privacy.html shows its version');
+  assert.match(read('apps/website/site.js'), new RegExp(`policyVersion: '${shown}'`));
   const css = read('apps/website/privacy-controls.css');
   assert.doesNotMatch(css, /privacy-choice:(?:first|last)-child/);
   assert.match(css, /min-height: 44px/);
@@ -340,12 +372,24 @@ test('website hosting has no CSP that blocks the PostHog SDK or ingest host', ()
     rule.headers.filter((header) => header.key.toLowerCase() === 'content-security-policy')
       .map((header) => ({ source: rule.source, value: header.value })),
   );
-  const publicPolicies = policies.filter((policy) => policy.source !== '/console');
+  // Signed-in pages (/console, /account) hold session tokens and must not load analytics.
+  // They are exempt from the PostHog host requirement; instead they must deny framing.
+  const SIGNED_IN_PAGES = new Set(['/console', '/account']);
+  const publicPolicies = policies.filter((policy) => !SIGNED_IN_PAGES.has(policy.source));
   for (const policy of publicPolicies) {
     assert.match(policy.value, /script-src[^;]*https:\/\/us-assets\.i\.posthog\.com/);
     assert.match(policy.value, /connect-src[^;]*https:\/\/us\.i\.posthog\.com/);
   }
+  // /console has only the frame-ancestors sentinel (no analytics, no other directives).
   assert.deepEqual(policies.filter((policy) => policy.source === '/console').map((policy) => policy.value), ["frame-ancestors 'none'"]);
+  // /account must have a strict CSP with frame-ancestors and no analytics host.
+  const accountPolicies = policies.filter((policy) => policy.source === '/account');
+  assert.ok(accountPolicies.length >= 1, '/account must have a Content-Security-Policy header');
+  for (const policy of accountPolicies) {
+    assert.match(policy.value, /frame-ancestors 'none'/);
+    assert.doesNotMatch(policy.value, /us-assets\.i\.posthog\.com/, '/account CSP must not allow analytics SDK');
+    assert.doesNotMatch(policy.value, /us\.i\.posthog\.com/, '/account CSP must not allow analytics ingest');
+  }
 });
 
 function decodePostHogPayload(buffer) {
@@ -388,7 +432,7 @@ test('real PostHog SDK emits marked sanitized vitals and handles reacceptance pl
   );
   const testPage = '<!doctype html><html><head><meta charset="utf-8"><title>Analytics test</title></head><body>' +
     '<main><a href="/privacy" data-cta="privacy">Privacy</a></main>' +
-    '<script src="/analytics-config.js?v=1" defer></script><script src="/analytics.js?v=5" defer></script>' +
+    '<script src="/analytics-config.js?v=1" defer></script><script src="/analytics.js?v=6" defer></script>' +
     '</body></html>';
 
   async function routedContext({ gpc = false, accepted = false } = {}) {
@@ -588,4 +632,21 @@ test('real PostHog SDK emits marked sanitized vitals and handles reacceptance pl
     crossTabWithdrawal: { laterRequests: crossTabLaterRequests, captureAccepted: afterCrossTabCapture },
     gpc: { sdkRequests: blocked.traffic.assets.length, ingestRequests: blocked.traffic.ingest.length },
   }, null, 2) + '\n');
+});
+
+test('accepting thanks the visitor once, for four seconds, while the corner button waits', () => {
+  const page = runAnalytics();
+  page.window.NekkoAnalytics.accept();
+  const thanks = page.root.querySelector('.privacy-thanks');
+  assert.equal(thanks?.textContent, 'Thank you!');
+  assert.equal(thanks.getAttribute('role'), 'status');
+  assert.equal(page.root.querySelector('.privacy-manage').hidden, true, 'the thank-you holds the corner');
+  assert.deepEqual(page.timers.map((timer) => timer.ms), [4000]);
+  page.flushTimers();
+  assert.equal(page.root.querySelector('.privacy-thanks'), null);
+  assert.equal(page.root.querySelector('.privacy-manage').hidden, false);
+  // Keeping analytics off says nothing.
+  const off = runAnalytics();
+  off.window.NekkoAnalytics.reject();
+  assert.equal(off.root.querySelector('.privacy-thanks'), null);
 });

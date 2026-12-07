@@ -1,4 +1,4 @@
-# Design system: quiet surfaces
+# Design system: Agent theme
 
 How Nekko Agent looks and moves, and the rules every screen follows. Every UI change reads this first. The tokens live in `apps/desktop/src/renderer/styles.css` (listed in [TASKS.md](../TASKS.md#design-system--uiux)); this page is how a screen is put together from them. Why: [decision 0071](decisions/0071-quiet-surfaces.md) and [decision 0075](decisions/0075-quiet-design-system.md).
 
@@ -45,7 +45,7 @@ Sizes: rows 40 tall on a page (`--q-row`), 32 in a popover or menu (`--q-row-den
 
 ## Type
 
-Geist for the interface, Geist Mono for code, paths and numbers in tables (Settings > Style can override both). One size per job, sentence case, never tracked caps, never a third line on a row.
+Geist for the interface, Geist Mono for code, paths and numbers in tables (Settings > Style can override both). One size per job, sentence case, never tracked caps, never a third line on a row. A label is never smaller than what it labels.
 
 | Role | Size / weight | Colour |
 | --- | --- | --- |
@@ -53,7 +53,8 @@ Geist for the interface, Geist Mono for code, paths and numbers in tables (Setti
 | Section heading | 16 / 600 | ink |
 | Row title, page | 14 / 500 | ink |
 | Row title, popover | 12 / 500 | ink |
-| Group label | 12 / 500 | ink-soft |
+| Group label, page | 14 / 600 | ink |
+| Group label, popover | 12 / 600 | ink-soft |
 | Detail, meta | 12 or 11 / 400 | ink-faint |
 
 ## Colour
@@ -125,7 +126,7 @@ Move 8px at most. Animate `opacity` and `transform`, never blur, bounce or overs
 
 ## Building blocks
 
-Use these instead of re-declaring markup (`components/primitives/`): `Group`, `Row`, `QuietTabs`, `Rule`, `StatusDot`, `Toggle`, `StatusIcon`, `WallMascot`, and the Gentleface icons. CSS utilities: `quiet-row`, `quiet-tab`, `quiet-field`, `quiet-rule`, `quiet-group-label`, `quiet-switch`.
+Use these instead of re-declaring markup (`components/primitives/`): `Group`, `Row`, `QuietTabs`, `Rule`, `StatusDot`, `Toggle`, `StatusIcon`, `WallMascot`, and the Gentleface icons. CSS utilities: `quiet-row`, `quiet-tab`, `quiet-field`, `quiet-rule`, `quiet-group-label` (`quiet-group-label-dense` in a popover), `quiet-switch`.
 
 ## Checklist for a screen
 

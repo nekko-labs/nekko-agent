@@ -39,7 +39,7 @@ type ActivityGroupProps = { items: Activity[]; streaming?: boolean; turnRunning?
 /** Thoughts stay visible in conversation order, outside collapsible tool groups. */
 export const ActivityGroup = memo(function ActivityGroup({ items, ...props }: ActivityGroupProps) {
   // Simple uses the same purpose summary and caret as Expert, minus the
-  // reasoning rows (Settings > Simple mode > Reasoning). A turn that only
+  // reasoning rows (Settings > What shows > Reasoning). A turn that only
   // thought draws nothing: its answer follows.
   // A folded chat (Settings > Working steps) also keeps its steps closed while
   // the reply runs: the status line under the conversation says what is happening.

@@ -64,6 +64,7 @@ pub fn start(ctx: &Ctx, auto_start_engine: bool) {
     {
         crate::auto_continue::start(ctx);
         crate::limit_resume::start(ctx);
+        crate::connectivity_resume::start(ctx);
         let ctx = ctx.clone();
         tokio::spawn(async move {
             tokio::time::sleep(SWEEP_FIRST).await;
@@ -108,11 +109,10 @@ fn keep_awake(ctx: &Ctx) {
 /// message is the user's or already says so) and loses the marker.
 pub fn reconcile_interrupted(store: &nekko_store::SessionStore) -> usize {
     let mut marked = 0;
-    // Only a chat whose file has the key can carry it: the rest are never parsed.
-    for session in store.list_containing("\"activeRun\"") {
-        if !nekko_js::truthy(session.get("activeRun")) {
-            continue;
-        }
+    // From the chat list's index, saved between launches: a launch reads only
+    // the chats changed since, not every chat file before it can answer (#4132).
+    // The same index then answers the window's first chat list.
+    for session in store.with_field("activeRun") {
         let Some(id) = session.get("id").and_then(Value::as_str) else { continue };
         let changed = store.update_if(id, |s| {
             if !nekko_js::truthy(s.get("activeRun")) {

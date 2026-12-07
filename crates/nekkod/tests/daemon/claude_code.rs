@@ -832,6 +832,36 @@ async fn runs_turns_on_one_claude_code_process_and_keeps_its_session() {
     assert_eq!(pid(&replies[0]), pid(&replies[1]), "{replies:?}");
 }
 
+/// Archiving a chat ends its Claude Code child at once, as Delete does, rather
+/// than leaving it resident until the idle reap (#4220). Restored, the chat's
+/// next message starts a new child that resumes the same Claude Code session.
+#[tokio::test(flavor = "multi_thread")]
+async fn archiving_a_chat_ends_its_claude_code_child() {
+    let rig = rig("archive", "guardrails", true);
+    let launches = || std::fs::read_to_string(rig.data.join("claude-config/fake-launches.log")).unwrap_or_default();
+    let (status, body) = post(rig.d.port, "chat:turn", json!([spec(&rig, "ca1", "hello")]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    turn_record(&rig, "ca1", "s_cc").await;
+    let session_id = saved(&rig)["claudeCodeSessionId"].as_str().unwrap().to_string();
+    assert_eq!(launches(), format!("new {session_id}\n"));
+
+    let archive = |at: Value| json!(["s_cc", { "archivedAt": at }]);
+    let (status, body) = post(rig.d.port, "session:setOptions", archive(json!(42)), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let (status, body) = post(rig.d.port, "session:setOptions", archive(Value::Null), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+
+    let (status, _) = post(rig.d.port, "chat:turn", json!([spec(&rig, "ca2", "again")]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    turn_record(&rig, "ca2", "s_cc").await;
+    let after = saved(&rig);
+    assert_eq!(after["claudeCodeSessionId"], session_id.as_str(), "the same Claude Code session");
+    let replies = assistant_texts(&after);
+    let pid = |r: &str| r.split(':').next().unwrap().to_string();
+    assert_ne!(pid(&replies[0]), pid(&replies[1]), "the archived child was ended: {replies:?}");
+    assert_eq!(launches(), format!("new {session_id}\nresume {session_id}\n"));
+}
+
 /// Claude Code's shell commands reach the chat's command log, the agent
 /// window's Logs drawer (#3067), with their output; its other tools do not.
 #[tokio::test(flavor = "multi_thread")]
@@ -1614,6 +1644,44 @@ async fn a_failed_turn_is_saved_until_the_next_turn_starts() {
     assert_eq!(status, 200);
     turn_record(&rig, "ccF2", "s_cc").await;
     assert!(saved(&rig).get("turnFailure").is_none());
+}
+
+/// Continue on a reply the internet cut off tells Claude Code to carry on,
+/// since its session already holds the prompt and the tools that ran; any
+/// other Retry sends the prompt as before.
+#[tokio::test(flavor = "multi_thread")]
+async fn continue_after_a_lost_connection_carries_on_instead_of_resending_the_prompt() {
+    const LOST: &str = "Internet reachability lost. Saved progress is retained; select Continue after reconnecting.";
+    let rig = rig("lost", "guardrails", true);
+    let (status, _) = post(rig.d.port, "chat:turn", json!([spec(&rig, "ccL1", "do the work")]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    turn_record(&rig, "ccL1", "s_cc").await;
+    let resume = |turn: &str| {
+        let mut s = spec(&rig, turn, "");
+        s["opts"]["resume"] = json!(true);
+        s
+    };
+    let fail_with = |message: &str| {
+        let last = saved(&rig)["messages"].as_array().unwrap().last().unwrap()["id"].clone();
+        json!(["s_cc", { "turnFailure": { "message": message, "afterMessageId": last } }])
+    };
+
+    let (status, _) = post(rig.d.port, "session:setOptions", fail_with(LOST), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    let (status, _) = post(rig.d.port, "chat:turn", json!([resume("ccL2")]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    turn_record(&rig, "ccL2", "s_cc").await;
+    let last = assistant_texts(&saved(&rig)).last().cloned().unwrap_or_default();
+    assert!(last.contains("The internet connection dropped before you finished"), "{last}");
+    assert!(!last.contains("do the work"), "{last}");
+
+    let (status, _) = post(rig.d.port, "session:setOptions", fail_with("HTTP 500"), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    let (status, _) = post(rig.d.port, "chat:turn", json!([resume("ccL3")]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    turn_record(&rig, "ccL3", "s_cc").await;
+    let last = assistant_texts(&saved(&rig)).last().cloned().unwrap_or_default();
+    assert!(last.ends_with(": do the work"), "{last}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

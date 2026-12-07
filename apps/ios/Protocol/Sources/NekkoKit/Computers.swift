@@ -1311,47 +1311,49 @@ public final class ComputersStore {
         let ticket = attentionId.map { beginAttention($0) }
         summariesLoading = true
         lastError = nil
-        do {
-            async let summaries = c.call(Channels.sessionsSummaries)
-            async let providers = c.call(Channels.providersList)
-            async let settings = c.call(Channels.settingsGet)
-            async let workspaces = orNil { try await c.call(Channels.workspaceList) }
-            async let info = orNil { try await c.call(Channels.appInfo) }
-            async let pending = orNil { try await c.call(Channels.chatPending, [], timeout: 5) }
-            let s = try await settings
-            let r = (try await summaries, try await providers, s, await workspaces, await info, await pending)
-            guard client === c else { return }
-            self.summaries = SessionSummary.visible(r.0)
-            self.subagents = SessionSummary.subagents(r.0)
-            self.providers = PublicProvider.list(r.1)
+        async let summaries = attempt { try await c.call(Channels.sessionsSummaries) }
+        async let providers = attempt { try await c.call(Channels.providersList) }
+        async let settings = attempt { try await c.call(Channels.settingsGet) }
+        async let workspaces = orNil { try await c.call(Channels.workspaceList) }
+        async let info = orNil { try await c.call(Channels.appInfo) }
+        async let pending = orNil { try await c.call(Channels.chatPending, [], timeout: 5) }
+        let reads = (await summaries, await providers, await settings)
+        let r = (await workspaces, await info, await pending)
+        guard client === c else { return }
+        // Each read lands on its own: a chat list the computer can't send must not
+        // leave the model picker empty and the phone unable to send (#3913).
+        if case .success(let list) = reads.1 { self.providers = PublicProvider.list(list) }
+        if case .success(let s) = reads.2 {
             // Only public projections leave this block.
-            self.defaults = RemoteDefaults.from(r.2)
-            self.appearance = Appearance.from(r.2)
-            self.pcSettings = PcSettings.from(r.2)
-            self.workspaces = WorkspaceFolder.list(r.3)
+            self.defaults = RemoteDefaults.from(s)
+            self.appearance = Appearance.from(s)
+            self.pcSettings = PcSettings.from(s)
+        }
+        self.workspaces = WorkspaceFolder.list(r.0)
+        let appInfo = AppInfo.from(r.1)
+        hostVersion = appInfo.version
+        quitFromPhone = appInfo.quitFromPhone
+        imageGeneration = appInfo.imageGeneration
+        learnPlatform(appInfo.platform, for: activeId, name: appInfo.computerName ?? appInfo.hostname)
+        // A failed read says nothing about the icon; an answer without one clears it.
+        if r.1 != nil, let id = activeId { learnIcon(appInfo.machineIcon, for: id) }
+        switch reads.0 {
+        case .success(let list):
+            self.summaries = SessionSummary.visible(list)
+            self.subagents = SessionSummary.subagents(list)
             // Approvals and questions already waiting when we (re)connect.
-            if let attentionId, let ticket { replaceAttention(r.5, on: attentionId, ticket: ticket) }
-            let appInfo = AppInfo.from(r.4)
-            hostVersion = appInfo.version
-            quitFromPhone = appInfo.quitFromPhone
-            imageGeneration = appInfo.imageGeneration
-            learnPlatform(appInfo.platform, for: activeId, name: appInfo.computerName ?? appInfo.hostname)
-            // A failed read says nothing about the icon; an answer without one clears it.
-            if r.4 != nil, let id = activeId { learnIcon(appInfo.machineIcon, for: id) }
-            summariesLoading = false
+            if let attentionId, let ticket { replaceAttention(r.2, on: attentionId, ticket: ticket) }
             summariesLoaded = true
             savedListAt = nil
             saveList()
             // A chat deleted on the computer (or by another device) leaves no copy here.
-            transcripts.keepOnly(Set((r.0.array ?? []).compactMap { $0.str("id") }))
-        } catch {
-            if client === c {
-                if let attentionId, let ticket { replaceAttention(nil, on: attentionId, ticket: ticket) }
-                summariesLoading = false
-                summariesLoaded = true
-                lastError = error.localizedDescription
-            }
+            transcripts.keepOnly(Set((list.array ?? []).compactMap { $0.str("id") }))
+        case .failure:
+            if let attentionId, let ticket { replaceAttention(nil, on: attentionId, ticket: ticket) }
         }
+        summariesLoading = false
+        summariesLoaded = true
+        lastError = [reads.0, reads.1, reads.2].lazy.compactMap { if case .failure(let e) = $0 { e.localizedDescription } else { nil } }.first
     }
 
     /// Saved folders belong to the computer, not the phone's file system.
@@ -1359,6 +1361,51 @@ public final class ComputersStore {
         let path = path.trimmingCharacters(in: .whitespacesAndNewlines)
         guard WorkspacePath.isAbsolute(path) else { throw RelayError("Enter an absolute folder path on the computer.") }
         try await changeWorkspace(Channels.workspaceAddByPath, path)
+    }
+
+    /// The repositories the computer's connected GitHub or GitLab account can reach, optionally
+    /// narrowed by a search (`repos:list`, a Read). Phones cannot connect a provider.
+    public func listRepos(search: String? = nil) async throws -> RepoList {
+        guard conn == .online else { throw RelayError("Connect to the computer to see its repositories.") }
+        let query = search?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let reply = try await call(read: Channels.reposList, query.isEmpty ? [] : [.string(String(query.prefix(200)))])
+        return RepoList.from(reply)
+    }
+
+    /// Clones a listed repository onto the computer, or reuses its copy there, for a chat
+    /// (`repos:clone`, a Change: Face ID or the passcode). The saved folders it returns replace ours.
+    public func cloneRepo(_ repo: RemoteRepo, sessionId: String) async throws -> RepoCloneResult {
+        guard conn == .online else { throw RelayError("Connect to the computer to add a repository.") }
+        let c = try remote()
+        let reply = try await call(change: Channels.reposClone, [repo.cloneArgument, .object(["sessionId": .string(sessionId)])],
+                                   timeout: Self.cloneTimeout)
+        guard let result = RepoCloneResult.from(reply) else { throw RelayError("The computer’s answer wasn’t what was expected.") }
+        if case .cloned(let folders, _, _, _) = result, client === c, !folders.isEmpty {
+            workspaces = folders
+            saveList()
+        }
+        return result
+    }
+
+    /// A clone can take minutes; the computer stops it at 15.
+    static let cloneTimeout: TimeInterval = 16 * 60
+
+    /// Adds a folder by path and returns it as saved (the one at that path), or nil when the
+    /// computer did not list one (`workspace:addByPath` is a Change).
+    public func addWorkspaceFolder(path: String) async throws -> WorkspaceFolder? {
+        try await addWorkspace(path: path)
+        return workspaces.first { f in f.path.map { ChatEnvironment.samePath($0, path) } == true }
+    }
+
+    /// The computer's saved folders, read fresh (`workspace:list`, a Read).
+    public func refreshWorkspaces() async throws -> [WorkspaceFolder] {
+        guard conn == .online else { throw RelayError("Connect to the computer to see its folders.") }
+        let c = try remote()
+        let list = WorkspaceFolder.list(try await call(read: Channels.workspaceList, []))
+        guard client === c else { return list }
+        workspaces = list
+        saveList()
+        return list
     }
 
     /// Removes only the saved entry. The computer never deletes the folder on disk.
@@ -1567,13 +1614,15 @@ public final class ComputersStore {
     }
 
     /// Start a chat on the computer with a model, a folder and a tool policy.
-    public func createChat(providerId: String, modelId: String, workspaceId: String?, mode: PcSettings.ChatMode?, effort: Effort? = nil, supportingWorkspaceIds: [String] = []) async throws -> String {
+    public func createChat(providerId: String, modelId: String, workspaceId: String?, mode: PcSettings.ChatMode?, effort: Effort? = nil, supportingWorkspaceIds: [String] = [], chatType: String? = nil) async throws -> String {
         let r = try remote()
         let created = try await r.call(Channels.sessionCreate, workspaceId.map { [.string($0)] } ?? [])
         guard let session = Session.from(created) else { throw RelayError("Your computer didn’t create the chat.") }
         var options: [String: JSONValue] = ["providerId": .string(providerId), "modelId": .string(modelId)]
         if let mode { options["mode"] = .string(mode.rawValue) }
         if let effort { options["effort"] = .string(effort.rawValue) }
+        // A video chat is an ordinary text chat the desktop labels `video`.
+        if let chatType { options["chatType"] = .string(chatType) }
         do {
             guard client === r else { throw RelayError("The selected computer changed. Open the new chat on its original computer.", fromComputer: true) }
             // A mode above the computer's default needs Face ID (`call(raising:)`).
@@ -1778,6 +1827,11 @@ extension ComputersStore {
 
 func orNil<T: Sendable>(_ body: @Sendable () async throws -> T) async -> T? {
     try? await body()
+}
+
+/// A read's answer or its error, so parallel reads can each land on their own.
+func attempt<T: Sendable>(_ body: @Sendable () async throws -> T) async -> Result<T, Error> {
+    do { return .success(try await body()) } catch { return .failure(error) }
 }
 
 /// Hands the first settled status of a hello probe to its waiter, once.

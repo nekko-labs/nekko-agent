@@ -39,7 +39,11 @@ import java.io.File
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.rules.TestRule
+import org.junit.runner.Description
 import org.junit.runner.RunWith
+import org.junit.runners.model.Statement
 
 /**
  * The app on an emulator against a real relay, a headless agent and the fake
@@ -53,10 +57,32 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class LiveRelayTest {
-    @get:Rule val compose = createEmptyComposeRule()
-
     private val args = InstrumentationRegistry.getArguments()
     private val theme = args.getString("nekkoTheme") ?: "light"
+
+    // The scenario is stored here so the outer rule (closeScenarioRule) can close it
+    // AFTER the compose rule has finished its own teardown. The teardown order matters:
+    // closing the scenario first causes ActivityScenario.close() to send the activity
+    // through DESTROYED, which schedules recomposition frames the compose rule then drains
+    // via TestMonotonicFrameClock on a non-main coroutine. That makes
+    // LifecycleRegistry.removeObserver throw IllegalStateException (issue #4296).
+    // With closeScenarioRule as the outer rule, compose tears down first (draining all
+    // frames while the activity is still alive), then closeScenarioRule closes the scenario.
+    private var scenarioForTest: ActivityScenario<MainActivity>? = null
+
+    private val closeScenarioRule = object : TestRule {
+        override fun apply(base: Statement, description: Description): Statement =
+            object : Statement() {
+                override fun evaluate() {
+                    try { base.evaluate() } finally { scenarioForTest?.close() }
+                }
+            }
+    }
+
+    private val compose = createEmptyComposeRule()
+
+    @get:Rule
+    val rules: RuleChain = RuleChain.outerRule(closeScenarioRule).around(compose)
 
     @Test
     fun pairStreamDenyAndAnswerFromThePhone() {
@@ -75,7 +101,9 @@ class LiveRelayTest {
             app.phonePrefs.set(EXPERT_MODE, true)
         }
 
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        // Store in scenarioForTest so closeScenarioRule closes it after the compose
+        // rule's @After, preventing removeObserver from running off-main-thread.
+        ActivityScenario.launch(MainActivity::class.java).also { scenarioForTest = it }.let { scenario ->
             // First run, step 1: what the app does; step 2 is pairing.
             waitFor(hasText("Step 1 of 3"))
             shot("0-first-run")
@@ -118,23 +146,11 @@ class LiveRelayTest {
             waitFor(hasText("Hello from your computer."), 30_000)
             shot("4-reply")
 
-            // More work for this chat: a typed follow-up can go to a subagent, as a plain message.
-            val box = hasContentDescription("Message")
-            compose.onNode(box).performClick()
-            compose.onNode(box).performTextInput("Fix the tests")
-            waitFor(hasText("Here uses more context"))
-            shot("4-subagent-choice")
-            tap(hasText("In a subagent"))
-            // On CI's 320x640 screen the reply arrives and scrolls the delegated message out of the
-            // few lines the transcript shows (#3838): scroll back to it rather than expect it in view.
-            waitForInTranscript(hasText("Do this in a subagent, then report back:", substring = true), 30_000)
-            Thread.sleep(3_000)
-            waitGone(hasContentDescription("Stop"), 30_000)
-            shot("4-subagent-sent")
-
-            // + sits inside the message box and offers another agent or a terminal, as on the desktop.
+            // + sits inside the message box and begins with the desktop's create rows, then a terminal.
             tap(hasContentDescription("Add"))
-            waitFor(hasText("New agent"))
+            waitFor(hasText("Agent"))
+            waitFor(hasText("Photo"))
+            waitFor(hasText("Video"))
             waitFor(hasText("Terminal"))
             screenShot("4a-plus-menu")
             InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
@@ -170,7 +186,11 @@ class LiveRelayTest {
             // stack turns the computer's "Let phones see changes" on).
             // The small emulator screen may not compose the new tool row, so wait
             // for the turn to end (no Stop button) rather than for the row.
+            // The chat has no folder picked, so the write asks first and the phone allows it.
             send("write a note")
+            waitFor(hasText("Deny"), 30_000)
+            tap(hasText("Allow"))
+            waitGone(hasText("Deny"), 15_000)
             Thread.sleep(3_000)
             waitGone(hasContentDescription("Stop"), 30_000)
             // The button says how many files changed, and only shows once there are some.

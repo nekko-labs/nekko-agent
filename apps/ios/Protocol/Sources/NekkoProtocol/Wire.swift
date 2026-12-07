@@ -49,6 +49,9 @@ public enum Channels {
     public static let workspaceList = "workspace:list"
     public static let workspaceAddByPath = "workspace:addByPath"
     public static let workspaceRemove = "workspace:remove"
+    /// The connected GitHub / GitLab repositories (a Read, optional search), and cloning one (a Change, decision 0136).
+    public static let reposList = "repos:list"
+    public static let reposClone = "repos:clone"
     public static let appInfo = "app:info"
     /// Service discovery is Read; updater reads additionally require the owner's opt-in.
     public static let serviceStatus = "service:status"
@@ -142,13 +145,13 @@ public enum Channels {
     /// A provider added or switched from the phone (`PHONE_PROVIDER_CHANGE_CHANNELS`): change class, with a proof.
     public static let providersChange: Set<String> = [providersSaveSealed, providersSetEnabled]
     /// Every change-class channel the phone calls (`PHONE_CHANGE_CHANNELS`): signed, so Face ID or the passcode is asked.
-    public static let change: Set<String> = gitChange.union(filesChange).union(terminalChange).union(providersChange).union(serviceChange).union([workspaceAddByPath, workspaceRemove, sessionSetSupportingWorkspaces, chatGenerateImage])
+    public static let change: Set<String> = gitChange.union(filesChange).union(terminalChange).union(providersChange).union(serviceChange).union([workspaceAddByPath, workspaceRemove, reposClone, sessionSetSupportingWorkspaces, chatGenerateImage])
 
     public static let all = [
         chatGenerateImage, engineModels,
         settingsGet, settingsUpdate, providersList, modelsList, sessionsSummaries, sessionsFinderText, sessionCreate, sessionGet, sessionPhoto, attachmentUpload,
         sessionSetOptions, sessionSetSupportingWorkspaces, sessionDelete, voiceStatus, voiceTranscribe, chatSend, chatAbort, chatQueue,
-        chatInterruptQueued, chatPending, chatAnswer, toolApprove, workspaceList, workspaceAddByPath, workspaceRemove, appInfo, activityState, skillsRunnable, toolsList, changesList, auditRead,
+        chatInterruptQueued, chatPending, chatAnswer, toolApprove, workspaceList, workspaceAddByPath, workspaceRemove, reposList, reposClone, appInfo, activityState, skillsRunnable, toolsList, changesList, auditRead,
         chatEditQueued, sessionFork, tasksList, taskRunNow, workflowsList, workflowRun, prSessionList, fleetRunners,
         usageSummary, limitsGet, sessionWatches, sessionCancelWatch, machineSummary, monitorSummary, securityChallenge, appQuit, deviceSignOut, remoteStop,
         providersSealKey, providersSaveSealed, providersSetEnabled,
@@ -159,6 +162,10 @@ public enum Channels {
         // The Expert monitor and a chat's context gauge (Monitor.swift).
         MonitorChannels.systemStats, MonitorChannels.gpuStats, MonitorChannels.engineStatus, MonitorChannels.contextPreview,
         MonitorChannels.modelUnload,
+        // Privacy Shield's marks for the composer's draft (PrivacyMarks.swift, decision 0141).
+        PrivacyChannels.preview,
+        // The composer's suggested next message (#4027).
+        MonitorChannels.chatSuggest,
         artifactRead, previewFetch,
         // The fleet's CI runners through the computer (#3517) and chats' text for search (#3563).
         fleetRunners, "sessions:finderText",
@@ -436,6 +443,12 @@ public struct Session: Equatable, Sendable {
     /// Recipients this chat has written to through an MCP tool (decision 0063):
     /// writing to one of them again does not ask for its recipient.
     public var knownRecipients: [String] = []
+    /// What Claude Code reported about a Claude Agent chat's context after its last turn
+    /// (`claudeCodeContext`), for the chat's current model only; nil otherwise.
+    public var claudeCodeUsed: Int64? = nil
+    public var claudeCodeWindow: Int64? = nil
+    /// The chat's other folders (`supportingWorkspaceIds`), beside its primary `workspaceId`.
+    public var supportingWorkspaceIds: [String] = []
 
     /// A follow-up the person chose to run in a sub-agent (`inSubagent` in shared/orchestration.ts).
     public static func inSubagent(_ text: String) -> String { "Do this in a subagent, then report back:\n\n\(text)" }
@@ -453,6 +466,8 @@ public struct Session: Equatable, Sendable {
 
     public static func from(_ v: JSONValue?) -> Session? {
         guard let v, let id = v.str("id") else { return nil }
+        // `reportedClaudeCodeContext`: another model's figure never stands for this one's.
+        let reported = v.str("modelId") != nil && v["claudeCodeContext"]?.str("modelId") == v.str("modelId") ? v["claudeCodeContext"] : nil
         return Session(
             id: id, title: v.str("title") ?? "", providerId: v.str("providerId"), modelId: v.str("modelId"),
             workspaceId: v.str("workspaceId"), mode: v.str("mode"),
@@ -470,7 +485,10 @@ public struct Session: Equatable, Sendable {
             parentSessionId: v.str("parentSessionId"), chatType: v.str("chatType"), imageParams: ImageChatParams.from(v["imageParams"]), executionMode: v.str("executionMode"),
             disabledTools: v["disabledTools"]?.array?.compactMap(\.string) ?? [],
             allowedMcpTools: v["allowedMcpTools"]?.array?.compactMap(\.string) ?? [],
-            knownRecipients: v["knownRecipients"]?.array?.compactMap(\.string) ?? [])
+            knownRecipients: v["knownRecipients"]?.array?.compactMap(\.string) ?? [],
+            claudeCodeUsed: reported?.long("used").flatMap { $0 >= 0 ? $0 : nil },
+            claudeCodeWindow: reported?.long("window").flatMap { $0 > 0 ? $0 : nil },
+            supportingWorkspaceIds: v["supportingWorkspaceIds"]?.array?.compactMap(\.string) ?? [])
     }
 }
 
@@ -971,6 +989,8 @@ public func wavArg(_ wav: Data) -> JSONValue { .array(wav.map { .int(Int64($0)) 
 public struct AskOption: Equatable, Sendable, Hashable {
     public let label: String
     public let description: String?
+    /// What the app does when this is picked (`AskAction`); nil for a plain answer, or one it does not know.
+    public var action: AskAction? = nil
 }
 
 public struct AskQuestion: Equatable, Sendable, Identifiable {
@@ -993,7 +1013,7 @@ public struct AskRequest: Equatable, Sendable {
         let qs: [AskQuestion] = (v["questions"]?.array ?? []).compactMap { q in
             guard let id = q.str("id") else { return nil }
             let opts: [AskOption] = (q["options"]?.array ?? []).compactMap { o in
-                o.str("label").map { AskOption(label: $0, description: o.str("description")) }
+                o.str("label").map { AskOption(label: $0, description: o.str("description"), action: AskAction.from(o["action"])) }
             }
             return AskQuestion(id: id, header: q.str("header") ?? "", question: q.str("question") ?? "", options: opts,
                                multiSelect: q.flag("multiSelect"))
@@ -1062,6 +1082,9 @@ public struct PendingInput: Equatable, Sendable {
 
 // MARK: - Agent events (shared/chat.ts AgentEvent); unknown types decode to .other.
 
+/// Where a Claude Code compaction is (`claude_code_compacting.state`).
+public enum CompactingState: String, Equatable, Sendable { case running, done, failed }
+
 public enum AgentEvent: Equatable, Sendable {
     case text(sessionId: String, delta: String)
     case reasoning(sessionId: String, delta: String)
@@ -1072,6 +1095,9 @@ public enum AgentEvent: Equatable, Sendable {
     case questionResolved(sessionId: String, callId: String)
     case usage(sessionId: String, outputTokens: Int64, outputMs: Int64?)
     case retry(sessionId: String)
+    /// Claude Code compacting a Claude Agent chat's context (`claude_code_compacting`):
+    /// `running`, then `done` or `failed` with Claude Code's reason.
+    case claudeCodeCompacting(sessionId: String, state: CompactingState, error: String?)
     case done(sessionId: String, messageId: String?)
     case error(sessionId: String, message: String)
     case sessionMeta(sessionId: String)
@@ -1080,7 +1106,7 @@ public enum AgentEvent: Equatable, Sendable {
     public var sessionId: String {
         switch self {
         case .text(let s, _), .reasoning(let s, _), .toolCall(let s, _), .approvalRequired(let s, _), .toolResult(let s, _),
-             .question(let s, _), .questionResolved(let s, _), .usage(let s, _, _), .retry(let s), .done(let s, _),
+             .question(let s, _), .questionResolved(let s, _), .usage(let s, _, _), .retry(let s), .claudeCodeCompacting(let s, _, _), .done(let s, _),
              .error(let s, _), .sessionMeta(let s), .other(let s, _):
             return s
         }
@@ -1108,6 +1134,10 @@ public enum AgentEvent: Equatable, Sendable {
         case "question_resolved": return v.str("callId").map { .questionResolved(sessionId: sid, callId: $0) }
         case "usage": return .usage(sessionId: sid, outputTokens: v.long("outputTokens") ?? 0, outputMs: v.long("outputMs"))
         case "retry": return .retry(sessionId: sid)
+        case "claude_code_compacting":
+            return CompactingState(rawValue: v.str("state") ?? "").map {
+                .claudeCodeCompacting(sessionId: sid, state: $0, error: v.str("error").flatMap { $0.isEmpty ? nil : $0 })
+            }
         case "done": return .done(sessionId: sid, messageId: v.str("messageId"))
         case "error": return .error(sessionId: sid, message: v.str("message") ?? "Something went wrong.")
         // A message taken at the next step joined the transcript.

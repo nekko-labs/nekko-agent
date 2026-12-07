@@ -19,7 +19,7 @@ slots never invent a VM identity or log action. The existing daemon controls rem
 the authority; this adds no direct VM shell, console window, or per-VM stop API.
 
 **Quiet, shorter runner** `[implemented 2026-11-11, #2601; unit tests and hidden renderer capture at 1000px and 390px against synthetic data]`.
-Philip asked (2026-11-11) for the runner monitor to follow the quiet design system
+Philip asked (2026-11-11) for the runner monitor to follow the Agent theme
 (docs/design-system.md) and show less. A runner is no longer a bordered card with
 tiles: its header is one row (state dot, the scope's name, the state as a word,
 settings, the on switch), with "This Mac · GitHub", the scope kind, label, priority

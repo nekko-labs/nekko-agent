@@ -3,6 +3,7 @@
 
 pub mod acquire;
 pub mod airllm;
+pub mod basalt;
 pub mod builds;
 pub mod capacity;
 pub mod catalog;
@@ -19,6 +20,7 @@ pub mod library;
 pub mod load_check;
 pub mod mlx;
 pub mod placement;
+pub mod probe;
 pub mod run_options;
 pub mod runtimes;
 pub mod server;

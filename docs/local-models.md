@@ -5,9 +5,11 @@ installed, or by driving a server you already run (Ollama, LM Studio, vLLM). Eit
 it loads a model with the settings you choose and tells you honestly whether it will fit
 before you wait through the load. This is what the Models page shows you and why.
 
+For supported models, the model's page shows **Ways to run**: a list of tested combinations of engine and drafter, each with our measured numbers. In the **Models** list, a model opens under its own row, with its file's load settings already showing, and its ways to run are ordered for the engine you use: that engine's ways first, fastest first, a line when another engine runs it faster, and the rest folded under **On other engines**. See [Drafters](drafters.md) for what a drafter is and how each one works.
+
 ## Create and edit photos
 
-Open **Photo** to make pictures from a prompt. If you do not have a picture model yet, choose one of the models picked for your computer and press **Download and set up**. Nekko handles the model and its supporting files; they are not separate models you need to choose yourself. The image engine is also installed when needed. Downloads are shared with **Models → Downloads**, where you can check progress or cancel.
+Open **Photo** to make pictures from a prompt. If you do not have a picture model yet, choose one of the models picked for your computer and press **Download and set up**. Nekko handles the model and its supporting files; they are not separate models you need to choose yourself. The image engine is also installed when needed. Downloads are shared with the **Models** list, where they lead the list with their progress and a cancel button.
 
 You can also find **Create pictures** and **Edit photos** recommendations in Models, or filter the model library to **Pictures**. Pictures and Video list the models Nekko has set up, which download with their supporting files and start. A search can find others: they wait behind **Show more from Hugging Face**, limited to well-known publishers, and may need extra files or not start. Open a downloaded model to see its setup checklist: model, supporting files and image engine. **Finish photo setup** installs missing parts. “Ready” requires both supporting files and the engine; a custom model without a known file set remains an advanced, unverified setup. A model that only edits is labeled accordingly.
 
@@ -91,6 +93,7 @@ point at it instead: Nekko Agent will run it and never update or remove it.
 
 - *A weight format llama.cpp does not know.* Some publishers (PrismML's 1-bit `PTQ1_0` Ternary Bonsai, for one) ship files made for a modified build of llama.cpp. The engine Nekko Agent downloads is stock llama.cpp and refuses them, so the row says **Can't run here**, and loading is refused before anything starts. A weight type only just past what this llama.cpp knows may simply be newer than the engine, so that is a warning instead: the load is tried, and the engine update on the Model server card is the fix if it fails. If you point Nekko Agent at your own `llama-server`, the file is not refused: the row carries a warning that the file needs a modified build, the load is tried, and llama.cpp's own error is shown if it fails.
 - *An engine too old for the file.* Files with PrismML's `prism.hadamard` header need llama.cpp b11556 or newer. An older engine loads them without any error and produces garbage, so Nekko Agent marks the file **Needs a newer engine**, refuses the load and tells you to update the engine from the Model server card. If you pointed Nekko Agent at your own `llama-server`, you only get a warning, whether its version reads older or cannot be read: a modified build (such as PrismML's) can run these files whatever its version number says.
+- *A model newer than the engine.* When a model finishes downloading, Nekko Agent asks the engine to read the model's tokenizer and architecture, which takes about a second (Qwen4's tokenizer, for example, is unknown to llama.cpp builds before b12969). If the engine cannot read it and a newer engine build is available for Nekko Agent, the engine update downloads as part of the same install, and the model is ready when both finish. If even that build cannot read it, the Model server card says so and offers **Get newest llama.cpp**, the latest llama.cpp release, which you install only if you choose to. A `llama-server` you pointed Nekko Agent at is never checked or updated this way.
 
 When a file has both problems and you use the engine Nekko Agent installed, the weight format is the reason shown, since updating would not help. The same check applies whether you load from the Models page, on start, from the phone or from the CLI.
 
@@ -123,24 +126,36 @@ An engine is the program that runs a model. **Models > Local model server > Engi
 - **Use** switches to another installed engine. **Install** downloads one your computer can run, and shows the size first. **Uninstall** (on hover) removes an engine Nekko installed; your models stay.
 - An engine your computer cannot run stays in the list with the reason: "macOS only", "NVIDIA RTX 50 series only", "NVIDIA RTX 5090 only".
 - **Fastest** and **Most stable** compare the engines your computer can run. They are a guide, not a measurement of your models. On a Mac, llama.cpp is marked Fastest because Nekko runs it with speculative decoding, which our [benchmarks](/docs/benchmarks) measured well ahead of MLX; MLX is marked Most stable. If you never choose, the fastest installed engine is in use.
-- oMLX, Basalt and squid5090 are listed but cannot be started by Nekko yet; on a computer that could run them they say "Not in this version of Nekko yet".
+- oMLX and squid5090 are listed but cannot be started by Nekko yet; on a computer that could run them they say "Not in this version of Nekko yet".
+- Basalt is a managed engine on RTX 50 series hardware: Install adds it (with its CUDA runtime) and it runs the `.basalt` packs in your library, listed as "Basalt pack". It is not part of Fastest or Most stable. See [Basalt](engines.md#basalt).
 - AirLLM (added by #3662 while this was open) is a row with Install and Uninstall only; it is never in use.
 
-Finding a new model follows the engine in use: press **Use** on MLX and **Find new models** opens on MLX checkpoints.
+Finding a new model follows the engine in use: press **Use** on MLX and a search covers MLX checkpoints.
 
 **System models** is a separate section below Engines and above the local library, even before you download a chat model. It holds the on-device speech engines for dictation. Selecting a speech engine here does not change your default chat model.
 
-**On this machine, or Find new models.** Under **Models**, the switch picks between the models you have and getting a new one from Hugging Face. Each installed row shows what it does, the parameter count when known, the disk size, and whether it fits on your GPU. A failed load shows a warning and its explanation. Use the **star** to put a model in your chat picker’s favorites, or the **check** to make a chat or vision model the default for new chats. The **trash** deletes files managed by Nekko that the engine can remove; files borrowed from another app stay untouched. When a family has more than one variant, choose the family and use the controls on the exact variant. Select a model for GPU and context details. Models currently in memory appear above the library under **Loaded models**. The agent server (for the CLI and MCP) is in **Settings > Server**.
+**One list, one search.** Under **Models**, one box searches both the models you have and Hugging Face. The list leads with anything downloading (with its progress and a cancel button), then the models on this machine that match, then, under **From Hugging Face**, the ones you can download. Any row opens in place: a model you have opens to its variants and settings, a new one to its builds, each with **Download**. Each installed row shows what it does, the parameter count when known, the disk size, and whether it fits on your GPU. A failed load shows a warning and its explanation. Use the **star** to put a model in your chat picker’s favorites, or the **check** to make a chat or vision model the default for new chats. The **trash** deletes files managed by Nekko that the engine can remove; files borrowed from another app stay untouched. When a family has more than one variant, choose the family and use the controls on the exact variant. Select a model for GPU and context details. Models currently in memory appear above the library under **Loaded models**. The agent server (for the CLI and MCP) is in **Settings > Server**.
 
-**Best for this machine.** Find new models opens on a pick per task (chat, coding, a
-small fast model for routing, embeddings, vision) made for this machine's GPU and memory.
+**Best for this machine.** The **Best for this machine** tab after
+**Video** shows a pick per task (chat, coding, a small fast model for routing, embeddings,
+vision) made for this machine's GPU and memory, in place of the model list.
 Each pick says what it costs before you download it: its parameters, the memory it takes out
 of what the machine has for models (a bar shows the weights and the context separately), the
-download size, how much context fits in what is left, and the speed to expect at the start
-of a conversation. **Quants** lists every build of that model with the same figures, so you
-can trade a little quality for a longer context, or the other way round. A speed with no `~` was measured with that file on that kind of hardware, a
-`~` speed is estimated from the hardware's memory bandwidth, and "rough" means the estimate
-was calibrated on a different kind of GPU. Once you have used a model, "here" marks the speed
+download size, how much context fits in what is left, and the speed to expect. **Quants** lists every build of that model with the same figures, so you
+can trade a little quality for a longer context, or the other way round.
+
+**Speeds.** A speed is the average over a typical reply: reading about 1,000 new tokens (your
+message and a file or tool result), then writing 500, some 8,000 tokens into a conversation.
+Hover it for its parts: how fast the prompt is read and how long until the first word, how fast
+the reply is written at the start and deeper in, and the hardware and calibration behind each.
+Writing is bound by the memory bandwidth of the GPU (or of system RAM, which Windows reads from
+the memory modules), reading by its compute, both calibrated on our llama.cpp benchmarks. A speed with no `~` was measured with that file on that kind of hardware, a
+`~` speed is estimated, and "rough" means the estimate was calibrated on a different kind of
+hardware, or the model is a mixture of experts sized from its name. Every build on a model's
+page shows the same average beside its size, before you download it; a build too big for the
+graphics card is estimated split between the card and system RAM, as the engine loads it. Speeds leave out speculative decoding, which
+Nekko turns on by default and which writes replies that repeat text (code edits) several times
+faster. Once you have used a model, "here" marks the speed
 your own replies ran at (the median of the last 20), which then also decides whether it is fast
 enough to stay the pick. A GPU we have no figures for gets no speed rather than a guess. When nothing fits that is fast enough for a task, the pick is the fastest
 that fits and says so. The list comes with the app and works offline; **Check this
@@ -155,6 +170,10 @@ into its real builds with their real download sizes. Downloads resume after an
 interruption and only land once the file parses as a GGUF, so a half-finished model never
 shows up looking complete. A GGUF you already have is adopted without being copied, and
 pointing the models folder at an existing library adopts everything in it.
+
+**Model folders.** Folded above the list, **Model folders** shows every folder Nekko scans: its own (where downloads go) and the ones it found from Ollama, LM Studio, Jan and other apps. Open a folder to see the models found in it. Switch a folder off to stop scanning it, remove it, or **Add a folder** by its path. Folders Nekko recognises that the list does not cover yet appear under **Also on this machine**.
+
+**Searching for a new release.** A search asks Hugging Face for both the most downloaded and the trending matches, so a model released this week appears even before its download count catches up.
 
 **One address, several models.** The engine serves on `http://127.0.0.1:11500/v1` by
 default, with a `llama-server` process per loaded model behind it. Several models stay
@@ -219,13 +238,13 @@ saw in memory and the models your local chats used, newest first. **Load** uses 
 saved settings, or the recommended ones when it has none, and starts the engine if it is
 stopped.
 
-**Installed model cards.** **Format** and **Supports** show how each model is packaged and what it can do. The collapsed card previews estimated load memory or shows a striped comparison with the on-disk weights. Open the model name to see a single memory breakdown, followed by the context slider. A vertical bar marks the current setting; if it differs from the recommended value, a smaller tick marks the recommendation. Known context allocations resize as you change the setting; a dashed section means part or all of the estimate is unknown. **Load** still uses saved settings, and **Load when the engine starts** is in the expanded card.
+**Installed model cards.** **Format** and **Supports** show how each model is packaged and what it can do. The collapsed card previews estimated load memory or shows a striped comparison with the on-disk weights. Open the model name to see a single memory breakdown, followed by the context slider, which moves in 10k steps and also stops at the recommended value. A vertical bar marks the current setting; if it differs from the recommended value, a smaller tick marks the recommendation. Known context allocations resize as you change the setting; a dashed section means part or all of the estimate is unknown. **Load** still uses saved settings, and **Load when the engine starts** is in the expanded card.
 
 **Unreadable GGUF files.** If a file previously appeared unreadable but now has a valid header, the library can recover its model details on the next scan without redownloading the weights or resetting its saved settings.
 
 **Deleting models from another folder.** Check the source and path in the required confirmation: deleting a model may make it unavailable in the app that downloaded it. The action leaves shared companions alone. For a Hugging Face-style MLX cache, it removes weight links, not the files they point to. For Ollama, it removes only the selected tag manifest; use Ollama to manage the retained blobs if you need to reclaim disk space.
 
-**Reading the VRAM bar.** In a model family’s GPU facts, the bar starts with the model and adds the extra memory for minimum, recommended and maximum context. A plain tail is memory left after maximum context; a striped tail is memory the load would need beyond what is available. Hover a band or focus its label for the numbers.
+**Reading the VRAM bar.** In a model family’s GPU facts, the bar starts with the model and adds the extra memory for minimum, recommended and maximum context. When everything fits, a plain grey tail is memory left after maximum context. When the full context does not fit, a red striped **Required for full context** segment replaces Maximum and shows how much more VRAM it needs, and a white line labelled with the available memory shows where your free VRAM ends. Everything to the left of that line fits now. Hover a band or focus its label for the numbers.
 
 **Configuring a load.** A model's drawer leads with a **memory meter**: graphics memory
 (VRAM) and system memory (RAM) as two bars, each split into other apps, this model (its

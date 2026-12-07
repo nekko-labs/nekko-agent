@@ -1,13 +1,368 @@
 // Published standard text-token rates. Refresh with scripts/update-model-pricing.mjs.
 export const MODEL_PRICING_SNAPSHOT = {
   "source": "https://openrouter.ai/api/v1/models",
-  "checkedAt": "2026-10-08",
+  "checkedAt": "2026-12-04",
   "models": [
     {
-      "id": "stepfun/step-5-preview",
+      "id": "qwen/qwen4-35b-a3b",
+      "input": 0.06,
+      "output": 0.36,
+      "cacheRead": 0.003
+    },
+    {
+      "id": "minimax/minimax-m4",
+      "input": 0.8,
+      "output": 3.1,
+      "cacheRead": 0.05
+    },
+    {
+      "id": "z-ai/glm-5.4",
+      "input": 1.4,
+      "output": 4.4,
+      "cacheRead": 0.26
+    },
+    {
+      "id": "amazon/ergo-1.0",
+      "input": 1,
+      "output": 3,
+      "cacheRead": 0.03
+    },
+    {
+      "id": "stepfun/step-5",
       "input": 1,
       "output": 2.7,
-      "cacheRead": 0.049999999999999996
+      "cacheRead": 0.1
+    },
+    {
+      "id": "inclusionai/lingsante-3.1-air-vl",
+      "input": 0.06,
+      "output": 0.18,
+      "cacheRead": 0.012
+    },
+    {
+      "id": "inclusionai/ling-3.2-air",
+      "input": 0.5,
+      "output": 1,
+      "cacheRead": 0.05
+    },
+    {
+      "id": "upstage/solar-mini-4-5",
+      "input": 0.01,
+      "output": 0.04,
+      "cacheRead": 0.001
+    },
+    {
+      "id": "upstage/solar-pro-4-contributor",
+      "input": 0.09,
+      "output": 0.36,
+      "cacheRead": 0.018
+    },
+    {
+      "id": "xiaomi/mimo-v2.6-flash-mopd",
+      "input": 0.25,
+      "output": 0.5,
+      "cacheRead": 0.025
+    },
+    {
+      "id": "thinkingmachines/inkling-2-mini",
+      "input": 0.06,
+      "output": 0.24,
+      "cacheRead": 0.012
+    },
+    {
+      "id": "radixark/daisyrose-27b",
+      "input": 0.15,
+      "output": 1.875,
+      "cacheRead": 0.0375
+    },
+    {
+      "id": "mistralai/pixtral-large-2502",
+      "input": 2,
+      "output": 6
+    },
+    {
+      "id": "google/gemini-4-neon",
+      "input": 3,
+      "output": 15,
+      "cacheRead": 0.15,
+      "cacheWrite": 0.0833333333333
+    },
+    {
+      "id": "openai/gpt-6.2-astra-pro",
+      "input": 8,
+      "output": 40,
+      "cacheRead": 0.4,
+      "cacheWrite": 10,
+      "overrides": [
+        {
+          "minPromptTokens": 272000,
+          "input": 16,
+          "output": 60,
+          "cacheRead": 0.8,
+          "cacheWrite": 20
+        }
+      ]
+    },
+    {
+      "id": "openai/gpt-6.2-astra",
+      "input": 8,
+      "output": 40,
+      "cacheRead": 0.4,
+      "cacheWrite": 10,
+      "overrides": [
+        {
+          "minPromptTokens": 272000,
+          "input": 16,
+          "output": 60,
+          "cacheRead": 0.8,
+          "cacheWrite": 20
+        }
+      ]
+    },
+    {
+      "id": "openai/gpt-6.2-sol-pro",
+      "input": 2,
+      "output": 10,
+      "cacheRead": 0.1,
+      "cacheWrite": 2.5,
+      "overrides": [
+        {
+          "minPromptTokens": 272000,
+          "input": 4,
+          "output": 15,
+          "cacheRead": 0.2,
+          "cacheWrite": 5
+        }
+      ]
+    },
+    {
+      "id": "openai/gpt-6.2-sol",
+      "input": 2,
+      "output": 10,
+      "cacheRead": 0.1,
+      "cacheWrite": 2.5,
+      "overrides": [
+        {
+          "minPromptTokens": 272000,
+          "input": 4,
+          "output": 15,
+          "cacheRead": 0.2,
+          "cacheWrite": 5
+        }
+      ]
+    },
+    {
+      "id": "tencent/hy4-flash",
+      "input": 0.07,
+      "output": 0.281,
+      "cacheRead": 0.003
+    },
+    {
+      "id": "qwen/qwen4-max",
+      "input": 1.425,
+      "output": 4.275,
+      "cacheRead": 0.07125,
+      "cacheWrite": 1.78125
+    },
+    {
+      "id": "google/gemini-4-hydrogen",
+      "input": 1.5,
+      "output": 7.5,
+      "cacheRead": 0.075,
+      "cacheWrite": 0.0833333333333
+    },
+    {
+      "id": "baidu/ernie-light-dt-1.0-intl",
+      "input": 1.13,
+      "output": 3.94,
+      "cacheRead": 0.113
+    },
+    {
+      "id": "google/gemini-4-carbon",
+      "input": 4,
+      "output": 20,
+      "cacheRead": 0.2,
+      "cacheWrite": 0.375
+    },
+    {
+      "id": "thinkingmachines/inkling-2-small",
+      "input": 0.15,
+      "output": 0.5,
+      "cacheRead": 0.03
+    },
+    {
+      "id": "anthropic/claude-fable-5.2",
+      "input": 8,
+      "output": 40,
+      "cacheRead": 0.2,
+      "cacheWrite": 10
+    },
+    {
+      "id": "meta/muse-ember",
+      "input": 0.1,
+      "output": 0.5,
+      "cacheRead": 0.004
+    },
+    {
+      "id": "liquid/lfm-3-1.7b",
+      "input": 0.08,
+      "output": 0.2,
+      "cacheRead": 0.02
+    },
+    {
+      "id": "google/gemini-omni-1.2-flash",
+      "input": 1.5,
+      "output": 9
+    },
+    {
+      "id": "kt/midm-k-3.0-pro",
+      "input": 0.2,
+      "output": 0.8,
+      "cacheRead": 0.04
+    },
+    {
+      "id": "google/gemini-omni-1.1-flash",
+      "input": 1.5,
+      "output": 9
+    },
+    {
+      "id": "ricursiveai/ripple-65b-preview",
+      "input": 0.2,
+      "output": 0.6,
+      "cacheRead": 0.02
+    },
+    {
+      "id": "tencent/hy4",
+      "input": 0.417,
+      "output": 1.2505,
+      "cacheRead": 0.021
+    },
+    {
+      "id": "motif-technologies/motif-3",
+      "input": 0.3,
+      "output": 1.2,
+      "cacheRead": 0.06
+    },
+    {
+      "id": "z-ai/glm-5.3-flashx-legal",
+      "input": 0.37,
+      "output": 1.25,
+      "cacheRead": 0.075
+    },
+    {
+      "id": "particle-ai/particle-1",
+      "input": 0.07,
+      "output": 0.5,
+      "cacheRead": 0.03
+    },
+    {
+      "id": "openai/gpt-6.1-terra-pro",
+      "input": 1,
+      "output": 5,
+      "cacheRead": 0.05,
+      "cacheWrite": 1.25,
+      "overrides": [
+        {
+          "minPromptTokens": 272000,
+          "input": 2,
+          "output": 7.5,
+          "cacheRead": 0.1,
+          "cacheWrite": 2.5
+        }
+      ]
+    },
+    {
+      "id": "openai/gpt-6.1-terra",
+      "input": 1,
+      "output": 5,
+      "cacheRead": 0.05,
+      "cacheWrite": 1.25,
+      "overrides": [
+        {
+          "minPromptTokens": 272000,
+          "input": 2,
+          "output": 7.5,
+          "cacheRead": 0.1,
+          "cacheWrite": 2.5
+        }
+      ]
+    },
+    {
+      "id": "moonshotai/kimi-k3.1-pro",
+      "input": 0.253,
+      "output": 8.8,
+      "cacheRead": 0.18
+    },
+    {
+      "id": "minimax/minimax-m3.1-flash",
+      "input": 0.075,
+      "output": 0.3,
+      "cacheRead": 0.0075
+    },
+    {
+      "id": "deepseek/deepseek-v4.1-flash-1017",
+      "input": 0.02,
+      "output": 0.2,
+      "cacheRead": 0.001
+    },
+    {
+      "id": "elorian/glimpse",
+      "input": 0.6,
+      "output": 3,
+      "cacheRead": 0.06
+    },
+    {
+      "id": "reflection/beam-1.0-501b-a23b",
+      "input": 0.3,
+      "output": 1,
+      "cacheRead": 0.04
+    },
+    {
+      "id": "prism-ml/ternary-bonsai-2-9b",
+      "input": 0.08,
+      "output": 0.13,
+      "cacheRead": 0.04
+    },
+    {
+      "id": "meta/muse-spark-open",
+      "input": 1.25,
+      "output": 4.25,
+      "cacheRead": 0.15
+    },
+    {
+      "id": "nvidia/nemotron-3.5-super-vl",
+      "input": 0.15,
+      "output": 0.47,
+      "cacheRead": 0.02
+    },
+    {
+      "id": "liquid/lfm-2.5-24b-a2b",
+      "input": 0.05,
+      "output": 0.7,
+      "cacheRead": 0.025
+    },
+    {
+      "id": "google/gemini-4-argon",
+      "input": 4,
+      "output": 20,
+      "cacheRead": 0.2,
+      "cacheWrite": 0.375
+    },
+    {
+      "id": "scaledown/summarize",
+      "input": 0.04,
+      "output": 0
+    },
+    {
+      "id": "scaledown/extract",
+      "input": 0.04,
+      "output": 0
+    },
+    {
+      "id": "meta/muse-wonder",
+      "input": 4,
+      "output": 20,
+      "cacheRead": 0.2
     },
     {
       "id": "anthropic/claude-haiku-5.5",
@@ -20,7 +375,7 @@ export const MODEL_PRICING_SNAPSHOT = {
           "minPromptTokens": 100000,
           "input": 0.5,
           "output": 2.5,
-          "cacheRead": 0.049999999999999996,
+          "cacheRead": 0.05,
           "cacheWrite": 0.625
         }
       ]
@@ -32,33 +387,28 @@ export const MODEL_PRICING_SNAPSHOT = {
     },
     {
       "id": "mistralai/mistral-large-4-0",
-      "input": 0.68,
-      "output": 2.09,
+      "input": 0.7,
+      "output": 2.1,
       "cacheRead": 0.07
     },
     {
       "id": "inclusionai/ling-3.1-flash",
-      "input": 0,
-      "output": 0
-    },
-    {
-      "id": "unbiased/pareto-26.10-preview",
-      "input": 0.8,
-      "output": 3.2,
-      "cacheRead": 0.03
+      "input": 0.3,
+      "output": 0.9,
+      "cacheRead": 0.06
     },
     {
       "id": "openai/gpt-6.1-sol-pro",
       "input": 2,
       "output": 10,
-      "cacheRead": 0.09999999999999999,
+      "cacheRead": 0.1,
       "cacheWrite": 2.5,
       "overrides": [
         {
           "minPromptTokens": 272000,
           "input": 4,
           "output": 15,
-          "cacheRead": 0.19999999999999998,
+          "cacheRead": 0.2,
           "cacheWrite": 5
         }
       ]
@@ -67,14 +417,14 @@ export const MODEL_PRICING_SNAPSHOT = {
       "id": "openai/gpt-6.1-sol",
       "input": 2,
       "output": 10,
-      "cacheRead": 0.09999999999999999,
+      "cacheRead": 0.1,
       "cacheWrite": 2.5,
       "overrides": [
         {
           "minPromptTokens": 272000,
           "input": 4,
           "output": 15,
-          "cacheRead": 0.19999999999999998,
+          "cacheRead": 0.2,
           "cacheWrite": 5
         }
       ]
@@ -83,7 +433,7 @@ export const MODEL_PRICING_SNAPSHOT = {
       "id": "anthropic/claude-sonnet-5.5",
       "input": 2,
       "output": 10,
-      "cacheRead": 0.09999999999999999,
+      "cacheRead": 0.1,
       "cacheWrite": 2.5
     },
     {
@@ -99,9 +449,9 @@ export const MODEL_PRICING_SNAPSHOT = {
     },
     {
       "id": "z-ai/glm-5.3-prime",
-      "input": 2.8,
-      "output": 8.8,
-      "cacheRead": 0.56
+      "input": 1.68,
+      "output": 5.28,
+      "cacheRead": 0.336
     },
     {
       "id": "qwen/qwen3.8-max-prime",
@@ -120,12 +470,6 @@ export const MODEL_PRICING_SNAPSHOT = {
       "input": 3,
       "output": 6,
       "cacheRead": 0.75
-    },
-    {
-      "id": "upstage/solar-mini4",
-      "input": 0.05,
-      "output": 0.2,
-      "cacheRead": 0.005
     },
     {
       "id": "cohere/command-a-plus",
@@ -169,14 +513,14 @@ export const MODEL_PRICING_SNAPSHOT = {
       "id": "openai/gpt-6-sol-pro",
       "input": 2,
       "output": 10,
-      "cacheRead": 0.19999999999999998,
+      "cacheRead": 0.2,
       "cacheWrite": 2.5,
       "overrides": [
         {
           "minPromptTokens": 272000,
           "input": 4,
           "output": 15,
-          "cacheRead": 0.39999999999999997,
+          "cacheRead": 0.4,
           "cacheWrite": 5
         }
       ]
@@ -185,14 +529,14 @@ export const MODEL_PRICING_SNAPSHOT = {
       "id": "openai/gpt-6-sol",
       "input": 2,
       "output": 10,
-      "cacheRead": 0.19999999999999998,
+      "cacheRead": 0.2,
       "cacheWrite": 2.5,
       "overrides": [
         {
           "minPromptTokens": 272000,
           "input": 4,
           "output": 15,
-          "cacheRead": 0.39999999999999997,
+          "cacheRead": 0.4,
           "cacheWrite": 5
         }
       ]
@@ -201,7 +545,7 @@ export const MODEL_PRICING_SNAPSHOT = {
       "id": "anthropic/claude-opus-5.5",
       "input": 4,
       "output": 20,
-      "cacheRead": 0.19999999999999998,
+      "cacheRead": 0.2,
       "cacheWrite": 5
     },
     {
@@ -252,13 +596,7 @@ export const MODEL_PRICING_SNAPSHOT = {
       "id": "z-ai/glm-5.3-flashx",
       "input": 0.37,
       "output": 1.25,
-      "cacheRead": 0.09
-    },
-    {
-      "id": "unbiased/pareto",
-      "input": 2.5,
-      "output": 7.5,
-      "cacheRead": 0.25
+      "cacheRead": 0.075
     },
     {
       "id": "inference-net/schematron-v2-turbo",
@@ -270,7 +608,7 @@ export const MODEL_PRICING_SNAPSHOT = {
       "id": "inference-net/schematron-v2-small",
       "input": 0.05,
       "output": 0.23,
-      "cacheRead": 0.049999999999999996
+      "cacheRead": 0.05
     },
     {
       "id": "sakana/fugu-ultra-v2",
@@ -294,33 +632,15 @@ export const MODEL_PRICING_SNAPSHOT = {
     },
     {
       "id": "inclusionai/ling-3.0-flash-vl",
-      "input": 0.021,
-      "output": 0.0616,
-      "cacheRead": 0.004200000000000001
+      "input": 0.06,
+      "output": 0.18,
+      "cacheRead": 0.012
     },
     {
       "id": "deepseek/deepseek-v4.1-flash",
-      "input": 0.3,
-      "output": 1.2,
-      "cacheRead": 0.006
-    },
-    {
-      "id": "inception/mercury-2.5",
-      "input": 0.04,
-      "output": 0.15,
-      "cacheRead": 0.004
-    },
-    {
-      "id": "nex-agi/nex-n2.5-mini",
-      "input": 0.025,
-      "output": 0.1,
-      "cacheRead": 0.0025
-    },
-    {
-      "id": "nex-agi/nex-n2.5-pro",
-      "input": 0.075,
-      "output": 0.25,
-      "cacheRead": 0.015
+      "input": 0.0503,
+      "output": 0.48,
+      "cacheRead": 0.018
     },
     {
       "id": "openai/gpt-6-astra",
@@ -355,17 +675,10 @@ export const MODEL_PRICING_SNAPSHOT = {
       ]
     },
     {
-      "id": "inclusionai/ling-3.0-flash-sante",
-      "input": 0.042,
-      "output": 0.1232,
-      "cacheRead": 0.008400000000000001
-    },
-    {
       "id": "qwen/qwen3.8-max-0902",
       "input": 2,
       "output": 6,
-      "cacheRead": 0.25,
-      "cacheWrite": 2.5
+      "cacheRead": 0.25
     },
     {
       "id": "meta/muse-spark-1.3-contributor",
@@ -381,10 +694,10 @@ export const MODEL_PRICING_SNAPSHOT = {
     },
     {
       "id": "google/gemini-3.8-flash",
-      "input": 0.75,
-      "output": 3.75,
-      "cacheRead": 0.075,
-      "cacheWrite": 0.0416666666666667
+      "input": 0.825,
+      "output": 4.125,
+      "cacheRead": 0.0825,
+      "cacheWrite": 0.0416666666667
     },
     {
       "id": "anthropic/claude-fable-5.1",
@@ -396,39 +709,20 @@ export const MODEL_PRICING_SNAPSHOT = {
     {
       "id": "ibm-granite/granite-4.2-8b",
       "input": 0.06,
-      "output": 0.25,
+      "output": 0.15,
       "cacheRead": 0.015
     },
     {
       "id": "tencent/hy4-preview",
       "input": 0.7506,
       "output": 2.2509,
-      "cacheRead": 0.0378,
-      "overrides": [
-        {
-          "input": 0.834,
-          "output": 2.501,
-          "cacheRead": 0.041999999999999996
-        },
-        {
-          "input": 0.7506,
-          "output": 2.2509,
-          "cacheRead": 0.0378
-        }
-      ]
-    },
-    {
-      "id": "inclusionai/ling-3.0-flash-fin",
-      "input": 0.042,
-      "output": 0.1232,
-      "cacheRead": 0.008400000000000001
+      "cacheRead": 0.0378
     },
     {
       "id": "qwen/qwen3.8-flash",
       "input": 0.15,
       "output": 0.47,
-      "cacheRead": 0.016,
-      "cacheWrite": 0.19999999999999998
+      "cacheRead": 0.016
     },
     {
       "id": "z-ai/glm-5.3-flash",
@@ -465,23 +759,22 @@ export const MODEL_PRICING_SNAPSHOT = {
     },
     {
       "id": "z-ai/glm-5.3",
-      "input": 0.1,
-      "output": 4.2,
-      "cacheRead": 0.048
+      "input": 0.0697,
+      "output": 1.4,
+      "cacheRead": 0.0689
     },
     {
       "id": "qwen/qwen3.8-27b",
-      "input": 0.425,
-      "output": 2.55,
-      "cacheRead": 0.08499999999999999,
-      "cacheWrite": 0.53125
+      "input": 0.06,
+      "output": 1.96,
+      "cacheRead": 0.059
     },
     {
       "id": "google/gemini-3.7-flash",
       "input": 0.75,
       "output": 3.75,
       "cacheRead": 0.075,
-      "cacheWrite": 0.0416666666666667
+      "cacheWrite": 0.0416666666667
     },
     {
       "id": "bytedance-seed/seed-2-1-turbo",
@@ -495,54 +788,10 @@ export const MODEL_PRICING_SNAPSHOT = {
       "cacheRead": 0.25
     },
     {
-      "id": "bytedance-seed/seed-2.0-code",
-      "input": 0.5,
-      "output": 3,
-      "overrides": [
-        {
-          "minPromptTokens": 128000,
-          "input": 1,
-          "output": 6
-        }
-      ]
-    },
-    {
       "id": "deepseek/deepseek-v4-pro-0813",
-      "input": 0.66,
-      "output": 1.98,
-      "cacheRead": 0.022,
-      "overrides": [
-        {
-          "input": 0.66,
-          "output": 1.98,
-          "cacheRead": 0.022
-        },
-        {
-          "input": 0.66,
-          "output": 1.98,
-          "cacheRead": 0.022
-        },
-        {
-          "input": 1.32,
-          "output": 3.96,
-          "cacheRead": 0.044
-        },
-        {
-          "input": 0.66,
-          "output": 1.98,
-          "cacheRead": 0.022
-        },
-        {
-          "input": 1.32,
-          "output": 3.96,
-          "cacheRead": 0.044
-        },
-        {
-          "input": 0.66,
-          "output": 1.98,
-          "cacheRead": 0.022
-        }
-      ]
+      "input": 0.1307,
+      "output": 4.4,
+      "cacheRead": 0.13
     },
     {
       "id": "x-ai/grok-4.6",
@@ -560,21 +809,21 @@ export const MODEL_PRICING_SNAPSHOT = {
     },
     {
       "id": "nvidia/nemotron-3.5-lightning",
-      "input": 0.049,
-      "output": 0.14,
-      "cacheRead": 0.0245
+      "input": 0.06,
+      "output": 0.16,
+      "cacheRead": 0.03
     },
     {
       "id": "sakana/sakana-namazu",
-      "input": 0.95,
-      "output": 4,
-      "cacheRead": 0.15
+      "input": 1.9,
+      "output": 6,
+      "cacheRead": 0.3
     },
     {
       "id": "upstage/solar-pro4",
-      "input": 0.09,
-      "output": 0.36,
-      "cacheRead": 0.018
+      "input": 0.15,
+      "output": 0.6,
+      "cacheRead": 0.03
     },
     {
       "id": "meta/muse-glimmer-30b",
@@ -590,22 +839,22 @@ export const MODEL_PRICING_SNAPSHOT = {
     },
     {
       "id": "deepseek/deepseek-v4-flash-0731",
-      "input": 0.0046,
-      "output": 1.28,
-      "cacheRead": 0.0046
+      "input": 0.0458,
+      "output": 0.27,
+      "cacheRead": 0.035
     },
     {
       "id": "thinkingmachines/inkling-small",
       "input": 0.45,
       "output": 1.2,
-      "cacheRead": 0.09999999999999999
+      "cacheRead": 0.1
     },
     {
       "id": "qwen/qwen3.7-flash",
       "input": 0.03,
       "output": 0.13,
       "cacheRead": 0.006,
-      "cacheWrite": 0.038000000000000006,
+      "cacheWrite": 0.038,
       "overrides": [
         {
           "minPromptTokens": 32000,
@@ -634,45 +883,33 @@ export const MODEL_PRICING_SNAPSHOT = {
       "id": "inclusionai/ling-3.0-flash",
       "input": 0.021,
       "output": 0.063,
-      "cacheRead": 0.004200000000000001
-    },
-    {
-      "id": "poolside/laguna-s-2.1",
-      "input": 0.09,
-      "output": 0.18,
-      "cacheRead": 0.009
+      "cacheRead": 0.0042
     },
     {
       "id": "google/gemini-3.6-flash",
       "input": 0.75,
       "output": 3.75,
       "cacheRead": 0.075,
-      "cacheWrite": 0.0416666666666667
+      "cacheWrite": 0.0416666666667
     },
     {
       "id": "google/gemini-3.5-flash-lite",
       "input": 0.3,
       "output": 2.5,
       "cacheRead": 0.03,
-      "cacheWrite": 0.0833333333333333
-    },
-    {
-      "id": "meituan/longcat-2.0",
-      "input": 0.3,
-      "output": 1.2,
-      "cacheRead": 0.006
+      "cacheWrite": 0.0833333333333
     },
     {
       "id": "thinkingmachines/inkling",
       "input": 1,
       "output": 4.05,
-      "cacheRead": 0.16999999999999998
+      "cacheRead": 0.17
     },
     {
       "id": "moonshotai/kimi-k3",
-      "input": 0.99,
-      "output": 14,
-      "cacheRead": 0.66
+      "input": 0.192,
+      "output": 16,
+      "cacheRead": 0.182
     },
     {
       "id": "meta/muse-spark-1.1",
@@ -716,14 +953,14 @@ export const MODEL_PRICING_SNAPSHOT = {
       "id": "openai/gpt-5.6-terra-pro",
       "input": 2,
       "output": 12,
-      "cacheRead": 0.19999999999999998,
+      "cacheRead": 0.2,
       "cacheWrite": 2.5,
       "overrides": [
         {
           "minPromptTokens": 272000,
           "input": 4,
           "output": 18,
-          "cacheRead": 0.39999999999999997,
+          "cacheRead": 0.4,
           "cacheWrite": 5
         }
       ]
@@ -732,47 +969,47 @@ export const MODEL_PRICING_SNAPSHOT = {
       "id": "openai/gpt-5.6-terra",
       "input": 2,
       "output": 12,
-      "cacheRead": 0.19999999999999998,
+      "cacheRead": 0.2,
       "cacheWrite": 2.5,
       "overrides": [
         {
           "minPromptTokens": 272000,
           "input": 4,
           "output": 18,
-          "cacheRead": 0.39999999999999997,
+          "cacheRead": 0.4,
           "cacheWrite": 5
         }
       ]
     },
     {
       "id": "openai/gpt-5.6-sol-pro",
-      "input": 2,
-      "output": 10,
-      "cacheRead": 0.19999999999999998,
-      "cacheWrite": 2.5,
+      "input": 5,
+      "output": 30,
+      "cacheRead": 0.5,
+      "cacheWrite": 6.25,
       "overrides": [
         {
           "minPromptTokens": 272000,
-          "input": 4,
-          "output": 15,
-          "cacheRead": 0.39999999999999997,
-          "cacheWrite": 5
+          "input": 10,
+          "output": 45,
+          "cacheRead": 1,
+          "cacheWrite": 12.5
         }
       ]
     },
     {
       "id": "openai/gpt-5.6-sol",
-      "input": 2,
-      "output": 10,
-      "cacheRead": 0.19999999999999998,
-      "cacheWrite": 2.5,
+      "input": 5,
+      "output": 30,
+      "cacheRead": 0.5,
+      "cacheWrite": 6.25,
       "overrides": [
         {
           "minPromptTokens": 272000,
-          "input": 4,
-          "output": 15,
-          "cacheRead": 0.39999999999999997,
-          "cacheWrite": 5
+          "input": 10,
+          "output": 45,
+          "cacheRead": 1,
+          "cacheWrite": 12.5
         }
       ]
     },
@@ -806,31 +1043,13 @@ export const MODEL_PRICING_SNAPSHOT = {
       "id": "tencent/hy3",
       "input": 0.0825,
       "output": 0.33,
-      "cacheRead": 0.020625,
-      "overrides": [
-        {
-          "input": 0.132,
-          "output": 0.528,
-          "cacheRead": 0.032999999999999995
-        },
-        {
-          "input": 0.0825,
-          "output": 0.33,
-          "cacheRead": 0.020625
-        }
-      ]
-    },
-    {
-      "id": "poolside/laguna-xs-2.1",
-      "input": 0.06,
-      "output": 0.12,
-      "cacheRead": 0.03
+      "cacheRead": 0.020625
     },
     {
       "id": "anthropic/claude-sonnet-5",
       "input": 2,
       "output": 10,
-      "cacheRead": 0.19999999999999998,
+      "cacheRead": 0.2,
       "cacheWrite": 2.5
     },
     {
@@ -861,20 +1080,20 @@ export const MODEL_PRICING_SNAPSHOT = {
       "id": "google/gemini-3-pro-image",
       "input": 2,
       "output": 12,
-      "cacheRead": 0.19999999999999998,
+      "cacheRead": 0.2,
       "cacheWrite": 0.375
     },
     {
       "id": "z-ai/glm-5.2",
-      "input": 0.03,
-      "output": 10,
-      "cacheRead": 0.03
+      "input": 0.007,
+      "output": 5.8,
+      "cacheRead": 0.006
     },
     {
       "id": "moonshotai/kimi-k2.7-code",
-      "input": 0.6712,
-      "output": 3.35,
-      "cacheRead": 0.18
+      "input": 0.63,
+      "output": 3.5,
+      "cacheRead": 0.15
     },
     {
       "id": "anthropic/claude-fable-5",
@@ -884,22 +1103,17 @@ export const MODEL_PRICING_SNAPSHOT = {
       "cacheWrite": 12.5
     },
     {
-      "id": "nvidia/nemotron-3.5-content-safety",
-      "input": 0.2,
-      "output": 0.2
-    },
-    {
       "id": "nvidia/nemotron-3-ultra-550b-a55b",
       "input": 0.5,
-      "output": 2.2,
-      "cacheRead": 0.09999999999999999
+      "output": 2.15,
+      "cacheRead": 0.1
     },
     {
       "id": "qwen/qwen3.7-plus",
       "input": 0.32,
       "output": 1.28,
       "cacheRead": 0.064,
-      "cacheWrite": 0.39999999999999997,
+      "cacheWrite": 0.4,
       "overrides": [
         {
           "minPromptTokens": 256000,
@@ -937,25 +1151,11 @@ export const MODEL_PRICING_SNAPSHOT = {
       "cacheWrite": 1.84375
     },
     {
-      "id": "x-ai/grok-build-0.1",
-      "input": 1,
-      "output": 2,
-      "cacheRead": 0.19999999999999998,
-      "overrides": [
-        {
-          "minPromptTokens": 200000,
-          "input": 2,
-          "output": 4,
-          "cacheRead": 0.39999999999999997
-        }
-      ]
-    },
-    {
       "id": "google/gemini-3.5-flash",
       "input": 1.5,
       "output": 9,
       "cacheRead": 0.15,
-      "cacheWrite": 0.0833333333333333
+      "cacheWrite": 0.0833333333333
     },
     {
       "id": "perceptron/perceptron-mk1",
@@ -966,8 +1166,8 @@ export const MODEL_PRICING_SNAPSHOT = {
       "id": "google/gemini-3.1-flash-lite",
       "input": 0.25,
       "output": 1.5,
-      "cacheRead": 0.024999999999999998,
-      "cacheWrite": 0.0833333333333333
+      "cacheRead": 0.025,
+      "cacheWrite": 0.0833333333333
     },
     {
       "id": "openai/gpt-chat-latest",
@@ -979,13 +1179,13 @@ export const MODEL_PRICING_SNAPSHOT = {
       "id": "x-ai/grok-4.3",
       "input": 1.25,
       "output": 2.5,
-      "cacheRead": 0.19999999999999998,
+      "cacheRead": 0.2,
       "overrides": [
         {
           "minPromptTokens": 200000,
           "input": 2.5,
           "output": 5,
-          "cacheRead": 0.39999999999999997
+          "cacheRead": 0.4
         }
       ]
     },
@@ -1024,29 +1224,15 @@ export const MODEL_PRICING_SNAPSHOT = {
     },
     {
       "id": "qwen/qwen3.6-35b-a3b",
-      "input": 0.15,
-      "output": 1,
-      "cacheRead": 0.049999999999999996
-    },
-    {
-      "id": "qwen/qwen3.6-max-preview",
-      "input": 1.027,
-      "output": 6.162,
-      "cacheWrite": 1.28375,
-      "overrides": [
-        {
-          "minPromptTokens": 128000,
-          "input": 1.58,
-          "output": 9.48,
-          "cacheWrite": 1.975
-        }
-      ]
+      "input": 0.12,
+      "output": 0.9,
+      "cacheRead": 0.108
     },
     {
       "id": "qwen/qwen3.6-27b",
-      "input": 0.3,
+      "input": 0.25,
       "output": 2,
-      "cacheRead": 0.03
+      "cacheRead": 0.025
     },
     {
       "id": "openai/gpt-5.5-pro",
@@ -1076,33 +1262,15 @@ export const MODEL_PRICING_SNAPSHOT = {
     },
     {
       "id": "deepseek/deepseek-v4-pro",
-      "input": 0.287274,
-      "output": 0.574548,
-      "cacheRead": 0.023939500000000002
+      "input": 0.79782,
+      "output": 1.571,
+      "cacheRead": 0.2
     },
     {
       "id": "deepseek/deepseek-v4-flash",
-      "input": 0.0173,
-      "output": 1.28,
-      "cacheRead": 0.0173
-    },
-    {
-      "id": "tencent/hy3-preview",
-      "input": 0.18,
-      "output": 0.6,
-      "cacheRead": 0.06
-    },
-    {
-      "id": "xiaomi/mimo-v2.5-pro",
-      "input": 0.435,
-      "output": 0.87,
-      "cacheRead": 0.0036
-    },
-    {
-      "id": "xiaomi/mimo-v2.5",
-      "input": 0.14,
-      "output": 0.28,
-      "cacheRead": 0.0028
+      "input": 0.09,
+      "output": 0.18,
+      "cacheRead": 0.018
     },
     {
       "id": "openai/gpt-5.4-image-2",
@@ -1112,9 +1280,9 @@ export const MODEL_PRICING_SNAPSHOT = {
     },
     {
       "id": "moonshotai/kimi-k2.6",
-      "input": 0.4375,
-      "output": 2.45,
-      "cacheRead": 0.1211
+      "input": 0.65,
+      "output": 3.41,
+      "cacheRead": 0.15
     },
     {
       "id": "anthropic/claude-opus-4.7",
@@ -1125,21 +1293,20 @@ export const MODEL_PRICING_SNAPSHOT = {
     },
     {
       "id": "z-ai/glm-5.1",
-      "input": 0.966,
-      "output": 3.036,
-      "cacheRead": 0.1794
+      "input": 1.4,
+      "output": 4.4,
+      "cacheRead": 0.26
     },
     {
       "id": "google/gemma-4-26b-a4b-it",
       "input": 0.09,
       "output": 0.3,
-      "cacheRead": 0.049999999999999996
+      "cacheRead": 0.05
     },
     {
       "id": "google/gemma-4-31b-it",
-      "input": 0.09,
-      "output": 0.34,
-      "cacheRead": 0.049999999999999996
+      "input": 0.2,
+      "output": 0.4
     },
     {
       "id": "qwen/qwen3.6-plus",
@@ -1162,22 +1329,16 @@ export const MODEL_PRICING_SNAPSHOT = {
       "cacheRead": 0.24
     },
     {
-      "id": "arcee-ai/trinity-large-thinking",
-      "input": 0.25,
-      "output": 0.8,
-      "cacheRead": 0.06
-    },
-    {
       "id": "x-ai/grok-4.20-multi-agent",
       "input": 1.25,
       "output": 2.5,
-      "cacheRead": 0.19999999999999998,
+      "cacheRead": 0.2,
       "overrides": [
         {
           "minPromptTokens": 200000,
           "input": 2.5,
           "output": 5,
-          "cacheRead": 0.39999999999999997
+          "cacheRead": 0.4
         }
       ]
     },
@@ -1185,13 +1346,13 @@ export const MODEL_PRICING_SNAPSHOT = {
       "id": "x-ai/grok-4.20",
       "input": 1.25,
       "output": 2.5,
-      "cacheRead": 0.19999999999999998,
+      "cacheRead": 0.2,
       "overrides": [
         {
           "minPromptTokens": 200000,
           "input": 2.5,
           "output": 5,
-          "cacheRead": 0.39999999999999997
+          "cacheRead": 0.4
         }
       ]
     },
@@ -1212,9 +1373,8 @@ export const MODEL_PRICING_SNAPSHOT = {
     },
     {
       "id": "minimax/minimax-m2.7",
-      "input": 0.21,
-      "output": 0.84,
-      "cacheRead": 0.041999999999999996
+      "input": 0.6,
+      "output": 1.8
     },
     {
       "id": "openai/gpt-5.4-nano",
@@ -1242,8 +1402,8 @@ export const MODEL_PRICING_SNAPSHOT = {
     },
     {
       "id": "nvidia/nemotron-3-super-120b-a12b",
-      "input": 0.08,
-      "output": 0.45
+      "input": 0.075,
+      "output": 0.4
     },
     {
       "id": "bytedance-seed/seed-2.0-lite",
@@ -1259,8 +1419,9 @@ export const MODEL_PRICING_SNAPSHOT = {
     },
     {
       "id": "qwen/qwen3.5-9b",
-      "input": 0.1,
-      "output": 0.15
+      "input": 0.085,
+      "output": 0.125,
+      "cacheRead": 0.0765
     },
     {
       "id": "openai/gpt-5.4-pro",
@@ -1289,17 +1450,11 @@ export const MODEL_PRICING_SNAPSHOT = {
       ]
     },
     {
-      "id": "inception/mercury-2",
-      "input": 0.25,
-      "output": 0.75,
-      "cacheRead": 0.024999999999999998
-    },
-    {
       "id": "google/gemini-3.1-flash-lite-preview",
       "input": 0.25,
       "output": 1.5,
-      "cacheRead": 0.024999999999999998,
-      "cacheWrite": 0.0833333333333333
+      "cacheRead": 0.025,
+      "cacheWrite": 0.0833333333333
     },
     {
       "id": "bytedance-seed/seed-2.0-mini",
@@ -1320,9 +1475,9 @@ export const MODEL_PRICING_SNAPSHOT = {
     },
     {
       "id": "qwen/qwen3.5-35b-a3b",
-      "input": 0.15,
+      "input": 0.14,
       "output": 1,
-      "cacheRead": 0.049999999999999996
+      "cacheRead": 0.05
     },
     {
       "id": "qwen/qwen3.5-27b",
@@ -1343,14 +1498,14 @@ export const MODEL_PRICING_SNAPSHOT = {
       "id": "google/gemini-3.1-pro-preview-customtools",
       "input": 2,
       "output": 12,
-      "cacheRead": 0.19999999999999998,
+      "cacheRead": 0.2,
       "cacheWrite": 0.375,
       "overrides": [
         {
           "minPromptTokens": 200000,
           "input": 4,
           "output": 18,
-          "cacheRead": 0.39999999999999997
+          "cacheRead": 0.4
         }
       ]
     },
@@ -1364,20 +1519,20 @@ export const MODEL_PRICING_SNAPSHOT = {
       "id": "aion-labs/aion-2.0",
       "input": 0.8,
       "output": 1.6,
-      "cacheRead": 0.19999999999999998
+      "cacheRead": 0.2
     },
     {
       "id": "google/gemini-3.1-pro-preview",
       "input": 2,
       "output": 12,
-      "cacheRead": 0.19999999999999998,
+      "cacheRead": 0.2,
       "cacheWrite": 0.375,
       "overrides": [
         {
           "minPromptTokens": 200000,
           "input": 4,
           "output": 18,
-          "cacheRead": 0.39999999999999997
+          "cacheRead": 0.4
         }
       ]
     },
@@ -1402,38 +1557,21 @@ export const MODEL_PRICING_SNAPSHOT = {
     },
     {
       "id": "qwen/qwen3.5-397b-a17b",
-      "input": 0.45,
-      "output": 3,
-      "cacheRead": 0.22
+      "input": 0.5,
+      "output": 3.6,
+      "cacheRead": 0.3
     },
     {
       "id": "minimax/minimax-m2.5",
-      "input": 0.27,
-      "output": 1.08,
-      "cacheRead": 0.027
+      "input": 0.3,
+      "output": 1.2,
+      "cacheRead": 0.06
     },
     {
       "id": "z-ai/glm-5",
-      "input": 0.6,
-      "output": 1.92,
-      "cacheRead": 0.12
-    },
-    {
-      "id": "qwen/qwen3-max-thinking",
-      "input": 0.78,
-      "output": 3.9,
-      "overrides": [
-        {
-          "minPromptTokens": 32000,
-          "input": 1.56,
-          "output": 7.8
-        },
-        {
-          "minPromptTokens": 128000,
-          "input": 1.95,
-          "output": 9.75
-        }
-      ]
+      "input": 1,
+      "output": 3.2,
+      "cacheRead": 0.2
     },
     {
       "id": "anthropic/claude-opus-4.6",
@@ -1449,32 +1587,10 @@ export const MODEL_PRICING_SNAPSHOT = {
       "cacheRead": 0.07
     },
     {
-      "id": "openrouter/free",
-      "input": 0,
-      "output": 0
-    },
-    {
-      "id": "stepfun/step-3.5-flash",
-      "input": 0.1,
-      "output": 0.3
-    },
-    {
       "id": "moonshotai/kimi-k2.5",
-      "input": 0.45,
-      "output": 2.25,
-      "cacheRead": 0.07
-    },
-    {
-      "id": "upstage/solar-pro-3",
-      "input": 0.15,
-      "output": 0.6,
-      "cacheRead": 0.015
-    },
-    {
-      "id": "minimax/minimax-m2-her",
-      "input": 0.3,
-      "output": 1.2,
-      "cacheRead": 0.03
+      "input": 0.5,
+      "output": 2.5,
+      "cacheRead": 0.15
     },
     {
       "id": "writer/palmyra-x5",
@@ -1503,52 +1619,23 @@ export const MODEL_PRICING_SNAPSHOT = {
       "cacheRead": 0.175
     },
     {
-      "id": "bytedance-seed/seed-1.6-flash",
-      "input": 0.075,
-      "output": 0.3,
-      "overrides": [
-        {
-          "minPromptTokens": 128000,
-          "input": 0.1,
-          "output": 0.8
-        }
-      ]
-    },
-    {
-      "id": "bytedance-seed/seed-1.6",
-      "input": 0.25,
-      "output": 2,
-      "overrides": [
-        {
-          "minPromptTokens": 128000,
-          "input": 0.5,
-          "output": 4
-        }
-      ]
-    },
-    {
-      "id": "minimax/minimax-m2.1",
-      "input": 0.3,
-      "output": 1.2,
-      "cacheRead": 0.03
-    },
-    {
       "id": "z-ai/glm-4.7",
-      "input": 0.6,
-      "output": 2.2,
-      "cacheRead": 0.11
+      "input": 0.4,
+      "output": 1.75,
+      "cacheRead": 0.08
     },
     {
       "id": "google/gemini-3-flash-preview",
       "input": 0.5,
       "output": 3,
-      "cacheRead": 0.049999999999999996,
-      "cacheWrite": 0.0833333333333333
+      "cacheRead": 0.05,
+      "cacheWrite": 0.0833333333333
     },
     {
       "id": "nvidia/nemotron-3-nano-30b-a3b",
       "input": 0.06,
-      "output": 0.24
+      "output": 0.24,
+      "cacheRead": 0.012
     },
     {
       "id": "openai/gpt-5.2-chat",
@@ -1582,7 +1669,7 @@ export const MODEL_PRICING_SNAPSHOT = {
       "id": "z-ai/glm-4.6v",
       "input": 0.3,
       "output": 0.9,
-      "cacheRead": 0.055
+      "cacheRead": 0.05
     },
     {
       "id": "openai/gpt-5.1-codex-max",
@@ -1617,13 +1704,13 @@ export const MODEL_PRICING_SNAPSHOT = {
       "id": "mistralai/mistral-large-2512",
       "input": 0.5,
       "output": 1.5,
-      "cacheRead": 0.049999999999999996
+      "cacheRead": 0.05
     },
     {
       "id": "deepseek/deepseek-v3.2",
-      "input": 0.259,
-      "output": 0.42,
-      "cacheRead": 0.135
+      "input": 0.26,
+      "output": 0.38,
+      "cacheRead": 0.13
     },
     {
       "id": "anthropic/claude-opus-4.5",
@@ -1636,7 +1723,7 @@ export const MODEL_PRICING_SNAPSHOT = {
       "id": "google/gemini-3-pro-image-preview",
       "input": 2,
       "output": 12,
-      "cacheRead": 0.19999999999999998,
+      "cacheRead": 0.2,
       "cacheWrite": 0.375
     },
     {
@@ -1658,11 +1745,6 @@ export const MODEL_PRICING_SNAPSHOT = {
       "cacheRead": 0.03
     },
     {
-      "id": "moonshotai/kimi-k2-thinking",
-      "input": 0.6,
-      "output": 2.5
-    },
-    {
       "id": "amazon/nova-premier-v1",
       "input": 2.5,
       "output": 12.5,
@@ -1681,47 +1763,22 @@ export const MODEL_PRICING_SNAPSHOT = {
     },
     {
       "id": "openai/gpt-oss-safeguard-20b",
-      "input": 0.075,
-      "output": 0.3,
-      "cacheRead": 0.0375
-    },
-    {
-      "id": "minimax/minimax-m2",
-      "input": 0.3,
-      "output": 1.2
-    },
-    {
-      "id": "qwen/qwen3-vl-32b-instruct",
-      "input": 0.104,
-      "output": 0.416
-    },
-    {
-      "id": "ibm-granite/granite-4.0-h-micro",
-      "input": 0.017,
-      "output": 0.112
-    },
-    {
-      "id": "openai/gpt-5-image-mini",
-      "input": 2.5,
-      "output": 2,
-      "cacheRead": 0.25
+      "input": 0.17,
+      "output": 0.36,
+      "cacheRead": 0.09
     },
     {
       "id": "anthropic/claude-haiku-4.5",
       "input": 1,
       "output": 5,
-      "cacheRead": 0.09999999999999999,
+      "cacheRead": 0.1,
       "cacheWrite": 1.25
     },
     {
-      "id": "qwen/qwen3-vl-8b-thinking",
-      "input": 0.18,
-      "output": 2.1
-    },
-    {
       "id": "qwen/qwen3-vl-8b-instruct",
-      "input": 0.117,
-      "output": 0.455
+      "input": 0.25,
+      "output": 0.75,
+      "cacheRead": 0.12
     },
     {
       "id": "openai/gpt-5-image",
@@ -1734,12 +1791,7 @@ export const MODEL_PRICING_SNAPSHOT = {
       "input": 0.3,
       "output": 2.5,
       "cacheRead": 0.03,
-      "cacheWrite": 0.0833333333333333
-    },
-    {
-      "id": "qwen/qwen3-vl-30b-a3b-thinking",
-      "input": 0.2,
-      "output": 2.4
+      "cacheWrite": 0.0833333333333
     },
     {
       "id": "qwen/qwen3-vl-30b-a3b-instruct",
@@ -1753,9 +1805,9 @@ export const MODEL_PRICING_SNAPSHOT = {
     },
     {
       "id": "z-ai/glm-4.6",
-      "input": 0.43,
-      "output": 1.75,
-      "cacheRead": 0.08
+      "input": 0.5,
+      "output": 2,
+      "cacheRead": 0.1
     },
     {
       "id": "anthropic/claude-sonnet-4.5",
@@ -1790,61 +1842,10 @@ export const MODEL_PRICING_SNAPSHOT = {
       "output": 1.25
     },
     {
-      "id": "qwen/qwen3-vl-235b-a22b-thinking",
-      "input": 0.4,
-      "output": 4
-    },
-    {
       "id": "qwen/qwen3-vl-235b-a22b-instruct",
       "input": 0.21,
       "output": 1.9,
-      "cacheRead": 0.09999999999999999
-    },
-    {
-      "id": "qwen/qwen3-max",
-      "input": 0.78,
-      "output": 3.9,
-      "cacheRead": 0.156,
-      "cacheWrite": 0.975,
-      "overrides": [
-        {
-          "minPromptTokens": 32000,
-          "input": 1.56,
-          "output": 7.8,
-          "cacheRead": 0.312,
-          "cacheWrite": 1.95
-        },
-        {
-          "minPromptTokens": 128000,
-          "input": 1.95,
-          "output": 9.75,
-          "cacheRead": 0.39,
-          "cacheWrite": 2.4375
-        }
-      ]
-    },
-    {
-      "id": "qwen/qwen3-coder-plus",
-      "input": 0.65,
-      "output": 3.25,
-      "cacheRead": 0.13,
-      "cacheWrite": 0.8125,
-      "overrides": [
-        {
-          "minPromptTokens": 32000,
-          "input": 1.17,
-          "output": 5.85,
-          "cacheRead": 0.234,
-          "cacheWrite": 1.4625
-        },
-        {
-          "minPromptTokens": 128000,
-          "input": 1.95,
-          "output": 9.75,
-          "cacheRead": 0.39,
-          "cacheWrite": 2.4375
-        }
-      ]
+      "cacheRead": 0.1
     },
     {
       "id": "deepseek/deepseek-v3.1-terminus",
@@ -1869,59 +1870,28 @@ export const MODEL_PRICING_SNAPSHOT = {
           "minPromptTokens": 128000,
           "input": 0.52,
           "output": 2.6,
-          "cacheRead": 0.10400000000000001,
+          "cacheRead": 0.104,
           "cacheWrite": 0.65
         }
       ]
     },
     {
-      "id": "qwen/qwen3-next-80b-a3b-thinking",
-      "input": 0.15,
-      "output": 1.2
-    },
-    {
       "id": "qwen/qwen3-next-80b-a3b-instruct",
-      "input": 0.09,
-      "output": 1.1
-    },
-    {
-      "id": "qwen/qwen-plus-2025-07-28",
-      "input": 0.26,
-      "output": 0.78,
-      "overrides": [
-        {
-          "minPromptTokens": 256000,
-          "input": 0.78,
-          "output": 2.34
-        }
-      ]
-    },
-    {
-      "id": "moonshotai/kimi-k2-0905",
-      "input": 0.6,
-      "output": 2.5
-    },
-    {
-      "id": "qwen/qwen3-30b-a3b-thinking-2507",
-      "input": 0.2,
-      "output": 2.4
+      "input": 0.1,
+      "output": 1.1,
+      "cacheRead": 0.07
     },
     {
       "id": "nousresearch/hermes-4-405b",
       "input": 1,
-      "output": 3
+      "output": 3,
+      "cacheRead": 0.2
     },
     {
       "id": "deepseek/deepseek-chat-v3.1",
       "input": 0.25,
       "output": 0.95,
       "cacheRead": 0.13
-    },
-    {
-      "id": "mistralai/mistral-medium-3.1",
-      "input": 0.4,
-      "output": 2,
-      "cacheRead": 0.04
     },
     {
       "id": "z-ai/glm-4.5v",
@@ -1939,7 +1909,7 @@ export const MODEL_PRICING_SNAPSHOT = {
       "id": "openai/gpt-5-mini",
       "input": 0.25,
       "output": 2,
-      "cacheRead": 0.024999999999999998
+      "cacheRead": 0.025
     },
     {
       "id": "openai/gpt-5-nano",
@@ -1949,14 +1919,15 @@ export const MODEL_PRICING_SNAPSHOT = {
     },
     {
       "id": "openai/gpt-oss-120b",
-      "input": 0.037,
-      "output": 0.17
+      "input": 0.03,
+      "output": 0.187,
+      "cacheRead": 0.03
     },
     {
       "id": "openai/gpt-oss-20b",
-      "input": 0.018,
-      "output": 0.09,
-      "cacheRead": 0.009
+      "input": 0.17,
+      "output": 0.36,
+      "cacheRead": 0.09
     },
     {
       "id": "anthropic/claude-opus-4.1",
@@ -1979,7 +1950,8 @@ export const MODEL_PRICING_SNAPSHOT = {
     {
       "id": "qwen/qwen3-30b-a3b-instruct-2507",
       "input": 0.1,
-      "output": 0.3
+      "output": 0.3,
+      "cacheRead": 0.1
     },
     {
       "id": "z-ai/glm-4.5",
@@ -1989,43 +1961,34 @@ export const MODEL_PRICING_SNAPSHOT = {
     },
     {
       "id": "z-ai/glm-4.5-air",
-      "input": 0.13,
-      "output": 0.85,
-      "cacheRead": 0.024999999999999998
-    },
-    {
-      "id": "qwen/qwen3-235b-a22b-thinking-2507",
-      "input": 0.23,
-      "output": 2.3
+      "input": 0.2,
+      "output": 1.1,
+      "cacheRead": 0.03
     },
     {
       "id": "qwen/qwen3-coder",
       "input": 0.3,
       "output": 1,
-      "cacheRead": 0.09999999999999999
+      "cacheRead": 0.1
     },
     {
       "id": "bytedance/ui-tars-1.5-7b",
       "input": 0.1,
       "output": 0.2,
-      "cacheRead": 0.09999999999999999
+      "cacheRead": 0.1
     },
     {
       "id": "google/gemini-2.5-flash-lite",
       "input": 0.1,
       "output": 0.4,
       "cacheRead": 0.01,
-      "cacheWrite": 0.0833333333333333
+      "cacheWrite": 0.0833333333333
     },
     {
       "id": "qwen/qwen3-235b-a22b-2507",
-      "input": 0.09,
-      "output": 0.55
-    },
-    {
-      "id": "moonshotai/kimi-k2",
-      "input": 0.57,
-      "output": 2.3
+      "input": 0.14,
+      "output": 0.8,
+      "cacheRead": 0.05
     },
     {
       "id": "cognitivecomputations/dolphin-mistral-24b-venice-edition",
@@ -2033,9 +1996,10 @@ export const MODEL_PRICING_SNAPSHOT = {
       "output": 0.9
     },
     {
-      "id": "tencent/hunyuan-a13b-instruct",
-      "input": 0.14,
-      "output": 0.57
+      "id": "tngtech/deepseek-r1t2-chimera",
+      "input": 1,
+      "output": 2.625,
+      "cacheRead": 0.02
     },
     {
       "id": "morph/morph-v3-large",
@@ -2049,35 +2013,8 @@ export const MODEL_PRICING_SNAPSHOT = {
     },
     {
       "id": "mistralai/mistral-small-3.2-24b-instruct",
-      "input": 0.09375,
-      "output": 0.25
-    },
-    {
-      "id": "minimax/minimax-m1",
-      "input": 0.55,
-      "output": 2.2
-    },
-    {
-      "id": "google/gemini-2.5-flash",
-      "input": 0.3,
-      "output": 2.5,
-      "cacheRead": 0.03,
-      "cacheWrite": 0.0833333333333333
-    },
-    {
-      "id": "google/gemini-2.5-pro",
-      "input": 1.25,
-      "output": 10,
-      "cacheRead": 0.125,
-      "cacheWrite": 0.375,
-      "overrides": [
-        {
-          "minPromptTokens": 200000,
-          "input": 2.5,
-          "output": 15,
-          "cacheRead": 0.25
-        }
-      ]
+      "input": 0.075,
+      "output": 0.2
     },
     {
       "id": "openai/o3-pro",
@@ -2106,28 +2043,6 @@ export const MODEL_PRICING_SNAPSHOT = {
       "cacheRead": 0.35
     },
     {
-      "id": "anthropic/claude-sonnet-4",
-      "input": 3,
-      "output": 15,
-      "cacheRead": 0.3,
-      "cacheWrite": 3.75,
-      "overrides": [
-        {
-          "minPromptTokens": 200000,
-          "input": 6,
-          "output": 22.5,
-          "cacheRead": 0.6,
-          "cacheWrite": 7.5
-        }
-      ]
-    },
-    {
-      "id": "mistralai/mistral-medium-3",
-      "input": 0.4,
-      "output": 2,
-      "cacheRead": 0.04
-    },
-    {
       "id": "meta-llama/llama-guard-4-12b",
       "input": 0.18,
       "output": 0.18
@@ -2136,11 +2051,6 @@ export const MODEL_PRICING_SNAPSHOT = {
       "id": "qwen/qwen3-30b-a3b",
       "input": 0.12,
       "output": 0.5
-    },
-    {
-      "id": "qwen/qwen3-8b",
-      "input": 0.117,
-      "output": 0.455
     },
     {
       "id": "qwen/qwen3-14b",
@@ -2153,27 +2063,10 @@ export const MODEL_PRICING_SNAPSHOT = {
       "output": 0.28
     },
     {
-      "id": "qwen/qwen3-235b-a22b",
-      "input": 0.455,
-      "output": 1.82
-    },
-    {
-      "id": "openai/o4-mini-high",
-      "input": 1.1,
-      "output": 4.4,
-      "cacheRead": 0.275
-    },
-    {
       "id": "openai/o3",
       "input": 2,
       "output": 8,
       "cacheRead": 0.5
-    },
-    {
-      "id": "openai/o4-mini",
-      "input": 1.1,
-      "output": 4.4,
-      "cacheRead": 0.275
     },
     {
       "id": "openai/gpt-4.1",
@@ -2185,19 +2078,19 @@ export const MODEL_PRICING_SNAPSHOT = {
       "id": "openai/gpt-4.1-mini",
       "input": 0.4,
       "output": 1.6,
-      "cacheRead": 0.09999999999999999
+      "cacheRead": 0.1
     },
     {
       "id": "openai/gpt-4.1-nano",
       "input": 0.1,
       "output": 0.4,
-      "cacheRead": 0.024999999999999998
+      "cacheRead": 0.03
     },
     {
       "id": "meta-llama/llama-4-maverick",
-      "input": 0.1875,
-      "output": 0.6525,
-      "cacheRead": 0.049999999999999996
+      "input": 0.35,
+      "output": 1,
+      "cacheRead": 0.17
     },
     {
       "id": "meta-llama/llama-4-scout",
@@ -2206,14 +2099,8 @@ export const MODEL_PRICING_SNAPSHOT = {
     },
     {
       "id": "deepseek/deepseek-chat-v3-0324",
-      "input": 0.29,
-      "output": 1.14,
-      "cacheRead": 0.11
-    },
-    {
-      "id": "openai/o1-pro",
-      "input": 150,
-      "output": 600
+      "input": 0.25,
+      "output": 1
     },
     {
       "id": "mistralai/mistral-small-3.1-24b-instruct",
@@ -2274,12 +2161,6 @@ export const MODEL_PRICING_SNAPSHOT = {
       "cacheRead": 0.02
     },
     {
-      "id": "openai/o3-mini-high",
-      "input": 1.1,
-      "output": 4.4,
-      "cacheRead": 0.55
-    },
-    {
       "id": "aion-labs/aion-rp-llama-3.1-8b",
       "input": 0.8,
       "output": 1.6
@@ -2288,13 +2169,13 @@ export const MODEL_PRICING_SNAPSHOT = {
       "id": "qwen/qwen2.5-vl-72b-instruct",
       "input": 0.8,
       "output": 1,
-      "cacheRead": 0.39999999999999997
+      "cacheRead": 0.4
     },
     {
       "id": "qwen/qwen-plus",
       "input": 0.26,
       "output": 0.78,
-      "cacheRead": 0.052000000000000005,
+      "cacheRead": 0.052,
       "cacheWrite": 0.325,
       "overrides": [
         {
@@ -2307,12 +2188,6 @@ export const MODEL_PRICING_SNAPSHOT = {
       ]
     },
     {
-      "id": "openai/o3-mini",
-      "input": 1.1,
-      "output": 4.4,
-      "cacheRead": 0.55
-    },
-    {
       "id": "mistralai/mistral-small-24b-instruct-2501",
       "input": 0.05,
       "output": 0.08
@@ -2321,16 +2196,6 @@ export const MODEL_PRICING_SNAPSHOT = {
       "id": "perplexity/sonar",
       "input": 1,
       "output": 1
-    },
-    {
-      "id": "deepseek/deepseek-r1",
-      "input": 0.7,
-      "output": 2.5
-    },
-    {
-      "id": "minimax/minimax-01",
-      "input": 0.2,
-      "output": 1.1
     },
     {
       "id": "microsoft/phi-4",
@@ -2343,25 +2208,15 @@ export const MODEL_PRICING_SNAPSHOT = {
       "output": 1.0287
     },
     {
-      "id": "sao10k/l3.3-euryale-70b",
-      "input": 0.65,
-      "output": 0.75
-    },
-    {
-      "id": "openai/o1",
-      "input": 15,
-      "output": 60,
-      "cacheRead": 7.5
-    },
-    {
       "id": "cohere/command-r7b-12-2024",
       "input": 0.0375,
       "output": 0.15
     },
     {
       "id": "meta-llama/llama-3.3-70b-instruct",
-      "input": 0.1,
-      "output": 0.32
+      "input": 0.59,
+      "output": 0.79,
+      "cacheRead": 0.295
     },
     {
       "id": "amazon/nova-lite-v1",
@@ -2388,7 +2243,7 @@ export const MODEL_PRICING_SNAPSHOT = {
       "id": "mistralai/mistral-large-2407",
       "input": 2,
       "output": 6,
-      "cacheRead": 0.19999999999999998
+      "cacheRead": 0.2
     },
     {
       "id": "qwen/qwen-2.5-coder-32b-instruct",
@@ -2403,17 +2258,8 @@ export const MODEL_PRICING_SNAPSHOT = {
     {
       "id": "anthracite-org/magnum-v4-72b",
       "input": 2.5,
-      "output": 5
-    },
-    {
-      "id": "qwen/qwen-2.5-7b-instruct",
-      "input": 0.1,
-      "output": 0.2
-    },
-    {
-      "id": "meta-llama/llama-3.2-1b-instruct",
-      "input": 0.027,
-      "output": 0.201
+      "output": 5,
+      "cacheRead": 2.5
     },
     {
       "id": "meta-llama/llama-3.2-3b-instruct",
@@ -2436,21 +2282,6 @@ export const MODEL_PRICING_SNAPSHOT = {
       "output": 10
     },
     {
-      "id": "sao10k/l3.1-euryale-70b",
-      "input": 0.85,
-      "output": 0.85
-    },
-    {
-      "id": "nousresearch/hermes-3-llama-3.1-70b",
-      "input": 0.7,
-      "output": 0.7
-    },
-    {
-      "id": "nousresearch/hermes-3-llama-3.1-405b",
-      "input": 1,
-      "output": 1
-    },
-    {
       "id": "sao10k/l3-lunaris-8b",
       "input": 0.04,
       "output": 0.05
@@ -2463,18 +2294,18 @@ export const MODEL_PRICING_SNAPSHOT = {
     },
     {
       "id": "meta-llama/llama-3.1-70b-instruct",
-      "input": 0.4,
-      "output": 0.4
+      "input": 0.72,
+      "output": 0.72
     },
     {
       "id": "meta-llama/llama-3.1-8b-instruct",
       "input": 0.05,
       "output": 0.08,
-      "cacheRead": 0.024999999999999998
+      "cacheRead": 0.025
     },
     {
       "id": "mistralai/mistral-nemo",
-      "input": 0.019,
+      "input": 0.029,
       "output": 0.03
     },
     {
@@ -2509,32 +2340,17 @@ export const MODEL_PRICING_SNAPSHOT = {
       "id": "mistralai/mixtral-8x22b-instruct",
       "input": 2,
       "output": 6,
-      "cacheRead": 0.19999999999999998
-    },
-    {
-      "id": "microsoft/wizardlm-2-8x22b",
-      "input": 0.62,
-      "output": 0.62
-    },
-    {
-      "id": "openai/gpt-4-turbo",
-      "input": 10,
-      "output": 30
+      "cacheRead": 0.2
     },
     {
       "id": "mistralai/mistral-large",
       "input": 2,
       "output": 6,
-      "cacheRead": 0.19999999999999998
+      "cacheRead": 0.2
     },
     {
       "id": "openai/gpt-3.5-turbo-0613",
       "input": 1,
-      "output": 2
-    },
-    {
-      "id": "openai/gpt-3.5-turbo-instruct",
-      "input": 1.5,
       "output": 2
     },
     {
@@ -2544,28 +2360,31 @@ export const MODEL_PRICING_SNAPSHOT = {
     },
     {
       "id": "mancer/weaver",
-      "input": 0.4,
-      "output": 0.75
+      "input": 0.3,
+      "output": 0.5,
+      "cacheRead": 0.3
     },
     {
       "id": "undi95/remm-slerp-l2-13b",
-      "input": 0.35,
-      "output": 0.65
+      "input": 0.3,
+      "output": 0.5,
+      "cacheRead": 0.2
     },
     {
       "id": "gryphe/mythomax-l2-13b",
-      "input": 0.08,
-      "output": 0.11
-    },
-    {
-      "id": "openai/gpt-3.5-turbo",
-      "input": 0.5,
-      "output": 1.5
+      "input": 0.3,
+      "output": 0.5,
+      "cacheRead": 0.2
     },
     {
       "id": "openai/gpt-4",
       "input": 30,
       "output": 60
+    },
+    {
+      "id": "openrouter/free",
+      "input": 0,
+      "output": 0
     }
   ]
 } as const;

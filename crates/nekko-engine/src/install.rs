@@ -28,6 +28,20 @@ pub trait InstallIo: Send + Sync {
     ) -> BoxFuture<Result<(u16, Vec<u8>), String>>;
     /// `execFile`: stdout then stderr when it exited 0, else `None`.
     fn run(&self, cmd: String, args: Vec<String>, timeout_ms: u64) -> BoxFuture<Option<String>>;
+    /// Like [`run`] but returns the exit code and combined stdout+stderr
+    /// regardless of success or failure. Callers that need to distinguish a
+    /// non-zero exit (probe failure) from a spawn/timeout error use this.
+    ///
+    /// Returns `None` when the process could not be spawned or timed out
+    /// (no verdict possible). Returns `Some((code, output))` when the process
+    /// ran and exited, even with a non-zero code.
+    ///
+    /// The default delegates to `run`: success maps to `Some((0, output))`.
+    /// A `None` from `run` (spawn error or timeout) maps to `None` here too.
+    fn run_with_status(&self, cmd: String, args: Vec<String>, timeout_ms: u64) -> BoxFuture<Option<(i32, String)>> {
+        let fut = self.run(cmd, args, timeout_ms);
+        Box::pin(async move { fut.await.map(|out| (0, out)) })
+    }
     /// `where <name>` on Windows, `which <name>` elsewhere (`finder`): what it
     /// prints, or `None` when nothing is found.
     fn find_on_path(&self, finder: String, name: String) -> BoxFuture<Option<String>> {
@@ -86,6 +100,25 @@ impl InstallIo for SystemIo {
             let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
             text.push_str(&String::from_utf8_lossy(&out.stderr));
             Some(text)
+        })
+    }
+
+    fn run_with_status(&self, cmd: String, args: Vec<String>, timeout_ms: u64) -> BoxFuture<Option<(i32, String)>> {
+        Box::pin(async move {
+            let mut c = tokio::process::Command::new(&cmd);
+            c.args(&args).stdin(std::process::Stdio::null()).kill_on_drop(true);
+            #[cfg(windows)]
+            c.creation_flags(0x0800_0000);
+            match tokio::time::timeout(Duration::from_millis(timeout_ms), c.output()).await {
+                Ok(Ok(out)) => {
+                    let code = out.status.code().unwrap_or(1);
+                    let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+                    text.push_str(&String::from_utf8_lossy(&out.stderr));
+                    Some((code, text))
+                }
+                // spawn error or timeout: no verdict
+                _ => None,
+            }
         })
     }
 
@@ -380,6 +413,12 @@ impl Installer {
         serde_json::from_str(&String::from_utf8_lossy(&bytes)).ok().map(nekko_js::js_order)
     }
 
+    /// The build variant recorded in `engine.json` (e.g. `"win-x64-cpu"`), if any.
+    /// Used to keep the latest-release install on the same backend the user has.
+    pub fn installed_build_id(&self) -> Option<String> {
+        self.read_record()?.get("buildId").and_then(Value::as_str).map(str::to_string)
+    }
+
     fn record_bin(record: &Value) -> Option<String> {
         record.get("binPath").and_then(Value::as_str).filter(|p| is_file(p)).map(str::to_string)
     }
@@ -556,6 +595,87 @@ impl Installer {
         Value::Object(m)
     }
 
+    /// Parse a GitHub release JSON response into a [`Release`].
+    fn parse_release_row(row: Value) -> Option<Release> {
+        let tag = row.get("tag_name").and_then(Value::as_str)?.to_string();
+        let assets = row
+            .get("assets")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter(|a| {
+                nekko_js::truthy(a.get("name"))
+                    && nekko_js::truthy(a.get("browser_download_url"))
+                    && nekko_js::truthy(a.get("size"))
+            })
+            .map(|a| Asset {
+                name: nekko_js::display(&a["name"]),
+                url: nekko_js::display(&a["browser_download_url"]),
+                size: a["size"].clone(),
+                digest: a.get("digest").filter(|d| !d.is_null()).cloned(),
+            })
+            .collect();
+        Some(Release { tag, assets })
+    }
+
+    /// Fetch a release by its exact tag. `None` on network or parse failure.
+    async fn fetch_release_by_tag(&self, tag: &str) -> Option<Release> {
+        let (repo, _) = builds::release_pin(self.runtime);
+        let url = format!("https://api.github.com/repos/{repo}/releases/tags/{tag}");
+        let (status, body) = self.io.get(url, Self::github_headers(), Some(Duration::from_secs(15))).await.ok()?;
+        if !(200..300).contains(&status) {
+            return None;
+        }
+        let row: Value = serde_json::from_slice(&body).ok()?;
+        Self::parse_release_row(row)
+    }
+
+    fn github_headers() -> Vec<(String, String)> {
+        vec![("accept".into(), "application/vnd.github+json".into()), ("user-agent".into(), "nekko-agent".into())]
+    }
+
+    /// The newest llama.cpp release to offer past the pin: a published `b<number>`
+    /// build (not a draft, a pre-release or another tag such as `v1.1.1`, which
+    /// llama.cpp's `releases/latest` can return), newer than the installed engine,
+    /// with an asset for `build`. The error is the sentence to show.
+    async fn newest_release_for(&self, build: &Value) -> Result<Release, String> {
+        let unreachable =
+            || "Couldn't reach GitHub to find a llama.cpp release. Check the connection and try again.".to_string();
+        let (repo, _) = builds::release_pin(self.runtime);
+        let url = format!("https://api.github.com/repos/{repo}/releases?per_page=50");
+        let (status, body) =
+            self.io.get(url, Self::github_headers(), Some(Duration::from_secs(15))).await.map_err(|_| unreachable())?;
+        if !(200..300).contains(&status) {
+            return Err(unreachable());
+        }
+        let rows: Vec<Value> = serde_json::from_slice(&body).map_err(|_| unreachable())?;
+        let installed = self
+            .read_record()
+            .and_then(|r| r.get("version").and_then(Value::as_str).and_then(builds::llama_build_number));
+        let mut found: Vec<(u64, Release)> = rows
+            .into_iter()
+            .filter(|r| !nekko_js::truthy(r.get("draft")) && !nekko_js::truthy(r.get("prerelease")))
+            .filter_map(|r| {
+                let number = builds::llama_build_number(r.get("tag_name").and_then(Value::as_str)?)?;
+                Some((number, Self::parse_release_row(r)?))
+            })
+            .filter(|(number, _)| installed.is_none_or(|have| *number > have))
+            .collect();
+        found.sort_by_key(|(number, _)| std::cmp::Reverse(*number));
+        found
+            .into_iter()
+            .map(|(_, release)| release)
+            .find(|release| {
+                let names: Vec<String> = release.assets.iter().map(|a| a.name.clone()).collect();
+                self.select_asset(build, &names).is_some()
+            })
+            .ok_or_else(|| {
+                let backend = nekko_js::display(&build["backend"]);
+                let since = installed.map(|n| format!(" newer than b{n}")).unwrap_or_default();
+                format!("No llama.cpp release{since} has a {backend} build for this machine yet.")
+            })
+    }
+
     /// The pinned release, or `None` when GitHub did not give it (`fetchRelease`).
     async fn fetch_release(&self) -> Option<Release> {
         let (repo, tag) = builds::release_pin(self.runtime);
@@ -616,7 +736,19 @@ impl Installer {
     }
 
     /// Download and unpack a build; the job carries the rest (`install`).
-    pub async fn install(self: &Arc<Self>, build_id: Option<&str>) -> Value {
+    /// Start a download for the best-matching engine build.
+    ///
+    /// `build_id` pins a specific build from `candidates`; `None` picks the first (best) one.
+    /// `group` and `group_label` attach the job to a named download group so it appears
+    /// alongside the model that triggered the update rather than as a standalone job.
+    /// `role` is the UI label for the job's file row (e.g. `"Engine update"`).
+    pub async fn install(
+        self: &Arc<Self>,
+        build_id: Option<&str>,
+        group: Option<&str>,
+        group_label: Option<&str>,
+        role: Option<&str>,
+    ) -> Value {
         let gpu = (self.gpu)().await;
         let adapters = (self.adapters)().await;
         let cuda = self.cuda_support(gpu.as_ref()).await;
@@ -686,6 +818,118 @@ impl Installer {
             target: nekko_js::display(&build["id"]),
             url: asset.url.clone(),
             dest: archive,
+            group: group.map(str::to_string),
+            group_label: group_label.map(str::to_string),
+            role: role.map(str::to_string),
+            verify: Some(verify),
+            after: Some(after),
+            ..Request::default()
+        });
+        json!({ "ok": true, "message": format!("Downloading {} {}.", self.runtime_name(), release.tag), "jobId": job["id"] })
+    }
+
+    /// Download and unpack the best-matching build for a specific release tag,
+    /// or the newest published release when `tag` is `"latest"`.
+    ///
+    /// `build_id` pins a specific build variant (e.g. `"win-x64-cpu"`); `None`
+    /// picks the best build for the hardware.  Pass the value from
+    /// [`installed_build_id`] to stay on the same backend the user already has.
+    ///
+    /// Unlike [`install`], which always uses the pinned release, this method
+    /// fetches any named tag or the newest available release.  It is used for
+    /// the "Get newest llama.cpp" action when the engine is already at the
+    /// pinned release but a probe incompatibility was found.
+    pub async fn install_tag(
+        self: &Arc<Self>,
+        tag: &str,
+        build_id: Option<&str>,
+        group: Option<&str>,
+        group_label: Option<&str>,
+        role: Option<&str>,
+    ) -> Value {
+        let gpu = (self.gpu)().await;
+        let adapters = (self.adapters)().await;
+        let cuda = self.cuda_support(gpu.as_ref()).await;
+        let candidates = self.candidates(gpu.as_ref(), &adapters, cuda.as_ref());
+        // Pin to the installed build variant when provided; otherwise pick the
+        // best build for the hardware.
+        let build = match build_id {
+            Some(id) => candidates.iter().find(|b| b["id"] == id).cloned().or_else(|| candidates.first().cloned()),
+            None => candidates.first().cloned(),
+        };
+        let Some(build) = build else {
+            return json!({ "ok": false, "message": "No engine build matches this machine." });
+        };
+        let release = if tag == "latest" {
+            match self.newest_release_for(&build).await {
+                Ok(release) => release,
+                Err(message) => return json!({ "ok": false, "message": message }),
+            }
+        } else {
+            match self.fetch_release_by_tag(tag).await {
+                Some(release) => release,
+                None => {
+                    return json!({
+                        "ok": false,
+                        "message": "Couldn't reach GitHub to find a llama.cpp release. Check the connection and try again.",
+                    });
+                }
+            }
+        };
+        let names: Vec<String> = release.assets.iter().map(|a| a.name.clone()).collect();
+        let backend = nekko_js::display(&build["backend"]);
+        let Some(asset_name) = self.select_asset(&build, &names) else {
+            return json!({ "ok": false, "message": format!("The {} release has no {backend} build for this machine.", release.tag) });
+        };
+        let asset = release.assets.iter().find(|a| a.name == asset_name).cloned().expect("matched from these names");
+        let companion_name = self.select_companion(&build, &asset_name, &names);
+        if nekko_js::truthy(build.get("companionPattern")) && companion_name.is_none() {
+            return json!({ "ok": false, "message": "The release is missing required runtime libraries." });
+        }
+        let companion = companion_name.and_then(|c| release.assets.iter().find(|a| a.name == c).cloned());
+        let build_id = nekko_js::display(&build["id"]);
+        let dir = path::join(&[&self.engine_dir, &build_id]);
+        let archive = path::join(&[&dir, &asset_name]);
+
+        let digest = asset.digest.clone().filter(|d| nekko_js::truthy(Some(d))).map(|d| nekko_js::display(&d));
+        let verify: Verify = Arc::new(move |p: String| {
+            let digest = digest.clone();
+            Box::pin(async move {
+                match digest {
+                    Some(d) => verify_digest(p, d).await,
+                    None => None,
+                }
+            })
+        });
+        let me = self.clone();
+        let (tag_clone, dir_for_after, backend_for_after) = (release.tag.clone(), dir.clone(), backend.clone());
+        let after: After = Arc::new(move |file: String, signal: Signal| {
+            let (me, tag, dir, backend, companion, build_id) = (
+                me.clone(),
+                tag_clone.clone(),
+                dir_for_after.clone(),
+                backend_for_after.clone(),
+                companion.clone(),
+                build_id.clone(),
+            );
+            Box::pin(async move {
+                match me.unpack(&file, &signal, &dir, companion.as_ref(), &backend, &build_id, &tag).await {
+                    Ok(None) => None,
+                    Ok(Some(problem)) => Some(problem),
+                    Err(e) => Some(format!("Couldn't unpack the engine: {e}")),
+                }
+            })
+        });
+        let job = self.downloads.start(Request {
+            id: format!("engine:{}:{}", self.runtime, nekko_js::display(&build["id"])),
+            kind: "engine".into(),
+            label: format!("{} {} ({backend})", self.runtime_name(), release.tag),
+            target: nekko_js::display(&build["id"]),
+            url: asset.url.clone(),
+            dest: archive,
+            group: group.map(str::to_string),
+            group_label: group_label.map(str::to_string),
+            role: role.map(str::to_string),
             verify: Some(verify),
             after: Some(after),
             ..Request::default()

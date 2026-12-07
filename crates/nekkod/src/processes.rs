@@ -57,6 +57,8 @@ pub struct Proc {
     pub bytes: u64,
     /// Percent of the whole machine (all cores), as Task Manager shows it.
     pub cpu: f32,
+    /// Percent of the busiest GPU engine, as Task Manager's GPU column shows it.
+    pub gpu: f32,
     pub command: Option<String>,
 }
 
@@ -68,10 +70,20 @@ pub struct Row {
     pub name: String,
     pub bytes: u64,
     pub cpu: f32,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub gpu: f32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
     /// The process its owner was noted for (the chat's agent app, a model server).
     pub root: bool,
+    /// The pid of the browser this process is part of (Chromium's renderers,
+    /// GPU and network processes under its first process), when it is one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub browser: Option<u32>,
+}
+
+fn is_zero(n: &f32) -> bool {
+    *n == 0.0
 }
 
 /// Several processes counted together.
@@ -79,6 +91,8 @@ pub struct Row {
 pub struct Total {
     pub bytes: u64,
     pub cpu: f32,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub gpu: f32,
     pub count: usize,
 }
 
@@ -86,6 +100,7 @@ impl Total {
     fn add(&mut self, p: &Proc) {
         self.bytes += p.bytes;
         self.cpu += p.cpu;
+        self.gpu += p.gpu;
         self.count += 1;
     }
 }
@@ -143,6 +158,20 @@ pub fn build(
         roots.iter().filter(|(r, _, _)| *r == pid).find(|(_, _, at)| start.saturating_mul(1000) <= at + NOTE_SLACK_MS)
     };
 
+    // A browser is its first process and every browser process under it.
+    let browser_of = |p: &Proc| {
+        if !is_browser(&p.name) {
+            return None;
+        }
+        let mut top = p;
+        let mut hops = 0;
+        while let Some(q) = parent_of(top).filter(|q| is_browser(&q.name) && hops < 64) {
+            top = q;
+            hops += 1;
+        }
+        Some(top.pid)
+    };
+
     let mut view = View::default();
     let mut groups: Vec<Group> = Vec::new();
     let mut seen: HashSet<(u32, u64)> = HashSet::new();
@@ -154,8 +183,10 @@ pub fn build(
             name: display_name(&p.name),
             bytes: p.bytes,
             cpu: p.cpu,
+            gpu: p.gpu,
             command: p.command.clone(),
             root,
+            browser: browser_of(p),
         };
         if p.pid == me {
             view.service.total.add(p);
@@ -260,6 +291,15 @@ fn display_name(name: &str) -> String {
     n.strip_suffix(".exe").or_else(|| n.strip_suffix(".EXE")).unwrap_or(n).to_string()
 }
 
+/// A web browser's process: Chrome, Chromium (Playwright's too), Edge,
+/// Brave, Firefox, a headless shell, and their helpers.
+fn is_browser(name: &str) -> bool {
+    const BROWSERS: &[&str] =
+        &["chrome", "chromium", "headless_shell", "msedge", "microsoft edge", "google chrome", "brave", "firefox"];
+    let n = display_name(name).to_ascii_lowercase();
+    BROWSERS.iter().any(|b| n.starts_with(b))
+}
+
 /// The processes `pid` heads, children before parents, `pid` last.
 pub fn tree_of(procs: &[Proc], pid: u32) -> Vec<u32> {
     let Some(head) = procs.iter().find(|p| p.pid == pid) else { return Vec::new() };
@@ -280,8 +320,20 @@ pub fn tree_of(procs: &[Proc], pid: u32) -> Vec<u32> {
 
 struct Sampler {
     sys: sysinfo::System,
+    gpu: nekko_machine::procstats::GpuSampler,
     sticky: HashMap<(u32, u64), Owner>,
     last: Option<(Instant, Value)>,
+}
+
+impl Sampler {
+    fn new() -> Self {
+        Self {
+            sys: sysinfo::System::new(),
+            gpu: nekko_machine::procstats::GpuSampler::new(),
+            sticky: HashMap::new(),
+            last: None,
+        }
+    }
 }
 
 static SAMPLER: Mutex<Option<Sampler>> = Mutex::new(None);
@@ -310,6 +362,7 @@ fn read(sys: &mut sysinfo::System, with_commands: impl FnOnce(&[Proc]) -> Vec<u3
                 start: p.start_time(),
                 bytes: p.memory(),
                 cpu: p.cpu_usage() / cores,
+                gpu: 0.0,
                 command: None,
             })
             .collect()
@@ -353,6 +406,28 @@ fn members(procs: &[Proc], me: u32) -> HashSet<u32> {
     set
 }
 
+/// Nekko's own processes get the numbers sysinfo does not read: private
+/// memory in place of the working set, so pages shared between processes
+/// (the program image, shared libraries) are not counted once per process,
+/// and GPU use.
+fn measure(procs: &mut [Proc], me: u32, members: &HashSet<u32>, gpu: &mut nekko_machine::procstats::GpuSampler) {
+    let mut ours: HashSet<u32> = members.clone();
+    ours.insert(me);
+    if let Some(app) = procs.iter().find(|p| p.pid == me).and_then(|p| p.parent) {
+        ours.extend(tree_of(procs, app));
+    }
+    let private = nekko_machine::procstats::private_bytes(&ours);
+    let used = gpu.sample();
+    for p in procs.iter_mut().filter(|p| ours.contains(&p.pid)) {
+        if let Some(&bytes) = private.get(&p.pid)
+            && bytes > 0
+        {
+            p.bytes = bytes;
+        }
+        p.gpu = used.get(&p.pid).copied().unwrap_or(0.0);
+    }
+}
+
 fn list(extra: Vec<Root>) -> Value {
     let mut guard = lock(&SAMPLER);
     if let Some((at, value)) = guard.as_ref().and_then(|s| s.last.clone())
@@ -360,14 +435,14 @@ fn list(extra: Vec<Root>) -> Value {
     {
         return value;
     }
-    let sampler =
-        guard.get_or_insert_with(|| Sampler { sys: sysinfo::System::new(), sticky: HashMap::new(), last: None });
+    let sampler = guard.get_or_insert_with(Sampler::new);
     let me = std::process::id();
     let mut member_set = HashSet::new();
-    let procs = read(&mut sampler.sys, |procs| {
+    let mut procs = read(&mut sampler.sys, |procs| {
         member_set = members(procs, me);
         member_set.iter().copied().collect()
     });
+    measure(&mut procs, me, &member_set, &mut sampler.gpu);
     let alive: HashMap<u32, u64> = procs.iter().map(|p| (p.pid, p.start)).collect();
     owners::prune(|pid, at| alive.get(&pid).is_some_and(|start| start.saturating_mul(1000) <= at + NOTE_SLACK_MS));
     let mut roots = owners::roots();
@@ -383,8 +458,7 @@ fn list(extra: Vec<Root>) -> Value {
 fn stop(pid: u32) -> Result<Value, String> {
     let me = std::process::id();
     let mut guard = lock(&SAMPLER);
-    let sampler =
-        guard.get_or_insert_with(|| Sampler { sys: sysinfo::System::new(), sticky: HashMap::new(), last: None });
+    let sampler = guard.get_or_insert_with(Sampler::new);
     let procs = read(&mut sampler.sys, |_| Vec::new());
     if pid == me || !members(&procs, me).contains(&pid) {
         return Err("That process is not one Nekko started.".into());
@@ -454,7 +528,7 @@ mod tests {
     use super::*;
 
     fn p(pid: u32, parent: u32, name: &str, start: u64, mb: u64) -> Proc {
-        Proc { pid, parent: Some(parent), name: name.into(), start, bytes: mb << 20, cpu: 1.0, command: None }
+        Proc { pid, parent: Some(parent), name: name.into(), start, bytes: mb << 20, cpu: 1.0, gpu: 0.0, command: None }
     }
 
     fn chat(id: &str, app: Option<&str>) -> Owner {
@@ -503,7 +577,7 @@ mod tests {
         let service: Vec<u32> = view.service.processes.iter().map(|r| r.pid).collect();
         assert_eq!(service, vec![20, 21]);
         // The window: the app and its renderer, never the daemon's tree, never Slack.
-        assert_eq!(view.window, Some(Total { bytes: (170 + 1500) << 20, cpu: 2.0, count: 2 }));
+        assert_eq!(view.window, Some(Total { bytes: (170 + 1500) << 20, cpu: 2.0, gpu: 0.0, count: 2 }));
     }
 
     #[test]
@@ -534,6 +608,24 @@ mod tests {
             .find(|g| matches!(&g.owner, Owner::Chat { session_id, .. } if session_id == "c1"))
             .unwrap();
         assert!(c1.processes.iter().any(|r| r.pid == 34), "esbuild is still c1's");
+    }
+
+    #[test]
+    fn a_browser_is_its_first_process_and_its_helpers() {
+        let mut procs = tree();
+        procs.push(p(35, 33, "chrome.exe", 303, 120)); // Playwright's Chromium, started by node
+        procs.push(p(36, 35, "chrome.exe", 304, 200)); // its renderer
+        procs.push(p(37, 35, "chrome_crashpad_handler.exe", 304, 2));
+        procs.push(p(38, 33, "git.exe", 305, 6));
+        let roots = vec![(30, chat("c1", Some("Claude Code")), 200_500)];
+        let view = build(&procs, 20, &members_of(&procs), &roots, &mut HashMap::new(), false);
+        let rows = &view.groups[0].processes;
+        let browser = |pid: u32| rows.iter().find(|r| r.pid == pid).unwrap().browser;
+        assert_eq!(browser(35), Some(35));
+        assert_eq!(browser(36), Some(35));
+        assert_eq!(browser(37), Some(35));
+        assert_eq!(browser(38), None);
+        assert_eq!(browser(33), None, "node is not part of the browser it started");
     }
 
     #[test]

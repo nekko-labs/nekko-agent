@@ -210,15 +210,82 @@ const NOT_A_PROJECT = /^(?:\.|node_modules$|dist$|build$|out$|target$)/i;
 export async function readProjectDesignFolders(
   listDir: (path: string) => Promise<Array<{ name: string; path: string; dir: boolean }>>,
   project: { name: string; path: string },
+  options: { worktrees?: boolean } = {},
 ): Promise<Array<{ project: string; files: Array<{ name: string; path: string }> }>> {
-  let inside: Array<{ name: string; path: string; dir: boolean }> = [];
+  const root = project.path.replace(/[\\/]+$/, '');
+  let listed: Array<{ name: string; path: string; dir: boolean }> = [];
   try {
-    const listed = await listDir(project.path.replace(/[\\/]+$/, ''));
-    if (Array.isArray(listed)) inside = listed.filter((e) => e.dir && !NOT_A_PROJECT.test(e.name) && e.name.toLowerCase() !== DESIGNS_FOLDER).slice(0, NESTED_PROJECTS);
+    const got = await listDir(root);
+    if (Array.isArray(got)) listed = got;
   } catch { /* Unreadable: only the project's own folder is tried. */ }
-  const own = { project: project.name, files: await readDesignsFolder(listDir, project.path) };
-  const nested = await Promise.all(inside.map(async (d) => ({ project: d.name, files: await readDesignsFolder(listDir, d.path) })));
-  return [own, ...nested].filter((f) => f.files.length > 0);
+  const inside = listed.filter((e) => e.dir && !NOT_A_PROJECT.test(e.name) && e.name.toLowerCase() !== DESIGNS_FOLDER).slice(0, NESTED_PROJECTS);
+  const ownName = project.name || root.split(/[\\/]/).pop() || '';
+  const ownFiles = await readDesignsFolder(listDir, root);
+  const own = [{ project: project.name, files: ownFiles }];
+  if (options.worktrees) own.push(...await readWorktreeDesignFolders(listDir, { name: ownName, path: root, files: ownFiles }, listed));
+  const nested = await Promise.all(inside.map(async (d) => {
+    const files = await readDesignsFolder(listDir, d.path);
+    if (!options.worktrees) return [{ project: d.name, files }];
+    let children: Array<{ name: string; path: string; dir: boolean }> = [];
+    try {
+      const got = await listDir(d.path);
+      if (Array.isArray(got)) children = got;
+    } catch { /* No worktrees to find. */ }
+    return [{ project: d.name, files }, ...await readWorktreeDesignFolders(listDir, { name: d.name, path: d.path, files }, children)];
+  }));
+  return [...own, ...nested.flat()].filter((f) => f.files.length > 0);
+}
+
+/** Where a repo keeps its git worktrees: the landing runbook's `.worktrees/`, and Claude Code's `.claude/worktrees/`. */
+const WORKTREE_HOMES = [['.worktrees'], ['.claude', 'worktrees']] as const;
+/** How many worktrees of one repo are looked at, and how many at once. */
+const WORKTREE_LIMIT = { trees: 160, batch: 8 };
+
+/**
+ * The designs a repo's live git worktrees add: a branch's design is saved in
+ * its worktree and lands on `main` only when the branch merges. A worktree is
+ * a whole checkout, so only the files the main checkout's designs folder does
+ * not have are listed (a revision is a new `-v2` file, so it shows), each under
+ * `repo · worktree`. Once the branch merges and the worktree goes, the file is
+ * the main checkout's. Listings only, bounded.
+ */
+async function readWorktreeDesignFolders(
+  listDir: (path: string) => Promise<Array<{ name: string; path: string; dir: boolean }>>,
+  repo: { name: string; path: string; files: ReadonlyArray<{ name: string; path: string }> },
+  children: ReadonlyArray<{ name: string; dir: boolean }>,
+): Promise<Array<{ project: string; files: Array<{ name: string; path: string }> }>> {
+  const list = async (path: string) => {
+    try {
+      const got = await listDir(path);
+      return Array.isArray(got) ? got : [];
+    } catch {
+      return [];
+    }
+  };
+  const has = (name: string) => children.some((c) => c.dir && c.name.toLowerCase() === name);
+  const homes = WORKTREE_HOMES.filter(([first]) => has(first)).map((parts) => [repo.path, ...parts].join('/'));
+  if (!homes.length) return [];
+  const trees = (await Promise.all(homes.map(list))).flat().filter((e) => e.dir && !e.name.startsWith('.')).slice(0, WORKTREE_LIMIT.trees);
+  const designsRoot = normalize(`${repo.path}/${DESIGNS_FOLDER}`).toLowerCase();
+  const onMain = new Set(repo.files.map((f) => normalize(f.path).toLowerCase().slice(designsRoot.length)));
+  const mainFolders = new Set([...onMain].map((rel) => rel.split('/').slice(0, -1).join('/')).filter(Boolean));
+  const out: Array<{ project: string; files: Array<{ name: string; path: string }> }> = [];
+  for (let i = 0; i < trees.length; i += WORKTREE_LIMIT.batch) {
+    out.push(...await Promise.all(trees.slice(i, i + WORKTREE_LIMIT.batch).map(async (tree) => {
+      const folder = `${tree.path.replace(/[\\/]+$/, '')}/${DESIGNS_FOLDER}`;
+      const base = normalize(folder).toLowerCase();
+      const top = await list(folder);
+      // A subfolder main also has is a design main already lists; only a new one is opened.
+      const fresh = top.filter((e) => e.dir && !mainFolders.has(`/${e.name.toLowerCase()}`)).slice(0, FOLDER_LIMIT.subfolders);
+      const nested = await Promise.all(fresh.map((e) => list(e.path)));
+      const files = [...top, ...nested.flat()]
+        .filter((e) => !e.dir && !onMain.has(normalize(e.path).toLowerCase().slice(base.length)))
+        .slice(0, FOLDER_LIMIT.files)
+        .map(({ name, path }) => ({ name, path }));
+      return { project: `${repo.name} · ${tree.name}`, files };
+    })));
+  }
+  return out;
 }
 
 /** Folders listed at once when checking which files are still there. */
@@ -329,6 +396,9 @@ export function designVersion(path: string): { design: string; version: number }
   return { design: `${path.slice(0, slash + 1)}${numbered[1]}${ext}`.toLowerCase(), version: Number(numbered[2]) };
 }
 
+/** A design's versions belong together wherever they are saved: a branch's `-v2` in its worktree joins main's first version. */
+const designKey = (path: string) => designVersion(mainCheckoutPath(path) ?? path).design;
+
 /**
  * The numbered files of one design as one entry: the newest version stands for
  * the design (its path, its chat), named without the number, and carries every
@@ -339,13 +409,13 @@ export function groupDesignVersions(entries: readonly ArtifactEntry[]): Artifact
   const byDesign = new Map<string, ArtifactEntry[]>();
   for (const e of entries) {
     if (e.kind !== 'design') continue;
-    const key = designVersion(e.path).design;
+    const key = designKey(e.path);
     byDesign.set(key, [...(byDesign.get(key) ?? []), e]);
   }
   const out: ArtifactEntry[] = [];
   const done = new Set<string>();
   for (const e of entries) {
-    const key = e.kind === 'design' ? designVersion(e.path).design : '';
+    const key = e.kind === 'design' ? designKey(e.path) : '';
     const group = key ? byDesign.get(key)! : [e];
     if (group.length === 1) { out.push(e); continue; }
     if (done.has(key)) continue;

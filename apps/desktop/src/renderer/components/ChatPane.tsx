@@ -11,11 +11,12 @@ import { useClaudePlan } from '../providerAccounts.js';
 import { FollowUpChoices, followUpOptions } from './FollowUpChoices.js';
 import { ActiveWatchChips } from './ActiveWatchChips.js';
 import { computerBlock, useComputerOf } from './ComputerChip.js';
-import { syncedBlock } from '../syncedComputers.js';
+import { liveChatOf, syncedBlock } from '../syncedComputers.js';
 import { importedBlock, transcriptReadOnly } from '../importedChats.js';
 import { ConnectivityNotices, mergeConnectivityNotices, rememberedConnectivityNotices } from './ConnectivityNotices.js';
 import { ChatBackgroundWork, useClaudeBackgroundTasks } from './ClaudeBackgroundTasks.js';
 import { CleanStartGreeting } from './CleanStartGreeting.js';
+import { captureFirstSend, playFirstSend } from './firstSendMotion.js';
 import { shouldShowFirstPromptIntro } from '../firstPromptIntroGate.js';
 import { PrWatchContinuation } from './PrWatchContinuation.js';
 import { canOfferPrWatch } from '../prWatchContinuation.js';
@@ -24,12 +25,12 @@ import { toolPaths } from '../artifactPaths.js';
 import { ChatArtifacts } from './ChatArtifacts.js';
 import { MarkdownSession } from './Markdown.js';
 import { MarkdownRefs } from './ReplyRefChips.js';
-import { onlyRepo, touchedFiles, type ReplyRefs } from '../replyRefs.js';
+import { onlyRepo, projectRepo, touchedFiles, type ReplyRefs } from '../replyRefs.js';
 import { ChatCodeRun, type ChatCodeRunTarget } from './ChatCodeRun.js';
 import { ContextMenu, ContextAction } from './ContextMenu.js';
 import { measuredUsageCost } from './ChatPane.cost.js';
 import { chatPaneSettings, initialChatBrain } from './ChatPane.settings.js';
-import { BranchIcon, ChevronDownIcon, ChevronUpIcon, CopyIcon, ControlPanelIcon, PhotoIcon, FileIcon, FolderIcon, WandIcon } from '../icons.js';
+import { BranchIcon, CopyIcon, ControlPanelIcon, PhotoIcon, FileIcon, FolderIcon, WandIcon } from '../icons.js';
 import { attachmentName, attachmentOnlyText, pastedFileName, planAttachment, unreadableNote } from '../composerAttachments.js';
 import { needsProviderSetup } from './providers/providerSetup.js';
 import { SetupIllustration } from './providers/ProviderChoices.js';
@@ -49,7 +50,8 @@ import { useModelCatalogVersion } from '../modelCatalog.js';
 import { SubagentBanner } from './SubagentBanner.js';
 import { useGitStatus } from '../useGitStatus.js';
 import { anchorLiveRun, beginResumedRun, clearLiveRun, engineLost, getLiveRun, lastHeardAt, onRunOrphaned, takeFinishedRun, useLiveRun, type LiveRun } from '../liveRuns.js';
-import { getCachedSession, holdTranscript, loadSession, putCachedSession, withSummaryFields } from '../sessionCache.js';
+import { getCachedSession, loadSession, putCachedSession, withSummaryFields } from '../sessionCache.js';
+import { TranscriptSkeleton } from './Skeleton.js';
 import { retryUntilAnswered } from '../retryUntilAnswered.js';
 import { usePaneVisible } from '../paneVisibility.js';
 import { useParkedAnimations } from '../parkedAnimations.js';
@@ -108,7 +110,7 @@ import { estimateRowHeight, toTranscriptRows, transcriptBeforeLiveTurn, transcri
 import { unsavedPrompt, withUnsavedPrompt } from './agent-console/unsavedPrompt.js';
 import { ContextGauge, EffortChipGauge, EffortSection, EffortSlider, formatContextTokens } from './ChatMetrics.js';
 import { AsksFirstMenu } from './AsksFirstMenu.js';
-import { ExpertMonitor, useExpertMode, useShown } from './ModeViews.js';
+import { HardwareStrip, useShown } from './ModeViews.js';
 import { hasAppChrome } from '../chrome.js';
 import { AgentMonitorButton, PlanRail } from './PlanRail.js';
 import { PlanSheet } from './PlanSheet.js';
@@ -146,7 +148,7 @@ import { ShieldCheckIcon } from '../icons.js';
 import { PanelIcon, DownloadIcon, PlusIcon, SearchIcon, CloseIcon, BoltIcon, IncognitoIcon, ThoughtIcon, ListIcon, TerminalIcon, WorktreeIcon, CheckIcon, TrashIcon, UndoIcon } from '../icons.js';
 import { GfSendIcon, GfStopIcon } from '../gentleface-icons.js';
 import { SimulatorStatus, useSimulatorAutoOpen } from './Simulators.js';
-import { ProjectChatContext } from '../simpleMode.js';
+import { ProjectChatContext, useWasDetailed } from '../simpleMode.js';
 
 /** The wake time is read on watch events; this slow poll only covers a watch the host arms by itself. */
 const WATCH_FALLBACK_POLL_MS = 60_000;
@@ -210,7 +212,6 @@ const PLAN_RAIL_MIN_PANE = PLAN_RAIL_WIDTH * 2;
  */
 const COMPOSER_H_KEY = 'nekko.composer.height';
 /** Whether the composer's details panel is shrunk, remembered across chats. */
-const DETAILS_KEY = 'nekko.composer.details';
 /** Simple says a chat is getting long from this share of its window. */
 const LONG_CHAT_FRACTION = 0.85;
 /** Chats whose "getting long" note was dismissed, until the app restarts. */
@@ -444,7 +445,7 @@ function ChatHeader({
     );
   }
   return (
-    <header className="flex items-center justify-between gap-2 border-b border-line px-3 py-2">
+    <header data-first-send-chrome className="flex items-center justify-between gap-2 border-b border-line px-3 py-2">
       <div className="flex min-w-0 flex-1 items-center gap-2">
         {lead}
         <span className="truncate text-sm font-medium" title={title} dir="auto">{title}</span>
@@ -690,9 +691,21 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // Painted straight from the session cache when this chat was open recently;
   // the host copy is fetched regardless and replaces it (stale-while-revalidate).
   const [session, setSession] = useState<Session | null>(() => getCachedSession(sessionId) ?? null);
+  // Whether the host has answered for this chat yet; a chat it no longer has comes back null.
+  const [fetched, setFetched] = useState(false);
   // A Claude Code sub-agent's chat is a copy to watch: Claude Code holds the real one.
   // Another computer's chat synced here through Nekko Cloud is a read-only copy (#3143): it carries on there, or here as a fork.
   const syncedHome = !computer && session?.home?.deviceId ? session.home : null;
+  const copyOfAnother = useRef(false);
+  copyOfAnother.current = syncedHome !== null;
+  // Once its computer is connected here (paired, or found through the account, #3795), the copy
+  // opens as that computer's live chat: a reply runs there, on its folder, tools and models.
+  const liveId = useStore((s) => (syncedHome ? liveChatOf(sessionId, syncedHome, s.computers, s.sessions) : null));
+  useEffect(() => {
+    if (!liveId) return;
+    useStore.getState().swapChat(sessionId, liveId);
+    if (commandCenter) useStore.getState().focusChatOnWall(liveId, { keepLayout: true });
+  }, [liveId, sessionId, commandCenter]);
   // A chat imported from another provider is read-only history (#2259): it carries on only as a new chat.
   const importedFrom = !computer && session?.imported ? session.imported : null;
   const remoteBlock = session?.claudeCodeSubagent ? 'This subagent runs inside its parent chat. Send your message there.'
@@ -786,14 +799,15 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // The context panel toggle lives in the store so the ⌘\ shortcut and the
   // command palette's "Toggle context panel" act on this pane too.
   const ctxOpen = useStore((s) => s.contextPanelOpen);
-  const [expertMode] = useExpertMode();
   // The plan/sub-agent rail beside the transcript (see PlanRail). Whether there
   // is room for it depends on this pane, not on the window: the workbench splits,
   // so a viewport breakpoint would keep the rail open in a pane squeezed to a
   // third of a wide screen and drop it from a narrow window that has nothing
   // else on it.
-  // Simple never opens it on its own: only the button does, for this chat.
-  const planRailWanted = useStore((s) => s.planRailOpenBySession[sessionId] ?? (expertMode && s.planRailOpen));
+  // Only the button opens it for a chat. Someone who was in Detailed keeps
+  // Detailed's open-by-default; everyone else starts closed.
+  const detailedSide = useWasDetailed();
+  const planRailWanted = useStore((s) => s.planRailOpenBySession[sessionId] ?? (detailedSide && s.planRailOpen));
   const paneRef = useRef<HTMLDivElement>(null);
   const paneWidth = useElementWidth(paneRef, sessionId);
   // On the wall the plan sheet carries the Agent Monitor's sub-agents and task links, so the rail stays closed there.
@@ -899,9 +913,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const sessionList = useStore((s) => s.sessions);
   const recentModels = useMemo(() => recentModelKeys(sessionList), [sessionList]);
   // Work on a project shows its steps; a conversation folds them (Settings > Working steps).
-  const workspaceId = session?.workspaceId;
-  const folderChats = useMemo(() => (workspaceId ? sessionList.filter((s) => s.workspaceId === workspaceId).length : 0), [sessionList, workspaceId]);
-  const projectChat = isProjectChat({ repo: git?.repo, changedFiles: changeSummary.files, prs: prs.length, sandboxRepos: session?.sandboxRepos?.length, folderChats });
+  const projectChat = isProjectChat({ repo: git?.repo, changedFiles: changeSummary.files, prs: prs.length, sandboxRepos: session?.sandboxRepos?.length });
   // Live telemetry for the subtext under the chat: output tokens, elapsed
   // seconds, and a summary of the last completed reply.
   const [turnOut, setTurnOut] = useState(0);
@@ -932,6 +944,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const showModel = useShown('model');
   const showEffort = useShown('effort');
   const showContext = useShown('context');
+  const showContextCount = useShown('context-count');
   const showCost = useShown('cost');
   const showTools = useShown('tools');
   const showSuggest = useShown('suggest');
@@ -943,12 +956,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const showAsks = useShown('asks');
   const showInternet = useShown('internet');
   const [, setLongDismissed] = useState(0);
-  // The chat details under the message box: open, or shrunk to the model alone.
-  const [detailsOpen, setDetailsOpen] = useState(() => { try { return window.localStorage.getItem(DETAILS_KEY) !== 'closed'; } catch { return true; } });
-  const toggleDetails = () => setDetailsOpen((o) => {
-    try { window.localStorage.setItem(DETAILS_KEY, o ? 'closed' : 'open'); } catch { /* best effort */ }
-    return !o;
-  });
   // Find in this chat. The bar sits over the transcript; each open mounts it
   // fresh (focused, empty), and closing it clears the highlights.
   const [searchOpen, setSearchOpen] = useState(false);
@@ -973,6 +980,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   }, [findSeed, surface]);
   const transcriptRef = useRef<VirtualTranscriptHandle>(null);
   const composerRef = useRef<MarkdownEditorElement>(null);
+  const firstSendOrigin = useRef<ReturnType<typeof captureFirstSend>>(null);
+  const firstSendMotion = useRef<ReturnType<typeof playFirstSend>>(undefined);
+  const captureSendOrigin = () => {
+    firstSendOrigin.current = captureFirstSend(paneRef.current, composerRef.current);
+  };
   // A dragged composer height, or null to size to the draft. See COMPOSER_H_KEY.
   const [composerH, setComposerH] = useState<number | null>(readComposerHeight);
   const composerSectionRef = useRef<HTMLDivElement>(null);
@@ -1086,7 +1098,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     const cached = getCachedSession(sessionId);
     let live = true;
     let stopLoad: (() => void) | undefined;
-    const release = holdTranscript();
     // After the first paint: the frame (and a cached transcript) goes on
     // screen before any of this is even asked for.
     const cancel = afterPaint(() => {
@@ -1094,13 +1105,14 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       stopLoad = retryUntilAnswered((retried) => loadSession(sessionId).then((s) => {
         if (!live) return;
         setSession(s);
+        setFetched(true);
         if (!cached) seedBrain(s);
         if (retried) refreshCtx();
-      }).finally(release));
+      }));
       refreshCtx();
       useStore.getState().refreshSessionPrs(sessionId);
     });
-    return () => { live = false; stopLoad?.(); cancel(); release(); };
+    return () => { live = false; stopLoad?.(); cancel(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId]);
 
@@ -1130,6 +1142,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         // A refresh that failed or came back empty is no news: keep the list and the model.
         if (refresh && !listed?.length) return;
         setModels(listed ?? []);
+        // Another computer's copy names a model of that computer: it isn't missing, it is there.
+        if (copyOfAnother.current) { setUnavailableModel(null); setModelsLoaded(true); return; }
         const pick = pickedModel.current;
         const picked = pick?.sessionId === sessionId && pick.providerId === providerId ? pick.modelId : null;
         setModelId((cur) => {
@@ -1874,6 +1888,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       useStore.getState().pushToast('error', 'Could not check image setup. Try again or open Model Server.');
       return false;
     }
+    captureSendOrigin();
     if (fromDraft) { setDraft(''); clearDraft(sessionId); if (images.length) setPendingImages([]); }
     setEditOffer(false);
     beginTurn(true);
@@ -1979,6 +1994,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       // the reason is shown once per turn that actually moves providers.
       useStore.getState().pushToast('info', pick.reason);
     }
+    captureSendOrigin();
     if (override === undefined) { setDraft(''); setPendingImages([]); setPendingVideos([]); setAttachmentNotes({}); setFreshPaths([]); clearDraft(sessionId); }
     const skillRecord = skillInvocation(skills, input);
     clearActiveSkills();
@@ -2854,12 +2870,12 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const isCloudModel = !providerKind || !isLocalProvider(providerKind);
   const codeModeTotal = useMemo(() => chatCodeModeSavings(session?.messages), [session?.messages]);
   // A reply's `#123` and `RootView.swift:164` become chips: the repo this
-  // chat's folder pushes to (or its PRs' one repo) and the files it touched.
+  // chat's folder pushes to (else its PRs' one repo, else its project's) and the files it touched.
   const gitRepo = git?.github;
   const replyRefs = useMemo<ReplyRefs>(() => ({
-    repo: gitRepo ? { owner: gitRepo.owner, repo: gitRepo.repo } : onlyRepo(prs),
+    repo: gitRepo ? { owner: gitRepo.owner, repo: gitRepo.repo } : onlyRepo(prs) ?? projectRepo(session?.chatProject),
     files: touchedFiles(session?.messages),
-  }), [gitRepo?.owner, gitRepo?.repo, prs, session?.messages]);
+  }), [gitRepo?.owner, gitRepo?.repo, prs, session?.chatProject, session?.messages]);
   // Privacy Shield: while it is on, keep the engine's preview of this draft
   // current, and mark in the composer each value a cloud model reads as a
   // placeholder. The Shield menu reads the same shared preview for its count.
@@ -3031,6 +3047,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const columnWidth = Math.max(0, (paneWidth || 800) - 60);
   const estimate = useCallback((row: TranscriptRow) => estimateRowHeight(row, columnWidth), [columnWidth]);
   const hasLive = !!(held || getLiveRun(sessionId));
+  // Not cached and not fetched yet: its messages are on the way, so show their shape rather than an empty pane.
+  const transcriptPending = !session && !fetched && !hasLive;
   const welcomeState = chatWelcomeState({ loaded: !!session, messages: session?.messages.length ?? 0, streaming, hasLive, hasProvider, modelId, imageMode });
   const wavePreset = useStore((s) => s.resolvedPreset);
   const emptyWave = showEmptyAgentWave({ loaded: !!session, messages: session?.messages.length ?? 0, running: streaming || hasLive, readOnly: readOnly || !!session?.archivedAt, composer: surface === 'composer', enabled: settings?.backgroundAnimation !== false }) ? pixelWaveFor(wavePreset) : null;
@@ -3044,14 +3062,23 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     // If saving fails it simply shows again next time.
     void window.nekko.updateSettings({ firstPromptIntroSeen: true }).then((next) => useStore.setState({ settings: next }), () => {});
   }, []);
-  // Leaving the clean start because the user sent (the welcome is gone, it is
-  // still the same focused chat) plays the composer-into-chat expansion once.
-  const wasCleanStart = useRef(false);
-  const [expanding, setExpanding] = useState(false);
+  // A local, admitted send captured the old geometry before clearing the draft.
+  // Consume it in the first active layout, before paint. Navigation never arms it.
   useLayoutEffect(() => {
-    if (wasCleanStart.current && !cleanStart && cleanStartWanted && !welcomeState.welcome) setExpanding(true);
-    wasCleanStart.current = cleanStart;
-  }, [cleanStart, cleanStartWanted, welcomeState.welcome]);
+    if (cleanStart) return;
+    const origin = firstSendOrigin.current;
+    firstSendOrigin.current = null;
+    if (origin && paneRef.current && paneShown && cleanStartWanted && surface === 'full' && !welcomeState.welcome) {
+      firstSendMotion.current?.cancel();
+      firstSendMotion.current = playFirstSend(paneRef.current, origin);
+    }
+  }, [cleanStart, cleanStartWanted, paneShown, surface, welcomeState.welcome]);
+  useLayoutEffect(() => { firstSendMotion.current?.syncPrompt(); }, [rows]);
+  useLayoutEffect(() => () => {
+    firstSendOrigin.current = null;
+    firstSendMotion.current?.cancel();
+    firstSendMotion.current = undefined;
+  }, [sessionId, paneShown, surface]);
   const onCompacted = useCallback(() => {
     refreshCtxRef.current();
     loadSession(sessionId).then((s) => { if (s) setSession(s); }).catch(() => {});
@@ -3064,16 +3091,15 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   );
   const ctxUsed = useMemo(() => (ctx ? ctx.items.filter((i) => i.included).reduce((s, i) => s + i.tokens, 0) : 0), [ctx]);
 
-  // Simple's nudge when a chat nears its window: what starting fresh would save.
+  // The nudge when a chat nears its window: what starting fresh would save.
   const conversationTokens = ctx ? ctx.items.filter((i) => i.included && i.source === 'conversation').reduce((s, i) => s + i.tokens, 0) : 0;
   const contextWindow = selectedModelInfo?.contextLength ?? 0;
-  const chatLong = !expertMode && !readOnly && !imageMode && contextWindow > 0 && ctxUsed / contextWindow >= LONG_CHAT_FRACTION && conversationTokens > 0 && !LONG_DISMISSED.has(sessionId);
+  const chatLong = !readOnly && !imageMode && contextWindow > 0 && ctxUsed / contextWindow >= LONG_CHAT_FRACTION && conversationTokens > 0 && !LONG_DISMISSED.has(sessionId);
 
   // The model and its effort sit in the bottom bar, between the attach button
   // and the context gauge, where the eye already is when sending.
   // A window on the wall with its own composer: model and Mode ride the composer's bar, no footer row.
   const wallWindow = commandCenter && surface === 'full';
-  const detailsShown = !expertMode || detailsOpen;
   const usageGauge = showContext ? (
     <LiveContextGauge
       sessionId={sessionId}
@@ -3084,19 +3110,19 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       contextWindow={selectedModelInfo?.contextLength}
       windowReported={!!selectedModelInfo?.contextLength}
       reported={reportedCtx}
-      ringOnly={!expertMode}
+      ringOnly={!showContextCount}
       alignRight={wallWindow}
     />
   ) : null;
-  // Privacy Shield is what the strip above the box is for; without it Simple drops it. The Mode button sits under the box.
-  const stripShown = expertMode || showPrivacy;
-  // On the wall there is no strip either, so Automate moves there in Simple as well.
-  const plusCarries = !expertMode && !showPrivacy;
+  // Privacy Shield is what the strip above the box is for; hidden, the strip goes. The Mode button sits under the box.
+  const stripShown = showPrivacy;
+  // Without the strip (and always on the wall), Incognito and Automate ride the + menu.
+  const plusCarries = !showPrivacy;
   const toggleIncognito = () => {
     window.nekko.setSessionOptions(sessionId, { incognito: !session?.incognito }).then(setSession).catch((e) => useStore.getState().pushToast('error', String(e)));
   };
   // Approvals are one of Mode's options and its icons show them, so the chip only stands in while Mode is hidden.
-  const asksFirst = showAsks && !showMode && session && session.chatType !== 'image' ?<AsksFirstMenu session={session} onChange={setSession} iconOnly={!expertMode} isCloudModel={isCloudModel} /> : null;
+  const asksFirst = showAsks && !showMode && session && session.chatType !== 'image' ?<AsksFirstMenu session={session} onChange={setSession} iconOnly isCloudModel={isCloudModel} /> : null;
   const effortProps = {
     metadata: selectedModelInfo?.effort,
     session, onSessionChange: setSession, modelId: autoPick?.modelId ?? (modelId === AUTO_MODEL_ID ? undefined : modelId ?? undefined),
@@ -3189,8 +3215,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       footer={<>
         {/* Effort rides the model menu, as the phone's Model and effort panel has it. */}
         {showEffort && <div className="mt-1 shrink-0 border-t border-line px-1"><EffortSection {...effortProps} /></div>}
-        {!expertMode && autoQualityControl && <div className="mt-1 shrink-0 border-t border-line px-1 pt-1">{autoQualityControl}</div>}
-        {!session?.parentSessionId && <div className="mt-1 shrink-0 border-t border-line px-1 pt-1"><SubagentModelControl fusionAllowed={autoSwitch} /></div>}
+        {autoQualityControl && <div className="mt-1 shrink-0 border-t border-line px-1 pt-1">{autoQualityControl}</div>}
+        {!session?.parentSessionId && <div className="mt-1 shrink-0 border-t border-line px-1 pt-1"><SubagentModelControl fusionAllowed={autoSwitch} chatProviderKind={providerKind} /></div>}
       </>}
       onProvider={setProviderId}
       onModel={(pid, v) => {
@@ -3218,7 +3244,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
           .catch((e) => useStore.getState().pushToast('error', String(e)));
       }}
     />}
-    {/* Simple mode can hide the model and keep effort: then the gauge stands alone. */}
+    {/* The model can be hidden with effort kept: then the gauge stands alone. */}
     {!(showModel || needsModel) && showEffort && <EffortSlider {...effortProps} />}
     <ChatGroupTagButton sessionId={sessionId} />
     </div>
@@ -3226,12 +3252,12 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
 
   // On the wall, Suggestions sit just before the right-aligned context gauge.
   const showReuseTip = !!reuseOffer && paneShown && canSavePrompt && !streaming && !slashMenuOpen && !attachMenuOpen && !savePrompt;
-  const promptSuggestions = !imageMode && ((expertMode && showSuggest) || showReuseTip) && <div className={`composer-suggestions ${wallWindow ? '' : 'ml-auto shrink-0'} flex items-center gap-2 empty:hidden`} data-composer-suggestions>
+  const promptSuggestions = !imageMode && (showSuggest || showReuseTip) && <div className={`composer-suggestions ${wallWindow ? '' : 'ml-auto shrink-0'} flex items-center gap-2 empty:hidden`} data-composer-suggestions>
     {showReuseTip && <PromptReuseTip
       onDismiss={() => { setReuseOffer(null); composerRef.current?.focus(); }}
       onSave={() => { beginSavePrompt('prompt', reuseOffer); setReuseOffer(null); }}
     />}
-    {expertMode && showSuggest && <PromptAnalyzer
+    {showSuggest && <PromptAnalyzer
       text={deferredDraft}
       sessionId={sessionId}
       workspaces={settings?.workspaces ?? []}
@@ -3250,7 +3276,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     <ChatCodeRun.Provider value={codeRun}>
     <ChatImages.Provider value={chatImages}>
     {/* Portaled popups (the Mode panel and its lists) bubble here through React but are not part of the chat. */}
-    <div ref={paneRef} onContextMenu={(e) => { if (surface === 'composer' || e.defaultPrevented || !e.currentTarget.contains(e.target as Node) || (e.target as HTMLElement).closest('a, img, textarea, [contenteditable], [data-agent-logs]')) return; e.preventDefault(); const picked = window.getSelection(); setChatMenu({ x: e.clientX, y: e.clientY, selection: picked && e.currentTarget.contains(picked.anchorNode) ? picked.toString() : '' }); }} data-session-id={sessionId} data-pane-hidden={paneShown ? undefined : ''} data-chat-surface={surface} data-clean-start={cleanStart || undefined} data-chat-expanding={expanding || undefined} onAnimationEnd={expanding ? (e) => { if (e.animationName === 'composer-expand-in') setExpanding(false); } : undefined} className="relative flex h-full min-h-0 min-w-0 overflow-hidden">
+    <div ref={paneRef} onContextMenu={(e) => { if (surface === 'composer' || e.defaultPrevented || !e.currentTarget.contains(e.target as Node) || (e.target as HTMLElement).closest('a, img, textarea, [contenteditable], [data-agent-logs]')) return; e.preventDefault(); const picked = window.getSelection(); setChatMenu({ x: e.clientX, y: e.clientY, selection: picked && e.currentTarget.contains(picked.anchorNode) ? picked.toString() : '' }); }} data-session-id={sessionId} data-pane-hidden={paneShown ? undefined : ''} data-chat-surface={surface} data-clean-start={cleanStart || undefined} className="relative flex h-full min-h-0 min-w-0 overflow-hidden">
       {savePrompt && canSavePrompt && <SavePromptDialog kind={savePrompt.kind} initialBody={savePrompt.body} onClose={() => setSavePrompt(null)} />}
       {contextChangeNotice && <ContextChangeNotice tokens={ctx ? ctxUsed : undefined} change={contextChangeNotice} hasAttachments={pendingImages.length + pendingVideos.length + freshPaths.length > 0} onClose={closeContextNotice} onMove={movePromptToNewChat} />}
       {chatMenu && <ContextMenu x={chatMenu.x} y={chatMenu.y} onClose={() => setChatMenu(null)}>
@@ -3316,7 +3342,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         {surface !== 'composer' && (session?.chatType === 'image' || session?.chatType === 'video') && <MediaAgentWelcome key={session.chatType} kind={session.chatType} />}
         {/* A sub-agent says so across the top, with a way back to the chat that spawned it. */}
         {surface !== 'composer' && !cleanStart && session?.parentSessionId && <SubagentBanner child={session} parentId={session.parentSessionId} onOpenParent={(id) => (commandCenter ? useStore.getState().focusChatOnWall(id, { keepLayout: true }) : useStore.getState().openChatPane(id))} />}
-        {surface !== 'composer' && !cleanStart && showHardware && <ExpertMonitor />}
+        {surface !== 'composer' && !cleanStart && showHardware && <HardwareStrip />}
 
         {surface !== 'composer' && !cleanStart && (
         <div className="relative flex min-h-0 w-full flex-1">
@@ -3367,7 +3393,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                       onProvider={setProviderId} onModel={(pid, mid) => { pickedModel.current = { sessionId, providerId: pid, modelId: mid }; setProviderId(pid); setModelId(mid); setUnavailableModel(null); void window.nekko.setSessionOptions(sessionId, { providerId: pid, modelId: mid, autoModel: mid === AUTO_MODEL_ID }).then((s) => { if (s) { useStore.getState().rememberModel(pid, mid); window.dispatchEvent(new CustomEvent('nekko-session-brain', { detail: { id: sessionId, session: s } })); } }).catch((e) => useStore.getState().pushToast('error', String(e))); }} />}
                 </div>}
               </div>
-            ) : undefined}
+            ) : transcriptPending ? <TranscriptSkeleton className="pt-5" /> : undefined}
             footer={
               <>
                 {/* The reply being written: repaints once a frame on its own. */}
@@ -4140,13 +4166,12 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                       }}
                     />
                   </div>
-                  {!expertMode && asksFirst}
+                  {asksFirst}
                   </>)}
                   {(header || wallWindow) && (
                     <div className="composer-foot-controls flex min-w-0 items-center gap-1" data-composer-foot>
                       {wallWindow && !imageMode && modelControls}
                       {wallWindow && imageMode && session && <ImageModeControls key={imageControlsKey} session={session} onChange={setSession} busy={streaming} />}
-                      {wallWindow && !imageMode && expertMode && asksFirst}
                       {!wallWindow && <ChatControls session={session} isCloudModel={isCloudModel} onChange={setSession} draft={draft} toolsInWindow only="privacy" hidePrivacy={!showPrivacy} />}
                     </div>
                   )}
@@ -4177,34 +4202,21 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                     {usageGauge}
                   </div> : promptSuggestions}
                 </div>}
-                {/* The chat's details: a panel of the composer itself, open or
-                    shrunk to the model alone. Simple mode leaves out the
-                    controls Settings > Simple mode keeps for Expert. */}
+                {/* The chat's details: a row of the composer itself, holding
+                    the pieces Settings > What shows has on. */}
                 {!cleanStart && !imageMode && surface !== 'composer' && (!wallWindow || modelHint || planUsageNotice) && (
-                  <div className={`composer-details ${detailsShown ? 'is-open' : ''}`} data-composer-details aria-label="Chat details">
+                  <div className="composer-details is-open" data-composer-details aria-label="Chat details">
                     {modelHint && <p role="status" data-model-note className="mb-1 flex items-center gap-2 text-xs" style={{ color: unavailableModel ? 'var(--warning)' : 'var(--accent)' }}><span aria-hidden>●</span>{modelHint}</p>}
                     {!modelHint && planUsageNotice && <p role="status" data-plan-usage-note={planUsageNotice.kind} className="mb-1 flex items-center gap-2 text-xs" style={{ color: planUsageNotice.kind === 'near-limit' ? 'var(--warning)' : 'var(--ink-soft)' }}><span aria-hidden>●</span>{planUsageNotice.text}</p>}
                     {!wallWindow && <>
                       <div className="flex min-w-0 flex-wrap items-center gap-2" data-composer-primary-row>
                         <div className="min-w-0 max-w-full shrink-0">{modelControls}</div>
-                        {detailsShown && expertMode && asksFirst}
                         <div className="ml-auto flex shrink-0 items-center gap-1">
                           {plusCarries && session?.incognito && <span className="ctl-toggle ctl-toggle-warning whitespace-nowrap" data-incognito-on data-on title={INCOGNITO_ON_HINT}><IncognitoIcon className="h-3.5 w-3.5" /> Incognito</span>}
-                          {!expertMode && usageGauge}
-                          {expertMode && <button
-                            type="button"
-                            className="composer-details-toggle"
-                            onClick={toggleDetails}
-                            aria-expanded={detailsOpen}
-                            aria-label={detailsOpen ? 'Shrink the chat details' : 'Show the chat details'}
-                            title={detailsOpen ? 'Shrink the chat details' : 'Show the chat details'}
-                          >
-                            {detailsOpen ? <ChevronDownIcon className="h-3.5 w-3.5" /> : <ChevronUpIcon className="h-3.5 w-3.5" />}
-                          </button>}
+                          {usageGauge}
                         </div>
                       </div>
-                      {detailsShown && (expertMode || showCost || showTools || showInternet || session?.offline) && <div className="mt-1 flex min-w-0 flex-wrap items-center gap-2">
-                        {expertMode && usageGauge}
+                      {(showCost || showTools || showInternet || session?.offline) && <div className="mt-1 flex min-w-0 flex-wrap items-center gap-2">
                         {showCost && (
                           <LiveUsageChip
                             sessionId={sessionId}
@@ -4238,7 +4250,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                 {cleanStart && !wallWindow && (
                   <div className="clean-start-model composer-foot-row flex flex-wrap items-center gap-2 border-t border-line px-2 py-1" data-clean-start-model>
                     {modelControls}
-                    {expertMode && asksFirst}
                   </div>
                 )}
             </div>

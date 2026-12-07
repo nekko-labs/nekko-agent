@@ -22,7 +22,7 @@ import type {
   OAuthStatus,
   SubscriptionLimits,
 } from '@nekko-agent/shared';
-import { AGENT_REPLAY, ENGINE_LAGGED, HTML_PREVIEW_CHANNELS, IpcChannels, IpcEvents, sessionGetArgs, LIBRARY_THUMBNAIL_CHANNELS } from '@nekko-agent/shared';
+import { AGENT_REPLAY, contextBundleOf, ENGINE_LAGGED, HTML_PREVIEW_CHANNELS, IpcChannels, IpcEvents, sessionGetArgs, LIBRARY_THUMBNAIL_CHANNELS } from '@nekko-agent/shared';
 import { ENGINE_ENDPOINT_CHANNEL, PICK_FOLDER_CHANNEL, SERVICE_CONTROL_CHANNEL } from '../engineChannels.js';
 import { createEngineSocket, type Listener } from './engine-socket.js';
 import { heldWhileHidden, pageHidden } from './hiddenReads.js';
@@ -101,6 +101,7 @@ const api: NekkoApi = {
   cloudVerifyCode: (email, code) => inv(IpcChannels.cloudVerifyCode, email, code),
   cloudBeginOAuth: (provider) => inv(IpcChannels.cloudBeginOAuth, provider),
   cloudCancelOAuth: () => inv(IpcChannels.cloudCancelOAuth),
+  cloudProviders: () => inv(IpcChannels.cloudProviders),
   cloudSignOut: () => inv(IpcChannels.cloudSignOut),
   getPersonalProjectIcons: () => inv(IpcChannels.cloudProjectIcons),
   setPersonalProjectIcon: (accountId, projectKey, pngDataUrl) => inv(IpcChannels.cloudSetProjectIcon, accountId, projectKey, pngDataUrl),
@@ -112,6 +113,7 @@ const api: NekkoApi = {
   cloudReferralAttribute: (code) => inv(IpcChannels.cloudReferralAttribute, code),
   cloudTeamFeatures: () => inv(IpcChannels.cloudTeamFeatures),
   cloudSetTeamFeature: (key, state) => inv(IpcChannels.cloudSetTeamFeature, key, state),
+  cloudApi: (method, path, body) => inv(IpcChannels.cloudApi, method, path, body !== undefined ? JSON.stringify(body) : undefined),
   connectionsStatus: () => inv(IpcChannels.connectionsStatus),
   connectionsEvents: (id, limit) => inv(IpcChannels.connectionsEvents, id, limit),
   connectionsClear: () => inv(IpcChannels.connectionsClear),
@@ -126,6 +128,7 @@ const api: NekkoApi = {
   syncConfirmRecoveryKey: (text) => inv(IpcChannels.syncConfirmRecoveryKey, text),
   syncRestore: (text) => inv(IpcChannels.syncRestore, text),
   syncRequestJoin: () => inv(IpcChannels.syncRequestJoin),
+  syncDevices: () => inv(IpcChannels.syncDevices),
   syncApprove: (deviceId, joinCode) => inv(IpcChannels.syncApprove, deviceId, joinCode),
   syncRevoke: (deviceId) => inv(IpcChannels.syncRevoke, deviceId),
   syncNow: () => inv(IpcChannels.syncNow),
@@ -156,6 +159,7 @@ const api: NekkoApi = {
   voicePermission: (action) => inv(IpcChannels.voicePermission, action),
   engineStatus: heldWhileHidden(() => inv(IpcChannels.engineStatus), pageHidden),
   engineInstall: (buildId, runtime) => inv(IpcChannels.engineInstall, buildId, runtime),
+  engineInstallLatest: (runtime) => inv(IpcChannels.engineInstallLatest, runtime),
   engineUninstall: (runtime) => inv(IpcChannels.engineUninstall, runtime),
   engineInstallPreview: (runtime, buildId) => inv(IpcChannels.engineInstallPreview, runtime, buildId),
   engineGenerateImage: (request) => inv(IpcChannels.engineGenerateImage, request),
@@ -170,6 +174,8 @@ const api: NekkoApi = {
   engineCatalogChecks: (id, file) => inv(IpcChannels.engineCatalogChecks, id, file),
   engineFolders: () => inv(IpcChannels.engineFolders),
   engineFoldersSave: (folders) => inv(IpcChannels.engineFoldersSave, folders),
+  engineRunOptions: (modelKey) => inv(IpcChannels.engineRunOptions, modelKey),
+  engineDownloadRunOption: (comboId) => inv(IpcChannels.engineDownloadRunOption, comboId),
   engineDownloadModel: (modelId, quantLabel, choice) => inv(IpcChannels.engineDownloadModel, modelId, quantLabel, choice),
   engineDownloadCompanions: (modelId) => inv(IpcChannels.engineDownloadCompanions, modelId),
   engineImageCompanions: (modelId) => inv(IpcChannels.engineImageCompanions, modelId),
@@ -199,6 +205,7 @@ const api: NekkoApi = {
   machineRecommendations: (opts) => inv(IpcChannels.machineRecommendations, opts),
   backgroundState: () => inv(IpcChannels.backgroundState),
   machineDismissNudge: (task) => inv(IpcChannels.machineDismissNudge, task ?? null),
+  machineSpeedEstimates: (query) => inv(IpcChannels.machineSpeedEstimates, query),
   getGpuStats: heldWhileHidden(() => inv(IpcChannels.gpuStats), pageHidden),
   getSystemStats: () => inv(IpcChannels.systemStats),
   serversList: () => inv(IpcChannels.serversList),
@@ -257,7 +264,7 @@ const api: NekkoApi = {
   signalTerminal: (id, signal) => inv(IpcChannels.terminalSignal, id, signal),
   closeTerminal: (id) => inv(IpcChannels.terminalClose, id),
 
-  previewContext: (sessionId, attachedPaths) => inv(IpcChannels.contextPreview, sessionId, attachedPaths),
+  previewContext: (sessionId, attachedPaths) => inv(IpcChannels.contextPreview, sessionId, attachedPaths).then(contextBundleOf),
   toggleContextItem: (sessionId, itemId, included, pinned) =>
     inv(IpcChannels.contextToggle, sessionId, itemId, included, pinned),
   setContextPrefs: (sessionId, prefs) => inv(IpcChannels.contextSetPrefs, sessionId, prefs),
@@ -373,6 +380,14 @@ const api: NekkoApi = {
   getPrChecks: (url) => inv(IpcChannels.prChecks, url),
   getPrInfo: (url) => inv(IpcChannels.prInfo, url),
   getIssueInfo: (url) => inv(IpcChannels.prInfo, url),
+  gitPanelPrs: (force) => inv(IpcChannels.gitPanelPrs, force === true),
+  gitPanelThreads: (url) => inv(IpcChannels.gitPanelThreads, url),
+  gitPanelComment: (req) => inv(IpcChannels.gitPanelComment, req),
+  gitPanelResolve: (req) => inv(IpcChannels.gitPanelResolve, req),
+  gitPanelMerge: (req) => inv(IpcChannels.gitPanelMerge, req),
+  gitPanelHygiene: (force) => inv(IpcChannels.gitPanelHygiene, force === true),
+  gitPanelCleanup: (ids) => inv(IpcChannels.gitPanelCleanup, ids),
+  gitPanelUndoCleanup: (token) => inv(IpcChannels.gitPanelUndoCleanup, token),
 
   gitDiff: (workspaceId, opts) => inv(IpcChannels.gitDiff, workspaceId, opts),
   gitLog: (workspaceId, opts) => inv(IpcChannels.gitLog, workspaceId, opts),
@@ -585,6 +600,11 @@ const api: NekkoApi = {
     const listener = (_: unknown, r: AgentReplay) => cb(r);
     bus.on(AGENT_REPLAY, listener);
     return () => bus.removeListener(AGENT_REPLAY, listener);
+  },
+  onEngineRecovered: (cb) => {
+    const listener = (_: unknown, exit: string) => cb(String(exit));
+    bus.on(IpcEvents.engineRecovered, listener);
+    return () => bus.removeListener(IpcEvents.engineRecovered, listener);
   },
   onEngineLagged: (cb) => {
     const listener = () => cb();

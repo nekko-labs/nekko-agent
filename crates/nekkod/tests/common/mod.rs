@@ -95,8 +95,14 @@ pub fn start_with_env(data_dir: &std::path::Path, extra: Value, env: &[(&str, Op
 }
 
 pub async fn post(port: u16, channel: &str, args: Value, token: Option<&str>) -> (u16, Value) {
-    let mut req =
-        reqwest::Client::new().post(format!("http://127.0.0.1:{port}/api/{channel}")).json(&json!({ "args": args }));
+    // A fresh client per call, so the daemon closes the connection: its side then
+    // holds the TIME_WAIT, not one of the client's ephemeral ports. Polling tests
+    // make thousands of calls, and on Windows (a 16k port range, 120 s TIME_WAIT)
+    // client-side closes run out of ports mid-suite (WSAEADDRINUSE).
+    let mut req = reqwest::Client::new()
+        .post(format!("http://127.0.0.1:{port}/api/{channel}"))
+        .header(reqwest::header::CONNECTION, "close")
+        .json(&json!({ "args": args }));
     if let Some(t) = token {
         req = req.bearer_auth(t);
     }

@@ -809,7 +809,12 @@ pub async fn snippets(
                     } else {
                         json!(parts.join(", "))
                     };
-                    obj(vec![("label", r.get("title").cloned()), ("origin", Some(json!(kind))), ("body", Some(body))])
+                    obj(vec![
+                        ("id", r.get("id").cloned()),
+                        ("label", r.get("title").cloned()),
+                        ("origin", Some(json!(kind))),
+                        ("body", Some(body)),
+                    ])
                 })
                 .collect::<Vec<_>>(),
             _ => Vec::new(),

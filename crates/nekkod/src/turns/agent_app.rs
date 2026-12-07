@@ -23,8 +23,9 @@ use nekko_acp as acp;
 use std::sync::atomic::AtomicUsize;
 use std::time::Instant;
 
-/// A chat's app process is ended after this long without a turn.
-pub const IDLE_REAP: Duration = Duration::from_secs(15 * 60);
+/// A chat's app process is ended after this long without a turn (short, as
+/// for Claude Code: a live process only saves the next turn's launch).
+pub const IDLE_REAP: Duration = Duration::from_secs(5 * 60);
 const REAP_EVERY: Duration = Duration::from_secs(60);
 /// How long Stop waits for the app to answer `session/cancel` before its process tree is ended.
 const CANCEL_GRACE: Duration = Duration::from_secs(5);
@@ -70,7 +71,7 @@ impl AgentApps {
         slot.lock_owned().await
     }
 
-    /// End a chat's app (the chat was deleted, or the daemon is stopping).
+    /// End a chat's app (the chat was deleted or archived, or the daemon is stopping).
     pub async fn close(&self, session_id: &str) {
         let slot = lock(&self.slots).remove(session_id);
         if let Some(slot) = slot {
@@ -117,6 +118,12 @@ impl AgentApps {
 /// The catalog app a provider names (`acpAgent.appId`).
 pub fn provider_app(provider: &Value) -> Option<&'static acp::AppDef> {
     acp::app(provider.pointer("/acpAgent/appId").and_then(Value::as_str)?)
+}
+
+/// The app runs on a model on this computer or network (`acpAgent.localModel`,
+/// set on the Agent apps page): it does not depend on the internet.
+pub fn local_model(provider: &Value) -> bool {
+    provider.pointer("/acpAgent/localModel") == Some(&Value::Bool(true))
 }
 
 /// Admission's check for an unattended turn (automation, watch, auto-continue)
@@ -614,6 +621,7 @@ impl Turns {
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn agent_app_turn(
         self: &Arc<Self>,
+        hub: &Hub,
         shared: &Arc<Shared>,
         store: &Arc<SessionStore>,
         session: &Arc<Mutex<Value>>,
@@ -621,6 +629,7 @@ impl Turns {
         workspaces: &[Value],
         opts: &Value,
         provider: &Value,
+        after_lost: bool,
     ) {
         let session_id = shared.session_id.clone();
         let mut history: Vec<Value> =
@@ -749,6 +758,10 @@ impl Turns {
         }
         let Some(agent) = slot.agent.as_mut() else { return };
 
+        // Continue after the internet cut the reply off: the app's session
+        // already holds the prompt and every tool that finished, so it is told
+        // to carry on rather than sent the prompt again (as for Claude Code).
+        let user = if after_lost { json!({ "role": "user", "content": CONTINUE_AFTER_LOST }) } else { user };
         let command = str_at(&user, "content").is_some_and(|s| s.trim_start().starts_with('/'));
         let (attachments, attached_seen) = if command {
             (None, Vec::new())
@@ -775,9 +788,25 @@ impl Turns {
         let mut mapper = acp::Mapper::new(session_id.clone(), app.id);
         let mut context: Option<(u64, u64)> = None;
         let mut mode_now: Option<String> = None;
+        // The app makes its own requests and retries on its own: the monitor
+        // only says the internet went, and names the failure if it gives up.
+        // Nekko cannot see which model the app uses, so an app the person
+        // marked as running on a local model is left out, as a local Nekko chat is.
+        let internet = !crate::connections::offline(&lock(session)) && !local_model(provider);
+        let _connectivity = if internet {
+            let sink = self.connectivity_sink(store, hub, &session_id, incognito);
+            Some(self.connectivity.observe(&session_id, shared.cancel.clone(), sink).await)
+        } else {
+            None
+        };
         let exit = acp::run_turn(agent, &mut mapper, input, host, &mut |m| match m {
             acp::Mapped::Message(message) => history.push(message),
-            acp::Mapped::Event(event) => send(event, &history),
+            acp::Mapped::Event(mut event) => {
+                if internet && str_at(&event, "type") == Some("error") && self.connectivity.is_offline() {
+                    event["message"] = json!(crate::connectivity::LOST);
+                }
+                send(event, &history)
+            }
             acp::Mapped::Plan(steps) if !steps.is_empty() => {
                 let mut s = lock(session);
                 let Some(plan) = claude_code_plan(None, nekko_harness::PlanCall::Replace(steps), nekko_js::now_ms())
@@ -878,6 +907,17 @@ mod tests {
         // An unknown app never runs unattended; other providers are not this gate's.
         assert!(gate_turn(&app("nope", json!({})), &unattended).is_err());
         assert!(gate_turn(&json!({ "kind": "openai" }), &unattended).is_ok());
+    }
+
+    #[test]
+    fn only_an_app_marked_local_skips_the_internet_checks() {
+        let with = |acp: Value| json!({ "kind": "acp-agent", "acpAgent": acp });
+        assert!(local_model(&with(json!({ "appId": "opencode", "localModel": true }))));
+        assert!(!local_model(&with(json!({ "appId": "opencode" }))));
+        // Strict: only a literal true, as every opt-in setting.
+        for v in [json!(false), json!("true"), json!(1), Value::Null] {
+            assert!(!local_model(&with(json!({ "appId": "opencode", "localModel": v }))));
+        }
     }
 
     #[test]

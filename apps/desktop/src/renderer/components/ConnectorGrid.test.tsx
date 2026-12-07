@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.hoisted(() => { Object.assign(globalThis, { window: {}, localStorage: { getItem: () => null } }); });
 import { CONNECTOR_CATALOG, type ConnectorKind } from '@nekko-agent/shared';
 import { RepoChoice } from './ConnectorRepos.js';
-import { ConnectorGrid, ConnectorRow, Sample, type SetupStage, canConnect, firstStage, githubTokenUrl, gitlabTokenUrl, recognizesToken } from './ConnectorGrid.js';
+import { ConnectorGrid, ConnectorRow, type SetupStage, canConnect, firstStage, githubTokenUrl, gitlabTokenUrl, recognizesToken } from './ConnectorGrid.js';
 
 const meta = (kind: ConnectorKind) => CONNECTOR_CATALOG.find((c) => c.kind === kind)!;
 const noop = () => {};
@@ -12,7 +12,7 @@ const row = (kind: ConnectorKind, stage: SetupStage, extra: Partial<React.Compon
   renderToStaticMarkup(
     <ConnectorRow
       meta={meta(kind)} compact={false} connected={false} stage={stage} token="" fields={{}} busy={false}
-      onStart={noop} onStage={noop} onSkipCli={noop} onToken={noop} onField={noop} onConnect={noop} onDisconnect={noop} onFetch={noop}
+      onStart={noop} onStage={noop} onToken={noop} onField={noop} onConnect={noop} onDisconnect={noop}
       {...extra}
     />,
   );
@@ -65,11 +65,9 @@ describe('one-click connector setup (#2492)', () => {
     expect(html).not.toContain('type="password"');
   });
 
-  it('offers the GitHub CLI sign-in on the row, with a way to use a token', () => {
-    const html = row('github', 'closed', { detected: 'octocat' });
-    expect(html).toContain('Ready: your GitHub CLI sign-in as @octocat.');
-    expect(html).toContain('Use a token');
-    expect(row('github', 'closed', { detected: '' })).toContain('Ready: your GitHub CLI sign-in.');
+  it('offers a manual GitHub token path without requiring sign-in detection', () => {
+    expect(row('github', 'closed')).toContain('Use a token');
+    expect(row('gitlab', 'closed')).not.toContain('Use a token');
   });
 
   it('fills in the token pages that take a name and scopes', () => {
@@ -130,43 +128,24 @@ describe('choosing GitHub repositories (#2562)', () => {
   });
 });
 
-describe('a connected row keeps its details collapsed (#2562)', () => {
-  const items = [
-    { id: '1', title: 'nekko-labs/nekko-agent', subtitle: 'repo' },
-    { id: '2', title: 'Fix login', subtitle: 'Issue nekko-labs/nekko-agent #3' },
-    { id: '3', title: 'grp/tool', subtitle: 'GitLab project' },
-  ];
-
-  it('puts the sample behind a closed disclosure with a count', () => {
-    const html = renderToStaticMarkup(<Sample data={items} />);
-    expect(html).toContain('Sample');
-    expect(html).toContain('>3<');
-    expect(html).toContain('aria-expanded="false"');
-    expect(html).not.toContain('Fix login');
-    expect(renderToStaticMarkup(<Sample data={items} startOpen />)).toContain('Fix login');
+describe('on-demand connector resources', () => {
+  it.each(CONNECTOR_CATALOG.map((c) => c.kind))('lets a connected %s browse without preselecting a result', (kind) => {
+    const html = row(kind, 'closed', { connected: true });
+    expect(html).toContain('On demand');
+    expect(html).toContain('Browse resources');
+    expect(html).not.toContain('Add to every new chat');
   });
 
-  it('leaves repositories out of a git connector sample, and shows nothing when only they remain', () => {
-    const html = renderToStaticMarkup(<Sample data={items} hideRepos startOpen />);
-    expect(html).toContain('>1<');
-    expect(html).toContain('Fix login');
-    expect(html).not.toContain('nekko-labs/nekko-agent<');
-    expect(html).not.toContain('grp/tool');
-    expect(renderToStaticMarkup(<Sample data={[items[0]]} hideRepos />)).toBe('');
+  it('offers Git repository choices separately from snapshot browsing', () => {
+    const html = row('github', 'closed', { connected: true, exclusions: { excludedRepos: [], excludedOwners: [] }, onExclude: noop });
+    expect(html).toContain('Browse resources');
+    expect(html).toContain('Repositories');
+    expect(html).not.toContain('No repositories reachable');
   });
 
-  it('shows a fetch error at once', () => {
-    const html = renderToStaticMarkup(<Sample data="GitHub 401" />);
-    expect(html).toContain('role="alert"');
-    expect(html).toContain('GitHub 401');
-  });
-
-  it('offers Fetch sample only where no repository list replaces it', () => {
-    const none = { excludedRepos: [], excludedOwners: [] };
-    expect(row('linear', 'closed', { connected: true, data: items })).toContain('Fetch sample');
-    const gh = row('github', 'closed', { connected: true, data: items, exclusions: none, onExclude: noop });
-    expect(gh).not.toContain('Fetch sample');
-    expect(gh).not.toContain('nekko-labs/nekko-agent');
+  it('keeps resource browsing out of onboarding and disconnected rows', () => {
+    expect(row('linear', 'closed', { connected: true, compact: true })).not.toContain('Browse resources');
+    expect(row('linear', 'closed')).not.toContain('Browse resources');
   });
 });
 

@@ -616,16 +616,8 @@ async fn admit(
     };
 
     let text = s(&opts, "text").to_string();
-    let connected = settings
-        .get("connectors")
-        .and_then(Value::as_array)
-        .is_some_and(|cs| cs.iter().any(|c| nekko_js::truthy(c.get("connected")) && nekko_js::truthy(c.get("token"))));
-    // Context is not silently read from host connectors or indices for a sandbox chat.
-    let connector_snippets = if offline || !connected || sandbox {
-        json!([])
-    } else {
-        Value::Array(crate::connectors::snippets(ctx, Some(&text), &session).await)
-    };
+    let connector_snippets =
+        if sandbox { json!([]) } else { Value::Array(crate::connectors::chat_defaults(&settings, &session)) };
     let has_worktrees = session.get("gitWorktrees").and_then(Value::as_object).is_some_and(|m| !m.is_empty());
     let ids = crate::worktrees::session_workspace_ids(&session);
     let index_snippets =
@@ -707,6 +699,13 @@ async fn admit(
         kind == "llamacpp" && host_provider_config(ctx, &provider).get("managedCachePrompt") == Some(&json!(true));
     let reported_model = crate::telemetry::model_attribution(kind, model_id, managed_local);
     let subagent = session.get("parentSessionId").is_some_and(|parent| !parent.is_null());
+    // The chat's Fusion strategy (only in Fusion) and the orchestration strategy (solo, balanced, swarm).
+    let fusion_strategy = crate::turns::fusion_strategy_of(&session, &settings);
+    let orchestration = settings
+        .pointer("/orchestration/strategy")
+        .and_then(Value::as_str)
+        .filter(|s| matches!(*s, "solo" | "balanced" | "swarm"))
+        .unwrap_or("balanced");
     crate::telemetry::capture_turn(
         (!incognito).then_some(session_id.as_str()),
         &json!({
@@ -720,6 +719,8 @@ async fn admit(
             "running_agents": crate::routes::running_chats(ctx).len(),
             "connectors": connector_kinds.join(","),
             "mcp_servers": settings.get("mcpServers").and_then(Value::as_array).map_or(0, Vec::len),
+            "fusion_strategy": fusion_strategy,
+            "orchestration": orchestration,
         }),
     );
     // The turn runs its tools in this daemon's container for the chat (turns.rs).

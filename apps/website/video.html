@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en" data-theme="white">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Meet Nekko Agent: local AI code edits, 5× faster than Ollama (video)</title>
+    <meta name="description" content="A short look at Nekko Agent, the free, open-source local AI agent built in Rust: what it does, and a replay of a whole-file code edit in 2.5 s against 13.9 s on Ollama." />
+    <link rel="canonical" href="https://nekkoagent.com/video" />
+    <meta property="og:type" content="video.other" />
+    <meta property="og:site_name" content="Nekko Agent" />
+    <meta property="og:url" content="https://nekkoagent.com/video" />
+    <meta property="og:title" content="Meet Nekko Agent: local AI code edits, 5× faster than Ollama (video)" />
+    <meta property="og:description" content="A short look at Nekko Agent, the free, open-source local AI agent built in Rust: what it does, and a replay of a whole-file code edit in 2.5 s against 13.9 s on Ollama." />
+    <meta property="og:image" content="https://nekkoagent.com/og.png?v=plum-3" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:alt" content="Nekko Agent by NekkoLabs: your personal AI agent, on your computer and your phone" />
+    <meta property="og:video" content="https://nekkoagent.com/media/hero-v2-light.mp4" />
+    <meta property="og:video:type" content="video/mp4" />
+    <meta property="og:video:width" content="1920" />
+    <meta property="og:video:height" content="1080" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Meet Nekko Agent: local AI code edits, 5× faster than Ollama (video)" />
+    <meta name="twitter:description" content="A short look at Nekko Agent, the free, open-source local AI agent built in Rust: what it does, and a replay of a whole-file code edit in 2.5 s against 13.9 s on Ollama." />
+    <meta name="twitter:image" content="https://nekkoagent.com/og.png?v=plum-3" />
+    <meta name="theme-color" content="#fbf6f8" />
+    <script>(function(){var t=null;try{t=localStorage.getItem('nekko-theme');}catch(e){}if(t!=='white'&&t!=='dark')t=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'white';document.documentElement.dataset.theme=t;var m=document.querySelector('meta[name=theme-color]');if(m)m.content=t==='white'?'#fbf6f8':'#0c0c11';})();</script>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=plum-white-2" />
+    <link rel="stylesheet" href="styles.css?v=19" />
+    <link rel="stylesheet" href="fonts.css?v=1" />
+    <!-- A watch page: the video is this page's main content, so search engines
+         can list it in video results. The homepage plays the same file as
+         supplementary content, which Google does not index as a video. -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "VideoObject",
+            "@id": "https://nekkoagent.com/video#video",
+            "name": "Meet Nekko Agent: local AI code edits, 5× faster than Ollama",
+            "description": "A short look at Nekko Agent, the free, open-source local AI agent built in Rust: what it does, and a replay of a whole-file code edit in 2.5 s against 13.9 s on Ollama.",
+            "thumbnailUrl": [
+              "https://nekkoagent.com/media/hero-v2-light-poster.webp",
+              "https://nekkoagent.com/media/hero-v2-poster.webp"
+            ],
+            "uploadDate": "2026-11-08T01:07:51+09:00",
+            "duration": "PT34S",
+            "contentUrl": "https://nekkoagent.com/media/hero-v2-light.mp4",
+            "encodingFormat": "video/mp4",
+            "width": 1920,
+            "height": 1080,
+            "inLanguage": "en",
+            "isFamilyFriendly": true,
+            "publisher": {
+              "@type": "Organization",
+              "@id": "https://nekkolabs.com/#organization",
+              "name": "NekkoLabs",
+              "url": "https://nekkolabs.com",
+              "logo": "https://nekkoagent.com/logo.svg"
+            },
+            "about": {
+              "@type": "SoftwareApplication",
+              "@id": "https://nekkoagent.com/#app",
+              "name": "Nekko Agent",
+              "url": "https://nekkoagent.com/"
+            }
+          },
+          {
+            "@type": "WebPage",
+            "@id": "https://nekkoagent.com/video",
+            "url": "https://nekkoagent.com/video",
+            "name": "Meet Nekko Agent: local AI code edits, 5× faster than Ollama (video)",
+            "inLanguage": "en",
+            "isPartOf": { "@type": "WebSite", "@id": "https://nekkoagent.com/#website", "name": "Nekko Agent", "url": "https://nekkoagent.com/" },
+            "primaryImageOfPage": "https://nekkoagent.com/media/hero-v2-light-poster.webp",
+            "mainEntity": { "@id": "https://nekkoagent.com/video#video" }
+          }
+        ]
+      }
+    </script>
+    <style>
+      .watch { max-width: 1040px; margin: 0 auto; padding: 120px 20px 80px; line-height: 1.65; }
+      .watch h1 { font-size: clamp(32px, 5vw, 48px); margin: 0 0 8px; }
+      .watch-lede { color: var(--muted); max-width: 720px; margin: 0 0 32px; }
+      .watch-player { margin: 0 0 20px; }
+      .watch-player video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 16px; background: var(--bg); }
+      .watch h2 { font-size: 22px; margin: 40px 0 8px; }
+      .watch p, .watch li { color: var(--muted); }
+      .watch strong { color: var(--ink); }
+      .watch p a, .watch li a, .watch figcaption a { color: var(--accent); }
+      .watch ol { padding-left: 20px; max-width: 720px; }
+      .watch .cta-row { margin-top: 32px; }
+    </style>
+    <link rel="stylesheet" href="/website-language.css">
+    <script src="/website-language.js"></script>
+  </head>
+  <body>
+    <header class="nav">
+      <a class="brand" href="/" aria-label="Nekko Agent home"><img class="brand-mark" src="/logo.svg?v=plum-white-2" alt="" width="30" height="23" /> NEKKO AGENT</a>
+      <nav class="nav-links" aria-label="Main navigation">
+        <a href="/#contributors">About us</a>
+        <a href="/docs">Docs</a>
+        <a href="/whatsnew">What's new</a>
+      </nav>
+    </header>
+    <main class="watch">
+      <h1>Meet Nekko Agent</h1>
+      <p class="watch-lede">Nekko Agent is a free, open-source local AI agent with its own model server, built in Rust. This short video shows what it does and replays a local code edit against Ollama.</p>
+      <figure class="watch-player">
+        <video controls playsinline preload="metadata" width="1920" height="1080"
+               src="/media/hero-v2-light.mp4" poster="/media/hero-v2-light-poster.webp"
+               data-src-dark="/media/hero-v2.mp4" data-poster-dark="/media/hero-v2-poster.webp"
+               aria-label="Meet Nekko. Built in Rust. It’s fast. Like, really fast. Local code edits. 5× faster than Ollama. 2.5 s vs 13.9 s, whole-file rename benchmark."></video>
+        <!-- The Dark look plays the dark cut. Crawlers and the White look keep the src above. -->
+        <script>(function(){var v=document.currentScript.previousElementSibling;if(document.documentElement.dataset.theme==='dark'){v.poster=v.dataset.posterDark;v.src=v.dataset.srcDark;}})();</script>
+        <figcaption class="micro">Illustrative replay of published median reply times, not a live recording. Apple M5 Max, Qwen3-8B Q4_K_M, a 156-line whole-file rename, 8 requests per server, 30 October 2026. <a href="/docs/benchmarks">Method and raw runs →</a></figcaption>
+      </figure>
+
+      <h2>What the video shows</h2>
+      <ol>
+        <li><strong>Meet Nekko.</strong> One app with a local model server and an AI agent: spend and savings tracking, a skills library and marketplace, memory in plain Markdown, connectors for GitHub, Slack and Gmail, sandbox and Docker isolation, and a plug-in for Claude Code and Cursor.</li>
+        <li><strong>Built in Rust. It&rsquo;s fast.</strong> Where Nekko is faster than Ollama: chat replies, plain decode, four requests at once, returning to a paused chat, and code edits on NVIDIA and Mac.</li>
+        <li><strong>Local code edits, 5× faster than Ollama.</strong> The same model file on the same Mac renames a function across a whole file: Nekko Agent returns it in 2.5 seconds, Ollama in 13.9.</li>
+      </ol>
+      <p>Where we are not ahead: MLX decodes plain text faster on Apple Silicon, and Ollama starts a fresh long chat faster. The <a href="/docs/benchmarks">benchmarks page</a> has every run and its limits.</p>
+
+      <div class="cta-row">
+        <a class="btn btn-primary" href="/#download">Download Nekko Agent</a>
+        <a class="btn btn-ghost" href="/docs">Read the docs</a>
+      </div>
+    </main>
+    <footer>
+      <span class="footer-brand"><img class="brand-mark" src="/logo.svg?v=plum-white-2" alt="" width="26" height="20" /> NEKKO AGENT</span>
+      <span class="micro">MIT · Made with ❤️ by the <a href="https://nekkolabs.com/#team" target="_blank" rel="noopener">Nekko Labs team</a></span>
+      <a href="/docs">Docs</a>
+      <a href="/whatsnew">What's new</a>
+      <a href="/video">Video</a>
+      <a href="/beta">Beta</a>
+      <a href="/status">Status</a>
+      <a href="/privacy">Privacy</a>
+    </footer>
+    <script src="/analytics-config.js?v=1" defer></script>
+    <script src="/analytics.js?v=6" defer></script>
+  </body>
+</html>

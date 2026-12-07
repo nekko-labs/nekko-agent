@@ -167,6 +167,40 @@ async fn runs_turns_on_one_app_process_and_keeps_its_session() {
     assert_eq!(sent.matches("session/new").count(), 1, "{sent}");
 }
 
+/// Continue on a reply the internet cut off tells the app to carry on, since
+/// its session already holds the prompt and the tools that ran; any other
+/// Retry sends the prompt as before.
+#[tokio::test(flavor = "multi_thread")]
+async fn continue_after_a_lost_connection_carries_on_instead_of_resending_the_prompt() {
+    const LOST: &str = "Internet reachability lost. Saved progress is retained; select Continue after reconnecting.";
+    let rig = rig("lost", "guardrails");
+    send(&rig, "l1", "do the work").await;
+    let resume = |turn: &str| {
+        let mut s = spec(&rig, turn, "");
+        s["opts"]["resume"] = json!(true);
+        s
+    };
+    let fail_with = |message: &str| {
+        let last = saved(&rig)["messages"].as_array().unwrap().last().unwrap()["id"].clone();
+        json!(["s_app", { "turnFailure": { "message": message, "afterMessageId": last } }])
+    };
+
+    let (status, _) = post(rig.d.port, "session:setOptions", fail_with(LOST), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    let (status, body) = post(rig.d.port, "chat:turn", json!([resume("l2")]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    turn_record(&rig, "l2", "s_app").await;
+    let last = assistant_texts(&saved(&rig)).last().cloned().unwrap_or_default();
+    assert!(last.starts_with("You said: The internet connection dropped before you finished"), "{last}");
+
+    let (status, _) = post(rig.d.port, "session:setOptions", fail_with("HTTP 500"), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    let (status, body) = post(rig.d.port, "chat:turn", json!([resume("l3")]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    turn_record(&rig, "l3", "s_app").await;
+    assert_eq!(assistant_texts(&saved(&rig)).last().map(String::as_str), Some("You said: do the work"));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_permission_request_reaches_nekko_approvals_and_the_answer_reaches_the_app() {
     let rig = rig("approve", "guardrails");
@@ -247,6 +281,28 @@ async fn stop_cancels_the_turn_keeps_the_partial_reply_and_the_next_message_is_a
     assert_eq!(assistant_texts(&saved(&rig)).last().unwrap(), "You said: after the stop");
     let sent = std::fs::read_to_string(&rig.log).unwrap();
     assert_eq!(sent.matches("session/new").count(), 1, "{sent}");
+}
+
+/// Archiving a chat ends its app process at once (#4220); restored, the next
+/// message starts the app again and it brings the saved session back.
+#[tokio::test(flavor = "multi_thread")]
+async fn archiving_a_chat_ends_its_app_process() {
+    let rig = rig("archive", "guardrails");
+    send(&rig, "aA1", "hello").await;
+    let session_id = saved(&rig)["acpSessionId"].as_str().unwrap().to_string();
+    let sent = || std::fs::read_to_string(&rig.log).unwrap();
+    assert!(!sent().contains("session/load"), "{}", sent());
+    for at in [json!(42), Value::Null] {
+        let (status, body) =
+            post(rig.d.port, "session:setOptions", json!(["s_app", { "archivedAt": at }]), Some(TOKEN)).await;
+        assert_eq!(status, 200, "{body}");
+    }
+    let (_, end) = send(&rig, "aA2", "back again").await;
+    assert_eq!(end["stop"], "complete", "{end}");
+    let log = sent();
+    assert_eq!(log.matches("session/new").count(), 1, "{log}");
+    assert!(log.contains("session/load") && log.contains(&session_id), "a new process loaded the session: {log}");
+    assert_eq!(assistant_texts(&saved(&rig)).last().unwrap(), "You said: back again");
 }
 
 #[tokio::test(flavor = "multi_thread")]

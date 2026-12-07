@@ -143,11 +143,14 @@ export function CommandCenterView() {
     const next = update(b.wall);
     return next === b.wall ? b : { ...b, wall: next };
   }), []);
+  // Whether the person has changed the wall since it mounted (not bookkeeping).
+  const changedHere = useRef(false);
   // Every change goes through snap: while it is on, the wall stays evenly spaced.
   // A change made to the shown wall is written back under the immersion: what
   // it holds stays as saved, unless the change was to that (a layout picked, a
   // panel opened), which is then the person's choice and kept.
   const setWall = useCallback((update: (s: CommandWallState) => CommandWallState) => setBoard((b) => {
+    changedHere.current = true;
     if (!b.im) {
       const next = applySnap(b.wall, update(b.wall));
       return next === b.wall ? b : { ...b, wall: next };
@@ -164,7 +167,8 @@ export function CommandCenterView() {
   const unsaved = useRef<CommandWallState | null>(null);
   const flushWall = useCallback(() => {
     const pending = unsaved.current;
-    if (!pending) return;
+    // Not before settings have been read: the wall waits, and goes once they arrive.
+    if (!pending || !useStore.getState().settingsLoaded) return;
     unsaved.current = null;
     if (isScreenWindow) return;
     const setting = toWallSetting(pending);
@@ -192,6 +196,25 @@ export function CommandCenterView() {
   // Not before both lists have loaded once: seeding against the empty lists
   // the view mounts with would start two empty zones on a wall with chats.
   const [listsReady, setListsReady] = useState(false);
+  // The page mounts before settings arrive, so its wall came from this
+  // browser's copy. When they land, the shared wall wins, as it does on any
+  // later mount, unless the person already changed this one; a change made
+  // meanwhile is saved now.
+  const settingsLoaded = useStore((s) => s.settingsLoaded);
+  const wallFromBrowser = useRef(!isScreenWindow && !useStore.getState().settingsLoaded);
+  useEffect(() => {
+    if (!settingsLoaded || !wallFromBrowser.current) return;
+    wallFromBrowser.current = false;
+    const setting = useStore.getState().settings?.commandWall;
+    if (changedHere.current || !setting) { flushWall(); return; }
+    if (JSON.stringify(toWallSetting(board.wall)) === JSON.stringify(setting)) return;
+    let shared = loadWallState(storage, setting);
+    if (listsReady) { const { sessions: s, terminals: t } = useStore.getState(); shared = applySnap(shared, reconcileWall(shared, s, t, Date.now())); }
+    // Read, not changed: nothing to send back.
+    firstSave.current = true;
+    setBoard((b) => ({ ...b, wall: shared }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settingsLoaded]);
   // Multi-monitor: which window owns each chat this window made, so a new
   // chat lands on exactly one screen's wall.
   const owners = useRef(new Map<string, string>());
@@ -597,6 +620,7 @@ export function CommandCenterView() {
         onClosePanel={() => setWall((w) => ({ ...w, agentPanel: { ...readAgentPanel(w.agentPanel), show: false } }))} /></div>}
       <div className="wall-column">
       {archivedId ? <div className="panel panel-ring flex min-h-0 flex-1 flex-col overflow-hidden"><button className="btn btn-ghost self-start" onClick={() => setArchivedId(null)}>Back to active agents</button><ChatPane key={archivedId} sessionId={archivedId} readOnly /></div> : <CommandWall
+        loading={!listsReady}
         state={wall}
         setState={setWall}
         sessions={sessions}

@@ -401,7 +401,7 @@ fly secrets set STRIPE_SECRET_KEY='sk_…' STRIPE_WEBHOOK_SECRET='whsec_…' STR
 ```
 
 Then sign in to Nekko Cloud in the app with a team email, set billing to **Team**
-under Settings > Sync, and try a checkout with Stripe's test card. Set it to
+under Settings > Nekko Cloud, and try a checkout with Stripe's test card. Set it to
 **On** to launch; **Off** hides it again (subscriptions keep running).
 
 Account deletion deletes the Stripe customer first, which cancels the subscription;

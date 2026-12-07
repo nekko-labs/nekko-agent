@@ -83,6 +83,18 @@ describe('load settings', () => {
     expect(contextStops(262144).at(-1)).toBe(262144);
   });
 
+  it('steps context by 10k, sticking only to the recommendation', () => {
+    const k = 1024;
+    expect(contextStops(64 * k)).toEqual([4 * k, 10 * k, 20 * k, 30 * k, 40 * k, 50 * k, 64 * k]);
+    // 260k sits within half a step of a 256k recommendation, so it gives way.
+    const stops = contextStops(1024 * k, 256 * k);
+    expect(stops.filter((s) => s > 240 * k && s < 280 * k)).toEqual([250 * k, 256 * k, 270 * k]);
+    // The 1020k stop beside the 1024k maximum would read the same, so it gives way too.
+    expect(stops.slice(-2)).toEqual([1010 * k, 1024 * k]);
+    for (const [a, b] of stops.slice(1).map((s, i) => [stops[i], s])) expect(b - a).toBeLessThanOrEqual(10 * k + 6 * k);
+    expect(contextStops(2048)).toEqual([2048]);
+  });
+
   it('strips the drawer-only fields of a saved preset', () => {
     expect(fromPreset({ contextTokens: 8192, budgetFraction: 0.75, splitPreset: 'experts' })).toEqual({ params: { contextTokens: 8192 }, split: 'experts' });
   });

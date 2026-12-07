@@ -57,6 +57,16 @@ pub struct SpawnSpec {
     pub upstream_model: Option<String>,
     #[serde(default)]
     pub budget_secs: Option<u64>,
+    /// Working directory for the server process. When absent the process
+    /// inherits the daemon's working directory.
+    #[serde(default)]
+    pub cwd: Option<String>,
+    /// JSON template written to a temp file before launch; `{port}` is
+    /// replaced with the actual port number, and `{config}` in `args` is
+    /// replaced with the resulting file path. Used by Basalt, whose server
+    /// takes a JSON config rather than CLI flags for the listening port.
+    #[serde(default)]
+    pub config_json: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -214,7 +224,10 @@ impl Supervisor {
             Ok(p) => p,
             Err(e) => return SpawnOutcome::Failed { message: format!("no free port: {e}"), log: vec![] },
         };
-        let args: Vec<String> = spec.args.iter().map(|a| a.replace(PORT_PLACEHOLDER, &port.to_string())).collect();
+        let args = match launch_args(&spec, port, &std::env::temp_dir()) {
+            Ok(a) => a,
+            Err(message) => return SpawnOutcome::Failed { message, log: vec![] },
+        };
         let mut cmd = Command::new(&spec.bin);
         cmd.args(&args)
             .envs(&spec.env)
@@ -222,6 +235,9 @@ impl Supervisor {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
+        if let Some(cwd) = &spec.cwd {
+            cmd.current_dir(cwd);
+        }
         #[cfg(windows)]
         {
             // No console window flashing up per model.
@@ -386,4 +402,63 @@ async fn healthy(
 fn free_port() -> std::io::Result<u16> {
     let l = std::net::TcpListener::bind("127.0.0.1:0")?;
     Ok(l.local_addr()?.port())
+}
+
+/// The arguments for a launch. When the spec carries a JSON config template it
+/// is written (with the port filled in) to a file in `dir`, and `{config}` in
+/// the arguments becomes that file's path.
+fn launch_args(spec: &SpawnSpec, port: u16, dir: &std::path::Path) -> Result<Vec<String>, String> {
+    let port = port.to_string();
+    let cfg = match &spec.config_json {
+        Some(template) => {
+            let safe_id = spec.model_id.replace(['/', '\\', ':', ' '], "_");
+            let path = dir.join(format!("nekko-{safe_id}.json"));
+            std::fs::write(&path, template.replace(PORT_PLACEHOLDER, &port))
+                .map_err(|e| format!("could not write config: {e}"))?;
+            Some(path.to_string_lossy().into_owned())
+        }
+        None => None,
+    };
+    Ok(spec
+        .args
+        .iter()
+        .map(|a| {
+            let a = a.replace(PORT_PLACEHOLDER, &port);
+            match &cfg {
+                Some(c) => a.replace("{config}", c),
+                None => a,
+            }
+        })
+        .collect())
+}
+
+#[cfg(test)]
+mod launch_tests {
+    use super::*;
+
+    fn spec(args: &[&str], config_json: Option<&str>) -> SpawnSpec {
+        serde_json::from_value(serde_json::json!({
+            "modelId": "jesdga/pack one", "bin": "basalt", "args": args, "kind": "chat", "healthPath": "/v1/models",
+            "configJson": config_json,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_config_template_is_written_with_the_port_as_a_bare_number_and_named_in_the_args() {
+        let dir = std::env::temp_dir().join(format!("nekko-launch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let s = spec(&["serve", "--config", "{config}"], Some(r#"{"server":{"port":{port}}}"#));
+        let args = launch_args(&s, 40123, &dir).unwrap();
+        assert_eq!(&args[..2], ["serve", "--config"]);
+        assert!(args[2].ends_with("nekko-jesdga_pack_one.json"), "{args:?}");
+        let written: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&args[2]).unwrap()).unwrap();
+        assert_eq!(written["server"]["port"], 40123);
+        // Without a template, only the port placeholder is filled.
+        let plain = launch_args(&spec(&["--port", "{port}", "{config}"], None), 7, &dir).unwrap();
+        assert_eq!(plain, ["--port", "7", "{config}"]);
+        // An unwritable folder is a failed launch, not a panic.
+        assert!(launch_args(&s, 1, &dir.join("missing")).unwrap_err().starts_with("could not write config"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

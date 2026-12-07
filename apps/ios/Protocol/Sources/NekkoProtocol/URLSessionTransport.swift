@@ -63,7 +63,7 @@ final class URLSessionConnection: NSObject, WsConnection, URLSessionWebSocketDel
         q.maxConcurrentOperationCount = 1
         let s = URLSession(configuration: config, delegate: self, delegateQueue: q)
         let t = s.webSocketTask(with: url)
-        t.maximumMessageSize = 16 * 1024 * 1024
+        t.maximumMessageSize = 48 * 1024 * 1024 // above the relay's 32 MB frame (apps/relay-server)
         lock.lock()
         session = s
         task = t

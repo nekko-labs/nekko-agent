@@ -8,7 +8,8 @@ const label = process.argv[2] ? 'model-details-before' : 'model-details-after';
 const out = path.join(repo, '.shots/layout-evidence', label);
 const renderer = path.relative(out, path.join(source, 'apps/desktop/src/renderer')).replaceAll('\\', '/');
 fs.mkdirSync(out, { recursive: true });
-fs.writeFileSync(path.join(out, 'page-input.css'), `@import "${renderer}/styles.css";\n@source "${renderer}";\n`);
+// esbuild writes the components' own CSS (gpuCapacity.css and the like) to fixture.css, so the page imports it too.
+fs.writeFileSync(path.join(out, 'page-input.css'), `@import "${renderer}/styles.css";\n@import "./fixture.css";\n@source "${renderer}";\n`);
 const result = spawnSync(process.execPath, [path.join(__dirname, 'layout-evidence-integration.cjs')], {
   stdio: 'inherit', env: { ...process.env, NEKKO_TEST_SOURCE: source, NEKKO_TEST_LABEL: label, NEKKO_LAYOUT_STYLES: 'page-input.css', NEKKO_LAYOUT_FIXTURE: 'model-details-fixture.tsx', NEKKO_LAYOUT_SANDBOX: 'model-details-sandbox.cjs' },
 });

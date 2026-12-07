@@ -14,7 +14,9 @@ import { RangeToggles } from './RangeToggles.js';
 import type { InsightRange } from '../insightRanges.js';
 import { MonitorComputerSwitch, useMonitors, useResourceSample, useWatchedComputer } from './ResourceMonitor.js';
 import { BackgroundChip, useBackgroundState } from './BackgroundChip.js';
-import { ServerIcon, MoneyIcon, SlidersIcon, PanelIcon } from '../icons.js';
+import { ServerIcon, MoneyIcon, SlidersIcon, PanelIcon, BranchIcon } from '../icons.js';
+/** Off the entry chunk: the Agents page paints before the Git monitor is fetched. */
+const GitMonitor = React.lazy(() => import('./git/GitMonitor.js').then((m) => ({ default: m.GitMonitor })));
 import { ENGINE_PROVIDER_ID, loadLocalModel, localModelShortcuts, noteLocalModelsUsed, readRecentLocalModels } from './engine/localModelShortcuts.js';
 import { GfBarChartHorizontalIcon, GfBeachIcon, GfBoltIcon, GfCloseIcon, GfMinusIcon, GfPlayCircleIcon, SettingsIcon } from '../gentleface-icons.js';
 import { ProviderMark, providerMarkKind } from './providers/ProviderMark.js';
@@ -26,10 +28,10 @@ import { SubscriptionSignIn } from './SubscriptionSignIn.js';
 import { SUBSCRIPTION_KINDS, reconnectProviderConfig } from './providers/AddProvider.js';
 import { usePanelPresence } from '../usePanelPresence.js';
 import { dockMinimizeTransition } from './dockMinimize.js';
-import { useExpertMode } from '../simpleMode.js';
+import { useWasDetailed } from '../simpleMode.js';
 import { EASE_OUT } from '../easing.js';
 
-const MONITOR_ICONS: Record<MonitorKey, (p: { className?: string }) => React.ReactElement> = { running: GfBoltIcon, utilization: GfBarChartHorizontalIcon, budget: MoneyIcon, hardware: ServerIcon };
+const MONITOR_ICONS: Record<MonitorKey, (p: { className?: string }) => React.ReactElement> = { running: GfBoltIcon, utilization: GfBarChartHorizontalIcon, budget: MoneyIcon, hardware: ServerIcon, git: BranchIcon };
 
 export interface MonitorsDockProps {
   state: CommandWallState;
@@ -70,14 +72,15 @@ export function MonitorsToggle({ show, side, onToggle }: { show: boolean; side: 
 
 /**
  * A flow-layout sibling of the wall stage. The parent places it using data-dock-side.
- * Simple and Detailed only open or close the panel, each remembering its own
- * toggle (`simpleShow`, `show`); the monitors checked in Configure are exactly
- * the ones it shows, in both modes.
+ * Open or closed is its own switch; the monitors checked in Configure are
+ * exactly the ones it shows. Simple and Detailed each kept their own open state
+ * (`simpleShow`, `show`): this computer reads the side it was on until the
+ * panel is next opened or closed, which writes both.
  */
 export function MonitorsDock(props: MonitorsDockProps) {
-  const [expert] = useExpertMode();
   const { state, setState } = props;
-  const dock = { ...state.dock, show: expert ? state.dock.show : !!state.dock.simpleShow };
+  const detailedSide = useWasDetailed();
+  const dock = { ...state.dock, show: detailedSide ? state.dock.show : !!state.dock.simpleShow };
   const background = useBackgroundState();
   const present = usePanelPresence(dock.show);
   // The show control stays for its own exit, shrinking away as the dock slides back.
@@ -244,7 +247,7 @@ export function MonitorsDock(props: MonitorsDockProps) {
     minimizeTransition.current.start(!value || window.matchMedia('(prefers-reduced-motion: reduce)').matches, () => setCollapsing(key), commit);
   };
 
-  const setShow = (show: boolean) => setState((s) => ({ ...s, dock: { ...s.dock, ...(expert ? { show } : { simpleShow: show }) } }));
+  const setShow = (show: boolean) => setState((s) => ({ ...s, dock: { ...s.dock, show, simpleShow: show } }));
   // Hidden, the dock leaves only its own show button where it was, the way the
   // agent panel leaves its controls, so the way back is where it went.
   const collapsed = controlPresent && (
@@ -299,7 +302,7 @@ export function MonitorsDock(props: MonitorsDockProps) {
         <MonitorComputerSwitch />
         <span role="status" aria-live="polite" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clipPath: 'inset(50%)' }}>{reorderAnnouncement}</span>
         <div className="monitors-dock__configure" ref={configureRef}>
-          <button type="button" ref={configureButton} aria-expanded={configure} onClick={() => setConfigure((v) => !v)} title="Configure monitors" aria-label="Configure monitors"><SlidersIcon className="monitors-dock__icon" /> Configure</button>
+          <button type="button" ref={configureButton} aria-expanded={configure} onClick={() => setConfigure((v) => !v)} title="Configure monitors" aria-label="Configure monitors"><SlidersIcon className="monitors-dock__icon" /><span className="monitors-dock__configure-label">Configure</span></button>
           {configure && <div ref={configurePopover} popover="manual" className="monitors-dock__popover" role="group" aria-label="Monitors configuration">
             <fieldset><legend>Position</legend><div className="monitors-dock__positions">
               {(['left', 'right', 'top', 'bottom'] as const).map((side) => <button type="button" key={side} aria-pressed={dock.side === side} onClick={() => patch({ side })}>{side[0].toUpperCase() + side.slice(1)}</button>)}
@@ -381,11 +384,12 @@ export function MonitorsDock(props: MonitorsDockProps) {
               const target = expandedMonitors[expandedMonitors.findIndex(m => m.key === p.key) + (e.key === 'ArrowDown' ? 1 : -1)];
               if (target) reorder(p.key, target.key);
             }}><span aria-hidden="true" title="Drag to reorder" className="text-ink-faint">⠿</span><span className="monitors-dock__monitor-icon">{React.createElement(MONITOR_ICONS[p.key], { className: 'monitors-dock__icon' })}</span><h2>{p.label}</h2><button type="button" title={`Minimize ${p.label}`} aria-label={`Minimize ${p.label} monitor`} aria-expanded={true} disabled={collapsing !== null} onClick={() => minimize(p.key, true)}><GfMinusIcon className="monitors-dock__icon" /></button><button type="button" title={`Remove ${p.label}`} aria-label={`Remove ${p.label} monitor`} onClick={() => toggleMonitor(p.key, false)}><GfCloseIcon className="monitors-dock__icon" /></button></header>
-          <ResizableMonitorBody label={p.label}>
+          <ResizableMonitorBody label={p.label} fit={p.key === 'running'}>
             {p.key === 'running' && <RunningMonitor tasks={props.tasks} running={props.running} now={props.now} onOpenChat={props.onOpenChat} />}
             {p.key === 'utilization' && <Utilization providers={props.providers} usage={props.usage} now={props.now} onOpenModels={props.onOpenModels} />}
             {p.key === 'budget' && <Budget usage={props.usage} sessions={props.sessions} onOpenChat={props.onOpenChat} now={props.now} />}
             {p.key === 'hardware' && <Hardware providers={props.providers} />}
+            {p.key === 'git' && <React.Suspense fallback={null}><GitMonitor /></React.Suspense>}
           </ResizableMonitorBody>
         </section>
           </React.Fragment>;
@@ -409,7 +413,8 @@ function LandingZone({ open, height }: { open: boolean; height: number }) {
 }
 
 /** Measure natural content independently of the viewport so expansion stops at its end. */
-function ResizableMonitorBody({ label, children }: { label: string; children: React.ReactNode }) {
+/** A monitor's body, as tall as its content up to 420px (or the height dragged); `fit` follows the content until dragged (Running, whose lines open and close). */
+function ResizableMonitorBody({ label, fit = false, children }: { label: string; fit?: boolean; children: React.ReactNode }) {
   const content = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   // Dragging writes the height straight onto the viewport and commits once on release.
@@ -426,10 +431,11 @@ function ResizableMonitorBody({ label, children }: { label: string; children: Re
     return () => observer.disconnect();
   }, []);
   const min = Math.min(96, natural);
-  const height = Math.max(min, Math.min(requested ?? 420, natural));
+  const height = fit && requested == null ? natural : Math.max(min, Math.min(requested ?? 420, natural));
   const resize = (value: number) => setRequested(Math.max(min, Math.min(natural, value)));
   return <>
-    <div ref={viewport} className="monitors-dock__body" style={{ height }}><div ref={content}>{children}</div></div>
+    {/* Fitting, it is as tall as its content, so no scrollbar flashes while a line opens and the height catches up a frame later. */}
+    <div ref={viewport} className="monitors-dock__body" style={{ height, overflowY: fit && requested == null ? 'hidden' : undefined }}><div ref={content}>{children}</div></div>
     <div className="monitors-dock__monitor-resize" role="separator" tabIndex={0} aria-label={`Resize ${label} monitor height`} aria-orientation="horizontal" aria-valuemin={min} aria-valuemax={natural} aria-valuenow={height} title="Drag to resize; double-click to fit content"
       onPointerDown={(e) => { drag.current = { y: e.clientY, height: viewport.current?.clientHeight ?? height }; e.currentTarget.setPointerCapture(e.pointerId); }}
       onPointerMove={(e) => {
@@ -629,7 +635,6 @@ function UsageAttributionRows({ a, compact }: { a: NonNullable<ReturnType<typeof
     {row('subagent', 'Subagents', 'Delegated sub-agents\' turns (a Claude chat reports its sub-agents in its own turns)', tokens(a.subagent), share(tokens(a.subagent)))}
     {row('cache-read', 'Cache reads', 'Input read back from the prompt cache, billed at a fraction of new input', cache.read, inShare(cache.read))}
     {row('new-input', 'New input', 'Input sent fresh, including cache writes', cache.fresh + cache.write, inShare(cache.fresh + cache.write))}
-    {!a.covered && <p className="monitors-dock__note">Split since {a.since}; earlier usage is in the totals only.</p>}
   </dl>;
 }
 
@@ -682,7 +687,7 @@ function Budget({ usage, now, sessions, onOpenChat }: Pick<MonitorsDockProps, 'u
       <p className="monitors-dock__note">{formatUSD(atApiPrices!)} at API prices · {Math.round(meteredShare)}% metered</p>
     </div>}
     <dl className="monitors-dock__breakdown" aria-label={`Budget breakdown, ${BUDGET_RANGE_LABEL[range].toLowerCase()}`}>
-      <div data-row="local"><dt>Local model savings</dt><dd>{avoided ? formatUSD(avoided.local) : 'Unavailable'}{ranged?.localTokens != null && <small>{ranged.localTokens.toLocaleString()} tokens</small>}</dd></div>
+      <div data-row="local"><dt>Local model savings</dt><dd title={ranged?.localTokens != null ? `${ranged.localTokens.toLocaleString()} tokens` : undefined}>{avoided ? formatUSD(avoided.local) : 'Unavailable'}{ranged?.localTokens != null && <small>{compact(ranged.localTokens)} tokens</small>}</dd></div>
       <div data-row="subscription"><dt>Plan usage value</dt><dd>{avoided ? formatUSD(avoided.subscription) : 'Unavailable'}</dd></div>
       {ranged && ranged.pictures > 0 && <div data-row="pictures"><dt>Paid pictures</dt><dd>{formatUSD(ranged.pictureCost)}<small>{ranged.pictures === 1 ? '1 picture' : `${ranged.pictures.toLocaleString()} pictures`}</small></dd></div>}
       <div data-row="top"><dt>Top paid agent</dt><dd>{topSpend != null ? <>{topChat
@@ -691,7 +696,6 @@ function Budget({ usage, now, sessions, onOpenChat }: Pick<MonitorsDockProps, 'u
       <div data-row="tokens"><dt>Tokens</dt><dd title={ranged ? `${ranged.input.toLocaleString()} in · ${ranged.output.toLocaleString()} out` : undefined}>{ranged ? `${compact(ranged.input)} in · ${compact(ranged.output)} out` : 'Unavailable'}</dd></div>
     </dl>
     {ranged?.attribution && <UsageAttributionRows a={ranged.attribution} compact={compact} />}
-    <p className="monitors-dock__note">{BUDGET_RANGE_LABEL[range]} · UTC. Savings compare the same tokens at API prices, before plan fees, hardware and electricity.</p>
     <details><summary>Cloud pricing comparison</summary>
       <label className="monitors-dock__benchmark">Fallback when local models lack a paid price
         <select value={benchmark} disabled={saving} onChange={(e) => void changeBenchmark(e.target.value)}>

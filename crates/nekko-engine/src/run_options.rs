@@ -67,7 +67,7 @@ const QWEN_GGUF_BYTES: u64 = 16_810_714_336;
 
 // ---- DFlash2 drafter --------------------------------------------------------
 
-use crate::drafters::{DFLASH2_REPO, DFLASH2_REVISION, DFLASH2_FILE, DFLASH2_SHA256, DFLASH2_BYTES};
+use crate::drafters::{DFLASH2_BYTES, DFLASH2_FILE, DFLASH2_REPO, DFLASH2_REVISION, DFLASH2_SHA256};
 
 const DFLASH2_BYTES_U64: u64 = DFLASH2_BYTES as u64;
 
@@ -79,8 +79,7 @@ pub const DSPINE_REPO: &str = "tencent/Qwen3.8-27B-DSpine-b16";
 pub const DSPINE_REVISION: &str = "260a6c23070ca873ff1a5f33b7119ac3f6a245ee";
 /// SHA-256 (LFS oid) for model.safetensors. config.json is a plain git blob
 /// (no LFS) so only model.safetensors carries a sha256 here.
-pub const DSPINE_SAFETENSORS_SHA256: &str =
-    "ac90f1df842ea66b23e4224f3e86624add547526f689ffe9e9c6b7a5937116b1";
+pub const DSPINE_SAFETENSORS_SHA256: &str = "ac90f1df842ea66b23e4224f3e86624add547526f689ffe9e9c6b7a5937116b1";
 pub const DSPINE_SAFETENSORS_BYTES: u64 = 4_051_831_880;
 /// config.json is 2,302 bytes (plain git blob).
 pub const DSPINE_CONFIG_BYTES: u64 = 2_302;
@@ -216,16 +215,14 @@ pub const COMBOS: &[Combo] = &[
         drafter: "pack",
         label: "Basalt NVFP4 pack",
         base: Asset {
-            // Placeholder until the Basalt pack is published (#3495).
-            repo: "nekko-labs/qwen3.8-27b-basalt-pack",
-            revision: "",
-            file: None,
-            sha256: None,
-            size_bytes: 0,
+            repo: "jesdga/Qwen3.8-27B-Basalt",
+            revision: "10c9a90e0bf9e0809c37ae439c735647b835b74e",
+            file: Some("Qwen3.8-27B-QUASAR-NVFP4.basalt"),
+            sha256: Some("5ec89e71b4bd461a5abf607825d3cd99e74d2476b8ba087fd690f09a067919ba"),
+            size_bytes: 21_149_505_930,
         },
         extra: None,
-        // Not runnable: Basalt is not yet integrated (#3495).
-        runnable: false,
+        runnable: true,
     },
 ];
 

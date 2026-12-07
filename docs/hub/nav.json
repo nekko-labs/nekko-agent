@@ -65,9 +65,9 @@
         },
         {
           "slug": "simple-and-expert",
-          "title": "Simple and Detailed",
+          "title": "What shows",
           "source": "docs/simple-and-expert.md",
-          "description": "Switch between the everyday app and every control, and choose what Simple shows."
+          "description": "Turn each piece of a chat on or off beside a sample chat, and what the phones keep of Simple and Detailed."
         },
         {
           "slug": "fonts-and-text",
@@ -92,6 +92,12 @@
           "title": "Connections",
           "source": "docs/connections.md",
           "description": "Switch off every network connection at once or one by one, and see how often each one is used."
+        },
+        {
+          "slug": "git-panel",
+          "title": "Git panel",
+          "source": "docs/git-panel.md",
+          "description": "See every open pull request and merge request you made across GitHub and GitLab, with checks and comments. Merge, reply, and clean up merged branches and idle worktrees."
         },
         {
           "slug": "usage-reports",
@@ -136,6 +142,12 @@
           "description": "Compare the engines Nekko Agent manages for local models: llama.cpp, MLX-LM and AirLLM, what each runs, where, and the tradeoffs."
         },
         {
+          "slug": "drafters",
+          "title": "Drafters",
+          "source": "docs/drafters.md",
+          "description": "What a drafter is and how it speeds up replies: MTP, DFlash 2, DSpine and Basalt packs, the engine each one needs, our measured numbers and the risks of each."
+        },
+        {
           "slug": "openclaw",
           "title": "Use Nekko with OpenClaw",
           "source": "docs/openclaw.md",
@@ -170,6 +182,12 @@
           "title": "Accounts and switching",
           "source": "docs/accounts.md",
           "description": "Several accounts for any provider in one window, switching a chat between them, and what Anthropic allows with several Claude accounts."
+        },
+        {
+          "slug": "account",
+          "title": "Your Nekko account",
+          "source": "docs/hub/account.md",
+          "description": "Free trial, Pro plans, invoices, annual renewal reminders, data export, closing your account, and what syncs across your devices."
         },
         {
           "slug": "usage-limits",
@@ -211,7 +229,7 @@
           "slug": "sync-encryption",
           "title": "Encrypted sync",
           "source": "docs/SYNC-ENCRYPTION.md",
-          "description": "How Pro and Enterprise sync your chats without Nekko Cloud being able to read them."
+          "description": "The design of chat sync on Pro and Enterprise, and its status."
         },
         {
           "slug": "cli",
@@ -324,6 +342,23 @@
           "title": "Docs for AI agents",
           "source": "docs/hub/for-agents.md",
           "description": "Machine-readable docs (llms.txt, Markdown pages) and the files an agent should read before changing the code."
+        }
+      ]
+    },
+    {
+      "title": "Compare",
+      "pages": [
+        {
+          "slug": "nekko-agent-vs-ollama",
+          "title": "Nekko Agent vs Ollama",
+          "source": "docs/hub/compare-nekko-agent-vs-ollama.md",
+          "description": "Use Ollama with a project agent, compare local engines, and rerun the code edit with Nekko Bench."
+        },
+        {
+          "slug": "nekko-agent-vs-lm-studio",
+          "title": "Nekko Agent vs LM Studio",
+          "source": "docs/hub/compare-nekko-agent-vs-lm-studio.md",
+          "description": "Compare project workflows, keep your LM Studio models, and test both local engines with Nekko Bench."
         }
       ]
     }

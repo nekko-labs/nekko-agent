@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Translated from values/strings_repos.xml (scripts/translations.py fill). -->
+<resources>
+    <string name="repos_title">Dépôts</string>
+    <string name="repos_search">Rechercher des dépôts</string>
+    <string name="repos_add">Ajouter le dépôt</string>
+    <string name="repos_adding">Ajout…</string>
+    <string name="repos_connect">Connectez GitHub ou GitLab dans Connecteurs sur votre ordinateur.</string>
+    <string name="repos_needs_folder">Choisissez d’abord sur votre ordinateur où les dépôts se synchronisent : Réglages › Général › Dossier des dépôts.</string>
+    <string name="repos_added">%1$s ajouté à cette conversation</string>
+    <string name="repos_sandbox">%1$s enregistré pour le bac à sable de cette conversation. Il y sera cloné à sa mise en place.</string>
+    <string name="repos_private">Privé</string>
+    <string name="repos_none">Aucun dépôt trouvé.</string>
+    <string name="repos_cancelled">Rien n’a été ajouté. Choisissez un dépôt ou une autre réponse.</string>
+    <string name="repos_add_failed">Impossible d’ajouter le dépôt.</string>
+    <string name="folders_title">Choisir un dossier de l’ordinateur</string>
+    <string name="folders_none">Aucun autre dossier n’est enregistré sur l’ordinateur. Saisissez un chemin ci-dessous.</string>
+    <string name="folders_other">Autre dossier…</string>
+    <string name="folders_path">Chemin du dossier sur l’ordinateur</string>
+    <string name="folders_add">Ajouter le dossier</string>
+    <string name="folders_cancelled">Rien n’a été ajouté. Choisissez un dossier ou une autre réponse.</string>
+    <string name="folders_add_failed">Impossible d’ajouter le dossier.</string>
+</resources>

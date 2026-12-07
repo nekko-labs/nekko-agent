@@ -8,7 +8,7 @@ split-from: SPEC.md (2026-10-22)
 
 Updated 2026-10-02. Open pull-request cards lead with the actual GitHub head branch, with repository, PR number and target branch retained as secondary context. Until live metadata arrives, the label uses the repository and PR number from the URL rather than inventing a branch. Open and closed cards share the merged banner's compact rounded layout with a faint neutral wash, no enclosing border, and slim borderless actions. Approve keeps a green text cue, Decline keeps a danger cue, and Merge uses neutral ink; filled gradients and purple are reserved for the unchanged merged celebration. Existing action confirmation and disabled states remain intact.
 
-Reading files or searching code does not create PR cards from example URLs in tests or documentation. Explicitly discussed PR links and shell output, including `gh pr create`, still surface cards.
+Reading files or searching code does not create PR cards from example URLs in tests or documentation. Explicitly discussed PR links and shell output, including `gh pr create`, still surface cards. A create run through Hypergate (`hypergate run [flags] -- gh pr create ...`, by name or path, quoted or not, or after PowerShell's `&`) counts the same as running `gh` directly; a wrapper reached through a shell variable (`"$HG" run ...`) cannot be told apart from any other program and does not `[implemented 2026-12-06; shared fixture run by the TS and Rust collectors]`.
 
 ## Complete progress observations
 

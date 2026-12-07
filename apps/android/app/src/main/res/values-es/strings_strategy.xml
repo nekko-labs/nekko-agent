@@ -9,8 +9,19 @@
     <string name="strategy_direct">Directo</string>
     <string name="strategy_coordinator">Orquestación</string>
     <string name="strategy_worker">Agente ejecutor</string>
-    <string name="strategy_external">Claude Code gestiona sus propias herramientas.</string>
-    <string name="strategy_model">Modelo: %1$s</string>
-    <string name="strategy_subagent_model">Modelo previsto del subagente: %1$s</string>
-    <string name="strategy_deferred">Se elige al delegar</string>
+    <string name="strategy_external_role">Gestionado por Claude Code</string>
+    <string name="strategy_reason_not_needed">no necesario</string>
+    <string name="strategy_reason_requested">solicitado</string>
+    <string name="strategy_reason_separable">trabajo independiente</string>
+    <string name="strategy_reason_unavailable">no disponible aquí</string>
+    <string name="strategy_reason_off">desactivado</string>
+    <string name="strategy_at_delegation">al delegar</string>
+    <string name="strategy_at_delegation_title">Al delegar</string>
+    <string name="strategy_tools_label">Herramientas</string>
+    <string name="strategy_role_label">Función</string>
+    <string name="strategy_model_label">Modelo</string>
+    <string name="strategy_subagents_label">Subagentes</string>
+    <string name="strategy_subagents_spoken">subagentes: %1$s</string>
+    <string name="strategy_expanded">Desplegado</string>
+    <string name="strategy_collapsed">Contraído</string>
 </resources>

@@ -88,6 +88,7 @@ export const IpcChannels = {
   engineInstallPreview: 'engine:installPreview',
   engineGenerateImage: 'engine:generateImage',
   engineInstall: 'engine:install',
+  engineInstallLatest: 'engine:installLatest',
   engineUninstall: 'engine:uninstall',
   engineSettingsSave: 'engine:settings',
   engineModels: 'engine:models',
@@ -98,6 +99,10 @@ export const IpcChannels = {
   engineCatalogModel: 'engine:catalogModel',
   engineCatalogDetail: 'engine:catalogDetail',
   engineCatalogChecks: 'engine:catalogChecks',
+  /** The curated run-option combos for a model (or all models when unfiltered). */
+  engineRunOptions: 'engine:runOptions',
+  /** Queue the base + drafter downloads for a pinned run-option combo. */
+  engineDownloadRunOption: 'engine:downloadRunOption',
   engineDownloadModel: 'engine:downloadModel',
   engineDownloadCompanions: 'engine:downloadCompanions',
   engineImageCompanions: 'engine:imageCompanions',
@@ -134,6 +139,8 @@ export const IpcChannels = {
   /** Background automations on a local model, and how many are paused for the user. */
   backgroundState: 'background:state',
   machineDismissNudge: 'machine:dismissNudge',
+  /** How fast each build on a model's page runs here: decode, prefill and the average reply (2026-12-05). */
+  machineSpeedEstimates: 'machine:speedEstimates',
   /** Whether memory is low, which app holds the most, and what Nekko holds (the tray's low-memory prompt). */
   memoryState: 'memory:state',
   /** Ask an app to close as a person would, so it can still ask to save. Never Nekko's own or the system's. */
@@ -335,6 +342,16 @@ export const IpcChannels = {
   prCreate: 'pr:create',
   prChecks: 'pr:checks',
   prInfo: 'pr:info',
+
+  // The Git panel (`git-panel.ts`): open PRs across hosts, merge, comments, cleanup.
+  gitPanelPrs: 'gitPanel:prs',
+  gitPanelThreads: 'gitPanel:threads',
+  gitPanelComment: 'gitPanel:comment',
+  gitPanelResolve: 'gitPanel:resolve',
+  gitPanelMerge: 'gitPanel:merge',
+  gitPanelHygiene: 'gitPanel:hygiene',
+  gitPanelCleanup: 'gitPanel:cleanup',
+  gitPanelUndoCleanup: 'gitPanel:undoCleanup',
 
   gitDiff: 'git:diff',
   gitLog: 'git:log',
@@ -567,6 +584,7 @@ export const IpcChannels = {
   cloudVerifyCode: 'cloud:verifyCode',
   cloudBeginOAuth: 'cloud:beginOAuth',
   cloudCancelOAuth: 'cloud:cancelOAuth',
+  cloudProviders: 'cloud:providers',
   cloudSignOut: 'cloud:signOut',
   cloudDeleteAccount: 'cloud:deleteAccount',
   cloudProjectIcons: 'cloud:projectIcons',
@@ -578,10 +596,13 @@ export const IpcChannels = {
   cloudReferralAttribute: 'cloud:referralAttribute',
   cloudTeamFeatures: 'cloud:teamFeatures',
   cloudSetTeamFeature: 'cloud:setTeamFeature',
+  // Generic account/billing/referral/offers API proxy (Floop #4585).
+  cloudApi: 'cloud:api',
   syncTurnOn: 'sync:turnOn',
   syncConfirmRecoveryKey: 'sync:confirmRecoveryKey',
   syncRestore: 'sync:restore',
   syncRequestJoin: 'sync:requestJoin',
+  syncDevices: 'sync:devices',
   syncApprove: 'sync:approve',
   syncRevoke: 'sync:revoke',
   syncNow: 'sync:now',
@@ -670,6 +691,8 @@ export const IpcEvents = {
   deepLink: 'app:deepLink',
   /** The screen locked or the computer is going to sleep: stop listening (desktop only). */
   voiceLockStop: 'voice:lockStop',
+  /** Main: the engine exited on its own and is answering again; the payload is how it exited (`exitName`). */
+  engineRecovered: 'engine:recovered',
   /** SK-4: a phone signed itself out, stopped remote access or quit the app (`RemoteSafetyExit`). */
   remoteSafetyExit: 'remote:safetyExit',
   /** Decision 0064: another Mac in an organization went offline mid-job, or a runner went into Error. */
@@ -733,6 +756,8 @@ export interface NekkoApi {
   cloudVerifyCode(email: string, code: string): Promise<import('./cloud.js').CloudStatus>;
   cloudBeginOAuth(provider: import('./cloud.js').CloudOAuthProvider): Promise<{ authUrl: string }>;
   cloudCancelOAuth(): Promise<import('./cloud.js').CloudStatus>;
+  /** The OAuth sign-in providers switched on in Supabase; empty (email code only) when unknown. */
+  cloudProviders(): Promise<import('./cloud.js').CloudOAuthProvider[]>;
   cloudSignOut(): Promise<import('./cloud.js').CloudStatus>;
   /** Erase the Nekko Cloud account (`DELETE /v1/account`), then forget it on this device. */
   getPersonalProjectIcons(): Promise<import('./cloud.js').PersonalProjectIcons | null>;
@@ -751,6 +776,12 @@ export interface NekkoApi {
   /** Nekko team accounts only (decision 0092): each unreleased feature's switch. */
   cloudTeamFeatures(): Promise<import('./cloud.js').TeamFeatures>;
   cloudSetTeamFeature(key: import('./cloud.js').TeamFeatureKey, state: import('./cloud.js').TeamFeatureState): Promise<import('./cloud.js').TeamFeatures>;
+  /**
+   * Generic account/billing/referral/offers API proxy (Floop #4585).
+   * Forwards the request with the device token; path must start with
+   * /v1/account/, /v1/billing/, /v1/referrals/, /v1/offers/, or be exactly /v1/account.
+   */
+  cloudApi(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<unknown>;
   /** Settings > Connections: the switch and each connection's counts. */
   connectionsStatus(): Promise<import('./connections.js').ConnectionsStatus>;
   /** A connection's recent events, newest first. */
@@ -760,7 +791,8 @@ export interface NekkoApi {
   /** Opt-in reports: queue a UI event (`screen_viewed`, `feature_used`, `feedback_opened`, `error`); ignored while reports are off. */
   telemetryCapture(event: 'screen_viewed' | 'click' | 'feature_used' | 'feedback_opened' | 'app_opened' | 'app_closed' | 'error', props: Record<string, string | number | boolean>): Promise<null>;
   /** Whether reports are on, whether this build has a project to send to, and how many events wait. */
-  telemetryStatus(): Promise<{ enabled: boolean; configured: boolean; queued: number }>;
+  /** `supportCode`: this install's, while reports are on (`supportCode` in telemetry.ts). */
+  telemetryStatus(): Promise<{ enabled: boolean; configured: boolean; queued: number; supportCode?: string | null }>;
   /** Send feedback: the app facts the sheet may share (app, version, OS, CPU type; nothing identifying). */
   supportStarStatus(): Promise<import('./support.js').SupportStarStatus>;
   supportStar(): Promise<import('./support.js').SupportStarStatus>;
@@ -773,6 +805,8 @@ export interface NekkoApi {
   syncConfirmRecoveryKey(text: string): Promise<import('./cloud.js').CloudStatus>;
   syncRestore(text: string): Promise<import('./cloud.js').CloudStatus>;
   syncRequestJoin(): Promise<{ joinCode: string; status: import('./cloud.js').CloudStatus }>;
+  /** Reads the sync device list again (one call); the Nekko Cloud page polls it while open. */
+  syncDevices(): Promise<import('./cloud.js').CloudStatus>;
   /** Approve a device that asked to join, with the join code its screen shows. */
   syncApprove(deviceId: string, joinCode: string): Promise<import('./cloud.js').CloudStatus>;
   syncRevoke(deviceId: string): Promise<import('./cloud.js').CloudStatus>;
@@ -899,6 +933,8 @@ export interface NekkoApi {
   engineStatus(): Promise<import('./engine.js').EngineStatus>;
   /** Download and unpack a llama.cpp build. Always user-initiated. */
   engineInstall(buildId?: string, runtime?: import('./engine.js').EngineRuntime): Promise<{ ok: boolean; message: string; jobId?: string }>;
+  /** Install the newest published llama.cpp release (GitHub /releases/latest). */
+  engineInstallLatest(runtime?: import('./engine.js').EngineRuntime): Promise<{ ok: boolean; message: string; jobId?: string }>;
   engineInstallPreview(runtime: import('./engine.js').EngineRuntime, buildId?: string): Promise<import('./engine.js').EngineInstallPreview | null>;
   engineGenerateImage(request: import('./engine.js').ImageGenerationRequest): Promise<import('./engine.js').ImageGenerationResult>;
   /** Remove a managed engine install. An external binary is never touched. */
@@ -955,6 +991,17 @@ export interface NekkoApi {
   engineImageCompanions(modelId: string): Promise<import('./engine.js').ImageCompanionStatus | null>;
   /** Fetch the text encoders and VAE an image model is missing. */
   engineDownloadImageCompanions(modelId: string): Promise<{ ok: boolean; message: string }>;
+  /**
+   * The curated run-option combos for a model (or all when no key is given).
+   * Each combo names the base download, an optional drafter download, the
+   * engine it runs on, and a short label.
+   */
+  engineRunOptions(modelKey?: string): Promise<import('./run_options.js').RunOption[]>;
+  /**
+   * Queue the base model and drafter for a run-option combo, skipping files
+   * already on disk or already in the queue.
+   */
+  engineDownloadRunOption(comboId: string): Promise<{ ok: boolean; message: string }>;
   /* Decision models: Laya locally, TypeSafe Jev hosted. */
   decisionsCatalog(): Promise<import('./decisions.js').DecisionCatalogEntry[]>;
   decisionsModels(): Promise<import('./decisions.js').InstalledDecisionModel[]>;
@@ -1016,6 +1063,8 @@ export interface NekkoApi {
   backgroundState(): Promise<import('./background.js').BackgroundState>;
   /** Keep a task's current pick as seen (every task with none), so its upgrade nudge goes. */
   machineDismissNudge(task?: string): Promise<{ ok: boolean }>;
+  /** How fast each build of a model runs on this machine, before it is downloaded (`machine:speedEstimates`). */
+  machineSpeedEstimates?(query: import('./recommendations.js').SpeedEstimatesQuery): Promise<import('./recommendations.js').SpeedEstimates>;
   /** GPU/VRAM stats for the metrics bar + Agent board (null if unavailable). */
   getGpuStats(): Promise<import('./models.js').GpuStats | null>;
   /** CPU load + RAM use for the monitor surfaces (null if unavailable). */
@@ -1164,7 +1213,8 @@ export interface NekkoApi {
   /** Kill the shell and forget the terminal. */
   closeTerminal(id: string): Promise<void>;
 
-  previewContext(sessionId: string, attachedPaths: string[]): Promise<ContextBundle>;
+  /** Null when there is no estimate. Another computer's chat comes as totals per kind of source (`contextBundleOf`). */
+  previewContext(sessionId: string, attachedPaths: string[]): Promise<ContextBundle | null>;
   toggleContextItem(sessionId: string, itemId: string, included: boolean, pinned: boolean): Promise<ContextBundle>;
   setContextPrefs(sessionId: string, prefs: import('./chat.js').ContextPrefs): Promise<void>;
   /** The built-in system prompt text of each profile (decision 0095). */
@@ -1379,6 +1429,23 @@ export interface NekkoApi {
   getPrInfo(url: string): Promise<import('./pr.js').PrInfo | null>;
   /** A GitHub issue's live state (open, completed, not planned), cached like a PR. */
   getIssueInfo(url: string): Promise<import('./pr.js').IssueInfo | null>;
+
+  /** Git panel: every open PR/MR you authored on the connected hosts (cached; `force` reads afresh). */
+  gitPanelPrs(force?: boolean): Promise<import('./git-panel.js').GitPrList>;
+  /** Git panel: a PR's review threads and conversation. */
+  gitPanelThreads(url: string): Promise<import('./git-panel.js').GitThreads>;
+  /** Git panel: comment on a PR, or reply in one of its threads. */
+  gitPanelComment(req: import('./git-panel.js').GitCommentRequest): Promise<import('./git-panel.js').GitActionResult>;
+  /** Git panel: resolve or reopen a review thread. */
+  gitPanelResolve(req: import('./git-panel.js').GitResolveRequest): Promise<import('./git-panel.js').GitActionResult>;
+  /** Git panel: merge now, turn on auto-merge, or merge as admin. */
+  gitPanelMerge(req: import('./git-panel.js').GitMergeRequest): Promise<import('./git-panel.js').GitActionResult>;
+  /** Git panel: the background branch and worktree cleanup check (starts one when none ran, or with `force`). */
+  gitPanelHygiene(force?: boolean): Promise<import('./git-panel.js').GitHygiene>;
+  /** Git panel: delete these cleanup items (ids from the check). */
+  gitPanelCleanup(ids: string[]): Promise<import('./git-panel.js').GitCleanupResult>;
+  /** Git panel: put back what a cleanup removed. */
+  gitPanelUndoCleanup(token: string): Promise<import('./git-panel.js').GitActionResult>;
 
   /**
    * Git in a workspace's folder (IO-33 FA-2). `workspaceId` is a saved folder's
@@ -1735,6 +1802,8 @@ export interface NekkoApi {
   onAgentReplay?(cb: (r: AgentReplay) => void): () => void;
   /** The engine dropped events this window had not read yet (`ENGINE_LAGGED`). */
   onEngineLagged?(cb: () => void): () => void;
+  /** Desktop only: the engine exited on its own and is back (main/engine-process.ts `onRecovered`). */
+  onEngineRecovered?(cb: (exit: string) => void): () => void;
   onOAuthStatus(cb: (s: OAuthStatus) => void): () => void;
   onIndexProgress(cb: (s: IndexStatus) => void): () => void;
   onUpdateEvent(cb: (u: UpdateInfo) => void): () => void;

@@ -7,6 +7,7 @@
 //! under it.
 
 use nekko_engine::airllm::AirLlmRuntime;
+use nekko_engine::basalt::BasaltRuntime;
 use nekko_engine::download::Downloads;
 use nekko_engine::flyx::FlyxRuntime;
 use nekko_engine::install::{InstallIo, Installer, SystemIo, VcOptions};
@@ -15,14 +16,21 @@ use nekko_tools::path::native as path;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-pub const CHANNELS: &[&str] =
-    &["engine:install", "engine:uninstall", "engine:installPreview", "engine:detect", "engine:installedBin"];
+pub const CHANNELS: &[&str] = &[
+    "engine:install",
+    "engine:installLatest",
+    "engine:uninstall",
+    "engine:installPreview",
+    "engine:detect",
+    "engine:installedBin",
+];
 
 pub struct Installs {
     pub llama: Arc<Installer>,
     diffusion: Arc<Installer>,
     mlx: Arc<MlxRuntime>,
     airllm: Arc<AirLlmRuntime>,
+    pub basalt: Arc<BasaltRuntime>,
     flyx: Arc<FlyxRuntime>,
     queue: Downloads,
     engine: Arc<crate::engine::Engine>,
@@ -135,16 +143,19 @@ impl Installs {
             path::join(&[&engine_dir, "airllm"]),
             platform().into(),
             arch().into(),
+            io.clone(),
+            queue.clone(),
+        );
+        let basalt = BasaltRuntime::new(
+            path::join(&[&engine_dir, "basalt"]),
+            platform().into(),
+            arch().into(),
             io,
             queue.clone(),
         );
-        let flyx = FlyxRuntime::new(
-            path::join(&[&engine_dir, "flyx"]),
-            platform().into(),
-            arch().into(),
-            queue.clone(),
-        );
-        Arc::new(Self { llama, diffusion, mlx, airllm, flyx, queue, engine })
+        let flyx =
+            FlyxRuntime::new(path::join(&[&engine_dir, "flyx"]), platform().into(), arch().into(), queue.clone());
+        Arc::new(Self { llama, diffusion, mlx, airllm, basalt, flyx, queue, engine })
     }
 
     fn installer(&self, runtime: &str) -> &Arc<Installer> {
@@ -165,30 +176,37 @@ impl Installs {
         Some((self.airllm.script_path().ok()?, self.airllm.layers_dir()))
     }
 
-    /// Whether every GPU on this machine meets flyx's hardware requirements
-    /// (Ampere / compute cap >= 8.0, driver >= 580). The first call runs
-    /// `nvidia-smi`; the result is cached for the process lifetime.
-    pub async fn flyx_hw_ok(&self) -> Option<bool> {
-        use nekko_engine::builds::{CUDA_QUERY, flyx_capable_from};
+    /// `nvidia-smi`'s compute capability and driver version for every GPU. The
+    /// first good reading is cached for the process lifetime; a failed one is
+    /// not kept, so the next call asks again.
+    async fn cuda_reading(&self) -> Option<String> {
         use std::sync::OnceLock;
-        static CACHE: OnceLock<Option<bool>> = OnceLock::new();
+        static CACHE: OnceLock<String> = OnceLock::new();
         if let Some(cached) = CACHE.get() {
-            return *cached;
+            return Some(cached.clone());
         }
-        // A failed reading is not kept: ask again next time.
         let io = nekko_engine::install::SystemIo { client: reqwest::Client::new(), github_api: None };
         let result = nekko_engine::install::InstallIo::run(
             &io,
             "nvidia-smi".into(),
-            CUDA_QUERY.iter().map(|s| s.to_string()).collect(),
+            nekko_engine::builds::CUDA_QUERY.iter().map(|s| s.to_string()).collect(),
             5000,
         )
         .await;
-        let capable = flyx_capable_from(result.as_deref());
-        if capable.is_some() {
-            CACHE.get_or_init(|| capable);
+        if let Some(text) = result.as_ref().filter(|t| nekko_engine::builds::flyx_capable_from(Some(t)).is_some()) {
+            let _ = CACHE.set(text.clone());
         }
-        capable
+        result
+    }
+
+    /// Whether every GPU meets flyx's floor (Ampere, compute cap >= 8.0, driver >= 580).
+    pub async fn flyx_hw_ok(&self) -> Option<bool> {
+        nekko_engine::builds::flyx_capable_from(self.cuda_reading().await.as_deref())
+    }
+
+    /// Whether every GPU meets Basalt's floor (Blackwell, compute cap >= 12.0, driver >= 580).
+    pub async fn basalt_hw_ok(&self) -> Option<bool> {
+        nekko_engine::builds::basalt_capable_from(self.cuda_reading().await.as_deref())
     }
 
     /// Drop a deleted model's split layers: they can be as big as the model.
@@ -197,11 +215,18 @@ impl Installs {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// Basalt's binary, app directory, and CUDA runtime directory, once installed.
+    /// The cudart_dir should be prepended to PATH when spawning Basalt.
+    pub fn basalt_paths(&self) -> Option<(String, String, String)> {
+        Some((self.basalt.bin_path()?, self.basalt.app_dir()?, self.basalt.cudart_dir()))
+    }
+
     /// One runtime's install state (`detect`).
     pub async fn detect(&self, runtime: &str) -> Value {
         match runtime {
             "mlx" => self.mlx.detect().await,
             "airllm" => self.airllm.detect(),
+            "basalt" => self.basalt.detect(),
             "flyx" => self.flyx.detect(),
             _ => self.installer(runtime).detect().await,
         }
@@ -216,15 +241,29 @@ impl Installs {
                 match runtime {
                     "mlx" => self.mlx.install().await,
                     "airllm" => self.airllm.install().await,
+                    "basalt" => self.basalt.install().await,
                     "flyx" => self.flyx.install().await,
-                    _ => self.installer(runtime).install(build).await,
+                    _ => self.installer(runtime).install(build, None, None, None).await,
                 }
+            }
+            "engine:installLatest" => {
+                // Installs the newest published llama.cpp release (GitHub /releases/latest).
+                // Used when the engine is already at the pinned release but a probe found
+                // an incompatibility; the user clicks "Get newest llama.cpp".
+                // Re-use the installed build variant so the latest release stays on the
+                // same backend (CPU/CUDA/Vulkan/Metal) the user already has installed.
+                let runtime = text(0).unwrap_or("llama");
+                let installer = self.installer(runtime);
+                let build_id_owned = installer.installed_build_id();
+                let build_id = build_id_owned.as_deref();
+                installer.install_tag("latest", build_id, None, None, None).await
             }
             "engine:installPreview" => {
                 let (runtime, build) = (text(0).unwrap_or("llama"), text(1));
                 match runtime {
                     "mlx" => self.mlx.preview(),
                     "airllm" => self.airllm.preview(),
+                    "basalt" => self.basalt.preview(),
                     "flyx" => self.flyx.preview(),
                     _ => self.installer(runtime).preview(build).await,
                 }
@@ -252,6 +291,7 @@ impl Installs {
                 match runtime {
                     "mlx" => self.mlx.uninstall(),
                     "airllm" => self.airllm.uninstall(),
+                    "basalt" => self.basalt.uninstall(),
                     "flyx" => self.flyx.uninstall(),
                     _ => self.installer(runtime).uninstall(),
                 }
@@ -261,6 +301,7 @@ impl Installs {
             "engine:installedBin" => match text(0).unwrap_or("llama") {
                 "mlx" => json!(self.mlx.bin_path().await),
                 "airllm" => json!(self.airllm.bin_path()),
+                "basalt" => json!(self.basalt.bin_path()),
                 "flyx" => json!(self.flyx.bin_path()),
                 runtime => json!(self.installer(runtime).installed_bin().await),
             },

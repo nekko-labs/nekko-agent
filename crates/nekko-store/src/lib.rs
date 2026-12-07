@@ -18,6 +18,7 @@ mod meta_event;
 mod phase;
 pub mod pr;
 mod review;
+mod saved_index;
 mod summary;
 mod write;
 pub use review::ReviewScope;
@@ -26,6 +27,8 @@ pub use meta::Meta;
 
 pub use phase::loop_phase;
 pub use summary::summarize;
+/// The chat list's saved index, a file in the data folder (saved_index.rs).
+pub const CHAT_LIST_INDEX: &str = saved_index::FILE;
 pub use write::{IMPORTED_READ_ONLY, ImportUndo, STARTER_MODES, execution_mode};
 
 use serde_json::{Value, json};
@@ -87,7 +90,20 @@ struct Index {
     /// The summary of a chat with a deferred save, made from its memory:
     /// `(save generation, disk mtime, disk size)` it was made for, and it.
     overlays: HashMap<String, ((u64, SystemTime, u64), Value)>,
+    /// The saved index ([`saved_index`]) has been read in (or found missing).
+    loaded: bool,
+    /// It held entries: this launch starts from what the last one saved.
+    saved: bool,
+    /// Entries changed since the index was last saved.
+    unsaved: bool,
+    /// When the index was last saved by this run.
+    saved_at: Option<Instant>,
 }
+
+/// How often, at most, the index is saved while chats keep changing. A launch
+/// after a save this old re-reads only the chats changed since, so a longer
+/// gap only costs those reads.
+const SAVE_EVERY: Duration = Duration::from_secs(60);
 
 /// A running turn's chat held for a later save.
 struct Deferred {
@@ -143,6 +159,7 @@ impl Index {
     /// Bring the list up to date: every file looked at when it is due (or
     /// never was), and always the files this store wrote since.
     fn sync(&mut self, dir: &Path, rescan: Duration) {
+        self.load_saved(dir);
         if self.scanned.is_none_or(|at| at.elapsed() >= rescan) {
             self.scan(dir);
             return;
@@ -152,12 +169,31 @@ impl Index {
         }
     }
 
+    /// What the last run saved ([`saved_index`]), once: a scan then reads only
+    /// the files changed since. Whether there was a usable saved index.
+    fn load_saved(&mut self, dir: &Path) -> bool {
+        if !self.loaded {
+            self.loaded = true;
+            for (path, e) in saved_index::load(dir) {
+                self.saved = true;
+                self.entries.entry(path).or_insert(Entry {
+                    mtime: saved_index::from_ns(e.mtime),
+                    size: e.size,
+                    summary: e.summary,
+                });
+            }
+        }
+        self.saved
+    }
+
     /// Look at every chat file: read the ones that changed, forget the ones gone.
     fn scan(&mut self, dir: &Path) {
         self.dirty.clear();
         let found = files(dir);
         let present: HashSet<&PathBuf> = found.iter().map(|(p, _)| p).collect();
+        let before = self.entries.len();
         self.entries.retain(|k, _| present.contains(k));
+        self.unsaved |= self.entries.len() != before;
         for (path, meta) in &found {
             self.load(path, meta, false);
         }
@@ -169,10 +205,26 @@ impl Index {
         match std::fs::metadata(path) {
             Ok(meta) if meta.is_file() => self.load(path, &meta, force),
             _ => {
-                self.entries.remove(path);
+                self.unsaved |= self.entries.remove(path).is_some();
             }
         }
         self.dirty.remove(path);
+    }
+
+    /// The index to save, when it changed and the last save is old enough
+    /// (`now` saves regardless of age). Encoded under the lock, written after.
+    fn take_save(&mut self, dir: &Path, now: bool) -> Option<Vec<u8>> {
+        if !self.unsaved || (!now && self.saved_at.is_some_and(|at| at.elapsed() < SAVE_EVERY)) {
+            return None;
+        }
+        self.unsaved = false;
+        self.saved_at = Some(Instant::now());
+        let entries = self
+            .entries
+            .iter()
+            .filter(|(p, _)| p.parent() == Some(dir))
+            .filter_map(|(p, e)| Some((p.file_name()?.to_str()?.to_string(), e.mtime, e.size, e.summary.as_ref())));
+        Some(saved_index::encode(entries))
     }
 
     fn load(&mut self, path: &Path, meta: &std::fs::Metadata, force: bool) {
@@ -187,6 +239,7 @@ impl Index {
             .as_ref()
             .and_then(summarize);
         self.entries.insert(path.to_path_buf(), Entry { mtime, size, summary });
+        self.unsaved = true;
     }
 }
 
@@ -549,7 +602,11 @@ impl SessionStore {
         let listed: HashSet<&PathBuf> = index.entries.keys().collect();
         // A chat held before its file was ever listed.
         out.extend(overlays.iter().filter(|(p, _)| !listed.contains(p)).map(|(_, v)| v.clone()));
+        let save = index.take_save(&self.dir, false);
         drop(index);
+        if let Some(bytes) = save {
+            saved_index::save(&self.dir, &bytes);
+        }
         newest_first(&mut out);
         // After the cache, which keeps each chat's own PRs: a chat also lists its sub-agents'.
         pr::roll_up_child_pr_urls(&mut out);
@@ -577,7 +634,11 @@ impl SessionStore {
                 index.entries.iter().filter_map(|(p, e)| overlays.get(p).or(e.summary.as_ref())).collect();
             pr::child_pr_urls(id, &all)
         };
+        let save = index.take_save(&self.dir, false);
         drop(index);
+        if let Some(bytes) = save {
+            saved_index::save(&self.dir, &bytes);
+        }
         if !below.is_empty() {
             let mut urls: Vec<String> =
                 serde_json::from_value(own.get("prUrls").cloned().unwrap_or_default()).unwrap_or_default();
@@ -589,6 +650,63 @@ impl SessionStore {
             own["prUrls"] = urls.into();
         }
         Some(own)
+    }
+
+    /// The chats whose top-level `key` is truthy, newest first, each as its
+    /// top-level fields (its summary; the whole chat for a file the index holds
+    /// no summary for), found from the chat list's index: a launch reads only
+    /// the chat files changed since the index was saved, plus those few files,
+    /// to check them. Replaces [`list_containing`](Self::list_containing) at
+    /// launch, which read every chat file before the daemon could answer (#4132).
+    ///
+    /// With no saved index yet (a first launch, or a build whose summaries
+    /// differ), building one would summarize every chat, several times slower
+    /// than searching the files' bytes: then it searches them as before, and
+    /// the index is built by the first listing instead.
+    pub fn with_field(&self, key: &str) -> Vec<Value> {
+        let mut index = self.index.lock().unwrap_or_else(|e| e.into_inner());
+        if !index.load_saved(&self.dir) && index.scanned.is_none() {
+            drop(index);
+            let mut found = self.list_containing(&format!("\"{key}\""));
+            found.retain(|chat| nekko_js::truthy(chat.get(key)));
+            return found;
+        }
+        drop(index);
+        self.flush_all();
+        let mut index = self.index.lock().unwrap_or_else(|e| e.into_inner());
+        index.sync(&self.dir, self.rescan);
+        let unsummarized: Vec<PathBuf> =
+            index.entries.iter().filter(|(_, e)| e.summary.is_none()).map(|(p, _)| p.clone()).collect();
+        let mut hits: Vec<Value> = index
+            .entries
+            .values()
+            .filter_map(|e| e.summary.as_ref())
+            .filter(|s| nekko_js::truthy(s.get(key)))
+            .cloned()
+            .collect();
+        let save = index.take_save(&self.dir, false);
+        drop(index);
+        if let Some(bytes) = save {
+            saved_index::save(&self.dir, &bytes);
+        }
+        let needle = format!("\"{key}\"");
+        let finder = memchr::memmem::Finder::new(needle.as_bytes());
+        hits.extend(unsummarized.iter().filter_map(|p| {
+            let bytes = std::fs::read(p).ok()?;
+            finder.find(&bytes)?;
+            let chat: Value = serde_json::from_slice(&bytes).ok()?;
+            nekko_js::truthy(chat.get(key)).then_some(chat)
+        }));
+        newest_first(&mut hits);
+        hits
+    }
+
+    /// Save the chat list's index now if it changed since its last save (at shutdown).
+    pub fn save_index(&self) {
+        let save = self.index.lock().unwrap_or_else(|e| e.into_inner()).take_save(&self.dir, true);
+        if let Some(bytes) = save {
+            saved_index::save(&self.dir, &bytes);
+        }
     }
 
     /// The summaries of the chats with a deferred save, made from what they
@@ -895,6 +1013,110 @@ mod tests {
             vec![json!({ "messageId": "a1", "src": "data:1" }), json!({ "messageId": "a2", "src": "data:2" })]
         );
         assert_eq!(s.images("s_i", 1.0).len(), 1);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// A chat file as the index tests write it: `text` is its first prompt.
+    fn put_chat(dir: &Path, id: &str, updated: u64, text: &str, extra: Value) -> PathBuf {
+        let mut v = json!({ "id": id, "title": id, "updatedAt": updated, "messages": [{ "id": "u", "role": "user", "content": text, "createdAt": 1 }] });
+        if let (Some(v), Value::Object(extra)) = (v.as_object_mut(), extra) {
+            v.extend(extra);
+        }
+        let path = dir.join("sessions").join(format!("{id}.json"));
+        std::fs::write(&path, serde_json::to_vec(&v).unwrap()).unwrap();
+        path
+    }
+
+    /// Rewrite a chat file with other bytes of the same length and the same
+    /// mtime: only a launch that trusted the saved index still sees the old text.
+    fn swap_in_place(path: &Path, from: &str, to: &str) {
+        assert_eq!(from.len(), to.len());
+        let mtime = std::fs::metadata(path).unwrap().modified().unwrap();
+        let text = std::fs::read_to_string(path).unwrap().replace(from, to);
+        std::fs::write(path, text).unwrap();
+        std::fs::File::options().write(true).open(path).unwrap().set_modified(mtime).unwrap();
+    }
+
+    fn first_prompt(s: &SessionStore, id: &str) -> Value {
+        s.summaries().into_iter().find(|v| v["id"] == id).unwrap()["firstUserText"].clone()
+    }
+
+    #[test]
+    fn the_chat_list_index_is_saved_and_a_restart_reads_only_changed_chats() {
+        let (s, dir) = store();
+        let kept = put_chat(&dir, "s_kept", 1, "kept text", json!({}));
+        put_chat(&dir, "s_changed", 2, "old text", json!({}));
+        put_chat(&dir, "s_gone", 3, "gone", json!({}));
+        assert_eq!(s.summaries().len(), 3);
+        // The first listing saved it (nothing was saved before), and it is never listed as a chat.
+        let index = saved_index::path(&dir.join("sessions"));
+        assert!(index.is_file());
+        assert_eq!(s.summaries().len(), 3);
+        assert_eq!(s.list().len(), 3);
+        assert_eq!(s.list_meta().len(), 3);
+        drop(s);
+
+        // While it was not running: one chat rewritten in place (same size and mtime),
+        // one changed, one deleted, one added.
+        swap_in_place(&kept, "kept text", "KEPT TEXT");
+        put_chat(&dir, "s_changed", 2, "new, longer text", json!({}));
+        std::fs::remove_file(dir.join("sessions").join("s_gone.json")).unwrap();
+        put_chat(&dir, "s_new", 4, "new chat", json!({}));
+
+        let s = SessionStore::new(&dir);
+        assert_eq!(first_prompt(&s, "s_kept"), "kept text", "an unchanged file is not read again");
+        assert_eq!(first_prompt(&s, "s_changed"), "new, longer text", "a changed file is");
+        let ids: Vec<Value> = s.summaries().iter().map(|v| v["id"].clone()).collect();
+        assert_eq!(ids, [json!("s_new"), json!("s_changed"), json!("s_kept")]);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn an_index_from_other_summary_code_or_unreadable_is_rebuilt() {
+        let (s, dir) = store();
+        let kept = put_chat(&dir, "s_kept", 1, "kept text", json!({}));
+        s.summaries();
+        drop(s);
+        swap_in_place(&kept, "kept text", "KEPT TEXT");
+        let index = saved_index::path(&dir.join("sessions"));
+        let saved = std::fs::read_to_string(&index).unwrap();
+        // Another build's summaries.
+        std::fs::write(&index, saved.replace(saved_index::fingerprint(), "another-build")).unwrap();
+        assert_eq!(first_prompt(&SessionStore::new(&dir), "s_kept"), "KEPT TEXT");
+        // Not an index at all.
+        std::fs::write(&index, "{ half an ind").unwrap();
+        assert_eq!(first_prompt(&SessionStore::new(&dir), "s_kept"), "KEPT TEXT");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn chats_with_a_field_come_from_the_index_and_files_it_could_not_summarize() {
+        let (s, dir) = store();
+        put_chat(&dir, "s_run", 2, "x", json!({ "activeRun": { "id": "r" } }));
+        put_chat(&dir, "s_old", 1, "x", json!({ "activeRun": { "id": "r" } }));
+        put_chat(&dir, "s_idle", 3, "x", json!({ "activeRun": null }));
+        // No transcript, so no summary: still found, read from its file.
+        std::fs::write(
+            dir.join("sessions").join("s_bare.json"),
+            json!({ "id": "s_bare", "updatedAt": 4, "activeRun": true }).to_string(),
+        )
+        .unwrap();
+        std::fs::write(dir.join("sessions").join("s_broken.json"), "{ \"activeRun\": tr").unwrap();
+        let ids =
+            |s: &SessionStore| -> Vec<Value> { s.with_field("activeRun").iter().map(|v| v["id"].clone()).collect() };
+        // No saved index yet: the files' bytes are searched, as before it.
+        assert_eq!(ids(&s), [json!("s_bare"), json!("s_run"), json!("s_old")]);
+        assert!(s.with_field("activeRun")[1].get("messages").is_some(), "read from its file");
+        assert!(!saved_index::path(&dir.join("sessions")).exists(), "the search builds no index");
+        // The first listing builds and saves it; from then on it answers.
+        s.summaries();
+        assert_eq!(ids(&s), [json!("s_bare"), json!("s_run"), json!("s_old")]);
+        assert!(s.with_field("activeRun")[1].get("messages").is_none(), "a summary, not the whole chat");
+        s.save_index();
+        drop(s);
+        // After a restart, from the saved index, with a mid-reply chat finished meanwhile.
+        put_chat(&dir, "s_old", 1, "x", json!({}));
+        assert_eq!(ids(&SessionStore::new(&dir)), [json!("s_bare"), json!("s_run")]);
         std::fs::remove_dir_all(dir).ok();
     }
 }

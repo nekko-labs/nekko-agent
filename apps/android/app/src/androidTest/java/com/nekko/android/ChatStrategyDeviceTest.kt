@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
@@ -58,11 +60,15 @@ class ChatStrategyDeviceTest {
         }
         compose.waitForIdle()
         compose.onAllNodes(hasText("The ledgers agree with the audit totals.")).assertCountEquals(1)
-        compose.onAllNodes(hasText("Strategy")).assertCountEquals(3)
-        compose.onAllNodes(hasText("Tool list · Direct")).assertCountEquals(2)
-        compose.onAllNodes(hasText("Code mode · Orchestration")).assertCountEquals(1)
-        compose.onAllNodes(hasText("Model: gpt-fixture")).assertCountEquals(3)
-        compose.onAllNodes(hasText("Planned sub-agent model: gpt-fixture-mini")).assertCountEquals(1)
+        // One collapsed line per turn, as on the desktop and the iPhone (#4181).
+        compose.onAllNodes(hasContentDescription("Strategy: ", substring = true)).assertCountEquals(3)
+        compose.onAllNodes(hasContentDescription("Strategy: Tool list · gpt-fixture", substring = true)).assertCountEquals(2)
+        val coordinated = hasContentDescription("Strategy: Code mode · Orchestration · gpt-fixture, sub-agents: gpt-fixture-mini")
+        compose.onAllNodes(coordinated).assertCountEquals(1)
+        compose.onAllNodes(hasText("Sub-agents")).assertCountEquals(0)
+        compose.onNode(coordinated).performClick()
+        compose.waitForIdle()
+        compose.onAllNodes(hasText("Sub-agents")).assertCountEquals(1)
         val bitmap = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: error("No strategy screenshot")
         val dir = File(ApplicationProvider.getApplicationContext<NekkoApp>().getExternalFilesDir(null), "evidence").apply { mkdirs() }
         File(dir, "chat-strategy.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }

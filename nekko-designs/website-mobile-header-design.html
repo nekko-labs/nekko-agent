@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Website mobile header, hero line and analytics · Nekko Agent</title>
+<style>
+  @font-face { font-family: 'Inter Tight'; src: url('../apps/website/fonts/inter-tight-latin-wght-normal.woff2') format('woff2'); font-weight: 100 900; }
+  @font-face { font-family: 'Handjet'; src: url('../apps/website/fonts/handjet-latin-wght-normal.woff2') format('woff2'); font-weight: 100 900; }
+  @font-face { font-family: 'Space Mono'; src: url('../apps/website/fonts/space-mono-latin-400-normal.woff2') format('woff2'); font-weight: 400; }
+  @font-face { font-family: 'Space Mono'; src: url('../apps/website/fonts/space-mono-latin-700-normal.woff2') format('woff2'); font-weight: 700; }
+
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #08080c; color: #f3ecf2; font: 14px/1.5 'Inter Tight', system-ui, sans-serif; }
+  main { max-width: 1560px; margin: auto; padding: 40px 32px 64px; }
+  h1, h2, p { margin: 0; }
+  .doc-title { font-size: 34px; font-weight: 750; letter-spacing: -.04em; }
+  .doc-sub { color: #a3a1b0; margin-top: 6px; max-width: 760px; }
+  section.row { margin-top: 44px; }
+  .row-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 14px; }
+  .row-head h2 { font-size: 19px; letter-spacing: -.02em; }
+  .row-head span { color: #a3a1b0; font-size: 13px; }
+  .frames { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; }
+  figure { margin: 0; width: 390px; }
+  figcaption { display: flex; gap: 8px; align-items: center; font-size: 12px; font-weight: 650; color: #c5becc; margin-bottom: 8px; min-height: 22px; }
+  .tag { font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; padding: 2px 7px; border-radius: 6px; background: #26262f; color: #a3a1b0; }
+  .tag.new { background: #3a1f33; color: #ebbbd5; }
+  .notes { margin: 10px 0 0; padding-left: 18px; color: #a3a1b0; font-size: 12.5px; }
+  .notes li { margin: 2px 0; }
+
+  /* ---------- the phone ---------- */
+  .phone { position: relative; width: 390px; height: 600px; border-radius: 30px; overflow: hidden; border: 1px solid #2c2c36; isolation: isolate; }
+  .phone.short { height: 330px; }
+  .phone.tall { height: 700px; }
+  .t-white { --bg: #fbf6f8; --bg2: #ffffff; --ink: #000; --muted: #5d5970; --line: rgba(22,22,28,.1); --sticker: #16161c; --plum: #854f6c; --grad-ink: #a9659c; --wash: #f2e4ec; --yes: #7b3a63; --yes-ink: #fff; color: var(--ink); background: var(--bg); }
+  .t-dark { --bg: #0c0c11; --bg2: #16161c; --ink: #fff; --muted: #a3a1b0; --line: #26262f; --sticker: #854f6c; --plum: #c99bb3; --grad-ink: #c99bb3; --wash: #34232f; --yes: #e8b4d0; --yes-ink: #1d0d19; color: var(--ink); background: var(--bg); }
+  .t-white .page { background: radial-gradient(120% 60% at 50% 0%, #ecd8e4 0%, transparent 60%), radial-gradient(circle, rgba(133,79,108,.16) 1.2px, transparent 1.3px) 0 0 / 12px 12px, var(--bg); }
+  .t-dark .page { background: radial-gradient(120% 60% at 50% 0%, #2a1326 0%, transparent 60%), radial-gradient(circle, rgba(201,155,179,.12) 1.2px, transparent 1.3px) 0 0 / 12px 12px, var(--bg); }
+  .page { position: absolute; inset: 0; }
+
+  /* header, shared */
+  .hdr { position: absolute; top: 8px; left: 8px; right: 8px; z-index: 3; display: flex; align-items: center; gap: 10px; border-radius: 18px; background: color-mix(in srgb, var(--bg2) 94%, transparent); }
+  .mark { width: 30px; height: 23px; display: block; }
+  .t-dark .mark { fill: #fff; stroke: #fff; }
+  .t-white .mark { fill: #854f6c; stroke: #854f6c; }
+
+  /* BEFORE: hairline white border + inset highlights, flush download */
+  .hdr.before { padding: 8px 8px 8px 14px; border: 1px solid rgba(255,255,255,.85); box-shadow: inset 0 1px 0 #fff, inset 0 -1px 0 rgba(255,255,255,.4), inset 0 0 22px rgba(255,255,255,.22), 0 8px 30px rgba(133,79,108,.28); }
+  .t-white .hdr.before { border-color: rgba(255,255,255,.7); box-shadow: inset 0 1px 0 rgba(255,255,255,.95), 0 8px 28px rgba(169,101,156,.14), 0 1px 3px rgba(22,22,28,.06); }
+  .brand-old { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 12.5px; letter-spacing: .02em; margin-right: auto; white-space: nowrap; }
+  .sq { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 11px; border: 1px solid var(--line); background: var(--bg2); color: var(--ink); flex: none; }
+  .sq.dl-old { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+
+  /* AFTER: soft glow, sticker buttons, room on the right */
+  .hdr.after { padding: 10px 14px 12px 14px; border: 0; }
+  .t-dark .hdr.after { box-shadow: 0 0 0 1px rgba(201,155,179,.10), 0 0 26px rgba(201,155,179,.26), 0 12px 34px rgba(133,79,108,.34); }
+  .t-white .hdr.after { box-shadow: 0 0 0 1px rgba(169,101,156,.08), 0 0 24px rgba(169,101,156,.22), 0 10px 28px rgba(169,101,156,.16); }
+  .hdr.after .mark { width: 34px; height: 26px; margin-right: auto; }
+  .stk { height: 40px; min-width: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; border-radius: 12px; border: 2px solid var(--sticker); box-shadow: 3px 3px 0 var(--sticker); background: var(--bg2); color: var(--ink); font: 700 14px/1 'Inter Tight', sans-serif; flex: none; }
+  .stk.dl { padding: 0 14px 0 11px; color: #fff; background: linear-gradient(100deg, #190019 0%, #3a1438 100%); }
+  .stk.on { box-shadow: 1px 1px 0 var(--sticker); transform: translate(2px, 2px); }
+  svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* menu panel (after) */
+  .hdr.open { flex-wrap: wrap; }
+  .menu { flex-basis: 100%; margin-top: 10px; padding-top: 6px; border-top: 1px solid var(--line); }
+  .menu a { display: block; text-align: center; padding: 9px 6px; font-size: 16px; color: var(--ink); text-decoration: none; }
+  .menu a.gh { display: flex; justify-content: center; align-items: center; gap: 8px; }
+  .settings { margin-top: 8px; padding: 12px 2px 4px; border-top: 1px solid var(--line); display: grid; gap: 12px; }
+  .set-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; font-weight: 650; }
+  .set-row small { display: block; font-weight: 450; color: var(--muted); font-size: 12px; }
+  .seg { display: inline-flex; gap: 8px; }
+  .seg .stk { height: 36px; padding: 0 12px; font-size: 13px; font-weight: 650; }
+  .seg .stk.picked { background: var(--wash); box-shadow: 1px 1px 0 var(--sticker); transform: translate(2px, 2px); }
+  .priv-btn { height: 36px; padding: 0 12px; font-size: 13px; font-weight: 650; }
+  .flag { outline: 2px dashed #e0b45a; outline-offset: 4px; border-radius: 10px; }
+
+  /* hero */
+  .hero { position: absolute; top: 112px; left: 0; right: 0; text-align: center; padding: 0 18px; }
+  .eyebrow-old { font: 400 9px/1.7 'Space Mono', monospace; letter-spacing: .15em; color: var(--muted); }
+  .eyebrow-new { display: inline-flex; align-items: center; gap: 8px; font: 700 12.5px/1 'Space Mono', monospace; letter-spacing: .14em; color: var(--ink); }
+  .eyebrow-new b { color: var(--plum); font-weight: 700; }
+  .eyebrow-new .mark { width: 20px; height: 15px; }
+  .display { margin-top: 12px; font: 800 52px/1 'Inter Tight', sans-serif; letter-spacing: -.06em; }
+  .tagline { margin-top: 12px; font: 400 33px/1.05 'Handjet', monospace; }
+  .tagline span { color: var(--grad-ink); }
+  .showcase { position: absolute; left: 18px; right: 18px; top: 330px; height: 300px; border-radius: 24px; background: var(--bg2); border: 1px solid var(--line); }
+
+  /* analytics panel */
+  .priv { position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 4; padding: 18px 16px 14px; border-radius: 22px; background: var(--bg2); border: 1px solid var(--line); box-shadow: 0 18px 40px rgba(0,0,0,.28); }
+  .priv .kick { font-size: 13px; font-weight: 650; color: var(--muted); }
+  .priv h3 { margin: 2px 0 6px; font-size: 21px; font-weight: 780; letter-spacing: -.03em; }
+  .priv p { font-size: 14px; color: var(--muted); }
+  .priv .note { margin-top: 8px; font-size: 13px; color: var(--ink); }
+  .priv .acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
+  .priv .acts button { height: 44px; border: 0; border-radius: 12px; font: 650 15px 'Inter Tight', sans-serif; background: var(--wash); color: var(--ink); }
+  .priv .acts button.yes { background: var(--yes); color: var(--yes-ink); }
+  .priv .close { position: absolute; top: 14px; right: 14px; font-size: 13px; font-weight: 600; color: var(--muted); }
+  .priv a { display: inline-block; margin-top: 10px; font-size: 13px; color: var(--plum); text-underline-offset: 3px; }
+  .pill-old { position: absolute; right: 12px; bottom: 14px; z-index: 4; padding: 11px 16px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg2); font-weight: 650; font-size: 13.5px; }
+  .gone { position: absolute; right: 12px; bottom: 14px; z-index: 4; padding: 10px 14px; border-radius: 999px; border: 1.5px dashed #e0b45a; color: #e0b45a; font-size: 12px; font-weight: 650; background: color-mix(in srgb, var(--bg) 80%, transparent); }
+</style>
+
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="mk" viewBox="2.049 1.416 19.902 15.19"><path d="M4.059,10.357C4.034,10.285 4.015,10.212 4.003,10.138L3.007,4.165L2.649,2.016L9.117,5.897C11.039,5.29 12.961,5.29 14.883,5.897L21.351,2.016L20.005,10.088C19.987,10.199 19.959,10.308 19.921,10.415L19.921,10.416C18.733,13.756 15.551,16.006 12,16.006C8.428,16.006 5.23,13.729 4.059,10.357L4.059,10.357ZM5.009,10.027C6.04,12.996 8.856,15 12,15C15.126,15 17.927,13.019 18.973,10.079C18.991,10.028 19.004,9.976 19.013,9.923L20,4L15,7C13,6.267 11,6.267 9,7L4,4L4.995,9.972C4.999,9.991 5.003,10.009 5.009,10.027Z" fill-rule="evenodd" stroke-width="0.5"/></symbol>
+  <symbol id="menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></symbol>
+  <symbol id="moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/></symbol>
+  <symbol id="lang" viewBox="0 0 24 24"><path d="M2 5h12M7 2h1m2 3c0 5-3 8-7 10m2-7c1 3 3 5 6 6m1 8 5-11 5 11m-8.5-3h7" stroke-width="1.7"/></symbol>
+  <symbol id="dl" viewBox="0 0 24 24"><path d="M12 3v11m-4.5-4.5L12 14l4.5-4.5M4 15v4.5h16V15"/></symbol>
+  <symbol id="gh" viewBox="0 0 24 24"><path d="M9 19c-4 1.5-4-2-6-2.5m12 4.5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12 12 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></symbol>
+  <symbol id="chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+</svg>
+
+<main>
+  <h1 class="doc-title">Website on mobile: header, hero line, analytics</h1>
+  <p class="doc-sub">nekkoagent.com at 390 px. Desktop keeps its current header; the hero line and the analytics copy change everywhere.</p>
+
+  <!-- ===================== 1. HEADER ===================== -->
+  <section class="row">
+    <div class="row-head"><h2>1 · Header</h2><span>glow instead of the white line, sticker buttons, no wordmark, theme moves to the menu, download gets breathing room</span></div>
+    <div class="frames">
+      <figure>
+        <figcaption><span class="tag">Today</span> Dark</figcaption>
+        <div class="phone short t-dark"><div class="page">
+          <header class="hdr before">
+            <span class="brand-old"><svg class="mark"><use href="#mk"/></svg>NEKKO AGENT</span>
+            <span class="sq"><svg class="i"><use href="#menu"/></svg></span>
+            <span class="sq"><svg class="i"><use href="#sun"/></svg></span>
+            <span class="sq"><svg class="i"><use href="#lang"/></svg></span>
+            <span class="sq dl-old"><svg class="i"><use href="#dl"/></svg></span>
+          </header>
+          <div class="hero"><p class="eyebrow-old">FREE &amp; OPEN SOURCE · LOCAL AI ON YOUR COMPUTER · BY NEKKOLABS</p><p class="display">Nekko Agent</p></div>
+        </div></div>
+      </figure>
+      <figure>
+        <figcaption><span class="tag new">New</span> Dark</figcaption>
+        <div class="phone short t-dark"><div class="page">
+          <header class="hdr after">
+            <svg class="mark"><use href="#mk"/></svg>
+            <span class="stk" aria-label="Language"><svg class="i"><use href="#lang"/></svg></span>
+            <span class="stk" aria-label="Menu"><svg class="i"><use href="#menu"/></svg></span>
+            <span class="stk dl"><svg class="i"><use href="#dl"/></svg>Download</span>
+          </header>
+          <div class="hero"><p class="eyebrow-new"><svg class="mark"><use href="#mk"/></svg>BROUGHT TO YOU BY <b>NEKKO LABS</b></p><p class="display">Nekko Agent</p></div>
+        </div></div>
+        <ul class="notes">
+          <li>No border: a plum glow (0 0 26px) plus soft drop shadow</li>
+          <li>Buttons: 2 px plum border + 3 px hard offset, same family as “Download for Windows”</li>
+          <li>Download: labelled, gradient, 14 px inset on both sides, shadow never touches the edge</li>
+        </ul>
+      </figure>
+      <figure>
+        <figcaption><span class="tag new">New</span> White</figcaption>
+        <div class="phone short t-white"><div class="page">
+          <header class="hdr after">
+            <svg class="mark"><use href="#mk"/></svg>
+            <span class="stk"><svg class="i"><use href="#lang"/></svg></span>
+            <span class="stk"><svg class="i"><use href="#menu"/></svg></span>
+            <span class="stk dl"><svg class="i"><use href="#dl"/></svg>Download</span>
+          </header>
+          <div class="hero"><p class="eyebrow-new"><svg class="mark" style="fill:#854f6c"><use href="#mk"/></svg>BROUGHT TO YOU BY <b>NEKKO LABS</b></p><p class="display">Nekko Agent</p></div>
+        </div></div>
+        <ul class="notes">
+          <li>Glow in the White look is lighter lilac so it reads as soft, not a smudge</li>
+          <li>Ink borders + ink offset, matching the White look's sticker buttons</li>
+        </ul>
+      </figure>
+    </div>
+  </section>
+
+  <!-- ===================== 2. MENU ===================== -->
+  <section class="row">
+    <div class="row-head"><h2>2 · Hamburger menu</h2><span>theme picker lives here; privacy choices join it once the visitor has answered the banner</span></div>
+    <div class="frames">
+      <figure>
+        <figcaption><span class="tag new">New</span> Dark · after an analytics choice</figcaption>
+        <div class="phone tall t-dark"><div class="page">
+          <header class="hdr after open">
+            <svg class="mark"><use href="#mk"/></svg>
+            <span class="stk"><svg class="i"><use href="#lang"/></svg></span>
+            <span class="stk on"><svg class="i"><use href="#x"/></svg></span>
+            <span class="stk dl"><svg class="i"><use href="#dl"/></svg>Download</span>
+            <nav class="menu">
+              <a>Why Nekko</a><a>Make a local model server</a><a>What's next</a><a>About us</a><a>Docs</a><a>What's new</a>
+              <a class="gh"><svg class="i"><use href="#gh"/></svg>GitHub</a>
+              <div class="settings">
+                <div class="set-row">Look
+                  <span class="seg"><span class="stk"><svg class="i"><use href="#sun"/></svg>White</span><span class="stk picked"><svg class="i"><use href="#moon"/></svg>Dark</span></span>
+                </div>
+                <div class="set-row"><span>Privacy choices<small>Website analytics is off</small></span>
+                  <span class="stk priv-btn">Change<svg class="i" style="width:15px;height:15px"><use href="#chev"/></svg></span>
+                </div>
+              </div>
+            </nav>
+          </header>
+        </div></div>
+        <ul class="notes">
+          <li>Look: two sticker buttons, the current one pressed in</li>
+          <li>“Change” reopens the analytics panel in place</li>
+        </ul>
+      </figure>
+      <figure>
+        <figcaption><span class="tag new">New</span> White · before any choice</figcaption>
+        <div class="phone tall t-white"><div class="page">
+          <header class="hdr after open">
+            <svg class="mark" style="fill:#854f6c"><use href="#mk"/></svg>
+            <span class="stk"><svg class="i"><use href="#lang"/></svg></span>
+            <span class="stk on"><svg class="i"><use href="#x"/></svg></span>
+            <span class="stk dl"><svg class="i"><use href="#dl"/></svg>Download</span>
+            <nav class="menu">
+              <a>Why Nekko</a><a>Make a local model server</a><a>What's next</a><a>About us</a><a>Docs</a><a>What's new</a>
+              <a class="gh"><svg class="i"><use href="#gh"/></svg>GitHub</a>
+              <div class="settings">
+                <div class="set-row">Look
+                  <span class="seg"><span class="stk picked"><svg class="i"><use href="#sun"/></svg>White</span><span class="stk"><svg class="i"><use href="#moon"/></svg>Dark</span></span>
+                </div>
+              </div>
+            </nav>
+          </header>
+        </div></div>
+        <ul class="notes">
+          <li>No privacy row yet: the banner is still on screen asking</li>
+        </ul>
+      </figure>
+    </div>
+  </section>
+
+  <!-- ===================== 3. ANALYTICS ===================== -->
+  <section class="row">
+    <div class="row-head"><h2>3 · Analytics</h2><span>new question, same buttons; after answering, the floating pill is gone on mobile</span></div>
+    <div class="frames">
+      <figure>
+        <figcaption><span class="tag new">New</span> First visit</figcaption>
+        <div class="phone t-white"><div class="page">
+          <header class="hdr after">
+            <svg class="mark" style="fill:#854f6c"><use href="#mk"/></svg>
+            <span class="stk"><svg class="i"><use href="#lang"/></svg></span>
+            <span class="stk"><svg class="i"><use href="#menu"/></svg></span>
+            <span class="stk dl"><svg class="i"><use href="#dl"/></svg>Download</span>
+          </header>
+          <div class="hero"><p class="eyebrow-new"><svg class="mark" style="fill:#854f6c"><use href="#mk"/></svg>BROUGHT TO YOU BY <b>NEKKO LABS</b></p><p class="display">Nekko Agent</p><p class="tagline">The personal, local AI agent<br><span>you can trust.</span></p></div>
+          <div class="priv">
+            <p class="kick">Website analytics</p>
+            <h3>Help the Nekko team?</h3>
+            <p>Optional analytics help us understand how people use the site. We never sell or share this data for advertising.</p>
+            <div class="acts"><button>Keep off</button><button class="yes">Yes, enable analytics</button></div>
+            <a>Privacy details</a>
+          </div>
+        </div></div>
+      </figure>
+      <figure>
+        <figcaption><span class="tag">Today</span> After choosing</figcaption>
+        <div class="phone t-dark"><div class="page">
+          <header class="hdr before">
+            <span class="brand-old"><svg class="mark"><use href="#mk"/></svg>NEKKO AGENT</span>
+            <span class="sq"><svg class="i"><use href="#menu"/></svg></span><span class="sq"><svg class="i"><use href="#sun"/></svg></span><span class="sq"><svg class="i"><use href="#lang"/></svg></span><span class="sq dl-old"><svg class="i"><use href="#dl"/></svg></span>
+          </header>
+          <div class="hero"><p class="eyebrow-old">FREE &amp; OPEN SOURCE · LOCAL AI ON YOUR COMPUTER · BY NEKKOLABS</p><p class="display">Nekko Agent</p><p class="tagline">The personal, local AI agent<br><span>you can trust.</span></p></div>
+          <div class="showcase"></div>
+          <span class="pill-old">Privacy choices · analytics off</span>
+        </div></div>
+        <ul class="notes"><li>The pill floats over content on every page</li></ul>
+      </figure>
+      <figure>
+        <figcaption><span class="tag new">New</span> After choosing</figcaption>
+        <div class="phone t-dark"><div class="page">
+          <header class="hdr after">
+            <svg class="mark"><use href="#mk"/></svg>
+            <span class="stk"><svg class="i"><use href="#lang"/></svg></span>
+            <span class="stk"><svg class="i"><use href="#menu"/></svg></span>
+            <span class="stk dl"><svg class="i"><use href="#dl"/></svg>Download</span>
+          </header>
+          <div class="hero"><p class="eyebrow-new"><svg class="mark"><use href="#mk"/></svg>BROUGHT TO YOU BY <b>NEKKO LABS</b></p><p class="display">Nekko Agent</p><p class="tagline">The personal, local AI agent<br><span>you can trust.</span></p></div>
+          <div class="showcase"></div>
+          <span class="gone">pill removed · now in ☰ menu</span>
+        </div></div>
+        <ul class="notes"><li>Mobile only; desktop keeps the corner pill (no hamburger there)</li></ul>
+      </figure>
+      <figure>
+        <figcaption><span class="tag new">New</span> Reopened from the menu</figcaption>
+        <div class="phone t-dark"><div class="page">
+          <header class="hdr after">
+            <svg class="mark"><use href="#mk"/></svg>
+            <span class="stk"><svg class="i"><use href="#lang"/></svg></span>
+            <span class="stk"><svg class="i"><use href="#menu"/></svg></span>
+            <span class="stk dl"><svg class="i"><use href="#dl"/></svg>Download</span>
+          </header>
+          <div class="hero"><p class="eyebrow-new"><svg class="mark"><use href="#mk"/></svg>BROUGHT TO YOU BY <b>NEKKO LABS</b></p><p class="display">Nekko Agent</p></div>
+          <div class="priv">
+            <span class="close">Close</span>
+            <p class="kick">Website analytics</p>
+            <h3>Analytics is off</h3>
+            <p>We're not collecting website analytics. The site works the same either way.</p>
+            <p class="note flag">You can change this anytime from the menu.</p>
+            <div class="acts"><button>Keep off</button><button class="yes">Yes, enable analytics</button></div>
+            <a>Privacy details</a>
+          </div>
+        </div></div>
+        <ul class="notes"><li><b style="color:#e0b45a">Placeholder</b>: replaces “We remember this choice on this browser…”; wording to confirm</li></ul>
+      </figure>
+    </div>
+  </section>
+
+  <!-- ===================== 4. HERO LINE ===================== -->
+  <section class="row">
+    <div class="row-head"><h2>4 · Hero line</h2><span>one short, bolder line</span></div>
+    <div class="frames">
+      <figure>
+        <figcaption><span class="tag">Today</span></figcaption>
+        <div class="phone short t-white" style="height:200px"><div class="page"><div class="hero" style="top:40px"><p class="eyebrow-old">FREE &amp; OPEN SOURCE · LOCAL AI ON YOUR COMPUTER · BY NEKKOLABS</p><p class="display">Nekko Agent</p></div></div></div>
+      </figure>
+      <figure>
+        <figcaption><span class="tag new">New</span></figcaption>
+        <div class="phone short t-white" style="height:200px"><div class="page"><div class="hero" style="top:40px"><p class="eyebrow-new"><svg class="mark" style="fill:#854f6c"><use href="#mk"/></svg>BROUGHT TO YOU BY <b>NEKKO LABS</b></p><p class="display">Nekko Agent</p></div></div></div>
+        <ul class="notes"><li>Space Mono Bold 12.5 px, full ink, “Nekko Labs” in plum, links to nekkolabs.com</li><li>Japanese site gets the matching translation</li></ul>
+      </figure>
+    </div>
+  </section>
+</main>
+</html>

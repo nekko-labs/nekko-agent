@@ -1,7 +1,7 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { chatWithHeld, getHeld, hasHeld, heldReadyToApply, holdChoice, isUnsent, takeHeld } from './chatGroupHold.js';
+import { chatWithHeld, dropFromHeld, getHeld, hasHeld, heldReadyToApply, holdChoice, isUnsent, takeHeld } from './chatGroupHold.js';
 import { ChatGroupTagButton } from './ChatGroupTagControls.js';
 import { useStore } from '../store.js';
 
@@ -21,6 +21,17 @@ describe('held group and tags for a chat with no messages', () => {
     expect(saved).toEqual({ chatGroup: null, tags: [] });
     // Without the hold (sidebar picker) the saved value shows.
     expect(chatWithHeld('a', saved, false).chatGroup).toBeNull();
+  });
+
+  it('forgets a deleted group or tag in every held choice, so the first send cannot bring it back', () => {
+    holdChoice('a', { chatGroup: 'g_be', tags: ['NC1', 'keep'] });
+    holdChoice('b', { chatGroup: 'g_other', tags: ['keep'] });
+    dropFromHeld({ group: (v) => v === 'g_be' });
+    expect(getHeld('a')).toEqual({ tags: ['NC1', 'keep'] });
+    expect(getHeld('b')).toEqual({ chatGroup: 'g_other', tags: ['keep'] });
+    dropFromHeld({ tag: (t) => t.toLowerCase() === 'nc1' });
+    expect(getHeld('a')).toEqual({ tags: ['keep'] });
+    expect(getHeld('b')).toEqual({ chatGroup: 'g_other', tags: ['keep'] });
   });
 
   it('is unsent until a message exists', () => {

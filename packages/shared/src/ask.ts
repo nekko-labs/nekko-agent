@@ -119,7 +119,7 @@ export function parseAskRequest(
     const question = typeof q.question === 'string' ? q.question.trim() : '';
     if (!question) return { error: `Question ${i + 1} has no \`question\` text.` };
 
-    const options = normalizeOptions(q.options);
+    const options = normalizeOptions(q.options, typeof q.environmentReason === 'string' && !!q.environmentReason.trim());
     if (options.length < 2) {
       return { error: `Question ${i + 1} ("${question.slice(0, 40)}") needs at least 2 \`options\`. Ask a question worth a choice, or just do the work.` };
     }
@@ -138,7 +138,7 @@ export function parseAskRequest(
 }
 
 /** Options as written, as plain strings, or as objects missing a label. */
-function normalizeOptions(value: unknown): AskOption[] {
+function normalizeOptions(value: unknown, allowActions: boolean): AskOption[] {
   if (!Array.isArray(value)) return [];
   const out: AskOption[] = [];
   for (const o of value) {
@@ -150,7 +150,7 @@ function normalizeOptions(value: unknown): AskOption[] {
     const label = typeof obj.label === 'string' ? obj.label.trim() : '';
     if (!label) continue;
     const description = typeof obj.description === 'string' ? obj.description.trim() : '';
-    const action = normalizeAskAction(obj.action);
+    const action = allowActions ? normalizeAskAction(obj.action) : undefined;
     out.push({ label, ...(description ? { description } : {}), ...(action ? { action } : {}) });
   }
   return out;

@@ -1,9 +1,23 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">
   <url>
     <loc>https://nekkoagent.com/</loc>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
+  </url>
+  <url>
+    <loc>https://nekkoagent.com/video</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
+    <video:video>
+      <video:thumbnail_loc>https://nekkoagent.com/media/hero-v2-light-poster.webp</video:thumbnail_loc>
+      <video:title>Meet Nekko Agent: local AI code edits, 5× faster than Ollama</video:title>
+      <video:description>A short look at Nekko Agent, the free, open-source local AI agent built in Rust: what it does, and a replay of a whole-file code edit in 2.5 s against 13.9 s on Ollama.</video:description>
+      <video:content_loc>https://nekkoagent.com/media/hero-v2-light.mp4</video:content_loc>
+      <video:duration>34</video:duration>
+      <video:publication_date>2026-11-08T01:07:51+09:00</video:publication_date>
+      <video:family_friendly>yes</video:family_friendly>
+    </video:video>
   </url>
   <url>
     <loc>https://nekkoagent.com/whatsnew</loc>
@@ -103,6 +117,11 @@
     <priority>0.7</priority>
   </url>
   <url>
+    <loc>https://nekkoagent.com/docs/git-panel</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
     <loc>https://nekkoagent.com/docs/usage-reports</loc>
     <changefreq>weekly</changefreq>
     <priority>0.7</priority>
@@ -138,6 +157,11 @@
     <priority>0.7</priority>
   </url>
   <url>
+    <loc>https://nekkoagent.com/docs/drafters</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
     <loc>https://nekkoagent.com/docs/openclaw</loc>
     <changefreq>weekly</changefreq>
     <priority>0.7</priority>
@@ -164,6 +188,11 @@
   </url>
   <url>
     <loc>https://nekkoagent.com/docs/accounts</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://nekkoagent.com/docs/account</loc>
     <changefreq>weekly</changefreq>
     <priority>0.7</priority>
   </url>
@@ -284,6 +313,16 @@
   </url>
   <url>
     <loc>https://nekkoagent.com/docs/for-agents</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://nekkoagent.com/docs/nekko-agent-vs-ollama</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://nekkoagent.com/docs/nekko-agent-vs-lm-studio</loc>
     <changefreq>weekly</changefreq>
     <priority>0.7</priority>
   </url>

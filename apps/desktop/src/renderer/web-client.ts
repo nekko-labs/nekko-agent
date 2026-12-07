@@ -1,5 +1,5 @@
 import { setChatOptionsAndDefaults, settingsPatchWithModeReset } from '../chatDefaults.js';
-import { AGENT_REPLAY, ENGINE_LAGGED, HTML_PREVIEW_CHANNELS, IpcChannels, IpcEvents, sessionGetArgs, challengeIsGenuine, deriveKey, ephemeralKeys, publicKeyText, relayAuth, RELAY_PAIRING_VERSION, REMOTE_PROTOCOL_VERSION, helloProof, seal, sessionInfo, sessionKey, open, withApiServerDefaults, RELEASE_NOTES_URL, LOCAL_RELAY_PORT } from '@nekko-agent/shared';
+import { AGENT_REPLAY, contextBundleOf, ENGINE_LAGGED, HTML_PREVIEW_CHANNELS, IpcChannels, IpcEvents, sessionGetArgs, challengeIsGenuine, deriveKey, ephemeralKeys, publicKeyText, relayAuth, RELAY_PAIRING_VERSION, REMOTE_PROTOCOL_VERSION, helloProof, seal, sessionInfo, sessionKey, open, withApiServerDefaults, RELEASE_NOTES_URL, LOCAL_RELAY_PORT } from '@nekko-agent/shared';
 import type { AgentReplay, LocalRelayStatus, NetworkVisibilityStatus, AppSettings, AgentEvent, IndexStatus, NekkoApi, AppInfo, ClaudeCapabilityStatus, ClaudeCodeStatus, ClaudePlanUsageStatus, ClaudePolicyStatus, UpdateInfo, TerminalEvent, OAuthStatus, SubscriptionLimits } from '@nekko-agent/shared';
 import { readBrandKey } from './brandStorage.js';
 import { openTerminalSocket } from './terminal-socket.js';
@@ -420,6 +420,7 @@ function makeWebClient(): NekkoApi {
     cloudVerifyCode: (email, code) => call(IpcChannels.cloudVerifyCode, email, code),
     cloudBeginOAuth: (provider) => call(IpcChannels.cloudBeginOAuth, provider),
     cloudCancelOAuth: () => call(IpcChannels.cloudCancelOAuth),
+    cloudProviders: () => call(IpcChannels.cloudProviders),
     cloudSignOut: () => call(IpcChannels.cloudSignOut),
     getPersonalProjectIcons: () => call(IpcChannels.cloudProjectIcons),
     setPersonalProjectIcon: (accountId, projectKey, pngDataUrl) => call(IpcChannels.cloudSetProjectIcon, accountId, projectKey, pngDataUrl),
@@ -431,6 +432,7 @@ function makeWebClient(): NekkoApi {
     cloudReferralAttribute: (code) => call(IpcChannels.cloudReferralAttribute, code),
     cloudTeamFeatures: () => call(IpcChannels.cloudTeamFeatures),
     cloudSetTeamFeature: (key, state) => call(IpcChannels.cloudSetTeamFeature, key, state),
+    cloudApi: (method, path, body) => call(IpcChannels.cloudApi, method, path, body !== undefined ? JSON.stringify(body) : undefined),
     connectionsStatus: () => call(IpcChannels.connectionsStatus),
     connectionsEvents: (id, limit) => call(IpcChannels.connectionsEvents, id, limit),
     connectionsClear: () => call(IpcChannels.connectionsClear),
@@ -445,6 +447,7 @@ function makeWebClient(): NekkoApi {
     syncConfirmRecoveryKey: (text) => call(IpcChannels.syncConfirmRecoveryKey, text),
     syncRestore: (text) => call(IpcChannels.syncRestore, text),
     syncRequestJoin: () => call(IpcChannels.syncRequestJoin),
+    syncDevices: () => call(IpcChannels.syncDevices),
     syncApprove: (deviceId, joinCode) => call(IpcChannels.syncApprove, deviceId, joinCode),
     syncRevoke: (deviceId) => call(IpcChannels.syncRevoke, deviceId),
     syncNow: () => call(IpcChannels.syncNow),
@@ -475,8 +478,11 @@ function makeWebClient(): NekkoApi {
   voicePermission: async () => ({ status: 'Use browser microphone permissions', platform: 'web' }),
   engineStatus: () => call(IpcChannels.engineStatus),
     engineInstall: (buildId, runtime) => call(IpcChannels.engineInstall, buildId, runtime),
+    engineInstallLatest: (runtime) => call(IpcChannels.engineInstallLatest, runtime),
     engineUninstall: (runtime) => call(IpcChannels.engineUninstall, runtime),
     engineInstallPreview: (runtime, buildId) => call(IpcChannels.engineInstallPreview, runtime, buildId),
+    engineRunOptions: (modelKey) => call(IpcChannels.engineRunOptions, modelKey),
+    engineDownloadRunOption: (comboId) => call(IpcChannels.engineDownloadRunOption, comboId),
     engineGenerateImage: (request) => call(IpcChannels.engineGenerateImage, request),
     engineSettingsSave: (patch) => call(IpcChannels.engineSettingsSave, patch),
     engineModels: () => call(IpcChannels.engineModels),
@@ -522,6 +528,7 @@ function makeWebClient(): NekkoApi {
     machineRecommendations: (opts) => call(IpcChannels.machineRecommendations, opts),
     backgroundState: () => call(IpcChannels.backgroundState),
     machineDismissNudge: (task) => call(IpcChannels.machineDismissNudge, task ?? null),
+    machineSpeedEstimates: (query) => call(IpcChannels.machineSpeedEstimates, query),
     getGpuStats: () => call(IpcChannels.gpuStats),
     getSystemStats: () => call(IpcChannels.systemStats),
     serversList: () => call(IpcChannels.serversList),
@@ -580,7 +587,7 @@ function makeWebClient(): NekkoApi {
     signalTerminal: (id, signal) => call(IpcChannels.terminalSignal, id, signal),
     closeTerminal: (id) => call(IpcChannels.terminalClose, id),
 
-    previewContext: (sessionId, attachedPaths) => call(IpcChannels.contextPreview, sessionId, attachedPaths),
+    previewContext: (sessionId, attachedPaths) => call(IpcChannels.contextPreview, sessionId, attachedPaths).then(contextBundleOf),
     toggleContextItem: (sessionId, itemId, included, pinned) =>
       call(IpcChannels.contextToggle, sessionId, itemId, included, pinned),
     setContextPrefs: (sessionId, prefs) => call(IpcChannels.contextSetPrefs, sessionId, prefs),
@@ -700,6 +707,14 @@ function makeWebClient(): NekkoApi {
     getPrChecks: (url) => call(IpcChannels.prChecks, url),
     getPrInfo: (url) => call(IpcChannels.prInfo, url),
     getIssueInfo: (url) => call(IpcChannels.prInfo, url),
+    gitPanelPrs: (force) => call(IpcChannels.gitPanelPrs, force === true),
+    gitPanelThreads: (url) => call(IpcChannels.gitPanelThreads, url),
+    gitPanelComment: (req) => call(IpcChannels.gitPanelComment, req),
+    gitPanelResolve: (req) => call(IpcChannels.gitPanelResolve, req),
+    gitPanelMerge: (req) => call(IpcChannels.gitPanelMerge, req),
+    gitPanelHygiene: (force) => call(IpcChannels.gitPanelHygiene, force === true),
+    gitPanelCleanup: (ids) => call(IpcChannels.gitPanelCleanup, ids),
+    gitPanelUndoCleanup: (token) => call(IpcChannels.gitPanelUndoCleanup, token),
 
     gitDiff: (workspaceId, opts) => call(IpcChannels.gitDiff, workspaceId, opts),
     gitLog: (workspaceId, opts) => call(IpcChannels.gitLog, workspaceId, opts),

@@ -26,11 +26,11 @@ describe('View options', () => {
     expect(html.match(/type="radio"/g)).toHaveLength(2);
     expect(html).toContain('role="switch"');
   });
-  it('offers a Detailed interface switch, a link to the Simple example and a settings customization button', () => {
+  it('links to What shows instead of a Detailed switch, and keeps the settings customization button', () => {
     const html = renderToStaticMarkup(<WallViewOptions wall={DEFAULT_WALL_STATE} setWall={() => {}} />);
-    expect(html).toMatch(/<input[^>]*role="switch"[^>]*data-view-interface-detail/);
-    expect(html).toContain('Detailed interface');
-    expect(html).toContain('Want to see the difference? <button type="button" class="text-accent hover:underline">See the example in settings</button>');
+    expect(html).not.toContain('data-view-interface-detail');
+    expect(html).not.toContain('Detailed interface');
+    expect(html).toMatch(/Choose which parts of a chat show in <button[^>]*data-view-what-shows[^>]*>What shows<\/button>/);
     expect(html).toContain('view-customize');
     expect(html).not.toContain('mode-seg');
   });

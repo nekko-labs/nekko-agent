@@ -183,11 +183,14 @@ async fn session_meta(ctx: &Ctx, id: &str) -> Value {
         .unwrap_or(Value::Null)
 }
 
-/// Use the latest completed shell call with an explicit cwd. A command's
-/// output and shell text are not paths, and unsuccessful calls are not evidence.
-fn chat_command_cwd(chat: &Value) -> Option<&str> {
+/// The folders of the chat's completed shell calls with an explicit cwd, newest
+/// first. A command's output and shell text are not paths, and unsuccessful
+/// calls are not evidence.
+fn chat_command_cwds(chat: &Value) -> Vec<&str> {
+    let mut out = Vec::new();
     let mut completed = std::collections::HashSet::new();
-    for message in chat.get("messages")?.as_array()?.iter().rev().take(128) {
+    let messages = chat.get("messages").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    for message in messages.iter().rev().take(128) {
         if let Some(result) = message.get("toolResult")
             && result["isError"].as_bool() != Some(true)
             && let Some(id) = result["toolCallId"].as_str()
@@ -205,11 +208,43 @@ fn chat_command_cwd(chat: &Value) -> Option<&str> {
                 _ => None,
             };
             if let Some(cwd) = cwd.filter(|p| !p.is_empty()) {
-                return Some(cwd);
+                out.push(cwd);
             }
         }
     }
-    None
+    out
+}
+
+/// A Git Bash path (`/c/Users/a/code`, how Claude Code's Bash tool `cd`s on
+/// Windows) as Windows reads it (`C:/Users/a/code`). Other paths are unchanged.
+fn native_path(path: &str) -> std::borrow::Cow<'_, str> {
+    let b = path.as_bytes();
+    if cfg!(windows) && b.len() >= 2 && b[0] == b'/' && b[1].is_ascii_alphabetic() && (b.len() == 2 || b[2] == b'/') {
+        return format!("{}:/{}", b[1].to_ascii_uppercase() as char, path.get(3..).unwrap_or_default()).into();
+    }
+    path.into()
+}
+
+/// Which folder inside `scope` the chat worked in. Its commands win, newest
+/// first, skipping the saved folder itself and anything outside it; a repo its
+/// title names (anywhere) wins among those, so "help me continue the nekko
+/// agent work" that also visited hypergate stays nekko-agent. With no command
+/// evidence, a folder its title starts with. The bool is "from the title only".
+fn chat_folder(scope: &std::path::Path, chat: &Value, title: &str) -> Option<(PathBuf, bool)> {
+    let worked: Vec<PathBuf> = chat_command_cwds(chat)
+        .into_iter()
+        .filter_map(|c| scope.join(native_path(c).as_ref()).canonicalize().ok())
+        .filter(|c| c != scope && c.starts_with(scope) && c.is_dir())
+        .collect();
+    let named = title_folders(scope, title, true);
+    let confirmed = named.iter().find_map(|n| {
+        let n = n.canonicalize().ok()?;
+        worked.iter().find(|c| c.starts_with(&n)).cloned()
+    });
+    if let Some(cwd) = confirmed.or_else(|| worked.into_iter().next()) {
+        return Some((cwd, false));
+    }
+    Some((title_folders(scope, title, false).into_iter().next()?.canonicalize().ok()?, true))
 }
 
 /// The folder in a command that starts `cd <folder> &&` (or `;`), unquoted.
@@ -220,23 +255,34 @@ fn leading_cd(command: &str) -> Option<&str> {
     (!dir.is_empty() && !dir.starts_with('~') && !dir.starts_with('$') && dir != "-").then_some(dir)
 }
 
-/// The folder inside `scope` whose name starts the chat's title, longest
-/// first: "nekko agent fix the …" is `nekko-agent`. One directory listing.
-fn title_folder(scope: &std::path::Path, title: &str) -> Option<PathBuf> {
+/// The folders inside `scope` the chat's title names, longest name first:
+/// "nekko agent fix the …" starts with `nekko-agent`. With `anywhere`, a name
+/// counts at any word boundary, not only at the start. One directory listing.
+fn title_folders(scope: &std::path::Path, title: &str, anywhere: bool) -> Vec<PathBuf> {
     let norm = |s: &str| s.to_lowercase().replace(['-', '_'], " ");
     let title = norm(title);
-    std::fs::read_dir(scope)
-        .ok()?
+    let names_at = |at: usize, name: &str| {
+        let before = title[..at].chars().next_back();
+        let after = title[at + name.len()..].chars().next();
+        !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
+    };
+    let Ok(entries) = std::fs::read_dir(scope) else { return Vec::new() };
+    let mut names: Vec<String> = entries
         .flatten()
         .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
         .filter_map(|e| e.file_name().into_string().ok())
         .filter(|name| !name.starts_with('.'))
         .filter(|name| {
             let name = norm(name);
-            title.strip_prefix(&name).is_some_and(|rest| rest.is_empty() || !rest.starts_with(char::is_alphanumeric))
+            if anywhere {
+                title.match_indices(&name).any(|(at, _)| names_at(at, &name))
+            } else {
+                title.starts_with(&name) && names_at(0, &name)
+            }
         })
-        .max_by_key(String::len)
-        .map(|name| scope.join(name))
+        .collect();
+    names.sort_by_key(|n| std::cmp::Reverse(n.len()));
+    names.into_iter().map(|name| scope.join(name)).collect()
 }
 
 /// Stable IDs describe a repository, not its display name, clone path, or branch.
@@ -413,10 +459,7 @@ async fn resolve_nested_checkout(
         let scope = PathBuf::from(scope).canonicalize().ok()?;
         let chat = store.get_refs(&sid)?;
         // The commands it ran win; failing those, the project its title names.
-        let (cwd, from_title) = match chat_command_cwd(&chat).and_then(|c| scope.join(c).canonicalize().ok()) {
-            Some(cwd) => (cwd, false),
-            None => (title_folder(&scope, &title)?.canonicalize().ok()?, true),
-        };
+        let (cwd, from_title) = chat_folder(&scope, &chat, &title)?;
         (cwd != scope && cwd.starts_with(&scope) && cwd.is_dir()).then_some((scope, cwd, from_title))
     })
     .await
@@ -795,10 +838,36 @@ async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, 
             let refresh = nekko_js::truthy(arg(&args, 0));
             let mut feed = ws.benchmarks.feed(&ws.data_dir, refresh).await;
             // Determine this machine's hardware class from the first GPU.
-            let gpu_name = ctx.machine.gpu_stats().await.and_then(|s| s.devices.into_iter().next()).map(|d| d.name).unwrap_or_default();
+            let gpu_name = ctx
+                .machine
+                .gpu_stats()
+                .await
+                .and_then(|s| s.devices.into_iter().next())
+                .map(|d| d.name)
+                .unwrap_or_default();
             let hardware_class = nekko_workspace::benchmarks::hardware_class_of(&gpu_name);
+            // Each measured GPU, scaled to this one by memory bandwidth (`speedScale`).
+            let measured: Vec<(String, Option<f64>)> = feed["results"]
+                .as_array()
+                .map(|rows| {
+                    let mut seen = std::collections::BTreeSet::new();
+                    rows.iter()
+                        .filter_map(|r| {
+                            let name = r["hardware"]["gpu"].as_str()?.to_string();
+                            seen.insert(name.clone()).then(|| (name, r["hardware"]["vramGb"].as_f64()))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let profile = ctx.machine.profile(false).await;
+            let scales = nekko_machine::recommend::speed_scales(&profile, &ctx.machine.feed(), &measured);
+            let room = nekko_machine::recommend::gpu_room(&profile, &ctx.machine.feed());
             if let Some(obj) = feed.as_object_mut() {
                 obj.insert("hardwareClass".into(), serde_json::json!(hardware_class));
+                obj.insert("speedScale".into(), serde_json::json!(scales));
+                if let Some(room) = room {
+                    obj.insert("gpuRoomBytes".into(), serde_json::json!(room));
+                }
             }
             Ok(feed)
         }
@@ -1265,7 +1334,20 @@ mod tests {
             { "role": "assistant", "toolCalls": [{ "id": "a", "name": "Bash", "input": { "command": "cd /r/hypergate && ls" } }] },
             { "role": "tool", "toolResult": { "toolCallId": "a" } },
         ]});
-        assert_eq!(super::chat_command_cwd(&chat), Some("/r/hypergate"));
+        assert_eq!(super::chat_command_cwds(&chat), vec!["/r/hypergate"]);
+    }
+
+    #[test]
+    fn git_bash_paths_read_as_windows_paths_on_windows() {
+        use super::native_path;
+        if cfg!(windows) {
+            assert_eq!(native_path("/c/Users/a/code/nekko-agent"), "C:/Users/a/code/nekko-agent");
+            assert_eq!(native_path("/d"), "D:/");
+        } else {
+            assert_eq!(native_path("/c/Users/a/code"), "/c/Users/a/code");
+        }
+        assert_eq!(native_path("/Users/a/code"), "/Users/a/code");
+        assert_eq!(native_path("nekko-agent"), "nekko-agent");
     }
 
     #[test]
@@ -1274,12 +1356,69 @@ mod tests {
         for d in ["nekko", "nekko-agent", "hypergate"] {
             std::fs::create_dir(dir.path().join(d)).unwrap();
         }
-        let pick =
-            |t: &str| super::title_folder(dir.path(), t).and_then(|p| p.file_name()?.to_str().map(str::to_string));
-        assert_eq!(pick("nekko agent investigate icons").as_deref(), Some("nekko-agent"));
-        assert_eq!(pick("Hypergate Desktop Polish").as_deref(), Some("hypergate"));
-        assert_eq!(pick("nekkoagent").as_deref(), None);
-        assert_eq!(pick("Land Nekko PRs").as_deref(), None);
+        let pick = |t: &str, anywhere: bool| {
+            super::title_folders(dir.path(), t, anywhere)
+                .first()
+                .and_then(|p| p.file_name()?.to_str().map(str::to_string))
+        };
+        assert_eq!(pick("nekko agent investigate icons", false).as_deref(), Some("nekko-agent"));
+        assert_eq!(pick("Hypergate Desktop Polish", false).as_deref(), Some("hypergate"));
+        assert_eq!(pick("nekkoagent", false).as_deref(), None);
+        assert_eq!(pick("Land Nekko PRs", false).as_deref(), None);
+        assert_eq!(pick("help me continue the nekko agent work", false).as_deref(), None);
+        assert_eq!(pick("help me continue the nekko agent work", true).as_deref(), Some("nekko-agent"));
+        assert_eq!(pick("fix the hypergates list", true).as_deref(), None);
+    }
+
+    /// The pinned chat that showed no icon: it ran in the parent folder through
+    /// Git Bash, its latest command was in another repo, and its title names
+    /// the one it was about.
+    #[test]
+    fn commands_find_the_repo_and_a_title_that_names_one_of_them_wins() {
+        let dir = tempfile::tempdir().unwrap();
+        for d in ["nekko-agent/.worktrees/fix", "hypergate", "notes"] {
+            std::fs::create_dir_all(dir.path().join(d)).unwrap();
+        }
+        let scope = dir.path().canonicalize().unwrap();
+        let shell = |dir: &std::path::Path| {
+            let p = dir.to_str().unwrap().replace('\\', "/");
+            // Git Bash spells C:/x as /c/x.
+            let p = match p.strip_prefix(r"//?/").unwrap_or(&p).split_once(":/") {
+                Some((drive, rest)) if cfg!(windows) => format!("/{}/{rest}", drive.to_lowercase()),
+                _ => p,
+            };
+            format!("cd {p} && git status")
+        };
+        let chat = |cwds: &[std::path::PathBuf]| {
+            let mut messages = Vec::new();
+            for (i, d) in cwds.iter().enumerate() {
+                let id = format!("c{i}");
+                messages.push(serde_json::json!({ "toolCalls": [{ "id": id, "name": "Bash", "input": { "command": shell(d) } }] }));
+                messages.push(serde_json::json!({ "toolResult": { "toolCallId": id } }));
+            }
+            serde_json::json!({ "messages": messages })
+        };
+        let name = |found: Option<(std::path::PathBuf, bool)>| {
+            found.map(|(p, from_title)| {
+                (p.strip_prefix(&scope).unwrap().to_string_lossy().replace('\\', "/"), from_title)
+            })
+        };
+        let worked = chat(&[scope.join("nekko-agent/.worktrees/fix"), scope.join("hypergate"), scope.clone()]);
+        assert_eq!(
+            name(super::chat_folder(&scope, &worked, "help me continue the nekko agent work for github")),
+            Some(("nekko-agent/.worktrees/fix".into(), false))
+        );
+        // Without a title naming one, the newest command outside the saved folder itself wins.
+        assert_eq!(name(super::chat_folder(&scope, &worked, "Chat")), Some(("hypergate".into(), false)));
+        // A title naming a repo the commands never touched does not override them.
+        let elsewhere = chat(&[scope.join("hypergate")]);
+        assert_eq!(
+            name(super::chat_folder(&scope, &elsewhere, "notes on nekko agent")),
+            Some(("hypergate".into(), false))
+        );
+        // No command evidence: a title that starts with a folder.
+        assert_eq!(name(super::chat_folder(&scope, &chat(&[]), "hypergate polish")), Some(("hypergate".into(), true)));
+        assert_eq!(name(super::chat_folder(&scope, &chat(&[]), "polish hypergate")), None);
     }
 
     #[test]

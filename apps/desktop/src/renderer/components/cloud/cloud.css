@@ -327,6 +327,6 @@
 .recovery-key { display: grid; grid-template-columns: repeat(4, auto); justify-content: center; gap: 8px 12px; padding: 16px; border-radius: 14px; background: var(--surface-2); }
 .recovery-key span { font: 600 15px/1.2 var(--font-mono); letter-spacing: 0.06em; color: var(--ink); }
 .fingerprint { font: 600 18px/1.2 var(--font-mono); letter-spacing: 0.12em; color: var(--ink); text-align: center; }
-/* Settings > Sync on quiet surfaces: the drawing and rows separated by space, no box or rule. */
+/* Settings > Nekko Cloud on quiet surfaces: the drawing and rows separated by space, no box or rule. */
 .sync-card-hero { position: relative; padding: 12px 8px 16px; }
 .sync-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: var(--q-row); padding: 8px 0; }

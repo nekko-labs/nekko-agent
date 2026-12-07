@@ -15,7 +15,7 @@ import { UpdateProvider } from '../components/UpdateBanner.js';
 
 describe('Settings Customize section', () => {
   it('replaces the separate presentation groups with team support before General and phone pairing', () => {
-    expect(SETTINGS_GROUPS.map(group => group.id)).toEqual(['profile', 'support', 'cloud', 'general', 'customize', 'agents', 'tools', 'storage', 'safety', 'connections', 'phone', 'system']);
+    expect(SETTINGS_GROUPS.map(group => group.id)).toEqual(['profile', 'support', 'account', 'cloud', 'general', 'customize', 'agents', 'tools', 'storage', 'safety', 'connections', 'phone', 'system']);
     // The id stays customize so links into it keep working; the rail says Appearance.
     expect(SETTINGS_GROUPS.find(group => group.id === 'customize')?.label).toBe('Appearance');
   });
@@ -39,7 +39,7 @@ describe('Settings Customize section', () => {
     }
     expect(html.indexOf('data-settings-group="profile"')).toBeLessThan(html.indexOf('data-settings-group="support"'));
     expect(html.indexOf('data-settings-group="support"')).toBeLessThan(html.indexOf('data-settings-group="cloud"'));
-    for (const id of ['settings-style', 'settings-animations', 'settings-simple']) {
+    for (const id of ['settings-style', 'settings-animations', 'what-shows']) {
       expect(customize).toContain(`id="${id}"`);
       expect(html.split(`id="${id}"`)).toHaveLength(2);
     }

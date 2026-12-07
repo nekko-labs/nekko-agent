@@ -2,7 +2,8 @@
 //! the monitor meters' `gpu:stats` and `system:stats`, the offline-stack
 //! advisor's `machine:readiness`, and the hardware profile and model
 //! recommendations with their upgrade nudges (`machine:profile`,
-//! `machine:recommendations`, `machine:dismissNudge`), and low memory for the
+//! `machine:recommendations`, `machine:dismissNudge`), the speed of each build
+//! on a model's page (`machine:speedEstimates`), and low memory for the
 //! tray's prompt (`memory:state`, `memory:closeApp`). The TS host
 //! keeps its own probes for the engine's build choice and for running without
 //! a daemon.
@@ -25,6 +26,7 @@ pub const CHANNELS: &[&str] = &[
     "machine:profile",
     "machine:recommendations",
     "machine:dismissNudge",
+    "machine:speedEstimates",
     "memory:state",
     "memory:closeApp",
 ];
@@ -107,6 +109,16 @@ pub async fn route(
             Ok(v)
         }
         // `task` (or every task with `null`): remember its current pick as seen.
+        // `{ repo, name, builds: [{ file, quant, sizeBytes }] }`: each build's speed here.
+        "machine:speedEstimates" => {
+            let query: nekko_machine::speed::BuildsQuery =
+                serde_json::from_value(args.first().cloned().unwrap_or(Value::Null))
+                    .map_err(|e| format!("machine:speedEstimates wants {{ repo, name, builds }}: {e}"))?;
+            let profile = machine.profile(false).await;
+            let answer =
+                nekko_machine::estimate_builds(&profile, &machine.feed(), &machine.speeds().snapshot(), &query);
+            serde_json::to_value(answer).map_err(|e| e.to_string())
+        }
         "machine:dismissNudge" => {
             let task = args.first().and_then(Value::as_str).map(str::to_string);
             let (recs, key) = current(machine, false).await;

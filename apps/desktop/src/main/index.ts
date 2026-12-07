@@ -716,6 +716,13 @@ app.whenReady().then(async () => {
     // `null`, a WebSocket handshake as `file://`.
     origins: ['null', 'file://', ...(rendererUrl ? [new URL(rendererUrl).origin] : [])],
     mainDir: __dirname,
+    // Opt-in crash reports: the engine exiting on its own, once, by its exit
+    // code. The windows no longer report each call it cut short.
+    // Every window is told too, so one can offer to send a report (crashHelp.ts).
+    onRecovered: (exit) => {
+      void engine?.call(IpcChannels.telemetryCapture, 'error', { source: 'engine-exit', message: `EngineExit: nekkod exited (${exit})`, stack: '' }).catch(() => {});
+      for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) win.webContents.send(IpcEvents.engineRecovered, exit);
+    },
   });
   engine.start();
   // Opt-in usage reports (dropped while reports are off): the app opened.

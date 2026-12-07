@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LocalModel } from '@nekko-agent/shared';
-import { engineNotice, engineUpdateText, modelsNeedingNewerEngine } from './engineNotice.js';
+import { engineNotice, engineUpdateText, engineNewestReleaseText, modelsNeedingNewerEngine } from './engineNotice.js';
 
 const problem = { message: 'Missing its GPU libraries.', repairBuildId: 'win-x64-cuda' };
 const upgrade = { buildId: 'win-x64-cuda', message: 'CUDA is faster.' };
@@ -55,6 +55,41 @@ describe('engineUpdateText', () => {
     expect(engineUpdateText(outdated, 0)).toBe(outdated.message);
     // Both apply: the files are the reason that matters to the person.
     expect(engineUpdateText(outdated, 3)).toBe('3 models in your library need a newer engine.');
+  });
+});
+
+describe('engineNotice newest-release', () => {
+  it('shows newest-release when the managed engine is at pin and a probe failed at that version', () => {
+    // No outdated (at pin), source is managed, probe failed for 1 model.
+    expect(engineNotice({ source: 'managed' }, 0, 1)).toBe('newest-release');
+    expect(engineNotice({ source: 'managed' }, 0, 3)).toBe('newest-release');
+  });
+
+  it('does not show newest-release for external engines', () => {
+    // External: the user owns it and we cannot update it.
+    expect(engineNotice({ source: 'external' }, 0, 2)).toBeNull();
+    expect(engineNotice({ source: undefined }, 0, 2)).toBeNull();
+  });
+
+  it('does not show newest-release when there are no probe failures at pin', () => {
+    expect(engineNotice({ source: 'managed' }, 0, 0)).toBeNull();
+  });
+
+  it('keeps repair and switch first over newest-release', () => {
+    expect(engineNotice({ problem, source: 'managed' }, 0, 1)).toBe('repair');
+    expect(engineNotice({ upgrade, source: 'managed' }, 0, 1)).toBe('switch');
+  });
+
+  it('update takes precedence over newest-release when outdated is set', () => {
+    // outdated is set, so there IS an update available; newest-release is moot.
+    expect(engineNotice({ outdated, source: 'managed' }, 2, 1)).toBe('update');
+  });
+});
+
+describe('engineNewestReleaseText', () => {
+  it('names how many models are waiting on the newest release', () => {
+    expect(engineNewestReleaseText(1)).toBe('1 model needs a llama.cpp build newer than this app ships.');
+    expect(engineNewestReleaseText(3)).toBe('3 models need a llama.cpp build newer than this app ships.');
   });
 });
 

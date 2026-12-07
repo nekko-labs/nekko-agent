@@ -13,13 +13,14 @@
 //! as the feed records it: recurrent layers keep none, sliding-window layers
 //! stop growing at their window.
 //!
-//! **Speed** is decode tokens/s at the start of a conversation. A figure
-//! measured on this class of hardware with this file is used as is. Otherwise
-//! it is estimated: decode is bound by memory bandwidth, so
-//! `efficiency x bandwidth / bytes read per token`, with the efficiency
-//! measured per backend and the bandwidth from the vendor's specification.
-//! A backend whose efficiency is borrowed, or hardware not in the table, says
-//! so; a GPU the table does not know gets no figure rather than a guess.
+//! **Speed** is decode tokens/s at the start of a conversation, with the
+//! average a typical reply runs at (reading its prompt, then writing) and the
+//! parts of it (`speed.rs`). A figure measured on this class of hardware with
+//! this file is used as is. Otherwise it is estimated from the memory bandwidth
+//! (decode) and compute (prefill) the hardware table gives, with efficiencies
+//! measured per backend. A backend whose efficiency is borrowed, or hardware
+//! not in the table, says so; a GPU the table does not know gets no figure
+//! rather than a guess.
 //!
 //! **Pictures** (`imageTasks`) are picked by memory alone: the weights, the
 //! companion files and an allowance for working buffers, or with sd.cpp's CPU
@@ -28,6 +29,7 @@
 
 use crate::measured::{LocalSpeeds, machine_key};
 use crate::profile::HardwareProfile;
+use crate::speed::{self, BuildsQuery, Device, Local, Reply, Speed, TYPICAL_REPLY};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -174,7 +176,7 @@ pub struct Geometry {
 }
 
 /// KV cache per token of context, f16, split by how the layers grow.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Kv {
     pub full_bytes_per_token: f64,
@@ -225,25 +227,67 @@ pub struct HardwareClass {
     pub bandwidth_g_bps: f64,
     pub gpu_cores: Option<u32>,
     pub vram_gb: Option<f64>,
+    /// FP32 TFLOPS at boost clock (single-issue on RDNA 3 and 4), for prefill.
+    #[serde(default)]
+    pub fp32_tflops: Option<f64>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CpuClass {
     pub id: String,
+    /// Assumed when the machine's own is not read (`Cpu::memory_bandwidth_g_bps`).
     pub bandwidth_g_bps: f64,
+    /// A nominal rate per physical core that prefill on the CPU is calibrated against.
+    #[serde(default)]
+    pub gflops_per_core: Option<f64>,
     pub note: String,
 }
 
-/// A backend's measured decode efficiency, or the backend it borrows one from.
+/// A backend's measured decode and prefill efficiencies, or the backend it
+/// borrows them from (`speed.rs` says how they are used).
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Calibration {
+    /// The share of memory bandwidth decode reaches, beside `token_overhead_ms`.
     pub efficiency: Option<f64>,
     /// The same for mixture-of-experts models, which use bandwidth less well
     /// (routing, many small expert reads).
     pub moe_efficiency: Option<f64>,
+    /// What every decoded token costs on top of its reads (kernel launches, sampling).
+    #[serde(default)]
+    pub token_overhead_ms: Option<f64>,
+    /// Prefill operations a second over the device's FP32 TFLOPS.
+    #[serde(default)]
+    pub prefill_efficiency: Option<f64>,
+    #[serde(default)]
+    pub moe_prefill_efficiency: Option<f64>,
     pub borrowed_from: Option<String>,
+    /// Where prefill comes from when decode is the backend's own but prefill is not.
+    #[serde(default)]
+    pub prefill_borrowed_from: Option<String>,
+    /// The GPU vendors (hardware rows' prefixes) the figures were measured on;
+    /// on another vendor's GPU they count as borrowed. Absent: any.
+    #[serde(default)]
+    pub measured_on: Option<Vec<String>>,
+    /// Where `prefill_efficiency` comes from when it is not our own measurement
+    /// (public results): such a figure counts as borrowed, and is named so.
+    #[serde(default)]
+    pub prefill_source: Option<String>,
+    /// Prefill measured on part of the hardware a backend runs on, for the rows
+    /// it applies to (Metal on M5 chips, whose GPU has matrix units the older ones lack).
+    #[serde(default)]
+    pub prefill_classes: Vec<PrefillClass>,
+}
+
+/// A prefill efficiency for the hardware rows whose id starts with `prefix`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrefillClass {
+    pub prefix: String,
+    pub efficiency: f64,
+    #[serde(default)]
+    pub moe_efficiency: Option<f64>,
 }
 
 /// A decode speed measured on real hardware with the feed's own file.
@@ -254,6 +298,12 @@ pub struct Measured {
     pub model: String,
     pub quant: String,
     pub tokens_per_second: f64,
+    /// Prefill measured in the same run, when it was.
+    #[serde(default)]
+    pub prefill_tokens_per_second: Option<f64>,
+    /// The engine backend it ran on, when the class runs more than one.
+    #[serde(default)]
+    pub backend: Option<String>,
 }
 
 /// How long one picture (or clip) took on real hardware with the feed's own
@@ -355,6 +405,12 @@ pub struct HardwareMatch {
     /// The table row, `None` for a GPU the table does not list.
     pub class_id: Option<String>,
     pub bandwidth_g_bps: Option<f64>,
+    /// The bandwidth is this machine's own RAM, read rather than assumed (CPU only).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub bandwidth_probed: bool,
+    /// FP32 TFLOPS, for prefill; `None` where the table has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tflops: Option<f64>,
     pub backend: String,
     /// The memory the device has: the GPU's (unified memory on Apple Silicon), or RAM without one.
     pub memory_bytes: f64,
@@ -394,22 +450,6 @@ pub enum SpeedBasis {
     Estimated,
     /// From bandwidth, with an efficiency measured on another backend.
     EstimatedBorrowed,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Speed {
-    pub tokens_per_second: f64,
-    pub basis: SpeedBasis,
-    /// How many replies a `measuredHere` figure is the median of.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub samples: Option<usize>,
-}
-
-/// This machine's own measurements, and which machine it is.
-struct Local<'a> {
-    speeds: &'a LocalSpeeds,
-    machine: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -509,27 +549,6 @@ fn backend_of(profile: &HardwareProfile) -> String {
     "cpu".into()
 }
 
-/// The efficiency for a backend and whether it is its own.
-///
-/// A mixture-of-experts model takes the backend's own MoE efficiency, else
-/// its dense one scaled by the MoE-to-dense ratio measured on another backend
-/// (and is then borrowed).
-fn efficiency(feed: &Feed, backend: &str, moe: bool) -> Option<(f64, bool)> {
-    let c = feed.calibration.get(backend)?;
-    let dense = match c.efficiency {
-        Some(e) => (e, true),
-        None => (feed.calibration.get(c.borrowed_from.as_deref()?)?.efficiency?, false),
-    };
-    if !moe {
-        return Some(dense);
-    }
-    if let (Some(e), true) = (c.moe_efficiency, dense.1) {
-        return Some((e, true));
-    }
-    let ratio = feed.calibration.values().find_map(|o| Some(o.moe_efficiency? / o.efficiency?))?;
-    Some((dense.0 * ratio, false))
-}
-
 /* ----------------------------------------------------------------- memory */
 
 /// KV cache bytes at `context` tokens, as the engine loads a model (one slot:
@@ -580,16 +599,38 @@ struct Target {
     budget: f64,
     class_id: Option<String>,
     bandwidth_g_bps: Option<f64>,
+    bandwidth_probed: bool,
+    tflops: Option<f64>,
     /// The backend whose efficiency speeds are estimated with.
     backend: String,
 }
 
+impl Target {
+    fn device(&self) -> Device {
+        Device {
+            placement: self.placement,
+            class_id: self.class_id.clone(),
+            bandwidth_g_bps: self.bandwidth_g_bps,
+            bandwidth_probed: self.bandwidth_probed,
+            tflops: self.tflops,
+            backend: self.backend.clone(),
+            offload: None,
+        }
+    }
+}
+
+/// System RAM: its bandwidth read from the machine where the OS says, else the
+/// table's assumption; its compute the physical cores at the table's nominal rate.
 fn cpu_target(feed: &Feed, profile: &HardwareProfile) -> Target {
+    let probed = profile.cpu.memory_bandwidth_g_bps.filter(|b| *b > 0.0);
+    let cores = profile.cpu.physical_cores.unwrap_or(profile.cpu.cores / 2).max(1) as f64;
     Target {
         placement: Placement::Cpu,
         budget: (profile.ram_bytes - RAM_RESERVE_BYTES).max(0.0),
         class_id: Some(feed.hardware.cpu.id.clone()),
-        bandwidth_g_bps: Some(feed.hardware.cpu.bandwidth_g_bps),
+        bandwidth_g_bps: Some(probed.unwrap_or(feed.hardware.cpu.bandwidth_g_bps)),
+        bandwidth_probed: probed.is_some(),
+        tflops: feed.hardware.cpu.gflops_per_core.map(|g| g * cores / 1000.0),
         backend: "cpu".into(),
     }
 }
@@ -612,36 +653,34 @@ fn gpu_target(feed: &Feed, profile: &HardwareProfile, backend: &str) -> Option<(
         budget,
         class_id: class.map(|c| c.id.clone()),
         bandwidth_g_bps: class.map(|c| c.bandwidth_g_bps),
+        bandwidth_probed: false,
+        tflops: class.and_then(|c| c.fp32_tflops),
         backend: backend.into(),
     };
     Some((target, gpu.name.clone()))
 }
 
+/// What the feed measured with this file on this class of hardware: decode, and prefill when recorded.
+fn measured_on(feed: &Feed, target: &Target, model: &str, quant: &str) -> Option<(f64, Option<f64>)> {
+    let class = target.class_id.as_ref()?;
+    feed.measured
+        .iter()
+        .find(|m| {
+            &m.hardware == class
+                && m.model == model
+                && m.quant == quant
+                && m.backend.as_ref().is_none_or(|b| *b == target.backend)
+        })
+        .map(|m| (m.tokens_per_second, m.prefill_tokens_per_second))
+}
+
 fn speed_for(feed: &Feed, target: &Target, model: &Model, quant: &Quant, local: &Local) -> Option<Speed> {
-    if let Some(here) = quant.files.first().and_then(|f| local.speeds.speed(f, &local.machine)) {
-        return Some(Speed {
-            tokens_per_second: here.tokens_per_second,
-            basis: SpeedBasis::MeasuredHere,
-            samples: Some(here.samples),
-        });
-    }
-    if let Some(class) = &target.class_id
-        && let Some(m) =
-            feed.measured.iter().find(|m| &m.hardware == class && m.model == model.id && m.quant == quant.label)
-    {
-        return Some(Speed { tokens_per_second: m.tokens_per_second, basis: SpeedBasis::Measured, samples: None });
-    }
-    let bandwidth = target.bandwidth_g_bps?;
-    let (eff, own) = efficiency(feed, &target.backend, model.experts.is_some())?;
     if quant.bytes_per_token <= 0.0 {
         return None;
     }
-    let tps = eff * bandwidth * 1e9 / quant.bytes_per_token;
-    Some(Speed {
-        tokens_per_second: tps.round(),
-        basis: if own { SpeedBasis::Estimated } else { SpeedBasis::EstimatedBorrowed },
-        samples: None,
-    })
+    let mut build = speed::feed_build(model, quant);
+    build.measured = measured_on(feed, target, &model.id, &quant.label);
+    speed::estimate(feed, &target.device(), &build, local, TYPICAL_REPLY)
 }
 
 fn choice(feed: &Feed, task: &Task, model: &Model, quant: &Quant, target: &Target, local: &Local) -> Choice {
@@ -955,18 +994,122 @@ pub fn recommend(profile: &HardwareProfile, feed: &Feed, local: &LocalSpeeds) ->
 
     Recommendations {
         feed_version: feed.version.clone(),
-        hardware: HardwareMatch {
-            device: gpu.as_ref().map(|(_, name)| name.clone()),
-            class_id: main.class_id.clone(),
-            bandwidth_g_bps: main.bandwidth_g_bps,
-            backend: if main.placement == Placement::Cpu { "cpu".into() } else { backend },
-            memory_bytes: match main.placement {
-                Placement::Gpu => profile.gpus.iter().map(|g| g.vram_bytes).fold(0.0, f64::max),
-                Placement::Unified | Placement::Cpu => profile.ram_bytes,
-            },
-        },
+        hardware: hardware_match(profile, main, gpu.as_ref().map(|(_, name)| name.clone())),
         budget: Budget { bytes: main.budget.round(), placement: main.placement },
         tasks,
         image_tasks,
+    }
+}
+
+fn hardware_match(profile: &HardwareProfile, main: &Target, device: Option<String>) -> HardwareMatch {
+    HardwareMatch {
+        device,
+        class_id: main.class_id.clone(),
+        bandwidth_g_bps: main.bandwidth_g_bps,
+        bandwidth_probed: main.bandwidth_probed,
+        tflops: main.tflops,
+        backend: main.backend.clone(),
+        memory_bytes: match main.placement {
+            Placement::Gpu => profile.gpus.iter().map(|g| g.vram_bytes).fold(0.0, f64::max),
+            Placement::Unified | Placement::Cpu => profile.ram_bytes,
+        },
+    }
+}
+
+/// `bench:results`' `speedScale`: for each GPU a benchmark ran on (its name
+/// and memory in GB), this machine's memory bandwidth over that GPU's, so a
+/// figure measured there can be scaled to here. Decode, which these runs are
+/// mostly made of, moves with bandwidth. Left out: a GPU of this machine's own
+/// class (its figure is exact), and either card missing from the table.
+pub fn speed_scales(
+    profile: &HardwareProfile,
+    feed: &Feed,
+    measured: &[(String, Option<f64>)],
+) -> BTreeMap<String, f64> {
+    let Some(gpu) = profile.gpus.iter().max_by(|a, b| a.vram_bytes.total_cmp(&b.vram_bytes)) else {
+        return BTreeMap::new();
+    };
+    let Some(here) = match_class(feed, &gpu.name, gpu.vram_bytes, gpu.cores) else { return BTreeMap::new() };
+    measured
+        .iter()
+        .filter_map(|(name, vram_gb)| {
+            let there = match_class(feed, name, vram_gb.map_or(0.0, |g| g * GIB), None)?;
+            (there.id != here.id)
+                .then(|| (name.clone(), (here.bandwidth_g_bps / there.bandwidth_g_bps * 1000.0).round() / 1000.0))
+        })
+        .collect()
+}
+
+/// `machine:speedEstimates`' answer.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildEstimates {
+    pub hardware: HardwareMatch,
+    pub reply: Reply,
+    /// By the builds' `file`; a build with nothing to estimate from is absent.
+    pub estimates: BTreeMap<String, Speed>,
+}
+
+/// What a discrete GPU's budget keeps beside the weights for a typical reply's
+/// KV cache and the compute buffers: a tenth of it and 1 GiB. Not the download
+/// chips' rule, which keeps room for long conversations: a speed is for a
+/// typical reply, and llama.cpp offloads only the layers that do not fit.
+fn gpu_weights_room(budget: f64) -> f64 {
+    (budget * 0.9 - GIB).max(0.0)
+}
+
+/// `bench:results`' `gpuRoomBytes`: what a model's weights may take on this
+/// machine's GPU beside a typical reply's context. `None` without a GPU.
+pub fn gpu_room(profile: &HardwareProfile, feed: &Feed) -> Option<f64> {
+    let backend = backend_of(profile);
+    if backend == "cpu" {
+        return None;
+    }
+    gpu_target(feed, profile, &backend).map(|(t, _)| gpu_weights_room(t.budget).round())
+}
+
+/// `machine:speedEstimates`: how fast each build on a model's page runs here.
+///
+/// A build runs on the GPU when it fits there beside a typical reply's
+/// context ([`gpu_weights_room`]); a bigger one is split as llama.cpp loads
+/// it, the layers that do not fit left in system RAM and read from there.
+pub fn estimate_builds(
+    profile: &HardwareProfile,
+    feed: &Feed,
+    local: &LocalSpeeds,
+    query: &BuildsQuery,
+) -> BuildEstimates {
+    let local = Local { speeds: local, machine: machine_key(profile) };
+    let backend = backend_of(profile);
+    let gpu = if backend == "cpu" { None } else { gpu_target(feed, profile, &backend) };
+    let cpu = cpu_target(feed, profile);
+    let main = gpu.as_ref().map_or(&cpu, |(t, _)| t);
+    let estimates = query
+        .builds
+        .iter()
+        .filter_map(|b| {
+            let mut build = speed::build_of(feed, &query.repo, &query.name, &b.file, &b.quant, b.size_bytes)?;
+            let mut device = main.device();
+            let room = gpu_weights_room(main.budget);
+            if main.placement == Placement::Gpu && b.size_bytes > room {
+                device.offload = Some(((1.0 - room / b.size_bytes).clamp(0.0, 1.0), Box::new(cpu.device())));
+            }
+            let target = main;
+            if build.source == speed::BuildSource::Feed
+                && let Some((m, q)) = feed
+                    .models
+                    .iter()
+                    .filter(|m| m.repo.eq_ignore_ascii_case(&query.repo))
+                    .find_map(|m| m.quants.iter().find(|q| q.files.first() == build.file.as_ref()).map(|q| (m, q)))
+            {
+                build.measured = measured_on(feed, target, &m.id, &q.label);
+            }
+            speed::estimate(feed, &device, &build, &local, TYPICAL_REPLY).map(|s| (b.file.clone(), s))
+        })
+        .collect();
+    BuildEstimates {
+        hardware: hardware_match(profile, main, gpu.as_ref().map(|(_, name)| name.clone())),
+        reply: TYPICAL_REPLY,
+        estimates,
     }
 }

@@ -21,9 +21,6 @@ pub const CHANNELS: &[&str] = &[
     "connector:exclude",
 ];
 
-/// How long a turn waits for the connectors' context before going without (TS: 2.5 s).
-const SNIPPET_WAIT: Duration = Duration::from_millis(2500);
-
 /// How long `gh` gets to print its token before the card falls back to a pasted one.
 const GH_WAIT: Duration = Duration::from_secs(8);
 
@@ -202,17 +199,65 @@ async fn github_login(token: &str) -> String {
     }
 }
 
-/// `collectConnectorSnippets(text, session)`: up to five resources per
-/// connected connector the chat has not switched off, as `{ label, origin,
-/// body }` context snippets, or none if they take longer than 2.5 s.
-pub async fn snippets(ctx: &Ctx, text: Option<&str>, session: &Value) -> Vec<Value> {
-    let connectors = nekko_turn::chat_connectors(connectors_of(&crate::settings::current(ctx).await), session);
-    nekko_connectors::snippets(NET.as_ref(), &connectors, text, SNIPPET_WAIT).await
+/// Static, user-reviewed copies only. Deliberately has no prompt, HTTP client or cache.
+/// Once the first user turn is saved, history carries its context; never re-attach it.
+pub fn chat_defaults(settings: &Value, session: &Value) -> Vec<Value> {
+    if !session.is_object()
+        || crate::connections::offline(session)
+        || crate::worktrees::execution_mode(session) == "sandbox"
+        || nekko_js::truthy(session.get("incognito"))
+        || session["messages"].as_array().is_some_and(|ms| ms.iter().any(|m| m["role"] == "user"))
+    {
+        return vec![];
+    }
+    let Some(saved) = settings["connectorChatDefaults"].as_array() else {
+        return vec![];
+    };
+    let active = nekko_turn::chat_connectors(connectors_of(settings), session);
+    let mut out: Vec<Value> = Vec::new();
+    for item in saved {
+        let (Some(origin), Some(id), Some(label), Some(body)) =
+            (item["origin"].as_str(), item["id"].as_str(), item["label"].as_str(), item["body"].as_str())
+        else {
+            continue;
+        };
+        if id.trim().is_empty()
+            || label.trim().is_empty()
+            || !active.iter().any(|c| c["connected"] == true && c["kind"] == origin)
+            || out.iter().filter(|x| x["origin"] == origin).count() >= 5
+            || out.iter().any(|x| x["origin"] == origin && x["id"] == id)
+        {
+            continue;
+        }
+        out.push(json!({"origin":origin,"id":id,"label":label.chars().take(160).collect::<String>(),"body":body.chars().take(1000).collect::<String>()}));
+    }
+    out
 }
 
 #[cfg(test)]
 mod tests {
-    use super::plausible_token;
+    use super::{chat_defaults, plausible_token};
+    use serde_json::json;
+
+    #[test]
+    fn connector_context_is_opt_in_and_once_only() {
+        let mut s = json!({"connectors":[{"kind":"github","connected":true,"token":"not-a-real-token"}]});
+        assert!(chat_defaults(&s, &json!({})).is_empty());
+        let snapshot = json!({"origin":"github","id":"1","label":"Guide","body":"Reviewed text"});
+        s["connectorChatDefaults"] = json!([snapshot, snapshot]);
+        assert_eq!(chat_defaults(&s, &json!({})), vec![snapshot]);
+        for chat in [
+            json!({"messages":[{"role":"user","content":"hello!"}]}),
+            json!({"disabledConnectors":["github"]}),
+            json!({"incognito":true}),
+            json!({"offline":true}),
+            json!(null),
+        ] {
+            assert!(chat_defaults(&s, &chat).is_empty(), "{chat}");
+        }
+        s["connectors"][0]["connected"] = json!(false);
+        assert!(chat_defaults(&s, &json!({})).is_empty());
+    }
 
     #[test]
     fn only_a_github_token_counts_as_a_cli_sign_in() {

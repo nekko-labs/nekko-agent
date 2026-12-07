@@ -47,6 +47,7 @@ import { useShown } from '../simpleMode.js';
 import { moveChatsToProfile, profilesEnabled, profilesOf } from '../profiles.js';
 import { ProfileMark } from '../components/profiles/ProfileMark.js';
 import { ProjectGlyph } from '../components/ProjectAvatar.js';
+import { RowsSkeleton } from '../components/Skeleton.js';
 import {
   AGENT_PANEL_SHOWS, DATE_GROUPS, activityAt, DRAFT_GROUP, NEEDS_INPUT_GROUP, STATUS_GROUPS, canReorder, compareCards, dateGroupOf, groupActivityOf, readAgentPanelShows, readAgentPanelView, saveAgentPanelShows, saveAgentPanelView, statusGroupOf, statusWithSubagents, wakeSourcesOf,
   type AgentPanelShows, type AgentPanelView, type SortableCard,
@@ -123,13 +124,47 @@ function clampSidebarWidth(px: number): number {
 /** Chats whose sub-agent tree the user folded away, kept across restarts. */
 const HIDDEN_SUBAGENTS_KEY = 'nekko.hiddenSubagents';
 
-function readHiddenSubagents(): Set<string> {
+// The panel's disclosure state outlives the panel: leaving it (Models, Settings,
+// another view) and coming back, or restarting, leaves everything as it was left.
+/** Panel groups folded away. */
+export const COLLAPSED_GROUPS_KEY = 'nekko.agentPanelCollapsed';
+/** Chat group sub-headings folded away, per panel group. */
+export const COLLAPSED_CLUSTERS_KEY = 'nekko.agentPanelCollapsedClusters';
+/** Groups whose archived chats are shown (a project's Show archived, the Archived fold). */
+export const SHOW_ARCHIVED_KEY = 'nekko.agentPanelShowArchived';
+/** Groups past their Show more, and archived lists past theirs. */
+export const EXPANDED_GROUPS_KEY = 'nekko.agentPanelExpanded';
+export const EXPANDED_ARCHIVED_KEY = 'nekko.agentPanelExpandedArchived';
+
+function readStringSet(key: string): Set<string> {
   try {
-    const saved = JSON.parse(localStorage.getItem(HIDDEN_SUBAGENTS_KEY) ?? '[]');
+    const saved = JSON.parse(localStorage.getItem(key) ?? '[]');
     if (Array.isArray(saved)) return new Set(saved.filter((id): id is string => typeof id === 'string'));
   } catch { /* private mode or bad JSON */ }
   return new Set();
 }
+
+function saveStringSet(key: string, set: Set<string>): void {
+  try { localStorage.setItem(key, JSON.stringify([...set])); } catch { /* private mode */ }
+}
+
+/** A set of keys held in state and saved to `localStorage` on every change. */
+function usePersistedSet(key: string) {
+  const [set, setState] = useState<Set<string>>(() => readStringSet(key));
+  const update = useCallback((next: Set<string> | ((previous: Set<string>) => Set<string>)) => setState((previous) => {
+    const value = typeof next === 'function' ? next(previous) : next;
+    if (value !== previous) saveStringSet(key, value);
+    return value;
+  }), [key]);
+  return [set, update] as const;
+}
+
+/** Where each list (Agents, Terminals, Files…) was scrolled to, so coming back to the panel lands there (this run only). */
+const savedListScroll = new Map<string, number>();
+/** For tests: forget the remembered scroll positions. */
+export function resetAgentListScroll() { savedListScroll.clear(); }
+
+const readHiddenSubagents = () => readStringSet(HIDDEN_SUBAGENTS_KEY);
 
 function readSidebarWidth(): number {
   try {
@@ -168,11 +203,11 @@ function projectOfWorkspace(w: Workspace, sessions: SessionSummary[], terminals:
  * hide the ?, so only the events that end the wait (an answer, a tool result,
  * done, error) move it on. `undefined` keeps whatever the card showed.
  */
-export function statusFromEvent(type: AgentEvent['type'], prev?: AgentStatus): AgentStatus | null | undefined {
+export function statusFromEvent(type: AgentEvent['type'], prev?: AgentStatus, turnStarted = false): AgentStatus | null | undefined {
   switch (type) {
     // News about the chat, not a turn: it can come after `done`, and nothing
     // would then clear a "working" it set (hub.rs files these as Kind::Meta).
-    case 'session_meta':
+    case 'session_meta': return turnStarted && prev !== 'input' ? 'working' : undefined;
     case 'compaction':
     case 'claude_code_background':
     case 'limit_reset': return undefined;
@@ -296,6 +331,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   const anchor = useRef<string | null>(null);
   const [menu, setMenu] = useState<{x: number; y: number; ids: string[]; model?: boolean; group?: boolean; profile?: boolean} | null>(null);
   const profileSettings = useStore((s) => s.settings);
+  const sessionsLoaded = useStore((s) => s.sessionsLoaded);
   const profileChoices = profilesEnabled(profileSettings) ? profilesOf(profileSettings) : [];
   // Archived rows select on their own: their menu (Restore, Delete forever) is
   // not the active rows' menu, so the two selections never mix.
@@ -553,14 +589,14 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
     const timer = window.setInterval(() => setNow(Date.now()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
-  /** Chat group sub-headings folded away, per panel group, while the panel is mounted. */
-  const [collapsedClusters, setCollapsedClusters] = useState<Set<string>>(new Set());
+  // Folds and expansions outlive the panel: going to Models and back leaves each as it was left.
+  const [collapsed, setCollapsed] = usePersistedSet(COLLAPSED_GROUPS_KEY);
+  const [collapsedClusters, setCollapsedClusters] = usePersistedSet(COLLAPSED_CLUSTERS_KEY);
   const [hiddenSubagents, setHiddenSubagents] = useState(readHiddenSubagents);
   const toggleSubagents = (id: string) => setHiddenSubagents((previous) => {
     const next = new Set(previous);
     if (!next.delete(id)) next.add(id);
-    try { localStorage.setItem(HIDDEN_SUBAGENTS_KEY, JSON.stringify([...next])); } catch { /* private mode */ }
+    saveStringSet(HIDDEN_SUBAGENTS_KEY, next);
     return next;
   });
   /** Groups whose archived chats are expanded under their active ones. */
@@ -570,10 +606,10 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   const computersShown = useShown('computers', { computers: computers.length > 0 || homes.length > 0 });
   const computerCatalogs = useStore((s) => s.computerCatalogs);
   const showTips = useStore((s) => s.settings?.showTips !== false);
-  const [showArchived, setShowArchived] = useState<Set<string>>(new Set());
-  /** Expansion is per grouping and list, and lasts while the panel is mounted. */
-  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
-  const [expandedArchived, setExpandedArchived] = useState<Set<string>>(new Set());
+  const [showArchived, setShowArchived] = usePersistedSet(SHOW_ARCHIVED_KEY);
+  /** Expansion is per grouping and list; changing the grouping starts it over. */
+  const [expandedGroups, setExpandedGroups] = usePersistedSet(EXPANDED_GROUPS_KEY);
+  const [expandedArchived, setExpandedArchived] = usePersistedSet(EXPANDED_ARCHIVED_KEY);
   const [sidebarW, setSidebarW] = useState(readSidebarWidth);
   const saveSidebarW = (px: number) => {
     const w = clampSidebarWidth(px);
@@ -707,7 +743,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
     const known = new Set(sessions.map((s) => s.id));
     const off = window.nekko.onAgentEvent((e: AgentEvent) => {
       setStatuses((prev) => {
-        const next = statusFromEvent(e.type, prev.get(e.sessionId));
+        const next = statusFromEvent(e.type, prev.get(e.sessionId), e.type === 'session_meta' && e.turnStarted);
         // Most events (every token) leave the status as it was; keeping the
         // same Map then means the view, and every pane in it, does not re-render.
         if (next === undefined || (next === null ? !prev.has(e.sessionId) : prev.get(e.sessionId) === next)) return prev;
@@ -732,8 +768,9 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
     return m;
   }, [sessions]);
   // A sub-agent has no card of its own: its question, or its work, lifts the parent's.
-  const chatStatus = (id: string): AgentStatus | undefined =>
-    statusWithSubagents(statuses.get(id), (childrenOf.get(id) ?? []).map((kid) => statuses.get(kid.id)));
+  const ownStatus = (s: SessionSummary): AgentStatus | undefined => statuses.get(s.id) ?? (s.queue?.length ? 'working' : undefined);
+  const chatStatus = (s: SessionSummary): AgentStatus | undefined =>
+    statusWithSubagents(ownStatus(s), (childrenOf.get(s.id) ?? []).map(ownStatus));
 
   // Closing a workspace only closes its windows, not the saved conversation.
   // Keep those chats reachable without reopening every transcript at startup.
@@ -781,7 +818,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
       ...savedChats.filter((s) => chatGroupOf(s) === key).map((s): Entry => ({ key: CHAT_KEY + s.id, w: null, s, t: null })),
     ]
       // Recency is the time the card shows (last reply), never the save time: filing a chat saves it.
-      .map((e) => ({ e, order: e.s?.order ?? e.t?.order, at: e.s ? -activityAt(e.s, chatStatus(e.s.id)) : e.t?.createdAt ?? 0 }))
+      .map((e) => ({ e, order: e.s?.order ?? e.t?.order, at: e.s ? -activityAt(e.s, chatStatus(e.s)) : e.t?.createdAt ?? 0 }))
       .sort(bySidebarOrder<{ order?: number; at: number }>((x) => x.at))
       .map((x) => x.e);
   const findEntry = (key: string): Entry | null =>
@@ -800,7 +837,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   const byProjectOrder = view.groupBy === 'project' && shows === 'agents';
   const sortCards = (items: Entry[]) => {
     const byTime = compareCards(view.sortBy === 'manual' ? { sortBy: 'updated', direction: 'desc' } : view);
-    const cmp = (a: Entry, b: Entry) => byTime(sortable(a, a.s ? chatStatus(a.s.id) : undefined), sortable(b, b.s ? chatStatus(b.s.id) : undefined));
+    const cmp = (a: Entry, b: Entry) => byTime(sortable(a, a.s ? chatStatus(a.s) : undefined), sortable(b, b.s ? chatStatus(b.s) : undefined));
     return [...items].sort(view.sortBy === 'manual' ? byPanelOrder(panelOrder, panelKey, cmp) : cmp);
   };
   const order = (items: Entry[]) => (view.sortBy === 'manual' && byProjectOrder ? items : sortCards(items));
@@ -851,8 +888,8 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
       ];
     }
     const groupOf = view.groupBy === 'status'
-      ? (e: Entry) => statusGroupOf(e.s, e.s ? chatStatus(e.s.id) : undefined)
-      : (e: Entry) => { const c = sortable(e, e.s ? chatStatus(e.s.id) : undefined); return dateGroupOf(view.sortBy === 'created' ? c.createdAt : c.updatedAt, now); };
+      ? (e: Entry) => statusGroupOf(e.s, e.s ? chatStatus(e.s) : undefined)
+      : (e: Entry) => { const c = sortable(e, e.s ? chatStatus(e.s) : undefined); return dateGroupOf(view.sortBy === 'created' ? c.createdAt : c.updatedAt, now); };
     const defs = view.groupBy === 'status' ? STATUS_GROUPS : DATE_GROUPS;
     return [
       ...defs.flatMap((d): PanelGroup[] => {
@@ -1045,6 +1082,13 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   // before this render commits, then fly the movers from there. Not when the
   // grouping itself changed: then every card moves and none of them is news.
   const listRef = useRef<HTMLDivElement>(null);
+  // Come back to the list where it was left, before paint, and before the open
+  // chat's row is brought into view (which only scrolls when it is out of sight).
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (list) list.scrollTop = savedListScroll.get(shows) ?? 0;
+  }, [shows]);
+  const rememberListScroll = (e: React.UIEvent<HTMLDivElement>) => { savedListScroll.set(shows, e.currentTarget.scrollTop); };
   const layoutSig = view.groupBy + '|' + groups.map((g) => g.key + ':' + g.items.map((e) => e.key + (e.s?.chatGroup ? '~' + e.s.chatGroup : '')).join(',')).join('|');
   const lastLayout = useRef(layoutSig);
   const cardsBefore = useRef<Map<string, CardSpot> | null>(null);
@@ -1063,10 +1107,20 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   const selectedGroupKey = selectedGroup?.key;
   const selectedArchived = !!selectedGroup?.archived.some((s) => s.id === selectedId);
   const selectedChatGroup = chatIndex.resolve(sessions.find((s) => s.id === selectedId)?.chatGroup)?.key ?? '';
+  // Where the open chat sat when last seen. Mounting is not a reason to unfold: coming
+  // back to the panel with the same chat open keeps the folds the user left.
+  const revealedAt = useRef({ id: selectedId, group: selectedGroupKey, chatGroup: selectedChatGroup, archived: selectedArchived });
   useEffect(() => {
     setSelected([]);
     setSelectedArchivedIds([]);
+    const previous = revealedAt.current;
+    revealedAt.current = { id: selectedId, group: selectedGroupKey, chatGroup: selectedChatGroup, archived: selectedArchived };
     if (!selectedGroupKey) return;
+    // Unfold for a chat newly opened, or for the open chat moving to another group or
+    // chat group; not when its group first becomes known (the chat list loading).
+    const moved = previous.group !== undefined
+      && (previous.group !== selectedGroupKey || previous.chatGroup !== selectedChatGroup || previous.archived !== selectedArchived);
+    if (previous.id === selectedId && !moved) return;
     // The open chat's own chat group heading opens with it.
     if (selectedChatGroup) setCollapsedClusters((previous) => {
       const keys = (['a', 'x'] as const).map((kind) => `${selectedGroupKey}\u0000${kind}\u0000${selectedChatGroup}`).filter((k) => previous.has(k));
@@ -1349,6 +1403,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
         <SlideToggle label="Show windows" options={SHOWS_OPTIONS} value={shows} onChange={setShows} iconOnly className="agent-panel-shows" />
       </div>
       <div ref={listRef} className="agent-panel-list min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain px-2 pb-3" data-agent-panel-list
+        onScroll={rememberListScroll}
         // A chat dragged across the list never shows the no-drop cursor in the
         // gaps between groups and cards: the whole list accepts it, and a drop
         // that no group takes just ends the drag. Inner targets (groups,
@@ -1356,9 +1411,9 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
         onDragOver={(e) => { if (isAgentDrag(e) && !e.defaultPrevented) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; } }}
         onDrop={(e) => { if (!isAgentDrag(e)) return; e.preventDefault(); endDrag(); endAgentDrag(); }}
       >
-        {shows !== 'files' && shownGroups.length === 0 && (
-          <p className="px-3 py-2 text-xs text-ink-faint" data-agent-panel-empty>{SHOWS_EMPTY[shows]}</p>
-        )}
+        {shows !== 'files' && shownGroups.length === 0 && (sessionsLoaded || shows === 'terminals'
+          ? <p className="px-3 py-2 text-xs text-ink-faint" data-agent-panel-empty>{SHOWS_EMPTY[shows]}</p>
+          : <RowsSkeleton label="Loading your chats" rows={6} />)}
         {shows === 'files' && <SidebarFileBrowser folders={localFolders} openFiles={openFiles} activeFile={activeFile} onOpenFile={openFile} />}
         {emptyGroups.map((group) => {
           const drop = chatGroupDrop(group);
@@ -1395,7 +1450,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
           const archivedGroup = b.key === ARCHIVED_GROUP;
           const isCollapsed = archivedGroup ? !showArchived.has(b.key) : collapsed.has(b.key);
           const archivedOpen = archivedGroup || showArchived.has(b.key);
-          const activity = view.groupBy === 'status' ? groupActivityOf(b.key, items.map((e) => (e.s ? chatStatus(e.s.id) : undefined))) : null;
+          const activity = view.groupBy === 'status' ? groupActivityOf(b.key, items.map((e) => (e.s ? chatStatus(e.s) : undefined))) : null;
           const tipHere = showTips && archived.some((s) => s.id === archiveTipSessionId);
           const visible = visibleItems(b);
           const archivedShown = archivedClusters(b);
@@ -1531,7 +1586,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
                           workspace={w}
                           session={s}
                           terminal={entry.t}
-                          status={s ? chatStatus(s.id) : undefined}
+                          status={s ? chatStatus(s) : undefined}
                           {...cardGroupProps(s?.chatGroup)}
                           hideDoneGlyph={view.groupBy === 'status' && b.key === 'status:done'}
                           isActive={(s?.id ?? entry.t?.id) === selectedId}
@@ -1569,7 +1624,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
                           onRenameStart={s ? () => setRenamingId(s.id) : undefined}
                           onRename={s ? (title) => void renameChat(s.id, title) : undefined}
                         />
-                        {s && !hiddenSubagents.has(s.id) && <SubagentList children={kids} statuses={statuses} selectedId={selectedId}
+                        {s && !hiddenSubagents.has(s.id) && <SubagentList parentId={s.id} children={kids} statuses={statuses} selectedId={selectedId}
                           expandByDefault={settings?.expandSubagents === true} activeRowRef={activeRowRef} onOpen={onOpenChat} />}
                       </div>
                       {entry.key === lastSlot && dropSpaceRow(!!space && space.before === null)}

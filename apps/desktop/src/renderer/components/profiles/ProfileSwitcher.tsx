@@ -131,7 +131,7 @@ export function ProfileSwitcher({ label }: { label: (name: string) => string }) 
                 </div>
                 <button type="button" className="btn btn-ghost px-2 py-1 text-xs" onClick={() => setPane({ kind: 'edit', draft: active, isNew: false })}>Edit</button>
               </div>
-              {profiles.length > 1 && <div className="quiet-group-label px-3 pt-2">Switch to</div>}
+              {profiles.length > 1 && <div className="quiet-group-label-dense px-3 pt-2">Switch to</div>}
               {profiles.length > 1 && profiles.map((p, i) => {
                 const status = profileStatusLine(chatsOfProfile(sessions, profiles, p), running, pending);
                 const on = p.id === active.id;

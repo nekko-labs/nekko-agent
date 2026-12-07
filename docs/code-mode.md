@@ -17,7 +17,9 @@ model → (reads all of it, then answers)       return files.length;
 
 ## Turning it on
 
-Open the composer's **Mode** panel, click **Tools**, and pick **Code mode** under *How tools reach the model*. It applies to that chat, and its sub-agents inherit it. Save the chat as a mode to keep it.
+Open the composer's **Mode** panel and turn on **Code mode** in the *Approach* column. It applies to that chat, and its sub-agents inherit it. Save the chat as a mode to keep it.
+
+Code mode is separate from which tools are on. The **Tools** row still decides that: a tool you switch off there is left out of code mode too, and the script cannot call it.
 
 The **Local only** starter mode turns code mode on for you. Small local models are where long tool lists hurt most: every definition takes context the model needs for your work, and a model that writes a short loop is often more reliable than one making a dozen calls in a row.
 
@@ -64,7 +66,7 @@ The figures are estimates at about 4 characters a token, the same rule the Conte
 
 ## Where code mode does not apply
 
-- **Claude Agent chats.** Claude Code runs its own tools (Bash, Read, Edit and the rest), so Nekko Agent has nothing to wrap. The Tools flyout shows the tool list, disables the Code mode option and says why, and these replies show no savings. A chat that was in code mode goes back to the tool list when it is on, or switches to, Claude Code. Pick a model other than Claude Code to use code mode.
+- **Claude Agent chats.** Claude Code runs its own tools (Bash, Read, Edit and the rest), so Nekko Agent has nothing to wrap. The Code mode switch is off and disabled, with the line *Claude Code doesn't allow this. It has its own, internal approach.*, and these replies show no savings. A chat that was in code mode goes back to the tool list when it is on, or switches to, Claude Code. Pick a model other than Claude Code to use code mode.
 - **Sandbox chats** keep the tool list: their few tools run in the container.
 
 ## When to use the tool list instead

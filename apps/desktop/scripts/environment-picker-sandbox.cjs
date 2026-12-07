@@ -23,13 +23,47 @@ app.whenReady().then(async () => {
   const run = (code) => win.webContents.executeJavaScript(code, true);
   const check = (name, passed) => { report.checks.push({ name, passed: !!passed }); if (!passed) throw Error(name); };
   // A hidden window can hand back its previous frame; a one-pixel resize forces a fresh paint.
-  const shot = async (name) => { win.setContentSize(901, 760); await sleep(120); win.setContentSize(900, 760); win.webContents.invalidate(); await sleep(350); fs.writeFileSync(path.join(out, name + '.png'), (await win.capturePage(undefined, { stayHidden: true })).toPNG()); };
+  const frame = async (rect) => (await win.capturePage(rect, { stayHidden: true })).toPNG();
+  const shot = async (name, width = 900) => { win.setContentSize(width + 1, 760); await sleep(120); win.setContentSize(width, 760); win.webContents.invalidate(); await sleep(350); fs.writeFileSync(path.join(out, name + '.png'), await frame()); };
   const click = (selector) => run(`document.querySelector(${js(selector)}).click()`);
   const clickText = (text) => run(`[...document.querySelectorAll('button')].find((b) => b.textContent.includes(${js(text)})).click()`);
   try {
     await win.loadFile(path.join(out, 'index.html'));
     await sleep(1200);
     await shot('question-initial');
+    const count = () => run('window.integration.calls.filter(c => c.action === "pickFolder").length');
+    const card = { x: 0, y: 0, width: 680, height: 440 };
+    const frames = before ? [] : [await frame(card)];
+    if (!before) check('showing the question does not open the picker', (await count()) === 0);
+    await clickText('Choose the folder…');
+    if (!before) for (let i = 0; i < 5; i++) { await sleep(45); frames.push(await frame(card)); }
+    await shot('question-folder-selected');
+    await shot('question-folder-selected-narrow', 390);
+    await shot('question-folder-selected', 900);
+    if (!before) {
+      check('selection alone does not open the picker', (await count()) === 0);
+      await run('document.querySelector(".question-card").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))');
+      check('generic Enter only focuses the explicit folder button', (await count()) === 0 && await run('document.activeElement.textContent === "Choose folder…"'));
+      await click('[data-question-next]');
+      await sleep(150);
+      check('explicit folder button opens picker once', (await count()) === 1);
+      check('cancelling does not submit an answer', await run('!window.integration.calls.some(c => c.answers) && !!document.querySelector("[role=alert]")'));
+      await sleep(250);
+      frames.push(await frame(card));
+      require('./evidence-gif.cjs')(path.join(out, 'question-folder-opt-in.gif'), frames, [90, 5, 5, 5, 5, 120, 100]);
+      await click('[data-question-skip]');
+      await sleep(150);
+      check('skip resolves without opening the picker again', (await count()) === 1 && await run('window.integration.calls.some(c => c.skipped)'));
+      await win.reload();
+      await sleep(600);
+      await clickText('Choose the folder…');
+      await run('window.integration.setFolderResult("(Added billing-service.)")');
+      await click('[data-question-next]');
+      await sleep(150);
+      check('successful folder selection is sent once with its note', (await count()) === 1 && await run('window.integration.calls.some(c => c.answers?.[0]?.note === "(Added billing-service.)")'));
+      await win.reload();
+      await sleep(600);
+    }
     await click('.composer-folders button');
     await sleep(400);
     await shot('menu-connected');

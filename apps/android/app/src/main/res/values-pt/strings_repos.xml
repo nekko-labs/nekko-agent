@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Translated from values/strings_repos.xml (scripts/translations.py fill). -->
+<resources>
+    <string name="repos_title">Repositórios</string>
+    <string name="repos_search">Pesquisar repositórios</string>
+    <string name="repos_add">Adicionar repositório</string>
+    <string name="repos_adding">Adicionando…</string>
+    <string name="repos_connect">Conecte o GitHub ou o GitLab em Conectores no seu computador.</string>
+    <string name="repos_needs_folder">Primeiro escolha no seu computador onde os repositórios são sincronizados: Configurações › Geral › Pasta de repositórios.</string>
+    <string name="repos_added">%1$s adicionado a este chat</string>
+    <string name="repos_sandbox">%1$s registrado para o sandbox deste chat. Ele é clonado lá quando o sandbox for preparado.</string>
+    <string name="repos_private">Privado</string>
+    <string name="repos_none">Nenhum repositório encontrado.</string>
+    <string name="repos_cancelled">Nada foi adicionado. Escolha um repositório ou outra resposta.</string>
+    <string name="repos_add_failed">Não foi possível adicionar o repositório.</string>
+    <string name="folders_title">Escolha uma pasta do computador</string>
+    <string name="folders_none">Não há outras pastas salvas no computador. Digite um caminho abaixo.</string>
+    <string name="folders_other">Outra pasta…</string>
+    <string name="folders_path">Caminho da pasta no computador</string>
+    <string name="folders_add">Adicionar pasta</string>
+    <string name="folders_cancelled">Nada foi adicionado. Escolha uma pasta ou outra resposta.</string>
+    <string name="folders_add_failed">Não foi possível adicionar a pasta.</string>
+</resources>

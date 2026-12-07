@@ -1,6 +1,6 @@
 # Nekko Agent
 
-**The personal, local AI agent you can trust.**
+**[nekkoagent.com](https://nekkoagent.com)** · The personal, local AI agent you can trust: private local AI and a built-in model server in one free, open-source app.
 
 ![Nekko Agent](docs/brand/nekko-banner-1280x640.png)
 
@@ -9,6 +9,8 @@ Run powerful AI models on your own computer, or bring in supported online provid
 Free and open source. MIT licensed. No account needed for local AI. Local work can run offline after setup.
 
 [**Download**](https://github.com/nekko-labs/nekko-agent/releases/latest) · [Website](https://nekkoagent.com) · [Documentation](https://nekkoagent.com/docs) · [Features and limitations](https://nekkoagent.com/docs/features)
+
+[![Nekko Agent MCP server](https://glama.ai/mcp/servers/nekko-labs/nekko-agent/badges/score.svg)](https://glama.ai/mcp/servers/nekko-labs/nekko-agent)
 
 ## Highlights
 

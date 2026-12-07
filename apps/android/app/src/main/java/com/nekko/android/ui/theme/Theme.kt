@@ -53,6 +53,9 @@ data class Palette(
     val userBubble: Color,
     val userInk: Color,
     val code: Color,
+    /** The desktop's context-source colours (`--cat-*`) that have no other token. */
+    val catGuideline: Color,
+    val catIndex: Color,
 )
 
 val LightPalette = Palette(
@@ -68,18 +71,20 @@ val LightPalette = Palette(
     accentSoft = Color(0x215A2352),
     success = Color(0xFF226F49),
     successSoft = Color(0x24226F49),
-    danger = Color(0xFFB23A2D),
-    dangerSoft = Color(0x24B23A2D),
-    warning = Color(0xFF8A5A0C),
-    warningSoft = Color(0x248A5A0C),
-    attention = Color(0xFFA84C0A),
-    attentionSoft = Color(0x24A84C0A),
+    danger = Color(0xFFAF392C),
+    dangerSoft = Color(0x24AF392C),
+    warning = Color(0xFF87580C),
+    warningSoft = Color(0x2487580C),
+    attention = Color(0xFFA0490A),
+    attentionSoft = Color(0x24A0490A),
     info = Color(0xFF1F6680),
     infoSoft = Color(0x241F6680),
     neutral = Color(0xFF8A8F98),
     userBubble = Color(0xFF5A2352),
     userInk = Color(0xFFFFFFFF),
     code = Color(0xFFF2F2F7),
+    catGuideline = Color(0xFFA06FBF),
+    catIndex = Color(0xFF3F9E97),
 )
 
 val DarkPalette = Palette(
@@ -107,6 +112,8 @@ val DarkPalette = Palette(
     userBubble = Color(0xFF3A1438),
     userInk = Color(0xFFEAEAF4),
     code = Color(0xFF101016),
+    catGuideline = Color(0xFFC08ADB),
+    catIndex = Color(0xFF5BC8C0),
 )
 
 /**

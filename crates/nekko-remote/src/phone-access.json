@@ -51,6 +51,35 @@
    "height"
   ]
  },
+ "repo": {
+  "providers": [
+   "github",
+   "gitlab"
+  ],
+  "keys": [
+   "cloneUrl",
+   "defaultBranch",
+   "description",
+   "fullName",
+   "id",
+   "private",
+   "provider",
+   "updatedAt",
+   "webUrl"
+  ],
+  "textKeys": [
+   "defaultBranch",
+   "description",
+   "id",
+   "updatedAt",
+   "webUrl"
+  ],
+  "queryChars": 200,
+  "fullNameChars": 256,
+  "urlChars": 2048,
+  "textChars": 2048,
+  "sessionIdChars": 128
+ },
  "channels": [
   "service:status",
   "service:updateState",
@@ -74,6 +103,7 @@
   "chat:queue",
   "chat:send",
   "chat:steer",
+  "chat:suggest",
   "context:preview",
   "device:signOut",
   "engine:models",
@@ -112,12 +142,15 @@
   "pr:create",
   "pr:diff",
   "pr:sessionList",
+  "privacy:preview",
   "preview:fetch",
   "providers:list",
   "providers:saveSealed",
   "providers:sealKey",
   "providers:setEnabled",
   "remote:stop",
+  "repos:clone",
+  "repos:list",
   "security:challenge",
   "session:cancelWatch",
   "session:create",
@@ -225,6 +258,7 @@
   "audit:read",
   "changes:list",
   "chat:pending",
+  "chat:suggest",
   "engine:models",
   "fleet:runners",
   "limits:get",
@@ -232,8 +266,10 @@
   "models:list",
   "monitor:summary",
   "pr:sessionList",
+  "privacy:preview",
   "providers:list",
   "providers:sealKey",
+  "repos:list",
   "session:get",
   "session:photo",
   "session:watches",
@@ -281,6 +317,7 @@
   "session:setSupportingWorkspaces",
   "workspace:addByPath",
   "workspace:remove",
+  "repos:clone",
   "providers:saveSealed",
   "providers:setEnabled",
   "git:commit",
@@ -622,6 +659,14 @@
   "strain",
   "userActive"
  ],
+ "privacyPreview": {
+  "draftChars": 20000,
+  "findingView": [
+   "kind",
+   "token",
+   "value"
+  ]
+ },
  "modelSettingChannels": [
   "engine:saveModelPreset",
   "engine:settings",
@@ -806,7 +851,8 @@
    "terminal:create",
    "terminal:open",
    "terminal:signal",
-   "workspace:addByPath"
+   "workspace:addByPath",
+   "repos:clone"
   ],
   "read": [
    "agent:replay",
@@ -1124,7 +1170,7 @@
    "workflow"
   ]
  },
- "maxFrameBytes": 9437184,
+ "maxFrameBytes": 31457280,
  "finderView": {
   "chats": 20,
   "messages": 300,

@@ -1,5 +1,6 @@
 //! Internet reachability on the execution machine, not the paired browser.
-//! Probes run only for public-model turns (or their restoration observers).
+//! Probes run only for public-model turns (or their restoration observers),
+//! and once after an online tool's own request failed (`confirm_offline`).
 //! A provider's own failure never changes this state. Notices are metadata,
 //! not model messages; recovery holds the same model call, never a new turn.
 
@@ -15,6 +16,15 @@ use tokio::sync::watch;
 
 pub const LOST: &str = "Internet reachability lost. Saved progress is retained; select Continue after reconnecting.";
 pub use nekko_loop::INTERNET_PAUSED as PAUSED;
+
+/// What a tool answers when its request failed and the probes confirm this
+/// computer is offline. Tools are never retried on their own: a paid request
+/// may already have reached the provider, and the agent decides what's next.
+pub fn tool_lost(what: &str) -> String {
+    format!(
+        "This computer lost its internet connection, so {what} did not complete. It was not retried; try again once the connection is back."
+    )
+}
 const POLL: Duration = Duration::from_secs(5);
 /// The cadence once a connection is confirmed and the last probe passed. A
 /// loss is still caught within one interval, and the probes after a miss run
@@ -27,6 +37,8 @@ type Work<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 pub type Probe = Arc<dyn Fn() -> Work<bool> + Send + Sync>;
 pub type Sink = Arc<dyn Fn(Value) -> Work<()> + Send + Sync>;
 pub type Allowed = Arc<dyn Fn() -> Work<bool> + Send + Sync>;
+/// Told the chat whose ended, interrupted reply saw the internet come back.
+pub type Restored = Arc<dyn Fn(String) + Send + Sync>;
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -87,6 +99,7 @@ pub struct Connectivity {
     next: AtomicU64,
     state: watch::Sender<State>,
     probe: Probe,
+    restored: std::sync::OnceLock<Restored>,
 }
 
 impl Connectivity {
@@ -113,7 +126,47 @@ impl Connectivity {
 
     fn with_probe(probe: Probe) -> Arc<Self> {
         let (state, _) = watch::channel(State::Unknown);
-        Arc::new(Self { inner: Mutex::default(), next: AtomicU64::new(1), state, probe })
+        Arc::new(Self { inner: Mutex::default(), next: AtomicU64::new(1), state, probe, restored: Default::default() })
+    }
+
+    /// Whether the probes have confirmed a loss. Only this, never a
+    /// provider's own error, may call a failed request a lost connection.
+    pub fn is_offline(&self) -> bool {
+        *self.state.borrow() == State::Offline
+    }
+
+    /// Called once per chat whose reply had already ended interrupted when
+    /// the internet came back (connectivity_resume.rs). Set once, at boot.
+    pub fn on_restored(&self, f: Restored) {
+        let _ = self.restored.set(f);
+    }
+
+    /// After a tool's own request failed in transport: is this computer
+    /// offline? The monitor's confirmed state while it runs, otherwise one
+    /// fresh probe (both endpoints). With connections switched off in
+    /// Settings the probe cannot run, so the answer is no: that failure is
+    /// the setting, not the internet.
+    pub async fn confirm_offline(&self) -> bool {
+        if self.is_offline() {
+            return true;
+        }
+        nekko_net::allowed("model-providers") && !(self.probe)().await
+    }
+
+    /// Wait, probing every few seconds, until the internet answers again or
+    /// `limit` passes. For work that is free to repeat (a download of
+    /// something already paid for), never for a paid request.
+    pub async fn wait_online(&self, limit: Duration) -> bool {
+        let started = tokio::time::Instant::now();
+        loop {
+            if nekko_net::allowed("model-providers") && (self.probe)().await {
+                return true;
+            }
+            if started.elapsed() + POLL > limit {
+                return false;
+            }
+            tokio::time::sleep(POLL).await;
+        }
     }
 
     pub async fn observe(self: &Arc<Self>, session: &str, cancel: Cancel, sink: Sink) -> Observation {
@@ -172,10 +225,11 @@ impl Connectivity {
     }
 
     async fn sample(&self, reachable: bool) {
-        let (state, notices) = {
+        let (state, notices, ended) = {
             let mut inner = lock(&self.inner);
             let state = inner.debounce.sample(reachable);
             let mut notices = Vec::new();
+            let mut ended = Vec::new();
             inner.observations.retain(|_, o| {
                 if o.cancel.is_cancelled() { return false; }
                 if state == State::Offline && !o.lost {
@@ -188,14 +242,22 @@ impl Connectivity {
                     } else {
                         "Internet reachability restored on this computer. This reply remains interrupted; select Continue to resume."
                     }));
+                    if !o.active {
+                        ended.push(o.session.clone());
+                    }
                     return o.active;
                 }
                 true
             });
-            (state, notices)
+            (state, notices, ended)
         };
         for (sink, kind, content) in notices {
             sink(notice(kind, content)).await;
+        }
+        if let Some(f) = self.restored.get() {
+            for session in ended {
+                f(session);
+            }
         }
         self.state.send_if_modified(|s| {
             if *s == state {

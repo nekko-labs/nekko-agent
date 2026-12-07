@@ -53,6 +53,7 @@ export const MONITORS: Array<{ key: MonitorKey; label: string; blurb: string }> 
   { key: 'hardware', label: 'Hardware', blurb: 'Local resource monitors' },
   { key: 'utilization', label: 'Utilization', blurb: 'Tokens and model usage' },
   { key: 'budget', label: 'Budget', blurb: 'Monthly spend against your advisory budget' },
+  { key: 'git', label: 'Git', blurb: 'Your open pull requests, their checks, and branches that can go' },
 ];
 
 export type ComposerSide = 'top' | 'bottom';
@@ -689,7 +690,7 @@ export function sanitizeMonitorsDock(raw: unknown): MonitorsDock {
   return {
     side: value.side === 'left' || value.side === 'top' || value.side === 'bottom' ? value.side : 'right',
     show: typeof value.show === 'boolean' ? value.show : true,
-    // Simple keeps the panel closed until it is opened there.
+    // Simple kept the panel closed until it was opened there; a computer that was in Simple still reads this side.
     simpleShow: value.simpleShow === true,
     minimized,
     monitorOrder: normalizeMonitorOrder(value.monitorOrder ?? value.panelOrder),

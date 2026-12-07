@@ -181,8 +181,17 @@ class RelayIntegrationTest {
         println("itest: approval for `${a.call.input["command"]}` (${a.severity}) denied from the phone; tool ${tool.status}")
 
         // 2b. The agent writes a file; the phone reads the change, read only.
+        // The chat has no folder picked, so the write asks first and the phone approves it.
         val sw = Session.from(c.call(Channels.SESSION_CREATE))!!
-        c.callWithTimeout(60_000, Channels.CHAT_SEND, sendOptions(sw.id, "fake", "fake-model", "write a note"))
+        val folderApproval = async { withTimeout(30_000) { agentEvents.first { it is AgentEvent.ApprovalRequired && it.sessionId == sw.id } as AgentEvent.ApprovalRequired } }
+        val written = async { withTimeout(60_000) { agentEvents.first { (it is AgentEvent.Done || it is AgentEvent.Error) && it.sessionId == sw.id } } }
+        val sendW = scope.launch { runCatching { c.callWithTimeout(60_000, Channels.CHAT_SEND, sendOptions(sw.id, "fake", "fake-model", "write a note")) } }
+        val fa = folderApproval.await().approval
+        assertEquals("write_file", fa.call.name)
+        c.call(Channels.TOOL_APPROVE, JsonPrimitive(sw.id), JsonPrimitive(fa.call.id), JsonPrimitive(true))
+        val end = written.await()
+        assertTrue("the write ends its turn: $end", end is AgentEvent.Done)
+        sendW.join()
         assertTrue(PcSettings.from(c.call(Channels.SETTINGS_GET)).phoneChanges)
         val rawChanges = c.call(Channels.CHANGES_LIST, JsonPrimitive(sw.id))
         val changes = PhoneChanges.from(rawChanges)

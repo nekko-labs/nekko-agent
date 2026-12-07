@@ -295,7 +295,7 @@ async fn installing_the_installed_build_again_downloads_the_pinned_release() {
     let m = machine("reinstall", "llama", Some(record(Some("b11224"))), None, None);
     let before = m.outdated().await.expect("old engine is called out");
     // What `Update` sends: the build already installed, nothing else.
-    let res = m.installer.install(before["buildId"].as_str()).await;
+    let res = m.installer.install(before["buildId"].as_str(), None, None, None).await;
     assert_eq!(res["ok"], true, "{res}");
     let id = res["jobId"].clone();
     let deadline = std::time::Instant::now() + Duration::from_secs(5);

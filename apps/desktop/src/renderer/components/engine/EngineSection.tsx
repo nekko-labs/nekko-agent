@@ -1,20 +1,16 @@
 import { useDownloadAction } from './useDownloadAction.js';
 import { EngineUpdateStatus } from './EngineUpdateStatus.js';
-import { engineNotice, engineUpdateText, modelsNeedingNewerEngine } from './engineNotice.js';
+import { engineNotice, engineUpdateText, engineNewestReleaseText, modelsNeedingNewerEngine } from './engineNotice.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DownloadJob, EngineStatus, LocalModel } from '@nekko-agent/shared';
-import { setEngineBackend } from '@nekko-agent/shared';
+import { modelsProbeFailedAtVersion, setEngineBackend } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
 import { Toggle } from '../primitives/index.js';
 import { CheckIcon, ChevronIcon, CopyIcon } from '../../icons.js';
 import { SettingsIcon } from '../../gentleface-icons.js';
 import { EngineInstallCard } from './EngineInstallCard.js';
-import { ModelsHome, type ModelsMode } from './ModelsHome.js';
+import { ModelsHome } from './ModelsHome.js';
 import { ResidentModels } from './ResidentModels.js';
-import { ModelsModeSwitch } from './ModelsModeSwitch.js';
-import { QuietTabs } from '../primitives/index.js';
-import { DownloadsPanel } from './DownloadsPanel.js';
-import { groupDownloads, isActive } from './downloadGroups.js';
 import { EngineServerSettings } from './EngineServerSettings.js';
 import { UseWithOpenClaw } from './UseWithOpenClaw.js';
 import { ModelFolders } from './ModelFolders.js';
@@ -34,17 +30,14 @@ import { Shown } from '../ModeViews.js';
  * "get me another one") interleave. Splitting them into a server card and a
  * model card made you cross the page to answer any of them.
  *
- * Five surfaces, which is exactly why this is a section and not a taller card:
- * the library, the catalog, the download queue, the folders that feed the
- * library, and the server's own configuration.
+ * The models are one list: downloads leading, then what is on this machine,
+ * then what a search finds on Hugging Face, with the folders that feed the
+ * library folded above it. The server's own configuration sits in its header.
  */
 
 /** Matches the runtime cards' poll, so the whole page moves at one rhythm. */
 const POLL_MS = 6000;
 const PROVIDER_ID = 'nekko-engine';
-
-/** The two halves of the library, and the two panels that feed it. */
-type Tab = ModelsMode | 'downloads' | 'folders';
 
 export function EngineSection({
   onProvidersChanged,
@@ -62,10 +55,6 @@ export function EngineSection({
   const [error, setError] = useState<string | null>(null);
   const [models, setModels] = useState<Array<LocalModel & { loaded: boolean }>>([]);
   const [jobs, setJobs] = useState<DownloadJob[]>([]);
-  const [tab, setTab] = useState<Tab | null>(null);
-  // A jump to one model's settings lands on the models on this machine, wherever this page was left.
-  const focus = useStore((s) => s.localModelFocus);
-  useEffect(() => { if (focus) setTab('installed'); }, [focus]);
   const [busy, setBusy] = useState<'starting' | 'stopping' | null>(null);
   const [configOpen, setConfigOpen] = useState(false);
   // Folded by default: the library below is what most visits are for.
@@ -129,18 +118,19 @@ export function EngineSection({
   }, [loadingCount, refresh]);
 
   if (!status) return <ServiceLoadState label="model server" error={error} retry={refresh} />;
-  // An empty machine opens on finding a model; one with models, on them.
-  const shown: Tab = tab ?? (models.length ? 'installed' : 'find');
-  const mode: ModelsMode = shown === 'find' || shown === 'downloads' ? 'find' : 'installed';
 
   const { install, running } = status;
   const installed = Boolean(install.binPath || status.diffusionInstall?.binPath);
   const needNewer = modelsNeedingNewerEngine(models);
-  const notice = engineNotice(install, needNewer);
-  // A model's weights, shards and helper files are one download, so the count is per model, not per file.
-  const modelJobs = jobs.filter((job) => job.kind === 'model');
-  const active = groupDownloads(modelJobs).filter((g) => isActive(g.state));
-  const borrowed = models.filter((m) => m.managed === false).length;
+  // Models where the probe failed at the pinned version: no standard update helps them,
+  // only the newest release from GitHub. Only relevant when the engine is at pin.
+  const modelsAtPin = !install.outdated ? modelsProbeFailedAtVersion(models, install.version ?? '') : 0;
+  const notice = engineNotice(install, needNewer, modelsAtPin);
+  // Engine downloads have their own progress in the server header; the list shows models.
+  // Engine jobs that belong to a model's download group are included so they appear
+  // in the downloads panel alongside the model's other files.
+  const modelGroupIds = new Set(jobs.filter((j) => j.kind === 'model' && j.group).map((j) => j.group!));
+  const modelJobs = jobs.filter((job) => job.kind === 'model' || (job.kind === 'engine' && job.group && modelGroupIds.has(job.group)));
 
   // One click puts a broken engine right: the same build, downloaded again into
   // a clean folder. The server is stopped by the host just before the swap.
@@ -150,6 +140,15 @@ export function EngineSection({
   const reinstall = async (buildId: string | undefined, started: string) => {
     if (!buildId) return;
     const res = await runtimeDownload.run(() => window.nekko.engineInstall(buildId));
+    if (!res) return;
+    pushToast(res.ok ? 'info' : 'error', res.ok ? started : res.message);
+    await refresh();
+  };
+
+  // "Get newest llama.cpp": install the latest published release via
+  // engine:installLatest rather than overloading the build id.
+  const installLatest = async (started: string) => {
+    const res = await runtimeDownload.run(() => window.nekko.engineInstallLatest());
     if (!res) return;
     pushToast(res.ok ? 'info' : 'error', res.ok ? started : res.message);
     await refresh();
@@ -327,6 +326,24 @@ export function EngineSection({
               </div>
             )}
 
+            {notice === 'newest-release' && (
+              <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border p-3" style={{ borderColor: 'var(--line)' }}>
+                <p className="min-w-0 flex-1 text-xs text-ink-soft">
+                  {engineNewestReleaseText(modelsAtPin)}
+                  {' '}
+                  Installing the latest llama.cpp release from GitHub may fix it.
+                </p>
+                <button
+                  className="btn py-1 text-xs"
+                  onClick={() => void installLatest('Fetching the latest llama.cpp release. The server stops while it swaps in; switch it back on once it finishes.')}
+                  disabled={repairing}
+                  data-newest-release
+                >
+                  {repairing ? 'Downloading…' : 'Get newest llama.cpp'}
+                </button>
+              </div>
+            )}
+
             {install.binPath && <EngineUpdateStatus download={runtimeDownload} onChanged={refresh} />}
 
             {status.settings.bind === 'lan' && running && (
@@ -347,59 +364,42 @@ export function EngineSection({
         </ErrorBoundary>
       )}
       <div data-models-section="library" className="min-w-0 border-t border-line pt-8">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <h2 className="text-base font-semibold">Models</h2>
-          <ModelsModeSwitch
-            value={shown === 'installed' || shown === 'find' ? shown : null}
-            installedCount={models.length}
-            onChange={setTab}
-          />
-          <QuietTabs<'downloads' | 'folders'>
-            className="ml-auto"
-            label="Downloads and folders"
-            value={shown === 'downloads' || shown === 'folders' ? shown : null}
-            onChange={setTab}
-            items={[
-              { value: 'downloads', label: 'Downloads', hint: active.length > 0 ? String(active.length) : undefined },
-              { value: 'folders', label: 'Folders', hint: borrowed > 0 ? `${borrowed} borrowed` : undefined },
-            ]}
-          />
+        <h2 className="text-base font-semibold">Models</h2>
+
+        <div className="mt-(--q-group)">
+          <ErrorBoundary label="Model folders">
+            <ModelFolders models={models} onChanged={refresh} />
+          </ErrorBoundary>
         </div>
 
         <div className="mt-(--q-group)">
-          <ErrorBoundary key={shown} label="Model library">
-          {(shown === 'installed' || shown === 'find') && (
+          <ErrorBoundary label="Model library">
             <ModelsHome
               providerId={PROVIDER_ID}
-              mode={mode}
               models={models}
+              jobs={modelJobs}
               canLoad={installed}
               memory={status.memory}
               resident={status.resident}
               settings={status.settings}
               onChanged={refresh}
               onOpenModel={onOpenModel}
-              onFind={() => setTab('find')}
               mlx={Boolean(status.mlxInstall?.available.length)}
               preferMlx={prefersMlx(status)}
               airllmBackend={status.airllmInstall?.available[0]?.backend}
+              engines={status.engines}
             />
-          )}
-          {shown === 'downloads' && <DownloadsPanel jobs={modelJobs} onChanged={refresh} />}
-          {shown === 'folders' && <ModelFolders onChanged={refresh} />}
           </ErrorBoundary>
         </div>
 
-        {shown === 'installed' && (
-          <section data-decisions-subgroup className="mt-(--q-section)">
-            <h3 className="text-sm font-semibold">Decision models</h3>
-            <div className="mt-3">
-              <ErrorBoundary label="Decision models">
-                <DecisionModels />
-              </ErrorBoundary>
-            </div>
-          </section>
-        )}
+        <section data-decisions-subgroup className="mt-(--q-section)">
+          <h3 className="text-sm font-semibold">Decision models</h3>
+          <div className="mt-3">
+            <ErrorBoundary label="Decision models">
+              <DecisionModels />
+            </ErrorBoundary>
+          </div>
+        </section>
       </div>
     </section>
   );

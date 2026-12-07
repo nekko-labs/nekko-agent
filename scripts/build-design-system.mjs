@@ -204,7 +204,8 @@ export const TYPE = [
   ['Section heading', '16 / 600', 'ink'],
   ['Row title, page', '14 / 500', 'ink'],
   ['Row title, popover', '12 / 500', 'ink'],
-  ['Group label', '12 / 500', 'ink-soft'],
+  ['Group label, page', '14 / 600', 'ink'],
+  ['Group label, popover', '12 / 600', 'ink-soft'],
   ['Detail, meta', '12 or 11 / 400', 'ink-faint'],
 ];
 const isColour = (v) => /^(#|rgb|color-mix)/.test(v);
@@ -271,7 +272,7 @@ export function markdown(doc, t) {
     ...rows.map(([name, use]) => `| \`${name}\` | ${use} | \`${shown(t.light, name)}\` | \`${shown(t.dusk, name)}\` |`),
   ].join('\n');
   return [
-    '# Nekko Agent design system: quiet surfaces',
+    '# Nekko Agent design system: Agent theme',
     '',
     `> The design system behind Nekko Agent, in two colourways: Light Nekko and Dusk. Interactive page: ${ORIGIN}/design-system. Tokens as JSON: ${ORIGIN}/design-system.json. Source: ${GITHUB}/docs/design-system.md. MIT licence.`,
     '',
@@ -298,7 +299,7 @@ const posixJoin = (base, link) => {
 export function json(t, r) {
   const pick = (tokens) => Object.fromEntries(SPEC.flatMap(([, rows]) => rows.map(([name]) => [name, resolveValue(tokens, name)])));
   return {
-    name: 'Nekko Agent quiet design system',
+    name: 'Nekko Agent design system: Agent theme',
     url: `${ORIGIN}/design-system`,
     markdown: `${ORIGIN}/design-system.md`,
     source: `${GITHUB}/docs/design-system.md`,

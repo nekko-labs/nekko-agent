@@ -5,16 +5,18 @@ import { eta, fileRole, groupDownloads, isActive, type DownloadGroup } from './d
 import { MiddleTruncate } from '../primitives/MiddleTruncate.js';
 
 /**
- * What is coming down the wire.
+ * What is coming down the wire, as the first rows of the Models list.
  *
- * A model download is minutes to hours, so this has to answer "is it still
- * going" at a glance and "how much longer" on a second look. Cancel is always
- * available, because a 20 GB file started by mistake should not be something you
- * have to wait out.
+ * There used to be a Downloads tab beside the list. A download is a model on
+ * its way, so it now leads the list it is about to join, in its downloading
+ * state, and leaves it when it lands (the model's own row takes over). A
+ * failed one stays, with the reason, until it is dismissed.
  *
- * One model is one row even when it arrives as several files (split weights, a
- * vision projector, tokenizer files): the files are listed beneath it, each named
- * for what it is and why it is needed.
+ * A model download is minutes to hours, so a row answers "is it still going"
+ * at a glance and "how much longer" on a second look. Cancel is always there,
+ * because a 20 GB file started by mistake should not be something you wait out.
+ * One model is one row even when it arrives as several files; the files fold
+ * under it, each named for what it is and why it is needed.
  */
 
 const STATE_LABEL: Record<DownloadJob['state'], string> = {
@@ -26,8 +28,8 @@ const STATE_LABEL: Record<DownloadJob['state'], string> = {
   cancelled: 'Cancelled',
 };
 
-function stateColor(state: DownloadJob['state']): string {
-  return state === 'failed' ? 'var(--danger)' : state === 'done' ? 'var(--success)' : 'var(--ink-faint)';
+function stateTone(state: DownloadJob['state']): string {
+  return state === 'failed' ? 'text-danger-text' : 'text-ink-faint';
 }
 
 function progressLine(p: { receivedBytes: number; totalBytes?: number; bytesPerSecond?: number }): string {
@@ -40,47 +42,67 @@ function progressLine(p: { receivedBytes: number; totalBytes?: number; bytesPerS
     .join(' · ');
 }
 
-export function DownloadsPanel({ jobs, onChanged }: { jobs: DownloadJob[]; onChanged: () => void }) {
-  if (jobs.length === 0) {
-    return (
-      <p className="rounded-xl border border-dashed px-4 py-3 text-xs text-ink-faint" style={{ borderColor: 'var(--line)' }}>
-        Nothing downloading. Anything you start from <strong>Find models</strong> shows its progress here.
-      </p>
-    );
-  }
+/** The downloads the list leads with: the ones still going, and the ones that failed. Newest first. */
+export function listedDownloads(jobs: DownloadJob[]): DownloadGroup[] {
+  return groupDownloads(jobs).filter((g) => isActive(g.state) || g.state === 'failed');
+}
 
+/** Whether a download matches what is typed in the search: every word, in its name or its files. */
+export function downloadMatches(group: DownloadGroup, query: string): boolean {
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const text = [group.label, ...group.jobs.map((j) => `${j.target} ${j.file ?? ''}`)].join(' ').toLowerCase();
+  return words.every((w) => text.includes(w));
+}
+
+/** The download rows, for the jobs given; nothing when none is going or failed. */
+export function DownloadsPanel({ jobs, onChanged }: { jobs: DownloadJob[]; onChanged: () => void }) {
+  return <DownloadRows groups={listedDownloads(jobs)} onChanged={onChanged} />;
+}
+
+export function DownloadRows({ groups, onChanged }: { groups: DownloadGroup[]; onChanged: () => void }) {
+  if (!groups.length) return null;
   return (
-    <div className="space-y-1">
-      {groupDownloads(jobs).map((group) => (
+    <div data-download-rows>
+      {groups.map((group) => (
         <DownloadGroupRow key={group.id} group={group} onChanged={onChanged} />
       ))}
     </div>
   );
 }
 
+/**
+ * The group's ✕. Cancel comes first for every active job: cancelling one job of
+ * a model discards the whole group and deletes its files, so a finished job
+ * dismissed before that would drop out of the list and keep its file on disk.
+ */
+export async function removeGroup(
+  jobs: Pick<DownloadJob, 'id' | 'state'>[],
+  api: { engineCancelDownload: (id: string) => Promise<unknown>; engineDismissDownload: (id: string) => Promise<unknown> },
+): Promise<void> {
+  const wasActive = jobs.filter((job) => isActive(job.state));
+  for (const job of wasActive) await api.engineCancelDownload(job.id);
+  for (const job of jobs) if (!wasActive.includes(job)) await api.engineDismissDownload(job.id);
+}
+
 function DownloadGroupRow({ group, onChanged }: { group: DownloadGroup; onChanged: () => void }) {
   const active = isActive(group.state);
   const pct = percentOf(group.receivedBytes, group.totalBytes);
   const multi = group.jobs.length > 1;
-  const files = group.jobs.length;
+  const status = group.state === 'downloading' && pct !== null ? `${STATE_LABEL.downloading} ${Math.round(pct)}%` : STATE_LABEL[group.state];
 
   return (
-    <div className="rounded-lg px-3 py-2" style={{ background: 'var(--surface-2)' }} data-download-group={group.id}>
-      <div className="flex items-center gap-2">
-        <MiddleTruncate text={group.label} tail={24} className="flex-1 text-xs" />
-        {multi && <span className="shrink-0 text-2xs text-ink-faint">{files} files</span>}
-        <span className="shrink-0 text-2xs" style={{ color: stateColor(group.state) }}>
-          {STATE_LABEL[group.state]}
+    <div className="-mx-2 rounded-lg px-2 py-(--q-inline) transition-colors duration-(--dur-fast) hover:bg-(--q-wash)" data-download-group={group.id} data-download-state={group.state}>
+      <div className="flex min-w-0 items-center gap-2">
+        <MiddleTruncate text={group.label} tail={24} className="flex-1 text-sm font-medium" />
+        <span className={`shrink-0 text-xs tabular-nums ${stateTone(group.state)}`} role="status">
+          {status}
         </span>
         <button
-          className="btn btn-ghost shrink-0 px-2 py-1"
+          className="btn btn-ghost shrink-0 px-2 py-1 text-ink-faint hover:text-ink"
           title={active ? (multi ? 'Cancel this download (every file)' : 'Cancel this download') : 'Remove from the list'}
           aria-label={active ? 'Cancel download' : 'Remove from the list'}
           onClick={async () => {
-            for (const job of group.jobs) {
-              if (isActive(job.state)) await window.nekko.engineCancelDownload(job.id);
-              else await window.nekko.engineDismissDownload(job.id);
-            }
+            await removeGroup(group.jobs, window.nekko);
             onChanged();
           }}
         >
@@ -90,14 +112,19 @@ function DownloadGroupRow({ group, onChanged }: { group: DownloadGroup; onChange
 
       {active && <ProgressBar pct={pct} />}
 
-      <p className="mt-1 text-2xs text-ink-faint">{group.message ?? progressLine(group)}</p>
+      <p className={`mt-(--q-tight) text-xs ${group.state === 'failed' ? 'text-danger-text' : 'text-ink-faint'}`}>
+        {group.message ?? progressLine(group)}
+      </p>
 
       {multi && (
-        <ul className="mt-2 space-y-1 border-t pt-2" style={{ borderColor: 'color-mix(in srgb, var(--ink-faint) 15%, transparent)' }}>
-          {group.jobs.map((job) => (
-            <FileRow key={job.id} job={job} />
-          ))}
-        </ul>
+        <details className="mt-(--q-tight) text-xs">
+          <summary className="cursor-pointer text-ink-faint hover:text-ink">{group.jobs.length} files</summary>
+          <ul className="models-open-in mt-(--q-inline) space-y-1 pl-3">
+            {group.jobs.map((job) => (
+              <FileRow key={job.id} job={job} />
+            ))}
+          </ul>
+        </details>
       )}
     </div>
   );
@@ -116,7 +143,7 @@ function FileRow({ job }: { job: DownloadJob }) {
   const active = isActive(job.state);
   const pct = percentOf(job.receivedBytes, job.totalBytes);
   return (
-    <li className="pl-3" style={{ borderLeft: '2px solid color-mix(in srgb, var(--ink-faint) 20%, transparent)' }} data-download-file={name}>
+    <li data-download-file={name}>
       {/* The name keeps its own line's room: on a phone the progress text
           wraps under it rather than squeezing it to nothing. */}
       <div className="flex flex-wrap items-baseline gap-x-2">
@@ -125,7 +152,7 @@ function FileRow({ job }: { job: DownloadJob }) {
         <span className="min-w-0 text-2xs tabular-nums text-ink-faint">
           {job.state === 'done' ? formatBytes(job.totalBytes ?? job.receivedBytes) : progressLine({ ...job, bytesPerSecond: undefined })}
         </span>
-        <span className="shrink-0 text-2xs tabular-nums" style={{ color: stateColor(job.state) }}>
+        <span className={`shrink-0 text-2xs tabular-nums ${stateTone(job.state)}`}>
           {job.state === 'downloading' && pct !== null ? `${Math.round(pct)}%` : STATE_LABEL[job.state]}
         </span>
       </div>
@@ -137,17 +164,13 @@ function FileRow({ job }: { job: DownloadJob }) {
 
 function ProgressBar({ pct, thin }: { pct: number | null; thin?: boolean }) {
   return (
-    <div
-      className={`${thin ? 'mt-1 h-1' : 'mt-1 h-1.5'} w-full overflow-hidden rounded-full`}
-      style={{ background: 'color-mix(in srgb, var(--ink-faint) 15%, transparent)' }}
-    >
+    <div className={`${thin ? 'mt-1 h-0.5' : 'mt-(--q-tight) h-1'} w-full overflow-hidden rounded-full bg-(--q-wash)`}>
       <div
-        className="h-full w-full origin-left rounded-full transition-transform duration-200 ease-(--ease-out)"
+        className="h-full w-full origin-left rounded-full bg-accent transition-transform duration-(--dur-slow) ease-(--ease-out)"
         style={{
           // An unknown total still shows motion rather than an empty
           // bar, which otherwise reads as "stuck". A NaN reading counts as unknown.
           transform: `scaleX(${pct === null || !Number.isFinite(pct) ? 0.35 : Math.max(0, Math.min(100, pct)) / 100})`,
-          background: 'var(--accent)',
           opacity: pct === null ? 0.5 : 1,
         }}
       />

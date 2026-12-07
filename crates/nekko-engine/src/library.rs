@@ -275,6 +275,27 @@ fn scan_folder(root: &Root) -> Vec<String> {
     out
 }
 
+/// Walk a folder for `.basalt` pack files.
+fn scan_basalt_folder(root: &Root) -> Vec<String> {
+    fn walk(dir: &str, depth: u32, max: u32, out: &mut Vec<String>) {
+        let Ok(entries) = nodefs::read_dir(dir) else { return };
+        for entry in entries {
+            let full = path::join(&[dir, &entry.name]);
+            if entry.is_dir && (entry.name == "blobs" || entry.name == ".companions") {
+                continue;
+            }
+            if entry.is_dir && depth < max {
+                walk(&full, depth + 1, max, out);
+            } else if entry.is_file && entry.name.to_lowercase().ends_with(".basalt") {
+                out.push(full);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(&root.path, 0, if root.managed { 3 } else { 5 }, &mut out);
+    out
+}
+
 /// A stable id: the path below its folder with `/` separators, prefixed with
 /// the folder for everything outside our own (`idFor`).
 fn id_for(root: &Root, p: &str) -> String {
@@ -937,10 +958,7 @@ fn is_dflash2_config(config: &Value) -> bool {
 
 /// A DSpine block drafter folder: `architectures` contains `DSpineDraftModel`.
 fn is_dspine_config(config: &Value) -> bool {
-    config
-        .get("architectures")
-        .and_then(Value::as_array)
-        .is_some_and(|a| a.iter().any(|v| v == "DSpineDraftModel"))
+    config.get("architectures").and_then(Value::as_array).is_some_and(|a| a.iter().any(|v| v == "DSpineDraftModel"))
 }
 
 /// Only the published stock Qwen3.8-27B pair is supported. The target shares
@@ -1204,7 +1222,10 @@ pub fn list(cfg: &LibraryConfig) -> Result<Vec<Value>, String> {
                     m.insert("id".into(), json!(id_for(root, &dir)));
                     m.insert("name".into(), json!(path::basename(&dir)));
                     m.insert("file".into(), json!(dir));
-                    m.insert("format".into(), json!(if info.transformers || info.dspine { "safetensors" } else { "mlx" }));
+                    m.insert(
+                        "format".into(),
+                        json!(if info.transformers || info.dspine { "safetensors" } else { "mlx" }),
+                    );
                     m.insert("folderId".into(), root.id.clone());
                     put(&mut m, "folderProvider", root.provider.clone());
                     put(&mut m, "architecture", info.architecture.clone().map(Value::String));
@@ -1254,10 +1275,53 @@ pub fn list(cfg: &LibraryConfig) -> Result<Vec<Value>, String> {
         }
     }
 
+    // .basalt pack files: each is a self-contained NVFP4 model for Basalt.
+    for root in &roots {
+        if root.is_ollama() {
+            continue;
+        }
+        for pack_path in scan_basalt_folder(root) {
+            if !seen_paths.insert(lower(&pack_path)) {
+                continue;
+            }
+            let size = size_of(&pack_path);
+            if size == 0.0 {
+                continue;
+            }
+            let mut stored = match by_file.get(&pack_path) {
+                Some(s) if s.get("folderId") == Some(&root.id) => s.clone(),
+                _ => {
+                    dirty = true;
+                    let mut m = Map::new();
+                    m.insert("id".into(), json!(id_for(root, &pack_path)));
+                    m.insert("name".into(), json!(path::basename(&pack_path)));
+                    m.insert("file".into(), json!(pack_path.clone()));
+                    m.insert("format".into(), json!("basalt"));
+                    m.insert("folderId".into(), root.id.clone());
+                    put(&mut m, "folderProvider", root.provider.clone());
+                    // Basalt packs are single binary files; headers are not GGUF.
+                    m.insert("readable".into(), json!(false));
+                    m.insert("modality".into(), json!("chat"));
+                    m.insert("addedAt".into(), num(cfg.now));
+                    m
+                }
+            };
+            let id = claim(&mut stored, &mut seen_ids);
+            index.models().insert(id, Value::Object(stored.clone()));
+            let mut row = stored;
+            row.insert("path".into(), json!(pack_path));
+            row.insert("sizeBytes".into(), num(size));
+            row.insert("managed".into(), json!(root.managed));
+            row.insert("folderId".into(), root.id.clone());
+            assign(&mut row, "folderProvider", root.provider.clone());
+            out.push(row);
+        }
+    }
+
     // Live modality facts: what kind of model this is, and whether a vision
     // model's projector is actually there.
     for row in &mut out {
-        if matches!(row.get("format").and_then(Value::as_str), Some("mlx" | "safetensors")) {
+        if matches!(row.get("format").and_then(Value::as_str), Some("mlx" | "safetensors" | "basalt")) {
             continue;
         }
         let id = row.get("id").map(nekko_js::display).unwrap_or_default();
@@ -1506,6 +1570,22 @@ pub fn save_preset(cfg: &LibraryConfig, id: &str, preset: &Value) -> Result<(), 
         stored.insert("preset".into(), Value::Null);
     } else {
         stored.insert("preset".into(), preset.clone());
+    }
+    index.write(cfg)
+}
+
+/// Save the engine-probe verdict for a model (`saveEngineReads`); an unknown
+/// id is ignored. Pass `None` to clear a stale verdict.
+pub fn save_engine_reads(cfg: &LibraryConfig, id: &str, reads: Option<&Value>) -> Result<(), String> {
+    let mut index = Index::read(cfg);
+    let Some(Value::Object(stored)) = index.models().get_mut(id) else { return Ok(()) };
+    match reads {
+        Some(v) => {
+            stored.insert("engineReads".into(), v.clone());
+        }
+        None => {
+            stored.shift_remove("engineReads");
+        }
     }
     index.write(cfg)
 }

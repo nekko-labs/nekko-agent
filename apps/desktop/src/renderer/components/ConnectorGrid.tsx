@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { NekkoLabsTag } from './NekkoLabsTag.js';
-import type { ConnectorConfig, ConnectorKind, ConnectorMeta, ConnectorResource, DetectedConnectors, RepoExclusions } from '@nekko-agent/shared';
+import type { ConnectorConfig, ConnectorKind, ConnectorMeta, RepoExclusions } from '@nekko-agent/shared';
 import { CONNECTOR_CATALOG, CONNECTOR_GROUPS } from '@nekko-agent/shared';
 import { ConnectorIcon } from '../connectorIcons.js';
 import { CheckIcon } from '../icons.js';
 import { Group, StatusDot } from './primitives/index.js';
-import { ConnectorRepos, Disclosure } from './ConnectorRepos.js';
+import { ConnectorRepos } from './ConnectorRepos.js';
+import { ConnectorChatDefaults } from './ConnectorChatDefaults.js';
 import { exclusionsOf } from '../connectorRepos.js';
 import { useStore } from '../store.js';
 
@@ -141,7 +142,7 @@ export function firstStage(kind: ConnectorKind): SetupStage {
  * credentials, then a real fetch decides whether they stay, so a bad token
  * surfaces immediately instead of silently "connecting".
  *
- * `compact` drops the sample-fetch area so the wizard stays skimmable;
+ * `compact` drops browsing and saved snapshots so the wizard stays skimmable;
  * everything still works from here or from the full Connectors tab later.
  *
  * Connectors are grouped by kind (`CONNECTOR_GROUPS`: git providers, project
@@ -150,6 +151,29 @@ export function firstStage(kind: ConnectorKind): SetupStage {
  * channels), as siblings so the group gap applies to them too.
  */
 export function ConnectorGrid({ compact = false, children }: { compact?: boolean; children?: React.ReactNode }) {
+  const setup = useConnectorSetup();
+  return (
+    <div className="flex min-w-0 flex-col">
+      {CONNECTOR_GROUPS.map((group) => (
+        <Group key={group.id} title={group.label} data-connector-group={group.id}>
+          <div className={connectorGridClass(compact)}>
+            {CONNECTOR_CATALOG.filter((meta) => meta.group === group.id).map((meta) => (
+              <ConnectorRow key={meta.kind} meta={meta} compact={compact} {...setup.rowProps(meta.kind)} />
+            ))}
+          </div>
+        </Group>
+      ))}
+      {children}
+    </div>
+  );
+}
+
+/**
+ * A connector's setup state and actions: the token or CLI sign-in steps, the
+ * check that a new connection really reads, and disconnecting. The Connectors
+ * page and the Git page's connect step share it, so both connect the same way.
+ */
+export function useConnectorSetup() {
   const [configs, setLocalConfigs] = useState<ConnectorConfig[]>([]);
   // Mirror into the store so surfaces keyed on connectors (the Agent Monitor's
   // Tasks section) appear or disappear as soon as one is connected.
@@ -160,24 +184,11 @@ export function ConnectorGrid({ compact = false, children }: { compact?: boolean
   const [tokens, setTokens] = useState<Record<string, string>>({});
   const [fields, setFields] = useState<Record<string, Record<string, string>>>({});
   const [stages, setStages] = useState<Partial<Record<ConnectorKind, SetupStage>>>({});
-  const [detected, setDetected] = useState<DetectedConnectors>({});
-  const [preview, setPreview] = useState<Record<string, ConnectorResource[] | string | undefined>>({});
   const [busy, setBusy] = useState<ConnectorKind | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
-    void (async () => {
-      const list = await window.nekko.listConnectors();
-      setConfigs(list);
-      // Only worth asking while GitHub is not connected yet. An older daemon
-      // without the channel just means no one-click option.
-      if (list.some((c) => c.kind === 'github' && c.connected)) return;
-      try {
-        setDetected((await window.nekko.detectConnectors?.()) ?? {});
-      } catch {
-        /* fall back to the token steps */
-      }
-    })();
+    void window.nekko.listConnectors().then(setConfigs);
   }, []);
 
   const isConnected = (k: ConnectorKind) => configs.find((c) => c.kind === k)?.connected;
@@ -190,12 +201,11 @@ export function ConnectorGrid({ compact = false, children }: { compact?: boolean
     setErrors((e) => ({ ...e, [k]: '' }));
     try {
       await store();
-      const res = await window.nekko.fetchConnector(k);
+      await window.nekko.fetchConnector(k); // Validate this explicitly requested connection; do not keep the results.
       setConfigs(await window.nekko.listConnectors());
       setTokens((t) => ({ ...t, [k]: '' }));
       setFields((f) => ({ ...f, [k]: {} }));
       setStage(k, 'closed');
-      setPreview((p) => ({ ...p, [k]: res }));
       return true;
     } catch (e) {
       await window.nekko.disconnectConnector(k);
@@ -217,27 +227,23 @@ export function ConnectorGrid({ compact = false, children }: { compact?: boolean
   /** The row's Connect: one click with a detected sign-in, otherwise open the steps. */
   const start = async (k: ConnectorKind) => {
     if (busy) return;
-    if (detected[k]) {
-      const ok = await finish(k, () => window.nekko.importConnectorCli(k));
-      if (!ok) {
-        setDetected((d) => ({ ...d, [k]: undefined }));
-        setStage(k, firstStage(k));
-      }
-      return;
+    if (k === 'github') {
+      // Detection can contact GitHub, so only check after Connect is pressed.
+      setBusy(k);
+      const detected = await window.nekko.detectConnectors?.().catch(() => undefined);
+      if (detected?.github && await finish(k, () => window.nekko.importConnectorCli(k))) return;
+      setBusy(null);
     }
     setStage(k, firstStage(k));
   };
 
   const disconnect = async (k: ConnectorKind) => {
     setConfigs(await window.nekko.disconnectConnector(k));
-    setPreview((p) => ({ ...p, [k]: undefined }));
   };
 
   /** Saves which repositories the app leaves out, showing the change at once. */
   const exclude = async (k: ConnectorKind, next: RepoExclusions) => {
     setConfigs(configs.map((c) => (c.kind === k ? { ...c, settings: { ...c.settings, ...next } } : c)));
-    // A sample fetched before the change may list what was just removed.
-    setPreview((p) => ({ ...p, [k]: undefined }));
     try {
       setConfigs(await window.nekko.excludeConnectorRepos(k, next));
     } catch (e) {
@@ -246,54 +252,25 @@ export function ConnectorGrid({ compact = false, children }: { compact?: boolean
     }
   };
 
-  const fetchData = async (k: ConnectorKind) => {
-    try {
-      const res = await window.nekko.fetchConnector(k);
-      setPreview((p) => ({ ...p, [k]: res }));
-    } catch (e) {
-      setPreview((p) => ({ ...p, [k]: (e as Error).message }));
-    }
-  };
+  /** Everything a `ConnectorRow` needs for one connector, besides its meta and size. */
+  const rowProps = (kind: ConnectorKind) => ({
+    connected: Boolean(isConnected(kind)),
+    stage: stageOf(kind),
+    token: tokens[kind] ?? '',
+    fields: fields[kind] ?? {},
+    exclusions: GIT_KINDS.has(kind) ? exclusionsOf(configs.find((c) => c.kind === kind)) : undefined,
+    onExclude: (next: RepoExclusions) => void exclude(kind, next),
+    busy: busy === kind,
+    error: errors[kind],
+    onStart: () => void start(kind),
+    onStage: (s: SetupStage) => setStage(kind, s),
+    onToken: (v: string) => setTokens((t) => ({ ...t, [kind]: v })),
+    onField: (key: string, v: string) => setFields((f) => ({ ...f, [kind]: { ...f[kind], [key]: v } })),
+    onConnect: (pasted?: string) => void connect(kind, pasted),
+    onDisconnect: () => void disconnect(kind),
+  });
 
-  return (
-    <div className="flex min-w-0 flex-col">
-      {CONNECTOR_GROUPS.map((group) => (
-        <Group key={group.id} title={group.label} data-connector-group={group.id}>
-          <div className={connectorGridClass(compact)}>
-            {CONNECTOR_CATALOG.filter((meta) => meta.group === group.id).map((meta) => (
-              <ConnectorRow
-                key={meta.kind}
-                meta={meta}
-                compact={compact}
-                connected={Boolean(isConnected(meta.kind))}
-                stage={stageOf(meta.kind)}
-                detected={detected[meta.kind]?.source === 'gh' ? detected[meta.kind]!.account : undefined}
-                token={tokens[meta.kind] ?? ''}
-                fields={fields[meta.kind] ?? {}}
-                data={preview[meta.kind]}
-                exclusions={GIT_KINDS.has(meta.kind) ? exclusionsOf(configs.find((c) => c.kind === meta.kind)) : undefined}
-                onExclude={(next) => void exclude(meta.kind, next)}
-                busy={busy === meta.kind}
-                error={errors[meta.kind]}
-                onStart={() => void start(meta.kind)}
-                onStage={(s) => setStage(meta.kind, s)}
-                onSkipCli={() => {
-                  setDetected((d) => ({ ...d, [meta.kind]: undefined }));
-                  setStage(meta.kind, firstStage(meta.kind));
-                }}
-                onToken={(v) => setTokens((t) => ({ ...t, [meta.kind]: v }))}
-                onField={(key, v) => setFields((f) => ({ ...f, [meta.kind]: { ...f[meta.kind], [key]: v } }))}
-                onConnect={(pasted) => void connect(meta.kind, pasted)}
-                onDisconnect={() => void disconnect(meta.kind)}
-                onFetch={() => void fetchData(meta.kind)}
-              />
-            ))}
-          </div>
-        </Group>
-      ))}
-      {children}
-    </div>
-  );
+  return { configs, isConnected, stageOf, busy, rowProps };
 }
 
 /** The connector rows' columns: two in the onboarding step, up to three on the page. */
@@ -306,20 +283,16 @@ export function ConnectorRow({
   compact,
   connected,
   stage,
-  detected,
   token,
   fields,
-  data,
   busy,
   error,
   onStart,
   onStage,
-  onSkipCli,
   onToken,
   onField,
   onConnect,
   onDisconnect,
-  onFetch,
   exclusions,
   onExclude,
 }: {
@@ -327,21 +300,16 @@ export function ConnectorRow({
   compact: boolean;
   connected: boolean;
   stage: SetupStage;
-  /** The GitHub CLI account ("" when GitHub did not name it), if one is signed in. */
-  detected?: string;
   token: string;
   fields: Record<string, string>;
-  data?: ConnectorResource[] | string;
   busy: boolean;
   error?: string;
   onStart: () => void;
   onStage: (s: SetupStage) => void;
-  onSkipCli: () => void;
   onToken: (v: string) => void;
   onField: (key: string, v: string) => void;
   onConnect: (pasted?: string) => void;
   onDisconnect: () => void;
-  onFetch: () => void;
   /** A git connector's removed repositories; the row then lists its repositories. */
   exclusions?: RepoExclusions;
   onExclude?: (next: RepoExclusions) => void;
@@ -353,7 +321,6 @@ export function ConnectorRow({
   const needsToken = !NO_TOKEN.has(kind);
   const pasteStep = stage === 'paste';
   const ready = canConnect(kind, token.trim(), fields);
-  const cli = detected !== undefined && !open && !connected;
   const field = (f: ConnectorField, autoFocus = false) => (
     <input
       key={f.key}
@@ -373,10 +340,8 @@ export function ConnectorRow({
   const detail = connected ? (
     <span className="inline-flex items-center gap-1 text-ink-soft">
       <StatusDot tone="success" size={6} />
-      Connected
+      {compact ? 'Connected' : 'Connected · On demand'}
     </span>
-  ) : cli ? (
-    `Ready: your GitHub CLI sign-in${detected ? ` as @${detected}` : ''}.`
   ) : (
     meta.description
   );
@@ -398,12 +363,6 @@ export function ConnectorRow({
         </span>
         {connected ? (
           <span className="flex shrink-0 items-center gap-1">
-            {/* A git connector's Repositories list already shows what a sample would. */}
-            {!compact && !exclusions && (
-              <button className="btn btn-ghost py-1 text-xs" onClick={onFetch}>
-                Fetch sample
-              </button>
-            )}
             <button className="btn btn-ghost py-1 text-xs" onClick={onDisconnect}>
               Disconnect
             </button>
@@ -414,11 +373,7 @@ export function ConnectorRow({
           </button>
         ) : (
           <span className="flex shrink-0 items-center gap-1">
-            {cli && (
-              <button className="btn btn-ghost py-1 text-xs" onClick={onSkipCli} disabled={busy}>
-                Use a token
-              </button>
-            )}
+            {kind === 'github' && <button className="btn btn-ghost py-1 text-xs" onClick={() => onStage('source')} disabled={busy}>Use a token</button>}
             <button className="btn py-1 text-xs" onClick={onStart} disabled={busy}>
               {busy ? 'Connecting…' : 'Connect'}
             </button>
@@ -499,49 +454,9 @@ export function ConnectorRow({
         </p>
       )}
 
+      {!compact && <ConnectorChatDefaults kind={kind} label={meta.label} connected={connected} />}
+
       {!compact && connected && exclusions && onExclude && <ConnectorRepos kind={kind} exclusions={exclusions} onChange={onExclude} />}
-
-      {!compact && connected && data !== undefined && <Sample data={data} hideRepos={Boolean(exclusions)} />}
-    </div>
-  );
-}
-
-/** How the sample fetch labels a repository (GitHub) or project (GitLab). */
-const REPO_SUBTITLES: ReadonlySet<string> = new Set(['repo', 'private repo', 'GitLab project']);
-
-/**
- * What a fetch returned, behind a disclosure closed by default with a count.
- * An error shows at once. With `hideRepos` (the row lists its repositories
- * already) repositories are left out, so nothing shows twice.
- */
-export function Sample({ data, hideRepos = false, startOpen = false }: { data: ConnectorResource[] | string; hideRepos?: boolean; startOpen?: boolean }) {
-  const [open, setOpen] = useState(startOpen);
-  if (typeof data === 'string') {
-    return (
-      <p className="pb-2 text-xs" style={{ color: 'var(--danger-text)', paddingLeft: 48 }} role="alert">
-        {data}
-      </p>
-    );
-  }
-  const items = hideRepos ? data.filter((r) => !REPO_SUBTITLES.has(r.subtitle ?? '')) : data;
-  if (items.length === 0) return hideRepos ? null : <p className="pb-2 text-xs text-ink-faint" style={{ paddingLeft: 48 }}>No results.</p>;
-  return (
-    <div className="pb-2" style={{ paddingLeft: 48 }} data-connector-sample>
-      <Disclosure open={open} onToggle={() => setOpen(!open)} label="Sample" meta={`${items.length}`} strong />
-      <div className={`collapse-wrap ${open ? '' : 'collapsed'}`} aria-hidden={!open}>
-        <div className="min-h-0 overflow-hidden">
-          {open && (
-            <div className="max-h-40 space-y-1 overflow-y-auto fade-in" style={{ paddingLeft: 20 }}>
-              {items.map((r) => (
-                <div key={r.id} className="truncate text-xs">
-                  <span className="font-medium">{r.title}</span>
-                  {r.subtitle && <span className="text-ink-faint"> · {r.subtitle}</span>}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
     </div>
   );
 }

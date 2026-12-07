@@ -5,6 +5,8 @@ area: desktop
 
 # Desktop: Simple and Detailed modes (2026-10-25)
 
+> **Superseded on the desktop 2026-12-04** by [What shows](show-or-hide-each-piece.md) ([decision 0144](../../docs/decisions/0144-a-show-or-hide-switch-per-piece-replaces-simple-and-detailed.md)): no mode, one Show or Hide switch per piece beside a sample chat. The rest of this page is history for the desktop, and still describes the [phones](../phone/iphone-simple-and-expert-modes.md) until #4092.
+
 **In progress (#2052):** [Customize experience](customize-experience.md) moves the labeled mode selector to the top of View options and introduces Experience / Connectors / Skills plus onboarding examples. The branch implementation is not yet released or visually verified; its limitation list supersedes no shipped capability claim below.
 
 **Design principle: contextual relevance (Philip, 2026-11-03).** Simple is "when you want a cleaner, more focused view, not just non-dev mode", primarily for non-developers and for developers too. "Having details only show when relevant is key here. Contextual relevance is important to me." So a control that means nothing right now is not on screen, in either mode where that makes sense, and capability never goes away, only what sits on screen. Every new control answers two questions before it lands: when does this mean something, and what does Simple do the rest of the time.
@@ -59,7 +61,7 @@ Implemented: Simple's normal and wall-window composers show the selected primary
 - **The hardware strip and monitor** are unchanged from 2026-10-25, under the `hardware` control:
   - **The strip:** dials for CPU, memory, GPU and VRAM, and the number of loaded models.
   - **Clicking the strip** opens the **Local models** monitor.
-- **A chat getting long (Simple only).** When the chat's context reaches 85% of the model's window, a line above the composer, clear of the cat, says *This chat is getting long. Starting fresh saves about N tokens.*, where N is the conversation's tokens in the context breakdown, with **Start fresh** (a new chat in the same folder) and **Not now** (until the app restarts, for that chat).
+- **A chat getting long (Simple only).** When the chat's context reaches 85% of the model's window, a line above the composer, clear of the cat, says *This chat is getting long. Starting fresh saves about N tokens.*, where N is the conversation's tokens in the context breakdown (counted as the loop sends it: older bulky tool outputs the loop elides near the window are left out, #4182), with **Start fresh** (a new chat in the same folder) and **Not now** (until the app restarts, for that chat).
 - **Effort and context in Detailed** keep their 2026-10-25 forms, the dial with a popover and the ring with a count.
 
 ## The Monitors panel (2026-11-06)

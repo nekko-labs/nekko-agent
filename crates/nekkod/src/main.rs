@@ -36,6 +36,7 @@ mod computers;
 mod config;
 mod connections;
 mod connectivity;
+mod connectivity_resume;
 mod connectors;
 mod context;
 mod datalock;
@@ -93,6 +94,7 @@ mod routes;
 mod support;
 // The runner supervisor that calls into it lands with the VM pool (T211, T212).
 // Unix only: VMs run only on macOS, and the NAT is built on Unix sockets.
+mod git_panel;
 mod reusable;
 #[cfg(unix)]
 #[allow(dead_code)]
@@ -109,6 +111,7 @@ mod simulators;
 mod skill_sources;
 mod small_services;
 mod spawn;
+mod speed_snapshot;
 mod speeds;
 mod storage;
 mod storage_runners;
@@ -313,7 +316,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     let agent_watches = watches::Watches::new(data_dir.clone(), sessions.clone(), hub.clone());
     let machine = Arc::new(nekko_machine::Machine::new(Some(data_dir.clone()), Box::new(engine_bin)));
     let library = library::Library::new(settings.clone(), machine.clone(), engine.clone());
-    let _ = engine.speeds.sink.set(speeds::Speeds::new(machine.clone(), library.clone()));
+    let _ = engine.speeds.sink.set(speeds::Speeds::new(machine.clone(), library.clone(), engine.server.clone()));
     #[cfg(unix)]
     let runners = runner::Runners::start(
         data_dir.clone(),
@@ -484,6 +487,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         messaging: messaging.clone(),
         native: native.clone(),
         desktop: cfg.native.as_ref().map(|n| desktop::Desktop::new(n, &data_dir)),
+        git_panel: Arc::new(git_panel::GitPanel::new()),
         routes: Arc::new(routes::Table::new(native.is_some(), cfg.native.is_some())),
     };
     let _ = running.set(ctx.turns.clone());
@@ -573,7 +577,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     telemetry::start(ctx.clone());
     // A setup email that didn't reach Nekko Cloud is sent again later.
     feedback::start_retry(ctx.clone());
-    // Claude Agent chats' idle Claude Code children are ended after 15 minutes.
+    // Claude Agent chats' idle Claude Code children are ended after 5 minutes.
     ctx.turns.harness.start_reaper();
     // Agent-app chats' idle app processes likewise, and the terminals they run commands in.
     ctx.turns.agent_apps.start_reaper();
@@ -636,7 +640,12 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     // Running turns hold their newest checkpoint for up to two seconds: write them.
     {
         let sessions = sessions.clone();
-        let _ = tokio::task::spawn_blocking(move || sessions.flush_all()).await;
+        let _ = tokio::task::spawn_blocking(move || {
+            sessions.flush_all();
+            // So the next launch reads only the chats changed after this.
+            sessions.save_index();
+        })
+        .await;
     }
     if let Some(d) = &after.desktop {
         d.shutdown(&after).await;

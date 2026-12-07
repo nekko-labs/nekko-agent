@@ -848,6 +848,13 @@ impl Prs {
         (ok, message)
     }
 
+    /// Run an arbitrary GitHub GraphQL query, using the same serialized-read
+    /// queue and rate-limit cooldown as other reads.  Used by the git panel's
+    /// PR-list search so it does not need its own queue.
+    pub async fn graphql_query(&self, query: &str, token: Option<&str>) -> Option<Value> {
+        self.progress_query(query, token).await
+    }
+
     /// `prAction(url, action)`: approve, close, reopen or merge, then the
     /// PR's state read afresh.
     pub async fn action(&self, url: &str, action: &str, token: Option<&str>) -> Value {

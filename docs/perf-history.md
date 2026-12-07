@@ -40,6 +40,34 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #4202 CLI and MCP list chats from summaries (2026-12-06)
+Area: engine daemon
+Result: improvement (a failure becomes a sub-second listing)
+Conditions: Windows 11 Pro desktop; the CLI talking to the desktop app's running `dev-daemon`, warm, over a real data folder with 1,754 chats (about 1.3 GB of chat files); `nekko-agent sessions --json`, one run each. Before is the `main` CLI build, after is this branch built with `tsc`.
+
+| Command | Before | After |
+|---|---|---|
+| `nekko-agent sessions --json` | failed after 25,146 ms: `Cannot create a string longer than 0x1fffffe8 characters` | 1,754 chats in 394 ms |
+| `nekko-agent status` | not measured (lists the same way) | 271 ms |
+
+Why: the CLI client (and so the MCP `list_sessions` and `status` tools) listed chats through `sessions:list`, every chat with every message, only to count messages; it now uses `sessions:summaries`, the chat-list index the app already reads. Source: #4202.
+
+### #4132 Launch reads only changed chats, from a saved chat-list index (2026-12-04)
+Area: engine daemon
+Result: improvement (launches after the first); no effect on a launch with no saved index
+Conditions: Windows 11 Pro desktop; a copy of a real data folder's `sessions/` (1,718 chats, 1.13 GB of chat JSON, the largest 19.5 MB, plus 437 MB of pictures) with an empty `settings.json`; `dev-daemon` builds (release optimizations, no LTO); before is the `main` build the desktop app was running that day, after is this branch. A launch is spawn to `NEKKOD_READY`, then the calls a window makes at once (`.scratch/boot-perf/measure.mjs`); the three chats left mid-reply were restored from the source before every run. Cold is a fresh copy of the folder, never read before (the file cache and Defender see new files); warm is the same folder launched again. One run per cold row, three per warm row.
+
+| Launch | Before: ready / chat list | After, no saved index yet | After, index saved |
+|---|---|---|---|
+| Cold (fresh copy) | 15,110 ms / 18,282 ms | 15,385 ms / 19,452 ms | 409 ms / 585 ms |
+| Warm, run 1 | 758 ms / 4,803 ms | 772 ms / 4,110 ms | 292 ms / 479 ms |
+| Warm, run 2 | 749 ms / 4,497 ms | | 282 ms / 459 ms |
+| Warm, run 3 | 708 ms / 4,492 ms | | 275 ms / 446 ms |
+
+"Chat list" is when the first `sessions:summaries` answered (13.5 MB). `settings:get` answered within 40 ms of ready in every run, so ready is what the window's settings wait on. An earlier version of this branch built the index before ready even when none was saved: warm ready went from about 0.7 s to 3,546 ms on such a launch (the chat list still came sooner, 3,704 ms), so a launch with no index now searches the files' bytes as before and leaves building the index to the first listing.
+
+Why: before it reported ready, nekkod read every chat file to find the chats left mid-reply, and the first chat listing of every launch parsed every chat file again to summarize it; both now come from the chat list's index, saved in the data folder between launches (`chat-list.index`, keyed per file by mtime and size and by a fingerprint of the summary code), so a launch reads only the chat files changed since. Source: #4132.
+
 ### #4004 Wall motion: panels and windows stop jittering (2026-12-03)
 Area: renderer
 Result: improvement
@@ -2045,6 +2073,7 @@ speed. Source: [#152](https://github.com/nekko-labs/nekko-agent/pull/152).
 
 ## Unmeasured
 
+- Agents page frame before settings (2026-12-04, #4133): perceived-latency change, nothing timed. The Agents page no longer waits for `settings:get`, so its agent panel, toolbar and saved wall paint with the rest of the frame instead of a page-wide skeleton; the engine side of the same launch wait is #4132. Seen only in the hidden fixture (settings 3 s late): at 1.2 s the old build showed the generic skeleton, the new one the real wall with its chat window. Not measured: time to the frame on a real launch, or any change in the renderer's first-paint cost from mounting the wall earlier.
 - iPhone Mermaid idle teardown and cache pruning (2026-11-26, #3389): the renderer's WKWebView is now released after 60 s with no diagram drawn (and on a memory warning when idle), the memory cache is bounded to 48 MB of pixels as well as 120 drawings, and the disk cache is pruned to 30 days and 64 MB. The idle timer and the prune plan are unit-tested (`IdleReleaseTests`, `CachePrunerTests`), but the memory a live WebKit process holds, its release on a device, and the cache folder size over weeks of use are not measured. An Instruments Allocations/Activity Monitor reading of the app after drawing one diagram and then idling 70 s, before and after, and the size of `Caches/mermaid` on a heavily used phone, would settle it.
 - Nekko Cloud duplicate calls (2026-11-26, #3365): traffic-shape change. Counted against test stubs, not production: five `cloud:refresh` calls in a row made 2 stub calls (`/v1/auth/me`, `/v1/sync/state`) instead of 10, and six concurrent ones made 2 instead of 12; three overlapping iPhone `sync()` calls made 1 pull instead of 3, and a second sync 2 s after the first skipped `/v1/auth/me` and `/v1/sync/state` (the pull still ran). Wanted pictures are fetched 3 at a time (peak in-flight 3 in the unit test, with fake 15 ms fetches); the real wall-time effect is unmeasured. Not measured: how often real clients make these repeat calls.
 - **Stock Qwen3.8-27B MLX DFlash2 preload stopped (#3541, 2026-11-27).** Apple M1 Max, 64 GiB unified memory, macOS 27.2.1; isolated `mlx-vlm` 0.8.1 / MLX 0.32.5 on Metal. Verified the public Apache-2.0 [LM Studio 8-bit target at `241ebb5`](https://huggingface.co/lmstudio-community/Qwen3.8-27B-MLX-8bit/tree/241ebb5f1d60b122fd653da658836a55feb9e2b0) and [official full BF16 head at `015e795`](https://huggingface.co/incoai/Qwen3.8-27B-DFlash2/tree/015e795645c74b1a0eeef3b570031fb62e769bc5) against their manifests (31.1 GiB combined). The installed LM Studio copy was not read. The target-only `mlx_vlm.server` bound to loopback, but at 11.07 s `/health` still reported `model_ready: false` while evaluating the remaining parameters. The watchdog stopped the load as macOS memory pressure went from normal to warning (`1` to `2`), with the system-wide free percentage down from 86% to 39%. Swap was zero at the warning and 628.25 MiB at cleanup; the process exited and its port closed. **Baseline decode: not measured. DFlash2 decode: not attempted.** There is no streamed text, acceptance count, or throughput comparison. The LM Studio basename is supported when the configs match, but no successful 8-bit run was observed. The separate [4-bit run](#stock-qwen38-27b-with-a-real-mlx-dflash2-head-3541-2026-11-27) measured streaming and nonzero acceptance, with slower decode and different greedy text.
@@ -2231,3 +2260,4 @@ Why: pause fresh SVGs without redundant zero-time seeks; cancel timers/listeners
 - Android chat open (2026-11-26, #3415): the 300-message `session:get` per open and re-read, and the `chat:pending` and `context:preview` reads that still follow each re-read, are unchanged and unmeasured. They wait on the engine contract in #3439. Bytes per open and decode time on Main for a 300-message chat, before and after the paged open, would settle it.
 - Android idle costs (2026-11-26, #3412): the computer page's 30 s poll and a chat's 15 s watch tick now stop while the screen is not started; the Keystore key is opened once per process instead of once per secure-store read; an agent event that changes no activity returns the same computers state; relay redials add 0 to 50% jitter. Not measured: calls made in the background and battery over a 30 minute idle with the app backgrounded (Energy Profiler or `adb shell dumpsys batterystats` plus Perfetto, before and after), the milliseconds a Keystore `getEntry` costs per read on a mid-range phone (a `Trace.beginSection` around `AndroidSecureStore.get` on cold start), and the allocation rate per streamed token in the repository. JVM unit tests cover the behaviour only.
 - Android streaming (2026-11-26, #3410): not measured on a phone or emulator: dropped frames and P90/P99 frame time while streaming into a 300-message chat, the recomposition count of the visible rows, the effect of the per-frame word join on frames, and battery over a long run. A Macrobenchmark `FrameTimingMetric` run streaming `android/scripts/fake-model.mjs` output into a 300-message chat, before and after on the same emulator or device, would settle it.
+- Context gauge connector reads (2026-12-04, #4125): the gauge's `context:preview`, refreshed up to every 1.5 s during a turn, read every connected connector live each time (GitHub `/user/repos` in the connections log 4 to 20 s apart during a working turn); it now reuses those snippets for 5 minutes (60 s after an empty read). Not measured: GitHub requests per minute during a long turn and the preview's round-trip time, before and after. Counting `/user/repos` lines in `logs/connections.log` over a 10 minute agent turn on each build would settle it.

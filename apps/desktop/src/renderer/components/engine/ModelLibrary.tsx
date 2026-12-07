@@ -71,6 +71,7 @@ export function ModelLibrary({
   memory,
   companionsByBase,
   airllmBackend,
+  defaultOpen,
 }: {
   providerId: string;
   models: LibraryModel[];
@@ -91,10 +92,12 @@ export function ModelLibrary({
   autoloadIds?: Set<string>;
   /** The installed-library order selected by the Models page. */
   sortBy?: ModelSort;
+  /** A row whose settings start open (a model page opens on its file's settings). */
+  defaultOpen?: string;
 }) {
   const pushToast = useStore((s) => s.pushToast);
   const settingsId = useId();
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(defaultOpen ?? null);
   const [busy, setBusy] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
   const [importPath, setImportPath] = useState('');
@@ -307,7 +310,7 @@ export function ModelLibrary({
 
       {models.length === 0 ? (
         <p className="mt-(--q-inline) text-xs text-ink-faint">
-          Nothing here yet. Get one under <strong>Find new models</strong>, open <strong>Folders</strong> to point at a
+          Nothing here yet. Search above for one, open <strong>Model folders</strong> to point at a
           folder another app already fills, or add a GGUF you have.
         </p>
       ) : visible.length === 0 ? (
@@ -566,7 +569,7 @@ function locationOf(m: LocalModel): string {
       : 'Another folder';
 }
 
-const FORMAT_LABELS = { gguf: 'GGUF', mlx: 'MLX', safetensors: 'Safetensors' } as const;
+const FORMAT_LABELS = { gguf: 'GGUF', mlx: 'MLX', safetensors: 'Safetensors', basalt: 'Basalt pack' } as const;
 
 function ModelFactChips({ model }: { model: LocalModel }) {
   const modality = model.modality ?? modelModality(model);

@@ -45,7 +45,7 @@ Both implementations use scoped counts and initial English `status`, `send to NA
 | Older OS fallback | iOS 17: Open app for voice opens list without auto-listening | Foreground sheet as above | iOS 17 is an app handoff, not equivalent background voice or an app-wide voice sheet. |
 | Recognition privacy | Computer transcription or on-device-only iOS recognizer | Existing Dictation engine; phone provider may use network recognition | Do not promise identical on-device-only guarantees. |
 | Native proof | No new native test/evidence pass or physical-device proof claimed | No new native test/evidence pass or physical-device proof claimed | Run native builds/tests, inspect matched evidence and verify device auth/microphone/lifecycle before closing the verification gap. |
-| Chat environment: repositories and question actions (desktop since #2404) | Actioned `ask_user` options show as plain answers; no repository list | Same | [#2415](https://github.com/nekko-labs/nekko-agent/issues/2415) |
+| Chat environment: repositories and question actions (desktop since #2404) | Built 2026-12-01: + › Add repository and the `connectRepo` option open the repository list, `addFolder` options act, on `repos:list` / `repos:clone` (decision 0136); build and unit tests only, no device run yet; `pickFolder` opens *Choose a folder on the computer* (saved folders the chat lacks, or a typed path; 2026-12-04, protocol tests and a simulator build) | Built 2026-12-01: + › Add repository and the `connectRepo` option open the Repositories sheet, `addFolder` options act; JVM-tested and compiled, not run on a device; `pickFolder` opens *Choose a folder on the computer* (saved folders the chat lacks, or a typed path; 2026-12-04, JVM-tested) | [#2415](https://github.com/nekko-labs/nekko-agent/issues/2415) |
 | Run a suggested command in the chat's terminal ([spec](../chat/run-suggested-commands-in-a-terminal.md), desktop since #2595) | No Run on shell blocks | Same | [#2607](https://github.com/nekko-labs/nekko-agent/issues/2607) (iPhone), [#2608](https://github.com/nekko-labs/nekko-agent/issues/2608) (Android) |
 | Nekko in the car: voice-first, active work, Results of voice commands ([spec](carplay.md)) | CarPlay app built 2026-11-14 ([#2781](https://github.com/nekko-labs/nekko-agent/issues/2781)): Linux-tested logic, not yet in CarPlay Simulator; waits on Apple's entitlement | Android Auto as a messaging app through notifications (2026-11-17): a finished reply read aloud in the car, with Reply. No Work list, Results, Allow/Deny or Stop: Android Auto has no category for a voice agent | [#2782](https://github.com/nekko-labs/nekko-agent/issues/2782) |
 | GitHub star ask under the 10th and 50th reply ([spec](../platform/github-star-ask.md)) | Built 2026-11-09 ([#2423](https://github.com/nekko-labs/nekko-agent/issues/2423)): inline card, link to the repository only, verified in Native iOS CI, not on a device | Built 2026-11-09: inline card, link to the repository only, emulator-verified, not on a physical phone | Both: the native store rating request once on the App Store and Google Play (planned). |
@@ -110,6 +110,7 @@ Checked on 2026-11-07 against every iOS change on `main` since 2026-10-30 ([repo
 | Apple Watch glance | No Wear OS app; needs a decision | [#2123](https://github.com/nekko-labs/nekko-agent/issues/2123) |
 | Background grace period | The keep-alive service holds the socket instead | AN-28 |
 | CarPlay: voice-first, active work across computers, command results (iPhone #2783, 2026-11-14) | Replies read aloud and answered by voice in Android Auto (notifications); no Work list, Results, approvals or Stop | [#2782](https://github.com/nekko-labs/nekko-agent/issues/2782) |
+| Sign-in buttons only for providers switched on in Supabase ([spec](../platform/nekko-cloud-sign-in-walkthrough.md), desktop since #3938) | Both phones still draw all three buttons; each reads `providers` from `/v1/auth/config` | [#3951](https://github.com/nekko-labs/nekko-agent/issues/3951) (iPhone), [#3952](https://github.com/nekko-labs/nekko-agent/issues/3952) (Android) |
 | Real brand marks on sign-in and provider headings (iPhone #2930, 2026-11-17) | Android has no Nekko Cloud sign-in yet; provider marks exist on chat rows only | [#2938](https://github.com/nekko-labs/nekko-agent/issues/2938) |
 | Settings: Nekko Cloud profile on top (iPhone #2929, 2026-11-17) | Computers first, Models on This phone, avatar rows with a plus and the quiet design built 2026-11-26; the Nekko Cloud profile row on top 2026-11-29 (#2835) | [#2940](https://github.com/nekko-labs/nekko-agent/issues/2940) |
 | Chat menu Search/Settings icon bar and expandable account row (iPhone #3681, 2026-11-29) | Waits for Android Nekko Cloud sign-in (#2835); true switching on both platforms also waits for isolated engine profiles (#3690) | [#3691](https://github.com/nekko-labs/nekko-agent/issues/3691) |
@@ -129,6 +130,14 @@ Nothing is recorded as a true OS exclusive yet.
 | Feature | iPhone | Android | Follow-up |
 | --- | --- | --- | --- |
 | The chat's secret box when the agent asks for a secret (`request_secret`) | Not implemented: the chat looks busy while it waits | Not implemented: the chat looks busy while it waits | [#2603](https://github.com/nekko-labs/nekko-agent/issues/2603), [#2604](https://github.com/nekko-labs/nekko-agent/issues/2604) |
+
+## Incognito and Privacy Shield in the composer (desktop first, #2599)
+
+| Feature | iPhone | Android | Follow-up |
+| --- | --- | --- | --- |
+| Incognito on reads as a warning | `[implemented 2026-12-03; unit test, not yet seen on a device]` The Incognito switch in Run settings reads in the warning colour on a warning tint while on (`RunOptionRow.warns`) | Same (`runOptionWarns`) | None |
+| Incognito stays with its chat | A new chat sends only its model, mode and effort, never Incognito; the computer ignores a stale saved default | Same | None |
+| Privacy Shield marks the values it will replace in the draft ([decision 0141](../../docs/decisions/0141-phones-read-privacy-shield-marks-for-their-draft.md)) | `[implemented 2026-12-03; unit tests and a simulator capture with a fake computer, not yet against a real one]` Each value tinted in the draft and listed under it with its placeholder; asked of the computer half a second after typing pauses, and only once an empty-draft check says the shield covers the chat (`ChatModel.previewPrivacy`) | Same (`ChatController.previewPrivacy`) | None |
 
 ## The computer a synced chat came from (desktop first, #3143)
 
@@ -171,3 +180,9 @@ Nothing is recorded as a true OS exclusive yet.
 | Feature | iPhone | Android | Follow-up |
 | --- | --- | --- | --- |
 | A chat running on another agent app over ACP ([spec](../agents/agent-apps.md), journey 4, desktop since #3776): its provider kind `acp-agent`, tool calls marked `executedBy: <app id>`, strategy `tools: "acp-agent"` | Transcript, tool rows, approvals, plan sheet and Stop come through unchanged; the strategy row is missing (the protocol layer drops the unknown `tools` value) and the provider mark is the generic one. Not built | Same: the strategy row is missing and the mark is generic. Not built | iPhone [#3789](https://github.com/nekko-labs/nekko-agent/issues/3789), Android [#3790](https://github.com/nekko-labs/nekko-agent/issues/3790) |
+
+## Nekko Cloud account screen (#4284, 2026-12-07)
+
+| Feature | iPhone | Android | Follow-up |
+| --- | --- | --- | --- |
+| Account screen: profile (email, display name), plan label, Manage billing web link, email consent toggles, signed-in devices list, Download my data (GDPR export), Close account (14-day grace), Delete account (immediate; Play/App Store requirement), Reopen banner during grace period ([spec](../platform/nekko-cloud-data-rights.md)) | Built in parallel on `nekko-cloud/ios-account` (iPhone agent, 2026-12-07); unverified on device | Built on `nekko-cloud/android-account` (#4284, 2026-12-07): `AccountScreen`, `AccountSessionsScreen`, `AccountCloseScreen`, `AccountDeleteScreen`; new `accountProfile`, `updateProfile`, `accountSessions`, `revokeSession`, `revokeOtherSessions`, `exportDataBytes`, `closeAccount`, `cancelClosure`, `deleteAccount` methods in `CloudSync`; JVM unit tests; needs #4282 (account-management API) to be live | Needs #4282 merged; visual evidence on device pending both platforms. |

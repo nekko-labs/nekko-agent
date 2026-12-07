@@ -383,14 +383,15 @@ fn catalog_key(config: &Value) -> u64 {
 #[derive(Default)]
 struct CatalogCache(Mutex<std::collections::HashMap<String, CachedCatalog>>);
 
-/// The config fingerprint it was listed under, when, and the models.
-type CachedCatalog = (u64, Instant, Vec<nekko_agent::ModelInfo>);
+/// The config fingerprint it was listed under, when (`None` once a failed refresh
+/// marked it stale), and the models.
+type CachedCatalog = (u64, Option<Instant>, Vec<nekko_agent::ModelInfo>);
 
 impl CatalogCache {
     fn get(&self, id: &str, key: u64) -> Option<Vec<nekko_agent::ModelInfo>> {
         let map = self.0.lock().unwrap_or_else(|e| e.into_inner());
         let (k, at, models) = map.get(id)?;
-        (*k == key && at.elapsed() < CATALOG_TTL).then(|| models.clone())
+        (*k == key && at.is_some_and(|at| at.elapsed() < CATALOG_TTL)).then(|| models.clone())
     }
 
     fn effort(&self, id: &str, key: u64, model_id: &str) -> Option<nekko_agent::ModelEffort> {
@@ -410,10 +411,11 @@ impl CatalogCache {
             // An outage is not new capability evidence. Do not serve the old
             // list as fresh, but keep its last live effort snapshot for turns.
             if let Some((_, at, _)) = map.get_mut(id) {
-                *at = Instant::now() - CATALOG_TTL;
+                // Stale, not backdated: on Windows an `Instant` before boot does not exist.
+                *at = None;
             }
         } else {
-            map.insert(id.to_string(), (key, Instant::now(), models.to_vec()));
+            map.insert(id.to_string(), (key, Some(Instant::now()), models.to_vec()));
         }
     }
 }
@@ -484,7 +486,12 @@ pub async fn image_input_for(ctx: &Ctx, provider: &Value, model_id: &str) -> boo
 /// for at most once a minute; `None` for providers whose list is not asked.
 async fn listing(ctx: &Ctx, provider: &Value) -> Option<(Vec<(String, u64)>, Vec<(String, String)>)> {
     let kind = provider.get("kind").and_then(Value::as_str).unwrap_or("");
-    let asks = matches!(kind, "ollama" | "lmstudio" | "vllm" | "llamacpp" | "engine" | "openai-compat" | "openrouter");
+    // ChatGPT's catalog carries each model's window (`context_window`) and is
+    // cached; the OpenAI API's list has no windows, so it is not asked.
+    let asks = matches!(
+        kind,
+        "ollama" | "lmstudio" | "vllm" | "llamacpp" | "engine" | "openai-compat" | "openrouter" | "chatgpt"
+    );
     let id = provider.get("id").and_then(Value::as_str).unwrap_or("").to_string();
     if !asks || id.is_empty() {
         return None;
@@ -656,7 +663,8 @@ mod tests {
         }]))
         .unwrap();
         cache.put("a", 1, &models);
-        cache.0.lock().unwrap().get_mut("a").unwrap().1 = Instant::now() - CATALOG_TTL;
+        // Expired. Not backdated: a fresh Windows machine has no Instant five minutes ago.
+        cache.0.lock().unwrap().get_mut("a").unwrap().1 = None;
         assert!(cache.get("a", 1).is_none(), "picker should refresh expired catalogs");
         assert_eq!(cache.effort("a", 1, "same-model"), models[0].effort);
         assert!(cache.effort("b", 1, "same-model").is_none());

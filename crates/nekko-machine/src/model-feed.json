@@ -1,6 +1,6 @@
 {
- "format": 1,
- "version": "2026-11-08.2",
+ "format": 2,
+ "version": "2026-12-05.1",
  "tasks": [
   {
    "id": "chat",
@@ -597,419 +597,595 @@
    {
     "id": "nvidia-rtx-5090",
     "match": "RTX 5090",
-    "bandwidthGBps": 1792
+    "bandwidthGBps": 1792,
+    "fp32Tflops": 104.8
    },
    {
     "id": "nvidia-rtx-5080",
     "match": "RTX 5080",
-    "bandwidthGBps": 960
+    "bandwidthGBps": 960,
+    "fp32Tflops": 56.3
    },
    {
     "id": "nvidia-rtx-5070-ti",
     "match": "RTX 5070 Ti",
-    "bandwidthGBps": 896
+    "bandwidthGBps": 896,
+    "fp32Tflops": 43.9
    },
    {
     "id": "nvidia-rtx-5070",
     "match": "RTX 5070",
-    "bandwidthGBps": 672
+    "bandwidthGBps": 672,
+    "fp32Tflops": 30.9
    },
    {
     "id": "nvidia-rtx-5060-ti",
     "match": "RTX 5060 Ti",
-    "bandwidthGBps": 448
+    "bandwidthGBps": 448,
+    "fp32Tflops": 23.7
    },
    {
     "id": "nvidia-rtx-5060",
     "match": "RTX 5060",
-    "bandwidthGBps": 448
+    "bandwidthGBps": 448,
+    "fp32Tflops": 19.2
    },
    {
     "id": "nvidia-rtx-4090",
     "match": "RTX 4090",
-    "bandwidthGBps": 1008
+    "bandwidthGBps": 1008,
+    "fp32Tflops": 82.58
    },
    {
     "id": "nvidia-rtx-4080-super",
     "match": "RTX 4080 SUPER",
-    "bandwidthGBps": 736
+    "bandwidthGBps": 736,
+    "fp32Tflops": 51.3
    },
    {
     "id": "nvidia-rtx-4080",
     "match": "RTX 4080",
-    "bandwidthGBps": 717
+    "bandwidthGBps": 717,
+    "fp32Tflops": 48.74
    },
    {
     "id": "nvidia-rtx-4070-ti-super",
     "match": "RTX 4070 Ti SUPER",
-    "bandwidthGBps": 672
+    "bandwidthGBps": 672,
+    "fp32Tflops": 44.1
    },
    {
     "id": "nvidia-rtx-4070-ti",
     "match": "RTX 4070 Ti",
-    "bandwidthGBps": 504
+    "bandwidthGBps": 504,
+    "fp32Tflops": 40.09
    },
    {
     "id": "nvidia-rtx-4070-super",
     "match": "RTX 4070 SUPER",
-    "bandwidthGBps": 504
+    "bandwidthGBps": 504,
+    "fp32Tflops": 35.48
    },
    {
     "id": "nvidia-rtx-4070",
     "match": "RTX 4070",
-    "bandwidthGBps": 504
+    "bandwidthGBps": 504,
+    "fp32Tflops": 29.15
    },
    {
     "id": "nvidia-rtx-4060-ti",
     "match": "RTX 4060 Ti",
-    "bandwidthGBps": 288
+    "bandwidthGBps": 288,
+    "fp32Tflops": 22.06
    },
    {
     "id": "nvidia-rtx-4060",
     "match": "RTX 4060",
-    "bandwidthGBps": 272
+    "bandwidthGBps": 272,
+    "fp32Tflops": 15.11
    },
    {
     "id": "nvidia-rtx-3090-ti",
     "match": "RTX 3090 Ti",
-    "bandwidthGBps": 1008
+    "bandwidthGBps": 1008,
+    "fp32Tflops": 39.99
    },
    {
     "id": "nvidia-rtx-3090",
     "match": "RTX 3090",
-    "bandwidthGBps": 936
+    "bandwidthGBps": 936,
+    "fp32Tflops": 35.58
    },
    {
     "id": "nvidia-rtx-3080-ti",
     "match": "RTX 3080 Ti",
-    "bandwidthGBps": 912
+    "bandwidthGBps": 912,
+    "fp32Tflops": 34.1
    },
    {
     "id": "nvidia-rtx-3080-12gb",
     "match": "RTX 3080",
     "vramGb": 12,
-    "bandwidthGBps": 912
+    "bandwidthGBps": 912,
+    "fp32Tflops": 30.64
    },
    {
     "id": "nvidia-rtx-3080",
     "match": "RTX 3080",
-    "bandwidthGBps": 760
+    "bandwidthGBps": 760,
+    "fp32Tflops": 29.77
    },
    {
     "id": "nvidia-rtx-3070-ti",
     "match": "RTX 3070 Ti",
-    "bandwidthGBps": 608
+    "bandwidthGBps": 608,
+    "fp32Tflops": 21.7
    },
    {
     "id": "nvidia-rtx-3070",
     "match": "RTX 3070",
-    "bandwidthGBps": 448
+    "bandwidthGBps": 448,
+    "fp32Tflops": 20.31
    },
    {
     "id": "nvidia-rtx-3060-ti",
     "match": "RTX 3060 Ti",
-    "bandwidthGBps": 448
+    "bandwidthGBps": 448,
+    "fp32Tflops": 16.2
    },
    {
     "id": "nvidia-rtx-3060-12gb",
     "match": "RTX 3060",
     "vramGb": 12,
-    "bandwidthGBps": 360
+    "bandwidthGBps": 360,
+    "fp32Tflops": 12.74
    },
    {
     "id": "nvidia-rtx-3060",
     "match": "RTX 3060",
-    "bandwidthGBps": 240
+    "bandwidthGBps": 240,
+    "fp32Tflops": 12.74
    },
    {
     "id": "nvidia-rtx-2080-ti",
     "match": "RTX 2080 Ti",
-    "bandwidthGBps": 616
+    "bandwidthGBps": 616,
+    "fp32Tflops": 13.45
    },
    {
     "id": "nvidia-rtx-2080-super",
     "match": "RTX 2080 SUPER",
-    "bandwidthGBps": 496
+    "bandwidthGBps": 496,
+    "fp32Tflops": 11.15
    },
    {
     "id": "nvidia-rtx-2080",
     "match": "RTX 2080",
-    "bandwidthGBps": 448
+    "bandwidthGBps": 448,
+    "fp32Tflops": 10.07
    },
    {
     "id": "nvidia-rtx-2070",
     "match": "RTX 2070",
-    "bandwidthGBps": 448
+    "bandwidthGBps": 448,
+    "fp32Tflops": 7.47
    },
    {
     "id": "nvidia-rtx-2060-super",
     "match": "RTX 2060 SUPER",
-    "bandwidthGBps": 448
+    "bandwidthGBps": 448,
+    "fp32Tflops": 7.18
    },
    {
     "id": "nvidia-rtx-2060",
     "match": "RTX 2060",
-    "bandwidthGBps": 336
+    "bandwidthGBps": 336,
+    "fp32Tflops": 6.45
    },
    {
     "id": "nvidia-gtx-1660-super",
     "match": "GTX 1660 SUPER",
-    "bandwidthGBps": 336
+    "bandwidthGBps": 336,
+    "fp32Tflops": 5.03
    },
    {
     "id": "nvidia-gtx-1660-ti",
     "match": "GTX 1660 Ti",
-    "bandwidthGBps": 288
+    "bandwidthGBps": 288,
+    "fp32Tflops": 5.44
    },
    {
     "id": "nvidia-gtx-1660",
     "match": "GTX 1660",
-    "bandwidthGBps": 192
+    "bandwidthGBps": 192,
+    "fp32Tflops": 5.03
    },
    {
     "id": "nvidia-gtx-1650",
     "match": "GTX 1650",
-    "bandwidthGBps": 128
+    "bandwidthGBps": 128,
+    "fp32Tflops": 2.98
    },
    {
     "id": "amd-rx-9070-xt",
     "match": "RX 9070 XT",
-    "bandwidthGBps": 640
+    "bandwidthGBps": 640,
+    "fp32Tflops": 24.33
    },
    {
     "id": "amd-rx-9070",
     "match": "RX 9070",
-    "bandwidthGBps": 640
+    "bandwidthGBps": 640,
+    "fp32Tflops": 18.06
    },
    {
     "id": "amd-rx-9060-xt",
     "match": "RX 9060 XT",
-    "bandwidthGBps": 320
+    "bandwidthGBps": 320,
+    "fp32Tflops": 12.82
    },
    {
     "id": "amd-rx-7900-xtx",
     "match": "RX 7900 XTX",
-    "bandwidthGBps": 960
+    "bandwidthGBps": 960,
+    "fp32Tflops": 30.72
    },
    {
     "id": "amd-rx-7900-xt",
     "match": "RX 7900 XT",
-    "bandwidthGBps": 800
+    "bandwidthGBps": 800,
+    "fp32Tflops": 25.81
    },
    {
     "id": "amd-rx-7900-gre",
     "match": "RX 7900 GRE",
-    "bandwidthGBps": 576
+    "bandwidthGBps": 576,
+    "fp32Tflops": 22.99
    },
    {
     "id": "amd-rx-7800-xt",
     "match": "RX 7800 XT",
-    "bandwidthGBps": 624
+    "bandwidthGBps": 624,
+    "fp32Tflops": 18.66
    },
    {
     "id": "amd-rx-7700-xt",
     "match": "RX 7700 XT",
-    "bandwidthGBps": 432
+    "bandwidthGBps": 432,
+    "fp32Tflops": 17.59
    },
    {
     "id": "amd-rx-7600",
     "match": "RX 7600",
-    "bandwidthGBps": 288
+    "bandwidthGBps": 288,
+    "fp32Tflops": 10.88
    },
    {
     "id": "amd-rx-6950-xt",
     "match": "RX 6950 XT",
-    "bandwidthGBps": 576
+    "bandwidthGBps": 576,
+    "fp32Tflops": 23.65
    },
    {
     "id": "amd-rx-6900-xt",
     "match": "RX 6900 XT",
-    "bandwidthGBps": 512
+    "bandwidthGBps": 512,
+    "fp32Tflops": 23.04
    },
    {
     "id": "amd-rx-6800",
     "match": "RX 6800",
-    "bandwidthGBps": 512
+    "bandwidthGBps": 512,
+    "fp32Tflops": 16.17
    },
    {
     "id": "amd-rx-6750-xt",
     "match": "RX 6750 XT",
-    "bandwidthGBps": 432
+    "bandwidthGBps": 432,
+    "fp32Tflops": 13.31
    },
    {
     "id": "amd-rx-6700-xt",
     "match": "RX 6700 XT",
-    "bandwidthGBps": 384
+    "bandwidthGBps": 384,
+    "fp32Tflops": 13.21
    },
    {
     "id": "amd-rx-6600-xt",
     "match": "RX 6600 XT",
-    "bandwidthGBps": 256
+    "bandwidthGBps": 256,
+    "fp32Tflops": 10.61
    },
    {
     "id": "amd-rx-6600",
     "match": "RX 6600",
-    "bandwidthGBps": 224
+    "bandwidthGBps": 224,
+    "fp32Tflops": 8.93
    },
    {
     "id": "intel-arc-b580",
     "match": "Arc(TM) B580",
-    "bandwidthGBps": 456
+    "bandwidthGBps": 456,
+    "fp32Tflops": 13.67
    },
    {
     "id": "intel-arc-b570",
     "match": "Arc(TM) B570",
-    "bandwidthGBps": 380
+    "bandwidthGBps": 380,
+    "fp32Tflops": 11.52
    },
    {
     "id": "intel-arc-a770-16gb",
     "match": "Arc(TM) A770",
     "vramGb": 16,
-    "bandwidthGBps": 560
+    "bandwidthGBps": 560,
+    "fp32Tflops": 17.2
    },
    {
     "id": "intel-arc-a770",
     "match": "Arc(TM) A770",
-    "bandwidthGBps": 512
+    "bandwidthGBps": 512,
+    "fp32Tflops": 17.2
    },
    {
     "id": "intel-arc-a750",
     "match": "Arc(TM) A750",
-    "bandwidthGBps": 512
+    "bandwidthGBps": 512,
+    "fp32Tflops": 14.69
    },
    {
     "id": "apple-m5-max-40",
     "match": "Apple M5 Max",
     "gpuCores": 40,
-    "bandwidthGBps": 614
+    "bandwidthGBps": 614,
+    "fp32Tflops": 26.62
    },
    {
     "id": "apple-m5-max",
     "match": "Apple M5 Max",
-    "bandwidthGBps": 460
+    "bandwidthGBps": 460,
+    "fp32Tflops": 21.3
    },
    {
     "id": "apple-m5-pro",
     "match": "Apple M5 Pro",
-    "bandwidthGBps": 307
+    "bandwidthGBps": 307,
+    "fp32Tflops": 10.65
    },
    {
     "id": "apple-m5",
     "match": "Apple M5",
-    "bandwidthGBps": 153
+    "bandwidthGBps": 153,
+    "fp32Tflops": 6.66
    },
    {
     "id": "apple-m4-max-40",
     "match": "Apple M4 Max",
     "gpuCores": 40,
-    "bandwidthGBps": 546
+    "bandwidthGBps": 546,
+    "fp32Tflops": 20.48
    },
    {
     "id": "apple-m4-max",
     "match": "Apple M4 Max",
-    "bandwidthGBps": 410
+    "bandwidthGBps": 410,
+    "fp32Tflops": 16.38
    },
    {
     "id": "apple-m4-pro",
     "match": "Apple M4 Pro",
-    "bandwidthGBps": 273
+    "bandwidthGBps": 273,
+    "fp32Tflops": 8.19
    },
    {
     "id": "apple-m4",
     "match": "Apple M4",
-    "bandwidthGBps": 120
+    "bandwidthGBps": 120,
+    "fp32Tflops": 5.12
    },
    {
     "id": "apple-m3-ultra",
     "match": "Apple M3 Ultra",
-    "bandwidthGBps": 819
+    "bandwidthGBps": 819,
+    "fp32Tflops": 26.11
    },
    {
     "id": "apple-m3-max-40",
     "match": "Apple M3 Max",
     "gpuCores": 40,
-    "bandwidthGBps": 400
+    "bandwidthGBps": 400,
+    "fp32Tflops": 17.41
    },
    {
     "id": "apple-m3-max",
     "match": "Apple M3 Max",
-    "bandwidthGBps": 300
+    "bandwidthGBps": 300,
+    "fp32Tflops": 13.06
    },
    {
     "id": "apple-m3-pro",
     "match": "Apple M3 Pro",
-    "bandwidthGBps": 150
+    "bandwidthGBps": 150,
+    "fp32Tflops": 6.09
    },
    {
     "id": "apple-m3",
     "match": "Apple M3",
-    "bandwidthGBps": 100
+    "bandwidthGBps": 100,
+    "fp32Tflops": 4.35
    },
    {
     "id": "apple-m2-ultra",
     "match": "Apple M2 Ultra",
-    "bandwidthGBps": 800
+    "bandwidthGBps": 800,
+    "fp32Tflops": 21.48
    },
    {
     "id": "apple-m2-max",
     "match": "Apple M2 Max",
-    "bandwidthGBps": 400
+    "bandwidthGBps": 400,
+    "fp32Tflops": 10.74
    },
    {
     "id": "apple-m2-pro",
     "match": "Apple M2 Pro",
-    "bandwidthGBps": 200
+    "bandwidthGBps": 200,
+    "fp32Tflops": 5.73
    },
    {
     "id": "apple-m2",
     "match": "Apple M2",
-    "bandwidthGBps": 100
+    "bandwidthGBps": 100,
+    "fp32Tflops": 3.6
    },
    {
     "id": "apple-m1-ultra",
     "match": "Apple M1 Ultra",
-    "bandwidthGBps": 800
+    "bandwidthGBps": 800,
+    "fp32Tflops": 21.2
    },
    {
     "id": "apple-m1-max",
     "match": "Apple M1 Max",
-    "bandwidthGBps": 400
+    "bandwidthGBps": 400,
+    "fp32Tflops": 7.8
    },
    {
     "id": "apple-m1-pro",
     "match": "Apple M1 Pro",
-    "bandwidthGBps": 200
+    "bandwidthGBps": 200,
+    "fp32Tflops": 4.55
    },
    {
     "id": "apple-m1",
     "match": "Apple M1",
-    "bandwidthGBps": 68
+    "bandwidthGBps": 68,
+    "fp32Tflops": 2.29
    }
   ],
   "cpu": {
    "id": "cpu-dual-channel",
    "bandwidthGBps": 50,
-   "note": "Not probed: a dual-channel DDR4-3200 figure (51.2 GB/s) rounded down, the low end of current desktops and laptops."
+   "gflopsPerCore": 160,
+   "note": "bandwidthGBps stands in where the machine's own is not read (Windows reads it from the memory modules): a dual-channel DDR4-3200 figure (51.2 GB/s) rounded down, the low end of current desktops and laptops. gflopsPerCore is a nominal FP32 rate (two 256-bit FMA units at 5 GHz) that CPU prefill is calibrated against."
   }
  },
  "calibration": {
   "cuda": {
-   "efficiency": 0.52,
+   "efficiency": 0.807,
+   "tokenOverheadMs": 1.85,
+   "moeEfficiency": 0.848,
+   "prefillEfficiency": 2.09,
+   "moePrefillEfficiency": 1.04,
    "basis": [
+    {
+     "hardware": "nvidia-rtx-5090",
+     "file": "lmstudio-community/gemma-4-E4B-it-GGUF/gemma-4-E4B-it-Q4_K_M.gguf",
+     "bytesPerToken": 3007356224,
+     "tokensPerSecond": 249.1,
+     "prefillTokensPerSecond": 25962,
+     "engine": "llama.cpp b12969 CUDA, llama-bench -p 4096 -n 128 -r 3",
+     "date": "2026-12-05",
+     "source": "measured for this feed (Windows 11, driver 32.0.16.2147)"
+    },
     {
      "hardware": "nvidia-rtx-5090",
      "file": "lmstudio-community/gemma-4-12B-it-GGUF/gemma-4-12B-it-Q4_K_M.gguf",
      "bytesPerToken": 7365559808,
-     "tokensPerSecond": 127,
-     "engine": "llama.cpp b11011, no speculative decoding",
-     "date": "2026-09-30",
-     "source": "docs/benchmarks.md (decode, the engine's flags before --spec-default)"
+     "tokensPerSecond": 146.6,
+     "prefillTokensPerSecond": 8995,
+     "engine": "llama.cpp b12969 CUDA, llama-bench -p 4096 -n 128 -r 3",
+     "date": "2026-12-05",
+     "source": "measured for this feed; at 8k and 32k of context it wrote 140.0 and 133.5 tok/s, where the KV read term gives 137.8 and 131.1"
+    },
+    {
+     "hardware": "nvidia-rtx-5090",
+     "file": "lmstudio-community/Qwen3.8-27B-GGUF/Qwen3.8-27B-Q4_K_M.gguf",
+     "bytesPerToken": 16084557824,
+     "tokensPerSecond": 76.8,
+     "prefillTokensPerSecond": 4258,
+     "engine": "llama.cpp b12969 CUDA, llama-bench -p 4096 -n 128 -r 3",
+     "date": "2026-12-05",
+     "source": "measured for this feed"
+    },
+    {
+     "hardware": "nvidia-rtx-5090",
+     "file": "unsloth/Qwen3.6-35B-A3B-GGUF/Qwen3.6-35B-A3B-UD-Q4_K_M.gguf",
+     "bytesPerToken": 2683707904,
+     "tokensPerSecond": 276.6,
+     "prefillTokensPerSecond": 12278,
+     "engine": "llama.cpp b12969 CUDA, llama-bench -p 4096 -n 128 -r 3",
+     "date": "2026-12-05",
+     "source": "measured for this feed; mixture of experts, gives moeEfficiency and moePrefillEfficiency"
+    }
+   ]
+  },
+  "vulkan": {
+   "measuredOn": [
+    "nvidia"
+   ],
+   "efficiency": 0.755,
+   "tokenOverheadMs": 1.91,
+   "moeEfficiency": 0.573,
+   "prefillEfficiency": 1.86,
+   "moePrefillEfficiency": 0.86,
+   "basis": [
+    {
+     "hardware": "nvidia-rtx-5090",
+     "file": "lmstudio-community/gemma-4-E4B-it-GGUF/gemma-4-E4B-it-Q4_K_M.gguf",
+     "bytesPerToken": 3007356224,
+     "tokensPerSecond": 253.3,
+     "prefillTokensPerSecond": 28408,
+     "engine": "llama.cpp b12969 Vulkan, llama-bench -p 4096 -n 128 -r 3",
+     "date": "2026-12-05",
+     "source": "measured for this feed, on an NVIDIA card: AMD and Intel cards on Vulkan are not measured yet"
+    },
+    {
+     "hardware": "nvidia-rtx-5090",
+     "file": "lmstudio-community/gemma-4-12B-it-GGUF/gemma-4-12B-it-Q4_K_M.gguf",
+     "bytesPerToken": 7365559808,
+     "tokensPerSecond": 131.3,
+     "prefillTokensPerSecond": 8020,
+     "engine": "llama.cpp b12969 Vulkan, llama-bench -p 4096 -n 128 -r 3",
+     "date": "2026-12-05",
+     "source": "measured for this feed"
+    },
+    {
+     "hardware": "nvidia-rtx-5090",
+     "file": "lmstudio-community/Qwen3.8-27B-GGUF/Qwen3.8-27B-Q4_K_M.gguf",
+     "bytesPerToken": 16084557824,
+     "tokensPerSecond": 73,
+     "prefillTokensPerSecond": 4071,
+     "engine": "llama.cpp b12969 Vulkan, llama-bench -p 4096 -n 128 -r 3",
+     "date": "2026-12-05",
+     "source": "measured for this feed"
+    },
+    {
+     "hardware": "nvidia-rtx-5090",
+     "file": "unsloth/Qwen3.6-35B-A3B-GGUF/Qwen3.6-35B-A3B-UD-Q4_K_M.gguf",
+     "bytesPerToken": 2683707904,
+     "tokensPerSecond": 221.2,
+     "prefillTokensPerSecond": 10230,
+     "engine": "llama.cpp b12969 Vulkan, llama-bench -p 4096 -n 128 -r 3",
+     "date": "2026-12-05",
+     "source": "measured for this feed; mixture of experts"
     }
    ]
   },
   "metal": {
-   "efficiency": 0.6,
-   "moeEfficiency": 0.46,
+   "efficiency": 0.815,
+   "tokenOverheadMs": 1.98,
+   "moeEfficiency": 0.587,
+   "prefillEfficiency": 0.58,
+   "prefillSource": "public llama.cpp results for M1 to M4 chips",
+   "prefillClasses": [
+    {
+     "prefix": "apple-m5",
+     "efficiency": 1.46,
+     "note": "M5 GPUs have matrix units the older ones lack. Our M5 Max (40-core) run read Qwen3-8B Q4_K_M at 2778.1 tok/s (pp512, b11224, nekko-bench runs/20261027T175042Z-llama-bench-b11224-qwen3-8b), 1.61; llama.cpp's public M5 rows (build c1d0e7a, LLaMA 7B Q4_0) give 1.46 to 1.70. The lowest is used."
+    }
+   ],
+   "prefillNote": "M1 to M4: llama.cpp's public Apple Silicon table (github.com/ggml-org/llama.cpp/discussions/4167, build 8e672ef, LLaMA 7B Q4_0 pp512) gives 0.58 to 0.69 of these FP32 figures on every chip from M1 to M4 Max; the lowest is used, and the figure is marked as not ours.",
    "basis": [
     {
      "hardware": "apple-m5-max-40",
@@ -1036,18 +1212,39 @@
      "tokensPerSecond": 108,
      "engine": "llama.cpp b11429 (Homebrew), llama-bench -n 128 -r 5",
      "date": "2026-10-22",
-     "source": "measured for this feed; mixture of experts, gives moeEfficiency 0.46"
+     "source": "measured for this feed; mixture of experts. Prefill on Metal is not measured yet, so it is CUDA's, borrowed"
     }
    ]
-  },
-  "vulkan": {
-   "borrowedFrom": "cuda"
   },
   "hip": {
    "borrowedFrom": "cuda"
   },
   "cpu": {
-   "borrowedFrom": "cuda"
+   "efficiency": 0.526,
+   "tokenOverheadMs": 2.94,
+   "prefillEfficiency": 1.73,
+   "basis": [
+    {
+     "hardware": "AMD Ryzen 9 9950X3D, 16 cores, 2 x DDR5-8000 (128 GB/s)",
+     "file": "lmstudio-community/gemma-4-E4B-it-GGUF/gemma-4-E4B-it-Q4_K_M.gguf",
+     "bytesPerToken": 3007356224,
+     "tokensPerSecond": 21,
+     "prefillTokensPerSecond": 675,
+     "engine": "llama.cpp b12969 CPU build, llama-bench -p 512 -n 64 -r 2, 16 threads",
+     "date": "2026-12-05",
+     "source": "measured for this feed (Zen 5 with AVX-512: a CPU without it reads prompts slower than this predicts)"
+    },
+    {
+     "hardware": "AMD Ryzen 9 9950X3D, 16 cores, 2 x DDR5-8000 (128 GB/s)",
+     "file": "lmstudio-community/gemma-4-12B-it-GGUF/gemma-4-12B-it-Q4_K_M.gguf",
+     "bytesPerToken": 7365559808,
+     "tokensPerSecond": 8.9,
+     "prefillTokensPerSecond": 182.4,
+     "engine": "llama.cpp b12969 (CUDA build, -dev none -ngl 0), llama-bench -p 512 -n 64 -r 2, 16 threads",
+     "date": "2026-12-05",
+     "source": "measured for this feed"
+    }
+   ]
   }
  },
  "measured": [
@@ -1074,6 +1271,16 @@
    "tokensPerSecond": 108,
    "engine": "llama.cpp b11429 (Homebrew), llama-bench -n 128 -r 5",
    "date": "2026-10-22"
+  },
+  {
+   "hardware": "nvidia-rtx-5090",
+   "model": "qwen3.6-35b-a3b",
+   "quant": "UD-Q4_K_M",
+   "tokensPerSecond": 276.6,
+   "prefillTokensPerSecond": 12278,
+   "backend": "cuda",
+   "engine": "llama.cpp b12969 CUDA, llama-bench -p 4096 -n 128 -r 3",
+   "date": "2026-12-05"
   }
  ],
  "imageTasks": [

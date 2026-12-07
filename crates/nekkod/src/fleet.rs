@@ -123,6 +123,13 @@ pub fn start(remote: Arc<Remote>, computers: Arc<Computers>, cloud: Arc<Cloud>, 
             let c = cloud.clone();
             let _ = tokio::task::spawn_blocking(move || c.publish_reach_soon()).await;
             computers.drop_fleet_unless_ready().await;
+            // #3795: the account's other computers, with no pairing, as a phone finds them.
+            if cloud.reach_read_due()
+                && let Err(err) = cloud.read_reach().await
+            {
+                crate::logs::note(&format!("nekkod: couldn't read how this account's computers are reached: {err}"));
+            }
+            computers.sync_account(cloud.account_computers()).await;
         }
     });
 }

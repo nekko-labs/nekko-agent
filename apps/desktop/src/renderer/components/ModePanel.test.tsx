@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Session } from '@nekko-agent/shared';
 import { STARTER_MODES } from '@nekko-agent/shared';
-import { CODE_MODE_DOCS, ModePanel, ToolApproachPicker, chatModeState, modeButtonLabel, modePanelActions, summaryPartIcon, toolApproachLock } from './ModePanel.js';
+import { CODE_MODE_DOCS, CodeModeRow, ModePanel, chatModeState, modeButtonLabel, modePanelActions, summaryPartIcon, toolApproachLock } from './ModePanel.js';
 import { chatEngine, dropCodeModeOnClaudeAgent } from './codeModeLock.js';
 
 const store = vi.hoisted(() => ({
@@ -86,35 +86,40 @@ describe('Mode panel markup', () => {
     expect(out).toContain('1 of 2 on');
     store.settings = { ...store.settings, mcpServers: [], connectors: [] };
   });
-  it('offers code mode beside the tool list, marked new, with a link to what it is', () => {
-    const out = renderToStaticMarkup(<ToolApproachPicker approach="list" onPick={() => {}} />);
-    expect(out).toMatch(/role="radio" aria-checked="true"[^>]*data-tool-approach="list"/);
-    expect(out).toMatch(/role="radio" aria-checked="false"[^>]*data-tool-approach="code"/);
+  it('offers code mode as its own switch under Approach, marked new, with a link to what it is', () => {
+    const out = renderToStaticMarkup(<CodeModeRow on={false} onToggle={() => {}} />);
+    expect(out).toContain('role="switch" aria-checked="false" aria-label="Code mode"');
     expect(out).toContain('Code mode<span class="mode-badge is-accent">New</span>');
     expect(out).toContain(`href="${CODE_MODE_DOCS}"`);
-    // The link sits beside the options, never inside a radio button.
-    expect(out).not.toMatch(/<button[^>]*>(?:(?!<\/button>).)*<a /s);
-    const sandboxed = renderToStaticMarkup(<ToolApproachPicker approach="list" locked="sandbox" onPick={() => {}} />);
-    expect(sandboxed.match(/disabled=""/g)).toHaveLength(2);
-    expect(sandboxed).toContain('Sandbox chats use the tool list');
-    // Hovering a locked option says why it can't be picked.
-    expect(sandboxed.match(/data-hover-tip="Sandbox chats always use the tool list."/g)).toHaveLength(2);
-    expect(out).not.toContain('data-hover-tip');
-    const claude = renderToStaticMarkup(<ToolApproachPicker approach="list" locked="claude-agent" onPick={() => {}} />);
-    expect(claude.match(/disabled=""/g)).toHaveLength(2);
-    expect(claude).toContain("Claude Agent chats run Claude Code&#x27;s own tools");
-    expect(claude).toContain('data-hover-tip="Claude Agent uses Claude Code&#x27;s own tools. Pick a model other than Claude Code to choose."');
+    expect(out).not.toContain('disabled');
+    expect(out).not.toContain('data-tool-approach-lock');
+    // The switch sits in the Approach column, after Orchestrate, not in the Tools flyout.
+    const panel = html();
+    const approach = panel.slice(panel.indexOf('aria-label="Approach"'));
+    expect(approach.indexOf('aria-label="Orchestrate"')).toBeLessThan(approach.indexOf('data-code-mode-row'));
+    expect(panel).not.toContain('data-tool-approaches');
+    const sandboxed = renderToStaticMarkup(<CodeModeRow on locked="sandbox" onToggle={() => {}} />);
+    expect(sandboxed).toContain('aria-checked="false" aria-label="Code mode" class="quiet-switch mt-px" disabled');
+    expect(sandboxed).toContain('Sandbox chats always use the tool list.');
   });
-  it('says on the Tools row when the chat is in code mode', () => {
+  it('turns code mode on and off through the chat\'s tool approach', () => {
+    const toggles: boolean[] = [];
+    const row = (on: boolean) => (CodeModeRow({ on, onToggle: (v) => toggles.push(v) }) as React.ReactElement<{ children: React.ReactElement[] }>);
+    const click = (on: boolean) => (row(on).props.children.at(-1) as React.ReactElement<{ onClick: () => void }>).props.onClick();
+    click(false); click(true);
+    expect(toggles).toEqual([true, false]);
+  });
+  it('shows the switch on when the chat is in code mode, and keeps it off the Tools row', () => {
     session = { ...base, toolApproach: 'code' } as Session;
-    expect(html()).toContain('0 of 0 on · code mode');
-    session = { ...base, toolApproach: 'code', executionMode: 'sandbox' } as Session;
+    expect(html()).toContain('role="switch" aria-checked="true" aria-label="Code mode"');
     expect(html()).not.toContain('on · code mode');
+    session = { ...base, toolApproach: 'code', executionMode: 'sandbox' } as Session;
+    expect(html()).toContain('role="switch" aria-checked="false" aria-label="Code mode"');
   });
   it('never shows code mode as on for a Claude Agent chat, which the engine runs with a tool list', () => {
     store.providers = [{ id: 'cc', kind: 'claude-code', name: 'Claude' }];
     session = { ...base, toolApproach: 'code', providerId: 'cc' } as Session;
-    expect(html()).not.toContain('on · code mode');
+    expect(html()).toContain('role="switch" aria-checked="false" aria-label="Code mode"');
     store.providers = undefined;
   });
   it.each([undefined, false, true, 'true'])("shows Orchestrate independently of Tool style (%s)", (value) => {
@@ -132,6 +137,26 @@ describe('Mode panel markup', () => {
     expect(out).not.toContain('data-effort=');
     expect(out).not.toContain('What effort does');
   });
+  it('makes Update the primary button and Save mode the secondary once the chat was edited', async () => {
+    session = { ...base, mode: 'ask', disabledTools: ['bash'] };
+    const saved = await modePanelActions(deps()).saveMode('Careful', false);
+    store.settings = { ...store.settings, savedModes: [...STARTER_MODES, saved] };
+    session = { ...session, incognito: true };
+    const out = html();
+    // The chat's own changes are the point: updating Careful is primary and sits last, on the right.
+    expect(out).toContain('class="mode-btn is-primary">Update “Careful”</button>');
+    // Saving the chat's settings again is the secondary one.
+    // Update sits last in the header, on the right, after the save-new button.
+    expect(out).not.toContain('class="mode-btn is-primary">Save mode</button>');
+    expect(out.indexOf('Save mode</button>')).toBeLessThan(out.indexOf('Update '));
+  });
+  it('keeps Save mode primary while no mode is edited', () => {
+    const out = html();
+    // Not a saved mode: Save mode is the primary action.
+    expect(out).toContain('Not a saved mode');
+    expect(out).toContain('class="mode-btn"');
+    expect(out).not.toContain('class="mode-btn is-primary">Save mode</button>');
+  });
   it('locks internet on for a cloud model and approvals in a sandbox', () => {
     expect(renderToStaticMarkup(<ModePanel {...deps({ isCloudModel: true })} />)).toMatch(/aria-checked="true" aria-label="Internet access" class="quiet-switch mt-px" disabled/);
     session = { ...base, executionMode: 'sandbox' };
@@ -148,25 +173,30 @@ describe('Code mode on a Claude Agent chat', () => {
     store.providers = claude;
     session = { ...base, toolApproach: 'code' } as Session;
     // The chat window resolves the provider (saved default or first connected) and passes it down.
-    expect(panel()).toContain('on · code mode');
-    expect(panel({ providerId: 'cc' })).not.toContain('on · code mode');
-    expect(panel({ providerId: 'oa' })).toContain('on · code mode');
+    const on = 'role="switch" aria-checked="true" aria-label="Code mode"';
+    expect(panel()).toContain(on);
+    expect(panel({ providerId: 'cc' })).not.toContain(on);
+    expect(panel({ providerId: 'oa' })).toContain(on);
   });
-  it('locks the picker on Claude Code and says how to get code mode back', () => {
+  it('disables the switch on Claude Code with one line saying why', () => {
     expect(toolApproachLock(false, 'claude-agent')).toBe('claude-agent');
     expect(toolApproachLock(true, 'claude-agent')).toBe('sandbox');
     expect(toolApproachLock(false, 'other')).toBeNull();
-    const out = renderToStaticMarkup(<ToolApproachPicker approach="list" locked="claude-agent" onPick={() => {}} />);
-    expect(out).toContain('Pick a model other than Claude Code to use it.');
-    expect(out.match(/disabled=""/g)).toHaveLength(2);
+    const out = renderToStaticMarkup(<CodeModeRow on locked="claude-agent" onToggle={() => {}} />);
+    expect(out).toContain('<span class="mode-s" data-tool-approach-lock="claude-agent">Claude Code doesn&#x27;t allow this. It has its own, internal approach.</span>');
+    expect(out).toContain('aria-checked="false" aria-label="Code mode" class="quiet-switch mt-px" disabled');
+    expect(out.match(/class="mode-s"/g)).toHaveLength(1);
+    store.providers = claude;
+    session = { ...base, toolApproach: 'code' } as Session;
+    expect(panel({ providerId: 'cc' })).toContain('data-tool-approach-lock="claude-agent"');
   });
-  it('locks the picker on an agent app too, naming it in the note', () => {
+  it('disables the switch on an agent app too', () => {
     expect(chatEngine([{ id: 'oc', kind: 'acp-agent' }], true, 'oc')).toBe('agent-app');
     expect(toolApproachLock(false, 'agent-app')).toBe('agent-app');
     expect(toolApproachLock(true, 'agent-app')).toBe('sandbox');
-    const out = renderToStaticMarkup(<ToolApproachPicker approach="list" locked="agent-app" onPick={() => {}} />);
-    expect(out).toContain('Agent app chats run the app');
-    expect(out.match(/disabled=""/g)).toHaveLength(2);
+    const out = renderToStaticMarkup(<CodeModeRow on={false} locked="agent-app" onToggle={() => {}} />);
+    expect(out).toContain('Agent apps don&#x27;t allow this.');
+    expect(out).toContain('class="quiet-switch mt-px" disabled');
   });
   it('holds the picker until the provider list can say what runs the chat', () => {
     expect(chatEngine([], false, 'cc')).toBe('unknown');
@@ -177,10 +207,9 @@ describe('Code mode on a Claude Agent chat', () => {
     store.providers = [];
     store.providersLoaded = false;
     session = { ...base, toolApproach: 'code' } as Session;
-    expect(panel({ providerId: 'cc' })).not.toContain('on · code mode');
-    const out = renderToStaticMarkup(<ToolApproachPicker approach="list" locked="unknown" onPick={() => {}} />);
+    const out = panel({ providerId: 'cc' });
+    expect(out).toContain('role="switch" aria-checked="false" aria-label="Code mode" class="quiet-switch mt-px" disabled');
     expect(out).toContain('data-tool-approach-lock="unknown"');
-    expect(out.match(/disabled=""/g)).toHaveLength(2);
   });
   it('puts a chat that is on Claude Code back to the tool list on the chat alone', async () => {
     const api = { setSessionOptions: vi.fn(async (_id: string, patch: object) => ({ ...base, ...patch }) as Session) };

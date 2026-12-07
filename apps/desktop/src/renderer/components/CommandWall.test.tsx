@@ -322,6 +322,11 @@ describe('click-only wall insertion and composer framing', () => {
     expect(html).toContain('wall-empty-art');
     expect(html).toContain('The wall is empty');
   });
+  it('does not call the wall empty before the chat and terminal lists have arrived (#4133)', () => {
+    const loading = renderToStaticMarkup(React.cloneElement(wall(state({ root: null })), { loading: true }));
+    expect(loading).not.toContain('The wall is empty');
+    expect(loading).not.toContain('aria-label="Add window"');
+  });
   it('paints one composer fill: the card takes the window surface and the panel around it stays clear', () => {
     // The rail's own brand row (only without app chrome) is covered by the
     // App render in boardRailSpacing.test.ts; the title bar carries it otherwise.

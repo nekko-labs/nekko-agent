@@ -35,8 +35,11 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::sync::{Notify, OwnedMutexGuard};
 
-/// A chat's Claude Code child is ended after this long without a turn.
-pub const IDLE_REAP: Duration = Duration::from_secs(15 * 60);
+/// A chat's Claude Code child is ended after this long without a turn. Short:
+/// a live child only saves the next turn's launch (the prompt cache lives on
+/// the server), and each one holds Claude Code, its bridge and the user's MCP
+/// servers in memory.
+pub const IDLE_REAP: Duration = Duration::from_secs(5 * 60);
 /// How often the reaper looks.
 const REAP_EVERY: Duration = Duration::from_secs(60);
 /// How long Stop waits for Claude Code to answer the interrupt before the
@@ -349,7 +352,7 @@ impl Harness {
         slot.lock_owned().await
     }
 
-    /// End a chat's child (the chat was deleted, or the daemon is stopping).
+    /// End a chat's child (the chat was deleted or archived, or the daemon is stopping).
     pub async fn close(&self, session_id: &str) {
         let entry = lock(&self.slots).remove(session_id);
         if let Some((slot, want)) = entry {

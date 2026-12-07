@@ -48,6 +48,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nekko.android.chat.AskForm
+import com.nekko.android.chat.ChatEnvironment
+import com.nekko.android.chat.RepoOutcome
+import com.nekko.protocol.ActionNotes
+import com.nekko.protocol.AskAction
 import com.nekko.android.chat.ChatController
 import com.nekko.android.chat.approvalDetail
 import com.nekko.android.ui.components.Pill
@@ -195,7 +199,7 @@ fun ApprovalCard(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun QuestionCard(request: AskRequest, onAnswer: suspend (List<AskAnswer>) -> Unit) {
+fun QuestionCard(request: AskRequest, onAnswer: suspend (List<AskAnswer>) -> Unit, environment: ChatEnvironment? = null) {
     // A paid cloud clip's choice is one card with a total (#3038); any other question is stepped as before.
     request.clip?.let { clip -> ClipPickerCard(request, clip, onAnswer); return }
     val p = Nekko.palette
@@ -207,6 +211,10 @@ fun QuestionCard(request: AskRequest, onAnswer: suspend (List<AskAnswer>) -> Uni
     var otherOpen by remember(request.callId) { mutableStateOf(emptySet<String>()) }
     var busy by remember(request.callId) { mutableStateOf(false) }
     var error by remember(request.callId) { mutableStateOf<String?>(null) }
+    // What each question's environment action did (#2415), sent with that answer so the agent reads where it went.
+    var actionNotes by remember(request.callId) { mutableStateOf(emptyMap<String, ActionNotes.Done>()) }
+    var repoOpen by remember(request.callId) { mutableStateOf(false) }
+    var folderOpen by remember(request.callId) { mutableStateOf(false) }
     val submit = { answers: List<AskAnswer> ->
         busy = true
         error = null
@@ -226,8 +234,66 @@ fun QuestionCard(request: AskRequest, onAnswer: suspend (List<AskAnswer>) -> Uni
     val advance = {
         if (!busy) {
             if (step < request.questions.lastIndex) { step++; error = null }
-            else submit(form.answers(request))
+            else submit(ActionNotes.append(form.answers(request), actionNotes))
         }
+    }
+    // Advance, first running the picked option's action once: add the folder the agent found, pick a
+    // repository, or choose a folder on the computer. A failed or cancelled action keeps the question open.
+    val goNext = goNext@{
+        if (busy) return@goNext
+        val opt = environment?.let { ActionNotes.pending(q, form.picked[q.id].orEmpty(), actionNotes) }
+        when (val action = opt?.action) {
+            is AskAction.ConnectRepo -> { error = null; repoOpen = true }
+            is AskAction.PickFolder -> { error = null; folderOpen = true }
+            is AskAction.AddFolder -> {
+                busy = true
+                error = null
+                scope.launch {
+                    try {
+                        val note = checkNotNull(environment).addFolder(action.path)
+                        actionNotes = actionNotes + (q.id to ActionNotes.Done(opt.label, note))
+                        busy = false
+                        advance()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        error = e.message ?: resources.getString(R.string.repos_add_failed)
+                    } finally {
+                        busy = false
+                    }
+                }
+            }
+            else -> advance()
+        }
+    }
+    if (repoOpen && environment != null) {
+        val opt = ActionNotes.pending(q, form.picked[q.id].orEmpty(), actionNotes)
+        RepositoriesSheet(
+            environment,
+            onDismiss = { repoOpen = false; error = resources.getString(R.string.repos_cancelled) },
+            onAdded = { outcome ->
+                val note = when (outcome) {
+                    is RepoOutcome.Added -> outcome.note
+                    is RepoOutcome.Sandbox -> outcome.note
+                    is RepoOutcome.NeedsFolder -> return@RepositoriesSheet
+                }
+                actionNotes = actionNotes + (q.id to ActionNotes.Done(opt?.label ?: "", note))
+                repoOpen = false
+                advance()
+            },
+        )
+    }
+    if (folderOpen && environment != null) {
+        val opt = ActionNotes.pending(q, form.picked[q.id].orEmpty(), actionNotes)
+        FolderPickerSheet(
+            environment,
+            onDismiss = { folderOpen = false; error = resources.getString(R.string.folders_cancelled) },
+            onAdded = { note ->
+                actionNotes = actionNotes + (q.id to ActionNotes.Done(opt?.label ?: "", note))
+                folderOpen = false
+                advance()
+            },
+        )
     }
     InputCardFrame(p.accent) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -302,7 +368,7 @@ fun QuestionCard(request: AskRequest, onAnswer: suspend (List<AskAnswer>) -> Uni
         error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.danger) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
-                onClick = advance,
+                onClick = goNext,
                 enabled = !busy && form.hasAnswer(q),
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
             ) { Text(stringResource(if (busy) R.string.chat_sending else if (step == request.questions.lastIndex) R.string.chat_submit else R.string.chat_next_question)) }

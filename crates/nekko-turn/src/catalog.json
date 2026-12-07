@@ -418,11 +418,11 @@
       },
       "provider_id": {
        "type": "string",
-       "description": "Optional enabled provider ID from the routing guidance. Defaults to the parent provider. Changing provider requires an explicit model_id."
+       "description": "Optional enabled provider ID from the routing guidance. Omit or pass empty string to inherit the parent provider. Changing provider requires an explicit model_id."
       },
       "model_id": {
        "type": "string",
-       "description": "Optional exact model ID known to belong to the target provider; never guess. Defaults to the parent model only when keeping the parent provider. The target is validated and failures never fall back to another model or provider."
+       "description": "Optional exact model ID known to belong to the target provider; never guess. Omit or pass empty string to inherit the parent model (only when keeping the parent provider). The target is validated and failures never fall back to another model or provider."
       }
      },
      "required": [
@@ -713,6 +713,10 @@
          "type": "boolean",
          "description": "True when more than one option can be chosen."
         },
+        "environmentReason": {
+         "type": "string",
+         "description": "Omit for ordinary questions. Only set this when an option offers to add a genuinely missing folder or repository. Explain what project is missing and why the chat cannot already work in it. Without this reason, all options are plain answers."
+        },
         "options": {
          "type": "array",
          "description": "2-5 concrete, mutually distinct answers. Never \"yes\"/\"no\" where a real choice exists.",
@@ -729,7 +733,7 @@
            },
            "action": {
             "type": "object",
-            "description": "Optional. Omit this field for ordinary choices such as scope or implementation. Use it only when the option explicitly offers to add a missing folder or repository. Do not use it for a folder or managed git worktree the chat already works in. When the user selects the option: \"pickFolder\" lets the user choose a folder on this computer and adds it to the chat's environment; \"addFolder\" adds `path` (a folder you found) to the environment; \"connectRepo\" lets the user pick a repository from their connected GitHub or GitLab (or connect one) and clones it into the environment. The answer tells you what was added.",
+            "description": "Omit for plain answers. Only when the question has an environmentReason and this option explicitly offers to add the missing project: pickFolder lets the user choose a folder, addFolder offers a specific absolute path you found, and connectRepo offers a repository from GitHub or GitLab. The user can decline. Never use this for the current folder or its managed git worktree.",
             "properties": {
              "kind": {
               "type": "string",

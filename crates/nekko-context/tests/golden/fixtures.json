@@ -25,7 +25,7 @@
     { "id": "w4", "name": "Missing", "rel": "nope" }
   ],
   "attached": ["files/notes.md", "files/big.txt", "files/emoji.txt", "files/invalid.bin", "files/a-dir", "files/missing.md"],
-  "connectorSnippets": [{ "label": "Open issue #12", "origin": "github", "body": "Crash on start, reproduced on Windows" }],
+  "connectorSnippets": [{ "id": "resource-12", "label": "Open issue #12", "origin": "github", "body": "Crash on start, reproduced on Windows" }],
   "indexSnippets": [{ "relPath": "src/app.ts", "path": "/repo/src/app.ts", "body": "export function start() {\n  run();\n}" }],
   "history": [
     { "id": "u1", "role": "user", "content": "Fix the crash", "createdAt": 1 },

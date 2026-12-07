@@ -97,6 +97,11 @@ pub trait Env: Send + Sync {
     fn airllm_paths(&self) -> Option<(String, String)> {
         None
     }
+    /// Basalt's server binary, app directory (cwd when it runs), and cudart
+    /// directory (prepended to PATH for the CUDA 13 runtime).
+    fn basalt_paths(&self) -> Option<(String, String, String)> {
+        None
+    }
     /// The user-preferred GGUF runtime when it overrides llama.cpp: `Some("flyx")` when
     /// the setting names flyx and flyx is installed; `None` otherwise (use llama.cpp).
     fn preferred_gguf_runtime(&self) -> BoxFuture<Option<String>> {
@@ -198,6 +203,11 @@ fn kept_resident(c: &Child) -> bool {
 #[derive(Clone, Debug)]
 struct Child {
     params: Value,
+    /// The engine it runs on (`llama`, `flyx`, `mlx`…) and the drafter it was
+    /// started with ([`drafter_of`]), for the speeds measured with it. Unknown
+    /// for a model the daemon found still loaded.
+    runtime: Option<&'static str>,
+    drafter: Option<&'static str>,
     prompt_caching: Option<bool>,
     started_at: f64,
     last_used_at: f64,
@@ -409,6 +419,10 @@ fn placement_for(
             }),
         );
     }
+    // A Basalt pack runs on the GPU by construction, whatever llama.cpp's build here can do.
+    if model.get("format").and_then(Value::as_str) == Some("basalt") {
+        return (None, None, Some("gpu"));
+    }
     if !gpu_capable {
         return (total, Some(json!(0)), Some("cpu"));
     }
@@ -588,15 +602,13 @@ impl ModelServer {
             self.env.on_serving(format!("http://127.0.0.1:{}/v1", text(self.env.settings().get("port")))).await;
             return reply(true, "The engine is already running.");
         }
-        let bin = match self.env.bin("llama").await {
-            Some(b) => Some(b),
-            None => self.env.bin("diffusion").await,
-        };
-        // flyx alone is an engine: a machine may run GGUFs on it without llama.cpp.
-        let bin = match bin {
-            Some(b) => Some(b),
-            None => self.env.bin("flyx").await,
-        };
+        // Any managed engine is enough to listen: flyx or Basalt alone need no llama.cpp.
+        let mut bin = None;
+        for runtime in ["llama", "diffusion", "flyx", "basalt"] {
+            if bin.is_none() {
+                bin = self.env.bin(runtime).await;
+            }
+        }
         if bin.is_none() {
             return reply(false, "No engine is installed yet. Install one from the Models tab first.");
         }
@@ -715,6 +727,8 @@ impl ModelServer {
             };
             let child = Child {
                 params,
+                runtime: None,
+                drafter: None,
                 prompt_caching: None,
                 started_at: nekko_js::to_number(c.get("startedAt")),
                 last_used_at: nekko_js::to_number(c.get("lastUsedAt")),
@@ -830,6 +844,8 @@ impl ModelServer {
         let airllm = model.get("format").and_then(Value::as_str) == Some("safetensors") && !is_dspine(&model);
         // Neither MLX nor AirLLM reads a GGUF: none of llama.cpp's rules apply.
         let mlx = airllm || model.get("format").and_then(Value::as_str) == Some("mlx");
+        // Basalt packs: a single binary that runs on NVIDIA Blackwell via its own server.
+        let basalt = model.get("format").and_then(Value::as_str) == Some("basalt");
         let reject = |message: String| {
             self.set_error(id, &message);
             reply(false, message)
@@ -891,16 +907,12 @@ impl ModelServer {
         let run_option = run_option_combo(&params);
         let wants_flyx = run_option.is_some_and(|c| c.engine == "flyx")
             || self.env.preferred_gguf_runtime().await.as_deref() == Some("flyx");
-        let flyx_reads = model
-            .get("architecture")
-            .and_then(Value::as_str)
-            .is_some_and(|a| FLYX_GGUF_ARCHES.contains(&a));
-        if wants_flyx && !flyx_reads && !image && !mlx && !airllm {
-            self.say(format!(
-                "{id}: flyx does not read this GGUF architecture; loading on llama.cpp."
-            ));
+        let flyx_reads =
+            model.get("architecture").and_then(Value::as_str).is_some_and(|a| FLYX_GGUF_ARCHES.contains(&a));
+        if wants_flyx && !flyx_reads && !image && !mlx && !airllm && !basalt {
+            self.say(format!("{id}: flyx does not read this GGUF architecture; loading on llama.cpp."));
         }
-        let prefer_flyx = !image && !mlx && !airllm && dflash2.is_none() && wants_flyx && flyx_reads;
+        let prefer_flyx = !image && !mlx && !airllm && !basalt && dflash2.is_none() && wants_flyx && flyx_reads;
         // A drafter goes on flyx only when the load asks for it: the run
         // option's combo or an explicit draft model. Otherwise flyx runs its
         // own default (the GGUF's MTP layer plus prompt lookup).
@@ -913,22 +925,22 @@ impl ModelServer {
         } else {
             None
         };
-        let engine = self
-            .env
-            .engine(if image {
-                "diffusion"
-            } else if dflash2.is_some() {
-                "mlx-dflash2"
-            } else if airllm {
-                "airllm"
-            } else if mlx {
-                "mlx"
-            } else if prefer_flyx {
-                "flyx"
-            } else {
-                "llama"
-            })
-            .await;
+        let runtime: &'static str = if image {
+            "diffusion"
+        } else if dflash2.is_some() {
+            "mlx-dflash2"
+        } else if airllm {
+            "airllm"
+        } else if mlx {
+            "mlx"
+        } else if basalt {
+            "basalt"
+        } else if prefer_flyx {
+            "flyx"
+        } else {
+            "llama"
+        };
+        let engine = self.env.engine(runtime).await;
         let Some(Engine { bin, in_use }) = engine else {
             let message = if image {
                 "Install stable-diffusion.cpp from Model Server to run this image-generation model.".to_string()
@@ -944,6 +956,8 @@ impl ModelServer {
                 } else {
                     format!("{} is an MLX model, which runs on Apple Silicon Macs only.", text(model.get("name")))
                 }
+            } else if basalt {
+                "Basalt runs this pack and is not installed. Install it from Engines (it needs an NVIDIA RTX 50 series card).".to_string()
             } else if prefer_flyx {
                 "Install flyx from Model Server to run this GGUF model.".to_string()
             } else {
@@ -959,6 +973,7 @@ impl ModelServer {
         // What this engine makes of the file: the verdict the library rows carry too.
         if !image
             && !mlx
+            && !basalt
             && let Some(check) = load_check(&model, &in_use)
         {
             if check.level == Level::Blocked {
@@ -978,7 +993,7 @@ impl ModelServer {
         if existing.is_some() {
             self.unload(id).await;
         }
-        if !mlx {
+        if !mlx && !basalt {
             let copied = self.env.vc_runtime(&path::dirname(&bin));
             if !copied.is_empty() {
                 self.say(format!("Added the Visual C++ runtime beside the engine ({}).", copied.join(", ")));
@@ -994,7 +1009,7 @@ impl ModelServer {
         // or video model counts its companion files and sd.cpp's working
         // allowance. Idle models go first, least recently used first; a model
         // kept resident (its own TTL of 0) never goes.
-        let need = if mlx {
+        let need = if mlx || basalt {
             None
         } else if image {
             image_needed_bytes(&model, &params)
@@ -1061,12 +1076,13 @@ impl ModelServer {
         // when the load names no draft and the head fits beside it (twice its
         // size: its weights and its own context).
         let mut default_head = None;
-        if !image && !mlx && !airllm && !prefer_flyx && adapter_path.is_none() && draft_id.is_none() {
+        if !image && !mlx && !airllm && !basalt && !prefer_flyx && adapter_path.is_none() && draft_id.is_none() {
             let library = self.env.list_models().await;
             if let Some(head) = crate::drafters::default_draft(&model, &params, in_use.backend.as_deref(), &library) {
                 let room = match (need, free) {
                     (Some(need), Some(free)) => {
-                        free + freed >= need + 2.0 * crate::drafters::DFLASH2_BYTES + self.overload_reserve().unwrap_or(0.0)
+                        free + freed
+                            >= need + 2.0 * crate::drafters::DFLASH2_BYTES + self.overload_reserve().unwrap_or(0.0)
                     }
                     _ => true,
                 };
@@ -1079,7 +1095,7 @@ impl ModelServer {
             }
         }
 
-        let mut companions = if image || mlx {
+        let mut companions = if image || mlx || basalt {
             Companions::default()
         } else {
             match resolve_companions(&model, self.env.work_dir().as_deref(), self.env.companions_dir(id).as_deref()) {
@@ -1101,7 +1117,7 @@ impl ModelServer {
 
         // A llama.cpp load always names its context.
         let context =
-            if image || mlx {
+            if image || mlx || basalt {
                 params.get("contextTokens").cloned()
             } else {
                 Some(
@@ -1140,6 +1156,17 @@ impl ModelServer {
             }
             airllm_paths = Some((script, layers));
         }
+        // Basalt needs to know its app directory (the cwd the process runs in),
+        // the cudart directory (for PATH), and the pack path at spawn time.
+        let mut basalt_app_dir: Option<String> = None;
+        let mut basalt_cudart_dir: Option<String> = None;
+        if basalt {
+            let Some((_, app_dir, cudart_dir)) = self.env.basalt_paths() else {
+                return reject("Basalt runs this pack and is not installed. Install it from Engines (it needs an NVIDIA RTX 50 series card).".into());
+            };
+            basalt_app_dir = Some(app_dir);
+            basalt_cudart_dir = Some(cudart_dir);
+        }
         let args = if let Some((script, layers)) = &airllm_paths {
             Ok(crate::launch::airllm_args(&model, DAEMON_PORT, &params, script, layers))
         } else if image {
@@ -1157,6 +1184,10 @@ impl ModelServer {
             Ok(mlx_dflash2_args(&target_path, DAEMON_PORT, &text(draft.get("path")), output_ceiling(&model, &params)))
         } else if mlx {
             Ok(mlx_args(&model, DAEMON_PORT, &params, draft_path.as_deref()))
+        } else if basalt {
+            // Basalt takes a JSON config file, not CLI flags for the port.
+            // The supervisor writes the config and substitutes {config} in args.
+            Ok(vec!["serve".to_string(), "--config".to_string(), "{config}".to_string()])
         } else if prefer_flyx {
             let drafter = flyx_drafter.as_ref().map(|(kind, path)| (*kind, path.as_str()));
             Ok(flyx_args(&model, DAEMON_PORT, &params, drafter))
@@ -1197,6 +1228,13 @@ impl ModelServer {
                 return reply(false, e);
             }
         };
+        let drafter = drafter_of(
+            runtime,
+            &args,
+            flyx_drafter.as_ref().map(|(kind, _)| *kind),
+            default_head.is_some(),
+            params.get("speculative") == Some(&Value::Bool(false)),
+        );
 
         let vram_before = self.vram().await;
         let before = vram_before.map(|(free, _)| free);
@@ -1225,10 +1263,26 @@ impl ModelServer {
             "bin": bin,
             "args": args,
             "kind": if image { "image" } else { "chat" },
-            "healthPath": if image { "/v1/models" } else { "/health" },
+            "healthPath": if image || basalt { "/v1/models" } else { "/health" },
         });
         let mut spec = spec.as_object().cloned().unwrap_or_default();
-        if dflash2.is_some() {
+        if basalt {
+            // Basalt uses a JSON config written to a temp file; {config} in args
+            // is replaced with the path, {port} inside the template becomes the port number.
+            spec.insert("upstreamModel".into(), json!("basalt"));
+            if let Some(app_dir) = &basalt_app_dir {
+                spec.insert("cwd".into(), json!(app_dir));
+                let pack_path = text(model.get("path"));
+                spec.insert("configJson".into(), json!(crate::basalt::config_template(&pack_path, "basalt")));
+            }
+            // Prepend basalt's own cudart directory to PATH so the CUDA 13
+            // runtime libraries downloaded during install are on Basalt's search path.
+            if let Some(ref cudart_dir) = basalt_cudart_dir {
+                let path_sep = if cfg!(windows) { ";" } else { ":" };
+                let cur_path = std::env::var("PATH").unwrap_or_default();
+                spec.insert("env".into(), json!({ "PATH": format!("{cudart_dir}{path_sep}{cur_path}") }));
+            }
+        } else if dflash2.is_some() {
             // mlx-vlm reports HTTP 200 during background preload and will
             // report model_ready even if it fell back to target-only decoding.
             spec.insert("healthExpect".into(), json!("\"model_ready\":true"));
@@ -1330,6 +1384,8 @@ impl ModelServer {
         let now = self.env.now();
         let child = Child {
             params,
+            runtime: Some(runtime),
+            drafter: Some(drafter),
             prompt_caching: Some(caching),
             started_at: now,
             last_used_at: now,
@@ -1528,6 +1584,12 @@ impl ModelServer {
                 if let Some(on) = c.loaded_on {
                     m.insert("loadedOn".into(), json!(on));
                 }
+                if let Some(r) = c.runtime {
+                    m.insert("runtime".into(), json!(r));
+                }
+                if let Some(d) = c.drafter {
+                    m.insert("drafter".into(), json!(d));
+                }
                 // What it was loaded with, so the load drawer can tell saved
                 // settings the running copy does not use yet.
                 m.insert("params".into(), c.params.clone());
@@ -1704,6 +1766,40 @@ fn dspine_fits(drafter: &Value, target: &Value) -> Result<(), String> {
     Ok(())
 }
 
+/// The speculative drafter a load runs with, as the speeds measured with it
+/// name it: `none`, `ngram` (llama.cpp's `--spec-default` lookup), `mtp` (the
+/// model's own MTP head, with n-gram beside it), `dflash2` (a DFlash2 head:
+/// the NVIDIA default for Qwen3.8-27B, or MLX's), `dspine` (flyx), `draft` (a
+/// separate draft model), or `default` (flyx's own choice). Read from the
+/// arguments the engine was started with, so it is what actually ran.
+pub fn drafter_of(
+    runtime: &str,
+    args: &[String],
+    flyx: Option<&'static str>,
+    dflash2_head: bool,
+    off: bool,
+) -> &'static str {
+    let has = |flag: &str| args.iter().any(|a| a == flag);
+    let spec_type = args.iter().position(|a| a == "--spec-type").and_then(|i| args.get(i + 1));
+    match runtime {
+        "mlx-dflash2" => "dflash2",
+        "mlx" if has("--draft-model") => "draft",
+        "flyx" if off => "none",
+        "flyx" => flyx.unwrap_or("default"),
+        "llama" if dflash2_head && has("--spec-draft-model") => "dflash2",
+        "llama" if spec_type.is_some_and(|t| t.contains("draft-mtp")) => {
+            if has("--spec-draft-model") {
+                "draft"
+            } else {
+                "mtp"
+            }
+        }
+        "llama" if has("--spec-draft-model") || has("--model-draft") || has("-md") => "draft",
+        "llama" if has("--spec-default") => "ngram",
+        _ => "none",
+    }
+}
+
 /// The drafter flyx is asked to attach: `(kind, path)`, or none for flyx's
 /// own default. `asked` is the run option's drafter; an explicit draft model
 /// names its own. A drafter that does not match the target is refused.
@@ -1812,5 +1908,23 @@ mod tests {
         let s = json!({ "port": 11500, "bind": "local", "apiKey": "" });
         assert_eq!(serve_config(&s), Ok(json!({ "port": 11500, "host": "127.0.0.1", "corsOrigins": [] })));
         assert_eq!(serve_config(&json!({ "port": 11500 })).unwrap()["host"], "127.0.0.1");
+    }
+    #[test]
+    fn a_load_names_the_drafter_its_arguments_start() {
+        let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // llama.cpp: plain n-gram lookup, the model's own MTP head, a draft model, the DFlash2 head, none.
+        assert_eq!(drafter_of("llama", &a(&["-m", "x.gguf", "--spec-default"]), None, false, false), "ngram");
+        assert_eq!(drafter_of("llama", &a(&["--spec-type", "draft-mtp,ngram-mod"]), None, false, false), "mtp");
+        let draft = a(&["--spec-draft-model", "d.gguf", "--spec-type", "draft-mtp"]);
+        assert_eq!(drafter_of("llama", &draft, None, false, false), "draft");
+        assert_eq!(drafter_of("llama", &draft, None, true, false), "dflash2");
+        assert_eq!(drafter_of("llama", &a(&["-m", "x.gguf"]), None, false, true), "none");
+        // flyx names its own; MLX by its arguments.
+        assert_eq!(drafter_of("flyx", &[], Some("dspine"), false, false), "dspine");
+        assert_eq!(drafter_of("flyx", &[], None, false, false), "default");
+        assert_eq!(drafter_of("flyx", &[], Some("dspine"), false, true), "none");
+        assert_eq!(drafter_of("mlx-dflash2", &[], None, false, false), "dflash2");
+        assert_eq!(drafter_of("mlx", &a(&["--draft-model", "d"]), None, false, false), "draft");
+        assert_eq!(drafter_of("airllm", &[], None, false, false), "none");
     }
 }

@@ -1,7 +1,7 @@
 import { ModelDownloadButton } from './ModelDownloadButton.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { CatalogModelDetail, CatalogQuant, EngineMemory, LocalModel, ModelLoadCheck } from '@nekko-agent/shared';
-import { downloadFitVerdict, modelModality } from '@nekko-agent/shared';
+import type { CatalogModelDetail, CatalogQuant, EngineMemory, LocalModel, ModelLoadCheck, SpeedEstimates } from '@nekko-agent/shared';
+import { downloadFitVerdict, modelKeyOf, modelModality } from '@nekko-agent/shared';
 import { DiffusionInstallCard } from './DiffusionInstallCard.js';
 import { loadCatalogDetail } from './catalogDetails.js';
 import { downloadRefusal, openBuild } from './buildChecks.js';
@@ -11,6 +11,9 @@ import { CheckIcon, ChevronIcon, ExternalIcon, HelpIcon } from '../../icons.js';
 import { HoverTip } from '../HoverTip.js';
 import { formatBytes, formatCount } from '../runtimes/verdict.js';
 import { gpuGuidance, type LibraryModel } from './modelFamilies.js';
+import { RunOptionsSection } from './RunOptionsSection.js';
+import { SpeedFigure } from './SpeedFigure.js';
+import { speedFigure } from './recommendationText.js';
 
 /**
  * One model's own page.
@@ -36,8 +39,11 @@ export function ModelDetail({
   onBack,
   onQueued,
   embedded = false,
+  runOptions = true,
 }: {
   modelId: string;
+  /** False where the page already shows this model's ways to run above it. */
+  runOptions?: boolean;
   /** Library rows that came from this repo, so the page can say "you have this". */
   installed: LocalModel[];
   /** This machine's memory pool, for per-build "will it run here" chips. */
@@ -52,6 +58,8 @@ export function ModelDetail({
   const preparing = useRef(false);
   const [imageInstall, setImageInstall] = useState<import('@nekko-agent/shared').EngineInstall>();
   const [recommendRuntime, setRecommendRuntime] = useState(false);
+  /** Ways to run shows its own filled button, so the Variants row's goes quiet (one primary per view). */
+  const [waysHavePrimary, setWaysHavePrimary] = useState(false);
   const refreshImageRuntime = () => window.nekko.engineStatus().then(s => { setImageInstall(s.diffusionInstall); return s.diffusionInstall; }).catch(() => undefined);
 
   useEffect(() => {
@@ -96,6 +104,18 @@ export function ModelDetail({
     setChecks(next);
     return next[file];
   };
+
+  // How fast each build runs here, before any is downloaded: one ask per model, from sizes alone.
+  const [speeds, setSpeeds] = useState<SpeedEstimates | null>(null);
+  useEffect(() => {
+    let live = true;
+    setSpeeds(null);
+    const query = model && !model.dependent ? speedQuery(model) : null;
+    if (query) window.nekko.machineSpeedEstimates?.(query).then(r => live && setSpeeds(r)).catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [model]);
 
   const picks = useMemo(() => (model ? recommendedBuilds(model.quants.filter(q => !q.companion && !model.dependent), memory, checks) : { balanced: null, best: null }), [model, memory, checks]);
 
@@ -181,7 +201,7 @@ export function ModelDetail({
                 ? <>Two are marked below: <strong>{quantOf(picks.balanced)}</strong>, balanced for speed, and <strong>{quantOf(picks.best)}</strong>, the best quality this machine holds.</>
                 : picks.best
                   ? <><strong>{quantOf(picks.best)}</strong> is our pick for this machine, marked below.</>
-                  : <><strong>Q4_K_M</strong> is the usual choice{picks.balanced ? ', marked below' : ''}.</>}
+                  : <>{memory && !picks.balanced ? 'None of these fits this machine\'s memory. ' : ''}<strong>Q4_K_M</strong> is the usual choice{picks.balanced ? ', marked below' : ''}.</>}
             </p>}
             {releasesOf(model.quants).map(({ variant, quants }) => (
             <Group
@@ -206,6 +226,11 @@ export function ModelDetail({
                     <span className="w-20 shrink-0 tabular-nums text-ink-faint">
                       {q.sizeBytes ? formatBytes(q.sizeBytes) : 'size unknown'}
                     </span>
+                    {speeds && Object.keys(speeds.estimates).length > 0 && (
+                      <span className="w-28 shrink-0" onClick={e => e.stopPropagation()}>
+                        {speeds.estimates[q.file] && <SpeedFigure speed={speedFigure(speeds.estimates[q.file], speeds.hardware)} basis={speeds.estimates[q.file].basis} className="text-ink-faint" />}
+                      </span>
+                    )}
                     <span className="min-w-0 flex-1 truncate text-xs text-ink-faint">{q.note ?? ''}</span>
                     {pick && (
                       <span className="inline-flex shrink-0 items-center gap-1">
@@ -248,7 +273,7 @@ export function ModelDetail({
                         <CheckIcon className="h-3 w-3" /> in your library
                       </Badge>
                     ) : (
-                      <ModelDownloadButton modelId={modelId} quant={q.label} prepare={() => prepareDownload(q)} onResult={(res) => {
+                      <ModelDownloadButton modelId={modelId} quant={q.label} variant={waysHavePrimary || !runOptions ? 'quiet' : 'primary'} prepare={() => prepareDownload(q)} onResult={(res) => {
                         pushToast(res.ok ? 'info' : 'error', res.message);
                         if (res.ok) onQueued();
                       }} />
@@ -259,6 +284,10 @@ export function ModelDetail({
             </Group>
             ))}
           </section>
+
+          {runOptions && modelKeyOf(modelId, model.name) && (
+            <RunOptionsSection modelKey={modelKeyOf(modelId, model.name)!} onPrimary={setWaysHavePrimary} />
+          )}
 
           <section className="mt-5">
             <h2 className="text-base font-semibold">Details</h2>
@@ -572,6 +601,18 @@ function ago(ms: number): string {
   return `${Math.round(days / 365)}y ago`;
 }
 
+/**
+ * What `machine:speedEstimates` needs of a model page: its GGUF builds with a
+ * known size (MLX and transformers folders run on other engines, which the
+ * estimate is not calibrated for). `null` when there is nothing to ask.
+ */
+export function speedQuery(model: Pick<CatalogModelDetail, 'id' | 'name' | 'quants'>) {
+  const builds = model.quants
+    .filter(q => !q.companion && !q.format && (q.sizeBytes ?? 0) > 0)
+    .map(q => ({ file: q.file, quant: quantOf(q), sizeBytes: q.sizeBytes }));
+  return builds.length ? { repo: model.id, name: model.name, builds } : null;
+}
+
 /** The quantization alone (`Q8_0`), without the release a label may carry. */
 function quantOf(q: CatalogQuant): string {
   return q.quant ?? q.label;
@@ -580,16 +621,21 @@ function quantOf(q: CatalogQuant): string {
 /**
  * A repo's builds by release, in catalog order (newest release first). A repo
  * with one release is one unnamed group (`variant` undefined); the release
- * without a marker in its file names is `''`.
+ * without a marker in its file names is `''`. Within a release, builds run
+ * smallest file first; builds of unknown size go last, in catalog order.
  */
 export function releasesOf(quants: CatalogQuant[]): { variant?: string; quants: CatalogQuant[] }[] {
-  if (!quants.some((q) => q.variant)) return [{ quants }];
+  if (!quants.some((q) => q.variant)) return [{ quants: bySize(quants) }];
   const groups = new Map<string, CatalogQuant[]>();
   for (const q of quants) {
     const key = q.variant ?? '';
     groups.set(key, [...(groups.get(key) ?? []), q]);
   }
-  return [...groups].map(([variant, qs]) => ({ variant, quants: qs }));
+  return [...groups].map(([variant, qs]) => ({ variant, quants: bySize(qs) }));
+}
+
+function bySize(quants: CatalogQuant[]): CatalogQuant[] {
+  return [...quants].sort((a, b) => (a.sizeBytes ?? Infinity) - (b.sizeBytes ?? Infinity) || 0);
 }
 
 /**
@@ -656,20 +702,24 @@ function PickChip({ label }: { label: string }) {
  * The builds to point at when the question is "which of these", from the newest
  * release (releases come newest first). `best` is the largest build this machine
  * holds with room to spare; unquantized builds (F16, BF16, F32) rank last, since
- * Q8_0 gives effectively the same answers at half the size. `balanced` is Q4_K_M
- * when it fits (or nothing does, or memory is unknown), otherwise `best`; without
- * a Q4_K_M it is `best`, or the lightest build when memory is unknown. They are the
- * same build when nothing bigger fits. A build whose format the engine cannot run
- * (`checks`) is never a pick; one that only needs a newer engine still is, since
- * Update fixes that.
+ * Q8_0 gives effectively the same answers at half the size. When nothing has room
+ * to spare, `best` is the largest build that still runs with a limited context
+ * (`tight`). `balanced` is Q4_K_M when it fits (or memory is unknown), otherwise
+ * `best`; without a Q4_K_M it is `best`, or the lightest build when memory is
+ * unknown. They are the same build when nothing bigger fits. A build this machine
+ * cannot hold is never a pick, so when every build is too big there is none. A
+ * build whose format the engine cannot run (`checks`) is never a pick; one that
+ * only needs a newer engine still is, since Update fixes that.
  */
 export function recommendedBuilds(quants: CatalogQuant[], memory: EngineMemory | undefined, checks: Record<string, ModelLoadCheck>): { balanced: CatalogQuant | null; best: CatalogQuant | null } {
   const allowed = quants.filter((q) => !(checks[q.file]?.level === 'blocked' && checks[q.file]?.cause !== 'engineAge'));
   const runnable = allowed.filter((q) => q.variant === allowed[0]?.variant);
-  const fits = (q: CatalogQuant) => !!memory && downloadFitVerdict(q.sizeBytes, memory.budgetBytes) === 'fits';
+  const verdict = (q: CatalogQuant) => (memory ? downloadFitVerdict(q.sizeBytes, memory.budgetBytes) : 'unknown');
+  const fits = (q: CatalogQuant) => verdict(q) === 'fits';
   const full = (q: CatalogQuant) => /^(BF16|FP?16|FP?32)/.test(quantOf(q).toUpperCase());
-  const best = runnable.filter(fits).sort((a, b) => Number(full(a)) - Number(full(b)) || (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0))[0] ?? null;
-  const q4 = runnable.find((q) => quantOf(q).toUpperCase().startsWith('Q4_K_M'));
+  const largest = (of: CatalogQuant[]) => of.sort((a, b) => Number(full(a)) - Number(full(b)) || (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0))[0] ?? null;
+  const best = largest(runnable.filter(fits)) ?? largest(runnable.filter((q) => verdict(q) === 'tight'));
+  const q4 = runnable.find((q) => quantOf(q).toUpperCase().startsWith('Q4_K_M') && verdict(q) !== 'wont-load');
   const lightest = runnable.filter((q) => q.sizeBytes).sort((a, b) => (a.sizeBytes ?? 0) - (b.sizeBytes ?? 0))[0] ?? null;
   const balanced = q4 && (!best || fits(q4)) ? q4 : best ?? (memory ? null : lightest);
   return { balanced, best };

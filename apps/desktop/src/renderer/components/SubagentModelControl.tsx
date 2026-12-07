@@ -1,11 +1,18 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  DEFAULT_ORCHESTRATION, MODEL_CAPABILITIES, SUBAGENT_MODEL_CHOICES, getStrategy, isChatModel, isLocalProvider, subagentModelChoice,
+  CLAUDE_CODE_PROVIDER_KIND, DEFAULT_ORCHESTRATION, MODEL_CAPABILITIES, SUBAGENT_MODEL_CHOICES, getStrategy, isChatModel, isLocalProvider, subagentModelChoice,
 } from '@nekko-agent/shared';
 import type { AppSettings, ModelInfo, OrchestrationSettings, ProviderConfig, SubagentModelChoice } from '@nekko-agent/shared';
 import { useStore } from '../store.js';
 import { MODEL_LIST_TIMEOUT_MS, matchesModelQuery, modelRowLabel, withTimeout } from './agent-console/modelPickerInteractions.js';
 import { CheckIcon } from '../icons.js';
+
+const CLAUDE_ONLY_TITLE = 'Claude Code chats run sub-agents on Claude models only';
+
+/** Whether a model row from a provider of `providerKind` cannot run sub-agents in a chat on `chatProviderKind`. */
+export function subagentRowBlocked(chatProviderKind: string | undefined, providerKind: string): boolean {
+  return chatProviderKind === CLAUDE_CODE_PROVIDER_KIND && providerKind !== CLAUDE_CODE_PROVIDER_KIND;
+}
 
 /** What the Subagents row names: the saved model, else the auto choice. */
 export function subagentModelLabel(o: OrchestrationSettings | undefined, models: Record<string, ModelInfo[] | null>): string {
@@ -32,7 +39,7 @@ export function subagentModelPatch(o: OrchestrationSettings | undefined, pick: S
  * sits inside the model selector's popover. Hidden on Solo, where nothing
  * delegates.
  */
-export function SubagentModelControl({ settingsOverride, update, defaultOpen = false, fusionAllowed }: {
+export function SubagentModelControl({ settingsOverride, update, defaultOpen = false, fusionAllowed, chatProviderKind }: {
   /** Settings to read instead of the store's (the Settings page passes its own copy). */
   settingsOverride?: AppSettings;
   /** Save a patch; defaults to the app's settings update. */
@@ -40,6 +47,8 @@ export function SubagentModelControl({ settingsOverride, update, defaultOpen = f
   defaultOpen?: boolean;
   /** Undefined on the global settings page. */
   fusionAllowed?: boolean;
+  /** The current chat's provider kind; undefined on the settings page. */
+  chatProviderKind?: string;
 }) {
   const storeSettings = useStore((s) => s.settings);
   const refreshSettings = useStore((s) => s.refreshSettings);
@@ -51,6 +60,11 @@ export function SubagentModelControl({ settingsOverride, update, defaultOpen = f
   const providers = useMemo(() => (settings?.providers ?? []).filter((p) => p.enabled !== false), [settings?.providers]);
   const orchestration = settings?.orchestration;
   const route = orchestration?.delegationRoute;
+  // Claude Code runs sub-agents itself, on Claude models only (claude_code_env in subagent_model.rs).
+  const claudeCodeChat = chatProviderKind === CLAUDE_CODE_PROVIDER_KIND;
+  const routeIgnored = claudeCodeChat && !!route && !(settings?.providers ?? []).some((p) => p.id === route.providerId && p.kind === CLAUDE_CODE_PROVIDER_KIND);
+  const settingsPage = fusionAllowed === undefined && chatProviderKind === undefined;
+  const claudeCodeConfigured = providers.some((p) => p.kind === CLAUDE_CODE_PROVIDER_KIND);
 
   // Every provider's chat models, each filling in as it answers; only while open
   // (and once for a saved model's name).
@@ -95,9 +109,10 @@ export function SubagentModelControl({ settingsOverride, update, defaultOpen = f
       {list.map((m) => {
         const selected = route?.providerId === p.id && route.modelId === m.id;
         const label = modelRowLabel(m, isLocalProvider(p.kind));
-        return <button key={m.id} type="button" role="option" aria-selected={selected} className="quiet-row text-xs" title={`${label.name} · ${p.label}`} onClick={() => void save({ providerId: p.id, modelId: m.id })} data-subagent-model={`${p.id}::${m.id}`}>
+        const blocked = subagentRowBlocked(chatProviderKind, p.kind);
+        return <button key={m.id} type="button" role="option" aria-selected={selected} className={`quiet-row text-xs${blocked ? ' text-ink-faint' : ''}`} title={blocked ? CLAUDE_ONLY_TITLE : `${label.name} · ${p.label}`} disabled={blocked} aria-disabled={blocked ? 'true' : undefined} onClick={blocked ? undefined : () => void save({ providerId: p.id, modelId: m.id })} data-subagent-model={`${p.id}::${m.id}`}>
           {m.loaded && <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: 'var(--success)' }} title="Loaded in memory" />}
-          <span className={`min-w-0 flex-1 truncate ${selected ? 'text-accent' : 'text-ink'}`}>{label.name}</span>
+          <span className={`min-w-0 flex-1 truncate ${selected ? 'text-accent' : blocked ? 'text-ink-faint' : 'text-ink'}`}>{label.name}</span>
           {selected && <CheckIcon className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />}
         </button>;
       })}
@@ -106,7 +121,7 @@ export function SubagentModelControl({ settingsOverride, update, defaultOpen = f
   const section = (title: string, local: boolean) => {
     const rows = column(local).map(providerRows).filter(Boolean);
     if (!rows.length) return null;
-    return <section aria-label={`${title} models`}><h4 className="quiet-group-label px-3 pt-2">{title}</h4>{rows}</section>;
+    return <section aria-label={`${title} models`}><h4 className="quiet-group-label-dense px-3 pt-2">{title}</h4>{rows}</section>;
   };
   const cloud = section('Cloud', false);
   const localSection = section('Local', true);
@@ -117,6 +132,8 @@ export function SubagentModelControl({ settingsOverride, update, defaultOpen = f
       <span className="min-w-0 flex-1 truncate text-right text-ink" data-subagent-model-label>{subagentModelLabel(orchestration, byProvider)}</span>
       <span className="ctl-caret shrink-0" aria-hidden="true">{open ? '▴' : '▾'}</span>
     </button>
+    {routeIgnored && <p role="status" className="px-3 pb-1 text-2xs text-warning-text">{subagentModelLabel(orchestration, byProvider)} isn't used in this chat: Claude Code runs its sub-agents on its own default model.</p>}
+    {settingsPage && claudeCodeConfigured && <p className="px-3 pb-1 text-2xs text-ink-faint">Claude Code chats only use Claude models for sub-agents.</p>}
     {open && <div id="subagent-model-list" className="max-h-64 overflow-y-auto overscroll-contain px-1 pb-1">
       <label className="mb-2 flex flex-wrap items-center gap-2 px-3 text-xs">
         <span className="flex-1 text-ink-soft">Capability target</span>
@@ -130,6 +147,7 @@ export function SubagentModelControl({ settingsOverride, update, defaultOpen = f
         </select>
         <span className="w-full text-2xs text-ink-faint">Target tier, then smaller; never above the parent.</span>
       </label>
+      {claudeCodeChat && <p className="mb-2 px-3 text-2xs text-ink-faint">This chat runs on Claude Code, so sub-agents can only use Claude models.</p>}
       {fusionAllowed === false && <p className="mb-2 px-3 text-2xs text-ink-faint">Provider locked. Local preferences wait for Fusion; exact cross-provider picks are refused.</p>}
       <input className="quiet-field mb-1 w-full text-xs" placeholder="Search subagent models" aria-label="Filter subagent models" value={query} onChange={(e) => setQuery(e.target.value)} autoFocus={!defaultOpen} />
       <div role="listbox" aria-label="Subagent model">

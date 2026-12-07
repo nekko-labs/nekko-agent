@@ -8,8 +8,19 @@
     <string name="strategy_direct">Direct</string>
     <string name="strategy_coordinator">Orchestration</string>
     <string name="strategy_worker">Worker</string>
-    <string name="strategy_external">Claude Code manages its own tools.</string>
-    <string name="strategy_model">Model: %1$s</string>
-    <string name="strategy_subagent_model">Planned sub-agent model: %1$s</string>
-    <string name="strategy_deferred">Chosen at delegation</string>
+    <string name="strategy_external_role">Managed by Claude Code</string>
+    <string name="strategy_reason_not_needed">not needed</string>
+    <string name="strategy_reason_requested">requested</string>
+    <string name="strategy_reason_separable">independent work</string>
+    <string name="strategy_reason_unavailable">unavailable here</string>
+    <string name="strategy_reason_off">off</string>
+    <string name="strategy_at_delegation">at delegation</string>
+    <string name="strategy_at_delegation_title">At delegation</string>
+    <string name="strategy_tools_label">Tools</string>
+    <string name="strategy_role_label">Role</string>
+    <string name="strategy_model_label">Model</string>
+    <string name="strategy_subagents_label">Sub-agents</string>
+    <string name="strategy_subagents_spoken">sub-agents: %1$s</string>
+    <string name="strategy_expanded">Expanded</string>
+    <string name="strategy_collapsed">Collapsed</string>
 </resources>

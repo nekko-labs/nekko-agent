@@ -9,8 +9,19 @@
     <string name="strategy_direct">直接</string>
     <string name="strategy_coordinator">编排</string>
     <string name="strategy_worker">执行代理</string>
-    <string name="strategy_external">Claude Code 自行管理其工具。</string>
-    <string name="strategy_model">模型：%1$s</string>
-    <string name="strategy_subagent_model">计划的子代理模型：%1$s</string>
-    <string name="strategy_deferred">委派时选择</string>
+    <string name="strategy_external_role">由 Claude Code 管理</string>
+    <string name="strategy_reason_not_needed">不需要</string>
+    <string name="strategy_reason_requested">已请求</string>
+    <string name="strategy_reason_separable">独立的工作</string>
+    <string name="strategy_reason_unavailable">此处不可用</string>
+    <string name="strategy_reason_off">关闭</string>
+    <string name="strategy_at_delegation">委派时</string>
+    <string name="strategy_at_delegation_title">委派时</string>
+    <string name="strategy_tools_label">工具</string>
+    <string name="strategy_role_label">角色</string>
+    <string name="strategy_model_label">模型</string>
+    <string name="strategy_subagents_label">子代理</string>
+    <string name="strategy_subagents_spoken">子代理：%1$s</string>
+    <string name="strategy_expanded">已展开</string>
+    <string name="strategy_collapsed">已折叠</string>
 </resources>

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Translated from values/strings_repos.xml (scripts/translations.py fill). -->
+<resources>
+    <string name="repos_title">仓库</string>
+    <string name="repos_search">搜索仓库</string>
+    <string name="repos_add">添加仓库</string>
+    <string name="repos_adding">正在添加…</string>
+    <string name="repos_connect">请在电脑的“连接器”中连接 GitHub 或 GitLab。</string>
+    <string name="repos_needs_folder">请先在电脑上选择仓库同步的位置：设置 › 通用 › 仓库文件夹。</string>
+    <string name="repos_added">已将 %1$s 添加到此对话</string>
+    <string name="repos_sandbox">已为此对话的沙盒记录 %1$s。沙盒准备好时会在其中克隆。</string>
+    <string name="repos_private">私有</string>
+    <string name="repos_none">未找到仓库。</string>
+    <string name="repos_cancelled">未添加任何内容。请选择一个仓库，或选择其他回答。</string>
+    <string name="repos_add_failed">无法添加仓库。</string>
+    <string name="folders_title">选择电脑上的文件夹</string>
+    <string name="folders_none">电脑上没有其他已保存的文件夹。请在下方输入路径。</string>
+    <string name="folders_other">其他文件夹…</string>
+    <string name="folders_path">电脑上的文件夹路径</string>
+    <string name="folders_add">添加文件夹</string>
+    <string name="folders_cancelled">未添加任何内容。请选择一个文件夹，或选择其他回答。</string>
+    <string name="folders_add_failed">无法添加该文件夹。</string>
+</resources>

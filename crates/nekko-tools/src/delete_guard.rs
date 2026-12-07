@@ -13,6 +13,11 @@
 //!   inside a delete root: a chat folder in a Nekko chat worktree
 //!   (`<repo>/.git/nekko-worktrees/<name>`) or the app's scratch folder
 //!   (`~/.nekko-agent/scratch`). Git files inside the root still ask.
+//! - **Also without asking**: a delete whose every path is inside (or is) a
+//!   worktree folder git has let go of ([`released_worktree`]): what is left
+//!   in `<repo>/.worktrees/<name>` (or `.claude/worktrees`, `nekko-worktrees`)
+//!   after `git worktree remove` could not finish. A worktree git still knows
+//!   asks as before; `git worktree remove` is how it is finished.
 
 use crate::allowlist::{self, Dialect, Segment};
 use crate::guardrails::{Action, GuardrailMatch, Severity};
@@ -622,7 +627,59 @@ fn in_root(root: &str, p: &str, strictly: bool) -> bool {
     !gitty && !git_dir_between
 }
 
-/// `p` is inside one of the roots, as written and where it really is.
+/// The worktree folder `p` is in (or is) when git has let go of it: a folder
+/// in a place projects keep worktrees (`<repo>/.worktrees/<name>`,
+/// `<repo>/.claude/worktrees/<name>`, Nekko's `<repo>/.git/nekko-worktrees/<name>`)
+/// of a real repository, with no `.git` of its own, that the repository no
+/// longer lists as a worktree. Such a folder is what a removal that could not
+/// finish leaves (locked files, long paths): build output, `node_modules`, and
+/// sometimes part of the checkout. `git worktree remove` refuses a worktree
+/// with uncommitted or untracked work, so short of `--force` or a hand-deleted
+/// `.git` there is nothing in it git does not have. A worktree git still knows
+/// is not one of these: it may hold work. A dot folder (`.worktrees/.cargo`)
+/// is shared config, never one.
+fn released_worktree(p: &str) -> Option<String> {
+    let lower = |s: Option<&std::ffi::OsStr>| s.map(|n| n.to_string_lossy().to_ascii_lowercase());
+    let path = PathBuf::from(native::resolve(&[p]));
+    path.ancestors().find_map(|w| {
+        let slot = w.parent()?;
+        let above = slot.parent()?;
+        // A dot folder there is shared config, not a worktree (`.worktrees/.cargo`).
+        if w.file_name().is_none_or(|n| n.to_string_lossy().starts_with('.')) {
+            return None;
+        }
+        let git_dir = match (lower(slot.file_name()).as_deref(), lower(above.file_name()).as_deref()) {
+            (Some(".worktrees"), _) => above.join(".git"),
+            (Some("worktrees"), Some(".claude")) => above.parent()?.join(".git"),
+            (Some("nekko-worktrees"), Some(g)) if g.ends_with(".git") => above.to_path_buf(),
+            _ => return None,
+        };
+        // A real repository's git folder, not a worktree's `.git` file.
+        if !git_dir.join("HEAD").is_file() || !git_dir.join("objects").is_dir() {
+            return None;
+        }
+        // Still a checkout (a `.git` file or folder, even a broken link), or not a folder.
+        if std::fs::symlink_metadata(w.join(".git")).is_ok() || !w.is_dir() {
+            return None;
+        }
+        let own_git = w.join(".git");
+        // Also compare where both really are: git may have written another spelling
+        // of the same folder (macOS /var vs /private/var, a Windows 8.3 short name,
+        // a symlinked parent), and a missed match here would allow the delete.
+        let real_w = std::fs::canonicalize(w).ok();
+        let listed = std::fs::read_dir(git_dir.join("worktrees")).into_iter().flatten().flatten().any(|e| {
+            std::fs::read_to_string(e.path().join("gitdir")).is_ok_and(|g| {
+                let g = native::resolve(&[g.trim()]);
+                same(&g, &own_git.to_string_lossy())
+                    || real_w.is_some() && Path::new(&g).parent().and_then(|d| std::fs::canonicalize(d).ok()) == real_w
+            })
+        });
+        (!listed).then(|| w.to_string_lossy().into_owned())
+    })
+}
+
+/// `p` is inside one of the roots, as written and where it really is, or
+/// inside (or is) a worktree folder git has let go of ([`released_worktree`]).
 fn in_scope(p: &str, d: Dialect, roots: &[String]) -> bool {
     let (base, globbed) = literal_parent(p, d);
     if globbed {
@@ -642,6 +699,10 @@ fn in_scope(p: &str, d: Dialect, roots: &[String]) -> bool {
     let (target, strictly) = if globbed { (base.as_str(), false) } else { (p, true) };
     let real = real_location(target);
     roots.iter().any(|r| in_root(r, target, strictly) && in_root(&real_location(r), &real, strictly))
+        // The released folder itself may go too, so not strictly inside.
+        || released_worktree(target).is_some_and(|w| {
+            in_root(&w, target, false) && in_root(&real_location(&w), &real, false)
+        })
 }
 
 fn allow_name(word: &str, d: Dialect) -> Option<Kind> {
@@ -655,10 +716,9 @@ fn allow_name(word: &str, d: Dialect) -> Option<Kind> {
 /// For each segment, whether it is a delete that stays inside the scope's
 /// roots and may run without asking.
 pub(crate) fn scoped_deletes(segments: &[Segment], d: Dialect, scope: &DeleteScope) -> Vec<bool> {
+    // No early return for a scope without roots: a released worktree
+    // ([`released_worktree`]) needs none.
     let mut out = vec![false; segments.len()];
-    if scope.roots.is_empty() {
-        return out;
-    }
     let home = scope.home();
     let mut cwds = vec![scope.cwd.clone()];
     let mut piped = false;
@@ -760,6 +820,70 @@ mod tests {
     fn only_chat_worktrees_and_scratch_are_delete_roots() {
         let r = Rig::new("roots");
         assert_eq!(r.scope(None).roots, vec![r.wt.clone(), r.scratch.clone()]);
+    }
+
+    #[test]
+    fn what_git_left_of_a_removed_worktree_deletes_without_asking() {
+        let dir = std::env::temp_dir().join(format!("nekko-delete-guard-released-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let repo = dir.join("repo");
+        let git = repo.join(".git");
+        std::fs::create_dir_all(git.join("objects")).unwrap();
+        std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        let wts = repo.join(".worktrees");
+        // Removed by git, build output left behind.
+        let done = wts.join("done");
+        std::fs::create_dir_all(done.join("target").join("debug")).unwrap();
+        // Still a worktree: may hold work.
+        let live = wts.join("live");
+        std::fs::create_dir_all(&live).unwrap();
+        std::fs::write(live.join(".git"), "gitdir: ../../.git/worktrees/live\n").unwrap();
+        // Its `.git` file gone, but git still lists it.
+        let listed = wts.join("listed");
+        std::fs::create_dir_all(&listed).unwrap();
+        std::fs::create_dir_all(git.join("worktrees").join("listed")).unwrap();
+        std::fs::write(
+            git.join("worktrees").join("listed").join("gitdir"),
+            format!("{}\n", listed.join(".git").display()),
+        )
+        .unwrap();
+        let claude = repo.join(".claude").join("worktrees").join("old");
+        std::fs::create_dir_all(claude.join("node_modules")).unwrap();
+        // Looks like a worktree folder, but not in a repository.
+        let stray = dir.join("not-a-repo").join(".worktrees").join("x");
+        std::fs::create_dir_all(&stray).unwrap();
+        // Shared config beside the worktrees.
+        let cargo = wts.join(".cargo");
+        std::fs::create_dir_all(&cargo).unwrap();
+        std::fs::write(cargo.join("config.toml"), "[build]\nincremental = false\n").unwrap();
+
+        let p = |b: &PathBuf| real_location(&b.to_string_lossy());
+        let act = |cmd: &str, d: Dialect| {
+            classify_command_scoped(cmd, &default_guardrails(), d, &DeleteScope::default()).action
+        };
+        let (done, live, listed, claude, stray, wts, src, cargo) =
+            (p(&done), p(&live), p(&listed), p(&claude), p(&stray), p(&wts), p(&repo.join("src")), p(&cargo));
+
+        assert_eq!(act(&format!("rm -rf {}", sh(&done)), Dialect::Posix), Action::Allow);
+        assert_eq!(act(&format!("rm -rf {}/target", sh(&done)), Dialect::Posix), Action::Allow);
+        assert_eq!(act(&format!("rm -rf {}", sh(&claude)), Dialect::Posix), Action::Allow);
+        assert_eq!(act(&format!("Remove-Item -Recurse -Force '{done}'"), Dialect::PowerShell), Action::Allow);
+        // cmd.exe reads a leading `/` as a switch, and only runs on Windows, where paths never start with one.
+        if cfg!(windows) {
+            assert_eq!(act(&format!("rmdir /s /q \"{done}\""), Dialect::Cmd), Action::Allow);
+        }
+
+        for cmd in [
+            format!("rm -rf {}", sh(&live)),
+            format!("rm -rf {}", sh(&listed)),
+            format!("rm -rf {}", sh(&wts)),
+            format!("rm -rf {}", sh(&stray)),
+            format!("rm -rf {}", sh(&cargo)),
+            format!("rm -rf {} {}", sh(&done), sh(&src)),
+        ] {
+            assert_eq!(act(&cmd, Dialect::Posix), Action::Ask, "{cmd}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

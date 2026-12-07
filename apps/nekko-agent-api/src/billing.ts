@@ -4,8 +4,10 @@ import { authenticate, type Caller, type Plan } from "./auth.js";
 import { page } from "./confirmations.js";
 import type { Db } from "./db.js";
 import { featuresFor, type Features } from "./features.js";
+import type { LifecycleSink } from "./lifecycle-events.js";
 import { attribute, creditReferrer, isReferralCode, summary } from "./referrals.js";
 import { DEFAULT_SETTINGS, checkoutForm, normalizeCode, lookupOffer, appliedTrialDays, type Applied, type BillingSettings, type Interval } from "./offers.js";
+import type { BillingProvider, StripeLikeProvider } from "./billing-provider.js";
 
 /**
  * Plans and billing on Stripe (issue #2724). Checkout starts a subscription,
@@ -20,7 +22,7 @@ export interface StripeConfig {
   webhookSecret: string;
   /** Stripe price id per paid plan; a plan without one can't be bought here. */
   prices: Partial<Record<Exclude<Plan, "free">, string>>;
-  /** Stripe price id of the yearly price per paid plan (Pro: $180 a year). */
+  /** Stripe price id of the yearly price per paid plan. */
   yearly?: Partial<Record<Exclude<Plan, "free">, string>>;
   /** Trial and referral terms (offers.ts); the defaults have no trial and referrals off. */
   settings?: BillingSettings;
@@ -294,4 +296,32 @@ export function registerBilling(app: FastifyInstance, db: Db, stripe: Stripe, f:
       return { received: true };
     });
   });
+}
+
+/**
+ * StripeProvider wraps the existing Stripe class and registerBilling function,
+ * implementing BillingProvider so server.ts can treat both paths uniformly.
+ * Task J replaces this with a full Stripe-backed implementation of all the
+ * in-app management routes (account, trial, payment-method, change, cancel, etc.).
+ */
+export class StripeProvider implements StripeLikeProvider {
+  readonly mode = "stripe" as const;
+  constructor(public readonly stripe: Stripe) {}
+
+  async deleteCustomer(customerId: string): Promise<void> {
+    return this.stripe.deleteCustomer(customerId);
+  }
+
+  /** Cancel by looking up the stripe_customer_id and deleting the Stripe customer. */
+  async cancelBillingNow(userId: string, db: Db): Promise<void> {
+    const { rows } = await db.query<{ stripe_customer_id: string | null }>(
+      "select stripe_customer_id from users where id = $1", [userId],
+    );
+    const customerId = rows[0]?.stripe_customer_id;
+    if (customerId) await this.stripe.deleteCustomer(customerId);
+  }
+
+  registerRoutes(app: FastifyInstance, db: Db, features: Features, publicUrl: string, _sink?: LifecycleSink): void {
+    registerBilling(app, db, this.stripe, features, publicUrl);
+  }
 }

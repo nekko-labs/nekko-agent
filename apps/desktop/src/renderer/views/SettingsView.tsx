@@ -22,6 +22,7 @@ import { RemoteAccess } from '../components/RemoteAccess.js';
 import { ComputersSection } from '../components/ComputersSection.js';
 import { SecuritySettings } from '../components/security/SecuritySettings.js';
 import { SyncSettings } from '../components/cloud/SyncSettings.js';
+import { AccountSettings } from '../components/cloud/AccountSettings.js';
 import { OrganizationSettings } from '../components/cloud/OrganizationSettings.js';
 import { ConnectionsSettings } from '../components/ConnectionsSettings.js';
 import { UsageReportsSection } from '../components/UsageReports.js';
@@ -48,13 +49,14 @@ import { DeleteEverythingDialog, wipeEverything } from '../components/DeleteEver
 import { PLAN_DISPLAYS, type PlanDisplay } from '../planDisplay.js';
 import { StyleSection } from './StyleSection.js';
 import { openCustomize } from '../components/CustomizeExperience.js';
-import { SimpleModeSettings } from '../components/SimpleModeSettings.js';
+import { WhatShowsSettings } from '../components/WhatShowsSettings.js';
 import { WorkingStepsChoice } from '../components/WorkingStepsSetting.js';
 import { OpenNewAgentsSettings } from '../components/ScreensControl.js';
-import { useExpertMode, useShown } from '../simpleMode.js';
+import { useShown } from '../simpleMode.js';
 import { forwardWheelToContent } from '../railWheel.js';
 import { AgentServerSection } from '../components/server/AgentServerSection.js';
 import { ChoiceList, SettingRow, SettingsLabel, SettingsSection } from '../components/SettingsSection.js';
+import { RowsSkeleton } from '../components/Skeleton.js';
 
 const SANDBOX_OPTS: Array<{ value: SandboxMode; label: string; desc: string }> = [
   {
@@ -87,7 +89,8 @@ const CHAT_MODES: Array<{ value: ChatMode; label: string; desc: string }> = [
 export const SETTINGS_GROUPS = [
   { id: 'profile', label: 'Profile', icon: UserIcon },
   { id: 'support', label: 'Help out the Nekko Team', icon: WandIcon },
-  { id: 'cloud', label: 'Nekko Cloud', icon: CloudIcon },
+  { id: 'account', label: 'Account', icon: UserIcon },
+  { id: 'cloud', label: 'Sync', icon: CloudIcon },
   { id: 'general', label: 'General', icon: SunIcon, section: 'Nekko Agent' },
   { id: 'customize', label: 'Appearance', icon: SlidersIcon, section: 'Nekko Agent' },
   { id: 'agents', label: 'Agents', icon: RobotIcon, section: 'Nekko Agent' },
@@ -128,8 +131,8 @@ function SettingsGroup({ id, label, children }: { id: SettingsGroupId; label?: s
 }
 
 /**
- * Developer settings in Simple mode: folded behind one row rather than gone,
- * so they stay one click away (Settings > Appearance > Simple mode, Advanced settings).
+ * Developer settings while Advanced settings is hidden (Customize > What shows):
+ * folded behind one row rather than gone, so they stay one click away.
  */
 function AdvancedFold({ children }: { children: React.ReactNode }) {
   const shown = useShown('set-tools');
@@ -137,7 +140,7 @@ function AdvancedFold({ children }: { children: React.ReactNode }) {
   if (shown || open) return <>{children}</>;
   return (
     <section className="settings-section flex flex-wrap items-center gap-4" data-advanced-fold>
-      <p className="min-w-0 flex-1 text-xs text-ink-soft">Git management, project management, pull requests, the terminal and MCP servers are kept for Detailed.</p>
+      <p className="min-w-0 flex-1 text-xs text-ink-soft">Git management, project management, pull requests, the terminal and MCP servers are folded away. Turn on Advanced settings in What shows to keep them open.</p>
       <button type="button" className="btn btn-ghost py-1 text-xs" onClick={() => setOpen(true)}>Show advanced settings</button>
     </section>
   );
@@ -166,10 +169,10 @@ export function SettingsView() {
   });
   const setActive = (id: SettingsGroupId) => { lastPage = id; setActiveState(id); };
   const [searching, setSearching] = useState(false);
-  // Simple says nothing about computers until one is connected; Detailed is where the first one is paired.
-  const [expert] = useExpertMode();
+  // Nothing about computers until one is connected; Advanced settings is where the first one is paired.
+  const advanced = useShown('set-tools');
   const hasComputers = useStore((s) => s.computers.length > 0);
-  const computersPage = expert || hasComputers;
+  const computersPage = advanced || hasComputers;
   const phoneLabel = computersPage ? undefined : 'Phone pairing';
   const goTo = (id: SettingsGroupId) => {
     setActive(id);
@@ -295,9 +298,13 @@ export function SettingsView() {
               <ErrorBoundary label="Usage reports"><UsageReportsSection settings={settings} update={update} /></ErrorBoundary>
               <ErrorBoundary label="GitHub support"><GitHubStarSupport /></ErrorBoundary>
             </SettingsGroup>
-            <SettingsGroup id="cloud">
-              {/* Account first; Sync, Fleet management and the danger zone appear once signed in. */}
-              <ErrorBoundary label="Nekko Cloud"><SyncSettings fleet={<ErrorBoundary label="Fleet management"><OrganizationSettings /></ErrorBoundary>} /></ErrorBoundary>
+            <SettingsGroup id="account">
+              {/* Account overview, Plan and billing, Privacy and data, Close account. */}
+              <ErrorBoundary label="Account"><AccountSettings /></ErrorBoundary>
+            </SettingsGroup>
+            <SettingsGroup id="cloud" label="Sync">
+              {/* Sync, Fleet management and the recovery key. Account and danger zone moved to Account page. */}
+              <ErrorBoundary label="Sync"><SyncSettings fleet={<ErrorBoundary label="Fleet management"><OrganizationSettings /></ErrorBoundary>} /></ErrorBoundary>
             </SettingsGroup>
             <SettingsGroup id="general" label={tr('settings.general')}>
               <ErrorBoundary label="Notifications"><NotificationsSection settings={settings} update={update} /></ErrorBoundary>
@@ -411,9 +418,7 @@ export function SettingsView() {
               <SettingsSection id="working-steps" title="Working steps" help="The tools and reasoning behind each reply. The status line under the conversation always says what is happening now.">
                 <WorkingStepsChoice />
               </SettingsSection>
-              <div id="settings-simple">
-                <ErrorBoundary label="Simple mode"><SimpleModeSettings /></ErrorBoundary>
-              </div>
+              <ErrorBoundary label="What shows"><WhatShowsSettings /></ErrorBoundary>
               <FunSection settings={settings} update={update} />
             </SettingsGroup>
             <SettingsGroup id="agents">
@@ -1131,7 +1136,7 @@ function GitManagementSection({ settings, update }: { settings: AppSettings; upd
         </div>
         <p className="text-xs text-ink-faint">Every worktree of your projects' repositories. Removing one frees the folder: Git refuses if it has uncommitted changes, and its branch is deleted only once merged. Only chat worktrees are removed automatically.</p>
         <div className="-mx-3 mt-(--q-inline)">
-          {worktrees === null && <p className="px-3 text-xs text-ink-faint">Loading...</p>}
+          {worktrees === null && <RowsSkeleton label="Loading worktrees" rows={3} />}
           {worktrees?.length === 0 && <p className="px-3 text-xs text-ink-faint">No worktrees in your projects.</p>}
           {worktrees && <WorktreeGroups worktrees={worktrees} busy={busy} onRemove={(w) => void remove(w)} />}
         </div>
@@ -1487,7 +1492,14 @@ export function InternetRecoverySetting({ settings, update }: { settings: AppSet
     id="internet-recovery"
     title="Automatically resume after internet restoration"
     detailId="internet-recovery-hint"
-    detail="Off by default. Continue the same interrupted online model request when this computer reconnects (up to 30 minutes). Additional provider usage may incur charges. Completed tools are not replayed."
+    detail={<>
+      Off by default. Continue the same interrupted online model request when this computer reconnects (up to 30 minutes). Additional provider usage may incur charges. Completed tools are not replayed.
+      {/* Plain words rather than a tinted box: the warning ink carries it (design system). */}
+      <span role="note" className="mt-(--q-tight) block" data-settings-internet-recovery-new-message>
+        <span className="font-medium text-warning-text">Claude Agent and agent app chats get a new message.</span>{' '}
+        Claude Code and agent apps such as Codex CLI run their own requests, so Nekko can't repeat the one that was cut off: it sends a short message asking the agent to carry on. That is a new request to the provider. Where unattended runs aren't allowed (a Claude plan without Anthropic's approval, or an app on a consumer plan), use Continue in the chat.
+      </span>
+    </>}
     control={<Toggle on={settings.autoResumeOnInternetRestore === true} onChange={(v) => update({ autoResumeOnInternetRestore: v })}
       aria-label="Automatically resume after internet restoration" aria-describedby="internet-recovery-hint" />}
   />;

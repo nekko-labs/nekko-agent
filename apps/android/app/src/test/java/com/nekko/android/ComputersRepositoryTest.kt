@@ -10,6 +10,7 @@ import com.nekko.protocol.Channels
 import com.nekko.protocol.E2E
 import com.nekko.protocol.Events
 import com.nekko.protocol.PairingLink
+import com.nekko.protocol.RelayException
 import com.nekko.protocol.RelayState
 import com.nekko.protocol.SavedChatList
 import kotlinx.coroutines.CompletableDeferred
@@ -539,6 +540,33 @@ class ComputersRepositoryTest {
         assertEquals(Activity.NEEDS_YOU, s.activity["s1"])
         assertFalse(s.summariesLoading)
         assertEquals(id, s.activeId)
+    }
+
+    /** #3913: a chat list the computer refuses (too large for a phone) still leaves the models and defaults. */
+    @Test
+    fun `a refused chat list still loads the models and defaults`() = runTest {
+        val tooLarge = "This reply is too large to send to a phone (16.1 MB). Open it on the computer."
+        val remotes = FakeRemotes { c ->
+            when (c.channel) {
+                Channels.SESSIONS_SUMMARIES -> throw RelayException(tooLarge)
+                Channels.PROVIDERS_LIST -> buildJsonArray {
+                    add(buildJsonObject { put("id", "openai"); put("kind", "openai"); put("label", "OpenAI"); put("enabled", true) })
+                }
+                Channels.SETTINGS_GET -> buildJsonObject { put("defaultProviderId", "openai"); put("defaultModelId", "gpt") }
+                else -> FakeRemotes.defaultAnswer(c)
+            }
+        }
+        val repo = repo(FakeStore(), remotes)
+        repo.pair(link)
+        remotes.last.goOnline()
+        runCurrent()
+
+        val s = repo.state.value
+        assertEquals("OpenAI", s.providers.single().label)
+        assertEquals("gpt", s.defaults.defaultModelId)
+        assertTrue(s.summaries.isEmpty())
+        assertFalse(s.summariesLoading)
+        assertEquals(tooLarge, s.lastError)
     }
 
     private val attentionSnapshot = Json.parseToJsonElement("""{"s1":{"question":{"callId":"ask-1","questions":[],"askedAt":1}}}""")

@@ -89,11 +89,9 @@
     <string name="chat_remove_skill">Skill /%1$s entfernen</string>
     <string name="chat_remove_saved_prompt">Gespeicherten Prompt /%1$s entfernen</string>
     <string name="chat_message">Nachricht</string>
+    <string name="chat_privacy_marks">Privacy Shield ersetzt %1$s, bevor das Modell es liest</string>
     <string name="chat_add_details_for">Details für /%1$s hinzufügen (optional)</string>
     <string name="chat_queue_follow_up">Folgenachricht einreihen…</string>
-    <string name="chat_do_it_here">Hier erledigen</string>
-    <string name="chat_here_uses_more_context">Hier wird mehr Kontext verbraucht</string>
-    <string name="chat_in_a_subagent">In einem Subagenten</string>
     <string name="chat_message_slash_skills">Nachricht, / für Skills</string>
     <string name="chat_message_your_computer">Nachricht an deinen Computer</string>
     <string name="chat_hide_formatting">Formatierung ausblenden</string>
@@ -145,6 +143,8 @@
     <string name="chat_paste_as_plain_text">Als reinen Text einfügen</string>
     <string name="chat_pasted_as_text">Als Text eingefügt</string>
     <string name="chat_use_formatting">Formatierung verwenden</string>
+    <string name="chat_undo">Rückgängig</string>
+    <string name="chat_redo">Wiederholen</string>
     <string name="chat_add_row">Zeile hinzufügen</string>
     <string name="chat_add_column">Spalte hinzufügen</string>
     <string name="chat_format_bold">Fett</string>
@@ -232,6 +232,8 @@
     <string name="chat_card_failed">Fehlgeschlagen</string>
     <string name="chat_card_writing">Schreibt…</string>
     <string name="chat_card_thinking">Denkt nach …</string>
+    <string name="chat_compacting">Kontext wird komprimiert</string>
+    <string name="chat_compaction_failed">Komprimierung fehlgeschlagen: %1$s</string>
     <string name="chat_card_more">+%1$d weitere</string>
     <string name="chat_card_allow">Erlauben</string>
     <string name="chat_card_stop">Stopp</string>
@@ -356,4 +358,11 @@
     <string name="chat_clip_cancel_watch">Clip abbrechen</string>
     <string name="chat_clip_cancelling">Wird abgebrochen …</string>
     <string name="chat_clip_cancel_failed">Der Clip konnte nicht abgebrochen werden: %1$s</string>
+    <string name="chat_use_suggestion">Vorschlag verwenden</string>
+    <string name="chat_hide_keyboard">Tastatur ausblenden</string>
+    <string name="chat_kind_agent">Agent</string>
+    <string name="chat_kind_photo">Foto</string>
+    <string name="chat_kind_video">Video</string>
+    <string name="chat_story_prompt">Welche Geschichte sollen wir erzählen?</string>
+    <string name="chat_video_offline">Verbinde dich erneut, um ein Video zu erstellen. Videos entstehen auf deinem Computer und werden nie für später vorgemerkt.</string>
 </resources>

@@ -7,6 +7,7 @@ import { getCachedSession, loadSession } from '../sessionCache.js';
 import { hasAppChrome } from '../chrome.js';
 import { prefersReducedMotion } from '../displays.js';
 import { FilePane } from '../components/FilePane.js';
+import { HairlineSkeleton } from '../components/HairlineSkeleton.js';
 import { LibraryArtwork, LibraryIntro, libraryIntroSeen, dismissLibraryIntro } from '../components/LibraryIntro.js';
 import { SlideToggle, type SlideOption } from '../components/library/SlideToggle.js';
 import { LibraryFileThumbnail } from '../components/library/LibraryFileThumbnail.js';
@@ -243,8 +244,8 @@ export function ArtifactsView() {
   const folders = workspaces.map((w) => `${w.id}:${w.path}`).join('|');
   useEffect(() => {
     let live = true;
-    // Each folder's own designs folder, and those of the repos one level inside it.
-    Promise.all(workspaces.map((w) => readProjectDesignFolders((path) => window.nekko.listDir(path), w)))
+    // Each folder's own designs folder, those of the repos one level inside it, and what their live git worktrees add.
+    Promise.all(workspaces.map((w) => readProjectDesignFolders((path) => window.nekko.listDir(path), w, { worktrees: true })))
       .then((lists) => { if (live) setFromFolders(lists.flat().flatMap((f) => folderDesigns(f.project, f.files))); });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -464,16 +465,16 @@ export function ArtifactsView() {
   const noFiles = indexed && total === 0;
   const empty = query && entries && shown.length === 0 ? 'Nothing matches.' : null;
 
-  /** Pulsing placeholder rows and tiles shown before the first list is known (#3043). */
+  /** Placeholder rows and tiles shown before the first list is known (#3043), typing in like every other skeleton. */
   const listSkeleton = (
     <div className="px-2 pb-3 pt-1" aria-hidden="true">
-      <div className="mb-2 h-4 w-20 animate-pulse rounded-md bg-surface-2 opacity-60" />
+      <HairlineSkeleton className="mb-2 h-4 w-20 rounded-md" />
       {Array.from({ length: 8 }, (_, i) => (
         <div key={i} className="mb-1 flex items-center gap-3 rounded-lg px-2 py-1">
-          <div className="h-7 w-7 shrink-0 animate-pulse rounded-md bg-surface-2 opacity-60" style={{ animationDelay: `${i * 60}ms` }} />
+          <HairlineSkeleton className="h-7 w-7 shrink-0 rounded-md" index={i + 1} />
           <div className="min-w-0 flex-1 space-y-1">
-            <div className="h-3 w-3/4 animate-pulse rounded-sm bg-surface-2 opacity-60" style={{ animationDelay: `${i * 60 + 20}ms` }} />
-            <div className="h-2.5 w-1/2 animate-pulse rounded-sm bg-surface-2 opacity-50" style={{ animationDelay: `${i * 60 + 40}ms` }} />
+            <HairlineSkeleton className="h-3 w-3/4 rounded-sm" index={i + 1} />
+            <HairlineSkeleton className="h-2.5 w-1/2 rounded-sm" index={i + 2} />
           </div>
         </div>
       ))}
@@ -482,14 +483,14 @@ export function ArtifactsView() {
 
   const tileSkeleton = (
     <div className="px-5 pb-8 pt-2" aria-hidden="true">
-      <div className="mb-3 h-4 w-24 animate-pulse rounded-md bg-surface-2 opacity-60" />
+      <HairlineSkeleton className="mb-3 h-4 w-24 rounded-md" />
       <div className="library-tiles">
         {Array.from({ length: 12 }, (_, i) => (
           <div key={i} className="library-tile">
-            <div className="library-tile-preview animate-pulse bg-surface-2 opacity-60" style={{ animationDelay: `${i * 50}ms` }} />
+            <HairlineSkeleton image className="library-tile-preview" index={i + 1} />
             <div className="mt-2 space-y-1 px-1">
-              <div className="h-3 w-4/5 animate-pulse rounded-sm bg-surface-2 opacity-60" style={{ animationDelay: `${i * 50 + 20}ms` }} />
-              <div className="h-2.5 w-3/5 animate-pulse rounded-sm bg-surface-2 opacity-50" style={{ animationDelay: `${i * 50 + 35}ms` }} />
+              <HairlineSkeleton className="h-3 w-4/5 rounded-sm" index={i + 2} />
+              <HairlineSkeleton className="h-2.5 w-3/5 rounded-sm" index={i + 3} />
             </div>
           </div>
         ))}

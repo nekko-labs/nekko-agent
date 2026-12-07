@@ -30,13 +30,14 @@ fn s<'a>(v: &'a Value, k: &str) -> &'a str {
 
 /// `guessContextWindow` (model-capabilities.ts): a model's window from its id alone.
 pub fn guess_context_window(model_id: Option<&str>) -> u64 {
-    static RES: OnceLock<[regress::Regex; 3]> = OnceLock::new();
+    static RES: OnceLock<[regress::Regex; 4]> = OnceLock::new();
     let res = RES.get_or_init(|| {
         let re = |p: &str| regress::Regex::new(p).expect("a valid pattern");
         [
             re(r"(?:^|\/)gpt-5\.6-(?:sol|terra|luna)(?:$|[-/])"),
             re(r"(?:^|\/)gpt-5(?:-(?:mini|nano|codex))?(?:$|-\d{4}-\d{2}-\d{2}$)"),
             re(r"(?:^|\/)o[34](?:$|[-/])"),
+            re(r"(?:^|\/)gpt-6\.2-astra(?:$|[-/])"),
         ]
     });
     let id = model_id.unwrap_or_default().to_lowercase();
@@ -56,6 +57,10 @@ pub fn guess_context_window(model_id: Option<&str>) -> u64 {
     }
     if id.contains("gemini") {
         return 1_000_000;
+    }
+    // The ChatGPT catalog lists this window; the live listing still wins.
+    if res[3].find(&id).is_some() {
+        return 1_050_000;
     }
     if res[0].find(&id).is_some() {
         return 272_000;
@@ -87,6 +92,17 @@ pub fn claude_code_window(session: Option<&Value>, model: Option<&str>) -> Optio
     let reported = session?.get("claudeCodeContext")?;
     (reported.get("modelId").and_then(Value::as_str) == model).then_some(())?;
     reported.get("window").and_then(Value::as_u64).filter(|w| *w > 0)
+}
+
+/// The window a chat's preview measures against: Claude Code's report, then
+/// the window the provider's model list gave (cached by the last turn), then
+/// the id's guess, so the long-chat note and the loop's elision agree.
+fn preview_window(session: Option<&Value>, provider: Option<&Value>) -> u64 {
+    let model = session.and_then(|s| s.get("modelId")).and_then(Value::as_str);
+    claude_code_window(session, model).unwrap_or_else(|| match (provider, model) {
+        (Some(p), Some(m)) => crate::providers::known_context_window(p, m),
+        _ => guess_context_window(model),
+    })
 }
 
 /// `previewContext(sessionId, attachedPaths)`, given what it reads.
@@ -127,16 +143,13 @@ pub fn preview(
     .filter(|s| !s.is_empty())
     .collect::<Vec<_>>()
     .join("\n\n");
-    let window = session.and_then(|s| s.get("modelId")).and_then(Value::as_str);
-    let window = claude_code_window(session, window).unwrap_or_else(|| guess_context_window(window));
     let provider_id = session.and_then(|s| s.get("providerId")).and_then(Value::as_str).unwrap_or_default();
-    let kind = settings
+    let provider = settings
         .get("providers")
         .and_then(Value::as_array)
-        .and_then(|ps| ps.iter().find(|p| p.get("id").and_then(Value::as_str) == Some(provider_id)))
-        .and_then(|p| p.get("kind"))
-        .and_then(Value::as_str)
-        .unwrap_or_default();
+        .and_then(|ps| ps.iter().find(|p| p.get("id").and_then(Value::as_str) == Some(provider_id)));
+    let kind = provider.and_then(|p| p.get("kind")).and_then(Value::as_str).unwrap_or_default();
+    let window = preview_window(session, provider);
     let model_name = session.and_then(|s| s.get("modelId")).and_then(Value::as_str).unwrap_or_default();
     let profile = crate::prompt_profile::resolve(settings, provider_id, kind, model_name, Some(window as f64));
     let system_text = nekko_context::build_system_prompt(&nekko_context::PromptContext {
@@ -186,23 +199,23 @@ pub fn preview(
         nekko_context::Guidance::from_value(session.and_then(|s| s.get("guidance"))),
     );
     let messages = session.and_then(|s| s.get("messages")).and_then(Value::as_array).cloned().unwrap_or_default();
+    // Counted as sent: once the prompt nears the window, the agent loop
+    // elides the oldest bulky tool outputs from what it sends (fit.rs), so a
+    // long agentic chat's stored transcript overstates what the model reads.
     let history = since_compaction(&messages);
+    let elide = nekko_loop::fit::elision_for(&system_text, &[], history, Some(window as f64), 0);
+    let history = nekko_loop::fit::apply_elision(history.to_vec(), elide);
     let prefs = session.and_then(|s| s.get("contextPrefs"));
-    let model = session.and_then(|s| s.get("modelId")).and_then(Value::as_str);
-    let triple = |v: &Value| {
-        let f = |k: &str| v.get(k).map(nekko_js::display).unwrap_or_default();
-        (f("label"), f("origin"), f("body"))
-    };
     let bundle = nekko_context::assemble(nekko_context::AssembleInput {
         attached: nekko_context::collect_attached(&attached),
         guidelines: guidance.guidelines,
         rule_indexes: guidance.indexes,
         memory,
-        connector_snippets: connector_snippets.iter().map(triple).collect(),
+        connector_snippets: connector_snippets.to_vec(),
         index_snippets: Vec::new(),
-        history: Some(history),
+        history: Some(&history),
         system_text: Some(&system_text),
-        context_window: Some(json!(claude_code_window(session, model).unwrap_or_else(|| guess_context_window(model)))),
+        context_window: Some(json!(window)),
         excluded: strings(prefs.and_then(|p| p.get("excluded"))).into_iter().collect::<HashSet<_>>(),
         pinned: strings(prefs.and_then(|p| p.get("pinned"))).into_iter().collect::<HashSet<_>>(),
     });
@@ -241,16 +254,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: Vec<Value>) -> Result<Value, 
         return Err(format!("{channel} is unsupported for sandbox sessions"));
     }
     let settings = crate::settings::current(ctx).await;
-    let connected = settings
-        .get("connectors")
-        .and_then(Value::as_array)
-        .is_some_and(|cs| cs.iter().any(|c| nekko_js::truthy(c.get("connected")) && nekko_js::truthy(c.get("token"))));
-    let offline = session.as_ref().is_some_and(|s| nekko_js::truthy(s.get("offline")));
-    let connector = if session.is_none() || offline || !connected {
-        Vec::new()
-    } else {
-        crate::connectors::snippets(ctx, None, session.as_ref().unwrap_or(&Value::Null)).await
-    };
+    let connector = crate::connectors::chat_defaults(&settings, session.as_ref().unwrap_or(&Value::Null));
     let data_dir: PathBuf = store.dir().parent().map(PathBuf::from).unwrap_or_default();
     tokio::task::spawn_blocking(move || {
         Ok(preview(&data_dir, session.as_ref(), &settings, &attached, &connector, crate::admission::platform()))
@@ -318,6 +322,38 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root_dir);
     }
 
+    /// A long agentic chat (#4182): the loop elides older bulky tool outputs
+    /// from what it sends, so the preview counts the conversation the same way
+    /// and measures it against the catalog's window, not a 128k id guess.
+    #[test]
+    fn preview_counts_the_conversation_as_the_loop_sends_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = json!({"providers": [{"id": "gpt", "kind": "chatgpt"}]});
+        let output = "x".repeat(40_000);
+        let mut messages = Vec::new();
+        for i in 0..60 {
+            messages.push(json!({"id": format!("a{i}"), "role": "assistant", "content": "",
+                "toolCalls": [{"id": format!("c{i}"), "name": "read_file", "input": {"path": "big.txt"}}]}));
+            messages.push(json!({"id": format!("t{i}"), "role": "tool",
+                "toolResult": {"callId": format!("c{i}"), "output": output}}));
+        }
+        let conversation = |model: &str| {
+            let session = json!({"providerId": "gpt", "modelId": model, "messages": messages});
+            let shown = preview(dir.path(), Some(&session), &settings, &[], &[], "linux");
+            let item = shown["items"].as_array().unwrap().iter().find(|i| i["source"] == "conversation").unwrap();
+            (item["tokens"].as_u64().unwrap(), shown["contextWindow"].as_u64().unwrap())
+        };
+        // 60 outputs of 40,000 characters: about 600k tokens stored.
+        let (sent, window) = conversation("gpt-6.2-astra");
+        assert_eq!(window, 1_050_000);
+        // Over 80% of 1.05M would trigger elision; 600k is under it, so all of it is sent.
+        assert!(sent > 590_000, "{sent}");
+        // A window the transcript overflows: elided to the loop's 60% target.
+        let (sent, window) = conversation("some-local-model");
+        assert_eq!(window, 128_000);
+        assert!(sent <= (window as f64 * nekko_loop::fit::FIT_TARGET) as u64 + 1_000, "{sent}");
+    }
+
     #[test]
     fn preview_counts_only_the_selected_models_instructions() {
         let dir = tempfile::tempdir().unwrap();
@@ -358,6 +394,10 @@ mod tests {
         assert_eq!(guess_context_window(Some("Sonnet")), 1_000_000);
         assert_eq!(guess_context_window(Some("haiku")), 1_000_000);
         assert_eq!(guess_context_window(Some("my-opus")), 128_000);
+        // The ChatGPT catalog's window for GPT-6.2 Astra; other GPT-6 ids stay unknown.
+        assert_eq!(guess_context_window(Some("gpt-6.2-astra")), 1_050_000);
+        assert_eq!(guess_context_window(Some("openai/gpt-6.2-astra")), 1_050_000);
+        assert_eq!(guess_context_window(Some("gpt-6.2-sol")), 128_000);
     }
 
     #[test]

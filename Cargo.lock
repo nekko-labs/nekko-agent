@@ -2496,6 +2496,7 @@ dependencies = [
  "serde_json",
  "sha1",
  "sha2",
+ "tempfile",
  "tokio",
  "url",
 ]
@@ -2862,6 +2863,7 @@ dependencies = [
  "futures-util",
  "gethostname",
  "getrandom 0.3.4",
+ "iana-time-zone",
  "icu_normalizer",
  "if-addrs",
  "libc",

@@ -86,6 +86,7 @@ export function fileRole(file: string, known?: string): FileRole {
 const KNOWN_ROLE_PURPOSE: Record<string, string> = {
   vae: 'Turns the generated picture from its compressed form into pixels.',
   'text encoder': 'Reads the prompt and turns it into what the image model follows.',
+  'engine update': "This engine can't read the model's tokenizer, so a newer engine build installs with it.",
 };
 
 /** Groups jobs by `group`, newest group first, files in role order. */
