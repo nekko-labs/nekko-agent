@@ -20,7 +20,7 @@ area: agents
 
   | Harness | How it runs | Where Nekko's tools come from |
   |---|---|---|
-  | Claude Code (`ProviderKind::ClaudeCode`) | an external `claude -p` child | the `nekko_bridge` MCP server, passed with `--mcp-config` (`apps/cli/src/bridge.ts`, `crates/nekkod/src/harness.rs`). It offers `approve`, plus `agent_watch` and `set_chat_title` where the Claude policy's `nekko_tools` allows them |
+  | Claude Code (`ProviderKind::ClaudeCode`) | an external `claude -p` child | the `nekko_bridge` MCP server, passed with `--mcp-config` (`apps/cli/src/bridge.ts`, `crates/nekkod/src/harness.rs`). It offers `agent_watch` and `set_chat_title` where the Claude policy's `nekko_tools` allows them, and is started only when the chat is offered any (permission prompts come on Claude Code's own stream, [decision 0153](../../docs/decisions/0153-claude-code-permission-prompts-come-on-its-own-stream.md)) |
   | Every other provider: Anthropic, OpenAI, ChatGPT (Codex sign-in), OpenRouter, Ollama, LM Studio, vLLM, llama.cpp, Bedrock, Vertex, Foundry | Nekko's own loop (`nekko-turn`) | the built-in catalog (`crates/nekko-turn/src/catalog.json`) and the user's MCP servers |
 
   The Codex CLI is never launched: Nekko imports its sign-in (`crates/nekkod/src/oauth.rs`) and runs OpenAI models in its own loop. So a media tool needs one daemon implementation, exposed twice, as `agent_watch` and `set_chat_title` already are. MCP is needed for Claude Code only.
