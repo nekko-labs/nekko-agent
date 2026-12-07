@@ -24,6 +24,10 @@
 //! uses: the person's own (`settings.mcpServers`) and then the connectors the
 //! plugins that are on bring, read from the contributions each time and never
 //! written into settings.
+//!
+//! Hooks (#4330): [`hook_rules`] is the person's own hooks (`settings.hooks`)
+//! and then each hook a plugin that is on brings, run from the plugin's
+//! folder and labelled with the plugin; what they say is untrusted.
 
 use crate::routes::Ctx;
 use base64::Engine as _;
@@ -144,6 +148,27 @@ pub fn mcp_servers(data_dir: &Path, settings: &Value) -> Value {
     Value::Array(list)
 }
 
+/// The tool hooks to run: the person's own (`settings.hooks`), then each hook
+/// the plugins that are on bring, with `plugin: { id, name }` and `cwd` at
+/// the plugin's folder. Read each time, never copied into settings.
+pub fn hook_rules(data_dir: &Path, settings: &Value) -> Value {
+    let mut list: Vec<Value> = settings.get("hooks").and_then(Value::as_array).cloned().unwrap_or_default();
+    let Ok(found) = Store::new(data_dir).contributions(nekko_plugins::safe_mode()) else {
+        return Value::Array(list);
+    };
+    for c in found.items.into_iter().filter(|c| c.kind == "hook") {
+        let mut rule = c.detail.clone();
+        let Some(obj) = rule.as_object_mut() else { continue };
+        obj.insert("id".into(), Value::String(c.id.clone()));
+        obj.insert("plugin".into(), serde_json::json!({ "id": c.from.plugin, "name": c.from.name }));
+        if let Some(dir) = &c.path {
+            obj.insert("cwd".into(), Value::String(dir.to_string_lossy().into_owned()));
+        }
+        list.push(rule);
+    }
+    Value::Array(list)
+}
+
 pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, String> {
     let (dir, channel, args) = (ctx.workspace.data_dir().to_path_buf(), channel.to_string(), args.to_vec());
     tokio::task::spawn_blocking(move || route_blocking(&dir, &channel, &args)).await.map_err(|e| e.to_string())?
@@ -200,6 +225,40 @@ mod tests {
 
         store.set_enabled("com.example.notes", false).unwrap();
         assert_eq!(mcp_servers(&data, &settings).as_array().unwrap().len(), 1);
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn plugin_hooks_follow_the_persons_own_run_from_the_plugin_and_leave_when_it_is_off() {
+        let data = std::env::temp_dir().join(format!("nekkod-plugin-hooks-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let store = Store::new(&data);
+        let manifest = json!({
+            "format": 2, "kind": "plugin", "id": "com.example.fmt", "name": "Formatter", "version": "1.0.0", "level": "full",
+            "contributes": { "hooks": [{ "id": "fmt", "event": "PostToolUse", "matcher": "write_file", "command": "./fmt.sh" }] }
+        });
+        let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        w.start_file("nekko.json", zip::write::SimpleFileOptions::default()).unwrap();
+        std::io::Write::write_all(&mut w, manifest.to_string().as_bytes()).unwrap();
+        let pkg = read_package(std::io::Cursor::new(w.finish().unwrap().into_inner()), &[]).unwrap();
+        let fp = store.inspect(&pkg).unwrap().fingerprint;
+        store.install(&pkg, Some(&fp)).unwrap();
+
+        let settings = json!({ "hooks": [{ "id": "mine", "event": "TurnEnd", "command": "say done" }] });
+        let rules = hook_rules(&data, &settings);
+        assert_eq!(rules[0]["id"], "mine");
+        let h = &rules[1];
+        assert_eq!(h["id"], "com.example.fmt:fmt");
+        assert_eq!(h["event"], "PostToolUse");
+        assert_eq!(h["matcher"], "write_file");
+        assert_eq!(h["command"], "./fmt.sh");
+        assert_eq!(h["plugin"], json!({ "id": "com.example.fmt", "name": "Formatter" }));
+        assert_eq!(h["cwd"].as_str().map(std::path::PathBuf::from), Some(data.join("plugins/com.example.fmt/1.0.0")));
+        let parsed = nekko_tools::hooks::rules(&rules);
+        assert!(!nekko_tools::hooks::is_plugin(&parsed[0]) && nekko_tools::hooks::is_plugin(&parsed[1]));
+
+        store.set_enabled("com.example.fmt", false).unwrap();
+        assert_eq!(hook_rules(&data, &settings).as_array().unwrap().len(), 1);
         let _ = std::fs::remove_dir_all(&data);
     }
 }

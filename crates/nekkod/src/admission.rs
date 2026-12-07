@@ -676,7 +676,8 @@ async fn admit(
     facts.insert("decideWith".into(), decide_with.clone());
     // Tool hooks run here (turns.rs, nekko-tools `hooks`); a sandbox chat runs none.
     if !sandbox {
-        facts.insert("hookRules".into(), settings.get("hooks").filter(|h| h.is_array()).cloned().unwrap_or(json!([])));
+        // The person's hooks and the ones plugins that are on bring (#4330).
+        facts.insert("hookRules".into(), crate::plugins::hook_rules(ctx.workspace.data_dir(), &settings));
     }
     // Opt-in usage reports: the provider's kind (never its name), the model id,
     // modes and counts. Never the prompt, folders or connector accounts.

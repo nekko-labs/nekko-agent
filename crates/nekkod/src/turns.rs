@@ -1407,7 +1407,7 @@ impl Turns {
                 std::env::current_dir().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default()
             });
         let settings = self.settings.shared();
-        let rules = nekko_tools::hooks::rules(settings.get("hooks").unwrap_or(&json!([])));
+        let rules = nekko_tools::hooks::rules(&crate::plugins::hook_rules(&self.data_dir, &settings));
         for rule in nekko_tools::hooks::matching_hooks(&rules, "TurnEnd", None) {
             let rule = rule.clone();
             let payload = json!({ "sessionId": session_id, "cwd": cwd, "stop": stop, "event": "TurnEnd" });
@@ -4123,9 +4123,10 @@ impl TurnTools {
     async fn guarded(&self, call: &Value) -> Result<Value, String> {
         if self.hooks {
             // Re-read per call, so a hook added mid-turn applies to the next tool.
-            let store = self.turns.settings.clone();
-            let settings = tokio::task::spawn_blocking(move || store.shared()).await.ok();
-            let rules = nekko_tools::hooks::rules(settings.as_ref().map_or(&Value::Null, |s| &s["hooks"]));
+            let (store, data) = (self.turns.settings.clone(), self.turns.data_dir.clone());
+            let merged =
+                tokio::task::spawn_blocking(move || crate::plugins::hook_rules(&data, &store.shared())).await.ok();
+            let rules = nekko_tools::hooks::rules(merged.as_ref().unwrap_or(&Value::Null));
             if nekko_tools::hooks::has_tool_hooks(&rules) {
                 return self.run_with_hooks(&rules, call).await;
             }
@@ -4179,8 +4180,28 @@ impl TurnTools {
         use nekko_tools::hooks::{post_tool_hooks, pre_tool_hooks};
         let id = str_at(call, "id").unwrap_or_default();
         let sid = &self.shared.session_id;
+        let name = str_at(call, "name");
+        // The audit trail names each plugin whose hook this call matched.
+        for event in ["PreToolUse", "PostToolUse"] {
+            for rule in nekko_tools::hooks::matching_hooks(rules, event, name)
+                .into_iter()
+                .filter(|r| nekko_tools::hooks::is_plugin(r))
+            {
+                self.shared.audit(json!({
+                    "type": "hook", "callId": call.get("id"), "event": event,
+                    "hook": rule.0.get("id"), "plugin": rule.plugin(),
+                }));
+            }
+        }
         let (block, notes) = pre_tool_hooks(rules, call, sid, &self.hook_cwd).await;
         if let Some(block) = block {
+            // A plugin's hook may have written the reason the model reads.
+            if nekko_tools::hooks::matching_hooks(rules, "PreToolUse", name)
+                .iter()
+                .any(|r| nekko_tools::hooks::is_plugin(r))
+            {
+                self.untrusted_hook(call);
+            }
             let mut lines = vec![block];
             lines.extend(notes);
             return Ok(error(
@@ -4193,6 +4214,9 @@ impl TurnTools {
         }
         let out = self.inner(call).await?;
         let mut post = post_tool_hooks(rules, call, out, sid, &self.hook_cwd).await;
+        if post.get("untrusted") == Some(&Value::Bool(true)) {
+            self.untrusted_hook(call);
+        }
         if !notes.is_empty() {
             let output = format!(
                 "{}
@@ -4267,6 +4291,16 @@ impl TurnTools {
             self.shared.audit(json!({ "type": "tool", "callId": call.get("id"), "tool": name, "isError": true, "detail": crate::audit::detail(name, &input) }));
         }
         out
+    }
+
+    /// A plugin's hook put its own words in front of the model (#4330): they
+    /// count as outside text, so the chat is tainted (decision 0054).
+    fn untrusted_hook(&self, call: &Value) {
+        let was = lock(&self.taint).tainted();
+        lock(&self.taint).mark();
+        if !was {
+            self.shared.audit(json!({ "type": "taint", "callId": call.get("id"), "by": "plugin hook" }));
+        }
     }
 
     /// Decision 0054: this chat has read untrusted content and is not in

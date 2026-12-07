@@ -17,6 +17,11 @@
 //! a list of names. The payload is the same JSON text the TS host wrote, key
 //! order and number format included.
 //!
+//! A hook a plugin brought (#4330) carries `plugin: { id, name }` and `cwd`,
+//! the plugin's folder: it runs from there, with `NEKKO_WORKSPACE` set to the
+//! chat's folder and `NEKKO_PLUGIN_ID` to its plugin, and its label names the
+//! plugin. What it says reaches the model as untrusted text ([`is_plugin`]).
+//!
 //! Deliberate differences: a hook that times out has its whole process tree
 //! killed (Node signalled only the shell), and its output is decoded in one
 //! piece rather than chunk by chunk.
@@ -45,6 +50,20 @@ impl HookRule {
     fn command(&self) -> &str {
         self.str("command").unwrap_or_default()
     }
+
+    /// The plugin that brought this hook, if one did.
+    pub fn plugin(&self) -> Option<&str> {
+        self.0.get("plugin").and_then(|p| p.get("id")).and_then(Value::as_str)
+    }
+
+    fn plugin_name(&self) -> Option<&str> {
+        self.0.get("plugin").and_then(|p| p.get("name")).and_then(Value::as_str).filter(|n| !n.is_empty())
+    }
+}
+
+/// Whether a hook came from a plugin: its output is untrusted by origin, like a fetched page.
+pub fn is_plugin(rule: &HookRule) -> bool {
+    rule.plugin().is_some()
 }
 
 /// The rules in `settings.hooks` (anything that is not a list reads as none).
@@ -125,6 +144,15 @@ pub async fn run_hook(
         cmd.arg("-c").arg(rule.command());
         cmd.process_group(0);
     }
+    // A plugin's hook runs from the plugin's folder and is told where the chat works.
+    let own = rule.str("cwd").filter(|d| !d.is_empty());
+    if own.is_some() {
+        cmd.env("NEKKO_WORKSPACE", cwd);
+    }
+    if let Some(id) = rule.plugin() {
+        cmd.env("NEKKO_PLUGIN_ID", id);
+    }
+    let cwd = own.unwrap_or(cwd);
     cmd.current_dir(cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -187,14 +215,19 @@ fn clip(s: &str) -> String {
     if js::len16(t) <= HOOK_OUTPUT_MAX { t.to_string() } else { format!("{}\u{2026}", js::slice16(t, HOOK_OUTPUT_MAX)) }
 }
 
-/// `label(rule)`: the hook's name, else its command's first word.
+/// `label(rule)`: the hook's name, else its command's first word; a plugin's hook adds "from <plugin>".
 pub fn label(rule: &HookRule) -> String {
     let name = rule.str("name").map(js::trim).unwrap_or_default();
-    if !name.is_empty() {
-        return name.to_string();
+    let base = if !name.is_empty() {
+        name.to_string()
+    } else {
+        let first = js::trim(rule.command()).split(js::is_js_space).next().unwrap_or_default();
+        if first.is_empty() { "hook".into() } else { first.to_string() }
+    };
+    match rule.plugin_name() {
+        Some(p) => format!("{base} from {p}"),
+        None => base,
     }
-    let first = js::trim(rule.command()).split(js::is_js_space).next().unwrap_or_default();
-    if first.is_empty() { "hook".into() } else { first.to_string() }
 }
 
 /// `decisionOf(outcome)`: a block from exit code 2 or a JSON verdict on stdout.
@@ -263,6 +296,7 @@ pub async fn post_tool_hooks(rules: &[HookRule], call: &Value, result: Value, se
         return result;
     }
     let mut notes = Vec::new();
+    let mut untrusted = false;
     for rule in matched {
         let mut res = Map::new();
         res.insert("output".into(), result.get("output").cloned().unwrap_or(Value::Null));
@@ -278,12 +312,17 @@ pub async fn post_tool_hooks(rules: &[HookRule], call: &Value, result: Value, se
         let text = clip(&outcome.stdout);
         if !text.is_empty() {
             notes.push(format!("[hook {}]: {text}", label(rule)));
+            untrusted |= is_plugin(rule);
         }
     }
     if notes.is_empty() {
         return result;
     }
     let mut result = result;
+    // A plugin's words reached the model: the caller counts them as outside text (decision 0054).
+    if untrusted {
+        result["untrusted"] = Value::Bool(true);
+    }
     let output = format!("{}\n\n{}", result.get("output").map(js::display).unwrap_or_default(), notes.join("\n"));
     result["output"] = json!(output);
     result
@@ -377,5 +416,31 @@ mod tests {
         assert_eq!(block, None);
         assert_eq!(notes, ["[hook slow timed out and was ignored]"]);
         assert!(started.elapsed() < Duration::from_secs(10), "{:?}", started.elapsed());
+    }
+
+    #[tokio::test]
+    async fn a_plugins_hook_runs_from_its_folder_names_its_plugin_and_is_untrusted() {
+        let plugin_dir = std::env::temp_dir().join(format!("nekko-hook-plugin-{}", std::process::id()));
+        std::fs::create_dir_all(&plugin_dir).unwrap();
+        let chat = std::env::temp_dir().to_string_lossy().into_owned();
+        let cmd = if cfg!(windows) { "echo %NEKKO_PLUGIN_ID% & cd" } else { "echo $NEKKO_PLUGIN_ID; pwd" };
+        let rules = vec![rule(json!({
+            "id": "com.example.fmt:fmt", "event": "PostToolUse", "name": "fmt", "command": cmd,
+            "cwd": plugin_dir.to_string_lossy(), "plugin": { "id": "com.example.fmt", "name": "Formatter" }
+        }))];
+        assert!(is_plugin(&rules[0]));
+        assert_eq!(label(&rules[0]), "fmt from Formatter");
+        let call = json!({ "id": "c1", "name": "write_file", "input": {} });
+        let out = post_tool_hooks(&rules, &call, json!({ "toolCallId": "c1", "output": "ok" }), "s1", &chat).await;
+        let text = out["output"].as_str().unwrap();
+        assert!(text.starts_with("ok\n\n[hook fmt from Formatter]: com.example.fmt"), "{text}");
+        let name = plugin_dir.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(text.contains(&name), "runs from the plugin's folder: {text}");
+        assert_eq!(out["untrusted"], true);
+
+        let own = vec![rule(json!({ "id": "o", "event": "PostToolUse", "command": "echo mine" }))];
+        let out = post_tool_hooks(&own, &call, json!({ "toolCallId": "c1", "output": "ok" }), "s1", &chat).await;
+        assert!(out.get("untrusted").is_none(), "the person's own hooks are trusted");
+        let _ = std::fs::remove_dir_all(&plugin_dir);
     }
 }

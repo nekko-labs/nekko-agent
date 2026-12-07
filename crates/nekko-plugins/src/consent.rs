@@ -101,8 +101,13 @@ pub fn consent(m: &Manifest) -> Consent {
             (None, None) => {}
         }
     }
+    // One line per hook. A tool hook with a matcher names the tools it watches, as written.
     for h in &c.hooks {
-        runs.push(format!("Runs {} {}", h.command, event_words(&h.event)));
+        let only = h.matcher.as_deref().map(str::trim).filter(|m| !m.is_empty() && h.event != "TurnEnd");
+        match only {
+            Some(m) => runs.push(format!("Runs {} {}, only for {m}", h.command, event_words(&h.event))),
+            None => runs.push(format!("Runs {} {}", h.command, event_words(&h.event))),
+        }
     }
     Consent { adds, asks, runs }
 }
@@ -123,7 +128,11 @@ mod tests {
                     { "id": "dusk", "label": "Calm dusk", "mode": "dark", "accent": "#c084b5", "accent2": "#c99bb3" }
                 ],
                 "skills": [{ "path": "skills/review" }],
-                "hooks": [{ "id": "fmt", "event": "PostToolUse", "command": "fmt.sh" }],
+                "hooks": [
+                    { "id": "fmt", "event": "PostToolUse", "command": "fmt.sh" },
+                    { "id": "guard", "event": "PreToolUse", "matcher": "bash|write_file", "command": "guard.sh" },
+                    { "id": "log", "event": "TurnEnd", "matcher": "ignored", "command": "log.sh" }
+                ],
                 "connectors": [
                     { "id": "notes", "name": "Notes", "command": "npx", "args": ["notes-mcp"] },
                     { "id": "web", "name": "Web", "url": "https://mcp.example.com/sse?x=1" }
@@ -147,7 +156,9 @@ mod tests {
             [
                 "Runs npx notes-mcp on this computer, for the Notes connector",
                 "Talks to mcp.example.com, for the Web connector",
-                "Runs fmt.sh after the agent uses a tool"
+                "Runs fmt.sh after the agent uses a tool",
+                "Runs guard.sh before the agent uses a tool, only for bash|write_file",
+                "Runs log.sh when the agent finishes a reply"
             ]
         );
     }

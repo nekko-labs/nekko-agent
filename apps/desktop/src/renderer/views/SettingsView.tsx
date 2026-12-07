@@ -46,7 +46,7 @@ import { SkillsColorIcon, ConnectorsColorIcon } from '../navIcons.js';
 import { StorageSettings, formatBytes } from '../components/StorageSettings.js';
 import { PluginsSettings } from '../components/PluginsSettings.js';
 import { SETTINGS_PAGE_EVENT, openSettingsPage, takePendingSettingsPage } from '../settingsPage.js';
-import { usePluginConnectors } from '../components/pluginConnectors.js';
+import { usePluginConnectors, usePluginHooks } from '../components/pluginConnectors.js';
 import { DeleteEverythingDialog, wipeEverything } from '../components/DeleteEverythingDialog.js';
 import { PLAN_DISPLAYS, type PlanDisplay } from '../planDisplay.js';
 import { StyleSection } from './StyleSection.js';
@@ -645,8 +645,9 @@ const HOOK_EVENTS: Array<{ value: HookEvent; label: string; hint: string }> = [
 /**
  * Lifecycle hooks: a shell command per event, the event as JSON on stdin.
  */
-function HooksSection({ settings, update }: { settings: AppSettings; update: (patch: Partial<AppSettings>) => void }) {
+export function HooksSection({ settings, update }: { settings: AppSettings; update: (patch: Partial<AppSettings>) => void }) {
   const hooks = settings.hooks ?? [];
+  const fromPlugins = usePluginHooks();
   const save = (next: HookRule[]) => update({ hooks: next });
   const edit = (id: string, patch: Partial<HookRule>) => save(hooks.map((h) => (h.id === id ? { ...h, ...patch } : h)));
   const add = () => save([...hooks, { id: `hook_${Date.now().toString(36)}`, event: 'PreToolUse', matcher: '', command: '', enabled: true }]);
@@ -657,7 +658,8 @@ function HooksSection({ settings, update }: { settings: AppSettings; update: (pa
         <p className="mt-(--q-tight)">
           Each gets the event as JSON on stdin (event, tool name and input, the result for post-hooks) and runs in the chat's
           workspace with <code>NEKKO_HOOK_EVENT</code> set; the tool name matcher is a regular expression, empty for every tool.
-          While a tool hook is on, every tool runs in the host so the hook sees it.
+          While a tool hook is on, every tool runs in the host so the hook sees it. A plugin's hooks run from the
+          plugin's folder with <code>NEKKO_WORKSPACE</code> set to the chat's, and what they print counts as outside text.
         </p>
       </details>
       <div className="mt-(--q-inline)">
@@ -685,6 +687,27 @@ function HooksSection({ settings, update }: { settings: AppSettings; update: (pa
         })}
         {hooks.length === 0 && <p className="py-(--q-inline) text-xs text-ink-faint">No hooks yet.</p>}
       </div>
+      {fromPlugins.length > 0 && (
+        <div data-plugin-hooks>
+          <SettingsLabel>From plugins</SettingsLabel>
+          {fromPlugins.map((h) => {
+            const ev = HOOK_EVENTS.find((e) => e.value === h.event) ?? HOOK_EVENTS[0];
+            const tools = h.event !== 'TurnEnd' && h.matcher?.trim() ? ` · only ${h.matcher.trim()}` : '';
+            return (
+              <SettingRow
+                key={h.id}
+                title={h.name || h.command}
+                detail={<>From {h.pluginName} · {ev.label}{tools} · <span className="font-mono">{h.command}</span></>}
+                control={
+                  <button className="btn btn-ghost quiet-row-action py-1 text-xs" onClick={() => openSettingsPage('plugins')}>
+                    Manage
+                  </button>
+                }
+              />
+            );
+          })}
+        </div>
+      )}
     </SettingsSection>
   );
 }
