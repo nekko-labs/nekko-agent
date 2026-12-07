@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -324,8 +325,9 @@ class ChatListViewTest {
     /** #2108: every computer's chats and this phone's in one list; each row says where it runs. */
     @Test fun oneListAcrossComputersAndThisPhone() {
         val (repo, officeId) = showFleet()
-        compose.onNodeWithText("Computers", useUnmergedTree = true).assertExists()
-        compose.onNodeWithText("2 of 2 online", useUnmergedTree = true).assertExists()
+        // The menu button shows no words (#4387); its label still says the place and how many are online.
+        compose.onNodeWithTag("chats.menu").assertContentDescriptionEquals("Computer menu, Computers, Online, 2 of 2 online")
+        compose.onNodeWithText("2 of 2 online", useUnmergedTree = true).assertDoesNotExist()
         // General holds chats from both computers and the phone, each row naming its place.
         compose.onNodeWithText("Back up the photos", useUnmergedTree = true).assertExists()
         compose.onNodeWithText("Quick question", useUnmergedTree = true).assertExists()
