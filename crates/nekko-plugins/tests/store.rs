@@ -86,7 +86,7 @@ fn an_update_that_asks_for_more_needs_approval_again() {
     let Outcome::NeedsApproval { inspection } = store.install(&v2, None).unwrap() else { panic!("expected approval") };
     assert_eq!(
         inspection.access_grows,
-        ["its level goes from Style to Full access", "its hook \"fmt\" is new or changed"]
+        ["Goes from Style to Full access", "Adds or changes what runs after the agent uses a tool: ./fmt.sh"]
     );
     assert_eq!(store.list().unwrap()[0].version, "1.0.0", "nothing changed without approval");
 

@@ -23,6 +23,7 @@
 //! copies current.
 
 mod checks;
+mod consent;
 mod generated;
 mod manifest;
 mod package;
@@ -31,6 +32,7 @@ mod signatures;
 mod store;
 
 pub use checks::{is_host, is_part_id, is_plugin_id, is_semver, safe_package_path};
+pub use consent::{Consent, consent, permission_words};
 pub use generated::{SCHEMA_PATH, TYPESCRIPT_PATH, schema, typescript};
 pub use manifest::*;
 /// The key types signatures use, so callers need no direct p256 dependency.

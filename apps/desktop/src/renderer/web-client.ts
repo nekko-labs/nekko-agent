@@ -742,6 +742,13 @@ function makeWebClient(): NekkoApi {
     generateDesign: (workspaceId, input) => call(IpcChannels.designGenerate, workspaceId, input),
 
     listInstalledSkills: () => call(IpcChannels.skillsInstalled),
+    listPlugins: () => call(IpcChannels.pluginsList),
+    inspectPlugin: (pkg) => call(IpcChannels.pluginsInspect, pkg),
+    installPlugin: (pkg, approve) => call(IpcChannels.pluginsInstall, pkg, approve),
+    setPluginEnabled: (id, enabled) => call(IpcChannels.pluginsSetEnabled, id, enabled),
+    removePlugin: (id) => call(IpcChannels.pluginsRemove, id),
+    pluginContributions: () => call(IpcChannels.pluginsContributions),
+    pluginLog: (limit) => call(IpcChannels.pluginsLog, limit),
         listExternalSkills: () => call(IpcChannels.skillsExternal),
     skillTargets: () => call(IpcChannels.skillsTargets),
     detectAgentApps: (apps) => call(IpcChannels.agentAppsDetect, apps),

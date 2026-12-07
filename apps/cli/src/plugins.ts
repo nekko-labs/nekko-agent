@@ -2,76 +2,27 @@ import { readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   PLUGIN_LEVELS,
+  type InstalledPlugin,
+  type PluginContributions,
+  type PluginInspection,
+  type PluginInstallOutcome,
   type PluginLevel,
-  type PluginManifest,
+  type PluginLogEvent,
 } from "@nekko-agent/shared";
+
+export type {
+  InstalledPlugin,
+  PluginContributions,
+  PluginInspection,
+  PluginInstallOutcome,
+  PluginLogEvent,
+};
 
 /*
  * `nekko-agent plugins …` (#4324, decision 0157). The engine reads, checks and
  * installs plugins; this only sends the package and shows what came back. The
  * package goes as data, so the same command works against a remote --url.
  */
-
-export interface InstalledPlugin {
-  id: string;
-  name: string;
-  version: string;
-  level: PluginLevel;
-  enabled: boolean;
-  permissions: string[];
-  contentHash: string;
-  fingerprint: string;
-  verified: boolean;
-  keyId?: string;
-  installedAt: number;
-}
-
-export interface PluginInspection {
-  manifest: PluginManifest;
-  levelReasons: Array<{ level: PluginLevel; because: string }>;
-  signature: { verified: boolean; keyId?: string; reason?: string };
-  contentHash: string;
-  fingerprint: string;
-  installed?: InstalledPlugin;
-  accessGrows: string[];
-  needsApproval: boolean;
-}
-
-export type PluginInstallOutcome =
-  | { status: "unchanged" | "installed"; plugin: InstalledPlugin }
-  | { status: "updated"; plugin: InstalledPlugin; from: string }
-  | { status: "needsApproval"; inspection: PluginInspection };
-
-export interface PluginContribution {
-  kind: string;
-  id: string;
-  part: string;
-  label?: string;
-  path?: string;
-  detail: unknown;
-  from: {
-    plugin: string;
-    name: string;
-    version: string;
-    level: PluginLevel;
-    verified: boolean;
-  };
-}
-
-export interface PluginContributions {
-  items: PluginContribution[];
-  problems: string[];
-  safeMode: boolean;
-}
-
-export interface PluginLogEvent {
-  at: number;
-  event: "installed" | "updated" | "enabled" | "disabled" | "removed";
-  plugin: string;
-  name: string;
-  version: string;
-  level: PluginLevel;
-}
 
 export interface PluginClient {
   pluginsList(): Promise<InstalledPlugin[]>;
@@ -116,19 +67,12 @@ export function describeInspection(i: PluginInspection, file: string): string {
   ];
   for (const r of i.levelReasons)
     lines.push(`  ${PLUGIN_LEVELS[r.level].name}: ${r.because}`);
-  if (m.permissions.length)
-    lines.push(`Permissions: ${m.permissions.join(", ")}`);
-  if (m.network.hosts.length)
-    lines.push(`Can reach: ${m.network.hosts.join(", ")}`);
-  for (const c of m.contributes.connectors) {
-    lines.push(
-      c.command
-        ? `Connector ${c.name}: runs ${[c.command, ...(c.args ?? [])].join(" ")} on this computer`
-        : `Connector ${c.name}: talks to ${c.url}`,
-    );
-  }
-  for (const h of m.contributes.hooks)
-    lines.push(`Hook ${h.id} (${h.event}): runs ${h.command}`);
+  const section = (title: string, items: string[]) => {
+    if (items.length) lines.push(title, ...items.map((x) => `  ${x}`));
+  };
+  section("Adds:", i.consent.adds);
+  section("Asks to:", i.consent.asks);
+  section("Runs:", i.consent.runs);
   lines.push(
     i.signature.verified
       ? `Verified by Nekko (${i.signature.keyId})`

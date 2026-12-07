@@ -386,6 +386,15 @@ export const IpcChannels = {
   skillInstall: 'skill:install',
   skillUninstall: 'skill:uninstall',
 
+  /** Plugins (#4324 to #4326): the engine owns them. */
+  pluginsList: 'plugins:list',
+  pluginsInspect: 'plugins:inspect',
+  pluginsInstall: 'plugins:install',
+  pluginsSetEnabled: 'plugins:setEnabled',
+  pluginsRemove: 'plugins:remove',
+  pluginsContributions: 'plugins:contributions',
+  pluginsLog: 'plugins:log',
+
   vaizerCatalog: 'vaizer:catalog',
   vaizerSkillMd: 'vaizer:skillMd',
 
@@ -1501,6 +1510,15 @@ export interface NekkoApi {
   listInstalledSkills(): Promise<import('./skills-market.js').InstalledSkillRecord[]>;
   listExternalSkills(): Promise<import('./skills.js').SkillDef[]>;
   skillTargets(): Promise<import('./skills-market.js').InstallTargetInfo[]>;
+  /** Plugins: the engine reads, checks and installs them; Settings › Plugins only shows what it answers. */
+  listPlugins(): Promise<import('./plugins.js').InstalledPlugin[]>;
+  inspectPlugin(pkg: import('./plugins.js').PluginPackageRef): Promise<import('./plugins.js').PluginInspection>;
+  /** `approve` is the fingerprint the person was shown; without it a new plugin comes back as `needsApproval`. */
+  installPlugin(pkg: import('./plugins.js').PluginPackageRef, approve?: string): Promise<import('./plugins.js').PluginInstallOutcome>;
+  setPluginEnabled(id: string, enabled: boolean): Promise<import('./plugins.js').InstalledPlugin>;
+  removePlugin(id: string): Promise<import('./plugins.js').InstalledPlugin>;
+  pluginContributions(): Promise<import('./plugins.js').PluginContributions>;
+  pluginLog(limit?: number): Promise<import('./plugins.js').PluginLogEvent[]>;
   /** An app's config file and what Nekko has changed in it (OpenClaw first, #3774). */
   appConfigStatus(app: string): Promise<import('./app-config.js').AppConfigStatus>;
   appConfigPlan(app: string, action: import('./app-config.js').AppConfigAction, options?: import('./app-config.js').UseNekkoOptions): Promise<import('./app-config.js').AppConfigPlan>;

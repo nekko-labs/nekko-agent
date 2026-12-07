@@ -16,7 +16,7 @@ import { hasNotices, OpenSourceLicenses } from '../components/OpenSourceLicenses
 import { ThemePresetPicker } from '../components/ThemePresetPicker.js';
 import { pixelWaveFor } from '../components/PixelWaveBackground.js';
 import { DEFAULT_SPEC_METHODOLOGY, SPEC_METHODOLOGIES, ORCHESTRATION_STRATEGIES, DEFAULT_ORCHESTRATION, MAX_OUTPUT_TOKENS_RANGE, clampMaxOutputTokens, ONBOARDING_VERSION, updateChecks, DEFAULT_TURN_WRAPPER } from '@nekko-agent/shared';
-import { ArchiveIcon, CloudIcon, GlobeIcon, PhoneIcon, ShieldIcon, SlidersIcon, SunIcon, RobotIcon, UserIcon, WandIcon, WrenchIcon } from '../icons.js';
+import { ArchiveIcon, CloudIcon, CubeIcon, GlobeIcon, PhoneIcon, ShieldIcon, SlidersIcon, SunIcon, RobotIcon, UserIcon, WandIcon, WrenchIcon } from '../icons.js';
 import { VoiceSettings } from '../components/VoiceSettings.js';
 import { RemoteAccess } from '../components/RemoteAccess.js';
 import { ComputersSection } from '../components/ComputersSection.js';
@@ -44,6 +44,7 @@ import { WallLayoutSettings } from './WallLayoutSettings.js';
 import { AnimationsSection, DesktopBehaviorSection, FunSection } from './DesktopBehaviorSections.js';
 import { SkillsColorIcon, ConnectorsColorIcon } from '../navIcons.js';
 import { StorageSettings, formatBytes } from '../components/StorageSettings.js';
+import { PluginsSettings } from '../components/PluginsSettings.js';
 import { SETTINGS_PAGE_EVENT, takePendingSettingsPage } from '../settingsPage.js';
 import { DeleteEverythingDialog, wipeEverything } from '../components/DeleteEverythingDialog.js';
 import { PLAN_DISPLAYS, type PlanDisplay } from '../planDisplay.js';
@@ -95,6 +96,7 @@ export const SETTINGS_GROUPS = [
   { id: 'customize', label: 'Appearance', icon: SlidersIcon, section: 'Nekko Agent' },
   { id: 'agents', label: 'Agents', icon: RobotIcon, section: 'Nekko Agent' },
   { id: 'tools', label: 'Tools', icon: WrenchIcon, section: 'Nekko Agent' },
+  { id: 'plugins', label: 'Plugins', icon: CubeIcon, section: 'Nekko Agent' },
   { id: 'storage', label: 'Storage', icon: ArchiveIcon, section: 'Nekko Agent' },
   { id: 'safety', label: 'Safety', icon: ShieldIcon, section: 'Privacy and devices' },
   { id: 'connections', label: 'Connections', icon: GlobeIcon, section: 'Privacy and devices' },
@@ -513,6 +515,9 @@ export function SettingsView() {
               <ErrorBoundary label="Terminal"><TerminalSection settings={settings} update={update} /></ErrorBoundary>
               <ErrorBoundary label="MCP servers"><McpSection settings={settings} update={update} reload={reload} /></ErrorBoundary>
               </AdvancedFold>
+            </SettingsGroup>
+            <SettingsGroup id="plugins">
+              <ErrorBoundary label="Plugins"><PluginsSettings /></ErrorBoundary>
             </SettingsGroup>
             <SettingsGroup id="storage">
               <ErrorBoundary label="Storage"><StorageSettings goTo={(g) => goTo(g as SettingsGroupId)} openView={(v) => useStore.getState().setView(v)} refreshSessions={() => useStore.getState().refreshSessions()} /></ErrorBoundary>
