@@ -161,6 +161,8 @@ This builds the Rust engine daemon and the app, then opens the desktop app. The 
 
 To stop it, press **Enter** or **q** (or Ctrl+C) in the terminal. The app quits normally and stops the engine and any model servers it started.
 
+On Windows, if Cargo reports `Access is denied` while replacing `nekkod.exe`, quit the previous development app from the tray before retrying. Closing its window is not enough. Current source builds run the daemon from a private copy so the running app no longer locks Cargo's build output, but two engines still cannot share the same data folder.
+
 ### Other ways to run it
 
 | Command | What it does |
