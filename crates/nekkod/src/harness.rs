@@ -18,7 +18,11 @@
 //! - Between turns the child is watched ([`Harness::idle`]): Claude Code
 //!   wakes on its own when a background command or sub-agent finishes, and
 //!   that work becomes a Nekko turn (turns.rs `wake`), so its permission
-//!   prompts have a turn to wait in and the chat shows it working. A wake-up
+//!   prompts have a turn to wait in and the chat shows it working.
+//! - Permission prompts come on the child's own stream: it is launched with
+//!   `--permission-prompt-tool stdio`, so each one is a `can_use_tool`
+//!   control request the turn answers (turns.rs `claude_code_ask`), as the
+//!   Agent SDK does. The tool bridge below carries only Nekko's own tools. A wake-up
 //!   reads the child that woke whatever flags it was launched with.
 //! - The number of background tasks each child runs is published as it
 //!   changes (`claude_code_background`) and kept for `claude:backgroundTasks`,
@@ -37,8 +41,8 @@ use tokio::sync::{Notify, OwnedMutexGuard};
 
 /// A chat's Claude Code child is ended after this long without a turn. Short:
 /// a live child only saves the next turn's launch (the prompt cache lives on
-/// the server), and each one holds Claude Code, its bridge and the user's MCP
-/// servers in memory.
+/// the server), and each one holds Claude Code, the user's MCP servers and,
+/// where Nekko's tools are offered, the tool bridge in memory.
 pub const IDLE_REAP: Duration = Duration::from_secs(5 * 60);
 /// How often the reaper looks.
 const REAP_EVERY: Duration = Duration::from_secs(60);
@@ -130,9 +134,9 @@ pub struct Harness {
 pub struct BridgeEntry {
     pub session_id: String,
     pub roots: Vec<PathBuf>,
-    /// The Nekko tools this launch's bridge offers Claude Code (beside
-    /// `approve`), as the Claude policy allowed them at launch. A call is
-    /// checked against the policy again when it arrives.
+    /// The Nekko tools this launch's bridge offers Claude Code, as the Claude
+    /// policy allowed them at launch. A call is checked against the policy
+    /// again when it arrives.
     pub tools: Vec<String>,
 }
 
@@ -421,10 +425,18 @@ impl Harness {
         let _ = self.bridge.set(setup);
     }
 
-    /// A fresh bridge for the chat's next launch: its token, and the
+    /// Whether the tool bridge can be started (the nekko-agent CLI was found).
+    pub fn bridge_available(&self) -> bool {
+        self.bridge.get().is_some_and(|b| b.command.is_some())
+    }
+
+    /// The chat's next launch offers no Nekko tools: no bridge, no token.
+    pub fn drop_bridge(&self, session_id: &str) {
+        self.forget(session_id);
+    }
+
+    /// A fresh tool bridge for the chat's next launch: its token, and the
     /// `--mcp-config` file that starts `nekko-agent mcp --bridge` with it.
-    /// An error means Claude Code must not start: nothing could answer its
-    /// permission prompts.
     #[cfg(test)]
     pub fn prepare_bridge(&self, session_id: &str, roots: &[PathBuf]) -> Result<PathBuf, String> {
         self.prepare_bridge_with(session_id, roots, &[])
@@ -437,7 +449,8 @@ impl Harness {
         roots: &[PathBuf],
         tools: &[String],
     ) -> Result<PathBuf, String> {
-        const UNAVAILABLE: &str = "Nekko's approval bridge is not available (the nekko-agent CLI was not found), so Claude Code was not started.";
+        const UNAVAILABLE: &str =
+            "Nekko's tool bridge is not available (the nekko-agent CLI was not found), so Claude Code was not started.";
         let setup = self.bridge.get().ok_or(UNAVAILABLE)?;
         let command = setup.command.as_ref().ok_or(UNAVAILABLE)?;
         self.forget(session_id);
@@ -445,7 +458,7 @@ impl Harness {
         let file = setup.dir.join(format!("{session_id}.mcp.json"));
         // The file holds the token: owner-only (0600), written atomically.
         nekko_settings::write_json_atomic(&file, &command.mcp_config_with(&setup.wire_url, &token, tools))
-            .map_err(|e| format!("Could not write the approval bridge's config: {e}"))?;
+            .map_err(|e| format!("Could not write the tool bridge's config: {e}"))?;
         lock(&self.bridges)
             .insert(token, BridgeEntry { session_id: session_id.into(), roots: roots.to_vec(), tools: tools.to_vec() });
         Ok(file)
@@ -508,21 +521,24 @@ impl Harness {
     }
 }
 
-// ---- The approval bridge (H3) ----
+// ---- Permission decisions, and the tool bridge ----
 //
-// Claude Code asks for permission through `--permission-prompt-tool
-// mcp__nekko_bridge__approve`: an MCP stdio server (`nekko-agent mcp
-// --bridge`, its token in [`BRIDGE_TOKEN_ENV`], never in argv where any
-// local user could list it) that nekkod lists in a per-chat, owner-only
-// `--mcp-config`. Each
-// call comes back here over the loopback wire (`POST /harness/approve`,
-// authenticated by that chat's bridge token, never the daemon's own), is
-// decided by the chat's mode ([`decide`]) and, when it needs a person, waits
-// in Nekko's approvals like any other tool call.
+// Claude Code sends each permission prompt on the child's stream
+// (`--permission-prompt-tool stdio`); the turn decides it by the chat's mode
+// ([`decide`]) and, when it needs a person, it waits in Nekko's approvals like
+// any other tool call.
+//
+// Nekko's own tools (the watch, naming, pictures) reach Claude Code through
+// an MCP stdio server (`nekko-agent mcp --bridge`, its token in
+// [`BRIDGE_TOKEN_ENV`], never in argv where any local user could list it)
+// that nekkod lists in a per-chat, owner-only `--mcp-config`, only when it
+// offers the chat any. Each call comes back over the loopback wire
+// (`POST /harness/tool`, authenticated by that chat's bridge token, never the
+// daemon's own). Until 2026-12 the bridge also carried permission prompts
+// (`mcp__nekko_bridge__approve`), which started a bridge for every chat.
 
-/// The MCP server name and the tool Claude Code is told to ask.
+/// The tool bridge's MCP server name.
 pub const BRIDGE_SERVER: &str = "nekko_bridge";
-pub const BRIDGE_TOOL: &str = "mcp__nekko_bridge__approve";
 /// The environment variable the bridge server reads its token from.
 pub const BRIDGE_TOKEN_ENV: &str = "NEKKO_BRIDGE_TOKEN";
 
@@ -555,7 +571,7 @@ impl BridgeCommand {
     }
 
     /// The `--mcp-config` document, with the Nekko tools the bridge lists
-    /// (`--tools a,b`; none: `approve` only).
+    /// (`--tools a,b`).
     pub fn mcp_config_with(&self, wire_url: &str, token: &str, tools: &[String]) -> serde_json::Value {
         let mut args = self.args.clone();
         args.extend(["mcp".into(), "--bridge".into(), "--url".into(), wire_url.into()]);
@@ -1330,10 +1346,12 @@ mod tests {
     fn bridges_fail_closed_and_answer_only_their_chat() {
         let h = Harness::new();
         let err = h.prepare_bridge("s1", &roots()).unwrap_err();
-        assert!(err.contains("approval bridge"), "{err}");
+        assert!(err.contains("tool bridge"), "{err}");
         let dir = std::env::temp_dir().join(format!("nekko-harness-test-{}", new_token()));
+        assert!(!h.bridge_available());
         h.configure(BridgeSetup { wire_url: "http://127.0.0.1:1".into(), command: None, dir: dir.clone() });
-        assert!(h.prepare_bridge("s1", &roots()).is_err(), "no CLI, no launch");
+        assert!(h.prepare_bridge("s1", &roots()).is_err(), "no CLI, no bridge");
+        assert!(!h.bridge_available(), "a chat then runs without Nekko's tools");
 
         let h = Harness::new();
         h.configure(BridgeSetup {
@@ -1341,6 +1359,7 @@ mod tests {
             command: Some(BridgeCommand::launcher("/bin/nekko-agent")),
             dir: dir.clone(),
         });
+        assert!(h.bridge_available());
         let file = h.prepare_bridge("s1", &roots()).unwrap();
         let config: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
         let token = config["mcpServers"][BRIDGE_SERVER]["env"][BRIDGE_TOKEN_ENV].as_str().unwrap().to_string();
@@ -1355,7 +1374,9 @@ mod tests {
         // A relaunch replaces the token; the old one answers nothing.
         let _ = h.prepare_bridge("s1", &roots()).unwrap();
         assert!(h.bridge_session(&token).is_none());
-        h.forget("s1");
+        // A launch with no Nekko tools drops the bridge: no token, no config.
+        h.drop_bridge("s1");
+        assert!(h.bridge_tools("s1").is_none());
         assert!(!file.exists());
         let _ = std::fs::remove_dir_all(dir);
     }
