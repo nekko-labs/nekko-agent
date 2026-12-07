@@ -455,7 +455,7 @@ Starred models stay listed under their provider as well as in the model picker s
 
 ### Link cards in chat
 
-Ordinary web links in desktop chat and the Local Web UI appear as compact cards within the message. The card shows where the link goes without contacting the website. Click the label to open the link, or select the globe to load a live preview in chat. If the site blocks embedding, choose **Open in browser pane**. GitHub pull requests and issues still use status chips.
+Ordinary web links in desktop chat and the Local Web UI appear as compact cards within the message. The card shows where the link goes without contacting the website. Click the label to open the link, or select the globe to load a live preview in chat. If the site blocks embedding, choose **Open in browser pane**. GitHub pull requests and issues still use status chips. A link to a preview server on your own computer (`localhost`) checks that the server is still running: a dev server an agent started stops with its chat, so if it has stopped the card says so and offers **Ask Nekko to start it again**, or shows the page itself when the chat made it as an HTML file.
 
 ### Text formatting toolbar
 
