@@ -2505,6 +2505,7 @@ impl Turns {
             steering: &shared.steering,
             interrupt_grace: INTERRUPT_GRACE,
             require_mcp: Some(BRIDGE_SERVER),
+            startup: (!reuse).then_some(crate::harness::STARTUP_SILENCE),
         };
         let mut seen: Option<String> = None;
         let mut model: Option<String> = None;

@@ -21,6 +21,10 @@
 //! earlier one belongs to the wake-up and is shown as part of this turn. A
 //! turn with no message ([`TurnInput::content`] `None`) is such a wake-up
 //! itself, and ends at the next `result`.
+//!
+//! A child launched for the turn that prints nothing within
+//! [`TurnInput::startup`] is hung: it is ended and the turn fails with its
+//! stderr tail, rather than waiting with no end.
 
 use crate::map::{Mapped, Mapper, Outcome, StopKind, TurnEnd, USER_STOPPED, user_content};
 use crate::session::{control_error_line, interrupt_line, new_session_id, user_line};
@@ -67,6 +71,11 @@ pub struct TurnInput<'a> {
     /// approval bridge). If it is not, the process is ended before any model
     /// call: permissions fail closed.
     pub require_mcp: Option<&'a str>,
+    /// For a child launched for this turn: how long it may print nothing at
+    /// all after the message is written before it is ended as hung. Starting
+    /// takes seconds (hooks, the user's MCP servers) and on a loaded machine
+    /// about a minute, so this is generous; `None` waits as long as it takes.
+    pub startup: Option<Duration>,
 }
 
 /// How the turn ended, for the session that ran it.
@@ -144,6 +153,8 @@ pub async fn run_turn<T: Transport>(
     let mut steer: Vec<Value> = Vec::new();
     let mut tick = tokio::time::interval(TICK);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    // Until the fresh child says anything: past this, it is hung.
+    let mut silent_until = input.startup.filter(|_| input.content.is_some()).map(|d| Instant::now() + d);
 
     macro_rules! begin_stop {
         ($kind:expr) => {{
@@ -186,6 +197,17 @@ pub async fn run_turn<T: Transport>(
             }
             l = t.recv() => l,
             _ = tick.tick() => {
+                if stop.is_none() && silent_until.is_some_and(|t| Instant::now() >= t) {
+                    t.kill();
+                    give_back(input.steering, std::mem::take(&mut steer));
+                    let waited = input.startup.unwrap_or_default().as_secs();
+                    let why = format!(
+                        "Claude Code started but printed nothing for {waited} seconds, so it was stopped. {}",
+                        t.diagnostics()
+                    );
+                    mapper.fail(&why).into_iter().for_each(&mut *emit);
+                    return TurnExit::Dead;
+                }
                 if stop.is_none() && ended.is_none() {
                     let more = take_steering(input.steering);
                     if !more.is_empty() {
@@ -229,6 +251,7 @@ pub async fn run_turn<T: Transport>(
             mapper.fail(&why).into_iter().for_each(&mut *emit);
             return TurnExit::Dead;
         };
+        silent_until = None;
         for item in mapper.map_line(&line) {
             match item {
                 Mapped::Init(init) => {
