@@ -463,6 +463,7 @@
   "cw-plan-continue",
   "cw-plans",
   "cw-preview",
+  "cw-signin-after-waitlist",
   "cw-table",
   "cw-test-note",
   "cw-trial-confirm",
@@ -578,5 +579,8 @@
   "trial-start",
   "trial-withdrawal-waiver",
   "update-dismiss",
-  "update-whats-new"
+  "update-whats-new",
+  "waitlist-email",
+  "waitlist-join",
+  "waitlist-marketing"
 ]

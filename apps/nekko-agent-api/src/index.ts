@@ -169,6 +169,10 @@ if (relay) console.log("relay tickets: on");
 else console.warn("NEKKO_RELAY_SIGNING_KEY not set: Nekko Cloud Relay is off (the /v1/relay routes are absent).");
 // Nekko team accounts (comma-separated); unset uses the four team addresses in features.ts.
 const staffEmails = process.env.NEKKO_STAFF_EMAILS ? process.env.NEKKO_STAFF_EMAILS.split(",") : undefined;
+const rawSignupMode = process.env.NEKKO_CLOUD_SIGNUP_MODE;
+const cloudSignupMode: "waitlist" | "open" | undefined =
+  rawSignupMode === "waitlist" || rawSignupMode === "open" ? rawSignupMode : undefined;
+if (rawSignupMode && !cloudSignupMode) console.warn(`NEKKO_CLOUD_SIGNUP_MODE="${rawSignupMode}" is not recognised; ignoring (use "waitlist" or "open").`);
 // Invite-only (#2932): when either is set, only accounts with a proven email in them may sign in or keep using a token.
 const accountsAllowedDomains = parseList(process.env.NEKKO_ACCOUNTS_ALLOWED_DOMAINS);
 const accountsAllowedEmails = parseList(process.env.NEKKO_ACCOUNTS_ALLOWED_EMAILS);
