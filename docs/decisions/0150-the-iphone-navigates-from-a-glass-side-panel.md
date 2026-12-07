@@ -17,7 +17,7 @@ On iPhone the leading button and a swipe from the left edge of the chat list ope
 
 ## Consequences
 
-- New destinations (Bots first) go into the panel: a big row when people go there often, otherwise More.
+- New destinations go into the panel: a big row when people go there often, otherwise More. Bots, named Kitts, come first: a big row, and their list before Chats (design v2).
 - Connectors moves from the account submenu to More; the account keeps Profile, Customization and Usage and limits.
 - The edge swipe is only on the chat list, so it never fights Back on a pushed screen.
 - Android follows with a Material navigation drawer of the same rows and order (#4274).

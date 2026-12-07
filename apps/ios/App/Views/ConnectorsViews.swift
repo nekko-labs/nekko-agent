@@ -109,9 +109,10 @@ struct ConnectorMark: View {
                     .foregroundStyle(palette.ink)
                     .frame(width: size * 0.6, height: size * 0.6)
             } else {
-                Image(systemName: kind.category == .git ? "arrow.triangle.branch" : "checklist")
-                    .font(.system(size: size * 0.5, weight: .semibold))
-                    .foregroundStyle(palette.accent)
+                // A service with no logo yet: the git or connector mark the side panel uses.
+                Image(kind.category == .git ? "nav-git" : "nav-connectors")
+                    .resizable().scaledToFit()
+                    .frame(width: size * 0.6, height: size * 0.6)
             }
         }
         .frame(width: size, height: size)
@@ -191,7 +192,7 @@ struct ConnectSheet: View {
         .scrollDismissesKeyboard(.interactively)
         .overlay(alignment: .topTrailing) {
             Button { dismiss() } label: {
-                Image(systemName: "xmark").font(.body.weight(.semibold)).foregroundStyle(palette.inkSoft)
+                Image("glyph-close").resizable().frame(width: 18, height: 18).foregroundStyle(palette.inkSoft)
                     .frame(width: 44, height: 44)
                     .overlay(Circle().strokeBorder(palette.line))
             }
@@ -216,15 +217,16 @@ struct ConnectSheet: View {
     /// What this kind of service lets Nekko do on the phone (spec: iphone-connectors-and-pull-requests).
     private var capabilities: [Capability] {
         kind.category == .git
-            ? [Capability(title: "Pull requests", detail: "Yours and your projects’", icon: "arrow.triangle.pull"),
-               Capability(title: "Checks", detail: "Passing, failing and running", icon: "checkmark.circle"),
-               Capability(title: "Prompts in one tap", detail: "Review, fix checks, summarize", icon: "text.bubble")]
-            : [Capability(title: "Your open tasks", detail: "From \(kind.label), on this iPhone", icon: "checklist")]
+            ? [Capability(title: "Pull requests", detail: "Yours and your projects’", icon: "cap-pulls"),
+               Capability(title: "Checks", detail: "Passing, failing and running", icon: "cap-checks"),
+               Capability(title: "Prompts in one tap", detail: "Review, fix checks, summarize", icon: "cap-prompts")]
+            : [Capability(title: "Your open tasks", detail: "From \(kind.label), on this iPhone", icon: "nav-connectors")]
     }
 
     private func capability(_ c: Capability) -> some View {
         HStack(spacing: 16) {
-            Image(systemName: c.icon).font(.title3).foregroundStyle(palette.inkSoft)
+            // Gentleface glyphs in colour (ASSETS.md), as in the side panel.
+            Image(c.icon).resizable().scaledToFit().frame(width: 24, height: 24)
                 .frame(width: 48, height: 48)
                 .background(palette.surface2, in: RoundedRectangle(cornerRadius: 12))
             VStack(alignment: .leading, spacing: 4) {
@@ -232,7 +234,8 @@ struct ConnectSheet: View {
                 Text(c.detail).font(.subheadline).foregroundStyle(palette.inkSoft)
             }
             Spacer(minLength: 8)
-            Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(palette.accent)
+            Image("glyph-check").resizable().frame(width: 14, height: 14).foregroundStyle(palette.paper)
+                .frame(width: 24, height: 24).background(palette.accent, in: Circle())
         }
         .padding(.vertical, 8)
         .accessibilityElement(children: .combine)

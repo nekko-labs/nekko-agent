@@ -52,6 +52,9 @@ struct SidePanelHost<Content: View>: View {
             ZStack(alignment: .topLeading) {
                 content
                     .offset(x: reduceMotion ? 0 : 64 * p)
+                    // Behind the glass the screen turns to soft colour, unreadable and not distracting (v2 design).
+                    .blur(radius: reduceMotion ? 0 : 14 * p)
+                    .saturation(1 + 0.6 * p)
                     .overlay { palette.paper.opacity(0.3 * p).ignoresSafeArea().allowsHitTesting(false) }
                     .allowsHitTesting(p == 0)
                     .accessibilityHidden(p > 0)
@@ -116,7 +119,7 @@ struct SidePanelGlass: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             Rectangle().fill(.ultraThinMaterial)
-            LinearGradient(colors: [palette.paper.opacity(0.84), palette.paper.opacity(0.6)], startPoint: .leading, endPoint: .trailing)
+            LinearGradient(colors: [palette.paper.opacity(0.55), palette.paper.opacity(0.38)], startPoint: .leading, endPoint: .trailing)
             Circle().fill(palette.accent).opacity(0.16).frame(width: 280, height: 280).blur(radius: 80).offset(x: 60, y: 140)
         }
         .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.62),
@@ -138,16 +141,19 @@ struct SidePanelView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("sidePanel.more") private var moreOpen = false
     @State private var accountOpen = false
+    /// Chats shown: 10, and 10 more for each Show more (back to 10 when the panel closes).
+    @State private var chatCount = 10
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             top.padding(.trailing, 20)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    big("Chats", "house", 0, selected: true, id: "panel.chats") { go(nil) }
-                    big("Library", "folder", 1, id: "computer.files") { go(.files) }
-                    big("Git", "arrow.triangle.pull", 2, id: "chats.menu.pullRequests") { go(.pullRequests) }
-                    big("More", "square.grid.2x2", 3, id: "panel.more") {
+                    big("Chats", "nav-chats", 0, selected: true, id: "panel.chats") { go(nil) }
+                    big("Library", "nav-library", 1, id: "computer.files") { go(.files) }
+                    big("Git", "nav-git", 2, id: "chats.menu.pullRequests") { go(.pullRequests) }
+                    // Kitts (the bots that replace Automations) get a big row here when they ship (design v2, frame 4).
+                    big("More", "nav-more", 3, id: "panel.more") {
                         withAnimation(reduceMotion ? nil : .smooth(duration: 0.2)) { moreOpen.toggle() }
                     }
                     .accessibilityValue(moreOpen ? String(localized: "Expanded") : String(localized: "Collapsed"))
@@ -174,7 +180,7 @@ struct SidePanelView: View {
         HStack(spacing: 8) {
             if let search = panel.search {
                 Button { act(search) } label: {
-                    Label("Search", systemImage: "magnifyingglass")
+                    Label { Text("Search") } icon: { Image("glyph-search").resizable().frame(width: 18, height: 18) }
                         .font(.body).foregroundStyle(palette.inkFaint)
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         .padding(.horizontal, 16)
@@ -187,7 +193,8 @@ struct SidePanelView: View {
             }
             if let newChat = panel.newChat {
                 Button { act(newChat) } label: {
-                    Image(systemName: "square.and.pencil").font(.body.weight(.medium))
+                    // The desktop's New: a plus.
+                    Image("glyph-plus").resizable().frame(width: 20, height: 20).foregroundStyle(palette.ink)
                         .frame(width: 44, height: 44)
                         .background(palette.ink.opacity(0.07), in: Circle())
                 }
@@ -203,8 +210,8 @@ struct SidePanelView: View {
                      action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 16) {
-                Image(systemName: icon).font(.title3).frame(width: 28)
-                    .foregroundStyle(selected ? palette.accent : palette.inkSoft)
+                // The desktop rail's colourful marks, Gentleface where it has them (ASSETS.md).
+                Image(icon).resizable().scaledToFit().frame(width: 26, height: 26).frame(width: 28)
                 Text(title).font(.title2.weight(.semibold))
             }
             .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
@@ -219,7 +226,7 @@ struct SidePanelView: View {
     private func row(_ title: LocalizedStringKey, _ icon: String, detail: String? = nil, id: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 14) {
-                Image(systemName: icon).font(.body).frame(width: 24).foregroundStyle(palette.inkSoft)
+                Image(icon).resizable().scaledToFit().frame(width: 22, height: 22).frame(width: 24)
                 Text(title).font(.body)
                 Spacer(minLength: 8)
                 if let detail { Text(detail).font(.caption).foregroundStyle(palette.inkFaint).lineLimit(1) }
@@ -236,16 +243,16 @@ struct SidePanelView: View {
     }
 
     @ViewBuilder private var more: some View {
-        row("Computers", "desktopcomputer", detail: computersDetail, id: "panel.computers") { go(.computers) }
+        row("Computers", "nav-computers", detail: computersDetail, id: "panel.computers") { go(.computers) }
         if phone.available {
-            row("Models on this iPhone", "cpu", id: "panel.phoneModels") { go(.phoneModels) }
+            row("Models on this iPhone", "nav-models", id: "panel.phoneModels") { go(.phoneModels) }
         }
-        row("Connectors", "point.3.connected.trianglepath.dotted", detail: connectors.gitProvider?.label, id: "panel.connectors") { go(.connectors) }
-        // Bots take this row's place when they ship (nekko-designs/iphone-glass-side-panel-design.html, frame 9).
-        row("Automations", "bolt.badge.clock", id: "panel.automations") { go(.automations) }
-        row("Logs", "doc.text.magnifyingglass", id: "computer.logs") { go(.logs) }
+        row("Connectors", "nav-connectors", detail: connectors.gitProvider?.label, id: "panel.connectors") { go(.connectors) }
+        // Kitts take this row's place when they ship (nekko-designs/iphone-glass-side-panel-design-v2.html, frame 4).
+        row("Automations", "nav-automations", id: "panel.automations") { go(.automations) }
+        row("Logs", "nav-logs", id: "computer.logs") { go(.logs) }
         if let feedback = panel.feedback {
-            row("Send feedback", "envelope", id: "computer.feedback") { act(feedback) }
+            row("Send feedback", "nav-feedback", id: "computer.feedback") { act(feedback) }
         }
     }
 
@@ -268,14 +275,14 @@ struct SidePanelView: View {
         VStack(alignment: .leading, spacing: 0) {
             heading("Show chats from")
             place(nil, name: String(localized: "All computers")) {
-                Image(systemName: "square.stack.3d.up").font(.footnote).foregroundStyle(palette.inkSoft)
+                Image("nav-computers").resizable().scaledToFit().frame(width: 18, height: 18)
             }
             ForEach(store.computers) { c in
                 place(c.id, name: c.name, state: store.state(of: c.id)) { Circle().fill(dot(store.state(of: c.id))).frame(width: 8, height: 8) }
             }
             if places.contains(where: \.phone) {
                 place(PhoneProviders.computerId, name: ChatPlace.phoneName) {
-                    Image(systemName: "iphone").font(.footnote).foregroundStyle(palette.inkSoft)
+                    Image("nav-phone").resizable().scaledToFit().frame(width: 18, height: 18)
                 }
             }
         }
@@ -296,7 +303,7 @@ struct SidePanelView: View {
                     Text(stateName(state)).font(.caption).foregroundStyle(palette.inkFaint)
                 }
                 Spacer(minLength: 8)
-                if filter == id { Image(systemName: "checkmark").font(.footnote.weight(.semibold)).foregroundStyle(palette.accent) }
+                if filter == id { Image("glyph-check").resizable().frame(width: 16, height: 16).foregroundStyle(palette.accent) }
             }
             .frame(minHeight: 40)
             .contentShape(Rectangle())
@@ -319,11 +326,11 @@ struct SidePanelView: View {
 
     // MARK: Recent
 
-    /// The most recently active chats from where the list shows.
+    /// Every chat from where the list shows, most recently active first.
     private var recent: [SessionSummary] {
         let onPhone = filter == nil || filter == PhoneProviders.computerId
         let computers = filter == PhoneProviders.computerId ? [] : store.chats(on: filter)
-        return Array((computers + (onPhone ? phone.summaries : [])).sorted { $0.updatedAt > $1.updatedAt }.prefix(8))
+        return (computers + (onPhone ? phone.summaries : [])).sorted { $0.updatedAt > $1.updatedAt }
     }
 
     private var activity: [String: Activity] {
@@ -332,11 +339,14 @@ struct SidePanelView: View {
 
     private var recentGroup: some View {
         VStack(alignment: .leading, spacing: 0) {
-            heading("Recent")
-            ForEach(recent, id: \.id) { s in
+            heading("Chats")
+            let shown = Array(recent.prefix(chatCount))
+            // The glyph column is there only while a chat shown is working or needs you; otherwise titles align with the heading.
+            let glyphs = shown.contains { activity[$0.id] != nil }
+            ForEach(shown, id: \.id) { s in
                 Button { go(.chat(s.id)) } label: {
                     HStack(spacing: 10) {
-                        ZStack { if let a = activity[s.id] { ChatStatusIcon(activity: a) } }.frame(width: 16)
+                        if glyphs { ZStack { if let a = activity[s.id] { ChatStatusIcon(activity: a) } }.frame(width: 16) }
                         Text(s.title.isEmpty ? String(localized: "Untitled chat") : s.title).font(.body).lineLimit(1)
                         Spacer(minLength: 0)
                     }
@@ -345,6 +355,16 @@ struct SidePanelView: View {
                 }
                 .buttonStyle(PanelPress())
                 .accessibilityIdentifier("panel.recent")
+            }
+            if recent.count > chatCount {
+                Button {
+                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.2)) { chatCount += 10 }
+                } label: {
+                    Text("Show more").font(.body).foregroundStyle(palette.accent)
+                        .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading).contentShape(Rectangle())
+                }
+                .buttonStyle(PanelPress())
+                .accessibilityIdentifier("panel.showMore")
             }
         }
     }
@@ -361,9 +381,9 @@ struct SidePanelView: View {
         VStack(alignment: .leading, spacing: 0) {
             if accountOpen {
                 VStack(alignment: .leading, spacing: 0) {
-                    row("Profile", "person.crop.circle", id: "chats.menu.account.profile") { go(.cloud) }
-                    row("Customization", "slider.horizontal.3", id: "chats.menu.account.customize") { go(.customize) }
-                    row("Usage and limits", "gauge.with.dots.needle.33percent", id: "chats.menu.account.usage") { go(.usage) }
+                    row("Profile", "nav-profile", id: "chats.menu.account.profile") { go(.cloud) }
+                    row("Customization", "nav-customize", id: "chats.menu.account.customize") { go(.customize) }
+                    row("Usage and limits", "nav-usage", id: "chats.menu.account.usage") { go(.usage) }
                 }
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
@@ -372,9 +392,9 @@ struct SidePanelView: View {
                     withAnimation(reduceMotion ? nil : .smooth(duration: 0.2)) { accountOpen.toggle() }
                 } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: cloud.signedIn ? "person.crop.circle.fill" : "person.crop.circle.badge.plus")
-                            .font(.title2).foregroundStyle(palette.accent)
+                        Image("nav-profile").resizable().scaledToFit().frame(width: 20, height: 20)
                             .frame(width: 36, height: 36)
+                            .background(palette.accent.opacity(0.16), in: Circle())
                         VStack(alignment: .leading, spacing: 2) {
                             Text(accountTitle).font(.subheadline.weight(.medium)).lineLimit(1)
                             Text(accountDetail).font(.caption).foregroundStyle(palette.inkFaint).lineLimit(1)
@@ -389,7 +409,7 @@ struct SidePanelView: View {
                 .accessibilityValue(accountOpen ? String(localized: "Expanded") : String(localized: "Collapsed"))
                 .accessibilityIdentifier("chats.menu.account")
                 Button { go(.settings) } label: {
-                    Image(systemName: "gearshape").font(.title3).foregroundStyle(palette.inkSoft).frame(width: 44, height: 44)
+                    Image("nav-settings").resizable().scaledToFit().frame(width: 24, height: 24).frame(width: 44, height: 44)
                 }
                 .buttonStyle(PanelPress())
                 .accessibilityLabel("Settings")
