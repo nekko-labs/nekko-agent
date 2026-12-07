@@ -8,6 +8,8 @@ import { ArtifactPreview, isolatedDocument } from '../components/ArtifactPreview
 import { hasAppChrome } from '../chrome.js';
 import { DESIGN_GUIDE, PageGuideButton, PageIntro, usePageIntro } from '../components/PageIntro.js';
 import { HairlineSkeleton } from '../components/HairlineSkeleton.js';
+import { useDevLink } from '../servedPreviewHooks.js';
+import { livePreview } from '../chatArtifacts.js';
 
 /**
  * Design board: create designs two ways, both first-class.
@@ -304,13 +306,19 @@ function PageCard({
   const LOGICAL = 1280; // render the page at desktop width, then scale to fit
   const scale = W / LOGICAL;
   const concept = page.kind === 'concept';
+  // A page on a dev server that has stopped says so instead of framing the browser's error page (#4740).
+  const { phase, recheck } = useDevLink(page.url, !concept && !!livePreview(page.url));
+  const stopped = !concept && phase === 'down';
   return (
     <div
       className={`card overflow-hidden p-0 transition-shadow ${active ? 'ring-2 ring-accent' : ''}`}
       style={{ width: W }}
     >
       <div className="relative cursor-pointer" style={{ height: H, background: '#fff' }} onClick={onOpen} title="Open notes & comments">
-        <iframe
+        {stopped ? <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-surface-2 px-4 text-center" role="status" data-board-stopped>
+          <span className="text-xs text-ink-soft">The preview server stopped</span>
+          <button type="button" className="btn btn-ghost text-xs" onClick={(e) => { e.stopPropagation(); recheck(); }}>Check again</button>
+        </div> : <iframe
           key={`${page.id}:${reloadNonce}`}
           {...(concept ? { srcDoc: isolatedDocument(page.html ?? '') } : { src: page.url })}
           title={page.label}
@@ -319,7 +327,7 @@ function PageCard({
             width: LOGICAL, height: Math.round(H / scale), border: 0,
             transform: `scale(${scale})`, transformOrigin: 'top left', pointerEvents: 'none',
           }}
-        />
+        />}
         {/* Click-catcher so the read-only preview opens the sheet instead of interacting. */}
         <div className="absolute inset-0" />
         {busy && (

@@ -10,6 +10,8 @@ import { artifactKind } from '../artifactsIndex.js';
 import { useStore } from '../store.js';
 import { MarkdownSandbox, safeHref } from './Markdown.js';
 import { isolatedDocument, SERVED_PREVIEW_SANDBOX } from './ArtifactPreview.js';
+import { useDevLink, useServedAlive } from '../servedPreviewHooks.js';
+import { restartRequest, staticFallbackPath, startProgress, type DevLinkPhase } from '../previewLiveness.js';
 import { ContextAction, ContextMenu } from './ContextMenu.js';
 import { CopyLinkButton, useArtifactMenu } from './ArtifactLinkMenu.js';
 
@@ -134,14 +136,20 @@ function useFollowMoved(artifacts: ChatArtifact[], sandbox: boolean): ChatArtifa
   });
 }
 
-export function ChatArtifacts({ artifacts: named, sessionId }: { artifacts: ChatArtifact[]; sessionId: string }) {
+export function ChatArtifacts({ artifacts: named, sessionId, knownPaths, working }: {
+  artifacts: ChatArtifact[]; sessionId: string;
+  /** Files the chat's tools named: where a stopped dev server's page may be served from instead. */
+  knownPaths?: readonly string[];
+  /** The chat is running a turn (a restart it was asked for is under way). */
+  working?: boolean;
+}) {
   const sandbox = React.useContext(MarkdownSandbox);
   const artifacts = useFollowMoved(named, sandbox);
   if (!artifacts.length) return null;
   // Columns of cards at most 320 px wide, not one card across the whole transcript.
   return <div className="chat-artifact-grid my-2 grid gap-2" aria-label="Response artifacts">
     {artifacts.map(artifact => artifact.live
-      ? <LivePreviewCard key={artifact.path} artifact={artifact} />
+      ? <LivePreviewCard key={artifact.path} artifact={artifact} sessionId={sessionId} knownPaths={knownPaths} working={working} />
       : LOCAL_IMAGE_EXT.test(artifact.path)
       ? <LocalImageCard key={artifact.path} src={artifact.path} title={artifact.title} sessionId={sessionId} />
       : HTML_EXT.test(artifact.path)
@@ -182,9 +190,11 @@ export function HtmlRenderingCard({ artifact, sessionId }: { artifact: ChatArtif
   const sandbox = React.useContext(MarkdownSandbox);
   const [near, setNear] = React.useState(false);
   const [thumb, setThumb] = React.useState<{ path: string; source?: string; note?: string } | null>(null);
-  const [served, setServed] = React.useState<{ path: string; url: string } | null>(null);
+  const [served, setServed] = React.useState<{ path: string; url: string; id: string } | null>(null);
   // The path that could not be served: the card falls back to the still picture for it.
   const [failed, setFailed] = React.useState<string | null>(null);
+  // Bumped when the preview server lets the page go: the card serves it again (#4740).
+  const [epoch, setEpoch] = React.useState(0);
   const box = React.useRef<HTMLDivElement>(null);
   const frame = React.useRef<HTMLIFrameElement>(null);
   const path = artifact.path;
@@ -211,10 +221,11 @@ export function HtmlRenderingCard({ artifact, sessionId }: { artifact: ChatArtif
       if (!s?.url) throw new Error('not served');
       if (!active) { release(s.id); return; }
       id = s.id;
-      setServed({ path, url: s.url });
+      setServed({ path, url: s.url, id: s.id });
     }).catch(() => { if (active) setFailed(path); });
     return () => { active = false; if (id) release(id); };
-  }, [path, sandbox, near, servable]);
+  }, [path, sandbox, near, servable, epoch]);
+  useServedAlive(served?.path === path ? served.id : null, () => setEpoch((n) => n + 1));
 
   // Only a page that cannot run is read, to draw it still.
   React.useEffect(() => {
@@ -286,15 +297,33 @@ export function HtmlRenderingCard({ artifact, sessionId }: { artifact: ChatArtif
  * A preview server on this machine (`http://localhost:5173/pricing`). Opens in
  * the user's browser like any web link; the app never fetches it, so there is
  * no thumbnail.
+ *
+ * The agent's dev server stops with the chat (Stop, archive, quit), but the
+ * link stays in the transcript, so the card checks that something still
+ * answers (#4740). When nothing does: a page in the chat that the link names is
+ * served by the app instead; otherwise the card says so and offers to ask
+ * Nekko to start it again, then shows where that stands until it answers.
  */
-export function LivePreviewCard({ artifact }: { artifact: ChatArtifact }) {
+export function LivePreviewCard({ artifact, sessionId, knownPaths, working }: { artifact: ChatArtifact; sessionId?: string; knownPaths?: readonly string[]; working?: boolean }) {
   const live = artifact.live!;
+  const sandbox = React.useContext(MarkdownSandbox);
   const href = safeHref(live.url);
+  const { phase, recheck, asked } = useDevLink(live.url, !!href && !sandbox && !!sessionId);
   const [at, setAt] = React.useState<{ x: number; y: number } | null>(null);
   if (!href) return null;
+  if (phase === 'down' || phase === 'starting' || phase === 'gave-up') {
+    const fallback = staticFallbackPath(live, knownPaths ?? []);
+    if (fallback && sessionId) {
+      return <HtmlRenderingCard artifact={{ path: fallback, title: artifact.title, filename: fallback.split(/[\\/]/).at(-1) ?? fallback }} sessionId={sessionId} />;
+    }
+    if (sessionId) return <StoppedPreviewCard artifact={artifact} phase={phase} working={!!working} onAsk={() => {
+      useStore.setState({ composerInbox: { sessionId, text: restartRequest(live.url), run: true } });
+      asked();
+    }} onCheck={recheck} />;
+  }
   return <><a href={href} target="_blank" rel="noreferrer"
     className="artifact-card group flex w-full min-w-0 items-center gap-3 rounded-xl border px-3 py-2 text-left no-underline"
-    title={`Open ${live.url} in your browser`} data-live-preview
+    title={`Open ${live.url} in your browser`} data-live-preview data-live-phase={phase}
     onContextMenu={(e) => { e.preventDefault(); setAt({ x: e.clientX, y: e.clientY }); }}>
     <span className="artifact-card-chip flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" aria-hidden>
       <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="14" rx="2" /><path d="M8 21h8M12 18v3" /><circle cx="12" cy="11" r="2.5" fill="currentColor" stroke="none" /></svg>
@@ -308,4 +337,42 @@ export function LivePreviewCard({ artifact }: { artifact: ChatArtifact }) {
   {at && <ContextMenu x={at.x} y={at.y} onClose={() => setAt(null)}>
     <ContextAction onClick={() => { setAt(null); void navigator.clipboard.writeText(href); useStore.getState().pushToast('success', 'Link copied.'); }}>Copy link</ContextAction>
   </ContextMenu>}</>;
+}
+
+/** The dev server a reply linked to is not running: say so, and bring it back through the chat. */
+export function StoppedPreviewCard({ artifact, phase, working, onAsk, onCheck }: {
+  artifact: ChatArtifact; phase: DevLinkPhase; working: boolean; onAsk: () => void; onCheck: () => void;
+}) {
+  const live = artifact.live!;
+  const starting = phase === 'starting';
+  const progress = startProgress(phase, working);
+  return <div className="artifact-card flex w-full min-w-0 flex-col gap-2 rounded-xl border px-3 py-2" role="group" aria-label={`${artifact.title}, preview server stopped`}
+    data-live-preview data-live-phase={phase} data-live-stopped>
+    <div className="flex min-w-0 items-center gap-3">
+      <span className="artifact-card-chip flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" aria-hidden>
+        <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="14" rx="2" /><path d="M8 21h8M12 18v3" /></svg>
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium text-ink">{artifact.title}</span>
+        <span className="block truncate text-2xs text-ink-soft">
+          {starting ? 'Starting the preview server…' : phase === 'gave-up' ? 'The server did not come back' : 'The preview server stopped'}
+          {' · '}<span className="font-mono">{live.host}</span>{live.route}
+        </span>
+      </span>
+    </div>
+      {!starting && <div className="flex flex-wrap items-center gap-2 pl-12">
+        <button type="button" className="btn btn-ghost text-xs" onClick={onCheck} data-live-check>Check again</button>
+        <button type="button" className="btn btn-primary text-xs" onClick={onAsk} data-live-restart>Ask Nekko to start it again</button>
+      </div>}
+    {starting && <div className="flex flex-col gap-1" role="status" data-live-progress>
+      <div className="h-1 w-full overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-label="Starting the preview server" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent}>
+        <div className="h-full rounded-full bg-accent" style={{ width: `${progress.percent}%`, transition: 'width var(--dur-slow) var(--ease-out)' }} />
+      </div>
+      <ol className="flex flex-wrap gap-x-3 text-2xs text-ink-faint">
+        {progress.steps.map((step) => <li key={step.label} data-step-state={step.state} className={step.state === 'current' ? 'text-ink-soft' : ''}>
+          {step.state === 'done' ? '✓ ' : ''}{step.label}
+        </li>)}
+      </ol>
+    </div>}
+  </div>;
 }
