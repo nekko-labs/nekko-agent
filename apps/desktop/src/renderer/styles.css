@@ -637,6 +637,59 @@ select:not([multiple]):not([size]) {
 .models-open-in { animation: inline-terminal-in var(--dur-med) var(--ease-out); }
 @media (prefers-reduced-motion: reduce) { .models-open-in { animation-name: inline-terminal-fade; } }
 
+/* A part of the Models page that opens (Engines, System models, Model server):
+   one raised surface with no border. Its header row is the toggle and its
+   chevron, after the title, turns when it opens. A folded panel lifts a little
+   further on hover, so it reads as something to open. */
+.fold-panel {
+  min-width: 0;
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+  transition: box-shadow var(--dur-fast) var(--ease-out);
+}
+.fold-panel-head {
+  display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; row-gap: 8px;
+  min-height: 48px; padding: 8px 20px; border-radius: 16px;
+  cursor: pointer; list-style: none; user-select: none;
+}
+.fold-panel-head::-webkit-details-marker { display: none; }
+.fold-panel-head:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
+.fold-panel-title { display: inline-flex; align-items: center; gap: 8px; font-size: var(--text-base); font-weight: 600; color: var(--ink); }
+.fold-panel-chevron { width: 14px; height: 14px; flex: none; color: var(--ink-faint); transition: transform var(--dur-med) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+.fold-panel[open] .fold-panel-chevron, .fold-panel[data-open] .fold-panel-chevron { transform: rotate(90deg); }
+.fold-panel-body { padding: 0 20px 20px; animation: inline-terminal-in var(--dur-med) var(--ease-out); }
+@media (hover: hover) {
+  .fold-panel:not([open]):not([data-open]):has(> .fold-panel-head:hover) { box-shadow: var(--shadow-float); }
+  .fold-panel-head:hover .fold-panel-chevron { color: var(--ink); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fold-panel, .fold-panel-chevron { transition: none; }
+  .fold-panel-body { animation-name: inline-terminal-fade; }
+}
+
+/* The Models search: one field, the catalog format riding inside it at the end. */
+.models-search {
+  display: flex; align-items: center; gap: 8px; min-width: 0;
+  padding-left: 12px; border-radius: 8px; background: var(--q-wash);
+  transition: background var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+}
+.models-search:focus-within { background: transparent; box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--ring); }
+.models-search input { flex: 1 1 auto; min-width: 0; padding: 8px 0; border: 0; background: transparent; color: var(--ink); font-size: var(--text-xs); outline: none; }
+.models-search input::placeholder { color: var(--ink-faint); }
+/* A select that reads as words with a caret: the format in the search, the sort beside the tabs. */
+select.models-inline-select:not([multiple]):not([size]) {
+  flex: none; padding: 4px 30px 4px 8px; border: 0; border-radius: 6px;
+  background-color: transparent; color: var(--ink-soft); font-size: var(--text-xs); outline: none; cursor: pointer;
+  background-position: right 8px center;
+  transition: color var(--dur-fast) ease, background-color var(--dur-fast) ease;
+}
+/* A value worth reading at a glance (the engine in use) is in ink. */
+select.models-inline-select-strong:not([multiple]):not([size]) { color: var(--ink); font-weight: 500; }
+select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink); background-color: var(--q-wash); }
+.models-inline-select:focus-visible { box-shadow: 0 0 0 2px var(--ring); }
+.models-search .models-inline-select { margin-right: 4px; }
+
 /* A card dragged into order in the Agents panel: a space with a line opens where
    it will land and the cards below glide down for it, following the pointer. The
    carried card stays, faded, where it came from. Every row has a closed space
