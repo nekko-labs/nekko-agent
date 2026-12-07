@@ -12,6 +12,7 @@ import { detectLanguage, HIGHLIGHT_MAX_CHARS, highlightHtml, languageName, loadH
 import { SlideToggle } from './library/SlideToggle.js';
 import { fileListed, locateMovedFile } from '../locateFile.js';
 import { LinesSkeleton } from './Skeleton.js';
+import { CopyLinkButton, useArtifactMenu } from './ArtifactLinkMenu.js';
 
 /** Fixed editor line height (px) so the comment gutter aligns row-for-row. */
 const LINE_H = 20;
@@ -399,6 +400,7 @@ function HostFilePane({ path, readOnly, onUnreadable }: { path: string; readOnly
   };
 
   // Ctrl/Cmd+S works wherever focus is in the pane, preview and comment box included.
+  const linkMenu = useArtifactMenu(path);
   const onPaneKeyDown = (e: React.KeyboardEvent) => {
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') {
       e.preventDefault();
@@ -445,7 +447,7 @@ function HostFilePane({ path, readOnly, onUnreadable }: { path: string; readOnly
   return (
     <div className="flex h-full flex-col overflow-hidden outline-hidden" style={{ background: 'var(--paper)' }} tabIndex={-1} onKeyDown={onPaneKeyDown}>
       {/* A query container: in a narrow window the language and the save time drop out before the file name does. */}
-      <div className="@container flex items-center gap-2 border-b border-line px-3 py-1 text-xs">
+      <div className="@container flex items-center gap-2 border-b border-line px-3 py-1 text-xs" onContextMenu={linkMenu.onContextMenu}>
         <span className="shrink-0"><FileTypeIcon name={name} size={15} /></span>
         <MiddleTruncate text={name} tail={12} className="min-w-12 font-medium" />
         {comments.length > 0 && (
@@ -541,9 +543,11 @@ function HostFilePane({ path, readOnly, onUnreadable }: { path: string; readOnly
               {saving ? 'Saving…' : 'Save'}
             </button>
           )}
+          <CopyLinkButton path={path} className="btn btn-ghost px-2 py-0.5 text-2xs" />
           <button className="rounded-sm p-1 text-ink-faint hover:text-ink" title="Reveal in OS"
             onClick={() => window.nekko.openPath(path)}><ExternalIcon className="h-3.5 w-3.5" /></button>
         </span>
+        {linkMenu.menu}
       </div>
 
       {truncated && (
