@@ -13,14 +13,14 @@ Philip asked (2026-12-07) for a seamless, faded-glass side panel with fluid moti
 
 ## What the user sees
 
-- **Opening it.** The chat list's leading button (three lines, the computers' dot and name) opens the panel. So does a swipe from the left edge of the chat list (not on pushed screens, where that swipe is Back). On an open folding phone or iPad the same button opens it over the panes.
+- **Opening it.** The chat list's leading button (only the three lines and the computers' state dot, with no name and no "N of N online" line; its accessibility label still names the state) `[2026-12-07, #4387]` opens the panel. So does a swipe from the left edge of the chat list (not on pushed screens, where that swipe is Back). On an open folding phone or iPad the same button opens it over the panes.
 - **The surface.** Frosted glass, lightly tinted with the theme's paper, with a faint glow of its accent. One even tint covers the whole screen, edge to edge: an earlier sideways fade read as a vertical line (Philip, 2026-12-07). The screen underneath slides 64pt right, dims and blurs into soft colour (Philip, 2026-12-07: the colour of what is behind still shows, but nothing is readable or distracting); the blur follows the finger, and Reduce Motion drops it.
-- **Icons** `[2026-12-07]`: colourful, never system symbols. Agents is the pixel Nekko, the desktop's mascot; Code is Gentleface's code glyph; Library, Git, Connectors, Automations, Models and the Settings cog are the desktop rail's own colour icons; More is four coloured dots in a diamond; Computers, This iPhone, Logs, Send feedback, Profile, Customization and Usage are Gentleface glyphs in colour; Search and New are the desktop's line glyphs. Connectors show each service's own logo. Sources in ASSETS.md.
-- **Motion.** It follows the finger; letting go past halfway or flinging right opens it, flinging left closes it. It settles with a critically damped spring (0.42s open, 0.32s close, no overshoot), and the big rows arrive one after another, 14pt from the left. A light haptic when it opens. Reduce Motion keeps only the fades.
+- **Icons** `[2026-12-07]`: colourful, never system symbols. Agents is the pixel Nekko, the desktop's mascot; Code is Gentleface's code glyph in purple (#9333ea); Files is Gentleface's folder glyph in amber; Library, Git, Connectors, Automations, Models and the Settings cog are the desktop rail's own colour icons; More is four coloured dots in a diamond; Computers, This iPhone, Logs, Send feedback, Profile, Customization and Usage are Gentleface glyphs in colour; Search and New are the desktop's line glyphs. Connectors show each service's own logo. Sources in ASSETS.md.
+- **Motion.** It follows the finger; letting go past halfway or flinging right opens it, flinging left closes it. It settles with a critically damped spring (0.42s open, 0.32s close, no overshoot), and the big rows arrive one after another, 14pt from the left. Code and More grow open in place in the account row's spring (0.34s, no overshoot), clipped so rows never overlap what is below, and their rows arrive about 30 ms apart with a short fade and an 8pt slide; closing folds them back. Reduce Motion: a 0.15s fade only. `[2026-12-07, #4387]` A light haptic when it opens. Reduce Motion keeps only the fades.
 - **Closing it.** A tap beside it, a swipe left, Escape (VoiceOver's two-finger scrub), or choosing anything in it. The screen underneath is hidden from VoiceOver while it is open.
 - **Top:** Search (opens the chat list's search) and New chat, a plus as on the desktop.
-- **Big rows**, the places you go most: **Agents** (back to the list, which is called Agents now, as on the desktop), **Library** (files), **Code** and **More**.
-- **Code** opens in place and is remembered: **Git** (pull requests from the selected git provider, naming it), **Automations** and **Logs**.
+- **Big rows**, the places you go most: **Agents** (back to the list, which is called Agents now, as on the desktop), **Library** (files, identifier `panel.library`), **Code** and **More**.
+- **Code** opens in place and is remembered: **Git** (pull requests from the selected git provider, naming it), **Automations**, **Logs** and **Files** (`computer.files`, after Logs). The Expanded and Collapsed values stay. `[2026-12-07, #4387]`
 - **More** opens in place and is remembered: **Computers** (with how many are online when there are several), **Models on this iPhone** (when the phone can run chats), **Connectors** (naming the connected git provider) and **Send feedback**. When bots ship they are called **Kitts** (like kittens): a big row with a basket of kittens for its icon, then the Kitts list with each one's state, then Agents; Automations leaves Code (design v3, frame 6). `[Kitts: planned, not built]`
 - **Show chats from** is not in the panel: it is in the Agents page's filter menu, beside Group by and Sort by, with more than one place (moved 2026-12-07).
 - **Agents:** the 10 most recently active chats from where the list shows, with our working and needs-you glyphs (the glyph column appears only while one shows). **Show more** adds the next 10 in place, until there are no more; the panel starts at 10 again each time it opens. A tap opens the chat.
@@ -33,10 +33,11 @@ Connect on the Connectors page opens a sheet: the service's mark, **Connect GitH
 ## Acceptance criteria
 
 - The panel opens from the button and from the left edge of the chat list, and closes by a tap beside it (SidePanelTests).
-- Search, New chat, Agents, Library, Code, More, the account and Settings are in it; Code holds Git, Automations and Logs, and More holds Computers (SidePanelTests).
+- Search, New chat, Agents, Library, Code, More, the account and Settings are in it; Code holds Git, Automations, Logs and Files, and More holds Computers (SidePanelTests).
+- The menu button shows no name and no count, and keeps `chats.menu` and its label (SidePanelTests, ChatStatusTests).
 - Git opens Pull requests and closes the panel; Search opens the chat list's search (SidePanelTests).
 - The connect sheet lists what the service lets Nekko do and keeps Connect off until a token is typed (SidePanelTests).
-- The accessibility identifiers the older menu had (`chats.menu`, `chats.menu.search`, `chats.menu.settings`, `chats.menu.account`, `computer.files`, `computer.logs`, `computer.feedback`, `chats.menu.pullRequests`) stay on the same destinations.
+- The accessibility identifiers the older menu had (`chats.menu`, `chats.menu.search`, `chats.menu.settings`, `chats.menu.account`, `computer.logs`, `computer.feedback`, `chats.menu.pullRequests`) stay on the same destinations.
 
 ## Privacy and security
 

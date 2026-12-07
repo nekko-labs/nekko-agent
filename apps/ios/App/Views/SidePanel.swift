@@ -151,18 +151,18 @@ struct SidePanelView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     // The agents (the chat list) wear the pixel Nekko, as the desktop's Agents rail item does.
                     big("Agents", mark: PixelCat(happy: false, shocked: false, blink: false), 0, selected: true, id: "panel.chats") { go(nil) }
-                    big("Library", mark: Image("nav-library").resizable().scaledToFit(), 1, id: "computer.files") { go(.files) }
+                    big("Library", mark: Image("nav-library").resizable().scaledToFit(), 1, id: "panel.library") { go(.files) }
                     big("Code", mark: Image("nav-code").resizable().scaledToFit(), 2, id: "panel.code") {
-                        withAnimation(reduceMotion ? nil : .smooth(duration: 0.2)) { codeOpen.toggle() }
+                        withAnimation(groupCurve) { codeOpen.toggle() }
                     }
                     .accessibilityValue(codeOpen ? String(localized: "Expanded") : String(localized: "Collapsed"))
-                    if codeOpen { code.transition(.opacity) }
+                    group(open: codeOpen) { code }
                     // Kitts (the bots that replace Automations) get a big row here when they ship (design v3).
                     big("More", mark: Image("nav-more").resizable().scaledToFit(), 3, id: "panel.more") {
-                        withAnimation(reduceMotion ? nil : .smooth(duration: 0.2)) { moreOpen.toggle() }
+                        withAnimation(groupCurve) { moreOpen.toggle() }
                     }
                     .accessibilityValue(moreOpen ? String(localized: "Expanded") : String(localized: "Collapsed"))
-                    if moreOpen { more.transition(.opacity) }
+                    group(open: moreOpen) { more }
                     // Show chats from is in the agents page's filter menu now (2026-12-07).
                     if !recent.isEmpty { recentGroup }
                 }
@@ -178,6 +178,29 @@ struct SidePanelView: View {
         .padding(.leading, 20)
         .padding(.top, 8)
         .foregroundStyle(palette.ink)
+    }
+
+    /// The curve a group opens and closes with: the account row's critically damped spring, or a short fade.
+    private var groupCurve: Animation {
+        reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.34, dampingFraction: 1)
+    }
+
+    /// A group of rows (Code, More): it grows open in place, clipped so its rows never overlap what is
+    /// below, and its rows arrive one after another (see `stagger`). Closing folds it back.
+    private func group<Rows: View>(open: Bool, @ViewBuilder rows: () -> Rows) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if open { rows() }
+        }
+        .clipped()
+    }
+
+    /// A row of a group: a short fade and an 8pt slide, about 30 ms after the one above. Reduce Motion: a fade only.
+    private func stagger(_ index: Int) -> AnyTransition {
+        if reduceMotion { return .opacity }
+        return .asymmetric(
+            insertion: AnyTransition.opacity.combined(with: .offset(y: -8))
+                .animation(.easeOut(duration: 0.22).delay(0.03 * Double(index))),
+            removal: .opacity)
     }
 
     /// Search the chats, and New chat.
@@ -247,22 +270,31 @@ struct SidePanelView: View {
         .accessibilityIdentifier(id)
     }
 
-    /// Code: the git provider's pull requests, the automations, the logs.
+    /// Code: the git provider's pull requests, the automations, the logs, the files.
     @ViewBuilder private var code: some View {
         row("Git", "nav-git", detail: connectors.gitProvider?.label, id: "chats.menu.pullRequests") { go(.pullRequests) }
+            .transition(stagger(0))
         // Kitts take this row's place when they ship (nekko-designs/iphone-glass-side-panel-design-v3.html).
         row("Automations", "nav-automations", id: "panel.automations") { go(.automations) }
+            .transition(stagger(1))
         row("Logs", "nav-logs", id: "computer.logs") { go(.logs) }
+            .transition(stagger(2))
+        row("Files", "nav-files", id: "computer.files") { go(.files) }
+            .transition(stagger(3))
     }
 
     @ViewBuilder private var more: some View {
         row("Computers", "nav-computers", detail: computersDetail, id: "panel.computers") { go(.computers) }
+            .transition(stagger(0))
         if phone.available {
             row("Models on this iPhone", "nav-models", id: "panel.phoneModels") { go(.phoneModels) }
+                .transition(stagger(1))
         }
         row("Connectors", "nav-connectors", detail: connectors.gitProvider?.label, id: "panel.connectors") { go(.connectors) }
+            .transition(stagger(2))
         if let feedback = panel.feedback {
             row("Send feedback", "nav-feedback", id: "computer.feedback") { act(feedback) }
+                .transition(stagger(3))
         }
     }
 

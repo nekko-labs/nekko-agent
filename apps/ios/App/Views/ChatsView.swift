@@ -1137,34 +1137,15 @@ struct ComputerMenu: View {
         Button {
             panel?.settle(open: true)
         } label: {
-            // The computers in view are the title's companion: the panel's glyph, their state and the name.
+            // Only the panel's glyph and the computers' state: the names are in the panel (Philip, 2026-12-07, #4387).
             HStack(spacing: 6) {
                 Image(systemName: "line.3.horizontal").font(.footnote.weight(.semibold)).foregroundStyle(palette.inkSoft)
                 Circle().fill(dot).frame(width: 8, height: 8)
-                if showsPhone {
-                    Image(systemName: "iphone").font(.footnote).foregroundStyle(palette.inkSoft).accessibilityHidden(true)
-                } else {
-                    ComputerGlyph(icon: shown?.icon, size: 14).foregroundStyle(palette.inkSoft)
-                }
-                VStack(alignment: .leading, spacing: 0) {
-                    // Every computer reads "Computers", not "All computers": the wider pill pushed
-                    // Nekko off the centre of the title bar (ChatStatusTests, run 41844125733).
-                    // The menu's Show chats from still says All computers.
-                    // A long computer name (a CI Mac's is 40 characters with no spaces) widened the
-                    // pill until iOS 26 folded the whole toolbar, New chat included, into More.
-                    // The phone reads "iPhone", not the full device name, for the same reason: the
-                    // iphone icon plus "This iPhone" pushes Nekko off-centre (ChatStatusTests, 2026-11).
-                    Text(showsPhone ? String(localized: "iPhone") : shown?.name ?? String(localized: "Computers")).font(.subheadline.weight(.semibold)).foregroundStyle(palette.ink).lineLimit(1)
-                        .truncationMode(.middle)
-                        .frame(maxWidth: 150, alignment: .leading)
-                    if shown == nil, !showsPhone, let online = Self.online(states.filter { $0 == .online }.count, of: states.count) {
-                        Text(online).font(.caption2).foregroundStyle(palette.inkSoft).lineLimit(1)
-                    }
-                }
             }
             .modifier(PillChrome())
-            // One element with one label: the name inside the pill must not be read
-            // (or matched by the UI tests) as a second label beside the menu's own.
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+            // One element with one label, which the UI tests read the state from.
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(label)
         }
