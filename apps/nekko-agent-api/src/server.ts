@@ -29,6 +29,8 @@ import { registerSync } from "./sync.js";
 import { BusyError, budgetForMachine, MemoryGate, registerMemoryGate } from "./memory-gate.js";
 import { type GitHubAppConfig, registerGitHubApp } from "./github-app.js";
 import { type LifecycleSink, noLifecycleSink } from "./lifecycle-events.js";
+import { registerTeamDashboard, type TeamDashboardOptions } from "./team-dashboard.js";
+import type { PushEvent } from "./push.js";
 
 export interface ServerOptions {
   db: Db;
@@ -106,6 +108,13 @@ export interface ServerOptions {
   githubApp?: GitHubAppConfig;
   /** Lifecycle email sink; without it account events are silently dropped. */
   lifecycleSink?: LifecycleSink;
+  /** Team dashboard (staff admin section); merged options. */
+  teamDashboard?: TeamDashboardOptions;
+  /**
+   * Push notification dispatcher for staff (migration 0030). When set, fires events on
+   * new signups, feedback and privacy cases. Created in index.ts from VAPID keys.
+   */
+  pushDispatch?: (event: PushEvent) => void;
   /** Request logging, redacted (see LOG_SERIALIZERS); an object adds pino options such as a stream (tests). */
   logger?: boolean | { stream: { write(line: string): void } };
 }
@@ -239,11 +248,13 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
     // because someone typed it into a form would undo that, so nothing is
     // stored; the answer is the same as any other signup.
     if (await isSuppressed(opts.db, parsed.value.email)) return reply.code(202).send({ ok: true });
-    const { id } = await recordSignup(opts.db, parsed.value);
+    const { id, created } = await recordSignup(opts.db, parsed.value);
     // A failed email never fails the signup: the row is saved, and signing up
     // again tomorrow retries.
     await sendConfirmation(opts.db, id, opts.mailer, opts.publicUrl ?? DEFAULT_PUBLIC_URL, (m) => req.log.info(m))
       .catch((e) => req.log.error(e, "confirmation email failed"));
+    // Fire push notification for new signups only (not repeat re-signups).
+    if (created) opts.pushDispatch?.("waitlist_signup");
     // Same answer for new and repeat signups, so the form can't be used to
     // check whether an address is already on the list.
     return reply.code(202).send({ ok: true });
@@ -299,7 +310,7 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
     await scope.register(rateLimit, { max: sync.max, timeWindow: sync.windowMs });
     registerHypergate(scope, opts.db, features, { max: sync.max, timeWindow: sync.windowMs });
     const reviewers = opts.privacyReviewers ?? [];
-    if (reviewers.length) scope.register(async privacy => registerPrivacyCases(privacy, opts.db, reviewers));
+    if (reviewers.length) scope.register(async privacy => registerPrivacyCases(privacy, opts.db, reviewers, opts.pushDispatch));
     registerSync(scope, opts.db);
     registerShares(scope, opts.db, features);
     if (opts.fleetEnabled) registerFleet(scope, opts.db);
@@ -322,11 +333,17 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
     registerRunners(scope, opts.db, features, opts.runners);
   });
   registerDonations(app, opts.db, opts.donationRateLimit ?? { max: 20, windowMs: 60 * 60 * 1000 });
-  registerFeedback(app, opts.db, opts.feedbackRateLimit ?? { max: 10, windowMs: 60 * 60 * 1000 }, opts.feedbackScreenshotLimit);
+  registerFeedback(app, opts.db, opts.feedbackRateLimit ?? { max: 10, windowMs: 60 * 60 * 1000 }, opts.feedbackScreenshotLimit, opts.pushDispatch);
   if (opts.machines) registerMachines(app, opts.db, opts.machines);
   const bridge = opts.hypergateBridge;
   if (bridge) app.register(async (scope) => { await registerHypergateBridge(scope, opts.db, features, bridge, opts.signIn); });
   if (opts.githubApp) registerGitHubApp(app, opts.db, features, opts.githubApp);
+  // Team dashboard: staff-only admin section (migration 0030, decision 0153).
+  registerTeamDashboard(app, opts.db, {
+    mailer: opts.mailer,
+    publicUrl: opts.publicUrl ?? DEFAULT_PUBLIC_URL,
+    ...(opts.teamDashboard ?? {}),
+  });
 
   return app;
 }

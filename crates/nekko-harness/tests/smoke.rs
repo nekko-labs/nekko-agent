@@ -66,7 +66,8 @@ async fn signed_out_end_to_end() {
         cancel: &cancel,
         steering: &steering,
         interrupt_grace: Duration::from_secs(5),
-        require_mcp: None,
+        asks: None,
+        startup: Some(Duration::from_secs(60)),
     };
     let exit =
         tokio::time::timeout(Duration::from_secs(90), run_turn(&mut session, &mut mapper, input, &mut |m| out.push(m)))

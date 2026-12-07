@@ -180,18 +180,18 @@ test('all public pages use one consent controller and no Vercel Analytics loader
   for (const page of staticPages) {
     const html = read(`apps/website/${page}`);
     assert.match(html, /analytics-config\.js\?v=1/, page);
-    assert.match(html, /analytics\.js\?v=6/, page);
+    assert.match(html, /analytics\.js\?v=7/, page);
     assert.doesNotMatch(html, /_vercel\/insights|window\.vaq?\s*=/, page);
   }
   const generated = build();
   for (const [path, body] of generated) {
     if (!path.endsWith('.html')) continue;
     assert.match(String(body), /analytics-config\.js\?v=1/, path);
-    assert.match(String(body), /analytics\.js\?v=6/, path);
+    assert.match(String(body), /analytics\.js\?v=7/, path);
     assert.doesNotMatch(String(body), /_vercel\/insights|window\.vaq?\s*=/, path);
   }
   const design = read('scripts/design-system/page.html');
-  assert.match(design, /analytics\.js\?v=6/);
+  assert.match(design, /analytics\.js\?v=7/);
   assert.doesNotMatch(design, /_vercel\/insights|window\.vaq?\s*=/);
 });
 
@@ -329,19 +329,34 @@ test('cross-tab storage withdrawal stops a loaded SDK and rejects later capture'
   assert.equal(page.window.NekkoAnalytics.capture('after_cross_tab_withdrawal'), false);
 });
 
-test('GPC and DNT override stored acceptance without loading the SDK', () => {
+test('GPC and DNT cancel an earlier acceptance and ask again, without loading the SDK', () => {
   for (const signal of [{ gpc: true }, { dnt: '1' }]) {
     const page = runAnalytics({ choice: 'accepted', extraStorage: { ph_old_identity: 'old' }, ...signal });
-    assert.equal(page.window.NekkoAnalytics.choice(), 'signal');
+    assert.equal(page.window.NekkoAnalytics.choice(), 'undecided');
     assert.equal(page.document.insertedScripts.length, 1);
     assert.equal(page.localStorage.getItem('ph_old_identity'), null);
-    assert.equal(page.root.querySelector('[data-privacy-title]').textContent, 'Your privacy setting is respected');
-    assert.match(page.root.querySelector('[data-privacy-copy]').textContent, /kept them off/);
-    assert.deepEqual(page.root.querySelector('[data-privacy-actions]').children.map((button) => button.textContent), ['Got it']);
-    const undecided = runAnalytics(signal);
-    undecided.window.NekkoAnalytics.accept();
-    assert.equal(undecided.localStorage.getItem('nekko-website-analytics-consent-v1'), null);
-    assert.equal(undecided.document.insertedScripts.length, 1);
+    assert.match(page.root.querySelector('[data-privacy-title]').textContent, /Help the Nekko team\?/);
+    assert.deepEqual(page.root.querySelector('[data-privacy-actions]').children.map((button) => button.textContent), ['Keep off', 'Yes, enable analytics']);
+    assert.equal(page.root.querySelector('.privacy-panel').hidden, false);
+  }
+});
+
+test('with GPC or DNT on, the visitor is still asked and an explicit yes turns analytics on', () => {
+  for (const signal of [{ gpc: true }, { dnt: '1' }]) {
+    const page = runAnalytics(signal);
+    assert.equal(page.window.NekkoAnalytics.choice(), 'undecided');
+    assert.match(page.root.querySelector('[data-privacy-title]').textContent, /Help the Nekko team\?/);
+    assert.equal(page.document.insertedScripts.length, 1, 'nothing loads before the yes');
+    page.window.NekkoAnalytics.accept();
+    assert.equal(page.window.NekkoAnalytics.choice(), 'accepted');
+    assert.equal(page.localStorage.getItem('nekko-website-analytics-consent-v1'), 'accepted');
+    assert.equal(page.localStorage.getItem('nekko-website-analytics-consent-over-signal-v1'), '1');
+    page.window.NekkoAnalytics.reject();
+    assert.equal(page.window.NekkoAnalytics.choice(), 'rejected');
+    assert.equal(page.localStorage.getItem('nekko-website-analytics-consent-over-signal-v1'), null);
+    const rejected = runAnalytics({ choice: 'rejected', ...signal });
+    assert.equal(rejected.window.NekkoAnalytics.choice(), 'rejected');
+    assert.equal(rejected.root.querySelector('.privacy-panel').hidden, true);
   }
 });
 
@@ -372,9 +387,9 @@ test('website hosting has no CSP that blocks the PostHog SDK or ingest host', ()
     rule.headers.filter((header) => header.key.toLowerCase() === 'content-security-policy')
       .map((header) => ({ source: rule.source, value: header.value })),
   );
-  // Signed-in pages (/console, /account) hold session tokens and must not load analytics.
+  // Signed-in pages (/console, /account, /admin) hold session tokens and must not load analytics.
   // They are exempt from the PostHog host requirement; instead they must deny framing.
-  const SIGNED_IN_PAGES = new Set(['/console', '/account']);
+  const SIGNED_IN_PAGES = new Set(['/console', '/account', '/admin']);
   const publicPolicies = policies.filter((policy) => !SIGNED_IN_PAGES.has(policy.source));
   for (const policy of publicPolicies) {
     assert.match(policy.value, /script-src[^;]*https:\/\/us-assets\.i\.posthog\.com/);
@@ -389,6 +404,14 @@ test('website hosting has no CSP that blocks the PostHog SDK or ingest host', ()
     assert.match(policy.value, /frame-ancestors 'none'/);
     assert.doesNotMatch(policy.value, /us-assets\.i\.posthog\.com/, '/account CSP must not allow analytics SDK');
     assert.doesNotMatch(policy.value, /us\.i\.posthog\.com/, '/account CSP must not allow analytics ingest');
+  }
+  // /admin must have a strict CSP with frame-ancestors and no analytics host.
+  const adminPolicies = policies.filter((policy) => policy.source === '/admin');
+  assert.ok(adminPolicies.length >= 1, '/admin must have a Content-Security-Policy header');
+  for (const policy of adminPolicies) {
+    assert.match(policy.value, /frame-ancestors 'none'/, '/admin CSP must deny framing');
+    assert.doesNotMatch(policy.value, /us-assets\.i\.posthog\.com/, '/admin CSP must not allow analytics SDK');
+    assert.doesNotMatch(policy.value, /us\.i\.posthog\.com/, '/admin CSP must not allow analytics ingest');
   }
 });
 
@@ -432,7 +455,7 @@ test('real PostHog SDK emits marked sanitized vitals and handles reacceptance pl
   );
   const testPage = '<!doctype html><html><head><meta charset="utf-8"><title>Analytics test</title></head><body>' +
     '<main><a href="/privacy" data-cta="privacy">Privacy</a></main>' +
-    '<script src="/analytics-config.js?v=1" defer></script><script src="/analytics.js?v=6" defer></script>' +
+    '<script src="/analytics-config.js?v=1" defer></script><script src="/analytics.js?v=7" defer></script>' +
     '</body></html>';
 
   async function routedContext({ gpc = false, accepted = false } = {}) {
@@ -585,9 +608,12 @@ test('real PostHog SDK emits marked sanitized vitals and handles reacceptance pl
   const blockedPage = await blocked.context.newPage();
   await blockedPage.goto('https://nekkoagent.com/');
   await blockedPage.waitForTimeout(500);
-  assert.equal(await blockedPage.evaluate(() => window.NekkoAnalytics.choice()), 'signal');
-  assert.equal(blocked.traffic.assets.length, 0, 'GPC prevents the SDK request despite stored acceptance');
-  assert.equal(blocked.traffic.ingest.length, 0, 'GPC prevents ingestion despite stored acceptance');
+  assert.equal(await blockedPage.evaluate(() => window.NekkoAnalytics.choice()), 'undecided');
+  assert.equal(blocked.traffic.assets.length, 0, 'GPC prevents the SDK request despite an earlier acceptance');
+  assert.equal(blocked.traffic.ingest.length, 0, 'GPC prevents ingestion despite an earlier acceptance');
+  // Asked again, an explicit yes over the signal turns analytics on.
+  await blockedPage.evaluate(() => window.NekkoAnalytics.accept());
+  await waitFor(() => eventsFrom(blocked.traffic).some((event) => event.event === '$pageview'), 'pageview after a yes over GPC');
 
   const evidenceDir = new URL('../.shots/consented-analytics/after/', import.meta.url);
   mkdirSync(evidenceDir, { recursive: true });

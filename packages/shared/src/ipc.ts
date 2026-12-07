@@ -691,7 +691,7 @@ export const IpcEvents = {
   deepLink: 'app:deepLink',
   /** The screen locked or the computer is going to sleep: stop listening (desktop only). */
   voiceLockStop: 'voice:lockStop',
-  /** Main: the engine exited on its own and is answering again; the payload is how it exited (`exitName`). */
+  /** Main: the engine exited on its own and is answering again; the payload is an `EngineCrash`. */
   engineRecovered: 'engine:recovered',
   /** SK-4: a phone signed itself out, stopped remote access or quit the app (`RemoteSafetyExit`). */
   remoteSafetyExit: 'remote:safetyExit',
@@ -721,6 +721,20 @@ export interface AgentReplay {
   at: number[];
   /** The oldest events were dropped. */
   truncated: boolean;
+}
+
+/**
+ * How the engine went down, as main tells the windows once it answers again
+ * (`engine:recovered`). The crash offer (renderer/crashHelp.ts) writes the
+ * feedback note's description from it.
+ */
+export interface EngineCrash {
+  /** How it exited (`exitName`): the signal, the code, or a Windows status in hex. */
+  exit: string;
+  /** The last error it printed before it stopped (a panic's place and message), home folder shown as `~`. */
+  lastError?: string;
+  /** How long it had been running when it stopped. */
+  ranForMs?: number;
 }
 
 /** The typed API the preload bridge exposes as window.nekko. */
@@ -1803,7 +1817,7 @@ export interface NekkoApi {
   /** The engine dropped events this window had not read yet (`ENGINE_LAGGED`). */
   onEngineLagged?(cb: () => void): () => void;
   /** Desktop only: the engine exited on its own and is back (main/engine-process.ts `onRecovered`). */
-  onEngineRecovered?(cb: (exit: string) => void): () => void;
+  onEngineRecovered?(cb: (crash: EngineCrash) => void): () => void;
   onOAuthStatus(cb: (s: OAuthStatus) => void): () => void;
   onIndexProgress(cb: (s: IndexStatus) => void): () => void;
   onUpdateEvent(cb: (u: UpdateInfo) => void): () => void;

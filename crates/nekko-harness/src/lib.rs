@@ -5,7 +5,8 @@
 //! only through Claude Code itself, signed in through Claude Code's own
 //! `/login`. So Nekko is the cockpit around Claude Code here: it starts the
 //! binary, writes the user's messages to it, renders its stream, answers its
-//! permission prompts (through the approval bridge nekkod serves) and keeps
+//! permission prompts (which Claude Code sends on its own stream with
+//! `--permission-prompt-tool stdio`, as the Agent SDK has it do) and keeps
 //! the chat in Nekko's own transcript. Claude Code runs the loop and the tools.
 //!
 //! What this crate never does, by design (see the design's "Context"):
@@ -53,10 +54,11 @@ pub use map::{
 };
 pub use plan::{PLAN_TOOLS, PlanCall, plan_call};
 pub use session::{
-    LaunchSpec, PendingControl, PermissionMode, Session, SessionStart, control_error_line, interrupt_line, is_passive,
-    launch_args, new_session_id, user_line,
+    Answer, LaunchSpec, LineWriter, PendingControl, PermissionMode, STDIO_PROMPTS, Session, SessionStart,
+    control_error_line, control_success_line, interrupt_line, is_passive, launch_args, new_session_id,
+    set_model_request, set_permission_mode_request, user_line,
 };
 pub use subagent_log::{
     agent_call, claude_config_dir, find_transcript, read_transcript, tool_call_ids, transcript_messages,
 };
-pub use turn::{Transport, TurnExit, TurnInput, run_turn};
+pub use turn::{Asks, Transport, TurnExit, TurnInput, run_turn};

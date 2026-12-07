@@ -21,9 +21,13 @@
 //! earlier one belongs to the wake-up and is shown as part of this turn. A
 //! turn with no message ([`TurnInput::content`] `None`) is such a wake-up
 //! itself, and ends at the next `result`.
+//!
+//! A child launched for the turn that prints nothing within
+//! [`TurnInput::startup`] is hung: it is ended and the turn fails with its
+//! stderr tail, rather than waiting with no end.
 
 use crate::map::{Mapped, Mapper, Outcome, StopKind, TurnEnd, USER_STOPPED, user_content};
-use crate::session::{control_error_line, interrupt_line, new_session_id, user_line};
+use crate::session::{Answer, control_error_line, control_success_line, interrupt_line, new_session_id, user_line};
 use nekko_loop::{Cancel, Steering};
 use serde_json::{Value, json};
 use std::future::Future;
@@ -53,6 +57,26 @@ pub trait Transport: Send {
         false
     }
     fn set_reports_commands(&mut self) {}
+    /// Write the answer to control request `request_id` once it settles,
+    /// without holding up the stream. A transport that cannot wait writes
+    /// nothing (the default; the scripted tests override it).
+    fn answer_later(&mut self, request_id: String, answer: Answer) {
+        let _ = (request_id, answer);
+    }
+    /// Claude Code withdrew `request_id`: stop answering it.
+    fn cancel_answer(&mut self, request_id: &str) {
+        let _ = request_id;
+    }
+}
+
+/// Decides one of Claude Code's permission prompts (`can_use_tool`): given
+/// the control request, the decision to send back. Nekko's mode, rules and,
+/// when they say so, the person in Nekko's approvals.
+pub type Asks<'a> = &'a (dyn Fn(Value) -> Answer + Send + Sync);
+
+/// The answer to a permission prompt nothing in this turn can decide.
+fn undecided() -> Value {
+    json!({ "behavior": "deny", "message": "Nekko Agent could not ask about this, so it was denied." })
 }
 
 pub struct TurnInput<'a> {
@@ -63,10 +87,15 @@ pub struct TurnInput<'a> {
     pub steering: &'a Steering,
     /// How long an interrupt may go unanswered before the tree is killed.
     pub interrupt_grace: Duration,
-    /// An MCP server that must be connected before Claude Code may act (the
-    /// approval bridge). If it is not, the process is ended before any model
-    /// call: permissions fail closed.
-    pub require_mcp: Option<&'a str>,
+    /// Who decides Claude Code's permission prompts, which it sends on its own
+    /// stream (`--permission-prompt-tool stdio`). `None` denies each one:
+    /// permissions fail closed.
+    pub asks: Option<Asks<'a>>,
+    /// For a child launched for this turn: how long it may print nothing at
+    /// all after the message is written before it is ended as hung. Starting
+    /// takes seconds (hooks, the user's MCP servers) and on a loaded machine
+    /// about a minute, so this is generous; `None` waits as long as it takes.
+    pub startup: Option<Duration>,
 }
 
 /// How the turn ended, for the session that ran it.
@@ -144,6 +173,8 @@ pub async fn run_turn<T: Transport>(
     let mut steer: Vec<Value> = Vec::new();
     let mut tick = tokio::time::interval(TICK);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    // Until the fresh child says anything: past this, it is hung.
+    let mut silent_until = input.startup.filter(|_| input.content.is_some()).map(|d| Instant::now() + d);
 
     macro_rules! begin_stop {
         ($kind:expr) => {{
@@ -186,6 +217,17 @@ pub async fn run_turn<T: Transport>(
             }
             l = t.recv() => l,
             _ = tick.tick() => {
+                if stop.is_none() && silent_until.is_some_and(|t| Instant::now() >= t) {
+                    t.kill();
+                    give_back(input.steering, std::mem::take(&mut steer));
+                    let waited = input.startup.unwrap_or_default().as_secs();
+                    let why = format!(
+                        "Claude Code started but printed nothing for {waited} seconds, so it was stopped. {}",
+                        t.diagnostics()
+                    );
+                    mapper.fail(&why).into_iter().for_each(&mut *emit);
+                    return TurnExit::Dead;
+                }
                 if stop.is_none() && ended.is_none() {
                     let more = take_steering(input.steering);
                     if !more.is_empty() {
@@ -229,21 +271,9 @@ pub async fn run_turn<T: Transport>(
             mapper.fail(&why).into_iter().for_each(&mut *emit);
             return TurnExit::Dead;
         };
+        silent_until = None;
         for item in mapper.map_line(&line) {
             match item {
-                Mapped::Init(init) => {
-                    let missing = input.require_mcp.filter(|name| !init.connected(name)).map(str::to_string);
-                    emit(Mapped::Init(init));
-                    if let Some(name) = missing {
-                        t.kill();
-                        give_back(input.steering, std::mem::take(&mut steer));
-                        let why = format!(
-                            "Nekko's approval bridge ({name}) did not connect, so Claude Code was stopped before it could act. Nothing ran."
-                        );
-                        mapper.fail(&why).into_iter().for_each(&mut *emit);
-                        return TurnExit::Dead;
-                    }
-                }
                 Mapped::ControlResponse { request_id, error } => {
                     let Some(s) = stop.as_mut().filter(|s| s.id == request_id) else { continue };
                     if error.is_some() {
@@ -268,10 +298,19 @@ pub async fn run_turn<T: Transport>(
                         awaiting = None;
                     }
                 }
-                Mapped::ControlRequest { request_id, subtype } => {
+                Mapped::ControlRequest { request_id, subtype, request } if subtype == "can_use_tool" => {
+                    match input.asks {
+                        Some(asks) => t.answer_later(request_id, asks(request)),
+                        None => {
+                            let _ = t.send(control_success_line(&request_id, undecided())).await;
+                        }
+                    }
+                }
+                Mapped::ControlRequest { request_id, subtype, .. } => {
                     let why = format!("Nekko Agent does not handle {subtype} requests.");
                     let _ = t.send(control_error_line(&request_id, &why)).await;
                 }
+                Mapped::ControlCancel { request_id } => t.cancel_answer(&request_id),
                 Mapped::End(end) => {
                     if stop.is_none() && awaiting.is_some() && t.reports_commands() {
                         // A turn Claude Code started on its own ended before it

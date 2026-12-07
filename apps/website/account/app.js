@@ -273,13 +273,22 @@ async function showTrialStart(root, active, billing) {
   if (billing.prices) {
     const price = el('div', null, box);
     price.className = 'trial-price';
-    // Show placeholder; real trial length comes from API
-    price.textContent = formatMoney(billing.prices.monthly, billing.prices.currency) + ' / month after trial';
+    // Prefer display prices (tax-inclusive for EU/UK consumers) over raw catalog prices.
+    const monthlyDisplay = billing.display?.monthly;
+    const yearlyDisplay = billing.display?.yearly;
+    const monthlyAmt = monthlyDisplay ? monthlyDisplay.amountMinor : billing.prices.monthly;
+    const monthlyCurrency = monthlyDisplay ? monthlyDisplay.currency : billing.prices.currency;
+    const monthlyLabel = monthlyDisplay?.taxLabel ? ' ' + monthlyDisplay.taxLabel : '';
+    price.textContent = formatMoney(monthlyAmt, monthlyCurrency) + monthlyLabel + ' / month after trial';
+    price.dataset.testid = 'billing-price-display';
     if (billing.prices.yearly) {
       const yearly = el('div', null, box);
       yearly.className = 'trial-detail';
-      yearly.textContent = 'Or ' + formatMoney(billing.prices.yearly, billing.prices.currency) + ' / year (save ' +
-        Math.round(100 - (billing.prices.yearly / (billing.prices.monthly * 12)) * 100) + '%)';
+      const yearlyAmt = yearlyDisplay ? yearlyDisplay.amountMinor : billing.prices.yearly;
+      const yearlyCurrency = yearlyDisplay ? yearlyDisplay.currency : billing.prices.currency;
+      const yearlyLabel = yearlyDisplay?.taxLabel ? ' ' + yearlyDisplay.taxLabel : '';
+      yearly.textContent = 'Or ' + formatMoney(yearlyAmt, yearlyCurrency) + yearlyLabel + ' / year (save ' +
+        Math.round(100 - ((billing.prices.yearly / (billing.prices.monthly * 12)) * 100)) + '%)';
     }
   }
 
@@ -318,6 +327,65 @@ async function showTrialStart(root, active, billing) {
   startBtn.style.marginTop = '12px';
 }
 
+/**
+ * Renders the statutory withdrawal section for EU/EEA/GB consumers within the
+ * 14-day window (Directive (EU) 2023/2673).
+ * Shows a clearly labelled button, then a 2-step confirmation dialog.
+ * Only called when billing.withdrawal.eligible === true.
+ */
+function showWithdrawSection(root, billing) {
+  if (!billing.withdrawal?.eligible) return;
+
+  el('div', null, root).className = 'rule';
+
+  const section = el('div', null, root);
+  section.className = 'withdraw-section';
+  section.dataset.testid = 'withdraw-section';
+
+  const heading = el('h2', 'Right of withdrawal', section);
+  void heading;
+
+  const until = billing.withdrawal.until ? formatDate(billing.withdrawal.until) : null;
+  const infoText = until
+    ? 'You may withdraw from your subscription contract without reason until ' + until + '.'
+    : 'You may withdraw from your subscription contract without reason within the statutory period.';
+
+  el('p', infoText, section).className = 'withdraw-info';
+
+  const btn = el('button', 'Withdraw from contract here', section);
+  btn.className = 'btn btn-ghost withdraw-btn';
+  btn.dataset.testid = 'withdraw-btn';
+
+  btn.onclick = () => {
+    btn.remove();
+    const confirmBox = el('div', null, section);
+    confirmBox.className = 'confirm-box withdraw-confirm';
+
+    el('p', 'Are you sure you want to withdraw from your contract? This will cancel your subscription immediately.', confirmBox);
+
+    const actRow = el('div', null, confirmBox);
+    actRow.className = 'actions';
+
+    const confirmBtn = action(actRow, 'Yes, withdraw from contract', async () => {
+      confirmBtn.disabled = true;
+      try {
+        await api('/v1/billing/withdraw', 'POST');
+        confirmBox.replaceChildren();
+        el('p', 'Your contract has been withdrawn. You will receive a confirmation by email.', confirmBox).className = 'withdraw-done';
+        setTimeout(() => show('plan'), 2500);
+      } catch (e) {
+        feedback(confirmBox, e.message ?? 'Could not process withdrawal. Please contact support.');
+        confirmBtn.disabled = false;
+      }
+    }, 'btn btn-danger');
+
+    action(actRow, 'Cancel', () => {
+      confirmBox.remove();
+      section.appendChild(btn);
+    }, 'btn btn-ghost');
+  };
+}
+
 async function showTrialing(root, active, billing, noCard) {
   const daysLeft = daysUntil(billing.trialEndsAt);
   const planBlock = el('div', null, root);
@@ -348,6 +416,14 @@ async function showTrialing(root, active, billing, noCard) {
     const ui = billing.upcomingInvoice;
     const upcoming = el('div', null, root);
     upcoming.className = 'upcoming-invoice';
+    // Show consumer-facing display price when available (EU Price Indication Directive).
+    const displayMonthly = billing.display?.monthly;
+    if (displayMonthly?.taxLabel) {
+      const taxNote = el('div', null, root);
+      taxNote.className = 'price-tax-note';
+      taxNote.dataset.testid = 'billing-price-display';
+      taxNote.textContent = formatMoney(displayMonthly.amountMinor, displayMonthly.currency) + ' / month ' + displayMonthly.taxLabel;
+    }
     upcoming.innerHTML = 'First charge: <strong>' + formatMoney(ui.totalMinor, ui.currency) + '</strong> on ' + formatDate(ui.date);
   }
 
@@ -361,6 +437,8 @@ async function showTrialing(root, active, billing, noCard) {
   }
 
   action(actDiv, 'Cancel trial', () => showCancelConfirm(root, active, 'trial'), 'btn btn-ghost');
+
+  showWithdrawSection(root, billing);
 }
 
 async function showActive(root, active, billing) {
@@ -372,7 +450,15 @@ async function showActive(root, active, billing) {
   const info = el('div', null, planBlock);
   info.className = 'plan-info';
   el('div', 'Nekko Cloud Pro', info).className = 'plan-name';
-  el('div', planDetailLine(billing), info).className = 'plan-detail';
+  // Show inclusive price label alongside interval detail for EU/UK consumers.
+  let detailLine = planDetailLine(billing);
+  const displayInterval = billing.interval === 'month' ? billing.display?.monthly : billing.display?.yearly;
+  if (displayInterval?.taxLabel) {
+    detailLine += ' · ' + formatMoney(displayInterval.amountMinor, displayInterval.currency) + ' ' + displayInterval.taxLabel;
+  }
+  const detailEl = el('div', detailLine, info);
+  detailEl.className = 'plan-detail';
+  if (displayInterval?.taxLabel) detailEl.dataset.testid = 'billing-price-display';
   if (billing.mode === 'simulated') el('span', 'Test mode', planBlock).className = 'test-tag';
 
   if (state === 'active-cancels') {
@@ -405,6 +491,8 @@ async function showActive(root, active, billing) {
 
     action(actDiv, 'Cancel subscription', () => showCancelConfirm(root, active, 'subscription'), 'btn btn-ghost');
   }
+
+  showWithdrawSection(root, billing);
 
   el('div', null, root).className = 'rule';
   el('h2', 'Payment method', root);

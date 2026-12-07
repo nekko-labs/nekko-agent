@@ -35,7 +35,7 @@ describe('wall clean start', () => {
     expect(windowBody(grid, 'b')).toContain('data-clean-start="true"');
   });
 
-  it('lasts only while the chat is empty, on the full surface, with a model and nothing needing the user', () => {
+  it('lasts only while the chat is empty, on the full surface, with nothing needing the user', () => {
     expect(isClean(renderChatPane(empty(), { commandCenter: true, cleanStart: true }))).toBe(true);
     expect(isClean(renderChatPane(empty(), { commandCenter: true, cleanStart: false }))).toBe(false);
     expect(isClean(renderChatPane(chatSession(), { commandCenter: true, cleanStart: true }))).toBe(false);
@@ -45,10 +45,14 @@ describe('wall clean start', () => {
     const photo = renderChatPane(empty({ chatType: 'image' }), { commandCenter: true, cleanStart: true });
     expect(isClean(photo)).toBe(true);
     expect(photo).toContain('data-clean-start-greeting');
-    // No provider yet: the setup welcome shows instead, except in Photo, which needs no chat provider.
+    // No provider yet: still the new chat screen, never the old setup welcome.
     useStore.setState({ providers: [] });
-    expect(isClean(renderChatPane(empty(), { commandCenter: true, cleanStart: true }))).toBe(false);
+    const unset = renderChatPane(empty(), { commandCenter: true, cleanStart: true });
+    expect(isClean(unset)).toBe(true);
+    expect(unset).not.toContain('Bring your first agent to life');
     expect(isClean(renderChatPane(empty({ chatType: 'image' }), { commandCenter: true, cleanStart: true }))).toBe(true);
+    // Nor does a pane outside the clean start show it.
+    expect(renderChatPane(empty(), { cleanStart: false })).not.toContain('Set up my first agent');
   });
 
   it('hides the header, transcript, footer and monitor while on', () => {

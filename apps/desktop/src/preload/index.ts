@@ -15,6 +15,7 @@ import type {
   SendOptions,
   AgentEvent,
   AgentReplay,
+  EngineCrash,
   IndexStatus,
   UpdateInfo,
   TerminalEvent,
@@ -602,7 +603,7 @@ const api: NekkoApi = {
     return () => bus.removeListener(AGENT_REPLAY, listener);
   },
   onEngineRecovered: (cb) => {
-    const listener = (_: unknown, exit: string) => cb(String(exit));
+    const listener = (_: unknown, crash: EngineCrash) => cb(crash);
     bus.on(IpcEvents.engineRecovered, listener);
     return () => bus.removeListener(IpcEvents.engineRecovered, listener);
   },
