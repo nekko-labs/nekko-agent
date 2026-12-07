@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: accepted; layers and kinds amended by 0157
 date: 2026-10-28
 ---
 
@@ -29,3 +29,5 @@ Customizations sync through the end-to-end encrypted sync as a `prefs` collectio
 - Free users move customizations between machines by export and import only.
 - Verified means the Nekko Labs key signed these exact bytes. The key is held offline, never in CI.
 - If people mostly want to share whole layouts rather than mods, that is the sign the "layouts stay local" call needs revisiting first.
+
+**Amended by [0157](0157-everything-is-a-plugin-with-levels-computed-from-its-contents.md) (2026-12-07):** the three layers become the Style, Mod and Full access levels of one `plugin` kind, computed from what a package contains. The zip, schema, signatures and Verified badge stay. Spec: [Plugins](../../spec/platform/plugins.md).
