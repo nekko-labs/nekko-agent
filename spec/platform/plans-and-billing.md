@@ -79,16 +79,37 @@ When `NEKKO_BILLING_PROVIDER=simulated` is set, a `SimulatedBillingProvider` rep
 
 **Early-card bonus**: adding a payment method during the trialing period extends the trial end by `NEKKO_BILLING_EARLY_CARD_BONUS_DAYS` days (at most once per subscription; stored in `early_card_bonus_granted`).
 
+### One-step start
+
+The main way to start is one request that carries the interval and a payment method: `POST /v1/billing/trial` with `interval` (`month` or `year`) and an optional `method` (a named test method, wallets included). With a method, the trial and the method are created in one database transaction, so a failure leaves neither behind: no trial without its method and no method without its trial.
+
+- **Length**: the base trial days plus the early-card bonus, granted at once (`early_card_bonus_granted` is set, so adding a method later grants nothing more). The answered `trialEndsAt` and `trialDays` already include the bonus, and `bonusDaysGranted` says how much it was. Without a method the answer is the card-free trial of the base length, and the bonus stays on offer for adding a method during the trial.
+- **Declined at start**: a declining method is a failed setup, as a failed SetupIntent is. The answer is 402 `payment-method-declined`, nothing is created and the one trial per email is not used up, so the buyer can pick another method. (Adding a declining method to a trial that already exists still attaches it and fails at the first charge, so `past_due` can be rehearsed.)
+- **Unknown method**: 400 `bad-test-method`, nothing is created.
+- **Unchanged**: age confirmation (422 `age-confirmation-required`), the withdrawal waiver where required (422 `withdrawal-waiver-required`), the verified-email requirement (403), one trial per verified email (409 `trial-already-used`) and one subscription per account (409 `already-subscribed`). The checks run before anything is written.
+- **Lifecycle events**: `trial_started` (with the final end date, `hasPaymentMethod` and the method) then `payment_method_added` (with `bonusDaysGranted`), the same two events the two separate calls would send.
+- **What clients read** from `GET /v1/billing/account` (and, signed out, `GET /v1/billing/plans`): `trialDays` (without a method), `trialDaysWithMethod` (the base days plus the bonus) and `wallets`. Clients show these numbers and never hard-code a trial length.
+
+Stripe mapping for task J: confirm a SetupIntent first (the Express Checkout Element for wallets, the Payment Element for a card); a failed SetupIntent is the 402 above and creates no subscription. On success create the Subscription with `trial_period_days` set to the base days plus the bonus, `default_payment_method` from the SetupIntent, and `payment_method_collection=if_required` otherwise. The wallet is `payment_method.card.wallet.type`. Unverified: that Stripe's `trial_end` and the first invoice line up with the date the API answers when the bonus is folded into `trial_period_days`.
+
 ### Simulated payment methods
 
-The simulated provider **never accepts real card numbers**. Only named test methods are valid: `visa-success`, `visa-declines`, `mastercard-success`, `amex-success`. Any other value returns 400 `bad-test-method`. This enforces decision #4034.
+The simulated provider **never accepts real card numbers**. Only named test methods are valid: `visa-success`, `visa-declines`, `mastercard-success`, `amex-success`, and the wallet methods `apple-pay-success`, `apple-pay-declines`, `google-pay-success`, `google-pay-declines`. Any other value returns 400 `bad-test-method`. This enforces decision #4034.
+
+A wallet method stands for a card inside a wallet. It carries `wallet` (`apple_pay` or `google_pay`, Stripe's `card.wallet.type` values) beside the card brand and last four, and that is what makes everything name it correctly: the payment method in `GET /v1/billing/account` (`paymentMethod.wallet`), the receipt ("Paid with Apple Pay (Visa) ending 1881"), and the lifecycle emails ("Apple Pay (Visa ending in 1881) will be charged ..."). A card typed in has `wallet: null`.
+
+### Wallets the provider can take
+
+`GET /v1/billing/account` and `GET /v1/billing/plans` answer `wallets`, the wallets the provider can take, so clients show only those. The simulated provider answers `["apple_pay", "google_pay"]`. A client still shows a wallet only where the device can use it (see the one-step start in [Nekko account](nekko-account.md)).
+
+What the real provider must map (task J): the Express Checkout Element with a SetupIntent covers Apple Pay, Google Pay and Link, so `wallets` follows what the account has enabled. Samsung Pay on Stripe exists only in hosted Checkout for Asia Pacific accounts ([Stripe wallets](https://docs.stripe.com/payments/wallets)), so Samsung phones elsewhere use Google Pay or a card. Whether to offer Link, or a hosted Checkout path for Samsung Pay, is a decision for task J and not made here. Apple Pay also needs the website domain registered with Stripe and Apple, and Google Pay needs production access: both are real-account work and unverified.
 
 ### In-app routes
 
 | Route | Purpose | Stripe mapping |
 |---|---|---|
 | `GET /v1/billing/account` | Full account state including trial end, PM, details, upcoming invoice, waiver flag, tax-inclusive display prices, withdrawal window | Subscription + Customer + upcoming Invoice |
-| `POST /v1/billing/trial` | Start card-free trial | Create Subscription with `payment_method_collection=if_required` |
+| `POST /v1/billing/trial` | Start a trial, with or without a method (one step, see above) | SetupIntent + Create Subscription (`trial_period_days`, `payment_method_collection=if_required`) |
 | `POST /v1/billing/payment-method` | Add a named test method | SetupIntent + PaymentMethod.attach |
 | `DELETE /v1/billing/payment-method` | Remove it | PaymentMethod.detach |
 | `PUT /v1/billing/details` | Save invoice name, address, tax ID | Customer.update |
@@ -158,6 +179,8 @@ Stored on `sim_subscriptions` (and required from the client on the relevant rout
 - Not done, needs Philip: a Stripe account, then `scripts/stripe-setup.mjs --offers <private file> --apply`, the webhook endpoint (with `invoice.paid`), and the Fly secrets it prints.
 - Unfinished / release blockers: PDF renderer does not support CJK characters (HTML invoice does); task J maps every simulated route to its Stripe equivalent.
 - Consumer protection fields to validate in the UI before accepting: `ageConfirmed: true` on every trial start; `withdrawalWaiver: true` on trial start and plan change for EU/EEA/GB non-company buyers. Annual renewal reminder event will be added in task I.
+- Implemented (Nekko Cloud one-step trial, API): wallet test methods, `wallets`, `trialDays` and `trialDaysWithMethod` on the account and plans answers, and the one-step start on `POST /v1/billing/trial`. The website and desktop steps come in the next change of the stack.
+- Unverified (one-step trial): no real wallet, Apple Pay domain registration or Google Pay production access has been tried; the billing country is unknown for a first-time buyer, so the EU/UK withdrawal waiver can only be asked once the account has a billing country (see the decision); the legal weight of the terms line and the trial-start email wording has not had a lawyer's review.
 - Implemented (Floop #4636): tax-inclusive display prices in `GET /v1/billing/account` (`display` field); desktop/Local Web UI and nekkoagent.com/account show inclusive prices with label when present.
 - Implemented (Floop #4637): VIES check on `PUT /v1/billing/details` for `eu_vat` tax IDs; reverse charge now requires `tax_id_vies_status = 'verified'`; pending/unavailable never blocks saving.
 - Implemented (Floop #4638): statutory withdrawal function (`POST /v1/billing/withdraw`); 14-day window tracked per subscription; "Withdraw from contract here" button in desktop/Local Web UI and nekkoagent.com/account; `contract_withdrawn` lifecycle event and durable-medium email.
