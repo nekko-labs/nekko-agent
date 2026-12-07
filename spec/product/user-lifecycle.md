@@ -114,7 +114,7 @@ Status: OTP via Supabase's built-in mailer until custom SMTP is configured (`doc
 | payment_method_added | Card added to account; mentions early-card bonus days if granted | Resend | Transactional |
 | trial_ending | 3 days before trial ends; two variants: with card (charge date, amount, cancel URL) and without card (add payment prompt) | Resend | Transactional |
 
-Status: templates built; billing event wiring is task I (Floop #4583).
+Status: templates built; billing events wired to lifecycle emails (#4291).
 
 ### 07 Convert or expire
 
@@ -171,7 +171,7 @@ Invoices are retained beyond deletion for the tax-law period (GDPR Art. 17(3)(b)
 | account_reopened | Account restored by signing in during grace period | Resend | Transactional |
 | account_deleted | Account permanently deleted; sent before suppression is applied | Resend | Transactional |
 
-Status: templates built; not yet wired to `account-management.ts` (Floop #4585).
+Status: templates built; account closure events raised in `account-management.ts` and wired to lifecycle sink.
 
 ## Email system
 
@@ -187,9 +187,7 @@ Preview all templates locally: `node apps/nekko-agent-api/scripts/email-preview.
 
 | Item | Status | Notes |
 |---|---|---|
-| Coming soon gate for non-beta users | Planned | Agent M (Floop #4627 decision 2) |
-| Billing event wiring to lifecycle emails | Planned | Task I (Floop #4583) |
-| account_closing / reopened / deleted wired to account management | Planned | Floop #4585 |
+| Coming soon gate for non-beta users | In progress | Agent M (Floop #4627 decision 2) |
 | Philip's personalized welcome letter | Planned | Floop #4593 |
 | Postal address in email footer | Planned | Marked EDIT in `emails/layout.ts` |
 | Custom SMTP for Supabase OTP emails | Planned | Setup in `docs/runbooks/cloud-sign-in-providers.md` |
@@ -201,7 +199,7 @@ Preview all templates locally: `node apps/nekko-agent-api/scripts/email-preview.
 
 ## Bugs and inconsistencies found during mapping
 
-1. **account_closing / reopened / deleted emails not wired.** `account-management.ts` has a `sink` parameter (Floop #4585) but the events are not raised at the closure and hard-delete call sites. The templates and the sink exist; the wire-up is missing.
+1. **`payment_failed` event not raised in simulated billing provider.** The template (`tplPaymentFailed`) and the event kind exist, but `simulated-billing.ts` never calls `sink({ kind: "payment_failed", ... })`. The email will not send in any test or staging run; only a real Stripe webhook would trigger it. Needs a sim-side raise for local QA.
 
 2. **Supabase OTP emails use Supabase's built-in mailer** (only reaches Supabase org members in test), not the Resend custom SMTP. Until `scripts/supabase-auth-config.mjs` is applied to production with a Resend SMTP password, real users cannot receive sign-in codes.
 

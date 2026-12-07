@@ -98,6 +98,17 @@ The API listens on port 3000 by default. You should see "Nekko Cloud API listeni
 
 A "Test mode" banner appears on all billing-related screens while in simulated mode.
 
+**Billing feature switch:** billing screens are hidden until a staff account turns the billing switch on. Sign in with a team email (philip/davide/travis/matt @nekkolabs.com or any address in `NEKKO_STAFF_EMAILS`), then:
+
+```bash
+curl -X PUT http://localhost:3000/v1/staff/features/billing \
+  -H "Authorization: Bearer <staff-token>" \
+  -H "Content-Type: application/json" \
+  -d '{"state":"on"}'
+```
+
+**`NEKKO_BILLING_SIM_CATALOG`:** optional. Without it, placeholder amounts are shown (no price is committed to source). Set it to a private catalog JSON file to see real amounts.
+
 ### Start the Local Web UI
 
 In a second terminal:
@@ -130,15 +141,17 @@ After signing in, go to Settings > Account > Billing. With `NEKKO_BILLING_PROVID
 curl -X POST http://localhost:3000/v1/billing/trial \
   -H "Authorization: Bearer <your-token>" \
   -H "Content-Type: application/json" \
-  -d '{"interval":"month"}'
+  -d '{"interval":"month","ageConfirmed":true}'
 ```
+
+(`ageConfirmed: true` is required; the endpoint returns 400 without it.)
 
 (Get your token from the sign-in flow by checking `localStorage.nekko.cloud.token` in the browser dev tools, or by watching the API log.)
 
 **Add a test payment method:**
 
 ```bash
-curl -X POST http://localhost:3000/v1/billing/payment-methods \
+curl -X POST http://localhost:3000/v1/billing/payment-method \
   -H "Authorization: Bearer <your-token>" \
   -H "Content-Type: application/json" \
   -d '{"testMethodId":"test_visa"}'
@@ -282,14 +295,12 @@ For each screen in the lifecycle, check the following during a manual walk of th
 
 These are gaps found during the lifecycle mapping (also in `spec/product/user-lifecycle.md`):
 
-1. **Billing event wiring missing.** The 12 billing lifecycle emails (trial through renewal_reminder) are templates but not yet connected to billing events. Task I (Floop #4583) must be done before they fire in production.
+1. **`payment_failed` event not raised in simulated provider.** The template exists but `simulated-billing.ts` never calls `sink({ kind: "payment_failed", ... })`. You cannot QA this email locally with the simulated provider; only a real Stripe payment failure would fire it.
 
-2. **account_closing / reopened / deleted not wired.** `account-management.ts` has the sink parameter but the events are not raised at the call sites. Fix: raise `account_closing` from `POST /v1/account/closure`, `account_reopened` from `POST /v1/account/closure/cancel`, and `account_deleted` from `DELETE /v1/account` BEFORE the suppression transaction.
+2. **Supabase OTP via built-in mailer only.** Until `scripts/supabase-auth-config.mjs` is applied to production, sign-in codes go to Supabase's own mailer (only Supabase org members receive them in test mode). Real users cannot sign in until custom SMTP is configured.
 
-3. **Supabase OTP via built-in mailer only.** Until `scripts/supabase-auth-config.mjs` is applied to production, sign-in codes go to Supabase's own mailer (only Supabase org members receive them in test mode). Real users cannot sign in until custom SMTP is configured.
+3. **Postal address missing from email footer.** `DEFAULT_EMAIL_SETTINGS.postalAddress` in `emails/layout.ts` is marked EDIT. CAN-SPAM requires a valid postal address on commercial email. Supply before launch.
 
-4. **Postal address missing from email footer.** `DEFAULT_EMAIL_SETTINGS.postalAddress` in `emails/layout.ts` is marked EDIT. CAN-SPAM requires a valid postal address on commercial email. Supply before launch.
+4. **Welcome letter is a placeholder draft.** `tplAccountCreated` sends agent-written copy. Philip's personalized wording must be in place (Floop #4593) before the first real user signs up.
 
-5. **Welcome letter is a placeholder draft.** `tplAccountCreated` sends agent-written copy. Philip's personalized wording must be in place (Floop #4593) before the first real user signs up.
-
-6. **`NEKKO_ACCOUNTS_ALLOWED_DOMAINS` not set in production.** Without it, the invite gate is not active and any email can create an account today. Set `NEKKO_ACCOUNTS_ALLOWED_DOMAINS=nekkolabs.com` on the Fly app before switching on Supabase secrets.
+5. **`NEKKO_ACCOUNTS_ALLOWED_DOMAINS` not set in production.** Without it, the invite gate is not active and any email can create an account today. Set `NEKKO_ACCOUNTS_ALLOWED_DOMAINS=nekkolabs.com` on the Fly app before switching on Supabase secrets.
