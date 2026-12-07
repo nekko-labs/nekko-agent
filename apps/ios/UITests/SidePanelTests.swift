@@ -28,7 +28,7 @@ final class SidePanelTests: XCTestCase {
         let app = launch(theme: "dark")
         openPanel(app)
         sleep(1)
-        for id in ["chats.menu.search", "panel.new", "panel.chats", "computer.files", "chats.menu.pullRequests", "panel.more",
+        for id in ["chats.menu.search", "panel.new", "panel.chats", "computer.files", "panel.code", "panel.more",
                    "chats.menu.account", "chats.menu.settings"] {
             XCTAssertTrue(app.buttons[id].exists, "\(id) in the panel")
         }
@@ -38,7 +38,10 @@ final class SidePanelTests: XCTestCase {
         // More is remembered: open it only if a run before left it closed.
         if !app.buttons["panel.connectors"].exists { app.buttons["panel.more"].tap() }
         XCTAssertTrue(app.buttons["panel.connectors"].waitForExistence(timeout: 3), "More opens in place")
-        for id in ["panel.computers", "panel.automations", "computer.logs"] { XCTAssertTrue(app.buttons[id].exists, "\(id) under More") }
+        XCTAssertTrue(app.buttons["panel.computers"].exists, "Computers under More")
+        // Code holds Git, Automations and Logs, and is remembered like More.
+        app.openPanelCode()
+        for id in ["chats.menu.pullRequests", "panel.automations", "computer.logs"] { XCTAssertTrue(app.buttons[id].exists, "\(id) under Code") }
         sleep(1)
         attach(app, "side-panel-dark-more")
 
@@ -108,5 +111,11 @@ extension XCUIApplication {
     func openPanelMore() {
         if !buttons["panel.computers"].waitForExistence(timeout: 2) { buttons["panel.more"].firstMatch.tap() }
         _ = buttons["panel.computers"].waitForExistence(timeout: 3)
+    }
+
+    /// The side panel's Code (Git, Automations, Logs), opened when a row under it is wanted.
+    func openPanelCode() {
+        if !buttons["computer.logs"].waitForExistence(timeout: 2) { buttons["panel.code"].firstMatch.tap() }
+        _ = buttons["computer.logs"].waitForExistence(timeout: 3)
     }
 }

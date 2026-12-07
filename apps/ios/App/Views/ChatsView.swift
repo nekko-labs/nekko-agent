@@ -71,7 +71,8 @@ struct ChatsView: View {
             guard !query.isEmpty else { return }
             await store.loadFinderTexts(listSummaries)
         }
-        .navigationTitle("Chats")
+        // The desktop calls them agents; so does the side panel (2026-12-07).
+        .navigationTitle("Agents")
         .toolbar {
             RootMascot(working: listActivity.values.contains(.running), pull: pull)
             ToolbarItem(placement: .topBarLeading) { ComputerMenu(path: $path, feedback: $sendingFeedback, search: { searching = true }, newChat: { newChat() }) }
@@ -286,6 +287,36 @@ struct ChatsView: View {
             }
             .pickerStyle(.palette)
             .accessibilityIdentifier("chats.view.mode")
+            // Whose agents the list shows, here with the other filters (moved from the side panel, 2026-12-07).
+            if places.count > 1 {
+                Section {
+                    Menu {
+                        Picker("Show chats from", selection: Binding(get: { filter }, set: showFrom)) {
+                            Label { Text("All computers") } icon: { Image("nav-computers") }.tag(String?.none)
+                            ForEach(store.computers) { c in
+                                // A menu reads the two texts as title and subtitle: the subtitle is its connection.
+                                Label {
+                                    Text(c.name)
+                                    Text(stateName(store.state(of: c.id)))
+                                } icon: { ComputerGlyph(icon: c.icon, size: 16) }
+                                .tag(Optional(c.id))
+                            }
+                            if places.contains(where: \.phone) {
+                                Label {
+                                    Text(ChatPlace.phoneName)
+                                    Text("Its own models")
+                                } icon: { Image("nav-phone") }
+                                .tag(Optional(PhoneProviders.computerId))
+                            }
+                        }
+                        .pickerStyle(.inline).labelsHidden()
+                    } label: {
+                        Text("Show chats from")
+                        Text(filter.flatMap { f in places.first { $0.id == f }?.name } ?? String(localized: "All computers"))
+                    }
+                    .accessibilityIdentifier("chats.view.from")
+                }
+            }
             // Each row names the setting with its current value under it (a menu's
             // subtitle); its choices open in the system's submenu.
             Section {
@@ -462,6 +493,12 @@ struct ChatsView: View {
 
     /// Every place chats run: the paired computers, and this iPhone when it runs chats (decision 0050).
     private var places: [ChatPlace] { ChatPlace.all(store: store, phone: phone) }
+
+    /// Show one place's agents (a computer becomes the active one too, for New chat), this iPhone's, or every place's (nil).
+    private func showFrom(_ id: String?) {
+        app.prefs.chatsFilter = id
+        if let id, id != store.activeId, id != PhoneProviders.computerId { store.connect(id) }
+    }
     /// The places the list shows now: every one, or the one it is filtered to.
     private var placesInView: [ChatPlace] { filter.map { f in places.filter { $0.id == f } } ?? places }
     /// This iPhone's own chats are in the list.

@@ -11,7 +11,7 @@ The iPhone's chat list reached everything else through a dropdown on its leading
 
 ## Decision
 
-On iPhone the leading button and a swipe from the left edge of the chat list open a full-height side panel (`SidePanelHost` in `apps/ios/App/Views/SidePanel.swift`). Its glass is a blur tinted with the theme's paper that fades out to the right, with no edge. The big rows are the places used most (Chats, Library, Git, More). More holds the rest. Show chats from, recent chats, and the account with Settings follow. It follows the finger and settles with a critically damped spring, and Reduce Motion keeps only the fades. The older menu's accessibility identifiers stay on the same destinations, so existing UI tests and automation still find them.
+On iPhone the leading button and a swipe from the left edge of the chat list open a full-height side panel (`SidePanelHost` in `apps/ios/App/Views/SidePanel.swift`). Its glass is one even tint of the theme's paper over the blurred screen. The big rows are the places used most (Agents, Library, Code, More); Code holds Git, Automations and Logs, and More holds the rest. Recent agents and the account with Settings follow. Show chats from is a filter, so it lives in the Agents page's filter menu. It follows the finger and settles with a critically damped spring, and Reduce Motion keeps only the fades. The older menu's accessibility identifiers stay on the same destinations, so existing UI tests and automation still find them.
 
 #4250's grouped drawer is not taken on iPhone. Its Android half is the starting point for the Android panel (#4274).
 

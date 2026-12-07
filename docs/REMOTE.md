@@ -294,11 +294,11 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 > you change your mind); it stays closed on this iPhone.
 >
 > **The side panel** (iPhone): the button at the top left of the chat list, or a swipe in from the
-> left edge, opens a glass panel over the chats: **Search** and **New chat**, then **Chats**,
-> **Library**, **Git** (pull requests) and **More** (Computers, Models on this iPhone, Connectors,
-> Automations, Logs, Send feedback). With more than one computer, **Show chats from** picks whose
-> chats the list shows. Your recent chats come next, and your account and **Settings** sit at the
-> bottom. Tap beside it or swipe it left to close it.
+> left edge, opens a glass panel over the list: **Search** and **New chat**, then **Agents**,
+> **Library**, **Code** (Git, Automations, Logs) and **More** (Computers, Models on this iPhone,
+> Connectors, Send feedback). Your recent agents come next, and your account and **Settings** sit
+> at the bottom. Tap beside it or swipe it left to close it. With more than one computer, **Show
+> chats from** in the Agents page's filter menu picks whose agents the list shows.
 >
 > **Connectors** (iPhone): **Settings → Connectors** (or **More → Connectors** in the side panel)
 > connects this iPhone to a git provider (GitHub, GitHub Enterprise, GitLab, Bitbucket) and to
@@ -318,7 +318,7 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 > computer whose folder holds the repository, with the words filled in; nothing is sent until
 > **Start**.
 >
-> **Pull requests** (iPhone): **Git** in the side panel. **Mine** lists the open pull requests to
+> **Pull requests** (iPhone): **Code → Git** in the side panel. **Mine** lists the open pull requests to
 > review, opened by you and assigned to you on the selected git provider; **Projects** lists the
 > ones in the repositories your computers' folders hold, plus any you add. Tap one for **Review
 > it**, **Fix the failing checks**, **Address the review comments**, **Summarize it**, **Update

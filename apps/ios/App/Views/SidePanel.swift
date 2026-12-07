@@ -111,19 +111,18 @@ struct SidePanelHost<Content: View>: View {
     }
 }
 
-/// The frosted surface: the theme's paper over a blur, with a faint glow of
-/// the accent, fading out to the right so the panel has no edge.
+/// The frosted surface: one even tint of the theme's paper over the blurred screen, edge to
+/// edge, with a faint glow of the accent. No sideways fade: Philip saw its edge as a vertical line
+/// (2026-12-07); the whole screen behind reads as soft colour instead.
 struct SidePanelGlass: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             Rectangle().fill(.ultraThinMaterial)
-            LinearGradient(colors: [palette.paper.opacity(0.55), palette.paper.opacity(0.38)], startPoint: .leading, endPoint: .trailing)
+            palette.paper.opacity(0.45)
             Circle().fill(palette.accent).opacity(0.16).frame(width: 280, height: 280).blur(radius: 80).offset(x: 60, y: 140)
         }
-        .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.62),
-                                     .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing))
     }
 }
 
@@ -140,6 +139,7 @@ struct SidePanelView: View {
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("sidePanel.more") private var moreOpen = false
+    @AppStorage("sidePanel.code") private var codeOpen = false
     @State private var accountOpen = false
     /// Chats shown: 10, and 10 more for each Show more (back to 10 when the panel closes).
     @State private var chatCount = 10
@@ -149,16 +149,21 @@ struct SidePanelView: View {
             top.padding(.trailing, 20)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    big("Chats", "nav-chats", 0, selected: true, id: "panel.chats") { go(nil) }
-                    big("Library", "nav-library", 1, id: "computer.files") { go(.files) }
-                    big("Git", "nav-git", 2, id: "chats.menu.pullRequests") { go(.pullRequests) }
-                    // Kitts (the bots that replace Automations) get a big row here when they ship (design v2, frame 4).
-                    big("More", "nav-more", 3, id: "panel.more") {
+                    // The agents (the chat list) wear the pixel Nekko, as the desktop's Agents rail item does.
+                    big("Agents", mark: PixelCat(happy: false, shocked: false, blink: false), 0, selected: true, id: "panel.chats") { go(nil) }
+                    big("Library", mark: Image("nav-library").resizable().scaledToFit(), 1, id: "computer.files") { go(.files) }
+                    big("Code", mark: Image("nav-code").resizable().scaledToFit(), 2, id: "panel.code") {
+                        withAnimation(reduceMotion ? nil : .smooth(duration: 0.2)) { codeOpen.toggle() }
+                    }
+                    .accessibilityValue(codeOpen ? String(localized: "Expanded") : String(localized: "Collapsed"))
+                    if codeOpen { code.transition(.opacity) }
+                    // Kitts (the bots that replace Automations) get a big row here when they ship (design v3).
+                    big("More", mark: Image("nav-more").resizable().scaledToFit(), 3, id: "panel.more") {
                         withAnimation(reduceMotion ? nil : .smooth(duration: 0.2)) { moreOpen.toggle() }
                     }
                     .accessibilityValue(moreOpen ? String(localized: "Expanded") : String(localized: "Collapsed"))
                     if moreOpen { more.transition(.opacity) }
-                    if places.count > 1 { placesGroup }
+                    // Show chats from is in the agents page's filter menu now (2026-12-07).
                     if !recent.isEmpty { recentGroup }
                 }
                 .padding(.top, 20)
@@ -206,12 +211,12 @@ struct SidePanelView: View {
     }
 
     /// A destination you go to often, large like a title.
-    private func big(_ title: LocalizedStringKey, _ icon: String, _ index: Int, selected: Bool = false, id: String,
+    private func big(_ title: LocalizedStringKey, mark: some View, _ index: Int, selected: Bool = false, id: String,
                      action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 16) {
                 // The desktop rail's colourful marks, Gentleface where it has them (ASSETS.md).
-                Image(icon).resizable().scaledToFit().frame(width: 26, height: 26).frame(width: 28)
+                mark.frame(width: 26, height: 26).frame(width: 28)
                 Text(title).font(.title2.weight(.semibold))
             }
             .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
@@ -242,15 +247,20 @@ struct SidePanelView: View {
         .accessibilityIdentifier(id)
     }
 
+    /// Code: the git provider's pull requests, the automations, the logs.
+    @ViewBuilder private var code: some View {
+        row("Git", "nav-git", detail: connectors.gitProvider?.label, id: "chats.menu.pullRequests") { go(.pullRequests) }
+        // Kitts take this row's place when they ship (nekko-designs/iphone-glass-side-panel-design-v3.html).
+        row("Automations", "nav-automations", id: "panel.automations") { go(.automations) }
+        row("Logs", "nav-logs", id: "computer.logs") { go(.logs) }
+    }
+
     @ViewBuilder private var more: some View {
         row("Computers", "nav-computers", detail: computersDetail, id: "panel.computers") { go(.computers) }
         if phone.available {
             row("Models on this iPhone", "nav-models", id: "panel.phoneModels") { go(.phoneModels) }
         }
         row("Connectors", "nav-connectors", detail: connectors.gitProvider?.label, id: "panel.connectors") { go(.connectors) }
-        // Kitts take this row's place when they ship (nekko-designs/iphone-glass-side-panel-design-v2.html, frame 4).
-        row("Automations", "nav-automations", id: "panel.automations") { go(.automations) }
-        row("Logs", "nav-logs", id: "computer.logs") { go(.logs) }
         if let feedback = panel.feedback {
             row("Send feedback", "nav-feedback", id: "computer.feedback") { act(feedback) }
         }
@@ -271,59 +281,6 @@ struct SidePanelView: View {
         app.prefs.chatsFilter.flatMap { id in places.contains { $0.id == id } ? id : nil }
     }
 
-    private var placesGroup: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            heading("Show chats from")
-            place(nil, name: String(localized: "All computers")) {
-                Image("nav-computers").resizable().scaledToFit().frame(width: 18, height: 18)
-            }
-            ForEach(store.computers) { c in
-                place(c.id, name: c.name, state: store.state(of: c.id)) { Circle().fill(dot(store.state(of: c.id))).frame(width: 8, height: 8) }
-            }
-            if places.contains(where: \.phone) {
-                place(PhoneProviders.computerId, name: ChatPlace.phoneName) {
-                    Image("nav-phone").resizable().scaledToFit().frame(width: 18, height: 18)
-                }
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("chats.menu.filter")
-    }
-
-    private func place(_ id: String?, name: String, state: RelayState? = nil, @ViewBuilder mark: () -> some View) -> some View {
-        Button {
-            app.prefs.chatsFilter = id
-            if let id, id != store.activeId, id != PhoneProviders.computerId { store.connect(id) }
-            go(nil)
-        } label: {
-            HStack(spacing: 10) {
-                mark().frame(width: 20)
-                Text(name).font(.body).lineLimit(1).truncationMode(.middle)
-                if let state, state != .online {
-                    Text(stateName(state)).font(.caption).foregroundStyle(palette.inkFaint)
-                }
-                Spacer(minLength: 8)
-                if filter == id { Image("glyph-check").resizable().frame(width: 16, height: 16).foregroundStyle(palette.accent) }
-            }
-            .frame(minHeight: 40)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PanelPress())
-        .accessibilityLabel(name)
-        .accessibilityValue(state.map(stateName) ?? "")
-        .accessibilityAddTraits(filter == id ? .isSelected : [])
-    }
-
-    private func dot(_ state: RelayState) -> Color {
-        switch state {
-        case .online: return palette.success
-        case .connecting: return palette.info
-        case .offline: return palette.warning
-        case .denied: return palette.danger
-        case .idle: return palette.inkFaint
-        }
-    }
-
     // MARK: Recent
 
     /// Every chat from where the list shows, most recently active first.
@@ -339,7 +296,7 @@ struct SidePanelView: View {
 
     private var recentGroup: some View {
         VStack(alignment: .leading, spacing: 0) {
-            heading("Chats")
+            heading("Agents")
             let shown = Array(recent.prefix(chatCount))
             // The glyph column is there only while a chat shown is working or needs you; otherwise titles align with the heading.
             let glyphs = shown.contains { activity[$0.id] != nil }
@@ -378,23 +335,26 @@ struct SidePanelView: View {
     // MARK: Account and Settings
 
     private var foot: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if accountOpen {
-                VStack(alignment: .leading, spacing: 0) {
-                    row("Profile", "nav-profile", id: "chats.menu.account.profile") { go(.cloud) }
-                    row("Customization", "nav-customize", id: "chats.menu.account.customize") { go(.customize) }
-                    row("Usage and limits", "nav-usage", id: "chats.menu.account.usage") { go(.usage) }
+        HStack(alignment: .bottom, spacing: 12) {
+            // The account has depth: open, it lifts onto a raised surface and its rows grow up out of
+            // it, rather than sliding in from the bottom of the screen (Philip, 2026-12-07).
+            VStack(alignment: .leading, spacing: 0) {
+                if accountOpen {
+                    VStack(alignment: .leading, spacing: 0) {
+                        row("Profile", "nav-profile", id: "chats.menu.account.profile") { go(.cloud) }
+                        row("Customization", "nav-customize", id: "chats.menu.account.customize") { go(.customize) }
+                        row("Usage and limits", "nav-usage", id: "chats.menu.account.usage") { go(.usage) }
+                    }
+                    .padding(.top, 8)
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.6, anchor: .bottom).combined(with: .opacity))
                 }
-                .transition(.opacity.combined(with: .move(edge: .bottom)))
-            }
-            HStack(spacing: 12) {
                 Button {
-                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.2)) { accountOpen.toggle() }
+                    withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.34, dampingFraction: 1)) { accountOpen.toggle() }
                 } label: {
                     HStack(spacing: 12) {
                         Image("nav-profile").resizable().scaledToFit().frame(width: 20, height: 20)
                             .frame(width: 36, height: 36)
-                            .background(palette.accent.opacity(0.16), in: Circle())
+                            .background(palette.accent.opacity(accountOpen ? 0.26 : 0.16), in: Circle())
                         VStack(alignment: .leading, spacing: 2) {
                             Text(accountTitle).font(.subheadline.weight(.medium)).lineLimit(1)
                             Text(accountDetail).font(.caption).foregroundStyle(palette.inkFaint).lineLimit(1)
@@ -408,13 +368,22 @@ struct SidePanelView: View {
                 .accessibilityLabel("Account, \(accountTitle), \(accountDetail)")
                 .accessibilityValue(accountOpen ? String(localized: "Expanded") : String(localized: "Collapsed"))
                 .accessibilityIdentifier("chats.menu.account")
-                Button { go(.settings) } label: {
-                    Image("nav-settings").resizable().scaledToFit().frame(width: 24, height: 24).frame(width: 44, height: 44)
-                }
-                .buttonStyle(PanelPress())
-                .accessibilityLabel("Settings")
-                .accessibilityIdentifier("chats.menu.settings")
             }
+            .padding(.horizontal, accountOpen ? 12 : 0)
+            .padding(.vertical, accountOpen ? 4 : 0)
+            .background {
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .fill(palette.surface)
+                    .shadow(color: .black.opacity(0.22), radius: 18, y: 8)
+                    .opacity(accountOpen ? 1 : 0)
+            }
+            Button { go(.settings) } label: {
+                Image("nav-settings").resizable().scaledToFit().frame(width: 24, height: 24).frame(width: 44, height: 44)
+            }
+            .buttonStyle(PanelPress())
+            .accessibilityLabel("Settings")
+            .accessibilityIdentifier("chats.menu.settings")
+            .padding(.bottom, 4)
         }
         .padding(.bottom, 8)
     }
