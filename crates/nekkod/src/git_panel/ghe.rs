@@ -372,7 +372,7 @@ mod tests {
             "autoMergeRequest": null,
             "totalCommentsCount": 2,
             "reviewThreads": { "nodes": [] },
-            "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "SUCCESS", "contexts": { "nodes": [] } } } }] },
+            "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "SUCCESS", "contexts": { "nodes": [{ "__typename": "CheckRun", "status": "COMPLETED", "conclusion": "SUCCESS" }] } } } }] },
         });
         let pr = map_ghe_pr(&node, "", "https://github.example.com").unwrap();
         assert_eq!(pr["provider"], serde_json::json!("ghe"));
