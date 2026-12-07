@@ -4,6 +4,12 @@ Nekko Agent is AI help on your computer, for coding and everyday work. It reads,
 
 During desktop setup, **Dictation** lets you use an installed speech engine or download a local one. You can skip it and set it up later in **Settings → Dictation**. Audio stays on your computer.
 
+## Starting a chat on your phone
+
+On iOS and Android, choose the model and effort in the first row under your message. The effort slider stays at the bottom of the model list and shows the levels available for that model. Look below the divider for folder and mode. Connection help appears above the composer when needed.
+
+After ten minutes away, opening the app normally brings up **New chat** without deleting your previous conversation. A notification or chat link still opens its destination.
+
 ## Who we are
 
 Nekko Agent is made by [Nekko Labs](https://nekkolabs.com), and its name comes from neko, Japanese for cat. We develop it in the open on [GitHub](https://github.com/nekko-labs/nekko-agent): the code, the plan and the task list are all public.
@@ -38,7 +44,7 @@ The quickest way to start is the installer.
 
 The first time it opens, Nekko says hi and asks a few quick questions, all of them skippable: what to call you, an optional email for update news, what you mostly do, and how much detail you like in replies (**Minimal**, **Regular** or **Detailed**, with a sample chat that shows each one and a switch for the **Monitors** panel). That answer sets the switches in **Settings > Appearance > What shows**, where you can change any piece later. Then you pick a look and connect a model. Setup opens in Dark; switch to Light in the look step. Change any answer later in **Settings → Profile → About you**, or reopen the whole thing with **Replay setup**. An email you save joins the update list once and gets one confirmation email. If you haven’t saved an address, **About you** and **Send feedback** show your signed-in Nekko Cloud email. Signing in doesn’t subscribe you to updates, and you can edit or exclude your email before sending feedback.
 
-macOS builds are signed and notarized, so they open normally. If Windows shows an "unknown publisher" prompt for an unsigned build, choose **More info**, then **Run anyway**.
+macOS builds are signed and notarized, so they open normally. Windows installers are signed by Nekko Labs LLC. If SmartScreen still shows "Windows protected your PC", choose **More info**, check that the publisher says Nekko Labs LLC, then choose **Run anyway**.
 
 ## A new ChatGPT model is missing
 
@@ -160,6 +166,8 @@ npm run dev
 This builds the Rust engine daemon and the app, then opens the desktop app. The first run compiles the daemon in release mode and takes several minutes; later runs only rebuild what changed.
 
 To stop it, press **Enter** or **q** (or Ctrl+C) in the terminal. The app quits normally and stops the engine and any model servers it started.
+
+On Windows, if Cargo reports `Access is denied` while replacing `nekkod.exe`, quit the previous development app from the tray before retrying. Closing its window is not enough. Current source builds run the daemon from a private copy so the running app no longer locks Cargo's build output, but two engines still cannot share the same data folder.
 
 ### Other ways to run it
 

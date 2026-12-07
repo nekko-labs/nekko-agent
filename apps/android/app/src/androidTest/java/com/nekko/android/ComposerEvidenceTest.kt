@@ -5,6 +5,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -100,7 +102,12 @@ class ComposerEvidenceTest {
         if (!before) {
             compose.waitUntil(5_000) { compose.onAllNodesWithTag("composer.folder").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("chat.asksFirst").assertExists()
-            compose.onNodeWithTag("composer.voiceConversation").assertExists()
+            val voice = compose.onNodeWithTag("composer.voiceConversation").getBoundsInRoot()
+            val divider = compose.onNodeWithTag("composer.rowSeparator").getBoundsInRoot()
+            val folder = compose.onNodeWithTag("composer.folder").getBoundsInRoot()
+            val mode = compose.onNodeWithTag("chat.asksFirst").getBoundsInRoot()
+            assertTrue("Workspace controls sit below message actions", voice.bottom <= divider.top && divider.bottom <= folder.top && divider.bottom <= mode.top)
+            assertTrue("Folder precedes mode", folder.right <= mode.left)
             // #4028: with the keyboard up, the box sits above it with the hide-keyboard button; tapping it hides the keyboard.
             if (compose.onAllNodesWithTag("composer.hideKeyboard").fetchSemanticsNodes().isNotEmpty()) {
                 shot("chat-keyboard")
@@ -167,9 +174,9 @@ class ComposerEvidenceTest {
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("newChat.composer").fetchSemanticsNodes().isNotEmpty() }
         shot("new-chat")
         if (!before) {
-            // #2459: the chat's own message box, the model below it.
+            // The chosen model is inside the action row.
             compose.onNodeWithTag("newChat.composer").assertExists()
-            compose.waitUntil(10_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("Text model"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(10_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("Text model", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
             // The kind is chosen in + (the desktop's create rows); the toggle is gone, and + stays in picture mode.
             compose.onAllNodesWithTag("newChat.kind").assertCountEquals(0)
             compose.onNode(androidx.compose.ui.test.hasContentDescription("Add")).performClick()
@@ -190,7 +197,8 @@ class ComposerEvidenceTest {
         if (before) return
         val repo = repo()
         var created: String? = null
-        // Dictation on (Settings → Dictation): the mic is in New chat's box too.
+        prefs.set(com.nekko.android.monitors.EXPERT_MODE, true)
+        // Enable all optional row controls without invoking the microphone.
         prefs.set(com.nekko.android.voice.Dictation.ENABLED, true)
         compose.setContent {
             NekkoTheme(dark = false) {
@@ -199,13 +207,24 @@ class ComposerEvidenceTest {
                 }
             }
         }
-        compose.waitUntil(10_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("Text model"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-        // As in a chat, the mic is + → Dictate (the stop button shows while it listens).
-        compose.onNode(androidx.compose.ui.test.hasContentDescription("Add")).performClick()
-        compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("Dictate")).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("newChat.effort").fetchSemanticsNodes().isNotEmpty() && repo.state.value.workspaces.isNotEmpty() }
+        fun tag(id: String) = compose.onNodeWithTag(id).getBoundsInRoot()
+        fun button(label: String) = compose.onNode(hasContentDescription(label)).getBoundsInRoot()
+        val actions = listOf(button("Add"), tag("newChat.effort"), tag("newChat.model"), button("Dictate"), button("Send"))
+        val workspace = listOf(tag("newChat.folder"), tag("chat.asksFirst"), tag("newChat.device"), tag(com.nekko.android.ui.chat.ModeTags.CONTEXT))
+        val rule = tag("newChat.rowSeparator")
+        val card = tag("composer.card")
+        for (row in listOf(actions, workspace)) {
+            assertTrue("Controls have visible width and stay inside the card", row.all { it.right > it.left && it.left >= card.left && it.right <= card.right })
+            assertTrue("Controls share a row in desktop order", row.zipWithNext().all { (a, b) -> a.right <= b.left && a.top < b.bottom && b.top < a.bottom })
+        }
+        assertTrue("A visible rule separates the rows", rule.bottom > rule.top && actions.all { it.bottom <= rule.top } && workspace.all { it.top >= rule.bottom })
+        compose.onNode(hasContentDescription("Add")).performClick()
+        compose.onNodeWithTag("newChat.kind.agent").assertExists()
+        compose.onNode(androidx.compose.ui.test.hasText("Dictate")).assertDoesNotExist()
         shot("new-chat-plus")
         InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
-        compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("Dictate")).fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("newChat.kind.agent").fetchSemanticsNodes().isEmpty() }
         compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("Tidy the settings page")
         compose.onNodeWithTag("newChat.folder").performClick()
         compose.onNodeWithTag("newChat.folder.app").performClick()

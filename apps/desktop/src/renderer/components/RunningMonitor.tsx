@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
-import type { AutomationTask, EngineStatus, LocalModel, ProcessGroup, ProcessLine, ProcessesState, RunnerView, RunningBrowser, SessionSummary } from '@nekko-agent/shared';
-import { MODALITY_LABELS, appTotal, chatGroups, formatProcessCpu, formatProcessGpu, processLines, processesTotal, runningBrowsers, sessionLane, sumTotals } from '@nekko-agent/shared';
+import type { AutomationTask, EngineStatus, LocalModel, ProcessGroup, ProcessLine, ProcessOwner, ProcessesState, RunnerView, RunningBrowser, RunningBuild, SessionSummary } from '@nekko-agent/shared';
+import { BUILD_AUTO_STOP_CHOICES, BUILD_AUTO_STOP_DEFAULT_MINUTES, BUILD_FAMILY_LABELS, BUILD_FAMILY_TITLES, MODALITY_LABELS, appTotal, buildIdleLabel, chatGroups, formatProcessCpu, formatProcessGpu, processLines, processesTotal, runningBrowsers, runningBuilds, sessionLane, sumTotals } from '@nekko-agent/shared';
 import { useVisibleInterval } from '../visibleInterval.js';
 import { runningSessionIds, useRunningSessionsSnapshot } from '../liveRuns.js';
 import { useStore } from '../store.js';
@@ -129,9 +129,11 @@ export function RunningMonitor({ tasks, running, now, onOpenChat, totalLabel = '
   const automationChats = new Set(runningTasks.map((t) => t.lastSessionId!));
   const agentGroups = local && view ? view.groups.filter((g) => g.owner.kind === 'chat' && !automationChats.has(g.owner.sessionId)) : [];
   const browsers = local && view ? runningBrowsers(view) : [];
+  const builds = local && view ? runningBuilds(view) : [];
   const resident = engine.status?.running ? engine.status.resident : [];
   const modelGroup = (id: string) => view?.groups.find((g) => g.owner.kind === 'model' && g.owner.modelId === id);
-  const ownerTitle = (b: RunningBrowser) => b.owner.kind === 'chat' ? title(b.owner.sessionId) : b.owner.kind === 'terminal' || b.owner.kind === 'connector' ? b.owner.name : 'Nekko';
+  const ownerTitle = (o?: ProcessOwner) => o?.kind === 'chat' ? title(o.sessionId) : o?.kind === 'terminal' || o?.kind === 'connector' ? o.name : 'Nekko';
+  const openOwner = (o?: ProcessOwner) => o?.kind === 'chat' ? () => open(o.sessionId) : undefined;
 
   const sections: React.ReactNode[] = [];
   if (local && view) sections.push(<NekkoSection key="nekko" view={view} />);
@@ -177,14 +179,25 @@ export function RunningMonitor({ tasks, running, now, onOpenChat, totalLabel = '
       <Section name="simulators" label="Simulators" count={count} summary={[formatProcessCpu(cpu)]}>{body}</Section>
     )} />);
   }
+  // Build daemons by family (Android, .NET): what a build leaves running, the chat that built last, how long idle.
+  if (builds.length) {
+    const all = builds.flatMap((f) => f.builds);
+    sections.push(<Section key="builds" name="builds" label="Builds" count={all.length} usage={sumTotals(all)}>
+      {builds.map((f) => <div key={f.family} className="running-monitor__build-family" data-running-build-family={f.family}>
+        <p className="running-monitor__family" title={BUILD_FAMILY_TITLES[f.family]}>{BUILD_FAMILY_LABELS[f.family] ?? f.family}</p>
+        {f.builds.map((b) => <BuildRow key={b.pid} build={b} chat={ownerTitle(b.owner)} onOpen={openOwner(b.owner)} onStopped={refreshProcesses} />)}
+      </div>)}
+      <BuildAutoStop />
+    </Section>);
+  }
   if (browsers.length) {
     sections.push(<Section key="browsers" name="browsers" label="Browsers" count={browsers.length} usage={sumTotals(browsers)}>
-      {browsers.map((b) => <BrowserRow key={b.pid} browser={b} chat={ownerTitle(b)} onOpen={b.owner.kind === 'chat' ? () => open((b.owner as { sessionId: string }).sessionId) : undefined} onStopped={refreshProcesses} />)}
+      {browsers.map((b) => <BrowserRow key={b.pid} browser={b} chat={ownerTitle(b.owner)} onOpen={openOwner(b.owner)} onStopped={refreshProcesses} />)}
     </Section>);
   }
 
   const total = view && local ? processesTotal(view) : null;
-  const quiet = !agentGroups.length && !resident.length && !runningTasks.length && !jobs.length && !browsers.length;
+  const quiet = !agentGroups.length && !resident.length && !runningTasks.length && !jobs.length && !browsers.length && !builds.length;
   return <div className="monitors-dock__metrics running-monitor" data-running-monitor>
     {total && <div className="running-monitor__total" data-running-total><span>{totalLabel}</span><Usage {...total} /></div>}
     {sections}
@@ -194,10 +207,16 @@ export function RunningMonitor({ tasks, running, now, onOpenChat, totalLabel = '
 
 /**
  * The same monitor where the Agent board's dock is not on screen (the monitor
- * chip's panel on every other tab): it reads the automations and the running
+ * chip's panel in the title bar): it reads the automations and the running
  * chats itself.
  */
 export function RunningPanel() {
+  const { tasks, running } = useRunningInputs();
+  return <RunningMonitor tasks={tasks} running={running} now={Date.now()} totalLabel="Running" />;
+}
+
+/** The automations and the chats with a turn running, read where the Agent board does not hand them in. */
+function useRunningInputs() {
   const snapshot = useRunningSessionsSnapshot();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const running = React.useMemo(() => new Set(runningSessionIds()), [snapshot]);
@@ -206,7 +225,35 @@ export function RunningPanel() {
     void window.nekko.listTasks().then(setTasks).catch(() => setTasks([]));
     return window.nekko.onTasksUpdated(setTasks);
   }, []);
-  return <RunningMonitor tasks={tasks} running={running} now={Date.now()} totalLabel="Running" />;
+  return { tasks, running };
+}
+
+export interface RunningSummary {
+  /** What Nekko and everything it runs hold in memory; null while unread, or watching another computer. */
+  bytes: number | null;
+  /** Agents with processes running, automations left out, as the panel's Agents line counts them. */
+  agents: number;
+  /** Models the engine holds, on the computer the monitors watch. */
+  models: number;
+}
+
+/**
+ * The Running monitor in one line's worth of numbers, for the title-bar chip:
+ * the panel's total memory, its Agents count and its Local models count.
+ */
+export function useRunningSummary(): RunningSummary {
+  const computer = useWatchedComputer();
+  const { tasks, running } = useRunningInputs();
+  const [processes] = useProcesses();
+  const [models, setModels] = useState(0);
+  useVisibleInterval(async (live) => {
+    const s = await (computer ? window.nekko.computerEngineStatus(computer) : window.nekko.engineStatus()).catch(() => null) as EngineStatus | null;
+    if (live()) setModels(s?.running ? s.resident.length : 0);
+  }, RUNNING_POLL_MS, { immediate: true, deps: [computer] });
+  const view = !computer ? processes?.view : undefined;
+  const automationChats = new Set(tasks.filter((t) => t.lastSessionId && running.has(t.lastSessionId)).map((t) => t.lastSessionId!));
+  const agents = view ? view.groups.filter((g) => g.owner.kind === 'chat' && !automationChats.has(g.owner.sessionId)).length : 0;
+  return { bytes: view ? processesTotal(view).bytes : null, agents, models };
 }
 
 /** The body under a line: height eases open and shut, and folded rows leave the tab order. */
@@ -317,6 +364,43 @@ function BrowserRow({ browser, chat, onOpen, onStopped }: { browser: RunningBrow
     </span>
     {window.nekko.processesStop && <button type="button" className="monitors-dock__text-button running-monitor__stop" aria-label={`Stop ${browser.name}`} disabled={stopping !== null} onClick={() => void stop(browser.pid, browser.name)}>{stopping === browser.pid ? 'Stopping…' : 'Stop'}</button>}
   </div>;
+}
+
+/** A build daemon: what it is, the chat that built last (which opens), how long it has idled and what it holds, Stop. */
+function BuildRow({ build, chat, onOpen, onStopped }: { build: RunningBuild; chat: string; onOpen?: () => void; onStopped: () => void }) {
+  const { stopping, stop } = useStop(onStopped);
+  const label = build.build.label;
+  // What it is takes the first line whole; the chat that built last (which gives way first), how long it has idled and what it holds the second.
+  const usage = [buildIdleLabel(build.idleSecs), formatBytes(build.bytes), formatProcessCpu(build.cpu)].filter(Boolean).join(' · ');
+  return <div className="running-monitor__row running-monitor__process running-monitor__browser" data-running-build={build.pid} data-running-build-tool={build.build.tool} title={build.command}>
+    <span className="running-monitor__agent-text">
+      <span className="running-monitor__name running-monitor__browser-name">{label}</span>
+      <span className="running-monitor__agent-line">
+        {onOpen
+          ? <button type="button" className="running-monitor__app running-monitor__browser-chat" title={`${chat}. Open this chat`} onClick={onOpen}>{chat}</button>
+          : <span className="running-monitor__app" title={chat}>{chat}</span>}
+        <span className="running-monitor__usage">{usage}</span>
+      </span>
+    </span>
+    {window.nekko.processesStop && <button type="button" className="monitors-dock__text-button running-monitor__stop" aria-label={`Stop ${label}`} disabled={stopping !== null} onClick={() => void stop(build.pid, label)}>{stopping === build.pid ? 'Stopping…' : 'Stop'}</button>}
+  </div>;
+}
+
+/** When idle build daemons stop by themselves (`buildAutoStopMinutes`; 15 unless changed, 0 never). */
+function BuildAutoStop() {
+  const minutes = useStore((s) => s.settings?.buildAutoStopMinutes) ?? BUILD_AUTO_STOP_DEFAULT_MINUTES;
+  const change = (value: number) => {
+    window.nekko.updateSettings({ buildAutoStopMinutes: value })
+      .then(() => useStore.getState().refreshSettings())
+      .catch(() => {});
+  };
+  return <label className="running-monitor__auto-stop" title="Stop a build daemon an agent started once it has been idle this long. Never during a build, and never the adb server. The next build starts it again, a little slower." data-build-auto-stop>
+    <span>Auto stop</span>
+    <select className="input w-auto py-0.5 text-2xs" value={minutes} onChange={(e) => change(Number(e.target.value))}>
+      {BUILD_AUTO_STOP_CHOICES.map(([m, text]) => <option key={m} value={m}>{text}</option>)}
+      {!BUILD_AUTO_STOP_CHOICES.some(([m]) => m === minutes) && <option value={minutes}>After {minutes} min</option>}
+    </select>
+  </label>;
 }
 
 /**

@@ -676,7 +676,12 @@ impl Turns {
                 command: app.command.iter().map(|s| s.to_string()).collect(),
                 cwd: cwd.clone(),
                 // Read-only git in the app's shell must not run programs repository configuration names.
-                env: nekko_tools::gitguard::agent_git_env(),
+                // What it starts names this chat, even once orphaned (owners::CHAT_ENV).
+                env: {
+                    let mut env = nekko_tools::gitguard::agent_git_env();
+                    env.push((nekko_tools::owners::CHAT_ENV.into(), Some(session_id.to_string())));
+                    env
+                },
             };
             let caps = acp::ClientCaps { fs: true, terminal: self.agent_apps.terminals.get().is_some() };
             // Starting can take a while (an adapter fetched through npx): Stop ends the wait.

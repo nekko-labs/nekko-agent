@@ -34,13 +34,13 @@ object ConnectChecklist {
 
     /**
      * The checklist until the first message is sent and while a row is left; after it, the note
-     * only when no computer, folder or git provider is connected. Closing hides both.
+     * only when none of the listed items is connected. Closing hides both.
      */
     fun shown(computer: String?, folder: String?, git: String?, tasks: String?, sentBefore: Boolean, closed: Boolean): Shown {
         if (closed) return Shown.Nothing
         val all = rows(computer, folder, git, tasks)
         if (!sentBefore) return if (all.all { it.isDone }) Shown.Nothing else Shown.Checklist(all)
-        return if (computer == null && folder == null && git == null) Shown.Note else Shown.Nothing
+        return if (all.none { it.isDone }) Shown.Note else Shown.Nothing
     }
 
     /**
