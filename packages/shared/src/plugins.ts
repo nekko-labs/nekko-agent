@@ -5,6 +5,16 @@ import type { PluginLevel, PluginManifest } from './nekko-plugin.generated.js';
  * The engine reads, checks and installs plugins; clients only show this.
  */
 
+/** A connector a plugin brings, as its badge shows it (decision 0157). */
+export interface PluginConnectorSummary {
+  id: string;
+  name: string;
+  /** Runs a program on this computer. */
+  local: boolean;
+  /** The host a remote connector talks to. */
+  host?: string;
+}
+
 export interface InstalledPlugin {
   id: string;
   name: string;
@@ -12,6 +22,10 @@ export interface InstalledPlugin {
   level: PluginLevel;
   enabled: boolean;
   permissions: string[];
+  /** The connectors it brings, for the Local connector and Remote connector badges. */
+  connectors?: PluginConnectorSummary[];
+  /** False for a plugin that brings only connectors: it shows no level badge. */
+  showsLevel: boolean;
   contentHash: string;
   fingerprint: string;
   verified: boolean;
@@ -33,6 +47,8 @@ export interface PluginInspection {
   manifest: PluginManifest;
   consent: PluginConsent;
   levelReasons: Array<{ level: PluginLevel; because: string }>;
+  connectors: PluginConnectorSummary[];
+  showsLevel: boolean;
   signature: { verified: boolean; keyId?: string; reason?: string };
   contentHash: string;
   /** What to approve with: bound to these bytes, the level and the access asked for. */
@@ -75,4 +91,42 @@ export interface PluginLogEvent {
   name: string;
   version: string;
   level: PluginLevel;
+}
+
+/** A connector a plugin that is on brings, as the MCP lists show it (#4329). */
+export interface PluginMcpConnector {
+  /** The id it runs under in nekkod, and in its tools' names (`mcp__<serverId>__<tool>`). */
+  serverId: string;
+  /** `<plugin id>:<connector id>`. */
+  id: string;
+  name: string;
+  pluginId: string;
+  pluginName: string;
+  /** Runs a program on this computer. */
+  local: boolean;
+  /** The program line for a local one, the host for a remote one. */
+  where: string;
+}
+
+/** The id nekkod runs a plugin connector under: `acme.notes:notes` → `acme-notes-notes` (plugins.rs `connector_server_id`). */
+export function connectorServerId(qualified: string): string {
+  return qualified.replace(/[^A-Za-z0-9-]/g, '-');
+}
+
+/** The connectors in `plugins:contributions`, for the MCP lists. Never copied into settings. */
+export function pluginConnectorsFrom(items: PluginContribution[]): PluginMcpConnector[] {
+  return items.filter((c) => c.kind === 'connector').map((c) => {
+    const d = (c.detail ?? {}) as { command?: string; args?: string[]; url?: string };
+    const local = typeof d.command === 'string';
+    const host = d.url ? d.url.replace(/^https:\/\//, '').split(/[/?#]/)[0] : '';
+    return {
+      serverId: connectorServerId(c.id),
+      id: c.id,
+      name: c.label ?? c.part,
+      pluginId: c.from.plugin,
+      pluginName: c.from.name,
+      local,
+      where: local ? [d.command, ...(d.args ?? [])].join(' ') : host,
+    };
+  });
 }

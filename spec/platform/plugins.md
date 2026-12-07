@@ -36,7 +36,7 @@ MCP servers are **Connectors**, next to the built-in connectors (GitHub, Slack, 
 - The consent sheet says when a connector runs a program on the computer (a local server) and which hosts a remote one talks to.
 - A connector never raises a plugin's level, but it shows its own badge beside it: **Local connector** (runs a program on your computer, danger colour, with the Full access warning and trust tick on the consent sheet) or **Remote connector** (talks to its host). A plugin with only connectors shows that badge and no level, so "Safe, styling only" is never shown for something that runs a program.
 - Connector output is untrusted content for the taint gate ([0054](../../docs/decisions/0054-gate-egress-in-chats-that-read-untrusted-content.md)), tools that act still ask ([0063](../../docs/decisions/0063-mcp-tools-that-can-act-ask-and-new-recipients-ask.md)), and private data going out still asks ([0065](../../docs/decisions/0065-outward-calls-that-carry-private-data-ask.md)).
-- Removing a plugin asks whether to remove the connectors it brought.
+- A plugin's connectors are never copied into the person's own list: they are on while the plugin is, and turning it off or removing it takes them away. The removal confirmation says its connectors go too.
 
 ## The `.nekko` package
 
@@ -97,12 +97,21 @@ MCP servers are **Connectors**, next to the built-in connectors (GitHub, Slack, 
   - Its `allowed-tools` and `argument-hint` work as for other skills. A `SKILL.md` without instructions, larger than 256 KB, or reached through a link out of the plugin's folder is left out.
   - Turning the plugin off, removing it or safe mode takes its skills away; Settings › Plugins refreshes the skill list after each change.
   - Not yet: plugin-provided slash commands other than skills (format 2's `commands` are interface commands for Mod surfaces, #4332); Claude Code plugins stay read from `~/.claude` as before until #4331.
+- **Connectors from plugins (2026-12-07, #4329):**
+  - nekkod builds the MCP server list each time it is needed (a turn's admission, `mcp:status`, `mcp:sync`, the Hypergate connect) from the person's own servers in settings, then each connector a plugin that is on brings, read from `plugins:contributions` (`crates/nekkod/src/plugins.rs`, `mcp_servers`). Nothing is written into settings.
+  - A plugin's connector runs under the id `<plugin id>:<connector id>` with every character other than a letter, digit or `-` made `-` (`com.example.notes:notes` is `com-example-notes-notes`), so its tools are `mcp__com-example-notes-notes__<tool>`. If the person already has a server with that id, theirs wins. Its row in `mcp:status` has `plugin: { id, name, connector }`.
+  - A local connector starts in the plugin's folder, so it can run files the plugin ships. A remote one connects without a token: signing in to one is not built yet.
+  - It is on while its plugin is. A chat can still switch it off in the Mode panel like any other server.
+  - `plugins:list` and `plugins:inspect` carry `connectors` (each local, or remote with its host) and `showsLevel`. Settings › Plugins and the consent sheet show the **Local connector** and **Remote connector** badges. A local connector gets the danger block and the trust tick, and a plugin with only connectors shows no level. The CLI prints the same badges.
+  - Settings › MCP servers lists them under **From plugins**, with the plugin's name and a Manage link to Settings › Plugins. The MCP menu and the Mode panel list them too, labelled with the plugin. `nekko-agent connectors list` lists the person's servers and the plugins' ones without starting any.
+  - MCP tool output was already untrusted for the taint gate (`taint.rs`), so a plugin's connector is held to the same rules as one added by hand.
+  - Not yet: one Connectors page for built-in connectors and MCP servers together (#4400), signing in to a plugin's remote connector, and restarting a running connector when its plugin updates (today it restarts when switched off and on).
 - **Implemented, unit-tested, not used by the app (2026-10-28, #1327), in TypeScript:** `ui-layout.ts`, the layout and customization documents and slot resolution.
 - **Implemented, unit-tested, not used by the app, staying in the desktop:**
   - `apps/desktop/src/modPolicy.ts`: the sandbox content policy and path resolution;
   - `renderer/mods/bridge.ts`: the permission-checked bridge.
 - **Planned (#1326):**
-  - Skills, Connectors, hooks and installing Claude Code plugins (#4328 to #4331).
+  - Hooks and installing Claude Code plugins (#4330, #4331).
   - The surface registry, Mod frames, `tools:run`, Style choices and custom layouts (#4332 to #4336).
   - The security review, the catalog, browsing and the Verified badge (#4337 to #4339).
   - The phones (#4340, #4341), and the authoring CLI and skill (#4342).

@@ -110,8 +110,10 @@ pub fn contributions_of(p: &Installed, m: &Manifest, dir: &Path) -> Vec<Contribu
     for h in &c.hooks {
         add("hook", h.id.clone(), h.name.clone(), None, json!(h));
     }
+    // A local connector's program starts in the plugin's folder, so it can run files the plugin ships.
     for k in &c.connectors {
-        add("connector", k.id.clone(), Some(k.name.clone()), None, json!(k));
+        let at = k.is_local().then(|| dir.to_path_buf());
+        add("connector", k.id.clone(), Some(k.name.clone()), at, json!(k));
     }
     out
 }

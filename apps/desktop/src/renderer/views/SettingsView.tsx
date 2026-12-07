@@ -45,7 +45,8 @@ import { AnimationsSection, DesktopBehaviorSection, FunSection } from './Desktop
 import { SkillsColorIcon, ConnectorsColorIcon } from '../navIcons.js';
 import { StorageSettings, formatBytes } from '../components/StorageSettings.js';
 import { PluginsSettings } from '../components/PluginsSettings.js';
-import { SETTINGS_PAGE_EVENT, takePendingSettingsPage } from '../settingsPage.js';
+import { SETTINGS_PAGE_EVENT, openSettingsPage, takePendingSettingsPage } from '../settingsPage.js';
+import { usePluginConnectors } from '../components/pluginConnectors.js';
 import { DeleteEverythingDialog, wipeEverything } from '../components/DeleteEverythingDialog.js';
 import { PLAN_DISPLAYS, type PlanDisplay } from '../planDisplay.js';
 import { StyleSection } from './StyleSection.js';
@@ -835,7 +836,7 @@ function DataSection({ onSettings }: { onSettings: (s: AppSettings) => void }) {
   );
 }
 
-function McpSection({
+export function McpSection({
   settings, update, reload,
 }: {
   settings: AppSettings;
@@ -844,6 +845,7 @@ function McpSection({
 }) {
   const { pushToast } = useStore(useShallow((s) => ({ pushToast: s.pushToast })));
   const servers = settings.mcpServers ?? [];
+  const fromPlugins = usePluginConnectors();
   const [status, setStatus] = useState<McpServerStatus[]>([]);
   const [busy, setBusy] = useState(false);
   const [linking, setLinking] = useState(false);
@@ -898,7 +900,7 @@ function McpSection({
       title="MCP servers"
       help="Extra tools for the agent. Enabled servers' tools are offered in every chat."
       actions={<>
-        <button className="btn btn-ghost py-1 text-xs" onClick={connect} disabled={busy || servers.length === 0}>
+        <button className="btn btn-ghost py-1 text-xs" onClick={connect} disabled={busy || servers.length + fromPlugins.length === 0}>
           {busy ? 'Connecting…' : 'Connect & refresh'}
         </button>
         <button className="btn btn-ghost py-1 text-xs" onClick={add}>+ Add</button>
@@ -984,6 +986,32 @@ function McpSection({
           );
         })}
       </div>
+      {fromPlugins.length > 0 && (
+        <div data-plugin-connectors>
+          <SettingsLabel>From plugins</SettingsLabel>
+          {fromPlugins.map((c) => {
+            const st = stOf(c.serverId);
+            return (
+              <SettingRow
+                key={c.id}
+                title={c.name}
+                detail={<>From {c.pluginName} · <span className="font-mono">{c.where}</span></>}
+                control={<>
+                  {st && (
+                    <span className={`inline-flex items-center gap-1.5 text-xs ${st.connected ? 'text-ink-soft' : 'text-danger-text'}`} title={st.error}>
+                      <StatusDot tone={st.connected ? 'success' : 'danger'} size={7} />
+                      {st.connected ? `${st.tools.length} tools` : 'offline'}
+                    </span>
+                  )}
+                  <button className="btn btn-ghost quiet-row-action py-1 text-xs" onClick={() => openSettingsPage('plugins')}>
+                    Manage
+                  </button>
+                </>}
+              />
+            );
+          })}
+        </div>
+      )}
     </SettingsSection>
   );
 }

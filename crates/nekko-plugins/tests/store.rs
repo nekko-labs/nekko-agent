@@ -120,3 +120,47 @@ fn a_recorded_id_that_could_leave_the_folder_is_ignored() {
     .unwrap();
     assert!(Store::new(&data).list().unwrap().is_empty());
 }
+
+#[test]
+fn connectors_show_their_own_badge_and_a_connector_only_plugin_no_level() {
+    let store = Store::new(&scratch());
+    let only = package(
+        "1.0.0",
+        r#", "contributes": { "connectors": [
+            { "id": "notes", "name": "Notes", "command": "node", "args": ["server.js"] },
+            { "id": "web", "name": "Web", "url": "https://mcp.example.com/mcp" }
+        ] }"#,
+        &[],
+    );
+    let Outcome::NeedsApproval { inspection } = store.install(&only, None).unwrap() else {
+        panic!("expected approval")
+    };
+    assert!(!inspection.shows_level, "only connectors: no level badge");
+    assert_eq!(inspection.connectors.len(), 2);
+    assert!(inspection.connectors[0].local);
+    assert_eq!(inspection.connectors[1].host.as_deref(), Some("mcp.example.com"));
+
+    let Outcome::Installed { plugin } = store.install(&only, Some(&inspection.fingerprint)).unwrap() else {
+        panic!("expected installed")
+    };
+    // Read back from state.json, the badges are still there.
+    let listed = store.list().unwrap().remove(0);
+    assert_eq!(listed, plugin);
+    assert!(!listed.shows_level);
+    assert_eq!(listed.connectors.iter().filter(|c| c.local).count(), 1);
+
+    // The local connector starts in the plugin's folder; the remote one has no folder.
+    let items = store.contributions(false).unwrap().items;
+    assert_eq!(items[0].path.as_deref(), Some(store.plugin_dir(&plugin).as_path()));
+    assert!(items[1].path.is_none());
+
+    // A theme as well: the level shows, beside the connector badge.
+    let both = package(
+        "1.0.0",
+        r##", "contributes": { "themes": [{ "id": "calm", "label": "Calm", "mode": "light", "accent": "#5a2352", "accent2": "#8a4a7f" }],
+            "connectors": [{ "id": "notes", "name": "Notes", "command": "node" }] }"##,
+        &[],
+    );
+    assert!(store.inspect(&both).unwrap().shows_level);
+    assert!(store.inspect(&package("1.0.0", "", &[])).unwrap().shows_level, "an empty plugin is Style");
+}

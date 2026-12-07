@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { PLUGIN_LEVELS, type InstalledPlugin, type PluginInspection, type PluginLevel, type PluginPackageRef } from '@nekko-agent/shared';
+import { PLUGIN_LEVELS, type InstalledPlugin, type PluginConnectorSummary, type PluginInspection, type PluginLevel, type PluginPackageRef } from '@nekko-agent/shared';
 import { Modal } from './primitives/Modal.js';
 import { Toggle } from './primitives/Toggle.js';
 import { StatusDot } from './primitives/Badge.js';
@@ -27,6 +27,36 @@ export function LevelWord({ level, badge = false }: { level: PluginLevel; badge?
       <span className={level === 'full' ? 'text-danger-text' : undefined}>{l.name}</span>
       {badge && <span className="text-ink-faint">· {l.badge}</span>}
     </span>
+  );
+}
+
+/**
+ * The connector badges beside the level (decision 0157): connectors never raise
+ * the level, so a plugin that brings one says so on its own. Local is in the
+ * danger colour, like Full access; remote names the hosts it talks to.
+ */
+export function ConnectorWords({ connectors, badge = false }: { connectors?: PluginConnectorSummary[]; badge?: boolean }) {
+  const list = connectors ?? [];
+  const local = list.some((c) => c.local);
+  const hosts = [...new Set(list.filter((c) => !c.local && c.host).map((c) => c.host!))];
+  if (!local && !hosts.length) return null;
+  return (
+    <>
+      {local && (
+        <span className="inline-flex items-center gap-1.5" data-connector-badge="local">
+          <StatusDot tone="danger" />
+          <span className="text-danger-text">Local connector</span>
+          {badge && <span className="text-ink-faint">· Runs a program on your computer</span>}
+        </span>
+      )}
+      {hosts.length > 0 && (
+        <span className="inline-flex items-center gap-1.5" data-connector-badge="remote">
+          <StatusDot tone="info" />
+          <span>Remote connector</span>
+          {badge && <span className="text-ink-faint">· Talks to {hosts.join(', ')}</span>}
+        </span>
+      )}
+    </>
   );
 }
 
@@ -118,7 +148,7 @@ export function PluginsSettings() {
               stacked
               data-plugin={p.id}
               title={p.name || p.id}
-              detail={<span className="inline-flex flex-wrap items-center gap-x-1.5"><LevelWord level={p.level} /><span>· {p.version}</span>{p.verified && <span className="text-info-text">· Verified by Nekko</span>}</span>}
+              detail={<span className="inline-flex flex-wrap items-center gap-x-2">{p.showsLevel !== false && <LevelWord level={p.level} />}<ConnectorWords connectors={p.connectors} /><span>· {p.version}</span>{p.verified && <span className="text-info-text">· Verified by Nekko</span>}</span>}
               trailing={
                 <span className="flex items-center gap-4 pr-3">
                   <button type="button" className="text-xs text-danger-text opacity-0 transition-opacity duration-(--dur-fast) group-hover/row:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100" onClick={() => setSheet({ kind: 'remove', plugin: p })}>Remove</button>
@@ -150,6 +180,9 @@ function List({ label, items }: { label: string; items: string[] }) {
 export function ConsentSheet({ inspection, busy, onCancel, onInstall }: { inspection: PluginInspection; busy: boolean; onCancel: () => void; onInstall: () => void }) {
   const m = inspection.manifest;
   const full = m.level === 'full';
+  // A local connector runs a program on the computer: the same warning and tick as Full access (decision 0157).
+  const localConnector = (inspection.connectors ?? []).some((c) => c.local);
+  const warn = full || localConnector;
   const [trusted, setTrusted] = useState(false);
   const update = inspection.installed != null;
   const title = update ? `Update ${m.name} to ${m.version}?` : `Install ${m.name}?`;
@@ -158,7 +191,10 @@ export function ConsentSheet({ inspection, busy, onCancel, onInstall }: { inspec
     <Modal title={title} labelledBy="plugin-consent-title" onClose={() => { if (!busy) onCancel(); }} closeOnScrimClick={false} zIndex={100} overlayClassName="p-4" className="max-h-[calc(100dvh-2rem)] w-full max-w-[480px] overflow-y-auto rounded-2xl bg-surface p-5 shadow-(--shadow-float)">
       <div data-plugin-consent={m.level}>
         <h2 id="plugin-consent-title" className="text-base font-semibold">{title}</h2>
-        <p className="mt-(--q-tight) text-xs text-ink-soft"><LevelWord level={m.level} badge /></p>
+        <p className="mt-(--q-tight) flex flex-col gap-(--q-tight) text-xs text-ink-soft">
+          {inspection.showsLevel !== false && <LevelWord level={m.level} badge />}
+          <ConnectorWords connectors={inspection.connectors} badge />
+        </p>
         {update && <List label="This update also" items={inspection.accessGrows} />}
         <List label="It adds" items={inspection.consent.adds} />
         <List label="It asks to" items={inspection.consent.asks} />
@@ -166,10 +202,10 @@ export function ConsentSheet({ inspection, busy, onCancel, onInstall }: { inspec
         <p className="mt-(--q-inline) text-xs text-ink-faint">
           {inspection.signature.verified ? <span className="text-info-text">Verified by Nekko</span> : 'Not verified by Nekko. Install it only if you know where it came from.'}
         </p>
-        {full && (
+        {warn && (
           <>
             <div className="mt-(--q-group) rounded-xl bg-danger-soft p-3 text-sm" role="alert">
-              <strong className="font-semibold text-danger-text">This plugin runs code on your computer.</strong> It can read, change or delete your files and send them anywhere. Install it only if you trust who made it.
+              <strong className="font-semibold text-danger-text">{full ? 'This plugin runs code on your computer.' : 'This plugin starts a program on your computer.'}</strong> It can read, change or delete your files and send them anywhere. Install it only if you trust who made it.
             </div>
             <label className="mt-3 flex items-center gap-2 text-sm">
               <input type="checkbox" checked={trusted} disabled={busy} onChange={(e) => setTrusted(e.target.checked)} data-plugin-trust />
@@ -179,7 +215,7 @@ export function ConsentSheet({ inspection, busy, onCancel, onInstall }: { inspec
         )}
         <div className="mt-(--q-group) flex justify-end gap-2">
           <button type="button" autoFocus className="btn btn-ghost" disabled={busy} onClick={onCancel}>Cancel</button>
-          <button type="button" className="btn btn-primary" disabled={busy || (full && !trusted)} onClick={onInstall} data-plugin-install>
+          <button type="button" className="btn btn-primary" disabled={busy || (warn && !trusted)} onClick={onInstall} data-plugin-install>
             {update ? 'Update' : full ? 'Install with full access' : 'Install'}
           </button>
         </div>
@@ -205,7 +241,11 @@ function RemoveSheet({ plugin, busy, onCancel, onRemove }: { plugin: InstalledPl
   return (
     <Modal title={`Remove ${plugin.name}?`} labelledBy="plugin-remove-title" onClose={() => { if (!busy) onCancel(); }} zIndex={100} overlayClassName="p-4" className="w-full max-w-[400px] rounded-2xl bg-surface p-5 shadow-(--shadow-float)">
       <h2 id="plugin-remove-title" className="text-base font-semibold">Remove {plugin.name}?</h2>
-      <p className="mt-(--q-inline) text-sm text-ink-soft">Everything it adds goes with it, and its files are deleted.</p>
+      <p className="mt-(--q-inline) text-sm text-ink-soft">
+        {plugin.connectors?.length
+          ? 'Everything it adds goes with it, its connectors too, and its files are deleted.'
+          : 'Everything it adds goes with it, and its files are deleted.'}
+      </p>
       <div className="mt-(--q-group) flex justify-end gap-2">
         <button type="button" autoFocus className="btn btn-ghost" disabled={busy} onClick={onCancel}>Cancel</button>
         <button type="button" className="btn btn-ghost text-danger-text" disabled={busy} onClick={onRemove} data-plugin-remove-confirm>Remove</button>

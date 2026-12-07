@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
+  connectorsCommand,
   pluginsCommand,
   type PluginClient,
   type PluginInspection,
@@ -16,6 +17,7 @@ const plugin: InstalledPlugin = {
   level: "style",
   enabled: true,
   permissions: [],
+  showsLevel: true,
   contentHash: "h",
   fingerprint: "f",
   verified: false,
@@ -46,6 +48,8 @@ const inspection: PluginInspection = {
     runs: ["Runs run.sh before the agent uses a tool"],
   },
   levelReasons: [{ level: "full", because: "it has hooks" }],
+  connectors: [],
+  showsLevel: true,
   signature: { verified: false, reason: "no SIGNATURES file" },
   contentHash: "c",
   fingerprint: "abc123",
@@ -180,5 +184,99 @@ describe("nekko-agent plugins", () => {
     expect(await pluginsCommand(client(), ["log"], undefined, false)).toEqual({
       output: "1970-01-01T00:00:00.000Z  installed com.example.calm 1.0.0",
     });
+  });
+
+  it("shows a connector badge, and no level for a plugin with only connectors", async () => {
+    const notes: InstalledPlugin = {
+      ...plugin,
+      id: "com.example.notes",
+      showsLevel: false,
+      connectors: [
+        { id: "notes", name: "Notes", local: true },
+        { id: "web", name: "Web", local: false, host: "mcp.example.com" },
+      ],
+    };
+    const res = await pluginsCommand(
+      client({ pluginsList: vi.fn(async () => [notes]) }),
+      ["list"],
+      undefined,
+      false,
+    );
+    expect(res).toEqual({
+      output: "on   com.example.notes 1.0.0  Local connector, Remote connector",
+    });
+    const sheet = await pluginsCommand(
+      client({
+        pluginsInspect: vi.fn(async () => ({
+          ...inspection,
+          showsLevel: false,
+          connectors: notes.connectors!,
+        })),
+      }),
+      ["inspect", pkg()],
+      undefined,
+      false,
+    );
+    const text = "output" in sheet ? String(sheet.output) : "";
+    expect(text).not.toContain("Level:");
+    expect(text).toContain(
+      "Connector: Local connector (Runs a program on your computer)",
+    );
+    expect(text).toContain(
+      "Connector: Remote connector (Talks to mcp.example.com)",
+    );
+  });
+});
+
+describe("nekko-agent connectors", () => {
+  it("lists the person's servers, then the ones plugins bring", async () => {
+    const c = {
+      getSettings: vi.fn(async () => ({
+        mcpServers: [
+          {
+            id: "m1",
+            name: "files",
+            command: "npx",
+            args: ["-y", "fs"],
+            enabled: false,
+          },
+        ],
+      })),
+      pluginsContributions: vi.fn(async () => ({
+        safeMode: false,
+        problems: [],
+        items: [
+          {
+            kind: "connector",
+            id: "com.example.notes:notes",
+            part: "notes",
+            label: "Notes",
+            detail: {
+              id: "notes",
+              name: "Notes",
+              url: "https://mcp.example.com/mcp",
+            },
+            from: {
+              plugin: "com.example.notes",
+              name: "Notes kit",
+              version: "1.0.0",
+              level: "style" as const,
+              verified: false,
+            },
+          },
+        ],
+      })),
+    };
+    expect(await connectorsCommand(c, ["list"], false)).toEqual({
+      output: [
+        "off  files  local  npx -y fs",
+        "on   Notes  remote  mcp.example.com  From Notes kit",
+      ].join("\n"),
+    });
+    const json = await connectorsCommand(c, [], true);
+    expect(
+      "output" in json && (json.output as Array<{ id: string }>)[1].id,
+    ).toBe("com-example-notes-notes");
+    expect("usage" in (await connectorsCommand(c, ["add"], false))).toBe(true);
   });
 });
