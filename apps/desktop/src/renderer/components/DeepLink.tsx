@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { useStore } from '../store.js';
 import { notificationSessionId, parseWorkflowRunLink } from '../notifications.js';
 import { hypergateConnectPort } from '../deepLinks.js';
+import { parseArtifactLink } from '../artifactLinks.js';
+import { fileListed } from '../locateFile.js';
 import { offerLinkCode, saveOffer } from '../offerCode.js';
 import { Modal } from './primitives/index.js';
 import { feedbackLinkSource, openFeedback } from './FeedbackSheet.js';
@@ -55,6 +57,19 @@ export function DeepLinkListener() {
       }
       if (url === 'nekko-agent://chat/new') {
         void useStore.getState().newChat().catch(e => useStore.getState().pushToast('error', e.message));
+        return;
+      }
+      // A copied artifact link: open that file in Library, or say it is not on this computer.
+      const artifactPath = parseArtifactLink(url);
+      if (artifactPath) {
+        void (async () => {
+          const listed = await fileListed(artifactPath, (dir) => window.nekko.listDir(dir));
+          if (listed === false) {
+            useStore.getState().pushToast('error', 'That file is not on this computer. The link may come from another computer, or the file was moved or deleted.');
+            return;
+          }
+          useStore.getState().openInLibrary(artifactPath);
+        })();
         return;
       }
       // Notification links are handled by the notification listener.

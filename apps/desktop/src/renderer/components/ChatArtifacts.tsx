@@ -10,6 +10,8 @@ import { artifactKind } from '../artifactsIndex.js';
 import { useStore } from '../store.js';
 import { MarkdownSandbox, safeHref } from './Markdown.js';
 import { isolatedDocument, SERVED_PREVIEW_SANDBOX } from './ArtifactPreview.js';
+import { ContextAction, ContextMenu } from './ContextMenu.js';
+import { CopyLinkButton, useArtifactMenu } from './ArtifactLinkMenu.js';
 
 const HTML_EXT = /\.html?$/i;
 /** The page is laid out at a desktop size, then scaled down to the card. */
@@ -144,14 +146,24 @@ export function ChatArtifacts({ artifacts: named, sessionId }: { artifacts: Chat
       ? <LocalImageCard key={artifact.path} src={artifact.path} title={artifact.title} sessionId={sessionId} />
       : HTML_EXT.test(artifact.path)
       ? <HtmlRenderingCard key={artifact.path} artifact={artifact} sessionId={sessionId} />
-      : <button key={artifact.path} type="button" disabled={sandbox}
-      className="artifact-card group flex w-full min-w-0 items-center gap-3 rounded-xl border px-3 py-2 text-left disabled:opacity-50"
+      : <FileCard key={artifact.path} artifact={artifact} sessionId={sessionId} sandbox={sandbox} />)}
+  </div>;
+}
+
+/** Any other file a reply links to: opens beside the chat; Copy link and a right-click menu carry its link. */
+function FileCard({ artifact, sessionId, sandbox }: { artifact: ChatArtifact; sessionId: string; sandbox: boolean }) {
+  const { onContextMenu, menu } = useArtifactMenu(sandbox ? null : artifact.path);
+  return <div className="artifact-card group flex w-full min-w-0 items-center gap-1 rounded-xl border pr-2" onContextMenu={onContextMenu}>
+    <button type="button" disabled={sandbox}
+      className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2 text-left disabled:opacity-50"
       title={sandbox ? 'Host file previews are unavailable in Sandbox' : `Open ${artifact.path}`}
       onClick={() => useStore.getState().openFilePane(artifact.path, sessionId)}>
       <span className="artifact-card-chip flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-2xs font-semibold uppercase" aria-hidden>{artifact.filename.split('.').at(-1)}</span>
       <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium text-ink">{artifact.title}</span><span className="block truncate text-2xs text-ink-soft">{artifact.filename}</span></span>
       <span className="artifact-card-open shrink-0 text-xs" aria-hidden>↗</span>
-    </button>)}
+    </button>
+    {!sandbox && <CopyLinkButton path={artifact.path} className="artifact-card-action shrink-0 rounded-md border px-2 py-1 text-xs" icon={false} />}
+    {menu}
   </div>;
 }
 
@@ -230,13 +242,14 @@ export function HtmlRenderingCard({ artifact, sessionId }: { artifact: ChatArtif
     return () => ro.disconnect();
   }, [source, live]);
 
+  const { onContextMenu, menu } = useArtifactMenu(sandbox ? null : path);
   const open = () => { if (!sandbox) useStore.getState().openFilePane(path, sessionId); };
   const note = sandbox ? 'Host file previews are unavailable in Sandbox' : current?.note ?? (near ? 'Loading preview…' : '');
   const frameStyle = { width: THUMB_VIEWPORT.width, height: THUMB_VIEWPORT.height, transformOrigin: '0 0' };
 
   // A click anywhere on the card opens the page beside the chat (#3212); keyboard users have the Open button.
   return <div className="artifact-card artifact-render-card flex w-full min-w-0 flex-col overflow-hidden rounded-xl border" role="group" aria-label={`${artifact.title}, HTML page`} data-render-card
-    onClick={sandbox ? undefined : open} style={{ cursor: sandbox ? 'default' : 'pointer' }}>
+    onContextMenu={onContextMenu} onClick={sandbox ? undefined : open} style={{ cursor: sandbox ? 'default' : 'pointer' }}>
     {live
       // The running page plays in the card but takes no clicks, so a click on it opens the page.
       ? <div ref={box} className="artifact-render-thumb relative h-[200px] w-full overflow-hidden" data-render-thumb data-render-live>
@@ -251,10 +264,11 @@ export function HtmlRenderingCard({ artifact, sessionId }: { artifact: ChatArtif
             style={{ ...frameStyle, pointerEvents: 'none' }} />
           : <span className="flex h-full items-center justify-center px-4 text-center text-xs text-ink-soft">{note}</span>}
       </div>}
-    <div className="flex min-w-0 items-center gap-3 px-3 py-2">
+    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2">
       <span className="artifact-card-chip flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-2xs font-semibold uppercase" aria-hidden>{artifact.filename.split('.').at(-1)}</span>
-      <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium text-ink">{artifact.title}</span><span className="block truncate text-2xs text-ink-soft">{artifact.filename}</span></span>
-      <span className="flex shrink-0 items-center gap-2">
+      <span className="min-w-24 flex-1"><span className="block truncate text-sm font-medium text-ink">{artifact.title}</span><span className="block truncate text-2xs text-ink-soft">{artifact.filename}</span></span>
+      <span className="flex shrink-0 flex-wrap items-center gap-2">
+        {!sandbox && <CopyLinkButton path={path} className="artifact-card-action inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs" />}
         {/* A design can also fill Library, on its canvas with its versions. */}
         {design && <button type="button" className="artifact-card-action rounded-md border px-2 py-1 text-xs disabled:opacity-50" disabled={sandbox} data-open-in-library
           title={sandbox ? 'Host file previews are unavailable in Sandbox' : `Open ${path} in Library, full screen`}
@@ -264,6 +278,7 @@ export function HtmlRenderingCard({ artifact, sessionId }: { artifact: ChatArtif
           onClick={(e) => { e.stopPropagation(); open(); }}>Open<GfArrowUpRightIcon className="h-3.5 w-3.5" /></button>
       </span>
     </div>
+    {menu}
   </div>;
 }
 
@@ -275,10 +290,12 @@ export function HtmlRenderingCard({ artifact, sessionId }: { artifact: ChatArtif
 export function LivePreviewCard({ artifact }: { artifact: ChatArtifact }) {
   const live = artifact.live!;
   const href = safeHref(live.url);
+  const [at, setAt] = React.useState<{ x: number; y: number } | null>(null);
   if (!href) return null;
-  return <a href={href} target="_blank" rel="noreferrer"
+  return <><a href={href} target="_blank" rel="noreferrer"
     className="artifact-card group flex w-full min-w-0 items-center gap-3 rounded-xl border px-3 py-2 text-left no-underline"
-    title={`Open ${live.url} in your browser`} data-live-preview>
+    title={`Open ${live.url} in your browser`} data-live-preview
+    onContextMenu={(e) => { e.preventDefault(); setAt({ x: e.clientX, y: e.clientY }); }}>
     <span className="artifact-card-chip flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" aria-hidden>
       <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="14" rx="2" /><path d="M8 21h8M12 18v3" /><circle cx="12" cy="11" r="2.5" fill="currentColor" stroke="none" /></svg>
     </span>
@@ -287,5 +304,8 @@ export function LivePreviewCard({ artifact }: { artifact: ChatArtifact }) {
       <span className="block truncate text-2xs text-ink-soft"><span className="artifact-live-label font-semibold">Live preview</span> · <span className="font-mono">{live.host}</span>{live.route}</span>
     </span>
     <span className="artifact-card-open shrink-0 text-xs">Open in browser ↗</span>
-  </a>;
+  </a>
+  {at && <ContextMenu x={at.x} y={at.y} onClose={() => setAt(null)}>
+    <ContextAction onClick={() => { setAt(null); void navigator.clipboard.writeText(href); useStore.getState().pushToast('success', 'Link copied.'); }}>Copy link</ContextAction>
+  </ContextMenu>}</>;
 }

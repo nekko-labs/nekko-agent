@@ -50,6 +50,22 @@ Status: implemented on desktop and unit/renderer-tested; captured in the hidden 
 
 ---
 
+## Copy link and Copy share link on every artifact (#4738, #4739)
+
+Status: Copy link implemented on desktop and unit-tested; the share gate (the explanation) implemented; sharing itself `[not built: see Unfinished]`. Native phone apps and the Local Web UI are unchanged.
+
+**Intent.** An artifact or design should be linkable: one visible action and a right-click menu to copy a link, that works for you on this computer, and for other people when there is somewhere to share it. Where there is not, the app says what sharing needs instead of copying something that would not open.
+
+**Behavior.**
+- **Surfaces.** Chat artifact cards (rendering cards, image cards, plain file cards, and live previews, which copy their own URL), Library tiles, rows and the open file's header, the design canvas, and the file pane. Each has a visible **Copy link** button and a right-click menu with **Copy link** and **Copy share link**.
+- **Copy link** puts `nekko-agent://library/open?path=<URL-encoded absolute path>` on the clipboard, for example `nekko-agent://library/open?path=C%3A%5CUsers%5Cme%5Cnekko-designs%5Cpricing.html`. A toast says it opens the file in Library on this computer. Clicking or pasting the link into the OS opens Nekko Agent, goes to Library and opens that file full screen (the same as a chat's Open in Library).
+- **Missing file.** If the file's folder does not list it, nothing opens and a toast says the file is not on this computer (the link may come from another computer, or the file moved or was deleted).
+- **Copy share link** reads the Nekko Cloud account and opens a short explanation in the same popover: "Sharing with other people needs Nekko Cloud or a server of your own." Signed out: **Sign in to Nekko Cloud**; Free, or Pro and Team without the Library cloud switch: **See Nekko Cloud plans** (both open Settings, Account); paid with the switch on: says this version cannot send a share yet. Every state also offers **Run your own server** (opens the Nekko Artifacts server readme) and **Copy link for this computer**.
+
+**Boundaries.** The link carries a path and nothing else, and it is a request, not an action: it is accepted only for an absolute path with no `..`, no NUL and under 4096 characters, only opens the file in Library's sandboxed preview (never runs it or opens it in another app), and only when the folder lists it. Nothing is uploaded by Copy link. A path link is meaningless on another computer by design.
+
+**Unfinished.** Real sharing needs (1) a client in the app: sealing the file with a fresh key and sending it to `POST /v1/shares` with the account's token, which the engine holds, so it is engine work (a share command) before it is UI work; (2) the link page for `GET /v1/s/:id` on nekkoagent.com, which opens the sealed file with the key in the link's fragment; (3) Nekko Cloud being deployed (`NEKKO_CLOUD_LIVE` is false); and for the own-server path, Settings, Artifacts and the Publish action in [Publishing artifacts](publishing-artifacts.md#planned-1622). Until those exist the share action explains and never fakes a link.
+
 ## Outputs a reply only names (issue #2674)
 
 Status: implemented on desktop; unit/renderer-tested (`chatArtifacts.test.ts`, `Markdown.test.tsx`) and captured before/after in the hidden isolated Electron fixture (`chat-artifacts-evidence-sandbox.cjs` with `NEKKO_CHAT_ARTIFACTS_REPLY=named`), not yet reviewed in the running app. Native mobile and the Local Web UI chat are unchanged.

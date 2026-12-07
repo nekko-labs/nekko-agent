@@ -77,6 +77,10 @@ Each sealed Library record also carries a small thumbnail (PNG or WebP, at most 
 
 Verified: 3 new Rust unit tests (file record carries thumbnail through, thumb-only record round-trips, non-data-URL thumbnails from app are refused); renderer TypeScript tests pass clean.
 
+## Sharing from the app (#4739)
+
+The app's Copy share link (artifacts, designs and Library files) checks the account: signed out is asked to sign in, Free is pointed at the plans, and a Pro or Team account with the `library-cloud` switch on is told the app cannot send a share yet. The explanation also points to running your own artifact server. The sealed upload to `POST /v1/shares` from the app, and the link page, are what is missing.
+
 ## Status
 
 - Implemented and tested against PGlite (`apps/nekko-agent-api`, `src/shares.ts`, migration `0017`, `shares.test.ts`): both switches, share create, read, list, change, stop, restore, delete for good, versions and going back, edit links, storage limits, Library revision history, the 30-day purge.

@@ -5,6 +5,7 @@ import { SERVED_PREVIEW_SANDBOX } from '../ArtifactPreview.js';
 import { FilePane } from '../FilePane.js';
 import { SlideToggle, type SlideOption } from './SlideToggle.js';
 import { LinesSkeleton } from '../Skeleton.js';
+import { CopyLinkButton, useArtifactMenu } from '../ArtifactLinkMenu.js';
 import {
   FRAME, ZOOM, dotSpacing, fitView, frameSize, isAnimating, keyAction, readPreviewHand, readPreviewState, readPreviewTargets, readPreviewWheel, readPreviewZoomKey, wheelZoom, zoomAt,
   zoomKey, zoomKeyAction,
@@ -246,6 +247,7 @@ export function DesignCanvas({ path, title, versions, onVersion, onSource }: {
     };
   }, []);
 
+  const linkMenu = useArtifactMenu(path);
   if (failed) return <FilePane path={path} />;
 
   const versionOptions: ReadonlyArray<SlideOption<string>> = (versions ?? []).map((v) => ({ id: v.path, label: `Version ${v.version}`, content: `v${v.version}` }));
@@ -253,7 +255,8 @@ export function DesignCanvas({ path, title, versions, onVersion, onSource }: {
   const placed = view ? `translate(${view.x}px, ${view.y}px) scale(${view.z})` : undefined;
   const dots = view ? dotSpacing(view.z) : 18;
   return (
-    <div className="flex h-full min-h-0 flex-col" data-design-view>
+    <div className="flex h-full min-h-0 flex-col" data-design-view onContextMenu={linkMenu.onContextMenu}>
+      {linkMenu.menu}
       <div className="flex flex-wrap items-center gap-4 px-5 py-2 text-xs" data-design-controls>
         {versionOptions.length > 1 && <SlideToggle label="Version" options={versionOptions} value={path} onChange={onVersion} />}
         <span className="hidden text-2xs text-ink-faint lg:inline" data-design-hint>Hold Space to drag over the design</span>
@@ -271,6 +274,7 @@ export function DesignCanvas({ path, title, versions, onVersion, onSource }: {
           <button type="button" className="btn btn-ghost" aria-label="Zoom out" title="Zoom out" disabled={(view?.z ?? 1) <= ZOOM.min} onClick={() => zoomBy(1 / ZOOM.step)}>−</button>
           <button type="button" className="btn btn-ghost tabular-nums" data-design-zoom aria-label={`Zoom ${percent}%. Fit to the window`} title="Fit to the window" onClick={fit}>{percent}%</button>
           <button type="button" className="btn btn-ghost" aria-label="Zoom in" title="Zoom in" disabled={(view?.z ?? 1) >= ZOOM.max} onClick={() => zoomBy(ZOOM.step)}>+</button>
+          <CopyLinkButton path={path} className="btn btn-ghost" />
           <button type="button" className="btn btn-ghost" data-design-source onClick={onSource} title="Open the file itself: source, viewport sizes and Add to design board">Source</button>
         </div>
       </div>
