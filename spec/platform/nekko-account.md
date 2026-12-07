@@ -49,7 +49,7 @@ Settings > Sync (what to sync, encryption key).
 
 | State | Plan badge | Key UI |
 |---|---|---|
-| Free | "Free" (neutral) | "Start Pro trial" button |
+| Free | "Free" (neutral) | The one-step trial start (below) |
 | Trial, no card | "Trial" (warning) | Days left, "Add a card and get +N days", trial-end date |
 | Trial, card on file | "Trial" (warning) | Converts date and amount, Update payment method |
 | Active monthly | "Pro" (accent) | Renews date and amount, "Switch to yearly" |
@@ -102,6 +102,47 @@ In live mode: an external Stripe Checkout page opened in the browser. No card
 fields in the app itself.
 
 Adding a card during the trial earns a bonus ("+N days", value from the API).
+
+## Start a trial in one step
+
+The trial start is one step, on nekkoagent.com/account (phone first) and in
+Settings > Account in the app. Tracking: privately with the Nekko Cloud launch
+tasks. Decision: [0159](../../docs/decisions/0159-trial-starts-in-one-step-with-a-method-now-and-a-card-free-second-choice.md).
+
+- **What the person sees**: a headline with the number of free days the API
+  answers for starting with a payment method (never a number in the page), the
+  signed-in email, **Monthly** or **Yearly** (monthly selected first; display
+  prices, tax included where the API says so; the yearly saving is a percentage
+  computed from the API's numbers), then payment in one tap, then a quiet
+  **Start without a card** with its own, shorter length.
+- **Payment in one tap**: the wallets the API offers that the device can use.
+  Apple Pay where the browser says it can pay; Google Pay on Android and Chrome;
+  the one native to the device is on top. Then **Use a card** (the named test cards
+  while billing is simulated). While simulated, each wallet is tagged Test, and a
+  wallet tap starts a named test method. Nothing real is touched.
+- **Gates**: the age confirmation, and the withdrawal waiver where the API says it
+  is required, must be ticked before any payment button works.
+- **The terms line** names the chosen interval and price, says the plan renews
+  until cancelled, gives the first charge date (today plus the with-method days),
+  and links the Subscription terms and Privacy policy. It changes with the choice,
+  so a yearly buyer is never told it renews monthly.
+- **Declined**: says so above the buttons and keeps every choice. Nothing was
+  created, and the one trial is not used up.
+- **Started**: the trial end date, what will be charged and when (naming the
+  wallet), and that an email comes before it ends.
+- **Deep link**: `https://nekkoagent.com/account?start=trial` (optionally
+  `&interval=year`) opens the step once signed in. For an account that already has
+  a subscription or a paid plan it does nothing and the normal overview shows. The
+  phone apps (which sell nothing and show no price) and the desktop link to it.
+- **Desktop and Local Web UI**: the same choices and wording (shared in meaning;
+  a test compares them). An Electron window or a loopback page cannot hold a
+  wallet, so wallets are one button, **Continue in your browser**, which opens the
+  deep link with the chosen interval. Cards work in the app.
+- **Width**: works at 360px, controls at least 48px tall, no horizontal scroll
+  (measured in the evidence script).
+
+Status: implemented against the simulated provider. Real wallets need the Stripe
+provider (task J); see [plans and billing](plans-and-billing.md#wallets-the-provider-can-take).
 
 ## Invoices
 

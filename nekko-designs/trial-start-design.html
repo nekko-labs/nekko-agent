@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Nekko Cloud · start a trial in one step</title>
+<style>
+body { margin:0; padding:32px; background:#e6e5ec; font:14px/1.45 "Geist",-apple-system,"Segoe UI",system-ui,sans-serif; color:#1d1b22; }
+h1.page-title { font-size:18px; margin:0 0 4px; }
+.page-lede { margin:0 0 24px; color:#5d5966; font-size:13px; max-width:900px; }
+h2.section-row { font-size:12px; font-weight:600; color:#5d5966; margin:40px 0 12px; text-transform:uppercase; letter-spacing:.06em; }
+.canvas { display:flex; flex-wrap:wrap; gap:24px; align-items:flex-start; margin-bottom:12px; }
+.frame { display:flex; flex-direction:column; gap:8px; }
+.frame .label { font-size:12px; color:#5d5966; }
+.frame .label b { color:#1d1b22; font-weight:600; margin-right:6px; }
+.frame .note { font-size:11px; color:#9896a1; max-width:420px; }
+
+/* themes */
+.t-light { --paper:#fbfbfd; --win:#fcfcfe; --surface:#ffffff; --surface-2:#f2f2f7;
+  --ink:#17171d; --ink-soft:#52525e; --ink-faint:#6c6c77; --line:#e8e8ef;
+  --accent:#5a2352; --accent-soft:color-mix(in srgb,#5a2352 12%,transparent);
+  --success:#3aa870; --danger:#c0392b; --danger-text:#a93226;
+  --danger-soft:color-mix(in srgb,#c0392b 10%,transparent);
+  --info:#1f6680; --info-soft:color-mix(in srgb,#1f6680 10%,transparent);
+  --warning:#b06000; --warning-soft:color-mix(in srgb,#b06000 10%,transparent);
+  --shadow-ink:#17171d; --ring:color-mix(in srgb,#5a2352 38%,transparent);
+  color:var(--ink); background:var(--paper); }
+.t-dusk { --paper:#0b0c14; --win:#181a25; --surface:#14151f; --surface-2:#1d1f2c;
+  --ink:#eaeaf4; --ink-soft:#a3a4b6; --ink-faint:#87899b; --line:#252735;
+  --accent:#c084b5; --accent-soft:color-mix(in srgb,#c084b5 14%,transparent);
+  --success:#4ec98a; --danger:#e57373; --danger-text:#f08a7e;
+  --danger-soft:color-mix(in srgb,#e57373 12%,transparent);
+  --info:#6bb8d4; --info-soft:color-mix(in srgb,#6bb8d4 12%,transparent);
+  --warning:#e0a458; --warning-soft:color-mix(in srgb,#e0a458 10%,transparent);
+  --shadow-ink:#000; --ring:color-mix(in srgb,#c084b5 38%,transparent);
+  color:var(--ink); background:var(--paper); }
+
+
+.phone{width:390px;border-radius:28px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 2px 24px -6px rgba(0,0,0,.18);min-height:700px}
+.phone .bar{height:44px;background:var(--surface-2);display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--ink-soft);font-family:"Geist Mono",ui-monospace,monospace;flex:none}
+.win{width:900px;border-radius:14px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 2px 24px -6px rgba(0,0,0,.18);min-height:560px}
+.win .bar{height:40px;background:var(--surface-2);display:flex;align-items:center;padding:0 16px;font-size:11px;color:var(--ink-soft);font-family:"Geist Mono",ui-monospace,monospace;flex:none;border-bottom:1px solid var(--line)}
+.win.app{width:760px}
+.pg{padding:20px 16px 32px;display:grid;gap:20px;align-content:start}
+.win .pg{padding:32px 48px}
+.eyebrow{font-size:12px;color:var(--ink-faint);margin:0}
+h2.hd{font-size:20px;font-weight:600;margin:0;color:var(--ink)}
+.tag{display:inline-flex;font-size:11px;font-weight:500;color:var(--info);background:var(--info-soft);padding:2px 8px;border-radius:99px;align-self:start;justify-self:start}
+.choices{display:grid;gap:8px}
+.choice{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:56px;padding:8px 16px;border-radius:12px;background:var(--surface-2);font-size:14px;font-weight:500}
+.choice span.p{font-weight:400;font-size:13px;color:var(--ink-soft)}
+.choice.on{background:var(--accent-soft);box-shadow:inset 0 0 0 1.5px var(--accent);color:var(--accent)}
+.save{font-size:11px;font-weight:500;color:var(--success);background:color-mix(in srgb,var(--success) 12%,transparent);padding:2px 8px;border-radius:99px;margin-left:8px}
+.chk{display:flex;align-items:center;gap:12px;min-height:48px;font-size:13px;color:var(--ink-soft)}
+.box{width:22px;height:22px;border-radius:5px;border:1.5px solid var(--ink-faint);flex:none;display:grid;place-items:center;font-size:14px;line-height:1}
+.box.on{background:var(--accent);border-color:var(--accent);color:var(--paper)}
+.pay{display:grid;gap:8px}
+.pb{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;border-radius:12px;font-size:15px;font-weight:500;background:var(--surface-2);color:var(--ink)}
+.pb.pri{background:var(--accent);color:var(--paper)}
+.t-dusk .pb.pri{background:#190019;color:#f3e8ee;box-shadow:inset 0 0 0 1px #854f6c}
+.pb.off{opacity:.45}
+.pb .tg{font-size:11px;background:color-mix(in srgb,var(--paper) 22%,transparent);padding:2px 8px;border-radius:99px}
+.pb:not(.pri) .tg{background:var(--info-soft);color:var(--info)}
+.legal{font-size:12px;color:var(--ink-faint);line-height:1.6;margin:0}
+.legal u{color:var(--ink-soft)}
+.quiet{font-size:14px;color:var(--ink-soft);text-decoration:underline;min-height:48px;display:flex;align-items:center}
+.hint{font-size:12px;color:var(--ink-faint);margin:0}
+.err{font-size:13px;color:var(--danger-text);border-inline-start:3px solid var(--danger);padding-inline-start:10px}
+.lead{font-size:16px;font-weight:600;margin:0}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.cardrow{min-height:48px;padding:0 16px;border-radius:12px;background:var(--surface-2);display:flex;align-items:center;font-size:14px}
+.cardrow.on{background:var(--accent-soft);box-shadow:inset 0 0 0 1.5px var(--accent);color:var(--accent)}
+.side{width:180px;padding:16px 12px;display:grid;gap:2px;align-content:start;font-size:13px;color:var(--ink-soft)}
+.side b{background:var(--accent-soft);color:var(--accent);font-weight:500;padding:6px 10px;border-radius:7px}
+.side i{font-style:normal;padding:6px 10px}
+.split{display:flex;flex:1}
+.split .pg{flex:1;max-width:520px}
+.app-set{padding:24px 32px;display:grid;gap:8px;align-content:start}
+.app-set .ttl{font-size:16px;font-weight:600}
+.arow{padding:8px 0}
+.arow .t{font-size:14px;font-weight:500}
+.arow .d{font-size:12px;color:var(--ink-faint);margin-top:4px}
+.arow.on .t{color:var(--accent)}
+.sbtn{display:inline-flex;align-items:center;height:32px;padding:0 14px;border-radius:8px;font-size:13px;font-weight:500;background:var(--surface-2)}
+.sbtn.pri{background:var(--accent);color:var(--paper)}
+.t-dusk .sbtn.pri{background:#190019;color:#f3e8ee;box-shadow:inset 0 0 0 1px #854f6c}
+</style>
+</head>
+<body>
+<h1 class="page-title">Start a trial in one step</h1><p class="page-lede">Monthly or yearly, then a wallet or a card in one tap, or start without a card. Every price and day count here is a placeholder: the real ones come from the Cloud API.</p>
+<h2 class="section-row">The web flow on a phone</h2><div class="canvas">
+<div class="frame"><div class="label"><b>iPhone Safari</b>light</div><div class="phone t-light"><div class="bar">nekkoagent.com/account?start=trial</div><div class="pg"><div class="eyebrow">For you@example.com</div><h2 class="hd">Try Nekko Cloud free for N days</h2>
+<span class="tag">Test mode</span>
+<div class="choices"><div class="choice on"><span>Monthly</span><span class="p">price / month</span></div>
+<div class="choice"><span>Yearly<span class="save">Save X%</span></span><span class="p">price / year</span></div></div>
+<div><div class="chk"><span class="box"></span><span>I confirm I am 18 or older.</span></div></div>
+<div class="pay"><div class="pb pri off">Apple Pay<span class="tg">Test</span></div><div class="pb  off">Use a card</div></div>
+<p class="legal">Free for N days. Then price / month, renewing every month until you cancel. First charge on date. Cancel before then and you pay nothing. By starting you agree to the <u>Subscription terms</u> and <u>Privacy policy</u>.</p>
+<div><div class="quiet">Start without a card</div><p class="hint">Free for M days. On date your account moves to the Free plan unless you add a payment method.</p></div></div></div><div class="note">Apple Pay on top. Buttons stay off until the age box is ticked.</div></div>
+<div class="frame"><div class="label"><b>iPhone Safari</b>dark</div><div class="phone t-dusk"><div class="bar">nekkoagent.com/account?start=trial</div><div class="pg"><div class="eyebrow">For you@example.com</div><h2 class="hd">Try Nekko Cloud free for N days</h2>
+<span class="tag">Test mode</span>
+<div class="choices"><div class="choice on"><span>Monthly</span><span class="p">price / month</span></div>
+<div class="choice"><span>Yearly<span class="save">Save X%</span></span><span class="p">price / year</span></div></div>
+<div><div class="chk"><span class="box on">&#10003;</span><span>I confirm I am 18 or older.</span></div></div>
+<div class="pay"><div class="pb pri ">Apple Pay<span class="tg">Test</span></div><div class="pb  ">Use a card</div></div>
+<p class="legal">Free for N days. Then price / month, renewing every month until you cancel. First charge on date. Cancel before then and you pay nothing. By starting you agree to the <u>Subscription terms</u> and <u>Privacy policy</u>.</p>
+<div><div class="quiet">Start without a card</div><p class="hint">Free for M days. On date your account moves to the Free plan unless you add a payment method.</p></div></div></div><div class="note">Same, ready to tap.</div></div>
+<div class="frame"><div class="label"><b>Android Chrome</b>light</div><div class="phone t-light"><div class="bar">nekkoagent.com/account?start=trial</div><div class="pg"><div class="eyebrow">For you@example.com</div><h2 class="hd">Try Nekko Cloud free for N days</h2>
+<span class="tag">Test mode</span>
+<div class="choices"><div class="choice on"><span>Monthly</span><span class="p">price / month</span></div>
+<div class="choice"><span>Yearly<span class="save">Save X%</span></span><span class="p">price / year</span></div></div>
+<div><div class="chk"><span class="box on">&#10003;</span><span>I confirm I am 18 or older.</span></div></div>
+<div class="pay"><div class="pb pri ">Google Pay<span class="tg">Test</span></div><div class="pb  ">Use a card</div></div>
+<p class="legal">Free for N days. Then price / month, renewing every month until you cancel. First charge on date. Cancel before then and you pay nothing. By starting you agree to the <u>Subscription terms</u> and <u>Privacy policy</u>.</p>
+<div><div class="quiet">Start without a card</div><p class="hint">Free for M days. On date your account moves to the Free plan unless you add a payment method.</p></div></div></div><div class="note">Google Pay on top.</div></div>
+<div class="frame"><div class="label"><b>Android Chrome</b>dark</div><div class="phone t-dusk"><div class="bar">nekkoagent.com/account?start=trial</div><div class="pg"><div class="eyebrow">For you@example.com</div><h2 class="hd">Try Nekko Cloud free for N days</h2>
+<span class="tag">Test mode</span>
+<div class="choices"><div class="choice on"><span>Monthly</span><span class="p">price / month</span></div>
+<div class="choice"><span>Yearly<span class="save">Save X%</span></span><span class="p">price / year</span></div></div>
+<div><div class="chk"><span class="box on">&#10003;</span><span>I confirm I am 18 or older.</span></div></div>
+<div class="pay"><div class="pb pri ">Google Pay<span class="tg">Test</span></div><div class="pb  ">Use a card</div></div>
+<p class="legal">Free for N days. Then price / month, renewing every month until you cancel. First charge on date. Cancel before then and you pay nothing. By starting you agree to the <u>Subscription terms</u> and <u>Privacy policy</u>.</p>
+<div><div class="quiet">Start without a card</div><p class="hint">Free for M days. On date your account moves to the Free plan unless you add a payment method.</p></div></div></div><div class="note">Google Pay on top.</div></div>
+</div><h2 class="section-row">The web flow on a Mac</h2><div class="canvas">
+<div class="frame"><div class="label"><b>Mac Safari</b>light</div><div class="win t-light"><div class="bar">nekkoagent.com/account</div><div class="split"><div class="side"><i>Overview</i><b>Plan and billing</b><i>Invoices</i><i>Billing details</i></div><div class="pg"><div class="eyebrow">For you@example.com</div><h2 class="hd">Try Nekko Cloud free for N days</h2>
+<span class="tag">Test mode</span>
+<div class="choices"><div class="choice on"><span>Monthly</span><span class="p">price / month</span></div>
+<div class="choice"><span>Yearly<span class="save">Save X%</span></span><span class="p">price / year</span></div></div>
+<div><div class="chk"><span class="box on">&#10003;</span><span>I confirm I am 18 or older.</span></div></div>
+<div class="pay"><div class="pb pri ">Apple Pay<span class="tg">Test</span></div><div class="pb  ">Use a card</div></div>
+<p class="legal">Free for N days. Then price / month, renewing every month until you cancel. First charge on date. Cancel before then and you pay nothing. By starting you agree to the <u>Subscription terms</u> and <u>Privacy policy</u>.</p>
+<div><div class="quiet">Start without a card</div><p class="hint">Free for M days. On date your account moves to the Free plan unless you add a payment method.</p></div></div></div></div><div class="note">Apple Pay where the browser has it. Chrome on a Mac shows Google Pay.</div></div>
+<div class="frame"><div class="label"><b>Mac Safari</b>dark</div><div class="win t-dusk"><div class="bar">nekkoagent.com/account</div><div class="split"><div class="side"><i>Overview</i><b>Plan and billing</b><i>Invoices</i><i>Billing details</i></div><div class="pg"><div class="eyebrow">For you@example.com</div><h2 class="hd">Try Nekko Cloud free for N days</h2>
+<span class="tag">Test mode</span>
+<div class="choices"><div class="choice on"><span>Monthly</span><span class="p">price / month</span></div>
+<div class="choice"><span>Yearly<span class="save">Save X%</span></span><span class="p">price / year</span></div></div>
+<div><div class="chk"><span class="box on">&#10003;</span><span>I confirm I am 18 or older.</span></div></div>
+<div class="pay"><div class="pb pri ">Apple Pay<span class="tg">Test</span></div><div class="pb  ">Use a card</div></div>
+<p class="legal">Free for N days. Then price / month, renewing every month until you cancel. First charge on date. Cancel before then and you pay nothing. By starting you agree to the <u>Subscription terms</u> and <u>Privacy policy</u>.</p>
+<div><div class="quiet">Start without a card</div><p class="hint">Free for M days. On date your account moves to the Free plan unless you add a payment method.</p></div></div></div></div><div class="note"></div></div>
+</div><h2 class="section-row">The desktop app: Settings &gt; Account</h2><div class="canvas">
+<div class="frame"><div class="label"><b>Desktop app</b>light</div><div class="win app t-light"><div class="bar">Nekko Agent &middot; Settings &middot; Account</div><div class="app-set"><div class="ttl">Plan and billing</div><div class="arow"><div class="t">Current plan</div><div class="d">Free plan</div></div><div class="arow"><div class="t">Try Nekko Cloud free for N days</div><div class="d">For you@example.com</div></div><div class="arow on"><div class="t">Monthly</div><div class="d">price / month</div></div><div class="arow "><div class="t">Yearly</div><div class="d">price / year, save X%</div></div>
+<div class="chk" style="min-height:32px"><span class="box on">&#10003;</span><span>I confirm I am 18 or older.</span></div>
+<div class="row"><span class="sbtn pri">Continue in your browser</span><span class="sbtn">Use a card</span></div><p class="hint">Apple Pay and Google Pay open in your browser.</p>
+<p class="legal">Free for N days. Then price / month, renewing every month until you cancel. First charge on date. Cancel before then and you pay nothing.</p><div class="quiet" style="min-height:32px;font-size:13px">Start without a card</div></div></div><div class="note">An Electron window has no Apple Pay, so wallets are one button that opens the web step.</div></div>
+<div class="frame"><div class="label"><b>Desktop app</b>dark</div><div class="win app t-dusk"><div class="bar">Nekko Agent &middot; Settings &middot; Account</div><div class="app-set"><div class="ttl">Plan and billing</div><div class="arow"><div class="t">Current plan</div><div class="d">Free plan</div></div><div class="arow"><div class="t">Try Nekko Cloud free for N days</div><div class="d">For you@example.com</div></div><div class="arow "><div class="t">Monthly</div><div class="d">price / month</div></div><div class="arow on"><div class="t">Yearly</div><div class="d">price / year, save X%</div></div>
+<div class="chk" style="min-height:32px"><span class="box on">&#10003;</span><span>I confirm I am 18 or older.</span></div>
+<div class="row"><span class="sbtn pri">Continue in your browser</span><span class="sbtn">Use a card</span></div><p class="hint">Apple Pay and Google Pay open in your browser.</p><div class="hint">Test mode. Pick a test card. Nothing is charged.</div><div class="arow on"><div class="t">Visa ending 4242 (succeeds)</div></div><div class="arow"><div class="t">Visa ending 0002 (declines)</div></div><span class="sbtn pri" style="width:max-content">Start free trial</span>
+<p class="legal">Free for N days. Then price / year, renewing every year until you cancel. First charge on date. Cancel before then and you pay nothing.</p><div class="quiet" style="min-height:32px;font-size:13px">Start without a card</div></div></div><div class="note">Use a card stays in the app.</div></div>
+</div><h2 class="section-row">States</h2><div class="canvas">
+<div class="frame"><div class="label"><b>Choosing</b>yearly</div><div class="phone t-light"><div class="bar">nekkoagent.com/account?start=trial&amp;interval=year</div><div class="pg"><div class="eyebrow">For you@example.com</div><h2 class="hd">Try Nekko Cloud free for N days</h2>
+<span class="tag">Test mode</span>
+<div class="choices"><div class="choice"><span>Monthly</span><span class="p">price / month</span></div>
+<div class="choice on"><span>Yearly<span class="save">Save X%</span></span><span class="p">price / year</span></div></div>
+<div><div class="chk"><span class="box on">&#10003;</span><span>I confirm I am 18 or older.</span></div></div>
+<div class="pay"><div class="pb pri ">Apple Pay<span class="tg">Test</span></div><div class="pb  ">Use a card</div></div>
+<p class="legal">Free for N days. Then price / year, renewing every year until you cancel. First charge on date. Cancel before then and you pay nothing. By starting you agree to the <u>Subscription terms</u> and <u>Privacy policy</u>.</p>
+<div><div class="quiet">Start without a card</div><p class="hint">Free for M days. On date your account moves to the Free plan unless you add a payment method.</p></div></div></div><div class="note">Yearly selected: the terms line names the interval, price and first charge date.</div></div>
+<div class="frame"><div class="label"><b>Method chosen</b>a test card</div><div class="phone t-light"><div class="bar">nekkoagent.com/account</div><div class="pg"><div class="eyebrow">For you@example.com</div><h2 class="hd">Try Nekko Cloud free for N days</h2>
+<span class="tag">Test mode</span>
+<div class="choices"><div class="choice on"><span>Monthly</span><span class="p">price / month</span></div>
+<div class="choice"><span>Yearly<span class="save">Save X%</span></span><span class="p">price / year</span></div></div>
+<div><div class="chk"><span class="box on">&#10003;</span><span>I confirm I am 18 or older.</span></div></div>
+<div class="pay"><div class="pb pri ">Google Pay<span class="tg">Test</span></div><div class="pb  ">Use a card</div></div><div class="pay"><p class="hint">Test mode. Pick a test card. Nothing is charged.</p><div class="cardrow on">Visa ending 4242 (succeeds)</div><div class="cardrow">Mastercard ending 4444 (succeeds)</div><div class="cardrow">Visa ending 0002 (declines)</div><div class="pb pri">Start free trial</div></div>
+<p class="legal">Free for N days. Then price / month, renewing every month until you cancel. First charge on date. Cancel before then and you pay nothing. By starting you agree to the <u>Subscription terms</u> and <u>Privacy policy</u>.</p>
+<div><div class="quiet">Start without a card</div><p class="hint">Free for M days. On date your account moves to the Free plan unless you add a payment method.</p></div></div></div><div class="note">Use a card opens the named test cards.</div></div>
+<div class="frame"><div class="label"><b>Started</b>with a wallet</div><div class="phone t-light"><div class="bar">nekkoagent.com/account</div><div class="pg"><div class="eyebrow">For you@example.com</div><h2 class="hd">Your trial has started</h2><span class="tag">Test mode</span><p class="lead">Free until date.</p><p class="legal" style="font-size:14px;color:var(--ink-soft)">Apple Pay (Visa ending in 1881) will be charged price / month on date unless you cancel before then. We email you before it ends.</p><p class="hint">Trial length: N days.</p><div class="pb pri">Go to your plan</div></div></div><div class="note">The trial end date, what is charged and when.</div></div>
+<div class="frame"><div class="label"><b>Started</b>without a card</div><div class="phone t-light"><div class="bar">nekkoagent.com/account</div><div class="pg"><div class="eyebrow">For you@example.com</div><h2 class="hd">Your trial has started</h2><span class="tag">Test mode</span><p class="lead">Free until date.</p><p class="legal" style="font-size:14px;color:var(--ink-soft)">Add a payment method before then to keep Pro. If you do not, your account moves to the Free plan and nothing is deleted.</p><p class="hint">Trial length: N days.</p><div class="pb pri">Go to your plan</div></div></div><div class="note">The shorter length, and what to do to keep Pro.</div></div>
+<div class="frame"><div class="label"><b>Declined</b></div><div class="phone t-light"><div class="bar">nekkoagent.com/account</div><div class="pg"><div class="eyebrow">For you@example.com</div><h2 class="hd">Try Nekko Cloud free for N days</h2>
+<span class="tag">Test mode</span>
+<div class="choices"><div class="choice on"><span>Monthly</span><span class="p">price / month</span></div>
+<div class="choice"><span>Yearly<span class="save">Save X%</span></span><span class="p">price / year</span></div></div>
+<div><div class="chk"><span class="box on">&#10003;</span><span>I confirm I am 18 or older.</span></div></div>
+<div class="err">That card was declined. Try another card or a wallet.</div><div class="pay"><div class="pb pri ">Google Pay<span class="tg">Test</span></div><div class="pb  ">Use a card</div></div><div class="pay"><p class="hint">Test mode. Pick a test card. Nothing is charged.</p><div class="cardrow on">Visa ending 4242 (succeeds)</div><div class="cardrow">Mastercard ending 4444 (succeeds)</div><div class="cardrow">Visa ending 0002 (declines)</div><div class="pb pri">Start free trial</div></div>
+<p class="legal">Free for N days. Then price / month, renewing every month until you cancel. First charge on date. Cancel before then and you pay nothing. By starting you agree to the <u>Subscription terms</u> and <u>Privacy policy</u>.</p>
+<div><div class="quiet">Start without a card</div><p class="hint">Free for M days. On date your account moves to the Free plan unless you add a payment method.</p></div></div></div><div class="note">Says so above the buttons and keeps every choice.</div></div>
+<div class="frame"><div class="label"><b>EU / UK</b>withdrawal waiver</div><div class="phone t-light"><div class="bar">nekkoagent.com/account</div><div class="pg"><div class="eyebrow">For you@example.com</div><h2 class="hd">Try Nekko Cloud free for N days</h2>
+<span class="tag">Test mode</span>
+<div class="choices"><div class="choice on"><span>Monthly</span><span class="p">price / month</span></div>
+<div class="choice"><span>Yearly<span class="save">Save X%</span></span><span class="p">price / year</span></div></div>
+<div><div class="chk"><span class="box on">&#10003;</span><span>I confirm I am 18 or older.</span></div><div class="chk"><span class="box on">&#10003;</span><span>I want Nekko Cloud Pro to start now and understand I lose my 14-day right of withdrawal.</span></div></div>
+<div class="pay"><div class="pb pri ">Apple Pay<span class="tg">Test</span></div><div class="pb  ">Use a card</div></div>
+<p class="legal">Free for N days. Then price / month incl. tax, renewing every month until you cancel. First charge on date. Cancel before then and you pay nothing. By starting you agree to the <u>Subscription terms</u> and <u>Privacy policy</u>.</p>
+<div><div class="quiet">Start without a card</div><p class="hint">Free for M days. On date your account moves to the Free plan unless you add a payment method.</p></div></div></div><div class="note">A second box, only where the account needs it. Prices show tax included.</div></div>
+<div class="frame"><div class="label"><b>Test mode</b>as it is today</div><div class="phone t-dusk"><div class="bar">nekkoagent.com/account</div><div class="pg"><div class="eyebrow">For you@example.com</div><h2 class="hd">Try Nekko Cloud free for N days</h2>
+<span class="tag">Test mode</span>
+<div class="choices"><div class="choice on"><span>Monthly</span><span class="p">price / month</span></div>
+<div class="choice"><span>Yearly<span class="save">Save X%</span></span><span class="p">price / year</span></div></div>
+<div><div class="chk"><span class="box on">&#10003;</span><span>I confirm I am 18 or older.</span></div></div>
+<div class="pay"><div class="pb pri ">Apple Pay<span class="tg">Test</span></div><div class="pb  ">Use a card</div></div>
+<p class="legal">Free for N days. Then price / month, renewing every month until you cancel. First charge on date. Cancel before then and you pay nothing. By starting you agree to the <u>Subscription terms</u> and <u>Privacy policy</u>.</p>
+<div><div class="quiet">Start without a card</div><p class="hint">Free for M days. On date your account moves to the Free plan unless you add a payment method.</p></div></div></div><div class="note">Tagged on the page and on each wallet. Wallet taps start a named test method; nothing real is touched.</div></div>
+<div class="frame"><div class="label"><b>Live</b>after the Stripe provider</div><div class="phone t-light"><div class="bar">nekkoagent.com/account</div><div class="pg"><div class="eyebrow">For you@example.com</div><h2 class="hd">Try Nekko Cloud free for N days</h2>
+
+<div class="choices"><div class="choice on"><span>Monthly</span><span class="p">price / month</span></div>
+<div class="choice"><span>Yearly<span class="save">Save X%</span></span><span class="p">price / year</span></div></div>
+<div><div class="chk"><span class="box on">&#10003;</span><span>I confirm I am 18 or older.</span></div></div>
+<div class="pay"><div class="pb pri ">Apple Pay</div><div class="pb  ">Use a card</div></div>
+<p class="legal">Free for N days. Then price / month, renewing every month until you cancel. First charge on date. Cancel before then and you pay nothing. By starting you agree to the <u>Subscription terms</u> and <u>Privacy policy</u>.</p>
+<div><div class="quiet">Start without a card</div><p class="hint">Free for M days. On date your account moves to the Free plan unless you add a payment method.</p></div></div></div><div class="note">The same step without the test tags.</div></div>
+</div>
+</body>
+</html>
