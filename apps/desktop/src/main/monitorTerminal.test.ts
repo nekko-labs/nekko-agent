@@ -9,7 +9,7 @@ describe('opening the Model Server Monitor in a terminal', () => {
     expect(monitorProgram({ packaged: true, exePath: '/A/NekkoAgent', resourcesPath: '/A/resources', appPath: '/A/app', feedDir: feed }))
       .toEqual({ exe: '/A/NekkoAgent', args: [join('/A/resources', 'cli', 'nekko-agent-cli.cjs'), 'monitor', '--feed', feed] });
     const dev = monitorProgram({ packaged: false, exePath: '/r/Nekko Agent.exe', appPath: '/r/apps/desktop', feedDir: feed });
-    expect(dev.args[0]).toMatch(/apps[\\/]cli[\\/]src[\\/]monitor[\\/]main\.mjs$/);
+    expect(dev.args[0]).toMatch(/apps[\\/]cli[\\/]src[\\/]monitor[\\/]bin\.mjs$/);
   });
 
   it('on Windows, starts a console window on a .cmd that runs Electron as Node', () => {

@@ -32,7 +32,7 @@ export function monitorProgram(opts: { packaged: boolean; exePath: string; resou
   if (opts.packaged && opts.resourcesPath) {
     return { exe: opts.exePath, args: [join(opts.resourcesPath, 'cli', 'nekko-agent-cli.cjs'), 'monitor', '--feed', opts.feedDir] };
   }
-  return { exe: opts.exePath, args: [resolve(opts.appPath, '..', 'cli', 'src', 'monitor', 'main.mjs'), '--feed', opts.feedDir] };
+  return { exe: opts.exePath, args: [resolve(opts.appPath, '..', 'cli', 'src', 'monitor', 'bin.mjs'), '--feed', opts.feedDir] };
 }
 
 const shQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;

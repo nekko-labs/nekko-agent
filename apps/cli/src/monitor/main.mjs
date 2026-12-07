@@ -1,16 +1,14 @@
 // `nekko-agent monitor`: watch a running Nekko Agent from a terminal. The
-// tray's "Open Model Server Monitor" opens a terminal running this file with
-// the app's own Electron as Node, so it needs no Node, npm or build step.
-//
-//   node main.mjs [--feed <dir>]
+// installed app's tray runs the bundled CLI's `monitor` command; a source run
+// runs bin.mjs. Both use the app's own Electron as Node, so neither needs
+// Node, npm or a build step.
 //
 // The feed folder defaults to <data dir>/monitor (NEKKO_MONITOR_DIR wins).
 
 import { openSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isatty, ReadStream } from 'node:tty';
-import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { startMonitor } from './app.mjs';
 
 /** Where the app keeps its data, as @nekko-agent/profile resolves it: NEKKO_DATA_DIR, else ~/.nekko/nekko-agent. */
@@ -71,9 +69,5 @@ export function runMonitor(opts = {}) {
   });
 }
 
-// Run directly (the tray, from a source checkout). Bundled into the CLI as
-// CommonJS, import.meta.url is not there and this file is only a module.
-if (typeof import.meta.url === 'string' && process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const at = process.argv.indexOf('--feed');
-  runMonitor({ feed: at > 0 ? process.argv[at + 1] : undefined }).then((code) => process.exit(code));
-}
+// No "run directly" block here: bin.mjs is the source-checkout entry. See its
+// header for why this module must never start the monitor on import.
