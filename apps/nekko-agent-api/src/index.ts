@@ -1,6 +1,8 @@
 import { retryAuthDeletions } from "./account.js";
+import { sweepClosedAccounts } from "./account-management.js";
 import { parseList } from "./auth.js";
 import { type Alert, emailAlerter } from "./alerts.js";
+import { createLifecycleSink } from "./emails/index.js";
 import { createPgDb } from "./db.js";
 import { expireDonations } from "./donations.js";
 import { migrate } from "./migrate.js";
@@ -11,6 +13,8 @@ import { purgeFeedbackScreenshots, purgeSignups } from "./retention.js";
 import { purgeLibraryHistory } from "./shares.js";
 import { Stripe } from "./billing.js";
 import { settingsFromEnv } from "./offers.js";
+import { SimulatedBillingProvider, simSettingsFromEnv } from "./simulated-billing.js";
+import type { SimCatalog } from "./simulated-billing.js";
 import { parseSigningKey } from "./relay.js";
 import { buildServer, DEFAULT_ORIGINS, DEFAULT_PUBLIC_URL } from "./server.js";
 import { bridgeFromEnv } from "./hypergate-bridge.js";
@@ -116,15 +120,43 @@ if (!deleteAuthUser) console.warn("SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY not 
 const retryAuth = () => retryAuthDeletions(db, deleteAuthUser).catch(failed("Supabase user deletion retry"));
 startupJobs.push(retryAuth);
 setInterval(retryAuth, 60 * 60 * 1000).unref();
+
 // Organizations are limited to these accounts while they are proven (comma-separated emails); unset allows everyone.
 const orgsAllowedEmails = (process.env.NEKKO_ORGS_ALLOWED_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
 // Plans and billing (issue #2724); Enterprise (plan `team`) is "talk to us" until seats exist. Even when configured, nothing shows until a team account switches billing on.
+const billingProviderMode = process.env.NEKKO_BILLING_PROVIDER;
+let billingProvider: import("./billing-provider.js").BillingProvider | undefined;
+
+if (billingProviderMode === "simulated") {
+  // Load an optional private catalog file (NEKKO_BILLING_SIM_CATALOG=path/to/offers.json).
+  // Without it, placeholder amounts are used so no price is ever committed.
+  let catalog: SimCatalog | undefined;
+  const catalogPath = process.env.NEKKO_BILLING_SIM_CATALOG;
+  if (catalogPath) {
+    try {
+      const { readFile } = await import("node:fs/promises");
+      catalog = JSON.parse(await readFile(catalogPath, "utf8")) as SimCatalog;
+      console.log("simulated billing: catalog loaded from NEKKO_BILLING_SIM_CATALOG.");
+    } catch (err) {
+      console.error("simulated billing: could not read NEKKO_BILLING_SIM_CATALOG:", (err as NodeJS.ErrnoException)?.code ?? "unknown");
+    }
+  } else {
+    console.warn("NEKKO_BILLING_SIM_CATALOG not set: simulated billing uses placeholder amounts.");
+  }
+  billingProvider = new SimulatedBillingProvider(simSettingsFromEnv(process.env, catalog));
+  console.log("billing: simulated provider active (Test mode — no real charges).");
+  // Hourly trial job: convert or expire trials that have ended.
+  const simProvider = billingProvider as SimulatedBillingProvider;
+  setInterval(() => simProvider.runTrialJob(db).catch(failed("simulated billing trial job")), 60 * 60 * 1000).unref();
+  startupJobs.push(() => simProvider.runTrialJob(db).catch(failed("simulated billing trial job")));
+}
+
 const stripeKey = process.env.STRIPE_SECRET_KEY;
 const stripeWebhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
 const stripe = stripeKey && stripeWebhookSecret
   ? new Stripe({ secretKey: stripeKey, webhookSecret: stripeWebhookSecret, prices: { pro: process.env.STRIPE_PRICE_PRO || undefined }, yearly: { pro: process.env.STRIPE_PRICE_PRO_YEARLY || undefined }, settings: settingsFromEnv() })
   : undefined;
-if (!stripe) console.warn("STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET not set: billing is off (the /v1/billing routes are absent).");
+if (!billingProvider && !stripe) console.warn("STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET not set and NEKKO_BILLING_PROVIDER != simulated: billing is off (the /v1/billing routes are absent).");
 // Nekko Cloud Relay (decision 0116): tickets signed with this Ed25519 key; the relay is started with its public half.
 const relaySigningKey = process.env.NEKKO_RELAY_SIGNING_KEY;
 const relay = relaySigningKey
@@ -164,7 +196,20 @@ try {
   console.error("NEKKO_GITHUB_APP_PRIVATE_KEY is set but invalid; the broker is off.", err instanceof Error ? err.message : err);
   githubApp = undefined;
 }
-const app = buildServer({ db, memoryGate, hypergateBridge, relayPresence, relay, accountsAllowedDomains, accountsAllowedEmails, stripe, staffEmails, privacyReviewers: parseList(process.env.NEKKO_PRIVACY_REVIEWER_SUBJECTS), fleetEnabled: process.env.NEKKO_FLEET_ENABLED === "1", orgsEnabled: process.env.NEKKO_ORGS_ENABLED === "1", orgsAllowedEmails, allowedOrigins, logger: true, signIn, machines, mailer, publicUrl: process.env.PUBLIC_URL || undefined, deleteAuthUser, alert, githubApp });
+// Lifecycle emails: account welcome and billing events. Active only when the mailer is configured.
+const lifecycleSink = mailer ? createLifecycleSink(db, mailer) : undefined;
+
+// Account closure grace period: hard-delete accounts past their 14-day window.
+// Defined after lifecycleSink so the deletion confirmation email can be sent
+// before the suppression row is written (see spec/platform/nekko-cloud-emails.md).
+const closureDriver = machines?.driver;
+const sweepClosed = () => sweepClosedAccounts(db, { driver: closureDriver, deleteAuthUser }, lifecycleSink, (msg) => console.log(msg))
+  .then((n) => { if (n) console.log(`accounts hard-deleted after grace period: ${n}`); })
+  .catch(failed("account closure sweep"));
+startupJobs.push(sweepClosed);
+setInterval(sweepClosed, 60 * 60 * 1000).unref();
+
+const app = buildServer({ db, memoryGate, hypergateBridge, relayPresence, relay, accountsAllowedDomains, accountsAllowedEmails, billingProvider, stripe, staffEmails, privacyReviewers: parseList(process.env.NEKKO_PRIVACY_REVIEWER_SUBJECTS), fleetEnabled: process.env.NEKKO_FLEET_ENABLED === "1", orgsEnabled: process.env.NEKKO_ORGS_ENABLED === "1", orgsAllowedEmails, allowedOrigins, logger: true, signIn, machines, mailer, publicUrl: process.env.PUBLIC_URL || undefined, deleteAuthUser, alert, githubApp, lifecycleSink });
 const port = Number(process.env.PORT ?? 4320);
 await app.listen({ host: "0.0.0.0", port });
 // A wedged process is killed so Fly restarts it: its health check alone never does (README "Liveness").

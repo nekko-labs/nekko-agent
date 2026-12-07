@@ -151,6 +151,29 @@ export function firstStage(kind: ConnectorKind): SetupStage {
  * channels), as siblings so the group gap applies to them too.
  */
 export function ConnectorGrid({ compact = false, children }: { compact?: boolean; children?: React.ReactNode }) {
+  const setup = useConnectorSetup();
+  return (
+    <div className="flex min-w-0 flex-col">
+      {CONNECTOR_GROUPS.map((group) => (
+        <Group key={group.id} title={group.label} data-connector-group={group.id}>
+          <div className={connectorGridClass(compact)}>
+            {CONNECTOR_CATALOG.filter((meta) => meta.group === group.id).map((meta) => (
+              <ConnectorRow key={meta.kind} meta={meta} compact={compact} {...setup.rowProps(meta.kind)} />
+            ))}
+          </div>
+        </Group>
+      ))}
+      {children}
+    </div>
+  );
+}
+
+/**
+ * A connector's setup state and actions: the token or CLI sign-in steps, the
+ * check that a new connection really reads, and disconnecting. The Connectors
+ * page and the Git page's connect step share it, so both connect the same way.
+ */
+export function useConnectorSetup() {
   const [configs, setLocalConfigs] = useState<ConnectorConfig[]>([]);
   // Mirror into the store so surfaces keyed on connectors (the Agent Monitor's
   // Tasks section) appear or disappear as soon as one is connected.
@@ -229,38 +252,25 @@ export function ConnectorGrid({ compact = false, children }: { compact?: boolean
     }
   };
 
-  return (
-    <div className="flex min-w-0 flex-col">
-      {CONNECTOR_GROUPS.map((group) => (
-        <Group key={group.id} title={group.label} data-connector-group={group.id}>
-          <div className={connectorGridClass(compact)}>
-            {CONNECTOR_CATALOG.filter((meta) => meta.group === group.id).map((meta) => (
-              <ConnectorRow
-                key={meta.kind}
-                meta={meta}
-                compact={compact}
-                connected={Boolean(isConnected(meta.kind))}
-                stage={stageOf(meta.kind)}
-                token={tokens[meta.kind] ?? ''}
-                fields={fields[meta.kind] ?? {}}
-                exclusions={GIT_KINDS.has(meta.kind) ? exclusionsOf(configs.find((c) => c.kind === meta.kind)) : undefined}
-                onExclude={(next) => void exclude(meta.kind, next)}
-                busy={busy === meta.kind}
-                error={errors[meta.kind]}
-                onStart={() => void start(meta.kind)}
-                onStage={(s) => setStage(meta.kind, s)}
-                onToken={(v) => setTokens((t) => ({ ...t, [meta.kind]: v }))}
-                onField={(key, v) => setFields((f) => ({ ...f, [meta.kind]: { ...f[meta.kind], [key]: v } }))}
-                onConnect={(pasted) => void connect(meta.kind, pasted)}
-                onDisconnect={() => void disconnect(meta.kind)}
-              />
-            ))}
-          </div>
-        </Group>
-      ))}
-      {children}
-    </div>
-  );
+  /** Everything a `ConnectorRow` needs for one connector, besides its meta and size. */
+  const rowProps = (kind: ConnectorKind) => ({
+    connected: Boolean(isConnected(kind)),
+    stage: stageOf(kind),
+    token: tokens[kind] ?? '',
+    fields: fields[kind] ?? {},
+    exclusions: GIT_KINDS.has(kind) ? exclusionsOf(configs.find((c) => c.kind === kind)) : undefined,
+    onExclude: (next: RepoExclusions) => void exclude(kind, next),
+    busy: busy === kind,
+    error: errors[kind],
+    onStart: () => void start(kind),
+    onStage: (s: SetupStage) => setStage(kind, s),
+    onToken: (v: string) => setTokens((t) => ({ ...t, [kind]: v })),
+    onField: (key: string, v: string) => setFields((f) => ({ ...f, [kind]: { ...f[kind], [key]: v } })),
+    onConnect: (pasted?: string) => void connect(kind, pasted),
+    onDisconnect: () => void disconnect(kind),
+  });
+
+  return { configs, isConnected, stageOf, busy, rowProps };
 }
 
 /** The connector rows' columns: two in the onboarding step, up to three on the page. */

@@ -50,7 +50,7 @@ The terminal no longer shows electron-vite's "dev server running for the electro
 
 ## How
 
-Why a folder and not the API: [decision 0149](../../docs/decisions/0149-model-server-monitor-reads-a-feed-folder-not-the-api.md).
+Why a folder and not the API: [decision 0155](../../docs/decisions/0155-model-server-monitor-reads-a-feed-folder-not-the-api.md).
 
 - **The feed.** The app's main process (`apps/desktop/src/main/monitorFeed.ts`) fills a folder: `<data dir>/monitor`, or under npm run dev a temporary folder of that launch's own (`NEKKO_MONITOR_DIR`). A monitor touches `attached` once a second; the app writes only while that is under 5 seconds old, so nobody watching costs one `stat` a second. Then, once a second, `status.json` (the heartbeat) and appended `log.ndjson` lines. When a monitor attaches, the app first writes the last 400 lines it kept. The monitor's side is `apps/cli/src/monitor/feed.mjs`.
 - **No address or token in the folder.** Commands come back as `cmd-*.json` files (unload a model, update), which the app reads, deletes and answers in the log. The engine's port and token stay in the app's memory.

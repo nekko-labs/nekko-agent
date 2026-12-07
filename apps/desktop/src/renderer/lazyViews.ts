@@ -13,6 +13,7 @@ const loaders = {
   workflows: () => import('./views/WorkflowsView.js').then((m) => ({ default: m.WorkflowsView })),
   design: () => import('./views/DesignBoardView.js').then((m) => ({ default: m.DesignBoardView })),
   models: () => import('./views/ModelsWorkspace.js').then((m) => ({ default: m.ModelsWorkspace })),
+  git: () => import('./views/GitView.js').then((m) => ({ default: m.GitView })),
   connectors: () => import('./views/ConnectorsView.js').then((m) => ({ default: m.ConnectorsView })),
   memory: () => import('./views/MemoryView.js').then((m) => ({ default: m.MemoryView })),
   settings: () => import('./views/SettingsView.js').then((m) => ({ default: m.SettingsView })),
@@ -25,6 +26,7 @@ export const TrainingView = lazy(loaders.training);
 export const WorkflowsView = lazy(loaders.workflows);
 export const DesignBoardView = lazy(loaders.design);
 export const ModelsWorkspace = lazy(loaders.models);
+export const GitView = lazy(loaders.git);
 export const ConnectorsView = lazy(loaders.connectors);
 export const MemoryView = lazy(loaders.memory);
 export const SettingsView = lazy(loaders.settings);

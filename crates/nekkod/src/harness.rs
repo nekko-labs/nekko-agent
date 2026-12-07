@@ -45,6 +45,10 @@ const REAP_EVERY: Duration = Duration::from_secs(60);
 /// How long Stop waits for Claude Code to answer the interrupt before the
 /// process tree is ended.
 pub const INTERRUPT_GRACE: Duration = Duration::from_secs(5);
+/// How long a child launched for a turn may print nothing before it is ended
+/// as hung. A cold start runs the user's hooks and MCP servers and can take
+/// about a minute on a loaded machine; three minutes leaves room for that.
+pub const STARTUP_SILENCE: Duration = Duration::from_secs(180);
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())

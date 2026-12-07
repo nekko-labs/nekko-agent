@@ -30,6 +30,12 @@ Tracked by #2079 (CTA sizing) and #2082 (questions and visible replies).
 
 Desktop and Local Web UI display a reason and **Attach photo** only for an explicit photo request. The picker opens only on click. One PNG or JPEG can be staged with a preview and removed before submitting. There is no upload on selection. Answer without a photo, or use Skip to clear both the first page and its staged photo. Back preserves a staged photo; the final button says when a photo will be sent. Blank photo reasons do not change the card, and the engine does not forward unsolicited photos or external photo URLs. Native phone cards still accept their existing no-photo answers.
 
+## Optional folder requests (#4244)
+
+Ordinary questions never need folder access. The host accepts environment actions only on a question that explicitly explains why a missing folder or repository is needed. Otherwise, option labels and descriptions remain ordinary answers, even if a model filled in action fields. The ChatGPT subscription request keeps optional tool arguments optional.
+
+On desktop and Local Web UI, an offered folder is identified in the card. Selecting an option or pressing Enter on the card does not open the picker. Activate **Choose folder…** (or **Add folder** for a known location) to grant access, or choose another answer or **Skip** to continue without adding anything. Cancelling keeps the question open and adds nothing. The agent only gets an addition note on success. The shared host validation also applies to native phone clients, which retain their existing folder sheet.
+
 ## Answer visibility
 
 See [Clarification answers remain visible](clarification-answers-remain-visible-in-chat.md). Desktop live turns now project the same literal answer row as saved messages, so live-tail replacement cannot hide it. Projection is deduplicated by tool call and survives replay, retry, and settlement; it adds no model-facing message.

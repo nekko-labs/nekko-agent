@@ -343,6 +343,16 @@ export const IpcChannels = {
   prChecks: 'pr:checks',
   prInfo: 'pr:info',
 
+  // The Git panel (`git-panel.ts`): open PRs across hosts, merge, comments, cleanup.
+  gitPanelPrs: 'gitPanel:prs',
+  gitPanelThreads: 'gitPanel:threads',
+  gitPanelComment: 'gitPanel:comment',
+  gitPanelResolve: 'gitPanel:resolve',
+  gitPanelMerge: 'gitPanel:merge',
+  gitPanelHygiene: 'gitPanel:hygiene',
+  gitPanelCleanup: 'gitPanel:cleanup',
+  gitPanelUndoCleanup: 'gitPanel:undoCleanup',
+
   gitDiff: 'git:diff',
   gitLog: 'git:log',
   gitShow: 'git:show',
@@ -586,6 +596,8 @@ export const IpcChannels = {
   cloudReferralAttribute: 'cloud:referralAttribute',
   cloudTeamFeatures: 'cloud:teamFeatures',
   cloudSetTeamFeature: 'cloud:setTeamFeature',
+  // Generic account/billing/referral/offers API proxy (Floop #4585).
+  cloudApi: 'cloud:api',
   syncTurnOn: 'sync:turnOn',
   syncConfirmRecoveryKey: 'sync:confirmRecoveryKey',
   syncRestore: 'sync:restore',
@@ -764,6 +776,12 @@ export interface NekkoApi {
   /** Nekko team accounts only (decision 0092): each unreleased feature's switch. */
   cloudTeamFeatures(): Promise<import('./cloud.js').TeamFeatures>;
   cloudSetTeamFeature(key: import('./cloud.js').TeamFeatureKey, state: import('./cloud.js').TeamFeatureState): Promise<import('./cloud.js').TeamFeatures>;
+  /**
+   * Generic account/billing/referral/offers API proxy (Floop #4585).
+   * Forwards the request with the device token; path must start with
+   * /v1/account/, /v1/billing/, /v1/referrals/, /v1/offers/, or be exactly /v1/account.
+   */
+  cloudApi(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<unknown>;
   /** Settings > Connections: the switch and each connection's counts. */
   connectionsStatus(): Promise<import('./connections.js').ConnectionsStatus>;
   /** A connection's recent events, newest first. */
@@ -1411,6 +1429,23 @@ export interface NekkoApi {
   getPrInfo(url: string): Promise<import('./pr.js').PrInfo | null>;
   /** A GitHub issue's live state (open, completed, not planned), cached like a PR. */
   getIssueInfo(url: string): Promise<import('./pr.js').IssueInfo | null>;
+
+  /** Git panel: every open PR/MR you authored on the connected hosts (cached; `force` reads afresh). */
+  gitPanelPrs(force?: boolean): Promise<import('./git-panel.js').GitPrList>;
+  /** Git panel: a PR's review threads and conversation. */
+  gitPanelThreads(url: string): Promise<import('./git-panel.js').GitThreads>;
+  /** Git panel: comment on a PR, or reply in one of its threads. */
+  gitPanelComment(req: import('./git-panel.js').GitCommentRequest): Promise<import('./git-panel.js').GitActionResult>;
+  /** Git panel: resolve or reopen a review thread. */
+  gitPanelResolve(req: import('./git-panel.js').GitResolveRequest): Promise<import('./git-panel.js').GitActionResult>;
+  /** Git panel: merge now, turn on auto-merge, or merge as admin. */
+  gitPanelMerge(req: import('./git-panel.js').GitMergeRequest): Promise<import('./git-panel.js').GitActionResult>;
+  /** Git panel: the background branch and worktree cleanup check (starts one when none ran, or with `force`). */
+  gitPanelHygiene(force?: boolean): Promise<import('./git-panel.js').GitHygiene>;
+  /** Git panel: delete these cleanup items (ids from the check). */
+  gitPanelCleanup(ids: string[]): Promise<import('./git-panel.js').GitCleanupResult>;
+  /** Git panel: put back what a cleanup removed. */
+  gitPanelUndoCleanup(token: string): Promise<import('./git-panel.js').GitActionResult>;
 
   /**
    * Git in a workspace's folder (IO-33 FA-2). `workspaceId` is a saved folder's

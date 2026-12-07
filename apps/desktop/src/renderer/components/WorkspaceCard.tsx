@@ -2,7 +2,7 @@ import { terminalPresentation, terminalPrUrl } from './terminalActivity.js';
 import { ComputerChip, useComputerOf } from './ComputerChip.js';
 import { syncedComputer, syncedHomes } from '../syncedComputers.js';
 import React, { memo, useMemo, useRef, useState } from 'react';
-import type { BlockedReason, PrInfo, SessionLane, SessionSummary, TerminalInfo, WorkspaceFolder } from '@nekko-agent/shared';
+import type { BlockedReason, SessionLane, SessionSummary, TerminalInfo, WorkspaceFolder } from '@nekko-agent/shared';
 import { getSessionWorkspaceIds, guessContextWindow, reportedClaudeCodeContext, shortModelName } from '@nekko-agent/shared';
 import { isDraftChat, useStore, type Workspace } from '../store.js';
 import { useShown } from '../simpleMode.js';
@@ -15,7 +15,7 @@ import {
 import { ARCHIVE_ROW_ATTR, archiveWithExit } from '../archiveExit.js';
 import { useCompactionStore } from '../compactionStatus.js';
 import { fillTone } from './contextTone.js';
-import { SessionPrChip } from './SessionPrChip.js';
+import { SessionPrChip, chatPrs } from './SessionPrChip.js';
 import { ProviderMark, providerMarkKind } from './providers/ProviderMark.js';
 import { shownReplyAt, statusGroupOf, wakeSourcesOf } from '../views/agentPanelView.js';
 import { ChatGroupDot } from './ChatGroupDot.js';
@@ -152,14 +152,6 @@ function compactTokens(n: number): string {
   if (n >= 1_000_000) return `${+(n / 1_000_000).toFixed(1)}M`;
   if (n >= 1000) return `${(n / 1000).toFixed(n >= 10_000 ? 0 : 1)}k`;
   return String(n);
-}
-
-/** PRs by URL, the branch's own first, so one PR is never counted twice. */
-function mergePrs(branchPr: PrInfo | undefined, mentioned: PrInfo[] | undefined): PrInfo[] {
-  const out = new Map<string, PrInfo>();
-  if (branchPr) out.set(branchPr.url, branchPr);
-  for (const p of mentioned ?? []) if (!out.has(p.url)) out.set(p.url, p);
-  return [...out.values()];
 }
 
 function timeAgo(ms: number): string {
@@ -309,7 +301,7 @@ function WorkspaceCardImpl({
   // Git follows the workspace's primary folder: a chat grounded in several
   // repos still *works* in one at a time, and a card has room for one branch.
   const git = useGitStatus(session ? `session:${session.id}` : folders[0]?.id);
-  const prs = mergePrs(git?.pr, mentionedPrs);
+  const prs = chatPrs(session, git?.pr, mentionedPrs);
 
   // How full this chat's context window is: the replayed transcript (text,
   // reasoning, tool traffic) against the model's window. That is the limit a

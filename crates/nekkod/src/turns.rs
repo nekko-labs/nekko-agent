@@ -1854,8 +1854,8 @@ impl Turns {
             Some((id.clone(), data))
         });
         let session = Arc::new(Mutex::new(session_value));
-        let queued = spec.get("queued").filter(|q| !q.is_null()).cloned();
-        if let Some(q) = queued {
+        let queued = spec.get("queued").filter(|q| !q.is_null());
+        if let Some(q) = queued.cloned() {
             let (st, sess) = (store.clone(), session.clone());
             let saved = tokio::task::spawn_blocking(move || {
                 let index = q.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
@@ -1866,14 +1866,13 @@ impl Turns {
             if let Err(e) = saved {
                 return early(&e);
             }
-            say(json!({ "type": "session_meta", "sessionId": session_id }));
         } else {
             persist(&store, &session, incognito).await;
-            // The wall composer and transcript are separate panes: both show the
-            // saved user turn before streaming starts.
-            if !incognito {
-                say(json!({ "type": "session_meta", "sessionId": session_id }));
-            }
+        }
+        // Other windows did not initiate this send. Only this save starts a turn;
+        // ordinary metadata (such as a title after done) must not restart it.
+        if queued.is_some() || !incognito {
+            say(json!({ "type": "session_meta", "sessionId": session_id, "turnStarted": true }));
         }
 
         let config: Result<ProviderConfig, String> = match (facts.get("provider"), str_at(facts, "providerError")) {
@@ -2506,6 +2505,7 @@ impl Turns {
             steering: &shared.steering,
             interrupt_grace: INTERRUPT_GRACE,
             require_mcp: Some(BRIDGE_SERVER),
+            startup: (!reuse).then_some(crate::harness::STARTUP_SILENCE),
         };
         let mut seen: Option<String> = None;
         let mut model: Option<String> = None;

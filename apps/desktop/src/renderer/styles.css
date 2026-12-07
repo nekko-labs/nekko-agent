@@ -131,7 +131,9 @@ html[data-app-inactive] .skeleton-group { animation-play-state: running !importa
   animation: winter-pile-up 3600s linear forwards;
 }
 @keyframes winter-pile-up { to { transform: scaleY(1); } }
-/* Twice the window's width, slid by transform: a background-position animation repaints the band every frame. */
+/* Twice the window's width, slid by transform: a background-position animation repaints the band every frame.
+   It drifts sideways and rises a little; it only moves up from top: 0, so its
+   opaque top edge never shows inside the window. */
 .winter-aurora {
   position: absolute;
   top: 0;
@@ -146,7 +148,7 @@ html[data-app-inactive] .skeleton-group { animation-play-state: running !importa
 }
 @keyframes winter-aurora {
   from { transform: translate3d(0, 0, 0); opacity: 0.05; }
-  to { transform: translate3d(-50%, 0, 0); opacity: 0.1; }
+  to { transform: translate3d(-50%, -24px, 0); opacity: 0.1; }
 }
 @media (prefers-reduced-motion: reduce) {
   .winter-flake { animation: none; top: 22%; opacity: 0.08; }

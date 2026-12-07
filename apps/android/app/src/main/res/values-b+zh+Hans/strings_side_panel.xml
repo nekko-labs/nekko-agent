@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="panel_menu">菜单</string>
+    <string name="panel_close_menu">关闭菜单</string>
+    <string name="panel_expanded">已展开</string>
+    <string name="panel_collapsed">已收起</string>
+    <string name="panel_library">资料库</string>
+    <string name="panel_git">Git</string>
+    <string name="panel_more">更多</string>
+    <string name="panel_connectors">连接器</string>
+    <string name="panel_models_phone">此手机上的模型</string>
+    <string name="panel_profile">个人资料</string>
+    <string name="panel_customization">自定义</string>
+    <string name="panel_sign_in">登录 Nekko Cloud</string>
+    <string name="panel_sign_in_detail">在所有设备上保留聊天</string>
+    <string name="panel_plan_free">Free</string>
+    <string name="panel_plan_pro">Pro</string>
+    <string name="panel_plan_team">Enterprise</string>
+    <string name="panel_online">%1$d 台在线</string>
+    <string name="panel_untitled_chat">未命名聊天</string>
+    <string name="panel_show_more">显示更多</string>
+</resources>

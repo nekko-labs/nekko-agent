@@ -33,7 +33,7 @@ describe("migrations", () => {
       [],
     );
     expect(rows.map((r) => r.table_name)).toEqual([
-      "api_tokens", "cloud_machines", "donations", "email_suppressions", "feature_flags", "feedback", "feedback_screenshots", "fleet_computers", "github_app_token_mints", "hypergate_oauth_clients", "hypergate_oauth_grants", "hypergate_oauth_tokens", "hypergate_setups", "library_share_versions", "library_shares", "machine_usage", "org_activity", "org_fleet_computers", "org_invites", "org_members", "orgs", "pending_auth_deletions", "privacy_case_events", "privacy_cases", "referral_credits", "schema_migrations", "signups", "sync_devices", "sync_key_wraps", "sync_keyrings", "sync_object_history", "sync_objects", "sync_usage", "used_unsubscribe_tokens", "users",
+      "api_tokens", "cloud_machines", "consent_history", "donations", "email_suppressions", "feature_flags", "feedback", "feedback_screenshots", "fleet_computers", "github_app_token_mints", "hypergate_oauth_clients", "hypergate_oauth_grants", "hypergate_oauth_tokens", "hypergate_setups", "invoice_counters", "invoice_download_tokens", "library_share_versions", "library_shares", "lifecycle_email_log", "machine_usage", "org_activity", "org_fleet_computers", "org_invites", "org_members", "orgs", "pending_auth_deletions", "privacy_case_events", "privacy_cases", "referral_credits", "schema_migrations", "signups", "sim_billing_details", "sim_invoice_lines", "sim_invoices", "sim_payment_methods", "sim_subscriptions", "sync_devices", "sync_key_wraps", "sync_keyrings", "sync_object_history", "sync_objects", "sync_usage", "trial_email_hashes", "used_unsubscribe_tokens", "users",
     ]);
   });
 

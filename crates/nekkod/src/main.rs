@@ -94,6 +94,7 @@ mod routes;
 mod support;
 // The runner supervisor that calls into it lands with the VM pool (T211, T212).
 // Unix only: VMs run only on macOS, and the NAT is built on Unix sockets.
+mod git_panel;
 mod reusable;
 #[cfg(unix)]
 #[allow(dead_code)]
@@ -486,6 +487,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         messaging: messaging.clone(),
         native: native.clone(),
         desktop: cfg.native.as_ref().map(|n| desktop::Desktop::new(n, &data_dir)),
+        git_panel: Arc::new(git_panel::GitPanel::new()),
         routes: Arc::new(routes::Table::new(native.is_some(), cfg.native.is_some())),
     };
     let _ = running.set(ctx.turns.clone());

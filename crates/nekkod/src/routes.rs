@@ -98,6 +98,8 @@ pub struct Ctx {
     /// What the TS desktop backend used to serve (the local API server, CLI install, the
     /// webhook listener, the local relay, network visibility), for the desktop app.
     pub desktop: Option<Arc<crate::desktop::Desktop>>,
+    /// Git panel: open PRs/MRs, threads, merge actions, and hygiene (`gitPanel:*`).
+    pub git_panel: Arc<crate::git_panel::GitPanel>,
     /// Which handler answers each channel ([`Table`]).
     pub routes: Arc<Table>,
 }
@@ -930,6 +932,9 @@ impl Table {
                     args,
                 )
                 .await?;
+                if matches!(channel, "chat:queue" | "chat:dequeue" | "chat:editQueued") && !result.is_null() {
+                    ctx.hub.publish("agent:event", json!({ "type": "session_meta", "sessionId": id }), false);
+                }
                 if failure_changed {
                     crate::limit_resume::follow(ctx, &id, &result);
                 }
@@ -973,6 +978,11 @@ impl Table {
         t.add(
             &["repository:review"],
             handler!(|ctx, channel, args| crate::repository_review::review(ctx, arg(&args, 0)).await),
+        );
+        // Git panel: PR/MR list, threads, merge, hygiene and cleanup (`gitPanel:*`).
+        t.add(
+            crate::git_panel::CHANNELS,
+            handler!(|ctx, channel, args| ctx.git_panel.route(ctx, channel, &args).await),
         );
         debug_assert!(t.twice.is_empty(), "channels registered twice: {:?}", t.twice);
         t
@@ -1719,6 +1729,19 @@ mod tests {
         let images = vec!["g".to_string(), "a".to_string()];
         assert_eq!(activity_counts(&turns, &waiting, &images), json!({ "building": 4, "verifying": 2, "input": 1 }));
         assert_eq!(activity_counts(&[], &HashSet::new(), &[]), json!({ "building": 0, "verifying": 0, "input": 0 }));
+    }
+
+    #[tokio::test]
+    async fn a_phone_queue_is_visible_on_initial_desktop_hydration() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Arc::new(nekko_store::SessionStore::new(tmp.path()));
+        let id = store.create(None).unwrap()["id"].clone();
+        let args = vec![id, json!({ "text": "Follow up", "clientMessageId": "phone-1" })];
+        session_op(store, None, None, None, None, "chat:queue", args).await.unwrap();
+
+        let reopened = Arc::new(nekko_store::SessionStore::new(tmp.path()));
+        let listed = session_op(reopened, None, None, None, None, "sessions:summaries", vec![]).await.unwrap();
+        assert_eq!(listed[0]["queue"], json!(["Follow up"]));
     }
 
     #[tokio::test]

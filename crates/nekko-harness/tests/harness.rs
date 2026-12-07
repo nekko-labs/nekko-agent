@@ -459,6 +459,11 @@ enum Step {
     Command(&'static str),
     /// The process exits.
     Eof,
+    /// Print nothing for this long (a slow tool, a slow start).
+    Pause(Duration),
+    /// A [`Step::Pause`] under way, until this instant (so a dropped `recv`
+    /// resumes the same pause rather than starting it over).
+    Until(tokio::time::Instant),
 }
 
 struct Fake {
@@ -506,6 +511,18 @@ impl Transport for Fake {
                 }
                 Some(Step::Gate(_)) | None => std::future::pending::<()>().await,
                 Some(Step::Eof) => return None,
+                Some(Step::Pause(d)) => {
+                    let until = tokio::time::Instant::now() + *d;
+                    self.script[0] = Step::Until(until);
+                }
+                Some(Step::Until(t)) => {
+                    let t = *t;
+                    if tokio::time::Instant::now() >= t {
+                        self.script.pop_front();
+                    } else {
+                        tokio::time::sleep_until(t).await;
+                    }
+                }
                 Some(Step::Command(state)) => {
                     let state = *state;
                     self.script.pop_front();
@@ -566,10 +583,28 @@ async fn drive_with(
     grace_ms: u64,
     require: Option<&str>,
 ) -> (TurnExit, Vec<Mapped>) {
+    drive_full(fake, content, cancel, steering, grace_ms, require, None).await
+}
+
+async fn drive_full(
+    fake: &mut Fake,
+    content: Option<Value>,
+    cancel: &Cancel,
+    steering: &Steering,
+    grace_ms: u64,
+    require: Option<&str>,
+    startup: Option<Duration>,
+) -> (TurnExit, Vec<Mapped>) {
     let mut out = Vec::new();
     let mut mapper = Mapper::new("s1");
-    let input =
-        TurnInput { content, cancel, steering, interrupt_grace: Duration::from_millis(grace_ms), require_mcp: require };
+    let input = TurnInput {
+        content,
+        cancel,
+        steering,
+        interrupt_grace: Duration::from_millis(grace_ms),
+        require_mcp: require,
+        startup,
+    };
     let exit = run_turn(fake, &mut mapper, input, &mut |m| out.push(m)).await;
     (exit, out)
 }
@@ -580,6 +615,54 @@ fn cancel_after(cancel: &Cancel, ms: u64) {
         tokio::time::sleep(Duration::from_millis(ms)).await;
         c.cancel();
     });
+}
+
+#[tokio::test]
+async fn a_fresh_child_that_never_speaks_is_ended_as_hung() {
+    let mut fake = Fake::new(vec![Step::Gate(99)]);
+    let (cancel, steering) = (Cancel::default(), Steering::default());
+    let started = std::time::Instant::now();
+    let (exit, out) =
+        drive_full(&mut fake, Some(json!("hello")), &cancel, &steering, 3_000, None, Some(Duration::from_millis(300)))
+            .await;
+    assert_eq!(exit, TurnExit::Dead);
+    assert!(fake.killed);
+    assert!(started.elapsed() >= Duration::from_millis(300));
+    let ev = events(&out);
+    let last = ev.last().unwrap();
+    assert_eq!(last["type"], "error");
+    let message = last["message"].as_str().unwrap();
+    assert!(message.starts_with("Claude Code started but printed nothing"), "{message}");
+    assert!(message.contains("exit code: 1"), "{message}");
+}
+
+#[tokio::test]
+async fn the_startup_deadline_ends_once_the_child_speaks() {
+    // One line inside the deadline, then a long quiet stretch (a slow tool)
+    // before the reply ends: no longer a hung start.
+    let rec = fixture("api-key/turn.jsonl");
+    let mut script = lines(&rec[..1]);
+    script.push(Step::Pause(Duration::from_millis(500)));
+    script.extend(lines(&rec[1..]));
+    let mut fake = Fake::new(script);
+    let (cancel, steering) = (Cancel::default(), Steering::default());
+    let (exit, _) =
+        drive_full(&mut fake, Some(json!("hello")), &cancel, &steering, 3_000, None, Some(Duration::from_millis(200)))
+            .await;
+    assert_eq!(exit, TurnExit::Completed);
+    assert!(!fake.killed);
+}
+
+#[tokio::test]
+async fn a_wake_up_has_no_startup_deadline() {
+    let rec = fixture("api-key/turn.jsonl");
+    let mut script = vec![Step::Pause(Duration::from_millis(100))];
+    script.extend(lines(&rec));
+    let mut fake = Fake::new(script);
+    let (cancel, steering) = (Cancel::default(), Steering::default());
+    let (exit, _) = drive_full(&mut fake, None, &cancel, &steering, 3_000, None, Some(Duration::from_millis(1))).await;
+    assert_eq!(exit, TurnExit::Completed);
+    assert!(!fake.killed);
 }
 
 #[tokio::test]
