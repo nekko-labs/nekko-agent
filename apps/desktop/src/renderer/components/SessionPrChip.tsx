@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { PrInfo } from '@nekko-agent/shared';
+import type { PrInfo, SessionSummary } from '@nekko-agent/shared';
 import { GfIcon, type GfIconName } from '../gentleface-icons.js';
 import { HoverTip } from './HoverTip.js';
 import { LinkTip } from './LinkTip.js';
@@ -84,6 +84,27 @@ export function primaryPr(prs: PrInfo[]): PrInfo | undefined {
     }
   }
   return best;
+}
+
+/**
+ * The PRs a card shows for a chat, by URL, the branch's own first, so one PR is
+ * never counted twice. The PR of the branch the chat's folder is on counts
+ * only for a chat that worked on that branch: one that committed or pushed
+ * (`gitWrites`) or runs in a worktree of its own. Every chat started in a
+ * shared checkout would otherwise wear that branch's PR, drafts included.
+ * A terminal's card (no chat) keeps its branch's PR.
+ */
+export function chatPrs(
+  session: Pick<SessionSummary, 'gitWrites' | 'gitWorktrees' | 'workspaceId'> | null | undefined,
+  branchPr: PrInfo | undefined,
+  created: PrInfo[] | undefined,
+): PrInfo[] {
+  const ownWorktree = !!session?.workspaceId && !!session.gitWorktrees?.[session.workspaceId];
+  const worked = !session || !!session.gitWrites || ownWorktree;
+  const out = new Map<string, PrInfo>();
+  if (branchPr && worked) out.set(branchPr.url, branchPr);
+  for (const p of created ?? []) if (!out.has(p.url)) out.set(p.url, p);
+  return [...out.values()];
 }
 
 function prTitle(pr: PrInfo): string {
