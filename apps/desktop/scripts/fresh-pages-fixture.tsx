@@ -24,6 +24,10 @@ const engine = { install: { available: [] }, diffusionInstall: { available: [] }
   voiceStatus: async () => null,
   engineInstallPreview: async () => null,
   hypergateStatus: async () => null,
+  getSystemStats: async () => null,
+  getGpuStats: async () => null,
+  processesList: async () => null,
+  simulatorsState: async () => null,
 }, { get(target: any, key: string) { if (key in target) return target[key]; if (key.startsWith('on')) return () => () => {}; return async () => []; } });
 const root = createRoot(document.getElementById('root')!);
 function Crash() { if (crash) throw new Error('Synthetic render failure'); return <p>Recovered section</p>; }
