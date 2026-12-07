@@ -1,4 +1,4 @@
-# 0154 - Nekko Labs Windows releases are always signed
+# 0158 - Nekko Labs Windows releases are always signed
 
 **Date:** 2026-12-07
 **Status:** Accepted

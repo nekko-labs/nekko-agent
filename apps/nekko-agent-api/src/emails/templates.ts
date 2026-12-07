@@ -629,6 +629,64 @@ ${button("View billing", billingUrl)}
 }
 
 // ---------------------------------------------------------------------------
+// contract_withdrawn - statutory withdrawal acknowledgement (Directive (EU) 2023/2673)
+// ---------------------------------------------------------------------------
+
+export function tplContractWithdrawn(data: Data, settings: EmailSettings = DEFAULT_EMAIL_SETTINGS): EmailContent {
+  const withdrawnAt = str(data, "withdrawnAt");
+  const refundMinor = num(data, "refundMinor");
+  const currency = str(data, "currency") || "usd";
+  const dateStr = withdrawnAt ? formatDate(withdrawnAt) : new Date().toLocaleDateString();
+  const billingUrl = `${settings.baseUrl}/account/billing`;
+  const subject = "Your withdrawal from contract is confirmed";
+
+  const refundLine = refundMinor > 0
+    ? `\n\nA refund of ${formatMoney(refundMinor, currency)} will be processed to your original payment method. Please allow 5-10 business days for it to appear.`
+    : "";
+
+  const bodyText = `Hi,
+
+We have received and confirmed your withdrawal from your Nekko Cloud Pro subscription contract.
+
+Withdrawal confirmed: ${dateStr}
+Your subscription has been cancelled immediately and you will not be charged again.${refundLine}
+
+This email is your durable acknowledgement of the withdrawal as required by Directive (EU) 2023/2673.
+
+If you change your mind, you can start a new subscription at ${billingUrl}.
+
+Philip
+Founder, Nekko Labs`;
+
+  const refundHtml = refundMinor > 0
+    ? `<p>A refund of <strong>${esc(formatMoney(refundMinor, currency))}</strong> will be processed to your original payment method. Please allow 5-10 business days.</p>`
+    : "";
+
+  const bodyHtml = `
+<p>Hi,</p>
+<p>We have received and confirmed your withdrawal from your Nekko Cloud Pro subscription contract.</p>
+<table style="width:100%;border-collapse:collapse;margin:16px 0;font-size:14px">
+  <tr>
+    <td style="padding:8px 0;color:#52525e;border-bottom:1px solid #e5dde8">Withdrawal confirmed</td>
+    <td style="padding:8px 0;text-align:right;border-bottom:1px solid #e5dde8">${esc(dateStr)}</td>
+  </tr>
+  <tr>
+    <td style="padding:8px 0;color:#52525e">Subscription status</td>
+    <td style="padding:8px 0;text-align:right">Cancelled immediately</td>
+  </tr>
+</table>
+${refundHtml}
+<p style="font-size:13px;color:#52525e">This email is your durable acknowledgement of the withdrawal as required by Directive (EU) 2023/2673. Keep it for your records.</p>
+${button("Go to your account", billingUrl)}`;
+
+  return {
+    subject,
+    text: textLayout(bodyText, settings),
+    html: htmlLayout(bodyHtml, settings),
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Dispatch table: maps LifecycleEventKind to its template function
 // ---------------------------------------------------------------------------
 
@@ -649,6 +707,7 @@ export const TEMPLATES: Record<LifecycleEventKind, TemplateFn> = {
   subscription_canceled: tplSubscriptionCanceled,
   subscription_resumed: tplSubscriptionResumed,
   renewal_reminder: tplRenewalReminder,
+  contract_withdrawn: tplContractWithdrawn,
   account_closing: tplAccountClosing,
   account_reopened: tplAccountReopened,
   account_deleted: tplAccountDeleted,

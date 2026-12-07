@@ -175,7 +175,7 @@ jobs:
           rm -f "$key"
           echo 'Notary credentials accepted by App Store Connect.'
 
-      # A release from nekko-labs is always signed (#4352, decision 0154): an
+      # A release from nekko-labs is always signed (#4352, decision 0158): an
       # unsigned installer makes SmartScreen say "unknown publisher" and fails
       # electron-updater's publisher check on every signed install, while the
       # release looks fine. So a missing service principal fails here, before

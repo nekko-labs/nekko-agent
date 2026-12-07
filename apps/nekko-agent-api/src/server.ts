@@ -29,6 +29,8 @@ import { registerSync } from "./sync.js";
 import { BusyError, budgetForMachine, MemoryGate, registerMemoryGate } from "./memory-gate.js";
 import { type GitHubAppConfig, registerGitHubApp } from "./github-app.js";
 import { type LifecycleSink, noLifecycleSink } from "./lifecycle-events.js";
+import { registerTeamDashboard, type TeamDashboardOptions } from "./team-dashboard.js";
+import type { PushEvent } from "./push.js";
 
 export interface ServerOptions {
   db: Db;
@@ -63,6 +65,13 @@ export interface ServerOptions {
    */
   accountsAllowedDomains?: string[];
   accountsAllowedEmails?: string[];
+  /**
+   * Explicit sign-up mode for Nekko Cloud (Floop #4628). "waitlist" shows
+   * Coming soon and collects emails; "open" allows sign-up for any new email.
+   * When unset the service defaults to "waitlist" so it is safe to deploy
+   * without env-var changes: set NEKKO_CLOUD_SIGNUP_MODE=open to open sign-up.
+   */
+  cloudSignupMode?: "waitlist" | "open";
   /** Stripe plans and billing (issue #2724); without it the /v1/billing routes are absent. */
   stripe?: Stripe;
   /** Self-serve account management (Floop #4585): closure hook and machine teardown. */
@@ -106,6 +115,13 @@ export interface ServerOptions {
   githubApp?: GitHubAppConfig;
   /** Lifecycle email sink; without it account events are silently dropped. */
   lifecycleSink?: LifecycleSink;
+  /** Team dashboard (staff admin section); merged options. */
+  teamDashboard?: TeamDashboardOptions;
+  /**
+   * Push notification dispatcher for staff (migration 0030). When set, fires events on
+   * new signups, feedback and privacy cases. Created in index.ts from VAPID keys.
+   */
+  pushDispatch?: (event: PushEvent) => void;
   /** Request logging, redacted (see LOG_SERIALIZERS); an object adds pino options such as a stream (tests). */
   logger?: boolean | { stream: { write(line: string): void } };
 }
@@ -149,6 +165,9 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
   };
   const gate = accountGateFrom(opts.accountsAllowedDomains, opts.accountsAllowedEmails);
   if (gate) app.decorate("accountGate", gate);
+  // Waitlist mode: on by default; only off when NEKKO_CLOUD_SIGNUP_MODE=open.
+  // In waitlist mode new accounts are blocked; existing accounts keep working.
+  if (opts.cloudSignupMode !== "open") app.decorate("waitlistMode", true as const);
   const { max, windowMs } = opts.rateLimit ?? { max: 5, windowMs: 60 * 60 * 1000 };
   const hits = new Map<string, { count: number; resetAt: number }>();
 
@@ -156,9 +175,11 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
   const canRead = (origin: string, path: string) => origins.has(origin) ||
     (/^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/.test(origin) &&
       ["/v1/auth/config", "/v1/auth/session", "/v1/hypergate/setup"].includes(path));
+  // The availability route is public: any browser origin may read it (no credentials).
+  const isPublic = (path: string) => path.split("?")[0] === "/v1/cloud/availability";
   app.addHook("onRequest", async (req, reply) => {
     const origin = req.headers.origin;
-    if (origin && canRead(origin, req.url)) {
+    if (origin && (canRead(origin, req.url) || isPublic(req.url))) {
       reply.header("access-control-allow-origin", origin);
       reply.header("vary", "Origin");
     }
@@ -211,10 +232,33 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
       .send();
   });
 
+  app.options("/v1/cloud/availability", async (req, reply) => {
+    const origin = req.headers.origin;
+    // Allow any browser origin for the availability check: it carries no
+    // credentials and no sensitive data. Mobile apps hit it directly (no CORS).
+    if (!origin) return reply.code(403).send();
+    reply
+      .header("access-control-allow-origin", origin)
+      .header("vary", "Origin")
+      .header("access-control-allow-methods", "GET")
+      .header("access-control-max-age", "300")
+      .code(204)
+      .send();
+  });
+
   // Fly's health check, and what the page calls on load to wake a stopped
   // machine before anyone presses Join. The watchdog (watchdog.ts) asks it too,
   // so it isn't logged: two probes every 30s would bury the request log.
   app.get("/healthz", { logLevel: "silent" }, async () => ({ ok: true }));
+
+  // Public, non-sensitive: tells apps whether Nekko Cloud sign-up is open or
+  // waitlist-only. Defaults to "waitlist" for safe deploys; "open" only when
+  // NEKKO_CLOUD_SIGNUP_MODE=open is set explicitly. Used by desktop, Local Web
+  // UI, the website, and phones.
+  app.get("/v1/cloud/availability", async (_req, reply) => {
+    const mode: "waitlist" | "open" = opts.cloudSignupMode === "open" ? "open" : "waitlist";
+    return reply.code(200).send({ signups: mode });
+  });
 
   app.post("/v1/signups", async (req, reply) => {
     const origin = req.headers.origin;
@@ -239,11 +283,16 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
     // because someone typed it into a form would undo that, so nothing is
     // stored; the answer is the same as any other signup.
     if (await isSuppressed(opts.db, parsed.value.email)) return reply.code(202).send({ ok: true });
-    const { id } = await recordSignup(opts.db, parsed.value);
+    // Cloud waitlist signups are tagged early_access while in waitlist mode
+    // (the default), so they can receive an early-access offer at launch.
+    const earlyAccess = parsed.value.list === "cloud" && opts.cloudSignupMode !== "open";
+    const { id, created } = await recordSignup(opts.db, { ...parsed.value, earlyAccess });
     // A failed email never fails the signup: the row is saved, and signing up
     // again tomorrow retries.
     await sendConfirmation(opts.db, id, opts.mailer, opts.publicUrl ?? DEFAULT_PUBLIC_URL, (m) => req.log.info(m))
       .catch((e) => req.log.error(e, "confirmation email failed"));
+    // Fire push notification for new signups only (not repeat re-signups).
+    if (created) opts.pushDispatch?.("waitlist_signup");
     // Same answer for new and repeat signups, so the form can't be used to
     // check whether an address is already on the list.
     return reply.code(202).send({ ok: true });
@@ -299,7 +348,7 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
     await scope.register(rateLimit, { max: sync.max, timeWindow: sync.windowMs });
     registerHypergate(scope, opts.db, features, { max: sync.max, timeWindow: sync.windowMs });
     const reviewers = opts.privacyReviewers ?? [];
-    if (reviewers.length) scope.register(async privacy => registerPrivacyCases(privacy, opts.db, reviewers));
+    if (reviewers.length) scope.register(async privacy => registerPrivacyCases(privacy, opts.db, reviewers, opts.pushDispatch));
     registerSync(scope, opts.db);
     registerShares(scope, opts.db, features);
     if (opts.fleetEnabled) registerFleet(scope, opts.db);
@@ -322,11 +371,17 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
     registerRunners(scope, opts.db, features, opts.runners);
   });
   registerDonations(app, opts.db, opts.donationRateLimit ?? { max: 20, windowMs: 60 * 60 * 1000 });
-  registerFeedback(app, opts.db, opts.feedbackRateLimit ?? { max: 10, windowMs: 60 * 60 * 1000 }, opts.feedbackScreenshotLimit);
+  registerFeedback(app, opts.db, opts.feedbackRateLimit ?? { max: 10, windowMs: 60 * 60 * 1000 }, opts.feedbackScreenshotLimit, opts.pushDispatch);
   if (opts.machines) registerMachines(app, opts.db, opts.machines);
   const bridge = opts.hypergateBridge;
   if (bridge) app.register(async (scope) => { await registerHypergateBridge(scope, opts.db, features, bridge, opts.signIn); });
   if (opts.githubApp) registerGitHubApp(app, opts.db, features, opts.githubApp);
+  // Team dashboard: staff-only admin section (migration 0030, decision 0153).
+  registerTeamDashboard(app, opts.db, {
+    mailer: opts.mailer,
+    publicUrl: opts.publicUrl ?? DEFAULT_PUBLIC_URL,
+    ...(opts.teamDashboard ?? {}),
+  });
 
   return app;
 }

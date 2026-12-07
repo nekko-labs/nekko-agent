@@ -454,7 +454,7 @@ installer" fails the job unless each one has a `Valid` signature from
 installers (NSIS and the Setup card) and every `.exe` under `win-unpacked`,
 including `resources/bin/nekkod.exe` and `agent-browser.exe`.
 
-A release from `nekko-labs/nekko-agent` is never unsigned (#4352, decision 0154):
+A release from `nekko-labs/nekko-agent` is never unsigned (#4352, decision 0158):
 with no client id, "Validate Windows signing configuration" fails before
 building, and a client id without the rest fails there too. Only a fork, which
 has no signing account, still builds unsigned (SmartScreen then shows "unknown

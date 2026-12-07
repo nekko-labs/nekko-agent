@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self' https://nekko-agent-api.fly.dev https://*.supabase.co; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; frame-ancestors 'none'; form-action 'self'; worker-src 'self'">
+<title>Nekko Team | Nekko Agent</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="manifest" href="/admin/manifest.webmanifest">
+<link rel="stylesheet" href="/ds/tokens.css">
+<link rel="stylesheet" href="/fonts.css">
+<link rel="stylesheet" href="/admin/admin.css">
+<meta name="theme-color" content="#5A2352">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Nekko Team">
+</head><body>
+<header id="app-header" hidden>
+  <a href="/" class="brand"><img src="/logo.svg" alt="" width="28" height="28"> Nekko Agent</a>
+  <span class="header-label">Team dashboard</span>
+  <button id="menu-toggle" class="menu-toggle" aria-label="Toggle menu" hidden>&#9776;</button>
+</header>
+<div class="layout" id="app-layout" hidden>
+  <nav id="app-nav" aria-label="Admin sections"></nav>
+  <main id="main"><p class="loading-msg">Loading&hellip;</p></main>
+</div>
+<div id="app-sign-in" class="sign-in-wrap"><main id="sign-in-main"><p class="loading-msg">Loading&hellip;</p></main></div>
+<noscript>Enable JavaScript to sign in.</noscript>
+<script type="module" src="/admin/app.js"></script>
+</body></html>

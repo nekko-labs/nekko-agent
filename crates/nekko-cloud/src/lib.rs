@@ -78,6 +78,7 @@ pub const CHANNELS: &[&str] = &[
     "cloud:beginOAuth",
     "cloud:cancelOAuth",
     "cloud:providers",
+    "cloud:availability",
     "cloud:signOut",
     "cloud:deleteAccount",
     "cloud:projectIcons",
@@ -389,6 +390,7 @@ impl Cloud {
                 Ok(self.changed())
             }
             "cloud:providers" => Ok(self.providers().await),
+            "cloud:availability" => Ok(self.api.availability().await),
             "cloud:signOut" => self.sign_out().await,
             "cloud:deleteAccount" => self.delete_account().await,
             "cloud:projectIcons" => Ok(self.project_icons()),

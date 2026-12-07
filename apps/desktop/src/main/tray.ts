@@ -10,6 +10,8 @@ export function createDesktopTray(options: {
   newChat: () => void;
   /** Opens the Send feedback sheet (the only way there on Windows and Linux without the rail). */
   feedback: () => void;
+  /** Opens a terminal window with the Model Server Monitor: live status, models, connections and logs. */
+  openMonitor: () => void;
   serviceStarted: () => void;
   quit: () => void;
   onError: (message: string) => void;
@@ -60,6 +62,7 @@ export function createDesktopTray(options: {
           if (res.error) throw new Error(res.error);
         }
       }) },
+      { label: 'Open Model Server Monitor', click: options.openMonitor },
       { type: 'separator' },
       { label: 'Send feedback…', click: options.feedback },
       { label: 'Quit Nekko Agent', enabled: !busy, click: options.quit },
