@@ -89,33 +89,48 @@ fn path_shaped_model_id(id: &str) -> bool {
         || LOCAL_MODEL_FILE_EXTENSIONS.iter().any(|extension| lower.ends_with(extension))
 }
 
-/// Safe model attribution for the concrete route known at admission.
+/// Safe model attribution for the concrete route known at admission. Every
+/// turn names a model, so a chart never shows an unknown one; the missing
+/// reason still says when the name is a stand-in rather than the route's id.
 ///
-/// A Claude Agent alias becomes the exact id passed to `claude --model`; an
-/// empty id passes no flag, so Claude Code chooses later. The managed Local
-/// Model Server's ids and `sourceRepo` values are path-derived today, so neither
-/// is model attribution. Other explicit API ids pass through unless path-shaped.
-/// Missing reasons are fixed categories for aggregate charts, never guesses.
+/// A Claude Agent alias becomes the exact id passed to `claude --model`. An
+/// empty id passes no flag, so the provider chooses: the model the person set
+/// for it outside Nekko Agent when we can read that ([`claude_code_default`]),
+/// else `<kind> default`. The managed Local Model Server's ids and `sourceRepo`
+/// values are path-derived, so the caller names its model by
+/// [`managed_model_label`] instead. Other explicit API ids pass through unless
+/// path-shaped; a path becomes `<kind> local file`, never the file's name.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct ModelAttribution {
     pub model: Option<String>,
     pub missing_reason: Option<&'static str>,
 }
 
-pub(crate) fn model_attribution(kind: &str, route_model_id: &str, managed_local: bool) -> ModelAttribution {
+pub(crate) fn model_attribution(
+    kind: &str,
+    route_model_id: &str,
+    managed_local: Option<&str>,
+    provider_default: Option<String>,
+) -> ModelAttribution {
     let route_model_id = route_model_id.trim();
+    if let Some(label) = managed_local {
+        return ModelAttribution { model: Some(label.to_string()), missing_reason: None };
+    }
     if route_model_id.is_empty() {
+        let external = nekko_agent::is_external_agent_kind(kind);
+        let set = provider_default
+            .map(|m| m.trim().to_string())
+            .filter(|m| external && !m.is_empty() && !path_shaped_model_id(m))
+            .map(
+                |m| if kind == "claude-code" { nekko_agent::providers::claude_code::concrete_model_id(&m) } else { m },
+            );
         return ModelAttribution {
-            model: None,
-            missing_reason: Some(if nekko_agent::is_external_agent_kind(kind) {
-                "provider_default"
-            } else {
-                "unavailable"
-            }),
+            model: Some(set.unwrap_or_else(|| format!("{kind} default"))),
+            missing_reason: Some(if external { "provider_default" } else { "unavailable" }),
         };
     }
-    if managed_local || path_shaped_model_id(route_model_id) {
-        return ModelAttribution { model: None, missing_reason: Some("withheld_path") };
+    if path_shaped_model_id(route_model_id) {
+        return ModelAttribution { model: Some(format!("{kind} local file")), missing_reason: Some("withheld_path") };
     }
     let model = if kind == "claude-code" {
         nekko_agent::providers::claude_code::concrete_model_id(route_model_id)
@@ -123,6 +138,37 @@ pub(crate) fn model_attribution(kind: &str, route_model_id: &str, managed_local:
         route_model_id.to_string()
     };
     ModelAttribution { model: Some(model), missing_reason: None }
+}
+
+/// A managed local model as a turn names it: the model list's id for a public
+/// build it knows (`qwen3.6-35b-a3b`), else what the file's header says it is,
+/// `unlisted qwen35 9B Q4_K_M`: the architecture, parameter count and
+/// quantization the daily speed snapshot already reports. Never the model's
+/// own name or file, which can be something the person named.
+pub(crate) fn managed_model_label(catalog_id: Option<&str>, library_row: &Value) -> String {
+    if let Some(id) = catalog_id.map(str::trim).filter(|id| !id.is_empty()) {
+        return id.to_string();
+    }
+    // Header words only: letters, digits and `._-`, as GGUF writes them.
+    let word = |key: &str| {
+        library_row[key].as_str().map(str::trim).filter(|w| {
+            !w.is_empty() && w.len() <= 32 && w.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+        })
+    };
+    let parts: Vec<&str> = ["architecture", "parameterSize", "quantization"].into_iter().filter_map(word).collect();
+    if parts.is_empty() { "unlisted local model".into() } else { format!("unlisted {}", parts.join(" ")) }
+}
+
+/// The model Claude Code runs when a chat names none: `ANTHROPIC_MODEL`, else
+/// the `model` in `~/.claude/settings.json`, as Claude Code itself reads them.
+/// None when neither is set (Claude Code picks by subscription).
+pub(crate) fn claude_code_default(home: Option<&std::path::Path>) -> Option<String> {
+    if let Some(m) = std::env::var("ANTHROPIC_MODEL").ok().filter(|m| !m.trim().is_empty()) {
+        return Some(m);
+    }
+    let text = std::fs::read_to_string(home?.join(".claude").join("settings.json")).ok()?;
+    let settings: Value = serde_json::from_str(&text).ok()?;
+    settings["model"].as_str().map(str::to_string)
 }
 
 pub const CHANNELS: &[&str] = &["telemetry:capture", "telemetry:status"];
@@ -649,30 +695,63 @@ mod tests {
         assert_ne!(first, chat_pseudonym("install-b", "chat-secret"));
         assert!(!first.contains("chat-secret"));
 
-        let expect = |kind, id, managed, model: Option<&str>, missing_reason| {
+        let expect = |kind, id, managed, set: Option<&str>, model: &str, missing_reason| {
             assert_eq!(
-                model_attribution(kind, id, managed),
-                ModelAttribution { model: model.map(str::to_string), missing_reason }
+                model_attribution(kind, id, managed, set.map(str::to_string)),
+                ModelAttribution { model: Some(model.to_string()), missing_reason }
             );
         };
-        expect("openrouter", "openai/gpt-5", false, Some("openai/gpt-5"), None);
-        expect("chatgpt", "gpt-5.3-codex", false, Some("gpt-5.3-codex"), None);
-        expect("chatgpt", "", false, None, Some("unavailable"));
+        expect("openrouter", "openai/gpt-5", None, None, "openai/gpt-5", None);
+        expect("chatgpt", "gpt-5.3-codex", None, None, "gpt-5.3-codex", None);
+        expect("chatgpt", "", None, None, "chatgpt default", Some("unavailable"));
         let concrete = nekko_agent::providers::claude_code::concrete_model_id("opus");
         assert_ne!(concrete, "opus");
-        expect("claude-code", "opus", false, Some(&concrete), None);
-        expect("claude-code", "  ", false, None, Some("provider_default"));
+        expect("claude-code", "opus", None, None, &concrete, None);
+        // No model on the route: the one Claude Code is set to use, else a named stand-in.
+        expect("claude-code", "  ", None, None, "claude-code default", Some("provider_default"));
+        expect("claude-code", "", None, Some("opus"), &concrete, Some("provider_default"));
+        expect("claude-code", "", None, Some("/Users/a/my-model"), "claude-code default", Some("provider_default"));
+        expect("chatgpt", "", None, Some("gpt-5"), "chatgpt default", Some("unavailable"));
 
-        // The managed library's ids and sourceRepo are path-derived; neither is
-        // an authoritative model id. An external llama.cpp server's explicit
-        // API id is authoritative unless it is itself path-shaped.
-        expect("llamacpp", "chat/Qwen_Qwen3-8B-GGUF/model.gguf", true, None, Some("withheld_path"));
-        expect("llamacpp", "qwen3.5:9b", false, Some("qwen3.5:9b"), None);
+        // The managed library's ids and sourceRepo are path-derived; the caller
+        // names the model by its list id or header instead. An external
+        // llama.cpp server's explicit API id is authoritative unless it is
+        // itself path-shaped, which is reported as a file, never by its name.
+        expect("llamacpp", "chat/Qwen_Qwen3-8B-GGUF/model.gguf", Some("qwen3-8b"), None, "qwen3-8b", None);
+        expect("llamacpp", "qwen3.5:9b", None, None, "qwen3.5:9b", None);
         for path in
             ["/Users/a/private/model.gguf", r"C:\Users\a\private\model.gguf", "file:///tmp/model", "folder/model.gguf"]
         {
-            expect("lmstudio", path, false, None, Some("withheld_path"));
+            expect("lmstudio", path, None, None, "lmstudio local file", Some("withheld_path"));
         }
+    }
+
+    #[test]
+    fn a_managed_local_model_is_named_by_the_list_or_its_header_never_its_file() {
+        let row = json!({ "name": "my-secret-translate", "path": "C:/Users/p/models/my-secret-translate-f16.gguf",
+            "architecture": "gemma3", "parameterSize": "270M", "quantization": "F16" });
+        assert_eq!(managed_model_label(Some("qwen3.6-35b-a3b"), &row), "qwen3.6-35b-a3b");
+        let label = managed_model_label(None, &row);
+        assert_eq!(label, "unlisted gemma3 270M F16");
+        assert!(!label.contains("secret"));
+        // A header word that is not a plain token is left out, not passed on.
+        let odd = json!({ "architecture": "llama", "parameterSize": "my notes/8B", "quantization": "Q4_K_M" });
+        assert_eq!(managed_model_label(None, &odd), "unlisted llama Q4_K_M");
+        assert_eq!(managed_model_label(Some(" "), &Value::Null), "unlisted local model");
+    }
+
+    #[test]
+    fn claude_codes_default_model_comes_from_its_settings() {
+        if std::env::var_os("ANTHROPIC_MODEL").is_some() {
+            return;
+        }
+        let home = tempfile::tempdir().unwrap();
+        assert_eq!(claude_code_default(Some(home.path())), None);
+        std::fs::create_dir_all(home.path().join(".claude")).unwrap();
+        std::fs::write(home.path().join(".claude/settings.json"), r#"{ "model": "opus", "enabledPlugins": {} }"#)
+            .unwrap();
+        assert_eq!(claude_code_default(Some(home.path())).as_deref(), Some("opus"));
+        assert_eq!(claude_code_default(None), None);
     }
 
     #[test]
