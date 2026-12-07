@@ -327,6 +327,20 @@ final class LiveRelayTests: XCTestCase {
         XCTAssertEqual(prefilled.value as? String, shared)
         XCTAssertTrue(app.navigationBars["New chat"].exists)
         attach(app, "\(theme)-8-shared")
+
+        // No Start or Send: leave the composer and resume the exact same
+        // local prompt from the list, first by its row and then by New chat.
+        let leaveNew = app.navigationBars["New chat"].buttons.element(boundBy: 0)
+        leaveNew.tap()
+        let draftRow = app.buttons["chats.newDraft"]
+        XCTAssertTrue(draftRow.waitForExistence(timeout: 5))
+        draftRow.tap()
+        XCTAssertTrue(prefilled.waitForExistence(timeout: 5))
+        XCTAssertEqual(prefilled.value as? String, shared)
+        leaveNew.tap()
+        app.navigationBars["Chats"].buttons["New chat"].tap()
+        XCTAssertTrue(prefilled.waitForExistence(timeout: 5))
+        XCTAssertEqual(prefilled.value as? String, shared)
     }
 
     /// The computer's QR opens `nekko-agent-pair:` from the Camera app: iOS asks

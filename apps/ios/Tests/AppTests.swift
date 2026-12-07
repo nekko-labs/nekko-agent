@@ -7,6 +7,45 @@ import Security
 import SwiftUI
 @testable import NekkoNative
 
+@MainActor
+final class CompactChatPathTests: XCTestCase {
+    func testNewDraftRowTracksOnlyTheUnsentNewComposer() {
+        let drafts = DraftStore(files: nil)
+        let session = Draft(text: "Same words")
+        drafts.set("session-a", session)
+        drafts.set(DraftStore.newChat, Draft(modelId: "default"))
+        XCTAssertNil(ChatsView.newDraft(in: drafts, query: ""))
+
+        let new = Draft(text: "Same words", providerId: "local", modelId: "picked")
+        drafts.set(DraftStore.newChat, new)
+        XCTAssertEqual(ChatsView.newDraft(in: drafts, query: " WORDS "), new)
+        XCTAssertNil(ChatsView.newDraft(in: drafts, query: "unrelated"))
+        drafts.set(DraftStore.newChat, Draft(images: ["photo"]))
+        XCTAssertEqual(ChatsView.newDraft(in: drafts, query: "")?.images, ["photo"])
+        drafts.clear(DraftStore.newChat)
+        XCTAssertNil(ChatsView.newDraft(in: drafts, query: ""))
+        XCTAssertEqual(drafts.draft("session-a"), session)
+    }
+
+    func testSelectedDraftRowKeepsItsSessionAndPushedScreens() {
+        let host = PaneHost()
+        host.open(.chat("draft-session"))
+        host.push(.settings)
+        XCTAssertEqual(host.compactPath, [.chat("draft-session"), .settings])
+    }
+
+    func testNewStaysNewWithOrWithoutAnotherSession() {
+        let host = PaneHost()
+        host.open(.newChat)
+        XCTAssertEqual(host.compactPath, [.newChat])
+        let other = host.layout.other(host.layout.focusedId).id
+        host.update { $0.replace(other, with: .chat("other")) }
+        host.focus(host.layout.other(other).id)
+        host.push(.settings)
+        XCTAssertEqual(host.compactPath, [.newChat, .settings])
+    }
+}
+
 final class KeychainStoreTests: XCTestCase {
     /// Report the Security framework's actual status, not only a nil read from
     /// SecureStore. In particular, unsigned simulator builds can lack access.

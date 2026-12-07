@@ -92,7 +92,7 @@ struct ChatsView: View {
         .modifier(MonitorFollow(monitor: $monitor, ids: ["hardware", "ph-monitors"], panelOpen: showPanel, paused: !onScreen))
         .onAppear { onScreen = true }
         .onDisappear { onScreen = false }
-        .overlay(alignment: .top) { if store.summariesLoading && listSummaries.isEmpty { RowsSkeleton().padding(.horizontal, 20).padding(.top, 80) } }
+        .overlay(alignment: .top) { if store.summariesLoading && listSummaries.isEmpty && visibleNewDraft == nil { RowsSkeleton().padding(.horizontal, 20).padding(.top, 80) } }
         .modifier(dialogs)
         .sheet(isPresented: $reorderingGroups) {
             ReorderGroupsSheet(groups: sections.filter { $0.key != ChatGroup.general }.map { GroupName(key: $0.key, name: $0.name) }) { setGroupOrder($0) }
@@ -116,7 +116,22 @@ struct ChatsView: View {
                     computer: confirmDelete.flatMap { s in place(of: s)?.name } ?? store.active?.name ?? "your computer")
     }
 
+    // A local New draft isn't a session summary or a queued chat. Settings
+    // alone can be saved by a fresh composer, so require something to send.
+    static func newDraft(in drafts: DraftStore, query: String) -> Draft? {
+        let draft = drafts.draft(DraftStore.newChat)
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard draft.hasContent, term.isEmpty || draft.text.localizedCaseInsensitiveContains(term) else { return nil }
+        return draft
+    }
+
+    private var visibleNewDraft: Draft? {
+        guard filter == nil || filter == store.activeId else { return nil }
+        return Self.newDraft(in: store.drafts, query: query)
+    }
+
     @ViewBuilder private var rows: some View {
+            let draft = visibleNewDraft
             if computersInView {
                 // Every paired computer and its connection, in one slim row; a problem opens to its fix.
                 ConnectionStrip(details: { open(.connection) })
@@ -141,7 +156,7 @@ struct ChatsView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 32)
                 .listRowBackground(Color.clear)
-            } else if listSummaries.isEmpty && scopeLoaded && !store.summariesLoading {
+            } else if draft == nil && listSummaries.isEmpty && scopeLoaded && !store.summariesLoading {
                 // Not ContentUnavailableView: its fixed layout clips at large text sizes.
                 VStack(spacing: 10) {
                     Image(systemName: "bubble.left.and.bubble.right").font(.largeTitle).foregroundStyle(palette.inkSoft)
@@ -158,7 +173,20 @@ struct ChatsView: View {
                 .padding(.vertical, 32)
                 .listRowBackground(Color.clear)
             }
-            if !query.isEmpty && filtered.isEmpty {
+            if let draft {
+                Button(action: newChat) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Draft").font(.caption).foregroundStyle(palette.inkSoft)
+                        Text(draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? String(localized: "New chat") : draft.text)
+                            .lineLimit(1).foregroundStyle(palette.ink)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .listRowBackground(Color.clear)
+                .accessibilityIdentifier("chats.newDraft")
+            }
+            if draft == nil && !query.isEmpty && filtered.isEmpty {
                 Text("No chats match “\(query)”.").font(.subheadline).foregroundStyle(palette.inkSoft)
                     .frame(maxWidth: .infinity).padding(.vertical, 24).listRowBackground(Color.clear)
             }
