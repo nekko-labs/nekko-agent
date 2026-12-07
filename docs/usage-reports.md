@@ -1,10 +1,10 @@
 # Usage and crash reports
 
-Nekko Agent can send reports of which features get used and what goes wrong, to help fix bugs, help you with problems and decide what to build. They never include your chats, prompts, files or model replies. **It is off unless you turn it on.**
+Nekko Agent can send reports of which features get used and what goes wrong, to help fix bugs, help you with problems and decide what to build. They never include your chats, prompts, files or model replies. **Setup turns it on by default; one switch turns it off.**
 
 ## Turning it on or off
 
-- During setup, the **Help improve Nekko Agent?** step asks once. Skipping it leaves reports off.
+- During setup, the last page, **Make it yours**, has **Help out the Nekko team**, on by default. Switch it off there and reports stay off.
 - Any time: **Settings > General > Help improve Nekko Agent** (the first card).
 
 Each time you turn it on, Nekko Agent makes a new random id, so reports from before and after are not linked.
@@ -21,7 +21,7 @@ A second switch on the same card, **Link reports to my Nekko Cloud account**, is
 
 ## What we promise
 
-- Off unless you turn it on. Turn it off any time in Settings.
+- On by default in setup. One switch turns it off, any time, in Settings.
 - Includes a random id, your approximate location (city and country, looked up from your IP address, which is not kept), your time zone and when you use the app, your app version, OS and hardware, which features, models, modes and settings you use, and how fast local models run on your computer.
 - Never your chats, prompts, files, folder names or model replies.
 - Error reports are scrubbed of secrets, personal details and file paths.
