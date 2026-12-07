@@ -376,12 +376,17 @@ export class EngineProcess {
 
   /** One call on the engine's HTTP route, for the few things main still asks it. */
   async call<T>(channel: string, ...args: unknown[]): Promise<T> {
+    return this.callWithin<T>(15000, channel, ...args);
+  }
+
+  /** `call` with its own time limit, for the few that take minutes (an update's download). */
+  async callWithin<T>(timeoutMs: number, channel: string, ...args: unknown[]): Promise<T> {
     const { url, token } = await this.endpoint();
     const res = await fetch(`${url}/api/${channel}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ args }),
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     const text = await res.text();
     const body = text ? JSON.parse(text) : null;
