@@ -257,7 +257,7 @@ table.ref code { font-family: "Geist Mono", monospace; font-size: 10px; backgrou
         <div class="screen-item">iPhone/Android sign-in: Coming soon message</div>
         <div class="screen-item">Pricing page CTA: joins waitlist instead of sign-up</div>
       </div>
-      <div class="status-note planned">Planned, being built (agent M, Floop #4627 decision 2)</div>
+      <div class="status-note sim">In progress (agent M, Floop #4627 decision 2); a Coming soon PR makes waitlist the default for non-beta sign-in</div>
     </div>
 
     <div class="arrow">&#8594;</div>
@@ -336,17 +336,17 @@ table.ref code { font-family: "Geist Mono", monospace; font-size: 10px; backgrou
         <div class="screen-item">nekkoagent.com/account (web console)</div>
       </div>
       <div>
-        <div class="emails-label">Emails (billing not wired yet)</div>
+        <div class="emails-label">Emails</div>
         <div class="email-node sender-resend">
-          <div class="email-name"><span class="status-dot sim"></span> trial_started</div>
-          <div class="email-trigger">When Pro trial begins (simulated)</div>
+          <div class="email-name"><span class="status-dot built"></span> trial_started</div>
+          <div class="email-trigger">When Pro trial begins (requires billing switch on for account; raised in simulated-billing.ts)</div>
           <div class="email-meta">
             <span class="badge resend">Resend</span>
             <span class="badge transactional">transactional</span>
           </div>
         </div>
       </div>
-      <div class="status-note sim">Billing events not yet wired to lifecycle emails (task I, Floop #4583)</div>
+      <div class="status-note sim">Billing routes visible only after a staff account turns the billing switch on; NEKKO_STAFF_EMAILS or use philip@nekkolabs.com</div>
     </div>
 
   </div><!-- .flow-row -->
@@ -479,7 +479,7 @@ table.ref code { font-family: "Geist Mono", monospace; font-size: 10px; backgrou
       <div>
         <div class="emails-label">Emails</div>
         <div class="email-node sender-resend">
-          <div class="email-name"><span class="status-dot sim"></span> trial_started</div>
+          <div class="email-name"><span class="status-dot built"></span> trial_started</div>
           <div class="email-trigger">Pro trial begins; lists Pro features and trial end date</div>
           <div class="email-meta">
             <span class="badge resend">Resend</span>
@@ -487,7 +487,7 @@ table.ref code { font-family: "Geist Mono", monospace; font-size: 10px; backgrou
           </div>
         </div>
         <div class="email-node sender-resend">
-          <div class="email-name"><span class="status-dot sim"></span> payment_method_added</div>
+          <div class="email-name"><span class="status-dot built"></span> payment_method_added</div>
           <div class="email-trigger">Card saved; mentions early-card bonus days if granted</div>
           <div class="email-meta">
             <span class="badge resend">Resend</span>
@@ -495,7 +495,7 @@ table.ref code { font-family: "Geist Mono", monospace; font-size: 10px; backgrou
           </div>
         </div>
         <div class="email-node sender-resend">
-          <div class="email-name"><span class="status-dot sim"></span> trial_ending</div>
+          <div class="email-name"><span class="status-dot built"></span> trial_ending</div>
           <div class="email-trigger">3 days before trial ends; two variants: with card (charge date, amount, cancel URL) and without card (add payment prompt, early-card bonus if set)</div>
           <div class="email-meta">
             <span class="badge resend">Resend</span>
@@ -503,7 +503,7 @@ table.ref code { font-family: "Geist Mono", monospace; font-size: 10px; backgrou
           </div>
         </div>
       </div>
-      <div class="status-note sim">Billing event wiring to emails is task I (Floop #4583)</div>
+      <div class="status-note built">Billing events wired to lifecycle emails (#4291). Requires NEKKO_BILLING_PROVIDER=simulated and billing switch on.</div>
     </div>
 
     <div class="arrow">&#8594;</div>
@@ -525,7 +525,7 @@ table.ref code { font-family: "Geist Mono", monospace; font-size: 10px; backgrou
       <div>
         <div class="emails-label">Emails</div>
         <div class="email-node sender-resend">
-          <div class="email-name"><span class="status-dot sim"></span> trial_converted</div>
+          <div class="email-name"><span class="status-dot built"></span> trial_converted</div>
           <div class="email-trigger">Trial ended, first invoice paid, Pro subscription active</div>
           <div class="email-meta">
             <span class="badge resend">Resend</span>
@@ -533,7 +533,7 @@ table.ref code { font-family: "Geist Mono", monospace; font-size: 10px; backgrou
           </div>
         </div>
         <div class="email-node sender-resend">
-          <div class="email-name"><span class="status-dot sim"></span> trial_expired</div>
+          <div class="email-name"><span class="status-dot built"></span> trial_expired</div>
           <div class="email-trigger">Trial ended, no card, dropped to Free</div>
           <div class="email-meta">
             <span class="badge resend">Resend</span>
@@ -541,7 +541,7 @@ table.ref code { font-family: "Geist Mono", monospace; font-size: 10px; backgrou
           </div>
         </div>
         <div class="email-node sender-resend">
-          <div class="email-name"><span class="status-dot sim"></span> invoice_paid</div>
+          <div class="email-name"><span class="status-dot built"></span> invoice_paid</div>
           <div class="email-trigger">Payment succeeds; receipt with invoice number, total, download link</div>
           <div class="email-meta">
             <span class="badge resend">Resend</span>
@@ -572,7 +572,7 @@ table.ref code { font-family: "Geist Mono", monospace; font-size: 10px; backgrou
       <div>
         <div class="emails-label">Emails</div>
         <div class="email-node sender-resend">
-          <div class="email-name"><span class="status-dot sim"></span> invoice_paid</div>
+          <div class="email-name"><span class="status-dot built"></span> invoice_paid</div>
           <div class="email-trigger">Each successful payment; receipt with invoice number</div>
           <div class="email-meta">
             <span class="badge resend">Resend</span>
@@ -580,7 +580,7 @@ table.ref code { font-family: "Geist Mono", monospace; font-size: 10px; backgrou
           </div>
         </div>
         <div class="email-node sender-resend">
-          <div class="email-name"><span class="status-dot sim"></span> renewal_reminder</div>
+          <div class="email-name"><span class="status-dot built"></span> renewal_reminder</div>
           <div class="email-trigger">30 days before annual subscription renews; states date, amount, cancel URL. Required by California ARL for annual plans.</div>
           <div class="email-meta">
             <span class="badge resend">Resend</span>
@@ -589,7 +589,7 @@ table.ref code { font-family: "Geist Mono", monospace; font-size: 10px; backgrou
         </div>
         <div class="email-node sender-resend">
           <div class="email-name"><span class="status-dot sim"></span> payment_failed</div>
-          <div class="email-trigger">Payment fails; states amount, next retry date, link to update card</div>
+          <div class="email-trigger">Template built; event not yet raised in the simulated billing provider (Stripe webhooks would raise this on a real payment failure)</div>
           <div class="email-meta">
             <span class="badge resend">Resend</span>
             <span class="badge transactional">transactional</span>
@@ -617,7 +617,7 @@ table.ref code { font-family: "Geist Mono", monospace; font-size: 10px; backgrou
       <div>
         <div class="emails-label">Emails</div>
         <div class="email-node sender-resend">
-          <div class="email-name"><span class="status-dot sim"></span> plan_changed</div>
+          <div class="email-name"><span class="status-dot built"></span> plan_changed</div>
           <div class="email-trigger">Plan or interval changes; states from/to plan names and effective date</div>
           <div class="email-meta">
             <span class="badge resend">Resend</span>
@@ -647,7 +647,7 @@ table.ref code { font-family: "Geist Mono", monospace; font-size: 10px; backgrou
       <div>
         <div class="emails-label">Emails</div>
         <div class="email-node sender-resend">
-          <div class="email-name"><span class="status-dot sim"></span> subscription_canceled</div>
+          <div class="email-name"><span class="status-dot built"></span> subscription_canceled</div>
           <div class="email-trigger">Subscription canceled; states access-until date and how to resume</div>
           <div class="email-meta">
             <span class="badge resend">Resend</span>
@@ -655,7 +655,7 @@ table.ref code { font-family: "Geist Mono", monospace; font-size: 10px; backgrou
           </div>
         </div>
         <div class="email-node sender-resend">
-          <div class="email-name"><span class="status-dot sim"></span> subscription_resumed</div>
+          <div class="email-name"><span class="status-dot built"></span> subscription_resumed</div>
           <div class="email-trigger">Canceled subscription resumed; confirms Pro is active again</div>
           <div class="email-meta">
             <span class="badge resend">Resend</span>
@@ -686,7 +686,7 @@ table.ref code { font-family: "Geist Mono", monospace; font-size: 10px; backgrou
       <div>
         <div class="emails-label">Emails</div>
         <div class="email-node sender-resend">
-          <div class="email-name"><span class="status-dot sim"></span> account_closing</div>
+          <div class="email-name"><span class="status-dot built"></span> account_closing</div>
           <div class="email-trigger">Account scheduled for deletion; states delete date; sign-in to cancel</div>
           <div class="email-meta">
             <span class="badge resend">Resend</span>
@@ -694,7 +694,7 @@ table.ref code { font-family: "Geist Mono", monospace; font-size: 10px; backgrou
           </div>
         </div>
         <div class="email-node sender-resend">
-          <div class="email-name"><span class="status-dot sim"></span> account_reopened</div>
+          <div class="email-name"><span class="status-dot built"></span> account_reopened</div>
           <div class="email-trigger">Signed in during grace period; account restored</div>
           <div class="email-meta">
             <span class="badge resend">Resend</span>
@@ -702,7 +702,7 @@ table.ref code { font-family: "Geist Mono", monospace; font-size: 10px; backgrou
           </div>
         </div>
         <div class="email-node sender-resend">
-          <div class="email-name"><span class="status-dot sim"></span> account_deleted</div>
+          <div class="email-name"><span class="status-dot built"></span> account_deleted</div>
           <div class="email-trigger">Account permanently deleted; confirms no more emails; must be raised BEFORE suppression is applied</div>
           <div class="email-meta">
             <span class="badge resend">Resend</span>
@@ -710,7 +710,6 @@ table.ref code { font-family: "Geist Mono", monospace; font-size: 10px; backgrou
           </div>
         </div>
       </div>
-      <div class="status-note sim">account_closing / reopened / deleted not yet wired to account management (Floop #4585)</div>
     </div>
 
   </div><!-- .flow-row -->
@@ -778,7 +777,7 @@ table.ref code { font-family: "Geist Mono", monospace; font-size: 10px; backgrou
       <td><code>emails/templates.ts</code> tplTrialStarted</td>
       <td>Resend</td>
       <td>Transactional</td>
-      <td class="s-sim">Built, billing event wiring pending (task I)</td>
+      <td class="s-built">Built</td>
     </tr>
     <tr>
       <td>trial_ending</td>
@@ -787,7 +786,7 @@ table.ref code { font-family: "Geist Mono", monospace; font-size: 10px; backgrou
       <td><code>emails/templates.ts</code> tplTrialEnding</td>
       <td>Resend</td>
       <td>Transactional</td>
-      <td class="s-sim">Built, billing event wiring pending</td>
+      <td class="s-built">Built</td>
     </tr>
     <tr>
       <td>trial_converted</td>
@@ -796,7 +795,7 @@ table.ref code { font-family: "Geist Mono", monospace; font-size: 10px; backgrou
       <td><code>emails/templates.ts</code> tplTrialConverted</td>
       <td>Resend</td>
       <td>Transactional</td>
-      <td class="s-sim">Built, billing event wiring pending</td>
+      <td class="s-built">Built</td>
     </tr>
     <tr>
       <td>trial_expired</td>
@@ -805,7 +804,7 @@ table.ref code { font-family: "Geist Mono", monospace; font-size: 10px; backgrou
       <td><code>emails/templates.ts</code> tplTrialExpired</td>
       <td>Resend</td>
       <td>Transactional</td>
-      <td class="s-sim">Built, billing event wiring pending</td>
+      <td class="s-built">Built</td>
     </tr>
     <tr>
       <td>payment_method_added</td>
@@ -814,7 +813,7 @@ table.ref code { font-family: "Geist Mono", monospace; font-size: 10px; backgrou
       <td><code>emails/templates.ts</code> tplPaymentMethodAdded</td>
       <td>Resend</td>
       <td>Transactional</td>
-      <td class="s-sim">Built, billing event wiring pending</td>
+      <td class="s-built">Built</td>
     </tr>
     <tr>
       <td>invoice_paid</td>
@@ -823,7 +822,7 @@ table.ref code { font-family: "Geist Mono", monospace; font-size: 10px; backgrou
       <td><code>emails/templates.ts</code> tplInvoicePaid</td>
       <td>Resend</td>
       <td>Transactional</td>
-      <td class="s-sim">Built, billing event wiring pending</td>
+      <td class="s-built">Built</td>
     </tr>
     <tr>
       <td>payment_failed</td>
@@ -832,7 +831,7 @@ table.ref code { font-family: "Geist Mono", monospace; font-size: 10px; backgrou
       <td><code>emails/templates.ts</code> tplPaymentFailed</td>
       <td>Resend</td>
       <td>Transactional</td>
-      <td class="s-sim">Built, billing event wiring pending</td>
+      <td class="s-sim">Template built; event not raised in simulated provider (Stripe webhook only)</td>
     </tr>
     <tr>
       <td>plan_changed</td>
@@ -841,7 +840,7 @@ table.ref code { font-family: "Geist Mono", monospace; font-size: 10px; backgrou
       <td><code>emails/templates.ts</code> tplPlanChanged</td>
       <td>Resend</td>
       <td>Transactional</td>
-      <td class="s-sim">Built, billing event wiring pending</td>
+      <td class="s-built">Built</td>
     </tr>
     <tr>
       <td>subscription_canceled</td>
@@ -850,7 +849,7 @@ table.ref code { font-family: "Geist Mono", monospace; font-size: 10px; backgrou
       <td><code>emails/templates.ts</code> tplSubscriptionCanceled</td>
       <td>Resend</td>
       <td>Transactional</td>
-      <td class="s-sim">Built, billing event wiring pending</td>
+      <td class="s-built">Built</td>
     </tr>
     <tr>
       <td>subscription_resumed</td>
@@ -859,7 +858,7 @@ table.ref code { font-family: "Geist Mono", monospace; font-size: 10px; backgrou
       <td><code>emails/templates.ts</code> tplSubscriptionResumed</td>
       <td>Resend</td>
       <td>Transactional</td>
-      <td class="s-sim">Built, billing event wiring pending</td>
+      <td class="s-built">Built</td>
     </tr>
     <tr>
       <td>renewal_reminder</td>
@@ -868,7 +867,7 @@ table.ref code { font-family: "Geist Mono", monospace; font-size: 10px; backgrou
       <td><code>emails/templates.ts</code> tplRenewalReminder</td>
       <td>Resend</td>
       <td>Transactional (required by California ARL for annual plans)</td>
-      <td class="s-sim">Built, billing event wiring pending</td>
+      <td class="s-built">Built</td>
     </tr>
     <tr>
       <td>account_closing</td>
@@ -877,7 +876,7 @@ table.ref code { font-family: "Geist Mono", monospace; font-size: 10px; backgrou
       <td><code>emails/templates.ts</code> tplAccountClosing</td>
       <td>Resend</td>
       <td>Transactional</td>
-      <td class="s-sim">Built, not wired to account management (Floop #4585)</td>
+      <td class="s-built">Built</td>
     </tr>
     <tr>
       <td>account_reopened</td>
@@ -886,7 +885,7 @@ table.ref code { font-family: "Geist Mono", monospace; font-size: 10px; backgrou
       <td><code>emails/templates.ts</code> tplAccountReopened</td>
       <td>Resend</td>
       <td>Transactional</td>
-      <td class="s-sim">Built, not wired to account management (Floop #4585)</td>
+      <td class="s-built">Built</td>
     </tr>
     <tr>
       <td>account_deleted</td>
@@ -895,7 +894,7 @@ table.ref code { font-family: "Geist Mono", monospace; font-size: 10px; backgrou
       <td><code>emails/templates.ts</code> tplAccountDeleted</td>
       <td>Resend</td>
       <td>Transactional</td>
-      <td class="s-sim">Built, not wired to account management (Floop #4585)</td>
+      <td class="s-built">Built</td>
     </tr>
     <tr>
       <td>Newsletters (future)</td>
