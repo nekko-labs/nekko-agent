@@ -102,11 +102,14 @@ export function viewEnabled(view: View, settings: AppSettings | null | undefined
  * full-screen takeover on upgrade. A configured provider is the strongest
  * "setup already happened" signal we have, so the wizard auto-opens only on a
  * genuinely fresh install; everyone else can reach it from Settings → Replay
- * setup. The built-in engine's entry doesn't count: nekkod saves it at every
+ * setup. Setup that was started and quit part way (`onboarding.step` is saved
+ * as it goes, and cleared when it finishes) opens again on the same page, even
+ * once a provider has been connected on the way. The built-in engine's entry doesn't count: nekkod saves it at every
  * launch, before this first read, so a fresh install always has it.
  */
 export function shouldAutoOpenOnboarding(settings: AppSettings | null | undefined): boolean {
   if (!settings || settings.onboarding?.completedAt) return false;
+  if (settings.onboarding?.step) return true;
   return !settings.providers?.some((p) => p.id !== ENGINE_PROVIDER_ID);
 }
 

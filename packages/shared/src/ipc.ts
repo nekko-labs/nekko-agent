@@ -1292,6 +1292,8 @@ export interface NekkoApi {
    * with no home, such as an image copied from a browser; see importAttachment.
    */
   pathForFile(file: File): string;
+  /** The user's Downloads folder (desktop app only; setup looks there for a chat export). */
+  downloadsDir?(): string;
   /**
    * Save pasted bytes under the app's data dir so they can be attached like any
    * other file. Returns the saved path. `dataUrl` is a `data:<mime>;base64,` URL.

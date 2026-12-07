@@ -1,6 +1,5 @@
-import { useOnboardingT } from '../../onboardingMessages.js';
+import { useOnboardingT, type OnboardingKey } from '../../onboardingMessages.js';
 import React, { useEffect, useRef } from 'react';
-import { LanguagePicker } from '../LanguagePicker.js';
 
 export interface WizardStepDef {
   id: string;
@@ -9,12 +8,12 @@ export interface WizardStepDef {
 
 /**
  * The onboarding wizard frame: a calm, centered column laid over the whole
- * app, with step dots up top and Back / Skip step / Next at the bottom.
+ * app, with step dots up top and Back / Skip / the primary button at the bottom.
  *
- * Owns the keyboard model: ArrowRight/ArrowLeft step through, Escape skips
- * setup entirely (skipping is non-destructive - it writes the same
- * "don't auto-show again" flag as finishing, and every step stays reachable
- * later from its real home in Settings).
+ * There is no skip-everything: Back is on every page after Hello, optional
+ * pages carry their own Skip, and the dots only go back. Owns the keyboard
+ * model: ArrowRight/ArrowLeft step through and Escape does nothing (it used to
+ * skip setup entirely).
  *
  * Rendered `absolute` inside the area below the title bar so the window's own
  * controls stay reachable while the wizard is up.
@@ -25,25 +24,33 @@ export function WizardShell({
   onBack,
   onNext,
   onSkipStep,
-  onSkipAll,
   onGoTo,
   nextLabel,
   showSkipStep = true,
   skipLabel,
+  showNext = true,
+  corner,
+  legal,
   wide = false,
   children,
 }: {
-  steps: WizardStepDef[];
+  steps: readonly WizardStepDef[];
   index: number;
   onBack: () => void;
   onNext: () => void;
   onSkipStep: () => void;
-  onSkipAll: () => void;
+  /** Dots only go to pages already passed. */
   onGoTo: (index: number) => void;
   nextLabel?: string;
   showSkipStep?: boolean;
-  /** The per-step skip's words, e.g. "No thanks" on an optional question. */
+  /** The per-step skip's words, e.g. "Not now" on an optional question. */
   skipLabel?: string;
+  /** False when the page has its own primary button (Updates). */
+  showNext?: boolean;
+  /** The header's top-right corner: the language picker on Hello, Sign in on Updates. */
+  corner?: React.ReactNode;
+  /** A line directly above the primary button (Hello's Terms agreement); it centres the footer. */
+  legal?: React.ReactNode;
   /** Lay the step out in a wider column (card grids, side-by-side previews). */
   wide?: boolean;
   children: React.ReactNode;
@@ -72,7 +79,7 @@ export function WizardShell({
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
     if (target.closest('[role="grid"], [role="radiogroup"], [contenteditable]')) return;
 
-    if (e.key === 'ArrowRight') {
+    if (e.key === 'ArrowRight' && showNext) {
       e.preventDefault();
       onNext();
     } else if (e.key === 'ArrowLeft') {
@@ -80,9 +87,6 @@ export function WizardShell({
         e.preventDefault();
         onBack();
       }
-    } else if (e.key === 'Escape') {
-      e.preventDefault();
-      onSkipAll();
     }
   };
 
@@ -95,9 +99,8 @@ export function WizardShell({
       data-testid="Nekko Agent setup"
       onKeyDown={handleKey}
     >
-      {/* Header: step dots centered; the app language and Skip setup sit in the
-          trailing corner on every step. The side columns share the spare width
-          so the dots stay centred unless the corner needs more room. */}
+      {/* Header: step dots centered; the corner (language, or Sign in) trails. The side columns
+          share the spare width so the dots stay centred unless the corner needs more room. */}
       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-4 px-6 py-5">
         <div aria-hidden="true" />
         <div className="flex items-center justify-center gap-2" role="group" aria-label={t('progress')}>
@@ -108,28 +111,24 @@ export function WizardShell({
               <button
                 key={s.id}
                 onClick={() => onGoTo(i)}
-                aria-label={t('stepCount', { index: i + 1, total: steps.length, title: s.title })}
+                disabled={i > index}
+                aria-label={t('stepCount', { index: i + 1, total: steps.length, title: t(`step.${s.id}` as OnboardingKey) })}
                 aria-current={current ? 'step' : undefined}
                 className={`h-2.5 rounded-full transition-colors ${
-                  current ? 'w-6 bg-accent' : visited ? 'w-2.5 bg-accent-soft' : 'w-2.5 bg-line hover:bg-surface-2'
+                  current ? 'w-6 bg-accent' : visited ? 'w-2.5 bg-accent-soft' : 'w-2.5 bg-line'
                 }`}
               />
             );
           })}
         </div>
-        <div className="flex items-center justify-end gap-2 whitespace-nowrap">
-          <LanguagePicker id="setup-language" />
-          <button className="btn btn-ghost px-2 py-1 text-xs" onClick={onSkipAll}>
-            {t('skipSetup')}
-          </button>
-        </div>
+        <div className="flex items-center justify-end gap-2 whitespace-nowrap">{corner}</div>
       </div>
 
       {/* Step content: a single centered column, scrolled if it ever overflows. */}
       <section
         ref={stepRef}
         tabIndex={-1}
-        aria-label={step.title}
+        aria-label={t(`step.${step.id}` as OnboardingKey)}
         className="flex flex-1 justify-center overflow-y-auto px-6 py-4 outline-none"
       >
         {/* `my-auto` centers a short step but collapses to top-aligned when the
@@ -138,22 +137,31 @@ export function WizardShell({
         <div className={`my-auto flex w-full flex-col items-center ${wide ? 'max-w-5xl' : 'max-w-xl'}`}>{children}</div>
       </section>
 
-      {/* Footer: Back on the left, Skip step + Next on the right. */}
-      <div className="flex items-center justify-between px-6 py-5">
-        <button className="btn btn-ghost" onClick={onBack} disabled={index === 0} aria-disabled={index === 0}>
-          {t('back')}
-        </button>
-        <div className="flex items-center gap-2">
-          {showSkipStep && (
-            <button className="btn btn-ghost" onClick={onSkipStep}>
-              {skipLabel ?? t('skipStep')}
-            </button>
-          )}
-          <button className="btn btn-primary" onClick={onNext}>
-            {nextLabel ?? t('next')}
-          </button>
+      {/* Footer: Back on the left (never on Hello), Skip + the primary on the right. */}
+      {legal ? (
+        <div className="flex flex-col items-center gap-3 px-6 py-6">
+          <p className="max-w-md text-center text-xs leading-relaxed text-ink-faint">{legal}</p>
+          <button className="btn btn-primary" onClick={onNext}>{nextLabel ?? t('next')}</button>
         </div>
-      </div>
+      ) : (
+        <div className="flex items-center justify-between px-6 py-5">
+          {index > 0 ? (
+            <button className="btn btn-ghost" onClick={onBack}>{t('back')}</button>
+          ) : <span aria-hidden="true" />}
+          <div className="flex items-center gap-2">
+            {showSkipStep && (
+              <button className="btn btn-ghost" onClick={onSkipStep}>
+                {skipLabel ?? t('skipStep')}
+              </button>
+            )}
+            {showNext && (
+              <button className="btn btn-primary" onClick={onNext}>
+                {nextLabel ?? t('next')}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
