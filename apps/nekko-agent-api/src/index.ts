@@ -172,7 +172,13 @@ const staffEmails = process.env.NEKKO_STAFF_EMAILS ? process.env.NEKKO_STAFF_EMA
 // Invite-only (#2932): when either is set, only accounts with a proven email in them may sign in or keep using a token.
 const accountsAllowedDomains = parseList(process.env.NEKKO_ACCOUNTS_ALLOWED_DOMAINS);
 const accountsAllowedEmails = parseList(process.env.NEKKO_ACCOUNTS_ALLOWED_EMAILS);
-if (!accountsAllowedDomains.length && !accountsAllowedEmails.length) console.warn("NEKKO_ACCOUNTS_ALLOWED_DOMAINS / _EMAILS not set: any account with a proven email may sign in.");
+if (!accountsAllowedDomains.length && !accountsAllowedEmails.length) {
+  if (cloudSignupMode === "open") {
+    console.warn("NEKKO_ACCOUNTS_ALLOWED_DOMAINS / _EMAILS not set and NEKKO_CLOUD_SIGNUP_MODE=open: any new account may sign in.");
+  } else {
+    console.log("Cloud sign-up: waitlist mode (no allow-list set, NEKKO_CLOUD_SIGNUP_MODE not open). Set NEKKO_CLOUD_SIGNUP_MODE=open to allow new accounts.");
+  }
+}
 // Memory (README "Memory"): the heap cap comes from start.sh, the request budget from the machine.
 const memoryGate = new MemoryGate({ budgetBytes: budgetForMachine() });
 const memory = memoryReport(memoryGate.budgetBytes);
@@ -247,7 +253,7 @@ const purgeAuditLog = () => db.query("delete from staff_audit_log where created_
 startupJobs.push(purgeAuditLog);
 setInterval(purgeAuditLog, 24 * 60 * 60 * 1000).unref();
 
-const app = buildServer({ db, memoryGate, hypergateBridge, relayPresence, relay, accountsAllowedDomains, accountsAllowedEmails, billingProvider, stripe, staffEmails, privacyReviewers: parseList(process.env.NEKKO_PRIVACY_REVIEWER_SUBJECTS), fleetEnabled: process.env.NEKKO_FLEET_ENABLED === "1", orgsEnabled: process.env.NEKKO_ORGS_ENABLED === "1", orgsAllowedEmails, allowedOrigins, logger: true, signIn, machines, mailer, publicUrl: process.env.PUBLIC_URL || undefined, deleteAuthUser, alert, githubApp, lifecycleSink, pushDispatch, teamDashboard: { screenshotSigningKey: screenshotSigningKey ?? undefined, vapid, postalAddress, adminEmails: parseList(process.env.NEKKO_ADMIN_EMAILS) } });
+const app = buildServer({ db, memoryGate, hypergateBridge, relayPresence, relay, accountsAllowedDomains, accountsAllowedEmails, cloudSignupMode, billingProvider, stripe, staffEmails, privacyReviewers: parseList(process.env.NEKKO_PRIVACY_REVIEWER_SUBJECTS), fleetEnabled: process.env.NEKKO_FLEET_ENABLED === "1", orgsEnabled: process.env.NEKKO_ORGS_ENABLED === "1", orgsAllowedEmails, allowedOrigins, logger: true, signIn, machines, mailer, publicUrl: process.env.PUBLIC_URL || undefined, deleteAuthUser, alert, githubApp, lifecycleSink, pushDispatch, teamDashboard: { screenshotSigningKey: screenshotSigningKey ?? undefined, vapid, postalAddress, adminEmails: parseList(process.env.NEKKO_ADMIN_EMAILS) } });
 const port = Number(process.env.PORT ?? 4320);
 await app.listen({ host: "0.0.0.0", port });
 // A wedged process is killed so Fly restarts it: its health check alone never does (README "Liveness").

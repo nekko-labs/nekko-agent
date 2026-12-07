@@ -1129,7 +1129,93 @@ function showDeleteNow(root, active) {
 // -------------------------------------------------------------------------
 // Auth
 // -------------------------------------------------------------------------
-function login() {
+
+/** Show the Coming soon waitlist form. When prefillEmail is set (from a 403 account-not-available),
+ * the email field is pre-filled. A "Beta tester? Sign in" link lets existing accounts bypass it. */
+function showComingSoon(prefillEmail) {
+  nav.hidden = true;
+  nav.replaceChildren();
+  main.replaceChildren();
+  account = null;
+
+  const root = main;
+  const wrap = el('div', null, root);
+  wrap.className = 'coming-soon-wrap';
+
+  const mark = el('div', null, wrap);
+  mark.className = 'coming-soon-mark';
+  mark.setAttribute('aria-label', 'Nekko Cloud');
+
+  el('h1', 'Nekko Cloud is coming soon', wrap).className = 'coming-soon-title';
+  el('p', 'Your chats, Library and settings on every device. Reach your computers from anywhere.', wrap).className = 'coming-soon-lede';
+  el('p', 'Join the waitlist and get an early-access offer when we open.', wrap).className = 'coming-soon-sub';
+
+  const form = el('form', null, wrap);
+  form.className = 'coming-soon-form';
+
+  const emailInp = el('input', null, form);
+  emailInp.type = 'email';
+  emailInp.name = 'email';
+  emailInp.placeholder = 'you@example.com';
+  emailInp.className = 'cs-email-input';
+  emailInp.required = true;
+  emailInp.autocomplete = 'email';
+  if (prefillEmail) emailInp.value = prefillEmail;
+
+  const mktLabel = el('label', null, form);
+  mktLabel.className = 'cs-mkt-label';
+  const mktCheck = el('input', null, mktLabel);
+  mktCheck.type = 'checkbox';
+  mktCheck.name = 'marketing';
+  el('span', 'Also send me product news', mktLabel);
+
+  const submitBtn = el('button', 'Join the waitlist', form);
+  submitBtn.type = 'submit';
+  submitBtn.className = 'btn btn-primary cs-submit';
+
+  const legal = el('p', null, wrap);
+  legal.className = 'coming-soon-legal';
+  legal.innerHTML = 'By joining you agree to our <a href="/privacy">Privacy policy</a>.';
+
+  const signinLink = el('p', null, wrap);
+  signinLink.className = 'coming-soon-signin';
+  signinLink.innerHTML = 'Beta tester? <a href="#" id="cs-signin-link">Sign in</a>';
+  document.getElementById('cs-signin-link').onclick = function(e) { e.preventDefault(); login(true); };
+
+  let done = false;
+  form.onsubmit = async function(e) {
+    e.preventDefault();
+    if (done) return;
+    const email = emailInp.value.trim();
+    if (!email) return;
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Joining...';
+    try {
+      const res = await fetch('https://nekko-agent-api.fly.dev/v1/signups', {
+        method: 'POST',
+        headers: {'content-type': 'application/json'},
+        body: JSON.stringify({email, list: 'cloud', source: 'account', marketing: mktCheck.checked, policyVersion: '2026-12-07'}),
+      });
+      if (!res.ok) throw new Error('Join failed');
+      done = true;
+      wrap.replaceChildren();
+      el('h1', "You're on the list", wrap).className = 'coming-soon-title';
+      el('p', "We'll email you when Nekko Cloud opens.", wrap).className = 'coming-soon-lede';
+      const sl2 = el('p', null, wrap);
+      sl2.className = 'coming-soon-signin';
+      sl2.innerHTML = 'Beta tester? <a href="#" id="cs-signin-link2">Sign in</a>';
+      document.getElementById('cs-signin-link2').onclick = function(e2) { e2.preventDefault(); login(true); };
+    } catch (err) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Join the waitlist';
+      const fb = el('p', 'Something went wrong. Please try again.', wrap);
+      fb.className = 'coming-soon-error';
+      setTimeout(() => fb.remove(), 4000);
+    }
+  };
+}
+
+function login(skipAvailabilityCheck) {
   nav.hidden = true;
   nav.replaceChildren();
   main.replaceChildren();
@@ -1141,20 +1227,42 @@ function login() {
   if (offerCode) {
     callout = document.createElement('div');
     callout.className = 'offer-callout';
-    el('div', '🎁', callout).style.fontSize = '20px';
+    el('div', null, callout).style.fontSize = '20px';
     el('div', 'Offer applied: ' + offerCode, callout).className = 'offer-text';
   }
 
-  signIn(main, async a => {
-    account = a;
-    // If ?to=close is in URL (Play Store deletion link), go straight to Close account
-    const to = params2.get('to');
-    if (to === 'close') await show('close');
-    else await show('overview');
-  }, callout);
+  if (!skipAvailabilityCheck) {
+    // Check if sign-up is in waitlist mode; show Coming soon if so.
+    fetch('https://nekko-agent-api.fly.dev/v1/cloud/availability', {cache: 'no-store'})
+      .then(r => r.json())
+      .then(data => {
+        if (data && data.signups === 'waitlist') { showComingSoon(); return; }
+        doSignIn();
+      })
+      .catch(() => doSignIn()); // On error, fall through to sign-in (safe for beta testers)
+    return;
+  }
+
+  doSignIn();
+
+  function doSignIn() {
+    signIn(main, async a => {
+      account = a;
+      const to = params2.get('to');
+      if (to === 'close') await show('close');
+      else await show('overview');
+    }, callout, function onError(err) {
+      // 403 account-not-available: beta sign-up is closed for this email.
+      if (err && err.code === 'account-not-available') {
+        const emailInput = main.querySelector('input[type="email"]');
+        const prefill = emailInput ? emailInput.value.trim() : '';
+        showComingSoon(prefill);
+      }
+    });
+  }
 }
 
 // -------------------------------------------------------------------------
 // Bootstrap
 // -------------------------------------------------------------------------
-login();
+login(false);

@@ -52,8 +52,10 @@ export async function api(path, method = 'GET', body) {
 export function getToken() { return token; }
 export function getBase() { return base; }
 
-/** Sign in with email code (and OAuth providers if configured). Calls done(account) on success. */
-export function signIn(root, done, offerCallout) {
+/** Sign in with email code (and OAuth providers if configured). Calls done(account) on success.
+ *  When onError is provided it is called with the thrown error; callers can redirect to Coming soon
+ *  when the error code is "account-not-available". */
+export function signIn(root, done, offerCallout, onError) {
   root.replaceChildren();
   if (offerCallout) root.append(offerCallout);
   const h1 = el('h1', 'Sign in to your Nekko account', root);
@@ -89,11 +91,18 @@ export function signIn(root, done, offerCallout) {
     el('p', 'Enter the code sent to ' + email + '.', root);
     form(root, 'Verify code', [['code', 'One-time code', 'text']], async ({code}) => {
       const verified = await (await auth('verify', {email, token: code, type: 'email'})).json();
-      const session = await api('/v1/auth/session', 'POST', {accessToken: verified.access_token, label: 'Nekko account web'});
+      let session;
+      try {
+        session = await api('/v1/auth/session', 'POST', {accessToken: verified.access_token, label: 'Nekko account web'});
+      } catch (err) {
+        // Let the caller redirect to Coming soon instead of showing an inline error.
+        if (onError && err && err.code === 'account-not-available') { onError(err); return; }
+        throw err;
+      }
       token = session.token;
       await done(session.account);
     });
-    action(root, 'Use another email', () => signIn(root, done, offerCallout));
+    action(root, 'Use another email', () => signIn(root, done, offerCallout, onError));
   });
 
   // Show OAuth provider buttons once config is loaded
