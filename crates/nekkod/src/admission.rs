@@ -836,7 +836,7 @@ async fn admit(
         let mut skills = spec_settings.get("approachSkills").and_then(Value::as_array).cloned().unwrap_or_default();
         let mut prompts = spec_settings.get("prompts").and_then(Value::as_array).cloned().unwrap_or_default();
         for note in nekko_turn::plan::limit_picked(&mut skills, &mut prompts) {
-            eprintln!("nekkod: chat {session_id}: {note}");
+            eprintln!("nekkod: picked context trimmed: {note}");
         }
         if !skills.is_empty() {
             spec_settings["approachSkills"] = Value::Array(skills);
