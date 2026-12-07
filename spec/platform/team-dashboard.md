@@ -6,7 +6,7 @@ status: planned
 
 # Nekko Cloud internal team dashboard
 
-Issue: [#TBD](https://github.com/nekko-labs/nekko-agent/issues/). Decisions:
+Issue: [#4308](https://github.com/nekko-labs/nekko-agent/issues/4308). Decisions:
 [0153](../../docs/decisions/0153-an-internal-team-dashboard-with-a-staff-only-user-directory.md).
 API contract: [team-dashboard-api.md](team-dashboard-api.md).
 Screen designs: [team-dashboard-design.html](../../nekko-designs/team-dashboard-design.html).
