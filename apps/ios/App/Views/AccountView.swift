@@ -14,6 +14,7 @@ struct AccountView: View {
     @Environment(\.palette) private var palette
     @State private var confirmSignOut = false
     @State private var showReopen = false
+    @State private var storefrontCountryCode: String? = nil
 
     var body: some View {
         Group {
@@ -31,6 +32,7 @@ struct AccountView: View {
             AccountReopenView()
         }
         .task {
+            storefrontCountryCode = await Storefront.current?.countryCode
             guard cloud.signedIn else { return }
             if let closing = cloud.account?.closing, closing.deleteAt > Date() {
                 showReopen = true
@@ -138,8 +140,7 @@ struct AccountView: View {
     // MARK: Billing link
 
     @ViewBuilder private var billingRow: some View {
-        let countryCode = Storefront.current?.countryCode
-        let (label, suffix) = Self.billingLink(countryCode: countryCode)
+        let (label, suffix) = Self.billingLink(countryCode: storefrontCountryCode)
         Button {
             if let url = URL(string: "https://nekkoagent.com/account") { UIApplication.shared.open(url) }
         } label: {
