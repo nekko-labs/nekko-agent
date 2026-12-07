@@ -18,7 +18,7 @@ export interface CatalogPlan {
   /** free: $0; stripe: the price Stripe has for the plan; contact: "Talk to us". */
   price: 'free' | 'stripe' | 'contact';
   tagline: string;
-  /** The three main points shown before the full list. */
+  /** The main points shown before the full list (three to four). */
   points: string[];
 }
 

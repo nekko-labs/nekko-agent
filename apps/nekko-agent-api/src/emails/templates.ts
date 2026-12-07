@@ -99,7 +99,7 @@ export function tplTrialStarted(data: Data, settings: EmailSettings = DEFAULT_EM
 
 Your Nekko Pro trial is now active${dateStr}.
 
-During the trial you have everything in Pro: your chats, Library and settings on every device, Relay to reach your computers from anywhere, and Nekko Cloud machines for your phone.
+During the trial you have everything in Pro: your chats, Library and settings on every device, Relay to reach your computers from anywhere, Nekko Cloud machines for your phone, and, once it ships, sharing artifacts and designs by link.
 
 To keep Pro after the trial ends, add a payment method at any time. If you don't, your account drops to Free automatically. Your data stays and nothing is deleted.
 
@@ -111,7 +111,7 @@ Founder, Nekko Labs`;
   const bodyHtml = `
 <p>Hi,</p>
 <p>Your Nekko Pro trial is now active${esc(dateStr)}.</p>
-<p>During the trial you have everything in Pro: your chats, Library and settings on every device, Relay to reach your computers from anywhere, and Nekko Cloud machines for your phone.</p>
+<p>During the trial you have everything in Pro: your chats, Library and settings on every device, Relay to reach your computers from anywhere, Nekko Cloud machines for your phone, and, once it ships, sharing artifacts and designs by link.</p>
 <p>To keep Pro after the trial ends, add a payment method at any time. If you don't, your account drops to Free automatically. Your data stays and nothing is deleted.</p>
 ${button("Manage billing", billingUrl)}`;
 

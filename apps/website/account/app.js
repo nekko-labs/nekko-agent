@@ -1147,7 +1147,7 @@ function showComingSoon(prefillEmail) {
   mark.setAttribute('aria-label', 'Nekko Cloud');
 
   el('h1', 'Nekko Cloud is coming soon', wrap).className = 'coming-soon-title';
-  el('p', 'Your chats, Library and settings on every device. Reach your computers from anywhere.', wrap).className = 'coming-soon-lede';
+  el('p', 'Your chats, Library and settings on every device, and soon, sharing by link. Reach your computers from anywhere.', wrap).className = 'coming-soon-lede';
   el('p', 'Join the waitlist and get an early-access offer when we open.', wrap).className = 'coming-soon-sub';
 
   const form = el('form', null, wrap);

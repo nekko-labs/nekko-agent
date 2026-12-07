@@ -352,7 +352,7 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
             {step === 'waitlist' && !waitlistDone && (
               <>
                 <h1 id="cw-title">Nekko Cloud is coming soon</h1>
-                <p className="cloud-lede">Your chats, Library and settings on every device. Reach your computers from anywhere.</p>
+                <p className="cloud-lede">Your chats, Library and settings on every device, and soon, sharing by link. Reach your computers from anywhere.</p>
                 <p className="text-xs text-ink-soft mt-2">Join the waitlist and get an early-access offer when we open.</p>
                 <form onSubmit={(e) => { e.preventDefault(); void submitWaitlist(); }} className="mt-(--q-group) space-y-2">
                   <input className="input w-full" type="email" autoComplete="email" placeholder="you@example.com" aria-label="Email"
