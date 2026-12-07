@@ -181,6 +181,12 @@ Nothing is recorded as a true OS exclusive yet.
 | --- | --- | --- | --- |
 | A chat running on another agent app over ACP ([spec](../agents/agent-apps.md), journey 4, desktop since #3776): its provider kind `acp-agent`, tool calls marked `executedBy: <app id>`, strategy `tools: "acp-agent"` | Transcript, tool rows, approvals, plan sheet and Stop come through unchanged; the strategy row is missing (the protocol layer drops the unknown `tools` value) and the provider mark is the generic one. Not built | Same: the strategy row is missing and the mark is generic. Not built | iPhone [#3789](https://github.com/nekko-labs/nekko-agent/issues/3789), Android [#3790](https://github.com/nekko-labs/nekko-agent/issues/3790) |
 
+## Navigation (iPhone first, 2026-12-07)
+
+| Feature | iPhone | Android | Follow-up |
+| --- | --- | --- | --- |
+| [Glass side panel](iphone-glass-side-panel.md) in place of the chat list's menu, and the connect sheet that lists what a service lets Nekko do | Implemented (#4273), simulator-tested | Implemented (#4297, merged): the same panel with Android's manners (no edge swipe, predictive back) | https://github.com/nekko-labs/nekko-agent/issues/4274 |
+
 ## Nekko Cloud account screen (#4286 iOS / #4287 Android, 2026-12-07)
 
 | Feature | iPhone | Android | Follow-up |

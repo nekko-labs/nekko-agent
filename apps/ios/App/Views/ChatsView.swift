@@ -71,10 +71,11 @@ struct ChatsView: View {
             guard !query.isEmpty else { return }
             await store.loadFinderTexts(listSummaries)
         }
-        .navigationTitle("Chats")
+        // The desktop calls them agents; so does the side panel (2026-12-07).
+        .navigationTitle("Agents")
         .toolbar {
             RootMascot(working: listActivity.values.contains(.running), pull: pull)
-            ToolbarItem(placement: .topBarLeading) { ComputerMenu(path: $path, feedback: $sendingFeedback, search: { searching = true }) }
+            ToolbarItem(placement: .topBarLeading) { ComputerMenu(path: $path, feedback: $sendingFeedback, search: { searching = true }, newChat: { newChat() }) }
             ToolbarItem(placement: .topBarTrailing) { viewMenu }
             ToolbarItem(placement: .topBarTrailing) {
                 // Offline too: a chat started now begins when the computer is back.
@@ -286,6 +287,36 @@ struct ChatsView: View {
             }
             .pickerStyle(.palette)
             .accessibilityIdentifier("chats.view.mode")
+            // Whose agents the list shows, here with the other filters (moved from the side panel, 2026-12-07).
+            if places.count > 1 {
+                Section {
+                    Menu {
+                        Picker("Show chats from", selection: Binding(get: { filter }, set: showFrom)) {
+                            Label { Text("All computers") } icon: { Image("nav-computers") }.tag(String?.none)
+                            ForEach(store.computers) { c in
+                                // A menu reads the two texts as title and subtitle: the subtitle is its connection.
+                                Label {
+                                    Text(c.name)
+                                    Text(stateName(store.state(of: c.id)))
+                                } icon: { ComputerGlyph(icon: c.icon, size: 16) }
+                                .tag(Optional(c.id))
+                            }
+                            if places.contains(where: \.phone) {
+                                Label {
+                                    Text(ChatPlace.phoneName)
+                                    Text("Its own models")
+                                } icon: { Image("nav-phone") }
+                                .tag(Optional(PhoneProviders.computerId))
+                            }
+                        }
+                        .pickerStyle(.inline).labelsHidden()
+                    } label: {
+                        Text("Show chats from")
+                        Text(filter.flatMap { f in places.first { $0.id == f }?.name } ?? String(localized: "All computers"))
+                    }
+                    .accessibilityIdentifier("chats.view.from")
+                }
+            }
             // Each row names the setting with its current value under it (a menu's
             // subtitle); its choices open in the system's submenu.
             Section {
@@ -462,6 +493,12 @@ struct ChatsView: View {
 
     /// Every place chats run: the paired computers, and this iPhone when it runs chats (decision 0050).
     private var places: [ChatPlace] { ChatPlace.all(store: store, phone: phone) }
+
+    /// Show one place's agents (a computer becomes the active one too, for New chat), this iPhone's, or every place's (nil).
+    private func showFrom(_ id: String?) {
+        app.prefs.chatsFilter = id
+        if let id, id != store.activeId, id != PhoneProviders.computerId { store.connect(id) }
+    }
     /// The places the list shows now: every one, or the one it is filtered to.
     private var placesInView: [ChatPlace] { filter.map { f in places.filter { $0.id == f } } ?? places }
     /// This iPhone's own chats are in the list.
@@ -1076,150 +1113,45 @@ struct PendingChatRow: View {
     }
 }
 
-/// Whose chats the list shows (every computer, or one), search the chats, open
-/// settings, send feedback. Every paired computer stays connected on its own,
-/// so there is nothing to connect here (2026-11-04); pairing another computer,
-/// and forgetting one, are on the Computers page.
+/// The chat list's leading button: the computers in view and their state, and
+/// the way into the glass side panel (#4273), which holds whose chats the list
+/// shows, search, every destination, settings and the account. Every paired
+/// computer stays connected on its own, so there is nothing to connect here
+/// (2026-11-04); pairing another computer, and forgetting one, are on the Computers page.
 struct ComputerMenu: View {
     @Binding var path: [Route]
     /// Presents *Send feedback*; the sheet hangs on the chat list, not on the toolbar item.
     @Binding var feedback: Bool
     /// Shows the chat list's search field; nil where there is no list to search.
     var search: (() -> Void)?
+    /// The chat list's New chat, offered at the top of the panel.
+    var newChat: (() -> Void)?
+    /// The glass side panel this button opens (#4273); RootView hosts it.
+    @Environment(SidePanel.self) private var panel: SidePanel?
     @Environment(AppModel.self) private var app
     @Environment(ComputersStore.self) private var store
     @Environment(PhoneChats.self) private var phone
-    @Environment(CloudSync.self) private var cloud
     @Environment(\.palette) private var palette
 
     var body: some View {
-        Menu {
-            // The two independent controls stay at the top, in a compact icon bar.
-            // They do not depend on a computer or Cloud account.
-            ControlGroup {
-                if let search {
-                    Button(action: search) { Label("Search", systemImage: "magnifyingglass") }
-                        .accessibilityIdentifier("chats.menu.search")
-                }
-                Button { path.append(.settings) } label: { Label("Settings", systemImage: "gearshape") }
-                    .accessibilityIdentifier("chats.menu.settings")
-            }
-            if places.count > 1 {
-                Picker("Show chats from", selection: Binding(get: { filter }, set: show)) {
-                    Label("All computers", systemImage: "square.stack.3d.up").tag(String?.none)
-                    ForEach(store.computers) { c in
-                        // A menu reads the two texts as title and subtitle: the subtitle is its connection.
-                        Label {
-                            Text(c.name)
-                            Text(stateName(store.state(of: c.id)))
-                        } icon: {
-                            if let icon = c.icon { Image("computer-\(icon)") } else { Image(systemName: "desktopcomputer") }
-                        }
-                        .tag(Optional(c.id))
-                    }
-                    if places.contains(where: \.phone) {
-                        Label {
-                            Text(ChatPlace.phoneName)
-                            Text("Its own models")
-                        } icon: { Image(systemName: "iphone") }
-                        .tag(Optional(PhoneProviders.computerId))
-                    }
-                }
-                .pickerStyle(.inline)
-                .accessibilityIdentifier("chats.menu.filter")
-            }
-            Button { path.append(.computers) } label: { Label("Computers", systemImage: "desktopcomputer") }
-            Divider()
-            Button { path.append(.automations) } label: { Label("Automations", systemImage: "bolt.badge.clock") }
-            Button { path.append(.pullRequests) } label: { Label("Pull requests", systemImage: "arrow.triangle.pull") }
-                .accessibilityIdentifier("chats.menu.pullRequests")
-            Button { path.append(.files) } label: { Label("Files", systemImage: "folder") }
-                .accessibilityIdentifier("computer.files")
-            Button { path.append(.logs) } label: { Label("Logs", systemImage: "doc.text.magnifyingglass") }
-                .accessibilityIdentifier("computer.logs")
-            Button { feedback = true } label: { Label("Send feedback", systemImage: "envelope") }
-                .accessibilityIdentifier("computer.feedback")
-            Divider()
-            // CloudSync owns one account today. This disclosure names that real account and
-            // opens destinations whose state already follows it; it never pretends to switch
-            // the engine, providers, chats or keys to another profile.
-            Menu {
-                Button { path.append(.cloud) } label: { Label("Profile", systemImage: "person.crop.circle") }
-                    .accessibilityIdentifier("chats.menu.account.profile")
-                Button { path.append(.customize) } label: { Label("Customization", systemImage: "slider.horizontal.3") }
-                    .accessibilityIdentifier("chats.menu.account.customize")
-                Button { path.append(.usage) } label: { Label("Usage and limits", systemImage: "gauge.with.dots.needle.33percent") }
-                    .accessibilityIdentifier("chats.menu.account.usage")
-                Button { path.append(.connectors) } label: { Label("Connectors", systemImage: "point.3.connected.trianglepath.dotted") }
-                    .accessibilityIdentifier("chats.menu.account.connectors")
-            } label: {
-                Label {
-                    Text(accountTitle)
-                    Text(accountDetail)
-                } icon: {
-                    Image(systemName: cloud.signedIn ? "person.crop.circle.fill" : "person.crop.circle.badge.plus")
-                }
-            }
-            .accessibilityLabel("Account, \(accountTitle), \(accountDetail)")
-            .accessibilityIdentifier("chats.menu.account")
-            // Exit actions stay on the affected computer's page or in Profile (#3687).
+        Button {
+            panel?.settle(open: true)
         } label: {
-            // The computers in view are the title's companion: their state, the name, and a chevron into the menu.
+            // Only the panel's glyph and the computers' state: the names are in the panel (Philip, 2026-12-07, #4387).
             HStack(spacing: 6) {
+                Image(systemName: "line.3.horizontal").font(.footnote.weight(.semibold)).foregroundStyle(palette.inkSoft)
                 Circle().fill(dot).frame(width: 8, height: 8)
-                if showsPhone {
-                    Image(systemName: "iphone").font(.footnote).foregroundStyle(palette.inkSoft).accessibilityHidden(true)
-                } else {
-                    ComputerGlyph(icon: shown?.icon, size: 14).foregroundStyle(palette.inkSoft)
-                }
-                VStack(alignment: .leading, spacing: 0) {
-                    // Every computer reads "Computers", not "All computers": the wider pill pushed
-                    // Nekko off the centre of the title bar (ChatStatusTests, run 41844125733).
-                    // The menu's Show chats from still says All computers.
-                    // A long computer name (a CI Mac's is 40 characters with no spaces) widened the
-                    // pill until iOS 26 folded the whole toolbar, New chat included, into More.
-                    // The phone reads "iPhone", not the full device name, for the same reason: the
-                    // iphone icon plus "This iPhone" pushes Nekko off-centre (ChatStatusTests, 2026-11).
-                    Text(showsPhone ? String(localized: "iPhone") : shown?.name ?? String(localized: "Computers")).font(.subheadline.weight(.semibold)).foregroundStyle(palette.ink).lineLimit(1)
-                        .truncationMode(.middle)
-                        .frame(maxWidth: 150, alignment: .leading)
-                    if shown == nil, !showsPhone, let online = Self.online(states.filter { $0 == .online }.count, of: states.count) {
-                        Text(online).font(.caption2).foregroundStyle(palette.inkSoft).lineLimit(1)
-                    }
-                }
-                Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(palette.inkFaint)
             }
             .modifier(PillChrome())
-            // One element with one label: the name inside the pill must not be read
-            // (or matched by the UI tests) as a second label beside the menu's own.
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+            // One element with one label, which the UI tests read the state from.
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(label)
         }
         .accessibilityLabel(label)
         .accessibilityIdentifier("chats.menu")
-    }
-
-    private var accountTitle: String {
-        cloud.account?.email ?? String(localized: "Sign in to Nekko Cloud")
-    }
-
-    private var accountDetail: String {
-        guard let account = cloud.account, cloud.signedIn else {
-            return String(localized: "Keep chats on every device")
-        }
-        let plan = account.plan == "team" ? String(localized: "Enterprise") : account.plan == "pro" ? String(localized: "Pro") : String(localized: "Free")
-        let sync: String
-        switch cloud.phase {
-        case .idle: sync = String(localized: "Up to date")
-        case .syncing: sync = String(localized: "Syncing…")
-        case .needsJoin: sync = String(localized: "Add this iPhone")
-        case .awaitingApproval: sync = String(localized: "Waiting for approval")
-        case .needsPlan: sync = String(localized: "Sync isn’t included")
-        case .notSetUp: sync = String(localized: "Turn sync on on your computer")
-        case .error: sync = String(localized: "Needs attention")
-        case .signedOut: sync = ""
-        }
-        return sync.isEmpty ? plan : "\(plan) · \(sync)"
+        .onAppear { panel?.offer(search: search, feedback: { feedback = true }, newChat: newChat) }
     }
 
     /// The filter as the list applies it: a forgotten computer's falls back to every computer.
@@ -1233,13 +1165,6 @@ struct ComputerMenu: View {
     /// The pill names this iPhone: the list is filtered to it, or it is the only place.
     private var showsPhone: Bool {
         filter == PhoneProviders.computerId || (filter == nil && store.computers.isEmpty && places.contains(where: \.phone))
-    }
-
-    /// Show one computer's chats (it becomes the active one, for the menu's other
-    /// items and New chat), this iPhone's, or every place's (nil).
-    private func show(_ id: String?) {
-        app.prefs.chatsFilter = id
-        if let id, id != store.activeId, id != PhoneProviders.computerId { store.connect(id) }
     }
 
     /// The one computer the pill names: the filtered one, or the only one paired; nil for every computer.

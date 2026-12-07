@@ -12,6 +12,7 @@ final class ComputersTests: XCTestCase {
 
         pair(app)
         openMenu(app)
+        app.openPanelMore()
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "relay.example.com")).firstMatch
         XCTAssertTrue(app.buttons["Computers"].tapUntil { row.exists }, "the menu opens Computers")
 
@@ -42,6 +43,7 @@ final class ComputersTests: XCTestCase {
         app.launch()
         pair(app)
         openMenu(app)
+        app.openPanelMore()
         XCTAssertTrue(app.buttons["Computers"].waitForExistence(timeout: 5), "the menu is open")
         XCTAssertFalse(app.buttons["Connect"].exists, "nothing to connect: every paired computer stays connected")
         XCTAssertFalse(app.buttons["Forget…"].exists, "forgetting is on the computer's page")
