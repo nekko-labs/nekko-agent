@@ -26,12 +26,12 @@ import { DEFAULT_SETTINGS, type BillingSettings, type Interval } from "./offers.
 import { validateTaxIdFormat, computeTax, displayPrice, EU_COUNTRIES } from "./tax.js";
 import { renderInvoiceHtml, renderInvoicePdf } from "./invoice-renderer.js";
 import type {
-  BillingProvider, BillingAccount, BillingDetails,
+  BillingProvider, BillingAccount, BillingDetails, WalletId,
   ChangePreview, InvoiceSummary, InvoiceDetail,
   PaymentMethodSummary, TestMethodId, UpcomingInvoicePreview,
   WithdrawalInfo,
 } from "./billing-provider.js";
-import { TEST_METHODS } from "./billing-provider.js";
+import { TEST_METHODS, SIMULATED_WALLETS, WALLET_LABELS } from "./billing-provider.js";
 
 // ---------------------------------------------------------------------------
 // Settings
@@ -229,7 +229,31 @@ async function getDetails(db: Db, userId: string): Promise<DetailsRow | null> {
 
 function pmSummary(pm: PmRow | null): PaymentMethodSummary | null {
   if (!pm) return null;
-  return { brand: pm.brand, last4: pm.last4, expMonth: pm.exp_month, expYear: pm.exp_year };
+  return { brand: pm.brand, last4: pm.last4, expMonth: pm.exp_month, expYear: pm.exp_year, wallet: pmWallet(pm) };
+}
+
+/** The wallet a stored method came from, read from its test method. */
+function pmWallet(pm: PmRow | null): WalletId | null {
+  return TEST_METHODS[pm?.test_method as TestMethodId]?.wallet ?? null;
+}
+
+/** What a receipt says the buyer paid with: the card brand, with the wallet in front when there is one. */
+function receiptBrand(pm: PmRow): string {
+  const wallet = pmWallet(pm);
+  return wallet ? `${WALLET_LABELS[wallet]} (${pm.brand})` : pm.brand;
+}
+
+/** Stores (or replaces) the account's one payment method from a named test method. */
+async function savePaymentMethod(q: Pick<Db, "query">, userId: string, testId: TestMethodId): Promise<string> {
+  const tm = TEST_METHODS[testId];
+  const id = uid();
+  await q.query(
+    `insert into sim_payment_methods (id, user_id, brand, last4, exp_month, exp_year, test_method)
+     values ($1,$2,$3,$4,$5,$6,$7)
+     on conflict (user_id) do update set id=$1, brand=$3, last4=$4, exp_month=$5, exp_year=$6, test_method=$7, created_at=now()`,
+    [id, userId, tm.brand, tm.last4, tm.expMonth, tm.expYear, testId],
+  );
+  return id;
 }
 
 function detailsToPublic(d: DetailsRow | null): BillingDetails | null {
@@ -393,7 +417,7 @@ async function createAndPayInvoice(
       taxResult.subtotalMinor, taxResult.taxMinor, taxResult.totalMinor,
       taxResult.rate || null, taxResult.jurisdictionName || null, taxResult.reverseChargeWording,
       sub.current_period_start, sub.current_period_end, now.toISOString(),
-      pm.brand, pm.last4,
+      receiptBrand(pm), pm.last4,
       buyer.name, buyer.email, buyer.company, buyer.taxId,
       buyer.address ? JSON.stringify(buyer.address) : null,
       seller.name, JSON.stringify(seller.address), JSON.stringify(seller.taxRegistrations),
@@ -458,6 +482,7 @@ export class SimulatedBillingProvider implements BillingProvider {
         key: sub.trial_ends_at!, data: {
           trialEndsAt: sub.trial_ends_at,
           hasPaymentMethod: !!pm,
+          ...(pm ? { brand: pm.brand, last4: pm.last4, wallet: pmWallet(pm) } : {}),
           bonusDays: this.settings.catalog.trial.earlyCardBonusDays,
           // Required by California ARL: first charge date, amount and currency must be in trial_ending.
           firstChargeAt: sub.trial_ends_at,
@@ -656,6 +681,9 @@ export class SimulatedBillingProvider implements BillingProvider {
         upcomingInvoice: upcoming,
         earlyCardBonusAvailable: hasEarlyBonusAvailable,
         earlyCardBonusDays: catalog.trial.earlyCardBonusDays,
+        trialDays: catalog.pro.trialDays,
+        trialDaysWithMethod: catalog.pro.trialDays + catalog.trial.earlyCardBonusDays,
+        wallets: SIMULATED_WALLETS,
         prices: { monthly: catalog.pro.monthlyCents, yearly: catalog.pro.yearlyCents, currency: catalog.pro.currency },
         display: displayPrices,
         requiresWithdrawalWaiver: requiresWaiver(details?.address_country, details?.is_company),
@@ -665,16 +693,32 @@ export class SimulatedBillingProvider implements BillingProvider {
     });
 
     // ---- POST /v1/billing/trial ----
-    // Stripe mapping: create Subscription with trial_period_days, payment_method_collection=if_required,
-    //   trial_settings.end_behavior.missing_payment_method=cancel
+    // One step: starts the trial and, when `method` names a test method, attaches it in the
+    // same transaction with the early-card bonus granted at once. Without `method` it is the
+    // card-free trial.
+    // Stripe mapping: create the Subscription with trial_period_days (base days, plus the bonus
+    //   when a method is given), payment_method_collection=if_required,
+    //   trial_settings.end_behavior.missing_payment_method=cancel. With a method, first confirm a
+    //   SetupIntent (Express Checkout Element for wallets) and pass its payment method as
+    //   default_payment_method; a failed SetupIntent means no subscription is created.
     app.post("/v1/billing/trial", async (req, reply) => {
       const caller = await gate(req, reply);
       if (!caller) return reply;
       const body = (req.body ?? {}) as {
-        interval?: unknown; code?: unknown;
+        interval?: unknown; code?: unknown; method?: unknown;
         ageConfirmed?: unknown; withdrawalWaiver?: unknown; termsVersion?: unknown;
       };
       const interval: Interval = body.interval === "year" ? "year" : "month";
+
+      let methodId: TestMethodId | null = null;
+      if (body.method !== undefined && body.method !== null) {
+        if (typeof body.method !== "string" || !Object.hasOwn(TEST_METHODS, body.method)) {
+          return reply.code(400).send({ error: "bad-test-method",
+            validMethods: Object.keys(TEST_METHODS),
+            note: "Simulated mode only accepts named test methods. Real card numbers are never accepted in test mode." });
+        }
+        methodId = body.method as TestMethodId;
+      }
 
       if (caller.plan !== "free") return reply.code(409).send({ error: "already-subscribed", plan: caller.plan });
       const existing = await getSubscription(db, caller.userId);
@@ -705,8 +749,14 @@ export class SimulatedBillingProvider implements BillingProvider {
       const { rows: trialUsed } = await db.query("select 1 from trial_email_hashes where email_hash = $1", [hash]);
       if (trialUsed.length) return reply.code(409).send({ error: "trial-already-used" });
 
+      // A declining method is a failed setup: nothing is created and the one trial is not used up.
+      if (methodId && TEST_METHODS[methodId].declines) {
+        return reply.code(402).send({ error: "payment-method-declined", method: methodId });
+      }
+
       const now = new Date();
-      const trialDays = catalog.pro.trialDays;
+      const bonusDays = methodId ? catalog.trial.earlyCardBonusDays : 0;
+      const trialDays = catalog.pro.trialDays + bonusDays;
       const trialEndsAt = addDays(now, trialDays);
       const id = uid();
       const termsVersion = typeof body.termsVersion === "string" ? body.termsVersion : null;
@@ -717,18 +767,28 @@ export class SimulatedBillingProvider implements BillingProvider {
         await tx.query(
           `insert into sim_subscriptions (id, user_id, plan, status, interval, trial_ends_at,
              current_period_start, current_period_end, age_confirmed_at, withdrawal_waiver_at, withdrawal_waiver_terms,
-             last_contract_change_at)
-           values ($1,$2,'pro','trialing',$3,$4,$5,$6,$7,$8,$9,$5)`,
+             last_contract_change_at, early_card_bonus_granted)
+           values ($1,$2,'pro','trialing',$3,$4,$5,$6,$7,$8,$9,$5,$10)`,
           [id, caller.userId, interval, trialEndsAt.toISOString(), now.toISOString(), trialEndsAt.toISOString(),
-           now.toISOString(), waiverAt, termsVersion],
+           now.toISOString(), waiverAt, termsVersion, bonusDays > 0],
         );
         await tx.query("update users set plan = 'pro', updated_at = now() where id = $1", [caller.userId]);
+        if (methodId) await savePaymentMethod(tx, caller.userId, methodId);
       });
 
+      const tm = methodId ? TEST_METHODS[methodId] : null;
+      const methodData: Record<string, string | null> = tm ? { brand: tm.brand, last4: tm.last4, wallet: tm.wallet } : {};
       await sink({ kind: "trial_started", userId: caller.userId, email: user.email,
-        key: id, data: { trialEndsAt: trialEndsAt.toISOString(), interval } }).catch(() => {});
+        key: id, data: { trialEndsAt: trialEndsAt.toISOString(), interval, hasPaymentMethod: !!tm, ...methodData } }).catch(() => {});
+      if (tm) {
+        await sink({ kind: "payment_method_added", userId: caller.userId, email: user.email,
+          key: id, data: { ...methodData, bonusDays, bonusDaysGranted: bonusDays } }).catch(() => {});
+      }
 
-      return reply.code(201).send({ trialEndsAt: trialEndsAt.toISOString(), interval, trialDays });
+      return reply.code(201).send({
+        trialEndsAt: trialEndsAt.toISOString(), interval, trialDays, bonusDaysGranted: bonusDays,
+        paymentMethod: tm ? { brand: tm.brand, last4: tm.last4, expMonth: tm.expMonth, expYear: tm.expYear, wallet: tm.wallet } : null,
+      });
     });
 
     // ---- POST /v1/billing/payment-method ----
@@ -746,14 +806,7 @@ export class SimulatedBillingProvider implements BillingProvider {
 
       const tm = TEST_METHODS[testId];
       const existing = await getPaymentMethod(db, caller.userId);
-      const id = uid();
-
-      await db.query(
-        `insert into sim_payment_methods (id, user_id, brand, last4, exp_month, exp_year, test_method)
-         values ($1,$2,$3,$4,$5,$6,$7)
-         on conflict (user_id) do update set id=$1, brand=$3, last4=$4, exp_month=$5, exp_year=$6, test_method=$7, created_at=now()`,
-        [id, caller.userId, tm.brand, tm.last4, tm.expMonth, tm.expYear, testId],
-      );
+      const id = await savePaymentMethod(db, caller.userId, testId);
 
       let bonusDaysGranted = 0;
       const sub = await getSubscription(db, caller.userId);
@@ -770,9 +823,9 @@ export class SimulatedBillingProvider implements BillingProvider {
 
       const { rows: userRow } = await db.query<{ email: string }>("select email from users where id = $1", [caller.userId]);
       await sink({ kind: "payment_method_added", userId: caller.userId, email: userRow[0]?.email ?? "",
-        key: id, data: { brand: tm.brand, last4: tm.last4, bonusDays: bonusDaysGranted } }).catch(() => {});
+        key: id, data: { brand: tm.brand, last4: tm.last4, wallet: tm.wallet, bonusDays: bonusDaysGranted, bonusDaysGranted } }).catch(() => {});
 
-      return { brand: tm.brand, last4: tm.last4, expMonth: tm.expMonth, expYear: tm.expYear, bonusDaysGranted };
+      return { brand: tm.brand, last4: tm.last4, expMonth: tm.expMonth, expYear: tm.expYear, wallet: tm.wallet, bonusDaysGranted };
     });
 
     // ---- DELETE /v1/billing/payment-method ----
@@ -1077,7 +1130,7 @@ export class SimulatedBillingProvider implements BillingProvider {
       );
 
       const pm: PaymentMethodSummary | null = inv.payment_method_last4
-        ? { brand: inv.payment_method_brand ?? "", last4: inv.payment_method_last4, expMonth: 0, expYear: 0 }
+        ? { brand: inv.payment_method_brand ?? "", last4: inv.payment_method_last4, expMonth: 0, expYear: 0, wallet: null }
         : null;
 
       const detail: InvoiceDetail = {
@@ -1207,6 +1260,8 @@ export class SimulatedBillingProvider implements BillingProvider {
           { id: "pro", amount: catalog.pro.yearlyCents, currency: catalog.pro.currency, interval: "year" },
         ],
         trialDays: catalog.pro.trialDays,
+        trialDaysWithMethod: catalog.pro.trialDays + catalog.trial.earlyCardBonusDays,
+        wallets: SIMULATED_WALLETS,
         mode: "simulated",
       };
     });

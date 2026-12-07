@@ -626,6 +626,14 @@ impl Cloud {
         self.account().is_some_and(|a| a.staff)
     }
 
+    /// Signed in as someone on the Nekko team, for marking usage reports
+    /// `internal`: a staff account, or any account whose email (proven at
+    /// sign-in) is at nekkolabs.com. Wider than [`Self::is_staff`], which
+    /// unlocks unreleased features and stays a deliberate list.
+    pub fn is_team(&self) -> bool {
+        self.account().is_some_and(|a| a.is_team())
+    }
+
     /// The signed-in account's id, for usage reports a person chose to link
     /// to their account (`settings.telemetry.linkAccount`). Never the email.
     pub fn signed_in_account_id(&self) -> Option<String> {

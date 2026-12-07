@@ -527,11 +527,7 @@ struct ModelEffortPanel: View {
         .padding(16)
         .frame(width: 300)
         .sheet(isPresented: $picking) {
-            ModelPicker(selected: (chat.providerId, chat.modelId)) { p, m in
-                Task {
-                    do { try await chat.setOptions(providerId: p, modelId: m) } catch { self.error = error.localizedDescription }
-                }
-            }
+            ChatModelPicker(chat: chat)
         }
         .sheet(isPresented: $choosingTools) {
             ToolsList(load: { try await chat.tools() }, disabled: { chat.disabledTools }, set: { try await chat.setTool($0, on: $1) })
@@ -555,6 +551,43 @@ struct ModelEffortPanel: View {
     }
 }
 
+/// Keep the model and its effort in sync with the acknowledged session options.
+struct ChatModelPicker: View {
+    let chat: ChatModel
+    @Environment(Prefs.self) private var prefs
+    @State private var saving = false
+    @State private var error: String?
+
+    var body: some View {
+        let setEffort: ((Effort) -> Void)? = prefs.shows("effort") ? { chooseEffort($0) } : nil
+        let failed = Binding<Bool>(get: { error != nil }, set: { if !$0 { error = nil } })
+        ModelPicker(selected: (chat.providerId, chat.modelId), effort: chat.effort,
+                    setEffort: setEffort, pick: choose)
+            .disabled(saving)
+            .alert("Could not change chat options", isPresented: failed) {
+                Button("OK") { error = nil }
+            } message: { Text(error ?? "") }
+    }
+
+    private func choose(_ provider: String, _ model: String) {
+        save { try await chat.setOptions(providerId: provider, modelId: model) }
+    }
+
+    private func chooseEffort(_ value: Effort) {
+        guard value != chat.effort else { return }
+        save { try await chat.setOptions(effort: value) }
+    }
+
+    private func save(_ action: @escaping @MainActor () async throws -> Void) {
+        guard !saving else { return }
+        saving = true
+        Task {
+            defer { saving = false }
+            do { try await action() } catch { self.error = error.localizedDescription }
+        }
+    }
+}
+
 /// Effort as a bar that snaps to the model's levels: the part left of the
 /// thumb fills with a gradient that deepens toward it and with each level,
 /// with faint speed lines drifting through it. No level (the computer's own
@@ -571,36 +604,36 @@ struct EffortSlider: View {
 
     var body: some View {
         let count = max(1, levels.count)
-        let shown = dragged ?? level
+        let shown = dragged ?? busy.flatMap { levels.firstIndex(of: $0) } ?? level
         VStack(spacing: 6) {
             GeometryReader { geo in
                 let w = geo.size.width
                 let x = Self.x(shown, count: count, width: w)
                 let t = shown.map { Double($0 + 1) / Double(count) } ?? 0
                 ZStack(alignment: .leading) {
-                    Capsule().fill(palette.surface2).frame(height: 8)
+                    Capsule().fill(palette.surface2).frame(height: 12)
                     if shown != nil {
                         ZStack {
-                            LinearGradient(colors: [palette.accent.opacity(0.12 + 0.18 * t), palette.accent.opacity(0.45 + 0.55 * t)],
+                            LinearGradient(colors: [palette.accent.opacity(0.40 + 0.28 * t), palette.accent.opacity(0.72 + 0.28 * t)],
                                            startPoint: .leading, endPoint: .trailing)
-                            if !reduceMotion { SpeedLines(intensity: t) }
+                            SpeedLines(intensity: t, still: reduceMotion)
                         }
-                        .frame(width: x, height: 8)
+                        .frame(width: x, height: 12)
                         .clipShape(Capsule())
                     }
                     ForEach(0..<count, id: \.self) { i in
                         Circle().fill(i <= (shown ?? -1) ? palette.onAccent.opacity(0.7) : palette.inkFaint.opacity(0.5))
                             .frame(width: 3, height: 3)
-                            .position(x: Self.x(i, count: count, width: w), y: 12)
+                            .position(x: Self.x(i, count: count, width: w), y: 22)
                     }
                     Circle().fill(.white)
                         .overlay(Circle().stroke(shown == nil ? palette.line : palette.accent, lineWidth: 2))
                         .overlay { if busy != nil { ProgressView().controlSize(.mini) } }
                         .frame(width: 20, height: 20)
                         .shadow(color: .black.opacity(0.15), radius: 2, y: 1)
-                        .position(x: x, y: 12)
+                        .position(x: x, y: 22)
                 }
-                .frame(height: 24)
+                .frame(height: 44)
                 .contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0)
                     .onChanged { v in dragged = Self.index(at: v.location.x, count: count, width: w) }
@@ -609,9 +642,10 @@ struct EffortSlider: View {
                         dragged = nil
                         if levels.indices.contains(i) { set(levels[i]) }
                     })
-                .animation(.snappy(duration: 0.2), value: shown)
+                .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: shown)
             }
-            .frame(height: 24)
+            .frame(height: 44)
+            .disabled(busy != nil)
             .accessibilityElement()
             .accessibilityLabel("Effort")
             .accessibilityValue(level.map { effortLabel(levels[$0]) } ?? String(localized: "Computer default"))
@@ -655,15 +689,16 @@ struct EffortSlider: View {
 /// Thin light streaks drifting left to right, faster and brighter as `intensity` (0...1) rises.
 struct SpeedLines: View {
     let intensity: Double
+    var still = false
 
     var body: some View {
-        TimelineView(.animation) { tl in
+        TimelineView(.animation(paused: still)) { tl in
             Canvas { ctx, size in
-                let now = tl.date.timeIntervalSinceReferenceDate
+                let now = still ? 0 : tl.date.timeIntervalSinceReferenceDate
                 let speed = 18 + 70 * intensity
                 for i in 0..<7 {
                     let seed = Double(i) * 0.6180339887
-                    let length = 5 + 9 * (seed.truncatingRemainder(dividingBy: 1))
+                    let length = 8 + 14 * (seed.truncatingRemainder(dividingBy: 1))
                     let span = size.width + length
                     let x = (now * speed * (0.7 + 0.6 * seed.truncatingRemainder(dividingBy: 1)) + seed * span)
                         .truncatingRemainder(dividingBy: span) - length
@@ -671,7 +706,7 @@ struct SpeedLines: View {
                     var p = Path()
                     p.move(to: CGPoint(x: x, y: y))
                     p.addLine(to: CGPoint(x: x + length, y: y))
-                    ctx.stroke(p, with: .color(.white.opacity(0.25 + 0.35 * intensity)), style: StrokeStyle(lineWidth: 1, lineCap: .round))
+                    ctx.stroke(p, with: .color(.white.opacity(0.52 + 0.38 * intensity)), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
                 }
             }
         }

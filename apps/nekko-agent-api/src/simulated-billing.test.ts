@@ -166,6 +166,175 @@ describe("trial", () => {
   });
 });
 
+// --- One-step trial: interval and a method together ---
+describe("one-step trial", () => {
+  type Ev = { kind: string; data?: Record<string, unknown> };
+  let events: Ev[];
+
+  beforeEach(async () => {
+    // Same database, a server that records lifecycle events.
+    await app.close();
+    events = [];
+    app = buildServer({
+      db, allowedOrigins: [], publicUrl: "https://api.test", billingProvider: PROVIDER,
+      lifecycleSink: async (ev) => { events.push(ev as Ev); },
+    });
+    const staff = await user("philip@nekkolabs.com");
+    await setBilling(staff.token, "on");
+  });
+
+  const DAY = 86_400_000;
+  const daysFromNow = (iso: string) => Math.round((new Date(iso).getTime() - Date.now()) / DAY);
+
+  it("advertises the wallets on the account and the signed-out plans", async () => {
+    const u = await user("wallets@example.com");
+    const acc = (await call(u.token, "GET", "/v1/billing/account")).json();
+    expect(acc.wallets).toEqual(["apple_pay", "google_pay"]);
+    expect(acc.trialDays).toBe(7);
+    expect(acc.trialDaysWithMethod).toBe(10);
+    const plans = (await call(null, "GET", "/v1/billing/plans")).json();
+    expect(plans.wallets).toEqual(["apple_pay", "google_pay"]);
+    expect(plans.trialDaysWithMethod).toBe(10);
+  });
+
+  it("starts the trial and attaches an Apple Pay method with the bonus at once", async () => {
+    const u = await user("applepay@example.com");
+    const r = await call(u.token, "POST", "/v1/billing/trial", { interval: "year", method: "apple-pay-success", ageConfirmed: true });
+    expect(r.statusCode).toBe(201);
+    const body = r.json();
+    expect(body.trialDays).toBe(10);
+    expect(body.bonusDaysGranted).toBe(3);
+    expect(daysFromNow(body.trialEndsAt)).toBe(10);
+    expect(body.paymentMethod).toMatchObject({ brand: "Visa", last4: "1881", wallet: "apple_pay" });
+
+    const acc = (await call(u.token, "GET", "/v1/billing/account")).json();
+    expect(acc).toMatchObject({ status: "trialing", plan: "pro", interval: "year", earlyCardBonusAvailable: false });
+    expect(acc.paymentMethod).toMatchObject({ wallet: "apple_pay", last4: "1881" });
+    expect(acc.trialEndsAt).toBe(body.trialEndsAt);
+    // The bonus is spent: adding a method later grants nothing more.
+    const again = await call(u.token, "POST", "/v1/billing/payment-method", { test: "visa-success" });
+    expect(again.json().bonusDaysGranted).toBe(0);
+  });
+
+  it("names Google Pay the same way", async () => {
+    const u = await user("googlepay@example.com");
+    const r = await call(u.token, "POST", "/v1/billing/trial", { method: "google-pay-success", ageConfirmed: true });
+    expect(r.statusCode).toBe(201);
+    expect(r.json().paymentMethod).toMatchObject({ brand: "Mastercard", wallet: "google_pay" });
+    const acc = (await call(u.token, "GET", "/v1/billing/account")).json();
+    expect(acc.paymentMethod.wallet).toBe("google_pay");
+  });
+
+  it("fires trial_started then payment_method_added, with the wallet and the final end date", async () => {
+    const u = await user("events@example.com");
+    const r = await call(u.token, "POST", "/v1/billing/trial", { method: "apple-pay-success", ageConfirmed: true });
+    const kinds = events.map((e) => e.kind);
+    expect(kinds).toEqual(["trial_started", "payment_method_added"]);
+    expect(events[0].data).toMatchObject({ trialEndsAt: r.json().trialEndsAt, hasPaymentMethod: true, wallet: "apple_pay" });
+    expect(events[1].data).toMatchObject({ wallet: "apple_pay", brand: "Visa", last4: "1881", bonusDaysGranted: 3 });
+  });
+
+  it("without a method it is the card-free trial of the base length and one event", async () => {
+    const u = await user("nocard@example.com");
+    const r = await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true });
+    expect(r.statusCode).toBe(201);
+    expect(r.json()).toMatchObject({ trialDays: 7, bonusDaysGranted: 0, paymentMethod: null });
+    expect(daysFromNow(r.json().trialEndsAt)).toBe(7);
+    expect(events.map((e) => e.kind)).toEqual(["trial_started"]);
+    // The bonus is still on offer for adding a method during the trial.
+    const acc = (await call(u.token, "GET", "/v1/billing/account")).json();
+    expect(acc.earlyCardBonusAvailable).toBe(true);
+  });
+
+  it("a declining method at start creates nothing and keeps the trial available", async () => {
+    const u = await user("declined@example.com");
+    const r = await call(u.token, "POST", "/v1/billing/trial", { method: "apple-pay-declines", ageConfirmed: true });
+    expect(r.statusCode).toBe(402);
+    expect(r.json().error).toBe("payment-method-declined");
+    expect(events).toEqual([]);
+    const acc = (await call(u.token, "GET", "/v1/billing/account")).json();
+    expect(acc).toMatchObject({ status: "none", plan: "free", paymentMethod: null });
+    // Choosing another method works: the one trial was not used up.
+    const ok = await call(u.token, "POST", "/v1/billing/trial", { method: "visa-success", ageConfirmed: true });
+    expect(ok.statusCode).toBe(201);
+  });
+
+  it("an unknown method is a 400 and creates nothing", async () => {
+    const u = await user("unknown@example.com");
+    for (const method of ["real-card-4242424242424242", "constructor", 7]) {
+      const r = await call(u.token, "POST", "/v1/billing/trial", { method, ageConfirmed: true });
+      expect(r.statusCode).toBe(400);
+      expect(r.json().error).toBe("bad-test-method");
+    }
+    const acc = (await call(u.token, "GET", "/v1/billing/account")).json();
+    expect(acc.status).toBe("none");
+    expect(events).toEqual([]);
+  });
+
+  it("keeps the consumer-protection requirements when a method is given", async () => {
+    const u = await user("protect@example.com");
+    const noAge = await call(u.token, "POST", "/v1/billing/trial", { method: "apple-pay-success" });
+    expect(noAge.statusCode).toBe(422);
+    expect(noAge.json().error).toBe("age-confirmation-required");
+    const unverified = await user("unverified-wallet@example.com", { verified: false });
+    expect((await call(unverified.token, "POST", "/v1/billing/trial", { method: "apple-pay-success", ageConfirmed: true })).statusCode).toBe(403);
+
+    // The withdrawal waiver, once the account is known to be an EU consumer.
+    const eu = await user("eu-wallet@example.com");
+    await call(eu.token, "PUT", "/v1/billing/details", { addressCountry: "DE", isCompany: false });
+    const noWaiver = await call(eu.token, "POST", "/v1/billing/trial", { method: "apple-pay-success", ageConfirmed: true });
+    expect(noWaiver.statusCode).toBe(422);
+    expect(noWaiver.json().error).toBe("withdrawal-waiver-required");
+    const ok = await call(eu.token, "POST", "/v1/billing/trial", { method: "apple-pay-success", ageConfirmed: true, withdrawalWaiver: true });
+    expect(ok.statusCode).toBe(201);
+    expect(events.filter((e) => e.kind === "trial_started")).toHaveLength(1);
+  });
+
+  it("one trial per email still holds, and a second start leaves the first method alone", async () => {
+    const u = await user("once@example.com");
+    expect((await call(u.token, "POST", "/v1/billing/trial", { method: "apple-pay-success", ageConfirmed: true })).statusCode).toBe(201);
+    const second = await call(u.token, "POST", "/v1/billing/trial", { method: "google-pay-success", ageConfirmed: true });
+    expect(second.statusCode).toBe(409);
+    const acc = (await call(u.token, "GET", "/v1/billing/account")).json();
+    expect(acc.paymentMethod.wallet).toBe("apple_pay");
+  });
+
+  it("is atomic: a failure while attaching the method leaves no trial behind", async () => {
+    const u = await user("atomic@example.com");
+    await db.query("alter table sim_payment_methods add constraint test_force_fail check (last4 <> '1881')");
+    const r = await call(u.token, "POST", "/v1/billing/trial", { method: "apple-pay-success", ageConfirmed: true });
+    expect(r.statusCode).toBeGreaterThanOrEqual(500);
+    const { rows: subs } = await db.query("select 1 from sim_subscriptions where user_id = $1", [u.id]);
+    const { rows: hashes } = await db.query("select 1 from trial_email_hashes");
+    const { rows: plan } = await db.query<{ plan: string }>("select plan from users where id = $1", [u.id]);
+    expect(subs).toHaveLength(0);
+    expect(hashes).toHaveLength(0);
+    expect(plan[0].plan).toBe("free");
+    expect(events).toEqual([]);
+  });
+
+  it("the receipt and the account view name the wallet", async () => {
+    const u = await user("receipt@example.com");
+    await call(u.token, "POST", "/v1/billing/trial", { method: "google-pay-success", ageConfirmed: true });
+    await db.query("update sim_subscriptions set trial_ends_at = now() - interval '1 hour' where user_id = $1", [u.id]);
+    await PROVIDER.runTrialJob(db, async () => {}, new Date());
+    const list = (await call(u.token, "GET", "/v1/billing/invoices")).json().invoices;
+    const inv = (await call(u.token, "GET", `/v1/billing/invoices/${list[0].id}`)).json();
+    expect(inv.paymentMethod.brand).toBe("Google Pay (Mastercard)");
+    const html = (await call(u.token, "GET", `/v1/billing/invoices/${list[0].id}/download?format=html`));
+    expect(html.body).toContain("Google Pay (Mastercard)");
+  });
+
+  it("a wallet added later is named too", async () => {
+    const u = await user("later@example.com");
+    await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true });
+    const r = await call(u.token, "POST", "/v1/billing/payment-method", { test: "apple-pay-success" });
+    expect(r.json()).toMatchObject({ wallet: "apple_pay", bonusDaysGranted: 3 });
+    const pm = events.find((e) => e.kind === "payment_method_added");
+    expect(pm?.data).toMatchObject({ wallet: "apple_pay", bonusDaysGranted: 3 });
+  });
+});
+
 // --- Age confirmation ---
 describe("age confirmation", () => {
   it("returns 422 when ageConfirmed is missing", async () => {

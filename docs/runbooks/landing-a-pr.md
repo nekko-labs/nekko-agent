@@ -242,7 +242,9 @@ one fails. Screenshot export remains unconditional, with distinct artifacts:
 Only the dependent `report-batch` job reports `Native iOS (batch)` after the
 whole matrix finishes, never an individual leg. Only aggregate success passes;
 failure, cancellation, skipped, missing or unknown results block. A superseded
-cancelled batch leaves the newer batch's statuses alone. If reporting itself
+cancelled batch leaves the newer batch's statuses alone, and a superseded
+batch's failure (for example a re-run of an old run) never replaces a newer
+batch's success on a head. If reporting itself
 cannot run or the status API fails, no fallback success is posted. A green fixture
 or pairing leg alone is not a passing batch. The label gate and theme scope are
 unchanged.
