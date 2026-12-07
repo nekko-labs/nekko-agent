@@ -175,6 +175,7 @@ final class AccountManagementTests: XCTestCase {
     func testCloseAccount() async throws {
         let deleteAt = "2026-12-21T00:00:00Z"
         let http = AccountMgmtHTTP { method, url, _, _ in
+            if url.path.hasSuffix("/v1/auth/session") { return (204, Data(), [:]) }
             XCTAssertEqual(method, "POST")
             XCTAssertTrue(url.path.hasSuffix("/v1/account/closure"))
             return (200, Data(#"{"deleteAt":"\#(deleteAt)"}"#.utf8), [:])
@@ -213,6 +214,7 @@ final class AccountManagementTests: XCTestCase {
 
     func testDeleteAccount() async throws {
         let http = AccountMgmtHTTP { method, url, _, _ in
+            if url.path.hasSuffix("/v1/auth/session") { return (204, Data(), [:]) }
             XCTAssertEqual(method, "DELETE")
             XCTAssertTrue(url.path.hasSuffix("/v1/account"))
             return (204, Data(), [:])
