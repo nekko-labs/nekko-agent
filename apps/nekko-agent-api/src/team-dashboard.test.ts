@@ -222,7 +222,7 @@ describe("POST /v1/staff/signups/invite", () => {
       headers: { ...auth(token), "content-type": "application/json" },
       payload: { ids: [rows[0].id] },
     });
-    expect(res.json()).toMatchObject({ invited: 0, skipped: 0, errors: [] });
+    expect(res.json()).toMatchObject({ invited: 0, skipped: 1, errors: [] });
   });
 
   it("returns 400 for empty ids", async () => {

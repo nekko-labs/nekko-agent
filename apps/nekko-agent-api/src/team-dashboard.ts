@@ -263,8 +263,8 @@ export function registerTeamDashboard(app: FastifyInstance, db: Db, opts: TeamDa
 
     const trend = (cur: number, prev: number) => cur > prev ? "up" : cur < prev ? "down" : "flat";
     const sc = signupCounts[0] ?? {} as (typeof signupCounts)[0];
-    const sa = a.rows[0] ?? {} as (typeof a.rows)[0];
-    const sm = misc.rows[0] ?? {} as (typeof misc.rows)[0];
+    const sa = a[0] ?? {} as (typeof a)[0];
+    const sm = misc[0] ?? {} as (typeof misc)[0];
 
     return {
       waitlistSignups: { today: Number(sc.signups_today || 0), days7: Number(sc.signups_7 || 0), days30: Number(sc.signups_30 || 0) },
@@ -294,7 +294,6 @@ export function registerTeamDashboard(app: FastifyInstance, db: Db, opts: TeamDa
     const filters: string[] = ["list = $1"];
     if (q.status) { filters.push(`status = $${params.push(q.status)}`); }
     if (q.marketing === "true") { filters.push("marketing_opt_in = true"); }
-    if (q.earlyAccess === "true") { filters.push("early_access = true"); }
     if (q.q) { filters.push(`lower(email) like lower($${params.push(q.q.slice(0, 100) + "%")})`); }
 
     // Cursor: "created_at:id"
@@ -308,10 +307,10 @@ export function registerTeamDashboard(app: FastifyInstance, db: Db, opts: TeamDa
     const where = "where " + filters.join(" and ");
     const { rows } = await db.query<{
       id: string; email: string; name: string | null; list: string; status: string;
-      source: string | null; marketing_opt_in: boolean; early_access: boolean;
+      source: string | null; marketing_opt_in: boolean;
       confirmed_at: string | null; invited_at: string | null; created_at: string;
     }>(
-      `select id, email, name, list, status, source, marketing_opt_in, early_access,
+      `select id, email, name, list, status, source, marketing_opt_in,
               confirmed_at, invited_at, created_at
        from signups ${where} order by created_at desc, id desc limit $2`,
       params,
@@ -325,7 +324,7 @@ export function registerTeamDashboard(app: FastifyInstance, db: Db, opts: TeamDa
     return {
       rows: page,
       nextCursor: hasMore && last ? `${last.created_at}:${last.id}` : null,
-      total: Number(tot.rows[0]?.n ?? 0),
+      total: Number(tot[0]?.n ?? 0),
     };
   });
 
@@ -340,7 +339,7 @@ export function registerTeamDashboard(app: FastifyInstance, db: Db, opts: TeamDa
        where actor_id = $1 and action = 'export_signups' and created_at > now() - interval '1 hour'`,
       [caller.userId],
     );
-    if (Number(recent.rows[0]?.n ?? 0) >= 10) return reply.code(429).send({ error: "rate-limited" });
+    if (Number(recent[0]?.n ?? 0) >= 10) return reply.code(429).send({ error: "rate-limited" });
 
     const { rows } = await db.query<{
       email: string; name: string | null; status: string; source: string | null;
@@ -382,7 +381,7 @@ export function registerTeamDashboard(app: FastifyInstance, db: Db, opts: TeamDa
        where actor_id = $1 and action = 'send_invite' and created_at > now() - interval '1 minute'`,
       [caller.userId],
     );
-    if (Number(rl.rows[0]?.n ?? 0) >= 10) return reply.code(429).send({ error: "rate-limited" });
+    if (Number(rl[0]?.n ?? 0) >= 10) return reply.code(429).send({ error: "rate-limited" });
 
     const body = (req.body ?? {}) as Record<string, unknown>;
     const ids = body.ids;
@@ -482,7 +481,7 @@ export function registerTeamDashboard(app: FastifyInstance, db: Db, opts: TeamDa
         last_country: undefined,
       })),
       nextCursor: hasMore && last ? `${last.created_at}:${last.id}` : null,
-      total: Number(tot.rows[0]?.n ?? 0),
+      total: Number(tot[0]?.n ?? 0),
     };
   });
 
@@ -612,7 +611,7 @@ export function registerTeamDashboard(app: FastifyInstance, db: Db, opts: TeamDa
     return {
       rows: page,
       nextCursor: hasMore && last ? `${last.received_on}:${last.id}` : null,
-      total: Number(tot.rows[0]?.n ?? 0),
+      total: Number(tot[0]?.n ?? 0),
     };
   });
 
@@ -764,8 +763,8 @@ export function registerTeamDashboard(app: FastifyInstance, db: Db, opts: TeamDa
       await auditLog(db, caller.userId, "set_feedback_status", "feedback", id);
     }
 
-    // Return updated object (same as GET /:id)
-    return reply.code(200);
+    // Return empty 200; callers may follow with GET /:id for the full object.
+    return reply.code(200).send({});
   });
 
   app.post("/v1/staff/feedback/:id/reply", async (req, reply) => {
@@ -779,7 +778,7 @@ export function registerTeamDashboard(app: FastifyInstance, db: Db, opts: TeamDa
        where actor_id = $1 and action = 'reply_feedback' and created_at > now() - interval '1 minute'`,
       [caller.userId],
     );
-    if (Number(rl.rows[0]?.n ?? 0) >= 10) return reply.code(429).send({ error: "rate-limited" });
+    if (Number(rl[0]?.n ?? 0) >= 10) return reply.code(429).send({ error: "rate-limited" });
 
     const { id } = req.params as { id: string };
     if (!isUuid(id)) return reply.code(404).send({ error: "not-found" });
@@ -870,7 +869,7 @@ ${msgBody.split("\n").map((l) => `<p>${escape(l)}</p>`).join("\n")}
     return {
       rows: page,
       nextCursor: hasMore && last ? `${last.created_at}:${last.id}` : null,
-      total: Number(tot.rows[0]?.n ?? 0),
+      total: Number(tot[0]?.n ?? 0),
     };
   });
 
@@ -1283,7 +1282,7 @@ ${msgBody.split("\n").map((l) => `<p>${escape(l)}</p>`).join("\n")}
       return { status: newStatus, totalCount };
     });
 
-    if ("error" in result) return reply.code(result.code).send({ error: result.error });
+    if ("error" in result) return reply.code(result.code ?? 500).send({ error: result.error });
 
     await auditLog(db, caller.userId, "newsletter_send", "newsletter", id, { scheduledAt });
     return reply.code(202).send({ id, status: result.status, total_count: result.totalCount });
