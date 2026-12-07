@@ -794,6 +794,8 @@ export const PHONE_OPTION_VALUES = {
   guidance: ['off', 'root', 'rules'],
   memory: ['all', 'off', 'project'],
   toolApproach: ['code', 'list'],
+  // Retired: older phones still send it, so it stays accepted. The daemon reads it as the skills the mode
+  // named and adds them to `approachSkills` (`default` changes nothing): see crates/nekko-js/src/work_modes.rs.
   workMode: ['best-output', 'better-review', 'default', 'design'],
 } as const;
 

@@ -304,7 +304,7 @@ fn orchestration_hint(o: &Value) -> String {
 
 /// `turnSystemPrompt(input)`. `input` is the TS `TurnPromptInput`:
 /// `workspaces`, `tools`, `settings`, `sandbox`, `executionMode`,
-/// `worktreeNotices`, `contextBlock`, `platform`, `workMode`.
+/// `worktreeNotices`, `contextBlock`, `platform`.
 /// ` (repository github:owner/name)` for a folder cloned from a git provider
 /// (#2404), so the model can match "the app repo" to its folder; else empty.
 pub fn repo_suffix(workspace: &Value) -> String {
@@ -344,20 +344,27 @@ pub fn turn_system_prompt(input: &Value) -> String {
     let str_of = |k: &str| settings.get(k).and_then(Value::as_str);
     let own = if sandbox { Some(c.sandbox_instructions.as_str()) } else { str_of("systemInstructions") };
     let watch = has("agent_watch").then_some(c.agent_watch_instructions.as_str());
-    // `workModePrompt(input.workMode)`: an unknown or absent mode adds nothing.
-    let work_mode = input
-        .get("workMode")
-        .and_then(Value::as_str)
-        .and_then(|id| c.work_mode_prompts.get(id))
-        .and_then(Value::as_str);
+    // The saved prompts this chat picked (`Session.savedPromptIds`), in the order picked;
+    // an id that no longer names a saved prompt adds nothing.
+    // A sandbox chat reads nothing of the user's own text, as with `systemInstructions`.
+    let saved_prompts = if sandbox {
+        String::new()
+    } else {
+        saved_prompt_bodies(input.get("savedPromptIds"), settings.get("prompts")).join("\n\n")
+    };
+    // The saved skills this chat always runs (`Session.approachSkills`), resolved to their text by the
+    // daemon when it admits the turn, in the order picked; a sandbox chat gets none, like saved prompts.
+    let approach_skills =
+        if sandbox { String::new() } else { skill_texts(settings.get("approachSkills")).join("\n\n") };
     let tracking = if sandbox { String::new() } else { work_tracking(settings) };
     let github = (!sandbox && settings["hypergateEnabled"].as_bool() == Some(true)).then_some(HYPERGATE_GITHUB);
-    let instructions = [own, watch, work_mode, Some(tracking.as_str()), github]
-        .into_iter()
-        .flatten()
-        .filter(|s| !s.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n\n");
+    let instructions =
+        [own, watch, Some(approach_skills.as_str()), Some(saved_prompts.as_str()), Some(tracking.as_str()), github]
+            .into_iter()
+            .flatten()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n\n");
     let wrapper = if sandbox {
         c.default_turn_wrapper.as_str()
     } else {
@@ -413,6 +420,138 @@ pub fn turn_system_prompt(input: &Value) -> String {
             .and_then(nekko_context::PromptProfile::parse)
             .unwrap_or_default(),
     })
+}
+
+/// The most bytes one picked skill template or saved prompt body adds to the system prompt.
+pub const MAX_PICKED_TEXT: usize = 16 * 1024;
+/// The most bytes all of a chat's picked skills and prompts add together.
+pub const MAX_PICKED_TOTAL: usize = 64 * 1024;
+/// What a cut text ends with.
+pub const CUT_MARKER: &str = "\n[Cut here: this text was longer than the limit.]";
+
+/// `text` cut to at most `max` bytes (at a character boundary) with [`CUT_MARKER`] after it, or as it is.
+pub fn cap_text(text: &str, max: usize) -> String {
+    if text.len() <= max {
+        return text.to_string();
+    }
+    let mut end = max;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}{CUT_MARKER}", text[..end].trim_end())
+}
+
+/// Hold a chat's picked skills (`template`) and then its saved prompts (`body`), in pick order, to
+/// [`MAX_PICKED_TEXT`] each and [`MAX_PICKED_TOTAL`] together: a longer text is cut with a marker, and
+/// one that no longer fits at all is dropped. Returns a line for each cut, for the log.
+pub fn limit_picked(skills: &mut Vec<Value>, prompts: &mut Vec<Value>) -> Vec<String> {
+    let mut notes = Vec::new();
+    let mut used = 0usize;
+    for (items, field, kind) in [(skills, "template", "skill"), (prompts, "body", "saved prompt")] {
+        let mut kept = Vec::with_capacity(items.len());
+        for mut item in std::mem::take(items) {
+            let name = item.get("name").and_then(Value::as_str).unwrap_or("?").to_string();
+            let text = item.get(field).and_then(Value::as_str).unwrap_or_default().to_string();
+            let room = MAX_PICKED_TOTAL.saturating_sub(used).min(MAX_PICKED_TEXT);
+            if room == 0 {
+                notes.push(format!("{kind} \"{name}\" left out: the picked texts are over {MAX_PICKED_TOTAL} bytes"));
+                continue;
+            }
+            let capped = cap_text(&text, room);
+            if capped.len() != text.len() {
+                notes.push(format!("{kind} \"{name}\" cut from {} to {room} bytes", text.len()));
+            }
+            used += capped.len().min(room);
+            item[field] = Value::String(capped);
+            kept.push(item);
+        }
+        *items = kept;
+    }
+    notes
+}
+
+/// The skills a chat picked by name (`Session.approachSkills`), as `{ name, template }`, in the order
+/// picked and each once. `defs` is the user's skill library (name, template, kind); a name it lacks,
+/// a goal skill and a skill with no template are skipped.
+pub fn picked_skills(names: Option<&Value>, defs: &[Value]) -> Vec<Value> {
+    let Some(names) = names.and_then(Value::as_array) else { return Vec::new() };
+    let mut out: Vec<Value> = Vec::new();
+    for name in names.iter().filter_map(Value::as_str) {
+        if out.iter().any(|s| s.get("name").and_then(Value::as_str) == Some(name)) {
+            continue;
+        }
+        let def = defs.iter().find(|d| d.get("name").and_then(Value::as_str) == Some(name));
+        let template = def
+            .filter(|d| d.get("kind").and_then(Value::as_str) != Some("goal"))
+            .and_then(|d| d.get("template"))
+            .and_then(Value::as_str)
+            .map(str::trim_end)
+            .filter(|t| !t.trim().is_empty());
+        if let Some(template) = template {
+            out.push(serde_json::json!({ "name": name, "template": template }));
+        }
+    }
+    out
+}
+
+/// The text of the skills [`picked_skills`] resolved, in order, each template once.
+fn skill_texts(skills: Option<&Value>) -> Vec<&str> {
+    let mut out: Vec<&str> = Vec::new();
+    for t in skills
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|s| s.get("template"))
+        .filter_map(Value::as_str)
+    {
+        if !t.trim().is_empty() && !out.contains(&t) {
+            out.push(t);
+        }
+    }
+    out
+}
+
+/// The saved prompts (`AppSettings.prompts`) whose ids a chat picked, whole, in the
+/// order picked and each once. Unknown ids are skipped.
+pub fn picked_prompts(ids: Option<&Value>, prompts: Option<&Value>) -> Vec<Value> {
+    let (Some(ids), Some(prompts)) = (ids.and_then(Value::as_array), prompts.and_then(Value::as_array)) else {
+        return Vec::new();
+    };
+    let mut out: Vec<Value> = Vec::new();
+    for id in ids.iter().filter_map(Value::as_str) {
+        if out.iter().any(|p| p.get("id").and_then(Value::as_str) == Some(id)) {
+            continue;
+        }
+        if let Some(p) = prompts.iter().find(|p| p.get("id").and_then(Value::as_str) == Some(id)) {
+            out.push(p.clone());
+        }
+    }
+    out
+}
+
+/// The bodies of the saved prompts (`AppSettings.prompts`) whose ids a chat
+/// picked, in the order picked and each once. Unknown ids and blank bodies are skipped.
+pub fn saved_prompt_bodies<'a>(ids: Option<&Value>, prompts: Option<&'a Value>) -> Vec<&'a str> {
+    let (Some(ids), Some(prompts)) = (ids.and_then(Value::as_array), prompts.and_then(Value::as_array)) else {
+        return Vec::new();
+    };
+    let mut seen: Vec<&str> = Vec::new();
+    let mut out = Vec::new();
+    for id in ids.iter().filter_map(Value::as_str) {
+        if seen.contains(&id) {
+            continue;
+        }
+        seen.push(id);
+        let body = prompts
+            .iter()
+            .find(|p| p.get("id").and_then(Value::as_str) == Some(id))
+            .and_then(|p| p.get("body"))
+            .and_then(Value::as_str);
+        if let Some(body) = body.map(str::trim).filter(|b| !b.is_empty()) {
+            out.push(body);
+        }
+    }
+    out
 }
 
 /// The work tracking preferences from Settings > Project management and Pull
@@ -501,6 +640,93 @@ mod tests {
     }
 
     #[test]
+    fn picked_texts_are_held_to_the_size_limits() {
+        let big = |n: usize| "x".repeat(n);
+        let mut skills = vec![
+            serde_json::json!({ "name": "long", "template": big(MAX_PICKED_TEXT + 100) }),
+            serde_json::json!({ "name": "short", "template": "Make a plan." }),
+        ];
+        let mut prompts = vec![serde_json::json!({ "id": "p", "name": "P", "body": "Be brief." })];
+        let notes = limit_picked(&mut skills, &mut prompts);
+        assert_eq!(notes.len(), 1);
+        let long = skills[0]["template"].as_str().unwrap();
+        assert!(long.ends_with(CUT_MARKER) && long.len() <= MAX_PICKED_TEXT + CUT_MARKER.len());
+        assert_eq!(skills[1]["template"], "Make a plan.");
+        assert_eq!(prompts[0]["body"], "Be brief.");
+
+        // Together they stop at the total: four full-size texts fill it, the next is dropped.
+        let mut many: Vec<Value> =
+            (0..5).map(|i| serde_json::json!({ "name": format!("s{i}"), "template": big(MAX_PICKED_TEXT) })).collect();
+        let mut more = vec![serde_json::json!({ "id": "p", "name": "P", "body": "Be brief." })];
+        let notes = limit_picked(&mut many, &mut more);
+        assert_eq!(many.len(), 4);
+        assert!(more.is_empty(), "nothing fits after the total");
+        assert_eq!(notes.len(), 2);
+        let total: usize = many.iter().map(|m| m["template"].as_str().unwrap().len()).sum();
+        assert!(total <= MAX_PICKED_TOTAL);
+
+        // A cut never splits a character.
+        let accents = "é".repeat(MAX_PICKED_TEXT);
+        assert!(std::str::from_utf8(cap_text(&accents, MAX_PICKED_TEXT).as_bytes()).is_ok());
+        assert_eq!(cap_text("short", 10), "short");
+    }
+
+    #[test]
+    fn picked_skills_reach_the_system_prompt_once_and_in_order() {
+        let defs = serde_json::json!([
+            { "name": "review", "template": "Review the change.\n\n", "kind": "prompt" },
+            { "name": "plan", "template": "Make a plan.", "kind": "prompt" },
+            { "name": "goal", "template": "/goal ", "kind": "goal" },
+            { "name": "empty", "template": "  " }
+        ]);
+        let defs = defs.as_array().unwrap().clone();
+        let picked =
+            picked_skills(Some(&serde_json::json!(["plan", "gone", "review", "plan", "goal", "empty"])), &defs);
+        assert_eq!(
+            picked,
+            vec![
+                serde_json::json!({ "name": "plan", "template": "Make a plan." }),
+                serde_json::json!({ "name": "review", "template": "Review the change." }),
+            ]
+        );
+        let prompt = |sandbox: bool| {
+            turn_system_prompt(&serde_json::json!({ "settings": { "approachSkills": picked }, "sandbox": sandbox }))
+        };
+        let text = prompt(false);
+        assert_eq!(text.matches("Make a plan.").count(), 1);
+        assert_eq!(text.matches("Review the change.").count(), 1);
+        assert!(text.find("Make a plan.") < text.find("Review the change."), "in the order picked");
+        assert!(!prompt(true).contains("Make a plan."), "a Sandbox chat gets none");
+        assert!(!turn_system_prompt(&serde_json::json!({})).contains("Make a plan."));
+        assert!(picked_skills(None, &defs).is_empty());
+    }
+
+    #[test]
+    fn picked_saved_prompts_reach_the_system_prompt() {
+        let prompts =
+            serde_json::json!([{"id":"a","name":"A","body":"Be brief."},{"id":"b","name":"B","body":"Cite sources."}]);
+        let picked = picked_prompts(Some(&serde_json::json!(["b", "b", "gone"])), Some(&prompts));
+        assert_eq!(picked.len(), 1);
+        let turn = |sandbox: bool| {
+            turn_system_prompt(&serde_json::json!({
+                "settings": { "prompts": picked }, "savedPromptIds": ["b"], "sandbox": sandbox,
+            }))
+        };
+        assert!(turn(false).contains("Cite sources."));
+        assert!(!turn(false).contains("Be brief."));
+        assert!(!turn(true).contains("Cite sources."));
+    }
+
+    #[test]
+    fn saved_prompts_follow_the_chat_s_picks() {
+        let prompts = serde_json::json!([{"id":"a","name":"A","body":" Be brief. "},{"id":"b","name":"B","body":"Cite sources."},{"id":"c","name":"C","body":"  "}]);
+        let ids = serde_json::json!(["b", "gone", "a", "b", "c"]);
+        assert_eq!(saved_prompt_bodies(Some(&ids), Some(&prompts)), vec!["Cite sources.", "Be brief."]);
+        assert!(saved_prompt_bodies(None, Some(&prompts)).is_empty());
+        assert!(saved_prompt_bodies(Some(&ids), None).is_empty());
+    }
+
+    #[test]
     fn work_tracking_states_only_explicit_choices() {
         assert_eq!(work_tracking(&serde_json::json!({})), "");
         // Defaults spelled out add nothing: the prompt already files and links issues.
@@ -542,7 +768,6 @@ mod tests {
         for profile in ["small", "medium", "large"] {
             let mut input = serde_json::json!({
                 "promptProfile": profile,
-                "workMode": "plan",
                 "tools": [c.ask_user, c.update_plan, { "function": { "name": "agent_watch" } }],
                 "settings": {
                     "systemInstructions": "Keep test reports.",

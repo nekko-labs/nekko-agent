@@ -120,8 +120,8 @@ export interface ChatMessage {
   reasoning?: string;
   /** Whole seconds spent streaming the reasoning text. */
   reasoningSeconds?: number;
-  /** Skill invoked for this user turn and the user's own input. */
-  skill?: { name: string; input: string };
+  /** Skill invoked for this user turn and the user's own input. `names` lists every skill when several ran. */
+  skill?: SkillInvocation;
   /** Tool calls requested by the assistant in this message. */
   toolCalls?: ToolCall[];
   /** Tool results (for role === 'tool'). */
@@ -555,11 +555,15 @@ export interface Session {
   /** Tool-execution policy for this chat. */
   mode?: ChatMode;
   /**
-   * How the agent works in this chat (see WORK_MODES): Better review, Design,
-   * Best output. Separate from `mode`, the permission policy, which it never
-   * changes. Absent means the default.
+   * Names of the user's saved skills this chat always has (Mode panel, Approach
+   * > Skills). The daemon adds each one's template to the system prompt on every
+   * turn, in this order (a name the skill library lacks adds nothing, and a
+   * Sandbox chat gets none). A skill attached to a single prompt goes only with
+   * that message.
    */
-  workMode?: import('./work-modes.js').WorkModeId;
+  approachSkills?: string[];
+  /** Ids of the saved prompts (`AppSettings.prompts`) added to this chat's system prompt (Mode panel, Approach > Saved prompt). */
+  savedPromptIds?: string[];
   /** Chat or image generation; absent means `multimodal`. */
   chatType?: ChatType;
   /** Settings for an image-generation chat. */
@@ -972,14 +976,25 @@ export function hasResumableProgress(history: ChatMessage[]): boolean {
   return false;
 }
 
+/**
+ * A skill turn's record on a message or queued prompt. `name` is the first
+ * skill and `input` the user's own words, which is all an older build wrote and
+ * reads. `names` is every skill that ran, in order, when there was more than one.
+ */
+export interface SkillInvocation {
+  name: string;
+  input: string;
+  names?: string[];
+}
+
 export interface QueuePayload {
   text: string;
   /** Image data URLs attached to this queued user turn. */
   images?: string[];
   /** Video data URLs attached to this queued user turn. */
   videos?: string[];
-  /** Skill invoked for this queued user turn and the user's own input. */
-  skill?: { name: string; input: string };
+  /** Skill invoked for this queued user turn and the user's own input. `names` lists every skill when several ran. */
+  skill?: SkillInvocation;
   /**
    * The sender's id for this prompt (a phone's outbox), so a resend after a
    * dropped connection is answered without queueing it twice. Never stored in
@@ -1013,8 +1028,8 @@ export interface SendOptions {
   images?: string[];
   /** Video data URLs attached to this user turn. */
   videos?: string[];
-  /** Skill invoked for this user turn and the user's own input. */
-  skill?: { name: string; input: string };
+  /** Skill invoked for this user turn and the user's own input. `names` lists every skill when several ran. */
+  skill?: SkillInvocation;
   /** File paths the user explicitly attached as context. */
   attachedPaths?: string[];
   /**

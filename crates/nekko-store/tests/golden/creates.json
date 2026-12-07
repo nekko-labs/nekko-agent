@@ -10,7 +10,6 @@
         "offline": false,
         "incognito": false,
         "disabledTools": [],
-        "workMode": "default",
         "models": "cloud"
       }
     },
@@ -24,7 +23,6 @@
         "offline": false,
         "incognito": false,
         "disabledTools": [],
-        "workMode": "default",
         "models": "fusion"
       }
     },
@@ -38,7 +36,6 @@
         "offline": true,
         "incognito": false,
         "disabledTools": [],
-        "workMode": "default",
         "models": "local",
         "toolApproach": "code"
       }
@@ -52,8 +49,7 @@
         "mode": "ask",
         "offline": true,
         "incognito": false,
-        "disabledTools": [],
-        "workMode": "default"
+        "disabledTools": []
       }
     }
   ],
@@ -1289,7 +1285,6 @@
         "offline": false,
         "incognito": false,
         "disabledTools": [],
-        "workMode": "default",
         "cloudOnly": false,
         "autoModel": true,
         "autoProviderSwitch": true
@@ -1450,8 +1445,7 @@
         "mode": "ask",
         "offline": true,
         "incognito": false,
-        "disabledTools": [],
-        "workMode": "default"
+        "disabledTools": []
       },
       "idShape": true
     },
@@ -1610,7 +1604,6 @@
         "offline": true,
         "incognito": false,
         "disabledTools": [],
-        "workMode": "default",
         "cloudOnly": false,
         "toolApproach": "code"
       },
@@ -2077,7 +2070,6 @@
                 "bash",
                 "write_file"
               ],
-              "workMode": "default",
               "disabledMcpServers": [
                 "fs"
               ],
@@ -2102,7 +2094,6 @@
           "bash",
           "write_file"
         ],
-        "workMode": "default",
         "disabledMcpServers": [
           "fs"
         ],
@@ -2262,7 +2253,6 @@
               "offline": false,
               "incognito": false,
               "disabledTools": [],
-              "workMode": "default",
               "effort": "low"
             }
           }
@@ -2280,7 +2270,6 @@
         "offline": false,
         "incognito": false,
         "disabledTools": [],
-        "workMode": "default",
         "effort": "low"
       },
       "idShape": true
@@ -3381,7 +3370,6 @@
         "offline": false,
         "incognito": false,
         "disabledTools": [],
-        "workMode": "default",
         "cloudOnly": true
       },
       "idShape": true

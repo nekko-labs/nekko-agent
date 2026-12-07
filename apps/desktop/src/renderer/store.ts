@@ -5,7 +5,7 @@ import { needsProviderSetup } from './components/providers/providerSetup.js';
 import { create } from 'zustand';
 import { rememberSplashColours } from './splash.js';
 import type { AppSettings, ComputerCatalog, ComputerStatus, Session, SessionSummary, ProviderConfig, ProviderKind, ModelInfo, TerminalInfo, InstalledSkillRecord, SkillDef, PrInfo, HypergateInfo } from '@nekko-agent/shared';
-import { computerIdOf, AUTO_ARCHIVE_CHOICES, agentsToAutoArchive, autoArchiveDays, DEFAULT_IMAGE_CHAT_PARAMS, isArchived, getMarketSkill, marketToSkillDef, normalizeInstallTarget, summarizeSession, withSubagents, workingSubagents } from '@nekko-agent/shared';
+import { computerIdOf, AUTO_ARCHIVE_CHOICES, agentsToAutoArchive, autoArchiveDays, DEFAULT_IMAGE_CHAT_PARAMS, isArchived, getMarketSkill, marketToSkillDef, normalizeInstallTarget, summarizeSession, uniqueSkills, withSubagents, workingSubagents } from '@nekko-agent/shared';
 import type { MascotMood } from './components/Mascot.js';
 import { setPageZoom, syncTitleBarOverlay } from './chrome.js';
 import { isScreenWindow } from './displays.js';
@@ -49,6 +49,8 @@ export function isDraftChat(sessions: SessionSummary[], sessionId: string): bool
   return !!s && s.messageCount === 0 && !s.archivedAt && !s.parentSessionId && !s.taskId && !s.trainingRunId;
 }
 
+/** The Skills page's tabs: the skills you have, the marketplace, and your saved prompts. */
+export type SkillsTab = 'library' | 'market' | 'prompts';
 export type View = 'command' | 'artifacts' | 'models' | 'modelserver' | 'connectors' | 'memory' | 'settings' | 'design' | 'skills' | 'training' | 'workflows';
 
 /**
@@ -325,9 +327,17 @@ interface UiState {
   externalSkillDefs: SkillDef[];
   refreshSkills: () => Promise<void>;
 
-  /** The skill armed in each chat's composer (highlighted pill, runs on send). */
-  activeSkillBySession: Record<string, SkillDef | null>;
-  setActiveSkill: (sessionId: string, skill: SkillDef | null) => void;
+  /** The skills armed in each chat's composer (highlighted pills, all run on send), in the order added. */
+  activeSkillsBySession: Record<string, SkillDef[]>;
+  /** Replace a chat's armed skills; none clears them. */
+  setActiveSkills: (sessionId: string, skills: SkillDef[]) => void;
+  /** Arm one more skill; one already armed (same name) stays where it is. */
+  addActiveSkill: (sessionId: string, skill: SkillDef) => void;
+  removeActiveSkill: (sessionId: string, name: string) => void;
+  /** The tab the Skills page opens on (Saved prompts live there, beside the skills). */
+  skillsTab: SkillsTab;
+  /** Go to the Skills page, on one of its tabs. */
+  openSkillsPage: (tab?: SkillsTab) => void;
 
   /**
    * What's typed but unsent in each chat's composer. The pane owns the text;
@@ -965,9 +975,18 @@ export const useStore = create<UiState>((set, get) => ({
     set({ installedSkills, externalSkillDefs, installedSkillDefs: [...marketDefs, ...externalSkillDefs] });
   },
 
-  activeSkillBySession: {},
-  setActiveSkill: (sessionId, skill) =>
-    set((s) => ({ activeSkillBySession: { ...s.activeSkillBySession, [sessionId]: skill } })),
+  activeSkillsBySession: {},
+  setActiveSkills: (sessionId, skills) =>
+    set((s) => ({ activeSkillsBySession: { ...s.activeSkillsBySession, [sessionId]: uniqueSkills(skills) } })),
+  addActiveSkill: (sessionId, skill) =>
+    set((s) => ({ activeSkillsBySession: { ...s.activeSkillsBySession, [sessionId]: uniqueSkills([...(s.activeSkillsBySession[sessionId] ?? []), skill]) } })),
+  removeActiveSkill: (sessionId, name) =>
+    set((s) => ({ activeSkillsBySession: { ...s.activeSkillsBySession, [sessionId]: (s.activeSkillsBySession[sessionId] ?? []).filter((k) => k.name !== name) } })),
+  skillsTab: 'library',
+  openSkillsPage: (tab = 'library') => {
+    set({ skillsTab: tab });
+    get().setView('skills');
+  },
 
   draftBySession: {},
   setSessionDraft: (sessionId, text) =>
@@ -1328,7 +1347,7 @@ export const useStore = create<UiState>((set, get) => ({
   attachSkillToChat: async (skill) => {
     if (skill.kind === 'goal') return get().sendToChat(skill.template, false);
     const sid = await openUsableChat(get, set);
-    get().setActiveSkill(sid, skill);
+    get().addActiveSkill(sid, skill);
   },
 
   refreshSessionPrs: async (sessionId, force = false) => {

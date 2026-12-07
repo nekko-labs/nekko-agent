@@ -95,7 +95,8 @@ export type WallLayoutMode = 'grid' | 'focus';
 /** `fixedGrid`: Dynamic draws even rows and columns (`rows` x `cols`) instead of the free-form split tree. */
 export interface WallLayout { mode: WallLayoutMode; cols: number; rows: number; fixedGrid?: boolean }
 export type MonitorsSide = 'right' | 'left' | 'top' | 'bottom';
-/** The dock's monitors. unning replaced localModels and utomations on 2026-12-03 (#4008); sanitizeMonitorsDock migrates saved docks. */
+/** The dock's monitors. 
+unning replaced localModels and utomations on 2026-12-03 (#4008); sanitizeMonitorsDock migrates saved docks. */
 export type MonitorKey = 'running' | 'utilization' | 'budget' | 'hardware';
 export interface MonitorsDock {
   side: MonitorsSide;
@@ -356,7 +357,7 @@ export interface AppSettings {
   /** Last changed Mode choices, merged by field by the daemon, snapshotted for new chats. Null clears a choice. */
   defaultSessionOptions?: Partial<Pick<import('./chat.js').Session,
     'executionMode' | 'gitIsolation' | 'mode' | 'offline' | 'cloudOnly' | 'incognito' |
-    'disabledTools' | 'workMode' | 'effort' | 'disabledMcpServers' | 'disabledConnectors' |
+    'disabledTools' | 'effort' | 'disabledMcpServers' | 'disabledConnectors' |
     'memory' | 'guidance' | 'toolApproach' | 'autoModel' | 'autoProviderSwitch'>>;
 
   /** Contextual UI tips are enabled by default. */

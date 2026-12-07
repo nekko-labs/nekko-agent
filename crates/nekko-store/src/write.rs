@@ -41,7 +41,8 @@ pub(crate) const OPTION_KEYS: &[&str] = &[
     "autoModel",
     "autoQuality",
     "autoProviderSwitch",
-    "workMode",
+    "approachSkills",
+    "savedPromptIds",
     "thinking",
     "providerId",
     "modelId",
@@ -55,13 +56,37 @@ pub(crate) const OPTION_KEYS: &[&str] = &[
     "profileId",
 ];
 
+/// The most skills or saved prompts one chat can pick.
+pub(crate) const MAX_PICKED: usize = 50;
+
+/// A per-chat pick list (`approachSkills`, `savedPromptIds`): at most `MAX_PICKED`
+/// names, none empty, none repeated.
+pub(crate) fn check_name_list(key: &str, v: &Value) -> Result<(), String> {
+    let Some(list) = v.as_array() else { return Err(format!("{key} must be a list of names")) };
+    if list.len() > MAX_PICKED {
+        return Err(format!("{key} can hold at most {MAX_PICKED} items"));
+    }
+    let mut seen = std::collections::HashSet::new();
+    for item in list {
+        match item.as_str() {
+            Some(name) if !name.trim().is_empty() => {
+                if !seen.insert(name) {
+                    return Err(format!("{key} lists \"{name}\" twice"));
+                }
+            }
+            _ => return Err(format!("{key} must be a list of names")),
+        }
+    }
+    Ok(())
+}
+
 /// `STARTER_MODES` (packages/shared/src/saved-modes.ts): the saved modes until
 /// the user saves their own. The sessions golden test checks it is the TS list.
 pub const STARTER_MODES: &str = r#"[
-  { "id": "cloud", "name": "Cloud only", "icon": "cloud", "options": { "executionMode": "worktree", "mode": "guardrails", "offline": false, "incognito": false, "disabledTools": [], "workMode": "default", "models": "cloud" } },
-  { "id": "fusion", "name": "Fusion", "icon": "route", "options": { "executionMode": "worktree", "mode": "guardrails", "offline": false, "incognito": false, "disabledTools": [], "workMode": "default", "models": "fusion" } },
-  { "id": "local", "name": "Local only", "icon": "laptop", "options": { "executionMode": "worktree", "mode": "guardrails", "offline": true, "incognito": false, "disabledTools": [], "workMode": "default", "models": "local", "toolApproach": "code" } },
-  { "id": "risky-business", "name": "Risky business", "icon": "box", "options": { "executionMode": "sandbox", "mode": "ask", "offline": true, "incognito": false, "disabledTools": [], "workMode": "default" } }
+  { "id": "cloud", "name": "Cloud only", "icon": "cloud", "options": { "executionMode": "worktree", "mode": "guardrails", "offline": false, "incognito": false, "disabledTools": [], "models": "cloud" } },
+  { "id": "fusion", "name": "Fusion", "icon": "route", "options": { "executionMode": "worktree", "mode": "guardrails", "offline": false, "incognito": false, "disabledTools": [], "models": "fusion" } },
+  { "id": "local", "name": "Local only", "icon": "laptop", "options": { "executionMode": "worktree", "mode": "guardrails", "offline": true, "incognito": false, "disabledTools": [], "models": "local", "toolApproach": "code" } },
+  { "id": "risky-business", "name": "Risky business", "icon": "box", "options": { "executionMode": "sandbox", "mode": "ask", "offline": true, "incognito": false, "disabledTools": [] } }
 ]"#;
 
 /// `getExecutionMode(session)`: its own, else unified when Git isolation is off.
@@ -124,7 +149,12 @@ impl JsObject {
 
 /// `Object.assign(s, sessionPatchForMode(options))`.
 fn apply_mode(s: &mut JsObject, options: &Value) {
-    let get = |k: &str| options.get(k).cloned();
+    // A saved mode written before work modes were retired carries `workMode`: its skills are the mode's skills.
+    let mut migrated = options.clone();
+    if let Some(o) = migrated.as_object_mut() {
+        nekko_js::work_modes::drop_work_mode(o);
+    }
+    let get = |k: &str| migrated.get(k).cloned();
     let exec = get("executionMode");
     s.set("executionMode", exec.clone());
     s.set("gitIsolation", Some(json!(exec.as_ref().and_then(Value::as_str) == Some("worktree"))));
@@ -132,8 +162,7 @@ fn apply_mode(s: &mut JsObject, options: &Value) {
     s.set("offline", get("offline"));
     s.set("incognito", get("incognito"));
     s.set("disabledTools", Some(get("disabledTools").filter(Value::is_array).unwrap_or(json!([]))));
-    s.set("workMode", get("workMode"));
-    for k in ["effort", "disabledMcpServers", "disabledConnectors", "memory", "guidance"] {
+    for k in ["effort", "disabledMcpServers", "disabledConnectors", "memory", "guidance", "approachSkills"] {
         if let Some(v) = get(k).filter(|v| js::truthy(Some(v))) {
             s.set(k, Some(v));
         }
@@ -181,7 +210,8 @@ pub(crate) const USER_FIELDS: &[&str] = &[
     "autoModel",
     "autoQuality",
     "autoProviderSwitch",
-    "workMode",
+    "approachSkills",
+    "savedPromptIds",
     "thinking",
     "chatType",
     "imageParams",
@@ -631,6 +661,7 @@ impl SessionStore {
         }
         if snapshot && parent_id.is_none() {
             if let Some(defaults) = settings.get("defaultSessionOptions").and_then(Value::as_object) {
+                // Not `approachSkills`: a new chat starts with none unless an applied saved mode sets them.
                 for key in [
                     "executionMode",
                     "gitIsolation",
@@ -638,7 +669,6 @@ impl SessionStore {
                     "offline",
                     "cloudOnly",
                     "disabledTools",
-                    "workMode",
                     "effort",
                     "disabledMcpServers",
                     "disabledConnectors",
@@ -1293,6 +1323,11 @@ impl SessionStore {
         if patch.get("orchestrate").is_some_and(|v| !v.is_boolean()) {
             return Err("Orchestrate must be on or off".into());
         }
+        for key in ["approachSkills", "savedPromptIds"] {
+            if let Some(v) = patch.get(key) {
+                check_name_list(key, v)?;
+            }
+        }
         if patch.contains_key("sandbox") {
             return Err("Sandbox setup requires the setup route".into());
         }
@@ -1323,6 +1358,13 @@ impl SessionStore {
             };
             if mode_patch {
                 set_mode(s);
+            }
+            // A client that still sets `workMode` (an older phone) gets the retired mode's skills added to the
+            // chat's; `default` changes nothing. The merged list holds to the same limits as one sent whole.
+            let mut patch = patch.clone();
+            nekko_js::work_modes::migrate_patch(&mut patch, s.get("approachSkills"));
+            if let Some(v) = patch.get("approachSkills") {
+                check_name_list("approachSkills", v)?;
             }
             // Only the options this signature names: the patch arrives over the wire.
             for (k, v) in &patch {
@@ -1739,6 +1781,21 @@ impl SessionStore {
 mod tests {
     use super::*;
 
+    #[test]
+    fn pick_lists_reject_empty_repeated_and_too_many() {
+        assert!(check_name_list("approachSkills", &json!([])).is_ok());
+        assert!(check_name_list("approachSkills", &json!(["a", "b"])).is_ok());
+        assert!(check_name_list("approachSkills", &json!(["a", ""])).is_err());
+        assert!(check_name_list("approachSkills", &json!(["a", "  "])).is_err());
+        assert!(check_name_list("approachSkills", &json!(["a", "a"])).unwrap_err().contains("twice"));
+        assert!(check_name_list("savedPromptIds", &json!(["a", 1])).is_err());
+        assert!(check_name_list("savedPromptIds", &json!("a")).is_err());
+        let fifty: Vec<String> = (0..MAX_PICKED).map(|i| format!("p{i}")).collect();
+        assert!(check_name_list("savedPromptIds", &json!(fifty)).is_ok());
+        let over: Vec<String> = (0..=MAX_PICKED).map(|i| format!("p{i}")).collect();
+        assert!(check_name_list("savedPromptIds", &json!(over)).unwrap_err().contains("at most 50"));
+    }
+
     fn import_fixture() -> (Value, Value) {
         let source = json!({
             "provider": "grok", "account": "acct-1", "externalId": "conv-1",
@@ -1866,6 +1923,100 @@ mod tests {
         assert!(store.put_imported(&source, &chat).is_err());
 
         assert!(store.summaries().is_empty());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_chat_saved_with_a_work_mode_reads_as_its_skills_and_stays_that_way() {
+        let dir = std::env::temp_dir().join(format!("nekko-workmode-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sessions")).unwrap();
+        let store = SessionStore::new(&dir);
+        let id = store.create(None).unwrap()["id"].as_str().unwrap().to_string();
+        // A file as an older build wrote it.
+        let path = dir.join("sessions").join(format!("{id}.json"));
+        let mut raw: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        raw["workMode"] = json!("better-review");
+        raw["approachSkills"] = json!(["review", "mine"]);
+        std::fs::write(&path, serde_json::to_vec(&raw).unwrap()).unwrap();
+        let read = SessionStore::new(&dir).get(&id).unwrap();
+        assert!(read.get("workMode").is_none());
+        assert_eq!(read["approachSkills"], json!(["review", "mine", "security-review", "review-council"]));
+        // Any save writes the migrated chat back, and reading it again changes nothing.
+        let saved = store.set_options(&id, &json!({ "title": "x" })).unwrap().unwrap();
+        assert_eq!(saved["approachSkills"], read["approachSkills"]);
+        let on_disk: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert!(on_disk.get("workMode").is_none());
+        assert_eq!(store.get(&id).unwrap()["approachSkills"], read["approachSkills"]);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn an_older_client_setting_a_work_mode_adds_its_skills_and_default_changes_nothing() {
+        let dir = std::env::temp_dir().join(format!("nekko-workmode-patch-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sessions")).unwrap();
+        let store = SessionStore::new(&dir);
+        let id = store.create(None).unwrap()["id"].as_str().unwrap().to_string();
+        store.set_options(&id, &json!({ "approachSkills": ["mine"] })).unwrap();
+        let saved = store.set_options(&id, &json!({ "workMode": "best-output" })).unwrap().unwrap();
+        assert_eq!(saved["approachSkills"], json!(["mine", "plan"]));
+        assert!(saved.get("workMode").is_none());
+        let again = store.set_options(&id, &json!({ "workMode": "best-output" })).unwrap().unwrap();
+        assert_eq!(again["approachSkills"], json!(["mine", "plan"]), "twice adds nothing");
+        let off = store.set_options(&id, &json!({ "workMode": "default" })).unwrap().unwrap();
+        assert_eq!(off["approachSkills"], json!(["mine", "plan"]), "default is a no-op");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_new_chat_from_a_saved_mode_drops_its_work_mode_and_ignores_default_skills() {
+        let dir = std::env::temp_dir().join(format!("nekko-workmode-new-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sessions")).unwrap();
+        let store = SessionStore::new(&dir);
+        let base = json!({ "executionMode": "worktree", "mode": "guardrails", "offline": false, "incognito": false, "disabledTools": [] });
+        let with = |extra: Value| {
+            let mut o = base.clone();
+            for (k, v) in extra.as_object().unwrap() {
+                o[k] = v.clone();
+            }
+            o
+        };
+        let mode = |options: Value| json!({ "defaultSavedModeId": "m", "savedModes": [{ "id": "m", "name": "M", "icon": "bolt", "options": options }] });
+        // A work mode in a saved mode is ignored, not turned into skills.
+        let chat = store
+            .create_with_mode_defaults(None, None, None, &mode(with(json!({ "workMode": "better-review" }))), false)
+            .unwrap();
+        assert!(chat.get("approachSkills").is_none());
+        assert!(chat.get("workMode").is_none());
+        // A saved mode that lists skills sets them.
+        let chat = store
+            .create_with_mode_defaults(None, None, None, &mode(with(json!({ "approachSkills": ["plan"] }))), false)
+            .unwrap();
+        assert_eq!(chat["approachSkills"], json!(["plan"]));
+        // The new-chat defaults' skills are ignored: a new chat starts with none.
+        let mut settings = mode(with(json!({})));
+        settings["defaultSessionOptions"] = json!({ "approachSkills": ["from-defaults"], "workMode": "design" });
+        let chat = store.create_with_mode_defaults(None, None, None, &settings, true).unwrap();
+        assert!(chat.get("approachSkills").is_none());
+        assert!(chat.get("workMode").is_none());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn picked_skills_and_saved_prompts_are_saved_and_read_back() {
+        let dir = std::env::temp_dir().join(format!("nekko-picks-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sessions")).unwrap();
+        let store = SessionStore::new(&dir);
+        let id = store.create(None).unwrap()["id"].as_str().unwrap().to_string();
+        let saved = store
+            .set_options(&id, &json!({ "approachSkills": ["nyaa"], "savedPromptIds": ["p1", "p2"] }))
+            .unwrap()
+            .unwrap();
+        assert_eq!(saved["savedPromptIds"], json!(["p1", "p2"]));
+        let read = store.get(&id).unwrap();
+        assert_eq!(read["approachSkills"], json!(["nyaa"]));
+        assert_eq!(read["savedPromptIds"], json!(["p1", "p2"]));
+        assert!(store.set_options(&id, &json!({ "savedPromptIds": ["p1", "p1"] })).is_err());
+        assert_eq!(store.get(&id).unwrap()["savedPromptIds"], json!(["p1", "p2"]), "a refused write changes nothing");
         std::fs::remove_dir_all(dir).ok();
     }
 

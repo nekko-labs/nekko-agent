@@ -332,6 +332,8 @@ impl SessionStore {
         {
             blobs::restore(&mut chat, &blobs::dir(dir));
         }
+        // A chat saved while work modes existed: its mode becomes its skills (nekko-js `work_modes`).
+        nekko_js::work_modes::migrate_session(&mut chat);
         Some(chat)
     }
 

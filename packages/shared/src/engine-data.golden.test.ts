@@ -22,7 +22,6 @@ import {
   WORKFLOW_ACTIONS,
   WORKFLOW_TEMPLATES,
   ANSWER_MENTIONS_TEMPLATE_ID,
-  workModePrompts,
 } from './index.js';
 import { MODEL_PRICING_SNAPSHOT } from './model-pricing-snapshot.js';
 
@@ -82,7 +81,6 @@ describe('engine data from this package', () => {
       askUnattended: ASK_UNATTENDED,
       toolCategories: TOOL_CATEGORY_OF,
       offlineBlockedTools: OFFLINE_BLOCKED_AGENT_TOOLS,
-      workModePrompts: workModePrompts(),
     });
   });
 

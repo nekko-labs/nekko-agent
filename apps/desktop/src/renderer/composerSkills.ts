@@ -89,3 +89,43 @@ export function skillSelectionEdit(draft: string, skill: SkillDef, caret = draft
 export function draftAfterSkillSelection(draft: string, skill: SkillDef, caret = draft.length): string {
   return skillSelectionEdit(draft, skill, caret).text;
 }
+
+/** Whether a saved prompt's text is already in the draft. */
+export function promptInDraft(draft: string, body: string): boolean {
+  return !!body && draft.includes(body);
+}
+
+/** The text `draft` has after a saved prompt is added: on a new line at the end, once (a prompt already there stays as it is). */
+export function addPromptText(draft: string, body: string): string {
+  if (!body || promptInDraft(draft, body)) return draft;
+  return draft + (draft && !/\s$/.test(draft) ? '\n' : '') + body;
+}
+
+/** The draft without a saved prompt's text (its last occurrence, and the line break `addPromptText` put before it). */
+export function removePromptText(draft: string, body: string): string {
+  const at = body ? draft.lastIndexOf(body) : -1;
+  if (at < 0) return draft;
+  const from = at > 0 && draft[at - 1] === '\n' ? at - 1 : at;
+  return draft.slice(0, from) + draft.slice(at + body.length);
+}
+
+/** Toggle a saved prompt in the draft: in, out. */
+export function togglePromptText(draft: string, body: string): string {
+  return promptInDraft(draft, body) ? removePromptText(draft, body) : addPromptText(draft, body);
+}
+
+/**
+ * Close the `/` menu after several picks: the `/query` that opened it is
+ * consumed (as one skill pick does), and the saved prompts picked in it, in the
+ * order picked, take its place, each once. With no prompt, only the query goes.
+ */
+export function slashCommitEdit(draft: string, bodies: readonly string[], caret = draft.length): ComposerEdit {
+  const fresh = bodies.filter((b, i) => b && bodies.indexOf(b) === i && !promptInDraft(draft, b));
+  const trigger = slashTrigger(draft, caret);
+  if (!fresh.length) {
+    return trigger ? skillSelectionEdit(draft, { kind: 'prompt' } as SkillDef, caret) : { text: draft, caret };
+  }
+  if (trigger) return replaceSpan(draft, trigger, fresh.join('\n'));
+  const text = fresh.reduce(addPromptText, draft);
+  return { text, caret: text.length };
+}

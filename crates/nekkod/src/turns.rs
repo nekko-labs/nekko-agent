@@ -1723,7 +1723,7 @@ impl Turns {
             "worktreeNotices": notices,
             "contextBlock": &parts.stable,
             "platform": facts.get("platform").cloned().unwrap_or(json!(std::env::consts::OS)),
-            "workMode": loaded.get("workMode").cloned().unwrap_or(Value::Null),
+            "savedPromptIds": loaded.get("savedPromptIds").cloned().unwrap_or(Value::Null),
             "promptProfile": facts.pointer("/promptProfile/profile").cloned().unwrap_or(Value::Null),
         }));
         let role_guard = role.as_ref().map(|role| (role.worker, role.projected_children.clone()));

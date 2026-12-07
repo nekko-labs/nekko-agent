@@ -60,6 +60,10 @@ To reuse saved prompts and skills you created in Nekko on another computer, sign
 
 In desktop and Local Web UI, type `/` in the composer to open **Skills** and **Saved prompts**. **Save prompt** sits at the bottom of the Saved prompts column, and **Save as skill** sits at the bottom of Skills. Both stay visible as the lists scroll. Press Right to move from Skills to Saved prompts, Left to return to Skills, and Left again to resume editing at the same caret. Empty columns are skipped. Saving names the current draft for reuse without sending it.
 
+You can attach more than one skill to a prompt. The first three show as pills above the box; any more fold into a **+N** pill, and hovering it lists the rest with an X to remove each. Every attached skill runs when you send.
+
+To give a chat its own skills and saved prompts, open **Mode > Approach**. **Skills** and **Saved prompt** each open a searchable list: click to add, the X to remove, and **Open Skills** or **Open saved prompts** to manage them on the Skills page. Saved prompts are added to that chat's system prompt; saved skills are added to the chat's system prompt too, so they apply to every message, including ones sent from your phone.
+
 Opening an agent composer puts the caret after any restored draft once a usable model provider is available. If you are already typing in another visible text field, that field keeps focus. Normal background agent and provider updates do not pull you back into the composer.
 
 In the desktop chat composer, right-click an underlined misspelling and choose a suggestion under **Spelling**. It replaces just that word. Use Cmd+Z on Mac or Ctrl+Z on Windows and Linux to undo. Suggestions come from the local spelling dictionary.

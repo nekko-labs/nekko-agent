@@ -397,6 +397,29 @@ export function skillTurnText(template: string, input: string): string {
   return [template.trimEnd(), input.trim()].filter(Boolean).join('\n\n');
 }
 
+/** Every skill name a turn's record carries: `names` when several ran, else the one `name` (what older builds wrote). */
+export function skillNamesOf(skill: { name: string; names?: string[] } | null | undefined): string[] {
+  if (!skill) return [];
+  return skill.names?.length ? skill.names : skill.name ? [skill.name] : [];
+}
+
+/** The skills of one turn, first occurrence of each name only, in the order given. */
+export function uniqueSkills<T extends { name: string }>(skills: readonly T[]): T[] {
+  const seen = new Set<string>();
+  return skills.filter((s) => !seen.has(s.name) && !!seen.add(s.name));
+}
+
+/** The text a turn with several skills sends: each template in order, then the user's input. */
+export function skillsTurnText(templates: readonly string[], input: string): string {
+  return [...templates.map((t) => t.trimEnd()), input.trim()].filter(Boolean).join('\n\n');
+}
+
+/** The record of a turn's skills (see `SkillInvocation`); `names` only when more than one ran. */
+export function skillInvocation(skills: readonly { name: string }[], input: string): { name: string; input: string; names?: string[] } | undefined {
+  if (!skills.length) return undefined;
+  return { name: skills[0].name, input, ...(skills.length > 1 ? { names: skills.map((s) => s.name) } : {}) };
+}
+
 export const SKILL_CATEGORIES: SkillCategory[] = [
   'Research & planning',
   'Code quality',

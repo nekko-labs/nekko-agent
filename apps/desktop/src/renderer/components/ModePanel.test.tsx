@@ -38,7 +38,7 @@ describe('Mode panel markup', () => {
   it('shows the rail, environment, privacy and approach settings without duplicate model controls', () => {
     const out = html();
     for (const name of STARTER_MODES.map((m) => m.name)) expect(out).toContain(name);
-    for (const text of ['Environment', 'Privacy', 'Approach', 'Run on', 'Use worktrees', 'Incognito', 'Internet access', 'Approvals', 'Tools', 'MCP servers', 'Connectors', 'Skills', 'System prompt', 'Memory']) expect(out).toContain(text);
+    for (const text of ['Environment', 'Privacy', 'Approach', 'Run on', 'Use worktrees', 'Incognito', 'Internet access', 'Approvals', 'Tools', 'MCP servers', 'Connectors', 'Skills', 'Saved prompt', 'Memory']) expect(out).toContain(text);
     expect(out).toContain('git-scm.com/docs/git-worktree');
     // Folder names and actions now live in the composer, not Mode.
     expect(out).not.toContain('agent-nekko');
@@ -68,12 +68,12 @@ describe('Mode panel markup', () => {
     expect(list![1]).toContain('data-saved-mode="m29"');
     expect(list![1]).not.toContain('New mode');
   });
-  it('marks the matching saved mode and the planned settings', () => {
+  it('marks the matching saved mode and has no planned settings left', () => {
     session = { ...base, cloudOnly: true };
     const out = html();
     expect(out).toMatch(/aria-checked="true"[^>]*data-saved-mode="cloud"/);
     expect(out).not.toContain("data-model-scope");
-    expect(out.match(/Coming soon/g)).toHaveLength(1);
+    expect(out).not.toContain('Coming soon');
     expect(out).toMatch(/aria-checked="true"[^>]*data-memory="all"/);
     expect(out).toMatch(/aria-checked="true"[^>]*data-guidance="rules"/);
     expect(out).toMatch(/data-chat-mode="guardrails"|aria-checked="true"[^>]*data-chat-mode="guardrails"/);
@@ -261,10 +261,13 @@ describe('Mode panel writes', () => {
     expect(window.nekko.updateSettings).not.toHaveBeenCalled();
     expect(d.onChange).toHaveBeenCalledWith(expect.objectContaining({ toolApproach: 'code' }));
   });
-  it('sets a work mode on this chat only', async () => {
-    await modePanelActions(deps()).setWorkMode('better-review');
-    expect(window.nekko.setSessionOptions).toHaveBeenCalledExactlyOnceWith('chat', { workMode: 'better-review' });
-    expect(window.nekko.updateSettings).not.toHaveBeenCalled();
+  it('writes no work mode: they are retired, and a saved mode carries skills instead', async () => {
+    const d = deps();
+    await modePanelActions(d).applyMode({ ...starter('fusion'), options: { ...starter('fusion').options, approachSkills: ['review', 'plan'] } });
+    const patch = (window.nekko.setSessionOptions as ReturnType<typeof vi.fn>).mock.calls[0][1];
+    expect(patch).not.toHaveProperty('workMode');
+    expect(patch.approachSkills).toEqual(['review', 'plan']);
+    expect(modePanelActions(d)).not.toHaveProperty('setWorkMode');
   });
   it('remembers effort on this computer after the chat accepts it', async () => {
     await modePanelActions(deps()).setEffort('max');
@@ -314,7 +317,7 @@ describe('saved modes', () => {
   it('applies every setting, effort included, in one per-chat write', async () => {
     const d = deps();
     await modePanelActions(d).applyMode({ ...starter('fusion'), options: { ...starter('fusion').options, mode: 'yolo', effort: 'high' } });
-    expect(window.nekko.setSessionOptions).toHaveBeenCalledExactlyOnceWith('chat', { executionMode: 'worktree', gitIsolation: true, mode: 'yolo', offline: false, incognito: false, disabledTools: [], workMode: 'default', effort: 'high', cloudOnly: false, autoModel: true, autoProviderSwitch: true });
+    expect(window.nekko.setSessionOptions).toHaveBeenCalledExactlyOnceWith('chat', { executionMode: 'worktree', gitIsolation: true, mode: 'yolo', offline: false, incognito: false, disabledTools: [], effort: 'high', cloudOnly: false, autoModel: true, autoProviderSwitch: true });
     expect(window.nekko.updateSettings).not.toHaveBeenCalled();
     expect(d.onChange).toHaveBeenCalledWith(expect.objectContaining({ mode: 'yolo' }));
     expect(window.dispatchEvent).toHaveBeenCalledOnce();

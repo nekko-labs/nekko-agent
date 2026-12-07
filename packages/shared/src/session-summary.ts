@@ -109,6 +109,8 @@ export interface FinderChatText {
   title: string;
   updatedAt: number | null;
   workspaceId?: string | null;
+  /** The saved skills the chat always runs (`Session.approachSkills`). */
+  approachSkills?: string[];
   /** Only the primary folder's checkout, the one links resolve against. */
   gitWorktrees?: Record<string, { path: string }>;
   messages: Array<{
@@ -116,7 +118,8 @@ export interface FinderChatText {
     role: 'user' | 'assistant';
     content: string;
     createdAt: number | null;
-    skill?: { input: string };
+    /** `names`: every skill that ran, in order (the usage count). */
+    skill?: { input: string; names?: string[] };
     toolCalls?: Array<{ name: string; input: { path?: string; file_path?: string } }>;
   }>;
 }

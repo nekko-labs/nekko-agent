@@ -80,6 +80,8 @@ fn parse(text: &str) -> Option<Map<String, Value>> {
     if not_array(&s, "prompts") {
         s.insert("prompts".into(), default_of("prompts"));
     }
+    // Work modes are retired: a saved mode's or the defaults' mode is dropped (a chat's becomes skills).
+    nekko_js::work_modes::migrate_settings(&mut s);
     s.shift_remove("maxSteps");
     // `settings.accent && LEGACY_ACCENTS.includes(settings.accent.toLowerCase())`:
     // any truthy accent that is not a string has no toLowerCase, so it throws.
@@ -489,6 +491,22 @@ pub fn write_json_atomic(path: &Path, value: &Value) -> std::io::Result<()> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_settings_file_with_work_modes_loads_without_them() {
+        let text = json!({
+            "savedModes": [{ "id": "o", "name": "Default \"optimized\"", "icon": "bolt", "options": { "mode": "guardrails", "workMode": "better-review" } }],
+            "defaultSessionOptions": { "workMode": "design", "effort": "low" }
+        })
+        .to_string();
+        let s = from_text(&text);
+        // Dropped, not converted: Default "optimized" gains no skills.
+        assert_eq!(s["savedModes"][0]["options"], json!({ "mode": "guardrails" }));
+        assert_eq!(s["defaultSessionOptions"], json!({ "effort": "low" }));
+        // Loading what was loaded changes nothing.
+        let again = from_text(&Value::Object(s.clone()).to_string());
+        assert_eq!(again, s);
+    }
 
     #[test]
     fn folder_keys_match_the_ts_rules() {

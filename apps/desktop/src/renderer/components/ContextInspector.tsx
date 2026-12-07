@@ -1,18 +1,23 @@
 import React, { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { ContextBundle, SessionMeta, WorkspaceFolder } from '@nekko-agent/shared';
-import { getSessionWorkspaceIds, estimateTokens } from '@nekko-agent/shared';
+import type { ContextBundle, PromptTemplate, SessionMeta, SkillDef, WorkspaceFolder } from '@nekko-agent/shared';
+import { getSessionWorkspaceIds, estimateTokens, matchSkills } from '@nekko-agent/shared';
 import { FolderIcon, FileIcon, PlusIcon, TrashIcon, ExternalIcon, ChevronIcon, StarIcon } from '../icons.js';
 import { toggleDefaultFolder } from '../defaultFolders.js';
 import { useStore } from '../store.js';
 import { useShallow } from 'zustand/react/shallow';
 import { afterPaint } from '../afterPaint.js';
 import { SpecPanel } from './SpecPanel.js';
+import { PickedContextCard, pickedContext } from './PickedContextCard.js';
 import { ResourceDock } from './ResourceMonitor.js';
 import { ProviderLimitsDock } from './ProviderLimitsDock.js';
 import { ModelDock } from './engine/ModelDock.js';
 import { DirTree } from './FileTree.js';
 import { sourceMeta } from '../contextSources.js';
 import { applyFolderSelection, withExcluded, withIncluded, withPrimary } from '../sessionFolders.js';
+
+const NO_PROMPTS: PromptTemplate[] = [];
+const NO_NAMES: string[] = [];
+const NO_SKILLS: SkillDef[] = []; // stable empty ref so the store selector doesn't churn
 
 /** Remembered height of the Folders section when a tree is open. */
 const EXPLORER_KEY = 'nekko.contextPanel.explorerHeight';
@@ -67,7 +72,7 @@ function baseName(p: string): string {
  */
 export const ContextInspector = memo(function ContextInspector({ sessionId }: { sessionId: string | null }) {
   const sandbox = useStore((s) => s.sessions.find((item) => item.id === sessionId)?.executionMode === 'sandbox');
-  return sandbox ? <p className="p-4 text-sm text-ink-soft">Host context, file previews, spec actions and hooks are unavailable in Sandbox. Only scoped files and bash are supported.</p> : <HostContextInspector sessionId={sessionId} />;
+  return sandbox ? <p className="p-4 text-sm text-ink-soft">Host context, file previews, spec actions and hooks are unavailable in Sandbox. Only scoped files and bash are supported. Saved skills and prompts are not sent in Sandbox.</p> : <HostContextInspector sessionId={sessionId} />;
 });
 const HostContextInspector = memo(function HostContextInspector({ sessionId: shown }: { sessionId: string | null }) {
   // Follows the chat on screen one frame behind: switching chats paints the
@@ -98,7 +103,24 @@ const HostContextInspector = memo(function HostContextInspector({ sessionId: sho
   const attached = session?.attachedPaths ?? [];
   // The skill armed in this chat's composer (renderer-only until sent), so we can
   // show it in the window and count its tokens live.
-  const activeSkill = useStore((s) => (sessionId ? s.activeSkillBySession[sessionId] ?? null : null));
+  const activeSkills = useStore((s) => (sessionId ? s.activeSkillsBySession[sessionId] ?? NO_SKILLS : NO_SKILLS));
+  const installedSkillDefs = useStore((s) => s.installedSkillDefs);
+  // The chat's saved skills ride in its system prompt, like its saved prompts (the daemon adds them).
+  const savedPromptList = useStore((s) => s.settings?.prompts) ?? NO_PROMPTS;
+  // The saved prompts this chat's system prompt carries (as the daemon adds them).
+  const pickedPrompts = (session?.savedPromptIds ?? []).flatMap((id) => savedPromptList.find((p) => p.id === id) ?? []);
+  // The names resolve against the set the daemon resolves them in (built-in, installed, other tools' and plugin skills,
+  // and the folders' own), so the card lists what a turn will add.
+  const approachList = session?.approachSkills ?? NO_NAMES;
+  const approachNames = JSON.stringify(approachList);
+  const [library, setLibrary] = useState<SkillDef[]>([]);
+  useEffect(() => {
+    if (!approachList.length) { setLibrary([]); return; }
+    let live = true;
+    window.nekko.listWorkflowSkillDefs().then((defs) => { if (live) setLibrary(defs); }).catch(() => { if (live) setLibrary(matchSkills('', installedSkillDefs)); });
+    return () => { live = false; };
+  }, [approachNames, sessionId, installedSkillDefs]); // eslint-disable-line react-hooks/exhaustive-deps
+  const approachSkills = approachList.flatMap((name) => library.find((k) => k.name === name && k.kind !== 'goal') ?? []);
   // What's typed but unsent, so the panel's total tracks the composer as you
   // type instead of only moving once a reply lands.
   const draft = useStore((s) => (sessionId ? s.draftBySession[sessionId] ?? '' : ''));
@@ -260,9 +282,10 @@ const HostContextInspector = memo(function HostContextInspector({ sessionId: sho
     included: !excluded.has(i.id),
     pinned: pinned.has(i.id),
   }));
-  const skillTokens = activeSkill ? estimateTokens(activeSkill.template) : 0;
+  const skillTokens = activeSkills.reduce((n, k) => n + estimateTokens(k.template), 0);
+  const promptTokens = pickedContext(approachSkills, pickedPrompts).tokens;
   const draftTokens = draft.trim() ? estimateTokens(draft) : 0;
-  const total = visible.filter((i) => i.included).reduce((s, i) => s + i.tokens, 0) + skillTokens + draftTokens;
+  const total = visible.filter((i) => i.included).reduce((s, i) => s + i.tokens, 0) + skillTokens + promptTokens + draftTokens;
   const windowTokens = bundle?.contextWindow ?? 128000;
   const pct = Math.min(100, (total / windowTokens) * 100);
   const guidelineItems = visible.filter((i) => i.source === 'guideline');
@@ -277,6 +300,7 @@ const HostContextInspector = memo(function HostContextInspector({ sessionId: sho
       return acc;
     }, {});
   if (skillTokens) bySource.skill = (bySource.skill ?? 0) + skillTokens;
+  if (promptTokens) bySource.system = (bySource.system ?? 0) + promptTokens;
   if (draftTokens) bySource.draft = (bySource.draft ?? 0) + draftTokens;
   const breakdown = Object.entries(bySource)
     .filter(([, n]) => n > 0)
@@ -373,18 +397,24 @@ const HostContextInspector = memo(function HostContextInspector({ sessionId: sho
               </div>
             ))}
             {/* Armed skill: highlighted, with its token weight (Claude-Code style). */}
-            {activeSkill && (
+            {activeSkills.length > 0 && (
               <div className="rounded-xl border border-accent/40 p-3" style={{ background: 'var(--accent-soft)' }}>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="skill-pill text-xs">
-                    <span className="skill-pill-slash">/</span>{activeSkill.name}
+                  <span className="flex flex-wrap gap-1">
+                    {activeSkills.map((k) => (
+                      <span key={k.name} className="skill-pill text-xs" title={k.description}>
+                        <span className="skill-pill-slash">/</span>{k.name}
+                      </span>
+                    ))}
                   </span>
                   <span className="shrink-0 text-2xs font-medium text-accent">{skillTokens.toLocaleString()} tok</span>
                 </div>
-                <p className="mt-1 text-2xs leading-snug text-ink-soft">{activeSkill.description}</p>
+                {activeSkills.length === 1 && <p className="mt-1 text-2xs leading-snug text-ink-soft">{activeSkills[0].description}</p>}
                 <p className="mt-1 text-2xs text-ink-faint">Added to your message when you send. Not typed into the box.</p>
               </div>
             )}
+
+            <PickedContextCard skills={approachSkills} prompts={pickedPrompts} />
 
             {/* Where the tokens go, a compact, always-accurate breakdown. */}
             {breakdown.length > 0 && (

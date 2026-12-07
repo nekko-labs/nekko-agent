@@ -1,10 +1,10 @@
-import React, { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { allowModeChange } from './YoloWarning.js';
 import { createPortal } from 'react-dom';
 import { CHAT_MODE_LABEL } from '@nekko-agent/shared';
-import type { ChatMode, EffortLevel, SavedModeSummaryPart, ExecutionMode, ModelScope, GuidanceLevel, ChatMemory, SavedMode, SavedModeIcon, Session, ToolApproach, WorkModeId } from '@nekko-agent/shared';
+import type { ChatMode, EffortLevel, SavedModeSummaryPart, ExecutionMode, ModelScope, GuidanceLevel, ChatMemory, SavedMode, SavedModeIcon, Session, ToolApproach } from '@nekko-agent/shared';
 import {
-  CONNECTOR_CATALOG, WORK_MODES, chatModelScope, defaultSavedMode, getExecutionMode, getWorkMode, isStarterMode, matchSavedMode, newSavedModeId,
+  CONNECTOR_CATALOG, chatModelScope, defaultSavedMode, getExecutionMode, isStarterMode, matchSavedMode, newSavedModeId,
   modePatchSkips, savedModeSummary, savedModeSummaryParts, savedModes, sessionModeOptions, sessionPatchForMode,
 } from '@nekko-agent/shared';
 import { useStore } from '../store.js';
@@ -17,6 +17,8 @@ import {
 } from '../icons.js';
 import { BrainCircuitIcon, CHAT_MODE_ICON, GfLockIcon, ShieldQuestionIcon } from '../gentleface-icons.js';
 import { HoverTip } from './HoverTip.js';
+import { SearchablePicker } from './SearchablePicker.js';
+import { loadSkillUsage, quickPicks } from '../skillUsage.js';
 
 const WORKTREE_DOCS = 'https://git-scm.com/docs/git-worktree';
 export const CODE_MODE_DOCS = 'https://nekkoagent.com/docs/code-mode';
@@ -118,9 +120,6 @@ export function modePanelActions({ session, isCloudModel, claudeAgent = false, o
       if (key === 'offline' && isCloudModel && !session.offline) return;
       try { await patchChat({ [key]: !session[key] }); } catch (e) { toastError(e); }
     },
-    async setWorkMode(workMode: WorkModeId) {
-      try { await patchChat({ workMode }); } catch (e) { toastError(e); }
-    },
     /** This chat's effort; `null` goes back to the app-wide one. */
     async setEffort(effort: EffortLevel | null) {
       try {
@@ -143,6 +142,16 @@ export function modePanelActions({ session, isCloudModel, claudeAgent = false, o
     /** Coordinate work across agents independently of how tools are offered. */
     async setOrchestrate(orchestrate: boolean) {
       try { await patchChat({ orchestrate }); } catch (e) { toastError(e); }
+    },
+    /** Add or remove one saved skill this chat always runs; the order picked is the order they run in. */
+    async setApproachSkill(name: string, on: boolean) {
+      const names = (session.approachSkills ?? []).filter((n) => n !== name);
+      try { await patchChat({ approachSkills: on ? [...names, name] : names }); } catch (e) { toastError(e); }
+    },
+    /** Add or remove one saved prompt this chat's system prompt carries. */
+    async setSavedPrompt(id: string, on: boolean) {
+      const ids = (session.savedPromptIds ?? []).filter((n) => n !== id);
+      try { await patchChat({ savedPromptIds: on ? [...ids, id] : ids }); } catch (e) { toastError(e); }
     },
     /** Offer or withhold one MCP server's tools in this chat. It keeps running for other chats. */
     async setMcpServer(id: string, on: boolean) {
@@ -224,7 +233,7 @@ export function chatModeState(session: Session, settings: Parameters<typeof save
   return { modes, current, active, edited: active ? undefined : last };
 }
 
-type Fly = 'tools' | 'mcp' | 'connectors' | 'skills';
+type Fly = 'tools' | 'mcp' | 'connectors' | 'skills' | 'prompts';
 
 /**
  * The composer's Mode panel: saved modes down a rail on the left, then every
@@ -237,6 +246,8 @@ export function ModePanel({
   const settings = useStore((s) => s.settings);
   const tools = useChatTools();
   const [fly, setFly] = useState<Fly | null>(null);
+  const installedSkills = useStore((s) => s.installedSkillDefs);
+  const savedPrompts = settings?.prompts;
   const [saving, setSaving] = useState<{ name: string; makeDefault: boolean } | null>(null);
   const [flyStyle, setFlyStyle] = useState<React.CSSProperties>({});
   const anchors = useRef<Partial<Record<Fly, HTMLButtonElement | null>>>({});
@@ -249,7 +260,6 @@ export function ModePanel({
   const defaultId = defaultSavedMode(settings)?.id;
   const execution = getExecutionMode(session);
   const sandbox = execution === 'sandbox';
-  const workMode = getWorkMode(session.workMode);
   const orchestrate = session.orchestrate === true;
   const narrow = typeof window !== 'undefined' && window.innerWidth < 720;
 
@@ -302,6 +312,23 @@ export function ModePanel({
   const connected = (settings?.connectors ?? []).filter((c) => c.connected);
   const connectorsOff = new Set(session.disabledConnectors ?? []);
   const connectorsOn = connected.filter((c) => !connectorsOff.has(c.kind)).length;
+  // The skills picker reads what is installed now, not what was loaded at startup.
+  useEffect(() => { if (fly === 'skills') void useStore.getState().refreshSkills?.(); }, [fly]);
+  const skillItems = (installedSkills ?? []).filter((k) => k.kind !== 'goal').map((k) => ({ id: k.name, name: k.name, description: k.description }));
+  const promptItems = (savedPrompts ?? []).map((p) => ({ id: p.id, name: p.name, description: p.body.replace(/\s+/g, ' ').trim() }));
+  const chosenSkills = session.approachSkills ?? [];
+  const chosenPrompts = session.savedPromptIds ?? [];
+  // The skills offered before anything is searched: the most used, by the chats' own history.
+  const [usage, setUsage] = useState<Map<string, number>>(new Map());
+  const sessionList = useStore((s) => s.sessions);
+  useEffect(() => {
+    if (fly !== 'skills') return;
+    let live = true;
+    void loadSkillUsage(sessionList ?? []).then((u) => { if (live) setUsage(u); });
+    return () => { live = false; };
+  }, [fly, sessionList]);
+  const skillQuick = quickPicks(skillItems.map((k) => k.id), usage, new Set(chosenSkills));
+  const jump = (tab: 'library' | 'prompts') => { setFly(null); useStore.getState().openSkillsPage(tab); };
   const goTo = (view: 'settings' | 'connectors') => { setFly(null); useStore.getState().setView(view); };
   /** One per-chat switch row in a flyout. */
   const flyItem = (key: string, title: string, sub: string, on: boolean, set: (on: boolean) => void, disabled = false, data: Record<string, string> = {}) => (
@@ -341,22 +368,25 @@ export function ModePanel({
             (on) => void actions.setConnector(c.kind, on), sandbox || !!session.offline, { 'data-chat-connector': c.kind }))}
           <button className="mode-link" onClick={() => goTo('connectors')}>Connect or disconnect services</button>
         </>
-      : <div role="radiogroup" aria-label="Work mode">
-          <p className="mode-group">Work mode</p>
-          {WORK_MODES.map((m) => (
-            <button key={m.id} role="radio" aria-checked={workMode.id === m.id} data-work-mode={m.id} className="mode-opt" onClick={() => void actions.setWorkMode(m.id)}>
-              <span className="mode-opt-ic">{m.id === 'default' ? <SparkleIcon /> : m.id === 'better-review' ? <ShieldCheckIcon /> : m.id === 'design' ? <CompassIcon /> : <DialIcon />}</span>
-              <span className="min-w-0 flex-1">
-                <span className="mode-t">{m.label}{workMode.id === m.id && <CheckIcon className="h-3.5 w-3.5 text-accent" />}</span>
-                <span className="mode-s">{m.description}{m.cost ? ` ${m.cost}.` : ''}</span>
-                {m.skills.length > 0 && <span className="mode-path">{m.skills.map((n) => `/${n}`).join('  ')}</span>}
-              </span>
-            </button>
-          ))}
-          <p className="mode-note">Picking skills one by one, per chat, is coming.</p>
+      : f === 'prompts'
+        ? <>
+ <SearchablePicker
+              note="Saved prompts add their text to this chat's system prompt, in the order you add them. Sandbox chats skip them."
+              label="Saved prompts" noun="prompt" items={promptItems} selectedIds={chosenPrompts}
+              onAdd={(id) => void actions.setSavedPrompt(id, true)} onRemove={(id) => void actions.setSavedPrompt(id, false)}
+              onManage={() => jump('prompts')} manageLabel="Open saved prompts" emptyText="No saved prompts yet. Save one from the composer, or open saved prompts."
+            />
+          </>
+      : <div>
+          <SearchablePicker
+            label="Skills" noun="skill" prefix="/" items={skillItems} selectedIds={chosenSkills} quickIds={skillQuick}
+            note="Saved skills go into this chat's system prompt, so every message has them. Skills you attach to a prompt still go with that message only."
+            onAdd={(name) => void actions.setApproachSkill(name, true)} onRemove={(name) => void actions.setApproachSkill(name, false)}
+            onManage={() => jump('library')} manageLabel="Open Skills" emptyText="No saved skills yet. Install or save one on the Skills page."
+          />
         </div>;
 
-  const FLY_TITLE: Record<Fly, [string, ReactNode]> = { tools: ['Tools', <WrenchIcon />], mcp: ['MCP servers', <ServerIcon />], connectors: ['Connectors', <PlugIcon />], skills: ['Skills', <SparkleIcon />] };
+  const FLY_TITLE: Record<Fly, [string, ReactNode]> = { tools: ['Tools', <WrenchIcon />], mcp: ['MCP servers', <ServerIcon />], connectors: ['Connectors', <PlugIcon />], skills: ['Skills', <SparkleIcon />], prompts: ['Saved prompt', <DocTextIcon />] };
   const flyRow = (f: Fly, icon: ReactNode, label: string, meta: string, tip?: string) => (<>
     <button ref={(el) => { anchors.current[f] = el; }} className={`mode-row mode-row-btn ${fly === f ? 'is-open' : ''}`} aria-expanded={fly === f} aria-haspopup="dialog" data-mode-fly={f} onClick={() => toggleFly(f)}>
       <span className="mode-ic">{icon}</span>
@@ -480,13 +510,8 @@ export function ModePanel({
               <span className="min-w-0 flex-1">{title('Orchestrate', 'Coordinate when you request delegation or list independent work. Ordinary turns stay direct. Tool style and approvals stay the same.')}</span>
               {sw(orchestrate, () => void actions.setOrchestrate(!orchestrate), 'Orchestrate')}
             </div>
-            {flyRow('skills', <SparkleIcon />, 'Skills', workMode.label, workMode.id === 'default' ? 'No extra skills. Pick a work mode to bring its skills along.' : `${workMode.description} Applies ${WORK_MODES.find((m) => m.id === workMode.id)!.skills.map((n) => `/${n}`).join(', ')}.`)}
-            <div className="mode-row is-disabled" aria-disabled="true">
-              <span className="mode-ic"><DocTextIcon /></span>
-              <span className="min-w-0 flex-1"><span className="mode-t">System prompt <span className="mode-badge">Coming soon</span>
-                <HoverTip label="Pick a saved prompt per chat and open it to edit." multiline side="top"><button type="button" className="mode-info" aria-label="What System prompt does" tabIndex={0}><InfoIcon /></button></HoverTip>
-              </span></span>
-            </div>
+            {flyRow('skills', <SparkleIcon />, 'Skills', chosenSkills.length ? `${chosenSkills.length} added` : 'None', 'Pick saved skills this chat always has in its system prompt.')}
+            {flyRow('prompts', <DocTextIcon />, 'Saved prompt', sandbox ? 'Off in Sandbox' : chosenPrompts.length ? `${chosenPrompts.length} added` : 'None', "Add saved prompts to this chat's system prompt, search them, or open the saved prompts to edit.")}
             <div className={`mode-row is-stacked ${sandbox ? 'is-disabled' : ''}`}>
               <span className="mode-ic"><ListIcon /></span>
               <span className="min-w-0 flex-1">{title('Project rules', sandbox ? 'Off in Sandbox, which reads nothing from your folders.' : GUIDANCE_DESC[current.guidance ?? 'rules'])}</span>

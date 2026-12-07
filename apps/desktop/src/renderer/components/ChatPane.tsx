@@ -2,7 +2,9 @@ import { PROMPT_SAVE_ACTIONS, recordPromptRun, type PromptSaveKind } from '../pr
 import { SavePromptDialog } from './SavePromptDialog.js';
 import { PromptReuseTip } from './PromptReuseTip.js';
 import { TurnStrategyRow } from './agent-console/TurnStrategyRow';
-import { fusionEnabled, fusionStrategy } from '@nekko-agent/shared';
+import { fusionEnabled, fusionStrategy, skillInvocation, skillNamesOf, skillsTurnText } from '@nekko-agent/shared';
+import { PillList } from './PillList.js';
+import { queuedPayloadFor } from '../composerSkillSend.js';
 import { useChatEngine, useDropCodeModeOnClaudeAgent } from './codeModeLock.js';
 import { ContextChangeNotice, showContextChangeNotice } from './ContextChangeNotice.js';
 import { useClaudePlan } from '../providerAccounts.js';
@@ -62,7 +64,9 @@ import { reconcileModelAfterList } from './agent-console/modelPickerInteractions
 import { useAllProviderLimits, useProviderLimits } from '../useLimits.js';
 import { clearDraft, loadDraft, restoredDraftImages, saveDraft } from '../composerDrafts.js';
 import { indentListSelection } from '../composerLists.js';
-import { atTrigger, fileSelectionEdit, promptSelectionEdit, skillSelectionEdit, slashTrigger, type ComposerEdit } from '../composerSkills.js';
+import { atTrigger, fileSelectionEdit, promptInDraft, promptSelectionEdit, removePromptText, skillSelectionEdit, slashCommitEdit, slashTrigger, togglePromptText, type ComposerEdit } from '../composerSkills.js';
+import { PickList } from './ComposerPickList.js';
+import { SavedPromptPills } from './SavedPromptPills.js';
 import {
   ActivityGroup, ApprovalBar, AutoQualityMenu, FoldThoughtsContext, MessageBubble, ModelPicker,
   ReplyStatus, useElementWidth,
@@ -158,6 +162,7 @@ export function recentModelKeys(sessions: SessionSummary[]): string[] {
   return out;
 }
 
+const NO_SKILLS: SkillDef[] = []; // stable empty ref so the store selector doesn't churn
 const NO_PRS: PrInfo[] = []; // stable empty ref so the store selector doesn't churn
 // The first-chat intro brings Remotion with it, so it loads only when it shows.
 const FirstPromptIntro = lazy(() => import('./FirstPromptIntro.js'));
@@ -170,17 +175,10 @@ const FirstPromptIntro = lazy(() => import('./FirstPromptIntro.js'));
  */
 const DRAFT_MIRROR_MS = 150;
 
-function queuedPayloadFor(text: string, images: string[], skill: SkillDef | null, videos: string[] = []): QueuePayload | string {
-  const trimmed = text.trim();
-  return images.length || videos.length || skill
-    ? { text: [skill ? skill.template.trimEnd() : '', trimmed].filter(Boolean).join('\n\n'), ...(images.length ? { images } : {}), ...(videos.length ? { videos } : {}), ...(skill ? { skill: { name: skill.name, input: trimmed } } : {}) }
-    : trimmed;
-}
-
 function queuedTitle(item: QueuedPrompt): string {
   const payload = queueItemPayload(item);
   const bits = [payload.text || '(no text)'];
-  if (payload.skill) bits.push(`/${payload.skill.name}`);
+  for (const name of skillNamesOf(payload.skill)) bits.push(`/${name}`);
   if (payload.images?.length) bits.push(`${payload.images.length} image${payload.images.length === 1 ? '' : 's'}`);
   if (payload.videos?.length) bits.push(`${payload.videos.length} video${payload.videos.length === 1 ? '' : 's'}`);
   return bits.join(' · ');
@@ -818,8 +816,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const showControls = !compact || controlsOpen;
   // The armed skill lives in the store (per session) so the Context Inspector on
   // the right can show it and count its tokens while it's active.
-  const activeSkill = useStore((s) => s.activeSkillBySession[sessionId] ?? null);
-  const setActiveSkill = (skill: SkillDef | null) => useStore.getState().setActiveSkill(sessionId, skill);
+  const activeSkills = useStore((s) => s.activeSkillsBySession[sessionId] ?? NO_SKILLS);
+  const clearActiveSkills = () => useStore.getState().setActiveSkills(sessionId, []);
   // PRs referenced in this chat (for the header badge + inline cards).
   const prs = useStore((s) => s.prsBySession[sessionId] ?? NO_PRS);
   // Where this chat is working in git: the worktree, the branch, and the PR
@@ -1925,13 +1923,14 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     }
     const input = override ?? draft;
     if (imageMode) return input.trim() ? sendImage(input.trim(), override === undefined, admitted) : false;
-    const skill = activeSkill;
+    // Only the skills attached to this prompt join its text; the chat's saved skills are in the system prompt.
+    const skills = activeSkills;
     const images = pendingImages;
     const videos = pendingVideos;
     // A file sent on its own still says what it is.
     const typed = input.trim() || (images.length || videos.length || override !== undefined ? '' : attachmentOnlyText(sendablePaths));
-    const text = wrap([skill ? skill.template.trimEnd() : '', typed].filter(Boolean).join('\n\n'));
-    if (!text.trim() && images.length === 0 && videos.length === 0 && !skill) return false;
+    const text = wrap(skillsTurnText(skills.map((k) => k.template), typed));
+    if (!text.trim() && images.length === 0 && videos.length === 0 && !activeSkills.length) return false;
     // A follow-up never interrupts work by accident. Queue the same payload the
     // turn would have sent so attachments and skills run when their turn arrives.
     // A turn this pane has heard nothing from yet counts too: a Claude Code
@@ -1940,7 +1939,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     if ((streamingRef.current || await turnRunningHere()) && !imageMode) {
       if (override === undefined) await queueDraft(wrap);
       else {
-        const updated = await window.nekko.queuePrompt(sessionId, queuedPayloadFor(wrap(input), images, skill, videos));
+        const updated = await window.nekko.queuePrompt(sessionId, queuedPayloadFor(wrap(input), images, skills, videos));
         if (updated) { setSession(updated); refreshSessions(); }
       }
       return;
@@ -1981,7 +1980,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       useStore.getState().pushToast('info', pick.reason);
     }
     if (override === undefined) { setDraft(''); setPendingImages([]); setPendingVideos([]); setAttachmentNotes({}); setFreshPaths([]); clearDraft(sessionId); }
-    setActiveSkill(null);
+    const skillRecord = skillInvocation(skills, input);
+    clearActiveSkills();
     setReuseOffer(null);
     beginTurn(true);
     const sent: ChatMessage = {
@@ -1990,7 +1990,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       content: text,
       ...(images.length ? { images } : {}),
       ...(videos.length ? { videos } : {}),
-      ...(skill ? { skill: { name: skill.name, input } } : {}),
+      ...(skillRecord ? { skill: skillRecord } : {}),
       createdAt: Date.now(),
     };
     setSentPrompt(sent);
@@ -2004,7 +2004,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         text,
         ...(images.length ? { images } : {}),
         ...(videos.length ? { videos } : {}),
-        ...(skill ? { skill: { name: skill.name, input } } : {}),
+        ...(skillRecord ? { skill: skillRecord } : {}),
         ...(pick ? { route: {
           quality: autoQuality,
           ...(autoSwitch ? { fusion: fusionStrategy(settings?.fusion) } : {}),
@@ -2019,7 +2019,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     }
 
     const currentSettings = useStore.getState().settings;
-    if (session && !session.incognito && override === undefined && !skill && !images.length && !videos.length
+    if (session && !session.incognito && override === undefined && !skills.length && !images.length && !videos.length
       && !sendablePaths.length && currentSettings && input.trim() && text === typed
       && recordPromptRun(typed, (currentSettings.prompts ?? []).map(p => p.body))) {
       setReuseOffer(typed);
@@ -2051,18 +2051,18 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const queueDraft = async (wrap: (text: string) => string = (t) => t) => {
     const images = pendingImages;
     const videos = pendingVideos;
-    const skill = activeSkill;
+    const skills = activeSkills;
     const typed = draft.trim() || (images.length || videos.length ? '' : attachmentOnlyText(sendablePaths));
     const text = typed ? wrap(typed) : typed;
-    if (!text && images.length === 0 && videos.length === 0 && !skill) return;
-    const updated = await window.nekko.queuePrompt(sessionId, queuedPayloadFor(text, images, skill, videos));
+    if (!text && images.length === 0 && videos.length === 0 && !activeSkills.length) return;
+    const updated = await window.nekko.queuePrompt(sessionId, queuedPayloadFor(text, images, skills, videos));
     if (!updated) return;
     setDraft('');
     setPendingImages([]);
     setPendingVideos([]);
     setAttachmentNotes({});
     setFreshPaths([]);
-    setActiveSkill(null);
+    clearActiveSkills();
     clearDraft(sessionId);
     setSession(updated);
     refreshSessions();
@@ -2414,17 +2414,72 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     cancelAttachFlyClose();
     setAttachSection(null);
   };
-  const insertSavedPrompt = (body: string) => {
-    closeAttachMenu();
-    setMenuClosed(true);
-    const text = draft + (draft && !/\s$/.test(draft) ? '\n' : '') + body;
+  // The + menu picks several skills and saved prompts before it closes: a pick toggles and the menu stays.
+  // A skill is a chip above the box. A saved prompt's text goes into the box, once, at the end (and comes out
+  // again when it is unpicked), as picking one always put it there.
+  const toggleSkill = (sk: SkillDef) => {
+    if (sk.kind === 'goal') { closeAttachMenu(); armSkill(sk); return; }
+    const store = useStore.getState();
+    if (activeSkills.some((k) => k.name === sk.name)) store.removeActiveSkill(sessionId, sk.name);
+    else store.addActiveSkill(sessionId, sk);
+  };
+  const togglePrompt = (body: string) => {
+    const text = togglePromptText(draft, body);
     applyComposerEdit({ text, caret: text.length });
   };
 
   const armSkill = (sk: SkillDef, at = draft.length) => {
-    setActiveSkill(sk.kind === 'goal' ? null : sk);
+    // `/goal` has no chip; any other skill joins the ones already armed.
+    if (sk.kind !== 'goal') useStore.getState().addActiveSkill(sessionId, sk);
     applyComposerEdit(skillSelectionEdit(draft, sk, at));
   };
+
+  // The `/` menu picks several too. A skill toggles its chip at once. A saved prompt is staged and its text goes
+  // into the box, in pick order and once each, when the menu closes (Done, Escape, a click outside, a space, or
+  // Enter on an empty query), in place of the `/query`. Until then the query stays, so the menu stays open.
+  const [slashPicks, setSlashPicks] = useState<string[]>([]);
+  const [slashTouched, setSlashTouched] = useState(false);
+  const finishSlash = () => {
+    setMenuClosed(true);
+    if (!slashTouched) return;
+    const bodies = slashPicks.flatMap((id) => savedPrompts.find((p) => p.id === id)?.body ?? []);
+    setSlashPicks([]);
+    setSlashTouched(false);
+    applyComposerEdit(slashCommitEdit(draft, bodies, caretAt));
+  };
+  const toggleSlashIndex = (i: number) => {
+    const sk = skillMatches[i];
+    if (sk && sk.kind !== 'goal') {
+      toggleSkill(sk);
+      setSlashTouched(true);
+      return;
+    }
+    const p = i >= promptStart ? slashMatches[i - promptStart] : undefined;
+    if (p) {
+      if (slashPicks.includes(p.id)) setSlashPicks((ids) => ids.filter((id) => id !== p.id));
+      else if (promptInDraft(draft, p.body)) applyComposerEdit({ text: removePromptText(draft, p.body), caret: caretAt });
+      else setSlashPicks((ids) => [...ids, p.id]);
+      setSlashTouched(true);
+      return;
+    }
+    pickSlashIndex(i);
+  };
+  const slashChecked = (kind: 'skill' | 'prompt', key: string) => kind === 'skill'
+    ? activeSkills.some((k) => k.name === key)
+    : slashPicks.includes(key) || promptInDraft(draft, savedPrompts.find((p) => p.id === key)?.body ?? '');
+  // The menu went away with picks pending (the query no longer matches anything): apply them.
+  useEffect(() => { if (!slashMenuOpen && slashTouched) finishSlash(); }, [slashMenuOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A click outside the menu and the box closes it, keeping what was picked.
+  useEffect(() => {
+    if (!slashMenuOpen || !slashTouched) return;
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Node | null;
+      if (t && (document.getElementById(`slash-menu-${sessionId}`)?.contains(t) || composerRef.current?.contains(t))) return;
+      finishSlash();
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }); // runs each render: it reads the latest picks and draft
 
   // Walk each column in visual order, including its own save action.
   const pickSlashIndex = (i: number) => {
@@ -2502,7 +2557,13 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       // Escape closes the menu and keeps the draft; typing re-opens it.
       if (e.key === 'Escape') {
         e.preventDefault();
-        setMenuClosed(true);
+        if (slashMenuOpen) finishSlash(); else setMenuClosed(true);
+        return;
+      }
+      // With picks made, a space ends the pick (the query is done), as does Enter on an empty query.
+      if (slashMenuOpen && slashTouched && (e.key === ' ' || (e.key === 'Enter' && !e.shiftKey && slashQuery === ''))) {
+        e.preventDefault();
+        finishSlash();
         return;
       }
       // The editor keeps DOM focus; move its active descendant between columns.
@@ -2526,7 +2587,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         if (e.key === 'Enter' && !e.shiftKey) {
           e.preventDefault();
           const i = Math.min(menuSel, menuCount - 1);
-          if (slashMenuOpen) pickSlashIndex(i);
+          if (slashMenuOpen) toggleSlashIndex(i);
           else void pickFile(atMatches[i]);
           return;
         }
@@ -2816,7 +2877,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // moves as you type, which is exactly what's worth watching.
   // Fresh files the chat still has: one removed elsewhere meanwhile is gone.
   const sendablePaths = freshPaths.filter((p) => session?.attachedPaths?.includes(p) ?? true);
-  const hasComposerPayload = !!draft.trim() || pendingImages.length > 0 || pendingVideos.length > 0 || sendablePaths.length > 0 || !!activeSkill;
+  const hasComposerPayload = !!draft.trim() || pendingImages.length > 0 || pendingVideos.length > 0 || sendablePaths.length > 0 || activeSkills.length > 0;
   const composerStops = streaming && !hasComposerPayload;
 
   // Read from the deferred draft, like the analyzer and the plan rail below:
@@ -2996,8 +3057,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     loadSession(sessionId).then((s) => { if (s) setSession(s); }).catch(() => {});
   }, [sessionId]);
   const skillTokens = useMemo(
-    () => (activeSkill ? { name: activeSkill.name, tokens: estimateTokens(activeSkill.template) } : null),
-    [activeSkill],
+    () => {
+      return activeSkills.length ? { name: activeSkills.map((k) => k.name).join(', '), tokens: activeSkills.reduce((n, k) => n + estimateTokens(k.template), 0) } : null;
+    },
+    [activeSkills],
   );
   const ctxUsed = useMemo(() => (ctx ? ctx.items.filter((i) => i.included).reduce((s, i) => s + i.tokens, 0) : 0), [ctx]);
 
@@ -3614,7 +3677,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                       <div key={i} className="flex items-center gap-2 text-xs">
                         <span className="shrink-0 text-2xs tabular-nums text-ink-faint">{i + 1}</span>
                         <span className="min-w-0 flex-1 truncate text-ink-soft" title={label}>{payload.text || '(no text)'}</span>
-                        {payload.skill && <span className="skill-pill shrink-0 text-2xs" title={`Skill: ${payload.skill.name}`}><span className="skill-pill-slash">/</span>{payload.skill.name}</span>}
+                        {skillNamesOf(payload.skill).map((name) => <span key={name} className="skill-pill shrink-0 text-2xs" title={`Skill: ${name}`}><span className="skill-pill-slash">/</span>{name}</span>)}
                         {!!payload.images?.length && <span className="shrink-0 rounded-full border border-line px-2 py-px text-2xs text-ink-faint">{payload.images.length} image{payload.images.length === 1 ? '' : 's'}</span>}
                         {streaming && <button className="shrink-0 rounded-md px-2 py-0.5 text-accent hover:bg-surface" title="Stops the reply and sends this now" onClick={() => void sendQueuedNow(i)}>Interrupt and send now</button>}
                         <button
@@ -3673,9 +3736,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                         {skillMatches.map((sk, i) => (
                           <button key={sk.id} type="button" role="option" tabIndex={-1}
                             id={slashOptionId(i)} aria-selected={i === slashSelected}
-                            className={`flex w-full flex-col rounded-lg px-2 py-1 text-left hover:bg-surface-2 ${i === slashSelected ? 'bg-surface-2' : ''}`}
-                            onClick={() => pickSlashIndex(i)} onMouseEnter={() => setMenuSel(i)} title={sk.description}>
-                            <span className="w-full truncate font-mono text-xs text-ink">{sk.highlighted && <span className="mr-1 text-accent">★</span>}/{sk.name}</span>
+                            data-slash-skill={sk.name} data-checked={slashChecked('skill', sk.name) || undefined}
+                            className={`flex w-full flex-col rounded-lg px-2 py-1 text-left hover:bg-surface-2 ${i === slashSelected ? 'bg-surface-2' : ''} ${slashChecked('skill', sk.name) ? 'bg-accent-soft' : ''}`}
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => toggleSlashIndex(i)} onMouseEnter={() => setMenuSel(i)} title={sk.description}>
+                            <span className="w-full truncate font-mono text-xs text-ink">{slashChecked('skill', sk.name) && <span className="mr-1 text-accent" aria-label="Picked">✓</span>}{sk.highlighted && <span className="mr-1 text-accent">★</span>}/{sk.name}</span>
                             <span className="w-full truncate text-2xs text-ink-faint">{sk.description}</span>
                           </button>
                         ))}
@@ -3690,9 +3755,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                           const idx = promptStart + i;
                           return <button key={p.id} type="button" role="option" tabIndex={-1}
                             id={slashOptionId(idx)} aria-selected={idx === slashSelected}
-                            className={`flex w-full flex-col rounded-lg px-2 py-1 text-left hover:bg-surface-2 ${idx === slashSelected ? 'bg-surface-2' : ''}`}
-                            onClick={() => pickSlashIndex(idx)} onMouseEnter={() => setMenuSel(idx)}>
-                            <span className="w-full truncate font-mono text-xs text-ink">/{p.name}</span>
+                            data-slash-prompt={p.id} data-checked={slashChecked('prompt', p.id) || undefined}
+                            className={`flex w-full flex-col rounded-lg px-2 py-1 text-left hover:bg-surface-2 ${idx === slashSelected ? 'bg-surface-2' : ''} ${slashChecked('prompt', p.id) ? 'bg-accent-soft' : ''}`}
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => toggleSlashIndex(idx)} onMouseEnter={() => setMenuSel(idx)}>
+                            <span className="w-full truncate font-mono text-xs text-ink">{slashChecked('prompt', p.id) && <span className="mr-1 text-accent" aria-label="Picked">✓</span>}/{p.name}</span>
                             <span className="w-full truncate text-2xs text-ink-faint">{p.body}</span>
                           </button>;
                         })}
@@ -3700,6 +3767,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                       </div>
                       {slashSaveRow(savePromptAction, promptStart + slashMatches.length)}
                     </div>
+                  </div>
+                  <div className="mt-1 flex shrink-0 items-center justify-end gap-2 border-t border-line pt-1">
+                    <span className="min-w-0 flex-1 truncate px-2 text-2xs text-ink-faint">Pick as many as you like</span>
+                    <button type="button" data-slash-done className="rounded-lg px-3 py-1 text-xs text-accent hover:bg-surface-2"
+                      onMouseDown={(e) => e.preventDefault()} onClick={finishSlash}>Done</button>
                   </div>
                 </div>
               )}
@@ -3785,23 +3857,20 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                     })}
                   </div>
                 )}
-                {activeSkill && (
+                {activeSkills.length > 0 && (
                   <div className="flex shrink-0 items-center gap-2 px-5 pt-2" data-composer-skill>
-                    <span className="skill-pill text-xs" title={activeSkill.description}>
-                      <span className="skill-pill-slash">/</span>{activeSkill.name}
-                      <button
-                        className="ml-1 opacity-60 hover:opacity-100"
-                        onClick={() => setActiveSkill(null)}
-                        title="Remove skill"
-                      >
-                        ×
-                      </button>
-                    </span>
+                    <PillList
+                      noun="skill"
+                      prefix="/"
+                      items={activeSkills.map((k) => ({ id: k.name, label: k.name, title: k.description }))}
+                      onRemove={(name) => useStore.getState().removeActiveSkill(sessionId, name)}
+                    />
                     <span className="truncate text-2xs text-ink-faint">
                       Runs on send · shown in context →
                     </span>
                   </div>
                 )}
+                <SavedPromptPills sessionId={sessionId} ids={session?.savedPromptIds ?? []} prompts={savedPrompts} onSaved={setSession} />
                 <div
                   className="composer-editor-wrap relative"
                   onDragOver={(e) => { if (!imageMode && e.dataTransfer.types.includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } }}
@@ -4020,21 +4089,24 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                                         {isSkills ? 'No skills registered yet. Add one to run it from any chat.' : canSavePrompt ? 'No saved prompts yet. Use Save prompt to add one.' : 'No saved prompts yet.'}
                                       </p>
                                     )}
-                                    {isSkills ? allSkills.map((sk) => (
-                                      <button key={sk.id} type="button" role="menuitem"
-                                        className="flex w-full items-center gap-2 rounded-lg px-3 py-1 text-left hover:bg-surface-2"
-                                        onClick={() => { closeAttachMenu(); armSkill(sk); }} title={sk.description}>
-                                        {sk.highlighted && <span className="shrink-0 text-xs text-accent">&#9733;</span>}
-                                        <span className="shrink-0 font-mono text-xs text-accent">/{sk.name}</span>
-                                        <span className="min-w-0 flex-1 truncate text-2xs text-ink-faint">{sk.description}</span>
-                                      </button>
-                                    )) : savedPrompts.map((prompt) => (
-                                      <button key={prompt.id} type="button" role="menuitem"
-                                        className="flex w-full items-center gap-2 rounded-lg px-3 py-1 text-left hover:bg-surface-2"
-                                        onClick={() => insertSavedPrompt(prompt.body)} title={prompt.name}>
-                                        <span className="min-w-0 max-w-1/2 truncate text-xs text-ink">{prompt.name}</span>
-                                        <span className="min-w-0 flex-1 truncate text-2xs text-ink-faint" aria-hidden="true">{prompt.body}</span>
-                                      </button>
+                                    {count > 0 && (isSkills ? (
+                                      <PickList
+                                        rows={allSkills.map((sk) => ({
+                                          id: sk.id, title: sk.description, hint: sk.description, checked: activeSkills.some((k) => k.name === sk.name),
+                                          label: <>{sk.highlighted && <span className="shrink-0 text-xs text-accent">&#9733;</span>}<span className="shrink-0 font-mono text-xs text-accent">/{sk.name}</span></>,
+                                        }))}
+                                        onToggle={(id) => { const sk = allSkills.find((k) => k.id === id); if (sk) toggleSkill(sk); }}
+                                        onDone={() => closeAttachMenu(true)}
+                                      />
+                                    ) : (
+                                      <PickList
+                                        rows={savedPrompts.map((prompt) => ({
+                                          id: prompt.id, title: prompt.name, hint: prompt.body, checked: promptInDraft(draft, prompt.body),
+                                          label: <span className="min-w-0 max-w-1/2 truncate text-xs text-ink">{prompt.name}</span>,
+                                        }))}
+                                        onToggle={(id) => { const p = savedPrompts.find((x) => x.id === id); if (p) togglePrompt(p.body); }}
+                                        onDone={() => closeAttachMenu(true)}
+                                      />
                                     ))}
                                   </div>
                                   {isSkills && (
