@@ -87,7 +87,7 @@ The simulated provider **never accepts real card numbers**. Only named test meth
 
 | Route | Purpose | Stripe mapping |
 |---|---|---|
-| `GET /v1/billing/account` | Full account state including trial end, PM, details, upcoming invoice, waiver flag | Subscription + Customer + upcoming Invoice |
+| `GET /v1/billing/account` | Full account state including trial end, PM, details, upcoming invoice, waiver flag, tax-inclusive display prices, withdrawal window | Subscription + Customer + upcoming Invoice |
 | `POST /v1/billing/trial` | Start card-free trial | Create Subscription with `payment_method_collection=if_required` |
 | `POST /v1/billing/payment-method` | Add a named test method | SetupIntent + PaymentMethod.attach |
 | `DELETE /v1/billing/payment-method` | Remove it | PaymentMethod.detach |
@@ -103,6 +103,7 @@ The simulated provider **never accepts real card numbers**. Only named test meth
 | `GET /v1/billing/invoices/:id/download` | Serve HTML or PDF via token or Bearer session | (no Stripe equivalent) |
 | `POST /v1/billing/checkout` | Compat shim: returns `{mode:"simulated", trialRoute:"/v1/billing/trial"}` | Checkout.Session.create |
 | `POST /v1/billing/portal` | Returns 409 `not-available-in-simulated-mode` (Stripe provider opens the Customer Portal) | BillingPortal.Session.create |
+| `POST /v1/billing/withdraw` | Statutory 14-day right of withdrawal (Directive (EU) 2023/2673); EU/EEA/GB non-company buyers only within 14 days; fires `contract_withdrawn` lifecycle event | (no Stripe equivalent; manual refund via dashboard) |
 
 ### Private catalog
 
@@ -112,13 +113,17 @@ Amounts, trial lengths and offer codes stay out of the repo. Set `NEKKO_BILLING_
 
 `src/tax.ts` computes VAT/GST for EU 27 member states, GB, NO, CH, JP, AU, NZ, SG, KR, IN and CA. EU B2B buyers with a valid VAT number outside the seller's country pay zero (reverse charge; wording appears on the invoice). Prices in AU and GB are shown as tax-inclusive and are split on the invoice. Only territories listed in `catalog.tax.collectingIn` are charged.
 
+**Tax-inclusive display prices (EU Price Indication Directive, Floop #4636):** `GET /v1/billing/account` now returns `display: { monthly: DisplayPrice; yearly: DisplayPrice } | null` where `DisplayPrice` is `{ amountMinor, currency, taxIncluded, taxLabel }`. This is the consumer-facing price including any applicable tax. The UI must show this in preference to the raw catalog price when it is non-null. The `taxLabel` is a human-readable string such as "incl. 20% EU VAT". Null when no billing country is set.
+
+**VIES check (Floop #4637):** When a user saves an `eu_vat` tax ID via `PUT /v1/billing/details`, the API calls the EC VIES REST endpoint (`check-vat-number`) within a 5-second timeout. It stores `tax_id_vies_status` (`verified`/`invalid`/`pending`), `tax_id_verified_at` and `tax_id_verification_ref` on `sim_billing_details`. Reverse charge now requires `tax_id_vies_status = 'verified'`; `pending` and `invalid` apply standard VAT conservatively. VIES unavailability must never block saving. The VAT number must never appear in logs. UK VAT (`gb_vat`) is format-only: VIES is not called, `tax_id_vies_status` stays null.
+
 ### Invoices
 
 Sequential numbers: `NL-YYYY-NNNNNN` with no gaps (allocated atomically via `invoice_counters` in a transaction). Invoices survive account deletion (`user_id ON DELETE SET NULL`). HTML (`renderInvoiceHtml`) and PDF (`renderInvoicePdf`) renderers are in `src/invoice-renderer.ts`. The PDF is Latin-1 only; when buyer name or address contains characters outside Latin-1 (codepoint > 255), the PDF prepends a notice: "some characters could not be shown in this PDF. The HTML invoice is the full legal document." The HTML invoice always renders correctly and is the legal document of record.
 
 ### Lifecycle events
 
-Defined in `src/lifecycle-events.ts` (byte-identical across all branches): `trial_started`, `trial_ending` (3 days out, once; with-card copy includes first charge date, amount and cancel URL per California ARL), `trial_converted`, `trial_expired`, `payment_method_added`, `invoice_paid`, `payment_failed`, `plan_changed`, `subscription_canceled`, `subscription_resumed`, `renewal_reminder` (see below), `account_closing`, `account_reopened`, `account_deleted`.
+Defined in `src/lifecycle-events.ts` (byte-identical across all branches): `trial_started`, `trial_ending` (3 days out, once; with-card copy includes first charge date, amount and cancel URL per California ARL), `trial_converted`, `trial_expired`, `payment_method_added`, `invoice_paid`, `payment_failed`, `plan_changed`, `subscription_canceled`, `subscription_resumed`, `renewal_reminder` (see below), `contract_withdrawn` (Floop #4638; fires when a consumer exercises the statutory 14-day right of withdrawal; email confirms withdrawal date and refund amount on a durable medium per Directive (EU) 2023/2673), `account_closing`, `account_reopened`, `account_deleted`.
 
 ### Trial job
 
@@ -131,6 +136,7 @@ Defined in `src/lifecycle-events.ts` (byte-identical across all branches): `tria
 Stored on `sim_subscriptions` (and required from the client on the relevant routes):
 - `age_confirmed_at`: 18+ confirmation timestamp. Required on every trial start (all users globally). Missing returns **422** `age-confirmation-required`.
 - `withdrawal_waiver_at` and `withdrawal_waiver_terms`: statutory 14-day withdrawal right waiver. Required for non-company buyers in EU/EEA/GB countries (determined from `sim_billing_details.address_country` and `is_company`). `GET /v1/billing/account` exposes `requiresWithdrawalWaiver: boolean` so the UI can show the checkbox before the user starts a trial or changes interval. Missing waiver returns **422** `withdrawal-waiver-required` on both `POST /v1/billing/trial` and `POST /v1/billing/change`.
+- `withdrawal_at` and `withdrawal_refund_minor`: set by `POST /v1/billing/withdraw` when a consumer exercises the statutory right. The 14-day window is tracked via `COALESCE(last_contract_change_at, created_at)`. `last_contract_change_at` is set on trial start and on a monthly-to-yearly upgrade so the window resets at each new contract event. `GET /v1/billing/account` exposes `withdrawal: { eligible: boolean; until: string | null } | null`; non-null only for EU/EEA/GB non-company buyers with an active/trialing subscription. Refund rule: trialing = 0; active + no waiver = full catalog price; active + waiver = pro-rata for unused days. The UI must show a clearly labelled "Withdraw from contract here" button when `withdrawal.eligible === true` (Directive (EU) 2023/2673, applies 19 June 2026).
 
 ### New env vars
 
@@ -152,3 +158,8 @@ Stored on `sim_subscriptions` (and required from the client on the relevant rout
 - Not done, needs Philip: a Stripe account, then `scripts/stripe-setup.mjs --offers <private file> --apply`, the webhook endpoint (with `invoice.paid`), and the Fly secrets it prints.
 - Unfinished / release blockers: PDF renderer does not support CJK characters (HTML invoice does); task J maps every simulated route to its Stripe equivalent.
 - Consumer protection fields to validate in the UI before accepting: `ageConfirmed: true` on every trial start; `withdrawalWaiver: true` on trial start and plan change for EU/EEA/GB non-company buyers. Annual renewal reminder event will be added in task I.
+- Implemented (Floop #4636): tax-inclusive display prices in `GET /v1/billing/account` (`display` field); desktop/Local Web UI and nekkoagent.com/account show inclusive prices with label when present.
+- Implemented (Floop #4637): VIES check on `PUT /v1/billing/details` for `eu_vat` tax IDs; reverse charge now requires `tax_id_vies_status = 'verified'`; pending/unavailable never blocks saving.
+- Implemented (Floop #4638): statutory withdrawal function (`POST /v1/billing/withdraw`); 14-day window tracked per subscription; "Withdraw from contract here" button in desktop/Local Web UI and nekkoagent.com/account; `contract_withdrawn` lifecycle event and durable-medium email.
+- Updated (Floop #4639): subscription-terms.html and terms.html now reference the EU national ADR body directory at consumer-redress.ec.europa.eu/dispute-resolution-bodies and note that the EU ODR platform closed 20 July 2025 (Regulation (EU) 2024/3228).
+- Unfinished (Floops #4636-#4639): lawyer must review the withdrawal waiver wording and refund rule (CRD Art. 14(3) and UK CCRs 2013 Reg. 36); VIES retry job for `pending` VAT IDs not yet built; ADR body opt-in list not yet registered; Stripe path for `POST /v1/billing/withdraw` is a manual dashboard operation (task J).

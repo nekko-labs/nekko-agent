@@ -1,10 +1,13 @@
 // Consent-first analytics for nekkoagent.com. The PostHog SDK is not requested
-// until a visitor explicitly accepts. Rejecting, withdrawing, Global Privacy
-// Control and Do Not Track all keep capture off. Session recording stays disabled.
+// until a visitor explicitly accepts. Rejecting and withdrawing keep capture off.
+// Global Privacy Control and Do Not Track still get the question, but cancel any
+// acceptance given before the signal was on. Session recording stays disabled.
 (function () {
   'use strict';
 
   var CONSENT_KEY = 'nekko-website-analytics-consent-v1';
+  // Set when someone accepts while their browser sends GPC or DNT: that yes was given over the signal.
+  var OVER_SIGNAL_KEY = 'nekko-website-analytics-consent-over-signal-v1';
   var STYLE_ID = 'nekko-privacy-controls-style';
   var PRODUCTION_HOST = 'nekkoagent.com';
   var memoryChoice = null;
@@ -28,6 +31,10 @@
     try { window.localStorage.setItem(key, value); return true; } catch (_) { return false; }
   }
 
+  function storageRemove(key) {
+    try { window.localStorage.removeItem(key); } catch (_) {}
+  }
+
   function storedChoice() {
     var choice = memoryChoice || storageGet(CONSENT_KEY);
     return choice === 'accepted' || choice === 'rejected' ? choice : 'undecided';
@@ -39,8 +46,11 @@
     return dnt === '1' || dnt === 'yes' ? 'Do Not Track' : '';
   }
 
+  // A browser privacy signal never blocks the question, but a yes from before the signal no longer counts.
   function effectiveChoice() {
-    return privacySignal() ? 'signal' : storedChoice();
+    var choice = storedChoice();
+    if (choice === 'accepted' && privacySignal() && storageGet(OVER_SIGNAL_KEY) !== '1') return 'undecided';
+    return choice;
   }
 
   function analyticsConfig() {
@@ -176,8 +186,9 @@
 
   function setChoice(choice) {
     if (choice !== 'accepted' && choice !== 'rejected') return;
-    if (choice === 'accepted' && privacySignal()) return;
     memoryChoice = choice;
+    if (choice === 'accepted' && privacySignal()) storageSet(OVER_SIGNAL_KEY, '1');
+    else storageRemove(OVER_SIGNAL_KEY);
     storageSet(CONSENT_KEY, choice);
     if (choice === 'accepted') loadPostHog();
     else stopPostHog();
@@ -315,17 +326,11 @@
     var note = panel.querySelector('[data-privacy-note]');
     var actions = panel.querySelector('[data-privacy-actions]');
     var close = panel.querySelector('[data-privacy-close]');
-    note.hidden = choice === 'undecided' || choice === 'signal';
+    note.hidden = choice === 'undecided';
     actions.textContent = '';
-    close.hidden = choice === 'undecided' || choice === 'signal';
+    close.hidden = choice === 'undecided';
 
-    if (choice === 'signal') {
-      title.textContent = t('Your privacy setting is respected');
-      copy.textContent = t('Your browser asked us not to collect website analytics, so we’ve kept them off.');
-      note.textContent = '';
-      actions.appendChild(button(t('Got it'), closePanel, true));
-      manageButton.textContent = t('Privacy choices · analytics off');
-    } else if (choice === 'accepted') {
+    if (choice === 'accepted') {
       title.textContent = t('Analytics is on');
       copy.textContent = t('PostHog measures visits, button clicks and Core Web Vitals with a random session identity.');
       note.textContent = t('Session recording is disabled. You can withdraw now.');
@@ -353,7 +358,7 @@
       manageButton.textContent = t('Privacy choices');
     }
 
-    panel.hidden = !open && choice !== 'undecided' && choice !== 'signal';
+    panel.hidden = !open && choice !== 'undecided';
     // The thank-you holds the corner for its four seconds.
     manageButton.hidden = !panel.hidden || !!root.querySelector('.privacy-thanks');
     if (menuRow) {
@@ -432,5 +437,5 @@
   installClickCapture();
   mountControls();
   if (effectiveChoice() === 'accepted') loadPostHog();
-  else if (effectiveChoice() === 'signal') forgetPostHogStorage();
+  else if (privacySignal()) forgetPostHogStorage();
 })();

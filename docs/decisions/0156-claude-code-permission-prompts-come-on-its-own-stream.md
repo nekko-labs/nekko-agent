@@ -3,7 +3,7 @@ status: accepted
 date: 2026-12-07
 ---
 
-# 0153. Claude Code's permission prompts come on its own stream, not through an MCP bridge
+# 0156. Claude Code's permission prompts come on its own stream, not through an MCP bridge
 
 ## Context
 
