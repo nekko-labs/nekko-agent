@@ -47,8 +47,16 @@ async fn a_plugin_installs_only_with_its_fingerprint_and_comes_out_cleanly() {
     assert_eq!(out["status"], "installed", "{out}");
     assert!(root.join("plugins/com.example.calm/1.0.0/skills/tidy/SKILL.md").exists());
 
+    let (_, c) = post(d.port, "plugins:contributions", json!([]), Some(TOKEN)).await;
+    assert_eq!(c["safeMode"], false);
+    assert_eq!(c["items"][0]["id"], "com.example.calm:tidy", "{c}");
+    assert_eq!(c["items"][0]["kind"], "skill");
+    assert_eq!(c["items"][0]["from"]["plugin"], "com.example.calm");
+
     let (_, out) = post(d.port, "plugins:setEnabled", json!(["com.example.calm", false]), Some(TOKEN)).await;
     assert_eq!(out["enabled"], false);
+    let (_, c) = post(d.port, "plugins:contributions", json!([]), Some(TOKEN)).await;
+    assert_eq!(c["items"], json!([]), "off takes every piece away");
     let (_, list) = post(d.port, "plugins:list", json!([]), Some(TOKEN)).await;
     assert_eq!(list[0]["id"], "com.example.calm");
     assert_eq!(list[0]["enabled"], false);
@@ -57,6 +65,10 @@ async fn a_plugin_installs_only_with_its_fingerprint_and_comes_out_cleanly() {
     let (_, list) = post(d.port, "plugins:list", json!([]), Some(TOKEN)).await;
     assert_eq!(list, json!([]));
     assert!(!root.join("plugins/com.example.calm").exists());
+    let (_, log) = post(d.port, "plugins:log", json!([]), Some(TOKEN)).await;
+    let events: Vec<&str> = log.as_array().unwrap().iter().map(|e| e["event"].as_str().unwrap()).collect();
+    assert_eq!(events, ["removed", "disabled", "installed"]);
+    assert_eq!(log[0]["plugin"], "com.example.calm");
 
     let (code, out) = post(d.port, "plugins:inspect", json!([{ "data": "not base64!" }]), Some(TOKEN)).await;
     assert_ne!(code, 200);

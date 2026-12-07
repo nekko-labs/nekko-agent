@@ -117,7 +117,8 @@ impl Level {
         }
     }
 
-    fn parse(s: &str) -> Option<Level> {
+    /// The level for its `nekko.json` value.
+    pub fn parse(s: &str) -> Option<Level> {
         LEVELS.iter().copied().find(|l| l.as_str() == s)
     }
 }

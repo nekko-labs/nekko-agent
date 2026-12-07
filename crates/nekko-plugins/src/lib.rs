@@ -14,6 +14,10 @@
 //! headers before anything is unpacked, then the manifest, the files it names
 //! and the signatures ([`verify`]).
 //!
+//! [`Store`] installs plugins under the data directory and lists what the
+//! plugins that are on add, each piece with the plugin it came from
+//! ([`Store::contributions`], [`origin_of`]).
+//!
 //! The published JSON Schema and the TypeScript types are generated from this
 //! crate ([`schema`], [`typescript`]); `tests/generated.rs` keeps the committed
 //! copies current.
@@ -22,6 +26,7 @@ mod checks;
 mod generated;
 mod manifest;
 mod package;
+mod provenance;
 mod signatures;
 mod store;
 
@@ -31,5 +36,8 @@ pub use manifest::*;
 /// The key types signatures use, so callers need no direct p256 dependency.
 pub use p256::ecdsa::{SigningKey, VerifyingKey};
 pub use package::{Entry, MAX_ENTRIES, Package, check_contents, check_entries, read_package};
+pub use provenance::{
+    Contribution, Contributions, LOG_MAX_BYTES, LogEvent, Origin, contributions_of, origin_of, qualified_id,
+};
 pub use signatures::{Verification, is_key_id, listing, sign_listing, verify};
 pub use store::{Inspection, Installed, Outcome, Store, access_growth, content_hash, fingerprint};
