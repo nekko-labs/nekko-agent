@@ -44,6 +44,8 @@ interface BillingDetails {
   addressRegion?: string | null; addressPostal?: string | null; addressCountry?: string | null;
 }
 interface UpcomingInvoicePreview { subtotalMinor: number; taxMinor: number; totalMinor: number; currency: string; date: string }
+interface DisplayPrice { amountMinor: number; currency: string; taxIncluded: boolean; taxLabel: string }
+interface WithdrawalInfo { eligible: boolean; until: string | null }
 interface BillingAccount {
   mode: 'simulated' | 'stripe';
   plan: string; status: 'none' | 'trialing' | 'active' | 'past_due' | 'canceled';
@@ -53,7 +55,9 @@ interface BillingAccount {
   upcomingInvoice: UpcomingInvoicePreview | null;
   earlyCardBonusAvailable: boolean; earlyCardBonusDays: number;
   prices: { monthly: number; yearly: number; currency: string };
+  display: { monthly: DisplayPrice; yearly: DisplayPrice } | null;
   requiresWithdrawalWaiver: boolean;
+  withdrawal: WithdrawalInfo | null;
 }
 interface ChangePreview {
   fromPlan: string; toPlan: string; fromInterval: string; toInterval: string;
@@ -75,6 +79,12 @@ function fmt(minor: number, currency: string) {
 
 function fmtDate(iso: string) {
   return new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+}
+
+/** Format a consumer-facing display price: "€20.00 incl. 20% VAT" or "$1.00" */
+function fmtDisplayPrice(dp: DisplayPrice): string {
+  const amount = fmt(dp.amountMinor, dp.currency);
+  return dp.taxLabel ? `${amount} ${dp.taxLabel}` : amount;
 }
 
 function statusLabel(ba: BillingAccount): string {
@@ -127,6 +137,80 @@ export function AccountBilling({ status }: { status: CloudStatus }) {
       <BillingDetailsSection billing={billing} busy={busy} setBusy={setBusy} setBilling={setBilling} />
       <InvoicesSection billing={billing} />
     </SettingsSection>
+  );
+}
+
+// ----- Withdraw from contract (Directive (EU) 2023/2673) -----
+// Shown to EU/EEA/GB non-company buyers during the 14-day statutory window.
+
+function WithdrawButton({ billing, onReload }: {
+  billing: BillingAccount;
+  onReload: () => Promise<void>;
+}) {
+  const info = billing.withdrawal;
+  if (!info?.eligible) return null;
+
+  const [confirming, setConfirming] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState('');
+
+  const doWithdraw = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await cloudApi('POST', '/v1/billing/withdraw');
+      setConfirming(false);
+      await onReload();
+    } catch (e) { setError(cloudError(e)); } finally { setBusy(false); }
+  };
+
+  const until = info.until ? fmtDate(info.until) : '';
+
+  if (!confirming) {
+    return (
+      <div className="mt-(--q-inline)" data-testid="billing-withdrawal-section">
+        <button
+          className="btn btn-ghost py-1! text-xs! text-ink-faint!"
+          onClick={() => setConfirming(true)}
+          data-testid="billing-withdraw-btn"
+        >
+          Withdraw from contract here
+        </button>
+        {until && (
+          <p className="mt-(--q-tight) text-2xs text-ink-faint">
+            Available until {until} (statutory 14-day withdrawal right).
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-(--q-inline) rounded-xl border border-(--border) bg-(--surface) px-(--q-pad) py-(--q-inline)" data-testid="billing-withdrawal-confirm">
+      <p className="text-sm font-medium text-ink">Withdraw from contract</p>
+      <p className="mt-(--q-tight) text-xs text-ink-soft">
+        You are exercising your statutory 14-day right of withdrawal. Your subscription will end immediately.
+        You will receive a confirmation email. Any applicable refund will be processed within 14 days.
+      </p>
+      {error && <p role="alert" className="mt-(--q-tight) text-xs text-danger-text">{error}</p>}
+      <div className="mt-(--q-inline) flex gap-2">
+        <button
+          className="btn btn-ghost py-1! text-xs! text-danger-text!"
+          disabled={busy}
+          onClick={() => void doWithdraw()}
+          data-testid="billing-withdraw-confirm-btn"
+        >
+          {busy ? 'Withdrawing…' : 'Confirm withdrawal'}
+        </button>
+        <button
+          className="btn btn-ghost py-1! text-xs!"
+          disabled={busy}
+          onClick={() => setConfirming(false)}
+        >
+          Cancel
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -214,6 +298,8 @@ function BillingOverview({ billing, busy, setBusy, setBilling, onReload }: {
 
   // --- none: show trial offer ---
   if (status === 'none') {
+    const monthlyDisplay = billing.display?.monthly;
+    const yearlyDisplay = billing.display?.yearly;
     return (
       <div data-testid="billing-status-none">
         <SettingRow
@@ -226,6 +312,11 @@ function BillingOverview({ billing, busy, setBusy, setBilling, onReload }: {
           <p className="mt-(--q-tight) text-xs text-ink-soft">
             Try Nekko Cloud Pro free, no payment card needed. When the trial ends you can subscribe or stay on the Free plan.
           </p>
+          {monthlyDisplay && monthlyDisplay.taxLabel && (
+            <p className="mt-(--q-tight) text-xs text-ink-soft" data-testid="billing-price-display">
+              {fmtDisplayPrice(monthlyDisplay)}/month or {yearlyDisplay ? fmtDisplayPrice(yearlyDisplay) : ''}/year after the trial.
+            </p>
+          )}
           <div className="mt-(--q-inline)">
             <TrialLegalContent requiresWaiver={billing.requiresWithdrawalWaiver} state={trialLegal} onChange={setTrialLegal} />
           </div>
@@ -271,6 +362,7 @@ function BillingOverview({ billing, busy, setBusy, setBilling, onReload }: {
 
   // --- trialing ---
   if (status === 'trialing') {
+    const monthlyDisplay = billing.display?.monthly;
     return (
       <div data-testid="billing-status-trialing">
         <SettingRow title="Current plan" detail="Trial" data-testid="billing-plan-label" />
@@ -286,13 +378,21 @@ function BillingOverview({ billing, busy, setBusy, setBilling, onReload }: {
             <p className="text-sm font-medium text-ink">Add a card now for extra trial days</p>
             <p className="mt-(--q-tight) text-xs text-ink-soft">
               Add your payment card before the trial ends and get extra time free.
+              {monthlyDisplay && monthlyDisplay.taxLabel && (
+                <> After the trial: <span data-testid="billing-price-display">{fmtDisplayPrice(monthlyDisplay)}</span> per month.</>
+              )}
             </p>
             <AddPaymentMethod billing={billing} busy={busy} setBusy={setBusy} onReload={onReload} />
           </div>
         )}
         {!paymentMethod && !billing.earlyCardBonusAvailable && (
           <div className="mt-(--q-inline)">
-            <p className="text-xs text-ink-soft">No payment method on file. Add one to subscribe when the trial ends.</p>
+            <p className="text-xs text-ink-soft">
+              No payment method on file. Add one to subscribe when the trial ends.
+              {monthlyDisplay && monthlyDisplay.taxLabel && (
+                <> After the trial: <span data-testid="billing-price-display">{fmtDisplayPrice(monthlyDisplay)}</span> per month.</>
+              )}
+            </p>
             <AddPaymentMethod billing={billing} busy={busy} setBusy={setBusy} onReload={onReload} />
           </div>
         )}
@@ -311,18 +411,29 @@ function BillingOverview({ billing, busy, setBusy, setBilling, onReload }: {
           />
         )}
         {(plan === 'pro' || plan === 'team') && <InviteFriends plan={plan} />}
+        <WithdrawButton billing={billing} onReload={onReload} />
       </div>
     );
   }
 
   // --- active ---
   if (status === 'active') {
+    const activeDisplay = interval === 'year' ? billing.display?.yearly : billing.display?.monthly;
     return (
       <div data-testid={`billing-status-active${cancelAtPeriodEnd ? '-cancels' : ''}`}>
         <SettingRow title="Current plan" detail={statusLabel(billing)} data-testid="billing-plan-label" />
         <SettingRow
           title="Billing interval"
-          detail={interval === 'year' ? 'Yearly' : 'Monthly'}
+          detail={
+            <>
+              {interval === 'year' ? 'Yearly' : 'Monthly'}
+              {activeDisplay && activeDisplay.taxLabel && (
+                <span className="ml-2 text-xs text-ink-faint" data-testid="billing-price-display">
+                  {fmtDisplayPrice(activeDisplay)}
+                </span>
+              )}
+            </>
+          }
           control={
             interval === 'month' ? (
               <button
@@ -399,6 +510,8 @@ function BillingOverview({ billing, busy, setBusy, setBilling, onReload }: {
         )}
 
         {(plan === 'pro' || plan === 'team') && <InviteFriends plan={plan} />}
+
+        <WithdrawButton billing={billing} onReload={onReload} />
 
         {/* Cancel / Resume flow */}
         <div className="mt-(--q-inline)">
