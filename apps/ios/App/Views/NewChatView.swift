@@ -80,6 +80,10 @@ struct NewChatView: View {
         mode ?? app.prefs.newChatTools(computer: store.activeId, settings: store.pcSettings)
     }
 
+    private var effortSetter: ((Effort) -> Void)? {
+        app.prefs.shows("effort") ? { chooseEffort($0) } : nil
+    }
+
     private func chooseEffort(_ value: Effort) {
         guard let model else { return }
         effort = value
@@ -164,7 +168,7 @@ struct NewChatView: View {
         .sheet(isPresented: $showImageSettings) { ImageChatSettings(params: $imageParams) }
         .sheet(isPresented: $showModels) {
             ModelPicker(selected: (model?.0, model?.1), effort: selectedEffort,
-                        setEffort: app.prefs.shows("effort") ? chooseEffort : nil) { p, m in
+                        setEffort: effortSetter) { p, m in
                 if model?.1 != m { effort = nil }
                 model = (p, m)
                 autoChoseModel = false

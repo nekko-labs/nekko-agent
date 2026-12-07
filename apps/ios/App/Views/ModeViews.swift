@@ -559,14 +559,18 @@ struct ChatModelPicker: View {
     @State private var error: String?
 
     var body: some View {
+        let setEffort: ((Effort) -> Void)? = prefs.shows("effort") ? { chooseEffort($0) } : nil
+        let failed = Binding<Bool>(get: { error != nil }, set: { if !$0 { error = nil } })
         ModelPicker(selected: (chat.providerId, chat.modelId), effort: chat.effort,
-                    setEffort: prefs.shows("effort") ? chooseEffort : nil) { p, m in
-            save { try await chat.setOptions(providerId: p, modelId: m) }
-        }
-        .disabled(saving)
-        .alert("Could not change chat options", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
-            Button("OK") { error = nil }
-        } message: { Text(error ?? "") }
+                    setEffort: setEffort, pick: choose)
+            .disabled(saving)
+            .alert("Could not change chat options", isPresented: failed) {
+                Button("OK") { error = nil }
+            } message: { Text(error ?? "") }
+    }
+
+    private func choose(_ provider: String, _ model: String) {
+        save { try await chat.setOptions(providerId: provider, modelId: model) }
     }
 
     private func chooseEffort(_ value: Effort) {
