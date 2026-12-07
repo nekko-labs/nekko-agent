@@ -1,7 +1,8 @@
 ---
 title: Nekko Cloud internal team dashboard
 area: platform
-status: planned
+status: api-implemented
+api_pr: nekko-cloud/team-dashboard-api
 ---
 
 # Nekko Cloud internal team dashboard

@@ -1,7 +1,9 @@
 ---
 title: Nekko Cloud team dashboard API contract
 area: platform
-status: planned
+status: implemented
+implemented_by: nekko-cloud/team-dashboard-api
+migration: "0030"
 ---
 
 # Nekko Cloud team dashboard API contract

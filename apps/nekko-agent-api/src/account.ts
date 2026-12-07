@@ -9,6 +9,7 @@ import type { MachineDriver } from "./fly.js";
 import { emailHash } from "./retention.js";
 import { type DeleteAuthUser, InvalidSession, type SupabaseIdentity, type VerifyAccessToken } from "./supabase.js";
 import { type LifecycleSink, noLifecycleSink } from "./lifecycle-events.js";
+import { inviteDbAllowed, markInviteUsed } from "./invite-allow-list.js";
 
 export interface SignInConfig {
   /** Public: the app signs in to Supabase Auth with these. */
@@ -252,15 +253,26 @@ export function registerAccount(
       if (e instanceof InvalidSession) return reply.code(401).send({ error: "invalid-session", message: e.message });
       throw e;
     }
-    // Invite-only gate (#2932): checked on the proven email before any user, signup link or token is created.
+    // Invite-only gate (#2932 + migration 0030 DB allow list): checked on the proven email
+    // before any user, signup link or token is created.
+    // Order: env allow list first (no DB round-trip); DB allow list as fallback.
     if (!accountAllowed(req.server.accountGate, identity.email, identity.emailVerified)) {
-      return reply.code(403).send({ error: "account-not-available", message: "Nekko Cloud is invite-only for now. This account isn't on the list yet." });
+      // Check DB-backed invite_allow_list (migration 0030). When the coming-soon branch
+      // (nekko-cloud/coming-soon) adds its own isBetaAllowed(), consolidate the two checks there.
+      const dbAllowed = identity.emailVerified && identity.email
+        ? await inviteDbAllowed(db, identity.email).catch(() => false)
+        : false;
+      if (!dbAllowed) {
+        return reply.code(403).send({ error: "account-not-available", message: "Nekko Cloud is invite-only for now. This account isn't on the list yet." });
+      }
     }
     try {
       const user = await userForIdentity(db, identity);
       const token = await issueToken(db, user.id, clean(body.label, 60) || null, purpose as TokenPurpose | null);
       if (user.isNew) {
         void lifecycleSink({ kind: "account_created", userId: user.id, email: user.email, key: user.id });
+        // Mark the invite row as used so the slot is consumed (migration 0030).
+        if (identity.email) void markInviteUsed(db, identity.email).catch(() => {});
       }
       return reply.code(201).send({ token, account: account(user) });
     } catch (e) {
