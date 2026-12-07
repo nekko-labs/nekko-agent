@@ -2329,8 +2329,19 @@ impl Turns {
         // A child launched with other Nekko tools is relaunched (a provider
         // switch, or the policy changed), so its bridge lists the right ones.
         let same_tools = self.harness.bridge_tools(&session_id).unwrap_or_default() == tools;
-        let reuse =
+        let mut reuse =
             slot.session.as_mut().is_some_and(|s| s.alive() && (wake || (wanted.matches(&s.spec) && same_tools)));
+        // A new model or permission mode applies to the live child, as Claude
+        // Code's own `/model` does, rather than costing a relaunch.
+        if !reuse
+            && !wake
+            && same_tools
+            && let Some(child) = slot.session.as_mut()
+            && child.alive()
+            && let Some(switch) = wanted.live_switch(&child.spec)
+        {
+            reuse = crate::harness::switch_live(child, &switch).await;
+        }
         if wake && !reuse {
             // The child that woke is gone: drop it, or its unread line would
             // wake the chat again at once.

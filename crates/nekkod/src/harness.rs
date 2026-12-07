@@ -6,10 +6,13 @@
 //!   tasks (a reap would end them). The chat stores Claude Code's session id
 //!   (`claudeCodeSessionId`), so the next turn after a reap, a crash or an app
 //!   restart continues the conversation with `--resume`.
-//! - A change of model, effort, permission mode or folders relaunches the child
-//!   (with `--resume`): those are launch flags. A change of Claude Code
-//!   account relaunches it too, as a new Claude Code session, since the old
-//!   one lives in the other account's folder (turns.rs).
+//! - A change of model or permission mode applies to the live child, with
+//!   Claude Code's own `set_model` / `set_permission_mode` control requests
+//!   ([`Wanted::live_switch`], [`switch_live`]). A change of effort or folders,
+//!   or a switch Claude Code refuses, relaunches the child (with `--resume`):
+//!   those are launch flags. A change of Claude Code account relaunches it
+//!   too, as a new Claude Code session, since the old one lives in the other
+//!   account's folder (turns.rs).
 //! - The child inherits the user's environment as it is, plus
 //!   `CLAUDE_CONFIG_DIR` when the provider names a second Claude Code account
 //!   ([`provider_account`]). Nekko never reads Claude Code's credentials and
@@ -46,6 +49,9 @@ use tokio::sync::{Notify, OwnedMutexGuard};
 pub const IDLE_REAP: Duration = Duration::from_secs(5 * 60);
 /// How often the reaper looks.
 const REAP_EVERY: Duration = Duration::from_secs(60);
+/// How long a live model or permission-mode switch may take before the child
+/// is relaunched with the new flags instead.
+pub const SWITCH_WITHIN: Duration = Duration::from_secs(5);
 /// How long Stop waits for Claude Code to answer the interrupt before the
 /// process tree is ended.
 pub const INTERRUPT_GRACE: Duration = Duration::from_secs(5);
@@ -217,6 +223,20 @@ impl Wanted {
             && subagent_env(spec) == self.subagent_model.as_deref()
     }
 
+    /// What a running child would need changed to match, when every launch
+    /// flag but the model and the permission mode already does and at least
+    /// one of those differs: both apply to the live session.
+    pub fn live_switch(&self, spec: &LaunchSpec) -> Option<LiveSwitch> {
+        let same_launch = spec.cwd == self.cwd
+            && spec.add_dirs == self.add_dirs
+            && spec.effort == self.effort
+            && spec.config_dir == self.config_dir
+            && subagent_env(spec) == self.subagent_model.as_deref();
+        let model = (spec.model != self.model).then(|| self.model.clone());
+        let mode = (spec.permission_mode != self.permission_mode).then_some(self.permission_mode);
+        (same_launch && (model.is_some() || mode.is_some())).then_some(LiveSwitch { model, mode })
+    }
+
     /// The launch, continuing `stored` when the chat has one.
     pub fn launch(&self, bin: ClaudeBin, stored: Option<&str>) -> LaunchSpec {
         let session = match stored.filter(|s| !s.is_empty()) {
@@ -245,6 +265,33 @@ impl Wanted {
             },
         }
     }
+}
+
+/// A change a running child takes without a relaunch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSwitch {
+    /// The model to switch to (`Some(None)`: Claude Code's default).
+    pub model: Option<Option<String>>,
+    pub mode: Option<PermissionMode>,
+}
+
+/// Apply `switch` to the live child. True once Claude Code took every part,
+/// and the child's recorded launch says so; false means relaunch (anything
+/// not taken stays as it was launched, so the relaunch applies it).
+pub async fn switch_live(child: &mut Session, switch: &LiveSwitch) -> bool {
+    if let Some(model) = &switch.model {
+        if child.control(nekko_harness::set_model_request(model.as_deref()), SWITCH_WITHIN).await.is_err() {
+            return false;
+        }
+        child.spec.model = model.clone();
+    }
+    if let Some(mode) = switch.mode {
+        if child.control(nekko_harness::set_permission_mode_request(mode), SWITCH_WITHIN).await.is_err() {
+            return false;
+        }
+        child.spec.permission_mode = mode;
+    }
+    true
 }
 
 /// Claude Code's variable for the model its sub-agents run on.
@@ -1485,6 +1532,39 @@ mod tests {
         other.config_dir = Some("/home/u/.claude-work".into());
         assert!(!other.matches(&resumed));
         assert_eq!(other.launch(bin(), None).config_dir, other.config_dir);
+    }
+
+    #[test]
+    fn only_the_model_and_permission_mode_switch_live() {
+        let w = wanted();
+        let running = w.launch(bin(), Some("abc"));
+        assert_eq!(w.live_switch(&running), None, "nothing to change");
+
+        let mut other = w.clone();
+        other.model = Some("sonnet".into());
+        other.permission_mode = PermissionMode::Plan;
+        assert_eq!(
+            other.live_switch(&running),
+            Some(LiveSwitch { model: Some(Some("sonnet".into())), mode: Some(PermissionMode::Plan) })
+        );
+        // No model chosen any more: back to Claude Code's default.
+        other = w.clone();
+        other.model = None;
+        assert_eq!(other.live_switch(&running), Some(LiveSwitch { model: Some(None), mode: None }));
+
+        // Anything else is a launch flag: relaunch, even with the model changing too.
+        let changes: [fn(&mut Wanted); 4] = [
+            |o: &mut Wanted| o.effort = Some("high".into()),
+            |o: &mut Wanted| o.add_dirs = vec!["D:/more".into()],
+            |o: &mut Wanted| o.config_dir = Some("/home/u/.claude-work".into()),
+            |o: &mut Wanted| o.subagent_model = Some("haiku".into()),
+        ];
+        for change in changes {
+            let mut o = w.clone();
+            o.model = Some("sonnet".into());
+            change(&mut o);
+            assert_eq!(o.live_switch(&running), None, "{o:?}");
+        }
     }
 
     #[test]
