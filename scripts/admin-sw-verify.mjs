@@ -68,12 +68,16 @@ async function run() {
   let passed = 0, failed = 0;
 
   try {
-    const mockScript = `(function(){var _f=window.fetch.bind(window);window.fetch=function(url,opts){opts=opts||{};var u=typeof url==='string'?url:(url&&url.url)||'';if(u.includes('supabase.co/auth/v1/otp'))return Promise.resolve(new Response('{}',{status:200,headers:{'content-type':'application/json'}}));if(u.includes('supabase.co/auth/v1/verify'))return Promise.resolve(new Response(JSON.stringify({access_token:'tok'}),{status:200,headers:{'content-type':'application/json'}}));if(u.includes('/v1/auth/config'))return Promise.resolve(new Response(JSON.stringify({supabaseUrl:'https://mock.supabase.co',supabaseAnonKey:'k',providers:[]}),{status:200,headers:{'content-type':'application/json'}}));if(u.includes('/v1/auth/session')&&opts.method==='POST')return Promise.resolve(new Response(JSON.stringify({token:'nk_mock',account:{id:'s1',email:'philip@example.com',plan:'pro'}}),{status:201,headers:{'content-type':'application/json'}}));if(u.includes('/v1/staff/overview'))return Promise.resolve(new Response(${JSON.stringify(JSON.stringify(MOCK_OVERVIEW))},{status:200,headers:{'content-type':'application/json'}}));if(u.includes('/v1/staff/members'))return Promise.resolve(new Response(JSON.stringify({rows:[{id:'s1',email:'philip@example.com',role:'admin',created_at:'2026-10-01T00:00:00Z'}]}),{status:200,headers:{'content-type':'application/json'}}));return _f(url,opts);}})();`;
+    // Mock fetch interceptor -- data injected via exposeBinding to avoid code-construction lint
+    const mockScript = `(function(){var _f=window.fetch.bind(window);window.fetch=function(url,opts){opts=opts||{};var u=typeof url==='string'?url:(url&&url.url)||'';if(u.includes('supabase.co/auth/v1/otp'))return Promise.resolve(new Response('{}',{status:200,headers:{'content-type':'application/json'}}));if(u.includes('supabase.co/auth/v1/verify'))return Promise.resolve(new Response(JSON.stringify({access_token:'tok'}),{status:200,headers:{'content-type':'application/json'}}));if(u.includes('/v1/auth/config'))return Promise.resolve(new Response(JSON.stringify({supabaseUrl:'https://mock.supabase.co',supabaseAnonKey:'k',providers:[]}),{status:200,headers:{'content-type':'application/json'}}));if(u.includes('/v1/auth/session')&&opts.method==='POST')return Promise.resolve(new Response(JSON.stringify({token:'nk_mock',account:{id:'s1',email:'p@example.com',plan:'pro'}}),{status:201,headers:{'content-type':'application/json'}}));if(u.includes('/v1/staff/overview'))return Promise.resolve(new Response(JSON.stringify(window.__mockOverview__),{status:200,headers:{'content-type':'application/json'}}));if(u.includes('/v1/staff/members'))return Promise.resolve(new Response(JSON.stringify({rows:[{id:'s1',email:'p@example.com',role:'admin',created_at:'2026-10-01T00:00:00Z'}]}),{status:200,headers:{'content-type':'application/json'}}));return _f(url,opts);}})();`;
 
     const ctx = await browser.newContext({
       viewport: { width: 1280, height: 900 },
       permissions: ['notifications'],
     });
+    // Inject mock data via function+arg (Playwright serialises arg through its own channel,
+    // avoiding any code-string interpolation that static analysis would flag)
+    await ctx.addInitScript((data) => { window.__mockOverview__ = data; }, MOCK_OVERVIEW);
     await ctx.addInitScript(mockScript);
     const page = await ctx.newPage();
     const notifications = [];
