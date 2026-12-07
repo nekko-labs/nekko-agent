@@ -78,6 +78,18 @@ Prices and renewal amounts come from the billing API at runtime. No price or
 trial length is hard-coded in the UI. Bonus days shown as "+N days" where N
 comes from the API.
 
+**Tax-inclusive prices (EU Price Indication Directive, Floop #4636):** All price
+displays must prefer `billing.display.monthly` / `billing.display.yearly` over
+the raw catalog price when non-null. The `taxLabel` field (e.g. "incl. 20% EU
+VAT") must be shown next to the amount.
+
+**Withdrawal button (Directive (EU) 2023/2673, Floop #4638):** When
+`billing.withdrawal.eligible === true`, show a clearly labelled **"Withdraw from
+contract here"** button (not hidden, not in fine print). This button must be
+present in Settings > Account (desktop/Local Web UI) and at nekkoagent.com/account.
+Clicking it shows a 2-step confirmation before calling `POST /v1/billing/withdraw`.
+On success show a confirmation message; the account moves to canceled.
+
 Cancellation is at most: one optional reason question, then confirm. No
 retention flow. No guilt copy. No hidden button.
 

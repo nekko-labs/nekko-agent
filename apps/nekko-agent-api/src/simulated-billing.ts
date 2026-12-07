@@ -23,12 +23,13 @@ import { featuresFor, type Features } from "./features.js";
 import type { LifecycleSink } from "./lifecycle-events.js";
 import { noLifecycleSink } from "./lifecycle-events.js";
 import { DEFAULT_SETTINGS, type BillingSettings, type Interval } from "./offers.js";
-import { validateTaxIdFormat, computeTax, EU_COUNTRIES } from "./tax.js";
+import { validateTaxIdFormat, computeTax, displayPrice, EU_COUNTRIES } from "./tax.js";
 import { renderInvoiceHtml, renderInvoicePdf } from "./invoice-renderer.js";
 import type {
   BillingProvider, BillingAccount, BillingDetails,
   ChangePreview, InvoiceSummary, InvoiceDetail,
   PaymentMethodSummary, TestMethodId, UpcomingInvoicePreview,
+  WithdrawalInfo,
 } from "./billing-provider.js";
 import { TEST_METHODS } from "./billing-provider.js";
 
@@ -156,6 +157,9 @@ interface SubRow {
   age_confirmed_at: string | null;
   withdrawal_waiver_at: string | null; withdrawal_waiver_terms: string | null;
   renewal_reminder_sent_at: string | null;
+  withdrawal_at: string | null; withdrawal_refund_minor: number | null;
+  last_contract_change_at: string | null;
+  created_at: string;
 }
 
 interface PmRow {
@@ -188,6 +192,8 @@ interface DetailsRow {
   user_id: string; invoice_name: string | null; invoice_email: string | null;
   is_company: boolean; company_name: string | null;
   tax_id_type: string | null; tax_id_value: string | null;
+  tax_id_vies_status: string | null; tax_id_verified_at: string | null;
+  tax_id_verification_ref: string | null;
   address_line1: string | null; address_line2: string | null;
   address_city: string | null; address_region: string | null;
   address_postal: string | null; address_country: string | null;
@@ -228,14 +234,96 @@ function pmSummary(pm: PmRow | null): PaymentMethodSummary | null {
 
 function detailsToPublic(d: DetailsRow | null): BillingDetails | null {
   if (!d) return null;
+  const viesStatus = d.tax_id_vies_status as "verified" | "invalid" | "pending" | null;
   return {
     invoiceName: d.invoice_name, invoiceEmail: d.invoice_email,
     isCompany: d.is_company, companyName: d.company_name,
     taxIdType: d.tax_id_type, taxIdValue: d.tax_id_value,
+    taxIdViesStatus: viesStatus ?? null,
+    taxIdVerifiedAt: d.tax_id_verified_at ?? null,
     addressLine1: d.address_line1, addressLine2: d.address_line2,
     addressCity: d.address_city, addressRegion: d.address_region,
     addressPostal: d.address_postal, addressCountry: d.address_country,
   };
+}
+
+// ---------------------------------------------------------------------------
+// VIES check helper
+// ---------------------------------------------------------------------------
+
+/**
+ * Calls the EU Commission VIES REST API to verify an EU VAT number.
+ * Returns 'verified', 'invalid', or 'pending' (when VIES is unreachable).
+ * Never throws; never logs the VAT number.
+ * Returns { status, consultationNumber }.
+ */
+async function checkVies(
+  countryCode: string,
+  vatNumber: string,
+): Promise<{ status: "verified" | "invalid" | "pending"; consultationNumber: string | null }> {
+  // Extract the numeric/alphanumeric part after the 2-letter country prefix.
+  const normalized = vatNumber.trim().toUpperCase().replace(/[\s.-]/g, "");
+  const cc = normalized.slice(0, 2);
+  const number = normalized.slice(2);
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000); // 5-second timeout
+    const resp = await fetch("https://ec.europa.eu/taxation_customs/vies/rest-api/check-vat-number", {
+      method: "POST",
+      headers: { "content-type": "application/json", "accept": "application/json" },
+      body: JSON.stringify({ countryCode: cc, vatNumber: number }),
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+
+    if (!resp.ok) {
+      // 4xx responses from VIES (e.g. country not in EU) → treat as pending rather than invalid
+      // to avoid false negatives on API errors.
+      return { status: "pending", consultationNumber: null };
+    }
+
+    const json = await resp.json() as { valid?: boolean; requestIdentifier?: string };
+    if (typeof json.valid !== "boolean") {
+      return { status: "pending", consultationNumber: null };
+    }
+    return {
+      status: json.valid ? "verified" : "invalid",
+      consultationNumber: json.requestIdentifier ?? null,
+    };
+  } catch {
+    // Network error, timeout, DNS failure, etc. → pending so we can retry later.
+    return { status: "pending", consultationNumber: null };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Withdrawal window helper
+// ---------------------------------------------------------------------------
+
+const WITHDRAWAL_WINDOW_DAYS = 14;
+
+/**
+ * Computes the withdrawal info for an EU/EEA/GB non-company subscriber.
+ * Returns null when not applicable (outside the region, is a company, or no subscription).
+ */
+function withdrawalInfo(
+  sub: SubRow | null,
+  details: DetailsRow | null,
+): WithdrawalInfo | null {
+  if (!sub || sub.withdrawal_at || sub.status === "canceled") return null;
+  if (!requiresWaiver(details?.address_country, details?.is_company)) return null;
+
+  // The 14-day window runs from the most recent contract event.
+  const contractStart = new Date(
+    (sub as SubRow & { last_contract_change_at?: string | null }).last_contract_change_at
+      ?? sub.created_at,
+  );
+  const windowEnd = addDays(contractStart, WITHDRAWAL_WINDOW_DAYS);
+  const now = new Date();
+
+  if (now >= windowEnd) return { eligible: false, until: windowEnd.toISOString() };
+  return { eligible: true, until: windowEnd.toISOString() };
 }
 
 /** Snap seller details from environment settings. */
@@ -276,10 +364,13 @@ async function createAndPayInvoice(
   const buyer = buyerSnapshot(details, userEmail);
   const seller = sellerSnapshot(settings);
 
+  const viesVerified = details?.tax_id_vies_status === "verified" ? true
+    : details?.tax_id_vies_status === "invalid" ? false : null;
   const taxResult = computeTax({
     buyerCountry: details?.address_country,
     taxIdType: details?.tax_id_type,
     taxIdValue: details?.tax_id_value,
+    taxIdVerified: viesVerified,
     collectingIn: settings.catalog.tax.collectingIn,
     consumerPricesIncludeTaxIn: settings.catalog.tax.consumerPricesIncludeTaxIn,
     sellerCountry: settings.sellerCountry,
@@ -497,9 +588,12 @@ export class SimulatedBillingProvider implements BillingProvider {
       let upcoming: UpcomingInvoicePreview | null = null;
       if (sub && (sub.status === "trialing" || sub.status === "active") && pm) {
         const amount = sub.interval === "year" ? catalog.pro.yearlyCents : catalog.pro.monthlyCents;
+        const upcomingViesVerified = details?.tax_id_vies_status === "verified" ? true
+          : details?.tax_id_vies_status === "invalid" ? false : null;
         const taxRes = computeTax({
           buyerCountry: details?.address_country,
           taxIdType: details?.tax_id_type, taxIdValue: details?.tax_id_value,
+          taxIdVerified: upcomingViesVerified,
           collectingIn: catalog.tax.collectingIn,
           consumerPricesIncludeTaxIn: catalog.tax.consumerPricesIncludeTaxIn,
           sellerCountry: settings.sellerCountry, displayedPriceMinor: amount,
@@ -508,6 +602,23 @@ export class SimulatedBillingProvider implements BillingProvider {
         upcoming = { subtotalMinor: taxRes.subtotalMinor, taxMinor: taxRes.taxMinor,
           totalMinor: taxRes.totalMinor, currency: catalog.pro.currency, date: dueDate ?? "" };
       }
+
+      // Compute consumer-facing display prices for the buyer's country.
+      const buyerCountry = details?.address_country ?? null;
+      const displayMonthly = displayPrice(
+        catalog.pro.monthlyCents, buyerCountry,
+        catalog.tax.collectingIn, catalog.tax.consumerPricesIncludeTaxIn,
+        settings.sellerCountry,
+      );
+      const displayYearly = displayPrice(
+        catalog.pro.yearlyCents, buyerCountry,
+        catalog.tax.collectingIn, catalog.tax.consumerPricesIncludeTaxIn,
+        settings.sellerCountry,
+      );
+      const displayPrices = buyerCountry ? {
+        monthly: { amountMinor: displayMonthly.amountMinor, currency: catalog.pro.currency, taxIncluded: displayMonthly.taxIncluded, taxLabel: displayMonthly.taxLabel },
+        yearly: { amountMinor: displayYearly.amountMinor, currency: catalog.pro.currency, taxIncluded: displayYearly.taxIncluded, taxLabel: displayYearly.taxLabel },
+      } : null;
 
       const account: BillingAccount = {
         mode: "simulated",
@@ -523,7 +634,9 @@ export class SimulatedBillingProvider implements BillingProvider {
         earlyCardBonusAvailable: hasEarlyBonusAvailable,
         earlyCardBonusDays: catalog.trial.earlyCardBonusDays,
         prices: { monthly: catalog.pro.monthlyCents, yearly: catalog.pro.yearlyCents, currency: catalog.pro.currency },
+        display: displayPrices,
         requiresWithdrawalWaiver: requiresWaiver(details?.address_country, details?.is_company),
+        withdrawal: withdrawalInfo(sub, details),
       };
       return account;
     });
@@ -580,8 +693,9 @@ export class SimulatedBillingProvider implements BillingProvider {
         await tx.query("insert into trial_email_hashes (email_hash) values ($1) on conflict do nothing", [hash]);
         await tx.query(
           `insert into sim_subscriptions (id, user_id, plan, status, interval, trial_ends_at,
-             current_period_start, current_period_end, age_confirmed_at, withdrawal_waiver_at, withdrawal_waiver_terms)
-           values ($1,$2,'pro','trialing',$3,$4,$5,$6,$7,$8,$9)`,
+             current_period_start, current_period_end, age_confirmed_at, withdrawal_waiver_at, withdrawal_waiver_terms,
+             last_contract_change_at)
+           values ($1,$2,'pro','trialing',$3,$4,$5,$6,$7,$8,$9,$5)`,
           [id, caller.userId, interval, trialEndsAt.toISOString(), now.toISOString(), trialEndsAt.toISOString(),
            now.toISOString(), waiverAt, termsVersion],
         );
@@ -669,25 +783,52 @@ export class SimulatedBillingProvider implements BillingProvider {
         }
       }
 
+      // Determine VIES verification state.
+      // Only eu_vat IDs are checked against VIES. uk_vat is format-only (HMRC API requires registration).
+      // A change to taxIdValue triggers a fresh VIES check; a change to other fields does not.
+      const existing = await getDetails(db, caller.userId);
+      const taxIdChanged = b.taxIdType !== existing?.tax_id_type || b.taxIdValue !== existing?.tax_id_value;
+      let newViesStatus: string | null = existing?.tax_id_vies_status ?? null;
+      let newVerifiedAt: string | null = existing?.tax_id_verified_at ?? null;
+      let newVerificationRef: string | null = existing?.tax_id_verification_ref ?? null;
+
+      if (taxIdChanged) {
+        if (b.taxIdType === "eu_vat" && b.taxIdValue) {
+          // Run VIES check; never log the VAT number itself.
+          const result = await checkVies(b.taxIdType, b.taxIdValue);
+          newViesStatus = result.status;
+          newVerifiedAt = new Date().toISOString();
+          newVerificationRef = result.consultationNumber;
+        } else {
+          // Other types: reset VIES fields (not applicable or not checked).
+          newViesStatus = null;
+          newVerifiedAt = null;
+          newVerificationRef = null;
+        }
+      }
+
       const str = (v: unknown) => typeof v === "string" ? v.trim().slice(0, 200) || null : null;
       await db.query(
         `insert into sim_billing_details (user_id, invoice_name, invoice_email, is_company, company_name,
-           tax_id_type, tax_id_value, address_line1, address_line2, address_city, address_region, address_postal, address_country)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+           tax_id_type, tax_id_value, tax_id_vies_status, tax_id_verified_at, tax_id_verification_ref,
+           address_line1, address_line2, address_city, address_region, address_postal, address_country)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
          on conflict (user_id) do update set
            invoice_name=$2, invoice_email=$3, is_company=$4, company_name=$5,
-           tax_id_type=$6, tax_id_value=$7, address_line1=$8, address_line2=$9,
-           address_city=$10, address_region=$11, address_postal=$12, address_country=$13, updated_at=now()`,
+           tax_id_type=$6, tax_id_value=$7, tax_id_vies_status=$8, tax_id_verified_at=$9, tax_id_verification_ref=$10,
+           address_line1=$11, address_line2=$12, address_city=$13, address_region=$14,
+           address_postal=$15, address_country=$16, updated_at=now()`,
         [
           caller.userId, str(b.invoiceName), str(b.invoiceEmail),
           typeof b.isCompany === "boolean" ? b.isCompany : false,
           str(b.companyName), str(b.taxIdType), str(b.taxIdValue),
+          newViesStatus, newVerifiedAt, newVerificationRef,
           str(b.addressLine1), str(b.addressLine2), str(b.addressCity),
           str(b.addressRegion), str(b.addressPostal),
           b.addressCountry ? b.addressCountry.toUpperCase().slice(0, 2) : null,
         ],
       );
-      return { ok: true };
+      return { ok: true, taxIdViesStatus: newViesStatus ?? null };
     });
 
     // ---- POST /v1/billing/change/preview ----
@@ -735,8 +876,10 @@ export class SimulatedBillingProvider implements BillingProvider {
         const credit = totalDays > 0 ? Math.round(monthlyCents * daysLeft / totalDays) : 0;
         const charged = Math.max(0, yearlyCents - credit);
         const newPeriodEnd = addYears(now, 1);
+        // Set last_contract_change_at so the 14-day withdrawal window is refreshed for the new yearly contract.
         await db.query(
-          `update sim_subscriptions set interval = 'year', current_period_start = $1, current_period_end = $2, updated_at = $1 where id = $3`,
+          `update sim_subscriptions set interval = 'year', current_period_start = $1, current_period_end = $2,
+           last_contract_change_at = $1, updated_at = $1 where id = $3`,
           [now.toISOString(), newPeriodEnd.toISOString(), sub.id],
         );
         const pm = await getPaymentMethod(db, caller.userId);
@@ -790,6 +933,91 @@ export class SimulatedBillingProvider implements BillingProvider {
       await sink({ kind: "subscription_resumed", userId: caller.userId, email: userRow[0]?.email ?? caller.email,
         key: sub.id, data: {} }).catch(() => {});
       return { cancelAtPeriodEnd: false };
+    });
+
+    // ---- POST /v1/billing/withdraw ----
+    // Statutory 14-day right of withdrawal (Directive (EU) 2023/2673).
+    // Only available to EU/EEA/GB non-company buyers within 14 days of their contract start.
+    //
+    // Refund rule (documented here for lawyer review):
+    //   - If the consumer did NOT request immediate start (withdrawal_waiver_at IS NULL):
+    //     full refund of any amounts charged.
+    //   - If the consumer DID request immediate start (waiver given) and the subscription
+    //     is still trialing (no payment taken): no refund (service was free).
+    //   - If the consumer gave the waiver and the subscription converted to active (payment taken):
+    //     pro-rata refund for the unused portion of the paid period.
+    //     Formula: round(paid_total * remaining_days / total_period_days).
+    //
+    // LAWYER: Review this rule against CRD Art. 14(3) and UK CCRs 2013 Reg. 36.
+    // The pro-rata rule is the statutory minimum; a more generous policy is at Nekko Labs' discretion.
+    app.post("/v1/billing/withdraw", async (req, reply) => {
+      const caller = await gate(req, reply);
+      if (!caller) return reply;
+
+      const sub = await getSubscription(db, caller.userId);
+      if (!sub) return reply.code(409).send({ error: "no-active-subscription" });
+
+      // Check region eligibility.
+      const details = await getDetails(db, caller.userId);
+      if (!requiresWaiver(details?.address_country, details?.is_company)) {
+        return reply.code(409).send({ error: "not-eligible", detail: "Withdrawal right only applies to EU/EEA/GB non-business buyers." });
+      }
+
+      // Check if already withdrawn.
+      if (sub.withdrawal_at) {
+        return reply.code(409).send({ error: "already-withdrawn", withdrawnAt: sub.withdrawal_at });
+      }
+
+      // Check 14-day window.
+      const info = withdrawalInfo(sub, details);
+      if (!info?.eligible) {
+        return reply.code(409).send({ error: "withdrawal-window-closed", detail: "The 14-day withdrawal period has ended." });
+      }
+
+      const now = new Date();
+
+      // Compute refund amount.
+      let refundMinor = 0;
+      const currency = catalog.pro.currency;
+      if (sub.status === "active") {
+        if (sub.withdrawal_waiver_at) {
+          // Waiver given + subscription active = payment was made. Pro-rata refund.
+          const periodStart = new Date(sub.current_period_start);
+          const periodEnd = new Date(sub.current_period_end);
+          const totalDays = Math.max(1, Math.round((periodEnd.getTime() - periodStart.getTime()) / 86400000));
+          const daysElapsed = Math.max(0, Math.round((now.getTime() - periodStart.getTime()) / 86400000));
+          const daysRemaining = Math.max(0, totalDays - daysElapsed);
+          const chargedAmount = sub.interval === "year" ? catalog.pro.yearlyCents : catalog.pro.monthlyCents;
+          refundMinor = Math.round(chargedAmount * daysRemaining / totalDays);
+        } else {
+          // No waiver = service was not supposed to start → full refund.
+          refundMinor = sub.interval === "year" ? catalog.pro.yearlyCents : catalog.pro.monthlyCents;
+        }
+      }
+      // If trialing: no money charged regardless of waiver → refundMinor stays 0.
+
+      // Record withdrawal and cancel subscription.
+      await db.query(
+        `update sim_subscriptions
+         set withdrawal_at = $1, withdrawal_refund_minor = $2,
+             status = 'canceled', canceled_at = $1, cancel_at_period_end = false, updated_at = $1
+         where id = $3`,
+        [now.toISOString(), refundMinor, sub.id],
+      );
+      await db.query("update users set plan = 'free', updated_at = $1 where id = $2", [now.toISOString(), caller.userId]);
+
+      // Fire lifecycle event and send confirmation email.
+      const { rows: userRow } = await db.query<{ email: string }>("select email from users where id = $1", [caller.userId]);
+      const email = userRow[0]?.email ?? caller.email;
+      await sink({
+        kind: "contract_withdrawn",
+        userId: caller.userId,
+        email,
+        key: sub.id,
+        data: { withdrawnAt: now.toISOString(), refundMinor, currency },
+      }).catch(() => {});
+
+      return { withdrawnAt: now.toISOString(), refundMinor, currency };
     });
 
     // ---- GET /v1/billing/invoices ----

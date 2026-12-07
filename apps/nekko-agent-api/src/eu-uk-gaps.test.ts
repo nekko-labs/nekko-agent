@@ -1,0 +1,461 @@
+/**
+ * Tests for the four EU/UK compliance gaps:
+ *   #4636  Tax-inclusive consumer prices (displayPrice + GET /v1/billing/account display field)
+ *   #4637  Live VIES check (PUT /v1/billing/details stubbed fetch)
+ *   #4638  Statutory withdrawal function (POST /v1/billing/withdraw)
+ *   #4639  Covered by subscription-terms.html / terms.html changes (no API test needed)
+ *
+ * Security note: assertion messages must NOT include VAT numbers, emails, tokens or payloads.
+ */
+import { PGlite } from "@electric-sql/pglite";
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
+import { issueToken } from "./auth.js";
+import type { Db } from "./db.js";
+import { migrate } from "./migrate.js";
+import { buildServer } from "./server.js";
+import { pgliteDb } from "./test-db.js";
+import { SimulatedBillingProvider, simSettingsFromEnv } from "./simulated-billing.js";
+import type { SimCatalog } from "./simulated-billing.js";
+import type { LifecycleEvent } from "./lifecycle-events.js";
+import { computeTax, displayPrice } from "./tax.js";
+
+// ---------------------------------------------------------------------------
+// Catalog (placeholder amounts only; not real prices).
+// ---------------------------------------------------------------------------
+const TEST_CATALOG: SimCatalog = {
+  pro: { monthlyCents: 1000, yearlyCents: 10000, trialDays: 7, currency: "usd" },
+  trial: { earlyCardBonusDays: 3 },
+  tax: {
+    collectingIn: ["EU", "GB", "JP", "AU"],
+    consumerPricesIncludeTaxIn: ["AU", "GB"],
+  },
+  offers: {},
+};
+
+const SIM_SETTINGS = simSettingsFromEnv({}, TEST_CATALOG);
+const PROVIDER = new SimulatedBillingProvider(SIM_SETTINGS);
+
+let db: Db;
+let app: ReturnType<typeof buildServer>;
+
+async function createUser(email: string, opts: { verified?: boolean; plan?: string } = {}) {
+  const { rows } = await db.query<{ id: string }>(
+    "insert into users (email, plan, email_verified) values ($1, $2, $3) returning id",
+    [email, opts.plan ?? "free", opts.verified ?? true],
+  );
+  return { id: rows[0].id, token: await issueToken(db, rows[0].id) };
+}
+
+function call(token: string | null, method: "GET" | "POST" | "PUT" | "DELETE", url: string, payload?: object) {
+  return app.inject({ method, url, headers: token ? { authorization: `Bearer ${token}` } : {}, payload });
+}
+
+const enableBilling = async (token: string) =>
+  call(token, "PUT", "/v1/staff/features/billing", { state: "on" });
+
+/** Set billing address country for a user via PUT /v1/billing/details. */
+async function setCountry(token: string, country: string) {
+  return call(token, "PUT", "/v1/billing/details", { addressCountry: country });
+}
+
+beforeEach(async () => {
+  db = pgliteDb(new PGlite());
+  await migrate(db, undefined, { lock: false });
+  app = buildServer({ db, allowedOrigins: [], publicUrl: "https://api.test", billingProvider: PROVIDER });
+});
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await app.close();
+  await db.close();
+});
+
+// ---------------------------------------------------------------------------
+// #4636: displayPrice() unit tests
+// ---------------------------------------------------------------------------
+describe("displayPrice (EU Price Indication Directive)", () => {
+  const collectingIn = ["EU" as const, "GB", "AU"];
+  const inclusiveIn = ["AU", "GB"];
+
+  it("returns catalog price with no label when no country is provided", () => {
+    const result = displayPrice(1000, null, collectingIn, inclusiveIn);
+    expect(result.amountMinor).toBe(1000);
+    expect(result.taxLabel).toBe("");
+    expect(result.taxIncluded).toBe(false);
+  });
+
+  it("returns catalog price with no label for a non-collecting country", () => {
+    const result = displayPrice(1000, "US", collectingIn, inclusiveIn);
+    expect(result.amountMinor).toBe(1000);
+    expect(result.taxLabel).toBe("");
+  });
+
+  it("adds tax on top for an EU country where catalog price is exclusive", () => {
+    // DE = 19%; catalog 1000 -> displayed 1190
+    const result = displayPrice(1000, "DE", collectingIn, inclusiveIn);
+    expect(result.amountMinor).toBe(1190);
+    expect(result.taxIncluded).toBe(false);
+    expect(result.taxLabel).toContain("EU VAT");
+    expect(result.taxLabel).toContain("19%");
+  });
+
+  it("returns catalog price as inclusive when country is in inclusiveIn list (GB)", () => {
+    const result = displayPrice(1000, "GB", collectingIn, inclusiveIn);
+    expect(result.amountMinor).toBe(1000);
+    expect(result.taxIncluded).toBe(true);
+    expect(result.taxLabel).toContain("UK VAT");
+  });
+
+  it("returns catalog price as inclusive when country is in inclusiveIn list (AU)", () => {
+    const result = displayPrice(1000, "AU", collectingIn, inclusiveIn);
+    expect(result.amountMinor).toBe(1000);
+    expect(result.taxIncluded).toBe(true);
+    expect(result.taxLabel).toContain("GST");
+  });
+
+  it("returns catalog price with no label for a country without a known rate", () => {
+    const result = displayPrice(1000, "ZZ", ["ZZ"], []);
+    expect(result.amountMinor).toBe(1000);
+    expect(result.taxLabel).toBe("");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #4636: GET /v1/billing/account exposes display field
+// ---------------------------------------------------------------------------
+describe("GET /v1/billing/account display prices", () => {
+  it("returns display: null when no billing country is set", async () => {
+    const staff = await createUser("staff@test.com");
+    const u = await createUser("eu-user@test.com");
+    await enableBilling(staff.token);
+    await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true, withdrawalWaiver: true });
+    const r = await call(u.token, "GET", "/v1/billing/account");
+    expect(r.statusCode).toBe(200);
+    const body = r.json();
+    expect(body.display).toBeNull();
+  });
+
+  it("returns tax-inclusive display prices for a DE consumer", async () => {
+    const staff = await createUser("staff@test.com");
+    const u = await createUser("de-user@test.com");
+    await enableBilling(staff.token);
+    await setCountry(u.token, "DE");
+    await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true, withdrawalWaiver: true });
+    const r = await call(u.token, "GET", "/v1/billing/account");
+    expect(r.statusCode).toBe(200);
+    const body = r.json();
+    expect(body.display).not.toBeNull();
+    // DE = 19%; 1000 * 1.19 = 1190
+    expect(body.display.monthly.amountMinor).toBe(1190);
+    expect(body.display.monthly.taxLabel).toContain("EU VAT");
+    expect(body.display.monthly.taxIncluded).toBe(false);
+    // 10000 * 1.19 = 11900
+    expect(body.display.yearly.amountMinor).toBe(11900);
+  });
+
+  it("returns inclusive price for a GB consumer (catalog price already includes tax)", async () => {
+    const staff = await createUser("staff@test.com");
+    const u = await createUser("gb-user@test.com");
+    await enableBilling(staff.token);
+    await setCountry(u.token, "GB");
+    await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true, withdrawalWaiver: true });
+    const r = await call(u.token, "GET", "/v1/billing/account");
+    expect(r.statusCode).toBe(200);
+    const body = r.json();
+    expect(body.display).not.toBeNull();
+    // GB in inclusiveIn so catalog price is returned as-is
+    expect(body.display.monthly.amountMinor).toBe(1000);
+    expect(body.display.monthly.taxIncluded).toBe(true);
+    expect(body.display.monthly.taxLabel).toContain("UK VAT");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #4637: computeTax VIES-verification guard (reverse charge only on verified)
+// ---------------------------------------------------------------------------
+describe("computeTax VIES verification guard", () => {
+  const base = {
+    collectingIn: ["EU" as const],
+    consumerPricesIncludeTaxIn: [] as string[],
+    displayedPriceMinor: 1000,
+    buyerCountry: "DE",
+    taxIdType: "eu_vat",
+    taxIdValue: "DE123456789",
+    sellerCountry: "NL",
+  };
+
+  it("applies reverse charge when taxIdVerified is true", () => {
+    const result = computeTax({ ...base, taxIdVerified: true });
+    expect(result.taxMinor).toBe(0);
+    expect(result.reverseChargeWording).not.toBeNull();
+  });
+
+  it("applies standard VAT when taxIdVerified is false", () => {
+    const result = computeTax({ ...base, taxIdVerified: false });
+    expect(result.taxMinor).toBeGreaterThan(0);
+    expect(result.reverseChargeWording).toBeNull();
+  });
+
+  it("applies standard VAT when taxIdVerified is null (pending VIES check)", () => {
+    const result = computeTax({ ...base, taxIdVerified: null });
+    expect(result.taxMinor).toBeGreaterThan(0);
+    expect(result.reverseChargeWording).toBeNull();
+  });
+
+  it("applies standard VAT when taxIdVerified is omitted (not checked)", () => {
+    const { taxIdVerified: _, ...rest } = { ...base, taxIdVerified: undefined };
+    void _;
+    const result = computeTax(rest);
+    expect(result.taxMinor).toBeGreaterThan(0);
+    expect(result.reverseChargeWording).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #4637: PUT /v1/billing/details triggers VIES check with stubbed fetch
+// ---------------------------------------------------------------------------
+describe("PUT /v1/billing/details VIES check", () => {
+  let fetchSpy: MockInstance;
+
+  async function setupWithEuTrialing() {
+    const staff = await createUser("staff@test.com");
+    const u = await createUser("eu-vat-user@test.com");
+    await enableBilling(staff.token);
+    await setCountry(u.token, "DE");
+    await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true, withdrawalWaiver: true });
+    return u;
+  }
+
+  it("stores viesStatus=verified when VIES confirms the number", async () => {
+    const u = await setupWithEuTrialing();
+    fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ valid: true, requestIdentifier: "REF-001" }),
+    } as Response);
+
+    const r = await call(u.token, "PUT", "/v1/billing/details", {
+      taxIdType: "eu_vat",
+      taxIdValue: "DE999999999",
+    });
+    expect(r.statusCode).toBe(200);
+    const body = r.json();
+    expect(body.taxIdViesStatus).toBe("verified");
+  });
+
+  it("stores viesStatus=invalid when VIES rejects the number", async () => {
+    const u = await setupWithEuTrialing();
+    fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ valid: false, requestIdentifier: "REF-002" }),
+    } as Response);
+
+    const r = await call(u.token, "PUT", "/v1/billing/details", {
+      taxIdType: "eu_vat",
+      taxIdValue: "DE000000000",
+    });
+    expect(r.statusCode).toBe(200);
+    const body = r.json();
+    expect(body.taxIdViesStatus).toBe("invalid");
+  });
+
+  it("stores viesStatus=pending when VIES fetch fails (timeout/error)", async () => {
+    const u = await setupWithEuTrialing();
+    fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new Error("timeout"));
+
+    const r = await call(u.token, "PUT", "/v1/billing/details", {
+      taxIdType: "eu_vat",
+      taxIdValue: "DE111111111",
+    });
+    // Must not block saving
+    expect(r.statusCode).toBe(200);
+    const body = r.json();
+    expect(body.taxIdViesStatus).toBe("pending");
+  });
+
+  it("stores viesStatus=pending when VIES returns a non-OK HTTP status", async () => {
+    const u = await setupWithEuTrialing();
+    fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce({
+      ok: false,
+      status: 503,
+    } as Response);
+
+    const r = await call(u.token, "PUT", "/v1/billing/details", {
+      taxIdType: "eu_vat",
+      taxIdValue: "DE222222222",
+    });
+    expect(r.statusCode).toBe(200);
+    const body = r.json();
+    expect(body.taxIdViesStatus).toBe("pending");
+  });
+
+  it("does not trigger VIES for gb_vat (UK VAT is format-only)", async () => {
+    const u = await setupWithEuTrialing();
+    fetchSpy = vi.spyOn(globalThis, "fetch");
+    await call(u.token, "PUT", "/v1/billing/details", {
+      taxIdType: "gb_vat",
+      taxIdValue: "GB123456789",
+    });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  void fetchSpy!;
+});
+
+// ---------------------------------------------------------------------------
+// #4638: Withdrawal function - GET /v1/billing/account withdrawal field
+// ---------------------------------------------------------------------------
+describe("GET /v1/billing/account withdrawal eligibility", () => {
+  it("returns withdrawal: null for a non-EU/EEA/GB consumer (US)", async () => {
+    const staff = await createUser("staff@test.com");
+    const u = await createUser("us-user@test.com");
+    await enableBilling(staff.token);
+    await setCountry(u.token, "US");
+    await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true });
+    const r = await call(u.token, "GET", "/v1/billing/account");
+    expect(r.statusCode).toBe(200);
+    expect(r.json().withdrawal).toBeNull();
+  });
+
+  it("returns withdrawal: null for a company buyer in EU", async () => {
+    const staff = await createUser("staff@test.com");
+    const u = await createUser("company-de@test.com");
+    await enableBilling(staff.token);
+    await call(u.token, "PUT", "/v1/billing/details", {
+      addressCountry: "DE",
+      isCompany: true,
+      companyName: "Test GmbH",
+    });
+    await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true });
+    const r = await call(u.token, "GET", "/v1/billing/account");
+    expect(r.statusCode).toBe(200);
+    expect(r.json().withdrawal).toBeNull();
+  });
+
+  it("returns withdrawal.eligible=true for an EU consumer within 14 days", async () => {
+    const staff = await createUser("staff@test.com");
+    const u = await createUser("fr-user@test.com");
+    await enableBilling(staff.token);
+    await setCountry(u.token, "FR");
+    await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true, withdrawalWaiver: true });
+    const r = await call(u.token, "GET", "/v1/billing/account");
+    expect(r.statusCode).toBe(200);
+    const body = r.json();
+    expect(body.withdrawal).not.toBeNull();
+    expect(body.withdrawal.eligible).toBe(true);
+    expect(body.withdrawal.until).toBeTruthy();
+  });
+
+  it("returns withdrawal.eligible=false when the 14-day window has passed", async () => {
+    const staff = await createUser("staff@test.com");
+    const u = await createUser("old-fr-user@test.com");
+    await enableBilling(staff.token);
+    await setCountry(u.token, "FR");
+    await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true, withdrawalWaiver: true });
+
+    // Back-date created_at by 15 days to simulate a lapsed window.
+    const fifteenDaysAgo = new Date(Date.now() - 15 * 24 * 60 * 60 * 1000).toISOString();
+    await db.query(
+      "update sim_subscriptions set created_at = $1, last_contract_change_at = $1 where user_id = $2",
+      [fifteenDaysAgo, u.id],
+    );
+
+    const r = await call(u.token, "GET", "/v1/billing/account");
+    expect(r.statusCode).toBe(200);
+    const body = r.json();
+    // withdrawal object present but not eligible
+    expect(body.withdrawal).not.toBeNull();
+    expect(body.withdrawal.eligible).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #4638: POST /v1/billing/withdraw
+// ---------------------------------------------------------------------------
+describe("POST /v1/billing/withdraw", () => {
+  async function setupEuTrialing(email: string, opts: { waiver?: boolean } = {}) {
+    const staff = await createUser("staff-" + email);
+    const u = await createUser(email);
+    await enableBilling(staff.token);
+    await setCountry(u.token, "DE");
+    const waiver = opts.waiver ?? true;
+    await call(u.token, "POST", "/v1/billing/trial", {
+      ageConfirmed: true,
+      ...(waiver ? { withdrawalWaiver: true } : {}),
+    });
+    return u;
+  }
+
+  it("returns 409 when there is no active subscription", async () => {
+    const staff = await createUser("staff-no-sub@test.com");
+    const u = await createUser("no-sub@test.com");
+    await enableBilling(staff.token);
+    const r = await call(u.token, "POST", "/v1/billing/withdraw");
+    expect(r.statusCode).toBe(409);
+    expect(r.json().error).toBe("no-active-subscription");
+  });
+
+  it("returns 409 when buyer is not EU/EEA/GB", async () => {
+    const staff = await createUser("staff-non-eu@test.com");
+    const u = await createUser("ca-user@test.com");
+    await enableBilling(staff.token);
+    await setCountry(u.token, "US");
+    await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true });
+    const r = await call(u.token, "POST", "/v1/billing/withdraw");
+    expect(r.statusCode).toBe(409);
+    expect(r.json().error).toBe("not-eligible");
+  });
+
+  it("returns 409 when the 14-day window has passed", async () => {
+    const u = await setupEuTrialing("expired-window@test.com");
+    const fifteenDaysAgo = new Date(Date.now() - 15 * 24 * 60 * 60 * 1000).toISOString();
+    await db.query(
+      "update sim_subscriptions set created_at = $1, last_contract_change_at = $1 where user_id = $2",
+      [fifteenDaysAgo, u.id],
+    );
+    const r = await call(u.token, "POST", "/v1/billing/withdraw");
+    expect(r.statusCode).toBe(409);
+    expect(r.json().error).toBe("withdrawal-window-closed");
+  });
+
+  it("withdraws during trial with refund=0 (no payment taken)", async () => {
+    const u = await setupEuTrialing("trialing-de@test.com");
+    const r = await call(u.token, "POST", "/v1/billing/withdraw");
+    expect(r.statusCode).toBe(200);
+    const body = r.json();
+    expect(body.refundMinor).toBe(0);
+    expect(body.withdrawnAt).toBeTruthy();
+    // Subscription should now be canceled
+    const account = await call(u.token, "GET", "/v1/billing/account");
+    expect(account.json().status).toBe("canceled");
+  });
+
+  it("returns 409 when already withdrawn", async () => {
+    const u = await setupEuTrialing("double-withdraw@test.com");
+    await call(u.token, "POST", "/v1/billing/withdraw");
+    const r2 = await call(u.token, "POST", "/v1/billing/withdraw");
+    expect(r2.statusCode).toBe(409);
+    expect(r2.json().error).toBe("already-withdrawn");
+  });
+
+  it("fires contract_withdrawn lifecycle event on successful withdrawal", async () => {
+    const events: LifecycleEvent[] = [];
+    const providerWithSink = new SimulatedBillingProvider(SIM_SETTINGS);
+    const appWithSink = buildServer({
+      db,
+      allowedOrigins: [],
+      publicUrl: "https://api.test",
+      billingProvider: providerWithSink,
+      lifecycleSink: async (evt: LifecycleEvent) => { events.push(evt); },
+    });
+
+    const staff2 = await createUser("staff2@test.com");
+    const u2 = await createUser("lifecycle-de@test.com");
+    await appWithSink.inject({ method: "PUT", url: "/v1/staff/features/billing", headers: { authorization: `Bearer ${staff2.token}` }, payload: { state: "on" } });
+    await appWithSink.inject({ method: "PUT", url: "/v1/billing/details", headers: { authorization: `Bearer ${u2.token}` }, payload: { addressCountry: "DE" } });
+    await appWithSink.inject({ method: "POST", url: "/v1/billing/trial", headers: { authorization: `Bearer ${u2.token}` }, payload: { ageConfirmed: true, withdrawalWaiver: true } });
+    await appWithSink.inject({ method: "POST", url: "/v1/billing/withdraw", headers: { authorization: `Bearer ${u2.token}` } });
+    await appWithSink.close();
+
+    const withdrawn = events.find((e) => e.kind === "contract_withdrawn");
+    expect(withdrawn).toBeDefined();
+  });
+});

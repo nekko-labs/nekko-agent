@@ -68,6 +68,54 @@ export function validateTaxIdFormat(type: string, value: string): boolean {
   }
 }
 
+/**
+ * Computes the display price for a consumer in a given country.
+ * Returns the amount the consumer sees, whether tax is included, and a human-readable label.
+ * This is what should be shown on pricing pages and in the account UI (EU Price Indication Directive).
+ */
+export interface DisplayPriceResult {
+  /** The total amount the consumer pays, including any applicable tax (minor units). */
+  amountMinor: number;
+  /** Whether the original catalog price already included tax. */
+  taxIncluded: boolean;
+  /**
+   * Human-readable tax-inclusive label, e.g. "incl. VAT" or "incl. 20% VAT".
+   * Empty string when no tax applies.
+   */
+  taxLabel: string;
+}
+
+export function displayPrice(
+  catalogPriceMinor: number,
+  buyerCountry: CountryCode | null | undefined,
+  collectingIn: (CountryCode | "EU")[],
+  consumerPricesIncludeTaxIn: (CountryCode | "EU")[],
+  sellerCountry?: CountryCode,
+): DisplayPriceResult {
+  if (!buyerCountry) return { amountMinor: catalogPriceMinor, taxIncluded: false, taxLabel: "" };
+
+  const country = buyerCountry.toUpperCase() as CountryCode;
+  if (!collectingInCountry(country, collectingIn)) {
+    return { amountMinor: catalogPriceMinor, taxIncluded: false, taxLabel: "" };
+  }
+
+  const rate = STANDARD_RATES[country];
+  if (!rate) return { amountMinor: catalogPriceMinor, taxIncluded: false, taxLabel: "" };
+
+  const jName = taxName(country);
+  const ratePercent = Math.round(rate * 100);
+  const label = `incl. ${ratePercent}% ${jName}`;
+
+  if (inclusiveInCountry(country, consumerPricesIncludeTaxIn)) {
+    // Catalog price already includes tax.
+    return { amountMinor: catalogPriceMinor, taxIncluded: true, taxLabel: label };
+  }
+
+  // Add tax on top of the catalog price to give the consumer the inclusive total.
+  const taxMinor = Math.round(catalogPriceMinor * rate);
+  return { amountMinor: catalogPriceMinor + taxMinor, taxIncluded: false, taxLabel: label };
+}
+
 /** Extracts the country code from an EU VAT number (first two characters). */
 function euVatCountry(taxIdValue: string): CountryCode | null {
   const v = taxIdValue.trim().toUpperCase().replace(/[\s.-]/g, "");
@@ -82,6 +130,14 @@ export interface TaxInput {
   /** Whether the buyer provided a VAT / GST registration number. */
   taxIdType?: string | null;
   taxIdValue?: string | null;
+  /**
+   * VIES verification result for EU VAT numbers.
+   * true  = VIES confirmed valid → reverse charge applies when eligible.
+   * false = VIES confirmed invalid → standard VAT applies.
+   * null  = not checked (pending or non-EU type) → standard VAT applies conservatively.
+   * When omitted, treated as null (format-only validation, no live check).
+   */
+  taxIdVerified?: boolean | null;
   /** Countries/regions the seller is collecting tax in. 'EU' expands to all EU27. */
   collectingIn: (CountryCode | "EU")[];
   /** Countries where displayed consumer prices already include tax. */
@@ -143,10 +199,11 @@ export function computeTax(input: TaxInput): TaxResult {
   const rate = STANDARD_RATES[country];
   if (!rate) return noTax;
 
-  // EU B2B reverse charge: buyer has a valid VAT number outside the seller's country.
+  // EU B2B reverse charge: buyer has a VIES-verified VAT number outside the seller's country.
+  // Requires taxIdVerified === true (explicit VIES confirmation); pending/null/false → standard VAT.
   const isEuBuyer = EU_COUNTRIES.has(country);
   const sellerCountry = input.sellerCountry ?? "NL";
-  if (isEuBuyer && input.taxIdType === "eu_vat" && input.taxIdValue) {
+  if (isEuBuyer && input.taxIdType === "eu_vat" && input.taxIdValue && input.taxIdVerified === true) {
     const buyerVatCountry = euVatCountry(input.taxIdValue);
     if (buyerVatCountry && buyerVatCountry !== sellerCountry) {
       return {
