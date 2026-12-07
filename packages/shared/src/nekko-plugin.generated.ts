@@ -28,6 +28,8 @@ export const PLUGIN_CONTRIBUTION_LEVELS: Record<keyof PluginContributes, PluginL
   connectors: null,
 };
 
+/** A theme preset; every colour is `#rrggbb`. Surface and ink colours are optional. */
+export interface PluginTheme { id: string; label: string; mode: 'light' | 'dark'; accent: string; accent2: string; swatch: string[]; paper?: string; surface?: string; surface2?: string; ink?: string; inkSoft?: string; inkFaint?: string; line?: string }
 export interface PluginSurface { id: string; label: string; slots: string[]; entry: string }
 export interface PluginCommand { id: string; label: string; shortcut: string | null }
 export interface PluginLayout { id: string; label: string; entry: string }
@@ -38,7 +40,7 @@ export interface PluginHook { id: string; event: PluginHookEvent; name?: string;
 export interface PluginConnector { id: string; name: string; command?: string; args?: string[]; url?: string }
 
 export interface PluginContributes {
-themes: Record<string, unknown>[];
+themes: PluginTheme[];
 pieces: Record<string, boolean>;
 savedPrompts: PluginSavedPrompt[];
 panels: PluginSurface[];

@@ -5,7 +5,7 @@ area: platform
 
 # Plugins: Style, Mod and Full access levels, and Connectors
 
-`[Planned. Implemented 2026-12-07 in Rust (crates/nekko-plugins), unit-tested and not used by the app: manifest format 2 and the computed level, with the schema and TypeScript types generated from it (#4322); reading a .nekko zip and checking its signatures (#4323); installing, listing, turning on and off and removing plugins through nekkod's `plugins:*` RPC and `nekko-agent plugins` (#4324); the list of what the plugins that are on add, each piece with its plugin, and the plugin log (#4325). Shown 2026-12-07: Settings › Plugins with the level badges and the consent sheet (#4326). Implemented 2026-10-28 in TypeScript, unit-tested and not used by the app: the layout and customization documents, and the mod sandbox's policy and bridge. What a plugin adds is not applied yet.]`
+`[Planned. Implemented 2026-12-07 in Rust (crates/nekko-plugins), unit-tested and not used by the app: manifest format 2 and the computed level, with the schema and TypeScript types generated from it (#4322); reading a .nekko zip and checking its signatures (#4323); installing, listing, turning on and off and removing plugins through nekkod's `plugins:*` RPC and `nekko-agent plugins` (#4324); the list of what the plugins that are on add, each piece with its plugin, and the plugin log (#4325). Shown 2026-12-07: Settings › Plugins with the level badges and the consent sheet (#4326), and themes from Style plugins in Appearance (#4327), the first thing a plugin adds that applies. Implemented 2026-10-28 in TypeScript, unit-tested and not used by the app: the layout and customization documents, and the mod sandbox's policy and bridge. Of what a plugin adds, only themes apply so far.]`
 
 **User intent.**
 - Philip, 2026-10-28: "Let's enable people to customize their UI however they want." People can rearrange, restyle, extend or replace the interface, and share what they make as a package in an open, non-proprietary format.
@@ -85,12 +85,16 @@ MCP servers are **Connectors**, next to the built-in connectors (GitHub, Slack, 
   - Full access gets the strongest warning in the app: a danger block saying it runs code and can read, change or send your files, and Install stays off until the person ticks that they trust its maker.
   - A package that fails its checks shows the engine's reasons as they are.
   - The page keeps no plugin state of its own; it only calls `plugins:*`, so the Local Web UI client has the same methods.
+- **Themes from Style plugins (2026-12-07, #4327):**
+  - A theme in `contributes.themes` has an id, a label, the mode it is made for (`light` or `dark`), two accents, an optional swatch of 1 to 4 colours and optional surface and ink colours (`paper`, `surface`, `surface2`, `ink`, `inkSoft`, `inkFaint`, `line`). Every colour must be `#rrggbb`; anything else refuses the package, so a theme can't reach the page's styles any other way.
+  - The desktop reads them from `plugins:contributions` only, at start and whenever Settings › Plugins changes something. They show in Appearance under **From plugins**, each with its colours as a swatch and the plugin's name in its tooltip, and apply like the built-in themes. Picking one sets its own mode; its surfaces are set on the page, the built-in ones stay in `styles.css`.
+  - Switching light or dark while a plugin theme is on goes back to Nekko's own look in that mode. Turning the plugin off or removing it does the same with System, so nothing is left half applied.
+  - Not yet: the phones (a phone mirroring the desktop's look gets a theme id it doesn't know; what it then shows is not checked yet) (#4340, #4341), and the onboarding theme step, which shows only the built-in themes.
 - **Implemented, unit-tested, not used by the app (2026-10-28, #1327), in TypeScript:** `ui-layout.ts`, the layout and customization documents and slot resolution.
 - **Implemented, unit-tested, not used by the app, staying in the desktop:**
   - `apps/desktop/src/modPolicy.ts`: the sandbox content policy and path resolution;
   - `renderer/mods/bridge.ts`: the permission-checked bridge.
 - **Planned (#1326):**
-  - Themes (#4327).
   - Skills, Connectors, hooks and installing Claude Code plugins (#4328 to #4331).
   - The surface registry, Mod frames, `tools:run`, Style choices and custom layouts (#4332 to #4336).
   - The security review, the catalog, browsing and the Verified badge (#4337 to #4339).

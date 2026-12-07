@@ -6,6 +6,7 @@
 use crate::checks::{is_host, is_part_id, is_plugin_id, is_semver, safe_package_path};
 use serde::Serialize;
 use serde_json::{Map, Value};
+use std::collections::BTreeMap;
 
 /// The manifest's file name at the root of the zip.
 pub const MANIFEST_FILE: &str = "nekko.json";
@@ -142,6 +143,31 @@ pub struct Network {
     pub hosts: Vec<String>,
 }
 
+/// Colours a theme may set besides its accents, in the order the schema lists them.
+pub const THEME_TOKENS: &[&str] = &["paper", "surface", "surface2", "ink", "inkSoft", "inkFaint", "line"];
+
+/// A theme preset, shown next to the built-in themes and applied like them.
+/// Every colour is a 6-digit hex value, so nothing else can reach the page's styles.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Theme {
+    pub id: String,
+    pub label: String,
+    /// `light` or `dark`: the mode the theme is made for.
+    pub mode: String,
+    pub accent: String,
+    pub accent2: String,
+    /// 1 to 4 colours for its swatch; the accents when the manifest gives none.
+    pub swatch: Vec<String>,
+    /// Surface and ink colours, by token name (`paper`, `inkSoft`…).
+    #[serde(flatten)]
+    pub tokens: BTreeMap<String, String>,
+}
+
+/// Whether `s` is a `#rrggbb` colour.
+pub fn is_hex_colour(s: &str) -> bool {
+    s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit())
+}
+
 /// A saved prompt: text the person picks and sends themselves.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct SavedPrompt {
@@ -225,8 +251,7 @@ impl Connector {
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Contributes {
-    /// Theme presets, checked when applied.
-    pub themes: Vec<Value>,
+    pub themes: Vec<Theme>,
     /// Which pieces of the interface show, by What shows piece id.
     pub pieces: Map<String, Value>,
     pub saved_prompts: Vec<SavedPrompt>,
@@ -667,11 +692,49 @@ impl Reader {
         self.known_keys(c, &keys, "contributes.");
         let mut out = Contributes::default();
 
-        match c.get("themes") {
-            None => {}
-            Some(Value::Array(t)) if t.len() <= MAX_ITEMS && t.iter().all(Value::is_object) => out.themes = t.clone(),
-            Some(_) => self.err("\"contributes.themes\" must be a list of themes"),
-        }
+        let mut seen = Vec::new();
+        let mut keys = vec!["id", "label", "mode", "accent", "accent2", "swatch"];
+        keys.extend(THEME_TOKENS);
+        out.themes = self.list(c, "themes", &keys, |r, w, o| {
+            let id = r.part_id(w, o, &mut seen);
+            let label = r.label(w, o, "label");
+            let mode = match o.get("mode").and_then(Value::as_str) {
+                Some(m @ ("light" | "dark")) => Some(m.to_string()),
+                _ => {
+                    r.err(format!("{w}.mode must be \"light\" or \"dark\""));
+                    None
+                }
+            };
+            let colour = |r: &mut Reader, key: &str, required: bool| match o.get(key) {
+                None if !required => None,
+                Some(Value::String(c)) if is_hex_colour(c) => Some(c.to_ascii_lowercase()),
+                _ => {
+                    r.err(format!("{w}.{key} must be a colour like #5a2352"));
+                    None
+                }
+            };
+            let accent = colour(r, "accent", true);
+            let accent2 = colour(r, "accent2", true);
+            let mut tokens = BTreeMap::new();
+            for t in THEME_TOKENS {
+                if let Some(c) = colour(r, t, false) {
+                    tokens.insert(t.to_string(), c);
+                }
+            }
+            let swatch = match o.get("swatch") {
+                None => accent.iter().chain(accent2.iter()).cloned().collect(),
+                Some(Value::Array(list))
+                    if (1..=4).contains(&list.len()) && list.iter().all(|c| c.as_str().is_some_and(is_hex_colour)) =>
+                {
+                    list.iter().filter_map(Value::as_str).map(str::to_ascii_lowercase).collect()
+                }
+                Some(_) => {
+                    r.err(format!("{w}.swatch must list 1 to 4 colours like #5a2352"));
+                    Vec::new()
+                }
+            };
+            Some(Theme { id: id?, label: label?, mode: mode?, accent: accent?, accent2: accent2?, swatch, tokens })
+        });
 
         match c.get("pieces") {
             None => {}
@@ -833,6 +896,38 @@ mod tests {
     }
 
     #[test]
+    fn a_theme_needs_its_mode_and_real_colours() {
+        let base =
+            json!({ "format": 2, "kind": "plugin", "id": "com.example.calm", "name": "Calm", "version": "1.0.0" });
+        let with = |theme: Value| {
+            let mut v = base.clone();
+            v["contributes"] = json!({ "themes": [theme] });
+            v
+        };
+        let good = parse_manifest_value(&with(json!({
+            "id": "calm", "label": "Calm", "mode": "dark", "accent": "#C084B5", "accent2": "#c99bb3", "paper": "#0b0c14"
+        })))
+        .unwrap();
+        let t = &good.contributes.themes[0];
+        assert_eq!(t.accent, "#c084b5");
+        assert_eq!(t.swatch, ["#c084b5", "#c99bb3"]);
+        assert_eq!(t.tokens.get("paper").map(String::as_str), Some("#0b0c14"));
+        assert_eq!(
+            errs(with(json!({
+                "id": "calm", "label": "Calm", "mode": "dim", "accent": "red", "accent2": "#c99bb3",
+                "surface": "url(x)", "swatch": [], "font": "x"
+            }))),
+            [
+                "unknown key \"contributes.themes[0].font\"",
+                "contributes.themes[0].mode must be \"light\" or \"dark\"",
+                "contributes.themes[0].accent must be a colour like #5a2352",
+                "contributes.themes[0].surface must be a colour like #5a2352",
+                "contributes.themes[0].swatch must list 1 to 4 colours like #5a2352",
+            ]
+        );
+    }
+
+    #[test]
     fn the_smallest_plugin_is_style() {
         let m = ok(base());
         assert_eq!(m.level, Level::Style);
@@ -842,14 +937,14 @@ mod tests {
 
     #[test]
     fn levels_follow_the_contents_and_the_highest_wins() {
-        let theme = json!({ "themes": [{ "id": "calm" }] });
+        let theme = json!({ "themes": [{ "id": "calm", "label": "Calm", "mode": "light", "accent": "#5a2352", "accent2": "#8a4a7f" }] });
         assert_eq!(ok(with(json!({ "contributes": theme }))).level, Level::Style);
 
-        let skill = json!({ "themes": [{ "id": "calm" }], "skills": [{ "path": "skills/review" }] });
+        let skill = json!({ "themes": [{ "id": "calm", "label": "Calm", "mode": "light", "accent": "#5a2352", "accent2": "#8a4a7f" }], "skills": [{ "path": "skills/review" }] });
         assert_eq!(ok(with(json!({ "contributes": skill }))).level, Level::Mod);
 
         let hook = json!({
-            "themes": [{ "id": "calm" }],
+            "themes": [{ "id": "calm", "label": "Calm", "mode": "light", "accent": "#5a2352", "accent2": "#8a4a7f" }],
             "hooks": [{ "id": "fmt", "event": "PostToolUse", "command": "./fmt.sh" }]
         });
         assert_eq!(ok(with(json!({ "contributes": hook }))).level, Level::Full);
@@ -890,7 +985,15 @@ mod tests {
     #[test]
     fn reasons_come_highest_first() {
         let c = Contributes {
-            themes: vec![json!({})],
+            themes: vec![Theme {
+                id: "t".into(),
+                label: "T".into(),
+                mode: "light".into(),
+                accent: "#000000".into(),
+                accent2: "#000000".into(),
+                swatch: vec![],
+                tokens: BTreeMap::new(),
+            }],
             skills: vec![Skill { path: "s".into() }],
             hooks: vec![Hook {
                 id: "h".into(),
