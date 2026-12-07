@@ -2,7 +2,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { PrInfo } from '@nekko-agent/shared';
-import { PrStatusIcon, SessionPrChip, primaryPr, prStatus, prTone } from './SessionPrChip.js';
+import { PrStatusIcon, SessionPrChip, chatPrs, primaryPr, prStatus, prTone } from './SessionPrChip.js';
 
 const pr = (number: number, state: PrInfo['state'] = 'open', isDraft = false, createdAt?: string) =>
   ({ url: `https://github.com/o/r/pull/${number}`, owner: 'o', repo: 'r', number, title: `PR ${number}`, state, isDraft, createdAt } as PrInfo);
@@ -48,6 +48,29 @@ describe('session PR chip', () => {
     }
     const glyphs = (['open', 'draft', 'merged', 'closed'] as const).map((s) => renderToStaticMarkup(<PrStatusIcon status={s} />));
     expect(new Set(glyphs).size).toBe(4);
+  });
+});
+
+describe('a chat\'s PRs', () => {
+  const branch = pr(4299);
+  const created = pr(7);
+  const worktree = { sourceRoot: '/r', root: '/r/.wt/a', path: '/r/.wt/a', branch: 'a', notice: '' };
+
+  it('leaves out the branch PR for a chat that never committed or pushed in a shared checkout', () => {
+    expect(chatPrs({ workspaceId: 'w1' }, branch, undefined)).toEqual([]);
+    expect(chatPrs({ workspaceId: 'w1' }, branch, [created])).toEqual([created]);
+  });
+
+  it('keeps the branch PR, first, for a chat that committed or pushed, or has its own worktree', () => {
+    expect(chatPrs({ workspaceId: 'w1', gitWrites: true }, branch, [created])).toEqual([branch, created]);
+    expect(chatPrs({ workspaceId: 'w1', gitWorktrees: { w1: worktree } }, branch, undefined)).toEqual([branch]);
+    // A worktree for another folder is not this checkout.
+    expect(chatPrs({ workspaceId: 'w1', gitWorktrees: { w2: worktree } }, branch, undefined)).toEqual([]);
+  });
+
+  it('keeps the branch PR on a terminal card and never lists one PR twice', () => {
+    expect(chatPrs(null, branch, undefined)).toEqual([branch]);
+    expect(chatPrs({ workspaceId: 'w1', gitWrites: true }, branch, [branch])).toEqual([branch]);
   });
 });
 
