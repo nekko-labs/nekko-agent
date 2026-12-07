@@ -2,7 +2,9 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { homedir } from 'node:os';
 import { createInterface } from 'node:readline';
+import type { EngineCrash } from '@nekko-agent/shared';
 
 /**
  * The engine, from the window's side: start it, know where it listens, keep it
@@ -59,10 +61,46 @@ export interface EngineOptions {
   readyTimeoutMs?: number;
   /**
    * Told once the engine answers again after it exited on its own (a crash,
-   * not a requested stop), with how it exited (`exitName`). Main reports it:
+   * not a requested stop), with how it exited and what it last said. Main reports it:
    * the windows only see the calls that were in flight fail, one report each.
    */
-  onRecovered?: (exit: string) => void;
+  onRecovered?: (crash: EngineCrash) => void;
+}
+
+/** How many of a daemon's last stderr lines are kept, to say what went wrong if it stops. */
+const STDERR_TAIL = 80;
+/** The longest `lastError` a crash carries: a panic message, not a log. */
+const LAST_ERROR_MAX = 600;
+
+/**
+ * The last error a daemon printed before it stopped, from its final stderr
+ * lines: a Rust panic (its place, and the message on the line after it in
+ * Rust's current format), an abort (`fatal runtime error`, a stack
+ * overflow, a failed allocation), or else its last ERROR log line. Colour
+ * codes are dropped and the home folder reads as `~`, so the note a person
+ * reviews before sending names no account. Undefined when it printed none.
+ */
+export function lastEngineError(lines: readonly string[], home = homedir()): string | undefined {
+  const clean = lines.map(l => l.replace(/\x1b\[[0-9;]*m/g, '').trim());
+  let found: string | undefined;
+  for (let i = clean.length - 1; i >= 0 && !found; i--) {
+    const line = clean[i]!;
+    if (/panicked at /.test(line)) {
+      // `panicked at src/x.rs:1:2:` then the message on its own line.
+      const next = clean[i + 1];
+      found = line.endsWith(':') && next && !/^note: /.test(next) ? `${line} ${next}` : line;
+    } else if (/fatal runtime error|has overflowed its stack|memory allocation of .* failed/.test(line)) {
+      found = line;
+    }
+  }
+  found ??= [...clean].reverse().find(l => /\bERROR\b/.test(l));
+  if (!found) return undefined;
+  if (home) {
+    // Either slash, any case: Windows paths arrive both ways.
+    const pattern = home.split(/[\\/]/).map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\\\/]');
+    found = found.replace(new RegExp(pattern, 'gi'), '~');
+  }
+  return found.length > LAST_ERROR_MAX ? `${found.slice(0, LAST_ERROR_MAX - 1)}…` : found;
 }
 
 /**
@@ -167,8 +205,12 @@ export class EngineProcess {
   private failure: string | null = null;
   /** What the starting daemon says it is waiting on (`NEKKOD_WAITING`), if anything. */
   private waitingOn: string | null = null;
-  /** How the last daemon exited on its own, until its successor is ready (`onRecovered`). */
-  private crashed: string | null = null;
+  /**
+   * How the last daemon exited on its own, until its successor is ready
+   * (`onRecovered`), with its final stderr lines: read then, not at exit,
+   * so the lines it wrote just before dying have arrived.
+   */
+  private crashed: { exit: string; ranForMs: number; tail: string[] } | null = null;
   private readonly token = randomBytes(24).toString('base64url');
 
   constructor(private readonly opts: EngineOptions) {}
@@ -227,7 +269,9 @@ export class EngineProcess {
     // Stdin then stays open; closing it is the shutdown signal.
     const child = spawn(daemon, ['--config-stdin'], {
       env: process.env,
-      stdio: ['pipe', 'pipe', 'inherit'],
+      // stderr is piped rather than inherited only to keep its last lines
+      // (`lastEngineError`); every line is passed on to ours unchanged.
+      stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
     });
     this.child = child;
@@ -250,6 +294,15 @@ export class EngineProcess {
       }, readyMs);
     };
     armReady();
+
+    const tail: string[] = [];
+    if (child.stderr) {
+      createInterface({ input: child.stderr }).on('line', (line) => {
+        console.error(line);
+        tail.push(line);
+        if (tail.length > STDERR_TAIL) tail.shift();
+      });
+    }
 
     const lines = createInterface({ input: child.stdout! });
     lines.on('line', (line) => {
@@ -285,7 +338,10 @@ export class EngineProcess {
         waiting.forEach(w => { clearTimeout(w.timer); w.resolve(this.current!); });
         const crashed = this.crashed;
         this.crashed = null;
-        if (crashed) this.opts.onRecovered?.(crashed);
+        if (crashed) {
+          const lastError = lastEngineError(crashed.tail);
+          this.opts.onRecovered?.({ exit: crashed.exit, ranForMs: crashed.ranForMs, ...(lastError ? { lastError } : {}) });
+        }
       } catch {
         console.error(`engine: unreadable ready line: ${line}`);
       }
@@ -321,7 +377,7 @@ export class EngineProcess {
         return;
       }
       // The first exit of a run of restarts is the one worth reporting.
-      this.crashed ??= exitName(code, signal);
+      this.crashed ??= { exit: exitName(code, signal), ranForMs: Date.now() - startedAt, tail };
       console.error(`engine: nekkod exited (${signal ?? code}); restarting in ${this.backoff}ms`);
       this.restartTimer = setTimeout(() => { if (this.requested && !this.stopping) this.start(); }, this.backoff);
       this.backoff = Math.min(Math.max(this.backoff * 2, 500), MAX_BACKOFF_MS);

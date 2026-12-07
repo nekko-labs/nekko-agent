@@ -475,6 +475,8 @@
   "feedback-fields",
   "feedback-file",
   "feedback-include-contact",
+  "feedback-ready",
+  "feedback-ready-send",
   "feedback-screenshots",
   "feedback-send",
   "feedback-sent",

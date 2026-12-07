@@ -721,9 +721,11 @@ app.whenReady().then(async () => {
     // Opt-in crash reports: the engine exiting on its own, once, by its exit
     // code. The windows no longer report each call it cut short.
     // Every window is told too, so one can offer to send a report (crashHelp.ts).
-    onRecovered: (exit) => {
-      void engine?.call(IpcChannels.telemetryCapture, 'error', { source: 'engine-exit', message: `EngineExit: nekkod exited (${exit})`, stack: '' }).catch(() => {});
-      for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) win.webContents.send(IpcEvents.engineRecovered, exit);
+    // The report carries the exit code only; the last error goes to the
+    // windows, where it is shown in a note the person reads before sending.
+    onRecovered: (crash) => {
+      void engine?.call(IpcChannels.telemetryCapture, 'error', { source: 'engine-exit', message: `EngineExit: nekkod exited (${crash.exit})`, stack: '' }).catch(() => {});
+      for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) win.webContents.send(IpcEvents.engineRecovered, crash);
     },
   });
   engine.start();
