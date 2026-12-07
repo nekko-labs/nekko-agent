@@ -45,6 +45,14 @@ Updated 2026-11-07 (the Agent server half superseded 2026-11-20, below: it moved
 - When full placement is unknown, show known allocations or the model weights on disk, explicitly not as RAM usage. Label missing parts and the configuration total as unknown. Text settings show the selected token count even when context bytes are unavailable; image settings do not show text context.
 - For supported dense Llama MLX models, estimate the context cache at the selected length from the installed config's geometry and dtype. That estimate excludes working space and does not make the on-disk weights into a RAM total. Unsupported MLX layouts, missing metadata, and image runtime memory stay unknown. Model configs are read locally; no model load or network request is needed for this estimate.
 
+**Raised panels, and Loaded models open by default (2026-12-07).** `[implemented; verified in a hidden, network-blocked renderer fixture at 1280 and 390 px in both themes; not yet checked in the packaged app]`
+
+- Request (Philip): "let's have loaded models shown by default, even when empty. update the engines and voice to match the design of the updated model server. (the border for example doesn't match our design. We should make sure the areas are easy to understand that they expand. Maybe have shadows to raise them off the page a bit?"
+- **The Model server starts open.** Loaded models shows under its header on every visit, with **No models loaded** when nothing is in memory. The chevron or the header's empty space folds it; folded, the header still says how many are loaded. This supersedes "The Model server starts folded" below.
+- **Engines, System models and the Model server are one kind of panel.** Each is a raised surface with a soft shadow and rounded corners, no border, stacked 20 px apart. The header row is the toggle: the title, a chevron after it that turns down when open, and a one-line summary at the right (the engine in use, "Speech and voice"). A folded panel lifts a little further on hover. What a panel opens to fades in under its header. Loaded models is the first group inside the Model server panel, at group-label size.
+- **No divider above the library.** The raised panels already set the server apart from the **Models** library, so the thin line from 2026-11-26 is gone.
+- The design system's allowed objects gain the fold panel ([docs/design-system.md](../../docs/design-system.md)).
+
 **Folded System models and Model server, a calmer page (2026-11-26).** `[implemented; verified in a hidden, network-blocked renderer fixture at 1280 and 390 px; not yet checked in the packaged app]`
 
 - Request (Philip): "when in the models page and in the cloud models list, let's have the page scrollable when at the end of the provider's model options list. give some margin after local models or a subtle divider. have model engine and system models be a collapsed by default section."

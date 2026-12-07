@@ -1,5 +1,6 @@
-// Captures the Models page's local section and checks System models and the
-// model server start folded. Real Electron renderer, hidden and off-screen,
+// Captures the Models page's local section and checks its panels: System
+// models starts folded, the Model server starts open on Loaded models (empty
+// or not), and the search is one field. Real Electron renderer, hidden and off-screen,
 // isolated from the user profile, engine and network.
 const { app, BrowserWindow, session, screen } = require('electron');
 const fs = require('node:fs');
@@ -22,7 +23,11 @@ app.whenReady().then(async () => {
     win.setContentSize(width, height);
     await run(`fixture.theme('${theme}')`);
     await sleep(450);
-    await run(`(() => { const w = document.querySelector('.models-workspace'); const t = document.querySelector('[data-models-section=local]'); w.scrollTo({ top: w.scrollTop + t.getBoundingClientRect().top - w.getBoundingClientRect().top, behavior: 'instant' }); })()`);
+    // Only the local section is in the shot: the cloud list above it is another page's evidence.
+    await run(`(() => { document.querySelector('[data-models-section=cloud]').style.display = 'none'; document.querySelector('.models-workspace').scrollTop = 0; })()`);
+    await sleep(450);
+    // A hidden window hands back its last composited frame, which can trail the DOM by a state: take one to flush it.
+    await win.capturePage(undefined, { stayHidden: true }).catch(() => null);
     await sleep(450);
     const file = path.join(out, `${name}.png`);
     fs.writeFileSync(file, (await win.capturePage(undefined, { stayHidden: true })).toPNG());
@@ -32,16 +37,28 @@ app.whenReady().then(async () => {
   try {
     await win.loadFile(path.join(out, 'index.html'));
     await wait("!!document.querySelector('[data-model-family=gemma4e4b]')");
-    for (const [name, w, h, theme] of [['desktop-dark', 1280, 1100, 'dark'], ['narrow-dark', 390, 1100, 'dark']]) await capture(name, w, h, theme);
+    // The first capture of a hidden window can return a frame from before the theme and scroll applied.
+    await sleep(600);
+    await win.capturePage(undefined, { stayHidden: true }).catch(() => null);
+    for (const [name, w, h, theme] of [['desktop-dark', 1280, 1100, 'dark'], ['desktop-light', 1280, 1100, 'light'], ['narrow-dark', 390, 1100, 'dark']]) await capture(name, w, h, theme);
     if (!baseline) {
+      win.setContentSize(1280, 1100);
+      await run("fixture.theme('dark')");
       await check('System models starts folded', "!document.querySelector('[data-models-section=system]').open && !document.body.innerText.includes('Apple speech')");
-      await check('Model server starts folded', "document.querySelector('[data-model-server] button[aria-expanded]').getAttribute('aria-expanded')==='false' && !document.body.innerText.includes('Loaded models')");
+      await check('Model server starts open on Loaded models', "document.querySelector('[data-model-server] button[aria-expanded]').getAttribute('aria-expanded')==='true' && document.body.innerText.includes('Loaded models')");
+      await check('Loaded models shows its empty line', "!!document.querySelector('[data-loaded-empty]')");
+      await check('Engines, System models and Model server are raised panels with no border', "['[data-models-section=engines]','[data-models-section=system]','[data-model-server-panel]'].every(s => { const c = getComputedStyle(document.querySelector(s)); return c.boxShadow !== 'none' && c.borderTopWidth === '0px'; })");
+      await check('No divider sits above the local library', "getComputedStyle(document.querySelector('[data-models-section=library]')).borderTopWidth==='0px'");
+      await check('Search, format and sort share two lines', "(() => { const s = document.querySelector('[data-models-search]'); const f = document.querySelector('select[aria-label=\"Catalog format\"]'); const sort = document.querySelector('[data-model-sort]'); const tabs = document.querySelector('[data-kind-filter=all]'); return (!f || s.contains(f)) && (!sort || Math.abs(sort.getBoundingClientRect().top - tabs.getBoundingClientRect().top) < 12); })()");
+      await run("document.querySelector('[data-model-server] button[aria-expanded]').click()");
+      await check('Model server folds', "!document.body.innerText.includes('Loaded models')");
       await check('Serving switch stays visible while folded', "document.body.innerText.includes('Serving')");
-      await check('A divider sits above the local library', "getComputedStyle(document.querySelector('[data-models-section=library]')).borderTopStyle==='solid'");
+      await sleep(300);
+      await capture('desktop-dark-folded', 1280, 1100, 'dark');
       await run("document.querySelector('[data-models-section=system] summary').click()");
       await check('System models opens', "document.body.innerText.includes('Apple speech')");
       await run("document.querySelector('[data-model-server] button[aria-expanded]').click()");
-      await check('Model server opens on Loaded models', "document.body.innerText.includes('Loaded models')");
+      await check('Model server opens again on Loaded models', "document.body.innerText.includes('Loaded models')");
       await run("document.querySelector('[data-models-section=system]').open=false");
       await run("[...document.querySelectorAll('.models-navigation button')].find(b=>b.textContent==='System models').click()");
       await check('The side menu opens System models', "document.querySelector('[data-models-section=system]').open");

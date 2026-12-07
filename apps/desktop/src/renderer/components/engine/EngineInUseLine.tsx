@@ -48,7 +48,7 @@ export function EngineInUseLine({ engines, memory, onChanged }: { engines: Engin
     <div className="flex min-h-(--q-row) flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-soft" data-engine-line>
       <span>Runs on</span>
       {choices.length > 1 ? (
-        <select className="quiet-field w-auto text-xs font-medium text-ink" aria-label="Engine in use" value={using.id} disabled={saving}
+        <select className="models-inline-select models-inline-select-strong -ml-2" aria-label="Engine in use" value={using.id} disabled={saving}
           onChange={(e) => void pick(e.target.value as ChatEngineId)} data-engine-line-picker>
           {choices.map((e) => <option key={e.id} value={e.id}>{e.name}{e.version ? ` ${e.version}` : ''}</option>)}
         </select>
