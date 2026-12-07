@@ -172,16 +172,30 @@ pub fn app_info(facts: &AppFacts) -> Value {
 fn source_release() -> Option<String> {
     static RELEASE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     RELEASE
-        .get_or_init(|| {
-            let exe = std::env::current_exe().ok()?;
-            let dir = exe.parent()?.to_str()?;
-            let top = crate::worktrees::git(dir, &["rev-parse", "--show-toplevel"]).ok()?;
-            if !std::path::Path::new(&top).join("crates/nekkod/Cargo.toml").is_file() {
-                return None;
-            }
-            newest_release(&crate::worktrees::git(&top, &["tag", "--merged", "HEAD"]).ok()?)
-        })
+        .get_or_init(|| newest_release(&crate::worktrees::git(source_checkout()?, &["tag", "--merged", "HEAD"]).ok()?))
         .clone()
+}
+
+/// The Nekko Agent checkout this engine was built in, when it runs from one:
+/// the desktop app, Local Web UI or CLI run from source, or `cargo run`. None
+/// for an installed engine, or one inside some other repository.
+fn source_checkout() -> Option<&'static str> {
+    static TOP: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    TOP.get_or_init(|| {
+        let exe = std::env::current_exe().ok()?;
+        let dir = exe.parent()?.to_str()?;
+        let top = crate::worktrees::git(dir, &["rev-parse", "--show-toplevel"]).ok()?;
+        std::path::Path::new(&top).join("crates/nekkod/Cargo.toml").is_file().then_some(top)
+    })
+    .as_deref()
+}
+
+/// How this engine was built, as usage reports carry it (`build`): `source`
+/// for a run from a Nekko Agent checkout, else `release`. People who run the
+/// app from source are often real users, so this identifies them rather than
+/// hiding them (Philip, 2026-12-07).
+pub fn build_kind() -> &'static str {
+    if source_checkout().is_some() { "source" } else { "release" }
 }
 
 /// The newest release tag (`v0.10.1024`, or a line's short `v0.10`) as a plain
@@ -860,6 +874,8 @@ mod tests {
         );
         assert_eq!(newest_release("v0.9").as_deref(), Some("0.9.0"));
         assert_eq!(newest_release("nightly\nv1\nv1.2.3.4\n"), None, "no release tags");
+        // This test binary sits in the checkout's target folder: a source build.
+        assert_eq!(build_kind(), "source");
         // The desktop app passes the version it resolved itself; it is kept.
         assert_eq!(app_info(&AppFacts { version: Some("0.9.3".into()), edition: None })["version"], "0.9.3");
     }

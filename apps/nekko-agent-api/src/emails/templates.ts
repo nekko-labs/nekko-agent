@@ -10,6 +10,7 @@
  * means for them, and the one action to take.
  */
 
+import { describePaymentMethod } from "../billing-provider.js";
 import { button, bool, DEFAULT_EMAIL_SETTINGS, esc, formatDate, formatMoney, htmlLayout, num, str, textLayout, type EmailSettings } from "./layout.js";
 
 export interface EmailContent {
@@ -93,6 +94,11 @@ export function tplTrialStarted(data: Data, settings: EmailSettings = DEFAULT_EM
   const endsAt = str(data, "trialEndsAt");
   const dateStr = endsAt ? ` until ${formatDate(endsAt)}` : "";
   const billingUrl = `${settings.baseUrl}/account/billing`;
+  const hasMethod = bool(data, "hasPaymentMethod");
+  const method = describePaymentMethod({ brand: str(data, "brand"), last4: str(data, "last4"), wallet: str(data, "wallet") });
+  const endNote = hasMethod
+    ? `${method} will be charged when the trial ends${endsAt ? ` on ${formatDate(endsAt)}` : ""}. To cancel before then, go to ${billingUrl} and choose Cancel subscription. Your data stays and nothing is deleted.`
+    : "To keep Pro after the trial ends, add a payment method at any time. If you don't, your account drops to Free automatically. Your data stays and nothing is deleted.";
 
   const subject = "Your Nekko Pro trial has started";
   const bodyText = `Hi,
@@ -101,7 +107,7 @@ Your Nekko Pro trial is now active${dateStr}.
 
 During the trial you have everything in Pro: your chats, Library and settings on every device, Relay to reach your computers from anywhere, Nekko Cloud machines for your phone, and, once it ships, sharing artifacts and designs by link.
 
-To keep Pro after the trial ends, add a payment method at any time. If you don't, your account drops to Free automatically. Your data stays and nothing is deleted.
+${endNote}
 
 ${billingUrl}
 
@@ -112,7 +118,7 @@ Founder, Nekko Labs`;
 <p>Hi,</p>
 <p>Your Nekko Pro trial is now active${esc(dateStr)}.</p>
 <p>During the trial you have everything in Pro: your chats, Library and settings on every device, Relay to reach your computers from anywhere, Nekko Cloud machines for your phone, and, once it ships, sharing artifacts and designs by link.</p>
-<p>To keep Pro after the trial ends, add a payment method at any time. If you don't, your account drops to Free automatically. Your data stays and nothing is deleted.</p>
+<p>${esc(endNote)}</p>
 ${button("Manage billing", billingUrl)}`;
 
   return {
@@ -143,8 +149,10 @@ export function tplTrialEnding(data: Data, settings: EmailSettings = DEFAULT_EMA
     const chargeDate = str(data, "firstChargeAt") || str(data, "trialEndsAt");
     const chargeDateStr = chargeDate ? formatDate(chargeDate) : dateStr;
 
+    const method = describePaymentMethod({ brand: str(data, "brand"), last4: str(data, "last4"), wallet: str(data, "wallet") });
+    const who = method === "your payment method" ? "Your card" : method;
     const chargeNote = amountStr
-      ? `Your card will be charged ${amountStr} on ${chargeDateStr}.`
+      ? `${who} will be charged ${amountStr} on ${chargeDateStr}.`
       : `Your first charge will occur on ${chargeDateStr}.`;
 
     const bodyText = `Hi,
@@ -272,7 +280,9 @@ export function tplPaymentMethodAdded(data: Data, settings: EmailSettings = DEFA
   const last4 = str(data, "last4");
   const bonusDays = num(data, "bonusDaysGranted");
   const billingUrl = `${settings.baseUrl}/account/billing`;
-  const cardDesc = brand && last4 ? `${brand} ending in ${last4}` : "your card";
+  const cardDesc = brand && last4
+    ? describePaymentMethod({ brand, last4, wallet: str(data, "wallet") })
+    : "your card";
   const subject = "Payment method added";
 
   const bonusLine = bonusDays > 0

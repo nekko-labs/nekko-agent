@@ -2359,6 +2359,8 @@ impl Turns {
                 str_at(&s, "claudeCodeSessionId").filter(|_| same_account(&s)).map(str::to_string)
             };
             let mut spec = wanted.launch(bin, stored.as_deref());
+            // What it starts (a build's daemons too) names this chat (owners::CHAT_ENV).
+            spec.env.push((nekko_tools::owners::CHAT_ENV.into(), Some(session_id.clone())));
             // Every permission prompt comes to Nekko on the child's own stream
             // (`can_use_tool`), answered by this turn's host below.
             spec.permission_prompt_tool = Some(nekko_harness::STDIO_PROMPTS.into());

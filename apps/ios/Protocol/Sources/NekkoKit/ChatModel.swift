@@ -463,7 +463,7 @@ public final class ChatModel {
     }
 
     /// The chat's own effort; nil follows the computer's setting.
-    public var effort: Effort? { session?.effort.flatMap(Effort.init(rawValue:)) }
+    public var effort: Effort? { session?.effort.flatMap(Effort.init(rawValue:)).map { Effort.effective($0, for: modelId ?? "") } }
 
     /// The skills list has been read at least once (a reload skips re-reading it).
     private var skillsRead = false
@@ -1028,7 +1028,9 @@ public final class ChatModel {
         if let providerId { o["providerId"] = .string(providerId) }
         if let modelId { o["modelId"] = .string(modelId) }
         if let mode { o["mode"] = .string(mode.rawValue) }
-        if let effort { o["effort"] = .string(effort.rawValue) }
+        if let choice = effort ?? (modelId == nil ? nil : self.effort) {
+            o["effort"] = .string(Effort.effective(choice, for: modelId ?? self.modelId ?? "").rawValue)
+        }
         guard !o.isEmpty else { return }
         // Raising the mode (fewer approvals) needs Face ID; the computer says when.
         _ = try await store.call(raising: Channels.sessionSetOptions, [.string(sessionId), .object(o)])

@@ -1,0 +1,122 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Android glass side panel, v2</title><style>
+:root{--paper:#0b0c14;--surface:#1d1f2c;--surface2:#252735;--line:#252735;--ink:#f7f5fa;--soft:#b9b5c1;--faint:#8d8996;--accent:#c084b5;--success:#4cc38a;--attention:#e3a64a;--info:#6bb8d4;--ease:cubic-bezier(.22,1,.36,1)}
+.light{--paper:#faf8fb;--surface:#ffffff;--surface2:#f1edf3;--line:#e6e1ea;--ink:#17151f;--soft:#5d5970;--faint:#6c687d;--accent:#5a2352;--success:#1f8a55;--attention:#a8650f;--info:#1f6680}
+*{box-sizing:border-box}
+body{margin:0;background:#07080d;color:#f7f5fa;font:14px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif}
+header{padding:32px 40px 4px}h1{font-size:22px;margin:0 0 6px}header p{margin:0;color:#b9b5c1;max-width:900px}
+main{display:flex;flex-wrap:wrap;gap:36px;padding:28px 40px 60px;align-items:flex-start}
+.frame{width:330px}.label{font-size:12px;color:#b9b5c1;margin:0 0 10px}.label b{color:#f7f5fa}
+.note{margin-top:10px;color:#8d8996;font-size:12px}
+.phone{position:relative;height:700px;border-radius:46px;overflow:hidden;background:var(--paper);color:var(--ink);box-shadow:0 22px 60px #000a,0 0 0 1px #ffffff14}
+.status{position:absolute;top:0;left:0;right:0;height:46px;display:flex;justify-content:space-between;align-items:center;padding:6px 30px 0;font-size:14px;font-weight:600;z-index:5}
+.island{position:absolute;top:10px;left:50%;transform:translateX(-50%);width:112px;height:32px;border-radius:20px;background:#000;z-index:6}
+/* the chat list underneath */
+.list{position:absolute;inset:0;padding:54px 20px 0;transition:transform .42s var(--ease),filter .42s var(--ease)}
+.bar{display:flex;align-items:center;justify-content:space-between;height:44px}
+.round{width:40px;height:40px;border-radius:20px;display:grid;place-items:center;background:var(--surface2);color:var(--soft);font-size:16px}
+.pill{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;padding:8px 12px;border-radius:20px;background:var(--surface2)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--success);display:inline-block}
+.list h2{font-size:30px;margin:10px 0 14px}
+.grp{font-size:13px;font-weight:600;color:var(--soft);margin:18px 0 6px}
+.chat{padding:9px 0}.chat b{display:block;font-weight:500;font-size:15px}.chat small{color:var(--faint);font-size:12px}
+/* the glass panel */
+.glass{position:absolute;inset:0;z-index:3;pointer-events:none;
+  background:linear-gradient(90deg,color-mix(in srgb,var(--paper) 72%,transparent) 0%,color-mix(in srgb,var(--paper) 58%,transparent) 62%,transparent 100%);
+  backdrop-filter:blur(26px) saturate(1.4);-webkit-backdrop-filter:blur(26px) saturate(1.4);
+  -webkit-mask-image:linear-gradient(90deg,#000 0%,#000 64%,transparent 100%);mask-image:linear-gradient(90deg,#000 0%,#000 64%,transparent 100%)}
+.glow{position:absolute;z-index:3;width:260px;height:260px;border-radius:50%;filter:blur(60px);opacity:.22;background:var(--accent);top:120px;left:90px;pointer-events:none}
+.panel{position:absolute;z-index:4;top:0;bottom:0;left:0;width:300px;padding:58px 0 0 22px;display:flex;flex-direction:column}
+.top{display:flex;gap:8px;align-items:center;padding-right:2px}
+.search{flex:1;height:40px;border-radius:20px;background:color-mix(in srgb,var(--ink) 8%,transparent);display:flex;align-items:center;gap:8px;padding:0 14px;color:var(--faint);font-size:15px}
+.new{width:40px;height:40px;border-radius:20px;display:grid;place-items:center;background:color-mix(in srgb,var(--ink) 8%,transparent);font-size:17px}
+.dest{margin-top:22px}
+.big{display:flex;align-items:center;gap:16px;height:52px;font-size:24px;font-weight:600;letter-spacing:-.2px}
+.big i,.small i{font-style:normal;width:26px;text-align:center;color:var(--soft);font-size:21px}
+.big.on{color:var(--ink)}.big.on i{color:var(--accent)}
+.small{display:flex;align-items:center;gap:14px;height:42px;font-size:17px;padding-left:4px}
+.small i{font-size:17px;width:22px}
+.small em{margin-left:auto;margin-right:22px;font-style:normal;font-size:12px;color:var(--faint)}
+.sec{font-size:13px;font-weight:600;color:var(--soft);margin:22px 0 6px}
+.place{display:flex;align-items:center;gap:10px;height:38px;font-size:16px}
+.place .chk{margin-left:auto;margin-right:22px;color:var(--accent)}
+.recent{font-size:16px;height:38px;display:flex;align-items:center;gap:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:22px}
+.recent .g{width:16px;text-align:center;font-size:12px;color:var(--success)}.recent .g.q{color:var(--attention)}
+.scroll{flex:1;overflow:hidden;-webkit-mask-image:linear-gradient(#000 85%,transparent);mask-image:linear-gradient(#000 85%,transparent)}
+.foot{display:flex;align-items:center;gap:12px;padding:12px 22px 30px 0}
+.avatar{width:36px;height:36px;border-radius:18px;background:color-mix(in srgb,var(--accent) 22%,transparent);color:var(--accent);display:grid;place-items:center;font-weight:700}
+.meta{flex:1;min-width:0}.meta b,.meta small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.meta b{font-weight:500;font-size:15px}.meta small{color:var(--faint);font-size:12px}
+.gear{width:40px;height:40px;border-radius:20px;display:grid;place-items:center;color:var(--soft);font-size:18px}
+.sub{padding:0 0 4px 48px}.sub div{height:38px;display:flex;align-items:center;font-size:16px}
+.open .list{transform:translateX(64px);filter:brightness(.7)}
+/* staggered rows on open */
+.anim .dest>*,.anim .sec,.anim .place,.anim .recent{opacity:0;transform:translateX(-14px);animation:in .42s var(--ease) forwards}
+@keyframes in{to{opacity:1;transform:none}}
+/* connect sheet */
+.sheet{position:absolute;z-index:8;left:8px;right:8px;bottom:8px;border-radius:38px;background:var(--surface);padding:22px 22px 26px;box-shadow:0 -10px 40px #0007}
+.dim{position:absolute;inset:0;z-index:7;background:#0008}
+.x{position:absolute;right:18px;top:18px;width:40px;height:40px;border-radius:20px;border:1px solid var(--line);display:grid;place-items:center;color:var(--soft)}
+.logo{width:52px;height:52px;margin:6px auto 12px;display:grid;place-items:center}
+.sheet h3{text-align:center;font-size:21px;margin:0 0 6px}.sheet p.lead{text-align:center;color:var(--soft);margin:0 0 18px;font-size:15px}
+.cap{display:flex;gap:14px;align-items:center;padding:10px 0}
+.tile{width:46px;height:46px;border-radius:12px;background:var(--surface2);display:grid;place-items:center;font-size:20px;flex:none}
+.cap b{display:block;font-size:16px;font-weight:600}.cap small{color:var(--soft);font-size:13px}
+.ok{margin-left:auto;width:24px;height:24px;border-radius:12px;background:var(--accent);color:var(--paper);display:grid;place-items:center;font-size:13px;flex:none}
+.field{height:44px;border-radius:12px;background:var(--surface2);display:flex;align-items:center;padding:0 14px;color:var(--faint);margin:6px 0;font-size:15px}
+.cta{height:52px;border-radius:26px;background:var(--ink);color:var(--paper);display:grid;place-items:center;font-weight:600;font-size:17px;margin-top:14px}
+.fine{font-size:12px;color:var(--faint);text-align:center;margin-top:12px}
+.conn{display:flex;align-items:center;gap:12px;padding:10px 0}.conn .tile{width:36px;height:36px;border-radius:10px;font-size:16px}
+.conn b{font-weight:500;font-size:15px;display:block}.conn small{font-size:12px;color:var(--faint)}.conn .btn{margin-left:auto;font-size:14px;font-weight:600;padding:7px 14px;border-radius:16px;background:var(--surface2)}
+.conn small.on{color:var(--success)}
+.planned{color:var(--faint)}.tag{font-size:11px;color:var(--info);margin-left:8px;font-weight:500}
+.play{margin-top:10px;font:inherit;font-size:12px;color:#f7f5fa;background:#252735;border:0;border-radius:8px;padding:6px 12px;cursor:pointer}
+.motion .glass,.motion .panel,.motion .glow{transition:opacity .42s var(--ease),transform .42s var(--ease)}.motion .list{transition:transform .42s var(--ease),filter .42s var(--ease)}
+.motion:not(.open) .glass,.motion:not(.open) .glow{opacity:0}
+.motion:not(.open) .panel{opacity:0;transform:translateX(-40px)}
+.half .list{transform:translateX(32px);filter:brightness(.85)}.half .glass,.half .glow{opacity:.5}.half .panel{opacity:.5;transform:translateX(-20px)}
+.finger{position:absolute;z-index:9;width:44px;height:44px;border-radius:22px;background:#ffffff40;border:2px solid #ffffff90;top:330px;left:118px}
+
+/* v2: the screen behind blurs into soft colour and shows through lighter glass */
+.glass{background:linear-gradient(90deg,color-mix(in srgb,var(--paper) 52%,transparent) 0%,color-mix(in srgb,var(--paper) 36%,transparent) 62%,transparent 100%)}
+.open .list{transform:translateX(64px);filter:blur(14px) saturate(1.9)}
+.half .list{filter:blur(8px) saturate(1.3)}
+.big i,.small i{display:grid;place-items:center}
+.big i svg{width:26px;height:26px}.small i svg{width:22px;height:22px}
+.new{color:var(--ink)}.search svg{color:var(--faint)}
+.mark{width:32px;height:32px;border-radius:10px;display:inline-grid;place-items:center;flex:none}
+.chat{display:flex;gap:10px;align-items:center}.chat>div{min-width:0}
+.pillhw{display:flex;gap:6px;align-items:center;margin:4px 0 6px;padding:8px 12px;border-radius:16px;background:var(--surface2);width:max-content;font-size:12px}
+.bar2{height:6px;width:46px;border-radius:3px;background:linear-gradient(90deg,var(--success) 60%,var(--surface) 0)}
+.more-btn{font-size:15px;color:var(--accent);height:40px;display:flex;align-items:center;gap:6px}
+.recent .g{color:var(--success)}
+.kitt{display:flex;align-items:center;gap:10px;height:38px;font-size:16px}
+.kitt small{margin-left:auto;margin-right:22px;color:var(--faint);font-size:12px}
+.tile{color:var(--ink)}
+.iconset{display:grid;grid-template-columns:repeat(4,1fr);gap:14px 8px;padding:64px 18px 0}
+.iconset div{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11px;color:var(--soft)}
+
+/* Android chrome: punch-hole camera, Material status bar, gesture handle */
+.island{width:22px;height:22px;border-radius:11px;top:14px}
+.status{padding:8px 26px 0;font-size:13px;font-weight:500}
+.handle{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);width:108px;height:4px;border-radius:2px;background:var(--ink);opacity:.5;z-index:9}
+.phone{border-radius:34px}
+.fab{position:absolute;right:18px;bottom:40px;display:flex;align-items:center;gap:10px;background:var(--accent);color:var(--paper);padding:16px 20px;border-radius:16px;font-weight:600;font-size:15px}
+.mtop{display:flex;align-items:center;justify-content:space-between;height:56px}
+.mtop b{font-size:22px;font-weight:500}
+.back-arrow{position:absolute;z-index:9;left:6px;top:330px;width:36px;height:36px;border-radius:18px;background:var(--surface2);display:grid;place-items:center;color:var(--ink);font-size:18px}
+.pb .panel{transform:translateX(-26px) scale(.94);transform-origin:left center;opacity:.85}
+.pb .glass{opacity:.7}.pb .list{transform:translateX(40px);filter:blur(9px) saturate(1.4)}
+.nob .glass{backdrop-filter:none;-webkit-backdrop-filter:none;background:linear-gradient(90deg,var(--paper) 0%,var(--paper) 74%,transparent 100%);-webkit-mask-image:none;mask-image:none}
+.nob .list{filter:none;opacity:.35}
+.msheet{position:absolute;z-index:8;left:0;right:0;bottom:0;border-radius:28px 28px 0 0;background:var(--surface);padding:10px 22px 34px}
+.drag{width:32px;height:4px;border-radius:2px;background:var(--faint);margin:6px auto 14px;opacity:.6}
+
+.pn{position:absolute;inset:0;padding:54px 20px 20px;background:linear-gradient(90deg,var(--paper),var(--paper))}
+.top{display:flex;gap:8px;margin-bottom:20px}.s{flex:1;background:var(--surface2);border-radius:24px;padding:14px 16px;color:var(--faint)}.p{width:48px;height:48px;border-radius:24px;background:var(--surface2);display:flex;align-items:center;justify-content:center}
+.bg{display:flex;align-items:center;gap:16px;height:52px;font-size:22px;font-weight:600}.bg i,.sm i{width:20px;height:20px;border-radius:6px;display:inline-block}
+.sm{display:flex;align-items:center;gap:14px;height:44px;margin-left:4px;font-size:16px}.sm i{width:16px;height:16px}
+.hd{margin-top:20px;color:var(--soft);font-weight:600}.ch{height:44px;display:flex;align-items:center;font-size:16px}
+.tb{position:absolute;top:46px;left:0;right:0;height:56px;display:flex;align-items:center;padding:0 8px}
+.pill{background:var(--surface2);border-radius:24px;padding:10px 12px;display:flex;align-items:center;gap:6px;min-height:48px}
+.dot{width:8px;height:8px;border-radius:4px;background:var(--success);display:inline-block}.nm{display:flex;flex-direction:column;font-weight:600}.nm small{font-weight:400;color:var(--faint);font-size:11px}
+.t{position:absolute;left:0;right:0;text-align:center;font-size:20px;pointer-events:none}
+</style></head><body><header><h1>Android glass side panel, v2 (#4387)</h1><p>The menu button shows no name, Code is a group with Git, Automations, Logs and Files, and Code and More open with motion. v1 is android-glass-side-panel-design.html.</p></header><main><div class="frame"><p class="label"><b>1. Menu button, before (2026-12-07 first version)</b></p><div class="phone"><div class="tb"><span class="pill">&#9776; <b class="dot"></b><span class="nm">Studio Mac<small>1 of 2 online</small></span></span><span class="t">Chats</span></div></div><p class="note">Three lines, the dot, the name and "N of N online".</p></div><div class="frame"><p class="label"><b>2. Menu button, after (#4387)</b></p><div class="phone"><div class="tb"><span class="pill">&#9776; <b class="dot"></b></span><span class="t">Chats</span></div></div><p class="note">Three lines and the dot. The label for TalkBack still says the name, the state and how many are online. Test tag chats.menu stays.</p></div><div class="frame"><p class="label"><b>3. Panel, groups closed</b></p><div class="phone"><div class="pn"><div class="top"><span class="s">Search chats</span><span class="p">+</span></div><div class="bg"><i style="background:#8b5cf6"></i>Chats</div><div class="bg"><i style="background:#22a6f2"></i>Library</div><div class="bg"><i style="background:#9333ea"></i>Code</div><div class="bg"><i style="background:#ec4899"></i>More</div><div class="hd">Chats</div><div class="ch">Chat number 1</div><div class="ch">Chat number 2</div></div></div><p class="note">Chats, Library, Code (purple), More. Git is no longer a big row.</p></div><div class="frame"><p class="label"><b>4. Code open</b></p><div class="phone"><div class="pn"><div class="top"><span class="s">Search chats</span><span class="p">+</span></div><div class="bg"><i style="background:#8b5cf6"></i>Chats</div><div class="bg"><i style="background:#22a6f2"></i>Library</div><div class="bg"><i style="background:#9333ea"></i>Code</div><div class="sm"><i style="background:#ea580c"></i>Git</div><div class="sm"><i style="background:#f5b301"></i>Automations</div><div class="sm"><i style="background:#94a3b8"></i>Logs</div><div class="sm"><i style="background:#94a3b8"></i>Files</div><div class="bg"><i style="background:#ec4899"></i>More</div><div class="hd">Chats</div><div class="ch">Chat number 1</div><div class="ch">Chat number 2</div></div></div><p class="note">Git, Automations, Logs, Files. Rows arrive 30 ms apart, 8dp slide and fade; the group grows in one spring with no overshoot.</p></div><div class="frame"><p class="label"><b>5. More open</b></p><div class="phone"><div class="pn"><div class="top"><span class="s">Search chats</span><span class="p">+</span></div><div class="bg"><i style="background:#8b5cf6"></i>Chats</div><div class="bg"><i style="background:#22a6f2"></i>Library</div><div class="bg"><i style="background:#9333ea"></i>Code</div><div class="bg"><i style="background:#ec4899"></i>More</div><div class="sm"><i style="background:#6366f1"></i>Computers</div><div class="sm"><i style="background:#8b5cf6"></i>Models on this phone</div><div class="sm"><i style="background:#22c55e"></i>Connectors</div><div class="sm"><i style="background:#ec4899"></i>Send feedback</div><div class="hd">Chats</div><div class="ch">Chat number 1</div><div class="ch">Chat number 2</div></div></div><p class="note">Computers, Models on this phone, Connectors, Send feedback. Automations and Logs moved to Code.</p></div><div class="frame"><p class="label"><b>6. Code open, light</b></p><div class="phone light"><div class="pn"><div class="top"><span class="s">Search chats</span><span class="p">+</span></div><div class="bg"><i style="background:#8b5cf6"></i>Chats</div><div class="bg"><i style="background:#22a6f2"></i>Library</div><div class="bg"><i style="background:#9333ea"></i>Code</div><div class="sm"><i style="background:#ea580c"></i>Git</div><div class="sm"><i style="background:#f5b301"></i>Automations</div><div class="sm"><i style="background:#94a3b8"></i>Logs</div><div class="sm"><i style="background:#94a3b8"></i>Files</div><div class="bg"><i style="background:#ec4899"></i>More</div><div class="hd">Chats</div><div class="ch">Chat number 1</div><div class="ch">Chat number 2</div></div></div><p class="note">Same, in the light theme.</p></div></main></body></html>

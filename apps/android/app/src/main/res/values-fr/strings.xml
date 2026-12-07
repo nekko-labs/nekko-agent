@@ -19,4 +19,5 @@
     <string name="plan_display_one">Afficher 1 ligne</string>
     <string name="plan_display_hidden">Masquer entièrement</string>
     <string name="plan_completed_group">Terminés (%1$d)</string>
+    <string name="effort_recommended">%1$s (recommandé)</string>
 </resources>
