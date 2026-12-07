@@ -165,6 +165,16 @@ pub fn interrupt_line(request_id: &str) -> Value {
     json!({ "type": "control_request", "request_id": request_id, "request": { "subtype": "interrupt" } })
 }
 
+/// Switch the live session's model (`None`: back to Claude Code's default).
+pub fn set_model_request(model: Option<&str>) -> Value {
+    json!({ "subtype": "set_model", "model": model })
+}
+
+/// Switch the live session's permission mode.
+pub fn set_permission_mode_request(mode: PermissionMode) -> Value {
+    json!({ "subtype": "set_permission_mode", "mode": mode.flag() })
+}
+
 /// Declining a control request Claude Code sent.
 pub fn control_error_line(request_id: &str, error: &str) -> Value {
     json!({ "type": "control_response", "response": { "subtype": "error", "request_id": request_id, "error": error } })
@@ -276,8 +286,10 @@ pub struct Session {
     /// `control_cancel_request` from Claude Code drops the answer.
     answers: Arc<Mutex<HashMap<String, tokio::task::AbortHandle>>>,
     lines: mpsc::UnboundedReceiver<String>,
-    /// A line [`Session::readable`] looked at and left for [`recv`](crate::Transport::recv).
-    peeked: Option<String>,
+    /// Lines read but left for [`recv`](crate::Transport::recv), oldest
+    /// first: the one [`Session::readable`] looked at, and any that came
+    /// while [`Session::control`] waited for its answer.
+    held: VecDeque<String>,
     /// Background tasks Claude Code says are running (`background_tasks_changed`).
     background: usize,
     /// Ordered task ids from the latest `background_tasks_changed` (non-agent, non-ambient).
@@ -380,7 +392,7 @@ impl Session {
             stdin,
             answers: Arc::new(Mutex::new(HashMap::new())),
             lines,
-            peeked: None,
+            held: VecDeque::new(),
             background: 0,
             task_order: Vec::new(),
             task_meta: HashMap::new(),
@@ -407,13 +419,13 @@ impl Session {
     /// Wait for the next stdout line without taking it; false once the
     /// process is gone. Cancel-safe, as the channel's receive is.
     pub async fn readable(&mut self) -> bool {
-        if self.peeked.is_some() {
+        if !self.held.is_empty() {
             return true;
         }
         match self.lines.recv().await {
             Some(line) => {
                 self.note(&line);
-                self.peeked = Some(line);
+                self.held.push_back(line);
                 true
             }
             None => false,
@@ -423,8 +435,8 @@ impl Session {
     /// Drop the line [`Session::readable`] waited for, when it is only
     /// bookkeeping ([`is_passive`]) that no turn needs to see.
     pub fn skip_passive(&mut self) -> bool {
-        if self.peeked.as_deref().is_some_and(is_passive) {
-            self.peeked = None;
+        if self.held.front().is_some_and(|l| is_passive(l)) {
+            self.held.pop_front();
             return true;
         }
         false
@@ -715,6 +727,39 @@ impl Session {
         pending.insert(request_id, task.abort_handle());
     }
 
+    /// Send a control request (`set_model`, `set_permission_mode`) between
+    /// turns and wait up to `within` for Claude Code's answer: `Ok` with its
+    /// payload, `Err` with why not. Every other line that comes meanwhile is
+    /// kept, in order, for the next turn to read.
+    pub async fn control(&mut self, request: Value, within: std::time::Duration) -> Result<Value, String> {
+        let id = format!("nekko-{}", REQUEST_SEQ.fetch_add(1, Ordering::Relaxed) + 1);
+        let line = json!({ "type": "control_request", "request_id": id, "request": request });
+        self.stdin.write(&line).await.map_err(|e| format!("Claude Code is not taking input ({e})."))?;
+        let deadline = tokio::time::Instant::now() + within;
+        loop {
+            let line = match tokio::time::timeout_at(deadline, self.lines.recv()).await {
+                Ok(Some(line)) => line,
+                Ok(None) => return Err("Claude Code exited.".into()),
+                Err(_) => return Err("Claude Code did not answer in time.".into()),
+            };
+            self.note(&line);
+            if self.handle_poll_response(&line) {
+                continue;
+            }
+            if let Ok(v) = serde_json::from_str::<Value>(&line)
+                && v.get("type").and_then(Value::as_str) == Some("control_response")
+                && v.pointer("/response/request_id").and_then(Value::as_str) == Some(id.as_str())
+            {
+                let r = &v["response"];
+                return match r.get("subtype").and_then(Value::as_str) {
+                    Some("success") => Ok(r.get("response").cloned().unwrap_or(Value::Null)),
+                    _ => Err(r.get("error").and_then(Value::as_str).unwrap_or("Claude Code refused it.").to_string()),
+                };
+            }
+            self.held.push_back(line);
+        }
+    }
+
     /// How many permission prompts are still being answered.
     pub fn answers_pending(&self) -> usize {
         self.answers.lock().unwrap_or_else(|e| e.into_inner()).len()
@@ -833,7 +878,7 @@ impl crate::turn::Transport for Session {
     }
 
     async fn recv(&mut self) -> Option<String> {
-        if let Some(line) = self.peeked.take() {
+        if let Some(line) = self.held.pop_front() {
             return Some(line);
         }
         loop {

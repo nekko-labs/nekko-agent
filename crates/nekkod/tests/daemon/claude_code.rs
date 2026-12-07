@@ -86,6 +86,10 @@ pub fn fake_claude() {
     let lines = std::cell::RefCell::new(stdin.lock().lines());
     let prompt_tool = flag("--permission-prompt-tool").unwrap_or_default();
     let next_line = || lines.borrow_mut().next();
+    // The model and permission mode the session runs on: launched with, then
+    // as `set_model` / `set_permission_mode` change them live.
+    let model = std::cell::RefCell::new(flag("--model").unwrap_or_default());
+    let mode = std::cell::RefCell::new(flag("--permission-mode").unwrap_or_default());
     let asked = std::cell::Cell::new(0u32);
     // One of Nekko's tools through the chat's tool bridge. A chat offered none
     // has no bridge, so there is nothing to call.
@@ -144,6 +148,13 @@ pub fn fake_claude() {
     while let Some(Ok(line)) = next_line() {
         let Ok(msg) = serde_json::from_str::<Value>(&line) else { continue };
         if msg["type"] == "control_request" {
+            match msg["request"]["subtype"].as_str() {
+                Some("set_model") => *model.borrow_mut() = msg["request"]["model"].as_str().unwrap_or("default").into(),
+                Some("set_permission_mode") => {
+                    *mode.borrow_mut() = msg["request"]["mode"].as_str().unwrap_or_default().into()
+                }
+                _ => {}
+            }
             out(
                 json!({ "type": "control_response", "response": { "subtype": "success", "request_id": msg["request_id"], "response": {} } }),
             );
@@ -184,6 +195,12 @@ pub fn fake_claude() {
             let answer: Value = call_tool("set_chat_title", json!({ "title": title }));
             let reply = json!({ "probe": probe, "answer": answer }).to_string();
             out(assistant("m_title", json!([{ "type": "text", "text": reply }])));
+            out(result(&reply, "completed"));
+        } else if text == "switch probe" {
+            // Which process answers, on which model and permission mode.
+            let reply =
+                json!({ "pid": std::process::id(), "model": *model.borrow(), "mode": *mode.borrow() }).to_string();
+            out(assistant("m_switch", json!([{ "type": "text", "text": reply }])));
             out(result(&reply, "completed"));
         } else if text == "launch probe" {
             // How permission prompts and Nekko's tools were wired at launch.
@@ -1675,6 +1692,35 @@ async fn continue_after_a_lost_connection_carries_on_instead_of_resending_the_pr
     turn_record(&rig, "ccL3", "s_cc").await;
     let last = assistant_texts(&saved(&rig)).last().cloned().unwrap_or_default();
     assert!(last.ends_with(": do the work"), "{last}");
+}
+
+/// A new model or permission mode reaches the running Claude Code with its own
+/// control requests, as `/model` would: no relaunch, the same process.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_or_mode_change_applies_to_the_running_claude_code() {
+    let rig = rig("switch", "guardrails", true);
+    let probe = |turn: &'static str| {
+        let rig = &rig;
+        async move {
+            turn_record(rig, turn, "s_cc").await;
+            serde_json::from_str::<Value>(assistant_texts(&saved(rig)).last().unwrap()).unwrap()
+        }
+    };
+    post(rig.d.port, "chat:turn", json!([spec(&rig, "sw1", "switch probe")]), Some(TOKEN)).await;
+    let first = probe("sw1").await;
+    assert_eq!(first["mode"], "default", "{first}");
+    assert!(first["model"].as_str().unwrap().contains("opus"), "{first}");
+
+    let (status, body) = post(rig.d.port, "session:setOptions", json!(["s_cc", { "mode": "plan" }]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let mut next = spec(&rig, "sw2", "switch probe");
+    // Another top-tier model, so the sub-agent model (a launch variable) stays.
+    next["opts"]["modelId"] = json!("claude-opus-5-1");
+    post(rig.d.port, "chat:turn", json!([next]), Some(TOKEN)).await;
+    let second = probe("sw2").await;
+    assert_eq!(second["pid"], first["pid"], "the same Claude Code, not a relaunch: {second}");
+    assert_eq!(second["mode"], "plan", "{second}");
+    assert_eq!(second["model"], "claude-opus-5-1", "{second}");
 }
 
 /// Permission prompts come on Claude Code's own stream, so a chat that offers

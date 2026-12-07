@@ -55,7 +55,8 @@ pub use map::{
 pub use plan::{PLAN_TOOLS, PlanCall, plan_call};
 pub use session::{
     Answer, LaunchSpec, LineWriter, PendingControl, PermissionMode, STDIO_PROMPTS, Session, SessionStart,
-    control_error_line, control_success_line, interrupt_line, is_passive, launch_args, new_session_id, user_line,
+    control_error_line, control_success_line, interrupt_line, is_passive, launch_args, new_session_id,
+    set_model_request, set_permission_mode_request, user_line,
 };
 pub use subagent_log::{
     agent_call, claude_config_dir, find_transcript, read_transcript, tool_call_ids, transcript_messages,
