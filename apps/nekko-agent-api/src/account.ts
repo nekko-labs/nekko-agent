@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { accountAllowed, authenticate, issueToken, type Plan, SYNC_PLANS, TOKEN_PURPOSES, type TokenPurpose } from "./auth.js";
+import { authenticate, isBetaAllowed, issueToken, type Plan, SYNC_PLANS, TOKEN_PURPOSES, type TokenPurpose } from "./auth.js";
 import type { Stripe } from "./billing.js";
 import type { BillingProvider } from "./billing-provider.js";
 import type { ProviderLookup } from "./auth-providers.js";
@@ -9,7 +9,7 @@ import type { MachineDriver } from "./fly.js";
 import { emailHash } from "./retention.js";
 import { type DeleteAuthUser, InvalidSession, type SupabaseIdentity, type VerifyAccessToken } from "./supabase.js";
 import { type LifecycleSink, noLifecycleSink } from "./lifecycle-events.js";
-import { inviteDbAllowed, markInviteUsed } from "./invite-allow-list.js";
+import { markInviteUsed } from "./invite-allow-list.js";
 
 export interface SignInConfig {
   /** Public: the app signs in to Supabase Auth with these. */
@@ -253,16 +253,14 @@ export function registerAccount(
       if (e instanceof InvalidSession) return reply.code(401).send({ error: "invalid-session", message: e.message });
       throw e;
     }
-    // Invite-only gate (#2932 + migration 0030 DB allow list): checked on the proven email
-    // before any user, signup link or token is created.
-    // Order: env allow list first (no DB round-trip); DB allow list as fallback.
-    if (!accountAllowed(req.server.accountGate, identity.email, identity.emailVerified)) {
-      // Check DB-backed invite_allow_list (migration 0030). When the coming-soon branch
-      // (nekko-cloud/coming-soon) adds its own isBetaAllowed(), consolidate the two checks there.
-      const dbAllowed = identity.emailVerified && identity.email
-        ? await inviteDbAllowed(db, identity.email).catch(() => false)
+    // Single gate (#2932 + Floop #4628 + migration 0030): in waitlist mode,
+    // isBetaAllowed checks env allow-list, existing account, and DB invite in
+    // one place. It is the single extension point for all three allow paths.
+    if (req.server.waitlistMode) {
+      const allowed = identity.emailVerified
+        ? await isBetaAllowed(db, identity.subject, identity.email, req.server.accountGate).catch(() => false)
         : false;
-      if (!dbAllowed) {
+      if (!allowed) {
         return reply.code(403).send({ error: "account-not-available", message: "Nekko Cloud is invite-only for now. This account isn't on the list yet." });
       }
     }

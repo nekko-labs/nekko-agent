@@ -104,6 +104,8 @@ fun CloudScreen(app: NekkoApp, onBack: () -> Unit, onAccount: () -> Unit = {}) {
 private class CloudRunner(private val generic: String) {
     var busy by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
+    /** The raw API error code from the last failed call; null when the last call succeeded. */
+    var errorCode by mutableStateOf<String?>(null)
 
     suspend fun run(work: suspend () -> Unit): Boolean {
         if (busy) return false
@@ -111,11 +113,15 @@ private class CloudRunner(private val generic: String) {
         return try {
             work()
             error = null
+            errorCode = null
             true
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            error = (e as? CloudError)?.message ?: generic
+            val ce = e as? CloudError
+            errorCode = ce?.code?.takeIf { it.isNotEmpty() }
+            // Suppress the error message for account-not-available: the caller shows a different UI.
+            error = if (errorCode == "account-not-available") null else (ce?.message ?: generic)
             false
         } finally {
             busy = false
@@ -301,7 +307,8 @@ private fun Group(title: String, footer: String?, content: @Composable () -> Uni
     footer?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Nekko.palette.inkSoft, modifier = Modifier.padding(top = 6.dp, start = 4.dp, end = 4.dp)) }
 }
 
-/** Sign in to Nekko Cloud: Apple, GitHub or Google in the browser, or an emailed code. */
+/** Sign in to Nekko Cloud: Apple, GitHub or Google in the browser, or an emailed code.
+ *  When the API returns account-not-available (waitlist mode), shows the Coming soon screen. */
 @Composable
 private fun CloudSignIn(app: NekkoApp) {
     val p = Nekko.palette
@@ -315,6 +322,12 @@ private fun CloudSignIn(app: NekkoApp) {
     var email by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf("") }
     var sent by rememberSaveable { mutableStateOf(false) }
+
+    // Show Coming soon when waitlist mode blocked the sign-in.
+    if (runner.errorCode == "account-not-available") {
+        CloudComingSoon(context)
+        return
+    }
 
     fun verify() = scope.launch { if (!runner.run { cloud.verifyCode(email.trim(), code) }) code = "" }
     fun oauth(provider: String) = scope.launch {
@@ -385,6 +398,34 @@ private fun CloudSignIn(app: NekkoApp) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
             Icon(Icons.Outlined.Lock, contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(16.dp))
             Text(stringResource(R.string.cloud_privacy), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+        }
+    }
+}
+
+/** Coming soon screen shown when the cloud API returns account-not-available (Floop #4628).
+ *  "Join the waitlist" opens the beta page in the browser. */
+@Composable
+private fun CloudComingSoon(context: android.content.Context) {
+    val p = Nekko.palette
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(Modifier.size(72.dp).clip(RoundedCornerShape(20.dp)).background(p.accentSoft), contentAlignment = Alignment.Center) {
+            Icon(painterResource(R.drawable.splash_mark), contentDescription = null, tint = p.accent, modifier = Modifier.size(72.dp))
+        }
+        Text(stringResource(R.string.cloud_coming_soon_title), style = MaterialTheme.typography.headlineSmall, color = p.ink, textAlign = TextAlign.Center)
+        Text(stringResource(R.string.cloud_coming_soon_body), style = MaterialTheme.typography.bodyMedium, color = p.inkSoft, textAlign = TextAlign.Center)
+        Button(
+            onClick = {
+                try {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://nekkoagent.com/beta?source=android")))
+                } catch (_: ActivityNotFoundException) {}
+            },
+            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("cloud.joinWaitlist"),
+        ) {
+            Text(stringResource(R.string.cloud_join_waitlist))
         }
     }
 }

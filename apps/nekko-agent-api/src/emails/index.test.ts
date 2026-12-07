@@ -52,6 +52,7 @@ function server(lifecycleSink?: import("../lifecycle-events.js").LifecycleSink) 
   return buildServer({
     db,
     allowedOrigins: [],
+    cloudSignupMode: "open",
     signIn: { supabaseUrl: URL_, supabaseAnonKey: "anon", verify: supabaseVerifier({ url: URL_, jwks }) },
     mailer: capture,
     lifecycleSink,
