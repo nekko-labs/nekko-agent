@@ -28,7 +28,7 @@ describe('What shows', () => {
     expect(html).toMatch(/data-piece="stats" data-shown="false"/);
     expect(html).toMatch(/data-piece="model" data-shown="true"/);
     // The sample has changes, a PR, a local model and agents at work, so contextual pieces have something to show.
-    for (const id of ['changes', 'pr-status', 'hardware', 'agent-monitor']) expect(html).toMatch(new RegExp(`data-piece="${id}" data-shown="true"`));
+    for (const id of ['changes', 'pr-status', 'agent-monitor']) expect(html).toMatch(new RegExp(`data-piece="${id}" data-shown="true"`));
   });
 
   it('groups the switches the way the sample reads, then the rest of the app', () => {

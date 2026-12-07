@@ -194,10 +194,16 @@ export function RunningMonitor({ tasks, running, now, onOpenChat, totalLabel = '
 
 /**
  * The same monitor where the Agent board's dock is not on screen (the monitor
- * chip's panel on every other tab): it reads the automations and the running
+ * chip's panel in the title bar): it reads the automations and the running
  * chats itself.
  */
 export function RunningPanel() {
+  const { tasks, running } = useRunningInputs();
+  return <RunningMonitor tasks={tasks} running={running} now={Date.now()} totalLabel="Running" />;
+}
+
+/** The automations and the chats with a turn running, read where the Agent board does not hand them in. */
+function useRunningInputs() {
   const snapshot = useRunningSessionsSnapshot();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const running = React.useMemo(() => new Set(runningSessionIds()), [snapshot]);
@@ -206,7 +212,35 @@ export function RunningPanel() {
     void window.nekko.listTasks().then(setTasks).catch(() => setTasks([]));
     return window.nekko.onTasksUpdated(setTasks);
   }, []);
-  return <RunningMonitor tasks={tasks} running={running} now={Date.now()} totalLabel="Running" />;
+  return { tasks, running };
+}
+
+export interface RunningSummary {
+  /** What Nekko and everything it runs hold in memory; null while unread, or watching another computer. */
+  bytes: number | null;
+  /** Agents with processes running, automations left out, as the panel's Agents line counts them. */
+  agents: number;
+  /** Models the engine holds, on the computer the monitors watch. */
+  models: number;
+}
+
+/**
+ * The Running monitor in one line's worth of numbers, for the title-bar chip:
+ * the panel's total memory, its Agents count and its Local models count.
+ */
+export function useRunningSummary(): RunningSummary {
+  const computer = useWatchedComputer();
+  const { tasks, running } = useRunningInputs();
+  const [processes] = useProcesses();
+  const [models, setModels] = useState(0);
+  useVisibleInterval(async (live) => {
+    const s = await (computer ? window.nekko.computerEngineStatus(computer) : window.nekko.engineStatus()).catch(() => null) as EngineStatus | null;
+    if (live()) setModels(s?.running ? s.resident.length : 0);
+  }, RUNNING_POLL_MS, { immediate: true, deps: [computer] });
+  const view = !computer ? processes?.view : undefined;
+  const automationChats = new Set(tasks.filter((t) => t.lastSessionId && running.has(t.lastSessionId)).map((t) => t.lastSessionId!));
+  const agents = view ? view.groups.filter((g) => g.owner.kind === 'chat' && !automationChats.has(g.owner.sessionId)).length : 0;
+  return { bytes: view ? processesTotal(view).bytes : null, agents, models };
 }
 
 /** The body under a line: height eases open and shut, and folded rows leave the tab order. */

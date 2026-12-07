@@ -3,7 +3,7 @@ import { SIMPLE_ITEMS, pieceChoice, pieceOn, simpleAreas, simpleShown, type Simp
 import { resetChoices, setChoice, useSimpleChoices } from '../simpleMode.js';
 import { SettingRow, SettingsSection } from './SettingsSection.js';
 import { Toggle } from './primitives/Toggle.js';
-import { EffortDial, RingDial } from './ModeViews.js';
+import { EffortDial } from './ModeViews.js';
 import { BranchIcon, ChevronDownIcon, ControlPanelIcon, DiffIcon, FileIcon, FolderIcon, GlobeIcon, HandIcon, ListIcon, MoneyIcon, PencilIcon, PlusIcon, RobotIcon, SendIcon, ShieldIcon, SparkleIcon, TerminalIcon, ThoughtIcon, ToolStepIcon, WrenchIcon } from '../icons.js';
 
 /*
@@ -66,12 +66,6 @@ export function SampleChat() {
         <span className="ws-chip"><FileIcon className="h-3 w-3" /> Files</span>
         <P id="logs" className="ws-chip"><ListIcon className="h-3 w-3" /> Logs</P>
       </div>
-      <P id="hardware" block className="ws-hardware">
-        <RingDial pct={32} value="32%" label="CPU" size={30} />
-        <RingDial pct={61} value="61%" label="Memory" size={30} />
-        <RingDial pct={74} value="74%" label="GPU" size={30} />
-        <span className="ws-loaded">1 model loaded</span>
-      </P>
       <div className="ws-transcript">
         <div className="ws-user">After signing in, people land on the home page. Send them back to the page they were on.</div>
         <div className="ws-steps">
