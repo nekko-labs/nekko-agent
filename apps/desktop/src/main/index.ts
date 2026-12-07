@@ -151,6 +151,7 @@ const DEFAULT_OVERLAY: TitleBarOverlayTheme = { color: '#0b0c14', symbolColor: '
  * (`nekko-agent://hypergate/connect`).
  */
 const PROTOCOLS = ['nekko-agent'] as const;
+const isWindowLink = (url: string | null) => url === 'nekko-agent://open' || url === 'nekko-agent://open/';
 
 /**
  * An `nekko-agent://` URL waiting for a window to hand it to.
@@ -183,6 +184,12 @@ function linkFromArgv(argv: string[]): string | null {
  * the result.
  */
 function deliverLink(url: string): void {
+  // The monitor link opens the window, not a route inside it. Startup already
+  // creates the window if a link arrives before the engine exists.
+  if (isWindowLink(url)) {
+    if (engine && !quitting) showWindowOverOthers();
+    return;
+  }
   trayCompanion?.dismiss();
   const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
   if (!win || win.webContents.isLoading() || !linksReady) {
@@ -740,6 +747,7 @@ app.whenReady().then(async () => {
     windows: BrowserWindow.getAllWindows(),
     info: { version: appVersion, pid: process.pid, startedAt: Date.now() - process.uptime() * 1000, packaged: app.isPackaged, dataDir, renderer: rendererUrl },
     quitting: () => quitting,
+    showWindow: showWindowOverOthers,
     devLaunch: Boolean(process.env.NEKKO_DEV_OWNER),
   });
   app.once('will-quit', () => monitorFeed.stop());
@@ -778,7 +786,8 @@ app.whenReady().then(async () => {
   registerTitleBarOverlaySync();
   // A link that launched the app is already on this process's command line
   // (Windows/Linux); park it so the first load replays it.
-  pendingLink = linkFromArgv(process.argv);
+  const launchLink = linkFromArgv(process.argv);
+  pendingLink = isWindowLink(launchLink) ? null : launchLink;
   createWindow();
   // After the window: a click that launched the app is replayed here at once.
   if (process.platform === 'win32') Notification.handleActivation(details => nativeNotifications?.activated(details.arguments));

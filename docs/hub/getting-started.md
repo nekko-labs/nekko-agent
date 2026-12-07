@@ -165,6 +165,8 @@ npm run dev
 
 This builds the Rust engine daemon and the app, then opens the desktop app. The first run compiles the daemon in release mode and takes several minutes; later runs only rebuild what changed.
 
+While Nekko Agent is running, click **Reopen Nekko Agent** in the terminal status box to bring back its desktop window. If your terminal does not open app links, press **o**. This also works in the Model Server Monitor opened from the tray and does not restart the app.
+
 To stop it, press **Enter** or **q** (or Ctrl+C) in the terminal. The app quits normally and stops the engine and any model servers it started.
 
 On Windows, if Cargo reports `Access is denied` while replacing `nekkod.exe`, quit the previous development app from the tray before retrying. Closing its window is not enough. Current source builds run the daemon from a private copy so the running app no longer locks Cargo's build output, but two engines still cannot share the same data folder.
