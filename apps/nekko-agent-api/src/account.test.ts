@@ -191,6 +191,7 @@ describe("sign-in with Supabase", () => {
   it("limits sign-ins tighter than account reads", async () => {
     const a = buildServer({
       db, allowedOrigins: [], authRateLimit: { max: 2, windowMs: 60_000 },
+      cloudSignupMode: "open",
       signIn: { supabaseUrl: URL_, supabaseAnonKey: "anon-public", verify: supabaseVerifier({ url: URL_, jwks, fetchUser }) },
     });
     const token = (await signIn(a)).json().token;
