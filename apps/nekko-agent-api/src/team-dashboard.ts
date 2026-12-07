@@ -34,13 +34,15 @@ async function isStaff(db: Db, userId: string): Promise<boolean> {
   return rows.length > 0;
 }
 
-/** True when `userId` is a staff member with role = 'admin'. */
-async function isAdmin(db: Db, userId: string): Promise<boolean> {
-  const { rows } = await db.query(
-    "select 1 from staff_members sm join users u on u.id = sm.user_id where sm.user_id = $1 and sm.role = 'admin' and u.email_verified = true",
+/** True when `userId` is a staff member with role = 'admin', or when their email is listed in `adminEmails`. */
+async function isAdmin(db: Db, userId: string, adminEmails?: Set<string>): Promise<boolean> {
+  const { rows } = await db.query<{ role: string; email: string }>(
+    "select sm.role, u.email from staff_members sm join users u on u.id = sm.user_id where sm.user_id = $1 and u.email_verified = true",
     [userId],
   );
-  return rows.length > 0;
+  if (!rows.length) return false;
+  if (rows[0].role === "admin") return true;
+  return adminEmails != null && adminEmails.has(rows[0].email.toLowerCase());
 }
 
 /** Writes one row to staff_audit_log. Never throws: audit failures must not block the response. */
@@ -69,9 +71,12 @@ const clamp = (n: unknown, max: number, def: number): number => {
   return Number.isFinite(v) ? Math.max(1, Math.min(max, v)) : def;
 };
 
-/** True for a syntactically valid email address (basic check). */
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const isEmail = (s: unknown): s is string => typeof s === "string" && EMAIL.test(s);
+/** True for a syntactically valid email address (basic check, no regex to avoid ReDoS). */
+function isEmail(s: unknown): s is string {
+  if (typeof s !== "string" || s.length > 320) return false;
+  const at = s.indexOf("@");
+  return at > 0 && at === s.lastIndexOf("@") && s.slice(at + 1).includes(".");
+}
 
 /** UUID v4 regex. */
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -139,7 +144,7 @@ function inlineHtml(text: string): string {
     .replace(/\*(.*?)\*/g, "<em>$1</em>")
     // [text](url) - only http/https links
     .replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, (_, t, u) => {
-      const safeUrl = u.replace(/['"]/g, "");
+      const safeUrl = u.replace(/['"><]/g, "");
       return `<a href="${safeUrl}">${t}</a>`;
     })
     // `code` - strip inline code for email safety
@@ -161,8 +166,11 @@ ${bodyHtml}
 ${escape(postalAddress)} &middot; <a href="${escape(unsubscribeUrl)}" style="color:#52525e">Unsubscribe</a>
 </p>
 </div></body></html>`;
-  // Minimal plain text: strip HTML tags
-  const text = bodyHtml.replace(/<[^>]+>/g, "").replace(/\n{3,}/g, "\n\n").trim() + `\n\n${postalAddress}\nUnsubscribe: ${unsubscribeUrl}`;
+  // Minimal plain text: strip HTML tags iteratively until stable (guards against partial-tag reconstruction).
+  let stripped = bodyHtml;
+  let prev = "";
+  while (stripped !== prev) { prev = stripped; stripped = stripped.replace(/<[^>]*>/g, ""); }
+  const text = stripped.replace(/\n{3,}/g, "\n\n").trim() + `\n\n${postalAddress}\nUnsubscribe: ${unsubscribeUrl}`;
   return { html, text };
 }
 
@@ -199,6 +207,8 @@ export interface TeamDashboardOptions {
   mailer?: Mailer;
   publicUrl?: string;
   screenshotSigningKey?: string;
+  /** Emails whose owners are always admin regardless of `staff_members.role`. Sourced from NEKKO_ADMIN_EMAILS. */
+  adminEmails?: string[];
   vapid?: VapidConfig;
   /** Postal address line to include in newsletter footers (required by law). */
   postalAddress?: string;
@@ -211,6 +221,7 @@ export interface TeamDashboardOptions {
 export function registerTeamDashboard(app: FastifyInstance, db: Db, opts: TeamDashboardOptions = {}): void {
   const publicUrl = (opts.publicUrl ?? "https://nekko-agent-api.fly.dev").replace(/\/$/, "");
   const postalAddress = opts.postalAddress ?? "Nekko Labs LLC";
+  const adminEmailSet = new Set((opts.adminEmails ?? []).map((e) => e.toLowerCase()));
 
   // All routes in this module return no-store and require authentication.
   app.addHook("onRequest", async (_req, reply) => {
@@ -1220,7 +1231,7 @@ ${msgBody.split("\n").map((l) => `<p>${escape(l)}</p>`).join("\n")}
     const caller = await authenticate(db, req);
     if (!caller) return reply.code(401).send({ error: "unauthenticated" });
     if (!(await isStaff(db, caller.userId))) return reply.code(404).send({ error: "not-found" });
-    if (!(await isAdmin(db, caller.userId))) return reply.code(403).send({ error: "admin-required" });
+    if (!(await isAdmin(db, caller.userId, adminEmailSet))) return reply.code(403).send({ error: "admin-required" });
 
     const { id } = req.params as { id: string };
     if (!isUuid(id)) return reply.code(404).send({ error: "not-found" });
@@ -1292,7 +1303,7 @@ ${msgBody.split("\n").map((l) => `<p>${escape(l)}</p>`).join("\n")}
     const caller = await authenticate(db, req);
     if (!caller) return reply.code(401).send({ error: "unauthenticated" });
     if (!(await isStaff(db, caller.userId))) return reply.code(404).send({ error: "not-found" });
-    if (!(await isAdmin(db, caller.userId))) return reply.code(403).send({ error: "admin-required" });
+    if (!(await isAdmin(db, caller.userId, adminEmailSet))) return reply.code(403).send({ error: "admin-required" });
 
     const { id } = req.params as { id: string };
     if (!isUuid(id)) return reply.code(404).send({ error: "not-found" });
@@ -1466,7 +1477,7 @@ ${msgBody.split("\n").map((l) => `<p>${escape(l)}</p>`).join("\n")}
     const caller = await authenticate(db, req);
     if (!caller) return reply.code(401).send({ error: "unauthenticated" });
     if (!(await isStaff(db, caller.userId))) return reply.code(404).send({ error: "not-found" });
-    if (!(await isAdmin(db, caller.userId))) return reply.code(403).send({ error: "admin-required" });
+    if (!(await isAdmin(db, caller.userId, adminEmailSet))) return reply.code(403).send({ error: "admin-required" });
 
     const { rows } = await db.query<{ events: Record<string, boolean>; email_digest: boolean }>(
       "select events, email_digest from staff_notification_defaults where id = 1",
@@ -1480,7 +1491,7 @@ ${msgBody.split("\n").map((l) => `<p>${escape(l)}</p>`).join("\n")}
     const caller = await authenticate(db, req);
     if (!caller) return reply.code(401).send({ error: "unauthenticated" });
     if (!(await isStaff(db, caller.userId))) return reply.code(404).send({ error: "not-found" });
-    if (!(await isAdmin(db, caller.userId))) return reply.code(403).send({ error: "admin-required" });
+    if (!(await isAdmin(db, caller.userId, adminEmailSet))) return reply.code(403).send({ error: "admin-required" });
 
     const body = (req.body ?? {}) as Record<string, unknown>;
     const events = body.events && typeof body.events === "object" ? body.events as Record<string, boolean> : DEFAULT_EVENTS;
@@ -1502,7 +1513,7 @@ ${msgBody.split("\n").map((l) => `<p>${escape(l)}</p>`).join("\n")}
     const caller = await authenticate(db, req);
     if (!caller) return reply.code(401).send({ error: "unauthenticated" });
     if (!(await isStaff(db, caller.userId))) return reply.code(404).send({ error: "not-found" });
-    if (!(await isAdmin(db, caller.userId))) return reply.code(403).send({ error: "admin-required" });
+    if (!(await isAdmin(db, caller.userId, adminEmailSet))) return reply.code(403).send({ error: "admin-required" });
 
     const { rows } = await db.query<{ id: string; email: string; role: string; created_at: string }>(
       `select u.id, u.email, sm.role, sm.created_at
@@ -1517,7 +1528,7 @@ ${msgBody.split("\n").map((l) => `<p>${escape(l)}</p>`).join("\n")}
     const caller = await authenticate(db, req);
     if (!caller) return reply.code(401).send({ error: "unauthenticated" });
     if (!(await isStaff(db, caller.userId))) return reply.code(404).send({ error: "not-found" });
-    if (!(await isAdmin(db, caller.userId))) return reply.code(403).send({ error: "admin-required" });
+    if (!(await isAdmin(db, caller.userId, adminEmailSet))) return reply.code(403).send({ error: "admin-required" });
 
     const { id } = req.params as { id: string };
     if (!isUuid(id)) return reply.code(404).send({ error: "not-found" });

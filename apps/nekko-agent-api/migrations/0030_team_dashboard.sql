@@ -11,14 +11,6 @@ create table staff_members (
   updated_at timestamptz not null default now()
 );
 
--- Seed Philip as admin; the users row must already exist (created on first sign-in).
--- This insert is a no-op if Philip hasn't signed in yet; a one-off migration script
--- or manual promotion can seed it once he does. We use on conflict do nothing so
--- repeated migrations are safe.
-insert into staff_members (user_id, role)
-  select id, 'admin' from users where lower(email) = 'philip@nekkolabs.com'
-  on conflict do nothing;
-
 -- DB-backed invite allowlist: extends NEKKO_ACCOUNTS_ALLOWED_EMAILS env var.
 -- Auth checks: env list OR (this table, used_at IS NULL).
 create table invite_allow_list (
