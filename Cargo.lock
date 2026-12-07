@@ -2901,6 +2901,7 @@ dependencies = [
  "nekko-native",
  "nekko-net",
  "nekko-oauth",
+ "nekko-plugins",
  "nekko-privacy",
  "nekko-remote",
  "nekko-runner",

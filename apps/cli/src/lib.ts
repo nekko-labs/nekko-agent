@@ -1,3 +1,4 @@
+import type { PluginClient } from './plugins.js';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -136,6 +137,11 @@ export interface Client {
   ): Promise<{ ok: boolean; message?: string; installed: InstalledSkillRecord[] }>;
   vaizerCatalog(refresh?: boolean): Promise<VaizerCatalog>;
   vaizerSkillMd(slug: string): Promise<string | null>;
+  pluginsList: PluginClient['pluginsList'];
+  pluginsInspect: PluginClient['pluginsInspect'];
+  pluginsInstall: PluginClient['pluginsInstall'];
+  pluginsSetEnabled: PluginClient['pluginsSetEnabled'];
+  pluginsRemove: PluginClient['pluginsRemove'];
   listTools(): Promise<Array<{ name: string; description: string }>>;
   usageSummary(): Promise<UsageSummary>;
   remoteStatus(): Promise<RemoteStatus>;
@@ -308,6 +314,11 @@ function httpClient(url: string, token?: string): Client {
     installSkill: (id, target, payload) => call('skill:install', id, target, payload),
     vaizerCatalog: (refresh) => call('vaizer:catalog', refresh),
     vaizerSkillMd: (slug) => call('vaizer:skillMd', slug),
+    pluginsList: () => call('plugins:list'),
+    pluginsInspect: (pkg) => call('plugins:inspect', pkg),
+    pluginsInstall: (pkg, approve) => call('plugins:install', pkg, approve),
+    pluginsSetEnabled: (id, enabled) => call('plugins:setEnabled', id, enabled),
+    pluginsRemove: (id) => call('plugins:remove', id),
     listTools: () => call('tools:list'),
     usageSummary: () => call('usage:summary'),
     remoteStatus: () => call('remote:status'),
