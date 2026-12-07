@@ -5,7 +5,7 @@ area: platform
 
 # Plugins: Style, Mod and Full access levels, and Connectors
 
-`[Planned. Implemented 2026-12-07 in Rust (crates/nekko-plugins), unit-tested and not used by the app: manifest format 2 and the computed level, with the schema and TypeScript types generated from it (#4322). Implemented 2026-10-28 in TypeScript, unit-tested and not used by the app: format 1's package checks and signatures (moving to Rust in #4323), the layout and customization documents, and the mod sandbox's policy and bridge. Nothing a person sees has changed.]`
+`[Planned. Implemented 2026-12-07 in Rust (crates/nekko-plugins), unit-tested and not used by the app: manifest format 2 and the computed level, with the schema and TypeScript types generated from it (#4322); reading a .nekko zip and checking its signatures (#4323). Implemented 2026-10-28 in TypeScript, unit-tested and not used by the app: the layout and customization documents, and the mod sandbox's policy and bridge. Nothing a person sees has changed.]`
 
 **User intent.**
 - Philip, 2026-10-28: "Let's enable people to customize their UI however they want." People can rearrange, restyle, extend or replace the interface, and share what they make as a package in an open, non-proprietary format.
@@ -43,7 +43,7 @@ MCP servers are **Connectors**, next to the built-in connectors (GitHub, Slack, 
 - Format 2 has one kind, `plugin`. Format 1's kinds (`customization`, `mod`, `layout`) never shipped and are replaced.
 - The schema is published and generated from the Rust definition, so anyone can make or inspect a package with ordinary tools.
 - An optional `SIGNATURES` file lists a SHA-256 for every file plus signatures over that list. **Verified by Nekko** means the Nekko Labs key, held offline and never in CI, signed exactly these bytes.
-- Limits: 20 MB, no symlinks, absolute paths or `..` entries, and the manifest is checked before anything is unpacked. `nekko.*` ids are reserved for Nekko Labs.
+- Limits: 20 MB and 2,000 files, no links, encrypted entries, absolute paths or `..` entries, and every entry is checked before anything is unpacked. A Style plugin carries no code (scripts, HTML, WebAssembly or SVG). `nekko.*` ids are reserved for Nekko Labs.
 
 ## The engine owns plugins
 
@@ -73,16 +73,15 @@ MCP servers are **Connectors**, next to the built-in connectors (GitHub, Slack, 
 
 ## Status
 
-- **Implemented, unit-tested, not used by the app (2026-12-07, #4322), in Rust:** `crates/nekko-plugins` reads `nekko.json` format 2 and computes the level; `packages/shared/schemas/nekko-package-2.json` and `packages/shared/src/nekko-plugin.generated.ts` are generated from it.
-- **Implemented, unit-tested, not used by the app (2026-10-28, #1327), in TypeScript.** Format 1; the package checks and signatures move to Rust in #4323:
-  - `packages/shared/src/nekko-package.ts`: manifest and entry checks;
-  - `nekko-package-signature.ts`: the listing, signing and verification;
-  - `ui-layout.ts`: layout and customization documents and slot resolution.
+- **Implemented, unit-tested, not used by the app (2026-12-07), in Rust (`crates/nekko-plugins`):**
+  - manifest format 2 and the computed level (#4322); `packages/shared/schemas/nekko-package-2.json` and `packages/shared/src/nekko-plugin.generated.ts` are generated from it;
+  - `read_package` (#4323): entries checked from the zip headers before anything is unpacked (no links, no encrypted entries, no paths outside the package, no duplicates, at most 2,000 files and 20 MB, enforced while reading too), the files the manifest names must exist (surface pages, the settings page, each skill's `SKILL.md`), a Style plugin may carry no code, and `SIGNATURES` is verified. Packages signed by the earlier TypeScript signer still verify (frozen fixture).
+  - Format 1's TypeScript reader, signatures and schema were removed.
+- **Implemented, unit-tested, not used by the app (2026-10-28, #1327), in TypeScript:** `ui-layout.ts`, the layout and customization documents and slot resolution.
 - **Implemented, unit-tested, not used by the app, staying in the desktop:**
   - `apps/desktop/src/modPolicy.ts`: the sandbox content policy and path resolution;
   - `renderer/mods/bridge.ts`: the permission-checked bridge.
 - **Planned (#1326):**
-  - Reading the zip and checking signatures in Rust (#4323).
   - The plugin manager and where each piece came from (#4324, #4325).
   - Settings › Plugins and themes (#4326, #4327).
   - Skills, Connectors, hooks and installing Claude Code plugins (#4328 to #4331).
