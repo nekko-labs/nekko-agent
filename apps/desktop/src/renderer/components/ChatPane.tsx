@@ -105,7 +105,7 @@ import { estimateRowHeight, toTranscriptRows, transcriptBeforeLiveTurn, transcri
 import { unsavedPrompt, withUnsavedPrompt } from './agent-console/unsavedPrompt.js';
 import { ContextGauge, EffortChipGauge, EffortSection, EffortSlider, formatContextTokens } from './ChatMetrics.js';
 import { AsksFirstMenu } from './AsksFirstMenu.js';
-import { HardwareStrip, useShown } from './ModeViews.js';
+import { useShown } from './ModeViews.js';
 import { hasAppChrome } from '../chrome.js';
 import { AgentMonitorButton, PlanRail } from './PlanRail.js';
 import { PlanSheet } from './PlanSheet.js';
@@ -941,7 +941,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // "Scroll to latest" pill: shown whenever the reader
   // has scrolled up.
   const [showJump, setShowJump] = useState(false);
-  const showHardware = useShown('hardware');
   const showModel = useShown('model');
   const showEffort = useShown('effort');
   const showContext = useShown('context');
@@ -3279,7 +3278,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         {surface !== 'composer' && (session?.chatType === 'image' || session?.chatType === 'video') && <MediaAgentWelcome key={session.chatType} kind={session.chatType} />}
         {/* A sub-agent says so across the top, with a way back to the chat that spawned it. */}
         {surface !== 'composer' && !cleanStart && session?.parentSessionId && <SubagentBanner child={session} parentId={session.parentSessionId} onOpenParent={(id) => (commandCenter ? useStore.getState().focusChatOnWall(id, { keepLayout: true }) : useStore.getState().openChatPane(id))} />}
-        {surface !== 'composer' && !cleanStart && showHardware && <HardwareStrip />}
 
         {surface !== 'composer' && !cleanStart && (
         <div className="relative flex min-h-0 w-full flex-1">
