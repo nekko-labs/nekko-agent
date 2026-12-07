@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FileProvider paths for account data exports (#4284).
+     The exported JSON file is written here, shared via ACTION_SEND, then deleted. -->
+<paths>
+    <cache-path name="exports" path="data-export/" />
+</paths>

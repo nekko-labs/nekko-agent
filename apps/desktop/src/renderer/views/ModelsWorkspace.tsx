@@ -127,7 +127,8 @@ export function ModelsWorkspace() {
       </section>
       <section data-models-section="local" className="models-section models-section-local" aria-labelledby="models-local-title">
         <h2 id="models-local-title" className="models-section-heading"><ComputerIcon className="h-6 w-6 shrink-0" /> Local model server</h2>
-        <div className="mb-(--q-section) space-y-(--q-inline)"><Engines onChanged={engineChanged} /><SystemModels /></div>
+        {/* Engines, System models and the Model server below read as one stack of panels. */}
+        <div className={`${firstRun.value === false ? 'mb-(--q-group)' : 'mb-(--q-section)'} space-y-(--q-group)`}><Engines onChanged={engineChanged} /><SystemModels /></div>
         {firstRun.value === null ? null : firstRun.value ? <FirstLocalModel onShowAll={showAll} /> : <>
           <ModelServerView embedded engineEpoch={engineEpoch} />
           <div data-models-section="connections" className="models-local-connections">

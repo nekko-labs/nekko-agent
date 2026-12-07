@@ -17,7 +17,9 @@ describe("settings", () => {
   });
   it("read the environment and ignore anything malformed", () => {
     expect(settingsFromEnv({ NEKKO_BILLING_TRIAL_DAYS: "4", NEKKO_REFERRALS_ENABLED: "true", NEKKO_REFERRAL_TRIAL_DAYS: "6", NEKKO_REFERRAL_CREDIT_MONTHS: "2", NEKKO_REFERRAL_CAP_PER_YEAR: "3", NEKKO_LINK_BASE: "https://l.test/go/" }))
-      .toEqual({ trialDays: 4, linkBase: "https://l.test/go/", referral: { enabled: true, prefix: "r-", referredTrialDays: 6, referrerCreditMonths: 2, capPerYear: 3 } });
+      .toEqual({ trialDays: 4, earlyCardBonusDays: 0, linkBase: "https://l.test/go/", referral: { enabled: true, prefix: "r-", referredTrialDays: 6, referrerCreditMonths: 2, capPerYear: 3 } });
+    expect(settingsFromEnv({ NEKKO_BILLING_EARLY_CARD_BONUS_DAYS: "7", NEKKO_BILLING_TRIAL_DAYS: "14" }))
+      .toMatchObject({ earlyCardBonusDays: 7, trialDays: 14 });
     expect(settingsFromEnv({ NEKKO_BILLING_TRIAL_DAYS: "-1", NEKKO_REFERRAL_CAP_PER_YEAR: "lots", NEKKO_LINK_BASE: "http://insecure.test/" })).toEqual(DEFAULT_SETTINGS);
   });
 });

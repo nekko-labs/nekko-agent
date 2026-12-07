@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { moveNav, navOrder, rememberRail, rememberedRail, sidebarViewVisible } from './nav-order.js';
+import { NAV_ORDER_VERSION, moveNav, navOrder, placeGitUnderLibrary, rememberRail, rememberedRail, sidebarViewVisible } from './nav-order.js';
 describe('navigation ordering', () => {
   it('drops unknown ids, removes duplicates and retains newly added views', () => {
     expect(navOrder(['chat','models','settings'], ['settings','bad','settings'])).toEqual(['settings','chat','models']);
@@ -44,5 +44,22 @@ describe('optional sidebar shortcuts', () => {
     expect(sidebarViewVisible('skills', { skills: true })).toBe(true);
     expect(sidebarViewVisible('connectors', { skills: true })).toBe(false);
     expect(sidebarViewVisible('connectors', { connectors: true })).toBe(true);
+  });
+});
+
+describe('Git under Library (navOrderVersion 2)', () => {
+  it('moves Git right under Library and leaves the rest where the person put it', () => {
+    expect(placeGitUnderLibrary(['command', 'models', 'artifacts', 'skills', 'git', 'settings']))
+      .toEqual(['command', 'models', 'artifacts', 'git', 'skills', 'settings']);
+    expect(placeGitUnderLibrary(['git', 'artifacts', 'command'])).toEqual(['artifacts', 'git', 'command']);
+  });
+
+  it('keeps an order without Library or without Git as it is', () => {
+    expect(placeGitUnderLibrary(['command', 'git', 'settings'])).toEqual(['command', 'git', 'settings']);
+    expect(placeGitUnderLibrary(['command', 'artifacts', 'settings'])).toEqual(['command', 'artifacts', 'settings']);
+  });
+
+  it('is a version step past the first', () => {
+    expect(NAV_ORDER_VERSION).toBe(2);
   });
 });

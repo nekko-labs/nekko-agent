@@ -47,6 +47,24 @@ fun interface CloudHTTP {
 /** A Nekko Cloud refusal in our own words: [message] is what the screen shows. */
 class CloudError(message: String, val status: Int = 0, val code: String = "") : Exception(message)
 
+/** Profile data from GET /v1/account/profile (#4282). */
+data class AccountProfile(
+    val displayName: String?,
+    val marketing: Boolean,
+    val productUpdates: Boolean,
+)
+
+/** One active sign-in session from GET /v1/account/sessions (#4282). */
+data class CloudSession(
+    val id: String,
+    val label: String?,
+    val purpose: String?,
+    val createdAt: String,
+    val lastUsedAt: String?,
+    val isCurrent: Boolean,
+    val hasSyncDevice: Boolean,
+)
+
 /**
  * Nekko Cloud on the phone (#2835, the iPhone's `CloudSync`): sign in (Supabase Auth proves who you are, the
  * device token comes from Nekko Cloud), join the account's end-to-end encrypted sync with the recovery key or
@@ -83,7 +101,11 @@ class CloudSync(
     }
 
     @Serializable
-    data class Account(val id: String, val email: String, val plan: String, val canSync: Boolean)
+    data class Account(val id: String, val email: String, val plan: String, val canSync: Boolean,
+        val displayName: String? = null,
+        /** Non-null while in the 14-day grace period: ISO-8601 timestamp when the account will be deleted. */
+        val closing: String? = null,
+    )
 
     data class Device(
         val id: String,
@@ -302,6 +324,129 @@ class CloudSync(
         proven = null
         save()
         if (t != null) runCatching { request("DELETE", path("/v1/auth/session"), token = t) }
+    }
+
+    // ---- Account management (/v1/account/*) ----
+
+    /** GET /v1/account/profile -- display name and email consent state. Needs #4282. */
+    suspend fun accountProfile(): AccountProfile {
+        val t = token()
+        val v = request("GET", path("/v1/account/profile"), token = t)
+        return AccountProfile(
+            displayName = v.str("displayName"),
+            marketing = v.bool("marketing") ?: false,
+            productUpdates = v.bool("productUpdates") ?: false,
+        )
+    }
+
+    /** PUT /v1/account/profile -- update display name or consent toggles. Needs #4282. */
+    suspend fun updateProfile(displayName: String? = null, marketing: Boolean? = null, productUpdates: Boolean? = null) {
+        val t = token()
+        val body = buildJsonObject {
+            if (displayName != null) put("displayName", displayName.trim().take(100))
+            if (marketing != null) put("marketing", marketing)
+            if (productUpdates != null) put("productUpdates", productUpdates)
+        }
+        request("PUT", path("/v1/account/profile"), body, token = t)
+    }
+
+    /** GET /v1/account/sessions -- list active sign-in tokens. Needs #4282. */
+    suspend fun accountSessions(): List<CloudSession> {
+        val t = token()
+        val v = request("GET", path("/v1/account/sessions"), token = t)
+        return v.arr("sessions").mapNotNull { e ->
+            val o = e as? JsonObject ?: return@mapNotNull null
+            CloudSession(
+                id = o.str("id") ?: return@mapNotNull null,
+                label = o.str("label"),
+                purpose = o.str("purpose"),
+                createdAt = o.str("createdAt") ?: "",
+                lastUsedAt = o.str("lastUsedAt"),
+                isCurrent = o.bool("isCurrent") ?: false,
+                hasSyncDevice = o.bool("hasSyncDevice") ?: false,
+            )
+        }
+    }
+
+    /** DELETE /v1/account/sessions/:id -- revoke one other token. Needs #4282. */
+    suspend fun revokeSession(sessionId: String) {
+        val t = token()
+        request("DELETE", path("/v1/account/sessions/$sessionId"), token = t)
+    }
+
+    /** POST /v1/account/sessions/revoke-others -- revoke every token except this one. Needs #4282. */
+    suspend fun revokeOtherSessions(): Int {
+        val t = token()
+        val v = request("POST", path("/v1/account/sessions/revoke-others"), token = t)
+        return v.long("revoked")?.toInt() ?: 0
+    }
+
+    /**
+     * GET /v1/account/export -- GDPR data export. The server returns a JSON attachment; this method
+     * reads the raw HTTP bytes through [http] and returns them. Needs #4282.
+     * Rate-limited to 3 per hour by the server (429 -> CloudError).
+     */
+    suspend fun exportDataBytes(): ByteArray {
+        val t = token()
+        val (status, body) = http.send("GET", path("/v1/account/export"), mapOf("Authorization" to "Bearer $t"), null)
+        if (status !in 200..299) {
+            val code = runCatching { (json.parseToJsonElement(body) as? JsonObject)?.str("error") }.getOrNull() ?: ""
+            if (status == 429) throw CloudError("Export is rate-limited. Try again in an hour.", status, code)
+            throw CloudError("Export failed. Try again in a moment.", status, code)
+        }
+        return body.toByteArray(Charsets.UTF_8)
+    }
+
+    /**
+     * POST /v1/account/closure -- cancels billing, revokes all tokens and starts a 14-day grace period.
+     * Returns the ISO-8601 `deleteAt` timestamp.
+     * Signs out locally: the server revoked all tokens, so no further API calls are possible without re-signing in.
+     * Needs #4282.
+     */
+    suspend fun closeAccount(): String {
+        val t = token()
+        val v = request("POST", path("/v1/account/closure"), token = t)
+        val deleteAt = v.str("deleteAt") ?: throw CloudError("Server sent no deletion date.")
+        // Server revoked all tokens including ours. Clear local credentials.
+        signOut()
+        return deleteAt
+    }
+
+    /**
+     * POST /v1/account/closure/cancel -- reopen the account during the grace period.
+     * Accepts tokens that belong to a closing account (the server uses "*" authenticate).
+     * Needs #4282.
+     */
+    suspend fun cancelClosure() {
+        val t = token()
+        request("POST", path("/v1/account/closure/cancel"), token = t)
+        // Refresh to clear the closing state from the view.
+        runCatching { refresh() }
+        publish()
+    }
+
+    /**
+     * DELETE /v1/account -- immediate hard-delete; sign out locally first so credentials are
+     * cleared even if the server call fails. The server revokes all tokens, destroys cloud machines
+     * and queues the Supabase user for deletion.
+     */
+    suspend fun deleteAccount() {
+        val t = secrets.get(TOKEN)
+        // Clear local credentials immediately: the account is gone regardless of the server answer.
+        secrets.set(TOKEN, null)
+        hasToken = false
+        state = State()
+        devices = emptyList()
+        remoteKeyId = null
+        boundDevice = null
+        proven = null
+        forgetKeys()
+        save()
+        if (t != null) {
+            try {
+                http.send("DELETE", path("/v1/account"), mapOf("Authorization" to "Bearer $t"), null)
+            } catch (_: Exception) { /* best effort; local credentials are already cleared */ }
+        }
     }
 
     // ---- State from the server ----
@@ -932,7 +1077,16 @@ class CloudSync(
 
         internal fun account(v: JsonElement?): Account {
             val o = v as? JsonObject
-            return Account(o?.str("id").orEmpty(), o?.str("email").orEmpty(), o?.str("plan") ?: "free", o?.bool("canSync") ?: false)
+            val closingObj = o?.get("closing") as? JsonObject
+            val deleteAt = closingObj?.str("deleteAt")
+            return Account(
+                id = o?.str("id").orEmpty(),
+                email = o?.str("email").orEmpty(),
+                plan = o?.str("plan") ?: "free",
+                canSync = o?.bool("canSync") ?: false,
+                displayName = o?.str("displayName"),
+                closing = deleteAt,
+            )
         }
 
         private val CHAT_GROUP_ID = Regex("g_[a-z0-9]{6,32}")

@@ -61,6 +61,12 @@ export interface SessionSummary extends SessionMeta {
   imageCount: number;
   /** Named by the chat's latest telling tool call. Supplied by the engine (`phase.rs`). */
   phase?: LoopPhase;
+  /**
+   * The chat ran `git commit` or `git push` itself. Only such a chat (or one in
+   * its own worktree) shows the PR of the branch its folder is on. Supplied by
+   * the engine (`phase.rs::wrote_git`); absent means no.
+   */
+  gitWrites?: boolean;
 }
 
 const cap = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);

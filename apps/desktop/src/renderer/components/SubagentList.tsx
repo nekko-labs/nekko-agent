@@ -1,21 +1,13 @@
 import { useEffect, useId, useState, type Ref } from 'react';
-import type { PrInfo, SessionSummary } from '@nekko-agent/shared';
+import type { SessionSummary } from '@nekko-agent/shared';
 import { subagentRows } from '../views/unopenedChats.js';
 import { StatusIcon, agentStatusOfLane, type AgentStatus } from './WorkspaceCard.js';
 import { wakeSourcesOf } from '../views/agentPanelView.js';
 import { ChevronIcon } from '../icons.js';
 import { SubagentRoute } from './SubagentRoute.js';
-import { SessionPrChip } from './SessionPrChip.js';
+import { SessionPrChip, chatPrs } from './SessionPrChip.js';
 import { useStore } from '../store.js';
 import { useGitStatus } from '../useGitStatus.js';
-
-/** PRs by URL, the branch's own first, so one PR is never counted twice. */
-function mergePrs(branchPr: PrInfo | undefined, mentioned: PrInfo[] | undefined): PrInfo[] {
-  const out = new Map<string, PrInfo>();
-  if (branchPr) out.set(branchPr.url, branchPr);
-  for (const p of mentioned ?? []) if (!out.has(p.url)) out.set(p.url, p);
-  return [...out.values()];
-}
 
 /**
  * Each parent's Show more / Show less, kept across leaving the panel and restarts.
@@ -107,7 +99,7 @@ function SubagentRow({ session, status, selected, last, rowRef, onOpen }: {
 }) {
   const mentionedPrs = useStore(s => s.prsBySession?.[session.id]);
   const git = useGitStatus(`session:${session.id}`);
-  const prs = mergePrs(git?.pr, mentionedPrs);
+  const prs = chatPrs(session, git?.pr, mentionedPrs);
   return <div ref={rowRef}>
     <button type="button" onClick={() => onOpen(session.id)} data-subagent-row={session.id}
       className={`subagent-row relative flex items-center gap-2 rounded-lg py-1 pl-7 pr-2 text-left text-xs transition-colors duration-(--dur-fast) ${selected ? 'bg-accent-soft text-ink' : 'text-ink-soft hover:bg-surface-2'}`}>

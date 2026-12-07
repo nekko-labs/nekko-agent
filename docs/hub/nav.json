@@ -94,6 +94,12 @@
           "description": "Switch off every network connection at once or one by one, and see how often each one is used."
         },
         {
+          "slug": "git-panel",
+          "title": "Git panel",
+          "source": "docs/git-panel.md",
+          "description": "See every open pull request and merge request you made across GitHub and GitLab, with checks and comments. Merge, reply, and clean up merged branches and idle worktrees."
+        },
+        {
           "slug": "usage-reports",
           "title": "Usage and crash reports",
           "source": "docs/usage-reports.md",
@@ -176,6 +182,12 @@
           "title": "Accounts and switching",
           "source": "docs/accounts.md",
           "description": "Several accounts for any provider in one window, switching a chat between them, and what Anthropic allows with several Claude accounts."
+        },
+        {
+          "slug": "account",
+          "title": "Your Nekko account",
+          "source": "docs/hub/account.md",
+          "description": "Free trial, Pro plans, invoices, annual renewal reminders, data export, closing your account, and what syncs across your devices."
         },
         {
           "slug": "usage-limits",
