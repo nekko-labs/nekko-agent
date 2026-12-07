@@ -1,0 +1,966 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>User lifecycle: search to sign-up and email pipeline</title>
+<style>
+/* ---- canvas ---- */
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; padding: 24px 32px 60px; font: 13px/1.45 "Geist", -apple-system, "Segoe UI", system-ui, sans-serif; color: #1d1b22; min-width: 1100px; }
+h1.page-title { font-size: 18px; font-weight: 600; margin: 0 0 4px; }
+.page-lede { margin: 0 0 20px; color: #5d5966; font-size: 12px; max-width: 900px; }
+
+/* ---- themes ---- */
+.t-light {
+  --paper: #fbfbfd; --surface: #ffffff; --surface-2: #f2f2f7;
+  --ink: #17171d; --ink-soft: #52525e; --ink-faint: #6c6c77; --line: #e8e8ef;
+  --accent: #5a2352; --accent-soft: rgba(90,35,82,0.11);
+  --success: #3aa870; --success-soft: rgba(58,168,112,0.12);
+  --warning: #b06000; --warning-soft: rgba(176,96,0,0.12);
+  --danger: #c0392b; --danger-soft: rgba(192,57,43,0.10);
+  --info: #1f6680; --info-soft: rgba(31,102,128,0.12);
+  --neutral: #888;
+  color: var(--ink); background: var(--paper);
+}
+.t-dusk {
+  --paper: #0b0c14; --surface: #14151f; --surface-2: #1d1f2c;
+  --ink: #eaeaf4; --ink-soft: #a3a4b6; --ink-faint: #87899b; --line: #252735;
+  --accent: #c084b5; --accent-soft: rgba(192,132,181,0.14);
+  --success: #4ec98a; --success-soft: rgba(78,201,138,0.14);
+  --warning: #e0a458; --warning-soft: rgba(224,164,88,0.14);
+  --danger: #e57373; --danger-soft: rgba(229,115,115,0.12);
+  --info: #6bb8d4; --info-soft: rgba(107,184,212,0.14);
+  --neutral: #666;
+  color: var(--ink); background: var(--paper);
+}
+
+/* ---- header ---- */
+.top-bar { display: flex; align-items: flex-start; gap: 20px; flex-wrap: wrap; margin-bottom: 20px; }
+.top-bar-left { flex: 1; }
+.controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.view-btn { height: 28px; padding: 0 12px; border-radius: 8px; border: 0;
+  font: 500 12px/1 inherit; font-family: inherit; cursor: pointer;
+  background: var(--surface-2); color: var(--ink-soft); }
+.view-btn.on { background: var(--accent); color: var(--paper); }
+.t-dusk .view-btn.on { background: #190019; color: #f3e8ee; box-shadow: inset 0 0 0 1px #854f6c; }
+.theme-btn { height: 28px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line);
+  font: 500 12px/1 inherit; font-family: inherit; cursor: pointer;
+  background: none; color: var(--ink-soft); margin-left: 8px; }
+
+/* ---- legend ---- */
+.legend { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 12px; }
+.legend-item { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--ink-faint); }
+.leg-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.leg-dot.built { background: var(--success); }
+.leg-dot.sim { background: var(--warning); }
+.leg-dot.planned { background: var(--neutral); }
+.leg-stripe { width: 20px; height: 3px; border-radius: 2px; flex-shrink: 0; }
+.leg-stripe.resend { background: var(--accent); }
+.leg-stripe.supabase { background: var(--info); }
+.leg-stripe.marketing { background: var(--neutral); }
+
+/* ---- view ---- */
+.view { display: none; }
+.view.active { display: block; }
+.lane-label { font-size: 11px; font-weight: 600; color: var(--ink-faint); letter-spacing: .06em;
+  text-transform: uppercase; margin-bottom: 10px; }
+
+/* ---- flow row ---- */
+.flow-row { display: flex; align-items: flex-start; gap: 0; overflow-x: auto; padding-bottom: 8px; }
+.arrow { flex-shrink: 0; display: flex; align-items: center; padding: 0 4px; color: var(--ink-faint);
+  font-size: 16px; align-self: flex-start; margin-top: 24px; }
+
+/* ---- stage ---- */
+.stage { flex-shrink: 0; width: 210px; display: flex; flex-direction: column; gap: 8px; }
+.stage-head { background: var(--surface-2); border-radius: 8px; padding: 10px 12px; }
+.stage-num { font-size: 10px; font-weight: 600; color: var(--ink-faint); letter-spacing: .08em; margin-bottom: 2px; }
+.stage-name { font-size: 13px; font-weight: 600; color: var(--ink); }
+.stage-files { font-size: 10px; color: var(--ink-faint); margin-top: 3px; line-height: 1.5; }
+.stage-files code { font-family: "Geist Mono", monospace; font-size: 10px; }
+
+/* ---- screens ---- */
+.screens-block { background: var(--surface-2); border-radius: 8px; padding: 8px 10px; }
+.screens-label { font-size: 10px; font-weight: 600; color: var(--ink-faint); letter-spacing: .06em;
+  text-transform: uppercase; margin-bottom: 5px; }
+.screen-item { font-size: 11px; color: var(--ink-soft); padding: 2px 0; display: flex; align-items: baseline; gap: 4px; }
+.screen-item::before { content: ""; display: inline-block; width: 5px; height: 5px; border-radius: 50%;
+  background: var(--ink-faint); flex-shrink: 0; margin-top: 3px; }
+
+/* ---- emails ---- */
+.emails-label { font-size: 10px; font-weight: 600; color: var(--ink-faint); letter-spacing: .06em;
+  text-transform: uppercase; margin-bottom: 5px; padding: 0 2px; }
+.email-node { border-radius: 7px; padding: 7px 9px; margin-bottom: 5px; border-left: 3px solid transparent; background: var(--surface); }
+.email-node.sender-resend { border-left-color: var(--accent); }
+.email-node.sender-supabase { border-left-color: var(--info); }
+.email-node.sender-marketing { border-left-color: var(--neutral); }
+.email-name { font-size: 11px; font-weight: 600; color: var(--ink); display: flex; align-items: center; gap: 5px; }
+.email-trigger { font-size: 10px; color: var(--ink-faint); margin-top: 1px; line-height: 1.4; }
+.email-meta { display: flex; gap: 6px; margin-top: 4px; align-items: center; flex-wrap: wrap; }
+.badge { font-size: 9px; font-weight: 600; padding: 1px 5px; border-radius: 4px;
+  letter-spacing: .03em; white-space: nowrap; }
+.badge.resend { background: var(--accent-soft); color: var(--accent); }
+.badge.supabase { background: var(--info-soft); color: var(--info); }
+.badge.marketing { background: color-mix(in srgb, var(--neutral) 15%, transparent); color: var(--neutral); }
+.badge.transactional { background: var(--surface-2); color: var(--ink-faint); }
+.status-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+.status-dot.built { background: var(--success); }
+.status-dot.sim { background: var(--warning); }
+.status-dot.planned { background: var(--neutral); }
+
+/* ---- status note ---- */
+.status-note { font-size: 10px; padding: 4px 8px; border-radius: 6px; margin-top: 2px; }
+.status-note.sim { background: var(--warning-soft); color: var(--warning); }
+.status-note.planned { background: color-mix(in srgb, var(--neutral) 12%, transparent); color: var(--neutral); }
+.status-note.built { background: var(--success-soft); color: var(--success); }
+
+/* ---- section separator ---- */
+.section-sep { height: 1px; background: var(--line); margin: 28px 0 20px; }
+h2.section-row { font-size: 12px; font-weight: 600; color: var(--ink-soft);
+  margin: 24px 0 12px; text-transform: uppercase; letter-spacing: .06em; }
+
+/* ---- email reference table ---- */
+.table-wrap { overflow-x: auto; margin-top: 8px; }
+table.ref { width: 100%; border-collapse: collapse; font-size: 11px; }
+table.ref th { text-align: left; font-size: 10px; font-weight: 600; color: var(--ink-faint);
+  text-transform: uppercase; letter-spacing: .06em; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+table.ref td { padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; color: var(--ink-soft); }
+table.ref td:first-child { font-weight: 600; color: var(--ink); font-family: "Geist Mono", monospace; white-space: nowrap; }
+table.ref tr:last-child td { border-bottom: none; }
+table.ref .s-built { color: var(--success); font-weight: 600; }
+table.ref .s-sim { color: var(--warning); font-weight: 600; }
+table.ref .s-planned { color: var(--neutral); font-weight: 600; }
+table.ref code { font-family: "Geist Mono", monospace; font-size: 10px; background: var(--surface-2);
+  padding: 1px 4px; border-radius: 3px; }
+</style>
+</head>
+<body>
+<div id="page" class="t-light">
+
+<!-- ---- top bar ---- -->
+<div class="top-bar">
+  <div class="top-bar-left">
+    <h1 class="page-title">User lifecycle: search to sign-up and email pipeline</h1>
+    <p class="page-lede">Every stage from first contact to account deletion, with emails, screens, source files, and build status. Two views: how it works today (beta-only, invite gate, simulated billing) and how it will work at launch (open sign-up, real trial, Stripe).</p>
+  </div>
+  <div>
+    <div class="controls">
+      <button class="view-btn on" id="btn-today" onclick="setView('today')">Today (beta only)</button>
+      <button class="view-btn" id="btn-launch" onclick="setView('launch')">At launch</button>
+      <button class="theme-btn" id="btn-theme" onclick="toggleTheme()">Switch to Dusk</button>
+    </div>
+    <div class="legend" style="margin-top:10px">
+      <span class="legend-item"><span class="leg-dot built"></span> Built, live</span>
+      <span class="legend-item"><span class="leg-dot sim"></span> Built, not yet live</span>
+      <span class="legend-item"><span class="leg-dot planned"></span> Planned</span>
+      <span class="legend-item"><span class="leg-stripe resend"></span> Resend (our API)</span>
+      <span class="legend-item"><span class="leg-stripe supabase"></span> Supabase auth</span>
+      <span class="legend-item"><span class="leg-stripe marketing"></span> Marketing (planned)</span>
+    </div>
+  </div>
+</div>
+
+<!-- ==== TODAY VIEW ==== -->
+<div class="view active" id="view-today">
+  <div class="lane-label">Today: beta testers only. Everyone else sees Coming soon and joins the waitlist.</div>
+
+  <div class="flow-row">
+
+    <!-- Stage 1: Discover -->
+    <div class="stage">
+      <div class="stage-head">
+        <div class="stage-num">01</div>
+        <div class="stage-name">Discover</div>
+        <div class="stage-files"><code>robots.txt</code>, <code>sitemap.xml</code>, <code>llms.txt</code>, <code>llms-full.txt</code></div>
+      </div>
+      <div class="screens-block">
+        <div class="screens-label">Entry points</div>
+        <div class="screen-item">Search engines (organic)</div>
+        <div class="screen-item">AI answer engines (llms.txt)</div>
+        <div class="screen-item">Social / press links</div>
+        <div class="screen-item">/go/CODE links (business cards, QR codes)</div>
+        <div class="screen-item">Word of mouth</div>
+      </div>
+    </div>
+
+    <div class="arrow">&#8594;</div>
+
+    <!-- Stage 2: Website -->
+    <div class="stage">
+      <div class="stage-head">
+        <div class="stage-num">02</div>
+        <div class="stage-name">Website</div>
+        <div class="stage-files"><code>index.html</code>, <code>pricing.html</code>, <code>beta.html</code>, <code>download.html</code>, <code>go.html</code>, <code>docs/</code></div>
+      </div>
+      <div class="screens-block">
+        <div class="screens-label">Pages</div>
+        <div class="screen-item">Home: nekkoagent.com</div>
+        <div class="screen-item">Pricing (Coming soon for cloud purchase)</div>
+        <div class="screen-item">Beta / what beta means</div>
+        <div class="screen-item">Download</div>
+        <div class="screen-item">Docs</div>
+        <div class="screen-item">/go/CODE: offer or referral landing</div>
+      </div>
+    </div>
+
+    <div class="arrow">&#8594;</div>
+
+    <!-- Stage 3: Waitlist (Today) -->
+    <div class="stage">
+      <div class="stage-head">
+        <div class="stage-num">03a</div>
+        <div class="stage-name">Waitlist signup</div>
+        <div class="stage-files"><code>beta.html</code>, <code>signups.ts</code>, <code>confirmations.ts</code></div>
+      </div>
+      <div class="screens-block">
+        <div class="screens-label">Screens</div>
+        <div class="screen-item">Beta waitlist form (email, name, marketing opt-in)</div>
+        <div class="screen-item">POST /v1/signups (list: "beta")</div>
+        <div class="screen-item">Confirmation pending page</div>
+        <div class="screen-item">Confirm link page (GET/POST)</div>
+        <div class="screen-item">Unsubscribe page</div>
+      </div>
+      <div>
+        <div class="emails-label">Emails</div>
+        <div class="email-node sender-resend">
+          <div class="email-name"><span class="status-dot built"></span> Beta confirmation</div>
+          <div class="email-trigger">Sent on signup; rate-limited to 1/day; retried hourly if delivery failed</div>
+          <div class="email-meta">
+            <span class="badge resend">Resend</span>
+            <span class="badge transactional">transactional</span>
+          </div>
+        </div>
+        <div class="email-node sender-resend">
+          <div class="email-name"><span class="status-dot built"></span> App updates confirmation</div>
+          <div class="email-trigger">Same flow for in-app signup (list: "app")</div>
+          <div class="email-meta">
+            <span class="badge resend">Resend</span>
+            <span class="badge transactional">transactional</span>
+          </div>
+        </div>
+      </div>
+      <div class="status-note sim">RESEND_API_KEY must be set; emails are skipped otherwise</div>
+    </div>
+
+    <div class="arrow" style="align-self:flex-start;margin-top:20px">&#8594;</div>
+
+    <!-- Stage 3b: Coming soon (non-beta) -->
+    <div class="stage">
+      <div class="stage-head">
+        <div class="stage-num">03b</div>
+        <div class="stage-name">Coming soon (non-beta)</div>
+        <div class="stage-files">agent M builds this; <code>nekko-cloud-invite-only.md</code></div>
+      </div>
+      <div class="screens-block">
+        <div class="screens-label">Screens</div>
+        <div class="screen-item">Desktop/Local Web UI: "Coming soon" message + waitlist link</div>
+        <div class="screen-item">nekkoagent.com/account: Coming soon + waitlist form</div>
+        <div class="screen-item">iPhone/Android sign-in: Coming soon message</div>
+        <div class="screen-item">Pricing page CTA: joins waitlist instead of sign-up</div>
+      </div>
+      <div class="status-note planned">Planned, being built (agent M, Floop #4627 decision 2)</div>
+    </div>
+
+    <div class="arrow">&#8594;</div>
+
+    <!-- Stage 4: Beta invite gate -->
+    <div class="stage">
+      <div class="stage-head">
+        <div class="stage-num">04</div>
+        <div class="stage-name">Beta invite gate</div>
+        <div class="stage-files"><code>nekko-cloud-invite-only.md</code>, NEKKO_ACCOUNTS_ALLOWED_DOMAINS / NEKKO_ACCOUNTS_ALLOWED_EMAILS env vars</div>
+      </div>
+      <div class="screens-block">
+        <div class="screens-label">Gate logic</div>
+        <div class="screen-item">Email must match nekkolabs.com domain (or allowed list)</div>
+        <div class="screen-item">403 "account-not-available" for all others</div>
+        <div class="screen-item">Desktop/iPhone show "invite-only" message</div>
+        <div class="screen-item">Team manually adds emails to invite list via env var</div>
+      </div>
+      <div class="status-note sim">Built in API; NEKKO_ACCOUNTS_ALLOWED_DOMAINS not yet set in production</div>
+    </div>
+
+    <div class="arrow">&#8594;</div>
+
+    <!-- Stage 5: First sign-in -->
+    <div class="stage">
+      <div class="stage-head">
+        <div class="stage-num">05</div>
+        <div class="stage-name">First sign-in walkthrough</div>
+        <div class="stage-files"><code>nekko-cloud-sign-in-walkthrough.md</code>, <code>cloud-welcome-walkthrough-design-v3.html</code></div>
+      </div>
+      <div class="screens-block">
+        <div class="screens-label">Walkthrough steps</div>
+        <div class="screen-item">1. Welcome: "Your way, on every device"</div>
+        <div class="screen-item">2. Account: GitHub / Google / Apple / email code</div>
+        <div class="screen-item">3. You're in (signed-in email shown)</div>
+        <div class="screen-item">4. Choose a plan (test checkout, no real charge)</div>
+        <div class="screen-item">5. All set (test mode banner: "Free plan, test checkout was a test")</div>
+      </div>
+      <div>
+        <div class="emails-label">Emails</div>
+        <div class="email-node sender-supabase">
+          <div class="email-name"><span class="status-dot sim"></span> Sign-in code (OTP)</div>
+          <div class="email-trigger">Sent by Supabase auth when user enters their email</div>
+          <div class="email-meta">
+            <span class="badge supabase">Supabase auth</span>
+            <span class="badge transactional">transactional</span>
+          </div>
+        </div>
+        <div class="email-node sender-resend">
+          <div class="email-name"><span class="status-dot sim"></span> account_created</div>
+          <div class="email-trigger">First sign-in creates user row; sent once per account</div>
+          <div class="email-meta">
+            <span class="badge resend">Resend</span>
+            <span class="badge transactional">transactional</span>
+          </div>
+        </div>
+      </div>
+      <div class="status-note sim">OTP via Supabase's mailer until custom SMTP is set. Welcome letter copy is a draft (Floop #4593)</div>
+    </div>
+
+    <div class="arrow">&#8594;</div>
+
+    <!-- Stage 6: App use (Today) -->
+    <div class="stage">
+      <div class="stage-head">
+        <div class="stage-num">06</div>
+        <div class="stage-name">App use (simulated billing)</div>
+        <div class="stage-files"><code>simulated-billing.ts</code>, <code>plans-and-billing.md</code></div>
+      </div>
+      <div class="screens-block">
+        <div class="screens-label">Screens / states</div>
+        <div class="screen-item">Desktop: Settings &gt; Nekko Cloud</div>
+        <div class="screen-item">Local Web UI: same account view</div>
+        <div class="screen-item">Test mode banner visible throughout</div>
+        <div class="screen-item">Free plan or simulated Pro (team accounts)</div>
+        <div class="screen-item">nekkoagent.com/account (web console)</div>
+      </div>
+      <div>
+        <div class="emails-label">Emails (billing not wired yet)</div>
+        <div class="email-node sender-resend">
+          <div class="email-name"><span class="status-dot sim"></span> trial_started</div>
+          <div class="email-trigger">When Pro trial begins (simulated)</div>
+          <div class="email-meta">
+            <span class="badge resend">Resend</span>
+            <span class="badge transactional">transactional</span>
+          </div>
+        </div>
+      </div>
+      <div class="status-note sim">Billing events not yet wired to lifecycle emails (task I, Floop #4583)</div>
+    </div>
+
+  </div><!-- .flow-row -->
+</div><!-- #view-today -->
+
+
+<!-- ==== AT LAUNCH VIEW ==== -->
+<div class="view" id="view-launch">
+  <div class="lane-label">At launch: open sign-up, real trial and billing (Stripe), all lifecycle emails live.</div>
+
+  <div class="flow-row">
+
+    <!-- Stage 1: Discover -->
+    <div class="stage">
+      <div class="stage-head">
+        <div class="stage-num">01</div>
+        <div class="stage-name">Discover</div>
+        <div class="stage-files"><code>robots.txt</code>, <code>sitemap.xml</code>, <code>llms.txt</code>, <code>llms-full.txt</code>, <code>go.html</code></div>
+      </div>
+      <div class="screens-block">
+        <div class="screens-label">Entry points</div>
+        <div class="screen-item">Search engines</div>
+        <div class="screen-item">AI answer engines (llms.txt)</div>
+        <div class="screen-item">Social / press / review sites</div>
+        <div class="screen-item">/go/CODE links (business card, QR)</div>
+        <div class="screen-item">Referral links /go/r-CODE (from paying users)</div>
+        <div class="screen-item">Word of mouth</div>
+      </div>
+    </div>
+
+    <div class="arrow">&#8594;</div>
+
+    <!-- Stage 2: Website -->
+    <div class="stage">
+      <div class="stage-head">
+        <div class="stage-num">02</div>
+        <div class="stage-name">Website</div>
+        <div class="stage-files"><code>index.html</code>, <code>pricing.html</code>, <code>go.html</code>, <code>download.html</code>, <code>account.html</code>, <code>docs/</code></div>
+      </div>
+      <div class="screens-block">
+        <div class="screens-label">Pages</div>
+        <div class="screen-item">Home: nekkoagent.com</div>
+        <div class="screen-item">Pricing: live plan comparison with CTAs</div>
+        <div class="screen-item">/go/CODE: offer or referral landing, offer saved to localStorage</div>
+        <div class="screen-item">Download</div>
+        <div class="screen-item">Docs</div>
+        <div class="screen-item">nekkoagent.com/account (account and billing web console)</div>
+        <div class="screen-item">Terms, Subscription terms, Privacy, DPA, Subprocessors</div>
+      </div>
+    </div>
+
+    <div class="arrow">&#8594;</div>
+
+    <!-- Stage 3: Sign-up -->
+    <div class="stage">
+      <div class="stage-head">
+        <div class="stage-num">03</div>
+        <div class="stage-name">Sign-up / Sign-in</div>
+        <div class="stage-files"><code>nekko-cloud-sign-in-walkthrough.md</code>, <code>cloud-welcome-walkthrough-design-v3.html</code></div>
+      </div>
+      <div class="screens-block">
+        <div class="screens-label">Entry surfaces</div>
+        <div class="screen-item">Desktop: Settings &gt; Nekko Cloud &gt; Sign in</div>
+        <div class="screen-item">Local Web UI: same walkthrough</div>
+        <div class="screen-item">nekkoagent.com/account: web sign-in</div>
+        <div class="screen-item">iPhone / Android: sign-in screen</div>
+      </div>
+      <div>
+        <div class="emails-label">Emails</div>
+        <div class="email-node sender-supabase">
+          <div class="email-name"><span class="status-dot built"></span> Sign-in code (OTP)</div>
+          <div class="email-trigger">Supabase sends 6-digit code when user enters their email</div>
+          <div class="email-meta">
+            <span class="badge supabase">Supabase auth</span>
+            <span class="badge transactional">transactional</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="arrow">&#8594;</div>
+
+    <!-- Stage 4: Walkthrough -->
+    <div class="stage">
+      <div class="stage-head">
+        <div class="stage-num">04</div>
+        <div class="stage-name">First sign-in walkthrough</div>
+        <div class="stage-files"><code>nekko-cloud-sign-in-walkthrough.md</code>, <code>cloud-welcome-walkthrough-design-v3.html</code></div>
+      </div>
+      <div class="screens-block">
+        <div class="screens-label">Walkthrough steps</div>
+        <div class="screen-item">1. Welcome: "Your way, on every device"</div>
+        <div class="screen-item">2. Account: GitHub / Google / Apple / email code</div>
+        <div class="screen-item">3. You're in</div>
+        <div class="screen-item">4. Choose a plan (Free, Pro, Enterprise side-by-side)</div>
+        <div class="screen-item">5. Sync: turn on sync, save recovery key</div>
+        <div class="screen-item">6. All set: account summary, nudge to sign in on iPhone</div>
+      </div>
+      <div>
+        <div class="emails-label">Emails</div>
+        <div class="email-node sender-resend">
+          <div class="email-name"><span class="status-dot sim"></span> account_created</div>
+          <div class="email-trigger">First sign-in creates user row; sent once per account</div>
+          <div class="email-meta">
+            <span class="badge resend">Resend</span>
+            <span class="badge transactional">transactional</span>
+          </div>
+        </div>
+      </div>
+      <div class="status-note sim">Welcome letter copy is a draft pending Philip's wording (Floop #4593)</div>
+    </div>
+
+    <div class="arrow">&#8594;</div>
+
+    <!-- Stage 5: Trial -->
+    <div class="stage">
+      <div class="stage-head">
+        <div class="stage-num">05</div>
+        <div class="stage-name">Trial</div>
+        <div class="stage-files"><code>simulated-billing.ts</code> (POST /v1/billing/trial), <code>plans-and-billing.md</code></div>
+      </div>
+      <div class="screens-block">
+        <div class="screens-label">Screens</div>
+        <div class="screen-item">Choose plan step: Pro chosen, Stripe Checkout opens</div>
+        <div class="screen-item">Trial starts with no card required</div>
+        <div class="screen-item">Settings &gt; Account &gt; Billing: trial status, days left</div>
+        <div class="screen-item">Optional: add card early for early-card bonus</div>
+        <div class="screen-item">3 days before end: trial ending warning in app</div>
+      </div>
+      <div>
+        <div class="emails-label">Emails</div>
+        <div class="email-node sender-resend">
+          <div class="email-name"><span class="status-dot sim"></span> trial_started</div>
+          <div class="email-trigger">Pro trial begins; lists Pro features and trial end date</div>
+          <div class="email-meta">
+            <span class="badge resend">Resend</span>
+            <span class="badge transactional">transactional</span>
+          </div>
+        </div>
+        <div class="email-node sender-resend">
+          <div class="email-name"><span class="status-dot sim"></span> payment_method_added</div>
+          <div class="email-trigger">Card saved; mentions early-card bonus days if granted</div>
+          <div class="email-meta">
+            <span class="badge resend">Resend</span>
+            <span class="badge transactional">transactional</span>
+          </div>
+        </div>
+        <div class="email-node sender-resend">
+          <div class="email-name"><span class="status-dot sim"></span> trial_ending</div>
+          <div class="email-trigger">3 days before trial ends; two variants: with card (charge date, amount, cancel URL) and without card (add payment prompt, early-card bonus if set)</div>
+          <div class="email-meta">
+            <span class="badge resend">Resend</span>
+            <span class="badge transactional">transactional</span>
+          </div>
+        </div>
+      </div>
+      <div class="status-note sim">Billing event wiring to emails is task I (Floop #4583)</div>
+    </div>
+
+    <div class="arrow">&#8594;</div>
+
+    <!-- Stage 6: Convert / Expire -->
+    <div class="stage">
+      <div class="stage-head">
+        <div class="stage-num">06</div>
+        <div class="stage-name">Convert or expire</div>
+        <div class="stage-files"><code>simulated-billing.ts</code> (trial job in runTrialJob)</div>
+      </div>
+      <div class="screens-block">
+        <div class="screens-label">Screens</div>
+        <div class="screen-item">With card: first invoice paid, Pro continues</div>
+        <div class="screen-item">Without card: drops to Free automatically</div>
+        <div class="screen-item">Data is kept either way, nothing deleted</div>
+        <div class="screen-item">Can upgrade to Pro from account page at any time</div>
+      </div>
+      <div>
+        <div class="emails-label">Emails</div>
+        <div class="email-node sender-resend">
+          <div class="email-name"><span class="status-dot sim"></span> trial_converted</div>
+          <div class="email-trigger">Trial ended, first invoice paid, Pro subscription active</div>
+          <div class="email-meta">
+            <span class="badge resend">Resend</span>
+            <span class="badge transactional">transactional</span>
+          </div>
+        </div>
+        <div class="email-node sender-resend">
+          <div class="email-name"><span class="status-dot sim"></span> trial_expired</div>
+          <div class="email-trigger">Trial ended, no card, dropped to Free</div>
+          <div class="email-meta">
+            <span class="badge resend">Resend</span>
+            <span class="badge transactional">transactional</span>
+          </div>
+        </div>
+        <div class="email-node sender-resend">
+          <div class="email-name"><span class="status-dot sim"></span> invoice_paid</div>
+          <div class="email-trigger">Payment succeeds; receipt with invoice number, total, download link</div>
+          <div class="email-meta">
+            <span class="badge resend">Resend</span>
+            <span class="badge transactional">transactional</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="arrow">&#8594;</div>
+
+    <!-- Stage 7: Active paying -->
+    <div class="stage">
+      <div class="stage-head">
+        <div class="stage-num">07</div>
+        <div class="stage-name">Active subscription</div>
+        <div class="stage-files"><code>simulated-billing.ts</code>, <code>invoice-renderer.ts</code>, <code>account-management.ts</code></div>
+      </div>
+      <div class="screens-block">
+        <div class="screens-label">Screens</div>
+        <div class="screen-item">Settings &gt; Account &gt; Billing: plan, next billing date, invoices</div>
+        <div class="screen-item">View and download invoices (HTML and PDF)</div>
+        <div class="screen-item">Change plan or interval (with proration preview)</div>
+        <div class="screen-item">Update payment method</div>
+        <div class="screen-item">nekkoagent.com/account/billing (web; phones link here to pay)</div>
+        <div class="screen-item">Invite friends link (referrals, when NEKKO_REFERRALS_ENABLED)</div>
+      </div>
+      <div>
+        <div class="emails-label">Emails</div>
+        <div class="email-node sender-resend">
+          <div class="email-name"><span class="status-dot sim"></span> invoice_paid</div>
+          <div class="email-trigger">Each successful payment; receipt with invoice number</div>
+          <div class="email-meta">
+            <span class="badge resend">Resend</span>
+            <span class="badge transactional">transactional</span>
+          </div>
+        </div>
+        <div class="email-node sender-resend">
+          <div class="email-name"><span class="status-dot sim"></span> renewal_reminder</div>
+          <div class="email-trigger">30 days before annual subscription renews; states date, amount, cancel URL. Required by California ARL for annual plans.</div>
+          <div class="email-meta">
+            <span class="badge resend">Resend</span>
+            <span class="badge transactional">transactional</span>
+          </div>
+        </div>
+        <div class="email-node sender-resend">
+          <div class="email-name"><span class="status-dot sim"></span> payment_failed</div>
+          <div class="email-trigger">Payment fails; states amount, next retry date, link to update card</div>
+          <div class="email-meta">
+            <span class="badge resend">Resend</span>
+            <span class="badge transactional">transactional</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="arrow">&#8594;</div>
+
+    <!-- Stage 8: Plan changes -->
+    <div class="stage">
+      <div class="stage-head">
+        <div class="stage-num">08</div>
+        <div class="stage-name">Plan changes</div>
+        <div class="stage-files"><code>simulated-billing.ts</code>, <code>plans-and-billing.md</code></div>
+      </div>
+      <div class="screens-block">
+        <div class="screens-label">Screens</div>
+        <div class="screen-item">Settings &gt; Account &gt; Billing &gt; Change plan</div>
+        <div class="screen-item">Proration preview shown before confirming</div>
+        <div class="screen-item">Monthly/annual toggle</div>
+        <div class="screen-item">Enterprise: "Email us" (hello@nekkoagent.com)</div>
+      </div>
+      <div>
+        <div class="emails-label">Emails</div>
+        <div class="email-node sender-resend">
+          <div class="email-name"><span class="status-dot sim"></span> plan_changed</div>
+          <div class="email-trigger">Plan or interval changes; states from/to plan names and effective date</div>
+          <div class="email-meta">
+            <span class="badge resend">Resend</span>
+            <span class="badge transactional">transactional</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="arrow">&#8594;</div>
+
+    <!-- Stage 9: Cancel / Resume -->
+    <div class="stage">
+      <div class="stage-head">
+        <div class="stage-num">09</div>
+        <div class="stage-name">Cancel or resume</div>
+        <div class="stage-files"><code>simulated-billing.ts</code>, <code>account-management.ts</code></div>
+      </div>
+      <div class="screens-block">
+        <div class="screens-label">Screens</div>
+        <div class="screen-item">Settings &gt; Account &gt; Billing &gt; Cancel subscription</div>
+        <div class="screen-item">No retention maze; one optional reason question</div>
+        <div class="screen-item">Pro access until end of period</div>
+        <div class="screen-item">Can resume from account page at any time</div>
+        <div class="screen-item">FTC click-to-cancel: cancellation is as easy as sign-up</div>
+      </div>
+      <div>
+        <div class="emails-label">Emails</div>
+        <div class="email-node sender-resend">
+          <div class="email-name"><span class="status-dot sim"></span> subscription_canceled</div>
+          <div class="email-trigger">Subscription canceled; states access-until date and how to resume</div>
+          <div class="email-meta">
+            <span class="badge resend">Resend</span>
+            <span class="badge transactional">transactional</span>
+          </div>
+        </div>
+        <div class="email-node sender-resend">
+          <div class="email-name"><span class="status-dot sim"></span> subscription_resumed</div>
+          <div class="email-trigger">Canceled subscription resumed; confirms Pro is active again</div>
+          <div class="email-meta">
+            <span class="badge resend">Resend</span>
+            <span class="badge transactional">transactional</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="arrow">&#8594;</div>
+
+    <!-- Stage 10: Close / Delete -->
+    <div class="stage">
+      <div class="stage-head">
+        <div class="stage-num">10</div>
+        <div class="stage-name">Close / reopen / delete</div>
+        <div class="stage-files"><code>account-management.ts</code> (POST /v1/account/closure, DELETE /v1/account), <code>plans-and-billing.md</code></div>
+      </div>
+      <div class="screens-block">
+        <div class="screens-label">Screens</div>
+        <div class="screen-item">Settings &gt; Account &gt; Close account</div>
+        <div class="screen-item">14-day grace period: data kept, billing canceled</div>
+        <div class="screen-item">Sign in during grace period: account restored</div>
+        <div class="screen-item">Delete now: immediate hard delete (no grace period)</div>
+        <div class="screen-item">Data export: GET /v1/account/export (GDPR Art. 15/20)</div>
+        <div class="screen-item">Invoices retained for tax-law period after deletion</div>
+      </div>
+      <div>
+        <div class="emails-label">Emails</div>
+        <div class="email-node sender-resend">
+          <div class="email-name"><span class="status-dot sim"></span> account_closing</div>
+          <div class="email-trigger">Account scheduled for deletion; states delete date; sign-in to cancel</div>
+          <div class="email-meta">
+            <span class="badge resend">Resend</span>
+            <span class="badge transactional">transactional</span>
+          </div>
+        </div>
+        <div class="email-node sender-resend">
+          <div class="email-name"><span class="status-dot sim"></span> account_reopened</div>
+          <div class="email-trigger">Signed in during grace period; account restored</div>
+          <div class="email-meta">
+            <span class="badge resend">Resend</span>
+            <span class="badge transactional">transactional</span>
+          </div>
+        </div>
+        <div class="email-node sender-resend">
+          <div class="email-name"><span class="status-dot sim"></span> account_deleted</div>
+          <div class="email-trigger">Account permanently deleted; confirms no more emails; must be raised BEFORE suppression is applied</div>
+          <div class="email-meta">
+            <span class="badge resend">Resend</span>
+            <span class="badge transactional">transactional</span>
+          </div>
+        </div>
+      </div>
+      <div class="status-note sim">account_closing / reopened / deleted not yet wired to account management (Floop #4585)</div>
+    </div>
+
+  </div><!-- .flow-row -->
+
+  <!-- Planned additions note -->
+  <div style="margin-top:16px;padding:10px 14px;border-radius:8px;background:var(--surface-2);font-size:11px;color:var(--ink-faint);max-width:800px">
+    <strong style="color:var(--ink-soft)">Also planned at launch:</strong>
+    Newsletters to marketing-consented waitlist members (admin dashboard, agent N);
+    push notifications to team on new signups/feedback (web push, service worker);
+    Stripe live swap replacing simulated provider (agent J);
+    EU/UK tax compliance and VAT registration (Philip and accountant).
+  </div>
+</div><!-- #view-launch -->
+
+
+<!-- ---- email reference table ---- -->
+<div class="section-sep"></div>
+<h2 class="section-row">All emails: reference table</h2>
+<p style="font-size:11px;color:var(--ink-faint);margin:0 0 12px">Every email in the system. For how to preview each one locally, see the QA guide at <code>docs/runbooks/email-and-lifecycle-review.md</code>.</p>
+<div class="table-wrap">
+<table class="ref">
+  <thead>
+    <tr>
+      <th>Event kind / name</th>
+      <th>When it fires</th>
+      <th>Idempotency key</th>
+      <th>Copy in</th>
+      <th>Sender</th>
+      <th>Type</th>
+      <th>Status</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Beta / app confirmation</td>
+      <td>On signup; rate-limited 1/day; retried hourly</td>
+      <td>signup row + sent_at guard (SQL)</td>
+      <td><code>confirmations.ts</code></td>
+      <td>Resend (from: hello@mail.nekkoagent.com)</td>
+      <td>Transactional, with one-click unsubscribe header</td>
+      <td class="s-built">Built</td>
+    </tr>
+    <tr>
+      <td>Sign-in OTP code</td>
+      <td>User enters email at sign-in</td>
+      <td>Supabase-managed</td>
+      <td>Supabase auth (custom SMTP template pending)</td>
+      <td>Supabase auth (or Resend via custom SMTP)</td>
+      <td>Transactional</td>
+      <td class="s-sim">Built, custom SMTP not configured</td>
+    </tr>
+    <tr>
+      <td>account_created</td>
+      <td>First sign-in creates user row; sent once per user</td>
+      <td>(kind, userId) unique in lifecycle_email_log</td>
+      <td><code>emails/templates.ts</code> tplAccountCreated</td>
+      <td>Resend</td>
+      <td>Transactional</td>
+      <td class="s-sim">Built, welcome copy is a draft (Floop #4593)</td>
+    </tr>
+    <tr>
+      <td>trial_started</td>
+      <td>Pro trial begins</td>
+      <td>(kind, subscriptionId) in lifecycle_email_log</td>
+      <td><code>emails/templates.ts</code> tplTrialStarted</td>
+      <td>Resend</td>
+      <td>Transactional</td>
+      <td class="s-sim">Built, billing event wiring pending (task I)</td>
+    </tr>
+    <tr>
+      <td>trial_ending</td>
+      <td>3 days before trial ends; two variants (with / without card)</td>
+      <td>(kind, subscriptionId) in lifecycle_email_log</td>
+      <td><code>emails/templates.ts</code> tplTrialEnding</td>
+      <td>Resend</td>
+      <td>Transactional</td>
+      <td class="s-sim">Built, billing event wiring pending</td>
+    </tr>
+    <tr>
+      <td>trial_converted</td>
+      <td>Trial ends, first invoice is paid</td>
+      <td>(kind, invoiceId) in lifecycle_email_log</td>
+      <td><code>emails/templates.ts</code> tplTrialConverted</td>
+      <td>Resend</td>
+      <td>Transactional</td>
+      <td class="s-sim">Built, billing event wiring pending</td>
+    </tr>
+    <tr>
+      <td>trial_expired</td>
+      <td>Trial ends, no card, account drops to Free</td>
+      <td>(kind, subscriptionId) in lifecycle_email_log</td>
+      <td><code>emails/templates.ts</code> tplTrialExpired</td>
+      <td>Resend</td>
+      <td>Transactional</td>
+      <td class="s-sim">Built, billing event wiring pending</td>
+    </tr>
+    <tr>
+      <td>payment_method_added</td>
+      <td>Card saved to account</td>
+      <td>(kind, paymentMethodId) in lifecycle_email_log</td>
+      <td><code>emails/templates.ts</code> tplPaymentMethodAdded</td>
+      <td>Resend</td>
+      <td>Transactional</td>
+      <td class="s-sim">Built, billing event wiring pending</td>
+    </tr>
+    <tr>
+      <td>invoice_paid</td>
+      <td>Payment succeeds; each invoice</td>
+      <td>(kind, invoiceId) in lifecycle_email_log</td>
+      <td><code>emails/templates.ts</code> tplInvoicePaid</td>
+      <td>Resend</td>
+      <td>Transactional</td>
+      <td class="s-sim">Built, billing event wiring pending</td>
+    </tr>
+    <tr>
+      <td>payment_failed</td>
+      <td>Payment fails; each attempt</td>
+      <td>(kind, invoiceId + attempt) in lifecycle_email_log</td>
+      <td><code>emails/templates.ts</code> tplPaymentFailed</td>
+      <td>Resend</td>
+      <td>Transactional</td>
+      <td class="s-sim">Built, billing event wiring pending</td>
+    </tr>
+    <tr>
+      <td>plan_changed</td>
+      <td>Plan or interval changes</td>
+      <td>(kind, subscriptionId + ts) in lifecycle_email_log</td>
+      <td><code>emails/templates.ts</code> tplPlanChanged</td>
+      <td>Resend</td>
+      <td>Transactional</td>
+      <td class="s-sim">Built, billing event wiring pending</td>
+    </tr>
+    <tr>
+      <td>subscription_canceled</td>
+      <td>Subscription canceled</td>
+      <td>(kind, subscriptionId) in lifecycle_email_log</td>
+      <td><code>emails/templates.ts</code> tplSubscriptionCanceled</td>
+      <td>Resend</td>
+      <td>Transactional</td>
+      <td class="s-sim">Built, billing event wiring pending</td>
+    </tr>
+    <tr>
+      <td>subscription_resumed</td>
+      <td>Canceled subscription resumed</td>
+      <td>(kind, subscriptionId + ts) in lifecycle_email_log</td>
+      <td><code>emails/templates.ts</code> tplSubscriptionResumed</td>
+      <td>Resend</td>
+      <td>Transactional</td>
+      <td class="s-sim">Built, billing event wiring pending</td>
+    </tr>
+    <tr>
+      <td>renewal_reminder</td>
+      <td>30 days before annual subscription renews; sent once per period (renewal_reminder_sent_at guard)</td>
+      <td>(kind, subscriptionId + period) in lifecycle_email_log</td>
+      <td><code>emails/templates.ts</code> tplRenewalReminder</td>
+      <td>Resend</td>
+      <td>Transactional (required by California ARL for annual plans)</td>
+      <td class="s-sim">Built, billing event wiring pending</td>
+    </tr>
+    <tr>
+      <td>account_closing</td>
+      <td>Account scheduled for deletion (14-day grace period starts)</td>
+      <td>(kind, userId) in lifecycle_email_log</td>
+      <td><code>emails/templates.ts</code> tplAccountClosing</td>
+      <td>Resend</td>
+      <td>Transactional</td>
+      <td class="s-sim">Built, not wired to account management (Floop #4585)</td>
+    </tr>
+    <tr>
+      <td>account_reopened</td>
+      <td>Account restored by signing in during grace period</td>
+      <td>(kind, userId + ts) in lifecycle_email_log</td>
+      <td><code>emails/templates.ts</code> tplAccountReopened</td>
+      <td>Resend</td>
+      <td>Transactional</td>
+      <td class="s-sim">Built, not wired to account management (Floop #4585)</td>
+    </tr>
+    <tr>
+      <td>account_deleted</td>
+      <td>Account permanently deleted; must be raised BEFORE suppression is applied</td>
+      <td>(kind, userId) in lifecycle_email_log; note: userId set to null after deletion by FK cascade</td>
+      <td><code>emails/templates.ts</code> tplAccountDeleted</td>
+      <td>Resend</td>
+      <td>Transactional</td>
+      <td class="s-sim">Built, not wired to account management (Floop #4585)</td>
+    </tr>
+    <tr>
+      <td>Newsletters (future)</td>
+      <td>Sent manually from admin dashboard to marketing-consented, non-suppressed addresses</td>
+      <td>Send job tracks per-address delivery</td>
+      <td>Admin dashboard editor (agent N)</td>
+      <td>Resend (marketing sender)</td>
+      <td>Marketing (requires unsubscribe + postal address)</td>
+      <td class="s-planned">Planned (admin dashboard, agent N)</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+
+<!-- ---- notes ---- -->
+<div class="section-sep"></div>
+<h2 class="section-row">Implementation notes</h2>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;max-width:960px">
+
+  <div style="background:var(--surface-2);border-radius:8px;padding:12px 14px;">
+    <div style="font-size:11px;font-weight:600;color:var(--ink-soft);margin-bottom:8px">Idempotency</div>
+    <div style="font-size:11px;color:var(--ink-faint);line-height:1.6">
+      Every lifecycle email is recorded in <code>lifecycle_email_log</code> (migration 0026) with a <code>(kind, key)</code> unique constraint. A retry or a code bug never double-sends. The key is typically an invoice id, subscription id, or a composite of the event type and a timestamp.
+    </div>
+  </div>
+
+  <div style="background:var(--surface-2);border-radius:8px;padding:12px 14px;">
+    <div style="font-size:11px;font-weight:600;color:var(--ink-soft);margin-bottom:8px">Suppression</div>
+    <div style="font-size:11px;color:var(--ink-faint);line-height:1.6">
+      Before every send, the address hash is checked against <code>email_suppressions</code>. A match means the email is silently skipped. Unsubscribing from a waitlist confirmation adds the address to suppression and deletes all signup rows for it (<code>retention.ts</code>).
+    </div>
+  </div>
+
+  <div style="background:var(--surface-2);border-radius:8px;padding:12px 14px;">
+    <div style="font-size:11px;font-weight:600;color:var(--ink-soft);margin-bottom:8px">Billing provider</div>
+    <div style="font-size:11px;color:var(--ink-faint);line-height:1.6">
+      Today: <code>NEKKO_BILLING_PROVIDER=simulated</code> uses <code>simulated-billing.ts</code>. All routes, objects and events are shaped like Stripe's model so agent J can swap in the real provider mechanically. A quiet "Test mode" tag is shown throughout.
+    </div>
+  </div>
+
+  <div style="background:var(--surface-2);border-radius:8px;padding:12px 14px;">
+    <div style="font-size:11px;font-weight:600;color:var(--ink-soft);margin-bottom:8px">Privacy</div>
+    <div style="font-size:11px;color:var(--ink-faint);line-height:1.6">
+      No email address in the email log. user_id is set to null by FK cascade on deletion. No remote images or tracking pixels in any email. No marketing emails sent unless the address opted in. Invoices retained beyond account deletion for tax-law compliance (GDPR Art. 17(3)(b)).
+    </div>
+  </div>
+
+</div>
+
+</div><!-- #page -->
+
+<script>
+function setView(v) {
+  document.getElementById('view-today').classList.toggle('active', v === 'today');
+  document.getElementById('view-launch').classList.toggle('active', v === 'launch');
+  document.getElementById('btn-today').classList.toggle('on', v === 'today');
+  document.getElementById('btn-launch').classList.toggle('on', v === 'launch');
+}
+
+function toggleTheme() {
+  const page = document.getElementById('page');
+  const isDusk = page.classList.toggle('t-dusk');
+  page.classList.toggle('t-light', !isDusk);
+  document.getElementById('btn-theme').textContent = isDusk ? 'Switch to Light' : 'Switch to Dusk';
+}
+</script>
+</body>
+</html>
