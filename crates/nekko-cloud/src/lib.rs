@@ -78,6 +78,7 @@ pub const CHANNELS: &[&str] = &[
     "cloud:beginOAuth",
     "cloud:cancelOAuth",
     "cloud:providers",
+    "cloud:availability",
     "cloud:signOut",
     "cloud:deleteAccount",
     "cloud:projectIcons",
@@ -389,6 +390,7 @@ impl Cloud {
                 Ok(self.changed())
             }
             "cloud:providers" => Ok(self.providers().await),
+            "cloud:availability" => Ok(self.api.availability().await),
             "cloud:signOut" => self.sign_out().await,
             "cloud:deleteAccount" => self.delete_account().await,
             "cloud:projectIcons" => Ok(self.project_icons()),
@@ -622,6 +624,14 @@ impl Cloud {
     /// Signed in with a Nekko team account (decision 0092).
     pub fn is_staff(&self) -> bool {
         self.account().is_some_and(|a| a.staff)
+    }
+
+    /// Signed in as someone on the Nekko team, for marking usage reports
+    /// `internal`: a staff account, or any account whose email (proven at
+    /// sign-in) is at nekkolabs.com. Wider than [`Self::is_staff`], which
+    /// unlocks unreleased features and stays a deliberate list.
+    pub fn is_team(&self) -> bool {
+        self.account().is_some_and(|a| a.is_team())
     }
 
     /// The signed-in account's id, for usage reports a person chose to link

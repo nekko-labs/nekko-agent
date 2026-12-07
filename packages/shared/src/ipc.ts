@@ -585,6 +585,7 @@ export const IpcChannels = {
   cloudBeginOAuth: 'cloud:beginOAuth',
   cloudCancelOAuth: 'cloud:cancelOAuth',
   cloudProviders: 'cloud:providers',
+  cloudAvailability: 'cloud:availability',
   cloudSignOut: 'cloud:signOut',
   cloudDeleteAccount: 'cloud:deleteAccount',
   cloudProjectIcons: 'cloud:projectIcons',
@@ -772,6 +773,8 @@ export interface NekkoApi {
   cloudCancelOAuth(): Promise<import('./cloud.js').CloudStatus>;
   /** The OAuth sign-in providers switched on in Supabase; empty (email code only) when unknown. */
   cloudProviders(): Promise<import('./cloud.js').CloudOAuthProvider[]>;
+  /** Whether Nekko Cloud sign-up is open or waitlist-only; defaults to "open" on network failure. */
+  cloudAvailability(): Promise<{ signups: 'waitlist' | 'open' }>;
   cloudSignOut(): Promise<import('./cloud.js').CloudStatus>;
   /** Erase the Nekko Cloud account (`DELETE /v1/account`), then forget it on this device. */
   getPersonalProjectIcons(): Promise<import('./cloud.js').PersonalProjectIcons | null>;

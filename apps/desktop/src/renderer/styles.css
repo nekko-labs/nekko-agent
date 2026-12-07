@@ -1288,6 +1288,36 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   -webkit-app-region: no-drag;
 }
 
+/* The resource chip, after the update control: the same 12px step and pill
+   height as the version pill, readings, a divider, then the Running summary. */
+.resource-hud-titlebar {
+  display: inline-flex;
+  min-width: 0;
+  margin-left: 12px;
+  -webkit-app-region: no-drag;
+}
+.resource-hud-titlebar__chip {
+  display: inline-flex;
+  min-width: 0;
+  min-height: 22px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--ink-faint);
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transition: border-color 0.12s ease, color 0.12s ease;
+}
+.resource-hud-titlebar__chip:hover,
+.resource-hud-titlebar__chip[aria-expanded="true"] { border-color: var(--ink-faint); color: var(--ink-soft); }
+.resource-hud-titlebar__chip:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--ring); }
+.resource-hud-divider { flex: none; width: 1px; height: 12px; background: var(--line); }
+
 .titlebar-update-offer {
   padding: 2px;
   border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--line));
@@ -5119,8 +5149,6 @@ html[data-library-transition="list"]::view-transition-new(library-list) { animat
 .ws-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: 6px; font-size: 11px; color: var(--ink-soft); white-space: nowrap; }
 .ws-chip-on { color: var(--accent); font-weight: 500; }
 .ws-lines { display: inline-flex; gap: 4px; font-variant-numeric: tabular-nums; }
-.ws-hardware { display: flex; align-items: flex-start; gap: 12px; padding: 6px 12px; border-bottom: 1px solid var(--line); }
-.ws-loaded { margin-left: auto; align-self: center; font-size: 11px; color: var(--ink-soft); }
 .ws-transcript { display: flex; flex-direction: column; gap: 8px; padding: 12px; }
 .ws-user { align-self: flex-end; max-width: 85%; padding: 6px 10px; border-radius: 12px; background: var(--accent-soft); line-height: 1.45; }
 .ws-steps { display: flex; flex-direction: column; gap: 4px; }

@@ -446,7 +446,9 @@ mod tests {
         ] {
             assert!(wrote_git(&[turn(command)]), "{command}");
         }
-        for command in ["git status", "git log -3", "gh pr view 4299", "gh pr create --title x", "echo git push", "git pull"] {
+        for command in
+            ["git status", "git log -3", "gh pr view 4299", "gh pr create --title x", "echo git push", "git pull"]
+        {
             assert!(!wrote_git(&[turn(command)]), "{command}");
         }
         let ps = json!({ "role": "assistant", "content": "", "toolCalls": [call("PowerShell", json!({ "command": "git commit -m x" }))] });

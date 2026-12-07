@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { createInterface } from 'node:readline';
 import type { EngineCrash } from '@nekko-agent/shared';
@@ -164,6 +164,34 @@ export function findDaemon(opts: Pick<EngineOptions, 'app'>): string | null {
   return builds[0]?.p ?? null;
 }
 
+/** A running Windows executable cannot be replaced. Leave Cargo's output free
+ * for the next build, but stay in the checkout for daemon-side Git discovery. */
+export function copyWindowsDevDaemon(build: string): { path: string; dispose: () => void } {
+  const profile = dirname(build);
+  const runtime = mkdtempSync(join(profile, '.nekkod-run-'));
+  const path = join(runtime, basename(build));
+  const dispose = () => {
+    try {
+      rmSync(runtime, { recursive: true, force: true, maxRetries: 2 });
+    } catch (err) {
+      console.warn('engine: could not remove the temporary daemon copy:', err);
+    }
+  };
+  try {
+    copyFileSync(build, path);
+    // Preserve app-local runtime DLLs. Don't copy Cargo's deps or build caches.
+    for (const entry of readdirSync(profile, { withFileTypes: true })) {
+      if (entry.isFile() && /\.dll$/i.test(entry.name)) {
+        copyFileSync(join(profile, entry.name), join(runtime, entry.name));
+      }
+    }
+    return { path, dispose };
+  } catch (err) {
+    dispose();
+    throw err;
+  }
+}
+
 /**
  * What nekkod needs to answer the channels main used to (dialogs, the OS
  * shell, the microphone, the updater: crates/nekkod/src/native.rs).
@@ -255,6 +283,15 @@ export class EngineProcess {
         : 'nekkod is not built. Run `npm run build:dev` (or `cargo build -p nekkod`), then restart Nekko service from the tray.');
       return;
     }
+    let runtime: ReturnType<typeof copyWindowsDevDaemon> | undefined;
+    if (process.platform === 'win32' && !this.opts.app.isPackaged && !process.env.NEKKOD_PATH) {
+      try {
+        runtime = copyWindowsDevDaemon(daemon);
+      } catch (err) {
+        this.fail(`Could not make a temporary copy of nekkod for this Windows development build (${String(err)}). Check the Cargo target directory, then restart Nekko service from the tray.`);
+        return;
+      }
+    }
     const marker = DAEMON_READY;
     // The daemon runs the browser and capture tools itself and reaches the
     // in-app browser through the same bridge (in its config, not its env).
@@ -267,13 +304,18 @@ export class EngineProcess {
     // environment: a process's initial environment is readable by any
     // process of the same user (`ps eww`), the agent's commands included.
     // Stdin then stays open; closing it is the shutdown signal.
-    const child = spawn(daemon, ['--config-stdin'], {
+    const child = spawn(runtime?.path ?? daemon, ['--config-stdin'], {
       env: process.env,
       // stderr is piped rather than inherited only to keep its last lines
       // (`lastEngineError`); every line is passed on to ours unchanged.
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
     });
+    if (runtime) {
+      child.once('exit', runtime.dispose);
+      // A spawn failure has no exit event.
+      child.once('error', () => { if (child.pid === undefined) runtime.dispose(); });
+    }
     this.child = child;
     child.stdin?.on('error', () => {});
     child.stdin?.write(`${JSON.stringify(config)}\n`);
