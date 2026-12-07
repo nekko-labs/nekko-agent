@@ -89,7 +89,7 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
   const [providers, setProviders] = useState<CloudOAuthProvider[]>([]);
   const [oauth, setOAuth] = useState<{ provider: CloudOAuthProvider; url: string } | null>(null);
   const [plan, setPlan] = useState<BillingPlan | null>(null);
-  const [trialLegal, setTrialLegal] = useState<TrialLegalState>({ ageConfirmed: false, waiverAccirmed: false });
+  const [trialLegal, setTrialLegal] = useState<TrialLegalState>({ ageConfirmed: false, waiverAccepted: false });
   const [requiresWaiver, setRequiresWaiver] = useState(false);
   const [testPro, setTestPro] = useState(false);
   const [checkout, setCheckout] = useState<'ready' | 'paying' | 'paid'>('ready');
@@ -243,7 +243,7 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
   /** User picked Pro: load billing account to know if waiver is needed, then show the legal gate. */
   const startStripe = (p: BillingPlan) => run('checkout', async () => {
     setPlan(p);
-    setTrialLegal({ ageConfirmed: false, waiverAccirmed: false });
+    setTrialLegal({ ageConfirmed: false, waiverAccepted: false });
     // Load billing account to check withdrawal-waiver requirement before showing the legal step.
     try {
       const ba = await cloudApi<{ requiresWithdrawalWaiver: boolean }>('GET', '/v1/billing/account');
@@ -259,7 +259,7 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
     try {
       await cloudApi('POST', '/v1/billing/trial', {
         ageConfirmed: true,
-        withdrawalWaiver: requiresWaiver ? trialLegal.waiverAccirmed : undefined,
+        withdrawalWaiver: requiresWaiver ? trialLegal.waiverAccepted : undefined,
       });
       clearOffer();
       await window.nekko.cloudRefresh();

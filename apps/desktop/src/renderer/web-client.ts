@@ -420,6 +420,7 @@ function makeWebClient(): NekkoApi {
     cloudVerifyCode: (email, code) => call(IpcChannels.cloudVerifyCode, email, code),
     cloudBeginOAuth: (provider) => call(IpcChannels.cloudBeginOAuth, provider),
     cloudCancelOAuth: () => call(IpcChannels.cloudCancelOAuth),
+    cloudAvailability: () => call(IpcChannels.cloudAvailability),
     cloudProviders: () => call(IpcChannels.cloudProviders),
     cloudSignOut: () => call(IpcChannels.cloudSignOut),
     getPersonalProjectIcons: () => call(IpcChannels.cloudProjectIcons),
