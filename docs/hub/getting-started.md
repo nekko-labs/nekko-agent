@@ -4,6 +4,12 @@ Nekko Agent is AI help on your computer, for coding and everyday work. It reads,
 
 During desktop setup, **Dictation** lets you use an installed speech engine or download a local one. You can skip it and set it up later in **Settings → Dictation**. Audio stays on your computer.
 
+## Starting a chat on your phone
+
+On iOS and Android, choose the model and effort in the first row under your message. The effort slider stays at the bottom of the model list and shows the levels available for that model. Look below the divider for folder and mode. Connection help appears above the composer when needed.
+
+After ten minutes away, opening the app normally brings up **New chat** without deleting your previous conversation. A notification or chat link still opens its destination.
+
 ## Who we are
 
 Nekko Agent is made by [Nekko Labs](https://nekkolabs.com), and its name comes from neko, Japanese for cat. We develop it in the open on [GitHub](https://github.com/nekko-labs/nekko-agent): the code, the plan and the task list are all public.
@@ -160,6 +166,8 @@ npm run dev
 This builds the Rust engine daemon and the app, then opens the desktop app. The first run compiles the daemon in release mode and takes several minutes; later runs only rebuild what changed.
 
 To stop it, press **Enter** or **q** (or Ctrl+C) in the terminal. The app quits normally and stops the engine and any model servers it started.
+
+On Windows, if Cargo reports `Access is denied` while replacing `nekkod.exe`, quit the previous development app from the tray before retrying. Closing its window is not enough. Current source builds run the daemon from a private copy so the running app no longer locks Cargo's build output, but two engines still cannot share the same data folder.
 
 ### Other ways to run it
 

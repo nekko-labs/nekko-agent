@@ -15,12 +15,37 @@ import type { Plan } from "./auth.js";
 
 export type { Interval };
 
+/**
+ * A digital wallet a payment method can come from. The ids are Stripe's
+ * `card.wallet.type` values, so task J can pass them through unchanged.
+ */
+export type WalletId = "apple_pay" | "google_pay";
+
+/** Wallet names as shown to people (receipts, emails, the account view). */
+export const WALLET_LABELS: Record<WalletId, string> = {
+  apple_pay: "Apple Pay",
+  google_pay: "Google Pay",
+};
+
 /** Summary of a payment method on file. */
 export interface PaymentMethodSummary {
   brand: string;
   last4: string;
   expMonth: number;
   expYear: number;
+  /** The wallet the method came from, or null for a card typed in directly. */
+  wallet: WalletId | null;
+}
+
+/**
+ * How a method reads in a sentence: "Visa ending in 4242" for a card,
+ * "Apple Pay (Visa ending in 4242)" for a wallet.
+ */
+export function describePaymentMethod(m: { brand?: string | null; last4?: string | null; wallet?: string | null }): string {
+  const card = m.brand && m.last4 ? `${m.brand} ending in ${m.last4}` : "";
+  const wallet = m.wallet && m.wallet in WALLET_LABELS ? WALLET_LABELS[m.wallet as WalletId] : "";
+  if (wallet && card) return `${wallet} (${card})`;
+  return wallet || card || "your payment method";
 }
 
 /** Billing details collected for invoices. */
@@ -102,6 +127,12 @@ export interface BillingAccount {
   upcomingInvoice: UpcomingInvoicePreview | null;
   earlyCardBonusAvailable: boolean;
   earlyCardBonusDays: number;
+  /** Days of trial when it starts with no payment method. From the catalog, never fixed here. */
+  trialDays: number;
+  /** Days of trial when a payment method is added at the start: the base days plus the early-card bonus. */
+  trialDaysWithMethod: number;
+  /** The wallets this provider can take, so clients show only those. Empty when none. */
+  wallets: WalletId[];
   prices: { monthly: number; yearly: number; currency: string };
   /**
    * Consumer-facing display prices including tax for the buyer's country.
@@ -185,15 +216,39 @@ export type TestMethodId =
   | "visa-success"
   | "visa-declines"
   | "mastercard-success"
-  | "amex-success";
+  | "amex-success"
+  | "apple-pay-success"
+  | "apple-pay-declines"
+  | "google-pay-success"
+  | "google-pay-declines";
 
-/** Decoded test method into stored brand/last4/exp. */
-export const TEST_METHODS: Record<TestMethodId, { brand: string; last4: string; expMonth: number; expYear: number; declines: boolean }> = {
-  "visa-success":      { brand: "Visa",       last4: "4242", expMonth: 12, expYear: 2029, declines: false },
-  "visa-declines":     { brand: "Visa",       last4: "0002", expMonth: 12, expYear: 2029, declines: true  },
-  "mastercard-success":{ brand: "Mastercard", last4: "4444", expMonth: 12, expYear: 2029, declines: false },
-  "amex-success":      { brand: "Amex",       last4: "8431", expMonth: 12, expYear: 2029, declines: false },
+/**
+ * Decoded test method into stored brand/last4/exp.
+ *
+ * A wallet method stands for a card inside a wallet: the brand and last4 are the
+ * wallet's device card, as Stripe reports them next to `card.wallet.type`.
+ * `wallet` is null for a card entered directly.
+ */
+export const TEST_METHODS: Record<TestMethodId, { brand: string; last4: string; expMonth: number; expYear: number; declines: boolean; wallet: WalletId | null }> = {
+  "visa-success":       { brand: "Visa",       last4: "4242", expMonth: 12, expYear: 2029, declines: false, wallet: null },
+  "visa-declines":      { brand: "Visa",       last4: "0002", expMonth: 12, expYear: 2029, declines: true,  wallet: null },
+  "mastercard-success": { brand: "Mastercard", last4: "4444", expMonth: 12, expYear: 2029, declines: false, wallet: null },
+  "amex-success":       { brand: "Amex",       last4: "8431", expMonth: 12, expYear: 2029, declines: false, wallet: null },
+  "apple-pay-success":  { brand: "Visa",       last4: "1881", expMonth: 12, expYear: 2029, declines: false, wallet: "apple_pay" },
+  "apple-pay-declines": { brand: "Visa",       last4: "1882", expMonth: 12, expYear: 2029, declines: true,  wallet: "apple_pay" },
+  "google-pay-success": { brand: "Mastercard", last4: "5511", expMonth: 12, expYear: 2029, declines: false, wallet: "google_pay" },
+  "google-pay-declines":{ brand: "Mastercard", last4: "5512", expMonth: 12, expYear: 2029, declines: true,  wallet: "google_pay" },
 };
+
+/**
+ * The wallets the simulated provider can take. A real provider answers its own
+ * list (Stripe mapping note, task J): the Express Checkout Element with a
+ * SetupIntent covers Apple Pay, Google Pay and Link. Samsung Pay on Stripe
+ * exists only in hosted Checkout for Asia Pacific accounts
+ * (https://docs.stripe.com/payments/wallets), so Samsung phones elsewhere use
+ * Google Pay or a card. Whether to offer Link or Samsung Pay is a decision for task J.
+ */
+export const SIMULATED_WALLETS: WalletId[] = ["apple_pay", "google_pay"];
 
 /**
  * BillingProvider: minimal contract for account management and server wiring.

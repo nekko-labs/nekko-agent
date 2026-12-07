@@ -37,9 +37,16 @@ The engine contract is in `crates/nekkod/src/telemetry.rs` and
   the event. Apply both markers to `$pageview`, `cta_click`, and `$web_vitals`.
 - Project 686111 uses UTC. SQL timestamp literals therefore parse as UTC, but
   relative ranges are still preferred.
-- Keep **Filter out internal and test users** on. This uses the project's test
-  account filter and excludes marked team traffic. It does not replace any
-  event filters in this runbook.
+- **Filter out internal and test users** is the optional switch for team
+  traffic. The project's test account filter excludes the internal cohort and
+  events with `internal = true` (a staff account or a nekkolabs.com email,
+  marked by the engine while signed in). The cohort alone never matched app
+  events, which make no person profiles; the `internal` event filter was added
+  on 2026-12-07. It does not replace any event filters in this runbook.
+- Builds from source are real users too, so never filter them out by default.
+  Break down by `build` (`release` or `source`, on events from 2026-12-07) and,
+  for older events, treat a `-dev` version as source:
+  `if(properties.build = 'source' OR match(toString(properties.version), '-dev'), 'source', 'release')`.
 
 ## Establish the rollout boundaries
 

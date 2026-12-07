@@ -147,6 +147,46 @@ describe('Running monitor', () => {
     expect(nekko.processesStop).toHaveBeenCalledWith(35);
   });
 
+  /** An Android build after it ended (#4243): the Gradle and Kotlin daemons under the chat that built. */
+  const ANDROID: ProcessesState = {
+    at: 0,
+    view: { ...PROCESSES.view, groups: [...PROCESSES.view.groups, { owner: { kind: 'chat', sessionId: 'chat-b' }, bytes: 4 * GB, cpu: 0, count: 2, processes: [
+      { pid: 52, name: 'java', bytes: 2.3 * GB, cpu: 0, root: false, build: { family: 'android', tool: 'kotlin', label: 'Kotlin compile daemon', stoppable: true }, idleSecs: 21 * 60 },
+      { pid: 51, name: 'java', bytes: 1.7 * GB, cpu: 0, root: false, build: { family: 'android', tool: 'gradle', label: 'Gradle daemon 9.8.1', stoppable: true }, idleSecs: 21 * 60, command: 'java org.gradle.launcher.daemon.bootstrap.GradleDaemon 9.8.1' },
+    ] }] },
+  };
+
+  it('lists build daemons under Builds, by family, with the chat that built and how long each has idled', async () => {
+    const onOpenChat = vi.fn();
+    useStore.setState({ sessions: [{ id: 'chat-a', title: 'Immersive artifacts' }, { id: 'chat-b', title: 'Phone composer refresh' }] as never });
+    render({ onOpenChat, initial: { processes: ANDROID, engine: engine([]), runners: [] } });
+    expect(sections()).toEqual(['nekko', 'agents', 'builds', 'browsers']);
+    // The count and the numbers are separate spans: `Builds · 2` then `4.0 GB`.
+    expect(summary('builds').textContent).toBe('Builds · 24.0 GB');
+    const builds = section('builds');
+    expect(builds.querySelector('[data-running-build-family="android"] .running-monitor__family')!.textContent).toBe('Android');
+    const gradle = builds.querySelector('[data-running-build="51"]')!;
+    expect(gradle.querySelector('.running-monitor__browser-name')!.textContent).toBe('Gradle daemon 9.8.1');
+    expect(gradle.querySelector('.running-monitor__usage')!.textContent).toBe('idle 21 min · 1.7 GB');
+    act(() => (gradle.querySelector('.running-monitor__browser-chat') as HTMLButtonElement).click());
+    expect(onOpenChat).toHaveBeenCalledWith('chat-b');
+    await act(async () => (gradle.querySelector('.running-monitor__stop') as HTMLButtonElement).click());
+    expect(nekko.processesStop).toHaveBeenCalledWith(51);
+    // Under the agent too, by name rather than as `java`.
+    expect([...host.querySelectorAll('[data-running-chat="chat-b"] [data-running-line="build"] .running-monitor__name')].map((n) => n.textContent)).toEqual(['Kotlin compile daemon', 'Gradle daemon 9.8.1']);
+  });
+
+  it('sets how long an idle build daemon waits before it stops, 15 minutes unless changed', async () => {
+    const updateSettings = vi.fn(async () => ({}));
+    vi.stubGlobal('nekko', { ...nekko, updateSettings });
+    useStore.setState({ settings: {} as never, refreshSettings: vi.fn(async () => {}) as never });
+    render({ initial: { processes: ANDROID, engine: engine([]), runners: [] } });
+    const select = section('builds').querySelector('[data-build-auto-stop] select') as HTMLSelectElement;
+    expect(select.value).toBe('15');
+    await act(async () => { select.value = '0'; select.dispatchEvent(new Event('change', { bubbles: true })); });
+    expect(updateSettings).toHaveBeenCalledWith({ buildAutoStopMinutes: 0 });
+  });
+
   it('shows Local models only while a model is loaded, idle ones included, with Unload and no Recent list', async () => {
     render();
     expect(sections()).not.toContain('localModels');

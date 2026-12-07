@@ -46,6 +46,15 @@ class SubagentChoiceTest {
 
 /** T201a: the same cases as `modelEffortLevels` in model-capabilities.test.ts (the iPhone's ModelEffortTests), and the levels the computer's gate takes. */
 class ModelEffortTest {
+    @Test fun `computer defaults and carried choices resolve to supported levels`() {
+        assertEquals(Effort.MEDIUM, Effort.effective(null, "us.anthropic.claude-opus-5-5"))
+        assertEquals(Effort.HIGH, Effort.effective(Effort.NORMAL, "claude-sonnet-4-7"))
+        assertEquals(Effort.HIGH, Effort.effective(Effort.MAX, "gpt-5"))
+        val pc = PcSettings.from(Json.parseToJsonElement("""{"effort":"medium"}"""))
+        assertEquals(Effort.MEDIUM, Effort.effective(pc.effort, "gpt-5"))
+        assertEquals(Effort.NORMAL, Effort.effective(pc.effort, "qwen3"))
+    }
+
     @Test fun `offers each model its own ladder`() {
         val claude = listOf(Effort.LOW, Effort.MEDIUM, Effort.HIGH, Effort.XHIGH, Effort.MAX)
         assertEquals(claude, Effort.levels("claude-opus-5-5"))

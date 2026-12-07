@@ -433,6 +433,10 @@
 .running-monitor button.running-monitor__browser-chat:hover, .running-monitor button.running-monitor__browser-chat:focus-visible { color: var(--ink-soft); }
 .running-monitor__browser .running-monitor__agent-line > .running-monitor__usage { flex-shrink: 0; }
 
+/* Builds: each family's name (Android, .NET) over its daemons, which read as browsers do; then Auto stop. */
+.running-monitor__family { margin: 4px 0 0; padding-left: 24px; font-size: var(--text-2xs); color: var(--ink-faint); }
+.running-monitor__auto-stop { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0; padding: 0 4px 0 24px; font-size: var(--text-2xs); color: var(--ink-soft); }
+
 /* Simulators and Local models keep their rows, set in under the line. */
 .running-monitor [data-running-section='simulators'] .running-fold__inner { padding: 0 4px 0 24px; }
 .running-monitor .monitors-dock__local-model { padding-top: 2px; padding-bottom: 2px; }

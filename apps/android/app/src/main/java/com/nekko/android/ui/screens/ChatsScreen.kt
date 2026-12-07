@@ -496,6 +496,8 @@ fun ChatsScreen(
     var sendingFeedback by remember { mutableStateOf(false) }
     val localMore = remember { MutableStateFlow(false) }
     val moreOpen by (phonePrefs?.flow(SIDE_PANEL_MORE) ?: localMore).collectAsStateWithLifecycle()
+    val localCode = remember { MutableStateFlow(false) }
+    val codeOpen by (phonePrefs?.flow(SIDE_PANEL_CODE) ?: localCode).collectAsStateWithLifecycle()
     val cloudView = (LocalContext.current.applicationContext as? com.nekko.android.NekkoApp)
         ?.let { runCatching { it.cloud }.getOrNull() }?.view?.collectAsStateWithLifecycle()?.value
 
@@ -531,23 +533,28 @@ fun ChatsScreen(
             onNewChat = go { if (all.shown.singleOrNull()?.isPhone == true) onOpenPhone(null) else onNewChat() },
             big = listOf(
                 PanelRow(stringResource(R.string.chats_title), R.drawable.panel_nav_chats, "panel.chats", go = close),
-                PanelRow(stringResource(R.string.panel_library), R.drawable.panel_nav_library, "computer.files", go = go { onRoute(com.nekko.android.ui.Routes.FILES) }),
-                PanelRow(stringResource(R.string.panel_git), R.drawable.panel_nav_git, "chats.menu.pullRequests", go = go(onPullRequests)),
+                // Library keeps its destination in this layer; the next one points it at the Library page.
+                PanelRow(stringResource(R.string.panel_library), R.drawable.panel_nav_library, "panel.library", go = go { onRoute(com.nekko.android.ui.Routes.FILES) }),
+                // Code opens in place and is remembered, as on the iPhone: Git, Automations, Logs and Files.
+                PanelRow(stringResource(R.string.panel_code), R.drawable.panel_code, "panel.code", go = {
+                    if (phonePrefs != null) phonePrefs.set(SIDE_PANEL_CODE, !codeOpen) else localCode.value = !codeOpen
+                }, open = codeOpen, children = listOf(
+                    PanelRow(stringResource(R.string.panel_git), R.drawable.panel_nav_git, "chats.menu.pullRequests", go = go(onPullRequests)),
+                    PanelRow(stringResource(R.string.settings_automations), R.drawable.panel_nav_automations, "panel.automations", go = go { onRoute(com.nekko.android.ui.Routes.AUTOMATIONS) }),
+                    PanelRow(stringResource(R.string.settings_logs), R.drawable.panel_nav_logs, "computer.logs", go = go { onRoute(com.nekko.android.ui.Routes.LOGS) }),
+                    PanelRow(stringResource(R.string.panel_files), R.drawable.panel_nav_files, "computer.files", go = go { onRoute(com.nekko.android.ui.Routes.FILES) }),
+                )),
                 // Kitts (the bots that replace Automations) get a big row here when they ship (design v2, frame 4).
                 PanelRow(stringResource(R.string.panel_more), R.drawable.panel_nav_more, "panel.more", go = {
                     if (phonePrefs != null) phonePrefs.set(SIDE_PANEL_MORE, !moreOpen) else localMore.value = !moreOpen
+                }, open = moreOpen, children = buildList {
+                    add(PanelRow(stringResource(R.string.chats_computers), R.drawable.panel_nav_computers, "panel.computers",
+                        detail = if (s.computers.size > 1) stringResource(R.string.panel_online, online) else null, go = go(onComputers)))
+                    if (phoneState?.available == true) add(PanelRow(stringResource(R.string.panel_models_phone), R.drawable.panel_nav_models, "panel.phoneModels", go = go { onRoute(com.nekko.android.ui.Routes.phoneProviders()) }))
+                    add(PanelRow(stringResource(R.string.panel_connectors), R.drawable.panel_nav_connectors, "panel.connectors", go = go { onRoute(com.nekko.android.ui.Routes.CONNECTORS) }))
+                    add(PanelRow(stringResource(R.string.settings_send_feedback), R.drawable.panel_nav_feedback, "computer.feedback", go = go { sendingFeedback = true }))
                 }),
             ),
-            more = buildList {
-                add(PanelRow(stringResource(R.string.chats_computers), R.drawable.panel_nav_computers, "panel.computers",
-                    detail = if (s.computers.size > 1) stringResource(R.string.panel_online, online) else null, go = go(onComputers)))
-                if (phoneState?.available == true) add(PanelRow(stringResource(R.string.panel_models_phone), R.drawable.panel_nav_models, "panel.phoneModels", go = go { onRoute(com.nekko.android.ui.Routes.phoneProviders()) }))
-                add(PanelRow(stringResource(R.string.panel_connectors), R.drawable.panel_nav_connectors, "panel.connectors", go = go { onRoute(com.nekko.android.ui.Routes.CONNECTORS) }))
-                add(PanelRow(stringResource(R.string.settings_automations), R.drawable.panel_nav_automations, "panel.automations", go = go { onRoute(com.nekko.android.ui.Routes.AUTOMATIONS) }))
-                add(PanelRow(stringResource(R.string.settings_logs), R.drawable.panel_nav_logs, "computer.logs", go = go { onRoute(com.nekko.android.ui.Routes.LOGS) }))
-                add(PanelRow(stringResource(R.string.settings_send_feedback), R.drawable.panel_nav_feedback, "computer.feedback", go = go { sendingFeedback = true }))
-            },
-            moreOpen = moreOpen,
             places = if (all.places.size > 1) placeRows else emptyList(),
             onPlace = { id ->
                 close()
@@ -584,7 +591,7 @@ fun ChatsScreen(
                         // A little shorter than the default, so the mode pill sits right under the title.
                         expandedHeight = 56.dp,
                         navigationIcon = {
-                            ComputerPill(s, all, compact = pane != null, onOpen = { scope.launch { sidePanel.settle(true, reduceMotion) } })
+                            ComputerPill(s, all, onOpen = { scope.launch { sidePanel.settle(true, reduceMotion) } })
                         },
                         actions = {
                             if (active != null) ChatListViewMenu(view, setView, onReorder = { reordering = true }, places = all.places.size, onCustomize = onCustomize)
@@ -774,6 +781,9 @@ fun ChatsScreen(
 /** The side panel's More, open or closed, kept on this phone (the iPhone's `sidePanel.more`). */
 private val SIDE_PANEL_MORE = PhonePrefs.boolean("side_panel_more", false)
 
+/** Code, open or closed, kept on this phone (the iPhone's `sidePanel.code`). */
+private val SIDE_PANEL_CODE = PhonePrefs.boolean("side_panel_code", false)
+
 /** The pill's second line once more than one computer is paired: "1 of 2 online" (the iPhone's, #1665). */
 internal fun onlineCaption(online: Int, count: Int, template: String = "%1\$d of %2\$d online"): String? =
     if (count >= 2) template.format(online, count) else null
@@ -795,8 +805,9 @@ internal fun worstConn(states: List<RelayState>): RelayState =
     states.maxByOrNull { listOf(RelayState.ONLINE, RelayState.CONNECTING, RelayState.IDLE, RelayState.OFFLINE, RelayState.DENIED).indexOf(it) } ?: RelayState.IDLE
 
 /**
- * The pill at the top left: what the list shows (every computer, one, or this phone), its
- * connection dot, and "1 of 2 online" under it when several computers are paired. It opens the
+ * The button at the top left: three lines and the dot for what the list shows (every computer, one,
+ * or this phone). No name and no "N of N online" (#4387); the screen-reader label still says the
+ * name, the state and how many are online. It opens the
  * glass side panel (#4274), which holds Show chats from, Search and every destination. The safety
  * exits (SK-8) stay on the connection row's ⋮ and in Settings → This computer, as on the iPhone.
  * No Connect: every paired computer stays connected (the iPhone's #1665).
@@ -805,8 +816,6 @@ internal fun worstConn(states: List<RelayState>): RelayState =
 private fun ComputerPill(
     s: com.nekko.android.data.ComputersState,
     all: AllChats,
-    /** A folding phone's pane: the name gets less room beside the centred title. */
-    compact: Boolean,
     onOpen: () -> Unit,
 ) {
     val p = Nekko.palette
@@ -815,7 +824,6 @@ private fun ComputerPill(
     val name = only?.name ?: stringResource(R.string.chats_computers)
     val template = stringResource(R.string.chats_n_of_m_online)
     val online = s.computers.count { s.connOf(it.id) == RelayState.ONLINE }
-    val caption = onlineCaption(online, s.computers.size, template)
     // The dot stands for the computers the list shows; this phone is always reachable.
     val conn = when {
         only?.isPhone == true -> RelayState.ONLINE
@@ -835,6 +843,7 @@ private fun ComputerPill(
             Modifier
                 .padding(start = 4.dp)
                 .heightIn(min = 48.dp)
+                .widthIn(min = 48.dp)
                 .clip(RoundedCornerShape(999.dp))
                 .clickable(role = Role.Button, onClick = onOpen)
                 // Before clearAndSetSemantics, which would clear a tag that came after it.
@@ -849,10 +858,6 @@ private fun ComputerPill(
             ) {
                 Icon(Icons.Filled.Menu, contentDescription = null, tint = p.inkSoft, modifier = Modifier.size(18.dp))
                 Box(Modifier.size(8.dp).clip(RoundedCornerShape(50)).background(dot))
-                Column {
-                    Text(name, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = if (compact) 88.dp else 132.dp))
-                    caption?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = p.inkFaint, maxLines = 1) }
-                }
             }
         }
     }

@@ -1,0 +1,97 @@
+---
+title: "Phones: Library lists your artifacts, synced through Nekko Cloud (2026-12-07)"
+area: phone
+status: in-progress
+---
+
+# Phones: Library lists your artifacts
+
+`[Specified 2026-12-07 (#4388). iPhone and Android: in progress, see each app's status at the end. Nothing here is released until the status lines say so]` Design: [nekko-designs/phone-library-design.html](../../nekko-designs/phone-library-design.html). The side panel that opens it: [iPhone](iphone-glass-side-panel.md), [Android](android-glass-side-panel.md). Where the files come from: [Library on Nekko Cloud](../platform/library-on-nekko-cloud.md).
+
+## User intent
+
+Philip, 2026-12-07, reviewing the phones' side panel: "Right now there is a bug where library is showing files, not our artifacts. When a user goes to the artifacts page, it should show synced artifacts through Nekko Cloud. If they don't have Nekko Cloud, we should tell them they either need Nekko Cloud or to set up their own server for artifacts for free."
+
+Library on the desktop is where the things agents make live: documents, pages, designs, diagrams, data, office files and images. On the phones the Library row opened the computer's file browser instead. The file browser is still useful, so it moves to **Files** under Code; Library becomes the artifacts.
+
+## What the user sees
+
+### The list
+
+Library lists every artifact the account's computers have synced through Nekko Cloud, newest change first.
+
+- **A row** is the artifact's thumbnail (the one its computer made; a kind glyph when it has none), its title, and one quiet line: the computer it came from, the chat it came from when there is one, and when it changed. A design's versions read as one design, showing the newest, as on the desktop.
+- **Kinds** filter the list from one control at the top (All, Documents, Pages, Designs, Diagrams, Data, Office, Images). Only kinds the list holds are offered, and the control is not shown for a single kind.
+- **Search** matches the title, the chat and the computer.
+- **Pull to refresh** asks Nekko Cloud for changes now. The list also follows each sync the phone already runs.
+- **Opening one** shows it read-only, full screen, with its title, the computer it came from and Share (the system share sheet, for the file itself):
+  - an image opens in the image viewer the chat uses;
+  - a document (Markdown or text) opens in the chat's Markdown renderer;
+  - a page or a design (HTML) opens in the app's sandboxed preview, the same one agent-linked previews use: its own files only, no network, no access to the app;
+  - a diagram opens in the Mermaid viewer;
+  - data (CSV, JSON) opens as text, a table where the app already draws tables;
+  - an office file opens in the system's own preview (Quick Look on iPhone, the system's open-with on Android).
+- **A file over 8 MB** is listed with its thumbnail but its contents are not synced. Opening it says so and names the computer it is on.
+- **Nothing synced yet** (sync is on, the list is empty): "Nothing here yet. What your agents make on a computer with Nekko Cloud sync on shows up here."
+- The phone only reads. It never uploads, changes or deletes a Library file, and has no Open chat for another device's file in this version.
+
+### When Library has nothing to read from
+
+The page says what Library needs, in the words the desktop's Copy share link uses (#4739): **Nekko Cloud, or a server of your own.** One short explanation, then the two ways, each with one action:
+
+1. **Nekko Cloud.** "Your computers keep Library backed up to Nekko Cloud, sealed with keys only your devices hold, and it shows up here."
+   - Signed out: **Sign in to Nekko Cloud** opens the app's sign-in (which shows Coming soon and the waitlist to anyone who is not yet invited, [invite-only](../platform/nekko-cloud-invite-only.md)).
+   - Signed in, this phone not yet added to sync, waiting for approval, or sync not turned on at a computer: the action opens the app's Nekko Cloud sync page, which already says what to do.
+   - Signed in on a plan that does not sync, or an account Library sync is not switched on for: see Store rules below.
+2. **Your own server.** "Free and open source: run the Nekko Artifacts server yourself." **How to run it** opens the server's readme in the browser. `[The phone cannot list artifacts from your own server yet: planned, see Unfinished]`
+
+### Store rules for anything that leads to a paid plan
+
+The phone apps sell nothing and show no price, ever. What they may say about getting a plan depends on the store, and follows the rule each app's Account screen already uses:
+
+- **iPhone, United States storefront:** the page may offer the plan: when the Cloud API answers a free trial (`GET /v1/billing/plans`, `trialDays` above zero) it says "Try Nekko Cloud free for N days" with **Start at nekkoagent.com**, which opens `https://nekkoagent.com/account` in the browser. With no trial answered it reads **See plans at nekkoagent.com**. N is always the API's number, never one written in the app.
+- **iPhone, every other storefront, or the storefront unknown:** no offer and no call to buy. The line reads "Library sync is part of a Nekko Cloud plan." with the Account screen's neutral **Manage your account at nekkoagent.com**.
+- **Android:** the same neutral line and **Manage billing** link as its Account screen, with no offer, until Google Play's rules for linking out are settled for the app (the reason is recorded in `AccountScreen.kt`).
+- Where the trial itself is taken (email, monthly or yearly, a wallet or a card) is the website's account page, not the phone app. See [plans and billing](../platform/plans-and-billing.md).
+
+## How it works
+
+- **The records are already on their way to the phone.** Computers upload each Library file as a sealed record in the `library` sync collection. The phone's sync already pulls every collection and, until now, skipped this one.
+- **Reading a record.** The phone opens `library` records with the account's sync keys, like chats. Three shapes (`crates/nekko-cloud/src/library.rs` is the source of truth, including how a record's object id is made, which the phone checks so the server cannot swap one file for another):
+  - a file: `{ "v": 1, "file": { deviceId, device, path, title, kind, chat, modifiedAt, size }, "data": <base64url>, "thumb": <data URL, optional> }`
+  - a file over 8 MB: the same without `data` (thumbnail only)
+  - gone from its computer: `{ "v": 1, "deleted": true, "deletedAt", "deviceId", "path" }`
+  - Kinds are `doc`, `web`, `design`, `diagram`, `data`, `office`, `image`. Anything else, a version other than 1, a path that is not absolute, or a thumbnail that is not a `data:image/` URL of bounded size is refused, as the engine refuses it.
+- **Keeping them.** The phone keeps a small index (what a row shows, and the thumbnail) and each file's bytes as a file in the app's private storage, in a folder the system does not back up. A record's bytes are written to disk as it is read and are never held in memory for the list. A tombstone removes the file and its row. Signing out, forgetting everything synced, and removing the phone from sync remove all of them.
+- **First run after the update.** A phone that synced before this version has already passed the `library` records in its pull. Once, it pulls again from the start for this collection only (the same way chat groups and computer reach were backfilled), then never again.
+- **When the list shows.** Signed in, this phone holds the sync keys, the account can sync, and the account's `library-cloud` feature is on (`account.features` from `/v1/auth/me`). Anything else shows the page above. With the feature off for an account the phone keeps no Library files and reads none: no trace, as on the desktop.
+- **Limits.** The phone keeps at most 500 MB of Library files; past that the oldest-opened files keep their row and thumbnail and fetch their bytes again when opened (`GET /v1/sync/objects/library/<id>`). A record is at most 16 MiB sealed; larger is refused.
+
+## Acceptance criteria
+
+- The side panel's Library opens this page, and Files under Code opens the computer's file browser, on both phones.
+- With sync on and the feature on, a file synced from a computer appears with its title, kind, computer and thumbnail; a changed file updates in place; a deleted file leaves.
+- A record the phone cannot open, of another version, of an unknown kind, with a relative path, or filed under the wrong object id is ignored and never listed.
+- A thumbnail-only record lists and says on opening that its contents are on the computer.
+- Each of the states without sync shows its own action, and both ways (Nekko Cloud, your own server) are named in every one.
+- An iPhone outside the United States storefront, and an Android phone, show no price, no trial offer and no call to buy. A United States iPhone shows the trial line only when the API answers one, with the API's number.
+- Signing out removes the Library files and the index from the phone.
+- VoiceOver and TalkBack read a row as its title, kind, computer and date; every action is at least 44 pt / 48 dp.
+
+## Privacy and security
+
+- Library files are sealed on the computer and opened only on the phone. Nekko Cloud stores ciphertext; nothing about a file (name, path, chat, contents) is sent anywhere by the phone.
+- A page or design is untrusted HTML that an agent wrote. It opens only in the sandboxed preview: no network, no cookies or storage shared with the app, no access to other Library files, no navigation away, and links open only after the app's usual confirmation.
+- Files live in app-private storage excluded from device backups, and leave with the account.
+- The system share sheet is the only way a file leaves the app, and only when the person chooses it.
+
+## Unfinished
+
+- Listing artifacts from **your own artifact server** on the phone (today the phone only explains it): needs the server's address and a read token on the phone, and a list call the server does not have yet ([publishing artifacts](../chat/publishing-artifacts.md)).
+- Versions and recently deleted (the 30-day history Nekko Cloud keeps), sharing from the phone, and Open chat for another device's file.
+- Android offering the plan in the United States under Google's external links program.
+
+## Status
+
+- iPhone: not built yet (#4388).
+- Android: not built yet (#4388).

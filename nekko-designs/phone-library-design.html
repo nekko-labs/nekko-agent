@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Phone Library design: artifacts synced through Nekko Cloud, and the side panel follow-ups</title>
+<style>
+body { margin:0; padding:32px; background:#e6e5ec; font:14px/1.45 "Geist",-apple-system,"Segoe UI",system-ui,sans-serif; color:#1d1b22; }
+h1.page-title { font-size:18px; margin:0 0 4px; }
+.page-lede { margin:0 0 24px; color:#5d5966; font-size:13px; max-width:900px; }
+h2.section-row { font-size:12px; font-weight:600; color:#5d5966; margin:40px 0 12px; text-transform:uppercase; letter-spacing:.06em; }
+.canvas { display:flex; flex-wrap:wrap; gap:24px; align-items:flex-start; margin-bottom:12px; }
+.frame { display:flex; flex-direction:column; gap:8px; }
+.frame .label { font-size:12px; color:#5d5966; }
+.frame .label b { color:#1d1b22; font-weight:600; margin-right:6px; }
+.frame .note { font-size:11px; color:#77747f; max-width:340px; }
+
+.t-light { --paper:#fbfbfd; --surface:#ffffff; --surface-2:#f2f2f7; --ink:#17171d; --ink-soft:#52525e; --ink-faint:#6c6c77; --line:#e8e8ef;
+  --accent:#5a2352; --success:#3aa870; --warning:#b06000; --info:#1f6680; color:var(--ink); background:var(--paper); }
+.t-dusk { --paper:#0b0c14; --surface:#14151f; --surface-2:#1d1f2c; --ink:#eaeaf4; --ink-soft:#a3a4b6; --ink-faint:#87899b; --line:#252735;
+  --accent:#c084b5; --success:#4ec98a; --warning:#e0a458; --info:#6bb8d4; color:var(--ink); background:var(--paper); }
+
+.phone { width:340px; height:700px; border-radius:40px; overflow:hidden; position:relative; display:flex; flex-direction:column;
+  box-shadow:0 2px 24px -4px rgba(0,0,0,.22),0 0 0 2px rgba(0,0,0,.08); }
+.phone.android { border-radius:28px; }
+.status { height:44px; flex:none; display:flex; align-items:flex-end; justify-content:space-between; padding:0 24px 6px; font-size:11px; font-weight:600; }
+.android .status { height:34px; align-items:center; padding:0 16px; font-weight:500; }
+.bar { height:48px; flex:none; display:flex; align-items:center; padding:0 12px; gap:10px; }
+.bar .title { flex:1; font-size:17px; font-weight:600; text-align:center; }
+.android .bar .title { text-align:left; font-size:21px; font-weight:400; padding-left:4px; }
+.bar .back { color:var(--accent); font-size:15px; width:56px; }
+.bar .act { color:var(--accent); font-size:15px; width:56px; text-align:right; }
+.body { flex:1; overflow:hidden; padding:0 20px; display:flex; flex-direction:column; }
+
+/* menu button */
+.menu-btn { display:inline-flex; align-items:center; gap:8px; height:36px; padding:0 10px; border-radius:18px; background:var(--surface-2); }
+.menu-btn .lines { width:16px; height:12px; display:flex; flex-direction:column; justify-content:space-between; }
+.menu-btn .lines i { display:block; height:2px; border-radius:1px; background:var(--ink-soft); }
+.dot { width:8px; height:8px; border-radius:50%; background:var(--success); flex:none; }
+.menu-btn .names { display:flex; flex-direction:column; line-height:1.15; }
+.menu-btn .names b { font-size:13px; font-weight:600; }
+.menu-btn .names span { font-size:10px; color:var(--ink-soft); }
+.new-btn { margin-left:auto; width:36px; height:36px; border-radius:18px; background:var(--surface-2); display:grid; place-items:center; font-size:20px; color:var(--ink); }
+.nekko-title { flex:1; text-align:center; font-weight:600; font-size:16px; }
+
+/* side panel */
+.panel { flex:1; padding:8px 0 0 20px; display:flex; flex-direction:column;
+  background:radial-gradient(280px 280px at 200px 280px, color-mix(in srgb,var(--accent) 16%,transparent), transparent 70%), color-mix(in srgb,var(--paper) 88%,#8a7fa0); }
+.panel .top { display:flex; gap:8px; padding-right:20px; }
+.panel .search { flex:1; height:44px; border-radius:22px; background:color-mix(in srgb,var(--ink) 7%,transparent); display:flex; align-items:center; padding:0 16px; color:var(--ink-faint); font-size:16px; gap:8px; }
+.panel .plus { width:44px; height:44px; border-radius:22px; background:color-mix(in srgb,var(--ink) 7%,transparent); display:grid; place-items:center; font-size:22px; }
+.big { display:flex; align-items:center; gap:16px; min-height:52px; font-size:22px; font-weight:600; }
+.big .mark { width:28px; height:28px; display:grid; place-items:center; }
+.sub { display:flex; align-items:center; gap:14px; min-height:44px; font-size:16px; padding-left:4px; }
+.sub .mark { width:24px; height:24px; display:grid; place-items:center; }
+.sub .detail { margin-left:auto; padding-right:20px; font-size:12px; color:var(--ink-faint); }
+.sub.new { outline:1.5px dashed var(--accent); outline-offset:-2px; border-radius:10px; margin-right:20px; }
+.group { overflow:hidden; }
+.motion-key { display:flex; gap:6px; align-items:flex-end; height:44px; margin:6px 20px 0 4px; }
+.motion-key i { flex:1; border-radius:4px 4px 0 0; background:color-mix(in srgb,var(--accent) 45%,transparent); }
+.foot { margin-top:auto; padding:0 20px 14px 0; display:flex; align-items:center; gap:12px; }
+.avatar { width:36px; height:36px; border-radius:18px; background:color-mix(in srgb,var(--accent) 16%,transparent); display:grid; place-items:center; font-weight:600; color:var(--accent); }
+.foot .who { flex:1; line-height:1.2; font-size:14px; font-weight:500; }
+.foot .who span { display:block; font-size:12px; font-weight:400; color:var(--ink-faint); }
+
+/* library list */
+.search-field { height:36px; border-radius:18px; background:var(--surface-2); display:flex; align-items:center; padding:0 12px; color:var(--ink-faint); font-size:15px; margin:4px 0 12px; flex:none; }
+.kinds { display:flex; gap:8px; margin-bottom:8px; flex:none; overflow:hidden; }
+.kinds span { height:32px; padding:0 12px; border-radius:16px; display:inline-flex; align-items:center; font-size:13px; color:var(--ink-soft); background:var(--surface-2); white-space:nowrap; }
+.kinds span.on { background:color-mix(in srgb,var(--accent) 16%,transparent); color:var(--ink); font-weight:600; }
+.art { display:flex; gap:12px; align-items:center; min-height:76px; }
+.thumb { width:76px; height:56px; border-radius:8px; flex:none; background:var(--surface-2); overflow:hidden; display:grid; place-items:center; font-size:11px; color:var(--ink-faint); }
+.thumb.page { background:linear-gradient(160deg,#dbeafe,#fce7f3); }
+.thumb.design { background:linear-gradient(160deg,#ede9fe,#cffafe); }
+.thumb.doc { background:repeating-linear-gradient(180deg,var(--surface-2) 0 7px,var(--line) 7px 8px); }
+.thumb.image { background:linear-gradient(140deg,#fde68a,#fb923c 60%,#be123c); }
+.thumb.diagram { background:radial-gradient(circle at 30% 40%,#a7f3d0 0 9px,transparent 10px),radial-gradient(circle at 70% 60%,#bae6fd 0 9px,transparent 10px),var(--surface-2); }
+.art .t { flex:1; min-width:0; }
+.art .t b { display:block; font-size:16px; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.art .t span { display:block; font-size:12px; color:var(--ink-soft); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+/* needs page */
+.needs h3 { font-size:22px; font-weight:600; margin:28px 0 8px; }
+.needs p.lede { font-size:15px; color:var(--ink-soft); margin:0 0 28px; }
+.way { margin-bottom:28px; }
+.way h4 { font-size:16px; font-weight:600; margin:0 0 4px; display:flex; align-items:center; gap:8px; }
+.way p { font-size:14px; color:var(--ink-soft); margin:0 0 12px; }
+.way .offer { font-size:14px; color:var(--ink); margin:0 0 12px; font-weight:500; }
+.btn { display:inline-flex; align-items:center; justify-content:center; min-height:44px; padding:0 18px; border-radius:22px; font-size:15px; font-weight:600; }
+.btn.primary { background:var(--accent); color:var(--paper); }
+.btn.quiet { background:var(--surface-2); color:var(--ink); }
+.link { color:var(--accent); font-size:15px; min-height:44px; display:inline-flex; align-items:center; }
+.empty { margin:auto 0; text-align:center; color:var(--ink-soft); font-size:15px; padding:0 12px 80px; }
+.viewer { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; text-align:center; padding:0 12px 60px; }
+.viewer .thumb { width:240px; height:170px; border-radius:12px; }
+.viewer p { font-size:15px; color:var(--ink-soft); margin:0; }
+</style>
+</head>
+<body>
+<h1 class="page-title">Phone Library: your artifacts, synced through Nekko Cloud</h1>
+<p class="page-lede">Issues #4387 (side panel follow-ups) and #4388 (Library lists artifacts). Spec: spec/phone/phone-library.md. Both phones carry every frame; each frame is drawn once, on the phone named in its label. The phone apps show no price and sell nothing: day counts come from the Cloud API and read "N" here.</p>
+
+<h2 class="section-row">1. Side panel follow-ups (#4387)</h2>
+<div class="canvas">
+
+  <div class="frame">
+    <div class="label"><b>1a</b>Menu button, before</div>
+    <div class="phone t-dusk" style="height:150px">
+      <div class="status"><span>9:41</span><span>5G</span></div>
+      <div class="bar">
+        <div class="menu-btn"><div class="lines"><i></i><i></i><i></i></div><div class="dot"></div><div class="names"><b>Computers</b><span>2 of 2 online</span></div></div>
+        <div class="nekko-title">Agents</div>
+        <div class="new-btn">+</div>
+      </div>
+    </div>
+    <div class="note">The name and "2 of 2 online" crowd the title.</div>
+  </div>
+
+  <div class="frame">
+    <div class="label"><b>1b</b>Menu button, after</div>
+    <div class="phone t-dusk" style="height:150px">
+      <div class="status"><span>9:41</span><span>5G</span></div>
+      <div class="bar">
+        <div class="menu-btn"><div class="lines"><i></i><i></i><i></i></div><div class="dot"></div></div>
+        <div class="nekko-title">Agents</div>
+        <div class="new-btn">+</div>
+      </div>
+    </div>
+    <div class="note">Three lines and the state dot. The dot is the worst state among the computers shown. How many are online stays on More, Computers, and in the button's spoken label.</div>
+  </div>
+
+  <div class="frame">
+    <div class="label"><b>1c</b>Code open: purple mark, Files added (iPhone, dusk)</div>
+    <div class="phone t-dusk">
+      <div class="status"><span>9:41</span><span>5G</span></div>
+      <div class="panel">
+        <div class="top"><div class="search">Search</div><div class="plus">+</div></div>
+        <div style="height:20px"></div>
+        <div class="big"><div class="mark">🐱</div>Agents</div>
+        <div class="big"><div class="mark"><svg width="26" height="26" viewBox="0 0 16 16"><rect x="2" y="2" width="5" height="5" rx="1" fill="#0ea5e9"/><rect x="9" y="2" width="5" height="5" rx="1" fill="#38bdf8"/><rect x="2" y="9" width="5" height="5" rx="1" fill="#7dd3fc"/><rect x="9" y="9" width="5" height="5" rx="1" fill="#0284c7"/></svg></div>Library</div>
+        <div class="big"><div class="mark"><svg width="26" height="26" viewBox="0 0 16 16" fill="none" stroke="#9333ea" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 4.5l-3 3 3 3M11.5 4.5l3 3-3 3M10.5 2.5l-5 10"/></svg></div>Code</div>
+        <div class="group">
+          <div class="sub"><div class="mark"><svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M7 5.5v13M7 15.2c0-3.6 10-2.6 10-7" stroke="#ea580c" stroke-width="2" stroke-linecap="round"/><circle cx="7" cy="5.2" r="2.4" fill="#fb923c"/><circle cx="7" cy="18.8" r="2.4" fill="#f97316"/><circle cx="17" cy="7" r="2.4" fill="#fdba74"/></svg></div>Git<span class="detail">GitHub</span></div>
+          <div class="sub"><div class="mark" style="color:#eab308">⚡</div>Automations</div>
+          <div class="sub"><div class="mark" style="color:#14b8a6">≣</div>Logs</div>
+          <div class="sub new"><div class="mark" style="color:#3b82f6">▰</div>Files</div>
+        </div>
+        <div class="big"><div class="mark"><svg width="26" height="26" viewBox="0 0 16 16"><circle cx="8" cy="3.5" r="2" fill="#f43f5e"/><circle cx="3.5" cy="8" r="2" fill="#f59e0b"/><circle cx="12.5" cy="8" r="2" fill="#10b981"/><circle cx="8" cy="12.5" r="2" fill="#6366f1"/></svg></div>More</div>
+        <div class="foot"><div class="avatar">P</div><div class="who">you@example.com<span>Pro · Up to date</span></div><div>⚙</div></div>
+      </div>
+    </div>
+    <div class="note">Code's mark is purple (#9333ea in the icon asset). Files (dashed here only to point at it) opens the computer's file browser, which Library used to open.</div>
+  </div>
+
+  <div class="frame">
+    <div class="label"><b>1d</b>How a group opens</div>
+    <div class="phone t-dusk" style="height:300px">
+      <div class="panel" style="padding-top:20px">
+        <div class="big"><div class="mark"><svg width="26" height="26" viewBox="0 0 16 16" fill="none" stroke="#9333ea" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 4.5l-3 3 3 3M11.5 4.5l3 3-3 3M10.5 2.5l-5 10"/></svg></div>Code</div>
+        <div class="group" style="height:66px">
+          <div class="sub" style="opacity:1">Git</div>
+          <div class="sub" style="opacity:.55;transform:translateY(-4px)">Automations</div>
+        </div>
+        <div class="big" style="opacity:.9"><div class="mark"></div>More</div>
+        <div class="motion-key"><i style="height:100%"></i><i style="height:78%"></i><i style="height:52%"></i><i style="height:26%"></i></div>
+      </div>
+    </div>
+    <div class="note">Mid-way. The group grows open in place on one spring with no overshoot (about 0.34 s), clipped so rows never overlap More below. Rows arrive one after another, about 30 ms apart, each with a short fade and an 8 pt slide. Closing folds it back. Reduce Motion (iPhone) or animations removed (Android): a short fade only.</div>
+  </div>
+</div>
+
+<h2 class="section-row">2. Library, with Nekko Cloud sync (#4388)</h2>
+<div class="canvas">
+
+  <div class="frame">
+    <div class="label"><b>2a</b>The list (iPhone, light)</div>
+    <div class="phone t-light">
+      <div class="status"><span>9:41</span><span>5G</span></div>
+      <div class="bar"><div class="back">‹ Back</div><div class="title">Library</div><div class="act"></div></div>
+      <div class="body">
+        <div class="search-field">Search</div>
+        <div class="kinds"><span class="on">All</span><span>Documents</span><span>Pages</span><span>Designs</span><span>Images</span></div>
+        <div class="art"><div class="thumb design"></div><div class="t"><b>Checkout design</b><span>Studio Mac · Checkout redesign · 2:14 PM</span></div></div>
+        <div class="art"><div class="thumb doc"></div><div class="t"><b>Q4 launch plan</b><span>Studio Mac · Launch planning · 11:02 AM</span></div></div>
+        <div class="art"><div class="thumb page"></div><div class="t"><b>Pricing comparison</b><span>Tower PC · Yesterday</span></div></div>
+        <div class="art"><div class="thumb image"></div><div class="t"><b>Hero sunset</b><span>Tower PC · Homepage images · Dec 5</span></div></div>
+        <div class="art"><div class="thumb diagram"></div><div class="t"><b>Sync flow</b><span>Studio Mac · Sync review · Dec 4</span></div></div>
+        <div class="art"><div class="thumb doc"></div><div class="t"><b>Interview notes</b><span>Studio Mac · Dec 2</span></div></div>
+      </div>
+    </div>
+    <div class="note">Newest change first. A row is the thumbnail its computer made, the title, then the computer, the chat (when there is one) and when it changed. A design's versions are one row. Kinds are offered only when the list holds them.</div>
+  </div>
+
+  <div class="frame">
+    <div class="label"><b>2b</b>The list (Android, dusk)</div>
+    <div class="phone android t-dusk">
+      <div class="status"><span>9:41</span><span>LTE</span></div>
+      <div class="bar"><div style="width:40px;font-size:20px">←</div><div class="title">Library</div><div style="width:40px;text-align:right">⌕</div></div>
+      <div class="body">
+        <div class="kinds" style="margin-top:4px"><span class="on">All</span><span>Documents</span><span>Pages</span><span>Designs</span></div>
+        <div class="art"><div class="thumb design"></div><div class="t"><b>Checkout design</b><span>Studio Mac · Checkout redesign · 2:14 PM</span></div></div>
+        <div class="art"><div class="thumb doc"></div><div class="t"><b>Q4 launch plan</b><span>Studio Mac · Launch planning · 11:02 AM</span></div></div>
+        <div class="art"><div class="thumb page"></div><div class="t"><b>Pricing comparison</b><span>Tower PC · Yesterday</span></div></div>
+        <div class="art"><div class="thumb image"></div><div class="t"><b>Hero sunset</b><span>Tower PC · Homepage images · Dec 5</span></div></div>
+      </div>
+    </div>
+    <div class="note">The same rows with Android's bar and search. Pull to refresh on both.</div>
+  </div>
+
+  <div class="frame">
+    <div class="label"><b>2c</b>Sync on, nothing yet</div>
+    <div class="phone t-light">
+      <div class="status"><span>9:41</span><span>5G</span></div>
+      <div class="bar"><div class="back">‹ Back</div><div class="title">Library</div><div class="act"></div></div>
+      <div class="body"><div class="empty">Nothing here yet. What your agents make on a computer with Nekko Cloud sync on shows up here.</div></div>
+    </div>
+  </div>
+
+  <div class="frame">
+    <div class="label"><b>2d</b>A file over 8 MB</div>
+    <div class="phone t-dusk">
+      <div class="status"><span>9:41</span><span>5G</span></div>
+      <div class="bar"><div class="back">‹ Library</div><div class="title">Product film</div><div class="act"></div></div>
+      <div class="viewer"><div class="thumb image"></div><p>This file is larger than 8 MB, so only its preview is synced. Open it on Tower PC.</p></div>
+    </div>
+    <div class="note">Other files open read-only in the viewers the chat already has: image, Markdown, the sandboxed page preview (no network), Mermaid, text or table, the system preview for office files. Share is the system share sheet.</div>
+  </div>
+</div>
+
+<h2 class="section-row">3. Library, with nothing to read from (#4388)</h2>
+<div class="canvas">
+
+  <div class="frame">
+    <div class="label"><b>3a</b>Signed out (any phone, any store)</div>
+    <div class="phone t-light">
+      <div class="status"><span>9:41</span><span>5G</span></div>
+      <div class="bar"><div class="back">‹ Back</div><div class="title">Library</div><div class="act"></div></div>
+      <div class="body needs">
+        <h3>Your artifacts, on your phone</h3>
+        <p class="lede">Library needs Nekko Cloud, or a server of your own.</p>
+        <div class="way"><h4>Nekko Cloud</h4><p>Your computers keep Library backed up to Nekko Cloud, sealed with keys only your devices hold, and it shows up here.</p><span class="btn primary">Sign in to Nekko Cloud</span></div>
+        <div class="way"><h4>Your own server</h4><p>Free and open source: run the Nekko Artifacts server yourself.</p><span class="link">How to run it ↗</span></div>
+      </div>
+    </div>
+    <div class="note">Sign in opens the app's sign-in, which shows Coming soon and the waitlist to anyone not yet invited.</div>
+  </div>
+
+  <div class="frame">
+    <div class="label"><b>3b</b>Signed in, this phone not in sync yet</div>
+    <div class="phone t-dusk">
+      <div class="status"><span>9:41</span><span>5G</span></div>
+      <div class="bar"><div class="back">‹ Back</div><div class="title">Library</div><div class="act"></div></div>
+      <div class="body needs">
+        <h3>Your artifacts, on your phone</h3>
+        <p class="lede">Library needs Nekko Cloud, or a server of your own.</p>
+        <div class="way"><h4>Nekko Cloud</h4><p>Add this iPhone to sync and Library shows up here.</p><span class="btn primary">Set up sync</span></div>
+        <div class="way"><h4>Your own server</h4><p>Free and open source: run the Nekko Artifacts server yourself.</p><span class="link">How to run it ↗</span></div>
+      </div>
+    </div>
+    <div class="note">Also for waiting on approval and for sync not turned on at a computer: the action opens the Nekko Cloud sync page, which already says what to do.</div>
+  </div>
+
+  <div class="frame">
+    <div class="label"><b>3c</b>Plan without sync: iPhone, United States storefront</div>
+    <div class="phone t-light">
+      <div class="status"><span>9:41</span><span>5G</span></div>
+      <div class="bar"><div class="back">‹ Back</div><div class="title">Library</div><div class="act"></div></div>
+      <div class="body needs">
+        <h3>Your artifacts, on your phone</h3>
+        <p class="lede">Library needs Nekko Cloud, or a server of your own.</p>
+        <div class="way"><h4>Nekko Cloud</h4><p>Your computers keep Library backed up to Nekko Cloud, sealed with keys only your devices hold, and it shows up here.</p><p class="offer">Try Nekko Cloud free for N days.</p><span class="btn primary">Start at nekkoagent.com ↗</span></div>
+        <div class="way"><h4>Your own server</h4><p>Free and open source: run the Nekko Artifacts server yourself.</p><span class="link">How to run it ↗</span></div>
+      </div>
+    </div>
+    <div class="note">Only on the United States storefront, and the trial line only when the Cloud API answers a trial; N is the API's number. With no trial answered the button reads "See plans at nekkoagent.com". It opens the browser, where the trial is taken with a wallet or a card.</div>
+  </div>
+
+  <div class="frame">
+    <div class="label"><b>3d</b>Plan without sync: every other iPhone storefront, and Android</div>
+    <div class="phone android t-dusk">
+      <div class="status"><span>9:41</span><span>LTE</span></div>
+      <div class="bar"><div style="width:40px;font-size:20px">←</div><div class="title">Library</div><div style="width:40px"></div></div>
+      <div class="body needs">
+        <h3>Your artifacts, on your phone</h3>
+        <p class="lede">Library needs Nekko Cloud, or a server of your own.</p>
+        <div class="way"><h4>Nekko Cloud</h4><p>Library sync is part of a Nekko Cloud plan.</p><span class="btn quiet">Manage billing ↗</span></div>
+        <div class="way"><h4>Your own server</h4><p>Free and open source: run the Nekko Artifacts server yourself.</p><span class="link">How to run it ↗</span></div>
+      </div>
+    </div>
+    <div class="note">No offer, no price, no call to buy: the same neutral link each app's Account screen uses (the iPhone's reads "Manage your account at nekkoagent.com").</div>
+  </div>
+</div>
+</body>
+</html>
