@@ -1,0 +1,79 @@
+---
+title: "Git panel: your open PRs across repos, quick merge, comments and branch cleanup"
+area: code
+---
+
+# Git panel
+
+Issue [#4240](https://github.com/nekko-labs/nekko-agent/issues/4240). Design options: [`nekko-designs/git-panel-design.html`](../../nekko-designs/git-panel-design.html) (A, the dock monitor, and E, the Git page, are built).
+
+**User intent (Philip, 2026-12-06).** A Git panel for GitHub and GitLab that shows all my open PRs and their CI status, with quick options for merging, viewing comments and replying, adding comments, and merging with the admin option. It also shows branch counts and worktree counts in the cloud and on this computer, and how many could be cleaned up, checked in the background. It shows all repos by default, with a switch per org and a dropdown for the repository. Build it as a monitor in the side dock and as a full Git page. With nothing connected, show an empty state with an illustration and a way to connect a provider, with a card for every Git host, including one that is not listed.
+
+## Where it shows
+
+- **Git monitor** in the Monitors dock (`git`, after Budget; on by default; removable and minimizable like the others). With nothing connected it is one line and a Connect link to the Git page.
+- **Git page** in the nav (`git`, right under Library for everyone since 2026-12-06: the default order, and a rail order someone saved earlier gets the same move once, `navOrderVersion` 2), lazy-loaded off the entry chunk. The dock loads its monitor lazily too, so the Agents page paints before either is fetched.
+- Both read one store, so the list read for one shows in the other, and an action in one updates both.
+
+## What it shows `[implemented 2026-12-06; renderer unit and jsdom tests; hidden-window fixture captures, dark and light, wide and narrow]`
+
+- **Every open PR (GitHub) and merge request (GitLab) you authored**, across every repository the connected accounts reach, read on open, every minute while the window is visible, and again when a Git connector connects or disconnects.
+- **Grouped by what it needs**: *Needs you* (a failing check, changes requested, an open review thread, or a conflict), *Ready to merge* (not a draft, checks passed or none, no review missing, not blocked), *Waiting* (checks running, a review required, a draft). Newest first in each group.
+- **Each row**: our status glyph (failing, needs you, running, passed, draft), the title, and one line with the repository, `#n` or `!n`, and the one reason it sits where it does ("1 check failing · changes requested", "checks 7/12", "needs a review").
+- **Scope**: all repositories by default. A switch per org (shown when there is more than one) and a repository dropdown with each repository's open count. Switching off the org of the picked repository clears the pick. The scope is kept on this computer (`nekko.gitPanel.scope`).
+
+## Acting on a PR `[implemented 2026-12-06; renderer tests with a mocked engine]`
+
+- **Merge**: a split button. Its face is the one thing to do now: merge with the repository's default method when ready, otherwise **Auto-merge** (merges itself once checks and reviews pass; GitLab: merge when the pipeline succeeds). The menu lists the repository's allowed methods; when the PR is blocked each says why.
+- **Merge as admin** shows only when the account may bypass the branch rules on that PR (GitHub `viewerCanMergeAsAdmin`; never on GitLab), and asks once, naming the base branch and what it skips. The engine refuses an admin merge a fresh read does not allow.
+- **On the Git page**, ready PRs can be picked and merged together with their default methods.
+- **Comments**: pressing a row opens it in place: open review threads first (file and line, the last diff lines, every comment), the conversation, then resolved threads behind a disclosure. Reply in a thread, resolve or reopen it, and add a comment to the PR. Enter sends, Shift+Enter is a new line.
+- The merge menu floats in the page body, so a scrolling monitor or column never clips it.
+
+## Send to agent `[implemented 2026-12-06; renderer unit tests with a mocked engine; not yet tried on a real chat]`
+
+Issue [#4258](https://github.com/nekko-labs/nekko-agent/issues/4258). In an opened PR row:
+
+- **Failing checks** load on demand (`pr:checks`): each failing check has its name, **Log**, and **Send to agent**. Passing checks are not listed.
+- **Open review threads** have **Send to agent** beside Resolve.
+
+**Where it goes** (`sendTarget`): the chat that opened the PR (its `prUrls`), else the chat whose worktree is on the PR's head branch, else a **new chat** in the project folder whose repository is the PR's (matched without case). Never another repository's folder: with no such folder the button is disabled and says why. The button names the target: "Send to <chat>" or "Start a chat".
+
+**How it is sent**: a running chat gets it **queued** for its next step (never interrupted); an idle chat, or the new chat, gets it **sent** at once and comes into view. A new chat's message starts with the PR's branch to work on. The context is the check's name, workflow, result and log link, or the thread's file:line, last diff lines and comments, plus the PR and branch. A queued send offers **Open chat** in its toast; the item then reads **Sent**.
+
+## Cleanup check `[UI implemented 2026-12-06; engine in the same change]`
+
+- Runs in the background when a Git surface first shows, over the Git repositories among the project folders (worktrees of one repository counted once), and fills in repository by repository; a failing repository says why and never blocks the rest.
+- **Counts**: branches on the host (remote-tracking refs after a prune) and on this computer; linked worktrees on this computer; how many can go.
+- **What can go**: branches merged (their PR merged, or merged by ancestry), branches whose upstream is gone, branches with no commits in 30 days (offered, never preselected), and worktrees that are idle and clean or whose branch merged. Never the default branch, a checked-out branch or a branch with an open PR; those are **kept**, with the reason.
+- **Review** groups what can go by kind and reason, with the safe groups checked; each group opens to its items. **Delete** re-checks each item, removes it, and offers **Undo** in a toast (branches are recreated at their commit; a removed worktree comes back when its branch still exists).
+- **Planned**: worktrees on other computers and cloud machines. Today "cloud" means branches on the host.
+
+## Connect step `[implemented 2026-12-06]`
+
+- With no Git host connected, the Git page shows an illustration (two branches meeting at a merge, with Nekko on it, drawn in theme tokens), one line on what the page does, and a tile per host.
+- **GitHub** and **GitLab** connect right there with the Connectors page's own steps (`useConnectorSetup`): GitHub uses a signed-in `gh` CLI in one click when there is one, or a token; GitLab takes a token and, for self-managed GitLab, the instance address.
+- **Bitbucket, Gitea and Forgejo** are listed as not supported yet, with **Ask for it**, which opens a prefilled GitHub issue for the person to read and submit. **Another host** takes a name and an optional address and does the same. Nothing is sent by the app.
+
+## Live verification on GitHub `[2026-12-06, #4256]`
+
+Run through the real `nekkod` against a private throwaway repository (`nekko-labs/git-panel-sandbox`, deleted afterwards) with a real account, and the real Git page in the Local Web UI on the same data:
+
+- **Listing**: every open PR the account authored (31 across repositories), CI rollups, review state, open threads, merge methods and the repository's default method, `viewerCanMergeAsAdmin` before and after branch protection.
+- **Threads**: a review thread with its diff lines, a reply, a new conversation comment, resolve.
+- **Merge**: squash now, merge commit now, **Merge as admin** past a required review, and **auto-merge** (listed afterwards as merging itself).
+- **Cleanup**: merged and gone local branches found, branches heading open PRs kept, a merged branch on GitHub found; delete, then **Undo** brought every one back, local branches with their upstream and the GitHub branch at its commit.
+- Found and fixed by the run: the threads query asked for `diffHunk` on review threads (GitHub rejected the whole query, so no thread loaded); a commit with no checks was called passing; an environment token was reported as a connector; Undo lost a branch's upstream; the page header counted repositories outside the current scope.
+- **Not live-verified**: GitLab and the other hosts (no accounts here; see their sections), worktree cleanup on this computer (needs a worktree idle for 3 days), and Send to agent on a real chat.
+
+## Privacy and security
+
+- Reads and writes go to the hosts the person connected, with the connector token, the `gh` CLI's own sign-in, or `GH_TOKEN`/`GITHUB_TOKEN`; tokens never reach the renderer or an error message.
+- The phone cannot call the `gitPanel:*` channels (fail closed; not in any phone access class).
+- Cleanup only deletes what the person checked in the review, re-checks each item first, and never touches uncommitted work.
+
+## Not yet
+
+- Bitbucket, Gitea, Forgejo, Azure DevOps and GitHub Enterprise Server reads.
+- Worktree counts from other computers and cloud machines.
+- Live verification against a real GitLab account.

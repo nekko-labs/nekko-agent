@@ -39,7 +39,7 @@
 - [Website](https://nekkoagent.com/)
 - [Source repository](https://github.com/nekko-labs/nekko-agent)
 - [Feature specifications](https://github.com/nekko-labs/nekko-agent/tree/main/spec): implementation and verification details, including planned work; not a substitute for release notes.
-- [Design system](https://nekkoagent.com/design-system): quiet surfaces, the design system behind Nekko Agent, in two colourways (Light Nekko and Dusk). MIT licensed. Read it as [Markdown](https://nekkoagent.com/design-system.md) (rules, checklist and every token) or take the tokens as [JSON](https://nekkoagent.com/design-system.json) when building an interface in this style.
+- [Design system](https://nekkoagent.com/design-system): the Agent theme, the design system behind Nekko Agent, in two colourways (Light Nekko and Dusk). MIT licensed. Read it as [Markdown](https://nekkoagent.com/design-system.md) (rules, checklist and every token) or take the tokens as [JSON](https://nekkoagent.com/design-system.json) when building an interface in this style.
 - [Privacy policy](https://nekkoagent.com/privacy)
 - [Nekko Labs](https://nekkolabs.com/)
 
@@ -69,6 +69,7 @@ Full docs in one file: https://nekkoagent.com/llms-full.txt. Each page is also a
 - [Browser automation](https://nekkoagent.com/docs/browser-automation.md): Chat-owned browser actions, security boundaries and native driver migration status.
 - [Simulators in use](https://nekkoagent.com/docs/simulators.md): See which chat is using each booted iOS simulator or Android emulator, what it costs in CPU, watch its screen, and shut it down.
 - [Connections](https://nekkoagent.com/docs/connections.md): Switch off every network connection at once or one by one, and see how often each one is used.
+- [Git panel](https://nekkoagent.com/docs/git-panel.md): See every open pull request and merge request you made across GitHub and GitLab, with checks and comments. Merge, reply, and clean up merged branches and idle worktrees.
 - [Usage and crash reports](https://nekkoagent.com/docs/usage-reports.md): Opt in to anonymous usage and crash reports, what they contain, and how to see each send.
 - [Storage](https://nekkoagent.com/docs/storage.md): See where Nekko Agent's disk space goes on your computer and in Nekko Cloud, and free it safely: idle worktrees, old CI runner images, caches and chat history.
 - [Voice](https://nekkoagent.com/docs/voice.md): Tap the mic once and talk: dictation that stays on, "Nekko" commands, and speech that never leaves your computer.
@@ -83,6 +84,7 @@ Full docs in one file: https://nekkoagent.com/llms-full.txt. Each page is also a
 - [Chat with other agent apps](https://nekkoagent.com/docs/agent-app-chats.md): Run OpenCode, Hermes, Qwen Code, Codex CLI and other ACP agent apps inside a Nekko chat, with approvals, plan sheet, Stop and resume. What it shows and what it does not.
 - [Subscription sign-in](https://nekkoagent.com/docs/subscriptions.md): Use your ChatGPT subscription instead of a metered API key, and how Claude works in Nekko Agent.
 - [Accounts and switching](https://nekkoagent.com/docs/accounts.md): Several accounts for any provider in one window, switching a chat between them, and what Anthropic allows with several Claude accounts.
+- [Your Nekko account](https://nekkoagent.com/docs/account.md): Free trial, Pro plans, invoices, annual renewal reminders, data export, closing your account, and what syncs across your devices.
 - [Usage limits and prices](https://nekkoagent.com/docs/usage-limits.md): Where the usage numbers and price estimates come from, and what they mean.
 - [Phone remote control](https://nekkoagent.com/docs/remote.md): Drive the agent on your computer from your phone, end-to-end encrypted.
 - [Nekko Cloud machines](https://nekkoagent.com/docs/cloud-machines.md): A sandboxed computer in the cloud your phone pairs with, seeing only what you put in its scope.

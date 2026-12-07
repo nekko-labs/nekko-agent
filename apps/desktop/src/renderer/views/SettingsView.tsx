@@ -22,6 +22,7 @@ import { RemoteAccess } from '../components/RemoteAccess.js';
 import { ComputersSection } from '../components/ComputersSection.js';
 import { SecuritySettings } from '../components/security/SecuritySettings.js';
 import { SyncSettings } from '../components/cloud/SyncSettings.js';
+import { AccountSettings } from '../components/cloud/AccountSettings.js';
 import { OrganizationSettings } from '../components/cloud/OrganizationSettings.js';
 import { ConnectionsSettings } from '../components/ConnectionsSettings.js';
 import { UsageReportsSection } from '../components/UsageReports.js';
@@ -88,7 +89,8 @@ const CHAT_MODES: Array<{ value: ChatMode; label: string; desc: string }> = [
 export const SETTINGS_GROUPS = [
   { id: 'profile', label: 'Profile', icon: UserIcon },
   { id: 'support', label: 'Help out the Nekko Team', icon: WandIcon },
-  { id: 'cloud', label: 'Nekko Cloud', icon: CloudIcon },
+  { id: 'account', label: 'Account', icon: UserIcon },
+  { id: 'cloud', label: 'Sync', icon: CloudIcon },
   { id: 'general', label: 'General', icon: SunIcon, section: 'Nekko Agent' },
   { id: 'customize', label: 'Appearance', icon: SlidersIcon, section: 'Nekko Agent' },
   { id: 'agents', label: 'Agents', icon: RobotIcon, section: 'Nekko Agent' },
@@ -296,9 +298,13 @@ export function SettingsView() {
               <ErrorBoundary label="Usage reports"><UsageReportsSection settings={settings} update={update} /></ErrorBoundary>
               <ErrorBoundary label="GitHub support"><GitHubStarSupport /></ErrorBoundary>
             </SettingsGroup>
-            <SettingsGroup id="cloud">
-              {/* Account first; Sync, Fleet management and the danger zone appear once signed in. */}
-              <ErrorBoundary label="Nekko Cloud"><SyncSettings fleet={<ErrorBoundary label="Fleet management"><OrganizationSettings /></ErrorBoundary>} /></ErrorBoundary>
+            <SettingsGroup id="account">
+              {/* Account overview, Plan and billing, Privacy and data, Close account. */}
+              <ErrorBoundary label="Account"><AccountSettings /></ErrorBoundary>
+            </SettingsGroup>
+            <SettingsGroup id="cloud" label="Sync">
+              {/* Sync, Fleet management and the recovery key. Account and danger zone moved to Account page. */}
+              <ErrorBoundary label="Sync"><SyncSettings fleet={<ErrorBoundary label="Fleet management"><OrganizationSettings /></ErrorBoundary>} /></ErrorBoundary>
             </SettingsGroup>
             <SettingsGroup id="general" label={tr('settings.general')}>
               <ErrorBoundary label="Notifications"><NotificationsSection settings={settings} update={update} /></ErrorBoundary>

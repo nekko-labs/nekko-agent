@@ -236,9 +236,7 @@ fn execute(
     // waiting for a timer) can reach it.
     let cancelled = Rc::new(cancelled);
     let cancelled_ih = cancelled.clone();
-    rt.set_interrupt_handler(Some(Box::new(move || {
-        Instant::now() >= deadline || cancelled_ih.as_ref()()
-    })));
+    rt.set_interrupt_handler(Some(Box::new(move || Instant::now() >= deadline || cancelled_ih.as_ref()())));
     let out = ctx.with(|ctx| -> Run {
         // The model's code is an async function body: `return` is its result.
         let wrapped = format!(
@@ -525,8 +523,7 @@ mod tests {
         assert!(v["output"].as_str().unwrap().contains("Command failed (exit code 1)"), "{}", v["output"]);
 
         // Text mentioning "exit code" only in stdout (not line 1) gives no .exitCode.
-        let no_code_host: Call =
-            Box::new(|_, _| ("Command failed: grep\nshowing exit code 2 in stdout".into(), true));
+        let no_code_host: Call = Box::new(|_, _| ("Command failed: grep\nshowing exit code 2 in stdout".into(), true));
         let out = run(
             "try { await tools.bash({ command: 'x' }); } catch (e) { return JSON.stringify({ hasCode: 'exitCode' in e }); }",
             &["bash".to_string()],

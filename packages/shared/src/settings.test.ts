@@ -11,8 +11,10 @@ describe('command wall settings schema', () => {
     expect(DEFAULT_MONITORS_DOCK.side).toBe('right');
     expect(DEFAULT_MONITORS_DOCK.show).toBe(true);
     expect(DEFAULT_MONITORS_DOCK.minimized).toEqual({
-      running: false, utilization: false, budget: false, hardware: false,
+      running: false, utilization: false, budget: false, hardware: false, git: false,
     });
+    // Git (#4240) comes last.
+    expect(DEFAULT_MONITORS_DOCK.monitorOrder?.at(-1)).toBe('git');
     // Running (which took in Local models and Automations on 2026-12-03) leads, Hardware under it.
     expect(DEFAULT_MONITORS_DOCK.monitorOrder?.[0]).toBe('running');
     expect(DEFAULT_MONITORS_DOCK.monitorOrder?.[1]).toBe('hardware');

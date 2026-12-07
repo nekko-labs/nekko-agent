@@ -6,7 +6,7 @@ import { EngineInUseLine } from './EngineInUseLine.js';
 import { RunOptionsSection } from './RunOptionsSection.js';
 import { ModelDetail } from './ModelDetail.js';
 import { RecommendedModels, imageFitText } from './RecommendedModels.js';
-import { CheckIcon, ChevronIcon, ListIcon, WarningIcon } from '../../icons.js';
+import { CheckIcon, ChevronIcon, SearchIcon, WarningIcon } from '../../icons.js';
 import { StatusDot } from '../primitives/index.js';
 import { DownloadRows, downloadMatches, listedDownloads } from './DownloadsPanel.js';
 import { familyKind, groupModelFamilies, gpuGuidance, modelFamilyName, MODEL_SORT_LABELS, setUpPictureModels, shelveCatalog, smallestVariant, sortModelFamilies, type FamilyKind, type LibraryModel, type ModelFamily, type ModelSort } from './modelFamilies.js';
@@ -356,12 +356,20 @@ export function ModelsHome({
     {!emptyLibrary && <RecommendedModels models={models} onQueued={onChanged} nudgesOnly />}
     <div className="min-w-0" data-models-list>
       {engines.length > 0 && <EngineInUseLine engines={engines} memory={memory} onChanged={onChanged} />}
-      <div className="mt-(--q-inline) flex flex-wrap items-center gap-x-4 gap-y-2">
-        <input className="quiet-field min-w-0 flex-[1_1_14rem] text-xs" aria-label="Search models" placeholder="Search for new models or installed ones" value={query} onChange={e => { setQuery(e.target.value); setSelectedKey(null); }} spellCheck={false} />
-        {(mlx || airllmBackend) && <select className="quiet-field text-xs" aria-label="Catalog format" value={format} onChange={e => setFormat(e.target.value as ModelFormat)}><option value="gguf">GGUF</option>{mlx && <option value="mlx">MLX</option>}{airllmBackend && <option value="safetensors">Safetensors (AirLLM)</option>}</select>}
-        {installedRows.length > 1 && <ModelSortSelect value={sortBy} onChange={setSortBy} />}
+      {/* One search field, the catalog format riding at its end; then the
+          kinds, with the count and the sort on the same line. */}
+      <label className="models-search mt-(--q-inline)" data-models-search>
+        <SearchIcon className="h-4 w-4 shrink-0 text-ink-faint" aria-hidden="true" />
+        <input aria-label="Search models" placeholder="Search for new models or installed ones" value={query} onChange={e => { setQuery(e.target.value); setSelectedKey(null); }} spellCheck={false} />
+        {(mlx || airllmBackend) && <select className="models-inline-select" aria-label="Catalog format" title="Which files a search finds" value={format} onChange={e => setFormat(e.target.value as ModelFormat)}><option value="gguf">GGUF</option>{mlx && <option value="mlx">MLX</option>}{airllmBackend && <option value="safetensors">Safetensors (AirLLM)</option>}</select>}
+      </label>
+      <div className="mt-(--q-inline) flex flex-wrap items-center justify-between gap-x-4 gap-y-2" data-models-toolbar>
+        <KindFilter kind={kind} onChange={k => { setKind(k); setSelectedKey(null); }} />
+        {!showBest && <div className="ml-auto flex min-w-0 items-center gap-2 text-xs text-ink-faint">
+          <span data-models-count>{counts}</span>
+          {installedRows.length > 1 && <ModelSortSelect value={sortBy} onChange={setSortBy} />}
+        </div>}
       </div>
-      <div className="mt-(--q-inline)"><KindFilter kind={kind} onChange={k => { setKind(k); setSelectedKey(null); }} /></div>
       <div className="mt-(--q-inline) px-2" aria-label="Models">
         <DownloadRows groups={downloads} onChanged={onChanged} />
         {showBest ? <div className={downloads.length ? 'mt-(--q-group)' : ''} data-best-tab>
@@ -369,7 +377,6 @@ export function ModelsHome({
           {emptyLibrary && <div className="mt-(--q-group)" data-empty-library><ModelLibrary providerId={providerId} models={[]} actions={actions} canLoad={canLoad} onChanged={onChanged} /></div>}
         </div> : <>
           {note && <p role="status" className="py-(--q-tight) text-xs text-ink-soft" data-kind-note>{note}</p>}
-          <p className="py-(--q-tight) text-xs text-ink-faint" data-models-count>{counts}</p>
           {rows(installedRows)}
           {newMain.length > 0 && <h4 className={`${installedRows.length || downloads.length ? 'mt-(--q-group)' : 'mt-(--q-inline)'} mb-(--q-heading) quiet-group-label`} data-new-models>{webQuery ? 'From Hugging Face' : 'Set up by Nekko'}</h4>}
           {rows(newMain)}
@@ -385,20 +392,19 @@ export function ModelsHome({
   );
 }
 
+/** The order of the installed models, as words with a caret beside the count. */
 function ModelSortSelect({ value, onChange }: { value: ModelSort; onChange: (value: ModelSort) => void }) {
   return (
-    <label className="relative shrink-0">
-      <span aria-hidden="true" className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-ink-faint"><ListIcon className="h-4 w-4" /></span>
-      <select
-        className="quiet-field pl-8 text-xs"
-        aria-label="Sort installed models"
-        data-model-sort
-        value={value}
-        onChange={e => onChange(e.target.value as ModelSort)}
-      >
-        {(Object.keys(MODEL_SORT_LABELS) as ModelSort[]).map(sort => <option key={sort} value={sort}>{MODEL_SORT_LABELS[sort]}</option>)}
-      </select>
-    </label>
+    <select
+      className="models-inline-select"
+      aria-label="Sort installed models"
+      title="Sort installed models"
+      data-model-sort
+      value={value}
+      onChange={e => onChange(e.target.value as ModelSort)}
+    >
+      {(Object.keys(MODEL_SORT_LABELS) as ModelSort[]).map(sort => <option key={sort} value={sort}>{MODEL_SORT_LABELS[sort]}</option>)}
+    </select>
   );
 }
 
