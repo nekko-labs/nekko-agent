@@ -1,0 +1,23 @@
+//! Nekko plugins (spec `platform/plugins`, decision 0157).
+//!
+//! A plugin is a `.nekko` zip with `nekko.json` at its root. This crate reads
+//! that manifest (format 2), checks it, and computes the plugin's level from
+//! what it contains: **Style** (safe, styling only), **Mod** (runs in a
+//! sandbox, asks for permissions) or **Full access** (runs code on the
+//! computer). The highest level of anything inside wins, and a manifest that
+//! states a lower level than its contents is refused.
+//!
+//! Connectors (MCP servers) are their own type, outside the levels: a plugin
+//! may bring them, and they are listed apart on the consent sheet.
+//!
+//! The published JSON Schema and the TypeScript types are generated from this
+//! crate ([`schema`], [`typescript`]); `tests/generated.rs` keeps the committed
+//! copies current.
+
+mod checks;
+mod generated;
+mod manifest;
+
+pub use checks::{is_host, is_part_id, is_plugin_id, is_semver, safe_package_path};
+pub use generated::{SCHEMA_PATH, TYPESCRIPT_PATH, schema, typescript};
+pub use manifest::*;

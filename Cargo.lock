@@ -2633,6 +2633,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nekko-plugins"
+version = "0.10.1004"
+dependencies = [
+ "regress",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "nekko-privacy"
 version = "0.10.1004"
 dependencies = [

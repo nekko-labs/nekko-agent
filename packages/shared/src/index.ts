@@ -12,6 +12,7 @@ export * from './paymentMethods.js';
 export * from './feedback.js';
 export * from './nekko-package.js';
 export * from './nekko-package-signature.js';
+export * from './nekko-plugin.generated.js';
 export * from './ui-layout.js';
 export * from './computers.js';
 export * from './connections.js';
