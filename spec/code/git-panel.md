@@ -12,7 +12,7 @@ Issue [#4240](https://github.com/nekko-labs/nekko-agent/issues/4240). Design opt
 ## Where it shows
 
 - **Git monitor** in the Monitors dock (`git`, after Budget; on by default; removable and minimizable like the others). With nothing connected it is one line and a Connect link to the Git page.
-- **Git page** in the nav (`git`, after Models), lazy-loaded off the entry chunk. The dock loads its monitor lazily too, so the Agents page paints before either is fetched.
+- **Git page** in the nav (`git`, right under Library for everyone since 2026-12-06: the default order, and a rail order someone saved earlier gets the same move once, `navOrderVersion` 2), lazy-loaded off the entry chunk. The dock loads its monitor lazily too, so the Agents page paints before either is fetched.
 - Both read one store, so the list read for one shows in the other, and an action in one updates both.
 
 ## What it shows `[implemented 2026-12-06; renderer unit and jsdom tests; hidden-window fixture captures, dark and light, wide and narrow]`
@@ -29,6 +29,17 @@ Issue [#4240](https://github.com/nekko-labs/nekko-agent/issues/4240). Design opt
 - **On the Git page**, ready PRs can be picked and merged together with their default methods.
 - **Comments**: pressing a row opens it in place: open review threads first (file and line, the last diff lines, every comment), the conversation, then resolved threads behind a disclosure. Reply in a thread, resolve or reopen it, and add a comment to the PR. Enter sends, Shift+Enter is a new line.
 - The merge menu floats in the page body, so a scrolling monitor or column never clips it.
+
+## Send to agent `[implemented 2026-12-06; renderer unit tests with a mocked engine; not yet tried on a real chat]`
+
+Issue [#4258](https://github.com/nekko-labs/nekko-agent/issues/4258). In an opened PR row:
+
+- **Failing checks** load on demand (`pr:checks`): each failing check has its name, **Log**, and **Send to agent**. Passing checks are not listed.
+- **Open review threads** have **Send to agent** beside Resolve.
+
+**Where it goes** (`sendTarget`): the chat that opened the PR (its `prUrls`), else the chat whose worktree is on the PR's head branch, else a **new chat** in the project folder whose repository is the PR's (matched without case). Never another repository's folder: with no such folder the button is disabled and says why. The button names the target: "Send to <chat>" or "Start a chat".
+
+**How it is sent**: a running chat gets it **queued** for its next step (never interrupted); an idle chat, or the new chat, gets it **sent** at once and comes into view. A new chat's message starts with the PR's branch to work on. The context is the check's name, workflow, result and log link, or the thread's file:line, last diff lines and comments, plus the PR and branch. A queued send offers **Open chat** in its toast; the item then reads **Sent**.
 
 ## Cleanup check `[UI implemented 2026-12-06; engine in the same change]`
 
@@ -52,6 +63,17 @@ Issue [#4240](https://github.com/nekko-labs/nekko-agent/issues/4240). Design opt
 - **Another host** tile at the bottom for anything not listed; no data is sent by the app.
 - Design note: GHE is a separate `ConnectorKind` (`'ghe'`) rather than `'github'` with a site, because a user can connect both GitHub.com and a GHE instance simultaneously, and the validation URL differs.
 
+## Live verification on GitHub `[2026-12-06, #4256]`
+
+Run through the real `nekkod` against a private throwaway repository (`nekko-labs/git-panel-sandbox`, deleted afterwards) with a real account, and the real Git page in the Local Web UI on the same data:
+
+- **Listing**: every open PR the account authored (31 across repositories), CI rollups, review state, open threads, merge methods and the repository's default method, `viewerCanMergeAsAdmin` before and after branch protection.
+- **Threads**: a review thread with its diff lines, a reply, a new conversation comment, resolve.
+- **Merge**: squash now, merge commit now, **Merge as admin** past a required review, and **auto-merge** (listed afterwards as merging itself).
+- **Cleanup**: merged and gone local branches found, branches heading open PRs kept, a merged branch on GitHub found; delete, then **Undo** brought every one back, local branches with their upstream and the GitHub branch at its commit.
+- Found and fixed by the run: the threads query asked for `diffHunk` on review threads (GitHub rejected the whole query, so no thread loaded); a commit with no checks was called passing; an environment token was reported as a connector; Undo lost a branch's upstream; the page header counted repositories outside the current scope.
+- **Not live-verified**: GitLab and the other hosts (no accounts here; see their sections), worktree cleanup on this computer (needs a worktree idle for 3 days), and Send to agent on a real chat.
+
 ## Privacy and security
 
 - Reads and writes go to the hosts the person connected, with the connector token, the `gh` CLI's own sign-in, or `GH_TOKEN`/`GITHUB_TOKEN`; tokens never reach the renderer or an error message.
@@ -62,7 +84,7 @@ Issue [#4240](https://github.com/nekko-labs/nekko-agent/issues/4240). Design opt
 
 - **Send to agent** on a failing check or a comment (route it to the chat that owns the branch): designed, not built.
 - Worktree counts from other computers and cloud machines.
-- Live verification against real GitHub and GitLab accounts in the packaged app.
+- Live verification against a real GitLab account.
 - Live Docker integration tests for Gitea and Forgejo: test containers were not running at build time; the engine code exists and unit tests pass.
-- Bitbucket thread/comment API (not supported yet -- the merge action works; threads return empty).
-- Azure DevOps thread/comment API (same -- merge action works; threads return empty).
+- Bitbucket thread/comment API (not supported yet, the merge action works; threads return empty).
+- Azure DevOps thread/comment API (same, merge action works; threads return empty).

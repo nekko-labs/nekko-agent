@@ -335,6 +335,30 @@ fn call_phase(call: &Value) -> Option<&'static str> {
     None
 }
 
+/// The chat ran `git commit` or `git push` itself (past global options, in any
+/// shell tool, anywhere in a chained line). A card keeps the PR of the branch
+/// its folder is on only for a chat that worked on that branch, so a draft or a
+/// chat that only read the repo does not wear another chat's PR.
+pub fn wrote_git(messages: &[Value]) -> bool {
+    messages.iter().filter_map(|m| m.get("toolCalls")?.as_array()).flatten().any(|call| {
+        let Some(name) = call.get("name").and_then(Value::as_str) else { return false };
+        if !SHELL.contains(&key(name).as_str()) {
+            return false;
+        }
+        let command = shell_command(call.get("input"));
+        let split = command.replace("&&", "\n").replace("||", "\n");
+        split.split(['\n', ';', '|']).any(|segment| {
+            let w = words(segment);
+            let Some(first) = w.first() else { return false };
+            if prog_name(first) != "git" {
+                return false;
+            }
+            let lower: Vec<String> = w[1..].iter().map(|a| a.to_lowercase()).collect();
+            ships("git", &lower)
+        })
+    })
+}
+
 /// The chat's phase: its latest turn that names one. `None` before any does.
 pub fn loop_phase(messages: &[Value]) -> Option<&'static str> {
     messages.rsplit(new_work).find_map(turn_phase)
@@ -410,6 +434,27 @@ mod tests {
         {
             assert_eq!(bash(command), None, "{command}");
         }
+    }
+
+    #[test]
+    fn only_a_commit_or_push_of_its_own_counts_as_writing_git() {
+        let turn = |command: &str| json!({ "role": "assistant", "content": "", "toolCalls": [call("Bash", json!({ "command": command }))] });
+        for command in [
+            "git add -A && git commit -m x",
+            "cd repo; git -C .worktrees/a push -u origin b",
+            "git status | cat\ngit push",
+        ] {
+            assert!(wrote_git(&[turn(command)]), "{command}");
+        }
+        for command in ["git status", "git log -3", "gh pr view 4299", "gh pr create --title x", "echo git push", "git pull"] {
+            assert!(!wrote_git(&[turn(command)]), "{command}");
+        }
+        let ps = json!({ "role": "assistant", "content": "", "toolCalls": [call("PowerShell", json!({ "command": "git commit -m x" }))] });
+        assert!(wrote_git(&[ps]));
+        // Not a shell tool: a read of a file named after a commit is nothing.
+        let read = json!({ "role": "assistant", "content": "", "toolCalls": [call("Read", json!({ "command": "git commit" }))] });
+        assert!(!wrote_git(&[read]));
+        assert!(!wrote_git(&[]));
     }
 
     #[test]

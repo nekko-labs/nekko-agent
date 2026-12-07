@@ -19,7 +19,7 @@ export const isLanguage = (value: string): value is Language => languageCodes.ha
 export const languagePatch = (value: Language | '') => ({ language: value });
 
 // English defines the keys each shipped locale must provide.
-const en = {
+export const en = {
   'settings.languageAndHelp': 'Language and help',
   'settings.showTips': 'Show tips',
   'settings.setupWizard': 'Setup wizard',

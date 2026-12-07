@@ -25,6 +25,9 @@ struct UndoItem {
     sha: String,
     /// A worktree's branch.
     branch: String,
+    /// A local branch's `branch.<name>.*` settings (its upstream), so Undo brings back
+    /// a branch Git still sees as tracking its remote, gone or not.
+    config: Vec<(String, String)>,
 }
 
 /// Pending undo records by token, with their expiry (ms).
@@ -100,13 +103,14 @@ pub async fn run(
             other => Err(format!("Unknown cleanup kind: {other}")),
         };
         match outcome {
-            Ok(()) => {
+            Ok(config) => {
                 undo_items.push(UndoItem {
                     kind,
                     repo_path: repo,
                     name,
                     sha,
                     branch: text(&item, "branch").to_string(),
+                    config,
                 });
                 removed.push(item);
             }
@@ -141,12 +145,34 @@ pub async fn undo(undo: Arc<Mutex<UndoStore>>, token: &str) -> Result<Value, Str
     })
 }
 
-async fn remove_worktree(ctx: &crate::routes::Ctx, root: &str) -> Result<(), String> {
+async fn remove_worktree(ctx: &crate::routes::Ctx, root: &str) -> Result<Vec<(String, String)>, String> {
     let out = crate::worktrees::remove_many(ctx, vec![root.to_string()]).await?;
     match out.get("failed").and_then(Value::as_array).and_then(|f| f.first()) {
         Some(f) => Err(text(f, "error").to_string()),
-        None => Ok(()),
+        None => Ok(Vec::new()),
     }
+}
+
+/// A local branch's `branch.<name>.*` settings, read before it goes.
+fn branch_config(repo: &str, name: &str) -> Vec<(String, String)> {
+    let prefix = format!("branch.{name}.");
+    let pattern = format!("^{}", regex_escape(&prefix));
+    crate::worktrees::git(repo, &["config", "--get-regexp", &pattern])
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| l.split_once(' ').map(|(k, v)| (k.to_string(), v.to_string())))
+        .filter(|(k, _)| k.starts_with(&prefix))
+        .collect()
+}
+
+fn regex_escape(s: &str) -> String {
+    s.chars().fold(String::new(), |mut out, c| {
+        if "\\.^$|?*+()[]{}".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+        out
+    })
 }
 
 /// The ref a branch candidate names, and the command that deletes it.
@@ -155,7 +181,7 @@ fn branch_ref(kind: &str, name: &str) -> String {
 }
 
 /// Delete a branch only while it still points at the commit the check saw.
-fn delete_branch(kind: &str, repo: &str, name: &str, sha: &str) -> Result<(), String> {
+fn delete_branch(kind: &str, repo: &str, name: &str, sha: &str) -> Result<Vec<(String, String)>, String> {
     if sha.is_empty() {
         return Err("The check recorded no commit for it. Check again.".into());
     }
@@ -165,15 +191,22 @@ fn delete_branch(kind: &str, repo: &str, name: &str, sha: &str) -> Result<(), St
     if !now.eq_ignore_ascii_case(sha) {
         return Err("It changed since the check. Check again.".into());
     }
+    let config = if kind == "localBranch" { branch_config(repo, name) } else { Vec::new() };
     let args: Vec<&str> =
         if kind == "remoteBranch" { vec!["push", "origin", "--delete", name] } else { vec!["branch", "-D", name] };
-    crate::worktrees::git(repo, &args).map(|_| ()).map_err(|e| e.message)
+    crate::worktrees::git(repo, &args).map(|_| config).map_err(|e| e.message)
 }
 
 fn restore(i: &UndoItem) -> Result<(), String> {
     let git = |args: &[&str]| crate::worktrees::git(&i.repo_path, args).map(|_| ()).map_err(|e| e.message);
     match i.kind.as_str() {
-        "localBranch" => git(&["branch", &i.name, &i.sha]),
+        "localBranch" => {
+            git(&["branch", &i.name, &i.sha])?;
+            for (k, v) in &i.config {
+                git(&["config", k, v])?;
+            }
+            Ok(())
+        }
         "remoteBranch" => git(&["push", "origin", &format!("{}:refs/heads/{}", i.sha, i.name)]),
         "worktree"
             if !i.branch.is_empty()
@@ -197,6 +230,7 @@ mod tests {
             name: "b".into(),
             sha: "abc".into(),
             branch: String::new(),
+            config: Vec::new(),
         }
     }
 
@@ -241,7 +275,10 @@ mod tests {
             crate::worktrees::git(&p, &["rev-parse", "--verify", "--quiet", "refs/heads/old"]).is_ok(),
             "kept on a stale sha"
         );
-        delete_branch("localBranch", &p, "old", &sha).unwrap();
+        crate::worktrees::git(&p, &["config", "branch.old.remote", "origin"]).unwrap();
+        crate::worktrees::git(&p, &["config", "branch.old.merge", "refs/heads/old"]).unwrap();
+        let config = delete_branch("localBranch", &p, "old", &sha).unwrap();
+        assert_eq!(config.len(), 2, "{config:?}");
         assert!(crate::worktrees::git(&p, &["rev-parse", "--verify", "--quiet", "refs/heads/old"]).is_err());
         restore(&UndoItem {
             kind: "localBranch".into(),
@@ -249,8 +286,14 @@ mod tests {
             name: "old".into(),
             sha: sha.clone(),
             branch: String::new(),
+            config,
         })
         .unwrap();
         assert_eq!(crate::worktrees::git(&p, &["rev-parse", "old"]).unwrap().trim(), sha);
+        assert_eq!(
+            crate::worktrees::git(&p, &["config", "branch.old.merge"]).unwrap().trim(),
+            "refs/heads/old",
+            "upstream back"
+        );
     }
 }
