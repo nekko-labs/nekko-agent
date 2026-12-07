@@ -7,6 +7,8 @@
 const { app, BrowserWindow, session, screen } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
+// Splice values into executeJavaScript as escaped literals (as monitors-trio-sandbox.cjs does).
+const js = (v) => JSON.stringify(v).replace(/[<>/\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 const out = process.env.NEKKO_INTEGRATION_OUT;
 if (!out) throw Error('Use layout-evidence-integration.cjs');
 app.setPath('userData', path.join(out, 'artifact-link-profile'));
@@ -59,7 +61,7 @@ app.whenReady().then(async () => {
     await wait(500);
     await run(`(() => {
       const f = window.layoutFixture;
-      const files = { 'C:/demo/prototypes/pricing/index.html': ${JSON.stringify(html)}, 'C:/demo/prototypes/pricing/hero.svg': ${JSON.stringify(svg)} };
+      const files = { 'C:/demo/prototypes/pricing/index.html': ${js(html)}, 'C:/demo/prototypes/pricing/hero.svg': ${js(svg)} };
       // The desktop preload's isolated-preview bridge, stubbed so the Interactive action shows.
       window.nekkoPreview = { open: async () => {} };
       f.bridge.readFile = async p => files[p] != null ? { content: files[p], binary: false, truncated: false } : Promise.reject(new Error('missing'));
@@ -79,7 +81,7 @@ app.whenReady().then(async () => {
       s.messages = [
         { id: 'u1', role: 'user', content: 'Build a pricing page prototype and start the dev server.', createdAt: Date.now() - 60000 },
         ...read,
-        { id: 'a1', role: 'assistant', content: ${JSON.stringify(replyText)}, createdAt: Date.now() - 30000 },
+        { id: 'a1', role: 'assistant', content: ${js(replyText)}, createdAt: Date.now() - 30000 },
       ];
       f.putCachedSession(s);
       // A hidden window skips git reads (useGitStatus); this one is only hidden from the user.
@@ -108,7 +110,7 @@ app.whenReady().then(async () => {
     await wait(600);
     const card = '[data-render-card]';
     const openMenu = () => run(`(() => { const c = document.querySelector('${card}'); const r = c.getBoundingClientRect(); c.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 120, clientY: r.top + 90 })); })()`);
-    const press = label => run(`(() => { const b = [...document.querySelectorAll('[role="menuitem"],[data-artifact-menu] button')].find(e => e.textContent.trim().startsWith(${JSON.stringify(label)})); if (b) b.click(); return !!b; })()`);
+    const press = label => run(`(() => { const b = [...document.querySelectorAll('[role="menuitem"],[data-artifact-menu] button')].find(e => e.textContent.trim().startsWith(${js(label)})); if (b) b.click(); return !!b; })()`);
     await capture('artifact-cards');
     await openMenu();
     await wait(500);
