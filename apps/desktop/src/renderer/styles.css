@@ -2786,6 +2786,19 @@ select:not([multiple]):not([size]) {
 .fade-in { animation: fade 0.25s var(--ease-out); }
 @keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 
+/* Send feedback's ready hint (FeedbackSheet.tsx ReadyHint): the popover motion
+   in, then its arrow nudges up at Send three times and rests. Asked for by
+   name, so it is the one place an arrow repeats; it never loops. With OS
+   animations off only the fade is left. */
+.feedback-ready > div { animation: feedback-ready-in 200ms var(--ease-out) both; transform-origin: top right; }
+@keyframes feedback-ready-in { from { opacity: 0; transform: translateY(4px) scale(0.98); } to { opacity: 1; transform: none; } }
+.feedback-ready-arrow { animation: feedback-ready-nudge 420ms var(--ease-out) 260ms 3; }
+@keyframes feedback-ready-nudge { 0%, 100% { transform: translateY(0); } 40% { transform: translateY(-6px); } }
+@media (prefers-reduced-motion: reduce) {
+  .feedback-ready > div { animation-name: skeleton-wait; }
+  .feedback-ready-arrow { animation: none; }
+}
+
 /* Toasts arrive with the fade above and leave with a shorter ease-out the other
    way (TOAST_EXIT_MS in toastQueue.ts). With OS animations off they just go. */
 .toast-item { animation: fade 0.25s var(--ease-out); }
