@@ -36,19 +36,19 @@ final class AccountManagementTests: XCTestCase {
 
     // MARK: account(_:) closes parsing
 
-    func testAccountParsingNoClosing() {
-        let v = JSONValue.parse(Data("""
+    func testAccountParsingNoClosing() throws {
+        let v = try JSONValue.parse(Data("""
         {"id":"u1","email":"a@b.com","plan":"pro","canSync":true}
-        """.utf8))!
+        """.utf8))
         let account = CloudSync.account(v)
         XCTAssertNil(account.closing)
         XCTAssertEqual(account.email, "a@b.com")
     }
 
     func testAccountParsingWithClosing() throws {
-        let v = JSONValue.parse(Data("""
+        let v = try JSONValue.parse(Data("""
         {"id":"u1","email":"a@b.com","plan":"free","canSync":false,"closing":{"deleteAt":"2027-01-15T00:00:00Z"}}
-        """.utf8))!
+        """.utf8))
         let account = CloudSync.account(v)
         XCTAssertNotNil(account.closing)
         let iso = ISO8601DateFormatter()
@@ -56,10 +56,10 @@ final class AccountManagementTests: XCTestCase {
         XCTAssertEqual(account.closing?.deleteAt, expected)
     }
 
-    func testAccountParsingMalformedClosingIgnored() {
-        let v = JSONValue.parse(Data("""
+    func testAccountParsingMalformedClosingIgnored() throws {
+        let v = try JSONValue.parse(Data("""
         {"id":"u1","email":"a@b.com","plan":"free","canSync":false,"closing":{"deleteAt":"not-a-date"}}
-        """.utf8))!
+        """.utf8))
         let account = CloudSync.account(v)
         // A malformed date means no closing struct (the ISO8601 formatter returns nil).
         XCTAssertNil(account.closing)
