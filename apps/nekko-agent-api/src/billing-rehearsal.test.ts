@@ -24,7 +24,7 @@
  */
 
 import { PGlite } from "@electric-sql/pglite";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { issueToken } from "./auth.js";
 import type { Db } from "./db.js";
 import type { LifecycleEvent } from "./lifecycle-events.js";
@@ -142,6 +142,7 @@ beforeEach(async () => {
   });
 });
 afterEach(async () => {
+  vi.restoreAllMocks();
   await app.close();
   await db.close();
 });
@@ -323,6 +324,12 @@ describe("billing rehearsal: full lifecycle", () => {
     const staff = await createUser("philip@nekkolabs.com");
     await turnBillingOn(staff.token);
     const u = await createUser("vat@example.de");
+
+    // Stub VIES so the EU VAT number resolves as verified (no real network call in CI).
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ valid: true, requestIdentifier: "REF-REHEARSAL-7" }),
+    } as Response);
 
     // Set billing details as a German company with a VAT number.
     const detailsR = await call(u.token, "PUT", "/v1/billing/details", {

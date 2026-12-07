@@ -535,9 +535,10 @@ describe("trial job", () => {
     const events: { kind: string }[] = [];
     await PROVIDER.runTrialJob(db, async (ev) => { events.push(ev); }, new Date());
 
-    // With a declining card and no successful charge, trial expires.
-    const { rows } = await db.query<{ plan: string }>("select plan from users where id = $1", [u.id]);
-    expect(rows[0].plan).toBe("free");
+    // With a declining card, subscription goes past_due (access continues) and payment_failed fires.
+    const { rows: subRows } = await db.query<{ status: string }>("select status from sim_subscriptions where user_id = $1", [u.id]);
+    expect(subRows[0].status).toBe("past_due");
+    expect(events.some((e) => e.kind === "payment_failed")).toBe(true);
   });
 });
 
@@ -678,11 +679,14 @@ describe("tax computation", () => {
     expect(result.reverseChargeWording).toBeNull();
   });
 
-  it("applies reverse charge for EU B2B buyer outside seller country", () => {
+  it("applies reverse charge for EU B2B buyer outside seller country (requires VIES verified)", () => {
+    // Reverse charge now requires taxIdVerified === true (VIES-confirmed).
+    // pending or null means standard VAT applies conservatively.
     const result = computeTax({
       buyerCountry: "DE",
       taxIdType: "eu_vat",
       taxIdValue: "DE123456789",
+      taxIdVerified: true,
       collectingIn: ["EU"],
       consumerPricesIncludeTaxIn: [],
       sellerCountry: "NL",

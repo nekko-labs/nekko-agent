@@ -103,8 +103,11 @@ export function displayPrice(
   if (!rate) return { amountMinor: catalogPriceMinor, taxIncluded: false, taxLabel: "" };
 
   const jName = taxName(country);
-  const ratePercent = Math.round(rate * 100);
-  const label = `incl. ${ratePercent}% ${jName}`;
+  // Format the rate as a locale-neutral percentage with up to one decimal place,
+  // dropping the trailing ".0" for integer rates (e.g. 20%, not 20.0%; 25.5% for FI).
+  const ratePct = Math.round(rate * 1000) / 10;
+  const rateStr = ratePct % 1 === 0 ? `${ratePct | 0}` : ratePct.toFixed(1);
+  const label = `incl. ${rateStr}% ${jName}`;
 
   if (inclusiveInCountry(country, consumerPricesIncludeTaxIn)) {
     // Catalog price already includes tax.

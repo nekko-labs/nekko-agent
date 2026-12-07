@@ -517,8 +517,20 @@ export class SimulatedBillingProvider implements BillingProvider {
           key: inv.id, data: { invoiceId: inv.id, total: inv.total_minor, currency } }).catch(() => {});
         await sink({ kind: "invoice_paid", userId: sub.user_id, email: sub.email,
           key: inv.id, data: { invoiceId: inv.id, number: inv.number, total: inv.total_minor, currency } }).catch(() => {});
+      } else if (pm && TEST_METHODS[pm.test_method as TestMethodId]?.declines === true) {
+        // Card declined on first charge: go past_due (access continues), schedule a retry.
+        const nextRetryAt = addDays(now, 3).toISOString();
+        await db.query(
+          `update sim_subscriptions set status = 'past_due', trial_ends_at = null,
+             current_period_start = $1, current_period_end = $2,
+             retry_count = 1, next_retry_at = $3, updated_at = $4
+           where id = $5`,
+          [newPeriodStart.toISOString(), newPeriodEnd.toISOString(), nextRetryAt, now.toISOString(), sub.id],
+        );
+        await sink({ kind: "payment_failed", userId: sub.user_id, email: sub.email,
+          key: sub.id, data: { invoiceId: null, total: amount, currency, nextRetryAt } }).catch(() => {});
       } else {
-        // Expire: drop to free.
+        // No card at trial end: expire, drop to free.
         await db.query(
           `update sim_subscriptions set status = 'canceled', canceled_at = $1, updated_at = $1 where id = $2`,
           [now.toISOString(), sub.id],
@@ -551,10 +563,21 @@ export class SimulatedBillingProvider implements BillingProvider {
         await sink({ kind: "invoice_paid", userId: sub.user_id, email: sub.email,
           key: inv.id, data: { invoiceId: inv.id, number: inv.number, total: inv.total_minor, currency } }).catch(() => {});
       } else if (sub.retry_count >= 3) {
-        // Give up: drop to free.
+        // Retries exhausted: drop to free.
         await db.query("update sim_subscriptions set status = 'canceled', canceled_at = $1, updated_at = $1 where id = $2",
           [now.toISOString(), sub.id]);
         await db.query("update users set plan = 'free', updated_at = $1 where id = $2", [now.toISOString(), sub.user_id]);
+      } else if (pm && TEST_METHODS[pm.test_method as TestMethodId]?.declines === true) {
+        // Card still declines: increment retry, reschedule, fire payment_failed again.
+        const { monthlyCents, yearlyCents, currency } = this.settings.catalog.pro;
+        const amount = sub.interval === "year" ? yearlyCents : monthlyCents;
+        const nextRetryAt = addDays(now, 3).toISOString();
+        await db.query(
+          "update sim_subscriptions set retry_count = retry_count + 1, next_retry_at = $1, updated_at = $2 where id = $3",
+          [nextRetryAt, now.toISOString(), sub.id],
+        );
+        await sink({ kind: "payment_failed", userId: sub.user_id, email: sub.email,
+          key: sub.id, data: { invoiceId: null, total: amount, currency, nextRetryAt } }).catch(() => {});
       }
     }
   }

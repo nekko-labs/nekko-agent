@@ -50,8 +50,13 @@ function call(token: string | null, method: "GET" | "POST" | "PUT" | "DELETE", u
   return app.inject({ method, url, headers: token ? { authorization: `Bearer ${token}` } : {}, payload });
 }
 
-const enableBilling = async (token: string) =>
-  call(token, "PUT", "/v1/staff/features/billing", { state: "on" });
+// enableBilling: replaced by setupBilling() helper below (uses philip@nekkolabs.com)
+
+/** Enable billing by creating a philip@nekkolabs.com team account and turning billing on. */
+async function setupBilling() {
+  const staff = await createUser("philip@nekkolabs.com");
+  await call(staff.token, "PUT", "/v1/staff/features/billing", { state: "on" });
+}
 
 /** Set billing address country for a user via PUT /v1/billing/details. */
 async function setCountry(token: string, country: string) {
@@ -112,6 +117,19 @@ describe("displayPrice (EU Price Indication Directive)", () => {
     expect(result.taxLabel).toContain("GST");
   });
 
+  it("formats non-integer rates correctly without rounding (FI 25.5% not 26%)", () => {
+    // FI rate is 0.255; Math.round(0.255 * 100) = 26 (wrong); should be "25.5%"
+    const result = displayPrice(1000, "FI", collectingIn, inclusiveIn);
+    expect(result.amountMinor).toBe(1255); // 1000 * 1.255 = 1255
+    expect(result.taxLabel).toContain("25.5%");
+    expect(result.taxLabel).not.toContain("26%");
+  });
+
+  it("formats CH VAT at 8.1% correctly", () => {
+    const result = displayPrice(1000, "CH", ["EU", "GB", "AU", "CH"], []);
+    expect(result.taxLabel).toContain("8.1%");
+  });
+
   it("returns catalog price with no label for a country without a known rate", () => {
     const result = displayPrice(1000, "ZZ", ["ZZ"], []);
     expect(result.amountMinor).toBe(1000);
@@ -124,9 +142,8 @@ describe("displayPrice (EU Price Indication Directive)", () => {
 // ---------------------------------------------------------------------------
 describe("GET /v1/billing/account display prices", () => {
   it("returns display: null when no billing country is set", async () => {
-    const staff = await createUser("staff@test.com");
+    await setupBilling();
     const u = await createUser("eu-user@test.com");
-    await enableBilling(staff.token);
     await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true, withdrawalWaiver: true });
     const r = await call(u.token, "GET", "/v1/billing/account");
     expect(r.statusCode).toBe(200);
@@ -135,9 +152,8 @@ describe("GET /v1/billing/account display prices", () => {
   });
 
   it("returns tax-inclusive display prices for a DE consumer", async () => {
-    const staff = await createUser("staff@test.com");
+    await setupBilling();
     const u = await createUser("de-user@test.com");
-    await enableBilling(staff.token);
     await setCountry(u.token, "DE");
     await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true, withdrawalWaiver: true });
     const r = await call(u.token, "GET", "/v1/billing/account");
@@ -153,9 +169,8 @@ describe("GET /v1/billing/account display prices", () => {
   });
 
   it("returns inclusive price for a GB consumer (catalog price already includes tax)", async () => {
-    const staff = await createUser("staff@test.com");
+    await setupBilling();
     const u = await createUser("gb-user@test.com");
-    await enableBilling(staff.token);
     await setCountry(u.token, "GB");
     await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true, withdrawalWaiver: true });
     const r = await call(u.token, "GET", "/v1/billing/account");
@@ -217,9 +232,8 @@ describe("PUT /v1/billing/details VIES check", () => {
   let fetchSpy: MockInstance;
 
   async function setupWithEuTrialing() {
-    const staff = await createUser("staff@test.com");
+    await setupBilling();
     const u = await createUser("eu-vat-user@test.com");
-    await enableBilling(staff.token);
     await setCountry(u.token, "DE");
     await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true, withdrawalWaiver: true });
     return u;
@@ -305,9 +319,8 @@ describe("PUT /v1/billing/details VIES check", () => {
 // ---------------------------------------------------------------------------
 describe("GET /v1/billing/account withdrawal eligibility", () => {
   it("returns withdrawal: null for a non-EU/EEA/GB consumer (US)", async () => {
-    const staff = await createUser("staff@test.com");
+    await setupBilling();
     const u = await createUser("us-user@test.com");
-    await enableBilling(staff.token);
     await setCountry(u.token, "US");
     await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true });
     const r = await call(u.token, "GET", "/v1/billing/account");
@@ -316,9 +329,8 @@ describe("GET /v1/billing/account withdrawal eligibility", () => {
   });
 
   it("returns withdrawal: null for a company buyer in EU", async () => {
-    const staff = await createUser("staff@test.com");
+    await setupBilling();
     const u = await createUser("company-de@test.com");
-    await enableBilling(staff.token);
     await call(u.token, "PUT", "/v1/billing/details", {
       addressCountry: "DE",
       isCompany: true,
@@ -331,9 +343,8 @@ describe("GET /v1/billing/account withdrawal eligibility", () => {
   });
 
   it("returns withdrawal.eligible=true for an EU consumer within 14 days", async () => {
-    const staff = await createUser("staff@test.com");
+    await setupBilling();
     const u = await createUser("fr-user@test.com");
-    await enableBilling(staff.token);
     await setCountry(u.token, "FR");
     await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true, withdrawalWaiver: true });
     const r = await call(u.token, "GET", "/v1/billing/account");
@@ -345,9 +356,8 @@ describe("GET /v1/billing/account withdrawal eligibility", () => {
   });
 
   it("returns withdrawal.eligible=false when the 14-day window has passed", async () => {
-    const staff = await createUser("staff@test.com");
+    await setupBilling();
     const u = await createUser("old-fr-user@test.com");
-    await enableBilling(staff.token);
     await setCountry(u.token, "FR");
     await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true, withdrawalWaiver: true });
 
@@ -372,9 +382,8 @@ describe("GET /v1/billing/account withdrawal eligibility", () => {
 // ---------------------------------------------------------------------------
 describe("POST /v1/billing/withdraw", () => {
   async function setupEuTrialing(email: string, opts: { waiver?: boolean } = {}) {
-    const staff = await createUser("staff-" + email);
+    await setupBilling();
     const u = await createUser(email);
-    await enableBilling(staff.token);
     await setCountry(u.token, "DE");
     const waiver = opts.waiver ?? true;
     await call(u.token, "POST", "/v1/billing/trial", {
@@ -385,18 +394,16 @@ describe("POST /v1/billing/withdraw", () => {
   }
 
   it("returns 409 when there is no active subscription", async () => {
-    const staff = await createUser("staff-no-sub@test.com");
+    await setupBilling();
     const u = await createUser("no-sub@test.com");
-    await enableBilling(staff.token);
     const r = await call(u.token, "POST", "/v1/billing/withdraw");
     expect(r.statusCode).toBe(409);
     expect(r.json().error).toBe("no-active-subscription");
   });
 
   it("returns 409 when buyer is not EU/EEA/GB", async () => {
-    const staff = await createUser("staff-non-eu@test.com");
+    await setupBilling();
     const u = await createUser("ca-user@test.com");
-    await enableBilling(staff.token);
     await setCountry(u.token, "US");
     await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true });
     const r = await call(u.token, "POST", "/v1/billing/withdraw");
@@ -447,7 +454,7 @@ describe("POST /v1/billing/withdraw", () => {
       lifecycleSink: async (evt: LifecycleEvent) => { events.push(evt); },
     });
 
-    const staff2 = await createUser("staff2@test.com");
+    const staff2 = await createUser("philip@nekkolabs.com");
     const u2 = await createUser("lifecycle-de@test.com");
     await appWithSink.inject({ method: "PUT", url: "/v1/staff/features/billing", headers: { authorization: `Bearer ${staff2.token}` }, payload: { state: "on" } });
     await appWithSink.inject({ method: "PUT", url: "/v1/billing/details", headers: { authorization: `Bearer ${u2.token}` }, payload: { addressCountry: "DE" } });
@@ -457,5 +464,32 @@ describe("POST /v1/billing/withdraw", () => {
 
     const withdrawn = events.find((e) => e.kind === "contract_withdrawn");
     expect(withdrawn).toBeDefined();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #lifecycle: payment_failed fires when trial ends with a declining card
+// ---------------------------------------------------------------------------
+describe("payment_failed lifecycle event", () => {
+  it("fires payment_failed and sets past_due when trial ends with a declining card", async () => {
+    await setupBilling();
+    const u = await createUser("decline-trial@test.com");
+    await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true });
+    await call(u.token, "POST", "/v1/billing/payment-method", { test: "visa-declines" });
+
+    // Expire the trial so the job fires.
+    await db.query("update sim_subscriptions set trial_ends_at = now() - interval '1 hour' where user_id = $1", [u.id]);
+
+    const events: LifecycleEvent[] = [];
+    await PROVIDER.runTrialJob(db, async (evt: LifecycleEvent) => { events.push(evt); }, new Date());
+
+    const { rows: subRows } = await db.query<{ status: string }>("select status from sim_subscriptions where user_id = $1", [u.id]);
+    expect(subRows[0].status).toBe("past_due");
+    const failedEvt = events.find((e) => e.kind === "payment_failed");
+    expect(failedEvt).toBeDefined();
+    // event data must include total and currency; never log their values
+    expect(failedEvt?.data).toHaveProperty("total");
+    expect(failedEvt?.data).toHaveProperty("currency");
+    expect(failedEvt?.data).toHaveProperty("nextRetryAt");
   });
 });
