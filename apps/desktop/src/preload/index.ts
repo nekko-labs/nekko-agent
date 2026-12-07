@@ -352,6 +352,8 @@ const api: NekkoApi = {
   // The main process serves these on loopback, not the engine (main/htmlPreview.ts).
   serveHtmlPreview: (path, options) => ipcRenderer.invoke(HTML_PREVIEW_CHANNELS.serve, path, options),
   releaseHtmlPreview: (id) => ipcRenderer.invoke(HTML_PREVIEW_CHANNELS.release, id),
+  htmlPreviewAlive: (id) => ipcRenderer.invoke(HTML_PREVIEW_CHANNELS.alive, id),
+  probePreviewLink: (url) => ipcRenderer.invoke(HTML_PREVIEW_CHANNELS.probe, url),
   // On-disk Library thumbnail cache (main/libraryThumbnails.ts, #3043).
   libraryThumbGet: (path, revision) => ipcRenderer.invoke(LIBRARY_THUMBNAIL_CHANNELS.get, path, revision),
   libraryThumbPut: (path, revision, data) => ipcRenderer.invoke(LIBRARY_THUMBNAIL_CHANNELS.put, path, revision, data),

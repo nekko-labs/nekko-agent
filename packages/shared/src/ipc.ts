@@ -1376,6 +1376,10 @@ export interface NekkoApi {
   serveHtmlPreview?(path: string, options: import('./html-preview.js').HtmlPreviewOptions): Promise<import('./html-preview.js').HtmlPreviewServed>;
   /** Stop serving a page `serveHtmlPreview` returned. */
   releaseHtmlPreview?(id: string): Promise<void>;
+  /** Whether a page `serveHtmlPreview` returned is still served; false once the server let it go. */
+  htmlPreviewAlive?(id: string): Promise<boolean>;
+  /** Whether a loopback `http(s)` address (a dev server a reply linked to) accepts connections. Loopback only. */
+  probePreviewLink?(url: string): Promise<boolean>;
   /**
    * Read a Library thumbnail from the on-disk cache (main/libraryThumbnails.ts, #3043).
    * Returns a data URL (`data:image/webp;base64,...`) or null when not cached.

@@ -681,6 +681,8 @@ function makeWebClient(): NekkoApi {
     ...(servesHtmlPreviews ? {
       serveHtmlPreview: (path: string, options: import('@nekko-agent/shared').HtmlPreviewOptions) => call(HTML_PREVIEW_CHANNELS.serve, path, options),
       releaseHtmlPreview: (id: string) => call(HTML_PREVIEW_CHANNELS.release, id),
+      htmlPreviewAlive: (id: string) => call(HTML_PREVIEW_CHANNELS.alive, id),
+      probePreviewLink: (url: string) => call(HTML_PREVIEW_CHANNELS.probe, url),
     } : {}),
     writeFile: (path, content) => call(IpcChannels.fileWrite, path, content),
     listDir: (path) => call(IpcChannels.dirList, path),
