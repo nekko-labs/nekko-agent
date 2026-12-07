@@ -15,7 +15,7 @@ import { ConnectivityNotices, mergeConnectivityNotices, rememberedConnectivityNo
 import { ChatBackgroundWork, useClaudeBackgroundTasks } from './ClaudeBackgroundTasks.js';
 import { CleanStartGreeting } from './CleanStartGreeting.js';
 import { captureFirstSend, playFirstSend } from './firstSendMotion.js';
-import { shouldShowFirstPromptIntro } from '../firstPromptIntroGate.js';
+import { firstChatGreeting, shouldShowFirstChat, shouldShowFirstPromptIntro, startersFor, usesOf } from '../firstPromptIntroGate.js';
 import { PrWatchContinuation } from './PrWatchContinuation.js';
 import { canOfferPrWatch } from '../prWatchContinuation.js';
 import { chatArtifacts } from '../chatArtifacts.js';
@@ -35,6 +35,7 @@ import { revealEditorCaret } from './agent-console/editorCaret.js';
 import React, { Suspense, lazy, memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { DictationButton } from './DictationButton.js';
+import { FirstChatCoach, FirstChatStarters } from './FirstPromptIntro.js';
 import { voiceComposer } from '../voiceActions.js';
 import { decideApproval, type ApprovalScope } from './agent-console/approval-decision.js';
 import type { AgentEvent, ChatMessage, SessionSummary, AskAnswer, AskRequest, SecretRequest, AutoQuality, Session, ContextBundle, IndexedFile, ModelInfo, ProviderConfig, SkillDef, PrInfo, QueuePayload, QueuedPrompt } from '@nekko-agent/shared';
@@ -161,7 +162,6 @@ export function recentModelKeys(sessions: SessionSummary[]): string[] {
 
 const NO_PRS: PrInfo[] = []; // stable empty ref so the store selector doesn't churn
 // The first-chat intro brings Remotion with it, so it loads only when it shows.
-const FirstPromptIntro = lazy(() => import('./FirstPromptIntro.js'));
 
 /**
  * How long the store's copy of the draft (read by the Context Inspector) trails
@@ -1903,6 +1903,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
    * `admitted` fires once the turn has begun or been queued; the returned promise settles only when the turn ends.
    */
   const send = async (override?: string, admitted?: () => void, wrap: (text: string) => string = (t) => t): Promise<boolean | undefined> => {
+    // The first send ends the first chat's coach for good (a refused send is rare enough to cost it too).
+    if (firstChatCoachRef.current) closeFirstChatCoach();
     try { return await sendDraft(override, admitted, wrap); }
     catch (e) { turnFailed(e); return false; }
   };
@@ -2992,14 +2994,19 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // A new Photo chat opens the same way, with its own model row and, until a picture model is ready, the setup in the box.
   // No provider yet still opens the new chat screen: the app's Get started bar leads to Models.
   const cleanStart = cleanStartWanted && surface === 'full' && !readOnly && welcomeState.welcome && (imageMode || !welcomeState.modelChoice) && !!session && !question && !approval;
-  // Someone's first ever new chat opens the "Send your first prompt" intro over it, once.
-  const [firstPromptIntroClosed, setFirstPromptIntroClosed] = useState(false);
-  const firstPromptIntro = useStore((s) => !firstPromptIntroClosed && shouldShowFirstPromptIntro({ cleanStart: cleanStart && !imageMode, settings: s.settings, sessions: s.sessions, setupOpen: s.onboardingOpen }));
-  const closeFirstPromptIntro = useCallback(() => {
-    setFirstPromptIntroClosed(true);
+  // Someone's first ever new chat greets them by name, offers three starters picked in setup, and
+  // shows a coach line under them until they dismiss it or send (firstPromptIntroGate.ts).
+  const firstChat = useStore((s) => shouldShowFirstChat({ cleanStart: cleanStart && !imageMode, settings: s.settings, sessions: s.sessions, setupOpen: s.onboardingOpen }));
+  const firstChatStarters = useStore((s) => startersFor({ uses: usesOf(s.settings), workProfile: s.settings?.workProfile }));
+  const [firstChatCoachClosed, setFirstChatCoachClosed] = useState(false);
+  const firstChatCoach = useStore((s) => !firstChatCoachClosed && shouldShowFirstPromptIntro({ cleanStart: cleanStart && !imageMode, settings: s.settings, sessions: s.sessions, setupOpen: s.onboardingOpen }));
+  const closeFirstChatCoach = useCallback(() => {
+    setFirstChatCoachClosed(true);
     // If saving fails it simply shows again next time.
     void window.nekko.updateSettings({ firstPromptIntroSeen: true }).then((next) => useStore.setState({ settings: next }), () => {});
   }, []);
+  const firstChatCoachRef = useRef(false);
+  firstChatCoachRef.current = firstChatCoach;
   // A local, admitted send captured the old geometry before clearing the draft.
   // Consume it in the first active layout, before paint. Navigation never arms it.
   useLayoutEffect(() => {
@@ -3501,9 +3508,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
           surface === 'transcript' ? null : <ArchivedChatBar sessionId={sessionId} contentWidth={contentWidth} archivedAt={session?.archivedAt ?? null} />
         ) : surface === 'transcript' ? null : (
         <div ref={composerSectionRef} className={`composer-section relative ${commandCenter ? '' : cleanStart ? 'px-4' : 'px-1'} pb-1 pt-1`} data-wall-composer={wallWindow || undefined}>
-          {cleanStart && <CleanStartGreeting sessionId={sessionId} createdAt={session?.createdAt} kind={imageMode ? 'photo' : 'agent'} title={imageMode && photoSetupShown ? 'Let’s get photo mode set up.' : undefined} />}
-          {firstPromptIntro && <Suspense fallback={null}><FirstPromptIntro onClose={closeFirstPromptIntro} /></Suspense>}
-          <div className={`composer-column mx-auto ${commandCenter ? 'w-[min(98%,calc(100%-8px))]' : cleanStart ? 'w-[min(90%,calc(100%-8px))]' : 'w-full'}`} style={cleanStart ? undefined : commandCenter ? { width: 'min(98%, calc(100% - 8px))' } : undefined}>
+          {cleanStart && <CleanStartGreeting sessionId={sessionId} createdAt={session?.createdAt} kind={imageMode ? 'photo' : 'agent'} title={imageMode && photoSetupShown ? 'Let’s get photo mode set up.' : firstChat ? firstChatGreeting(userName) : undefined} />}
+                    <div className={`composer-column mx-auto ${commandCenter ? 'w-[min(98%,calc(100%-8px))]' : cleanStart ? 'w-[min(90%,calc(100%-8px))]' : 'w-full'}`} style={cleanStart ? undefined : commandCenter ? { width: 'min(98%, calc(100% - 8px))' } : undefined}>
             {approval && surface !== 'composer' && <ApprovalBar docked approval={approval} onDecide={approve} computerName={computer?.name} />}
             {/* Folded away while the agent waits on the person, so it never covers the question or the approval above it (#3288). */}
             {!cleanStart && !question && !approval && (
@@ -4174,6 +4180,12 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   </div>
                 )}
             </div>
+            {firstChat && (
+              <>
+                <FirstChatStarters starters={firstChatStarters} picked={draft} onPick={(text) => { setDraft(text); composerRef.current?.focus(); }} />
+                {firstChatCoach && <FirstChatCoach onClose={closeFirstChatCoach} />}
+              </>
+            )}
           </div>
         </div>
         )}
