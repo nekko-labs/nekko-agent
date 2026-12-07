@@ -5,6 +5,7 @@ import { SERVED_PREVIEW_SANDBOX } from '../ArtifactPreview.js';
 import { FilePane } from '../FilePane.js';
 import { SlideToggle, type SlideOption } from './SlideToggle.js';
 import { LinesSkeleton } from '../Skeleton.js';
+import { useServedAlive } from '../../servedPreviewHooks.js';
 import {
   FRAME, ZOOM, dotSpacing, fitView, frameSize, isAnimating, keyAction, readPreviewHand, readPreviewState, readPreviewTargets, readPreviewWheel, readPreviewZoomKey, wheelZoom, zoomAt,
   zoomKey, zoomKeyAction,
@@ -55,6 +56,8 @@ export function DesignCanvas({ path, title, versions, onVersion, onSource }: {
   const frame = useRef<HTMLIFrameElement>(null);
   const [served, setServed] = useState<HtmlPreviewServed | null>(null);
   const [failed, setFailed] = useState(false);
+  // Bumped when the preview server lets the page go: the canvas serves it again (#4740).
+  const [epoch, setEpoch] = useState(0);
   const [size, setSize] = useState<CanvasSize>(FRAME);
   // The view lives in a ref so a gesture can paint it without a render; `settled` re-renders when it rests.
   const viewRef = useRef<CanvasView | null>(null);
@@ -70,13 +73,18 @@ export function DesignCanvas({ path, title, versions, onVersion, onSource }: {
   // What the page last said, whether its size was taken, and whether the person has moved the view.
   const page = useRef<{ last: PreviewState | null; sized: boolean; moved: boolean }>({ last: null, sized: false, moved: false });
   const drag = useRef<{ dx: number; dy: number } | null>(null);
+  const servedFor = useRef('');
 
   useEffect(() => {
     let live = true;
     let id = '';
     const release = (served: string) => { void window.nekko.releaseHtmlPreview?.(served).catch(() => {}); };
-    page.current = { last: null, sized: false, moved: false };
-    setServed(null); setFailed(false); setSize(FRAME); setView(null); setMotion({ animating: false, paused: false }); setHand(false); setTargets([]);
+    // Only a different design starts the view over; the same one served again keeps the person's place.
+    if (servedFor.current !== path) {
+      servedFor.current = path;
+      page.current = { last: null, sized: false, moved: false };
+      setServed(null); setFailed(false); setSize(FRAME); setView(null); setMotion({ animating: false, paused: false }); setHand(false); setTargets([]);
+    }
     const serve = window.nekko.serveHtmlPreview;
     if (!serve) { setFailed(true); return; }
     serve(path, { internet: false, controls: true }).then((s) => {
@@ -86,7 +94,8 @@ export function DesignCanvas({ path, title, versions, onVersion, onSource }: {
       setServed(s);
     }).catch(() => { if (live) setFailed(true); });
     return () => { live = false; if (id) release(id); };
-  }, [path]);
+  }, [path, epoch]);
+  useServedAlive(served?.id ?? null, () => setEpoch((n) => n + 1));
 
   // The latest view and frame size, for gestures the page passes up between renders.
   const latest = useRef({ view, size });

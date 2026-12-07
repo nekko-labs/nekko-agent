@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { createReadStream } from 'node:fs';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
+import { connect } from 'node:net';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, parse, relative } from 'node:path';
 import { isServableHtml, phoneFilesSecret, type HtmlPreviewOptions } from '@nekko-agent/shared';
@@ -220,6 +221,9 @@ export function createHtmlPreviewServer(options: HtmlPreviewServerOptions = {}):
     const [, id, ...rest] = raw.split('/');
     const page = id ? pages.get(id) : undefined;
     if (!page) return fail(404);
+    // A page being used is the newest: only the ones nobody asks for fall off the end (#4740).
+    pages.delete(id as string);
+    pages.set(id as string, page);
     let parts: string[];
     try {
       parts = rest.map(decodeURIComponent);
@@ -337,4 +341,32 @@ export function createHtmlPreviewServer(options: HtmlPreviewServerOptions = {}):
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },
   };
+}
+
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1', '0.0.0.0']);
+
+/**
+ * Whether something accepts connections at the loopback address a reply linked
+ * to (`http://localhost:5173/pricing`): a dev server the agent started that is
+ * still running. Only loopback is ever probed; any other host, scheme or a
+ * malformed address answers false without a connection. Nothing is sent, so a
+ * page on the other end learns only that something connected.
+ */
+export function probeLoopbackLink(href: unknown, timeoutMs = 1200): Promise<boolean> {
+  if (typeof href !== 'string') return Promise.resolve(false);
+  let url: URL;
+  try { url = new URL(href); } catch { return Promise.resolve(false); }
+  if (!/^https?:$/.test(url.protocol) || url.username || url.password || !LOOPBACK_HOSTS.has(url.hostname.toLowerCase())) return Promise.resolve(false);
+  const port = Number(url.port || (url.protocol === 'https:' ? 443 : 80));
+  const host = url.hostname === '0.0.0.0' ? 'localhost' : url.hostname.replace(/^\[|\]$/g, '');
+  // `localhost` may be IPv4 or IPv6 depending on the server; either one counts.
+  const hosts = host === 'localhost' ? ['127.0.0.1', '::1'] : [host];
+  const tryHost = (h: string) => new Promise<boolean>((resolve) => {
+    const socket = connect({ host: h, port });
+    const done = (ok: boolean) => { socket.destroy(); resolve(ok); };
+    socket.setTimeout(timeoutMs, () => done(false));
+    socket.once('connect', () => done(true));
+    socket.once('error', () => done(false));
+  });
+  return Promise.all(hosts.map(tryHost)).then((r) => r.some(Boolean));
 }
