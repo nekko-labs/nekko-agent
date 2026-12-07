@@ -132,3 +132,15 @@ Philip asked (2026-11-25) that someone who already gave their name and email not
 - **Phones:** the iPhone, iPad and Android sheets still have no contact fields; [#3323](https://github.com/nekko-labs/nekko-agent/issues/3323).
 - **Unverified:** a packaged app; the wire and Nekko Cloud are unchanged.
 
+## A crash report written up and ready to send (#4354)
+
+`[implemented 2026-12-07 for desktop; unit-tested and captured in a hidden renderer with a synthetic bridge; not yet seen after a real engine crash in a packaged app]`
+
+Philip asked (2026-12-07) that the engine-crash offer ([opt-in-usage-and-crash-reports.md](opt-in-usage-and-crash-reports.md)) fill in the description with what went wrong and any steps to reproduce, and that a small animated hint say it is good to go, with an arrow that points up at Send three times and stops.
+
+- **What main knows:** the desktop keeps the daemon's last 80 stderr lines (each still passed on to the app's own stderr). When the engine is back, `engine:recovered` carries an `EngineCrash`: the exit (`exitName`), how long that daemon ran, and its last error. The last error is a Rust panic's place and message, an abort (`fatal runtime error`, a stack overflow, a failed allocation), or else its last `ERROR` log line; colour codes are dropped, the home folder reads as `~`, and it is cut at 600 characters.
+- **The description:** "What went wrong" (it stopped on its own after running for N minutes and restarted; how it stopped, with what the common exits mean in words: `0xC0000409`, `0xC0000005`, `0xC00000FD`, `101`, `SIGSEGV`, `SIGABRT`, `SIGKILL`, `SIGBUS`, `SIGILL`; its last error), then "Steps to reproduce": the screen the window showed, with the model in use on the Agents screen, and a last line, "Right before it stopped, I: ", for the person. Anything the app doesn't know is left out. The box opens taller (13rem) so the whole write-up can be read before sending.
+- **The ready hint:** under Send, a small popover: "**Good to go!** Click here to send, or make any edits first." The link sends, the same as Send. An up arrow over it nudges 6px up at Send three times (420ms each, after the 200ms popover entrance), then rests. It stays while the person edits and gives way to "Discard this feedback?". Reduced motion keeps only the fade in. Only a sheet opened with a written description shows it; the other ways in are unchanged. The design system says arrows never repeat; this one is the asked-for exception, three times and never a loop.
+- **Not a draft:** the written-up summary and description don't make closing ask "Discard this feedback?"; an edit to them does.
+- **Privacy:** the last error only ever reaches the note the person reads before sending. The opt-in crash report main files (`engine-exit`) still carries the exit code alone.
+- **Phones:** no engine daemon there, so nothing to mirror.

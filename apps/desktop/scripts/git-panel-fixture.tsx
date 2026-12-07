@@ -49,8 +49,22 @@ const THREADS = (url: string) => ({ url, threads: [
   { id: 't2', kind: 'review', path: 'crates/nekkod/src/tool.rs', line: 90, resolved: true, canResolve: true, comments: [{ id: 'c3', author: 'mika', body: 'Nit: name.', createdAt: NOW - 9_000_000, mine: false }] },
 ] });
 
+// The PR with failing checks.
+const FAILING_PR_URL = 'https://github.com/nekko-labs/nekko-agent/pull/4181';
+const PR_CHECKS = {
+  url: FAILING_PR_URL,
+  checks: 'failing',
+  items: [
+    { name: 'CI / Windows tests', state: 'fail', workflow: 'CI', link: 'https://github.com/nekko-labs/nekko-agent/actions/runs/999', description: 'exit code 1' },
+    { name: 'CI / macOS UI tests', state: 'fail', workflow: 'CI', link: 'https://github.com/nekko-labs/nekko-agent/actions/runs/1000', description: 'timeout' },
+    { name: 'CI / Linux daemon tests', state: 'pass', workflow: 'CI', link: 'https://github.com/nekko-labs/nekko-agent/actions/runs/1001' },
+  ],
+  source: 'gh',
+};
+
 const state: any = { connected: true };
 (window as any).__git = state;
+(window as any).__sendLog = [];
 (window as any).nekko = new Proxy(
   {
     gitPanelPrs: () => Promise.resolve(state.connected
@@ -58,6 +72,10 @@ const state: any = { connected: true };
       : { providers: [{ kind: 'github', connected: false }, { kind: 'gitlab', connected: false }], prs: [], errors: [], checkedAt: NOW }),
     gitPanelHygiene: () => Promise.resolve(HYGIENE),
     gitPanelThreads: (url: string) => Promise.resolve(THREADS(url)),
+    getPrChecks: (_url: string) => Promise.resolve(PR_CHECKS),
+    runningSessions: () => Promise.resolve([]),
+    createSession: (_wsId: string | undefined) => Promise.resolve({ id: 'fixture-new-session', title: 'New chat' }),
+    queuePrompt: (_id: string, text: string) => { (window as any).__sendLog.push({ kind: 'queue', text }); return Promise.resolve(); },
     listConnectors: () => Promise.resolve([]),
     getSettings: () => Promise.resolve({}),
   },
@@ -76,7 +94,21 @@ Promise.all([
   import('../src/renderer/store'),
 ]).then(([React, { createRoot }, { GitView }, { MonitorsDock }, { DEFAULT_WALL_STATE }, store, { useStore }]) => {
   const h = React.createElement;
-  useStore.setState({ sessions: [], settingsLoaded: true, settings: { providers: [], guardrails: [], workspaces: [], connectors: [], monitors: { cpu: true, memory: true, gpu: true, vram: true } } } as any);
+  // Seed a session that "owns" the failing PR, so sendToAgent can find an owner.
+  const fixtureSession = {
+    id: 'fixture-session-1', title: 'Fix daemon streaming', providerId: 'local', modelId: 'llama',
+    workspaceId: 'ws1', createdAt: NOW - 10_000_000, updatedAt: NOW - 3_600_000,
+    messageCount: 4, exchangeCount: 2, transcriptTokens: 800, stalled: false, recentTurns: [], imageCount: 0,
+    prUrls: [FAILING_PR_URL], gitWorktrees: {},
+  };
+  useStore.setState({
+    sessions: [fixtureSession] as any,
+    settingsLoaded: true,
+    settings: { providers: [], guardrails: [], workspaces: [{ id: 'ws1', name: 'nekko-agent', repo: { fullName: 'nekko-labs/nekko-agent' } }], connectors: [], monitors: { cpu: true, memory: true, gpu: true, vram: true } },
+    seedComposer: (_id: string, text: string) => { (window as any).__sendLog.push({ kind: 'seed', text }); },
+    showNewChat: () => {},
+    refreshSessions: () => Promise.resolve(),
+  } as any);
   const root = createRoot(document.getElementById('root')!);
   const dockState = { ...DEFAULT_WALL_STATE, dock: { ...DEFAULT_WALL_STATE.dock, side: 'right', show: true, simpleShow: true, monitors: { running: false, hardware: false, utilization: false, budget: false, git: true }, minimized: { running: false, hardware: false, utilization: false, budget: false, git: false } } };
   const Dock = () => {

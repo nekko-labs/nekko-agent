@@ -15,6 +15,7 @@ import type {
   SendOptions,
   AgentEvent,
   AgentReplay,
+  EngineCrash,
   IndexStatus,
   UpdateInfo,
   TerminalEvent,
@@ -101,6 +102,7 @@ const api: NekkoApi = {
   cloudVerifyCode: (email, code) => inv(IpcChannels.cloudVerifyCode, email, code),
   cloudBeginOAuth: (provider) => inv(IpcChannels.cloudBeginOAuth, provider),
   cloudCancelOAuth: () => inv(IpcChannels.cloudCancelOAuth),
+  cloudAvailability: () => inv(IpcChannels.cloudAvailability),
   cloudProviders: () => inv(IpcChannels.cloudProviders),
   cloudSignOut: () => inv(IpcChannels.cloudSignOut),
   getPersonalProjectIcons: () => inv(IpcChannels.cloudProjectIcons),
@@ -113,6 +115,7 @@ const api: NekkoApi = {
   cloudReferralAttribute: (code) => inv(IpcChannels.cloudReferralAttribute, code),
   cloudTeamFeatures: () => inv(IpcChannels.cloudTeamFeatures),
   cloudSetTeamFeature: (key, state) => inv(IpcChannels.cloudSetTeamFeature, key, state),
+  cloudApi: (method, path, body) => inv(IpcChannels.cloudApi, method, path, body !== undefined ? JSON.stringify(body) : undefined),
   connectionsStatus: () => inv(IpcChannels.connectionsStatus),
   connectionsEvents: (id, limit) => inv(IpcChannels.connectionsEvents, id, limit),
   connectionsClear: () => inv(IpcChannels.connectionsClear),
@@ -601,7 +604,7 @@ const api: NekkoApi = {
     return () => bus.removeListener(AGENT_REPLAY, listener);
   },
   onEngineRecovered: (cb) => {
-    const listener = (_: unknown, exit: string) => cb(String(exit));
+    const listener = (_: unknown, crash: EngineCrash) => cb(crash);
     bus.on(IpcEvents.engineRecovered, listener);
     return () => bus.removeListener(IpcEvents.engineRecovered, listener);
   },

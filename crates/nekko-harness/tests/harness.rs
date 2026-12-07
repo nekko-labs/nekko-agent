@@ -2,7 +2,7 @@
 //! (tests/fixtures, see its README).
 
 use nekko_harness::{
-    Mapped, Mapper, Outcome, ReportedContext, StopKind, Subagent, Transport, TurnExit, TurnInput, run_turn,
+    Asks, Mapped, Mapper, Outcome, ReportedContext, StopKind, Subagent, Transport, TurnExit, TurnInput, run_turn,
 };
 use nekko_loop::{Cancel, INTERRUPTED_NOTE, Steering};
 use serde_json::{Value, json};
@@ -459,6 +459,13 @@ enum Step {
     Command(&'static str),
     /// The process exits.
     Eof,
+    /// Print nothing for this long (a slow tool, a slow start).
+    Pause(Duration),
+    /// Hold until the host has answered this control request.
+    Answered(&'static str),
+    /// A [`Step::Pause`] under way, until this instant (so a dropped `recv`
+    /// resumes the same pause rather than starting it over).
+    Until(tokio::time::Instant),
 }
 
 struct Fake {
@@ -468,6 +475,12 @@ struct Fake {
     next_id: String,
     /// The child has reported `command_lifecycle` before (an earlier turn).
     reports: bool,
+    /// Control requests answered later, by request id, as written.
+    answered: std::collections::HashMap<String, Value>,
+    /// Answers that are still being worked out.
+    answering: Vec<(String, tokio::task::JoinHandle<Value>)>,
+    /// Control requests Claude Code withdrew.
+    cancelled: Vec<String>,
 }
 
 impl Fake {
@@ -478,6 +491,9 @@ impl Fake {
             killed: false,
             next_id: "probe-interrupt-1".into(),
             reports: false,
+            answered: Default::default(),
+            answering: Vec::new(),
+            cancelled: Vec::new(),
         }
     }
 }
@@ -506,6 +522,32 @@ impl Transport for Fake {
                 }
                 Some(Step::Gate(_)) | None => std::future::pending::<()>().await,
                 Some(Step::Eof) => return None,
+                Some(Step::Answered(id)) if self.answered.contains_key(*id) => {
+                    self.script.pop_front();
+                }
+                Some(Step::Answered(id)) => {
+                    let id = id.to_string();
+                    match self.answering.iter().position(|(i, h)| *i == id && h.is_finished()) {
+                        Some(at) => {
+                            let (_, handle) = self.answering.remove(at);
+                            let response = handle.await.expect("answer task");
+                            self.answered.insert(id.clone(), nekko_harness::control_success_line(&id, response));
+                        }
+                        None => tokio::time::sleep(Duration::from_millis(5)).await,
+                    }
+                }
+                Some(Step::Pause(d)) => {
+                    let until = tokio::time::Instant::now() + *d;
+                    self.script[0] = Step::Until(until);
+                }
+                Some(Step::Until(t)) => {
+                    let t = *t;
+                    if tokio::time::Instant::now() >= t {
+                        self.script.pop_front();
+                    } else {
+                        tokio::time::sleep_until(t).await;
+                    }
+                }
                 Some(Step::Command(state)) => {
                     let state = *state;
                     self.script.pop_front();
@@ -542,6 +584,20 @@ impl Transport for Fake {
     fn set_reports_commands(&mut self) {
         self.reports = true;
     }
+
+    fn answer_later(&mut self, request_id: String, answer: nekko_harness::Answer) {
+        self.answering.push((request_id, tokio::spawn(answer)));
+    }
+
+    fn cancel_answer(&mut self, request_id: &str) {
+        self.answering.retain(|(id, h)| {
+            if id == request_id {
+                h.abort();
+            }
+            id != request_id
+        });
+        self.cancelled.push(request_id.to_string());
+    }
 }
 
 fn lines(v: &[String]) -> Vec<Step> {
@@ -553,9 +609,9 @@ async fn drive(
     cancel: &Cancel,
     steering: &Steering,
     grace_ms: u64,
-    require: Option<&str>,
+    asks: Option<Asks<'_>>,
 ) -> (TurnExit, Vec<Mapped>) {
-    drive_with(fake, Some(json!("hello")), cancel, steering, grace_ms, require).await
+    drive_with(fake, Some(json!("hello")), cancel, steering, grace_ms, asks).await
 }
 
 async fn drive_with(
@@ -564,12 +620,24 @@ async fn drive_with(
     cancel: &Cancel,
     steering: &Steering,
     grace_ms: u64,
-    require: Option<&str>,
+    asks: Option<Asks<'_>>,
+) -> (TurnExit, Vec<Mapped>) {
+    drive_full(fake, content, cancel, steering, grace_ms, asks, None).await
+}
+
+async fn drive_full(
+    fake: &mut Fake,
+    content: Option<Value>,
+    cancel: &Cancel,
+    steering: &Steering,
+    grace_ms: u64,
+    asks: Option<Asks<'_>>,
+    startup: Option<Duration>,
 ) -> (TurnExit, Vec<Mapped>) {
     let mut out = Vec::new();
     let mut mapper = Mapper::new("s1");
     let input =
-        TurnInput { content, cancel, steering, interrupt_grace: Duration::from_millis(grace_ms), require_mcp: require };
+        TurnInput { content, cancel, steering, interrupt_grace: Duration::from_millis(grace_ms), asks, startup };
     let exit = run_turn(fake, &mut mapper, input, &mut |m| out.push(m)).await;
     (exit, out)
 }
@@ -580,6 +648,54 @@ fn cancel_after(cancel: &Cancel, ms: u64) {
         tokio::time::sleep(Duration::from_millis(ms)).await;
         c.cancel();
     });
+}
+
+#[tokio::test]
+async fn a_fresh_child_that_never_speaks_is_ended_as_hung() {
+    let mut fake = Fake::new(vec![Step::Gate(99)]);
+    let (cancel, steering) = (Cancel::default(), Steering::default());
+    let started = std::time::Instant::now();
+    let (exit, out) =
+        drive_full(&mut fake, Some(json!("hello")), &cancel, &steering, 3_000, None, Some(Duration::from_millis(300)))
+            .await;
+    assert_eq!(exit, TurnExit::Dead);
+    assert!(fake.killed);
+    assert!(started.elapsed() >= Duration::from_millis(300));
+    let ev = events(&out);
+    let last = ev.last().unwrap();
+    assert_eq!(last["type"], "error");
+    let message = last["message"].as_str().unwrap();
+    assert!(message.starts_with("Claude Code started but printed nothing"), "{message}");
+    assert!(message.contains("exit code: 1"), "{message}");
+}
+
+#[tokio::test]
+async fn the_startup_deadline_ends_once_the_child_speaks() {
+    // One line inside the deadline, then a long quiet stretch (a slow tool)
+    // before the reply ends: no longer a hung start.
+    let rec = fixture("api-key/turn.jsonl");
+    let mut script = lines(&rec[..1]);
+    script.push(Step::Pause(Duration::from_millis(500)));
+    script.extend(lines(&rec[1..]));
+    let mut fake = Fake::new(script);
+    let (cancel, steering) = (Cancel::default(), Steering::default());
+    let (exit, _) =
+        drive_full(&mut fake, Some(json!("hello")), &cancel, &steering, 3_000, None, Some(Duration::from_millis(200)))
+            .await;
+    assert_eq!(exit, TurnExit::Completed);
+    assert!(!fake.killed);
+}
+
+#[tokio::test]
+async fn a_wake_up_has_no_startup_deadline() {
+    let rec = fixture("api-key/turn.jsonl");
+    let mut script = vec![Step::Pause(Duration::from_millis(100))];
+    script.extend(lines(&rec));
+    let mut fake = Fake::new(script);
+    let (cancel, steering) = (Cancel::default(), Steering::default());
+    let (exit, _) = drive_full(&mut fake, None, &cancel, &steering, 3_000, None, Some(Duration::from_millis(1))).await;
+    assert_eq!(exit, TurnExit::Completed);
+    assert!(!fake.killed);
 }
 
 #[tokio::test]
@@ -666,27 +782,6 @@ async fn steering_interrupts_then_sends_the_new_message() {
 }
 
 #[tokio::test]
-async fn permissions_fail_closed_when_the_bridge_is_down() {
-    let mut init: Value = serde_json::from_str(&fixture("synthetic/tools-subagent-retry.jsonl")[0]).unwrap();
-    init["mcp_servers"] = json!([{ "name": "nekko_bridge", "status": "failed" }]);
-    let mut fake = Fake::new(vec![Step::Line(init.to_string()), Step::Gate(99)]);
-    let (cancel, steering) = (Cancel::default(), Steering::default());
-    let (exit, out) = drive(&mut fake, &cancel, &steering, 1_000, Some("nekko_bridge")).await;
-    assert_eq!(exit, TurnExit::Dead);
-    assert!(fake.killed);
-    assert!(out.iter().any(|m| matches!(m, Mapped::Init(_))));
-    let ev = events(&out);
-    assert_eq!(kinds(&ev), ["error"]);
-    assert!(ev[0]["message"].as_str().unwrap().contains("approval bridge"));
-
-    // Connected, the same turn runs.
-    let mut fake = Fake::new(lines(&fixture("synthetic/tools-subagent-retry.jsonl")));
-    let (exit, out) = drive(&mut fake, &cancel, &steering, 1_000, Some("nekko_bridge")).await;
-    assert_eq!(exit, TurnExit::Completed);
-    assert_eq!(events(&out).last().unwrap()["type"], "done");
-}
-
-#[tokio::test]
 async fn an_exit_mid_turn_reports_the_diagnostics() {
     let rec = fixture("api-key/interrupt.jsonl");
     let mut script = lines(&rec[..6]);
@@ -698,22 +793,87 @@ async fn an_exit_mid_turn_reports_the_diagnostics() {
     assert_eq!(events(&out).last().unwrap()["message"], "Claude Code exited (exit code: 1).");
 }
 
+/// A permission prompt as Claude Code sends it with `--permission-prompt-tool stdio`.
+fn can_use_tool(id: &str, command: &str) -> Step {
+    Step::Line(
+        json!({ "type": "control_request", "request_id": id, "request": {
+            "subtype": "can_use_tool", "tool_name": "Bash", "input": { "command": command },
+            "tool_use_id": format!("toolu_{id}"), "permission_suggestions": [] } })
+        .to_string(),
+    )
+}
+
 #[tokio::test]
-async fn control_requests_from_claude_code_are_declined() {
+async fn permission_prompts_go_to_the_host_and_the_answer_goes_back() {
     let rec = fixture("api-key/turn.jsonl");
-    let mut script = vec![Step::Line(rec[0].clone())];
-    script.push(Step::Line(
-        json!({ "type": "control_request", "request_id": "cc-1", "request": { "subtype": "can_use_tool" } })
-            .to_string(),
-    ));
+    let mut script = vec![Step::Line(rec[0].clone()), can_use_tool("cc-1", "rm -rf build")];
+    // Claude Code waits for the answer before it goes on.
+    script.push(Step::Answered("cc-1"));
+    script.extend(lines(&rec[1..]));
+    let mut fake = Fake::new(script);
+    let (cancel, steering) = (Cancel::default(), Steering::default());
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));
+    let asks = {
+        let seen = seen.clone();
+        move |request: Value| -> nekko_harness::Answer {
+            seen.lock().unwrap().push(request.clone());
+            Box::pin(async move {
+                // A person takes a moment.
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                json!({ "behavior": "allow", "updatedInput": request["input"] })
+            })
+        }
+    };
+    let (exit, _) = drive(&mut fake, &cancel, &steering, 1_000, Some(&asks)).await;
+    assert_eq!(exit, TurnExit::Completed);
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0]["tool_name"], "Bash");
+    assert_eq!(seen[0]["tool_use_id"], "toolu_cc-1");
+    let answer = fake.answered.get("cc-1").expect("answered");
+    assert_eq!(
+        answer,
+        &nekko_harness::control_success_line(
+            "cc-1",
+            json!({ "behavior": "allow", "updatedInput": { "command": "rm -rf build" } })
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_prompt_with_no_host_is_denied_not_left_hanging() {
+    let rec = fixture("api-key/turn.jsonl");
+    let mut script = vec![Step::Line(rec[0].clone()), can_use_tool("cc-1", "ls")];
     script.extend(lines(&rec[1..]));
     let mut fake = Fake::new(script);
     let (cancel, steering) = (Cancel::default(), Steering::default());
     let (exit, _) = drive(&mut fake, &cancel, &steering, 1_000, None).await;
     assert_eq!(exit, TurnExit::Completed);
     assert_eq!(fake.sent[1]["type"], "control_response");
-    assert_eq!(fake.sent[1]["response"]["subtype"], "error");
+    assert_eq!(fake.sent[1]["response"]["subtype"], "success");
     assert_eq!(fake.sent[1]["response"]["request_id"], "cc-1");
+    assert_eq!(fake.sent[1]["response"]["response"]["behavior"], "deny");
+}
+
+#[tokio::test]
+async fn other_control_requests_are_declined_and_a_withdrawn_prompt_is_dropped() {
+    let rec = fixture("api-key/turn.jsonl");
+    let mut script = vec![Step::Line(rec[0].clone())];
+    script.push(Step::Line(
+        json!({ "type": "control_request", "request_id": "cc-2", "request": { "subtype": "elicitation" } }).to_string(),
+    ));
+    script.push(can_use_tool("cc-3", "ls"));
+    script.push(Step::Line(json!({ "type": "control_cancel_request", "request_id": "cc-3" }).to_string()));
+    script.extend(lines(&rec[1..]));
+    let mut fake = Fake::new(script);
+    let (cancel, steering) = (Cancel::default(), Steering::default());
+    let never = |_: Value| -> nekko_harness::Answer { Box::pin(std::future::pending()) };
+    let (exit, _) = drive(&mut fake, &cancel, &steering, 1_000, Some(&never)).await;
+    assert_eq!(exit, TurnExit::Completed);
+    assert_eq!(fake.sent[1]["response"]["subtype"], "error");
+    assert_eq!(fake.sent[1]["response"]["request_id"], "cc-2");
+    assert_eq!(fake.cancelled, ["cc-3"]);
+    assert!(!fake.answered.contains_key("cc-3"));
 }
 
 /// A plain reply to the message just written, as Claude Code starts it.
@@ -770,7 +930,7 @@ async fn a_message_taken_up_inside_a_wake_up_ends_with_it() {
 async fn a_wake_up_turn_writes_nothing_and_ends_at_its_result() {
     let mut fake = Fake::new(lines(&fixture("synthetic/wake-up.jsonl")));
     let (cancel, steering) = (Cancel::default(), Steering::default());
-    let (exit, out) = drive_with(&mut fake, None, &cancel, &steering, 1_000, Some("nekko_bridge")).await;
+    let (exit, out) = drive_with(&mut fake, None, &cancel, &steering, 1_000, None).await;
     assert_eq!(exit, TurnExit::Completed);
     assert!(fake.sent.is_empty());
     let ev = events(&out);

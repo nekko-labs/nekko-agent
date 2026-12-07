@@ -103,10 +103,10 @@ export function ResidentModels({
 
   return (
     <div className="min-w-0" data-running-models>
-      {/* A section of its own, at the library's heading size: what is in
-          memory is the first thing this page answers. */}
+      {/* The first group in the Model server panel: what is in memory is the
+          first thing the server answers. */}
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h2 className="text-base font-semibold">Loaded models</h2>
+        <h3 className="quiet-group-label">Loaded models</h3>
         {(resident.length > 0 || loadingRows.length > 0) && (
           <p className="text-xs text-ink-faint">
             {[

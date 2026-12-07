@@ -235,6 +235,28 @@ export interface GitCleanupResult {
   undo: string;
 }
 
+// --- Send to agent -----------------------------------------------------------
+
+/** One check item returned by `getPrChecks` / `pr:checks`. */
+export interface GitCheckItem {
+  name: string;
+  /** gh's status bucket. */
+  state: 'pass' | 'fail' | 'pending' | 'skipping' | 'cancel';
+  workflow?: string;
+  /** URL to the check's detail page (the Actions run log). */
+  link?: string;
+  description?: string;
+}
+
+/** The full checks response for a PR URL, normalized from `PrCheckList`. */
+export interface GitChecks {
+  url: string;
+  /** Rolled-up status (`PrChecks`): 'passing' | 'failing' | 'pending' | 'none'. */
+  checks: string;
+  items: GitCheckItem[];
+  source: 'gh' | 'api';
+}
+
 // --- Grouping (pure, shared by the dock monitor and the page) ---------------
 
 export type GitPrGroup = 'needsYou' | 'ready' | 'waiting';
