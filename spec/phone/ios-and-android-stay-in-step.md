@@ -185,4 +185,4 @@ Nothing is recorded as a true OS exclusive yet.
 
 | Feature | iPhone | Android | Follow-up |
 | --- | --- | --- | --- |
-| [Glass side panel](iphone-glass-side-panel.md) in place of the chat list's menu, and the connect sheet that lists what a service lets Nekko do | Implemented (#4273), simulator-tested | Not implemented: #4250's grouped drawer is the starting point | https://github.com/nekko-labs/nekko-agent/issues/4274 |
+| [Glass side panel](iphone-glass-side-panel.md) in place of the chat list's menu, and the connect sheet that lists what a service lets Nekko do | Implemented (#4273), simulator-tested | In review: #4297 (the same panel with Android's manners: no edge swipe, predictive back) | https://github.com/nekko-labs/nekko-agent/issues/4274 |
