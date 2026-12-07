@@ -430,17 +430,19 @@ describe("POST /v1/billing/withdraw", () => {
     const body = r.json();
     expect(body.refundMinor).toBe(0);
     expect(body.withdrawnAt).toBeTruthy();
-    // Subscription should now be canceled
+    // After withdrawal, subscription is canceled; account shows status=none (free plan).
     const account = await call(u.token, "GET", "/v1/billing/account");
-    expect(account.json().status).toBe("canceled");
+    expect(account.json().status).toBe("none");
+    expect(account.json().plan).toBe("free");
   });
 
   it("returns 409 when already withdrawn", async () => {
     const u = await setupEuTrialing("double-withdraw@test.com");
     await call(u.token, "POST", "/v1/billing/withdraw");
+    // After withdrawal, subscription is canceled; a second attempt finds no active subscription.
     const r2 = await call(u.token, "POST", "/v1/billing/withdraw");
     expect(r2.statusCode).toBe(409);
-    expect(r2.json().error).toBe("already-withdrawn");
+    expect(r2.json().error).toBe("no-active-subscription");
   });
 
   it("fires contract_withdrawn lifecycle event on successful withdrawal", async () => {
