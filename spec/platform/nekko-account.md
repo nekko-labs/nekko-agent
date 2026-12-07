@@ -180,3 +180,22 @@ Settings > Account > Delete account / Download my data (phone):
 - Billing API (simulated provider): task A.
 - Legal pages: task D.
 - Welcome letter: task B.
+
+### iPhone (task H, 2026-12-07, PR #4286)
+
+Implemented in `apps/ios/App/Views/Account*.swift` and `CloudSync+account management`:
+
+- `AccountView`: Settings > Account; plan chip (Free/Trial/Pro/Enterprise); manage billing link with US vs non-US wording via `StoreKit.Storefront.current?.countryCode`; navigation to sub-screens.
+- `AccountDataExportView`: calls `GET /v1/account/export`; offers the JSON file via `ShareLink`; temp file deleted on dismiss.
+- `AccountProfileView`: marketing and product-update consent toggles via `GET/PUT /v1/account/profile`.
+- `AccountSessionsView`: signed-in devices via `GET /v1/account/sessions`; per-device sign-out and "Sign out all others".
+- `AccountClosureView`: two paths (close with 14-day grace via `POST /v1/account/closure`; delete now via `DELETE /v1/account` with email confirmation); explains what is deleted and what is kept for tax law; signs out locally after either action.
+- `AccountReopenView`: shown as a sheet after sign-in when `closing: { deleteAt }` is present in `/v1/auth/me`; calls `POST /v1/account/closure/cancel` to reopen.
+- `CloudSync.Account` gains `closing: AccountClosing?`; `account(_:)` parser updated.
+- Settings profile row now links to `Route.account` (the new Account screen); the existing Nekko Cloud sync screen is reachable from within Account.
+
+Unverified: visual evidence (no Mac in this environment); physical device tests.
+
+### Android (task H, 2026-12-07, PR #4287)
+
+Built in `nekko-cloud/android-account` (#4287). `AccountScreen`, `AccountSessionsScreen`, `AccountCloseScreen`, `AccountDeleteScreen`; account management methods in `CloudSync` (Kotlin); JVM unit tests. Visual evidence on device pending.

@@ -38,6 +38,30 @@ public final class CloudSync {
         public var email: String
         public var plan: String
         public var canSync: Bool
+        /// Non-nil when the account is in the 14-day grace period before hard deletion.
+        public var closing: AccountClosing?
+    }
+
+    /// A pending account deletion: the date after which the account will be hard-deleted.
+    public struct AccountClosing: Equatable, Sendable {
+        public var deleteAt: Date
+    }
+
+    /// A signed-in session (api token) as returned by GET /v1/account/sessions.
+    public struct AccountSession: Identifiable, Equatable, Sendable {
+        public let id: String
+        public let label: String?
+        public let createdAt: Date
+        public let lastUsedAt: Date?
+        public let isCurrent: Bool
+        public let hasSyncDevice: Bool
+    }
+
+    /// Email preference state from GET /v1/account/profile.
+    public struct AccountProfile: Equatable, Sendable {
+        public var displayName: String?
+        public var marketing: Bool
+        public var productUpdates: Bool
     }
 
     public struct Device: Identifiable, Equatable, Sendable {
@@ -941,7 +965,12 @@ public final class CloudSync {
     }
 
     static func account(_ v: JSONValue?) -> Account {
-        Account(id: v?.str("id") ?? "", email: v?.str("email") ?? "", plan: v?.str("plan") ?? "free", canSync: v?["canSync"]?.bool ?? false)
+        let closingDeleteAt: Date? = v?["closing"]?.str("deleteAt").flatMap {
+            ISO8601DateFormatter().date(from: $0)
+        }
+        let closing: AccountClosing? = closingDeleteAt.map { AccountClosing(deleteAt: $0) }
+        return Account(id: v?.str("id") ?? "", email: v?.str("email") ?? "", plan: v?.str("plan") ?? "free",
+                       canSync: v?["canSync"]?.bool ?? false, closing: closing)
     }
 
     static func chat(_ c: JSONValue) -> Chat {
@@ -1277,6 +1306,96 @@ public final class CloudSync {
         }
         return v
     }
+
+    // MARK: Account management (Floop #4590)
+
+    /// GET /v1/account/profile -- display name and email consent state.
+    public func fetchProfile() async throws -> AccountProfile {
+        let t = try token()
+        let v = try await request("GET", path("/v1/account/profile"), token: t)
+        return AccountProfile(displayName: v.str("displayName"),
+                              marketing: v["marketing"]?.bool ?? false,
+                              productUpdates: v["productUpdates"]?.bool ?? false)
+    }
+
+    /// PUT /v1/account/profile -- update email consent toggles (and optionally display name).
+    public func updateProfile(marketing: Bool, productUpdates: Bool) async throws -> AccountProfile {
+        let t = try token()
+        let body: JSONValue = .object(["marketing": .bool(marketing), "productUpdates": .bool(productUpdates)])
+        let v = try await request("PUT", path("/v1/account/profile"), json: body, token: t)
+        return AccountProfile(displayName: v.str("displayName"),
+                              marketing: v["marketing"]?.bool ?? false,
+                              productUpdates: v["productUpdates"]?.bool ?? false)
+    }
+
+    /// GET /v1/account/sessions -- signed-in devices (api tokens).
+    public func fetchSessions() async throws -> [AccountSession] {
+        let t = try token()
+        let v = try await request("GET", path("/v1/account/sessions"), token: t)
+        let iso = ISO8601DateFormatter()
+        return (v["sessions"]?.array ?? []).compactMap { s in
+            guard let id = s.str("id") else { return nil }
+            let created = s.str("createdAt").flatMap { iso.date(from: $0) } ?? Date.distantPast
+            let lastUsed = s.str("lastUsedAt").flatMap { iso.date(from: $0) }
+            return AccountSession(id: id, label: s.str("label"), createdAt: created,
+                                  lastUsedAt: lastUsed, isCurrent: s["isCurrent"]?.bool ?? false,
+                                  hasSyncDevice: s["hasSyncDevice"]?.bool ?? false)
+        }
+    }
+
+    /// DELETE /v1/account/sessions/:id -- revoke one session by its token id.
+    public func revokeSession(id: String) async throws {
+        let t = try token()
+        _ = try await request("DELETE", path("/v1/account/sessions/\(id)"), token: t)
+    }
+
+    /// POST /v1/account/sessions/revoke-others -- revoke every session except this one.
+    public func revokeOtherSessions() async throws {
+        let t = try token()
+        _ = try await request("POST", path("/v1/account/sessions/revoke-others"), token: t)
+    }
+
+    /// GET /v1/account/export -- download the full GDPR data export as JSON Data.
+    public func exportData() async throws -> Data {
+        let t = try token()
+        // The export route returns a JSON attachment (Content-Disposition: attachment).
+        // Exchange directly to get the raw body bytes.
+        let (status, data, _) = try await http.exchange("GET", path("/v1/account/export"),
+                                                         headers: ["Authorization": "Bearer \(t)"], body: nil)
+        guard (200..<300).contains(status) else {
+            let v = (try? JSONValue.parse(data)) ?? .null
+            let code = v.str("error") ?? ""
+            let msg = code == "rate-limited" ? "You can download your data at most 3 times per hour." : "Export failed. Try again in a moment."
+            throw CloudError(status: status, code: code, message: msg)
+        }
+        return data
+    }
+
+    /// POST /v1/account/closure -- start the 14-day grace period.
+    /// Signs out locally after the server revokes all tokens.
+    public func closeAccount() async throws -> Date {
+        let t = try token()
+        let v = try await request("POST", path("/v1/account/closure"), token: t)
+        let iso = ISO8601DateFormatter()
+        let deleteAt = v.str("deleteAt").flatMap { iso.date(from: $0) } ?? Date()
+        await signOut()
+        return deleteAt
+    }
+
+    /// POST /v1/account/closure/cancel -- reopen the account during the grace period.
+    public func cancelClosure() async throws {
+        let t = try token()
+        _ = try await request("POST", path("/v1/account/closure/cancel"), token: t)
+        // Refresh account state so closing is cleared.
+        try await refresh()
+    }
+
+    /// DELETE /v1/account -- immediate hard deletion; signs out locally.
+    public func deleteAccount() async throws {
+        let t = try token()
+        _ = try await request("DELETE", path("/v1/account"), token: t)
+        await signOut()
+    }
 }
 
 public struct CloudError: Error, Equatable, LocalizedError {
@@ -1322,3 +1441,4 @@ public struct URLSessionCloudHTTP: CloudHTTP {
 }
 
 extension CloudSync.Account: Codable {}
+extension CloudSync.AccountClosing: Codable {}
